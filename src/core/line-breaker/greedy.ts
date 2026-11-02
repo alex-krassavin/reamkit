@@ -11,7 +11,7 @@
 // each line ends, the last being the paragraph-final forced-break sentinel —
 // so the layout consumer (wrap) is identical for both breakers.
 
-import type { Item } from '@/core/line-breaker/knuth-plass';
+import type { Item, LineMeasure } from '@/core/line-breaker/knuth-plass';
 import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
 
 /**
@@ -28,14 +28,16 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  * @param options    `shrink`: a line fits when its natural width, less what
  *                   its glue may shrink, is within the target — how Word 2013
  *                   and later fill a justified line (see `WORD_SPACE_SHRINK`).
- *                   Off, the glue's shrink is not looked at.
+ *                   Off, the glue's shrink is not looked at. `measure`: the
+ *                   natural width of a line its items' sum does not give
+ *                   ({@link LineMeasure}).
  * @returns Indices into `items` where each line ends — the same shape
  *          {@link breakLines} returns, so the layout consumer is identical.
  */
 export function greedyBreakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
-  options: { readonly shrink?: boolean } = {},
+  options: { readonly shrink?: boolean; readonly measure?: LineMeasure } = {},
 ): ReadonlyArray<number> {
   if (items.length === 0) return [];
 
@@ -60,12 +62,13 @@ export function greedyBreakLines(
 
   // Width of the line [start, b), as tight as it may be set: a penalty at b adds
   // its own width (the hyphen char); a glue at b is the breakpoint and is
-  // dropped (widthBefore[b] already excludes item b), its shrink with it.
-  const lineWidth = (start: number, b: number): number => {
-    let w = widthBefore[b]! - widthBefore[start]! - (shrinkBefore[b]! - shrinkBefore[start]!);
+  // dropped (widthBefore[b] already excludes item b), its shrink with it. The
+  // measure, where it knows the line, gives its natural width.
+  const lineWidth = (start: number, b: number, line: number): number => {
+    let w = widthBefore[b]! - widthBefore[start]!;
     const item = items[b]!;
     if (item.type === 'penalty') w += item.width;
-    return w;
+    return (options.measure?.(start, b, line) ?? w) - (shrinkBefore[b]! - shrinkBefore[start]!);
   };
 
   // Same feasibility convention as Knuth-Plass: a non-forbidden penalty, or a
@@ -93,7 +96,7 @@ export function greedyBreakLines(
     }
     const item = items[i]!;
     const forced = item.type === 'penalty' && item.penalty <= FORCED_BREAK;
-    const fits = lineWidth(lineStart, i) <= widthFor(lineNo);
+    const fits = lineWidth(lineStart, i, lineNo) <= widthFor(lineNo);
 
     // The content up to here overflows but an earlier break fit — close the line
     // at that break and re-examine i on the fresh line (also rescues an

@@ -231,11 +231,12 @@ describe('a right, centre or decimal stop with nothing before the next tab (issu
     ).toBeCloseTo(432, 3);
   });
 
-  it('hands a stop on when the next tab has nowhere left to go on the line', () => {
-    // Word moves that tab down and ends "XYZ" at the margin on the next line;
-    // the line here is already set, so "XYZ" keeps the margin, one line up.
-    const at = piece('ab\t\tXYZ', [[R, 9475]], 'XYZ');
-    expect(at.to).toBeCloseTo(473.75, 3);
+  it('moves the next tab down a line when it has nowhere left to go on this one', () => {
+    // Word moves that tab down and ends "XYZ" at the margin on the next line.
+    const [first, second] = lines(para('ab\t\tXYZ', [[R, 9475]]));
+    expect(pieces(first!).map((p) => p.text)).toEqual(['ab']);
+    const at = pieces(second!).find((p) => p.text === 'XYZ');
+    expect(at?.to).toBeCloseTo(473.75, 3);
   });
 });
 

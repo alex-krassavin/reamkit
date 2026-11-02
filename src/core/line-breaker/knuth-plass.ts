@@ -39,6 +39,15 @@ export interface PenaltyItem {
 /** One item in the box/glue/penalty stream {@link breakLines} consumes. */
 export type Item = BoxItem | GlueItem | PenaltyItem;
 
+/**
+ * The natural width of the line that runs from item `start` up to a break at
+ * item `breakAt` — the penalty there included, as the breakers count it — for
+ * a line whose items are not simply the sum of their widths. A tab is one: how
+ * far it reaches depends on where its line begins. Undefined leaves the line
+ * to the sum; `Infinity` is a line that cannot be.
+ */
+export type LineMeasure = (start: number, breakAt: number, line: number) => number | undefined;
+
 /** The output of {@link breakLines}: where each line breaks and how it stretches. */
 export interface BreakResult {
   /**
@@ -112,11 +121,13 @@ interface ActiveNode {
  * @param lineWidths Target width: a number (uniform) or an array indexed by line
  *                   (0-based); a shorter array reuses its last entry for trailing
  *                   lines (the common "first line different, rest the same" case).
+ * @param measure    The width of a line its items' sum does not give ({@link LineMeasure}).
  * @returns The break indices and per-line adjustment ratios ({@link BreakResult}).
  */
 export function breakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
+  measure?: LineMeasure,
 ): BreakResult {
   if (items.length === 0) return { breaks: [], ratios: [] };
 
@@ -179,7 +190,7 @@ export function breakLines(
     const shrink = shrinkBeforeItem[b]! - shrinkBeforeItem[startIdx]!;
     const item = items[b]!;
     if (item.type === 'penalty') width += item.width;
-    return { width, stretch, shrink };
+    return { width: measure?.(startIdx, b, a.line) ?? width, stretch, shrink };
   };
 
   const computeRatio = (

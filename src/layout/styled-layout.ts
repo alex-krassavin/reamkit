@@ -65,7 +65,7 @@ import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
-import type { Item } from '@/core/line-breaker';
+import type { Item, LineMeasure } from '@/core/line-breaker';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
@@ -7633,7 +7633,7 @@ function tokenizeText(text: string): Array<{ text: string; isSpace: boolean; tab
   if (text.length === 0) return out;
   // §17.3.1.38 — a tab is not whitespace that happens to be wide: it advances
   // to a POSITION, so it gets a token of its own to be measured against the
-  // stops once the line is known.
+  // stops from wherever its line puts it.
   const re = /(\t)|(\s+)|(\S+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
@@ -7809,6 +7809,26 @@ function paragraphItemStream(
     }
   };
   for (const tok of tokens) {
+    // §17.3.1.37 — a tab is not a space for a line to end in. Word breaks a
+    // line BEFORE a tab, never after it: the tab goes down with what follows
+    // it and reaches for its stop again from the start of the next line. In
+    // Word for Mac, "aa", a tab to a stop at 200pt and a word too long to
+    // follow it there leave "aa" alone on its line and set the word at 200pt on
+    // the next; two tabs in a row part between them. So a tab is a box, as wide
+    // as {@link tabbedLineWidth} finds it on whichever line it lands, with the
+    // break in front of it — though not between a list marker and its tab.
+    if (tok.kind === 'text' && tok.tab === true) {
+      if (entries[entries.length - 1]?.item.type === 'box' && tok.listMarker !== true) {
+        entries.push({
+          item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+          token: null,
+        });
+      }
+      entries.push({ item: { type: 'box', width: 0 }, token: tok });
+      prevBoxEndCp = null;
+      prevWasImage = false;
+      continue;
+    }
     // §17.3.3.1 `<w:br/>` — a soft line break, which the reader carries as a
     // newline inside the run's text. Left to the whitespace path it became
     // glue, and the line builder drew the glue's own characters: a newline has
@@ -7855,13 +7875,12 @@ function paragraphItemStream(
               type: 'glue',
               width: tok.widthPt,
               stretch: tok.widthPt * 0.6,
+              // A tab is a box, above, so Word squeezes only the spaces
+              // between words.
               shrink: !squeeze
                 ? 0
                 : breaking.shrinkJustified
-                  ? // Word squeezes the spaces between words, not a tab.
-                    tok.tab === true
-                    ? 0
-                    : tok.widthPt * WORD_SPACE_SHRINK
+                  ? tok.widthPt * WORD_SPACE_SHRINK
                   : tok.widthPt * GLUE_SHRINK_RATIO,
             }
           : { type: 'box', width: tok.widthPt },
@@ -7953,7 +7972,6 @@ function resolveTabs(
   isFirst: boolean,
   availableWidthPt: number,
 ): void {
-  const stops = resolved.tabs;
   let x = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0);
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
@@ -7969,89 +7987,124 @@ function resolveTabs(
     // .git/wip-br-tabs; LibreOffice counts the trailing ones as well).
     let segment = 0;
     let ink = 0;
-    let decimalAt = 0;
-    let seenDecimal = false;
-    let tabAfter = false;
+    let decimalAt: number | undefined;
     for (let j = i + 1; j < tokens.length; j++) {
       const next = tokens[j]!;
-      if (next.kind === 'text' && next.tab === true) {
-        tabAfter = true;
-        break;
-      }
-      if (!seenDecimal && next.kind === 'text') {
+      if (next.kind === 'text' && next.tab === true) break;
+      if (decimalAt === undefined && next.kind === 'text') {
         const dot = next.text.indexOf('.');
         if (dot >= 0) {
           decimalAt =
             segment + next.font.measure.textWidthPt(next.text.slice(0, dot), next.fontSizePt);
-          seenDecimal = true;
         }
       }
       segment += next.widthPt;
       if (!next.isSpace) ink = segment;
     }
-    const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
-    const stop = stops.find((sp) => stopAt(sp) > x + 0.01);
-    // A hanging indent is itself a tab stop (§17.3.1.12): the first line starts
-    // out at the negative offset and the tab after the marker brings the text
-    // back to the body indent. dont-add-new-styles.docx numbers three levels
-    // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
-    // and sending the tab to the default half-inch grid instead put every
-    // caption 18pt past where Word and LibreOffice place it.
-    const hangingStop =
-      isFirst && resolved.indentFirstLine < 0 && resolved.indentLeft > x + 0.01
-        ? resolved.indentLeft
-        : undefined;
-    const explicitAt = stop ? stopAt(stop) : undefined;
-    // §17.15.1.25 — past every stop of its own, a tab falls to the document's
-    // automatic grid, counted from the text margin, not the indent. Word lays
-    // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
-    // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
-    // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
-    // grid: there both give a tab no width at all.
-    const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-    const gridAt = grid > 0 ? (Math.floor(x / grid) + 1) * grid : x;
-    const position =
-      explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
-        ? explicitAt
-        : (hangingStop ?? gridAt);
-    const alignment = stop?.alignment ?? 'left';
-    // A right/centre/decimal stop with nothing to place before the next tab
-    // still takes the pen to it, and the next tab goes on from there to the
-    // stop after it, as a left stop and the default grid do (each of
-    // fdo79915.docx's six tabs advances one stop of the grid). Issue #146: a
-    // footer's text, two tabs and a PAGE field against a centre stop at 8222
-    // and a right one at 9356 twips — Word and LibreOffice end the number at
-    // the right stop. Handing the centre stop on to the second tab instead
-    // centred the number on it, 57pt short. Measured in Word for every kind:
-    // centre, right or decimal and then right, centre or left, at the line's
-    // start and mid-line, in RTL paragraphs too, and past the last stop the
-    // next tab takes the default grid.
-    //
-    // Only where nothing is left for the next tab on this line does the stop
-    // still pass to it. Word moves that tab down a line and sets what follows
-    // it against the stop from there — "ab" and two tabs against one right
-    // stop at the margin end "XYZ" at the margin on the line below — and this
-    // line is already broken, so the text keeps its place across the page,
-    // one line up, rather than running off the edge.
-    if (
-      ink === 0 &&
-      tabAfter &&
-      alignment !== 'left' &&
-      !tabRoomAfter(resolved, isFirst, availableWidthPt, position)
-    ) {
-      tokens[i] = { ...tok, widthPt: 0, text: '' };
-      continue;
-    }
-    let target = position;
+    const { widthPt, stop } = tabAdvance(resolved, isFirst, availableWidthPt, x, ink, decimalAt);
+    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
+    const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, widthPt);
+    tokens[i] = { ...tok, widthPt, text };
+    x += widthPt;
+  }
+}
+
+/**
+ * How far one tab carries its line: to the first stop past where it stands,
+ * or, for a right, centre or decimal stop, to wherever that puts the text
+ * after it against the stop. {@link resolveTabs} gives a laid-out line's tabs
+ * these widths, and {@link tabbedLineWidth} gives the breaker the same ones
+ * while it is still choosing the line.
+ *
+ * @param resolved         The paragraph's resolved properties: the stops, indents and grid.
+ * @param isFirst          Whether this is the paragraph's first line.
+ * @param availableWidthPt The line's width.
+ * @param x                Where the tab stands, from the text margin.
+ * @param ink              How wide the text after it is, up to the next tab or
+ *                         the line's end, to the end of its ink: the spaces it
+ *                         ends in hang past the stop.
+ * @param decimalAt        How far into that text its first `.` stands, when it has one.
+ * @returns The tab's width; the stop it reaches for, when it is one of the
+ *          paragraph's own; whether the line reaches it at all — a left stop
+ *          past the end of the column is one it never does; and how far, from
+ *          the text margin, the line may run once the tab is on it.
+ */
+function tabAdvance(
+  resolved: ResolvedParagraphProperties,
+  isFirst: boolean,
+  availableWidthPt: number,
+  x: number,
+  ink: number,
+  decimalAt: number | undefined,
+): { widthPt: number; stop: TabStop | undefined; reaches: boolean; runsToPt: number } {
+  const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
+  const stop = resolved.tabs.find((sp) => stopAt(sp) > x + 0.01);
+  // A hanging indent is itself a tab stop (§17.3.1.12): the first line starts
+  // out at the negative offset and the tab after the marker brings the text
+  // back to the body indent. dont-add-new-styles.docx numbers three levels
+  // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
+  // and sending the tab to the default half-inch grid instead put every
+  // caption 18pt past where Word and LibreOffice place it.
+  const hangingStop =
+    isFirst && resolved.indentFirstLine < 0 && resolved.indentLeft > x + 0.01
+      ? resolved.indentLeft
+      : undefined;
+  const explicitAt = stop ? stopAt(stop) : undefined;
+  // §17.15.1.25 — past every stop of its own, a tab falls to the document's
+  // automatic grid, counted from the text margin, not the indent. Word lays
+  // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
+  // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
+  // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
+  // grid: there both give a tab no width at all.
+  const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
+  const gridAt = grid > 0 ? (Math.floor(x / grid) + 1) * grid : x;
+  const position =
+    explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
+      ? explicitAt
+      : (hangingStop ?? gridAt);
+  const alignment = stop?.alignment ?? 'left';
+  const lineEnd = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
+  // Where the column ends: a right indent keeps the line short of it, and a
+  // stop of the paragraph's own may still be set beyond the indent.
+  const columnEnd = lineEnd + Math.max(0, resolved.indentRight);
+  const own = stop !== undefined && position === explicitAt;
+  // Where a stop lies past the end of the line, as Word for Mac sets it. One
+  // of the paragraph's own that still lies within the column is a position
+  // like any other: tdf156078.docx and n793998.docx set a right stop past a
+  // right indent, and Word puts the text at the stop, and lets the line run on
+  // to the margin after it. Past the margin, a right, centre or decimal stop
+  // ends its text at the line's end — a header's right stop set for a wider
+  // page is common — and a left one is out of reach, as is a stop of the
+  // default grid past the indent: the tab moves down to the next line, and
+  // where it opens a line it advances nothing (Word leaves it alone there and
+  // starts the text on the line after).
+  const within = position <= (own ? columnEnd : lineEnd) + 0.01;
+  const runsToPt = within && position > lineEnd + 0.01 ? columnEnd : lineEnd;
+  if (alignment === 'left') {
+    return { widthPt: within ? Math.max(0, position - x) : 0, stop, reaches: within, runsToPt };
+  }
+  // A right/centre/decimal stop with nothing to place before the next tab
+  // still takes the pen to it, and the next tab goes on from there to the
+  // stop after it, as a left stop and the default grid do (each of
+  // fdo79915.docx's six tabs advances one stop of the grid). Issue #146: a
+  // footer's text, two tabs and a PAGE field against a centre stop at 8222
+  // and a right one at 9356 twips — Word and LibreOffice end the number at
+  // the right stop. Handing the centre stop on to the second tab instead
+  // centred the number on it, 57pt short. Measured in Word for every kind:
+  // centre, right or decimal and then right, centre or left, at the line's
+  // start and mid-line, in RTL paragraphs too, and past the last stop the
+  // next tab takes the default grid. Where the next tab has no stop left on
+  // the line, Word moves it down a line and sets what follows it against
+  // the stop from there — "ab" and two tabs against one right stop at the
+  // margin end "XYZ" at the margin on the line below — and so does the
+  // breaker: that tab does not reach ({@link tabbedLineWidth}).
+  let target = lineEnd - ink;
+  if (within) {
     if (alignment === 'right') target = position - ink;
     else if (alignment === 'center') target = position - ink / 2;
-    else if (alignment === 'decimal') target = position - (seenDecimal ? decimalAt : ink);
-    const width = Math.max(0, target - x);
-    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
-    const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, width);
-    tokens[i] = { ...tok, widthPt: width, text };
-    x += width;
+    else target = position - (decimalAt ?? ink);
   }
+  return { widthPt: Math.max(0, target - x), stop, reaches: true, runsToPt };
 }
 
 /**
@@ -8067,32 +8120,6 @@ function tabStopAt(sp: TabStop, availableWidthPt: number): number {
   if (sp.relativeTo === 'center') return availableWidthPt / 2;
   if (sp.relativeTo === 'right') return availableWidthPt;
   return sp.positionPt;
-}
-
-/**
- * Whether a tab that starts at `fromPt` still has a stop on this line: a stop
- * of the paragraph's own within its column, or a stop of the default grid
- * within its right indent (Word moves a tab bound past those down a line).
- *
- * @param resolved         The paragraph's resolved properties: stops, indents, grid.
- * @param isFirst          Whether this is the paragraph's first line.
- * @param availableWidthPt The line's width, from where it starts.
- * @param fromPt           Where the tab starts, from the text margin.
- * @returns True when the tab reaches a stop before the line ends.
- */
-function tabRoomAfter(
-  resolved: ResolvedParagraphProperties,
-  isFirst: boolean,
-  availableWidthPt: number,
-  fromPt: number,
-): boolean {
-  const lineEnd = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
-  const columnEnd = lineEnd + Math.max(0, resolved.indentRight);
-  const own = resolved.tabs.find((sp) => tabStopAt(sp, availableWidthPt) > fromPt + 0.01);
-  if (own) return tabStopAt(own, availableWidthPt) <= columnEnd + 0.01;
-  const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-  if (!(grid > 0)) return true;
-  return (Math.floor(fromPt / grid) + 1) * grid <= lineEnd + 0.01;
 }
 
 /** As many leader characters as fit the gap, measured in the tab's own font. */
@@ -8153,6 +8180,57 @@ function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Toke
 /** The fewest characters a mid-word break may leave on a line. */
 const MIN_SPLIT_CHARS = 6;
 
+/**
+ * The entries of the break range [start, breakIdx) a line is made of, with its
+ * edges trimmed.
+ *
+ * Leading nulls go, and on a CONTINUATION line the spaces the break left
+ * there. On the first line they are the author's: 45540_classic_Header.xlsx
+ * indents a footnote's continuation by writing four spaces into the cell
+ * (`<t xml:space="preserve">    in September…`), and dropping them put the text
+ * flush against the column edge. A tab that opens a continuation line stays:
+ * the break went in front of it, and it reaches for its stop from there — Word
+ * sets the words after a tab that follows a `w:br` at the first stop.
+ *
+ * Trailing nulls and spaces go — except a space that paints. Whitespace is
+ * dropped at a line end because it is invisible, and an underlined or struck
+ * space is not: Excel and LibreOffice both rule right across the run of them
+ * that a header pads its region with (tdf171828.xlsx underlines its title and
+ * the 130 spaces after it, which is where the rule across the page comes from).
+ *
+ * @param entries          The paragraph's item stream.
+ * @param start            The first entry of the range.
+ * @param breakIdx         The entry the line breaks at, which it does not hold.
+ * @param isFirst          Whether this is the paragraph's first line.
+ * @param keepTrailingTabs Keep a tab at the line's end: it still has to reach its
+ *                         stop on this line, for the breaker to know whether it can.
+ * @returns The trimmed range, `[st, et)`.
+ */
+function lineSpan(
+  entries: ReadonlyArray<StreamEntry>,
+  start: number,
+  breakIdx: number,
+  isFirst: boolean,
+  keepTrailingTabs = false,
+): [number, number] {
+  const isTab = (t: Token | null): boolean => t?.kind === 'text' && t.tab === true;
+  let st = start;
+  let et = breakIdx;
+  while (st < et) {
+    const t = entries[st]!.token;
+    if (!(t === null || (!isFirst && t.isSpace && !isTab(t)))) break;
+    st++;
+  }
+  const paints = (t: Token): boolean =>
+    t.kind === 'text' && (t.resolvedRun.underline !== 'none' || t.resolvedRun.strike);
+  while (et > st) {
+    const t = entries[et - 1]!.token;
+    if (!(t === null || (t.isSpace && !paints(t) && !(keepTrailingTabs && isTab(t))))) break;
+    et--;
+  }
+  return [st, et];
+}
+
 // Rebuild one Line from the chosen break range [start, breakIdx): trim
 // edge spaces/sentinels, fold the hyphen glyph when the break sits on a
 // hyphenation penalty, and aggregate the line metrics.
@@ -8169,36 +8247,7 @@ function lineFromRange(
   // (Word's way, see below) rather than by a default size.
   emptyByBreak = false,
 ): Line | null {
-  let st = start;
-  let et = breakIdx;
-  // Skip leading nulls, and leading spaces on a CONTINUATION line — where they
-  // are the break's own whitespace. On the first line they are the author's:
-  // 45540_classic_Header.xlsx indents a footnote's continuation by writing four
-  // spaces into the cell (`<t xml:space="preserve">    in September…`), and
-  // dropping them put the text flush against the column edge.
-  while (
-    st < et &&
-    (entries[st]!.token === null || (!isFirst && entries[st]!.token?.isSpace === true))
-  ) {
-    st++;
-  }
-  // Trim trailing nulls / spaces — except a space that paints. Whitespace is
-  // dropped at a line end because it is invisible, and an underlined or struck
-  // space is not: Excel and LibreOffice both rule right across the run of them
-  // that a header pads its region with (tdf171828.xlsx underlines its title and
-  // the 130 spaces after it, which is where the rule across the page comes from).
-  const paints = (t: Token | null | undefined): boolean =>
-    t !== null &&
-    t !== undefined &&
-    t.kind === 'text' &&
-    (t.resolvedRun.underline !== 'none' || t.resolvedRun.strike);
-  while (
-    et > st &&
-    (entries[et - 1]!.token === null ||
-      (entries[et - 1]!.token?.isSpace === true && !paints(entries[et - 1]!.token)))
-  ) {
-    et--;
-  }
+  const [st, et] = lineSpan(entries, start, breakIdx, isFirst);
   // An empty range is a line with nothing on it. In the MIDDLE of a paragraph
   // it is the blank line two `<w:br/>` in a row ask for, and dropping it ran
   // the paragraphs of 60329.docx's table cells together. At the end it is what
@@ -8323,40 +8372,109 @@ function lineFromRange(
   };
 }
 
-// The paragraph's LEADING tabs, each carrying the width that takes it to its
-// stop on the first line. Only the leading run: every other tab's stop depends
-// on where its line starts, which is what the breaker is deciding. A list
-// marker belongs to that run — it opens the first line wherever the breaker
-// puts the rest — and so does the tab it ends in, and so does any tab with no
-// space before it in the paragraph: what stands before it is on the first
-// line too. A number typed before a tab is the commonest of those: in
-// bug65649.docx "3.2.", a tab and a justified clause, whose first line the
-// breaker filled as if the tab took no room, and ran it 16pt into the margin.
-function withLeadingTabWidths(
-  tokens: ReadonlyArray<Token>,
+/**
+ * The width the breaker sees for a line that holds tabs ({@link LineMeasure}):
+ * each tab as wide as {@link tabAdvance} makes it from where that line puts it
+ * — the width {@link resolveTabs} gives it once the line is chosen, known while
+ * the line is still being built. Settled only afterwards, a tab was nothing to
+ * the breaker unless it opened the paragraph, and a line whose tabs carried it
+ * far ran out of its column: tdf129659.docx's second endnote — a reference
+ * mark, two tabs, a Hebrew label, a tab and a Latin address — was broken as
+ * 350pt of text, and drawn 420pt wide in a 415pt column. Word for Mac, given
+ * "aa", a tab and nine words that fit the line only if the tab is nothing,
+ * sends the ninth word down.
+ *
+ * A left stop the line cannot reach leaves no room on it for the tab after
+ * anything else: Word moves such a tab to the next line. One of the
+ * paragraph's own stops past its right indent lets the line run on to the
+ * margin.
+ *
+ * @param entries  The paragraph's item stream.
+ * @param resolved The paragraph's resolved properties: the stops and indents.
+ * @param widths   The lines' widths, the last one for every line after.
+ * @returns The measure, or undefined when the paragraph has no tabs.
+ */
+function tabbedLineWidth(
+  entries: ReadonlyArray<StreamEntry>,
   resolved: ResolvedParagraphProperties,
-  firstLineWidth: number,
-): ReadonlyArray<Token> {
-  const isTab = (t: Token): boolean => t.kind === 'text' && t.tab === true;
-  let end = 0;
-  while (end < tokens.length) {
-    const t = tokens[end]!;
-    const leads =
-      isTab(t) ||
-      (t.kind === 'text' &&
-        (t.listMarker === true || (!t.isSpace && !t.pageBreak && !t.columnBreak)));
-    if (!leads) break;
-    end++;
+  widths: ReadonlyArray<number>,
+): LineMeasure | undefined {
+  // The items' widths summed as the breakers sum them (a tab's box is 0), and
+  // where the tabs are.
+  const before = [0];
+  const tabs: Array<number> = [];
+  for (const [i, { item, token }] of entries.entries()) {
+    before.push(before[i]! + (item.type === 'penalty' ? 0 : item.width));
+    if (token?.kind === 'text' && token.tab === true) tabs.push(i);
   }
-  if (!tokens.slice(0, end).some(isTab)) return tokens;
-  const probe = tokens.map((t) => ({ ...t }));
-  resolveTabs(probe, resolved, true, firstLineWidth);
-  const out = tokens.slice();
-  for (let i = 0; i < end; i++) {
-    const tok = out[i]!;
-    if (isTab(tok)) out[i] = { ...tok, widthPt: probe[i]!.widthPt };
+  if (tabs.length === 0) return undefined;
+  // Before each entry, the last one that inks the line — not a space, a tab
+  // or a break — for where the text after a tab ends: the spaces it ends in
+  // hang past a right or centre stop (see `resolveTabs`).
+  const lastInk = [-1];
+  for (const [i, { token }] of entries.entries()) {
+    lastInk.push(token !== null && !token.isSpace ? i : lastInk[i]!);
   }
-  return out;
+  // For each tab, where the first `.` after it stands, if one does before the
+  // next tab.
+  const dots: Array<{ at: number; offsetPt: number } | undefined> = [];
+  for (const [k, t] of tabs.entries()) {
+    let dot: { at: number; offsetPt: number } | undefined;
+    for (let e = t + 1; e < (tabs[k + 1] ?? entries.length) && dot === undefined; e++) {
+      const tok = entries[e]!.token;
+      const at = tok?.kind === 'text' ? tok.text.indexOf('.') : -1;
+      if (tok?.kind === 'text' && at >= 0) {
+        dot = {
+          at: e,
+          offsetPt: tok.font.measure.textWidthPt(tok.text.slice(0, at), tok.fontSizePt),
+        };
+      }
+    }
+    dots.push(dot);
+  }
+  return (start, breakAt, line) => {
+    const isFirst = line === 0;
+    const [st, et] = lineSpan(entries, start, breakAt, isFirst, true);
+    let k = 0;
+    for (let hi = tabs.length; k < hi; ) {
+      const mid = (k + hi) >> 1;
+      if (tabs[mid]! < st) k = mid + 1;
+      else hi = mid;
+    }
+    if (k === tabs.length || tabs[k]! >= et) return undefined;
+    const width = widths[Math.min(line, widths.length - 1)]!;
+    const x0 = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0);
+    let advanced = 0;
+    let runsTo = x0 + width;
+    for (; k < tabs.length && tabs[k]! < et; k++) {
+      const t = tabs[k]!;
+      const next = k + 1 < tabs.length && tabs[k + 1]! < et ? tabs[k + 1]! : et;
+      const x = x0 + before[t]! - before[st]! + advanced;
+      const dot = dots[k];
+      const inkEnd = lastInk[next]!;
+      const tab = tabAdvance(
+        resolved,
+        isFirst,
+        width,
+        x,
+        inkEnd > t ? before[inkEnd + 1]! - before[t + 1]! : 0,
+        dot !== undefined && dot.at < next
+          ? before[dot.at]! - before[t + 1]! + dot.offsetPt
+          : undefined,
+      );
+      const tabTok = entries[t]!.token;
+      const marker = tabTok?.kind === 'text' && tabTok.listMarker === true;
+      if (!tab.reaches && x > x0 + 0.01 && !marker) return Infinity;
+      advanced += tab.widthPt;
+      runsTo = Math.max(runsTo, tab.runsToPt);
+    }
+    const item = entries[breakAt]!.item;
+    // Room a tab past the indent opened up to the margin is room the line has:
+    // it is measured that much shorter against its width.
+    const natural =
+      before[et]! - before[st]! + advanced + (item.type === 'penalty' ? item.width : 0);
+    return natural - (runsTo - (x0 + width));
+  };
 }
 
 function wrap(
@@ -8382,18 +8500,6 @@ function wrap(
   if (tokens.length === 0) return [];
 
   const widths = lineWidths ?? [firstLineWidth, otherWidth];
-  // A tab is measured against its stop only AFTER the line is known, so the
-  // breaker sees it as zero-width glue. For a tab that OPENS the paragraph —
-  // Word's own way of indenting a first line — that is half an inch the first
-  // line does not know it has spent, and FDO76248.docx runs its Malthus
-  // paragraph a tab-stop past the right margin. Those tabs get their width up
-  // front; `resolveTabs` still settles every tab per line afterwards. So does
-  // the tab after a list marker: seen as nothing, it left the first line of
-  // every item some 30pt it did not have: justified bulleted items ran up to
-  // 21pt into the right margin where LibreOffice keeps them in, and the
-  // marker's own width decided the breaks — a dash 2.5pt wider than a dot
-  // moved a word down a line.
-  const measured = withLeadingTabWidths(tokens, resolved, widths[0] ?? firstLineWidth);
   // The WIDEST line the paragraph will be broken to: a word that fits one of
   // them can be placed, and only a word too wide for all of them has to break
   // inside itself.
@@ -8401,13 +8507,22 @@ function wrap(
   const widest = Math.max(0, ...widths);
   const narrowest = Math.min(widest, ...widths.filter((w) => w > 0));
   const entries = paragraphItemStream(
-    measured,
+    tokens,
     hyphenator,
     { widest, narrowest },
     justified,
     breaking,
   );
   const items = entries.map((e) => e.item);
+  // A tab's width depends on where its line starts, which is what the breaker
+  // is deciding, so the breaker asks for it line by line. A tab that OPENS the
+  // paragraph — Word's own way of indenting a first line — is half an inch the
+  // first line has to know it has spent: FDO76248.docx runs its Malthus
+  // paragraph a tab-stop past the right margin if it does not. So is the tab
+  // after a list marker: seen as nothing, it left the first line of every
+  // item some 30pt it did not have, and justified bulleted items ran up to
+  // 21pt into the right margin where LibreOffice keeps them in.
+  const measure = tabbedLineWidth(entries, resolved, widths);
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
   // like Word/LibreOffice); the default 'ream' keeps Knuth-Plass total-fit —
   // where total-fit can rate the paragraph at all.
@@ -8431,7 +8546,7 @@ function wrap(
   // measure. So an unrated answer is not used: such a paragraph breaks
   // first-fit, as PowerPoint and Word set it and the 'word' profile already
   // does. A paragraph total-fit can rate keeps every break it had.
-  const total = profile === 'ream' ? breakLines(items, widths) : undefined;
+  const total = profile === 'ream' ? breakLines(items, widths, measure) : undefined;
   // PT-1753 — Word 2013 and later fill a justified line with one more word
   // when squeezing its spaces makes it fit (see WORD_SPACE_SHRINK). Breaking
   // at the natural width, F17-justified-text.docx set each of its sixteen
@@ -8440,7 +8555,7 @@ function wrap(
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(items, widths, { shrink: squeezed });
+      : greedyBreakLines(items, widths, { shrink: squeezed, ...(measure ? { measure } : {}) });
 
   const buildLines = (at: ReadonlyArray<number>): Array<Line> => {
     const out: Array<Line> = [];
@@ -8512,7 +8627,7 @@ function wrap(
   // them — are not lines the breaker chose, and do not count.
   const chosen = (ls: ReadonlyArray<Line>): number => ls.filter((l) => l.tokens.length > 0).length;
   if (profile === 'ream' && chosen(lines) === 1 && spill(lines) > 0.01) {
-    const greedy = buildLines(greedyBreakLines(items, widths));
+    const greedy = buildLines(greedyBreakLines(items, widths, measure ? { measure } : {}));
     if (chosen(greedy) > 1 && spill(greedy) < spill(lines) - 0.01) lines = greedy;
   }
 
