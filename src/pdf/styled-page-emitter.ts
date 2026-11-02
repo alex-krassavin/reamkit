@@ -1678,6 +1678,13 @@ function emitPageContent(
         t.kind === 'text' &&
         (t.tab === true || t.listMarkerSpace === true || t.gap === true || t.fill !== undefined),
     );
+    // A token with nothing to show (a tab with no leader, the space after a
+    // marker) in a face nothing on the page draws from: such a face is not
+    // embedded (see embedFontResources), so the token names no font. Set with
+    // `Tf` for its empty show, it named one the page does not have —
+    // tdf129659.docx's tabs sit in runs whose Hebrew the cs slot's face draws,
+    // and their own face draws nothing at all.
+    const showsNothing = (tok: TextToken): boolean => tok.text === '' && tok.font.gids.size === 0;
 
     // Encode a token's text, reversing code points for RTL (odd-level) runs
     // so glyphs lay out right-to-left as our cursor advances left-to-right.
@@ -1968,9 +1975,10 @@ function emitPageContent(
       const at = actualText(line.tokens);
       line.tokens.forEach((tok, i) => {
         if (tok.kind !== 'text') return;
-        switchFontIfNeeded(tok);
+        const shows = !showsNothing(tok);
+        if (shows) switchFontIfNeeded(tok);
         if (at.open[i]) out.push(at.open[i] ?? '');
-        out.push(showTextOf(tok, tok.text));
+        if (shows) out.push(showTextOf(tok, tok.text));
         if (at.close[i]) out.push('EMC');
       });
     } else if (
@@ -2006,16 +2014,19 @@ function emitPageContent(
           out.push('BT');
           inBT = true;
         }
-        switchFontIfNeeded(tok);
-        // The `c` term leans the glyphs off the baseline: a fifth of the
-        // height per unit of it, which is the slant a text italic carries.
-        const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
-        out.push(
-          `1 0 ${formatNumber(slant)} 1 ` +
-            `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,
-        );
+        const shows = !showsNothing(tok);
+        if (shows) {
+          switchFontIfNeeded(tok);
+          // The `c` term leans the glyphs off the baseline: a fifth of the
+          // height per unit of it, which is the slant a text italic carries.
+          const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+          out.push(
+            `1 0 ${formatNumber(slant)} 1 ` +
+              `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,
+          );
+        }
         if (at.open[oi]) out.push(at.open[oi] ?? '');
-        out.push(showToken(tok));
+        if (shows) out.push(showToken(tok));
         if (at.close[oi]) out.push('EMC');
         const tokenX0 = x;
         x += tok.widthPt;

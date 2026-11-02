@@ -7445,20 +7445,28 @@ function tokenizePlansBidi(
     // Iterate code points, grouping by (isSpace, level, face) — a character the
     // run's own face cannot draw is drawn by another one, and a token carries
     // exactly one font.
+    //
+    // A tab is a token of its own, as {@link tokenizeText} makes it on the LTR
+    // path: it advances to a stop, and draws nothing.
+    // Grouped with the spaces around it, it reached the page as a character,
+    // and no face has a glyph for one: FDO74106.docx numbers its list with
+    // Hebrew letters, which sends the paragraph down this path, and every
+    // marker printed a box where its tab was, with the text against it.
     const chars = [...plan.run.text];
     let bufStart = 0;
     let curSpace = false;
     let curLevel = -1;
     let curFace: RunFace = { font: plan.font };
-    const flush = (endExclusive: number) => {
+    const flush = (endExclusive: number, tab = false) => {
       if (endExclusive <= bufStart) return;
-      const raw = chars.slice(bufStart, endExclusive).join('');
+      const raw = tab ? '' : chars.slice(bufStart, endExclusive).join('');
       const text = plan.run.listMarker === true ? markerText(raw, curFace.font.parsed) : raw;
       tokens.push({
         kind: 'text',
         text,
         isSpace: curSpace,
         ...charColoursOf(plan.charColorsHex, plan.resolvedRun.colorHex, bufStart, endExclusive),
+        ...(tab ? { tab: true as const } : {}),
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
         ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
@@ -7476,19 +7484,27 @@ function tokenizePlansBidi(
     };
     for (let c = 0; c < chars.length; c++) {
       const ch = chars[c]!;
+      const tab = ch === '\t';
       const isSpace = /\s/.test(ch);
       const level = realLevels[realIdx] ?? 0;
-      const face = faceOf(plan, ch.codePointAt(0)!);
-      if (c === 0) {
+      // A tab has no character to draw: it takes the run's own face, the one
+      // {@link splitByFace} gives the LTR path's empty tab text (and a leader
+      // is filled in it).
+      const face = faceOf(plan, tab ? 0 : ch.codePointAt(0)!);
+      if (c === bufStart) {
         curSpace = isSpace;
         curLevel = level;
         curFace = face;
-      } else if (isSpace !== curSpace || level !== curLevel || face.font !== curFace.font) {
+      } else if (tab || isSpace !== curSpace || level !== curLevel || face.font !== curFace.font) {
         flush(c);
         bufStart = c;
         curSpace = isSpace;
         curLevel = level;
         curFace = face;
+      }
+      if (tab) {
+        flush(c + 1, true);
+        bufStart = c + 1;
       }
       realIdx++;
     }
