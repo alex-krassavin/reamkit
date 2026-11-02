@@ -4652,8 +4652,7 @@ function emitShapeText(
     // cell all apply and a text box did not: the bullets of a slide stood in
     // the margin and their text began wherever the dot ended
     // (ArtisticEffectSample's list hangs its text 40pt in).
-    const indentLeft =
-      line.resolved.indentLeft + (line.firstLine ? line.resolved.indentFirstLine : 0);
+    const indentLeft = lineLeftPt(line.resolved, line.firstLine);
     const origin = spinAboutCentre(
       x + sh.insetLeftPt + indentLeft + lineOffset,
       textY + lineBaselineOffset(line, line.resolved),
@@ -5317,8 +5316,7 @@ function drawBlocksSequentially(
     for (const line of block.lines) {
       const h = computeLineHeight(line, block.resolved);
       cursorY -= h;
-      const indentLeft =
-        block.resolved.indentLeft + (line.firstLine ? block.resolved.indentFirstLine : 0);
+      const indentLeft = lineLeftPt(block.resolved, line.firstLine);
       const offset = alignmentOffset(
         block.resolved.alignment,
         line.contentWidthPt,
@@ -7547,6 +7545,36 @@ function paragraphMaxWidth(
   return Math.max(1, contentWidth - indentLeft - indentRight - firstLineExtra);
 }
 
+/**
+ * The indent a paragraph's lines START from, and the one they end at.
+ *
+ * §17.3.1.12 — a `w:bidi` paragraph's lines start on the right. By the time
+ * its lines are laid out, {@link layoutParagraph} has turned its indents into
+ * sides of the page, so the start is `indentRight` there. Tab stops count
+ * from the start, and so do the first-line and hanging indents. Word for Mac
+ * wraps its RTL lines only that way (probes in `.git/wip-bidi-indent/`):
+ * with an end indent of 100pt and a stop at 200pt, the fourth word after
+ * the tab goes down, which a tab measured from the left would have kept.
+ */
+function lineIndents(p: ResolvedParagraphProperties): { startPt: number; endPt: number } {
+  return p.bidi === true
+    ? { startPt: p.indentRight, endPt: p.indentLeft }
+    : { startPt: p.indentLeft, endPt: p.indentRight };
+}
+
+/**
+ * Where a laid-out line's box begins, from the left of its column: the left
+ * indent, plus the first-line (or hanging) indent on the paragraph's first
+ * line when that line starts on the left. A `w:bidi` line starts on the
+ * right, so its first-line indent comes off that end
+ * ({@link lineIndents}), and its box still begins at the left indent.
+ * tdf129659.docx hangs its endnotes 17pt, and the note marks stood 17pt in
+ * from the right margin, where Word and LibreOffice set them at the margin.
+ */
+function lineLeftPt(p: ResolvedParagraphProperties, firstLine: boolean): number {
+  return p.indentLeft + (firstLine && p.bidi !== true ? p.indentFirstLine : 0);
+}
+
 // UAX #14 class BA — the hyphens a line may break just after. The soft hyphen
 // (U+00AD) is not here: it is the hyphenator's own, and shows only when used.
 // The non-breaking one (U+2011) is not either.
@@ -7972,7 +8000,7 @@ function resolveTabs(
   isFirst: boolean,
   availableWidthPt: number,
 ): void {
-  let x = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0);
+  let x = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (!tok) continue;
@@ -8019,7 +8047,8 @@ function resolveTabs(
  * @param resolved         The paragraph's resolved properties: the stops, indents and grid.
  * @param isFirst          Whether this is the paragraph's first line.
  * @param availableWidthPt The line's width.
- * @param x                Where the tab stands, from the text margin.
+ * @param x                Where the tab stands, from the margin its line starts at
+ *                         ({@link lineIndents}: the right one in a `w:bidi` paragraph).
  * @param ink              How wide the text after it is, up to the next tab or
  *                         the line's end, to the end of its ink: the spaces it
  *                         ends in hang past the stop.
@@ -8027,7 +8056,7 @@ function resolveTabs(
  * @returns The tab's width; the stop it reaches for, when it is one of the
  *          paragraph's own; whether the line reaches it at all — a left stop
  *          past the end of the column is one it never does; and how far, from
- *          the text margin, the line may run once the tab is on it.
+ *          that same margin, the line may run once the tab is on it.
  */
 function tabAdvance(
   resolved: ResolvedParagraphProperties,
@@ -8045,10 +8074,9 @@ function tabAdvance(
   // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
   // and sending the tab to the default half-inch grid instead put every
   // caption 18pt past where Word and LibreOffice place it.
+  const { startPt, endPt } = lineIndents(resolved);
   const hangingStop =
-    isFirst && resolved.indentFirstLine < 0 && resolved.indentLeft > x + 0.01
-      ? resolved.indentLeft
-      : undefined;
+    isFirst && resolved.indentFirstLine < 0 && startPt > x + 0.01 ? startPt : undefined;
   const explicitAt = stop ? stopAt(stop) : undefined;
   // §17.15.1.25 — past every stop of its own, a tab falls to the document's
   // automatic grid, counted from the text margin, not the indent. Word lays
@@ -8063,10 +8091,10 @@ function tabAdvance(
       ? explicitAt
       : (hangingStop ?? gridAt);
   const alignment = stop?.alignment ?? 'left';
-  const lineEnd = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
-  // Where the column ends: a right indent keeps the line short of it, and a
+  const lineEnd = startPt + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
+  // Where the column ends: the end indent keeps the line short of it, and a
   // stop of the paragraph's own may still be set beyond the indent.
-  const columnEnd = lineEnd + Math.max(0, resolved.indentRight);
+  const columnEnd = lineEnd + Math.max(0, endPt);
   const own = stop !== undefined && position === explicitAt;
   // Where a stop lies past the end of the line, as Word for Mac sets it. One
   // of the paragraph's own that still lies within the column is a position
@@ -8443,7 +8471,7 @@ function tabbedLineWidth(
     }
     if (k === tabs.length || tabs[k]! >= et) return undefined;
     const width = widths[Math.min(line, widths.length - 1)]!;
-    const x0 = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0);
+    const x0 = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
     let advanced = 0;
     let runsTo = x0 + width;
     for (; k < tabs.length && tabs[k]! < et; k++) {
@@ -11895,8 +11923,7 @@ function paginateSections(
           }
           asm.cursorY -= h;
         }
-        const indentLeft =
-          pb.resolved.indentLeft + (line.firstLine ? pb.resolved.indentFirstLine : 0);
+        const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
         const offset = alignmentOffset(
           pb.resolved.alignment,
           line.contentWidthPt,
@@ -12839,8 +12866,7 @@ function emitRowChunk(
       // has always added it; this one did not, so §18.8.1's `indent` reached the
       // model and stopped there — 45544.xlsx indents five rows under "Not
       // Seeking Employment" and we drew them flush with it.
-      const indentLeft =
-        line.resolved.indentLeft + (line.firstLine ? line.resolved.indentFirstLine : 0);
+      const indentLeft = lineLeftPt(line.resolved, line.firstLine);
       out.push({
         type: 'line',
         line,
