@@ -8,10 +8,16 @@ import type { BorderStyle } from '@/core/document-model';
 import type { Line } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
-import { GLUE_SHRINK_RATIO } from '@/layout/styled-layout';
 
 /** The slant of a faked italic — tan(12°), the angle a text italic leans at. */
 export const FAUX_ITALIC_SHEAR = 0.2126;
+
+/**
+ * How far a space may be squeezed below its natural width — the shrink the
+ * line breaker offers when it weighs a line, and therefore the shrink the
+ * emitter owes it back when it draws one.
+ */
+export const GLUE_SHRINK_RATIO = 0.3;
 
 /**
  * §18.18.3 — the dash pattern of a rule that is not solid, in points: dashes

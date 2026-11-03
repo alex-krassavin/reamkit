@@ -105,6 +105,7 @@ import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import { pageItemBounds } from '@/layout/page-doc';
+import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
@@ -589,12 +590,6 @@ const COLUMN_SEPARATOR_PT = 0.5;
 export const A4_WIDTH = 595;
 /** A4 page height in points (the page-geometry fallback). */
 export const A4_HEIGHT = 842;
-/**
- * How far a space may be squeezed below its natural width — the shrink the
- * line breaker offers when it weighs a line, and therefore the shrink the
- * emitter owes it back when it draws one.
- */
-export const GLUE_SHRINK_RATIO = 0.3;
 const TWIP_TO_PT = 1 / 20;
 
 /** §17.6.11 — Word's own distance of a header or footer from its page edge: half an inch. */
@@ -4533,7 +4528,7 @@ function emitShapeText(
           : sh.insetLeftPt;
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
-      const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, innerHeight);
+      const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerHeight);
       // The baseline sits `descent` in from the line's far edge, which a
       // quarter turn puts across the box rather than down it.
       const off = lineBaselineOffset(line, line.resolved);
@@ -4583,7 +4578,7 @@ function emitShapeText(
   sh.textLines.forEach((line, i) => {
     const lineTop = textY;
     textY -= computeLineHeight(line, line.resolved);
-    const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, innerWidth);
+    const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
     if (line.firstLine || paragraphTop === undefined) paragraphTop = lineTop;
     // §17.3.1.31 — the band behind the paragraph, as the page draws it, from
     // its first line's top to its last line's foot between its indents. A text
@@ -4753,7 +4748,7 @@ function emitWarpedText(
     sink.push({
       type: 'line',
       line,
-      originX: pt(boxX + alignmentOffset(line.resolved.alignment, line.contentWidthPt, srcWidth)),
+      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, srcWidth)),
       baselineY: pt(baselines[i]! + shift),
       warp: {
         preset: warp.preset,
@@ -5318,7 +5313,7 @@ function drawBlocksSequentially(
       cursorY -= h;
       const indentLeft = lineLeftPt(block.resolved, line.firstLine);
       const offset = alignmentOffset(
-        block.resolved.alignment,
+        lineAlignment(line),
         line.contentWidthPt,
         line.availableWidthPt,
       );
@@ -8826,6 +8821,27 @@ function alignmentOffset(
 }
 
 /**
+ * §17.3.1.13 — the alignment a line is SET by. A justified line its spaces do
+ * not stretch (its paragraph's last, one that ends at a soft break under
+ * `w:doNotExpandShiftReturn`, one with no space in it) stays where its
+ * paragraph's lines start, and a `w:bidi` paragraph's start on the right.
+ * Placed by `both` itself, every such line was set from the left of its box:
+ * tdf129659.docx ended a Hebrew paragraph a third of the way across the page,
+ * and tdf87533_bidi.docx drew a one-line list item from the left margin with
+ * its bullet mid-page. Word sets both flush right (probes in
+ * `.git/wip-bidi-justify/`).
+ *
+ * @param line The laid-out line.
+ * @returns `right` for such a line in a right-to-left paragraph, else its
+ *   paragraph's own alignment.
+ */
+function lineAlignment(line: Line): ResolvedParagraphProperties['alignment'] {
+  const { alignment, bidi } = line.resolved;
+  if (bidi !== true || (alignment !== 'both' && alignment !== 'distribute')) return alignment;
+  return computeJustifyExtra(line) === 0 ? 'right' : alignment;
+}
+
+/**
  * How far a line's INK reaches either side of its baseline — the union of its
  * glyphs' own bounding boxes, not the line box its font metrics describe. Only
  * WordArt needs this: it stretches the marks it draws onto its shape, and the
@@ -11925,7 +11941,7 @@ function paginateSections(
         }
         const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
         const offset = alignmentOffset(
-          pb.resolved.alignment,
+          lineAlignment(line),
           line.contentWidthPt,
           line.availableWidthPt,
         );
@@ -12807,7 +12823,7 @@ function emitRowChunk(
       for (const line of cell.lines) {
         const lineId = lineStructIds?.get(line) ?? structId;
         const h = computeLineHeight(line, line.resolved);
-        const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, along);
+        const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, along);
         const off = lineBaselineOffset(line, line.resolved);
         const baselineAcross = up ? across + h - off : across + off;
         out.push({
@@ -12858,7 +12874,7 @@ function emitRowChunk(
       // its alignment says all the same — centred over the box, or ending at
       // its right — for the box to cut it on the side Excel cuts it.
       const offset = (cell.clipped === true ? overrunOffset : alignmentOffset)(
-        line.resolved.alignment,
+        lineAlignment(line),
         line.contentWidthPt,
         cell.widthPt - cell.padLeftPt - cell.padRightPt,
       );

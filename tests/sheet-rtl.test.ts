@@ -27,17 +27,18 @@ const FONTS = {
 };
 
 // cellXfs: 0 General, 1 left, 2 right, 3 a red left rule and a blue right
-// one, 4 a yellow fill.
+// one, 4 a yellow fill, 5 justified and wrapped.
 const STYLES = `
   <fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts>
   <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills>
   <borders count="2"><border/><border><left style="thick"><color rgb="FFFF0000"/></left><right style="thick"><color rgb="FF0000FF"/></right></border></borders>
-  <cellXfs count="5">
+  <cellXfs count="6">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment horizontal="left"/></xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment horizontal="right"/></xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"/>
     <xf numFmtId="0" fontId="0" fillId="2" borderId="0" applyFill="1"/>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment horizontal="justify" wrapText="1"/></xf>
   </cellXfs>`;
 
 interface PlacedText {
@@ -154,6 +155,34 @@ describe('a sheet that reads from the right (§18.3.1.87)', () => {
       const number = at(items, '1234');
       expect(number.x + number.width).toBeCloseTo(rightEdge, 0);
     }
+  });
+
+  it('ends the short last line of a justified Hebrew cell at its right, as Excel does', () => {
+    // Excel's PDF of a probe (2026-11-03): fourteen Hebrew words in a
+    // justified cell stretch two full lines, and the two words left over end
+    // where a right-aligned cell's do. Latin text keeps them at the left.
+    const words = (last: string): string => `${'אבגדה '.repeat(13)}${last}`;
+    const items = placed(
+      buildXlsx({
+        sheets: [
+          {
+            name: 'J',
+            rows: [
+              [{ value: words('שלום'), styleIndex: 5 }],
+              [{ value: words('עולם'), styleIndex: 2 }],
+              [{ value: `${'abcde '.repeat(13)}end`, styleIndex: 5 }],
+            ],
+            columns: [{ min: 1, max: 1, widthChars: 30 }],
+          },
+        ],
+        stylesXml: STYLES,
+      }),
+    );
+    const justified = at(items, 'שלום');
+    const right = at(items, 'עולם');
+    expect(justified.width).toBeLessThan(right.x + right.width - at(items, 'abcde').x - 50);
+    expect(justified.x + justified.width).toBeCloseTo(right.x + right.width, 1);
+    expect(at(items, 'end').x).toBeCloseTo(at(items, 'abcde').x, 1);
   });
 
   it('runs right-aligned text over the empty cells on its left, its paint staying home', () => {
