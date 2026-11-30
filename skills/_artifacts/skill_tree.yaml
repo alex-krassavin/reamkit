@@ -48,22 +48,24 @@ skills:
         description: "Use when a reamkit (Ream) PDF or SVG conversion has to run without
           network access (offline, air-gapped, a serverless function without
           egress, a strict Content-Security-Policy), must use the organisation's
-          own typefaces, or comes out with empty boxes, the wrong typeface or a
-          font loss in its report. Not needed for HTML, Markdown, DOCX or XLSX
-          output, which use no fonts.\n",
+          own typefaces or the fonts installed on the user's machine, or comes
+          out with empty boxes, the wrong typeface or a font loss in its report.
+          Not needed for HTML, Markdown, DOCX or XLSX output, which use no
+          fonts.\n",
         sources:
           [
             src/core/converter/ream.ts,
             src/core/converter/facade.ts,
             src/core/fonts/provider.ts,
+            src/core/fonts/chain-faces.ts,
             src/core/fonts/remote-fonts.ts,
             src/layout/undrawn.ts
           ],
         requires: [],
         purpose: "Decide where the font bytes for Ream's PDF and SVG layout come from:
-          the automatic CDN substitutes, a self-hosted mirror of them, or the
-          caller's own files, and diagnose missing glyphs and failed downloads
-          from the loss report.\n"
+          the automatic CDN substitutes, a self-hosted mirror of them, the
+          caller's own files, or the fonts installed on the user's machine, and
+          diagnose missing glyphs and failed downloads from the loss report.\n"
       },
     {
         name: documents-to-markdown,

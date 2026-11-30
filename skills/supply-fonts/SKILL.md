@@ -3,14 +3,16 @@ name: supply-fonts
 description: >
   Use when a reamkit (Ream) PDF or SVG conversion has to run without network
   access (offline, air-gapped, a serverless function without egress, a strict
-  Content-Security-Policy), must use the organisation's own typefaces, or comes
-  out with empty boxes, the wrong typeface or a font loss in its report. Not
-  needed for HTML, Markdown, DOCX or XLSX output, which use no fonts.
+  Content-Security-Policy), must use the organisation's own typefaces or the
+  fonts installed on the user's machine, or comes out with empty boxes, the
+  wrong typeface or a font loss in its report. Not needed for HTML, Markdown,
+  DOCX or XLSX output, which use no fonts.
 metadata:
   purpose: >
     Decide where the font bytes for Ream's PDF and SVG layout come from: the
-    automatic CDN substitutes, a self-hosted mirror of them, or the caller's own
-    files, and diagnose missing glyphs and failed downloads from the loss report.
+    automatic CDN substitutes, a self-hosted mirror of them, the caller's own
+    files, or the fonts installed on the user's machine, and diagnose missing
+    glyphs and failed downloads from the loss report.
   type: core
   library: reamkit
   library_version: '1.36.1'
@@ -18,6 +20,7 @@ sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts
   - src/core/fonts/provider.ts
+  - src/core/fonts/chain-faces.ts
   - src/core/fonts/remote-fonts.ts
   - src/layout/undrawn.ts
 ---
@@ -55,6 +58,7 @@ is not cached, so the next conversion tries again.
 | Network allowed, no typeface requirement                    | Nothing: the default above                          |
 | No network (or a CSP), but the automatic choice is wanted   | `fontFetch` serving a mirror of the CDN files       |
 | All text must use your typeface                             | `fonts: { regular, bold, italic, boldItalic }`      |
+| A Chromium page; use the family where the user has it installed | `fontProviders: [localFontProvider(), remoteFontProvider()]` |
 | A browser page with `connect-src` restrictions             | Allow `https://cdn.jsdelivr.net`, or `fontFetch` to your own origin |
 
 ## Core patterns
@@ -130,6 +134,32 @@ falls back to the nearest face given. `fontBytes: regularTtf` is shorthand for
 `fonts: { regular: regularTtf }`. Pass TrueType bytes (`.ttf`); WOFF and WOFF2
 containers are not unpacked.
 
+### Use the fonts installed on the user's machine
+
+In Chromium (Local Font Access), a provider chain draws each family the
+document names in the installed face of that name, and the rest in the
+automatic substitutes:
+
+```ts
+import { Ream, localFontProvider, remoteFontProvider } from 'reamkit';
+
+const { bytes: pdf, losses } = await Ream.parse(bytes).convertWithReport('pdf', {
+  fontProviders: [localFontProvider(), remoteFontProvider()],
+});
+```
+
+The chain is asked for the document's default faces, then once per family the
+document names (and does not embed), then for the face of each writing system
+its text holds; the first provider that answers a request wins it. Chromium asks
+the user for permission to read local fonts; until it is granted, and where the
+API is missing (Safari, Firefox, Node), every local request falls through to the
+next provider, as does a family that is not installed. A face whose OS/2
+`fsType` forbids embedding is never used.
+`remoteFontProvider({ fetch })` takes the same function as `fontFetch`. Each
+face below your own records a `substituted` `fonts.substitution` loss naming
+the family, the face and the provider:
+`Calibri rendered with Calibri (provider: local)`.
+
 ### Find out what went wrong from the report
 
 ```ts
@@ -144,18 +174,20 @@ const fontLosses = losses.filter(
 - `substituted` on `font`: a script face or a companion face could not be
   downloaded; that text falls to another face, or to boxes.
 - `substituted` on `fonts.substitution`: a `fontProviders` chain answered with a
-  remote or local face instead of yours.
+  remote or local face instead of yours, once for the default faces and once
+  per family (`Times New Roman rendered with tinos (provider: remote)`).
 
 ## Common mistakes
 
 ### HIGH: Passing `fonts` for a document in a script those fonts lack
 
-`fonts`, `fontBytes` and `fontProviders` each replace the whole automatic
-selection, the per-script Noto faces included. A Japanese, Arabic or Hindi
-paragraph rendered with a Latin-only `fonts` set comes out as boxes, reported
-as a `dropped` `text` loss. Pass fonts that cover the document's scripts, or use
-`fontFetch` to keep the automatic per-script faces offline. Source:
-`resolveFonts` in `src/core/converter/ream.ts`, `src/layout/undrawn.ts`.
+`fonts` and `fontBytes` replace the whole automatic selection, the per-script
+Noto faces included, and so does a `fontProviders` chain that starts with
+`callerFontProvider`. A Japanese, Arabic or Hindi paragraph rendered with a
+Latin-only `fonts` set comes out as boxes, reported as a `dropped` `text` loss.
+Pass fonts that cover the document's scripts, or use `fontFetch` to keep the
+automatic per-script faces offline. Source: `resolveFonts` in
+`src/core/converter/ream.ts`, `src/layout/undrawn.ts`.
 
 ### HIGH: Deploying the default path where egress is blocked
 
@@ -165,13 +197,28 @@ network error is its `cause`). It works on a developer machine and fails in
 production. Choose `fonts` or `fontFetch` before deploying. Source:
 `fetchTtf` in `src/core/fonts/remote-fonts.ts`.
 
-### MEDIUM: Expecting `fontProviders` to pick a face per family
+### MEDIUM: Putting `callerFontProvider` before other providers
 
-`fontProviders` (`callerFontProvider`, `remoteFontProvider`, …) is asked once for
-the regular, bold, italic and bold-italic faces of the whole document; the first
-provider that answers wins and the per-family and per-script selection is
-skipped. Prefer `fonts` or `fontFetch`, which say what they do. Source:
-`resolveFontsViaChain` in `src/core/converter/facade.ts`.
+`fontProviders` is asked per family the document names and per writing system,
+and the first provider that answers a request wins it. `callerFontProvider`
+answers every request with your bytes, so no provider after it is ever asked:
+in `[callerFontProvider(myFonts), localFontProvider(), remoteFontProvider()]`
+the installed faces and the substitutes are never used, and the document is
+set in `myFonts` as `fonts: myFonts` would set it. Put it last:
+
+```ts
+import { Ream, callerFontProvider, localFontProvider } from 'reamkit';
+
+const pdf = await Ream.parse(bytes).convert('pdf', {
+  // The installed face where the family is installed, your bytes for the rest.
+  fontProviders: [localFontProvider(), callerFontProvider({ regular: brandRegular })],
+});
+```
+
+`createConverter().convert` still asks its chain once, with no family, so a
+local provider never answers there; use `Ream`. Source: `resolveFacesViaChain`
+in `src/core/fonts/chain-faces.ts`, `callerFontProvider` in
+`src/core/fonts/provider.ts`.
 
 ### MEDIUM: Expecting a missing variant or script face to fail loudly
 
@@ -187,5 +234,8 @@ boxes. Read the losses, or use `strict: true` to turn them into a
   unexpected URLs) and confirm it resolves.
 - `losses` contains no `dropped` `text` entry; if it does, its `detail` names
   the code points (`U+0928, …`) and its `where` the page the first is on.
+- With `localFontProvider`, `losses` has a `(provider: local)` entry for each
+  installed family; none means the permission was not granted, the family is
+  not installed under that name, or a provider before it answered.
 - Open the PDF and check the typeface and that every script renders as letters,
   not boxes.

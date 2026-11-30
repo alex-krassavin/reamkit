@@ -117,15 +117,16 @@ skills:
       - automatic per-family and per-script substitutes (cdn.jsdelivr.net/@expo-google-fonts)
       - fonts / fontBytes
       - fontFetch and FetchLike
-      - fontProviders (one face set for the whole document)
+      - fontProviders (asked per family the document names and per writing system), localFontProvider, callerFontProvider, remoteFontProvider
       - losses on text, font and fonts.substitution
     tasks:
       - Render PDF offline with bundled font files
       - Serve the automatic substitute fonts from a self-hosted mirror
       - Fix boxes in place of CJK, Arabic or Indic text
+      - Use the fonts installed on the user's machine in a Chromium page
     failure_modes:
       - mistake: Passing Latin-only fonts for a document in another script
-        mechanism: fonts, fontBytes and fontProviders replace the automatic selection, the per-script Noto faces included; uncovered characters draw as boxes.
+        mechanism: fonts and fontBytes replace the automatic selection, the per-script Noto faces included, and so does a fontProviders chain that starts with callerFontProvider; uncovered characters draw as boxes.
         wrong_pattern: |
           await Ream.parse(japaneseDocx).convert('pdf', { fonts: { regular: arial } });
         correct_pattern: |
@@ -139,8 +140,18 @@ skills:
         priority: HIGH
         status: active
       - mistake: Expecting fontProviders to choose a face per family
-        mechanism: resolveFontsViaChain asks the chain once, without a family, for the four faces of the whole document.
+        mechanism: resolveFontsViaChain asked the chain once, without a family, for the four faces of the whole document, so localFontProvider never answered and remoteFontProvider set every family in Arimo.
         source: src/core/converter/facade.ts (resolveFontsViaChain)
+        priority: MEDIUM
+        status: fixed-but-legacy-risk
+        version_context: Fixed on v1 after 1.36.1 (unreleased); Ream.convert now asks per family (src/core/fonts/chain-faces.ts). reamkit 1.36.1 and earlier, and createConverter().convert, still ask once without a family.
+      - mistake: Putting callerFontProvider before other providers
+        mechanism: callerFontProvider answers every request, whatever family or script it names, so no provider after it in the chain is ever asked; the document is set in the caller's bytes as fonts would set it.
+        wrong_pattern: |
+          fontProviders: [callerFontProvider(myFonts), localFontProvider(), remoteFontProvider()]
+        correct_pattern: |
+          fontProviders: [localFontProvider(), callerFontProvider(myFonts)] // installed face first, your bytes for the rest
+        source: src/core/fonts/provider.ts (callerFontProvider); src/core/fonts/chain-faces.ts; tests/skills/skill-recipes.test.ts
         priority: MEDIUM
         status: active
       - mistake: Expecting a missing variant or script face to fail loudly
@@ -266,8 +277,8 @@ gaps:
     status: open
   - skill: supply-fonts
     question: Should localFontProvider answer inside Ream.convert?
-    context: resolveFontsViaChain asks the chain without a family, and localFontProvider returns NO_FONT for a request without one, so the README's chain example never uses local fonts.
-    status: open
+    context: resolveFontsViaChain asked the chain without a family, and localFontProvider returns NO_FONT for a request without one, so the README's chain example never used local fonts (and callerFontProvider, first in it, answered everything anyway). Resolved 2026-11-30 by the maintainer's choice to make the chain family-aware rather than stop advertising it; Ream.convert asks per family and per writing system (src/core/fonts/chain-faces.ts), and the README and examples guide put localFontProvider first.
+    status: resolved
   - skill: pdf-compliance
     question: The README and the examples guide mention PAdES and RFC 3161 timestamps (pades, timestampUrl); SignatureOptions has neither.
     context: The skill documents only what SignatureOptions types; the docs need correcting or the feature adding.

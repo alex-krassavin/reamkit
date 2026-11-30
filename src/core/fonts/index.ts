@@ -3,6 +3,7 @@ export {
   companionScale,
   fetchFontSet,
   fetchScriptFont,
+  isFamilyKey,
   isScriptKey,
   knowsFamily,
   resolveFamilyKey,

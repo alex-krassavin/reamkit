@@ -16,10 +16,11 @@ import type { FontBytesByVariant } from '@/core/font';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 
-import { ConversionLossError, FEATURES } from '@/core/ir';
+import { ConversionLossError } from '@/core/ir';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { FontRegistry } from '@/core/font';
 import { chainProviders } from '@/core/fonts/provider';
+import { askFaces, defaultSetOf, substitutionLoss } from '@/core/fonts/chain-faces';
 import { fetchFontSet } from '@/core/fonts';
 import { flowRenderOptions } from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
@@ -65,11 +66,11 @@ export interface ConvertOptions extends ConvertDocxOptions {
   readonly fileName?: string;
   /**
    * Font resolution chain (ir-design §8). When set (and no caller `fonts`),
-   * the facade resolves the default font set through these providers — e.g.
-   * [localFontProvider(), remoteFontProvider()] — and reports a 'substituted'
-   * loss when anything below a caller/embedded answer wins. Local Font Access
-   * stays strictly opt-in via this option (it can trigger a permission
-   * prompt), which is why nothing wires it in by default.
+   * this converter asks these providers once, with no family, for the four
+   * faces of the whole document, and reports a 'substituted' loss when
+   * anything below a caller/embedded answer wins. So `localFontProvider()`,
+   * which answers only for a named family, never answers here: use
+   * `Ream.convert`, which asks the chain per family the document names.
    */
   readonly fontProviders?: ReadonlyArray<FontProvider>;
 }
@@ -307,28 +308,9 @@ async function renderSheetReaderToPdf(
 export async function resolveFontsViaChain(
   providers: ReadonlyArray<FontProvider>,
 ): Promise<{ fonts?: FontBytesByVariant; loss?: Loss }> {
-  const chain = chainProviders(providers);
-  const ask = (bold: boolean, italic: boolean) => chain.resolve({ bold, italic });
-  const [regular, bold, italic, boldItalic] = await Promise.all([
-    ask(false, false),
-    ask(true, false),
-    ask(false, true),
-    ask(true, true),
-  ]);
-  if (regular.kind !== 'bytes') return {};
-  const fonts: FontBytesByVariant = {
-    regular: regular.bytes,
-    ...(bold.kind === 'bytes' ? { bold: bold.bytes } : {}),
-    ...(italic.kind === 'bytes' ? { italic: italic.bytes } : {}),
-    ...(boldItalic.kind === 'bytes' ? { boldItalic: boldItalic.bytes } : {}),
-  };
-  const loss: Loss | undefined =
-    regular.providerId === 'remote' || regular.providerId === 'local'
-      ? {
-          severity: 'substituted',
-          feature: FEATURES.fontsSubstitution,
-          detail: `document fonts rendered with ${regular.faceName} (provider: ${regular.providerId})`,
-        }
-      : undefined;
+  const answers = await askFaces(chainProviders(providers));
+  const fonts = defaultSetOf(answers);
+  if (!fonts) return {};
+  const loss = substitutionLoss('document fonts', answers[0]);
   return { fonts, ...(loss ? { loss } : {}) };
 }

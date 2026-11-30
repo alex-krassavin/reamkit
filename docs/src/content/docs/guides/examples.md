@@ -606,22 +606,31 @@ const signed = await doc.convert('pdf', {
 
 ## Font resolution chain
 
-Chain providers; the first byte answer wins. A remote or local winner is
-recorded as a `substituted` loss:
+Chain providers. The chain is asked for the document's default faces, then for
+each family the document names, then for the face of each writing system its
+text holds (`FontRequest.script`); the first provider to answer a request wins
+it. A remote or local winner is recorded as a `substituted` loss:
 
 ```ts
-import { Ream, callerFontProvider, localFontProvider, remoteFontProvider } from 'reamkit';
+import { Ream, localFontProvider, remoteFontProvider } from 'reamkit';
 
 const { bytes, losses } = await doc.convertWithReport('pdf', {
   fontProviders: [
-    callerFontProvider(myFonts), // your bytes first
-    localFontProvider(),         // system fonts (Chromium Local Font Access;
-                                 //   embedding-restricted fonts are never used)
-    remoteFontProvider(),        // open substitute set, last resort
+    localFontProvider(),  // the family installed on this machine (Chromium Local
+                          //   Font Access; embedding-restricted fonts are never used)
+    remoteFontProvider(), // else its open substitute, and the Noto face of a script
   ],
 });
-// losses[0] → { severity: 'substituted', feature: 'fonts.substitution', … }
+// losses → { severity: 'substituted', feature: 'fonts.substitution',
+//            detail: 'Calibri rendered with Calibri (provider: local)' }, …
 ```
+
+`callerFontProvider(myFonts)` answers every request with your bytes, so no
+provider after it is ever asked: put it last
+(`[localFontProvider(), callerFontProvider(myFonts)]`). A chain that answers no
+default faces, such as `[localFontProvider()]` alone, keeps the installed
+families and downloads the rest as it would without a chain. `createConverter`
+asks its chain once, with no family, so a local provider never answers there.
 
 Fonts embedded in the document itself (`w:embed`, including obfuscated
 `.odttf`, and a deck's `p:embeddedFontLst`) always win — glyph-exact, no

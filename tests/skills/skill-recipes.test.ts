@@ -19,8 +19,11 @@ import {
   ConversionLossError,
   Ream,
   WrongPasswordError,
+  callerFontProvider,
   formatLoss,
   isEncryptedPackage,
+  localFontProvider,
+  remoteFontProvider,
 } from '@/index';
 
 const font = (name: string): Uint8Array =>
@@ -227,6 +230,54 @@ describe('skill supply-fonts', () => {
       fontFetch,
     });
     expect(losses.some((l) => l.severity === 'substituted' && l.feature === 'font')).toBe(true);
+  });
+
+  describe('with the fonts installed on the machine', () => {
+    // Local Font Access, stubbed: "Brand Sans" is installed (Roboto's bytes),
+    // and every query is counted. localFontProvider reads the API when it is
+    // made, so the stub comes first.
+    let queries = 0;
+    beforeEach(() => {
+      queries = 0;
+      vi.stubGlobal('queryLocalFonts', () => {
+        queries += 1;
+        return Promise.resolve([
+          {
+            family: 'Brand Sans',
+            fullName: 'Brand Sans Regular',
+            style: 'Regular',
+            blob: () =>
+              Promise.resolve({ arrayBuffer: () => Promise.resolve(FONTS.regular.slice().buffer) }),
+          },
+        ]);
+      });
+    });
+    const brandDocx = (): Uint8Array =>
+      buildDocxFromBody(run('Installed', '<w:rFonts w:ascii="Brand Sans" w:hAnsi="Brand Sans"/>'));
+
+    it('draws a family in its installed face, through localFontProvider', async () => {
+      const cdn = mirror({ '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf') });
+      const { bytes, losses } = await Ream.parse(brandDocx()).convertWithReport('pdf', {
+        fontProviders: [localFontProvider(), remoteFontProvider({ fetch: cdn })],
+      });
+      expect(queries).toBeGreaterThan(0);
+      expect(latin1(bytes)).toContain('Roboto');
+      expect(losses.map((l) => l.detail)).toContain(
+        'Brand Sans rendered with Brand Sans Regular (provider: local)',
+      );
+    });
+
+    it('never asks a provider after callerFontProvider', async () => {
+      const { bytes, losses } = await Ream.parse(brandDocx()).convertWithReport('pdf', {
+        fontProviders: [
+          callerFontProvider({ regular: font('Arimo-Regular.ttf') }),
+          localFontProvider(),
+        ],
+      });
+      expect(queries).toBe(0);
+      expect(latin1(bytes)).not.toContain('Roboto');
+      expect(losses.some((l) => l.detail.includes('provider: local'))).toBe(false);
+    });
   });
 
   it('draws characters the given fonts lack as boxes and reports them as dropped text', async () => {

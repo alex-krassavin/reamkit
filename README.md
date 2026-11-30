@@ -85,21 +85,29 @@ const pdf = await Ream.parse(bytes).convert('pdf', { fonts });
 
 ### Font resolution chain
 
-For finer control, chain font providers — first byte answer wins. A remote or
-local winner is recorded as a `substituted` loss in the report:
+For finer control, chain font providers. The chain is asked for the
+document's default faces, then for each family the document names, then for
+the face of each writing system its text holds; the first provider to answer a
+request wins it. A remote or local winner is recorded as a `substituted` loss
+in the report:
 
 ```ts
-import { Ream, callerFontProvider, localFontProvider, remoteFontProvider } from 'reamkit';
+import { Ream, localFontProvider, remoteFontProvider } from 'reamkit';
 
 const pdf = await doc.convert('pdf', {
   fontProviders: [
-    callerFontProvider(myFonts), // your bytes — highest priority
-    localFontProvider(),         // system fonts (Chromium Local Font Access,
-                                 //   embedding-restricted fonts are never used)
-    remoteFontProvider(),        // open substitute set from CDN, last resort
+    localFontProvider(),  // the family installed on this machine (Chromium Local
+                          //   Font Access; embedding-restricted fonts are never used)
+    remoteFontProvider(), // else its open substitute from the CDN
   ],
 });
 ```
+
+`callerFontProvider(myFonts)` answers every request with your bytes, so no
+provider after it is ever asked: put it last
+(`[localFontProvider(), callerFontProvider(myFonts)]`). A chain that answers no
+default faces, such as `[localFontProvider()]` alone, keeps the installed
+families and downloads the rest as it would without a chain.
 
 Fonts the document itself embeds (`w:embed`, including obfuscated `.odttf`)
 are always used first — glyph-exact, no substitution.

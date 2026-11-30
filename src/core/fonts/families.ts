@@ -31,20 +31,46 @@ const SLOTS: ReadonlyArray<FontSlot> = ['ascii', 'hAnsi', 'eastAsia', 'cs'];
  * in ASCII is never asked for, and is not fetched.
  *
  * @param flow The parsed document.
+ * @param own  The families already drawn in a face of their own (an installed
+ *             one a font provider answered), by name in lower case: no
+ *             substitute is needed for them.
  * @returns One {@link FamilyKey} per distinct family the document names.
  */
-export function familiesInFlow(flow: FlowDoc): Set<FamilyKey> {
-  const names: Record<FontSlot, Set<string>> = {
-    ascii: new Set(),
-    hAnsi: new Set(),
-    eastAsia: new Set(),
-    cs: new Set(),
+export function familiesInFlow(
+  flow: FlowDoc,
+  own?: { has: (name: string) => boolean },
+): Set<FamilyKey> {
+  const keys = new Set<FamilyKey>(['arimo']);
+  for (const name of familyNamesInFlow(flow)) {
+    if (own?.has(name.toLowerCase()) !== true) keys.add(resolveFamilyKey(name));
+  }
+  return keys;
+}
+
+/**
+ * The family names a document's text is drawn in, as the document spells them:
+ * what a font provider is asked for, where {@link familiesInFlow} gives the
+ * substitutes they map to. The same walk, so a name is here exactly when its
+ * substitute is there — the slots the text never draws from are left out.
+ *
+ * @param flow The parsed document.
+ * @returns Each distinct name once, compared without case, in the spelling met
+ *          first.
+ */
+export function familyNamesInFlow(flow: FlowDoc): Set<string> {
+  const names: Record<FontSlot, Map<string, string>> = {
+    ascii: new Map(),
+    hAnsi: new Map(),
+    eastAsia: new Map(),
+    cs: new Map(),
   };
   const used = new Set<FontSlot>(['ascii']);
   const add = (props: RunProperties | undefined): void => {
     for (const slot of SLOTS) {
-      const name = props?.fontFamily?.[slot];
-      if (name !== undefined && name.trim() !== '') names[slot].add(name.trim().toLowerCase());
+      const name = props?.fontFamily?.[slot]?.trim();
+      if (name === undefined || name === '') continue;
+      const key = name.toLowerCase();
+      if (!names[slot].has(key)) names[slot].set(key, name);
     }
     if (props?.rtl === true) used.add('cs');
   };
@@ -98,7 +124,9 @@ export function familiesInFlow(flow: FlowDoc): Set<FamilyKey> {
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
 
-  const keys = new Set<FamilyKey>(['arimo']);
-  for (const slot of used) for (const name of names[slot]) keys.add(resolveFamilyKey(name));
-  return keys;
+  const out = new Map<string, string>();
+  for (const slot of used) {
+    for (const [key, name] of names[slot]) if (!out.has(key)) out.set(key, name);
+  }
+  return new Set(out.values());
 }

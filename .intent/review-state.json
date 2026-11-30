@@ -3,106 +3,128 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "d9875f5ab8ff6bef9b8838f90329dd77558cb0d9a2a07b3ab9520072ec1f7e4f",
+      "fingerprint": "848c851e0edd47972ca6cdfbfb4c343fc170419484915efcd66e321e39a78f0a",
       "snapshot": {
-        "README.md": "3c0d692e6294a4adb89f71fd208fb7f919387e70281e9c1ad2aef5a9bcf3d5c9",
-        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "README.md": "99589a59326a781dfb5539eb32337e90517f7adef35aa5486c7178a371d2846e",
+        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
-        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/index.ts": "d7c9f5a3339a49a05088c11b51d44dab8b54d6d2769849d03cdd35d57ec285df"
+        "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
-      "outcome": "updated",
-      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "outcome": "no-change",
+      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. convert-documents only says PDF and SVG need fonts, that the default path downloads substitutes and rejects with \"Failed to download font from …\" without network, and sends font setup to supply-fonts; the default path is unchanged (byte gate unchanged, the rejection recipe still passes). No claim of this skill is about fontProviders or ScriptKey.",
       "evidence": [
-        "Changed: README.md, skills/convert-documents/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+        "src/core/converter/ream.ts (resolveFonts)",
+        "README.md (Font resolution chain)",
+        "docs/src/content/docs/guides/examples.md (Font resolution chain)",
+        "src/index.ts",
+        "tests/skills/skill-recipes.test.ts (convert-documents and supply-fonts blocks pass)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "24072fa731ac23fbe5fd05da66c8f1f7be651dc211f70ad80c193e2c5ad31e8c",
+      "fingerprint": "ffaaac9299fefa1bcc0f0ea2e1b60427c4a1f7bc1eef719a611b67d56860b8f9",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
-        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
-      "outcome": "updated",
-      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "outcome": "no-change",
+      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. Markdown output loads no fonts; resolveFonts runs only for pdf and svg, after the md branch returns. The skill's one font statement (PDF and SVG need fonts and may download them) stays true.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+        "src/core/converter/ream.ts (md branch precedes resolveFonts)",
+        "docs/src/content/docs/guides/examples.md (only the Font resolution chain section changed)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "cbe08eef8b8fa694bad1fcc13cfe9848bf325e9072a7ad75217a6dddee8dad69",
+      "fingerprint": "39a2eb7d590dc14c45c7c6bbf18689574ef4d810270ea81caeacfe642c4bf80b",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
         "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
-        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
-      "outcome": "updated",
-      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "outcome": "no-change",
+      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. pdf-compliance says the fonts are whatever the call resolves and points to supply-fonts, and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged (a caller-only chain is byte-identical to fonts, tested). PDF/A, PDF/UA, signing and encryption code is untouched.",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+        "src/core/converter/ream.ts",
+        "tests/font-provider.test.ts (caller chain byte-identical to fonts)",
+        "tests/skills/skill-recipes.test.ts (pdf-compliance block passes)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "ba718c2143143d40c382ea9cab4882dafe763d002a9e28b31bdd360601fd26a7",
+      "fingerprint": "cd18a588d07f1861c327a95a94a68799794811506d53535c2db59628c49001cb",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "80859baed43ec175b2ac869dabd857bb89ec5f2a640f25bb2b6d9aa22fe37106",
-        "src/core/converter/facade.ts": "0c8f1ccce22600143c5c778d9b409b4aa1bda76fa700d65e3fa4e9351880883d",
-        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
-        "src/core/fonts/provider.ts": "78a420bf1d5a994219db2089256635063e633813ca137f64491f9d854e067a69",
-        "src/core/fonts/remote-fonts.ts": "6fc1abaa1a27ae0ce7b210fcb05f10350a24f3c9f353a5d79b125fa7a5215016",
+        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
+        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
+        "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
+        "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "updated",
-      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "reason": "Maintainer chose a family-aware chain (option a). Ream.convert now asks fontProviders for the default faces, then per family the document names and does not embed, then for the remote substitute's companion and per writing system (FontRequest.script), so localFontProvider answers and remoteFontProvider picks per family (byte-identical to the automatic path). The skill gains \"Use the fonts installed on the user's machine\", replaces the MEDIUM mistake \"expecting fontProviders to pick a face per family\" with \"putting callerFontProvider before other providers\" (it answers every request), narrows the HIGH script mistake to caller-first chains, updates the fonts.substitution loss bullet and Completion, adds installed fonts to description and purpose, and adds src/core/fonts/chain-faces.ts to sources.",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+        "src/core/fonts/chain-faces.ts (resolveFacesViaChain)",
+        "src/core/fonts/provider.ts (FontRequest.script, remoteFontProvider, callerFontProvider)",
+        "src/core/converter/ream.ts (resolveFonts)",
+        "src/core/converter/facade.ts (resolveFontsViaChain reuses chain-faces helpers; createConverter JSDoc)",
+        "tests/font-provider.test.ts (9 new cases incl. stubbed queryLocalFonts, failing before the change)",
+        "tests/skills/skill-recipes.test.ts (2 new recipes: installed face used; caller-first chain never asks local)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "092d3962f4e0d064287654f282235e73522060444ce6373464980d40ce732946",
+      "fingerprint": "0f6aa1b7455daeda5279a620d0b4207ccdab11ea3dc0e4633affa31b686dbfc0",
       "snapshot": {
-        "README.md": "3c0d692e6294a4adb89f71fd208fb7f919387e70281e9c1ad2aef5a9bcf3d5c9",
-        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "README.md": "99589a59326a781dfb5539eb32337e90517f7adef35aa5486c7178a371d2846e",
+        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/_artifacts/domain_map.yaml": "72110be8a626c6af7c466cb74b1e7e603757eec1e69a473eb45bcdabf3ffe68d",
-        "skills/_artifacts/skill_spec.md": "9dd58107ba661ef94cc0f5a91c3ed6fcc615e31d4c5d7e8f6e971bb0ceefe941",
-        "skills/_artifacts/skill_tree.yaml": "5730e225692ad39832f3b064dfa2c96ac527c6c9eef831b4c3134b42bf5e1f3f",
+        "skills/_artifacts/domain_map.yaml": "9525fb00e131387dce80ca57b82177c7e8df71cf81ebebb919e84952b874a1cf",
+        "skills/_artifacts/skill_spec.md": "5234ca1907313e6965f433f0ef31a437e57e954b61fb77bea6d010bd4672fd86",
+        "skills/_artifacts/skill_tree.yaml": "a67b93359f0b1d4f2eaf6c36192d3ac2d5b3169c0931f97d3415e364b2a7e045",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
         "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
-        "skills/supply-fonts/SKILL.md": "80859baed43ec175b2ac869dabd857bb89ec5f2a640f25bb2b6d9aa22fe37106",
-        "src/core/converter/facade.ts": "0c8f1ccce22600143c5c778d9b409b4aa1bda76fa700d65e3fa4e9351880883d",
-        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
+        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
-        "src/core/fonts/provider.ts": "78a420bf1d5a994219db2089256635063e633813ca137f64491f9d854e067a69",
-        "src/core/fonts/remote-fonts.ts": "6fc1abaa1a27ae0ce7b210fcb05f10350a24f3c9f353a5d79b125fa7a5215016",
+        "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
+        "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
+        "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/index.ts": "d7c9f5a3339a49a05088c11b51d44dab8b54d6d2769849d03cdd35d57ec285df",
+        "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "updated",
-      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "reason": "domain_map.yaml: supply-fonts covers and tasks extended with installed fonts; the per-family failure mode marked fixed-but-legacy-risk with version_context; new active failure mode for callerFontProvider first; the localFontProvider gap resolved. skill_spec.md: inventory row, failure-mode table, gap row resolved, and a \"Family-aware font chain\" history entry with decision, change, checks and remaining work. skill_tree.yaml: supply-fonts description, purpose and sources synchronized by intent maintainer sync. Prior entries are preserved.",
       "evidence": [
-        "Changed: README.md, skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+        "skills/_artifacts/domain_map.yaml",
+        "skills/_artifacts/skill_spec.md",
+        "skills/_artifacts/skill_tree.yaml",
+        "both YAML files parse (yaml package)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
       ]
     }
   }
