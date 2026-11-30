@@ -188,6 +188,26 @@ overrides.
 - `renderStyledPdf` drives the layout engine directly; the typed document
   model is on the `reamkit/document-model` subpath.
 
+## Agent skills
+
+The package ships [Agent Skills](https://agentskills.io) for Claude Code,
+Cursor, GitHub Copilot, Codex and other coding agents, versioned with the
+package through [TanStack Intent](https://github.com/TanStack/intent):
+converting documents, fonts for offline PDF, Markdown for language models, and
+PDF/A, PDF/UA, signing and encryption. To let your agent find them, add Intent
+to the project and run its installer:
+
+```sh
+npm install -D @tanstack/intent
+npx intent install
+```
+
+It asks which packages' skills to allow (outside an interactive terminal, list
+them first in `package.json`: `"intent": { "skills": ["reamkit"] }`), then
+writes the loading instructions to `AGENTS.md`. Claude Code reads `CLAUDE.md`,
+so add the line `@AGENTS.md` there. `npx intent list` shows the skills, and
+`npx intent load reamkit#convert-documents` prints one.
+
 ## Scope
 
 Implemented: WordprocessingML text/styles/tables (incl. table styles)/lists/

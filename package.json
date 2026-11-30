@@ -28,7 +28,11 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "skills/convert-documents",
+    "skills/supply-fonts",
+    "skills/documents-to-markdown",
+    "skills/pdf-compliance"
   ],
   "sideEffects": false,
   "publishConfig": {
@@ -53,7 +57,8 @@
     "xls",
     "ppt",
     "markdown",
-    "pdf-to-docx"
+    "pdf-to-docx",
+    "tanstack-intent"
   ],
   "scripts": {
     "build": "vite build",
@@ -97,6 +102,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.3",
     "@tanstack/config": "^0.22.2",
+    "@tanstack/intent": "^0.5.6",
     "@types/node": "^22.10.0",
     "prettier": "^3.8.3",
     "publint": "^0.3.21",

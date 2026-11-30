@@ -1,0 +1,191 @@
+---
+name: supply-fonts
+description: >
+  Use when a reamkit (Ream) PDF or SVG conversion has to run without network
+  access (offline, air-gapped, a serverless function without egress, a strict
+  Content-Security-Policy), must use the organisation's own typefaces, or comes
+  out with empty boxes, the wrong typeface or a font loss in its report. Not
+  needed for HTML, Markdown, DOCX or XLSX output, which use no fonts.
+metadata:
+  purpose: >
+    Decide where the font bytes for Ream's PDF and SVG layout come from: the
+    automatic CDN substitutes, a self-hosted mirror of them, or the caller's own
+    files, and diagnose missing glyphs and failed downloads from the loss report.
+  type: core
+  library: reamkit
+  library_version: '1.36.1'
+sources:
+  - src/core/converter/ream.ts
+  - src/core/converter/facade.ts
+  - src/core/fonts/provider.ts
+  - src/core/fonts/remote-fonts.ts
+  - src/layout/undrawn.ts
+---
+
+# Supply fonts for PDF and SVG output
+
+Only `convert('pdf')` and `convert('svg')` lay out pages, and only they need
+font bytes. HTML, Markdown, DOCX and XLSX never load a font; if the output can
+be one of those, no font setup is needed.
+
+## How Ream picks fonts by default
+
+With none of `fonts`, `fontBytes` or `fontProviders` passed:
+
+1. A font the document embeds (a `.docx` `w:embed` font, a deck's embedded
+   font, a PDF's own font programs) is used for its own runs, by exact name.
+2. Each family the document names gets an open metric-compatible substitute:
+   Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
+   Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
+   other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
+3. A writing system those Latin faces cannot draw gets a Noto face, regular
+   weight only, and only when the document holds it: Japanese, Korean, Chinese,
+   Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
+   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam) and geometric symbols.
+
+Steps 2 and 3 download `.ttf` files from
+`https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and
+keep them in memory per URL for the life of the process. A download that fails
+is not cached, so the next conversion tries again.
+
+## Choose the approach
+
+| Situation                                                   | Do this                                             |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| Network allowed, no typeface requirement                    | Nothing: the default above                          |
+| No network (or a CSP), but the automatic choice is wanted   | `fontFetch` serving a mirror of the CDN files       |
+| All text must use your typeface                             | `fonts: { regular, bold, italic, boldItalic }`      |
+| A browser page with `connect-src` restrictions             | Allow `https://cdn.jsdelivr.net`, or `fontFetch` to your own origin |
+
+## Core patterns
+
+### Keep the automatic choice, serve the files yourself
+
+`fontFetch` replaces `fetch` for every font download and keeps the per-family
+and per-script selection. It receives the CDN URL and must resolve to an object
+with `ok` and `arrayBuffer()`, which a `Response` already is.
+
+Browser or edge, from a mirror on your own origin:
+
+```ts
+import { Ream } from 'reamkit';
+
+const CDN = 'https://cdn.jsdelivr.net/npm/@expo-google-fonts/';
+
+const pdf = await Ream.parse(bytes).convert('pdf', {
+  fontFetch: (url) => fetch(url.replace(CDN, '/fonts/expo-google-fonts/')),
+});
+```
+
+Node.js with no network, from files on disk:
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Ream, type FetchLike } from 'reamkit';
+
+const CDN = 'https://cdn.jsdelivr.net/npm/@expo-google-fonts/';
+const FONT_DIR = '/srv/fonts/expo-google-fonts';
+
+const fontFetch: FetchLike = async (url) => {
+  try {
+    const file = await readFile(join(FONT_DIR, url.slice(CDN.length)));
+    const bytes = new Uint8Array(file); // a copy that owns its whole ArrayBuffer
+    return { ok: true, arrayBuffer: async () => bytes.buffer };
+  } catch {
+    return { ok: false, arrayBuffer: async () => new ArrayBuffer(0) };
+  }
+};
+
+const pdf = await Ream.parse(bytes).convert('pdf', { fontFetch });
+```
+
+To learn which files to mirror, run representative documents once with the
+network on and a `fontFetch` that logs each `url` before calling `fetch(url)`;
+keep the same relative paths under the mirror. A missing regular face makes the
+conversion reject; a missing bold or italic face or a missing script face does
+not (see Common mistakes).
+
+### Use your own typeface for everything
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { Ream } from 'reamkit';
+
+const load = async (path: string) => new Uint8Array(await readFile(path));
+
+const fonts = {
+  regular: await load('fonts/NotoSans-Regular.ttf'),
+  bold: await load('fonts/NotoSans-Bold.ttf'),
+  italic: await load('fonts/NotoSans-Italic.ttf'),
+  boldItalic: await load('fonts/NotoSans-BoldItalic.ttf'),
+};
+
+const pdf = await Ream.parse(bytes).convert('pdf', { fonts }); // zero network I/O
+```
+
+Every run is set in these faces whatever family it names; fonts the document
+embeds still draw their own runs. Only `regular` is required: a missing variant
+falls back to the nearest face given. `fontBytes: regularTtf` is shorthand for
+`fonts: { regular: regularTtf }`. Pass TrueType bytes (`.ttf`); WOFF and WOFF2
+containers are not unpacked.
+
+### Find out what went wrong from the report
+
+```ts
+const { bytes: pdf, losses } = await Ream.parse(bytes).convertWithReport('pdf', { fonts });
+const fontLosses = losses.filter(
+  (l) => l.feature === 'text' || l.feature === 'font' || l.feature === 'fonts.substitution',
+);
+```
+
+- `dropped` on `text`: characters no face on hand has a glyph for. They are
+  drawn as empty boxes and are missing from the PDF's text layer.
+- `substituted` on `font`: a script face or a companion face could not be
+  downloaded; that text falls to another face, or to boxes.
+- `substituted` on `fonts.substitution`: a `fontProviders` chain answered with a
+  remote or local face instead of yours.
+
+## Common mistakes
+
+### HIGH: Passing `fonts` for a document in a script those fonts lack
+
+`fonts`, `fontBytes` and `fontProviders` each replace the whole automatic
+selection, the per-script Noto faces included. A Japanese, Arabic or Hindi
+paragraph rendered with a Latin-only `fonts` set comes out as boxes, reported
+as a `dropped` `text` loss. Pass fonts that cover the document's scripts, or use
+`fontFetch` to keep the automatic per-script faces offline. Source:
+`resolveFonts` in `src/core/converter/ream.ts`, `src/layout/undrawn.ts`.
+
+### HIGH: Deploying the default path where egress is blocked
+
+A server, sandbox or function without network access rejects every PDF and SVG
+conversion with `Failed to download font from https://cdn.jsdelivr.net/…` (the
+network error is its `cause`). It works on a developer machine and fails in
+production. Choose `fonts` or `fontFetch` before deploying. Source:
+`fetchTtf` in `src/core/fonts/remote-fonts.ts`.
+
+### MEDIUM: Expecting `fontProviders` to pick a face per family
+
+`fontProviders` (`callerFontProvider`, `remoteFontProvider`, …) is asked once for
+the regular, bold, italic and bold-italic faces of the whole document; the first
+provider that answers wins and the per-family and per-script selection is
+skipped. Prefer `fonts` or `fontFetch`, which say what they do. Source:
+`resolveFontsViaChain` in `src/core/converter/facade.ts`.
+
+### MEDIUM: Expecting a missing variant or script face to fail loudly
+
+Only the regular face of the main substitute family is required. A bold or
+italic face that does not download is simply absent, and a script face that
+does not download records a `substituted` `font` loss and leaves its text in
+boxes. Read the losses, or use `strict: true` to turn them into a
+`ConversionLossError`.
+
+## Completion
+
+- Run the conversion with the network disabled (or a `fontFetch` that throws on
+  unexpected URLs) and confirm it resolves.
+- `losses` contains no `dropped` `text` entry; if it does, its `detail` names
+  the code points (`U+0928, …`) and its `where` the page the first is on.
+- Open the PDF and check the typeface and that every script renders as letters,
+  not boxes.

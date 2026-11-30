@@ -1,0 +1,274 @@
+# domain_map.yaml — reamkit consumer skills (TanStack Intent)
+# Library: reamkit
+# Version: 1.36.1 (source revision 6ae139b on branch v1)
+# Date: 2026-11-30
+# Status: draft (first batch; authored from source, tests and the docs site)
+
+library:
+  name: reamkit
+  version: 1.36.1
+  repository: https://github.com/alex-krassavin/reamkit
+  description: Reads DOCX, XLSX, PPTX, PDF and legacy DOC, XLS, PPT and converts them to PDF, SVG, HTML, Markdown, DOCX and XLSX, from the specifications, on Uint8Array in and out.
+  primary_framework: framework-agnostic
+
+domains:
+  - name: Converting documents
+    slug: conversion
+    description: Getting bytes into Ream, choosing a target, wiring the output to files, uploads and downloads, encrypted input, and the loss report.
+  - name: Fonts for paginated output
+    slug: fonts
+    description: Where the font bytes for PDF and SVG layout come from, and what happens when they are missing or cannot be downloaded.
+  - name: Text extraction
+    slug: text-extraction
+    description: Markdown as the text of a document for models, indexes and docs sites.
+  - name: PDF output requirements
+    slug: pdf-output
+    description: Archival, accessible, signed, encrypted and bookmarked PDF, and renderer parity.
+
+skills:
+  - name: convert-documents
+    slug: convert-documents
+    domain: conversion
+    description: A developer converts a document between any of the seven inputs and six outputs in a browser, Node.js, a function or an edge worker.
+    type: core
+    covers:
+      - Ream.parse / Ream.convert / Ream.convertWithReport
+      - ReamTarget and which sources each target accepts
+      - password, isEncryptedPackage, WrongPasswordError
+      - Loss, formatLoss, strict, ConversionLossError
+      - PDF input (reading mode, no OCR, filters)
+    tasks:
+      - Convert an uploaded document to PDF in the browser
+      - Convert files on disk in a Node.js script or server
+      - Open a password-protected Office file or PDF
+      - Turn a PDF back into an editable DOCX or HTML
+      - Report or refuse conversions that lose content
+    failure_modes:
+      - mistake: Assuming converted output of an encrypted source stays protected
+        mechanism: The password only decrypts the source; every writer emits the document in the clear.
+        wrong_pattern: |
+          const pdf = await Ream.parse(locked, { password }).convert('pdf'); // served as if still locked
+        correct_pattern: |
+          const pdf = await Ream.parse(locked, { password }).convert('pdf', { encrypt: { userPassword: password } });
+        source: docs/src/content/docs/guides/examples.md ("Decryption only")
+        priority: CRITICAL
+        status: active
+      - mistake: Passing an ArrayBuffer instead of a Uint8Array
+        mechanism: Ream.parse calls subarray on its input; an ArrayBuffer has none and throws a TypeError.
+        wrong_pattern: |
+          Ream.parse(await file.arrayBuffer());
+        correct_pattern: |
+          Ream.parse(new Uint8Array(await file.arrayBuffer()));
+        source: src/core/converter/ream.ts; tests/skills/skill-recipes.test.ts
+        priority: HIGH
+        status: active
+      - mistake: Using convert's result without await
+        mechanism: Ream.parse is synchronous but convert and convertWithReport return promises for every target.
+        wrong_pattern: |
+          const html = doc.convert('html');
+          new Blob([html]);
+        correct_pattern: |
+          const html = await doc.convert('html');
+        source: src/core/converter/ream.ts
+        priority: HIGH
+        status: active
+      - mistake: Asking for xlsx from a source without a grid
+        mechanism: The xlsx writer consumes the native SheetDoc; any non-spreadsheet source throws.
+        wrong_pattern: |
+          await Ream.parse(docxBytes).convert('xlsx');
+        correct_pattern: |
+          if (doc.format === 'xlsx' || doc.format === 'xls') await doc.convert('xlsx');
+        source: src/core/converter/ream.ts (convertWithReport)
+        priority: HIGH
+        status: active
+      - mistake: Converting to PDF or SVG without network and without fonts
+        mechanism: The default font path downloads substitutes from cdn.jsdelivr.net and rejects when it cannot.
+        wrong_pattern: |
+          await doc.convert('pdf'); // in a sandbox without egress
+        correct_pattern: |
+          await doc.convert('pdf', { fonts });
+        source: src/core/fonts/remote-fonts.ts (fetchTtf)
+        priority: HIGH
+        status: active
+        skills: [convert-documents, supply-fonts]
+      - mistake: Expecting DOCX round-trip to keep the original markup
+        mechanism: The docx writer re-serializes the interlayer with resolved formatting as direct properties.
+        source: docs/src/content/docs/guides/examples.md ("docx → docx")
+        priority: MEDIUM
+        status: active
+      - mistake: Expecting OCR from a scanned PDF
+        mechanism: The PDF reader reads text the file carries; a picture-only page has no words to read.
+        source: docs/src/content/docs/guides/examples.md
+        priority: MEDIUM
+        status: active
+        skills: [convert-documents, documents-to-markdown]
+      - mistake: Importing Ream where bundle size matters
+        mechanism: Ream is a composition root that pulls in every reader and writer; the per-format functions are @experimental.
+        source: src/core/converter/ream.ts (class JSDoc)
+        priority: MEDIUM
+        status: active
+
+  - name: supply-fonts
+    slug: supply-fonts
+    domain: fonts
+    description: A developer makes PDF or SVG conversion work offline, behind a CSP, or in a chosen typeface, and diagnoses boxes and failed font downloads.
+    type: core
+    covers:
+      - automatic per-family and per-script substitutes (cdn.jsdelivr.net/@expo-google-fonts)
+      - fonts / fontBytes
+      - fontFetch and FetchLike
+      - fontProviders (one face set for the whole document)
+      - losses on text, font and fonts.substitution
+    tasks:
+      - Render PDF offline with bundled font files
+      - Serve the automatic substitute fonts from a self-hosted mirror
+      - Fix boxes in place of CJK, Arabic or Indic text
+    failure_modes:
+      - mistake: Passing Latin-only fonts for a document in another script
+        mechanism: fonts, fontBytes and fontProviders replace the automatic selection, the per-script Noto faces included; uncovered characters draw as boxes.
+        wrong_pattern: |
+          await Ream.parse(japaneseDocx).convert('pdf', { fonts: { regular: arial } });
+        correct_pattern: |
+          await Ream.parse(japaneseDocx).convert('pdf', { fontFetch }); // automatic choice from a mirror
+        source: src/core/converter/ream.ts (resolveFonts); src/layout/undrawn.ts
+        priority: HIGH
+        status: active
+      - mistake: Deploying the default font path where egress is blocked
+        mechanism: Works on a developer machine, rejects in production with "Failed to download font from …".
+        source: src/core/fonts/remote-fonts.ts
+        priority: HIGH
+        status: active
+      - mistake: Expecting fontProviders to choose a face per family
+        mechanism: resolveFontsViaChain asks the chain once, without a family, for the four faces of the whole document.
+        source: src/core/converter/facade.ts (resolveFontsViaChain)
+        priority: MEDIUM
+        status: active
+      - mistake: Expecting a missing variant or script face to fail loudly
+        mechanism: Only the regular face of each substitute family is required; script faces that do not download become a substituted font loss.
+        source: src/core/converter/ream.ts (addScriptFonts); tests/skills/skill-recipes.test.ts
+        priority: MEDIUM
+        status: active
+
+  - name: documents-to-markdown
+    slug: documents-to-markdown
+    domain: text-extraction
+    description: A developer turns user-supplied documents into Markdown for a model prompt, an index or a docs site.
+    type: core
+    covers:
+      - convert('md') with images, pageBreaks, sheetNames
+      - per-source shape of the Markdown
+      - losses Markdown always records
+    tasks:
+      - Feed any attachment to a language model as Markdown
+      - Split a deck into one chunk per slide
+      - Choose how pictures reach the Markdown
+    failure_modes:
+      - mistake: Leaving pictures inlined as base64 in a prompt
+        mechanism: images defaults to dataUri; each picture becomes a long base64 string.
+        wrong_pattern: |
+          await doc.convert('md');
+        correct_pattern: |
+          await doc.convert('md', { images: 'drop' });
+        source: src/markdown/markdown-writer.ts (MarkdownWriteOptions)
+        priority: HIGH
+        status: active
+      - mistake: Losing slide boundaries in a deck
+        mechanism: Page breaks are dropped by default, so slides run together.
+        wrong_pattern: |
+          await deck.convert('md');
+        correct_pattern: |
+          await deck.convert('md', { pageBreaks: 'rule' });
+        source: docs/src/content/docs/guides/examples.md; tests/skills/skill-recipes.test.ts
+        priority: HIGH
+        status: active
+      - mistake: Using strict mode for ingestion
+        mechanism: Markdown records a loss for anything it has no syntax for (a centred paragraph is enough), so strict throws on ordinary documents.
+        source: tests/skills/skill-recipes.test.ts
+        priority: MEDIUM
+        status: active
+        skills: [documents-to-markdown, convert-documents]
+
+  - name: pdf-compliance
+    slug: pdf-compliance
+    domain: pdf-output
+    description: A developer writes PDF that must satisfy an archive, an accessibility audit, a signature workflow, access restrictions or another renderer's pagination.
+    type: core
+    covers:
+      - pdfA levels, tagged, pdfUA, language
+      - embedSource, attachments (AttachedFile)
+      - signature (SignatureOptions), WebCrypto key import
+      - encrypt (PdfEncryptOptions, PdfPermissions)
+      - outline, info, commentAnnotations, layoutProfile
+    tasks:
+      - Archive a document as PDF/A-3 with the source embedded
+      - Produce an accessible PDF/UA file
+      - Sign a PDF with an X.509 certificate
+      - Password-protect a PDF and restrict copying
+    failure_modes:
+      - mistake: Combining encrypt with pdfA or with signature
+        mechanism: ISO 19005 forbids /Encrypt and Ream does not sign encrypted output; both throw.
+        source: src/pdf/styled-page-renderer.ts; tests/skills/skill-recipes.test.ts
+        priority: CRITICAL
+        status: active
+      - mistake: Setting embedSource without a PDF/A-3 level
+        mechanism: embedSource is honoured only under PDF/A-3 and attachments are dropped under PDF/A-1/2, without an error.
+        wrong_pattern: |
+          await doc.convert('pdf', { pdfA: 'PDF/A-2b', embedSource: true });
+        correct_pattern: |
+          await doc.convert('pdf', { pdfA: 'PDF/A-3b', embedSource: true });
+        source: src/core/converter/ream.ts; tests/skills/skill-recipes.test.ts
+        priority: HIGH
+        status: active
+      - mistake: Importing the RSA key with a hash other than SHA-256
+        mechanism: The CMS declares SHA-256 while WebCrypto signs with the key's imported hash, so validators reject the signature.
+        source: src/pdf/signature.ts; src/core/crypto/cms.ts
+        priority: HIGH
+        status: active
+      - mistake: Treating the PDF/A flag as proof of conformance
+        mechanism: Conformance also depends on content (glyph coverage, alt text); validate with veraPDF.
+        source: maintainer practice (veraPDF-validated profiles, README)
+        priority: HIGH
+        status: active
+      - mistake: Post-processing a signed PDF
+        mechanism: Any rewrite after signing changes the signed byte range.
+        source: ISO 32000-1 §12.8; src/pdf/signature.ts
+        priority: MEDIUM
+        status: active
+
+tensions:
+  - name: Own fonts versus automatic script coverage
+    skills: [supply-fonts, pdf-compliance]
+    description: Reproducible, offline PDF wants fonts passed in; multilingual documents want the per-script faces only the automatic path fetches.
+    implication: An agent passes a Latin-only fonts set for PDF/A and the archive carries boxes; fontFetch keeps both.
+  - name: Strictness versus usable text
+    skills: [convert-documents, documents-to-markdown]
+    description: strict suits compliance flows but Markdown always loses formatting.
+    implication: An agent copies strict mode into ingestion and every real document fails.
+
+cross_references:
+  - from: convert-documents
+    to: supply-fonts
+    reason: PDF and SVG need fonts; offline and CSP environments fail without them.
+  - from: convert-documents
+    to: documents-to-markdown
+    reason: Markdown for models has its own option choices.
+  - from: convert-documents
+    to: pdf-compliance
+    reason: Protected output and archival requirements are PDF options.
+  - from: pdf-compliance
+    to: supply-fonts
+    reason: Reproducible PDF/A wants fonts that do not depend on the network.
+
+gaps:
+  - skill: documents-to-markdown
+    question: How should a caller get the image bytes that images 'link' names under ./media/?
+    context: The writer numbers the files but returns only the Markdown; no stable API hands back the media alongside the names.
+    status: open
+  - skill: supply-fonts
+    question: Should localFontProvider answer inside Ream.convert?
+    context: resolveFontsViaChain asks the chain without a family, and localFontProvider returns NO_FONT for a request without one, so the README's chain example never uses local fonts.
+    status: open
+  - skill: pdf-compliance
+    question: The README and the examples guide mention PAdES and RFC 3161 timestamps (pades, timestampUrl); SignatureOptions has neither.
+    context: The skill documents only what SignatureOptions types; the docs need correcting or the feature adding.
+    status: open

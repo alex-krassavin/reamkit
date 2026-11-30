@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+  "items": {
+    "skill:skills/convert-documents/SKILL.md": {
+      "fingerprint": "d9875f5ab8ff6bef9b8838f90329dd77558cb0d9a2a07b3ab9520072ec1f7e4f",
+      "snapshot": {
+        "README.md": "3c0d692e6294a4adb89f71fd208fb7f919387e70281e9c1ad2aef5a9bcf3d5c9",
+        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
+        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
+        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
+        "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
+        "src/index.ts": "d7c9f5a3339a49a05088c11b51d44dab8b54d6d2769849d03cdd35d57ec285df"
+      },
+      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "outcome": "updated",
+      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "evidence": [
+        "Changed: README.md, skills/convert-documents/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+      ]
+    },
+    "skill:skills/documents-to-markdown/SKILL.md": {
+      "fingerprint": "24072fa731ac23fbe5fd05da66c8f1f7be651dc211f70ad80c193e2c5ad31e8c",
+      "snapshot": {
+        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
+        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
+      },
+      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "outcome": "updated",
+      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "evidence": [
+        "Changed: skills/documents-to-markdown/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+      ]
+    },
+    "skill:skills/pdf-compliance/SKILL.md": {
+      "fingerprint": "cbe08eef8b8fa694bad1fcc13cfe9848bf325e9072a7ad75217a6dddee8dad69",
+      "snapshot": {
+        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
+        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
+        "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
+        "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
+        "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
+      },
+      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "outcome": "updated",
+      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "evidence": [
+        "Changed: skills/pdf-compliance/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+      ]
+    },
+    "skill:skills/supply-fonts/SKILL.md": {
+      "fingerprint": "ba718c2143143d40c382ea9cab4882dafe763d002a9e28b31bdd360601fd26a7",
+      "snapshot": {
+        "skills/supply-fonts/SKILL.md": "80859baed43ec175b2ac869dabd857bb89ec5f2a640f25bb2b6d9aa22fe37106",
+        "src/core/converter/facade.ts": "0c8f1ccce22600143c5c778d9b409b4aa1bda76fa700d65e3fa4e9351880883d",
+        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/fonts/provider.ts": "78a420bf1d5a994219db2089256635063e633813ca137f64491f9d854e067a69",
+        "src/core/fonts/remote-fonts.ts": "6fc1abaa1a27ae0ce7b210fcb05f10350a24f3c9f353a5d79b125fa7a5215016",
+        "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
+      },
+      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "outcome": "updated",
+      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "evidence": [
+        "Changed: skills/supply-fonts/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+      ]
+    },
+    "planning:skills/_artifacts": {
+      "fingerprint": "092d3962f4e0d064287654f282235e73522060444ce6373464980d40ce732946",
+      "snapshot": {
+        "README.md": "3c0d692e6294a4adb89f71fd208fb7f919387e70281e9c1ad2aef5a9bcf3d5c9",
+        "docs/src/content/docs/guides/examples.md": "bba4827726ad0a949dc6d6930a26c9ad8ac53b48be6e9c89eb73ffdc868a7709",
+        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
+        "skills/_artifacts/domain_map.yaml": "72110be8a626c6af7c466cb74b1e7e603757eec1e69a473eb45bcdabf3ffe68d",
+        "skills/_artifacts/skill_spec.md": "9dd58107ba661ef94cc0f5a91c3ed6fcc615e31d4c5d7e8f6e971bb0ceefe941",
+        "skills/_artifacts/skill_tree.yaml": "5730e225692ad39832f3b064dfa2c96ac527c6c9eef831b4c3134b42bf5e1f3f",
+        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
+        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
+        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
+        "skills/supply-fonts/SKILL.md": "80859baed43ec175b2ac869dabd857bb89ec5f2a640f25bb2b6d9aa22fe37106",
+        "src/core/converter/facade.ts": "0c8f1ccce22600143c5c778d9b409b4aa1bda76fa700d65e3fa4e9351880883d",
+        "src/core/converter/ream.ts": "b3bd51ad7102369dd37552f1c8795708bd3ede942b410489728aca33c938b269",
+        "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
+        "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
+        "src/core/fonts/provider.ts": "78a420bf1d5a994219db2089256635063e633813ca137f64491f9d854e067a69",
+        "src/core/fonts/remote-fonts.ts": "6fc1abaa1a27ae0ce7b210fcb05f10350a24f3c9f353a5d79b125fa7a5215016",
+        "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
+        "src/index.ts": "d7c9f5a3339a49a05088c11b51d44dab8b54d6d2769849d03cdd35d57ec285df",
+        "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
+        "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
+        "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
+        "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
+        "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
+      },
+      "head": "6ae139be20cc1b7abaca0409d4f860052460d21a",
+      "outcome": "updated",
+      "reason": "Initial batch of four consumer skills authored from source at 6ae139b (reamkit 1.36.1). Every recipe and failure path is exercised offline by tests/skills/skill-recipes.test.ts (21 passing); intent validate type-checks all TypeScript fences; a consumer project installed from the packed tarball lists and loads all four skills through intent list/load/install. Planning records rewritten to match. Not verified: a fresh consumer agent session.",
+      "evidence": [
+        "Changed: README.md, skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 6ae139be20cc1b7abaca0409d4f860052460d21a"
+      ]
+    }
+  }
+}

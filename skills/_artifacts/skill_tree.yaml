@@ -1,0 +1,115 @@
+library:
+  name: reamkit
+  version: 1.36.1
+generated_from:
+  domain_map: skills/_artifacts/domain_map.yaml
+  skill_spec: skills/_artifacts/skill_spec.md
+# Only the files a skill lists in `sources` reopen review. Nearly every change
+# to this repository touches files no skill describes (layout rules, readers,
+# tests, the corpus), and reporting each as an unmapped change would fail the
+# Check Skills job on every pull request. The public surface is still watched:
+# src/index.ts is a source of convert-documents, so a new export reopens it.
+review:
+  ignore: [ '**' ]
+skills:
+  [
+    {
+        name: convert-documents,
+        slug: convert-documents,
+        domain: conversion,
+        path: skills/convert-documents/SKILL.md,
+        description: "Use when converting Word, Excel, PowerPoint or PDF files (.docx,
+          .xlsx, .pptx, .pdf and legacy .doc, .xls, .ppt) to PDF, SVG, HTML,
+          Markdown, DOCX or XLSX with reamkit (Ream) in a browser, Node.js,
+          serverless or edge runtime: reading the bytes, choosing a target,
+          opening a password-protected file, reading a PDF back as an editable
+          document, and checking what the conversion lost.\n",
+        sources:
+          [
+            src/index.ts,
+            src/core/converter/ream.ts,
+            src/core/crypto/offcrypto.ts,
+            src/core/ir/loss.ts,
+            README.md,
+            docs/src/content/docs/guides/getting-started.md,
+            docs/src/content/docs/guides/examples.md
+          ],
+        requires: [],
+        purpose: "The entry point for reamkit: parse a document once with Ream.parse,
+          convert it to any of the six targets, wire the bytes to files, uploads
+          or downloads, handle encrypted input, and read the loss report or
+          refuse lossy output.\n"
+      },
+    {
+        name: supply-fonts,
+        slug: supply-fonts,
+        domain: fonts,
+        path: skills/supply-fonts/SKILL.md,
+        description: "Use when a reamkit (Ream) PDF or SVG conversion has to run without
+          network access (offline, air-gapped, a serverless function without
+          egress, a strict Content-Security-Policy), must use the organisation's
+          own typefaces, or comes out with empty boxes, the wrong typeface or a
+          font loss in its report. Not needed for HTML, Markdown, DOCX or XLSX
+          output, which use no fonts.\n",
+        sources:
+          [
+            src/core/converter/ream.ts,
+            src/core/converter/facade.ts,
+            src/core/fonts/provider.ts,
+            src/core/fonts/remote-fonts.ts,
+            src/layout/undrawn.ts
+          ],
+        requires: [],
+        purpose: "Decide where the font bytes for Ream's PDF and SVG layout come from:
+          the automatic CDN substitutes, a self-hosted mirror of them, or the
+          caller's own files, and diagnose missing glyphs and failed downloads
+          from the loss report.\n"
+      },
+    {
+        name: documents-to-markdown,
+        slug: documents-to-markdown,
+        domain: text-extraction,
+        path: skills/documents-to-markdown/SKILL.md,
+        description: "Use when extracting the text of user-uploaded documents (Word,
+          Excel, PowerPoint, PDF or legacy .doc, .xls, .ppt files) as Markdown
+          with reamkit (Ream) for a language-model prompt, a chat attachment,
+          retrieval/RAG or search indexing, or a docs site, including what to do
+          with pictures, slides, sheets and scanned PDFs.\n",
+        sources:
+          [
+            src/core/converter/ream.ts,
+            src/markdown/markdown-writer.ts,
+            docs/src/content/docs/guides/examples.md
+          ],
+        requires: [],
+        purpose: "Turn any document Ream reads into GitHub-Flavored Markdown that keeps
+          what the document says (headings, lists, tables, links, footnotes)
+          without its geometry, choose the picture, slide and sheet options for
+          the consumer, and know what the Markdown cannot carry.\n"
+      },
+    {
+        name: pdf-compliance,
+        slug: pdf-compliance,
+        domain: pdf-output,
+        path: skills/pdf-compliance/SKILL.md,
+        description: "Use when producing archival PDF/A (1a/1b, 2a/2b/2u, 3a/3b/3u),
+          accessible PDF/UA-1 or tagged PDF, digitally signed,
+          password-encrypted or bookmarked PDF with reamkit (Ream), embedding
+          the source file or other attachments, setting PDF metadata, or
+          matching Word's or LibreOffice's pagination.\n",
+        sources:
+          [
+            src/core/converter/ream.ts,
+            src/pdf/signature.ts,
+            src/core/crypto/cms.ts,
+            src/pdf/encryption.ts,
+            src/pdf/styled-page-renderer.ts,
+            docs/src/content/docs/guides/examples.md
+          ],
+        requires: [],
+        purpose: "Configure the PDF that Ream writes for archiving, accessibility,
+          signing, encryption, bookmarks, metadata and renderer parity,
+          respecting which of those options exclude each other and which are
+          silently ignored.\n"
+      }
+  ]
