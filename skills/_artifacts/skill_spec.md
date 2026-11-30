@@ -281,3 +281,26 @@ the 500-line limit.
   The `fixed-but-legacy-risk` entry names 1.37.0 as the fix. No guidance
   changes.
 - **Checks:** the gate on the release commit, `tests/skills` among it.
+
+### Repository distribution — 2026-11-30, after 1.37.0
+
+- **Decision:** the maintainer asked for the skills page to work like
+  mapforge.dev's (expo-arcgis): installable from the repository, not only
+  from `node_modules`. `distribution: { mode: repo }` in `skill_tree.yaml`
+  selects all four skills; `intent maintainer sync` generates
+  `.claude-plugin/plugin.json` and `marketplace.json` (one plugin, `reamkit`,
+  repository root as its source, the four skill paths), the same for
+  `.cursor-plugin/`, and `.intent/skill-distribution.json`. Description,
+  homepage (the site's AI agents guide), licence, keywords and author were
+  added by hand; sync preserves them.
+- **Consumer routes, as the site's "AI agents" guide gives them:** Claude
+  Code `/plugin marketplace add alex-krassavin/reamkit` and
+  `/plugin install reamkit@reamkit` (`--scope project` for a team);
+  `npx skills add alex-krassavin/reamkit` or `./node_modules/reamkit` for
+  Codex, Cursor, Gemini CLI and Copilot; copying the folders; TanStack Intent;
+  the docs as `llms.txt`.
+- **Not verified:** installing the plugin with the `claude` CLI and listing
+  the skills with `npx skills` were both refused by this session's permission
+  classifier. The layout matches Intent's generator and the working
+  expo-arcgis marketplace; check `/plugin install reamkit@reamkit` once it is
+  on main.

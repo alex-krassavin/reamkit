@@ -121,5 +121,5 @@ await doc.convert('pdf', { fonts, strict: true }); // throw on the first loss
 - [Examples](/guides/examples/) — PDF/A, signatures, font providers,
   SVG preview, recipes.
 - [Concepts](/guides/concepts/) — the pipeline and the interlayer.
-- [Agent skills](/guides/agent-skills/) — let Claude Code, Cursor or Copilot
-  load Ream's own instructions for these tasks.
+- [AI agents](/guides/ai-agents/) — skills that teach Claude Code, Codex,
+  Cursor and Copilot to use Ream, and the docs as plain text.

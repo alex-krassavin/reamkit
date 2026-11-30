@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "mode": "repo",
+  "repository": "alex-krassavin/reamkit",
+  "skills": [
+    {
+      "name": "convert-documents",
+      "path": "skills/convert-documents/SKILL.md"
+    },
+    {
+      "name": "supply-fonts",
+      "path": "skills/supply-fonts/SKILL.md"
+    },
+    {
+      "name": "documents-to-markdown",
+      "path": "skills/documents-to-markdown/SKILL.md"
+    },
+    {
+      "name": "pdf-compliance",
+      "path": "skills/pdf-compliance/SKILL.md"
+    }
+  ],
+  "install": {
+    "skills": [
+      "npx",
+      "skills",
+      "add",
+      "alex-krassavin/reamkit",
+      "--full-depth",
+      "--skill",
+      "convert-documents",
+      "supply-fonts",
+      "documents-to-markdown",
+      "pdf-compliance"
+    ],
+    "github": [
+      [
+        "gh",
+        "skill",
+        "add",
+        "alex-krassavin/reamkit",
+        "skills/convert-documents/SKILL.md"
+      ],
+      [
+        "gh",
+        "skill",
+        "add",
+        "alex-krassavin/reamkit",
+        "skills/supply-fonts/SKILL.md"
+      ],
+      [
+        "gh",
+        "skill",
+        "add",
+        "alex-krassavin/reamkit",
+        "skills/documents-to-markdown/SKILL.md"
+      ],
+      [
+        "gh",
+        "skill",
+        "add",
+        "alex-krassavin/reamkit",
+        "skills/pdf-compliance/SKILL.md"
+      ]
+    ]
+  }
+}

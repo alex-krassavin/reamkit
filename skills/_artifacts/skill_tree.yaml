@@ -115,3 +115,12 @@ skills:
           silently ignored.\n"
       }
   ]
+distribution:
+  mode: repo
+  repository: alex-krassavin/reamkit
+  name: reamkit
+  skills:
+    - convert-documents
+    - supply-fonts
+    - documents-to-markdown
+    - pdf-compliance

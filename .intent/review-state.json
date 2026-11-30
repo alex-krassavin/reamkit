@@ -3,22 +3,22 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "bd88353672b77a6af48dc0c700ab21b45ff30ed8d56e9db28c45eb979b1af7cd",
+      "fingerprint": "c42dd93bf8d21c1b527b0f33bf156e55d6e0505dc314612cf49d8e3134fd6f7c",
       "snapshot": {
-        "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
+        "README.md": "95716b4ac5849d0c995f997106419ca19f8081049cca6dc5beeb57a779791cd6",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
-      "outcome": "updated",
-      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
+      "head": "4c97773db1eea4a38b9362c73df01b3469ccecf0",
+      "outcome": "no-change",
+      "reason": "README's Agent skills section now gives the Claude Code plugin marketplace, the skills CLI (repository and node_modules) and TanStack Intent, and links the site's AI agents guide; getting-started.md's next-steps link moves from /guides/agent-skills/ to /guides/ai-agents/. Neither changes anything convert-documents states about converting. The planning records add repository distribution (skill_tree.yaml distribution: repo, four skills) and log it in skill_spec.md; generated plugin metadata is synchronized (intent maintainer sync: nothing to synchronize).",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/getting-started.md, skills/convert-documents/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
+        "Changed: README.md, docs/src/content/docs/guides/getting-started.md at 4c97773db1eea4a38b9362c73df01b3469ccecf0"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
@@ -73,14 +73,14 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a4299758c3c5d0b4ca8ddb2677491c097cbab70539c8506100e0b9ba6652bcbb",
+      "fingerprint": "1b55b0c5efb248cbdd1819a10fe6347926ab85d8d06b0d747d0ee659a268afd9",
       "snapshot": {
-        "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
+        "README.md": "95716b4ac5849d0c995f997106419ca19f8081049cca6dc5beeb57a779791cd6",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a478c2cd99924536b7cb9ac1963a7ba21ce06306ce2d350320e3169f67f5ff8d",
-        "skills/_artifacts/skill_spec.md": "70fa8871c783c01dadab6d3cbe26002846fea8a2b6b86b1b1ede98f71ded852e",
-        "skills/_artifacts/skill_tree.yaml": "9222b61656a8953c5fcb80afa2bf73d8b7a11723f79618f81276af90e2fe5651",
+        "skills/_artifacts/skill_spec.md": "6f1a92e8ac5f2d005439823d52d6c796afa767f6d8cd4772a374d2b42fff784f",
+        "skills/_artifacts/skill_tree.yaml": "3fcda989d1cb917fd23182547b826e884bb5dbad6c22686653ada54bf69f22b6",
         "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
         "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
         "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
@@ -100,11 +100,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
-      "outcome": "updated",
-      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
+      "head": "4c97773db1eea4a38b9362c73df01b3469ccecf0",
+      "outcome": "no-change",
+      "reason": "README's Agent skills section now gives the Claude Code plugin marketplace, the skills CLI (repository and node_modules) and TanStack Intent, and links the site's AI agents guide; getting-started.md's next-steps link moves from /guides/agent-skills/ to /guides/ai-agents/. Neither changes anything convert-documents states about converting. The planning records add repository distribution (skill_tree.yaml distribution: repo, four skills) and log it in skill_spec.md; generated plugin metadata is synchronized (intent maintainer sync: nothing to synchronize).",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/getting-started.md, skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
+        "Changed: README.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml at 4c97773db1eea4a38b9362c73df01b3469ccecf0"
       ]
     }
   }
