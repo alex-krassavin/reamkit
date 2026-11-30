@@ -281,5 +281,5 @@ gaps:
     status: resolved
   - skill: pdf-compliance
     question: The README and the examples guide mention PAdES and RFC 3161 timestamps (pades, timestampUrl); SignatureOptions has neither.
-    context: The skill documents only what SignatureOptions types; the docs need correcting or the feature adding.
-    status: open
+    context: The skill documents only what SignatureOptions types; the docs need correcting or the feature adding. Resolved 2026-11-30 by the maintainer's choice to correct the docs, not add the features; the README and the examples guide now list the real SignatureOptions fields.
+    status: resolved

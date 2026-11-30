@@ -129,15 +129,22 @@ const { bytes: pdfa, losses } = await doc.convertWithReport('pdf', {
 
 ### Digital signatures
 
-PKCS#7 detached signatures (ISO 32000 §12.8) via WebCrypto — RSA or ECDSA,
-optional PAdES and RFC 3161 timestamping:
+PKCS#7 detached signatures (ISO 32000 §12.8, `adbe.pkcs7.detached` over
+SHA-256) via WebCrypto — RSA or ECDSA — in an invisible signature field:
 
 ```ts
 const signed = await doc.convert('pdf', {
   fonts,
-  signature: { certificate: certDer, privateKey: cryptoKey },
+  signature: {
+    certificate: certDer, // the signer's X.509 certificate, DER
+    privateKey: cryptoKey, // WebCrypto CryptoKey
+    // optional: algorithm ('rsa' | 'ecdsa'), extraCertificates, signingTime,
+    //   reason, location, name, contactInfo, fieldName, reserveBytes
+  },
 });
 ```
+
+The signing time is the one the signer states; no timestamp authority is asked.
 
 ### Strict mode and the loss report
 
@@ -232,7 +239,7 @@ joining + Indic shaping (GSUB/GPOS, as HarfBuzz shapes), BiDi (UAX #9),
 hyperlinks (PDF link annotations + HTML anchors, scheme-allowlisted), a PDF
 document outline (bookmarks from headings, sheets and slides), tagged
 PDF, PDF/A-1/2/3 (a/b/u), PDF/UA-1, AES-256 encryption, digital signatures
-(PKCS#7/ECDSA/PAdES/RFC 3161), SVG page preview, flowed HTML export, and
+(PKCS#7 detached, RSA/ECDSA), SVG page preview, flowed HTML export, and
 **docx + xlsx output** (write WordprocessingML / SpreadsheetML back out, incl.
 round-trips). Reads OOXML Transitional and Strict.
 

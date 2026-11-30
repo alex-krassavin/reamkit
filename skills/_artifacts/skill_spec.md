@@ -106,7 +106,7 @@ the 500-line limit.
 | --------------------- | -------------------------------------------------------------------------------------------- | ------ |
 | documents-to-markdown | How does a caller get the image bytes `images: 'link'` names? No stable API returns them.     | open   |
 | supply-fonts          | `localFontProvider` never answers inside `Ream.convert` (the chain is asked without a family). Fix, or stop advertising it in the README? | resolved: chain made family-aware (2026-11-30) |
-| pdf-compliance        | README and examples guide mention PAdES and RFC 3161 timestamps; `SignatureOptions` has neither. | open |
+| pdf-compliance        | README and examples guide mention PAdES and RFC 3161 timestamps; `SignatureOptions` has neither. | resolved: docs corrected (2026-11-30) |
 
 ## Recommended Skill File Structure
 
@@ -157,6 +157,22 @@ the 500-line limit.
   package. A fresh consumer agent session has not been run: unverified.
 - **Remaining work:** the three open gaps above; skills for the lower-level
   pipeline APIs once they leave `@experimental`.
+
+### Signature docs corrected — 2026-11-30, reamkit 1.36.1 (v1 after b527c76)
+
+- **Decision:** the maintainer chose to correct the docs rather than add PAdES
+  (`ETSI.CAdES.detached`, signing-certificate-v2) or RFC 3161 timestamps. The
+  signature stays `adbe.pkcs7.detached` over SHA-256 (`src/pdf/signature.ts`,
+  `src/core/crypto/cms.ts`).
+- **Change:** the README's signature section and feature list, and the examples
+  guide's "Digital signature" recipe, now name `adbe.pkcs7.detached` and list
+  the real `SignatureOptions` fields (`algorithm`, `extraCertificates`,
+  `signingTime`, `reason`, `location`, `name`, `contactInfo`, `fieldName`,
+  `reserveBytes`); `pades` and `timestampUrl` are gone, and with them from the
+  generated `llms-full.txt` / `llms-small.txt`. The pdf-compliance gap is resolved.
+- **Skills:** no guidance change. `pdf-compliance` already described only the
+  typed options; `convert-documents` and `documents-to-markdown` do not cover
+  signing.
 
 ### Family-aware font chain — 2026-11-30, reamkit 1.36.1 (v1 after b527c76)
 

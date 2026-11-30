@@ -3,10 +3,10 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "848c851e0edd47972ca6cdfbfb4c343fc170419484915efcd66e321e39a78f0a",
+      "fingerprint": "d1080f2ee98d7db1532a65f6d0a238f536a8f22cf2cfb0d0c794cd6f5a740b4a",
       "snapshot": {
-        "README.md": "99589a59326a781dfb5539eb32337e90517f7adef35aa5486c7178a371d2846e",
-        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
+        "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
+        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
@@ -16,37 +16,37 @@
       },
       "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "no-change",
-      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. convert-documents only says PDF and SVG need fonts, that the default path downloads substitutes and rejects with \"Failed to download font from …\" without network, and sends font setup to supply-fonts; the default path is unchanged (byte gate unchanged, the rejection recipe still passes). No claim of this skill is about fontProviders or ScriptKey.",
+      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. convert-documents only says PDF and SVG need fonts, that the default path downloads substitutes and rejects with \"Failed to download font from …\" without network, and sends font setup to supply-fonts; the default path is unchanged (byte gate unchanged, the rejection recipe still passes). No claim of this skill is about fontProviders or ScriptKey.",
       "evidence": [
         "src/core/converter/ream.ts (resolveFonts)",
         "README.md (Font resolution chain)",
         "docs/src/content/docs/guides/examples.md (Font resolution chain)",
         "src/index.ts",
         "tests/skills/skill-recipes.test.ts (convert-documents and supply-fonts blocks pass)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "ffaaac9299fefa1bcc0f0ea2e1b60427c4a1f7bc1eef719a611b67d56860b8f9",
+      "fingerprint": "b08000d3c32bb497eb8d0ba63a01d187e5f5fb4b6e1ee991347944741d794040",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
+        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
       "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "no-change",
-      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. Markdown output loads no fonts; resolveFonts runs only for pdf and svg, after the md branch returns. The skill's one font statement (PDF and SVG need fonts and may download them) stays true.",
+      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. Markdown output loads no fonts; resolveFonts runs only for pdf and svg, after the md branch returns. The skill's one font statement (PDF and SVG need fonts and may download them) stays true.",
       "evidence": [
         "src/core/converter/ream.ts (md branch precedes resolveFonts)",
         "docs/src/content/docs/guides/examples.md (only the Font resolution chain section changed)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "39a2eb7d590dc14c45c7c6bbf18689574ef4d810270ea81caeacfe642c4bf80b",
+      "fingerprint": "d7660b2d39093bfb2e4eebb59b4353ac047bab501d2a162fbc1e445a6bd3fbcd",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
+        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
         "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
@@ -56,12 +56,12 @@
       },
       "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "no-change",
-      "reason": "Relative to the review recorded at b527c76, README.md and the examples guide change only in their \"Font resolution chain\" sections; src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. pdf-compliance says the fonts are whatever the call resolves and points to supply-fonts, and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged (a caller-only chain is byte-identical to fonts, tested). PDF/A, PDF/UA, signing and encryption code is untouched.",
+      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. pdf-compliance says the fonts are whatever the call resolves and points to supply-fonts, and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged (a caller-only chain is byte-identical to fonts, tested). PDF/A, PDF/UA, signing and encryption code is untouched.",
       "evidence": [
         "src/core/converter/ream.ts",
         "tests/font-provider.test.ts (caller chain byte-identical to fonts)",
         "tests/skills/skill-recipes.test.ts (pdf-compliance block passes)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
@@ -85,17 +85,17 @@
         "src/core/converter/facade.ts (resolveFontsViaChain reuses chain-faces helpers; createConverter JSDoc)",
         "tests/font-provider.test.ts (9 new cases incl. stubbed queryLocalFonts, failing before the change)",
         "tests/skills/skill-recipes.test.ts (2 new recipes: installed face used; caller-first chain never asks local)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0f6aa1b7455daeda5279a620d0b4207ccdab11ea3dc0e4633affa31b686dbfc0",
+      "fingerprint": "454f9a6effb4f7e35d29989eca9f3d8d37f9d92e838995cc7db4fbcfa6b8da10",
       "snapshot": {
-        "README.md": "99589a59326a781dfb5539eb32337e90517f7adef35aa5486c7178a371d2846e",
-        "docs/src/content/docs/guides/examples.md": "c35835feac2e385228b34359ddcd16e987c47c297d4d0f31913ecd4ae3766512",
+        "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
+        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/_artifacts/domain_map.yaml": "9525fb00e131387dce80ca57b82177c7e8df71cf81ebebb919e84952b874a1cf",
-        "skills/_artifacts/skill_spec.md": "5234ca1907313e6965f433f0ef31a437e57e954b61fb77bea6d010bd4672fd86",
+        "skills/_artifacts/domain_map.yaml": "074fe83b1b70e710d066b830b12c24af865c3e36b76ef5d31ac5e0820b469388",
+        "skills/_artifacts/skill_spec.md": "44a3c73228b75590a584021403cd64ab2fcfcafafc0d4314740712fcc5806ecd",
         "skills/_artifacts/skill_tree.yaml": "a67b93359f0b1d4f2eaf6c36192d3ac2d5b3169c0931f97d3415e364b2a7e045",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
@@ -118,13 +118,13 @@
       },
       "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
       "outcome": "updated",
-      "reason": "domain_map.yaml: supply-fonts covers and tasks extended with installed fonts; the per-family failure mode marked fixed-but-legacy-risk with version_context; new active failure mode for callerFontProvider first; the localFontProvider gap resolved. skill_spec.md: inventory row, failure-mode table, gap row resolved, and a \"Family-aware font chain\" history entry with decision, change, checks and remaining work. skill_tree.yaml: supply-fonts description, purpose and sources synchronized by intent maintainer sync. Prior entries are preserved.",
+      "reason": "domain_map.yaml: supply-fonts covers and tasks extended with installed fonts; the per-family failure mode marked fixed-but-legacy-risk with version_context; new active failure mode for callerFontProvider first; the localFontProvider gap resolved. skill_spec.md: inventory row, failure-mode table, gap row resolved, and a \"Family-aware font chain\" history entry with decision, change, checks and remaining work. skill_tree.yaml: supply-fonts description, purpose and sources synchronized by intent maintainer sync. Prior entries, including the signature-docs batch, are preserved.",
       "evidence": [
         "skills/_artifacts/domain_map.yaml",
         "skills/_artifacts/skill_spec.md",
         "skills/_artifacts/skill_tree.yaml",
         "both YAML files parse (yaml package)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass), run on the main checkout with these source files. Fresh consumer agent session: not run (unverified)."
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     }
   }
