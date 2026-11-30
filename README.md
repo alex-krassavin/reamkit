@@ -205,23 +205,28 @@ overrides.
 
 ## Agent skills
 
-The package ships [Agent Skills](https://agentskills.io) for Claude Code,
-Cursor, GitHub Copilot, Codex and other coding agents, versioned with the
-package through [TanStack Intent](https://github.com/TanStack/intent):
-converting documents, fonts for offline PDF, Markdown for language models, and
-PDF/A, PDF/UA, signing and encryption. To let your agent find them, add Intent
-to the project and run its installer:
+Ream ships [Agent Skills](https://agentskills.io) that teach coding agents to
+use it: converting documents, fonts for offline PDF, Markdown for language
+models, and PDF/A, PDF/UA, signing and encryption. In Claude Code, add this
+repository as a plugin marketplace and install the plugin:
 
-```sh
-npm install -D @tanstack/intent
-npx intent install
+```text
+/plugin marketplace add alex-krassavin/reamkit
+/plugin install reamkit@reamkit
 ```
 
-It asks which packages' skills to allow (outside an interactive terminal, list
-them first in `package.json`: `"intent": { "skills": ["reamkit"] }`), then
-writes the loading instructions to `AGENTS.md`. Claude Code reads `CLAUDE.md`,
-so add the line `@AGENTS.md` there. `npx intent list` shows the skills, and
-`npx intent load reamkit#convert-documents` prints one.
+For Codex, Cursor, Gemini CLI, GitHub Copilot and others, the
+[`skills`](https://github.com/vercel-labs/skills) command installs them, from
+the repository or from the version in your `node_modules`:
+
+```sh
+npx skills add alex-krassavin/reamkit
+npx skills add ./node_modules/reamkit
+```
+
+The package also ships them for [TanStack Intent](https://github.com/TanStack/intent)
+(`npx intent install`). The [AI agents](https://reamkit.dev/guides/ai-agents/)
+guide has every route, for a team too, and the docs as plain text (`llms.txt`).
 
 ## Scope
 

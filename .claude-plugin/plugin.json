@@ -1,0 +1,26 @@
+{
+  "name": "reamkit",
+  "description": "Convert Word, Excel, PowerPoint and PDF with reamkit (Ream): converting documents, fonts for offline PDF, Markdown for language models, and PDF/A, PDF/UA, signing and encryption.",
+  "homepage": "https://reamkit.dev/guides/ai-agents/",
+  "repository": "https://github.com/alex-krassavin/reamkit",
+  "license": "MIT",
+  "keywords": [
+    "docx",
+    "xlsx",
+    "pptx",
+    "pdf",
+    "markdown",
+    "converter",
+    "pdf-a"
+  ],
+  "author": {
+    "name": "Alexandr Krassavin",
+    "url": "https://github.com/alex-krassavin"
+  },
+  "skills": [
+    "./skills/convert-documents",
+    "./skills/supply-fonts",
+    "./skills/documents-to-markdown",
+    "./skills/pdf-compliance"
+  ]
+}
