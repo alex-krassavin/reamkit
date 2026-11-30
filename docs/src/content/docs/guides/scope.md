@@ -792,6 +792,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   family (`asciiTheme="minorHAnsi"`) resolves through the theme's major / minor
   fonts, and a **narrow** family is measured at the narrow advance widths rather
   than the regular ones.
+- **The fonts installed on the machine.** A `fontProviders` chain is asked for
+  each family the document names and each writing system its text holds, as the
+  automatic path chooses: `localFontProvider` sets a family in the font of that
+  name where the machine has it (Chromium's Local Font Access; a font whose
+  licence forbids embedding is never used), and `remoteFontProvider` in its open
+  substitute where it does not. A face drawn by name that has no bold or italic of
+  its own is given a synthetic one, as a substitute is.
 - **Renderer-compatibility `layoutProfile`** (`'word'` / `'libreoffice'`) — matches how a
   target renderer measures text, breaks it into lines and stacks the lines; with the
   metric-compatible open substitutes (Carlito / Caladea / Arimo / Tinos / Cousine) this
