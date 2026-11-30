@@ -26,13 +26,14 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { StreamFilters } from '@/pdf-reader/document';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
-import { DEFAULT_READERS, resolveFontsViaChain, toFlowDoc } from '@/core/converter/facade';
-import { flowRenderOptions } from '@/core/converter/project';
+import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/facade';
+import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { FontRegistry, createFontMeasure } from '@/core/font';
 import { fetchFontSet, fetchScriptFont, resolveFamilyKey } from '@/core/fonts';
 import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
+import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
 import { decryptPackage, isEncryptedPackage } from '@/core/crypto/offcrypto';
 import { WrongPasswordError } from '@/core/crypto/password-error';
@@ -110,8 +111,12 @@ export interface ReamConvertOptions extends Omit<
   readonly fontFetch?: FetchLike;
   /**
    * Font resolution chain (caller/embedded/local/remote), used when neither
-   * `fonts` nor `fontBytes` is given. A remote or local winner records a
-   * substitution {@link Loss}.
+   * `fonts` nor `fontBytes` is given. It is asked for the document's default
+   * faces, then for each family the document names (and does not embed), then
+   * for the face of each writing system its text holds; the first provider to
+   * answer a request wins it. A remote or local winner records a substitution
+   * {@link Loss}. When no provider answers the default faces, the faces
+   * answered by name are kept and the rest is downloaded as without a chain.
    */
   readonly fontProviders?: ReadonlyArray<FontProvider>;
   /** Throw {@link ConversionLossError} on the first loss instead of reporting it. */
@@ -383,7 +388,11 @@ export class Ream {
       return { bytes: xlsx.bytes, losses };
     }
 
-    const { fonts, registriesByFamily } = await this.resolveFonts(options, losses, flow);
+    const { fonts, registriesByFamily, exactFaces } = await this.resolveFonts(
+      options,
+      losses,
+      flow,
+    );
     const registry = FontRegistry.fromBytes(fonts);
 
     // §18.3.1.13 measures a column in Maximum Digit Widths — of the font it is
@@ -430,10 +439,15 @@ export class Ream {
       // of every family was measured in the same face.
       const faces = { registry, ...(registriesByFamily ? { registriesByFamily } : {}) };
       const laid = this.sheet
-        ? layoutSheetImages(this.sheet, faces, sheetOptions, { ...renderOptions, losses })
+        ? layoutSheetImages(
+            this.sheet,
+            { ...faces, ...(exactFaces ? { exactFaces } : {}) },
+            sheetOptions,
+            { ...renderOptions, losses },
+          )
         : layoutStyledDocument(flow.body, {
             ...faces,
-            ...flowRenderOptions(flow),
+            ...withExactFaces(flowRenderOptions(flow), exactFaces),
             ...renderOptions,
             losses,
           });
@@ -461,7 +475,7 @@ export class Ream {
     const styled = {
       registry,
       ...(registriesByFamily ? { registriesByFamily } : {}),
-      ...flowRenderOptions(paginated),
+      ...withExactFaces(flowRenderOptions(paginated), exactFaces),
       ...(info ? { info } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(signature ? { signaturePlaceholder: signature } : {}),
@@ -480,13 +494,16 @@ export class Ream {
 
   /**
    * Resolve the font set for a layout/PDF conversion. Explicit `fonts`/`fontBytes`
-   * win; otherwise the provider chain is tried, then an open substitute set is
-   * auto-downloaded (per detected family for docx). Any substitution is appended
-   * to `losses`.
+   * win; otherwise the provider chain is asked, per family the document names
+   * and per writing system, then an open substitute set is auto-downloaded (per
+   * family the document names) when the chain gave no default faces. Any
+   * substitution is appended to `losses`.
    *
    * @param options The convert options carrying the font preferences.
    * @param losses  The mutable loss list a substitution is appended to.
-   * @returns The font bytes and, for docx, optional per-family registries.
+   * @param flow    The parsed document.
+   * @returns The font bytes and, where the document needs them, the per-family
+   *          registries and the faces a provider answered for a family by name.
    */
   private async resolveFonts(
     options: ReamConvertOptions,
@@ -495,16 +512,27 @@ export class Ream {
   ): Promise<{
     fonts: FontBytesByVariant;
     registriesByFamily?: StyledRenderOptions['registriesByFamily'];
+    exactFaces?: ReadonlyMap<string, FontRegistry>;
   }> {
     const explicit =
       options.fonts ?? (options.fontBytes ? { regular: options.fontBytes } : undefined);
     if (explicit) return { fonts: explicit };
 
+    // The faces a provider answered by name (an installed family) are kept when
+    // the chain has no default faces: the automatic path draws the rest.
+    let exactFaces: ReadonlyMap<string, FontRegistry> | undefined;
     if (options.fontProviders && options.fontProviders.length > 0) {
-      const { fonts, loss } = await resolveFontsViaChain(options.fontProviders);
-      if (loss) losses.push(loss);
-      if (fonts) return { fonts };
+      const chained = await resolveFacesViaChain(options.fontProviders, flow, losses);
+      if (chained.fonts) {
+        return {
+          fonts: chained.fonts,
+          ...(chained.registriesByFamily ? { registriesByFamily: chained.registriesByFamily } : {}),
+          ...(chained.exactFaces ? { exactFaces: chained.exactFaces } : {}),
+        };
+      }
+      exactFaces = chained.exactFaces;
     }
+    const exact = exactFaces ? { exactFaces } : {};
 
     // Auto-download an open substitute set, one per family the document names
     // (families-in-flow, so every format is served the same way — a deck whose
@@ -512,11 +540,14 @@ export class Ream {
     const fetchOpt = options.fontFetch ? { fetch: options.fontFetch } : {};
     const keys = options.fontFamily
       ? new Set<FamilyKey>([resolveFamilyKey(options.fontFamily)])
-      : familiesInFlow(flow);
+      : familiesInFlow(flow, exactFaces);
     const companions = companionsInFlow(flow, keys);
     if (keys.size <= 1 && companions.size === 0 && scriptsInFlow(flow).scripts.size === 0) {
       const family = keys.values().next().value;
-      return { fonts: await fetchFontSet({ ...(family ? { family } : {}), ...fetchOpt }) };
+      return {
+        fonts: await fetchFontSet({ ...(family ? { family } : {}), ...fetchOpt }),
+        ...exact,
+      };
     }
     const registriesByFamily = new Map<SubstituteKey, FontRegistry>();
     let baseBytes: FontBytesByVariant | undefined;
@@ -528,7 +559,7 @@ export class Ream {
     }
     await this.addCompanionFonts(registriesByFamily, companions, fetchOpt, losses);
     await this.addScriptFonts(registriesByFamily, flow, options, losses);
-    return { fonts: baseBytes!, registriesByFamily };
+    return { fonts: baseBytes!, registriesByFamily, ...exact };
   }
 
   /**

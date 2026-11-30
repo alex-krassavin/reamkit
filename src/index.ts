@@ -24,7 +24,7 @@
 
 // --- Remote fonts (used by the auto-download path; exported for customisation) ---
 export { fetchFontSet, resolveFamilyKey } from '@/core/fonts';
-export type { FamilyKey, FetchFontSetOptions, FetchLike } from '@/core/fonts';
+export type { FamilyKey, FetchFontSetOptions, FetchLike, ScriptKey } from '@/core/fonts';
 
 // --- Low-level layout/PDF engine (for advanced rendering pipelines) ---
 export { renderStyledPdf } from '@/pdf';

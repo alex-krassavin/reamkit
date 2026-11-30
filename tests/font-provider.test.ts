@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { FontAnswer } from '@/core/fonts/provider';
+import type { FetchLike } from '@/core/fonts/remote-fonts';
+import type { Loss } from '@/core/ir';
+import { Ream } from '@/index';
 import { ConversionLossError } from '@/core/ir';
 import { createConverter } from '@/core/converter/facade';
 import {
@@ -16,6 +19,10 @@ import {
   remoteFontProvider,
 } from '@/core/fonts/provider';
 import { clearFontCache } from '@/core/fonts/remote-fonts';
+import { FontRegistry } from '@/core/font';
+import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
+import { PdfFile } from '@/pdf-reader/document';
+import { extractPageText } from '@/pdf-reader/text';
 
 const ROBOTO = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
 const ROBOTO_BOLD = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf'));
@@ -255,6 +262,207 @@ describe('localFontProvider', () => {
   it('answers none where Local Font Access is unavailable (Node)', async () => {
     const a = await localFontProvider().resolve({ family: 'Arial', bold: false, italic: false });
     expect(a.kind).toBe('none');
+  });
+});
+
+describe('fontProviders inside Ream.convert, per family the document names', () => {
+  const font = (name: string): Uint8Array =>
+    new Uint8Array(readFileSync(`tests/fixtures/fonts/${name}.ttf`));
+  const ARIMO = font('Arimo-Regular');
+  const CALADEA = font('Caladea-subset');
+  const NOTO_SERIF = font('NotoSerif-subset');
+  const NOTO_JP = font('NotoSansJP-subset');
+  // The CDN, from disk, recording the file each request asks for: Tinos is
+  // served as Roboto, to tell it apart from Arimo in the PDF; Caladea, Noto
+  // Serif and Noto Sans JP as their cut-down copies; every other face as Arimo.
+  const cdn =
+    (asked: Array<string>): FetchLike =>
+    (url) => {
+      asked.push(url.split('/').pop() ?? url);
+      const bytes = url.includes('/tinos/')
+        ? ROBOTO
+        : url.includes('/caladea/')
+          ? CALADEA
+          : url.includes('/noto-serif/')
+            ? NOTO_SERIF
+            : url.includes('/noto-sans-jp/')
+              ? NOTO_JP
+              : ARIMO;
+      return Promise.resolve({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(bytes.slice().buffer),
+      });
+    };
+  /** A paragraph of one run in a named family. */
+  const runIn = (family: string, text: string): string =>
+    `<w:p><w:r><w:rPr><w:rFonts w:ascii="${family}" w:hAnsi="${family}"/></w:rPr>` +
+    `<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  /** The face the first page draws `text` in, as the PDF names it. */
+  const faceOf = (pdf: Uint8Array, text: string): string | undefined => {
+    const file = PdfFile.parse(pdf);
+    return extractPageText(file, file.pages()[0]!).find((run) => run.text.includes(text))?.fontName;
+  };
+  const details = (losses: ReadonlyArray<{ readonly detail?: string }>): Array<string> =>
+    losses.map((l) => l.detail ?? '');
+
+  // Local Font Access, stubbed: the machine has Roboto Regular, and every query
+  // is counted.
+  const queries: Array<unknown> = [];
+  beforeEach(() => {
+    clearFontCache();
+    queries.length = 0;
+    vi.stubGlobal('queryLocalFonts', (options?: unknown) => {
+      queries.push(options);
+      return Promise.resolve([
+        {
+          family: 'Roboto',
+          fullName: 'Roboto Regular',
+          style: 'Regular',
+          blob: () =>
+            Promise.resolve({ arrayBuffer: () => Promise.resolve(ROBOTO.slice().buffer) }),
+        },
+      ]);
+    });
+  });
+  // The download cache is keyed by URL and outlives a test: what this one
+  // serves for Tinos must not be what the next one is given.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearFontCache();
+  });
+
+  it('draws a run in the installed face its family names', async () => {
+    // Asked once, for the whole document and with no family, the local
+    // provider never answered: the run came out in Arimo.
+    const providers = [localFontProvider(), remoteFontProvider({ fetch: cdn([]) })];
+    const docx = buildDocxFromBody(runIn('Roboto', 'installed'));
+    const { bytes, losses } = await Ream.parse(docx).convertWithReport('pdf', {
+      fontProviders: providers,
+    });
+    expect(queries.length).toBeGreaterThan(0);
+    expect(faceOf(bytes, 'installed')).toMatch(/^roboto/u);
+    expect(details(losses)).toContain('Roboto rendered with Roboto Regular (provider: local)');
+  });
+
+  it('strokes a bold run in an installed family that has only its regular face', async () => {
+    // The local provider answers bold with the regular face it has. Kept as
+    // the bold face, it drew the run regular; left out, the layout strokes it.
+    const contentOf = async (rPr: string): Promise<string> => {
+      const docx = buildDocxFromBody(
+        `<w:p><w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/>${rPr}</w:rPr>` +
+          '<w:t>installed</w:t></w:r></w:p>',
+      );
+      const pdf = await Ream.parse(docx).convert('pdf', {
+        fontProviders: [localFontProvider(), remoteFontProvider({ fetch: cdn([]) })],
+      });
+      const file = PdfFile.parse(pdf);
+      return new TextDecoder('latin1').decode(file.pageContent(file.pages()[0]!));
+    };
+    expect(await contentOf('<w:b/>')).toMatch(/\b2 Tr\b/u);
+    expect(await contentOf('')).not.toMatch(/\b2 Tr\b/u);
+  });
+
+  it('with no default faces in the chain, draws the installed family and fetches the rest', async () => {
+    const asked: Array<string> = [];
+    const docx = buildDocxFromBody(runIn('Roboto', 'installed') + runIn('Arial', 'fetched'));
+    const { bytes } = await Ream.parse(docx).convertWithReport('pdf', {
+      fontProviders: [localFontProvider()],
+      fontFetch: cdn(asked),
+    });
+    expect(faceOf(bytes, 'installed')).toMatch(/^roboto/u);
+    expect(faceOf(bytes, 'fetched')).toMatch(/^arimo/u);
+    expect(asked).toContain('Arimo_400Regular.ttf');
+  });
+
+  it('sets each family in its own remote substitute', async () => {
+    // Asked with no family, the remote provider set a Times document in Arimo.
+    const asked: Array<string> = [];
+    const docx = buildDocxFromBody(runIn('Times New Roman', 'serif') + runIn('Arial', 'sans'));
+    const { bytes, losses } = await Ream.parse(docx).convertWithReport('pdf', {
+      fontProviders: [remoteFontProvider({ fetch: cdn(asked) })],
+    });
+    expect(faceOf(bytes, 'serif')).toMatch(/^roboto/u); // Tinos, as the CDN here serves it
+    expect(faceOf(bytes, 'sans')).toMatch(/^arimo/u);
+    expect(asked).toContain('Tinos_400Regular.ttf');
+    expect(details(losses)).toEqual([
+      'document fonts rendered with arimo (provider: remote)',
+      'Times New Roman rendered with tinos (provider: remote)',
+    ]);
+  });
+
+  it('fetches the companion a remote substitute borrows letters from', async () => {
+    const asked: Array<string> = [];
+    const docx = buildDocxFromBody(runIn('Cambria', 'Cambria Барлық адамдар'));
+    const { bytes } = await Ream.parse(docx).convertWithReport('pdf', {
+      fontProviders: [remoteFontProvider({ fetch: cdn(asked) })],
+    });
+    expect(asked).toContain('NotoSerif_400Regular.ttf');
+    expect(faceOf(bytes, 'Cambria')).toMatch(/^caladea/u);
+    expect(faceOf(bytes, 'Барлық')).toMatch(/^notoserif/u);
+  });
+
+  it('asks for the face of each writing system the text holds', async () => {
+    const asked: Array<string> = [];
+    const docx = buildDocxFromBody(runIn('Arial', 'あれは'));
+    const { bytes, losses } = await Ream.parse(docx).convertWithReport('pdf', {
+      fontProviders: [remoteFontProvider({ fetch: cdn(asked) })],
+    });
+    expect(asked).toContain('NotoSansJP_400Regular.ttf');
+    expect(losses.filter((l) => l.feature === 'text')).toEqual([]);
+    for (const ch of 'あれは') expect(faceOf(bytes, ch)).toMatch(/^notosansjp/u);
+  });
+
+  it('with the remote provider alone, lays the document out as the automatic path does', async () => {
+    // Every family, companion and writing system the automatic path fetches,
+    // the chain now asks for: the two PDFs are the same bytes.
+    const docx = buildDocxFromBody(
+      runIn('Times New Roman', 'serif') +
+        runIn('Arial', 'sans') +
+        runIn('Cambria', 'Cambria Барлық') +
+        runIn('Arial', 'あれは'),
+    );
+    const doc = Ream.parse(docx);
+    const viaChain = await doc.convert('pdf', {
+      fontProviders: [remoteFontProvider({ fetch: cdn([]) })],
+    });
+    clearFontCache();
+    const automatic = await doc.convert('pdf', { fontFetch: cdn([]) });
+    expect(Buffer.from(viaChain).equals(Buffer.from(automatic))).toBe(true);
+  });
+
+  it('does not ask for a family the document embeds', async () => {
+    // The document's own font draws its runs, before any provider.
+    const parsed = Ream.parse(buildDocxFromBody(runIn('Roboto', 'embedded'))).flow;
+    const flow = {
+      ...parsed,
+      embeddedFonts: new Map([['roboto', FontRegistry.fromBytes({ regular: ROBOTO_BOLD })]]),
+    };
+    const losses: Array<Loss> = [];
+    const faces = await resolveFacesViaChain(
+      [localFontProvider(), remoteFontProvider({ fetch: cdn([]) })],
+      flow,
+      losses,
+    );
+    expect(queries).toEqual([]);
+    expect(faces.exactFaces).toBeUndefined();
+    expect(details(losses)).toEqual(['document fonts rendered with arimo (provider: remote)']);
+  });
+
+  it('leaves a caller chain in the caller’s faces, byte for byte, without a download', async () => {
+    // The caller answers every request alike, so nothing past the default
+    // faces is kept: the PDF is the one `fonts` gives.
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('no network in this test')));
+    const docx = buildDocxFromBody(
+      runIn('Times New Roman', 'serif') + runIn('Cambria', 'Барлық') + runIn('Arial', 'あれは'),
+    );
+    const doc = Ream.parse(docx);
+    const viaChain = await doc.convert('pdf', {
+      fontProviders: [callerFontProvider({ regular: ROBOTO, bold: ROBOTO_BOLD })],
+    });
+    const viaFonts = await doc.convert('pdf', {
+      fonts: { regular: ROBOTO, bold: ROBOTO_BOLD, italic: ROBOTO, boldItalic: ROBOTO_BOLD },
+    });
+    expect(Buffer.from(viaChain).equals(Buffer.from(viaFonts))).toBe(true);
   });
 });
 

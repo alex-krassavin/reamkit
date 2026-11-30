@@ -5,6 +5,7 @@
 // matters downstream — conditional spreads are semantics, not style.
 
 import type { FlowDoc } from '@/core/ir/flow';
+import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
 import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
 
@@ -49,4 +50,24 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.compatibilityMode !== undefined ? { compatibilityMode: flow.compatibilityMode } : {}),
     ...(flow.defaultTabStopPt !== undefined ? { defaultTabStopPt: flow.defaultTabStopPt } : {}),
   };
+}
+
+/**
+ * Fold the faces a font provider answered for a family by name (an installed
+ * face) into the document's own embedded fonts: the layout looks both up the
+ * same way, by the family's name in lower case, before any substitute. A font
+ * the document embeds still draws its own runs.
+ *
+ * @param options    The projected render options.
+ * @param exactFaces The faces by family name, when a provider gave any.
+ * @returns The options, with `embeddedFonts` holding both.
+ */
+export function withExactFaces(
+  options: FlowRenderOptions,
+  exactFaces: ReadonlyMap<string, FontRegistry> | undefined,
+): FlowRenderOptions {
+  if (!exactFaces || exactFaces.size === 0) return options;
+  const own = options.embeddedFonts;
+  const embeddedFonts = own && own.size > 0 ? new Map([...exactFaces, ...own]) : exactFaces;
+  return { ...options, embeddedFonts };
 }

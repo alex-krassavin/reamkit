@@ -149,6 +149,18 @@ const FAMILIES: Record<FamilyKey, CuratedFamily> = {
 };
 
 /**
+ * Whether a name is a curated substitute's own key (`'tinos'`, `'notoserif'`)
+ * rather than a family a document names — the spelling {@link fetchFontSet}
+ * takes as it stands.
+ *
+ * @param name The name to test.
+ * @returns `true` for one of the {@link FamilyKey}s.
+ */
+export function isFamilyKey(name: string | undefined): name is FamilyKey {
+  return name !== undefined && Object.hasOwn(FAMILIES, name);
+}
+
+/**
  * The letters a metric twin does not draw, and the family it borrows them
  * from — squeezed, per writing system and face, to the width of the face the
  * twin stands in for.
@@ -632,10 +644,9 @@ export interface FetchFontSetOptions {
  */
 export async function fetchFontSet(options: FetchFontSetOptions = {}): Promise<FontBytesByVariant> {
   const fetchImpl: FetchLike = options.fetch ?? ((url) => fetch(url));
-  const key: FamilyKey =
-    options.family && options.family in FAMILIES
-      ? (options.family as FamilyKey)
-      : resolveFamilyKey(options.family);
+  const key: FamilyKey = isFamilyKey(options.family)
+    ? options.family
+    : resolveFamilyKey(options.family);
   const family = FAMILIES[key];
 
   const regular = await fetchTtf(fontUrl(family, 'regular'), fetchImpl, true);

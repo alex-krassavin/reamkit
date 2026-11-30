@@ -591,37 +591,62 @@ assistive technology can go from a bookmark to the heading itself.
 
 ## Digital signature
 
-PKCS#7 detached (ISO 32000 §12.8) via WebCrypto — RSA or ECDSA:
+PKCS#7 detached (ISO 32000 §12.8, `adbe.pkcs7.detached` over SHA-256) via
+WebCrypto — RSA or ECDSA — in an invisible signature field:
 
 ```ts
 const signed = await doc.convert('pdf', {
   fonts,
   signature: {
-    certificate: certificateDer,  // Uint8Array, DER
+    certificate: certificateDer,  // Uint8Array, DER — the signer's X.509 certificate
     privateKey: cryptoKey,        // WebCrypto CryptoKey
-    // optional: signingTime, reason, location, pades: true, timestampUrl
+    // Everything below is optional.
+    algorithm: 'ecdsa',           // 'rsa' (default: RSASSA-PKCS1-v1_5) or 'ecdsa' (P-256/384/521)
+    extraCertificates: [caDer],   // intermediate CA certificates (DER), embedded with the signer's
+    signingTime: new Date(),      // /M and the CMS signingTime (without it the CMS takes now)
+    reason: 'Approved',           // /Reason
+    location: 'Head office',      // /Location
+    name: 'A. Signer',            // /Name
+    contactInfo: '+1 555 0100',   // /ContactInfo
+    fieldName: 'Approval',        // the signature field's name (default 'Signature1')
+    reserveBytes: 16384,          // room for the CMS in /Contents (default 8192)
   },
 });
 ```
 
+The key's algorithm must match `algorithm`, and an RSA key is imported with
+`hash: 'SHA-256'`. The signing time is the one the signer states; no timestamp
+authority is asked. Sign last: anything that rewrites the bytes afterwards
+breaks the signature, and a long certificate chain that outgrows
+`reserveBytes` throws.
+
 ## Font resolution chain
 
-Chain providers; the first byte answer wins. A remote or local winner is
-recorded as a `substituted` loss:
+Chain providers. The chain is asked for the document's default faces, then for
+each family the document names, then for the face of each writing system its
+text holds (`FontRequest.script`); the first provider to answer a request wins
+it. A remote or local winner is recorded as a `substituted` loss:
 
 ```ts
-import { Ream, callerFontProvider, localFontProvider, remoteFontProvider } from 'reamkit';
+import { Ream, localFontProvider, remoteFontProvider } from 'reamkit';
 
 const { bytes, losses } = await doc.convertWithReport('pdf', {
   fontProviders: [
-    callerFontProvider(myFonts), // your bytes first
-    localFontProvider(),         // system fonts (Chromium Local Font Access;
-                                 //   embedding-restricted fonts are never used)
-    remoteFontProvider(),        // open substitute set, last resort
+    localFontProvider(),  // the family installed on this machine (Chromium Local
+                          //   Font Access; embedding-restricted fonts are never used)
+    remoteFontProvider(), // else its open substitute, and the Noto face of a script
   ],
 });
-// losses[0] → { severity: 'substituted', feature: 'fonts.substitution', … }
+// losses → { severity: 'substituted', feature: 'fonts.substitution',
+//            detail: 'Calibri rendered with Calibri (provider: local)' }, …
 ```
+
+`callerFontProvider(myFonts)` answers every request with your bytes, so no
+provider after it is ever asked: put it last
+(`[localFontProvider(), callerFontProvider(myFonts)]`). A chain that answers no
+default faces, such as `[localFontProvider()]` alone, keeps the installed
+families and downloads the rest as it would without a chain. `createConverter`
+asks its chain once, with no family, so a local provider never answers there.
 
 Fonts embedded in the document itself (`w:embed`, including obfuscated
 `.odttf`, and a deck's `p:embeddedFontLst`) always win — glyph-exact, no

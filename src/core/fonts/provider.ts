@@ -3,22 +3,39 @@
 // first byte-level answer wins. Everything below an exact caller/embedded hit
 // is a substitution the conversion reports as a Loss (severity 'substituted').
 //
-// Chain order (the facade builds it): embedded-in-document → caller bytes →
-// local (Local Font Access, opt-in) → remote CDN substitutes. The 'metrics'
-// answer kind (canvas-metrics measuring without bytes) is declared per the
-// design but intentionally unimplemented — it is the experimental stage and
-// lands behind a flag once the chain is stable.
+// The caller orders the chain (`fontProviders`); the document's own embedded
+// fonts are used before any of it. `Ream.convert` asks it for the faces with
+// no family (the document default), then for each family the document names,
+// then for each writing system its text holds. The 'metrics' answer kind
+// (canvas-metrics measuring without bytes) is declared per the design but
+// intentionally unimplemented — it is the experimental stage and lands behind
+// a flag once the chain is stable.
 
-import type { FamilyKey, FetchLike } from '@/core/fonts/remote-fonts';
+import type { FamilyKey, FetchLike, ScriptKey } from '@/core/fonts/remote-fonts';
 import type { FontBytesByVariant, FontRegistry, FontVariant } from '@/core/font';
 
 import { pickVariant } from '@/core/font';
-import { fetchFontSet, resolveFamilyKey } from '@/core/fonts/remote-fonts';
+import {
+  fetchFontSet,
+  fetchScriptFont,
+  isFamilyKey,
+  resolveFamilyKey,
+} from '@/core/fonts/remote-fonts';
 
 /** A font resolution request: the wanted family and style. */
 export interface FontRequest {
-  /** Family name as the document references it (e.g. "Times New Roman"). */
+  /**
+   * Family name as the document references it (e.g. "Times New Roman").
+   * Absent, the request is for the document's default faces, or for a
+   * writing system (`script`).
+   */
   readonly family?: string;
+  /**
+   * A writing system the document's text holds and the Latin substitutes
+   * cannot draw (Japanese, Arabic, Devanagari…): the request is for the face
+   * that draws it, regular only. Set without a `family`.
+   */
+  readonly script?: ScriptKey;
   /** Whether a bold face is wanted. */
   readonly bold: boolean;
   /** Whether an italic face is wanted. */
@@ -70,8 +87,10 @@ function variantFor(req: FontRequest): FontVariant {
 }
 
 /**
- * Caller-supplied bytes — answers every family (the caller chose these fonts
- * deliberately). Falls back through bold/italic → regular like the registry.
+ * Caller-supplied bytes — answers every request, whatever family or writing
+ * system it names (the caller chose these fonts deliberately), so no provider
+ * after it in a chain is ever asked. Falls back through bold/italic → regular
+ * like the registry.
  */
 export function callerFontProvider(fonts: FontBytesByVariant): FontProvider {
   return {
@@ -114,8 +133,12 @@ export function embeddedDocFontProvider(embedded: ReadonlyMap<string, FontRegist
 
 /**
  * Open CDN substitutes (Arimo / Tinos / Cousine / Carlito / Caladea — the
- * LibreOffice metric-compatible mapping).
- * Always answers; the chain reports it as a substitution.
+ * LibreOffice metric-compatible mapping), and the Noto face of a writing
+ * system they cannot draw.
+ * Always answers a family request; the chain reports it as a substitution. A
+ * family that is a curated key itself (`'notoserif'`) is that substitute. A
+ * `script` request is answered with that writing system's regular face, or
+ * {@link NO_FONT} when it cannot be downloaded.
  *
  * A family's set is shared by every request for it, those made while the
  * download is in flight included, and a whole set is downloaded once per
@@ -139,7 +162,14 @@ export function remoteFontProvider(options: { readonly fetch?: FetchLike } = {})
   return {
     id: 'remote',
     resolve: async (req) => {
-      const family = resolveFamilyKey(req.family ?? '');
+      if (req.family === undefined && req.script !== undefined) {
+        // One face, kept by the download cache beneath: a script face that did
+        // not come is asked for again on the next request.
+        const face = await fetchScriptFont(req.script, options.fetch);
+        if (!face) return NO_FONT;
+        return { kind: 'bytes', bytes: face.regular, faceName: req.script, providerId: 'remote' };
+      }
+      const family = isFamilyKey(req.family) ? req.family : resolveFamilyKey(req.family ?? '');
       let set = cache.get(family);
       if (!set) {
         set = fetchFontSet({ family, ...(options.fetch ? { fetch: options.fetch } : {}) });
@@ -222,11 +252,13 @@ export function isEmbeddingRestricted(fsType: number | undefined): boolean {
 
 /**
  * System fonts via the Local Font Access API (Chromium 103+, permission
- * prompt). OPT-IN by design: never wired in implicitly. Returns 'none' when
- * the API is unavailable (Node, Safari, Firefox), the family is not installed,
- * or the face's OS/2 fsType marks embedding as restricted — embedding a
- * restricted font into a PDF would violate its license, so the chain falls
- * through to a substitute instead.
+ * prompt). OPT-IN by design: never wired in implicitly. Answers only a request
+ * that names a family, with the installed face of that exact name. Returns
+ * 'none' when the API is unavailable (Node, Safari, Firefox), the request names
+ * no family (the document default, a writing system), the family is not
+ * installed, or the face's OS/2 fsType marks embedding as restricted —
+ * embedding a restricted font into a PDF would violate its license, so the
+ * chain falls through to a substitute instead.
  */
 export function localFontProvider(): FontProvider {
   const query = (globalThis as { queryLocalFonts?: QueryLocalFonts }).queryLocalFonts;

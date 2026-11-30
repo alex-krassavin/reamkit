@@ -85,21 +85,29 @@ const pdf = await Ream.parse(bytes).convert('pdf', { fonts });
 
 ### Font resolution chain
 
-For finer control, chain font providers — first byte answer wins. A remote or
-local winner is recorded as a `substituted` loss in the report:
+For finer control, chain font providers. The chain is asked for the
+document's default faces, then for each family the document names, then for
+the face of each writing system its text holds; the first provider to answer a
+request wins it. A remote or local winner is recorded as a `substituted` loss
+in the report:
 
 ```ts
-import { Ream, callerFontProvider, localFontProvider, remoteFontProvider } from 'reamkit';
+import { Ream, localFontProvider, remoteFontProvider } from 'reamkit';
 
 const pdf = await doc.convert('pdf', {
   fontProviders: [
-    callerFontProvider(myFonts), // your bytes — highest priority
-    localFontProvider(),         // system fonts (Chromium Local Font Access,
-                                 //   embedding-restricted fonts are never used)
-    remoteFontProvider(),        // open substitute set from CDN, last resort
+    localFontProvider(),  // the family installed on this machine (Chromium Local
+                          //   Font Access; embedding-restricted fonts are never used)
+    remoteFontProvider(), // else its open substitute from the CDN
   ],
 });
 ```
+
+`callerFontProvider(myFonts)` answers every request with your bytes, so no
+provider after it is ever asked: put it last
+(`[localFontProvider(), callerFontProvider(myFonts)]`). A chain that answers no
+default faces, such as `[localFontProvider()]` alone, keeps the installed
+families and downloads the rest as it would without a chain.
 
 Fonts the document itself embeds (`w:embed`, including obfuscated `.odttf`)
 are always used first — glyph-exact, no substitution.
@@ -121,15 +129,22 @@ const { bytes: pdfa, losses } = await doc.convertWithReport('pdf', {
 
 ### Digital signatures
 
-PKCS#7 detached signatures (ISO 32000 §12.8) via WebCrypto — RSA or ECDSA,
-optional PAdES and RFC 3161 timestamping:
+PKCS#7 detached signatures (ISO 32000 §12.8, `adbe.pkcs7.detached` over
+SHA-256) via WebCrypto — RSA or ECDSA — in an invisible signature field:
 
 ```ts
 const signed = await doc.convert('pdf', {
   fonts,
-  signature: { certificate: certDer, privateKey: cryptoKey },
+  signature: {
+    certificate: certDer, // the signer's X.509 certificate, DER
+    privateKey: cryptoKey, // WebCrypto CryptoKey
+    // optional: algorithm ('rsa' | 'ecdsa'), extraCertificates, signingTime,
+    //   reason, location, name, contactInfo, fieldName, reserveBytes
+  },
 });
 ```
+
+The signing time is the one the signer states; no timestamp authority is asked.
 
 ### Strict mode and the loss report
 
@@ -188,6 +203,26 @@ overrides.
 - `renderStyledPdf` drives the layout engine directly; the typed document
   model is on the `reamkit/document-model` subpath.
 
+## Agent skills
+
+The package ships [Agent Skills](https://agentskills.io) for Claude Code,
+Cursor, GitHub Copilot, Codex and other coding agents, versioned with the
+package through [TanStack Intent](https://github.com/TanStack/intent):
+converting documents, fonts for offline PDF, Markdown for language models, and
+PDF/A, PDF/UA, signing and encryption. To let your agent find them, add Intent
+to the project and run its installer:
+
+```sh
+npm install -D @tanstack/intent
+npx intent install
+```
+
+It asks which packages' skills to allow (outside an interactive terminal, list
+them first in `package.json`: `"intent": { "skills": ["reamkit"] }`), then
+writes the loading instructions to `AGENTS.md`. Claude Code reads `CLAUDE.md`,
+so add the line `@AGENTS.md` there. `npx intent list` shows the skills, and
+`npx intent load reamkit#convert-documents` prints one.
+
 ## Scope
 
 Implemented: WordprocessingML text/styles/tables (incl. table styles)/lists/
@@ -204,7 +239,7 @@ joining + Indic shaping (GSUB/GPOS, as HarfBuzz shapes), BiDi (UAX #9),
 hyperlinks (PDF link annotations + HTML anchors, scheme-allowlisted), a PDF
 document outline (bookmarks from headings, sheets and slides), tagged
 PDF, PDF/A-1/2/3 (a/b/u), PDF/UA-1, AES-256 encryption, digital signatures
-(PKCS#7/ECDSA/PAdES/RFC 3161), SVG page preview, flowed HTML export, and
+(PKCS#7 detached, RSA/ECDSA), SVG page preview, flowed HTML export, and
 **docx + xlsx output** (write WordprocessingML / SpreadsheetML back out, incl.
 round-trips). Reads OOXML Transitional and Strict.
 

@@ -5363,14 +5363,21 @@ function runFontKeyAndParsed(
   bold: boolean,
   italic: boolean,
 ): { fontKey: string; parsed: ParsedTtf; synthetic?: SyntheticFace } {
-  // The document's own embedded font (word/fonts/*.odttf) — glyph-exact, takes
-  // priority over any substitution.
+  // The document's own embedded font (word/fonts/*.odttf), or the installed face
+  // a font provider answered for the family — glyph-exact, takes priority over
+  // any substitution. A bold or italic it does not carry is stroked or slanted,
+  // as for a substitute: a family installed in its regular face alone drew its
+  // bold runs regular.
   if (ascii && options.embeddedFonts) {
     const name = ascii.trim().toLowerCase();
     const emb = options.embeddedFonts.get(name);
     if (emb) {
       const { variant, parsed } = emb.resolveByStyle(bold, italic);
-      return { fontKey: `embed:${name}:${variant}`, parsed };
+      return {
+        fontKey: `embed:${name}:${variant}`,
+        parsed,
+        ...syntheticFace(variant, bold, italic),
+      };
     }
   }
   const byFamily = options.registriesByFamily;

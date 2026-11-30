@@ -2,11 +2,12 @@
 // whole on a page of its own, laid out as its window shows it and cut down to
 // what is drawn on it, rather than the pages it prints on.
 
+import type { FontRegistry } from '@/core/font';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { LaidOutDocument } from '@/layout/page-doc';
 import type { StyledRenderOptions } from '@/pdf';
-import { flowRenderOptions } from '@/core/converter/project';
+import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { fitPagesToContent } from '@/layout/fit-pages';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -20,7 +21,8 @@ const SHEET_IMAGE_PAD_PT = 2;
  *
  * @param sheet   The workbook.
  * @param faces   The faces the sheets are measured and drawn in: the registry,
- *                and one per family where the document names several.
+ *                one per family where the document names several, and the
+ *                faces a font provider answered for a family by name.
  * @param options The projection's other knobs (reference date, file name, the
  *                render face's digit width).
  * @param render  The caller's own layout options, over the document's.
@@ -28,13 +30,20 @@ const SHEET_IMAGE_PAD_PT = 2;
  */
 export function layoutSheetImages(
   sheet: SheetDoc,
-  faces: Pick<StyledRenderOptions, 'registry' | 'registriesByFamily'>,
+  faces: Pick<StyledRenderOptions, 'registry' | 'registriesByFamily'> & {
+    readonly exactFaces?: ReadonlyMap<string, FontRegistry>;
+  },
   options: Omit<ProjectSheetOptions, 'screen' | 'wholeSheetPages'> = {},
   render: Partial<StyledRenderOptions> = {},
 ): LaidOutDocument {
+  const { exactFaces, ...registries } = faces;
   const flow = projectSheetDoc(sheet, { ...options, screen: true, wholeSheetPages: true });
   return fitPagesToContent(
-    layoutStyledDocument(flow.body, { ...faces, ...flowRenderOptions(flow), ...render }),
+    layoutStyledDocument(flow.body, {
+      ...registries,
+      ...withExactFaces(flowRenderOptions(flow), exactFaces),
+      ...render,
+    }),
     SHEET_IMAGE_PAD_PT,
   );
 }
