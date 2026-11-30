@@ -194,6 +194,7 @@ export default defineConfig({
             '- The parsed document is open: `doc.flow` is the tree every writer renders from (`FlowDoc`, experimental), and its node types are on the `reamkit/document-model` subpath — for a serializer of your own.',
             '- `convert` resolves to a `Uint8Array`, and nothing touches a file system. HTML, Markdown, DOCX and XLSX need no network; PDF and SVG fetch an open substitute font when the document embeds none and none is passed in (`fonts`, `fontProviders`).',
             '- Conversions never fail silently: `convertWithReport` returns `{ bytes, losses }`; `strict: true` throws on the first loss instead.',
+            '- The package ships Agent Skills for coding agents (`convert-documents`, `supply-fonts`, `documents-to-markdown`, `pdf-compliance`), versioned with it through TanStack Intent: `npm install -D @tanstack/intent && npx intent install` in a project that uses `reamkit`, or `npx intent load reamkit#convert-documents` to print one.',
           ].join('\n'),
           // The guides before the reference, in every set: an assistant that
           // stops reading early has learnt what Ream does before how each of
@@ -204,6 +205,7 @@ export default defineConfig({
             'guides/concepts',
             'guides/examples',
             'guides/scope',
+            'guides/agent-skills',
           ],
           demote: ['api/**'],
           // The abridged set is the guides. The reference, generated from the
@@ -244,6 +246,7 @@ export default defineConfig({
             { label: 'Examples', slug: 'guides/examples' },
             { label: 'Concepts', slug: 'guides/concepts' },
             { label: 'Scope & limitations', slug: 'guides/scope' },
+            { label: 'Agent skills', slug: 'guides/agent-skills' },
           ],
         },
         typeDocSidebarGroup,

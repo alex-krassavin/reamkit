@@ -50,9 +50,9 @@ developers and agents who use the package, not for work on its internals.
 | 4   | Missing variant or script face expected to throw     | MEDIUM   | ream.ts addScriptFonts           | —              |
 
 Fixed: *fontProviders expected to pick per family* (`resolveFontsViaChain`
-asked the chain once, with no family) is fixed in `Ream.convert` on v1 after
-1.36.1; `domain_map.yaml` keeps it as `fixed-but-legacy-risk` for 1.36.1 and
-earlier and for `createConverter`, which still asks once.
+asked the chain once, with no family) is fixed in `Ream.convert` and in
+`createConverter().convert` in 1.37.0; `domain_map.yaml` keeps it as
+`fixed-but-legacy-risk` for 1.36.1 and earlier.
 
 ### documents-to-markdown (3 failure modes)
 
@@ -226,6 +226,58 @@ the 500-line limit.
   `intent validate skills` passes. A fresh consumer agent session has not been
   run: unverified. Local Font Access was only stubbed; no real Chromium run.
 - **Remaining work:** `createConverter` could take the same per-family
-  resolution (it would need per-family registries passed through
-  `convertDocxToPdf` and `convertXlsxToPdf`). Bump `library_version` at
-  release. Add a CHANGELOG entry when the release is written.
+  resolution (done in the next entry). Bump `library_version` at release. Add
+  a CHANGELOG entry when the release is written.
+
+### Facade on the family-aware chain — 2026-11-30, reamkit 1.36.1 (v1 after 1198960)
+
+- **Change:** `createConverter().convert` asks its `fontProviders` chain
+  through `resolveFacesViaChain`, as `Ream.convert` does, for the PDF and SVG
+  targets. `resolveFontsViaChain`, which asked once with no family, is gone
+  (it was never exported from the package).
+  - The facade reads the flow once when a chain is given. The per-family
+    registries go to `convertDocxToPdf` and `convertXlsxToPdf` as
+    `registriesByFamily`. The by-name faces go as `embeddedFonts`, folded with
+    the document's own fonts by `withExactFaces`. Both are existing render
+    options, so neither converter changed. The caller's own render options
+    still win, as they do over `Ream`'s.
+  - The `.xls` path (`renderSheetReaderToPdf`) and the SVG path take the
+    same faces directly.
+  - Without `fontProviders` the converters get the caller's options as they
+    stand: the byte gate is unchanged.
+  - A chain with no default faces keeps its by-name faces. The PDF target then
+    downloads the rest as before; the SVG target still throws without default
+    faces.
+  - `ConvertOptions.fontProviders` JSDoc, the examples guide ("Font
+    resolution chain") and `supply-fonts` no longer say the facade asks once.
+- **Skills:** `supply-fonts` drops its sentence that `createConverter` still
+  asks once and sends callers to `Ream`. No other guidance changes; the skill
+  teaches `Ream`, and its claims about the chain now hold for the facade too.
+- **Checks:** 7 new cases in `tests/font-provider.test.ts` ("facade × font
+  chain", stubbed `queryLocalFonts`, fixture `fetch`). They cover:
+  - the installed face is drawn, with its `(provider: local)` loss;
+  - a local-only chain draws the installed face and downloads the rest;
+  - Tinos, Caladea, Noto Serif and Noto Sans JP each draw their own text;
+  - PDF and SVG are byte-identical to `Ream.convert` with the same chain;
+  - the SVG draws the installed face, not the substitute;
+  - a caller-only chain is byte-identical to `fonts`;
+  - an `.xlsx` and an `.xls` cell are drawn in the installed face.
+
+  Six of them fail on the old facade, and the `.xls` case fails without the
+  faces passed to `renderSheetReaderToPdf`; the caller-only case passes either
+  way, as it should. Local Font Access was only stubbed; no real Chromium run.
+- **Remaining work:** bump `library_version` at release, and add a CHANGELOG
+  entry when the release is written. Outside this change and not covered by a
+  skill: the facade sends every non-sheet input to PDF through
+  `convertDocxToPdf`, which reads the bytes as a `.docx`. A one-slide `.pptx`
+  comes out as a 520-byte PDF with nothing on it; `Ream.convert` draws the
+  deck.
+
+### Release 1.37.0 — 2026-11-30
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.36.1 to
+  1.37.0, the release that first ships the skills and the family-aware chain.
+  The `fixed-but-legacy-risk` entry names 1.37.0 as the fix. No guidance
+  changes.
+- **Checks:** the gate on the release commit, `tests/skills` among it.

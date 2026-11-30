@@ -11,18 +11,18 @@ import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { FontProvider } from '@/core/fonts/provider';
+import type { ChainFaces } from '@/core/fonts/chain-faces';
 import type { Loss, LossReport } from '@/core/ir';
-import type { FontBytesByVariant } from '@/core/font';
+import type { StyledRenderOptions } from '@/pdf';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 
 import { ConversionLossError } from '@/core/ir';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { FontRegistry } from '@/core/font';
-import { chainProviders } from '@/core/fonts/provider';
-import { askFaces, defaultSetOf, substitutionLoss } from '@/core/fonts/chain-faces';
+import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { fetchFontSet } from '@/core/fonts';
-import { flowRenderOptions } from '@/core/converter/project';
+import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { writeDocx } from '@/word/docx-writer';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -65,12 +65,17 @@ export interface ConvertOptions extends ConvertDocxOptions {
    */
   readonly fileName?: string;
   /**
-   * Font resolution chain (ir-design §8). When set (and no caller `fonts`),
-   * this converter asks these providers once, with no family, for the four
-   * faces of the whole document, and reports a 'substituted' loss when
-   * anything below a caller/embedded answer wins. So `localFontProvider()`,
-   * which answers only for a named family, never answers here: use
-   * `Ream.convert`, which asks the chain per family the document names.
+   * Font resolution chain (ir-design §8), for the PDF and SVG targets. When set
+   * (and neither `fonts` nor `fontBytes` is), the converter asks these
+   * providers as `Ream.convert` does: for the document's default faces, then
+   * for each family the document names but does not embed, then for the
+   * companion a remote substitute borrows letters from, then for each writing
+   * system its text holds. A face a remote or local provider gives is reported
+   * as a 'substituted' loss.
+   *
+   * When no provider answers the default faces, the PDF target fetches them as
+   * it does without a chain, and the faces answered by name still draw their
+   * families; the SVG target needs the default faces and throws without them.
    */
   readonly fontProviders?: ReadonlyArray<FontProvider>;
 }
@@ -225,12 +230,22 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       return { bytes: out.bytes, losses };
     }
     let conv = rest;
-    // Resolve the default font set through the provider chain (unless the
-    // caller supplied bytes directly — those always win).
+    // Resolve the faces through the provider chain (unless the caller supplied
+    // bytes directly — those always win), per family and per writing system,
+    // as Ream.convert does. Without a chain nothing here runs, and the
+    // converters below are called with the caller's options as they stand.
+    let faces: ChainFaces = {};
     if (fontProviders && fontProviders.length > 0 && !rest.fonts && !rest.fontBytes) {
-      const { fonts, loss } = await resolveFontsViaChain(fontProviders);
-      if (fonts) conv = { ...rest, fonts };
-      if (loss) losses.push(loss);
+      const { doc: flow } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
+      faces = await resolveFacesViaChain(fontProviders, flow, losses);
+      // The converters take the per-family registries and the faces answered
+      // by name as render options; the caller's own, when given, win, as they
+      // do over Ream's.
+      conv = {
+        ...chainRenderOptions(flow, faces),
+        ...rest,
+        ...(faces.fonts ? { fonts: faces.fonts } : {}),
+      };
     }
     if (to === 'svg') {
       // FlowDoc → layout → svg writer: the stage-6 pipeline, no PDF involved.
@@ -241,10 +256,21 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       // A workbook is drawn as images of its sheets, as Ream.convert does.
       const { doc } = reader.read(bytes);
       const registry = FontRegistry.fromBytes(fonts);
+      const registries = {
+        registry,
+        ...(faces.registriesByFamily ? { registriesByFamily: faces.registriesByFamily } : {}),
+      };
       const laid =
         doc.kind === 'sheet'
-          ? layoutSheetImages(doc, { registry }, rest.now ? { now: rest.now } : {})
-          : layoutStyledDocument(doc.body, { registry, ...flowRenderOptions(doc) });
+          ? layoutSheetImages(
+              doc,
+              { ...registries, ...(faces.exactFaces ? { exactFaces: faces.exactFaces } : {}) },
+              rest.now ? { now: rest.now } : {},
+            )
+          : layoutStyledDocument(doc.body, {
+              ...registries,
+              ...withExactFaces(flowRenderOptions(doc), faces.exactFaces),
+            });
       const svg = writeSvg(laid);
       losses.push(...svg.losses);
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);
@@ -256,7 +282,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     } else if (reader.produces === 'sheet') {
       // Other spreadsheet readers (.xls): project to flow and render through the
       // shared styled-PDF path; fonts are auto-fetched when the caller gives none.
-      pdf = await renderSheetReaderToPdf(reader, bytes, conv, rest.now);
+      pdf = await renderSheetReaderToPdf(reader, bytes, conv, rest.now, faces);
     } else {
       pdf = await convertDocxToPdf(bytes, conv);
     }
@@ -267,16 +293,37 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
   return { readers, detect, convert };
 }
 
+/**
+ * The render options a provider chain's faces become for the PDF converters:
+ * the per-family registries, and the faces answered by name folded into the
+ * document's own embedded fonts, which the layout looks up the same way.
+ *
+ * @param flow  The parsed document the chain was asked for.
+ * @param faces What the chain gave.
+ * @returns The options, holding only what the chain gave.
+ */
+function chainRenderOptions(
+  flow: FlowDoc,
+  faces: ChainFaces,
+): Pick<StyledRenderOptions, 'registriesByFamily' | 'embeddedFonts'> {
+  const { embeddedFonts } = withExactFaces(flowRenderOptions(flow), faces.exactFaces);
+  return {
+    ...(faces.registriesByFamily ? { registriesByFamily: faces.registriesByFamily } : {}),
+    ...(faces.exactFaces && embeddedFonts ? { embeddedFonts } : {}),
+  };
+}
+
 // Render a sheet-producing reader's projected flow to PDF — the generic path for
 // spreadsheet inputs other than xlsx (i.e. legacy .xls). Fonts are auto-fetched
 // when the caller supplies none; the principal render knobs pass through, while
 // the full converter feature set (signing, encryption, source embedding) stays
-// on the Ream path.
+// on the Ream path. `faces` is what a font provider chain gave, empty without one.
 async function renderSheetReaderToPdf(
   reader: DocumentReader<SourceDoc>,
   bytes: Uint8Array,
   conv: ConvertDocxOptions,
   now: Date | undefined,
+  faces: ChainFaces,
 ): Promise<Uint8Array> {
   const fonts =
     conv.fonts ??
@@ -289,28 +336,10 @@ async function renderSheetReaderToPdf(
   const { doc: flow } = readToFlow(reader, bytes, now ? { now } : undefined);
   return renderStyledPdf(flow.body, {
     registry: FontRegistry.fromBytes(fonts),
-    ...flowRenderOptions(flow),
+    ...(faces.registriesByFamily ? { registriesByFamily: faces.registriesByFamily } : {}),
+    ...withExactFaces(flowRenderOptions(flow), faces.exactFaces),
     ...(conv.pdfA ? { pdfA: conv.pdfA } : {}),
     ...(conv.info ? { info: conv.info } : {}),
     ...(conv.section ? { section: conv.section } : {}),
   });
-}
-
-/**
- * Resolve the regular/bold/italic/bold-italic variants of the document-default
- * family through a {@link FontProvider} chain. A `remote` or `local` winner is
- * reported as a substitution {@link Loss}.
- *
- * @param providers The provider chain, highest priority first.
- * @returns The resolved font bytes (present when the regular variant resolves)
- *          and an optional substitution loss.
- */
-export async function resolveFontsViaChain(
-  providers: ReadonlyArray<FontProvider>,
-): Promise<{ fonts?: FontBytesByVariant; loss?: Loss }> {
-  const answers = await askFaces(chainProviders(providers));
-  const fonts = defaultSetOf(answers);
-  if (!fonts) return {};
-  const loss = substitutionLoss('document fonts', answers[0]);
-  return { fonts, ...(loss ? { loss } : {}) };
 }

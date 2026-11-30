@@ -15,7 +15,7 @@ metadata:
     glyphs and failed downloads from the loss report.
   type: core
   library: reamkit
-  library_version: '1.36.1'
+  library_version: '1.37.0'
 sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts
@@ -215,10 +215,8 @@ const pdf = await Ream.parse(bytes).convert('pdf', {
 });
 ```
 
-`createConverter().convert` still asks its chain once, with no family, so a
-local provider never answers there; use `Ream`. Source: `resolveFacesViaChain`
-in `src/core/fonts/chain-faces.ts`, `callerFontProvider` in
-`src/core/fonts/provider.ts`.
+Source: `resolveFacesViaChain` in `src/core/fonts/chain-faces.ts`,
+`callerFontProvider` in `src/core/fonts/provider.ts`.
 
 ### MEDIUM: Expecting a missing variant or script face to fail loudly
 

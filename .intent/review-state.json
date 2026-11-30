@@ -3,105 +3,89 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "d1080f2ee98d7db1532a65f6d0a238f536a8f22cf2cfb0d0c794cd6f5a740b4a",
+      "fingerprint": "bd88353672b77a6af48dc0c700ab21b45ff30ed8d56e9db28c45eb979b1af7cd",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
-        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. convert-documents only says PDF and SVG need fonts, that the default path downloads substitutes and rejects with \"Failed to download font from …\" without network, and sends font setup to supply-fonts; the default path is unchanged (byte gate unchanged, the rejection recipe still passes). No claim of this skill is about fontProviders or ScriptKey.",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "src/core/converter/ream.ts (resolveFonts)",
-        "README.md (Font resolution chain)",
-        "docs/src/content/docs/guides/examples.md (Font resolution chain)",
-        "src/index.ts",
-        "tests/skills/skill-recipes.test.ts (convert-documents and supply-fonts blocks pass)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: docs/src/content/docs/guides/getting-started.md, skills/convert-documents/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "b08000d3c32bb497eb8d0ba63a01d187e5f5fb4b6e1ee991347944741d794040",
+      "fingerprint": "6fa07fe00a54d06a5c1b8a3abb847f7a3ca5266683f5d0bf59f5865023d86aef",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
-        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. Markdown output loads no fonts; resolveFonts runs only for pdf and svg, after the md branch returns. The skill's one font statement (PDF and SVG need fonts and may download them) stays true.",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "src/core/converter/ream.ts (md branch precedes resolveFonts)",
-        "docs/src/content/docs/guides/examples.md (only the Font resolution chain section changed)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/documents-to-markdown/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "d7660b2d39093bfb2e4eebb59b4353ac047bab501d2a162fbc1e445a6bd3fbcd",
+      "fingerprint": "816bdf2a8720a22fb9e0c59b423ace347c8c34cbf7add6e5e9741cbdfbe3339d",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
-        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. pdf-compliance says the fonts are whatever the call resolves and points to supply-fonts, and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged (a caller-only chain is byte-identical to fonts, tested). PDF/A, PDF/UA, signing and encryption code is untouched.",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "src/core/converter/ream.ts",
-        "tests/font-provider.test.ts (caller chain byte-identical to fonts)",
-        "tests/skills/skill-recipes.test.ts (pdf-compliance block passes)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/pdf-compliance/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "cd18a588d07f1861c327a95a94a68799794811506d53535c2db59628c49001cb",
+      "fingerprint": "eb381518dad381fb046fd031dbdef5dff08ea641dfc62b14bb8bbf5d790bf50e",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
-        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
+        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
       "outcome": "updated",
-      "reason": "Maintainer chose a family-aware chain (option a). Ream.convert now asks fontProviders for the default faces, then per family the document names and does not embed, then for the remote substitute's companion and per writing system (FontRequest.script), so localFontProvider answers and remoteFontProvider picks per family (byte-identical to the automatic path). The skill gains \"Use the fonts installed on the user's machine\", replaces the MEDIUM mistake \"expecting fontProviders to pick a face per family\" with \"putting callerFontProvider before other providers\" (it answers every request), narrows the HIGH script mistake to caller-first chains, updates the fonts.substitution loss bullet and Completion, adds installed fonts to description and purpose, and adds src/core/fonts/chain-faces.ts to sources.",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "src/core/fonts/chain-faces.ts (resolveFacesViaChain)",
-        "src/core/fonts/provider.ts (FontRequest.script, remoteFontProvider, callerFontProvider)",
-        "src/core/converter/ream.ts (resolveFonts)",
-        "src/core/converter/facade.ts (resolveFontsViaChain reuses chain-faces helpers; createConverter JSDoc)",
-        "tests/font-provider.test.ts (9 new cases incl. stubbed queryLocalFonts, failing before the change)",
-        "tests/skills/skill-recipes.test.ts (2 new recipes: installed face used; caller-first chain never asks local)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "454f9a6effb4f7e35d29989eca9f3d8d37f9d92e838995cc7db4fbcfa6b8da10",
+      "fingerprint": "a4299758c3c5d0b4ca8ddb2677491c097cbab70539c8506100e0b9ba6652bcbb",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
-        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/_artifacts/domain_map.yaml": "074fe83b1b70e710d066b830b12c24af865c3e36b76ef5d31ac5e0820b469388",
-        "skills/_artifacts/skill_spec.md": "44a3c73228b75590a584021403cd64ab2fcfcafafc0d4314740712fcc5806ecd",
-        "skills/_artifacts/skill_tree.yaml": "a67b93359f0b1d4f2eaf6c36192d3ac2d5b3169c0931f97d3415e364b2a7e045",
-        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
-        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
-        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
-        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
-        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "skills/_artifacts/domain_map.yaml": "a478c2cd99924536b7cb9ac1963a7ba21ce06306ce2d350320e3169f67f5ff8d",
+        "skills/_artifacts/skill_spec.md": "70fa8871c783c01dadab6d3cbe26002846fea8a2b6b86b1b1ede98f71ded852e",
+        "skills/_artifacts/skill_tree.yaml": "9222b61656a8953c5fcb80afa2bf73d8b7a11723f79618f81276af90e2fe5651",
+        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
+        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
+        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
+        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
+        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -116,15 +100,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
       "outcome": "updated",
-      "reason": "domain_map.yaml: supply-fonts covers and tasks extended with installed fonts; the per-family failure mode marked fixed-but-legacy-risk with version_context; new active failure mode for callerFontProvider first; the localFontProvider gap resolved. skill_spec.md: inventory row, failure-mode table, gap row resolved, and a \"Family-aware font chain\" history entry with decision, change, checks and remaining work. skill_tree.yaml: supply-fonts description, purpose and sources synchronized by intent maintainer sync. Prior entries, including the signature-docs batch, are preserved.",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "skills/_artifacts/domain_map.yaml",
-        "skills/_artifacts/skill_spec.md",
-        "skills/_artifacts/skill_tree.yaml",
-        "both YAML files parse (yaml package)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: docs/src/content/docs/guides/getting-started.md, skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     }
   }
