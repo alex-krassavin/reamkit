@@ -3,6 +3,102 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.37.0
+
+A release about the agents that write code with Ream and the fonts it sets
+text in. The package now carries Agent Skills: short, versioned instructions
+that Claude Code, Cursor, Copilot, Codex and other coding agents load to use
+it correctly. A `fontProviders` chain now chooses a face for each family the
+document names and for each writing system its text holds, so the fonts
+installed on the user's machine are used at last.
+
+### Added
+
+- **Agent Skills in the package** (`skills/`), versioned with it through
+  [TanStack Intent](https://github.com/TanStack/intent). There are four:
+  - `convert-documents`: parse once and convert to any target, which targets
+    need fonts, files in the browser and in Node.js, passwords, the loss
+    report and strict mode, a PDF read back.
+  - `supply-fonts`: PDF and SVG without network, the CDN substitutes from a
+    mirror of your own, your own typefaces, the fonts installed on the
+    machine, and what boxes in place of letters mean.
+  - `documents-to-markdown`: any document as Markdown for a language model
+    or a search index.
+  - `pdf-compliance`: PDF/A, PDF/UA, signing, encryption, bookmarks, metadata
+    and renderer parity, with the combinations that throw and the one that
+    is ignored without a word.
+
+  In a project that uses `reamkit`, `npm install -D @tanstack/intent` and
+  `npx intent install` let an agent find them; the README has the details.
+  Every recipe in them runs in the test suite.
+
+- **The fonts installed on the machine.** In a Chromium page,
+  `fontProviders: [localFontProvider(), remoteFontProvider()]` sets each
+  family in the font of that name when the machine has it, through the Local
+  Font Access API, and in its open substitute when it does not. A font whose
+  licence forbids embedding is never used. Each family drawn in a local or a
+  remote face is reported as a `substituted` loss on `fonts.substitution`.
+
+- **`FontRequest.script`.** A chain is now also asked for the face of each
+  writing system the document holds that the Latin substitutes cannot draw:
+  Japanese, Korean, Chinese, Arabic, Hebrew, Thai, the scripts of India and
+  the geometric symbols. `remoteFontProvider` answers with the Noto face the
+  automatic path fetches. The `ScriptKey` type is exported from the package
+  root.
+
+### Changed
+
+- **A `fontProviders` chain is asked per family.** It was asked once, with no
+  family, for the four faces of the whole document. Now it is asked for the
+  default faces, then for each family the document names and does not embed,
+  then for the face Caladea borrows its Cyrillic and Greek from, then for
+  each writing system. The first provider that answers a request wins it.
+  - A remote-only chain now produces the same bytes as the automatic path: a
+    Times document comes out in Tinos and a Calibri one in Carlito, where
+    both used to come out in Arimo, without the Noto faces their Japanese or
+    Arabic text needed.
+  - `callerFontProvider` answers every request, so no provider after it is
+    asked. Put it last: `[localFontProvider(), callerFontProvider(fonts)]`. A
+    chain of the caller's bytes alone produces the same bytes as `fonts`.
+  - A chain that answers no default faces, such as `[localFontProvider()]`
+    alone, keeps the families it found and fetches the rest as the automatic
+    path does.
+  - A provider of your own is now asked with a `family` or a `script`; one
+    that answers every request shadows the providers after it, as
+    `callerFontProvider` does.
+
+  `Ream.convert` and `createConverter().convert` both work this way, and
+  give the same bytes for the same chain. Without `fontProviders` nothing
+  changes.
+
+### Fixed
+
+- **`localFontProvider` never answered.** The chain asked it for no family,
+  and it answers only for a family it finds installed, so the chain the
+  README showed never used a font from the machine. It does now (see above).
+
+- **A face drawn by name gets a bold and an italic.** A family installed in
+  its regular face alone drew its bold runs regular, and so did a document
+  that embeds only a font's regular face. Such a face is now stroked bold or
+  slanted, as a substitute without the variant already was.
+
+- **The signature options as they are.** The README and the examples guide
+  offered "optional PAdES and RFC 3161 timestamping", and the recipe listed
+  `pades` and `timestampUrl`, which `SignatureOptions` has never had. Both now
+  say what is written: a detached PKCS#7 signature (`adbe.pkcs7.detached`)
+  over SHA-256, RSA or ECDSA through WebCrypto, in an invisible field, with
+  the signing time the signer states, and list the real options.
+
+### Internals
+
+- `@tanstack/intent` is a dev dependency. The skills' planning records are in
+  `skills/_artifacts`, and `tests/skills/skill-recipes.test.ts` runs every
+  recipe they give, offline. A Check Skills workflow fails a pull request
+  that changes a file a skill describes without a recorded review
+  (`intent maintainer review`).
+- `resolveFontsViaChain`, never exported from the package, is replaced by
+  `resolveFacesViaChain` (`src/core/fonts/chain-faces.ts`).
+
 ## 1.36.1
 
 A patch about Word documents, laid out where Word lays them out: tables

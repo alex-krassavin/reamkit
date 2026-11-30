@@ -51,7 +51,7 @@ developers and agents who use the package, not for work on its internals.
 
 Fixed: *fontProviders expected to pick per family* (`resolveFontsViaChain`
 asked the chain once, with no family) is fixed in `Ream.convert` and in
-`createConverter().convert` on v1 after 1.36.1; `domain_map.yaml` keeps it as
+`createConverter().convert` in 1.37.0; `domain_map.yaml` keeps it as
 `fixed-but-legacy-risk` for 1.36.1 and earlier.
 
 ### documents-to-markdown (3 failure modes)
@@ -272,3 +272,12 @@ the 500-line limit.
   `convertDocxToPdf`, which reads the bytes as a `.docx`. A one-slide `.pptx`
   comes out as a 520-byte PDF with nothing on it; `Ream.convert` draws the
   deck.
+
+### Release 1.37.0 — 2026-11-30
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.36.1 to
+  1.37.0, the release that first ships the skills and the family-aware chain.
+  The `fixed-but-legacy-risk` entry names 1.37.0 as the fix. No guidance
+  changes.
+- **Checks:** the gate on the release commit, `tests/skills` among it.

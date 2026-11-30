@@ -1,12 +1,12 @@
 # domain_map.yaml — reamkit consumer skills (TanStack Intent)
 # Library: reamkit
-# Version: 1.36.1 (source revision 6ae139b on branch v1)
+# Version: 1.37.0 (first batch authored at 6ae139b, 1.36.1)
 # Date: 2026-11-30
 # Status: draft (first batch; authored from source, tests and the docs site)
 
 library:
   name: reamkit
-  version: 1.36.1
+  version: 1.37.0
   repository: https://github.com/alex-krassavin/reamkit
   description: Reads DOCX, XLSX, PPTX, PDF and legacy DOC, XLS, PPT and converts them to PDF, SVG, HTML, Markdown, DOCX and XLSX, from the specifications, on Uint8Array in and out.
   primary_framework: framework-agnostic
@@ -144,7 +144,7 @@ skills:
         source: src/core/fonts/chain-faces.ts (resolveFacesViaChain, the fix); tests/font-provider.test.ts
         priority: MEDIUM
         status: fixed-but-legacy-risk
-        version_context: Fixed on v1 after 1.36.1 (unreleased); Ream.convert and createConverter().convert both ask per family and per writing system through resolveFacesViaChain (src/core/fonts/chain-faces.ts). reamkit 1.36.1 and earlier still ask once without a family, in both.
+        version_context: Fixed in 1.37.0; Ream.convert and createConverter().convert both ask per family and per writing system through resolveFacesViaChain (src/core/fonts/chain-faces.ts). reamkit 1.36.1 and earlier still ask once without a family, in both.
       - mistake: Putting callerFontProvider before other providers
         mechanism: callerFontProvider answers every request, whatever family or script it names, so no provider after it in the chain is ever asked; the document is set in the caller's bytes as fonts would set it.
         wrong_pattern: |

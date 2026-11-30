@@ -3,66 +3,61 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "6693295fc658a2f50259ca9165ecacded60fd8aa0d471229fdb7a5e2685e8881",
+      "fingerprint": "bd88353672b77a6af48dc0c700ab21b45ff30ed8d56e9db28c45eb979b1af7cd",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
+        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "11989608409b921151a3fa919c21eaa578f98059",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. convert-documents makes no claim about fontProviders or createConverter's font chain; it sends font setup to supply-fonts. Calls without fontProviders reach the converters with the caller's options as before (byte gate unchanged).",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "docs/src/content/docs/guides/examples.md (Font resolution chain)",
-        "tests/byte-gate.test.ts",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: docs/src/content/docs/guides/getting-started.md, skills/convert-documents/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "6842177a1b8c11c50fd214887ebede9f6a151368af3205c0fad9b6fe02e77bc1",
+      "fingerprint": "6fa07fe00a54d06a5c1b8a3abb847f7a3ca5266683f5d0bf59f5865023d86aef",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
+        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "11989608409b921151a3fa919c21eaa578f98059",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. Markdown output loads no fonts, in Ream and in the facade (the md branch returns before any chain is asked).",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "docs/src/content/docs/guides/examples.md (Font resolution chain)",
-        "src/core/converter/facade.ts (md branch precedes the chain)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/documents-to-markdown/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "7d08a4fce5b2b365cb03c4d852cf2613a2d980f31872f8ed639d41f751d31b2b",
+      "fingerprint": "816bdf2a8720a22fb9e0c59b423ace347c8c34cbf7add6e5e9741cbdfbe3339d",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
+        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "11989608409b921151a3fa919c21eaa578f98059",
-      "outcome": "no-change",
-      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. pdf-compliance points to supply-fonts for fonts and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged, and a caller-only chain through the facade is byte-identical to fonts (tested). No PDF/A, PDF/UA, signing or encryption code changed.",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "outcome": "updated",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "tests/font-provider.test.ts (facade × font chain: caller chain byte-identical to fonts)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/pdf-compliance/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a98f381e8641a3a7d5248e5b79380689a1a8a19403ad75ead6311471dcbd6901",
+      "fingerprint": "eb381518dad381fb046fd031dbdef5dff08ea641dfc62b14bb8bbf5d790bf50e",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "addd54c9f603c210a10e8aef3e88f2fc59d86807b776715c73955d8ed337d1e7",
+        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
         "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
@@ -70,29 +65,26 @@
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "11989608409b921151a3fa919c21eaa578f98059",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
       "outcome": "updated",
-      "reason": "createConverter().convert now asks its fontProviders chain through resolveFacesViaChain for PDF and SVG, as Ream.convert does: default faces, each family the document names and does not embed, a remote substitute's companion, each writing system. resolveFontsViaChain (asked once, no family; never exported from the package) is removed. Per-family registries reach convertDocxToPdf/convertXlsxToPdf as registriesByFamily, and by-name faces as embeddedFonts folded with the document's own (withExactFaces). The .xls and SVG paths take them directly; without fontProviders nothing changes. The skill drops its sentence that createConverter still asks once and sends callers to Ream; its other claims about the chain now hold for both entry points.",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "src/core/converter/facade.ts (convert, chainRenderOptions, renderSheetReaderToPdf; ConvertOptions.fontProviders JSDoc)",
-        "tests/font-provider.test.ts (facade × font chain: 7 new cases with stubbed queryLocalFonts and a fixture fetch; 6 fail on the old facade, the .xls case fails without faces passed to renderSheetReaderToPdf)",
-        "tests/font-provider.test.ts (facade PDF and SVG byte-identical to Ream.convert with the same chain)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "127402335e66ad4c482fe9237f5e0ef4bc85b49c8109a0801d35fe46754e6b63",
+      "fingerprint": "a4299758c3c5d0b4ca8ddb2677491c097cbab70539c8506100e0b9ba6652bcbb",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/_artifacts/domain_map.yaml": "c4d4d5f7eec4a5e12a0f3324fdd3db9bcf683af703791ce1465b9dd5743b7e85",
-        "skills/_artifacts/skill_spec.md": "be0dd2c48195445834ae3d53e8a3607cd4043fa706eb6d62483cf02121095baa",
-        "skills/_artifacts/skill_tree.yaml": "a67b93359f0b1d4f2eaf6c36192d3ac2d5b3169c0931f97d3415e364b2a7e045",
-        "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
-        "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
-        "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
-        "skills/supply-fonts/SKILL.md": "addd54c9f603c210a10e8aef3e88f2fc59d86807b776715c73955d8ed337d1e7",
+        "docs/src/content/docs/guides/getting-started.md": "2b32a6ff647e89c186a018f5bf3d1008947ce86c648468a7cbf32e5df928ffd8",
+        "skills/_artifacts/domain_map.yaml": "a478c2cd99924536b7cb9ac1963a7ba21ce06306ce2d350320e3169f67f5ff8d",
+        "skills/_artifacts/skill_spec.md": "70fa8871c783c01dadab6d3cbe26002846fea8a2b6b86b1b1ede98f71ded852e",
+        "skills/_artifacts/skill_tree.yaml": "9222b61656a8953c5fcb80afa2bf73d8b7a11723f79618f81276af90e2fe5651",
+        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
+        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
+        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
+        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
         "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
@@ -108,13 +100,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "11989608409b921151a3fa919c21eaa578f98059",
+      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
       "outcome": "updated",
-      "reason": "skill_spec.md: the supply-fonts 'Fixed' note now says the chain is fixed in Ream.convert and createConverter().convert; the family-aware chain entry's remaining work marks the facade item done; a new 'Facade on the family-aware chain' entry records the change, checks and remaining work (library_version bump and CHANGELOG at release; the facade's pre-existing non-docx flow-to-PDF path, measured: a one-slide .pptx gives a 520-byte empty PDF). domain_map.yaml: the fixed-but-legacy-risk failure mode's source moves to chain-faces.ts and its version_context says only 1.36.1 and earlier still ask once; the resolved gap notes the facade follow-up.",
+      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md",
-        "skills/_artifacts/domain_map.yaml",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "Changed: docs/src/content/docs/guides/getting-started.md, skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
       ]
     }
   }
