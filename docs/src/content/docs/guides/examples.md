@@ -645,8 +645,7 @@ const { bytes, losses } = await doc.convertWithReport('pdf', {
 provider after it is ever asked: put it last
 (`[localFontProvider(), callerFontProvider(myFonts)]`). A chain that answers no
 default faces, such as `[localFontProvider()]` alone, keeps the installed
-families and downloads the rest as it would without a chain. `createConverter`
-asks its chain once, with no family, so a local provider never answers there.
+families and downloads the rest as it would without a chain.
 
 Fonts embedded in the document itself (`w:embed`, including obfuscated
 `.odttf`, and a deck's `p:embeddedFontLst`) always win — glyph-exact, no

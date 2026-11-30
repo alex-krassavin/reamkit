@@ -215,10 +215,8 @@ const pdf = await Ream.parse(bytes).convert('pdf', {
 });
 ```
 
-`createConverter().convert` still asks its chain once, with no family, so a
-local provider never answers there; use `Ream`. Source: `resolveFacesViaChain`
-in `src/core/fonts/chain-faces.ts`, `callerFontProvider` in
-`src/core/fonts/provider.ts`.
+Source: `resolveFacesViaChain` in `src/core/fonts/chain-faces.ts`,
+`callerFontProvider` in `src/core/fonts/provider.ts`.
 
 ### MEDIUM: Expecting a missing variant or script face to fail loudly
 

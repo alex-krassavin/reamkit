@@ -140,11 +140,11 @@ skills:
         priority: HIGH
         status: active
       - mistake: Expecting fontProviders to choose a face per family
-        mechanism: resolveFontsViaChain asked the chain once, without a family, for the four faces of the whole document, so localFontProvider never answered and remoteFontProvider set every family in Arimo.
-        source: src/core/converter/facade.ts (resolveFontsViaChain)
+        mechanism: resolveFontsViaChain (src/core/converter/facade.ts, since removed) asked the chain once, without a family, for the four faces of the whole document, so localFontProvider never answered and remoteFontProvider set every family in Arimo.
+        source: src/core/fonts/chain-faces.ts (resolveFacesViaChain, the fix); tests/font-provider.test.ts
         priority: MEDIUM
         status: fixed-but-legacy-risk
-        version_context: Fixed on v1 after 1.36.1 (unreleased); Ream.convert now asks per family (src/core/fonts/chain-faces.ts). reamkit 1.36.1 and earlier, and createConverter().convert, still ask once without a family.
+        version_context: Fixed on v1 after 1.36.1 (unreleased); Ream.convert and createConverter().convert both ask per family and per writing system through resolveFacesViaChain (src/core/fonts/chain-faces.ts). reamkit 1.36.1 and earlier still ask once without a family, in both.
       - mistake: Putting callerFontProvider before other providers
         mechanism: callerFontProvider answers every request, whatever family or script it names, so no provider after it in the chain is ever asked; the document is set in the caller's bytes as fonts would set it.
         wrong_pattern: |
@@ -277,7 +277,7 @@ gaps:
     status: open
   - skill: supply-fonts
     question: Should localFontProvider answer inside Ream.convert?
-    context: resolveFontsViaChain asked the chain without a family, and localFontProvider returns NO_FONT for a request without one, so the README's chain example never used local fonts (and callerFontProvider, first in it, answered everything anyway). Resolved 2026-11-30 by the maintainer's choice to make the chain family-aware rather than stop advertising it; Ream.convert asks per family and per writing system (src/core/fonts/chain-faces.ts), and the README and examples guide put localFontProvider first.
+    context: resolveFontsViaChain asked the chain without a family, and localFontProvider returns NO_FONT for a request without one, so the README's chain example never used local fonts (and callerFontProvider, first in it, answered everything anyway). Resolved 2026-11-30 by the maintainer's choice to make the chain family-aware rather than stop advertising it; Ream.convert asks per family and per writing system (src/core/fonts/chain-faces.ts), and the README and examples guide put localFontProvider first. createConverter().convert asks the same way since a follow-up the same day.
     status: resolved
   - skill: pdf-compliance
     question: The README and the examples guide mention PAdES and RFC 3161 timestamps (pades, timestampUrl); SignatureOptions has neither.

@@ -3,10 +3,10 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "d1080f2ee98d7db1532a65f6d0a238f536a8f22cf2cfb0d0c794cd6f5a740b4a",
+      "fingerprint": "6693295fc658a2f50259ca9165ecacded60fd8aa0d471229fdb7a5e2685e8881",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
@@ -14,39 +14,36 @@
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "11989608409b921151a3fa919c21eaa578f98059",
       "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. convert-documents only says PDF and SVG need fonts, that the default path downloads substitutes and rejects with \"Failed to download font from …\" without network, and sends font setup to supply-fonts; the default path is unchanged (byte gate unchanged, the rejection recipe still passes). No claim of this skill is about fontProviders or ScriptKey.",
+      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. convert-documents makes no claim about fontProviders or createConverter's font chain; it sends font setup to supply-fonts. Calls without fontProviders reach the converters with the caller's options as before (byte gate unchanged).",
       "evidence": [
-        "src/core/converter/ream.ts (resolveFonts)",
-        "README.md (Font resolution chain)",
         "docs/src/content/docs/guides/examples.md (Font resolution chain)",
-        "src/index.ts",
-        "tests/skills/skill-recipes.test.ts (convert-documents and supply-fonts blocks pass)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "tests/byte-gate.test.ts",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "b08000d3c32bb497eb8d0ba63a01d187e5f5fb4b6e1ee991347944741d794040",
+      "fingerprint": "6842177a1b8c11c50fd214887ebede9f6a151368af3205c0fad9b6fe02e77bc1",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "11989608409b921151a3fa919c21eaa578f98059",
       "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. Markdown output loads no fonts; resolveFonts runs only for pdf and svg, after the md branch returns. The skill's one font statement (PDF and SVG need fonts and may download them) stays true.",
+      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. Markdown output loads no fonts, in Ream and in the facade (the md branch returns before any chain is asked).",
       "evidence": [
-        "src/core/converter/ream.ts (md branch precedes resolveFonts)",
-        "docs/src/content/docs/guides/examples.md (only the Font resolution chain section changed)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "docs/src/content/docs/guides/examples.md (Font resolution chain)",
+        "src/core/converter/facade.ts (md branch precedes the chain)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "d7660b2d39093bfb2e4eebb59b4353ac047bab501d2a162fbc1e445a6bd3fbcd",
+      "fingerprint": "7d08a4fce5b2b365cb03c4d852cf2613a2d980f31872f8ed639d41f751d31b2b",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
@@ -54,54 +51,49 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "11989608409b921151a3fa919c21eaa578f98059",
       "outcome": "no-change",
-      "reason": "Since the last recorded review the only changes to README.md and the examples guide are their \"Font resolution chain\" sections (checked by hashing each file with those sections restored: README 2c0a8989…, examples 464faf25…, the recorded snapshots); src/core/converter/ream.ts changes only resolveFonts and where its faces reach the render options; src/index.ts only adds the ScriptKey type export. pdf-compliance says the fonts are whatever the call resolves and points to supply-fonts, and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged (a caller-only chain is byte-identical to fonts, tested). PDF/A, PDF/UA, signing and encryption code is untouched.",
+      "reason": "Since the last recorded review (at 1198960) the only change to the examples guide is one sentence removed from its \"Font resolution chain\" section: that createConverter asks its chain once, with no family, so a local provider never answers there. It no longer does: createConverter().convert asks through resolveFacesViaChain, as Ream.convert does. pdf-compliance points to supply-fonts for fonts and recommends fonts or fontFetch for reproducible PDF/A; both paths are unchanged, and a caller-only chain through the facade is byte-identical to fonts (tested). No PDF/A, PDF/UA, signing or encryption code changed.",
       "evidence": [
-        "src/core/converter/ream.ts",
-        "tests/font-provider.test.ts (caller chain byte-identical to fonts)",
-        "tests/skills/skill-recipes.test.ts (pdf-compliance block passes)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "tests/font-provider.test.ts (facade × font chain: caller chain byte-identical to fonts)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "cd18a588d07f1861c327a95a94a68799794811506d53535c2db59628c49001cb",
+      "fingerprint": "a98f381e8641a3a7d5248e5b79380689a1a8a19403ad75ead6311471dcbd6901",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
-        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "skills/supply-fonts/SKILL.md": "addd54c9f603c210a10e8aef3e88f2fc59d86807b776715c73955d8ed337d1e7",
+        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "11989608409b921151a3fa919c21eaa578f98059",
       "outcome": "updated",
-      "reason": "Maintainer chose a family-aware chain (option a). Ream.convert now asks fontProviders for the default faces, then per family the document names and does not embed, then for the remote substitute's companion and per writing system (FontRequest.script), so localFontProvider answers and remoteFontProvider picks per family (byte-identical to the automatic path). The skill gains \"Use the fonts installed on the user's machine\", replaces the MEDIUM mistake \"expecting fontProviders to pick a face per family\" with \"putting callerFontProvider before other providers\" (it answers every request), narrows the HIGH script mistake to caller-first chains, updates the fonts.substitution loss bullet and Completion, adds installed fonts to description and purpose, and adds src/core/fonts/chain-faces.ts to sources.",
+      "reason": "createConverter().convert now asks its fontProviders chain through resolveFacesViaChain for PDF and SVG, as Ream.convert does: default faces, each family the document names and does not embed, a remote substitute's companion, each writing system. resolveFontsViaChain (asked once, no family; never exported from the package) is removed. Per-family registries reach convertDocxToPdf/convertXlsxToPdf as registriesByFamily, and by-name faces as embeddedFonts folded with the document's own (withExactFaces). The .xls and SVG paths take them directly; without fontProviders nothing changes. The skill drops its sentence that createConverter still asks once and sends callers to Ream; its other claims about the chain now hold for both entry points.",
       "evidence": [
-        "src/core/fonts/chain-faces.ts (resolveFacesViaChain)",
-        "src/core/fonts/provider.ts (FontRequest.script, remoteFontProvider, callerFontProvider)",
-        "src/core/converter/ream.ts (resolveFonts)",
-        "src/core/converter/facade.ts (resolveFontsViaChain reuses chain-faces helpers; createConverter JSDoc)",
-        "tests/font-provider.test.ts (9 new cases incl. stubbed queryLocalFonts, failing before the change)",
-        "tests/skills/skill-recipes.test.ts (2 new recipes: installed face used; caller-first chain never asks local)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "src/core/converter/facade.ts (convert, chainRenderOptions, renderSheetReaderToPdf; ConvertOptions.fontProviders JSDoc)",
+        "tests/font-provider.test.ts (facade × font chain: 7 new cases with stubbed queryLocalFonts and a fixture fetch; 6 fail on the old facade, the .xls case fails without faces passed to renderSheetReaderToPdf)",
+        "tests/font-provider.test.ts (facade PDF and SVG byte-identical to Ream.convert with the same chain)",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "454f9a6effb4f7e35d29989eca9f3d8d37f9d92e838995cc7db4fbcfa6b8da10",
+      "fingerprint": "127402335e66ad4c482fe9237f5e0ef4bc85b49c8109a0801d35fe46754e6b63",
       "snapshot": {
         "README.md": "cb70ba34f19c03548e83b75f7c7f68cc115ae1b99447dd811186ee1f2507a6ff",
-        "docs/src/content/docs/guides/examples.md": "7480c437060de8c3c9b4fd332128d50efc096eb92d19f1251f578eec3d169bd9",
+        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "e3ee070157e10873e3b628c8da44a46eefbcd1f1dd08959fa85fd43da55440af",
-        "skills/_artifacts/domain_map.yaml": "074fe83b1b70e710d066b830b12c24af865c3e36b76ef5d31ac5e0820b469388",
-        "skills/_artifacts/skill_spec.md": "44a3c73228b75590a584021403cd64ab2fcfcafafc0d4314740712fcc5806ecd",
+        "skills/_artifacts/domain_map.yaml": "c4d4d5f7eec4a5e12a0f3324fdd3db9bcf683af703791ce1465b9dd5743b7e85",
+        "skills/_artifacts/skill_spec.md": "be0dd2c48195445834ae3d53e8a3607cd4043fa706eb6d62483cf02121095baa",
         "skills/_artifacts/skill_tree.yaml": "a67b93359f0b1d4f2eaf6c36192d3ac2d5b3169c0931f97d3415e364b2a7e045",
         "skills/convert-documents/SKILL.md": "4fd23c03fb6cfe627c6e69a002d84f52b2bc75717ee153903b04703b0cde87d5",
         "skills/documents-to-markdown/SKILL.md": "2c4fb5372c631d85e8bd22acd3a4667f4be8b0b68524386656f2b80d49d79c3c",
         "skills/pdf-compliance/SKILL.md": "4e8ec607cd4babd10f4062ca1c61b5e1678e5509bb6d2205682ee5dbd33df66d",
-        "skills/supply-fonts/SKILL.md": "f59004b6d59d60833a894020419cfb9b567701cd206a1c9dcaacb338666e3db6",
-        "src/core/converter/facade.ts": "b50e14b64c501aeb48a31d0d9e2133f052d29bbe31b926374e99160c66d7297c",
+        "skills/supply-fonts/SKILL.md": "addd54c9f603c210a10e8aef3e88f2fc59d86807b776715c73955d8ed337d1e7",
+        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -116,15 +108,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b527c76477e2ee1b708edf9994f1c9123ecac000",
+      "head": "11989608409b921151a3fa919c21eaa578f98059",
       "outcome": "updated",
-      "reason": "domain_map.yaml: supply-fonts covers and tasks extended with installed fonts; the per-family failure mode marked fixed-but-legacy-risk with version_context; new active failure mode for callerFontProvider first; the localFontProvider gap resolved. skill_spec.md: inventory row, failure-mode table, gap row resolved, and a \"Family-aware font chain\" history entry with decision, change, checks and remaining work. skill_tree.yaml: supply-fonts description, purpose and sources synchronized by intent maintainer sync. Prior entries, including the signature-docs batch, are preserved.",
+      "reason": "skill_spec.md: the supply-fonts 'Fixed' note now says the chain is fixed in Ream.convert and createConverter().convert; the family-aware chain entry's remaining work marks the facade item done; a new 'Facade on the family-aware chain' entry records the change, checks and remaining work (library_version bump and CHANGELOG at release; the facade's pre-existing non-docx flow-to-PDF path, measured: a one-slide .pptx gives a 520-byte empty PDF). domain_map.yaml: the fixed-but-legacy-risk failure mode's source moves to chain-faces.ts and its version_context says only 1.36.1 and earlier still ask once; the resolved gap notes the facade follow-up.",
       "evidence": [
-        "skills/_artifacts/domain_map.yaml",
         "skills/_artifacts/skill_spec.md",
-        "skills/_artifacts/skill_tree.yaml",
-        "both YAML files parse (yaml package)",
-        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3390 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
+        "skills/_artifacts/domain_map.yaml",
+        "npm run lint (0 errors), npm run typecheck, npx vitest run --testTimeout=180000 (220 files, 3397 tests pass), intent validate skills (4 pass), npx vitest run tests/skills (23 pass). Fresh consumer agent session: not run (unverified)."
       ]
     }
   }
