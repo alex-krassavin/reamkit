@@ -12,7 +12,7 @@ metadata:
     those options exclude each other and which are silently ignored.
   type: core
   library: reamkit
-  library_version: '1.37.0'
+  library_version: '1.37.1'
 sources:
   - src/core/converter/ream.ts
   - src/pdf/signature.ts

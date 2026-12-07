@@ -304,3 +304,11 @@ the 500-line limit.
   classifier. The layout matches Intent's generator and the working
   expo-arcgis marketplace; check `/plugin install reamkit@reamkit` once it is
   on main.
+
+### Release 1.37.1 — 2026-12-07
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.37.0 to
+  1.37.1, a patch that only moves fast-xml-parser from 5.12.0 to 5.12.1. No
+  source a skill lists changes, and no guidance changes.
+- **Checks:** the gate on the release commit, `tests/skills` among it.

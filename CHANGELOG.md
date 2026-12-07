@@ -3,6 +3,21 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.37.1
+
+A patch with nothing new in the library: it moves Ream's XML parser to its
+current release.
+
+### Internals
+
+- **fast-xml-parser 5.12.1** (from 5.12.0). The release only makes the parser
+  faster: it skips a quoted attribute value in one step, which reads long
+  attributes such as a vector path several times faster, and brings
+  fast-xml-builder 1.3.2 with it. Every XML part of the corpus, 43 984 of them
+  in 2 247 documents, parses the same under both versions with the options
+  Ream parses with (with and without `preserveOrder` and `removeNSPrefix`),
+  and about 3% faster.
+
 ## 1.37.0
 
 A release about the agents that write code with Ream and the fonts it sets

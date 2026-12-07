@@ -14,7 +14,7 @@ metadata:
     know what the Markdown cannot carry.
   type: core
   library: reamkit
-  library_version: '1.37.0'
+  library_version: '1.37.1'
 sources:
   - src/core/converter/ream.ts
   - src/markdown/markdown-writer.ts
