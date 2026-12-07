@@ -1,12 +1,12 @@
 # domain_map.yaml — reamkit consumer skills (TanStack Intent)
 # Library: reamkit
-# Version: 1.37.0 (first batch authored at 6ae139b, 1.36.1)
+# Version: 1.37.1 (first batch authored at 6ae139b, 1.36.1)
 # Date: 2026-11-30
 # Status: draft (first batch; authored from source, tests and the docs site)
 
 library:
   name: reamkit
-  version: 1.37.0
+  version: 1.37.1
   repository: https://github.com/alex-krassavin/reamkit
   description: Reads DOCX, XLSX, PPTX, PDF and legacy DOC, XLS, PPT and converts them to PDF, SVG, HTML, Markdown, DOCX and XLSX, from the specifications, on Uint8Array in and out.
   primary_framework: framework-agnostic

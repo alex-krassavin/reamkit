@@ -15,7 +15,7 @@ metadata:
     glyphs and failed downloads from the loss report.
   type: core
   library: reamkit
-  library_version: '1.37.0'
+  library_version: '1.37.1'
 sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts

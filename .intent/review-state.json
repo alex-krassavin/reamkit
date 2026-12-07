@@ -3,61 +3,61 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "c42dd93bf8d21c1b527b0f33bf156e55d6e0505dc314612cf49d8e3134fd6f7c",
+      "fingerprint": "810374c8b88f8a16ae1f7d89a74cdd8c7b8b5638e4d8e9d95cad70c66ff52a3b",
       "snapshot": {
         "README.md": "95716b4ac5849d0c995f997106419ca19f8081049cca6dc5beeb57a779791cd6",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
+        "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "4c97773db1eea4a38b9362c73df01b3469ccecf0",
-      "outcome": "no-change",
-      "reason": "README's Agent skills section now gives the Claude Code plugin marketplace, the skills CLI (repository and node_modules) and TanStack Intent, and links the site's AI agents guide; getting-started.md's next-steps link moves from /guides/agent-skills/ to /guides/ai-agents/. Neither changes anything convert-documents states about converting. The planning records add repository distribution (skill_tree.yaml distribution: repo, four skills) and log it in skill_spec.md; generated plugin metadata is synchronized (intent maintainer sync: nothing to synchronize).",
+      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
+      "outcome": "updated",
+      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
       "evidence": [
-        "Changed: README.md, docs/src/content/docs/guides/getting-started.md at 4c97773db1eea4a38b9362c73df01b3469ccecf0"
+        "Changed: skills/convert-documents/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "6fa07fe00a54d06a5c1b8a3abb847f7a3ca5266683f5d0bf59f5865023d86aef",
+      "fingerprint": "c9f1c6ac67b247da2621e2e05700d59d879fd3cf55f715904b9f409fcae8084a",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
+        "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
       "outcome": "updated",
-      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
+      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
+        "Changed: skills/documents-to-markdown/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "816bdf2a8720a22fb9e0c59b423ace347c8c34cbf7add6e5e9741cbdfbe3339d",
+      "fingerprint": "a2d9fb1224e3bb9f1c059f498fcb78c7f6158acc667acdd6133bf174db728d6d",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
+        "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
       "outcome": "updated",
-      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
+      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
+        "Changed: skills/pdf-compliance/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "eb381518dad381fb046fd031dbdef5dff08ea641dfc62b14bb8bbf5d790bf50e",
+      "fingerprint": "36545f1476c1a195076306d370cc67ad918abd13bc5b109981a42aff0a58df9e",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
+        "skills/supply-fonts/SKILL.md": "922d4fc971ed95f191a8389f3628427f897c1d2c9d63a9963fee9d62a7a83f63",
         "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
@@ -65,26 +65,26 @@
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "4699764fee36f64fcfc7a9b5dc68d2dfed52df3b",
+      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
       "outcome": "updated",
-      "reason": "Release 1.37.0: metadata.library_version goes from 1.36.1 to 1.37.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release and domain_map.yaml names 1.37.0 as the fix of the per-family chain. getting-started.md only gains a Next-steps link to the new Agent skills page. No guidance changes: the skills were verified at 0081846, whose tree differs from this one only by the version bump, the CHANGELOG, the site pages and docs/package-lock.json from main.",
+      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 4699764fee36f64fcfc7a9b5dc68d2dfed52df3b"
+        "Changed: skills/supply-fonts/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1b55b0c5efb248cbdd1819a10fe6347926ab85d8d06b0d747d0ee659a268afd9",
+      "fingerprint": "86dd6e743017d9bf437b34b29c446e5c1bed4cebd4d284e1931f9460f6828c20",
       "snapshot": {
         "README.md": "95716b4ac5849d0c995f997106419ca19f8081049cca6dc5beeb57a779791cd6",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/_artifacts/domain_map.yaml": "a478c2cd99924536b7cb9ac1963a7ba21ce06306ce2d350320e3169f67f5ff8d",
-        "skills/_artifacts/skill_spec.md": "6f1a92e8ac5f2d005439823d52d6c796afa767f6d8cd4772a374d2b42fff784f",
-        "skills/_artifacts/skill_tree.yaml": "3fcda989d1cb917fd23182547b826e884bb5dbad6c22686653ada54bf69f22b6",
-        "skills/convert-documents/SKILL.md": "57c2326b447b147e312cea8eb86359f450fed658f0429734b81613439aefeab2",
-        "skills/documents-to-markdown/SKILL.md": "c5037d119625214ced6c4fc462d73adf077f1fc6138140ca5d76eccb984b5a43",
-        "skills/pdf-compliance/SKILL.md": "10cdd289d8fb52ade4705c21ddd6ff97c5d80114cd1891bf0f9aded2703a1128",
-        "skills/supply-fonts/SKILL.md": "7a9256dafc6ee9d7fc0f517dc75c623c82dd26ed7b928930eaeeb6ca04e14e77",
+        "skills/_artifacts/domain_map.yaml": "0041b24e84843507827c728b245335df0fc7d0d292514582c57eae964c9fc3b0",
+        "skills/_artifacts/skill_spec.md": "065692b95e7057fd271cc47652ecab3b190a5eac12432786b88e9d9c8880351d",
+        "skills/_artifacts/skill_tree.yaml": "bdd53f2f591d0f52a5049c05f1b3f335cfab369b983fae11e0aa582872db4737",
+        "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
+        "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
+        "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
+        "skills/supply-fonts/SKILL.md": "922d4fc971ed95f191a8389f3628427f897c1d2c9d63a9963fee9d62a7a83f63",
         "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
         "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
@@ -100,11 +100,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4c97773db1eea4a38b9362c73df01b3469ccecf0",
-      "outcome": "no-change",
-      "reason": "README's Agent skills section now gives the Claude Code plugin marketplace, the skills CLI (repository and node_modules) and TanStack Intent, and links the site's AI agents guide; getting-started.md's next-steps link moves from /guides/agent-skills/ to /guides/ai-agents/. Neither changes anything convert-documents states about converting. The planning records add repository distribution (skill_tree.yaml distribution: repo, four skills) and log it in skill_spec.md; generated plugin metadata is synchronized (intent maintainer sync: nothing to synchronize).",
+      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
+      "outcome": "updated",
+      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
       "evidence": [
-        "Changed: README.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml at 4c97773db1eea4a38b9362c73df01b3469ccecf0"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
       ]
     }
   }
