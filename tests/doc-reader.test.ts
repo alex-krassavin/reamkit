@@ -151,6 +151,15 @@ describe('doc reader (DOC-1)', () => {
     expect(result.losses[0]?.detail).toContain('encrypted');
   });
 
+  it('reports a Word 6.0/95 file as not read, where it read nothing and said it had', () => {
+    // 52117.doc and 57843.doc: wIdent 0xA5DC, nFib 101, their text at fcMin.
+    const result = readDoc(buildDoc([{ text: 'old\r', compressed: false }], { word6: true }));
+    expect(paragraphTexts(result.doc)).toEqual(['\u200b']);
+    expect(result.losses).toHaveLength(1);
+    expect(result.losses[0]).toMatchObject({ severity: 'dropped', feature: 'text' });
+    expect(result.losses[0]?.detail).toContain('Word 6.0/95');
+  });
+
   it('records a degraded text loss for a normal .doc', () => {
     const result = readDoc(buildDoc([{ text: 'plain\r', compressed: false }]));
     expect(result.losses[0]).toMatchObject({ severity: 'degraded', feature: 'text' });

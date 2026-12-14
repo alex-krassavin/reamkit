@@ -25,6 +25,10 @@ import { openCfb } from '@/core/ole/cfb';
 import { shadingFillHex } from '@/word/shading';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
+// Word 6.0 and Word 95 write 0xA5DC there and an nFib of 101 or 104; Word 97
+// on writes 0xA5EC and an nFib of 0xC1 (0xC0 and 0xC2 in some writers).
+const WIDENT_WORD6 = 0xa5dc;
+const NFIB_WORD97 = 0xc0;
 const OFF_FLAGS1 = 0x0a; // FibBase bit field (fEncrypted, fWhichTblStm, …)
 const OFF_CCPTEXT = 0x4c; // fibRgLw97.ccpText — main-document char count
 const OFF_CCPFTN = 0x50; // fibRgLw97.ccpFtn — footnote story char count
@@ -552,6 +556,11 @@ export interface DocContent {
   readonly drawingsNotRead?: DocDrawingsNotRead;
   /** The file is encrypted/obfuscated — text cannot be read without the key. */
   readonly encrypted: boolean;
+  /**
+   * The file is a Word 6.0 or Word 95 one, the binary format before Word 97: its
+   * FIB, sprms and font table are laid out differently, and none of it is read.
+   */
+  readonly word6?: true;
 }
 
 interface Piece {
@@ -680,14 +689,20 @@ function readSections(
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The extracted {@link DocContent}; `encrypted` is set (with no
- *   paragraphs) for an encrypted file, and an empty result is returned when the
- *   stream is missing, not a Word file, or has no piece table (Word 6/95 is out of
- *   scope).
+ *   paragraphs) for an encrypted file and `word6` for a Word 6.0/95 one (whose
+ *   format is out of scope), and an empty result is returned when the stream is
+ *   missing, not a Word file, or has no piece table.
  */
 export function extractDocContent(bytes: Uint8Array): DocContent {
   const cfb = openCfb(bytes);
   const wd = cfb.readStream('WordDocument');
-  if (!wd || wd.length < OFF_LCBCLX + 4) return EMPTY;
+  if (!wd || wd.length < 4) return EMPTY;
+  // 52117.doc and 57843.doc are Word 6.0 files with their text in them; read as
+  // Word 97 they came out empty and were reported as read.
+  if (u16(wd, 0) === WIDENT_WORD6 || (u16(wd, 0) === WIDENT && u16(wd, 2) < NFIB_WORD97)) {
+    return { paragraphs: [], encrypted: false, word6: true };
+  }
+  if (wd.length < OFF_LCBCLX + 4) return EMPTY;
   if (u16(wd, 0) !== WIDENT) return EMPTY;
 
   const flags = u16(wd, OFF_FLAGS1);

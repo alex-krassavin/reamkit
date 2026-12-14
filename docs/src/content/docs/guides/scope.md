@@ -461,7 +461,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   floating metafile pictures and comments are not read (re-save as `.docx` for
   full fidelity) — the drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
-  older RC4 scheme, which is not the OOXML one above.
+  older RC4 scheme, which is not the OOXML one above. Nor does a **Word 6.0 / Word 95**
+  `.doc`, the binary format before Word 97: it is recognised and reported as not read.
   The shared CFB reader
   (`src/core/ole`) is the same keystone `.xls` uses.
 
