@@ -25,12 +25,17 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  *                   and feasibility convention of {@link breakLines}.
  * @param lineWidths Target width: a single number (uniform) or a per-line array
  *                   (0-based), reusing the last entry for trailing lines.
+ * @param options    `shrink`: a line fits when its natural width, less what
+ *                   its glue may shrink, is within the target — how Word 2013
+ *                   and later fill a justified line (see `WORD_SPACE_SHRINK`).
+ *                   Off, the glue's shrink is not looked at.
  * @returns Indices into `items` where each line ends — the same shape
  *          {@link breakLines} returns, so the layout consumer is identical.
  */
 export function greedyBreakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
+  options: { readonly shrink?: boolean } = {},
 ): ReadonlyArray<number> {
   if (items.length === 0) return [];
 
@@ -42,17 +47,22 @@ export function greedyBreakLines(
   // Cumulative natural width before each item (a penalty contributes 0; it only
   // adds its own width when the break is actually taken there).
   const widthBefore = new Array<number>(items.length + 1);
+  // …and, where the line may shrink, the shrink of the glue before each item.
+  const shrinkBefore = new Array<number>(items.length + 1);
   widthBefore[0] = 0;
+  shrinkBefore[0] = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
     widthBefore[i + 1] = widthBefore[i]! + (it.type === 'penalty' ? 0 : it.width);
+    shrinkBefore[i + 1] =
+      shrinkBefore[i]! + (options.shrink === true && it.type === 'glue' ? it.shrink : 0);
   }
 
-  // Natural width of the line [start, b): a penalty at b adds its own width (the
-  // hyphen char); a glue at b is the breakpoint and is dropped (widthBefore[b]
-  // already excludes item b).
+  // Width of the line [start, b), as tight as it may be set: a penalty at b adds
+  // its own width (the hyphen char); a glue at b is the breakpoint and is
+  // dropped (widthBefore[b] already excludes item b), its shrink with it.
   const lineWidth = (start: number, b: number): number => {
-    let w = widthBefore[b]! - widthBefore[start]!;
+    let w = widthBefore[b]! - widthBefore[start]! - (shrinkBefore[b]! - shrinkBefore[start]!);
     const item = items[b]!;
     if (item.type === 'penalty') w += item.width;
     return w;

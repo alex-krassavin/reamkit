@@ -258,6 +258,13 @@ export interface Line {
    */
   readonly noJustify?: boolean;
   /**
+   * The share of their width this line's spaces may give up when it is pulled
+   * in, where the breaker counted on Word's squeeze (see `WORD_SPACE_SHRINK`):
+   * the line is drawn as far in as that, and no further. Absent ⇒ Ream's own
+   * squeeze of `GLUE_SHRINK_RATIO`, reckoned on the narrowest space.
+   */
+  readonly spaceShrink?: number;
+  /**
    * Max ascent/descent contributed by math tokens (0 when none) — they straddle
    * the baseline, so the line height/descent must grow to fit them.
    */

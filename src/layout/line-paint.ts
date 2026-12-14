@@ -66,12 +66,15 @@ export function computeJustifyExtra(line: Line): number {
   while (last >= 0 && line.tokens[last]!.kind === 'text' && line.tokens[last]!.isSpace) last--;
   let spaces = 0;
   let narrowest = Infinity;
+  let spaceWidthPt = 0;
   let contentWidthPt = 0;
   for (let i = 0; i <= last; i++) {
     const tok = line.tokens[i]!;
     contentWidthPt += tok.widthPt;
     if (!tok.isSpace) continue;
     spaces++;
+    // What a squeezed line may give up is its spaces' share, not a tab's.
+    if (tok.tab !== true) spaceWidthPt += tok.widthPt;
     if (tok.widthPt < narrowest) narrowest = tok.widthPt;
   }
   if (spaces === 0) return 0;
@@ -83,7 +86,15 @@ export function computeJustifyExtra(line: Line): number {
   // lines 1 to 10pt into the margin while the fourth sat short of it, which
   // reads as no justification at all.
   const extra = (line.availableWidthPt - contentWidthPt) / spaces;
-  if (extra < 0) return Math.max(extra, -narrowest * GLUE_SHRINK_RATIO);
+  if (extra < 0) {
+    // A line Word's squeeze broke may give up as much as the breaker counted
+    // on — a share of every space it holds — and the last line of the
+    // paragraph with the rest: Word pulls that one in too.
+    if (line.spaceShrink !== undefined) {
+      return Math.max(extra, -(spaceWidthPt * line.spaceShrink) / spaces);
+    }
+    return Math.max(extra, -narrowest * GLUE_SHRINK_RATIO);
+  }
   return flush ? 0 : extra;
 }
 

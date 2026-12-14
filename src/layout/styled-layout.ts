@@ -250,9 +250,26 @@ interface WordBreaking {
    * tenth and six characters fit (see `splitToWidth`).
    */
   readonly cutAnyWord: boolean;
+  /**
+   * [MS-DOCX] `compatibilityMode` 15 — a justified line takes one more word
+   * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
+   */
+  readonly shrinkJustified: boolean;
 }
 
-const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false };
+const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false, shrinkJustified: false };
+
+/**
+ * How far Word 2013 and later squeeze a justified line's spaces to keep one
+ * more word on it: a quarter of each space's width. Measured by AppleScript in
+ * Word for Mac (.git/wip-pt1751/word): a `jc="both"` line ten Times New Roman
+ * spaces of 3pt too long keeps its last word up to 7.50pt over and drops it at
+ * 7.55; five spaces 3.75 and 3.80; at 24pt 7.50 and 7.55; ten Arial spaces of
+ * 3.33pt 8.30 and 8.35. `distribute` the same, and the paragraph's last line
+ * too; a left-aligned line, and every line under `compatibilityMode` 14, give
+ * up nothing.
+ */
+export const WORD_SPACE_SHRINK = 0.25;
 
 /**
  * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
@@ -272,7 +289,7 @@ const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false };
  */
 function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
-  return { cutAnyWord: !inShape };
+  return { cutAnyWord: !inShape, shrinkJustified: (options.compatibilityMode ?? 0) >= 15 };
 }
 
 /**
@@ -7625,10 +7642,12 @@ function paragraphItemStream(
   // its natural width, ran past the margin — a Chuvash sentence in Courier New
   // by 13pt where Word broke it a word earlier.
   squeeze = true,
-  // Word's rule for a word no line can hold: cut it as soon as it is wider
-  // than the line, after as many characters as fit (see `WordBreaking`).
-  cutAnyWord = false,
+  // Word's rules where they differ from Ream's (see `WordBreaking`): a word no
+  // line can hold is cut as soon as it is wider than the line, after as many
+  // characters as fit, and a squeezed space gives up a quarter of itself.
+  breaking: WordBreaking = NO_WORD_BREAKING,
 ): Array<StreamEntry> {
+  const cutAnyWord = breaking.cutAnyWord;
   const entries: Array<StreamEntry> = [];
   // Last code point of the previous text box, for CJK wrap-opportunity detection;
   // reset at spaces / images / math (a break is already present or not wanted).
@@ -7777,7 +7796,14 @@ function paragraphItemStream(
               type: 'glue',
               width: tok.widthPt,
               stretch: tok.widthPt * 0.6,
-              shrink: squeeze ? tok.widthPt * GLUE_SHRINK_RATIO : 0,
+              shrink: !squeeze
+                ? 0
+                : breaking.shrinkJustified
+                  ? // Word squeezes the spaces between words, not a tab.
+                    tok.tab === true
+                    ? 0
+                    : tok.widthPt * WORD_SPACE_SHRINK
+                  : tok.widthPt * GLUE_SHRINK_RATIO,
             }
           : { type: 'box', width: tok.widthPt },
         token: tok,
@@ -8317,7 +8343,7 @@ function wrap(
     hyphenator,
     { widest, narrowest },
     justified,
-    breaking.cutAnyWord,
+    breaking,
   );
   const items = entries.map((e) => e.item);
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
@@ -8344,10 +8370,15 @@ function wrap(
   // first-fit, as PowerPoint and Word set it and the 'word' profile already
   // does. A paragraph total-fit can rate keeps every break it had.
   const total = profile === 'ream' ? breakLines(items, widths) : undefined;
+  // PT-1753 — Word 2013 and later fill a justified line with one more word
+  // when squeezing its spaces makes it fit (see WORD_SPACE_SHRINK). Breaking
+  // at the natural width, F17-justified-text.docx set each of its sixteen
+  // items in four lines where Word sets three, and took two pages for one.
+  const squeezed = breaking.shrinkJustified && justified;
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(items, widths);
+      : greedyBreakLines(items, widths, { shrink: squeezed });
 
   const buildLines = (at: ReadonlyArray<number>): Array<Line> => {
     const out: Array<Line> = [];
@@ -8386,10 +8417,12 @@ function wrap(
       // ended with Shift+Enter is not the paragraph's last, but it reads like
       // one, and stretching "Lorem ipsum … elit." across the whole measure is
       // what the flag exists to stop.
-      if (line)
+      if (line) {
+        const own = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
         out.push(
-          noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...line, noJustify: true } : line,
+          noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...own, noJustify: true } : own,
         );
+      }
       start = breakIdx + 1;
       isFirst = false;
       lineIdx++;
