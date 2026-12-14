@@ -19,6 +19,8 @@ metadata:
 sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts
+  - src/core/converter/project.ts
+  - src/core/style-cascade/word-default-font.ts
   - src/core/fonts/provider.ts
   - src/core/fonts/chain-faces.ts
   - src/core/fonts/remote-fonts.ts
@@ -41,6 +43,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
    Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
    other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
+   Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
+   Word document's text that names no font (no `w:rFonts` on the run, in its
+   styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
+   fetched for it, and a `fontProviders` chain is asked for Times New Roman.
+   Arimo still draws what the run's face lacks, such as ₸.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

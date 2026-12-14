@@ -273,6 +273,40 @@ the 500-line limit.
   comes out as a 520-byte PDF with nothing on it; `Ream.convert` draws the
   deck.
 
+### Word's default font under layoutProfile 'word' — 2026-12-14, reamkit 1.37.1 (v1 after 5925b61)
+
+- **Change (PT-1755):** under `layoutProfile: 'word'`, a Word document's
+  text whose ASCII or high-ANSI slot no layer of the cascade names a font for
+  is set in Times New Roman, as Word sets it (measured in Word for Mac on a
+  probe whose styles part names no font). `withWordDefaultFont`
+  (`src/core/style-cascade/word-default-font.ts`) names the slots on a copy.
+  The layout applies it on entry, and `flowAsTypeset`
+  (`src/core/converter/project.ts`) gives the same text to what runs before
+  the layout: `Ream`'s font fetch, and the `fontProviders` chain of `Ream` and
+  of `createConverter`. Tinos is fetched, and the chain is asked for Times New
+  Roman. `createConverter`'s own fetch (`resolveDocxAutoFonts`) adds Tinos
+  under 'word'. Other profiles and sources keep
+  Arimo. The sans default still draws what the run's face lacks (₸), and
+  maths and chart labels. The complex-script slot is left to the layout,
+  which sets it in the run's ASCII face, because every Office theme leaves
+  its complex-script font empty and the reader takes that for no font.
+- **Same branch, no skill impact:** PT-1751 (a word wider than its line is
+  cut after as many characters as fit, under 'word') and PT-1753 (justified
+  lines squeeze their spaces by a quarter under 'word' in compatibilityMode
+  15). Both are line breaking; `pdf-compliance` already says the profile
+  changes how text is broken, and no skill states a break rule.
+- **Skills:** `supply-fonts` step 2 states the face of text that names no
+  font, and lists `project.ts` and `word-default-font.ts` among its sources.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: the Markdown, HTML and DOCX paths are untouched. README's edit in
+  5925b61 (.doc text boxes and autoshapes) adds nothing a skill teaches.
+- **Checks:** a new `supply-fonts` case in `tests/skills/skill-recipes.test.ts`
+  converts a `.docx` that names no font through a `fontFetch` mirror. Under
+  'word' it fetches Tinos and draws it; without the profile it draws Arimo.
+  It fails on v1 before the change. `tests/word-default-font.test.ts` covers
+  the slots, the bands, the ₸ fallback and the provider families.
+- **Remaining work:** bump `library_version` at release.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

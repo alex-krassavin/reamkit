@@ -3,96 +3,104 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "5a183404c85a4c8c0512408c3fec1b56263587c3b7af41e8b3318c31d7bc4468",
+      "fingerprint": "b74e6052010fedc2c7a6b6a0c1b53c1f16f3b8e7a274819aabe92480e204872b",
       "snapshot": {
-        "README.md": "2c402cfa90966195e4d69de4967a309d487c994bae30a705a22f2346502d11b4",
+        "README.md": "f9449a193f52f377b9709eb8e5cf7d2868fc2599dd93b91d364bbf3c046eb7c3",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
-        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "518c628cc003355fbbba2a28b7ec9bbb0d90fbc3",
+      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
       "outcome": "no-change",
-      "reason": "PT-1742, the legacy .doc reader: README's paragraph on legacy formats now lists what the .doc reader also reads (merged cells, repeated header rows, floating pictures, text colour). No skill teaches .doc specifics: convert-documents only names .doc among the sniffed inputs and treats losses generically (severity, feature, detail), which a .doc's new 'dropped' shapes loss follows; the API, options and targets are unchanged, so no guidance and no planning record change.",
+      "reason": "PT-1751/1753/1755 change only the PDF/SVG layout under layoutProfile 'word' for Word documents (ream.ts now hands the layout and the font fetch flowAsTypeset's flow). convert-documents teaches parse/convert, the target matrix, I/O, passwords and losses; it states no layout or font-default rule, and its targets, options and loss shapes are unchanged. README's edit in 5925b61 (.doc text boxes and autoshapes in the legacy-formats line) adds nothing the skill teaches: it names .doc only among the sniffed inputs.",
       "evidence": [
-        "Changed: README.md at 518c628cc003355fbbba2a28b7ec9bbb0d90fbc3"
+        "Changed: src/core/converter/ream.ts at 73d1b4a (flowAsTypeset before resolveFonts, svg and pdf layout)",
+        "Changed: README.md at 5925b61",
+        "Checks: tests/skills/skill-recipes.test.ts, convert-documents block, 24/24 pass"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "c9f1c6ac67b247da2621e2e05700d59d879fd3cf55f715904b9f409fcae8084a",
+      "fingerprint": "f41e56f5177d313e244e447950c79747c26288068ccc5ec4b91addb04b11525c",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
-        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
       },
-      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
-      "outcome": "updated",
-      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
+      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
+      "outcome": "no-change",
+      "reason": "The ream.ts change applies only to the paginated targets (svg, pdf) after the md branch returns; writeMarkdown and its source flow are untouched, so the skill's claims about md options and per-source output still hold.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
+        "Changed: src/core/converter/ream.ts at 73d1b4a (md branch unchanged)",
+        "Checks: tests/skills/skill-recipes.test.ts, documents-to-markdown block passes"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "a2d9fb1224e3bb9f1c059f498fcb78c7f6158acc667acdd6133bf174db728d6d",
+      "fingerprint": "e4ab55c6304cb4f0480fadb85d17ef7275beabe7248ab5bb50d08e760b71e3ac",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
-      "outcome": "updated",
-      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
+      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
+      "outcome": "no-change",
+      "reason": "pdf-compliance's 'Match Word's or LibreOffice's pagination' section says the profile changes how flowing text is measured, broken and stacked; the branch makes 'word' break narrow-cell words and justified lines as Word does, which that sentence already covers, and states no break rule to correct. The default-font change is a font matter, documented in supply-fonts. PDF/A, PDF/UA, signing, encryption and outline paths are untouched.",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
+        "Changed: src/core/converter/ream.ts at 73d1b4a",
+        "Checks: tests/skills/skill-recipes.test.ts, pdf-compliance block passes"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "36545f1476c1a195076306d370cc67ad918abd13bc5b109981a42aff0a58df9e",
+      "fingerprint": "0f393c5de7de4fd1615eeb60309f75d5606dc6733eec0b97a2fe91b119f5c5dd",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "922d4fc971ed95f191a8389f3628427f897c1d2c9d63a9963fee9d62a7a83f63",
-        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
-        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
+        "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
+        "src/core/converter/project.ts": "b770d469f981d8d099cd9f45b26897d55f1ef5bd69258a339766ccbfbde8d022",
+        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
+        "src/core/style-cascade/word-default-font.ts": "95df4919863d715c80b1deb34dbae7a7e621f8a2d792e39c3bae9ca1bdc61b03",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "4c0a1d7d1094cea455d5169f3e92f795c8284321",
-      "outcome": "updated",
-      "reason": "Release 1.37.1: metadata.library_version goes from 1.37.0 to 1.37.1 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The patch only moves the runtime dependency fast-xml-parser from 5.12.0 to 5.12.1 (performance only: quoted attribute values scanned in one step, fast-xml-builder 1.3.2); every XML part of the corpus (43 984 parts in 2 247 documents) parses the same under both. No source any skill lists changes, so no guidance changes.",
+      "head": "210df55caeddbac0c8622d58298db8464ad2fc71",
+      "outcome": "no-change",
+      "reason": "word-default-font.ts changed only in its header comment (the Word measurement of the per-slot fall to Times New Roman: a run naming only w:ascii sets its Cyrillic in Times New Roman, 179.60 pt vs 144.00 for Courier New); the code and the behaviour supply-fonts step 2 and the planning record describe are the same as at the recorded review. tests/word-default-font.test.ts 11/11 and tests/skills 24/24 pass.",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 4c0a1d7d1094cea455d5169f3e92f795c8284321"
+        "Changed: src/core/style-cascade/word-default-font.ts at 210df55caeddbac0c8622d58298db8464ad2fc71"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "68c91cf047a438b368454472ec82020f3433f0a9ab48453e3fc177fc6dcf1b1a",
+      "fingerprint": "9591253709a61af0b2cd4f4ce408f33b6ff8e64b568f34d919c2ebcf3c2f46cd",
       "snapshot": {
-        "README.md": "2c402cfa90966195e4d69de4967a309d487c994bae30a705a22f2346502d11b4",
+        "README.md": "f9449a193f52f377b9709eb8e5cf7d2868fc2599dd93b91d364bbf3c046eb7c3",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/_artifacts/domain_map.yaml": "0041b24e84843507827c728b245335df0fc7d0d292514582c57eae964c9fc3b0",
-        "skills/_artifacts/skill_spec.md": "065692b95e7057fd271cc47652ecab3b190a5eac12432786b88e9d9c8880351d",
-        "skills/_artifacts/skill_tree.yaml": "bdd53f2f591d0f52a5049c05f1b3f335cfab369b983fae11e0aa582872db4737",
+        "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
+        "skills/_artifacts/skill_spec.md": "1d2a1407142ccb6a844b4fd00e97b0f32613736698e60e1beb239efd95131288",
+        "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "922d4fc971ed95f191a8389f3628427f897c1d2c9d63a9963fee9d62a7a83f63",
-        "src/core/converter/facade.ts": "5f0b5f17064ed18d35e8ae61cc90ae88b3d38ab0fb0dd61a394199a54fb19a0c",
-        "src/core/converter/ream.ts": "acb10feb2ae6b288a27ab6e8c28ad31d561d8ccb649da1fc91a5636a2ff22217",
+        "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
+        "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
+        "src/core/converter/project.ts": "b770d469f981d8d099cd9f45b26897d55f1ef5bd69258a339766ccbfbde8d022",
+        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
+        "src/core/style-cascade/word-default-font.ts": "95df4919863d715c80b1deb34dbae7a7e621f8a2d792e39c3bae9ca1bdc61b03",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
@@ -100,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "518c628cc003355fbbba2a28b7ec9bbb0d90fbc3",
+      "head": "210df55caeddbac0c8622d58298db8464ad2fc71",
       "outcome": "no-change",
-      "reason": "PT-1742, the legacy .doc reader: README's paragraph on legacy formats now lists what the .doc reader also reads (merged cells, repeated header rows, floating pictures, text colour). No skill teaches .doc specifics: convert-documents only names .doc among the sniffed inputs and treats losses generically (severity, feature, detail), which a .doc's new 'dropped' shapes loss follows; the API, options and targets are unchanged, so no guidance and no planning record change.",
+      "reason": "word-default-font.ts changed only in its header comment (the Word measurement of the per-slot fall to Times New Roman: a run naming only w:ascii sets its Cyrillic in Times New Roman, 179.60 pt vs 144.00 for Courier New); the code and the behaviour supply-fonts step 2 and the planning record describe are the same as at the recorded review. tests/word-default-font.test.ts 11/11 and tests/skills 24/24 pass.",
       "evidence": [
-        "Changed: README.md at 518c628cc003355fbbba2a28b7ec9bbb0d90fbc3"
+        "Changed: src/core/style-cascade/word-default-font.ts at 210df55caeddbac0c8622d58298db8464ad2fc71"
       ]
     }
   }

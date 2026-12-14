@@ -224,6 +224,20 @@ describe('skill supply-fonts', () => {
     expect(fontFetch.urls.some((url) => url.includes('/noto-sans-kr/'))).toBe(false);
   });
 
+  it('sets a Word document’s text that names no font in Times New Roman under layoutProfile word', async () => {
+    const fontFetch = mirror({
+      '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
+      '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
+    });
+    const docx = buildDocx(['No font named']);
+    const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
+    expect(fontFetch.urls.some((url) => url.includes('/tinos/'))).toBe(true);
+    expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
+    const plain = await Ream.parse(docx).convert('pdf', { fontFetch });
+    expect(latin1(plain)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
+    expect(latin1(plain)).toMatch(/\/BaseFont \/[A-Z]{6}\+Arimo-Regular/u);
+  });
+
   it('records a script face that does not download as a substituted font loss', async () => {
     const fontFetch = mirror({ '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf') });
     const { losses } = await Ream.parse(buildDocx(['한국어'])).convertWithReport('pdf', {

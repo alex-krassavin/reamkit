@@ -115,6 +115,7 @@ skills:
     type: core
     covers:
       - automatic per-family and per-script substitutes (cdn.jsdelivr.net/@expo-google-fonts)
+      - the face of text that names no font (Arimo; Times New Roman for a Word document under layoutProfile 'word')
       - fonts / fontBytes
       - fontFetch and FetchLike
       - fontProviders (asked per family the document names and per writing system), localFontProvider, callerFontProvider, remoteFontProvider

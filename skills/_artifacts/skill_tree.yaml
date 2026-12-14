@@ -56,6 +56,8 @@ skills:
           [
             src/core/converter/ream.ts,
             src/core/converter/facade.ts,
+            src/core/converter/project.ts,
+            src/core/style-cascade/word-default-font.ts,
             src/core/fonts/provider.ts,
             src/core/fonts/chain-faces.ts,
             src/core/fonts/remote-fonts.ts,
