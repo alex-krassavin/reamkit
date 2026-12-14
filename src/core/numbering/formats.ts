@@ -10,6 +10,7 @@
 // systems drop or keep their 一 and their zeros each its own way.
 
 import type { NumberingFormat } from '@/core/document-model';
+import { primaryLanguage, spelledNumber } from '@/core/numbering/spelling';
 
 /**
  * A counter in the numerals a §17.18.59 format names, as Word prints it:
@@ -26,9 +27,10 @@ import type { NumberingFormat } from '@/core/document-model';
  *               `ordinalText` in it: this follows Word's `ordinal` suffix in
  *               English, French, German, Dutch, Swedish, Spanish, Portuguese,
  *               Italian, Polish, Turkish and Russian, and spells the numbers
- *               out in English, German and Russian — in English for any other
- *               language, as Word itself does for many (Kazakh, Japanese,
- *               Chinese).
+ *               out in English, German, Russian, French, Spanish, Italian,
+ *               Portuguese, Polish, Ukrainian, Dutch, Turkish and Swedish — in
+ *               English for any other language, as Word itself does for many
+ *               (Kazakh, Japanese, Chinese).
  * @returns The counter as that format writes it.
  */
 export function formatCounter(format: NumberingFormat, n: number, lang?: string): string {
@@ -62,9 +64,9 @@ export function formatCounter(format: NumberingFormat, n: number, lang?: string)
     case 'ordinal':
       return ordinalNumber(n, lang);
     case 'cardinalText':
-      return capitalized(spelling(lang).cardinal(n));
+      return spelledNumber(n, false, lang);
     case 'ordinalText':
-      return capitalized(spelling(lang).ordinal(n));
+      return spelledNumber(n, true, lang);
 
     // The alphabets and the Roman and Greek numerals have no zero, and Word
     // prints one space for it: "(%1)" at 0 is "( )". The marks and the Hebrew
@@ -246,10 +248,6 @@ function digitByDigit(n: number, digits: ReadonlyArray<string>): string {
     .split('')
     .map((d) => digits[Number(d)] ?? d)
     .join('');
-}
-
-function capitalized(s: string): string {
-  return s.length > 0 ? s[0]!.toUpperCase() + s.slice(1) : s;
 }
 
 // ---------------------------------------------------------------------------
@@ -543,11 +541,6 @@ function countGroup(g: number, sys: CountingSystem, leading: boolean): string {
 // ---------------------------------------------------------------------------
 // Spelled-out numbers
 
-/** A language's primary subtag, lower-cased: `"de"` for `"de-AT"`. */
-function primaryLanguage(lang: string | undefined): string {
-  return (lang ?? '').split(/[-_]/)[0]!.toLowerCase();
-}
-
 /**
  * §17.18.59 `ordinal` — the number with the language's ordinal mark, as Word
  * writes it: 1st, 1er, 1., 1:a, 1º, 1°, 1-й. A language without one of its own
@@ -579,399 +572,6 @@ function ordinalNumber(n: number, lang: string | undefined): string {
       return `${num}${suffix}`;
     }
   }
-}
-
-interface Spelling {
-  readonly cardinal: (n: number) => string;
-  readonly ordinal: (n: number) => string;
-}
-
-/** How a language spells `cardinalText` and `ordinalText` (lower case). */
-function spelling(lang: string | undefined): Spelling {
-  switch (primaryLanguage(lang)) {
-    case 'ru':
-      return { cardinal: russianCardinal, ordinal: russianOrdinal };
-    case 'de':
-      return { cardinal: germanCardinal, ordinal: germanOrdinal };
-    default:
-      return { cardinal: englishCardinal, ordinal: englishOrdinal };
-  }
-}
-
-const EN_ONES = [
-  'zero',
-  'one',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
-  'thirteen',
-  'fourteen',
-  'fifteen',
-  'sixteen',
-  'seventeen',
-  'eighteen',
-  'nineteen',
-];
-const EN_TENS = [
-  '',
-  '',
-  'twenty',
-  'thirty',
-  'forty',
-  'fifty',
-  'sixty',
-  'seventy',
-  'eighty',
-  'ninety',
-];
-const EN_SCALES = ['', ' thousand', ' million', ' billion'];
-
-/** "one thousand two hundred thirty-four": no "and", the tens hyphenated. */
-function englishCardinal(n: number): string {
-  if (n === 0) return EN_ONES[0]!;
-  const below100 = (x: number): string =>
-    x < 20 ? EN_ONES[x]! : EN_TENS[Math.floor(x / 10)]! + (x % 10 ? `-${EN_ONES[x % 10]!}` : '');
-  const below1000 = (x: number): string => {
-    const h = Math.floor(x / 100);
-    const r = x % 100;
-    return [h ? `${EN_ONES[h]!} hundred` : '', r ? below100(r) : ''].filter(Boolean).join(' ');
-  };
-  const parts: Array<string> = [];
-  for (let v = n, s = 0; v > 0 && s < EN_SCALES.length; v = Math.floor(v / 1000), s++) {
-    const g = v % 1000;
-    if (g) parts.unshift(below1000(g) + EN_SCALES[s]!);
-  }
-  return parts.join(' ');
-}
-
-const EN_ORDINAL_WORDS: Readonly<Record<string, string>> = {
-  one: 'first',
-  two: 'second',
-  three: 'third',
-  five: 'fifth',
-  eight: 'eighth',
-  nine: 'ninth',
-  twelve: 'twelfth',
-};
-
-/** The cardinal with its last word made ordinal: "twenty-first", "zeroth". */
-function englishOrdinal(n: number): string {
-  return englishCardinal(n).replace(/[a-z]+$/, (w) =>
-    EN_ORDINAL_WORDS[w] !== undefined
-      ? EN_ORDINAL_WORDS[w]
-      : w.endsWith('y')
-        ? `${w.slice(0, -1)}ieth`
-        : `${w}th`,
-  );
-}
-
-const RU_ONES = [
-  'ноль',
-  'один',
-  'два',
-  'три',
-  'четыре',
-  'пять',
-  'шесть',
-  'семь',
-  'восемь',
-  'девять',
-];
-const RU_TEENS = [
-  'десять',
-  'одиннадцать',
-  'двенадцать',
-  'тринадцать',
-  'четырнадцать',
-  'пятнадцать',
-  'шестнадцать',
-  'семнадцать',
-  'восемнадцать',
-  'девятнадцать',
-];
-const RU_TENS = [
-  '',
-  '',
-  'двадцать',
-  'тридцать',
-  'сорок',
-  'пятьдесят',
-  'шестьдесят',
-  'семьдесят',
-  'восемьдесят',
-  'девяносто',
-];
-const RU_HUNDREDS = [
-  '',
-  'сто',
-  'двести',
-  'триста',
-  'четыреста',
-  'пятьсот',
-  'шестьсот',
-  'семьсот',
-  'восемьсот',
-  'девятьсот',
-];
-
-/** The words of 1…999; `feminine` for the count of a тысяча (одна, две). */
-function russianBelow1000(x: number, feminine: boolean): Array<string> {
-  const words: Array<string> = [];
-  if (x >= 100) words.push(RU_HUNDREDS[Math.floor(x / 100)]!);
-  const r = x % 100;
-  if (r >= 10 && r < 20) {
-    words.push(RU_TEENS[r - 10]!);
-  } else {
-    if (r >= 20) words.push(RU_TENS[Math.floor(r / 10)]!);
-    const u = r % 10;
-    if (u > 0) words.push(feminine && u === 1 ? 'одна' : feminine && u === 2 ? 'две' : RU_ONES[u]!);
-  }
-  return words;
-}
-
-/** тысяча, тысячи or тысяч, as the count before it asks. */
-function russianThousands(k: number): string {
-  const two = k % 100;
-  const one = k % 10;
-  if (two >= 11 && two <= 14) return 'тысяч';
-  if (one === 1) return 'тысяча';
-  return one >= 2 && one <= 4 ? 'тысячи' : 'тысяч';
-}
-
-function russianCardinal(n: number): string {
-  if (n === 0) return RU_ONES[0]!;
-  if (n >= 1_000_000) return String(n);
-  const k = Math.floor(n / 1000);
-  const r = n % 1000;
-  return [
-    ...(k > 0 ? [...russianBelow1000(k, true), russianThousands(k)] : []),
-    ...(r > 0 ? russianBelow1000(r, false) : []),
-  ].join(' ');
-}
-
-const RU_ORDINAL_ONES = [
-  'нулевой',
-  'первый',
-  'второй',
-  'третий',
-  'четвертый',
-  'пятый',
-  'шестой',
-  'седьмой',
-  'восьмой',
-  'девятый',
-];
-const RU_ORDINAL_TEENS = [
-  'десятый',
-  'одиннадцатый',
-  'двенадцатый',
-  'тринадцатый',
-  'четырнадцатый',
-  'пятнадцатый',
-  'шестнадцатый',
-  'семнадцатый',
-  'восемнадцатый',
-  'девятнадцатый',
-];
-const RU_ORDINAL_TENS = [
-  '',
-  '',
-  'двадцатый',
-  'тридцатый',
-  'сороковой',
-  'пятидесятый',
-  'шестидесятый',
-  'семидесятый',
-  'восьмидесятый',
-  'девяностый',
-];
-const RU_ORDINAL_HUNDREDS = [
-  '',
-  'сотый',
-  'двухсотый',
-  'трехсотый',
-  'четырехсотый',
-  'пятисотый',
-  'шестисотый',
-  'семисотый',
-  'восьмисотый',
-  'девятисотый',
-];
-// The counts of a compound ordinal (двадцатиоднотысячный), in the genitive.
-const RU_GENITIVE_ONES = [
-  '',
-  'одно',
-  'двух',
-  'трех',
-  'четырех',
-  'пяти',
-  'шести',
-  'семи',
-  'восьми',
-  'девяти',
-];
-const RU_GENITIVE_TEENS = [
-  'десяти',
-  'одиннадцати',
-  'двенадцати',
-  'тринадцати',
-  'четырнадцати',
-  'пятнадцати',
-  'шестнадцати',
-  'семнадцати',
-  'восемнадцати',
-  'девятнадцати',
-];
-const RU_GENITIVE_TENS = [
-  '',
-  '',
-  'двадцати',
-  'тридцати',
-  'сорока',
-  'пятидесяти',
-  'шестидесяти',
-  'семидесяти',
-  'восьмидесяти',
-  'девяноста',
-];
-const RU_GENITIVE_HUNDREDS = [
-  '',
-  'сто',
-  'двухсот',
-  'трехсот',
-  'четырехсот',
-  'пятисот',
-  'шестисот',
-  'семисот',
-  'восьмисот',
-  'девятисот',
-];
-
-/**
- * Russian ordinals as Word spells them: the last word ordinal and the rest
- * cardinal (сто первый, одна тысяча сотый); a round thousand one compound
- * (двухтысячный, двадцатиоднотысячный), and the е for ё (четвертый).
- */
-function russianOrdinal(n: number): string {
-  if (n === 0) return RU_ORDINAL_ONES[0]!;
-  if (n >= 1_000_000) return `${String(n)}-й`;
-  const k = Math.floor(n / 1000);
-  const r = n % 1000;
-  if (r === 0) {
-    const stem =
-      k === 1
-        ? ''
-        : RU_GENITIVE_HUNDREDS[Math.floor(k / 100)]! +
-          (k % 100 >= 10 && k % 100 < 20
-            ? RU_GENITIVE_TEENS[(k % 100) - 10]!
-            : RU_GENITIVE_TENS[Math.floor((k % 100) / 10)]! + RU_GENITIVE_ONES[k % 10]!);
-    return `${stem}тысячный`;
-  }
-  const words = k > 0 ? [...russianBelow1000(k, true), russianThousands(k)] : [];
-  const h = Math.floor(r / 100);
-  const t = r % 100;
-  if (t === 0) return [...words, RU_ORDINAL_HUNDREDS[h]!].join(' ');
-  if (h > 0) words.push(RU_HUNDREDS[h]!);
-  if (t < 10) words.push(RU_ORDINAL_ONES[t]!);
-  else if (t < 20) words.push(RU_ORDINAL_TEENS[t - 10]!);
-  else if (t % 10 === 0) words.push(RU_ORDINAL_TENS[t / 10]!);
-  else words.push(RU_TENS[Math.floor(t / 10)]!, RU_ORDINAL_ONES[t % 10]!);
-  return words.join(' ');
-}
-
-const DE_ONES = [
-  'null',
-  'eins',
-  'zwei',
-  'drei',
-  'vier',
-  'fünf',
-  'sechs',
-  'sieben',
-  'acht',
-  'neun',
-  'zehn',
-  'elf',
-  'zwölf',
-  'dreizehn',
-  'vierzehn',
-  'fünfzehn',
-  'sechzehn',
-  'siebzehn',
-  'achtzehn',
-  'neunzehn',
-];
-const DE_TENS = [
-  '',
-  '',
-  'zwanzig',
-  'dreißig',
-  'vierzig',
-  'fünfzig',
-  'sechzig',
-  'siebzig',
-  'achtzig',
-  'neunzig',
-];
-
-/** 1…99 in German; a one before something else is "ein" (einundzwanzig). */
-function germanBelow100(x: number, final: boolean): string {
-  if (x === 1) return final ? 'eins' : 'ein';
-  if (x < 20) return DE_ONES[x]!;
-  const u = x % 10;
-  const tens = DE_TENS[Math.floor(x / 10)]!;
-  return u === 0 ? tens : `${u === 1 ? 'ein' : DE_ONES[u]!}und${tens}`;
-}
-
-/**
- * 1…999 in German. A hundred on its own is "hundert", after a thousand
- * "einhundert" — Word writes 100 Hundert and 1100 Eintausendeinhundert.
- */
-function germanBelow1000(x: number, final: boolean, afterThousand: boolean): string {
-  const h = Math.floor(x / 100);
-  const r = x % 100;
-  const hundreds =
-    h === 0 ? '' : h === 1 ? (afterThousand ? 'einhundert' : 'hundert') : `${DE_ONES[h]!}hundert`;
-  return hundreds + (r > 0 ? germanBelow100(r, final) : '');
-}
-
-/** German cardinals in one word: Eintausendzweihundertvierunddreißig. */
-function germanCardinal(n: number): string {
-  if (n === 0) return DE_ONES[0]!;
-  if (n >= 1_000_000) return String(n);
-  const k = Math.floor(n / 1000);
-  const r = n % 1000;
-  return (
-    (k > 0 ? `${germanBelow1000(k, false, false)}tausend` : '') +
-    (r > 0 ? germanBelow1000(r, true, k > 0) : '')
-  );
-}
-
-// The ordinals of 1–19 are their own words; Word writes 7 as "siebente".
-const DE_ORDINAL_SMALL: Readonly<Record<number, string>> = {
-  1: 'erste',
-  3: 'dritte',
-  7: 'siebente',
-  8: 'achte',
-};
-
-/** German ordinals: -te up to neunzehnte, -ste from zwanzigste on. */
-function germanOrdinal(n: number): string {
-  if (n === 0) return 'nullte';
-  if (n >= 1_000_000) return `${String(n)}.`;
-  const last = n % 100;
-  if (last === 0 || last >= 20) return `${germanCardinal(n)}ste`;
-  const head = n - last;
-  const prefix = head === 0 ? '' : germanCardinal(head);
-  return prefix + (DE_ORDINAL_SMALL[last] ?? `${DE_ONES[last]!}te`);
 }
 
 // Word writes Vietnamese as the legacy code page 1258 does: the vowel letters
