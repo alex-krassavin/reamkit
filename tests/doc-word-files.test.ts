@@ -787,13 +787,19 @@ describe('the size of text a .doc states none for', () => {
         ...(styles ? { styles } : {}),
       }),
     ).doc;
+  // Each run's text and size; an empty paragraph's, its mark's.
   const textSizes = (doc: FlowDoc): Array<[string, number | undefined]> =>
-    runs(doc.body).map((r) => [r.text, r.properties.fontSizePt]);
+    allParagraphs(doc.body).flatMap(
+      (p): Array<[string, number | undefined]> =>
+        p.runs.length > 0
+          ? p.runs.map((r) => [r.text, r.properties.fontSizePt])
+          : [['', p.properties.runProperties?.fontSizePt]],
+    );
 
   it('is 10 pt under a style sheet that states none, and with no style sheet', () => {
     const want = [
       ['ten', 10],
-      ['\u200b', 10],
+      ['', 10],
       ['big', 12],
     ];
     expect(textSizes(built([{ istd: 0, kind: 'paragraph' }]))).toEqual(want);
@@ -803,7 +809,7 @@ describe('the size of text a .doc states none for', () => {
   it('is its style’s size when its style states one', () => {
     expect(textSizes(built([{ istd: 0, kind: 'paragraph', chars: { sizeHalfPts: 28 } }]))).toEqual([
       ['ten', 14],
-      ['\u200b', 14],
+      ['', 14],
       ['big', 12],
     ]);
   });

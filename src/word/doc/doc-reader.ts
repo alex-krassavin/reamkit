@@ -1083,7 +1083,7 @@ function mapParagraph(
       kind: 'paragraph',
       paragraph: {
         properties,
-        runs: runs.length > 0 ? runs : [{ text: ZERO_WIDTH_SPACE, properties: {} }],
+        runs,
       },
     });
   }
@@ -1364,6 +1364,11 @@ function toFloatAnchor(f: DocFloat): FloatAnchor {
   };
 }
 
+// A paragraph of nothing but its mark, as the docx reader gives one: no runs,
+// the mark's properties on the paragraph, which the layout stands its one line
+// in. A zero-width space set in the mark's properties stood the same line, but
+// it is a character: written to a .docx, Word found one in every empty
+// paragraph and section-break paragraph of the document.
 function emptyParagraph(
   properties: ParagraphProperties = {},
   mark: DocCharProps | undefined = undefined,
@@ -1371,18 +1376,14 @@ function emptyParagraph(
   return {
     kind: 'paragraph',
     paragraph: {
-      properties,
-      runs: [{ text: ZERO_WIDTH_SPACE, properties: mark ? toRunProperties(mark) : {} }],
+      properties: mark ? { ...properties, runProperties: toRunProperties(mark) } : properties,
+      runs: [],
     },
   };
 }
 
 function isEmptyParagraph(el: BodyElement): boolean {
-  return (
-    el.kind === 'paragraph' &&
-    el.paragraph.runs.length === 1 &&
-    el.paragraph.runs[0]!.text === ZERO_WIDTH_SPACE
-  );
+  return el.kind === 'paragraph' && el.paragraph.runs.length === 0;
 }
 
 function toRunProperties(p: DocCharProps): RunProperties {

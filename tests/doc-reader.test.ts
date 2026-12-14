@@ -16,6 +16,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem } from '@/layout/page-doc';
 
 import { docReader, readDoc } from '@/word/doc/doc-reader';
+import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
 import { OpcPackage } from '@/core/opc';
 import { Ream } from '@/core/converter/ream';
@@ -213,7 +214,7 @@ describe('doc reader (DOC-1)', () => {
     const result = readDoc(
       buildDoc([{ text: 'secret\r', compressed: false }], { encrypted: true }),
     );
-    expect(paragraphTexts(result.doc)).toEqual(['​']); // one empty paragraph (ZWSP)
+    expect(paragraphTexts(result.doc)).toEqual(['']); // one empty paragraph
     expect(result.losses[0]).toMatchObject({ severity: 'dropped', feature: 'text' });
     expect(result.losses[0]?.detail).toContain('encrypted');
   });
@@ -917,7 +918,13 @@ describe('doc reader: page and column breaks', () => {
         sections: [{ length: 5 }, { length: 4, bkc: 0 }],
       }),
     ).doc;
-    expect(paragraphTexts(doc)).toEqual(['one', ZWSP, 'two']);
+    expect(paragraphTexts(doc)).toEqual(['one', '', 'two']);
+    // Nothing but its mark: no character, which a .docx would carry to Word.
+    expect(paragraphs(doc)[1]!.paragraph.runs).toEqual([]);
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+    );
+    expect(xml).not.toContain('\u200b');
   });
 
   it('starts a new page at a paragraph marked to break before, unless it is the first', () => {
@@ -1299,7 +1306,18 @@ describe('doc reader: styles', () => {
       }),
     ).doc;
     expect(paragraphs(doc).map((el) => el.paragraph.properties.spacingAfter)).toEqual([12, 12, 12]);
-    expect(runsOf(doc)[1]).toEqual([[ZWSP, 12, false, false]]);
+    // No runs: the line stands in its mark's properties, as a .docx's does.
+    expect(runsOf(doc)[1]).toEqual([]);
+    expect(paragraphs(doc)[1]!.paragraph.properties.runProperties).toMatchObject({
+      fontSizePt: 12,
+      bold: false,
+      italic: false,
+    });
+    // …and so it does through a .docx, with no character in it.
+    const bytes = writeDocx(doc).bytes;
+    const again = paragraphs(readDocx(bytes).doc)[1]!.paragraph;
+    expect(again.runs).toEqual([]);
+    expect(again.properties.runProperties?.fontSizePt).toBe(12);
   });
 
   it('reads a list level past the ninth as the first', () => {
@@ -1493,9 +1511,11 @@ describe('doc reader: fonts', () => {
     const defaults = { ascii: 'Georgia', hAnsi: 'Courier New', eastAsia: 'SimSun', cs: 'Arial' };
     expect(fontsOf(doc)).toEqual([
       [['plain', defaults]],
-      [[ZWSP, defaults]],
+      [],
       [['Title', { ...defaults, ascii: 'Arial', hAnsi: 'Arial' }]],
     ]);
+    // The empty line's mark is in them too.
+    expect(paragraphs(doc)[1]!.paragraph.properties.runProperties?.fontFamily).toEqual(defaults);
   });
 
   it('names no font for an index past the end of the table, nor for one with no name', () => {
