@@ -29,11 +29,17 @@ contract in Russian and Kazakh); they carry no real names or figures.
   Word numbers the bands' items in one count of their own: even header 1,
   header 2–3, even footer 4, footer 5, first-page header 6, first-page footer
   7, the second section's header 8.
+- `F17-word-complex-script.doc` — Word's own `.doc` of four runs, each naming
+  Courier New for ASCII and Tahoma for complex script: ten Arabic letters under
+  `w:rtl`, ten Thai under `w:cs`, ten Arabic under neither, ten Hebrew under
+  both. Word writes them as sprmCFBiDi and sprmCFComplexScripts; in Word for
+  Mac only the unmarked Arabic is set in Courier New.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F16 carry no text but their format names, counters and labels; the name
-Word wrote in their summary information as author was overwritten in place.
+F13–F17 carry no text but their format names, counters, labels and letters;
+the name Word wrote in their summary information as author was overwritten in
+place.
 
 ## Written by LibreOffice
 

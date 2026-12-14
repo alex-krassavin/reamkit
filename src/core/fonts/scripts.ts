@@ -133,40 +133,48 @@ export function scriptForCodepoint(cp: number, hanFace: ScriptKey = 'sc'): Scrip
  */
 export type FontSlot = 'ascii' | 'hAnsi' | 'eastAsia' | 'cs';
 
-/** The scripts Word sets in a run's complex-script font, `w:cs`. */
-const COMPLEX_SCRIPTS: ReadonlySet<ScriptKey> = new Set<ScriptKey>([
-  'hebrew',
-  'arabic',
-  'thai',
-  'devanagari',
-  'bengali',
-  'gurmukhi',
-  'gujarati',
-  'oriya',
-  'tamil',
-  'telugu',
-  'kannada',
-  'malayalam',
-]);
+// The blocks Word sets in a run's `ascii` font when the run is not complex
+// script (see `fontSlotOf`): Hebrew, Arabic, Syriac and Arabic Supplement, and
+// the Hebrew and Arabic presentation forms. Arabic Extended-A (U+08A0) and the
+// Latin ligatures before the Hebrew forms (U+FB01) are not among them: Word
+// sets those in `hAnsi`.
+const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x077f],
+  [0xfb1d, 0xfb4f],
+  [0xfb50, 0xfdff],
+  [0xfe70, 0xfeff],
+];
 
 /**
- * §17.3.2.26 — the slot of a run's fonts Word sets a character in: ASCII in
- * `ascii`, East Asian text in `eastAsia`, complex script in `cs`, and the rest
- * above ASCII — Cyrillic, Greek, accented Latin, curly quotes — in `hAnsi`. A
- * `w:rtl` run is complex script whole (§17.3.2.30), its digits and Latin too.
+ * §17.3.2.26 — the slot of a run's fonts Word sets a character in. A run that
+ * is complex script — `w:rtl` (§17.3.2.30) or `w:cs` (§17.3.2.7) — is set in
+ * `cs` whole, its digits and Latin too. Any other run sets ASCII in `ascii`,
+ * East Asian text in `eastAsia`, Hebrew and Arabic in `ascii` as well (see
+ * `ASCII_SLOT_BLOCKS`), and the rest above ASCII — Cyrillic, Greek, accented
+ * Latin, curly quotes, Thai, the scripts of India — in `hAnsi`.
  *
- * Measured in Word for Mac on a run whose ascii font is Verdana and whose
- * hAnsi one is Courier New: "split" reports Verdana, "Кириллица" Courier New.
+ * Measured in Word for Mac by where the word after ten letters stood, and
+ * where its line broke, with each slot naming a face of its own width. A run
+ * whose ascii font is Verdana and whose hAnsi one is Courier New sets "split"
+ * in Verdana and "Кириллица" in Courier New. Ten Arabic or Hebrew letters in
+ * a run naming `w:ascii="Courier New" w:hAnsi="Tahoma" w:cs="Arial"` take
+ * Courier New's 120pt at 20pt; Thai and Devanagari ones take the hAnsi face's
+ * width; under `w:rtl` or `w:cs` every one of them takes the cs face's.
+ * `w:hint="cs"`, `w:hint="eastAsia"`, a `w:lang w:bidi` and a right-to-left
+ * paragraph change none of it.
  *
- * @param cp  The code point.
- * @param rtl Whether the run is right-to-left.
+ * @param cp      The code point.
+ * @param complex Whether the run is complex script: `w:rtl` or `w:cs`.
  * @returns The slot.
  */
-export function fontSlotOf(cp: number, rtl = false): FontSlot {
-  if (rtl) return 'cs';
+export function fontSlotOf(cp: number, complex = false): FontSlot {
+  if (complex) return 'cs';
   if (cp <= 0x7f) return 'ascii';
+  for (const [lo, hi] of ASCII_SLOT_BLOCKS) {
+    if (cp < lo) break;
+    if (cp <= hi) return 'ascii';
+  }
   const script = scriptForCodepoint(cp);
-  if (script !== undefined && COMPLEX_SCRIPTS.has(script)) return 'cs';
   return script === 'kr' || script === 'jp' || script === 'sc' ? 'eastAsia' : 'hAnsi';
 }
 

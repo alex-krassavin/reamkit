@@ -130,14 +130,33 @@ describe('a line of text (§17.3.1.33)', () => {
     expect(own).not.toBeCloseTo(CALIBRI_11, 1);
   });
 
-  it('looks the text of India up by the complex-script family, as it does Arabic', () => {
-    // §17.3.2.26: Word sets Devanagari in the run's cs font, not its Latin one.
+  it('looks the text of India up by the hAnsi family, and by the cs one in a complex-script run', () => {
+    // §17.3.2.26: Word sets Devanagari in the run's hAnsi font, and in its cs
+    // font only where the run is complex script (§17.3.2.7 w:cs, or w:rtl) —
+    // measured by the width of ten letters in faces of different widths.
     const roboto = parseTtf(FONTS.regular);
     const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;
-    const hindi =
+    const hindi = (flag: string): string =>
       '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nobody Devanagari"/>' +
-      '<w:sz w:val="22"/></w:rPr><w:t>हिन्दी#</w:t></w:r>';
-    expect(lineHeight(three(hindi))).toBeCloseTo(own, 3);
+      `<w:sz w:val="22"/>${flag}</w:rPr><w:t>हिन्दी#</w:t></w:r>`;
+    expect(lineHeight(three(hindi('')))).toBeCloseTo(CALIBRI_11, 3);
+    expect(lineHeight(three(hindi('<w:cs/>')))).toBeCloseTo(own, 3);
+    expect(lineHeight(three(hindi('<w:rtl/>')))).toBeCloseTo(own, 3);
+    expect(own).not.toBeCloseTo(CALIBRI_11, 1);
+  });
+
+  it('looks Arabic up by the ascii family, and by the cs one in a complex-script run', () => {
+    // §17.3.2.26: in a run neither w:rtl nor w:cs, Word sets Arabic and Hebrew
+    // in the run's ascii font — ten letters took Courier New's width beside a
+    // cs font of Arial or Georgia named outright.
+    const roboto = parseTtf(FONTS.regular);
+    const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;
+    const arabic = (flag: string): string =>
+      '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Nobody Sans" w:cs="Nobody Naskh"/>' +
+      `<w:sz w:val="22"/>${flag}</w:rPr><w:t>بسم#</w:t></w:r>`;
+    expect(lineHeight(three(arabic('')))).toBeCloseTo(CALIBRI_11, 3);
+    expect(lineHeight(three(arabic('<w:rtl/>')))).toBeCloseTo(own, 3);
+    expect(lineHeight(three(arabic('<w:cs/>')))).toBeCloseTo(own, 3);
   });
 
   it('takes the tallest ascent and the deepest descent of the faces on it, each apart', () => {

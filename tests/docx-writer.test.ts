@@ -305,6 +305,22 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(t.rows[2]!.cells[0]!.properties.merge).toBe('end');
   });
 
+  it('round-trips w:cs, which puts a run’s every character in its complex-script font', () => {
+    // §17.3.2.7 — dropped, the Thai of a run Word sets in its cs font came back
+    // set in its hAnsi one.
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Tahoma"/><w:cs/></w:rPr>' +
+      '<w:t>กขค</w:t></w:r><w:r><w:t>abc</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const para = again.body.find((el) => el.kind === 'paragraph');
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    expect(para.paragraph.runs.map((r) => [r.text, r.properties.complexScript])).toEqual([
+      ['กขค', true],
+      ['abc', undefined],
+    ]);
+  });
+
   it('round-trips a nested table (table inside a cell)', () => {
     const inner =
       '<w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid>' +
@@ -1231,6 +1247,7 @@ describe('what a reader can actually draw', () => {
         'w:shd',
         'w:vertAlign',
         'w:rtl',
+        'w:cs',
         'w:lang',
       ],
       'w:sectPr': [

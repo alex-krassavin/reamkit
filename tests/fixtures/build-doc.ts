@@ -35,6 +35,9 @@ export interface DocFormatRun {
   readonly fontEastAsia?: number;
   readonly fontOther?: number;
   readonly fontBi?: number;
+  // The run is right-to-left (sprmCFBiDi) / complex script whole (sprmCFComplexScripts).
+  readonly rtl?: boolean | number;
+  readonly complexScript?: boolean | number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
   // Text colour: sprmCCv (a 6-hex COLORREF, or 'auto') and the older sprmCIco
   // (an index into the 16-colour palette, 0 = auto); Word writes both.
@@ -964,6 +967,8 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   ftc(0x4a50, run.fontEastAsia); // sprmCRgFtc1
   ftc(0x4a51, run.fontOther); // sprmCRgFtc2
   ftc(0x4a5e, run.fontBi); // sprmCFtcBi
+  if (run.rtl !== undefined) sprm(0x085a, toggle(run.rtl)); // sprmCFBiDi
+  if (run.complexScript !== undefined) sprm(0x0882, toggle(run.complexScript)); // sprmCFComplexScripts
   if (run.picOffset !== undefined) {
     sprm(0x0855, 0x01); // sprmCFSpec — special character (picture)
     const fc = run.picOffset >>> 0;

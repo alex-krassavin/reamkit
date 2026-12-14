@@ -178,6 +178,12 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (v !== undefined) out.rtl = v;
   }
 
+  // §17.3.2.7 — w:cs: the run is complex script whole, whatever its characters.
+  if ('w:cs' in el) {
+    const v = parseToggle(el['w:cs']);
+    if (v !== undefined) out.complexScript = v;
+  }
+
   // §17.3.2.35 — the space added between characters, in twentieths of a point.
   // The paragraph's `w:spacing` is a different element with different
   // attributes; this one carries `w:val`. fdo71302.docx tracks out its

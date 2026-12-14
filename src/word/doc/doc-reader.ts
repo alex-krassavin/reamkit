@@ -1399,6 +1399,8 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(underline ? { underline } : {}),
     ...(size ? { fontSizePt: size } : {}),
     ...(fontFamily ? { fontFamily } : {}),
+    ...(p.rtl ? { rtl: true } : {}),
+    ...(p.complexScript ? { complexScript: true } : {}),
     ...color,
     ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
     ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),

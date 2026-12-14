@@ -20,6 +20,7 @@ import { convertDocxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry, createFontMeasure } from '@/core/font';
 import { familiesInFlow } from '@/core/fonts/families';
+import { fontSlotOf } from '@/core/fonts/scripts';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { readDoc } from '@/word/doc/doc-reader';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
@@ -225,6 +226,98 @@ describe('a run’s characters are set in the face their slot of w:rFonts names'
   });
 });
 
+describe('Hebrew, Arabic, Thai and the scripts of India in a run that is not complex script', () => {
+  // Measured in Word for Mac: ten letters in a run naming a face of its own
+  // width in each slot, read by where the word after them stood and by where
+  // its line broke. Without w:rtl or w:cs, ten Arabic or Hebrew letters take
+  // the ascii face — Courier New's 120pt at 20pt beside w:hAnsi="Tahoma" and
+  // w:cs="Arial" — and Thai and Devanagari ones the hAnsi face; under either,
+  // all four take the cs face. w:hint="cs", a w:lang w:bidi and a right-to-left
+  // paragraph change none of it. Ream set them all in the cs face.
+  //
+  // Each slot below is a face of its own that draws the letters: Courier New's
+  // the ascii one, Calibri's the hAnsi one, Times New Roman's the cs one.
+  const apart = (bytes: Uint8Array): Map<FamilyKey, FontRegistry> =>
+    new Map<FamilyKey, FontRegistry>([
+      ['arimo', FontRegistry.fromBytes({ regular: STAND_INS.arimo })],
+      ['cousine', FontRegistry.fromBytes({ regular: bytes })],
+      ['carlito', FontRegistry.fromBytes({ regular: bytes })],
+      ['tinos', FontRegistry.fromBytes({ regular: bytes })],
+    ]);
+  const HEBREW = apart(font('Arimo-Regular'));
+  const DEVANAGARI = apart(font('NotoSansDevanagari-subset'));
+  const SLOTS = 'w:ascii="Courier New" w:hAnsi="Calibri" w:cs="Times New Roman"';
+  const set = (
+    regs: Map<FamilyKey, FontRegistry>,
+    text: string,
+    extra = '',
+    hint = '',
+  ): Array<[string, string]> => faces(Ream.parse(docx(`${hint}${SLOTS}`, text, extra)).flow, regs);
+
+  it('names the slot of each block', () => {
+    // Hebrew, Arabic, Syriac, Arabic Supplement and the presentation forms of
+    // Hebrew and Arabic in ascii; Arabic Extended-A, the Latin ligatures, Thai
+    // and Devanagari in hAnsi; a complex-script run's every character in cs.
+    for (const cp of [0x05e9, 0x0628, 0x0710, 0x0750, 0xfb2a, 0xfb8e, 0xfe91]) {
+      expect(fontSlotOf(cp)).toBe('ascii');
+    }
+    for (const cp of [0x08a0, 0xfb01, 0x0e01, 0x0915]) expect(fontSlotOf(cp)).toBe('hAnsi');
+    for (const cp of [0x0041, 0x0628, 0x0e01, 0x0915]) expect(fontSlotOf(cp, true)).toBe('cs');
+  });
+
+  it('sets Hebrew in the ascii face, and in the cs face only in a w:rtl or w:cs run', () => {
+    expect(set(HEBREW, 'שלום')).toEqual([['שלום', 'cousine']]);
+    expect(set(HEBREW, 'שלום', '<w:rtl/>')).toEqual([['שלום', 'tinos']]);
+    expect(set(HEBREW, 'שלום', '<w:cs/>')).toEqual([['שלום', 'tinos']]);
+    expect(set(HEBREW, 'שלום', '', 'w:hint="cs" ')).toEqual([['שלום', 'cousine']]);
+    expect(set(HEBREW, 'שלום', '<w:lang w:val="en-US" w:bidi="he-IL"/>')).toEqual([
+      ['שלום', 'cousine'],
+    ]);
+  });
+
+  it('sets Devanagari in the hAnsi face, and in the cs face only in a w:rtl or w:cs run', () => {
+    expect(set(DEVANAGARI, 'हिन्दी')).toEqual([['हिन्दी', 'carlito']]);
+    expect(set(DEVANAGARI, 'हिन्दी', '<w:cs/>')).toEqual([['हिन्दी', 'tinos']]);
+    expect(set(DEVANAGARI, 'हिन्दी', '<w:rtl/>')).toEqual([['हिन्दी', 'tinos']]);
+  });
+
+  it('takes w:cs from the run’s style, and lets the run turn it off', () => {
+    const styled = (extra: string): Uint8Array =>
+      buildDocxFromBody(
+        `<w:p><w:r><w:rPr><w:rStyle w:val="Cs"/><w:rFonts ${SLOTS}/>${extra}</w:rPr>` +
+          '<w:t>שלום</w:t></w:r></w:p>',
+        {
+          stylesXml:
+            '<w:style w:type="character" w:styleId="Cs"><w:name w:val="Cs"/>' +
+            '<w:rPr><w:cs/></w:rPr></w:style>',
+        },
+      );
+    expect(faces(Ream.parse(styled('')).flow, HEBREW)).toEqual([['שלום', 'tinos']]);
+    expect(faces(Ream.parse(styled('<w:cs w:val="0"/>')).flow, HEBREW)).toEqual([
+      ['שלום', 'cousine'],
+    ]);
+  });
+
+  it('reads a .doc’s sprmCFBiDi and sprmCFComplexScripts as w:rtl and w:cs', () => {
+    const fonts = { fontAscii: 0, fontOther: 1, fontBi: 2 };
+    const flow = readDoc(
+      buildDoc([{ text: 'שלום\rשלום\rשלום\r', compressed: false }], {
+        fonts: ['Courier New', 'Calibri', 'Times New Roman'],
+        formatRuns: [
+          { length: 5, ...fonts },
+          { length: 5, ...fonts, rtl: true },
+          { length: 5, ...fonts, complexScript: true },
+        ],
+      }),
+    ).doc;
+    expect(faces(flow, HEBREW)).toEqual([
+      ['שלום', 'cousine'],
+      ['שלום', 'tinos'],
+      ['שלום', 'tinos'],
+    ]);
+  });
+});
+
 describe('a list marker set in two faces', () => {
   // The marker's level names Verdana for ASCII, set here in Arimo, and Courier
   // New for the rest, set in Roboto: Roboto has the Roman numeral Ⅳ and Arimo
@@ -285,6 +378,13 @@ describe('the families fetched for a run’s slots', () => {
     const rtl = 'w:ascii="Verdana" w:cs="Times New Roman"';
     expect(families(docx(rtl, 'abc', '<w:rtl/>'))).toEqual(['arimo', 'tinos']);
     expect(families(docx(rtl, 'abc'))).toEqual(['arimo']);
+  });
+
+  it('fetches it for a w:cs run, and not for Arabic in a run that is neither', () => {
+    const arabic = 'w:ascii="Verdana" w:cs="Times New Roman"';
+    expect(families(docx(arabic, 'بسم'))).toEqual(['arimo']);
+    expect(families(docx(arabic, 'بسم', '<w:cs/>'))).toEqual(['arimo', 'tinos']);
+    expect(families(docx(arabic, 'بسم', '<w:rtl/>'))).toEqual(['arimo', 'tinos']);
   });
 
   it('reads the hAnsi family off a .docx’s XML too', () => {

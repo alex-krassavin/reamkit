@@ -2234,7 +2234,7 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
 // §17.3.2 — run properties as a delta from the resolved defaults.
 function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.28 CT_RPr is a SEQUENCE, and a reader may drop what arrives out of
-  // it: rFonts, b, i, strike, color, kern, sz, u, shd, vertAlign, rtl, lang, and
+  // it: rFonts, b, i, strike, color, kern, sz, u, shd, vertAlign, rtl, cs, lang, and
   // Word 2010's own after them. Written
   // in the old order — `w:u` ahead of `w:rFonts` — LibreOffice ignored the
   // underline outright, so annotation-squiggly.pdf's wavy blue rule was in the
@@ -2297,6 +2297,9 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
     out.push(`<w:vertAlign w:val="${r.verticalAlign}"/>`);
   }
   if (states('rtl')) out.push(toggle('w:rtl', r.rtl));
+  // §17.3.2.7 — after `w:rtl` in CT_RPr. Dropped, a Thai run Word sets in its
+  // `cs` font came back set in `hAnsi`.
+  if (r.complexScript === true) out.push('<w:cs/>');
   if (r.lang !== undefined) out.push(`<w:lang w:val="${escapeAttr(r.lang)}"/>`);
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
   // base schema (see `rootNamespaces` for the namespace it is declared in).

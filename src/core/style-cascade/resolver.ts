@@ -246,6 +246,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     fontFamily: mergeFontFamily(base.fontFamily, override.fontFamily),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
     rtl: override.rtl ?? base.rtl,
+    ...((override.complexScript ?? base.complexScript) === true ? { complexScript: true } : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...((override.shadingColorHex ?? base.shadingColorHex) !== undefined

@@ -44,6 +44,8 @@ export interface ResolvedRunProperties {
   readonly fontFamily: FontFamilyMap;
   readonly verticalAlign: VerticalAlign;
   readonly rtl: boolean;
+  /** §17.3.2.7 `w:cs` — the run is complex script whole; absent when it is not. */
+  readonly complexScript?: boolean;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.

@@ -104,6 +104,8 @@ const SPRM_C_FITALIC = 0x0836;
 const SPRM_C_KUL = 0x2a3e; // underline kind
 const SPRM_C_HPS = 0x4a43; // font size, half-points
 const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture placeholder)
+const SPRM_C_FBIDI = 0x085a; // the run is right-to-left (w:rtl)
+const SPRM_C_FCOMPLEX_SCRIPTS = 0x0882; // the run is complex script whole (w:cs)
 const SPRM_C_PIC_LOCATION = 0x6a03; // picture data offset into the Data stream
 const SPRM_C_ISTD = 0x4a30; // the run's character style
 const SPRM_C_RG_FTC0 = 0x4a4f; // the font of ASCII characters (an index into the font table)
@@ -234,6 +236,10 @@ export interface DocCharProps {
   readonly fontOther?: string;
   /** The font of complex-script characters — `sprmCFtcBi`. */
   readonly fontBi?: string;
+  /** The run is right-to-left — `sprmCFBiDi`, the docx `w:rtl`. */
+  readonly rtl?: boolean;
+  /** The run is complex script whole — `sprmCFComplexScripts`, the docx `w:cs`. */
+  readonly complexScript?: boolean;
   /** The character is special — `sprmCFSpec` (e.g. a picture placeholder). */
   readonly fSpec?: boolean;
   /** `sprmCPicLocation` — offset into the `Data` stream of the picture's PICF. */
@@ -2067,6 +2073,8 @@ function decodeChpxGrpprl(
   let sizeHalfPts: number | undefined;
   let fSpec: boolean | undefined;
   let picOffset: number | undefined;
+  let rtl: boolean | undefined;
+  let complexScript: boolean | undefined;
   // Word writes the exact colour (sprmCCv) beside the nearest of the palette
   // (sprmCIco): F10's dark red C00000 comes with ico 13, 800000. The exact one
   // wins whichever comes first; the palette's is for a file that has no other.
@@ -2109,6 +2117,15 @@ function decodeChpxGrpprl(
       case SPRM_C_FSPEC:
         fSpec = d[s.op] !== 0;
         break;
+      // Which slot of the run's fonts a letter is set in turns on these two: in
+      // a run marked neither, Word sets Arabic in the ASCII font, not in the
+      // complex-script one (see `fontSlotOf`).
+      case SPRM_C_FBIDI:
+        rtl = toggleBool(d[s.op]!, style.rtl);
+        break;
+      case SPRM_C_FCOMPLEX_SCRIPTS:
+        complexScript = toggleBool(d[s.op]!, style.complexScript);
+        break;
       case SPRM_C_PIC_LOCATION:
         picOffset = u32(d, s.op);
         break;
@@ -2144,6 +2161,8 @@ function decodeChpxGrpprl(
     ...(underlineKul !== undefined ? { underlineKul } : {}),
     ...(sizeHalfPts !== undefined ? { sizeHalfPts } : {}),
     ...named,
+    ...(rtl !== undefined ? { rtl } : {}),
+    ...(complexScript !== undefined ? { complexScript } : {}),
     ...(fSpec ? { fSpec } : {}),
     ...(picOffset !== undefined ? { picOffset } : {}),
     ...(color !== undefined ? { color } : {}),
@@ -3421,6 +3440,8 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.fontEastAsia === b.fontEastAsia &&
     a.fontOther === b.fontOther &&
     a.fontBi === b.fontBi &&
+    a.rtl === b.rtl &&
+    a.complexScript === b.complexScript &&
     a.color === b.color &&
     a.highlight === b.highlight &&
     a.shading === b.shading

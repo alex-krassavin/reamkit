@@ -26,6 +26,7 @@ function load(name: string): ReturnType<typeof readDoc> {
 }
 
 const F10 = load('F10-word-images.doc');
+const F17 = load('F17-word-complex-script.doc');
 const F11 = load('F11-word-merged-cells.doc');
 
 function tables(body: ReadonlyArray<BodyElement>): Array<Table> {
@@ -805,5 +806,27 @@ describe('the size of text a .doc states none for', () => {
       ['\u200b', 14],
       ['big', 12],
     ]);
+  });
+});
+
+describe('F17: which runs Word marks right-to-left and complex script', () => {
+  // Word's own .doc of four runs, each naming Courier New for ASCII and Tahoma
+  // for complex script: Arabic under w:rtl, Thai under w:cs, Arabic under
+  // neither, Hebrew under both. sprmCFBiDi and sprmCFComplexScripts say which:
+  // the slot of the run's fonts its letters are set in turns on them.
+  it('reads sprmCFBiDi as w:rtl and sprmCFComplexScripts as w:cs', () => {
+    const marked = runs(F17.doc.body)
+      .filter((r) => r.text.trim().length > 1)
+      .map((r) => [r.text, r.properties.rtl === true, r.properties.complexScript === true]);
+    expect(marked).toEqual([
+      ['بببببسسسسس', true, false],
+      ['กขคงจฉชซญฎ', false, true],
+      ['بببببسسسسس', false, false],
+      ['שששששםםםםם', true, true],
+    ]);
+    expect(runs(F17.doc.body)[0]!.properties.fontFamily).toMatchObject({
+      ascii: 'Courier New',
+      cs: 'Tahoma',
+    });
   });
 });

@@ -5840,8 +5840,9 @@ function runFaces(
   text: string,
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
+  const complex = isComplexScript(resolved);
   const drawing = (cp: number): KeyedFace => {
-    const own = slots?.get(fontSlotOf(cp, resolved.rtl)) ?? primary;
+    const own = slots?.get(fontSlotOf(cp, complex)) ?? primary;
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
     if (own !== primary && primary.parsed.glyphForCodepoint(cp) !== 0) return primary;
     // The family the face is a substitute of — `caladea` of `caladea:bold` —
@@ -8504,9 +8505,10 @@ function wrap(
 }
 
 /**
- * §17.3.2.26 — the family Word sets a token's characters in: East Asian text
- * in the run's `eastAsia` font, complex-script text (and a `w:rtl` run) in its
- * `cs` one, the rest in `ascii` — `hAnsi` above ASCII (see {@link fontSlotOf}).
+ * §17.3.2.26 — the family Word sets a token's characters in: a complex-script
+ * run's (`w:rtl`, `w:cs`) in its `cs` font, East Asian text in its `eastAsia`
+ * one, the rest in `ascii` — `hAnsi` above ASCII, but for Hebrew and Arabic
+ * (see {@link fontSlotOf}).
  * The layout draws each character in its slot's face where that face is
  * loaded, and in what it falls back to where not, so the name the run gives for
  * THESE characters is the one Word's line is looked up by: a Chinese sentence
@@ -8517,14 +8519,23 @@ function wrap(
  */
 function wordFamilyOf(t: TextToken): string | undefined {
   const fonts = t.resolvedRun.fontFamily;
-  if (t.resolvedRun.rtl) return fonts.cs;
+  if (isComplexScript(t.resolvedRun)) return fonts.cs;
   let high = false;
   for (const ch of t.text) {
     const slot = fontSlotOf(ch.codePointAt(0) ?? 0);
-    if (slot === 'cs' || slot === 'eastAsia') return fonts[slot];
+    if (slot === 'eastAsia') return fonts.eastAsia;
     if (slot === 'hAnsi') high = true;
   }
   return high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
+}
+
+/**
+ * §17.3.2.30, §17.3.2.7 — whether a run is complex script whole, `w:rtl` or
+ * `w:cs`: Word sets every character of such a run in its `cs` font (see
+ * {@link fontSlotOf}).
+ */
+function isComplexScript(resolved: ResolvedRunProperties): boolean {
+  return resolved.rtl || resolved.complexScript === true;
 }
 
 /**

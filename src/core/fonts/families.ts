@@ -72,7 +72,7 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
       const key = name.toLowerCase();
       if (!names[slot].has(key)) names[slot].set(key, name);
     }
-    if (props?.rtl === true) used.add('cs');
+    if (props?.rtl === true || props?.complexScript === true) used.add('cs');
   };
   const read = (text: string): void => {
     for (const ch of text) {

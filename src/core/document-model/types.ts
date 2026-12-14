@@ -110,6 +110,13 @@ export interface RunProperties {
    */
   readonly rtl?: boolean;
   /**
+   * ECMA-376 §17.3.2.7 — `w:cs`. The run is complex script whole: Word sets
+   * every character of it in the run's `cs` font, as it does a `w:rtl` run's,
+   * where a run marked neither sets Arabic and Hebrew in `ascii` and Thai and
+   * the scripts of India in `hAnsi` (see `fontSlotOf`).
+   */
+  readonly complexScript?: boolean;
+  /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
    */
