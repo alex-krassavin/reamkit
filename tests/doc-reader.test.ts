@@ -16,6 +16,8 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem } from '@/layout/page-doc';
 
 import { docReader, readDoc } from '@/word/doc/doc-reader';
+import { writeDocx } from '@/word/docx-writer';
+import { OpcPackage } from '@/core/opc';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -1091,6 +1093,38 @@ describe('doc reader: sections', () => {
       'p2',
       'pi',
       'pii',
+    ]);
+  });
+
+  it('prints a section’s page numbers in any MSONFC numerals, and writes them as Word does', () => {
+    // Word writes a section's pgNumType numberInDash to a .doc as sprmSNfcPgn
+    // 57, as it writes a list level's; 60 is its own Greek format, which it
+    // writes back to a .docx section as a decimal pgNumType.
+    const page = `p${F13} PAGE ${F14}9${F15}`;
+    const doc = readDoc(
+      buildDoc([{ text: `one${PB}two${PB}three${PB}four\r`, compressed: false }], {
+        sections: [
+          { length: 8, pageNumbers: { nfc: 57 } },
+          { length: 11, pageNumbers: { nfc: 60, restartAt: 1 } },
+        ],
+        headerFooter: [{ defaultFooter: page }, { defaultFooter: page }],
+      }),
+    ).doc;
+    expect(doc.sections.map((sec) => sec.properties.pageNumberFormat)).toEqual([
+      'numberInDash',
+      'greekLower',
+    ]);
+    expect(pageTexts(doc).map((lines) => lines[lines.length - 1])).toEqual([
+      'p- 1 -',
+      'p- 2 -',
+      'pα',
+      'pβ',
+    ]);
+    const docx = writeDocx(doc).bytes;
+    const xml = new TextDecoder().decode(OpcPackage.open(docx).getPart('word/document.xml'));
+    expect(xml.match(/<w:pgNumType[^>]*>/g)).toEqual([
+      '<w:pgNumType w:fmt="numberInDash"/>',
+      '<w:pgNumType w:fmt="decimal" w:start="1"/>',
     ]);
   });
 

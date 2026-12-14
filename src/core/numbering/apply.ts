@@ -17,7 +17,11 @@ import type {
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
 import { NumberingState, effectiveAbstract } from '@/core/numbering/state';
-import { mergeRunPartial, resolveParagraphProperties } from '@/core/style-cascade';
+import {
+  mergeRunPartial,
+  resolveParagraphProperties,
+  resolveRunProperties,
+} from '@/core/style-cascade';
 
 /** The height a picture bullet takes when neither the level nor the paragraph
  * mark states a font size — Word's own default text size. */
@@ -77,7 +81,14 @@ export function applyNumbering(
       p.properties.runProperties ?? {},
       level?.runProperties ?? {},
     );
-    const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily);
+    // §17.18.59 — Word spells an ordinal or a number in words in the language
+    // of the PARAGRAPH MARK: the document default, the paragraph style, the
+    // mark's own rPr. A w:lang in the level's rPr or on the text beside it
+    // changes nothing (Word for Mac, ordinalText probes in ru-RU / de-DE).
+    const markLang = styles
+      ? resolveRunProperties(p.properties.runProperties ?? {}, p.properties, styles).lang
+      : p.properties.runProperties?.lang;
+    const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily, markLang);
     if (marker === null) return p;
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the

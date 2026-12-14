@@ -13,6 +13,21 @@ contract in Russian and Kazakh); they carry no real names or figures.
   pictures: a merged cell holding two paragraphs, a total row
   declaring five cells over two cell marks, cells centred vertically, and red
   text. Word reports this file as damaged and repairs it on opening.
+- `F13-word-number-formats.doc` — Word's own `.doc` of a `.docx` with a list
+  in every number format Word writes to a `.doc` (MSONFC 0–59 and none), each
+  item started at 1, 2, 28, 1234 or 0.
+- `F14-word-number-codes.doc` — Word's own `.doc` of fourteen lists numbered
+  "(%1)", each level's `nfc` byte then patched in place (same length, the
+  container untouched) to a code Word does not write from a `.docx`: 40, its own
+  formats 60–68, the codes of no format 69, 100 and 254, and none (255).
+- `F15-word-list-overrides.doc` — Word's own `.doc` of four LFOs over one list:
+  the third starts it again at 5 and the fourth redefines its level as "(%1)"
+  in capital Roman numerals.
+- `word-list-strings.json` — what Word for Mac prints as the number of every
+  list item of F13–F15 (`list string`, read by AppleScript).
+
+F13–F15 carry no text but their format names and counters; the name Word wrote
+in their summary information as author was overwritten in place.
 
 ## Written by LibreOffice
 

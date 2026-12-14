@@ -715,41 +715,104 @@ export interface Comment {
   readonly done?: boolean;
 }
 
-/** ECMA-376 Part 1 §17.9 — `w:numFmt` list marker format. */
+/**
+ * ECMA-376 Part 1 §17.18.59 `ST_NumberFormat` — a list marker's (or a page
+ * number's) numerals, every one Word prints; `formatCounter` gives the text.
+ * The last nine are Word's own formats beyond the standard, which a .docx
+ * writes as `w:numFmt w:val="custom"` with a `w:format` sample string
+ * (`"001, 002, 003, ..."`) and a legacy .doc as an MSONFC code of its own.
+ */
 export type NumberingFormat =
   | 'decimal'
-  | 'decimalZero'
-  | 'decimalFullWidth'
-  | 'ordinal'
-  | 'lowerLetter'
-  | 'upperLetter'
-  | 'lowerRoman'
   | 'upperRoman'
-  /** §17.18.59 — the ten heavenly stems 甲乙丙…, then plain digits. */
+  | 'lowerRoman'
+  | 'upperLetter'
+  | 'lowerLetter'
+  | 'ordinal'
+  | 'cardinalText'
+  | 'ordinalText'
+  | 'hex'
+  /** The reference marks * † ‡ §, doubled each round. */
+  | 'chicago'
+  /** Digit-by-digit ideographs: 10 is 一〇, not 十. */
+  | 'ideographDigital'
+  | 'japaneseCounting'
+  | 'aiueo'
+  | 'iroha'
+  | 'decimalFullWidth'
+  | 'decimalHalfWidth'
+  | 'japaneseLegal'
+  | 'japaneseDigitalTenThousand'
+  /** ①②③… up to twenty, then plain digits. */
+  | 'decimalEnclosedCircle'
+  | 'decimalFullWidth2'
+  | 'aiueoFullWidth'
+  | 'irohaFullWidth'
+  | 'decimalZero'
+  | 'bullet'
+  | 'ganada'
+  | 'chosung'
+  | 'decimalEnclosedFullstop'
+  | 'decimalEnclosedParen'
+  | 'decimalEnclosedCircleChinese'
+  | 'ideographEnclosedCircle'
+  /** The ten heavenly stems 甲乙丙…, then plain digits. */
   | 'ideographTraditional'
   /** The twelve earthly branches 子丑寅…, then plain digits. */
   | 'ideographZodiac'
+  /** The sixty-year cycle 甲子, 乙丑… */
+  | 'ideographZodiacTraditional'
+  | 'taiwaneseCounting'
   /** The formal (anti-fraud) numerals 壹貳參…, composed with 拾佰仟. */
   | 'ideographLegalTraditional'
-  /** Digit-by-digit ideographs: 10 is 一零, not 十. */
-  | 'ideographDigital'
-  | 'koreanDigital2'
+  | 'taiwaneseCountingThousand'
+  | 'taiwaneseDigital'
   /** Counting ideographs: 10 is 十, 11 is 十一, 21 is 二十一. */
   | 'chineseCounting'
+  | 'chineseLegalSimplified'
   | 'chineseCountingThousand'
-  | 'japaneseCounting'
+  | 'koreanDigital'
   | 'koreanCounting'
-  | 'taiwaneseCounting'
-  | 'taiwaneseCountingThousand'
-  /** §17.18.59 — Hebrew numerals (gematria): א, ב, … ט״ו, ט״ז, י״ז … */
+  | 'koreanLegal'
+  | 'koreanDigital2'
+  | 'vietnameseCounting'
+  | 'russianLower'
+  | 'russianUpper'
+  | 'none'
+  | 'numberInDash'
+  /** Hebrew numerals (gematria): א, ב, … ט״ו, ט״ז, י״ז … */
   | 'hebrew1'
-  /** The Hebrew alphabet as a plain sequence, cycling past ת. */
+  /** The Hebrew alphabet as a sequence, carried on past ת. */
   | 'hebrew2'
-  /** ①②③… up to twenty, then plain digits. */
-  | 'decimalEnclosedCircle'
-  | 'chicago'
-  | 'bullet'
-  | 'none';
+  | 'arabicAlpha'
+  | 'arabicAbjad'
+  | 'hindiVowels'
+  | 'hindiConsonants'
+  | 'hindiNumbers'
+  | 'hindiCounting'
+  | 'thaiLetters'
+  | 'thaiNumbers'
+  | 'thaiCounting'
+  | 'bahtText'
+  | 'dollarText'
+  /** Word's `custom` "001, 002, 003, ...": three digits, zero-padded. */
+  | 'decimalZero3'
+  /** Word's `custom` "0001, 0002, 0003, ...". */
+  | 'decimalZero4'
+  /** Word's `custom` "00001, 00002, 00003, ...". */
+  | 'decimalZero5'
+  /** Word's `custom` "α, β, γ, ...": the Greek alphabetic numerals. */
+  | 'greekLower'
+  /** Word's `custom` "Α, Β, Γ, ...". */
+  | 'greekUpper'
+  /** Word's `custom` "a, ç, ĝ, ...": the Turkish alphabet. */
+  | 'turkishLower'
+  /** Word's `custom` "A, Ç, Ĝ, ...". */
+  | 'turkishUpper'
+  /** Word's `custom` "а, й, к, ...": the Bulgarian alphabet. */
+  | 'bulgarianLower'
+  /** Word's `custom` "А, Й, К, ...". */
+  | 'bulgarianUpper';
 
 /** A paragraph's list reference (`w:numPr`): the numbering instance id + level. */
 export interface NumberingReference {

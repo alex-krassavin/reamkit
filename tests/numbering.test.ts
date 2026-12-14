@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import type { Numbering } from '@/core/document-model';
+import type { Numbering, NumberingFormat } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
 import type { Line, TextLineItem } from '@/layout/page-doc';
 import { eighthPtToPt, emuToPt, halfPtToPt, twipsToPt } from '@/core/ir';
 
 import { parseNumbering } from '@/word';
-import { NumberingState } from '@/core/numbering';
+import { CUSTOM_FORMATS, FORMATS } from '@/word/numbering-parser';
+import { NumberingState, formatCounter } from '@/core/numbering';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { computeJustifyExtra } from '@/layout/line-paint';
@@ -294,9 +295,10 @@ describe('the ideograph and decimal variants (§17.18.59)', () => {
     );
   };
 
-  // Every expectation here is what LibreOffice draws for the matching
-  // cjklist*.docx: the cycles fall back to digits past their end, the counting
-  // systems elide the leading 一 of the tens place and the formal one does not.
+  // What Word prints for the matching cjklist*.docx: the cycles fall back to
+  // digits past their end, the counting systems elide the leading 一 of the
+  // tens place and the formal one does not. Word's eleventh branch is 戍
+  // (U+620D), where LibreOffice draws 戌.
   it('numbers the twelve branches, then in digits', () => {
     expect(runFmt('ideographZodiac', 14)).toEqual([
       '子',
@@ -309,7 +311,7 @@ describe('the ideograph and decimal variants (§17.18.59)', () => {
       '未',
       '申',
       '酉',
-      '戌',
+      '戍',
       '亥',
       '13',
       '14',
@@ -365,6 +367,118 @@ describe('the ideograph and decimal variants (§17.18.59)', () => {
       '21st',
       '22nd',
     ]);
+  });
+});
+
+// tests/fixtures/numbering/word-number-formats.tsv: what Word for Mac prints
+// for every §17.18.59 format (and Word's own beyond it) at each counter it was
+// given, by the language of the item's paragraph mark.
+const WORD_NUMBERS = readFileSync('tests/fixtures/numbering/word-number-formats.tsv', 'utf8')
+  .split('\n')
+  .filter((line) => line !== '' && !line.startsWith('#'))
+  .map((line) => {
+    const [lang, format, n, text] = line.split('\t') as [string, NumberingFormat, string, string];
+    return { lang, format, n: Number(n), text };
+  });
+
+describe('every number format, as Word prints it (§17.18.59)', () => {
+  it.each([...new Set(WORD_NUMBERS.map((w) => w.lang))])(
+    'numbers every format at every counter as Word does in %s',
+    (lang) => {
+      const readings = WORD_NUMBERS.filter((w) => w.lang === lang);
+      const misses = readings
+        .filter((w) => formatCounter(w.format, w.n, lang) !== w.text)
+        .map(
+          (w) =>
+            `${w.format} ${String(w.n)}: Word ${JSON.stringify(w.text)}, ` +
+            JSON.stringify(formatCounter(w.format, w.n, lang)),
+        );
+      expect(misses).toEqual([]);
+      expect(readings.length).toBeGreaterThan(20);
+    },
+  );
+
+  it('has a reading of every format the reader knows', () => {
+    const measured = new Set(WORD_NUMBERS.map((w) => w.format));
+    const known = [...FORMATS, ...CUSTOM_FORMATS.values()].filter((f) => f !== 'bullet');
+    expect(known.filter((f) => !measured.has(f))).toEqual([]);
+  });
+
+  // Word 2010 writes its own formats as the Choice of an mc:AlternateContent,
+  // `custom` with a sample of the numerals, and decimal as the Fallback.
+  const customLevel = (sample: string): string =>
+    '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="28"/>' +
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+    `<mc:Choice Requires="w14"><w:numFmt w:val="custom" w:format="${sample}"/></mc:Choice>` +
+    '<mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback></mc:AlternateContent>' +
+    '<w:lvlText w:val="%1)"/></w:lvl></w:abstractNum>' +
+    '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+  const markersOf = (numbering: Numbering): Array<string | null> => {
+    const state = new NumberingState();
+    return [0, 1].map(() => state.resolveMarker(numbering, { numId: '1', ilvl: 0 }));
+  };
+
+  it('reads Word’s own formats from the Choice of an mc:AlternateContent', () => {
+    const greek = parse(customLevel('α, β, γ, ...'));
+    expect(greek.abstractNums.get('0')?.levels.get(0)?.format).toBe('greekLower');
+    expect(markersOf(greek)).toEqual(['κη)', 'κθ)']);
+    expect(markersOf(parse(customLevel('0001, 0002, 0003, ...')))).toEqual(['0028)', '0029)']);
+    expect(markersOf(parse(customLevel('a, ç, ĝ, ...')))).toEqual(['y)', 'z)']);
+    expect(markersOf(parse(customLevel('А, Й, К, ...')))).toEqual(['Ю)', 'Я)']);
+  });
+
+  it('numbers a custom format it does not know by the Fallback, in decimal', () => {
+    const unknown = parse(customLevel('1st, 2nd, 3rd, ...'));
+    expect(unknown.abstractNums.get('0')?.levels.get(0)?.format).toBe('decimal');
+    expect(markersOf(unknown)).toEqual(['28)', '29)']);
+  });
+
+  // Word for Mac on ordinalText items numbered 21, each language set in one
+  // place: the document default, the paragraph style, the paragraph mark, the
+  // level's rPr, the text beside the number.
+  const ordinal21 = (where: {
+    readonly defaults?: string;
+    readonly style?: string;
+    readonly level?: string;
+    readonly mark?: string;
+    readonly text?: string;
+  }): string => {
+    const lang = (l: string | undefined): string =>
+      l ? `<w:rPr><w:lang w:val="${l}"/></w:rPr>` : '';
+    const numberingXml =
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="21"/>' +
+      `<w:numFmt w:val="ordinalText"/><w:lvlText w:val="%1"/>${lang(where.level)}</w:lvl>` +
+      '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const stylesXml =
+      `<w:docDefaults><w:rPrDefault>${lang(where.defaults ?? 'en-US')}</w:rPrDefault></w:docDefaults>` +
+      `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${lang(where.style)}</w:style>`;
+    const body =
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>${lang(where.mark)}</w:pPr>` +
+      `<w:r>${lang(where.text)}<w:t>item</w:t></w:r></w:p>`;
+    const { doc } = readDocx(buildDocxFromBody(body, { numberingXml, stylesXml }));
+    const first = doc.body[0];
+    return first?.kind === 'paragraph'
+      ? first.paragraph.runs
+          .filter((r) => r.listMarker)
+          .map((r) => r.text)
+          .join('')
+      : '';
+  };
+
+  it('spells a number in the language of the paragraph mark, as Word does', () => {
+    expect(ordinal21({ defaults: 'ru-RU' })).toBe('Двадцать первый\t');
+    expect(ordinal21({ style: 'ru-RU' })).toBe('Двадцать первый\t');
+    expect(ordinal21({ mark: 'ru-RU' })).toBe('Двадцать первый\t');
+    expect(ordinal21({ defaults: 'ru-RU', mark: 'en-US' })).toBe('Twenty-first\t');
+    expect(ordinal21({ level: 'de-DE', mark: 'ru-RU' })).toBe('Двадцать первый\t');
+    expect(ordinal21({ level: 'ru-RU', mark: 'de-DE' })).toBe('Einundzwanzigste\t');
+  });
+
+  it('takes no language from the level or from the text beside the number', () => {
+    expect(ordinal21({ level: 'ru-RU' })).toBe('Twenty-first\t');
+    expect(ordinal21({ text: 'ru-RU' })).toBe('Twenty-first\t');
+    expect(ordinal21({ defaults: 'ru-RU', level: 'en-US' })).toBe('Двадцать первый\t');
+    expect(ordinal21({ defaults: 'ru-RU', text: 'en-US' })).toBe('Двадцать первый\t');
   });
 });
 

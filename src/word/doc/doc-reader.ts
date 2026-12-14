@@ -109,21 +109,93 @@ const TABLE_BORDERS: CellBorders = {
 // 2 nothing.
 const LVL_SUFFIX: ReadonlyArray<NumberingSuffix> = ['tab', 'space', 'nothing'];
 
-// The MSONFC codes a number is set in ([MS-DOC] §2.9.158) → the .docx format
-// it is written with. Any other code numbers in arabic digits, as it always has
-// here.
-const NFC_FORMAT: ReadonlyMap<number, NumberingFormat> = new Map([
-  [0, 'decimal'],
-  [1, 'upperRoman'],
-  [2, 'lowerRoman'],
-  [3, 'upperLetter'],
-  [4, 'lowerLetter'],
-  [22, 'decimalZero'],
-  [23, 'bullet'],
-  [0xff, 'none'],
-]);
+// The MSONFC codes ([MS-DOC] MSONFC) a number is set in → the .docx format,
+// by index: what Word for Mac prints for each code and writes for it in a .docx
+// (its own .doc of every format, and its own .doc with each code patched in).
+// 40 is no format Word writes and numbers in digits; 60–68 are Word's formats
+// beyond §17.18.59 (Greek, the zero-padded, Turkish and Bulgarian). Word writes
+// bahtText and dollarText as 0, decimal.
+const NFC_FORMATS: ReadonlyArray<NumberingFormat> = [
+  'decimal', // 0
+  'upperRoman', // 1
+  'lowerRoman', // 2
+  'upperLetter', // 3
+  'lowerLetter', // 4
+  'ordinal', // 5
+  'cardinalText', // 6
+  'ordinalText', // 7
+  'hex', // 8
+  'chicago', // 9
+  'ideographDigital', // 10
+  'japaneseCounting', // 11
+  'aiueo', // 12
+  'iroha', // 13
+  'decimalFullWidth', // 14
+  'decimalHalfWidth', // 15
+  'japaneseLegal', // 16
+  'japaneseDigitalTenThousand', // 17
+  'decimalEnclosedCircle', // 18
+  'decimalFullWidth2', // 19
+  'aiueoFullWidth', // 20
+  'irohaFullWidth', // 21
+  'decimalZero', // 22
+  'bullet', // 23
+  'ganada', // 24
+  'chosung', // 25
+  'decimalEnclosedFullstop', // 26
+  'decimalEnclosedParen', // 27
+  'decimalEnclosedCircleChinese', // 28
+  'ideographEnclosedCircle', // 29
+  'ideographTraditional', // 30
+  'ideographZodiac', // 31
+  'ideographZodiacTraditional', // 32
+  'taiwaneseCounting', // 33
+  'ideographLegalTraditional', // 34
+  'taiwaneseCountingThousand', // 35
+  'taiwaneseDigital', // 36
+  'chineseCounting', // 37
+  'chineseLegalSimplified', // 38
+  'chineseCountingThousand', // 39
+  'decimal', // 40
+  'koreanDigital', // 41
+  'koreanCounting', // 42
+  'koreanLegal', // 43
+  'koreanDigital2', // 44
+  'hebrew1', // 45
+  'arabicAlpha', // 46
+  'hebrew2', // 47
+  'arabicAbjad', // 48
+  'hindiVowels', // 49
+  'hindiConsonants', // 50
+  'hindiNumbers', // 51
+  'hindiCounting', // 52
+  'thaiLetters', // 53
+  'thaiNumbers', // 54
+  'thaiCounting', // 55
+  'vietnameseCounting', // 56
+  'numberInDash', // 57
+  'russianLower', // 58
+  'russianUpper', // 59
+  'greekLower', // 60
+  'greekUpper', // 61
+  'decimalZero3', // 62
+  'decimalZero4', // 63
+  'decimalZero5', // 64
+  'turkishLower', // 65
+  'turkishUpper', // 66
+  'bulgarianLower', // 67
+  'bulgarianUpper', // 68
+];
+const NFC_NONE = 0xff;
 function nfcFormat(nfc: number): NumberingFormat {
-  return NFC_FORMAT.get(nfc) ?? 'decimal';
+  return NFC_FORMATS[nfc] ?? 'none';
+}
+// A code no format has — 69 and up, but 255 — and Word prints no marker at all,
+// the level's template with it: "(%1)" in nfc 254 is nothing, where nfc 255
+// (msonfcNone) prints the "()". It writes such a level to a .docx as
+// numFmt none with an empty lvlText.
+function blankLevel(lvl: DocLvl): boolean {
+  return lvl.nfc >= NFC_FORMATS.length && lvl.nfc !== NFC_NONE;
 }
 
 // A level's number text is literal — a bullet, or a template that numbers
@@ -188,6 +260,7 @@ function createListMarkers(tables: DocListTables | undefined) {
       }
       for (let l = at + 1; l < col.length; l++) col[l] = undefined;
       counters.set(lsid, col);
+      if (blankLevel(lvl)) return { text: '', follow, ilvl: at };
       // A bullet / placeholder-less template renders literally.
       if (literalLevel(lvl)) {
         return { text: literalText(lvl), follow, ilvl: at };
@@ -265,9 +338,11 @@ function toNumbering(tables: DocListTables | undefined): Numbering | undefined {
 // One LVL → a .docx level. The xst's placeholders (code units 0–8, the
 // zero-based level whose number goes there) are §17.9.11's %1–%9.
 function toNumberingLevel(lvl: DocLvl, ilvl: number): NumberingLevel {
-  const lvlText = literalLevel(lvl)
-    ? literalText(lvl)
-    : lvl.xst.map((cu) => (cu <= 8 ? `%${cu + 1}` : String.fromCharCode(cu))).join('');
+  const lvlText = blankLevel(lvl)
+    ? ''
+    : literalLevel(lvl)
+      ? literalText(lvl)
+      : lvl.xst.map((cu) => (cu <= 8 ? `%${cu + 1}` : String.fromCharCode(cu))).join('');
   const suffix = LVL_SUFFIX[lvl.follow] ?? 'tab';
   const para = lvl.para;
   const paragraphProperties: ParagraphProperties = para
@@ -1415,21 +1490,13 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
   }
 }
 
-// The MSONFC numerals Word offers for page numbers (sprmSNfcPgn) → the model's;
-// any other is left to print arabic.
+// The numerals a section's page numbers print in (sprmSNfcPgn): an MSONFC code
+// like a list level's — Word writes a .docx section's pgNumType numberInDash
+// as 57, hebrew1 as 45, ideographTraditional as 30 — and arabic (0), a code
+// with no format or the none no page number takes left to print arabic.
 function pageNumberFormatOf(nfc: number): NumberingFormat | undefined {
-  switch (nfc) {
-    case 1:
-      return 'upperRoman';
-    case 2:
-      return 'lowerRoman';
-    case 3:
-      return 'upperLetter';
-    case 4:
-      return 'lowerLetter';
-    default:
-      return undefined;
-  }
+  const format = nfc === 0 ? undefined : NFC_FORMATS[nfc];
+  return format === 'bullet' || format === 'none' ? undefined : format;
 }
 
 // Word's `jc` justification code → the document-model alignment (0 = left default).

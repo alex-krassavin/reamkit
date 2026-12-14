@@ -41,6 +41,7 @@ import type {
   ImageBlock,
   ImageCrop,
   Numbering,
+  NumberingFormat,
   NumberingLevel,
   NumberingReference,
   Paragraph,
@@ -73,6 +74,7 @@ import { FEATURES } from '@/core/ir';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
+import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
@@ -2515,7 +2517,8 @@ function listLevelOf(
 function numberingXml(numbering: Numbering): string {
   const out: Array<string> = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
+      ` xmlns:w14="${W14_NS}" xmlns:mc="${MC_NS}" mc:Ignorable="w14">`,
   ];
   for (const abstractNum of numbering.abstractNums.values()) {
     out.push(`<w:abstractNum w:abstractNumId="${escapeAttr(abstractNum.id)}">`);
@@ -2551,11 +2554,28 @@ function numberingXml(numbering: Numbering): string {
   return out.join('');
 }
 
+// Word's own number formats beyond §17.18.59, by the `w:format` sample it
+// names each with in a `w:numFmt w:val="custom"` (the reader's CUSTOM_FORMATS).
+const CUSTOM_FORMAT_SAMPLES: ReadonlyMap<NumberingFormat, string> = new Map(
+  [...CUSTOM_FORMATS].map(([sample, format]) => [format, sample]),
+);
+
+/**
+ * §17.9.17 `w:numFmt`. One of Word's own formats goes out as Word writes it: the
+ * `custom` numFmt with its sample as the Choice of an `mc:AlternateContent`
+ * that requires `w14`, and decimal as the Fallback for a reader without it.
+ */
+function numFmtXml(format: NumberingFormat): string {
+  const sample = CUSTOM_FORMAT_SAMPLES.get(format);
+  return sample === undefined
+    ? `<w:numFmt w:val="${format}"/>`
+    : '<mc:AlternateContent><mc:Choice Requires="w14">' +
+        `<w:numFmt w:val="custom" w:format="${escapeAttr(sample)}"/>` +
+        '</mc:Choice><mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback></mc:AlternateContent>';
+}
+
 function levelXml(level: NumberingLevel): string {
-  const inner: Array<string> = [
-    `<w:start w:val="${level.start}"/>`,
-    `<w:numFmt w:val="${level.format}"/>`,
-  ];
+  const inner: Array<string> = [`<w:start w:val="${level.start}"/>`, numFmtXml(level.format)];
   // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
   // `w:pStyle` not written) in the schema's order.
   if (level.isLegal === true) inner.push('<w:isLgl/>');
@@ -2651,7 +2671,11 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   // front matter numbered i, ii, iii printed 1, 2, 3 and the body went on
   // counting from there instead of starting again at 1.
   if (s.pageNumberFormat !== undefined || s.pageNumberStart !== undefined) {
-    const fmt = s.pageNumberFormat !== undefined ? ` w:fmt="${s.pageNumberFormat}"` : '';
+    // A page number in one of Word's own formats has no §17.18.59 name, and
+    // Word writes it decimal, as the list format's Fallback.
+    const pgFmt = s.pageNumberFormat;
+    const fmt =
+      pgFmt !== undefined ? ` w:fmt="${CUSTOM_FORMAT_SAMPLES.has(pgFmt) ? 'decimal' : pgFmt}"` : '';
     const start = s.pageNumberStart !== undefined ? ` w:start="${String(s.pageNumberStart)}"` : '';
     parts.push(`<w:pgNumType${fmt}${start}/>`);
   }

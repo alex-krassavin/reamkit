@@ -614,3 +614,82 @@ describe('legacy .doc structures built byte by byte', () => {
     expect(markers(again)).toEqual(markers(doc));
   });
 });
+
+// What Word prints as each list item's number in F13–F15, read from Word for
+// Mac (`list string` by AppleScript): [the paragraph's text, Word's marker].
+const WORD_LIST_STRINGS = JSON.parse(
+  readFileSync('tests/fixtures/doc/word-list-strings.json', 'utf8'),
+) as Record<string, ReadonlyArray<readonly [string, string]>>;
+
+// Each list item of a body as [its text, its number without the tab or the
+// space after it] — what Word's `list string` reads.
+function numbersByText(body: ReadonlyArray<BodyElement>): Array<readonly [string, string]> {
+  return allParagraphs(body)
+    .filter((p) => p.properties.numbering !== undefined)
+    .map((p) => [
+      p.runs
+        .filter((r) => r.listMarker !== true)
+        .map((r) => r.text)
+        .join(''),
+      p.runs
+        .filter((r) => r.listMarker === true && r.listMarkerSpace !== true)
+        .map((r) => r.text)
+        .join('')
+        .replace(/\t$/, ''),
+    ]);
+}
+
+describe('the numbers of a .doc, as Word prints them', () => {
+  // F13: a list in each number format Word writes to a .doc (MSONFC 0–59 and
+  // none), items started at 1, 2, 28, 1234 and 0.
+  it('numbers every item of Word’s .doc in each format as Word does, through .docx too', () => {
+    const name = 'F13-word-number-formats.doc';
+    const { doc } = load(name);
+    const word = WORD_LIST_STRINGS[name]!;
+    expect(word).toHaveLength(350);
+    expect(numbersByText(doc.body)).toEqual(word);
+    expect(numbersByText(viaDocx(doc).again.body)).toEqual(word);
+  });
+
+  // F14: Word's own .doc with its levels' nfc patched in place to the codes
+  // Word never writes from a .docx: 40, its own formats 60–68 (Greek, padded,
+  // Turkish, Bulgarian), the codes of no format (69, 100, 254) and none (255),
+  // each level numbered "(%1)".
+  it('numbers the codes Word does not write from a .docx as Word does, through .docx too', () => {
+    const name = 'F14-word-number-codes.doc';
+    const { doc } = load(name);
+    const word = WORD_LIST_STRINGS[name]!;
+    expect(word).toHaveLength(476);
+    expect(numbersByText(doc.body)).toEqual(word);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numbersByText(again.body)).toEqual(word);
+    // Word's own formats go out as Word writes them, decimal for any other reader.
+    expect(numberingXml).toContain(
+      '<mc:AlternateContent><mc:Choice Requires="w14"><w:numFmt w:val="custom" w:format="α, β, γ, ..."/></mc:Choice><mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback></mc:AlternateContent>',
+    );
+    // A code of no format prints nothing, as Word writes it: none, no text.
+    expect(numberingXml).toContain('<w:numFmt w:val="none"/><w:lvlText w:val=""/>');
+    expect(numberingXml).toContain('<w:numFmt w:val="none"/><w:lvlText w:val="(%1)"/>');
+  });
+
+  // F15: four LFOs over one list, the third starting it again at 5 and the
+  // fourth redefining its level as "(%1)" in capital Roman numerals.
+  it('numbers the items of Word’s four LFOs over one list as Word does', () => {
+    const name = 'F15-word-list-overrides.doc';
+    const { doc } = load(name);
+    const word = WORD_LIST_STRINGS[name]!;
+    expect(word.map(([, n]) => n)).toEqual([
+      '1.',
+      '2.',
+      '3.',
+      '4.',
+      '5.',
+      '6.',
+      '7.',
+      '(VIII)',
+      '9.',
+    ]);
+    expect(numbersByText(doc.body)).toEqual(word);
+    expect(numbersByText(viaDocx(doc).again.body)).toEqual(word);
+  });
+});
