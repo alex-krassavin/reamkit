@@ -7429,7 +7429,81 @@ function paragraphMaxWidth(
 
 // UAX #14 class BA — the hyphens a line may break just after. The soft hyphen
 // (U+00AD) is not here: it is the hyphenator's own, and shows only when used.
+// The non-breaking one (U+2011) is not either.
 const HYPHENS = new Set([0x2d, 0x2010, 0x2013, 0x2014]);
+
+// What a break after a typed hyphen costs the total-fit breaker: TeX's
+// \exhyphenpenalty, a little dearer than a space. First-fit breaks there as
+// readily as at a space, which is what Word does.
+const EXPLICIT_HYPHEN_PENALTY = 50;
+
+// The break a typed hyphen offers the breaker: no glyph is added at it, the
+// hyphen is already there.
+function explicitHyphenBreak(): StreamEntry {
+  return {
+    item: { type: 'penalty', width: 0, penalty: EXPLICIT_HYPHEN_PENALTY, flagged: true },
+    token: null,
+  };
+}
+
+/**
+ * Whether a line may break between two characters for a hyphen: just after
+ * one, whatever follows it but another hyphen or dash. Word breaks there between
+ * letters ("e-" and "mail"), between digits ("12345-" and "67890"), after an en
+ * or an em dash, after one that opens a word (" -" and "1234567890"), before
+ * a bracket, a quote, a slash or a stop, and leaves one letter on the next line
+ * as readily as five; a run of hyphens breaks after its last, and an em dash
+ * after a hyphen stays with it. U+2011 never breaks. (Courier New probes,
+ * Word 16 for Mac, in .git/wip-hyphen.)
+ */
+function hyphenBreakBetween(before: number, after: number): boolean {
+  return HYPHENS.has(before) && !HYPHENS.has(after) && !/\p{M}/u.test(String.fromCodePoint(after));
+}
+
+// A text token cut after each hyphen a line may break at (see
+// hyphenBreakBetween), each piece mapped to the token it is part of: a word
+// whose pieces all end up on one line is set as the one token it was.
+const HYPHEN_PIECES = new WeakMap<Token, { whole: Token; index: number; count: number }>();
+
+function splitAfterHyphens(tok: TextToken): Array<TextToken> | undefined {
+  if (tok.listMarker || tok.tab || tok.gap || tok.fill !== undefined) return undefined;
+  const cps = [...tok.text];
+  const cuts: Array<number> = [];
+  for (let i = 0; i + 1 < cps.length; i++) {
+    if (hyphenBreakBetween(cps[i]!.codePointAt(0)!, cps[i + 1]!.codePointAt(0)!)) cuts.push(i + 1);
+  }
+  if (cuts.length === 0) return undefined;
+  const pieces: Array<TextToken> = [];
+  let from = 0;
+  for (const to of [...cuts, cps.length]) {
+    const text = cps.slice(from, to).join('');
+    pieces.push(tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt)));
+    from = to;
+  }
+  pieces.forEach((piece, index) =>
+    HYPHEN_PIECES.set(piece, { whole: tok, index, count: pieces.length }),
+  );
+  return pieces;
+}
+
+// The tokens of a line with each word cut at its hyphens set whole again where
+// every piece of it is on the line, in order.
+function rejoinHyphenPieces(tokens: ReadonlyArray<Token>): Array<Token> {
+  const out: Array<Token> = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const at = HYPHEN_PIECES.get(tokens[i]!);
+    let whole = at !== undefined && at.index === 0 && i + at.count <= tokens.length;
+    for (let j = 1; whole && j < at!.count; j++) {
+      const next = HYPHEN_PIECES.get(tokens[i + j]!);
+      whole = next?.whole === at!.whole && next.index === j;
+    }
+    if (whole) {
+      out.push(at!.whole);
+      i += at!.count - 1;
+    } else out.push(tokens[i]!);
+  }
+  return out;
+}
 
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
@@ -7495,9 +7569,11 @@ function lastCodePoint(s: string): number {
 function paragraphItemStream(
   tokens: ReadonlyArray<Token>,
   hyphenator: Hyphenator | undefined,
-  // The widest line this paragraph will be broken to, when there is one. A word
-  // wider than THAT can never be placed, and has to break inside itself.
-  maxLineWidthPt?: number,
+  // The widest line this paragraph will be broken to, when there is one, and
+  // the narrowest. A word wider than the WIDEST can never be placed, and has to
+  // break inside itself — into pieces that fit the NARROWEST, the line they may
+  // come to stand on.
+  lineWidthsPt?: { readonly widest: number; readonly narrowest: number },
   // Whether a line's spaces may be squeezed to make it fit: only a justified
   // paragraph's are, since only its lines are drawn to the measure (see
   // `computeJustifyExtra`). Offered to a ragged line, the squeeze let the
@@ -7513,6 +7589,94 @@ function paragraphItemStream(
   // Whether the previous item was an inline picture (a break opportunity opens
   // between two of them).
   let prevWasImage = false;
+  // One word (or piece of one) of the stream: hyphenated where the hyphenator
+  // allows, cut to fit when it is wider than any line, else one box.
+  const pushWord = (tok: TextToken): void => {
+    // Try hyphenation; if no breaks (or too short), one box covers the whole word.
+    const positions = hyphenator ? hyphenator.hyphenate(tok.text) : [];
+    if (positions.length === 0) {
+      // …unless the word is wider than the line itself, and so can never be
+      // placed: a URL has no spaces and no hyphenation points, and one box for
+      // it is a line that overflows by however long the URL is. The cell then
+      // clips it and everything past the first box width is gone —
+      // no_drawing_patriarch.xlsx keeps a catalogue link in every one of its
+      // 7 465 rows and lost all of them. Excel, Calc and every browser break
+      // such a word between characters; so do we, at the last one that fits.
+      // A tenth of headroom, the same the projection gives its own estimates:
+      // a word that overruns its box by a hair is drawn and clipped, as it
+      // always was. Without it an 11-digit product code in a column measured
+      // for the WORKBOOK's font — narrower than the face we draw with — broke
+      // across two lines on every one of no_drawing_patriarch.xlsx's 7 465
+      // rows.
+      // A word with hyphens in it comes here a piece at a time, cut after
+      // each (see `splitAfterHyphens`): fdo76316.docx's case number
+      // `24F-1422-10/2011`, wider than its cell, breaks after `1422-`, as both
+      // references break it, and only a piece wider still is cut between
+      // characters.
+      // Cut to the widest, the pieces of a 497pt link in fdo81492.docx's
+      // bibliography were 448pt for the 451pt first line its hanging indent
+      // leaves, and wider than every line after it: none could be placed, and
+      // total-fit spilt the whole link past the margin of the first.
+      const widest = lineWidthsPt?.widest ?? 0;
+      const chunks =
+        widest > 0 && tok.widthPt > widest * 1.1
+          ? (splitToWidth(tok, lineWidthsPt!.narrowest) ?? splitToWidth(tok, widest))
+          : undefined;
+      if (chunks) {
+        chunks.forEach((chunk, ci) => {
+          if (ci > 0) {
+            entries.push({
+              item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+              token: null,
+            });
+          }
+          entries.push({ item: { type: 'box', width: chunk.widthPt }, token: chunk });
+        });
+        return;
+      }
+      entries.push({ item: { type: 'box', width: tok.widthPt }, token: tok });
+      return;
+    }
+    const hyphenWidth = tok.font.measure.textWidthPt('-', tok.fontSizePt);
+    let prev = 0;
+    for (let pi = 0; pi <= positions.length; pi++) {
+      const end = pi < positions.length ? positions[pi]! : tok.text.length;
+      const fragText = tok.text.substring(prev, end);
+      const fragWidth = tok.font.measure.textWidthPt(fragText, tok.fontSizePt);
+      const fragTok: Token = {
+        kind: 'text',
+        text: fragText,
+        isSpace: false,
+        resolvedRun: tok.resolvedRun,
+        font: tok.font,
+        fontSizePt: tok.fontSizePt,
+        widthPt: fragWidth,
+        bidiLevel: tok.bidiLevel,
+        ...(tok.charColorsHex
+          ? charColoursOf(
+              tok.charColorsHex,
+              tok.resolvedRun.colorHex,
+              [...tok.text.slice(0, prev)].length,
+              [...tok.text.slice(0, end)].length,
+            )
+          : {}),
+      };
+      entries.push({ item: { type: 'box', width: fragWidth }, token: fragTok });
+      if (pi < positions.length) {
+        entries.push({
+          item: {
+            type: 'penalty',
+            width: hyphenWidth,
+            penalty: HYPHENATION_PENALTY,
+            flagged: true,
+          },
+          token: null,
+          hyphenWidthPt: hyphenWidth,
+        });
+      }
+      prev = end;
+    }
+  };
   for (const tok of tokens) {
     // §17.3.3.1 `<w:br/>` — a soft line break, which the reader carries as a
     // newline inside the run's text. Left to the whitespace path it became
@@ -7579,91 +7743,26 @@ function paragraphItemStream(
         item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
         token: null,
       });
+    } else if (prevBoxEndCp !== null && hyphenBreakBetween(prevBoxEndCp, startCp)) {
+      // A hyphen that ends one run and a letter that opens the next are a
+      // break as much as the two inside one word are.
+      entries.push(explicitHyphenBreak());
     }
     prevWasImage = false;
     prevBoxEndCp = lastCodePoint(tok.text);
-    // Try hyphenation; if no breaks (or too short), one box covers the whole word.
-    const positions = hyphenator ? hyphenator.hyphenate(tok.text) : [];
-    if (positions.length === 0) {
-      // …unless the word is wider than the line itself, and so can never be
-      // placed: a URL has no spaces and no hyphenation points, and one box for
-      // it is a line that overflows by however long the URL is. The cell then
-      // clips it and everything past the first box width is gone —
-      // no_drawing_patriarch.xlsx keeps a catalogue link in every one of its
-      // 7 465 rows and lost all of them. Excel, Calc and every browser break
-      // such a word between characters; so do we, at the last one that fits.
-      // A tenth of headroom, the same the projection gives its own estimates:
-      // a word that overruns its box by a hair is drawn and clipped, as it
-      // always was. Without it an 11-digit product code in a column measured
-      // for the WORKBOOK's font — narrower than the face we draw with — broke
-      // across two lines on every one of no_drawing_patriarch.xlsx's 7 465
-      // rows.
-      // UAX #14 (BA) — a hyphen is a break opportunity, and a far better one
-      // than the mid-character split below: a word too wide for its line breaks
-      // after its hyphens first. fdo76316.docx's case number `24F-1422-10/2011`
-      // is wider than the cell it sits in and ran into the one beside it, where
-      // both references break it after `1422-`.
-      const tooWide = maxLineWidthPt !== undefined && maxLineWidthPt > 0;
-      const hyphenated = tooWide && tok.widthPt > maxLineWidthPt ? splitAtHyphens(tok) : undefined;
-      const chunks =
-        hyphenated ??
-        (tooWide && tok.widthPt > maxLineWidthPt * 1.1
-          ? splitToWidth(tok, maxLineWidthPt)
-          : undefined);
-      if (chunks) {
-        chunks.forEach((chunk, ci) => {
-          if (ci > 0) {
-            entries.push({
-              item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
-              token: null,
-            });
-          }
-          entries.push({ item: { type: 'box', width: chunk.widthPt }, token: chunk });
-        });
-        continue;
-      }
-      entries.push({ item: { type: 'box', width: tok.widthPt }, token: tok });
+    // A typed hyphen is a place to break the line (UAX #14 BA), wherever the
+    // word stands: as one box, `e-mail@example.test` went down a line whole in
+    // F10-word-images.doc where Word and LibreOffice set `e-` at the end of
+    // the line above. Each piece is hyphenated, or cut to fit, on its own.
+    const pieces = splitAfterHyphens(tok);
+    if (pieces) {
+      pieces.forEach((piece, pi) => {
+        if (pi > 0) entries.push(explicitHyphenBreak());
+        pushWord(piece);
+      });
       continue;
     }
-    const hyphenWidth = tok.font.measure.textWidthPt('-', tok.fontSizePt);
-    let prev = 0;
-    for (let pi = 0; pi <= positions.length; pi++) {
-      const end = pi < positions.length ? positions[pi]! : tok.text.length;
-      const fragText = tok.text.substring(prev, end);
-      const fragWidth = tok.font.measure.textWidthPt(fragText, tok.fontSizePt);
-      const fragTok: Token = {
-        kind: 'text',
-        text: fragText,
-        isSpace: false,
-        resolvedRun: tok.resolvedRun,
-        font: tok.font,
-        fontSizePt: tok.fontSizePt,
-        widthPt: fragWidth,
-        bidiLevel: tok.bidiLevel,
-        ...(tok.charColorsHex
-          ? charColoursOf(
-              tok.charColorsHex,
-              tok.resolvedRun.colorHex,
-              [...tok.text.slice(0, prev)].length,
-              [...tok.text.slice(0, end)].length,
-            )
-          : {}),
-      };
-      entries.push({ item: { type: 'box', width: fragWidth }, token: fragTok });
-      if (pi < positions.length) {
-        entries.push({
-          item: {
-            type: 'penalty',
-            width: hyphenWidth,
-            penalty: HYPHENATION_PENALTY,
-            flagged: true,
-          },
-          token: null,
-          hyphenWidthPt: hyphenWidth,
-        });
-      }
-      prev = end;
-    }
+    pushWord(tok);
   }
 
   // Final glue + forced penalty — same convention as before.
@@ -7875,30 +7974,6 @@ function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
  * @returns The pieces in order, or undefined when even one character overruns
  *          (nothing can be gained by splitting then).
  */
-// A word broken just AFTER each of its hyphens, as tokens of its own — the
-// break the line breaker then has between them is UAX #14's BA opportunity.
-// Undefined when the word carries no usable hyphen (a leading or a trailing
-// one is not a break: there would be nothing on one side of it).
-function splitAtHyphens(tok: Token): Array<Token> | undefined {
-  if (tok.kind !== 'text') return undefined;
-  const parts: Array<string> = [];
-  let start = 0;
-  for (let i = 0; i < tok.text.length; i++) {
-    if (!HYPHENS.has(tok.text.codePointAt(i) ?? 0)) continue;
-    if (i === start || i === tok.text.length - 1) continue;
-    parts.push(tok.text.slice(start, i + 1));
-    start = i + 1;
-  }
-  if (parts.length === 0) return undefined;
-  parts.push(tok.text.slice(start));
-  let from = 0;
-  return parts.map((text) => {
-    const piece = tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt));
-    if (tok.charColorsHex) from += [...text].length;
-    return piece;
-  });
-}
-
 function splitToWidth(tok: Token, widthPt: number): Array<Token> | undefined {
   if (tok.kind !== 'text') return undefined;
   const chars = [...tok.text];
@@ -7989,11 +8064,12 @@ function lineFromRange(
   // which `wrap` sets in the mark's size.
   if (st >= et && !allowEmpty) return null;
 
-  const lineTokens: Array<Token> = [];
+  const pieces: Array<Token> = [];
   for (let i = st; i < et; i++) {
     const ft = entries[i]!.token;
-    if (ft) lineTokens.push(ft);
+    if (ft) pieces.push(ft);
   }
+  const lineTokens = rejoinHyphenPieces(pieces);
 
   resolveTabs(lineTokens, resolved, isFirst, availableWidthPt);
 
@@ -8105,7 +8181,11 @@ function lineFromRange(
 // stop on the first line. Only the leading run: every other tab's stop depends
 // on where its line starts, which is what the breaker is deciding. A list
 // marker belongs to that run — it opens the first line wherever the breaker
-// puts the rest — and so does the tab it ends in.
+// puts the rest — and so does the tab it ends in, and so does any tab with no
+// space before it in the paragraph: what stands before it is on the first
+// line too. A number typed before a tab is the commonest of those: in
+// bug65649.docx "3.2.", a tab and a justified clause, whose first line the
+// breaker filled as if the tab took no room, and ran it 16pt into the margin.
 function withLeadingTabWidths(
   tokens: ReadonlyArray<Token>,
   resolved: ResolvedParagraphProperties,
@@ -8115,7 +8195,11 @@ function withLeadingTabWidths(
   let end = 0;
   while (end < tokens.length) {
     const t = tokens[end]!;
-    if (!(isTab(t) || (t.kind === 'text' && t.listMarker === true))) break;
+    const leads =
+      isTab(t) ||
+      (t.kind === 'text' &&
+        (t.listMarker === true || (!t.isSpace && !t.pageBreak && !t.columnBreak)));
+    if (!leads) break;
     end++;
   }
   if (!tokens.slice(0, end).some(isTab)) return tokens;
@@ -8166,7 +8250,9 @@ function wrap(
   // them can be placed, and only a word too wide for all of them has to break
   // inside itself.
   const justified = resolved.alignment === 'both' || resolved.alignment === 'distribute';
-  const entries = paragraphItemStream(measured, hyphenator, Math.max(0, ...widths), justified);
+  const widest = Math.max(0, ...widths);
+  const narrowest = Math.min(widest, ...widths.filter((w) => w > 0));
+  const entries = paragraphItemStream(measured, hyphenator, { widest, narrowest }, justified);
   const items = entries.map((e) => e.item);
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
   // like Word/LibreOffice); the default 'ream' keeps Knuth-Plass total-fit —

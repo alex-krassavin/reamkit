@@ -46,4 +46,16 @@ describe('the tab a list marker ends in is spent before the first line breaks', 
     expect(tab?.widthPt).toBeGreaterThan(20);
     expect(first.contentWidthPt).toBeLessThanOrEqual(first.availableWidthPt + 0.01);
   });
+
+  it('keeps the first line inside the measure when the number before the tab is typed', () => {
+    // bug65649.docx: "3.2.", a tab and the clause; with the tab taken for
+    // nothing, the first line held a word more than it had room for.
+    const typed =
+      '<w:p><w:pPr><w:ind w:firstLine="709"/></w:pPr>' +
+      `<w:r><w:t>3.2.</w:t><w:tab/><w:t xml:space="preserve">${words}</w:t></w:r></w:p>`;
+    const first = lines(buildDocxFromBody(typed))[0]!;
+    const tab = first.tokens.find((t) => t.kind === 'text' && t.tab === true);
+    expect(tab?.widthPt).toBeGreaterThan(10);
+    expect(first.contentWidthPt).toBeLessThanOrEqual(first.availableWidthPt + 0.01);
+  });
 });
