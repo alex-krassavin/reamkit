@@ -231,6 +231,52 @@ describe('doc reader (DOC-1)', () => {
     expect(props?.spacingAfter).toBe(6);
   });
 
+  it('reads line spacing from the PAPX: a multiple, at least, or exactly', () => {
+    // [MS-DOC] sprmPDyaLine's LSPD: 360 with fMultLinespace is one and a half
+    // lines; without it 300 is at least 15pt and −280 exactly 14pt.
+    const doc = readDoc(
+      buildDoc([{ text: 'Half\rLeast\rExact\rNone\r', compressed: false }], {
+        paraRuns: [
+          { length: 5, lineSpacing: { dyaLine: 360, multiple: true } },
+          { length: 6, lineSpacing: { dyaLine: 300 } },
+          { length: 6, lineSpacing: { dyaLine: -280 } },
+          { length: 5 },
+        ],
+      }),
+    ).doc;
+    expect(
+      paragraphs(doc).map(({ paragraph: { properties: p } }) => [p.spacingLine, p.spacingLineRule]),
+    ).toEqual([
+      [18, 'auto'],
+      [15, 'atLeast'],
+      [14, 'exact'],
+      [12, 'auto'], // single, where the PAPX says nothing
+    ]);
+  });
+
+  it('gives a paragraph the line spacing of its style, and sets its lines that far apart', () => {
+    // 53379.doc sets its notes exactly 9.6pt apart in a style; read as single
+    // spacing, they stood 10.3pt apart.
+    const doc = readDoc(
+      buildDoc([{ text: 'one\vtwo\vthree\r', compressed: false }], {
+        styles: [{ istd: 0, kind: 'paragraph', para: { lineSpacing: { dyaLine: -192 } } }],
+        paraRuns: [{ length: 14 }],
+      }),
+    ).doc;
+    const props = paragraphs(doc)[0]?.paragraph.properties;
+    expect([props?.spacingLine, props?.spacingLineRule]).toEqual([9.6, 'exact']);
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(doc),
+    });
+    const ys = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line').map(
+      (l) => l.baselineY,
+    );
+    expect(ys).toHaveLength(3);
+    expect(ys[1]! - ys[0]!).toBeCloseTo(9.6, 1);
+    expect(ys[2]! - ys[1]!).toBeCloseTo(9.6, 1);
+  });
+
   it('reads widow control from the PAPX, on where it says nothing', () => {
     // [MS-DOC] sprmPFWidowControl — Word's Normal sets it, and a paragraph that
     // turns it off says so with a zero.

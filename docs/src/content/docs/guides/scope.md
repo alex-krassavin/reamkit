@@ -424,7 +424,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   paragraphs, while the CHPX and PAPX runs (located through the `PlcfBteChpx` /
   `PlcfBtePapx` bin tables and decoded from their sprms) carry **bold / italic /
   underline / font size / font / colour / highlight / shading** onto each run and **alignment / indentation /
-  spacing / keeps / tab stops** onto each paragraph, over what their **styles** give them (the
+  spacing before and after / line spacing (a multiple of a line, at least or exactly a height) /
+  keeps / tab stops** onto each paragraph, over what their **styles** give them (the
   STSH: paragraph and character styles along their bases, down to the default
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).
   **Page, column and line breaks** and a paragraph set to start a page break where

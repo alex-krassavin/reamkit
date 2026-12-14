@@ -54,6 +54,9 @@ export interface DocParaFormat {
   readonly indentFirstTwips?: number; // signed (negative = hanging)
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  // sprmPDyaLine — an LSPD: 240ths of a line with `multiple`, else twips (at
+  // least, or exactly when negative).
+  readonly lineSpacing?: { readonly dyaLine: number; readonly multiple?: boolean };
   readonly inTable?: boolean; // sprmPFInTable — the paragraph is a table cell
   readonly rowEnd?: boolean; // sprmPFTtp — the row's terminating paragraph
   readonly widowControl?: boolean; // sprmPFWidowControl
@@ -777,6 +780,10 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.indentFirstTwips !== undefined) sprm(0x8411, ...i16(run.indentFirstTwips)); // sprmPDxaLeft1
   if (run.spaceBeforeTwips !== undefined) sprm(0xa413, ...i16(run.spaceBeforeTwips)); // sprmPDyaBefore
   if (run.spaceAfterTwips !== undefined) sprm(0xa414, ...i16(run.spaceAfterTwips)); // sprmPDyaAfter
+  if (run.lineSpacing) {
+    const { dyaLine, multiple } = run.lineSpacing;
+    sprm(0x6412, ...i16(dyaLine), ...i16(multiple ? 1 : 0)); // sprmPDyaLine
+  }
   if (run.widowControl !== undefined) sprm(0x2431, run.widowControl ? 1 : 0); // sprmPFWidowControl
   if (run.keepNext !== undefined) sprm(0x2406, run.keepNext ? 1 : 0); // sprmPFKeepFollow
   if (run.keepLines !== undefined) sprm(0x2405, run.keepLines ? 1 : 0); // sprmPFKeep

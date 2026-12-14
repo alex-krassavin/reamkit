@@ -1001,6 +1001,17 @@ function toFontFamily(p: DocCharProps): FontFamilyMap | undefined {
   return Object.keys(fonts).length > 0 ? fonts : undefined;
 }
 
+// [MS-DOC] LSPD → the docx `w:spacing` line it stands for: 240ths of a line
+// are what `w:line` holds under `lineRule="auto"`, and a length is twips under
+// `exact` or `atLeast`.
+function lineSpacingOf(
+  lspd: NonNullable<DocParaProps['lineSpacing']>,
+): Pick<ParagraphProperties, 'spacingLine' | 'spacingLineRule'> {
+  if (lspd.multiple) return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'auto' };
+  if (lspd.dyaLine < 0) return { spacingLine: pt(-lspd.dyaLine / 20), spacingLineRule: 'exact' };
+  return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'atLeast' };
+}
+
 function toParaProperties(p: DocParaProps): ParagraphProperties {
   const alignment = p.jc !== undefined ? alignmentFromJc(p.jc) : undefined;
   // Twips → points (20 twips per point); indents may be negative (hanging).
@@ -1011,6 +1022,7 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.indentFirstTwips !== undefined ? { indentFirstLine: pt(p.indentFirstTwips / 20) } : {}),
     ...(p.spaceBeforeTwips !== undefined ? { spacingBefore: pt(p.spaceBeforeTwips / 20) } : {}),
     ...(p.spaceAfterTwips !== undefined ? { spacingAfter: pt(p.spaceAfterTwips / 20) } : {}),
+    ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),
     ...(p.keepNext !== undefined ? { keepNext: p.keepNext } : {}),
     ...(p.keepLines !== undefined ? { keepLines: p.keepLines } : {}),

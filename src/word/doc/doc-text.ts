@@ -97,6 +97,7 @@ const SPRM_P_DXA_LEFT_2000 = 0x845e;
 const SPRM_P_DXA_LEFT1_2000 = 0x8460;
 const SPRM_P_DYA_BEFORE = 0xa413; // space before (twips)
 const SPRM_P_DYA_AFTER = 0xa414; // space after (twips)
+const SPRM_P_DYA_LINE = 0x6412; // line spacing (LSPD)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
 const SPRM_P_F_TTP = 0x2417; // table terminating paragraph (end of row)
 const SPRM_P_F_WIDOW_CONTROL = 0x2431; // widow and orphan control
@@ -329,6 +330,13 @@ export interface DocParaProps {
   readonly indentFirstTwips?: number;
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  /**
+   * `sprmPDyaLine` — the LSPD (§2.9.150): with `multiple`, `dyaLine` is the
+   * spacing in 240ths of a line (240 single, 360 one and a half); without it,
+   * the line is at least `dyaLine` twips tall, or exactly −`dyaLine` twips when
+   * that is negative.
+   */
+  readonly lineSpacing?: { readonly dyaLine: number; readonly multiple: boolean };
   /** The paragraph is in a table — `sprmPFInTable`. */
   readonly inTable?: boolean;
   /** This is the row's terminating paragraph (TTP) — `sprmPFTtp`. */
@@ -1529,6 +1537,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let indentFirstTwips: number | undefined;
   let spaceBeforeTwips: number | undefined;
   let spaceAfterTwips: number | undefined;
+  let lineSpacing: { dyaLine: number; multiple: boolean } | undefined;
   let inTable: boolean | undefined;
   let rowEnd: boolean | undefined;
   let cellEdgesTwips: Array<number> | undefined;
@@ -1597,6 +1606,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_DYA_AFTER:
         spaceAfterTwips = u16(d, s.op);
+        break;
+      case SPRM_P_DYA_LINE:
+        lineSpacing = { dyaLine: i16(d, s.op), multiple: i16(d, s.op + 2) === 1 };
         break;
       case SPRM_P_F_IN_TABLE:
         inTable = d[s.op] !== 0;
@@ -1667,6 +1679,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(indentFirstTwips !== undefined ? { indentFirstTwips } : {}),
     ...(spaceBeforeTwips !== undefined ? { spaceBeforeTwips } : {}),
     ...(spaceAfterTwips !== undefined ? { spaceAfterTwips } : {}),
+    ...(lineSpacing ? { lineSpacing } : {}),
     ...(inTable ? { inTable } : {}),
     ...(rowEnd ? { rowEnd } : {}),
     ...(cellEdgesTwips ? { cellEdgesTwips } : {}),
