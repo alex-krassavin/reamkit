@@ -239,6 +239,43 @@ interface LineLeading {
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
 
 /**
+ * The rules Word breaks a paragraph's lines by where Ream's own differ — kept
+ * to a Word document (docx or .doc) set under the 'word' profile: a sheet's or
+ * a slide's text there keeps the profile's first-fit and nothing more.
+ */
+interface WordBreaking {
+  /**
+   * A word with no break in it that is wider than the line is cut after as
+   * many characters as fit, one at the least — not only once it overruns by a
+   * tenth and six characters fit (see `splitToWidth`).
+   */
+  readonly cutAnyWord: boolean;
+}
+
+const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false };
+
+/**
+ * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
+ *
+ * A shape's text keeps Ream's floor under a cut word. Word cuts there as well
+ * (a 30pt text box sets "Communityyy" as «Comm / unityy / y»), but the box we
+ * set it in is not always the line Word sets it on: a VML frame's
+ * `layout-flow` is not read, so "Vertical Text" stands across a 57pt frame
+ * Word sets it along; a locked canvas is drawn smaller without its text; a
+ * diagram's boxes laid out from its layout part are not shrunk to fit as
+ * Word's are. Cut to those boxes, the words of tbrl-frame-vml.docx,
+ * fdo76249.docx and fdo79822.docx came apart a letter or two a line.
+ *
+ * @param options The layout options.
+ * @param inShape Whether the paragraph is a shape's text.
+ * @returns The rules.
+ */
+function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
+  return { cutAnyWord: !inShape };
+}
+
+/**
  * The single line Word sets a family at, in 2048ths of the size: the ascent,
  * the gap it adds above it, and the descent. It is the face's `hhea` line (the
  * `OS/2` typo line where the face sets USE_TYPO_METRICS), not the `usWin` cell
@@ -3246,6 +3283,9 @@ function layoutShapeBlock(
         fontResources,
         imageResources,
         innerWidth,
+        undefined,
+        false,
+        true,
       );
       // §21.1.2.2.3 — a paragraph with no runs is still a LINE (the blank line
       // the author typed); layoutParagraphBlock makes it, so a shape's text no
@@ -6323,6 +6363,8 @@ function layoutParagraphBlock(
   // or a note it breaks nothing, and Word sets the words on either side of it
   // on one line: "Latin", a break and "Second" in a cell read "LatinSecond".
   pageFlow = false,
+  // Whether the paragraph is a shape's text (see `wordBreakingOf`).
+  inShape = false,
 ): ParagraphBlock {
   const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so
@@ -6392,6 +6434,7 @@ function layoutParagraphBlock(
     options.typesetBy === 'word'
       ? (width: number): Line => emptyLine(paragraph, options, resolved, Math.max(width, 0))
       : undefined;
+  const breaking = wordBreakingOf(options, inShape);
   const runWrap = (
     part: ReadonlyArray<Token>,
     firstWidth: number,
@@ -6408,6 +6451,7 @@ function layoutParagraphBlock(
       options.doNotExpandShiftReturn === true,
       widths,
       markLine,
+      breaking,
     );
   // §17.3.3.1 — a `w:br w:type="column"` splits the paragraph's own flow: what
   // follows it belongs in the NEXT column. Wrapping the parts one at a time is
@@ -7581,6 +7625,9 @@ function paragraphItemStream(
   // its natural width, ran past the margin — a Chuvash sentence in Courier New
   // by 13pt where Word broke it a word earlier.
   squeeze = true,
+  // Word's rule for a word no line can hold: cut it as soon as it is wider
+  // than the line, after as many characters as fit (see `WordBreaking`).
+  cutAnyWord = false,
 ): Array<StreamEntry> {
   const entries: Array<StreamEntry> = [];
   // Last code point of the previous text box, for CJK wrap-opportunity detection;
@@ -7617,10 +7664,16 @@ function paragraphItemStream(
       // bibliography were 448pt for the 451pt first line its hanging indent
       // leaves, and wider than every line after it: none could be placed, and
       // total-fit spilt the whole link past the margin of the first.
+      // Word keeps neither the headroom nor the floor `splitToWidth` holds a
+      // break to: its faces are the ones we measure with, so a word a hair
+      // too wide is too wide, and it cuts after however few characters fit.
+      // In F16-narrow-columns.docx's 1 cm column Word sets "1.10 / .12" and
+      // "комп / л." where both overran the cell whole (PT-1751).
       const widest = lineWidthsPt?.widest ?? 0;
       const chunks =
-        widest > 0 && tok.widthPt > widest * 1.1
-          ? (splitToWidth(tok, lineWidthsPt!.narrowest) ?? splitToWidth(tok, widest))
+        widest > 0 && tok.widthPt > (cutAnyWord ? widest + 0.01 : widest * 1.1)
+          ? (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
+            splitToWidth(tok, widest, cutAnyWord))
           : undefined;
       if (chunks) {
         chunks.forEach((chunk, ci) => {
@@ -7969,19 +8022,24 @@ function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
  * with the token's own font. Each piece keeps the run's formatting, so the line
  * builder reassembles them exactly as it does hyphenation fragments.
  *
- * @param tok     The text token.
- * @param widthPt The line width to fit each piece into.
+ * @param tok      The text token.
+ * @param widthPt  The line width to fit each piece into.
+ * @param anyCount Word's way: a piece is as many characters as fit, one at
+ *                 the least, with no floor of {@link MIN_SPLIT_CHARS}.
  * @returns The pieces in order, or undefined when even one character overruns
  *          (nothing can be gained by splitting then).
  */
-function splitToWidth(tok: Token, widthPt: number): Array<Token> | undefined {
+function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Token> | undefined {
   if (tok.kind !== 'text') return undefined;
   const chars = [...tok.text];
   // A break that leaves two or three characters to the line is not a line
   // break, it is shredding — and a box that narrow is usually a width nobody
   // meant (a nested table's cell measured before its own grid is known). Below
-  // that, the word keeps its shape and overflows, as it did before.
+  // that, the word keeps its shape and overflows, as it did before. Word has
+  // no such floor: a cell 17.6pt wide takes "1.10" of "1.10.12", and one
+  // narrower than a character takes a character a line.
   if (
+    !anyCount &&
     tok.font.measure.textWidthPt(chars.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) > widthPt
   ) {
     return undefined;
@@ -8230,6 +8288,8 @@ function wrap(
   // at a width. Given, a soft break at the paragraph's end leaves that line
   // after it, and a line a soft break leaves empty is measured by its break.
   markLine?: (widthPt: number) => Line,
+  // Word's own breaking rules, where the 'word' profile sets a Word document.
+  breaking: WordBreaking = NO_WORD_BREAKING,
 ): Array<Line> {
   if (tokens.length === 0) return [];
 
@@ -8252,7 +8312,13 @@ function wrap(
   const justified = resolved.alignment === 'both' || resolved.alignment === 'distribute';
   const widest = Math.max(0, ...widths);
   const narrowest = Math.min(widest, ...widths.filter((w) => w > 0));
-  const entries = paragraphItemStream(measured, hyphenator, { widest, narrowest }, justified);
+  const entries = paragraphItemStream(
+    measured,
+    hyphenator,
+    { widest, narrowest },
+    justified,
+    breaking.cutAnyWord,
+  );
   const items = entries.map((e) => e.item);
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
   // like Word/LibreOffice); the default 'ream' keeps Knuth-Plass total-fit —
