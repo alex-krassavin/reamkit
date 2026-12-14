@@ -64,6 +64,7 @@ import {
   parseSettings,
   parseStyles,
 } from '@/word';
+import { themeFontsForLanguages } from '@/word/theme-fonts';
 
 const STYLES_PART = 'word/styles.xml';
 const FOOTNOTES_PART = 'word/footnotes.xml';
@@ -107,10 +108,15 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // indexes by `a:lnRef idx` for its outline.
   const themeData = loadTheme(pkg, main.path);
   const themeLineWidths = themeData ? parseThemeLineWidths(themeData) : undefined;
+  const settingsData = pkg.getPart(SETTINGS_PART);
+  const settings = settingsData ? parseSettings(settingsData) : EMPTY_SETTINGS;
   // §20.1.4.1.16 — the two typefaces the theme names. A document points at them
   // by slot (`w:asciiTheme="minorHAnsi"`) far more often than it spells a font
-  // out: 828 of the corpus's docx do, and 414 name a font no other way.
-  const themeFonts = themeData ? parseThemeFonts(themeData) : undefined;
+  // out: 828 of the corpus's docx do, and 414 name a font no other way. Which of
+  // a font's per-script faces it means is up to its languages (§17.15.1.88).
+  const themeFonts = themeData
+    ? themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang)
+    : undefined;
   const themeStyles = themeData
     ? {
         fills: parseThemeFillStyles(themeData),
@@ -127,8 +133,6 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // SA3: a SmartArt with no drawing override). Headers/footers and notes don't
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
-  const settingsData = pkg.getPart(SETTINGS_PART);
-  const settings = settingsData ? parseSettings(settingsData) : EMPTY_SETTINGS;
   const ctx: ParseContext = {
     resolveColor,
     autoSpacingPt: HTML_AUTO_SPACING_PT,

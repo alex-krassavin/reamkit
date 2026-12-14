@@ -65,6 +65,26 @@ export interface DocumentSettings {
    * reads as 720 twips — half an inch.
    */
   readonly defaultTabStopPt?: Pt;
+  /**
+   * ECMA-376 §17.15.1.88 — `w:themeFontLang`: the languages the document's
+   * theme fonts are looked up by, one per slot. Absent where the document
+   * states none.
+   */
+  readonly themeFontLang?: ThemeFontLanguages;
+}
+
+/**
+ * §17.15.1.88 `w:themeFontLang` — the language that picks each slot's theme
+ * font, as the file writes it (`"en-US"`, `"x-none"`, …). Each attribute is
+ * absent where the element leaves it out.
+ */
+export interface ThemeFontLanguages {
+  /** `@w:val` — for `minorHAnsi`/`majorHAnsi` and the ASCII ones. */
+  readonly latin?: string;
+  /** `@w:eastAsia` — for `minorEastAsia`/`majorEastAsia`. */
+  readonly eastAsia?: string;
+  /** `@w:bidi` — for `minorBidi`/`majorBidi`. */
+  readonly bidi?: string;
 }
 
 /** The all-defaults {@link DocumentSettings}, returned when no `w:settings` root is found. */
@@ -94,6 +114,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let gutterAtTop = false;
   let compatibilityMode: number | undefined;
   let defaultTabStopPt: Pt | undefined;
+  let themeFontLang: ThemeFontLanguages | undefined;
   for (const child of poChildren(settings)) {
     if (poIs(child, 'w:evenAndOddHeaders')) {
       evenAndOddHeaders = onOff(child);
@@ -101,6 +122,17 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
       displayBackgroundShape = onOff(child);
     } else if (poIs(child, 'w:gutterAtTop')) {
       gutterAtTop = onOff(child);
+    } else if (poIs(child, 'w:themeFontLang')) {
+      const [latin, eastAsia, bidi] = [
+        poAttr(child, 'val'),
+        poAttr(child, 'eastAsia'),
+        poAttr(child, 'bidi'),
+      ];
+      themeFontLang = {
+        ...(latin !== undefined ? { latin } : {}),
+        ...(eastAsia !== undefined ? { eastAsia } : {}),
+        ...(bidi !== undefined ? { bidi } : {}),
+      };
     } else if (poIs(child, 'w:defaultTabStop')) {
       // §22.9.2.14 ST_TwipsMeasure — twips, or a number with a unit; never
       // negative. Zero is a value like any other (see the layout's tabs).
@@ -126,6 +158,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     gutterAtTop,
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
+    ...(themeFontLang !== undefined ? { themeFontLang } : {}),
   };
 }
 

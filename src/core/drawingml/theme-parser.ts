@@ -61,7 +61,17 @@ export interface ThemeFontSlots {
   readonly latin?: string;
   readonly ea?: string;
   readonly cs?: string;
+  /**
+   * §20.1.4.1.16 `a:font` — the typeface the font names for one writing
+   * system, by its ISO 15924 code (`Arab`, `Jpan`, …). Every Office theme
+   * leaves `a:ea` and `a:cs` empty and names its East Asian and complex-script
+   * faces here instead; which entry a document uses depends on its language.
+   */
+  readonly scripts?: ReadonlyMap<string, string>;
 }
+
+/** The three typefaces of a {@link ThemeFontSlots}, by the element that names each. */
+export type ThemeFontSlot = 'latin' | 'ea' | 'cs';
 
 /**
  * Parse a theme's font scheme (§20.1.4.1.16).
@@ -80,10 +90,18 @@ export function parseThemeFonts(themeXml: Uint8Array): ThemeFonts {
       return face === undefined || face === '' ? undefined : face;
     };
     const [latin, ea, cs] = [slot('a:latin'), slot('a:ea'), slot('a:cs')];
+    const scripts = new Map<string, string>();
+    for (const node of font ? poChildren(font) : []) {
+      if (!poIs(node, 'a:font')) continue;
+      const script = poAttr(node, 'script')?.trim();
+      const face = poAttr(node, 'typeface')?.trim();
+      if (script && face && !scripts.has(script)) scripts.set(script, face);
+    }
     return {
       ...(latin !== undefined ? { latin } : {}),
       ...(ea !== undefined ? { ea } : {}),
       ...(cs !== undefined ? { cs } : {}),
+      ...(scripts.size > 0 ? { scripts } : {}),
     };
   };
   return { major: read('a:majorFont'), minor: read('a:minorFont') };
@@ -91,15 +109,16 @@ export function parseThemeFonts(themeXml: Uint8Array): ThemeFonts {
 
 // §20.1.4.1.14 — the six tokens a typeface may be written as, and the slot each
 // one stands for.
-const THEME_FONT_TOKENS: ReadonlyMap<string, readonly ['major' | 'minor', keyof ThemeFontSlots]> =
-  new Map([
+const THEME_FONT_TOKENS: ReadonlyMap<string, readonly ['major' | 'minor', ThemeFontSlot]> = new Map(
+  [
     ['+mj-lt', ['major', 'latin']],
     ['+mn-lt', ['minor', 'latin']],
     ['+mj-ea', ['major', 'ea']],
     ['+mn-ea', ['minor', 'ea']],
     ['+mj-cs', ['major', 'cs']],
     ['+mn-cs', ['minor', 'cs']],
-  ]);
+  ],
+);
 
 /**
  * Resolve a typeface written as a theme TOKEN to the name it stands for.

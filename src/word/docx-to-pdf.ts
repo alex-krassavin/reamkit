@@ -6,7 +6,8 @@ import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
 import { FontRegistry } from '@/core/font';
 import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
-import { resolveWordThemeFont } from '@/word/theme-fonts';
+import { resolveWordThemeFont, themeFontsForLanguages } from '@/word/theme-fonts';
+import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
 import { firstTagMatch, tagMatches } from '@/core/opc/tag-scan';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -16,6 +17,7 @@ import { renderStyledPdf, renderStyledPdfEncrypted, signPdf } from '@/pdf';
 
 const STYLES_PART = 'word/styles.xml';
 const THEME_PART = 'word/theme/theme1.xml';
+const SETTINGS_PART = 'word/settings.xml';
 const MAIN_DOCUMENT_PART = 'word/document.xml';
 
 // A `w:rFonts` naming its ASCII font, outright or by theme slot — sticky, and
@@ -156,12 +158,20 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
   return keys;
 }
 
-/** §20.1.4.1.16 — the theme's font scheme, for the slots `w:rFonts` points at. */
+/**
+ * §20.1.4.1.16 — the theme's font scheme, for the slots `w:rFonts` points at,
+ * each typeface picked by the document's languages as the reader picks it
+ * (§17.15.1.88).
+ */
 function docxThemeFonts(pkg: OpcPackage): ThemeFonts | undefined {
   const data = pkg.getPart(THEME_PART);
   if (!data) return undefined;
   try {
-    return parseThemeFonts(data);
+    const settings = pkg.getPart(SETTINGS_PART);
+    return themeFontsForLanguages(
+      parseThemeFonts(data),
+      settings ? parseSettings(settings).themeFontLang : undefined,
+    );
   } catch {
     return undefined;
   }

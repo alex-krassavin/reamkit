@@ -10,7 +10,12 @@ import { zipSync } from 'fflate';
 import { detectDocxFamilyKeys, detectDocxFontFamily } from '@/word/docx-to-pdf';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
 import { readDocx } from '@/word/docx-reader';
-import { resolveWordThemeFont } from '@/word/theme-fonts';
+import { parseSettings } from '@/word/settings-parser';
+import {
+  resolveWordThemeFont,
+  themeFontsForLanguages,
+  themeScriptOfLanguage,
+} from '@/word/theme-fonts';
 
 const enc = new TextEncoder();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -25,8 +30,15 @@ const THEME =
   `<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="Meiryo"/><a:cs typeface="Arial"/></a:minorFont>` +
   `</a:fontScheme></a:themeElements></a:theme>`;
 
-/** A .docx whose only font statement is the one `rPr` makes. */
-function docx(rPr: string, opts: { theme?: boolean } = {}): Uint8Array {
+/**
+ * A .docx whose only font statement is the one `rPr` makes (in the defaults and
+ * on its one run, unless `runRPr` gives the run its own), with `themeFontLang`
+ * written into its settings when given.
+ */
+function docx(
+  rPr: string,
+  opts: { theme?: boolean | string; themeFontLang?: string; runRPr?: string } = {},
+): Uint8Array {
   const rels = (inner: string): Uint8Array =>
     enc.encode(`<?xml version="1.0"?>\n<Relationships xmlns="${PKG}">${inner}</Relationships>`);
   const files: Record<string, Uint8Array> = {
@@ -42,14 +54,23 @@ function docx(rPr: string, opts: { theme?: boolean } = {}): Uint8Array {
     ),
     'word/document.xml': enc.encode(
       `<?xml version="1.0"?>\n<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>` +
-        `<w:p><w:r><w:rPr>${rPr}</w:rPr><w:t>hi</w:t></w:r></w:p></w:body></w:document>`,
+        `<w:p><w:r><w:rPr>${opts.runRPr ?? rPr}</w:rPr><w:t>hi</w:t></w:r></w:p></w:body></w:document>`,
     ),
     'word/styles.xml': enc.encode(
       `<?xml version="1.0"?>\n<w:styles xmlns:w="${W_NS}"><w:docDefaults><w:rPrDefault><w:rPr>${rPr}</w:rPr>` +
         `</w:rPrDefault></w:docDefaults></w:styles>`,
     ),
   };
-  if (opts.theme !== false) files['word/theme/theme1.xml'] = enc.encode(THEME);
+  if (opts.theme !== false) {
+    files['word/theme/theme1.xml'] = enc.encode(
+      typeof opts.theme === 'string' ? opts.theme : THEME,
+    );
+  }
+  if (opts.themeFontLang !== undefined) {
+    files['word/settings.xml'] = enc.encode(
+      `<?xml version="1.0"?>\n<w:settings xmlns:w="${W_NS}"><w:themeFontLang ${opts.themeFontLang}/></w:settings>`,
+    );
+  }
   return zipSync(files);
 }
 
@@ -90,7 +111,9 @@ describe('a font named by theme slot (E-FONT F1)', () => {
     // fdo74605.docx spells `w:cs="+mn-cs"` — the OTHER dialect's token, in the
     // slot meant for a name. No substitution table knows a family beginning
     // with `+`, so it has to resolve here or travel on as a typeface.
-    const { doc } = readDocx(docx('<w:rFonts w:ascii="Verdana" w:cs="+mn-cs"/>'));
+    const { doc } = readDocx(
+      docx('<w:rFonts w:ascii="Verdana" w:cs="+mn-cs"/>', { themeFontLang: 'w:bidi="ar-SA"' }),
+    );
     expect(doc.styles.defaultRunProperties.fontFamily).toEqual({ ascii: 'Verdana', cs: 'Arial' });
   });
 
@@ -98,5 +121,175 @@ describe('a font named by theme slot (E-FONT F1)', () => {
     const both = '<w:rFonts w:ascii="Verdana" w:asciiTheme="minorHAnsi"/>';
     expect(detectDocxFontFamily(docx(both))).toBe('Verdana');
     expect(readDocx(docx(both)).doc.styles.defaultRunProperties.fontFamily?.ascii).toBe('Verdana');
+  });
+});
+
+// A theme the way Office writes one: the East Asian and complex-script faces
+// left empty and named per writing system instead. The faces are the probe's,
+// one distinct face per entry.
+const OFFICE_THEME =
+  `<?xml version="1.0"?>\n<a:theme xmlns:a="${A_NS}" name="doc"><a:themeElements>` +
+  `<a:fontScheme name="doc">` +
+  `<a:majorFont><a:latin typeface="Impact"/><a:ea typeface="Georgia"/><a:cs typeface="Trebuchet MS"/>` +
+  `<a:font script="Arab" typeface="Comic Sans MS"/><a:font script="Hebr" typeface="Arial Black"/>` +
+  `<a:font script="Jpan" typeface="Tahoma"/></a:majorFont>` +
+  `<a:minorFont><a:latin typeface="Verdana"/><a:ea typeface=""/><a:cs typeface=""/>` +
+  `<a:font script="Arab" typeface="Arial"/><a:font script="Hebr" typeface="Georgia"/>` +
+  `<a:font script="Thai" typeface="Tahoma"/><a:font script="Jpan" typeface="Trebuchet MS"/>` +
+  `<a:font script="Hans" typeface="Comic Sans MS"/><a:font script="Hang" typeface="Impact"/>` +
+  `<a:font script="Hant" typeface="Arial Black"/><a:font script="Viet" typeface="Arial Black"/>` +
+  `</a:minorFont></a:fontScheme></a:themeElements></a:theme>`;
+
+const BY_THEME =
+  '<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" ' +
+  'w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi"/>';
+
+/** The fonts the document's one run is read with. */
+function runFonts(bytes: Uint8Array): unknown {
+  const para = readDocx(bytes).doc.body[0];
+  return para?.kind === 'paragraph' ? para.paragraph.runs[0]?.properties.fontFamily : undefined;
+}
+
+describe('a theme font named per writing system (§17.15.1.88 w:themeFontLang)', () => {
+  it('reads the faces a theme font names per script', () => {
+    const fonts = parseThemeFonts(enc.encode(OFFICE_THEME));
+    expect(fonts.minor.cs).toBeUndefined();
+    expect(fonts.minor.scripts?.get('Arab')).toBe('Arial');
+    expect(fonts.major.scripts?.get('Jpan')).toBe('Tahoma');
+  });
+
+  it('reads the languages the settings state for the theme fonts', () => {
+    const settings = (attrs: string): unknown =>
+      parseSettings(
+        enc.encode(`<w:settings xmlns:w="${W_NS}"><w:themeFontLang ${attrs}/></w:settings>`),
+      ).themeFontLang;
+    expect(settings('w:val="en-US" w:eastAsia="ja-JP" w:bidi="ar-SA"')).toEqual({
+      latin: 'en-US',
+      eastAsia: 'ja-JP',
+      bidi: 'ar-SA',
+    });
+    expect(settings('w:val="ru-RU"')).toEqual({ latin: 'ru-RU' });
+  });
+
+  it("sets a document's complex-script and East Asian text in the face its languages pick", () => {
+    // Word, on the probe: under w:bidi="ar-SA" a minorBidi run is in the
+    // theme's Arab face, and under w:eastAsia="ja-JP" a minorEastAsia one in
+    // its Jpan face. Read as the empty a:cs and a:ea they used to name nothing.
+    const bytes = docx(BY_THEME, {
+      theme: OFFICE_THEME,
+      themeFontLang: 'w:val="en-US" w:eastAsia="ja-JP" w:bidi="ar-SA"',
+    });
+    expect(runFonts(bytes)).toEqual({
+      ascii: 'Verdana',
+      hAnsi: 'Verdana',
+      eastAsia: 'Trebuchet MS',
+      cs: 'Arial',
+    });
+  });
+
+  it("goes by the document's language, not the run's", () => {
+    // A run in Hebrew under a document whose theme language is Arabic is still
+    // in the Arab face: Word set ten letters to the same width whatever the
+    // run's w:lang said (ar-IQ, he-IL, th-TH, en-US or none).
+    const bytes = docx(BY_THEME, {
+      theme: OFFICE_THEME,
+      themeFontLang: 'w:val="en-US" w:bidi="ar-SA"',
+      runRPr: '<w:rtl/><w:lang w:val="en-US" w:bidi="he-IL"/>',
+    });
+    expect(runFonts(bytes)).toMatchObject({ cs: 'Arial' });
+    const hebrew = docx(BY_THEME, {
+      theme: OFFICE_THEME,
+      themeFontLang: 'w:val="en-US" w:bidi="he-IL"',
+      runRPr: '<w:rtl/><w:lang w:val="en-US" w:bidi="ar-SA"/>',
+    });
+    expect(runFonts(hebrew)).toMatchObject({ cs: 'Georgia' });
+  });
+
+  it('names no complex-script or East Asian face where the document states no language for it', () => {
+    // tdf87533_bidi.docx states only w:val="ru-RU": Word set its minorBidi
+    // runs in Times New Roman, its own default, and ignored a filled-in a:cs.
+    for (const themeFontLang of [
+      'w:val="ru-RU"',
+      'w:val="en-US" w:eastAsia="x-none" w:bidi="x-none"',
+    ]) {
+      const fonts = runFonts(docx(BY_THEME, { theme: OFFICE_THEME, themeFontLang }));
+      expect(fonts).toEqual({ ascii: 'Verdana', hAnsi: 'Verdana' });
+    }
+    const unset = themeFontsForLanguages(parseThemeFonts(enc.encode(OFFICE_THEME)), undefined);
+    expect(unset.major).toMatchObject({ latin: 'Impact' });
+    expect(unset.major.cs).toBeUndefined();
+    expect(unset.major.ea).toBeUndefined();
+  });
+
+  it("takes the font's own typeface for a script it names no face for", () => {
+    // th-TH in a major font with no Thai entry: Word used its a:cs.
+    const fonts = themeFontsForLanguages(parseThemeFonts(enc.encode(OFFICE_THEME)), {
+      eastAsia: 'ko-KR',
+      bidi: 'th-TH',
+    });
+    expect(fonts.major).toMatchObject({ ea: 'Georgia', cs: 'Trebuchet MS' });
+    expect(fonts.minor).toMatchObject({ ea: 'Impact', cs: 'Tahoma' });
+  });
+
+  it('picks the latin face by the latin language, and a:latin where no entry matches', () => {
+    const fonts = parseThemeFonts(enc.encode(OFFICE_THEME));
+    expect(themeFontsForLanguages(fonts, { latin: 'vi-VN' }).minor.latin).toBe('Arial Black');
+    expect(themeFontsForLanguages(fonts, { latin: 'vi-VN' }).major.latin).toBe('Impact');
+    expect(themeFontsForLanguages(fonts, { latin: 'en-US' }).minor.latin).toBe('Verdana');
+  });
+
+  it('knows the writing system of the languages Word was measured with', () => {
+    const scripts = Object.fromEntries(
+      [
+        'ar-SA',
+        'ar-IQ',
+        'fa-IR',
+        'ur-PK',
+        'he-IL',
+        'yi',
+        'th-TH',
+        'syr-SY',
+        'ja-JP',
+        'ko-KR',
+        'zh-CN',
+        'zh-SG',
+        'zh-TW',
+        'zh-HK',
+        'zh-MO',
+        'vi-VN',
+        'ka-GE',
+        'ru-RU',
+        'zh-Hant',
+        'sr-Cyrl-RS',
+        'en-US',
+        'x-none',
+        '',
+      ].map((l) => [l, themeScriptOfLanguage(l)]),
+    );
+    expect(scripts).toEqual({
+      'ar-SA': 'Arab',
+      'ar-IQ': 'Arab',
+      'fa-IR': 'Arab',
+      'ur-PK': 'Arab',
+      'he-IL': 'Hebr',
+      yi: 'Hebr',
+      'th-TH': 'Thai',
+      'syr-SY': 'Syrc',
+      'ja-JP': 'Jpan',
+      'ko-KR': 'Hang',
+      'zh-CN': 'Hans',
+      'zh-SG': 'Hans',
+      'zh-TW': 'Hant',
+      'zh-HK': 'Hant',
+      'zh-MO': 'Hant',
+      'vi-VN': 'Viet',
+      'ka-GE': 'Geor',
+      'ru-RU': 'Cyrl',
+      'zh-Hant': 'Hant',
+      'sr-Cyrl-RS': 'Cyrl',
+      'en-US': undefined,
+      'x-none': undefined,
+      '': undefined,
+    });
   });
 });
