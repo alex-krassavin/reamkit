@@ -135,18 +135,19 @@ describe('tab stops (§17.3.1.37)', () => {
     ).toEqual([twipsToPt(4680), twipsToPt(9360)]);
   });
 
-  it('keeps only the stops that place text', () => {
+  it('keeps only the stops that place text, and the ones it clears apart', () => {
     // §17.18.90 — `bar` draws a rule and advances nothing; `clear` removes an
-    // inherited stop. Neither positions anything, so neither becomes one.
-    expect(
-      parseParagraphProperties(
-        parsePpr(
-          '<w:pPr><w:tabs><w:tab w:val="bar" w:pos="1440"/>' +
-            '<w:tab w:val="clear" w:pos="2880"/>' +
-            '<w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>',
-        ),
-      ).tabs,
-    ).toEqual([{ positionPt: twipsToPt(720), alignment: 'left' }]);
+    // inherited stop. Neither positions anything, so neither becomes one; a
+    // cleared position is kept for the cascade to take the inherited stop away.
+    const props = parseParagraphProperties(
+      parsePpr(
+        '<w:pPr><w:tabs><w:tab w:val="bar" w:pos="1440"/>' +
+          '<w:tab w:val="clear" w:pos="2880"/>' +
+          '<w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>',
+      ),
+    );
+    expect(props.tabs).toEqual([{ positionPt: twipsToPt(720), alignment: 'left' }]);
+    expect(props.tabsCleared).toEqual([twipsToPt(2880)]);
   });
 
   it('ignores a stop that names no position', () => {

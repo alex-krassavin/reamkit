@@ -186,8 +186,9 @@ export function parseParagraphProperties(
   }
 
   if ('w:tabs' in el) {
-    const stops = parseTabs(el['w:tabs']);
+    const { stops, cleared } = parseTabs(el['w:tabs']);
     if (stops.length > 0) out.tabs = stops;
+    if (cleared.length > 0) out.tabsCleared = cleared;
   }
 
   // §17.3.1.24 `w:pBdr` — rules around the paragraph, spelled exactly as a
@@ -388,19 +389,26 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
 }
 
 /**
- * §17.3.1.37 `w:tabs` — the paragraph's own stops, in ascending position.
+ * §17.3.1.37 `w:tabs` — the paragraph's own stops, in ascending position, and
+ * the inherited ones it clears (§17.18.90 `clear`).
  *
  * @param node The `w:tabs` element.
- * @returns The stops that place text, sorted; `[]` when it declares none.
+ * @returns The stops that place text, sorted, and the positions cleared.
  */
-function parseTabs(node: unknown): Array<TabStop> {
+function parseTabs(node: unknown): { stops: Array<TabStop>; cleared: Array<Pt> } {
   const out: Array<TabStop> = [];
+  const cleared: Array<Pt> = [];
   for (const raw of asArray(asElement(node)?.['w:tab'])) {
     const el = asElement(raw);
     if (!el) continue;
     const pos = parseIntAttr(el, 'pos');
     if (pos === undefined) continue;
-    const alignment = TAB_ALIGNMENTS.get(getAttr(el, 'val') ?? 'left');
+    const val = getAttr(el, 'val') ?? 'left';
+    if (val === 'clear') {
+      cleared.push(twipsToPt(pos));
+      continue;
+    }
+    const alignment = TAB_ALIGNMENTS.get(val);
     if (!alignment) continue;
     const leader = getAttr(el, 'leader');
     out.push({
@@ -411,5 +419,5 @@ function parseTabs(node: unknown): Array<TabStop> {
         : {}),
     });
   }
-  return out.sort((a, b) => a.positionPt - b.positionPt);
+  return { stops: out.sort((a, b) => a.positionPt - b.positionPt), cleared };
 }

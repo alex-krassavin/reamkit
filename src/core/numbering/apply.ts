@@ -198,6 +198,24 @@ function mergeIndentFromLevel(
   if (out.indentFirstLine === undefined && levelProps.indentFirstLine !== undefined) {
     out.indentFirstLine = levelProps.indentFirstLine;
   }
+  // §17.9.6 — the level's stops are the paragraph's too: its `num` stop is
+  // where the tab after the marker goes (§17.18.90). They join the ones the
+  // paragraph inherits (see the cascade's `mergeTabs`), under the paragraph's
+  // own: one of those at the same place, or a `clear` there, wins. Left out,
+  // the marker's tab of 2120112713_OpenBrace.docx's numbered formula — a
+  // `num` stop at 357 twips, a style with a centre and a right stop — ran to
+  // the centre stop, and the formula's own tab went on to the right one. Its
+  // "}" stood at 561pt; LibreOffice centres the formula, the "}" at 304.8.
+  const levelTabs = levelProps.tabs ?? [];
+  if (levelTabs.length > 0 || levelProps.tabsCleared !== undefined) {
+    const own = out.tabs ?? [];
+    const ownAt = [...(out.tabsCleared ?? []), ...own.map((t) => t.positionPt)];
+    const kept = levelTabs.filter((t) => !ownAt.some((p) => Math.abs(p - t.positionPt) < 0.01));
+    out.tabs = [...kept, ...own].sort((a, b) => a.positionPt - b.positionPt);
+    if (levelProps.tabsCleared !== undefined) {
+      out.tabsCleared = [...(out.tabsCleared ?? []), ...levelProps.tabsCleared];
+    }
+  }
   return out;
 }
 

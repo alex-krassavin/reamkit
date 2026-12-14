@@ -19,6 +19,7 @@ import type {
   RunProperties,
   ShapeBlock,
   StyleSheet,
+  TabStop,
 } from '@/core/document-model';
 
 import type {
@@ -273,6 +274,35 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   };
 }
 
+/**
+ * §17.3.1.37 — the stops a layer leaves a paragraph with: its own join the
+ * ones it inherits, one at the same place replacing the inherited one, and a
+ * `clear` stop (§17.18.90) takes an inherited one away. Word writes `clear`
+ * for exactly that: FDO77715.docx's Header style sets a centre stop at 4680
+ * twips and a right one at 9360, and its header paragraphs clear 9360 and set
+ * a right stop at 10440, keeping the centre one. Replaced whole, the centre
+ * stop was lost, and the first of the two tabs between the halves of the
+ * header ran to the right stop and left the second none on the line.
+ *
+ * A paragraph that holds a `w:ptab` keeps its own stops alone: the absolute
+ * tab is carried as a stop of the paragraph's (see `collectPositionTabs`),
+ * and it reaches for the edge or the middle of the column whatever stops the
+ * style sets.
+ */
+function mergeTabs(
+  inherited: ReadonlyArray<TabStop>,
+  own: ReadonlyArray<TabStop> | undefined,
+  cleared: ReadonlyArray<number> | undefined,
+): ReadonlyArray<TabStop> {
+  if (own === undefined && cleared === undefined) return inherited;
+  if (own?.some((t) => t.relativeTo !== undefined) === true) return own;
+  const at = (p: number) => (t: TabStop) => Math.abs(t.positionPt - p) < 0.01;
+  const gone = [...(cleared ?? []), ...(own ?? []).map((t) => t.positionPt)];
+  return [...inherited.filter((t) => !gone.some((p) => at(p)(t))), ...(own ?? [])].sort(
+    (a, b) => a.positionPt - b.positionPt,
+  );
+}
+
 function mergePar(
   base: ResolvedParagraphProperties,
   override: ParagraphProperties,
@@ -318,8 +348,7 @@ function mergePar(
     keepLines: override.keepLines ?? base.keepLines,
     widowControl: override.widowControl ?? base.widowControl,
     contextualSpacing: override.contextualSpacing ?? base.contextualSpacing,
-    // A paragraph's own stops REPLACE the style's — they are not merged.
-    tabs: override.tabs ?? base.tabs,
+    tabs: mergeTabs(base.tabs, override.tabs, override.tabsCleared),
     bidi: override.bidi ?? base.bidi,
     // …and so does a paragraph's own border set (§17.3.1.24).
     ...((override.borders ?? base.borders) ? { borders: override.borders ?? base.borders } : {}),

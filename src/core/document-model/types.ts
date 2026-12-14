@@ -286,6 +286,12 @@ export interface ParagraphProperties {
   /** ECMA-376 Part 1 §17.3.1.37 — the paragraph's own `w:tabs` stops. */
   readonly tabs?: ReadonlyArray<TabStop>;
   /**
+   * §17.3.1.37, §17.18.90 ST_TabJc `clear` — where the paragraph (or style)
+   * takes away a stop it would inherit. Its own {@link tabs} join the ones it
+   * inherits; these leave them.
+   */
+  readonly tabsCleared?: ReadonlyArray<Pt>;
+  /**
    * §17.3.1.24 `w:pBdr` — rules drawn around the paragraph. `w:space` is the
    * gap each keeps from the text, carried on the {@link Border} as `spacePt`.
    */
