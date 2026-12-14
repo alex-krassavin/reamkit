@@ -134,12 +134,14 @@ export function scriptForCodepoint(cp: number, hanFace: ScriptKey = 'sc'): Scrip
 export type FontSlot = 'ascii' | 'hAnsi' | 'eastAsia' | 'cs';
 
 // The blocks Word sets in a run's `ascii` font when the run is not complex
-// script (see `fontSlotOf`): Hebrew, Arabic, Syriac and Arabic Supplement, and
-// the Hebrew and Arabic presentation forms. Arabic Extended-A (U+08A0) and the
-// Latin ligatures before the Hebrew forms (U+FB01) are not among them: Word
-// sets those in `hAnsi`.
+// script (see `fontSlotOf`): Hebrew, Arabic, Syriac, Arabic Supplement and
+// Thaana, and the Hebrew and Arabic presentation forms. NKo (U+07C0) and what
+// follows it, Arabic Extended-A (U+08A0) and the Latin ligatures before the
+// Hebrew forms (U+FB01) are not among them: Word sets those in `hAnsi`, as it
+// does Thai, Lao, Tibetan, Myanmar, Ethiopic, Khmer, Sinhala and the scripts
+// of India.
 const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
-  [0x0590, 0x077f],
+  [0x0590, 0x07bf],
   [0xfb1d, 0xfb4f],
   [0xfb50, 0xfdff],
   [0xfe70, 0xfeff],
@@ -151,15 +153,22 @@ const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
  * `cs` whole, its digits and Latin too. Any other run sets ASCII in `ascii`,
  * East Asian text in `eastAsia`, Hebrew and Arabic in `ascii` as well (see
  * `ASCII_SLOT_BLOCKS`), and the rest above ASCII — Cyrillic, Greek, accented
- * Latin, curly quotes, Thai, the scripts of India — in `hAnsi`.
+ * Latin, curly quotes, Thai, NKo, the scripts of India and South-East Asia — in
+ * `hAnsi`.
  *
  * Measured in Word for Mac by where the word after ten letters stood, and
  * where its line broke, with each slot naming a face of its own width. A run
  * whose ascii font is Verdana and whose hAnsi one is Courier New sets "split"
  * in Verdana and "Кириллица" in Courier New. Ten Arabic or Hebrew letters in
  * a run naming `w:ascii="Courier New" w:hAnsi="Tahoma" w:cs="Arial"` take
- * Courier New's 120pt at 20pt; Thai and Devanagari ones take the hAnsi face's
- * width; under `w:rtl` or `w:cs` every one of them takes the cs face's.
+ * Courier New's 120pt at 20pt, and ten Thaana ones Noto Sans Thaana's when it
+ * is the ascii font and Word's fallback's when any other slot names it; Thai,
+ * Devanagari, Bengali, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam,
+ * Sinhala, Lao, Khmer and Tibetan ones take the hAnsi face's width, each
+ * between two faces of its script that differ; under `w:rtl` or `w:cs` every
+ * one of them takes the cs face's. (Gurmukhi, Myanmar, Ethiopic, NKo,
+ * Samaritan and Mandaic have no two faces at hand that differ; Word names the
+ * hAnsi face for them.)
  * `w:hint="cs"`, `w:hint="eastAsia"`, a `w:lang w:bidi` and a right-to-left
  * paragraph change none of it.
  *

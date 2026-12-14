@@ -255,14 +255,21 @@ describe('Hebrew, Arabic, Thai and the scripts of India in a run that is not com
   ): Array<[string, string]> => faces(Ream.parse(docx(`${hint}${SLOTS}`, text, extra)).flow, regs);
 
   it('names the slot of each block', () => {
-    // Hebrew, Arabic, Syriac, Arabic Supplement and the presentation forms of
-    // Hebrew and Arabic in ascii; Arabic Extended-A, the Latin ligatures, Thai
-    // and Devanagari in hAnsi; a complex-script run's every character in cs.
-    for (const cp of [0x05e9, 0x0628, 0x0710, 0x0750, 0xfb2a, 0xfb8e, 0xfe91]) {
+    // Hebrew, Arabic, Syriac, Arabic Supplement, Thaana and the presentation
+    // forms of Hebrew and Arabic in ascii; NKo, Samaritan, Mandaic, Arabic
+    // Extended-A, the Latin ligatures, Thai, Lao, Tibetan, Myanmar, Ethiopic,
+    // Khmer, Sinhala and the scripts of India in hAnsi; a complex-script run's
+    // every character in cs.
+    for (const cp of [0x05e9, 0x0628, 0x0710, 0x0750, 0x0780, 0x07b1, 0xfb2a, 0xfb8e, 0xfe91]) {
       expect(fontSlotOf(cp)).toBe('ascii');
     }
-    for (const cp of [0x08a0, 0xfb01, 0x0e01, 0x0915]) expect(fontSlotOf(cp)).toBe('hAnsi');
-    for (const cp of [0x0041, 0x0628, 0x0e01, 0x0915]) expect(fontSlotOf(cp, true)).toBe('cs');
+    const high = [
+      [0x07ca, 0x0800, 0x0840, 0x08a0, 0xfb01, 0x0e01, 0x0e81, 0x0f40, 0x1000, 0x1200, 0x1780],
+      [0x0915, 0x0995, 0x0a15, 0x0a95, 0x0b15, 0x0b95, 0x0c15, 0x0c95, 0x0d15, 0x0d9a],
+    ].flat();
+    for (const cp of high) expect(fontSlotOf(cp)).toBe('hAnsi');
+    for (const cp of [0x0041, 0x0628, 0x0780, 0x0e01, 0x0915])
+      expect(fontSlotOf(cp, true)).toBe('cs');
   });
 
   it('sets Hebrew in the ascii face, and in the cs face only in a w:rtl or w:cs run', () => {
