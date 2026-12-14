@@ -731,7 +731,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   group resolves, which is what makes a `.ppt` table — a group of cell rectangles —
   read as one. Each carries its fill: a literal or scheme colour, a shade, or a
   **picture, stretched or tiled**, including a picture stored inline on the shape
-  rather than in the deck's picture stream. A freeform carries its **exact custom
+  rather than in the deck's picture stream. An autoshape is drawn as the DrawingML
+  preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
+  callouts — **turned and mirrored** as its anchor and flags say, a shade still
+  running across the slide the way the file states it; the binary trapezoid
+  stands on its short side, as PowerPoint draws it. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
   A picture shows the part of itself the shape **crops** to, and drops the colour

@@ -33,7 +33,13 @@ import { encodePng } from '@/core/png-encode';
 import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
-import { optComplex, optProperty, readFreeformGeometry, signedLong } from '@/core/ole/office-art';
+import {
+  optComplex,
+  optProperty,
+  readFreeformGeometry,
+  shapeTypeGeometry,
+  signedLong,
+} from '@/core/ole/office-art';
 
 // --- [MS-PPT] §2.13.24 record types (the ones the `.ppt` reader needs) --------
 const RT_DOCUMENT = 0x03e8;
@@ -143,6 +149,11 @@ const FBSE_FODELAY_OFFSET = 28; // foDelay in the FBSE data (record offset 36 �
 const FSP_FLAG_GROUP = 0x0001;
 const FSP_FLAG_PATRIARCH = 0x0004;
 const FSP_FLAG_BACKGROUND = 0x0400;
+// [MS-ODRAW] §2.2.40 FSP — the shape is mirrored left to right, top to bottom.
+const FSP_FLAG_FLIP_H = 0x0040;
+const FSP_FLAG_FLIP_V = 0x0080;
+// §2.3.18.5 `rotation` — clockwise, in 16.16 fixed-point degrees.
+const PROP_ROTATION = 0x0004;
 
 // CurrentUserAtom.headerToken (§2.3.2) — the encrypted variant means the document
 // streams are obfuscated and the text cannot be read.
@@ -280,6 +291,19 @@ export interface PptAutoShape {
    */
   readonly tileSizePt?: { readonly widthPt: number; readonly heightPt: number };
   readonly geometry?: PptCustomGeometry;
+  /**
+   * §2.2.40 FSP `fFlipH` / `fFlipV` — the shape mirrored in its box. A
+   * connector is drawn from one corner of its box to the other, and which
+   * corners those are is its flips: 23884's elbow connectors climb where an
+   * unflipped one falls.
+   */
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
+  /**
+   * §2.3.18.5 `rotation` — clockwise degrees about the box's centre. Turned
+   * through a quarter, the anchor is the turned box (`isQuarterTurned`).
+   */
+  readonly rotationDeg?: number;
 }
 /**
  * One slide shape (PPT-4..5): its text, picture and/or autoshape geometry, plus
@@ -887,6 +911,7 @@ function collectShapeContainers(
       let placeholderId: number | undefined;
       let pictureCrop: PptImage['crop'];
       let pictureTransparentHex: string | undefined;
+      let rotation: number | undefined;
       for (const child of records(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -901,6 +926,7 @@ function collectShapeContainers(
           paragraphs = clientTextboxParagraphs(child.data, outline, defaults, env);
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
+          rotation = optProperty(child.data, child.instance, PROP_ROTATION);
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
@@ -911,7 +937,9 @@ function collectShapeContainers(
             ? optColor(child.data, child.instance, PROP_LINE_COLOR, scheme)
             : undefined;
           gradient = parseFillGradient(child.data, child.instance, fillColorHex, scheme);
-          geometry = readFreeformGeometry(child.data, child.instance);
+          geometry =
+            readFreeformGeometry(child.data, child.instance) ??
+            shapeTypeGeometry(shapeType, { data: child.data, count: child.instance });
           fillType = optProperty(child.data, child.instance, PROP_FILL_TYPE);
           fillBlip = optProperty(child.data, child.instance, PROP_FILL_BLIP);
           // §2.3.7.3 — the OTHER colour: the far end of a shade, and the
@@ -1001,6 +1029,11 @@ function collectShapeContainers(
               ...(fillImage && tiled ? { imageTiled: true } : {}),
               ...(fillImage && tiled && tileSizePt ? { tileSizePt } : {}),
               ...(geometry ? { geometry } : {}),
+              ...((fspFlags & FSP_FLAG_FLIP_H) !== 0 ? { flipH: true } : {}),
+              ...((fspFlags & FSP_FLAG_FLIP_V) !== 0 ? { flipV: true } : {}),
+              ...(rotation !== undefined && (rotation | 0) !== 0
+                ? { rotationDeg: (rotation | 0) / 65536 }
+                : {}),
             }
           : undefined;
       // A furniture placeholder is kept even with nothing in it: its words are

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
+import type { PptBoxInput } from './fixtures/build-ppt';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { PptRun } from '@/pptx/ppt/ppt-text';
 
@@ -1747,5 +1748,116 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
   it('…and draws none where the paragraph says it has none', () => {
     const paras = extractPptContent(deck({ hasBullet: false })).slides[0]!.shapes[0]!.paragraphs!;
     expect(paras.map((p) => p.bullet)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('ppt shape types, flips and turns', () => {
+  const shapeOf = (box: PptBoxInput) =>
+    readPpt(buildPpt([{ boxes: [box] }])).doc.body.find((el) => el.kind === 'shape')?.shape;
+
+  it('draws each MSOSPT as its DrawingML preset: 13 is an arrow, not a line', () => {
+    // msosptRightArrow is 13; read as a connector it was drawn as a stroke,
+    // where 23884's five arrows point from each box into the next.
+    const arrow = shapeOf({
+      anchor: { x: 0, y: 0, w: 40, h: 20 },
+      shapeType: 13,
+      fillColorHex: '00CC99',
+    });
+    expect(arrow?.geometry.preset).toBe('rightArrow');
+    expect(arrow?.fill).toEqual({ kind: 'solid', colorHex: '00CC99' });
+    const elbow = shapeOf({
+      anchor: { x: 0, y: 0, w: 60, h: 40 },
+      shapeType: 34,
+      lineColorHex: 'FFFFFF',
+    });
+    expect(elbow?.geometry.preset).toBe('bentConnector3');
+    expect(elbow?.fill).toEqual({ kind: 'none' });
+    expect(
+      shapeOf({ anchor: { x: 0, y: 0, w: 20, h: 60 }, shapeType: 87, lineColorHex: '000000' })
+        ?.geometry.preset,
+    ).toBe('leftBrace');
+  });
+
+  it('mirrors a shape as its FSP flags say', () => {
+    // An elbow connector drawn from its bottom-left corner climbs where an
+    // unflipped one falls.
+    const elbow = shapeOf({
+      anchor: { x: 0, y: 0, w: 60, h: 40 },
+      shapeType: 34,
+      lineColorHex: 'FFFFFF',
+      fspFlags: 0x80,
+    });
+    expect(elbow?.transform).toEqual({ flipV: true });
+  });
+
+  it('turns a shape, and anchors one turned a quarter by its turned box', () => {
+    // [MS-ODRAW]: a 100×20 anchor of a shape turned 90° holds a 20×100 shape
+    // about the same centre.
+    const bar = shapeOf({
+      anchor: { x: 100, y: 100, w: 100, h: 20 },
+      shapeType: 1,
+      fillColorHex: '6699FF',
+      props: [[0x0004, -90 * 65536]],
+    });
+    expect(bar).toMatchObject({
+      width: 20,
+      height: 100,
+      transform: { rotation60k: 270 * 60000 },
+      float: { posH: { offsetPt: 140 }, posV: { offsetPt: 60 } },
+    });
+    // A turn short of 45° keeps the anchor's own box.
+    expect(
+      shapeOf({
+        anchor: { x: 100, y: 100, w: 100, h: 20 },
+        shapeType: 1,
+        fillColorHex: '6699FF',
+        props: [[0x0004, 30 * 65536]],
+      }),
+    ).toMatchObject({ width: 100, height: 20, transform: { rotation60k: 30 * 60000 } });
+  });
+
+  it('keeps a shaded fill running across the page the way the file says, however the shape is turned', () => {
+    // 41246-2's frame: bars stood on end, turned a quarter and mirrored, each
+    // fading along its length on the slide.
+    const bar = shapeOf({
+      anchor: { x: 0, y: 0, w: 600, h: 6 },
+      shapeType: 1,
+      fillColorHex: '00FFFF',
+      fspFlags: 0x80,
+      props: [[0x0004, -90 * 65536]],
+      gradientFill: { fillType: 7, backColorHex: '000000', angleDeg: 180 },
+    });
+    const fill = bar?.fill;
+    // Drawn in its own box (6×600, turned -90° and mirrored top to bottom),
+    // the sweep that runs right to left on the page runs bottom to top.
+    expect(fill?.kind === 'gradient' ? fill.gradient : undefined).toMatchObject({
+      kind: 'linear',
+      angle: 90,
+    });
+  });
+
+  it('stands msosptTrapezoid on its short side, set in by its adjust handle', () => {
+    // The DrawingML trapezoid stands on its long side; 41246-2's pyramid is
+    // made of the binary one turned over.
+    const t = shapeOf({
+      anchor: { x: 0, y: 0, w: 100, h: 50 },
+      shapeType: 8,
+      fillColorHex: '9933FF',
+      props: [[0x0147, 2700]],
+    });
+    expect(t?.geometry).toEqual({
+      kind: 'custom',
+      custom: {
+        pathWidth: 21600,
+        pathHeight: 21600,
+        commands: [
+          { cmd: 'move', x: 0, y: 0 },
+          { cmd: 'line', x: 21600, y: 0 },
+          { cmd: 'line', x: 18900, y: 21600 },
+          { cmd: 'line', x: 2700, y: 21600 },
+          { cmd: 'close' },
+        ],
+      },
+    });
   });
 });

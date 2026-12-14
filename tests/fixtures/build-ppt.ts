@@ -183,6 +183,10 @@ export interface PptBoxInput {
   // §2.3.23 pictureTransparent — the colour the picture is drawn WITHOUT.
   readonly transparentHex?: string;
   readonly shapeType?: number; // an autoshape: the FSP recInstance (MSOSPT)
+  // [MS-ODRAW] §2.2.40 FSP flags beyond fBackground (fFlipH 0x40, fFlipV 0x80).
+  readonly fspFlags?: number;
+  // Further simple FOPT properties, as [id, value] (rotation 0x0004, adjustValue 0x0147, …).
+  readonly props?: ReadonlyArray<readonly [number, number]>;
   readonly fillColorHex?: string; // OPT fillColor (6-hex literal RGB)
   // MS-ODRAW §2.3.7.3 fillBackColor — the far end of a shade, and the colour a
   // PATTERN's clear bits show through to.
@@ -711,11 +715,13 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
   const parts: Array<Uint8Array> = [];
   if (box.shapeType !== undefined) {
     const fsp = new Uint8Array(8); // spid + flags
-    if (box.background) new DataView(fsp.buffer).setUint32(4, FSP_FLAG_BACKGROUND, true);
+    const flags = (box.background ? FSP_FLAG_BACKGROUND : 0) | (box.fspFlags ?? 0);
+    if (flags !== 0) new DataView(fsp.buffer).setUint32(4, flags, true);
     parts.push(rec(FBT_FSP, box.shapeType, false, fsp));
   }
   const props: Array<{ id: number; value: number; blob?: Uint8Array }> = [];
   if (box.imageRef !== undefined) props.push({ id: PROP_PIB_ID, value: box.imageRef });
+  for (const [id, value] of box.props ?? []) props.push({ id, value: value >>> 0 });
   if (box.crop) {
     const fixed = (v: number): number => (Math.round(v * 65536) | 0) >>> 0;
     if (box.crop.top !== undefined) props.push({ id: 0x0100, value: fixed(box.crop.top) });

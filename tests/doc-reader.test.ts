@@ -1593,6 +1593,22 @@ describe('doc reader: text boxes and autoshapes', () => {
     });
   });
 
+  it('stands a trapezoid on its short side, as Word draws msosptTrapezoid', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [{ cp: 0, rectTwips: [0, 0, 2880, 1440], type: 8 }],
+      }),
+    );
+    const [shape] = shapesOf(doc);
+    expect(shape?.geometry.kind).toBe('custom');
+    expect(shape?.geometry.custom?.commands.slice(0, 4)).toEqual([
+      { cmd: 'move', x: 0, y: 0 },
+      { cmd: 'line', x: 21600, y: 0 },
+      { cmd: 'line', x: 16200, y: 21600 },
+      { cmd: 'line', x: 5400, y: 21600 },
+    ]);
+  });
+
   it('counts posrelh and posrelv from 0, as Word reads them: 0 the margin, 1 the page', () => {
     const { doc } = readDoc(
       buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {

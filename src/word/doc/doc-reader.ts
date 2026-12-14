@@ -82,6 +82,7 @@ import {
   customGeometryOf,
   isLineShapeType,
   presetOfShapeType,
+  shadeAngleInShape,
   shadeStops,
 } from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
@@ -1103,7 +1104,11 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
             kind: 'gradient',
             gradient: s.gradient.radial
               ? { kind: 'radial', stops: shadeStops(s.gradient) }
-              : { kind: 'linear', angle: s.gradient.angleDeg, stops: shadeStops(s.gradient) },
+              : {
+                  kind: 'linear',
+                  angle: shadeAngleInShape(s.gradient.angleDeg, s.rotationDeg, s.flipH, s.flipV),
+                  stops: shadeStops(s.gradient),
+                },
           }
         : s.fillHex !== undefined && area
           ? { kind: 'solid', colorHex: s.fillHex }

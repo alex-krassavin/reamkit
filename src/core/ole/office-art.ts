@@ -13,6 +13,8 @@ const PROP_GEO_RIGHT = 0x0142;
 const PROP_GEO_BOTTOM = 0x0143;
 const PROP_VERTICES = 0x0145;
 const PROP_SEGMENT_INFO = 0x0146;
+// §2.3.6.5 `adjustValue` — a shape type's first adjust handle.
+const PROP_ADJUST_VALUE = 0x0147;
 
 /**
  * One command of a freeform path, in geometry-bounds space
@@ -434,6 +436,53 @@ export function isKnownShapeType(shapeType: number): boolean {
 }
 
 /**
+ * The path a shape type draws when it is not the DrawingML preset of the same
+ * name. msosptTrapezoid stands on its SHORT side — its long side on top, the
+ * first adjust handle (default 5400 of 21600) setting in each lower corner —
+ * where the DrawingML `trapezoid` stands on its long one. Drawn as the preset,
+ * 41246-2's pyramid stood upside down once its flips were read.
+ *
+ * @param shapeType The MSOSPT.
+ * @param opt       The shape's FOPT body and property count, for its adjust
+ *                  handle; absent, the type's default.
+ * @returns The path, or `undefined` when the preset draws the type as it is.
+ */
+export function shapeTypeGeometry(
+  shapeType: number,
+  opt?: { readonly data: Uint8Array; readonly count: number },
+): OfficeArtGeometry | undefined {
+  if (shapeType !== 8) return undefined;
+  const raw = opt ? optProperty(opt.data, opt.count, PROP_ADJUST_VALUE) : undefined;
+  const inset = Math.min(10800, Math.max(0, raw === undefined ? 5400 : raw | 0));
+  return {
+    pathWidth: 21600,
+    pathHeight: 21600,
+    commands: [
+      { kind: 'move', x: 0, y: 0 },
+      { kind: 'line', x: 21600, y: 0 },
+      { kind: 'line', x: 21600 - inset, y: 21600 },
+      { kind: 'line', x: inset, y: 21600 },
+      { kind: 'close' },
+    ],
+  };
+}
+
+/**
+ * Whether an OfficeArt `rotation` turns a shape through a quarter: 45° up to
+ * 135°, or 225° up to 315°. Such a shape is anchored by the box it fills once
+ * turned, so its own box is the anchor's with width and height swapped, about
+ * the same centre — as Word, PowerPoint and LibreOffice all read it.
+ *
+ * @param rotation The FOPT `rotation` (0x0004), 16.16 fixed-point degrees.
+ * @returns `true` when the anchor holds the turned box.
+ */
+export function isQuarterTurned(rotation: number | undefined): boolean {
+  if (rotation === undefined) return false;
+  const deg = ((((rotation | 0) / 65536) % 360) + 360) % 360;
+  return (deg >= 45 && deg < 135) || (deg >= 225 && deg < 315);
+}
+
+/**
  * Whether an OfficeArt shape type is a line rather than an area: a line, an
  * arc or a connector.
  *
@@ -442,6 +491,37 @@ export function isKnownShapeType(shapeType: number): boolean {
  */
 export function isLineShapeType(shapeType: number): boolean {
   return shapeType === 19 || shapeType === 20 || (shapeType >= 32 && shapeType <= 40);
+}
+
+/**
+ * The angle to draw a shaded fill at in a shape's own box, so that on the page
+ * it runs the way the file says.
+ *
+ * `fillAngle` is held against the page: a shape turned or mirrored keeps its
+ * shade running the same way across the slide. 41246-2's frame is four bars
+ * stood on end and turned a quarter, each fading along its length, and with
+ * the shade turned with them every bar faded across its width instead. A
+ * renderer that turns and mirrors the whole shape, fill and all, needs the
+ * angle turned back: by the rotation, then through the flips.
+ *
+ * @param pageDeg     The shade's direction on the page, clockwise from
+ *                    left-to-right.
+ * @param rotationDeg The shape's clockwise rotation.
+ * @param flipH       The shape is mirrored left to right.
+ * @param flipV       The shape is mirrored top to bottom.
+ * @returns The direction in the shape's own box, clockwise from left-to-right,
+ *          in [0, 360).
+ */
+export function shadeAngleInShape(
+  pageDeg: number,
+  rotationDeg: number | undefined,
+  flipH: boolean | undefined,
+  flipV: boolean | undefined,
+): number {
+  let a = pageDeg - (rotationDeg ?? 0);
+  if (flipH) a = 180 - a;
+  if (flipV) a = -a;
+  return ((a % 360) + 360) % 360;
 }
 
 /**

@@ -47,7 +47,14 @@ import type {
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { knockOutColor } from '@/core/images';
 import { isCfb, openCfb } from '@/core/ole/cfb';
-import { customGeometryOf, shadeStops } from '@/core/ole/office-art';
+import {
+  customGeometryOf,
+  isLineShapeType,
+  isQuarterTurned,
+  presetOfShapeType,
+  shadeAngleInShape,
+  shadeStops,
+} from '@/core/ole/office-art';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
@@ -344,34 +351,29 @@ function positionedImage(
   return { kind: 'image', image: block };
 }
 
-// MSOSPT (the FSP shape type) → a DrawingML preset name; unknown types fall back
-// to a rectangle. Connectors (13, 20–49) are drawn as a line.
-const SHAPE_PRESETS: ReadonlyMap<number, string> = new Map([
-  [1, 'rect'],
-  [2, 'roundRect'],
-  [3, 'ellipse'],
-  [4, 'diamond'],
-  [5, 'triangle'],
-  [6, 'rtTriangle'],
-  [7, 'parallelogram'],
-  [8, 'trapezoid'],
-  [9, 'hexagon'],
-  [10, 'octagon'],
-  [13, 'line'],
-  [20, 'line'],
-]);
-function isLineShape(shapeType: number): boolean {
-  return shapeType === 13 || (shapeType >= 20 && shapeType <= 49);
-}
-
 // A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
 // (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
 function positionedAutoShape(
-  rect: PptRect,
+  anchor: PptRect,
   auto: PptAutoShape,
   resources: ResourceStore,
 ): BodyElement {
-  const line = isLineShape(auto.shapeType);
+  // [MS-ODRAW] — a shape turned through a quarter is anchored by its turned
+  // box: its own is that one with width and height swapped, about the centre.
+  const rect: PptRect = isQuarterTurned(
+    auto.rotationDeg !== undefined ? Math.round(auto.rotationDeg * 65536) : undefined,
+  )
+    ? {
+        x: anchor.x + (anchor.w - anchor.h) / 2,
+        y: anchor.y + (anchor.h - anchor.w) / 2,
+        w: anchor.h,
+        h: anchor.w,
+      }
+    : anchor;
+  const rot = Math.round((auto.rotationDeg ?? 0) * 60000) % 21600000;
+  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+  // A line, an arc or a connector is a stroke with no area to fill.
+  const line = isLineShapeType(auto.shapeType);
   // MS-ODRAW §2.3.7.1 — a shaded fill is two colours and a direction, which is
   // the same gradient every other reader in here already draws.
   const fill: ShapeFill = line
@@ -390,7 +392,12 @@ function positionedAutoShape(
               ? { kind: 'radial', stops: shadeStops(auto.gradient) }
               : {
                   kind: 'linear',
-                  angle: auto.gradient.angleDeg,
+                  angle: shadeAngleInShape(
+                    auto.gradient.angleDeg,
+                    auto.rotationDeg,
+                    auto.flipH,
+                    auto.flipV,
+                  ),
                   stops: shadeStops(auto.gradient),
                 },
           }
@@ -408,9 +415,18 @@ function positionedAutoShape(
     height: pt(rect.h),
     geometry: auto.geometry
       ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
-      : { kind: 'preset', preset: SHAPE_PRESETS.get(auto.shapeType) ?? 'rect', adjust: new Map() },
+      : { kind: 'preset', preset: presetOfShapeType(auto.shapeType) ?? 'rect', adjust: new Map() },
     fill,
     ...(stroke ? { line: stroke } : {}),
+    ...(rotation60k !== 0 || auto.flipH || auto.flipV
+      ? {
+          transform: {
+            ...(rotation60k !== 0 ? { rotation60k } : {}),
+            ...(auto.flipH ? { flipH: true } : {}),
+            ...(auto.flipV ? { flipV: true } : {}),
+          },
+        }
+      : {}),
     paragraphProperties: {},
   };
   return { kind: 'shape', shape };

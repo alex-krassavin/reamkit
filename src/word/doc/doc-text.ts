@@ -26,7 +26,12 @@ import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import { isWmf } from '@/core/metafile/wmf';
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
-import { isKnownShapeType, readFreeformGeometry } from '@/core/ole/office-art';
+import {
+  isKnownShapeType,
+  isQuarterTurned,
+  readFreeformGeometry,
+  shapeTypeGeometry,
+} from '@/core/ole/office-art';
 import { shadingFillHex } from '@/word/shading';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
@@ -2542,7 +2547,7 @@ function readDrawings(
     // A shape turned through a quarter (45° to 135°, or 225° to 315°) is
     // anchored by the box it fills once turned: its own box is that one's
     // width and height swapped, about the same centre.
-    const turned = quarterTurned(props.get(OPT_ROTATION));
+    const turned = isQuarterTurned(props.get(OPT_ROTATION));
     const w = turned ? height : width;
     const h = turned ? width : height;
     const drawn = shapeOf(shape, w, h, 0);
@@ -2563,14 +2568,6 @@ function readDrawings(
   }
   const any = notRead.textBoxes + notRead.shapes + notRead.pictures > 0;
   return { floats, notRead: any ? notRead : undefined };
-}
-
-// Whether an OfficeArt `rotation` (16.16 fixed degrees) turns a shape through
-// a quarter, which anchors it by its turned box.
-function quarterTurned(rotation: number | undefined): boolean {
-  if (rotation === undefined) return false;
-  const deg = ((((rotation | 0) / 65536) % 360) + 360) % 360;
-  return (deg >= 45 && deg < 135) || (deg >= 225 && deg < 315);
 }
 
 // What building a shape needs from the document around it.
@@ -2624,7 +2621,7 @@ function docShape(
         ctx.notRead.shapes++;
         continue;
       }
-      const turned = quarterTurned(member.props.get(OPT_ROTATION));
+      const turned = isQuarterTurned(member.props.get(OPT_ROTATION));
       const bw = (a[2] - a[0]) * sx;
       const bh = (a[3] - a[1]) * sy;
       const w = turned ? bh : bw;
@@ -2655,7 +2652,9 @@ function docShape(
     return children.length > 0 ? { ...placed, children } : undefined;
   }
   const path =
-    s.opt && props.has(OPT_VERTICES) ? readFreeformGeometry(s.opt.data, s.opt.count) : undefined;
+    (s.opt && props.has(OPT_VERTICES)
+      ? readFreeformGeometry(s.opt.data, s.opt.count)
+      : undefined) ?? shapeTypeGeometry(s.type, s.opt);
   const txid = props.get(OPT_LTXID);
   const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
   if (txid !== undefined && !text) ctx.notRead.textBoxes++;
