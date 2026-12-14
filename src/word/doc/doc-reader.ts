@@ -996,6 +996,17 @@ function mapParagraph(
   const textRuns = p.runs.filter((r) => r.picture === undefined && r.shape === undefined);
   const ilvl = p.props.listIlvl ?? 0;
   const isList = (p.props.listIlfo ?? 0) > 0;
+  // The paragraph mark's properties, which the paragraph carries as a .docx
+  // one carries its `w:pPr/w:rPr`, list or not: the layout sets in them the
+  // line a trailing break leaves and what a spacing of more lines adds to a
+  // line of nothing but a picture. 53379.doc's marks state Verdana 11 pt bold
+  // and 53446.doc's Times New Roman 12 pt, through their styles; dropped,
+  // every mark but a list item's came out the cascade root's.
+  const mark = p.mark ? toRunProperties(p.mark) : undefined;
+  const paraProps = (): ParagraphProperties => ({
+    ...toParaProperties(p.props),
+    ...(mark ? { runProperties: mark } : {}),
+  });
   if (textRuns.some((r) => r.text.length > 0 || r.pageBreak || r.field) || isList) {
     const runs: Array<Run> = textRuns.map((r) => ({
       text: r.text,
@@ -1013,9 +1024,9 @@ function mapParagraph(
     // here.
     const last = textRuns[textRuns.length - 1];
     if (last?.pageBreak || last?.columnBreak) {
-      runs.push({ text: ZERO_WIDTH_SPACE, properties: p.mark ? toRunProperties(p.mark) : {} });
+      runs.push({ text: ZERO_WIDTH_SPACE, properties: mark ?? {} });
     }
-    let properties = toParaProperties(p.props);
+    let properties = paraProps();
     if (isList) {
       // The LST/LVL number format (DOC-10) → a real "1." / "a)" / bullet marker
       // and what follows it, set in the paragraph mark's properties with the
@@ -1031,9 +1042,9 @@ function mapParagraph(
       // (see `toNumbering`) resolves to this marker: the .docx writer writes
       // the reference, and the marker comes back from it. The space a level
       // puts after its number is a run of its own, as the .docx reader gives
-      // it (`listMarkerSpace`): Word sets it at a width of its own. The
-      // paragraph carries its mark's properties, which Word sets a number in
-      // under the level's, for the .docx to state on the mark.
+      // it (`listMarkerSpace`): Word sets it at a width of its own. The mark's
+      // properties, which Word sets a number in under the level's, the .docx
+      // writer states on a list item's mark.
       const marker = markers?.marker(p.props.listIlfo!, ilvl);
       if (marker !== undefined) {
         const markerProps = p.markerProps ?? p.mark;
@@ -1058,7 +1069,6 @@ function mapParagraph(
         properties = {
           ...properties,
           numbering: { numId: String(p.props.listIlfo), ilvl: marker.ilvl },
-          ...(p.mark ? { runProperties: toRunProperties(p.mark) } : {}),
         };
       } else {
         runs.unshift({ text: `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `, properties: {} });
@@ -1079,7 +1089,7 @@ function mapParagraph(
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
     if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
-    else if (r.picture) out.push(imageBlock(r.picture, resources, toParaProperties(p.props)));
+    else if (r.picture) out.push(imageBlock(r.picture, resources, paraProps()));
     else if (r.shape)
       floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
   }
@@ -1087,7 +1097,7 @@ function mapParagraph(
   // its mark's size, as Word sets it. Without them a run of empty Normal
   // paragraphs lost the style's space after each. A paragraph that holds
   // nothing but a floating picture's anchor is such a line too.
-  if (out.length === 0) out.push(emptyParagraph(toParaProperties(p.props), p.mark));
+  if (out.length === 0) out.push(emptyParagraph(paraProps(), p.mark));
   return [...floats, ...out];
 }
 

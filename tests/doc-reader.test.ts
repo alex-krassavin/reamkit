@@ -1685,3 +1685,94 @@ describe('doc reader: text boxes and autoshapes', () => {
     );
   });
 });
+
+describe('doc reader: the paragraph mark', () => {
+  // [MS-DOC] §2.4.6.1 — the CHPX of a paragraph's CR is its mark's, which the
+  // paragraph carries as a .docx one carries its `w:pPr/w:rPr`, list or not.
+  // The mark makes the line a trailing break leaves (§17.3.3.1): Word for Mac
+  // sets "Hamburg" and a break over a 24pt mark 13.80 + 27.60pt tall, over a
+  // 6pt one 13.80 + 6.90pt, in a .doc it saved itself (Times New Roman,
+  // positions by AppleScript, 2026-12-14), and what a spacing of more lines
+  // adds to a picture alone on its line is the mark's too. The mark counts
+  // for nothing on a line with text.
+  const LB = String.fromCharCode(0x0b);
+  // Word's Courier New line is 2320/2048 of the size.
+  const L = (sizePt: number): number => (sizePt * 2320) / 2048;
+  // "A", then `text` in 12pt over a mark of `markPt`, then "B", in Courier New.
+  const built = (text: string, markPt: number): FlowDoc =>
+    readDoc(
+      buildDoc([{ text: `A\r${text}\rB\r`, compressed: false }], {
+        fonts: ['Courier New'],
+        formatRuns: [
+          { length: 2 + text.length, fontAscii: 0, sizeHalfPts: 24 },
+          { length: 1, fontAscii: 0, sizeHalfPts: markPt * 2 },
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+        ],
+      }),
+    ).doc;
+  // How far the middle paragraph reaches: from "A" above it to "B" below.
+  const height = (doc: FlowDoc, layoutProfile?: 'word'): number => {
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(doc),
+      ...(layoutProfile ? { layoutProfile } : {}),
+    });
+    const lines = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line');
+    const at = (text: string): number => {
+      const hit = lines.find((l) =>
+        l.line.tokens.some((t) => t.kind === 'text' && t.text.includes(text)),
+      );
+      if (!hit) throw new Error(`no line holds ${text}`);
+      return hit.baselineY;
+    };
+    return at('B') - at('A') - L(12);
+  };
+
+  // "A", a 72 × 36pt picture alone at 1.5 lines over a mark of `markPt`, then "B".
+  const pictured = (markPt: number): FlowDoc =>
+    readDoc(
+      buildDoc([{ text: `A\r${PIC}\rB\r`, compressed: false }], {
+        fonts: ['Courier New'],
+        formatRuns: [
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+          { length: 1, picOffset: 0 },
+          { length: 1, fontAscii: 0, sizeHalfPts: markPt * 2 },
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+        ],
+        paraRuns: [
+          { length: 2 },
+          { length: 2, lineSpacing: { dyaLine: 360, multiple: true } },
+          { length: 2 },
+        ],
+        data: buildPicf(PNG_1x1, 1440, 720),
+      }),
+    ).doc;
+
+  it('is carried on a paragraph that is no list item', () => {
+    const p = paragraphs(built('P01', 24))[1];
+    expect(p?.kind === 'paragraph' && p.paragraph.properties.runProperties).toMatchObject({
+      fontSizePt: 24,
+      fontFamily: { ascii: 'Courier New' },
+    });
+  });
+
+  it.each([undefined, 'word'] as const)(
+    'sets the line a trailing break leaves in its size (profile %s)',
+    (profile) => {
+      expect(height(built(`P02${LB}`, 24), profile)).toBeCloseTo(L(12) + L(24), 3);
+      expect(height(built(`P03${LB}`, 6), profile)).toBeCloseTo(L(12) + L(6), 3);
+      // …and counts for nothing on a line with text.
+      expect(height(built('P04', 24), profile)).toBeCloseTo(L(12), 3);
+    },
+  );
+
+  it.each([undefined, 'word'] as const)(
+    'gives a picture alone on its line what a spacing of more lines adds (profile %s)',
+    (profile) => {
+      // Word: a 30pt picture at 1.5 lines and a 12pt line stand 57.76pt apart
+      // over a 24pt mark, 48.46 over an 8pt one (57.60 and 48.40 reckoned).
+      expect(height(pictured(24), profile)).toBeCloseTo(36 + L(24) / 2, 3);
+      expect(height(pictured(8), profile)).toBeCloseTo(36 + L(8) / 2, 3);
+    },
+  );
+});
