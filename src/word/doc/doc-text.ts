@@ -101,6 +101,12 @@ const CR = 0x0d; // paragraph mark
 // variable (length-prefixed); other sprms are skipped by that size.
 const SPRM_C_FBOLD = 0x0835;
 const SPRM_C_FITALIC = 0x0836;
+const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
+const SPRM_C_FSMALL_CAPS = 0x083a; // small capitals, a toggle
+const SPRM_C_FCAPS = 0x083b; // capitals, a toggle
+const SPRM_C_ISS = 0x2a48; // 0 on the baseline, 1 superscript, 2 subscript
+const SPRM_C_DXA_SPACE = 0x8840; // space added after each character (signed twips)
+const SPRM_C_CHAR_SCALE = 0x4852; // each character at this percentage of its width
 const SPRM_C_KUL = 0x2a3e; // underline kind
 const SPRM_C_HPS = 0x4a43; // font size, half-points
 const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture placeholder)
@@ -262,6 +268,18 @@ export interface DocCharProps {
   readonly color?: string;
   /** `sprmCHighlight` — the highlighter's colour, a 6-hex RGB, or `'none'`. */
   readonly highlight?: string;
+  /** `sprmCFStrike` — struck through. */
+  readonly strike?: boolean;
+  /** `sprmCFCaps` — shown in capitals, whatever the text stores. */
+  readonly caps?: boolean;
+  /** `sprmCFSmallCaps` — its lower-case letters shown as small capitals. */
+  readonly smallCaps?: boolean;
+  /** `sprmCIss` — set above or below the baseline (`w:vertAlign`). */
+  readonly vertAlign?: 'baseline' | 'superscript' | 'subscript';
+  /** `sprmCDxaSpace` — space after each character, in twips (negative tightens). */
+  readonly spacingTwips?: number;
+  /** `sprmCCharScale` — each character at this percentage of its own width. */
+  readonly charScale?: number;
   /**
    * `sprmCShd` (or `sprmCShd80`) — what is painted behind the run's glyphs, the
    * pattern already blended over the fill: a 6-hex RGB, or `'none'`.
@@ -2079,6 +2097,12 @@ function decodeChpxGrpprl(
 ): DocCharProps {
   let bold: boolean | undefined;
   let italic: boolean | undefined;
+  let strike: boolean | undefined;
+  let caps: boolean | undefined;
+  let smallCaps: boolean | undefined;
+  let vertAlign: DocCharProps['vertAlign'];
+  let spacingTwips: number | undefined;
+  let charScale: number | undefined;
   let underlineKul: number | undefined;
   let sizeHalfPts: number | undefined;
   let fSpec: boolean | undefined;
@@ -2112,6 +2136,28 @@ function decodeChpxGrpprl(
       case SPRM_C_FITALIC:
         italic = toggleBool(d[s.op]!, style.italic);
         break;
+      case SPRM_C_FSTRIKE:
+        strike = toggleBool(d[s.op]!, style.strike);
+        break;
+      case SPRM_C_FCAPS:
+        caps = toggleBool(d[s.op]!, style.caps);
+        break;
+      case SPRM_C_FSMALL_CAPS:
+        smallCaps = toggleBool(d[s.op]!, style.smallCaps);
+        break;
+      case SPRM_C_ISS:
+        // §2.6.1 — "MUST be one of" 0, 1 and 2, so any other says nothing.
+        vertAlign = (['baseline', 'superscript', 'subscript'] as const)[d[s.op]!];
+        break;
+      case SPRM_C_DXA_SPACE:
+        spacingTwips = i16(d, s.op);
+        break;
+      case SPRM_C_CHAR_SCALE: {
+        // A percentage of 1 to 600; Word writes nothing else.
+        const v = u16(d, s.op);
+        if (v >= 1 && v <= 600) charScale = v;
+        break;
+      }
       case SPRM_C_KUL:
         underlineKul = d[s.op]!;
         break;
@@ -2188,6 +2234,12 @@ function decodeChpxGrpprl(
   return {
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
+    ...(strike !== undefined ? { strike } : {}),
+    ...(caps !== undefined ? { caps } : {}),
+    ...(smallCaps !== undefined ? { smallCaps } : {}),
+    ...(vertAlign !== undefined ? { vertAlign } : {}),
+    ...(spacingTwips !== undefined ? { spacingTwips } : {}),
+    ...(charScale !== undefined ? { charScale } : {}),
     ...(underlineKul !== undefined ? { underlineKul } : {}),
     ...(sizeHalfPts !== undefined ? { sizeHalfPts } : {}),
     ...named,
@@ -3478,7 +3530,13 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.lidEastAsia === b.lidEastAsia &&
     a.color === b.color &&
     a.highlight === b.highlight &&
-    a.shading === b.shading
+    a.shading === b.shading &&
+    a.strike === b.strike &&
+    a.caps === b.caps &&
+    a.smallCaps === b.smallCaps &&
+    a.vertAlign === b.vertAlign &&
+    a.spacingTwips === b.spacingTwips &&
+    a.charScale === b.charScale
   );
 }
 

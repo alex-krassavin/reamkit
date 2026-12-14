@@ -1414,6 +1414,12 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...color,
     ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
     ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),
+    ...(p.strike ? { strike: true } : {}),
+    ...(p.caps ? { caps: true } : {}),
+    ...(p.smallCaps ? { smallCaps: true } : {}),
+    ...(p.vertAlign && p.vertAlign !== 'baseline' ? { verticalAlign: p.vertAlign } : {}),
+    ...(p.spacingTwips ? { letterSpacingPt: pt(p.spacingTwips / 20) } : {}),
+    ...(p.charScale !== undefined && p.charScale !== 100 ? { widthScale: p.charScale / 100 } : {}),
   };
 }
 

@@ -51,6 +51,12 @@ export interface DocFormatRun {
   readonly colorIco?: number;
   readonly highlightIco?: number; // sprmCHighlight — palette index, 0 = none
   readonly shadingFill?: string; // sprmCShd — a solid fill (cvBack), 6-hex
+  readonly strike?: boolean | number; // sprmCFStrike, a toggle as bold is
+  readonly caps?: boolean | number; // sprmCFCaps
+  readonly smallCaps?: boolean | number; // sprmCFSmallCaps
+  readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
+  readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
+  readonly charScale?: number; // sprmCCharScale — percent of each character's width
 }
 
 // A paragraph's formatting, over its `length` characters (including the CR / cell
@@ -964,6 +970,15 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.charStyle !== undefined) sprm(0x4a30, run.charStyle & 0xff, run.charStyle >> 8); // sprmCIstd
   if (run.bold !== undefined) sprm(0x0835, toggle(run.bold)); // sprmCFBold
   if (run.italic !== undefined) sprm(0x0836, toggle(run.italic)); // sprmCFItalic
+  if (run.strike !== undefined) sprm(0x0837, toggle(run.strike)); // sprmCFStrike
+  if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
+  if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps
+  if (run.iss !== undefined) sprm(0x2a48, run.iss & 0xff); // sprmCIss
+  if (run.dxaSpaceTwips !== undefined) {
+    const v = run.dxaSpaceTwips & 0xffff;
+    sprm(0x8840, v & 0xff, v >> 8); // sprmCDxaSpace
+  }
+  if (run.charScale !== undefined) sprm(0x4852, run.charScale & 0xff, run.charScale >> 8); // sprmCCharScale
   if (run.underlineKul) sprm(0x2a3e, run.underlineKul & 0xff); // sprmCKul
   if (run.sizeHalfPts) sprm(0x4a43, run.sizeHalfPts & 0xff, (run.sizeHalfPts >> 8) & 0xff); // sprmCHps
   const ftc = (op: number, v: number | undefined): void => {

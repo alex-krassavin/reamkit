@@ -268,6 +268,40 @@ describe('doc reader (DOC-1)', () => {
     expect(runs[0]?.properties.underline).toBe('single');
   });
 
+  // 52420.doc's form sets «ЗАДАНИЕ» 3pt apart (sprmCDxaSpace 60) and the
+  // caption under a blank «(фамилия, имя, отчество)» as a superscript
+  // (sprmCIss 1). Read past, the heading set solid and the caption full size.
+  it('reads strike, capitals, raised and lowered text, spacing and scale', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'abcdefgh\r', compressed: false }], {
+        formatRuns: [
+          { length: 1, strike: true },
+          { length: 1, caps: true },
+          { length: 1, smallCaps: true },
+          { length: 1, iss: 1 },
+          { length: 1, iss: 2 },
+          { length: 1, dxaSpaceTwips: 60 },
+          { length: 1, dxaSpaceTwips: -10, charScale: 150 },
+          { length: 2, iss: 0, charScale: 100 },
+        ],
+      }),
+    ).doc;
+    const runs = firstParagraphRuns(doc);
+    expect(runs.map((r) => r.text)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const [a, b, c, d, e, f, g, h] = runs.map((r) => r.properties);
+    expect(a?.strike).toBe(true);
+    expect(b?.caps).toBe(true);
+    expect(c?.smallCaps).toBe(true);
+    expect(d?.verticalAlign).toBe('superscript');
+    expect(e?.verticalAlign).toBe('subscript');
+    expect(f?.letterSpacingPt).toBe(3);
+    expect(g?.letterSpacingPt).toBe(-0.5);
+    expect(g?.widthScale).toBe(1.5);
+    expect(h?.verticalAlign ?? 'baseline').toBe('baseline');
+    expect(h?.widthScale ?? 1).toBe(1);
+    expect(h?.strike).toBeFalsy();
+  });
+
   it('reads paragraph alignment from the PAPX', () => {
     const doc = readDoc(
       buildDoc([{ text: 'Centered\r', compressed: false }], {
