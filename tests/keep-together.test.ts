@@ -1,4 +1,4 @@
-// ECMA-376 Part 1 §17.3.1.14 `w:keepNext` and §17.3.1.15 `w:keepLines`: a
+// ECMA-376 Part 1 §17.3.1.15 `w:keepNext` and §17.3.1.14 `w:keepLines`: a
 // paragraph kept with the start of the next one, or kept whole, goes to the
 // next page together where the rest of this one cannot hold it.
 
@@ -7,7 +7,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import { buildDoc } from './fixtures/build-doc';
+import { buildDoc, buildPicf } from './fixtures/build-doc';
+import { buildTinyPng } from './fixtures/build-png';
+import type { DocFormatRun, DocParaFormat } from './fixtures/build-doc';
 import type { FlowDoc } from '@/core/ir/flow';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -59,7 +61,7 @@ const KEEP_NEXT = '<w:keepNext/>';
 const KEEP_LINES = '<w:keepLines/>';
 const NO_WIDOWS = '<w:widowControl w:val="0"/>';
 
-describe('a paragraph kept with the next (§17.3.1.14)', () => {
+describe('a paragraph kept with the next (§17.3.1.15)', () => {
   it('goes to the next page with the paragraph it is kept with', () => {
     // A heading after three lines, then three lines its widow control keeps
     // together: they go to the next page, and the heading goes with them.
@@ -90,7 +92,7 @@ describe('a paragraph kept with the next (§17.3.1.14)', () => {
   });
 });
 
-describe('a paragraph that keeps its lines together (§17.3.1.15)', () => {
+describe('a paragraph that keeps its lines together (§17.3.1.14)', () => {
   it('goes whole to the next page rather than break', () => {
     expect(linesPerPage(document([{ lines: 3 }, { lines: 3, pPr: NO_WIDOWS }]))).toEqual([5, 1]);
     expect(
@@ -103,6 +105,163 @@ describe('a paragraph that keeps its lines together (§17.3.1.15)', () => {
     expect(
       linesPerPage(document([{ lines: 1 }, { lines: 7, pPr: NO_WIDOWS + KEEP_LINES }])),
     ).toEqual([1, 5, 2]);
+  });
+});
+
+// §17.3.1.15/23 — a paragraph that holds nothing but one inline drawing is
+// laid out as the drawing's block, and Word for Mac still honours its break and
+// keep (measured on a probe .docx and Word's own .doc of it): the picture opens
+// the next page, by direct formatting or by style, and an inline shape the
+// same; one kept with the next goes there with its caption, alone or as a link
+// of a chain.
+describe('a drawing alone in its paragraph (§17.3.1.15, §17.3.1.23)', () => {
+  const PNG = buildTinyPng(2, 2, [40, 90, 200, 255]);
+  const PAGE_BREAK = '<w:pageBreakBefore/>';
+  const EXACT = '<w:spacing w:line="240" w:lineRule="exact"/>';
+  /** A 20pt square: on a page of five 12pt lines, three lines and one fit, and no line after. */
+  const SIDE_EMU = 254000;
+  const inline = (graphic: string): string =>
+    `<w:r><w:drawing><wp:inline><wp:extent cx="${SIDE_EMU}" cy="${SIDE_EMU}"/>` +
+    `<wp:docPr id="1" name="Drawing"/><a:graphic>${graphic}</a:graphic></wp:inline></w:drawing></w:r>`;
+  const PICTURE = inline(
+    '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
+      '<pic:blipFill><a:blip r:embed="rId20"/></pic:blipFill>' +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${SIDE_EMU}" cy="${SIDE_EMU}"/></a:xfrm></pic:spPr>` +
+      '</pic:pic></a:graphicData>',
+  );
+  const SHAPE = inline(
+    '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>' +
+      `<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${SIDE_EMU}" cy="${SIDE_EMU}"/></a:xfrm>` +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="2E5AAC"/></a:solidFill>' +
+      '</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData>',
+  );
+  const NS =
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' +
+    'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"';
+
+  /** A line of text, or a paragraph holding one drawing; each with `pPr` added. */
+  type Item =
+    | { readonly line: string; readonly pPr?: string }
+    | { readonly drawing: string; readonly pPr?: string };
+
+  /** The items on pages of exactly five 12pt lines, with the styles `Keep` and `Break`. */
+  function docx(items: ReadonlyArray<Item>): Uint8Array {
+    const body = items.map((item) =>
+      'line' in item
+        ? `<w:p ${NS}><w:pPr>${item.pPr ?? ''}${EXACT}</w:pPr><w:r><w:t>${item.line}</w:t></w:r></w:p>`
+        : `<w:p ${NS}><w:pPr>${item.pPr ?? ''}</w:pPr>${item.drawing}</w:p>`,
+    );
+    return buildDocxFromBody(
+      body.join('') +
+        '<w:sectPr><w:pgSz w:w="8400" w:h="2640"/>' +
+        '<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>',
+      {
+        images: { rId20: { contentType: 'image/png', bytes: PNG, extension: 'png' } },
+        stylesXml:
+          '<w:style w:type="paragraph" w:styleId="Keep"><w:name w:val="Keep"/><w:pPr><w:keepNext/></w:pPr></w:style>' +
+          '<w:style w:type="paragraph" w:styleId="Break"><w:name w:val="Break"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>',
+      },
+    );
+  }
+
+  /** Each page's lines (L), pictures (P) and shapes (S), in the order drawn. */
+  function pages(bytes: Uint8Array): Array<string> {
+    const flow = Ream.parse(bytes).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    });
+    const mark = { line: 'L', image: 'P', shape: 'S' } as Record<string, string>;
+    return laid.pages.map((page) => page.commands.map((c) => mark[c.type] ?? '').join(''));
+  }
+
+  const lines = (n: number): Array<Item> =>
+    Array.from({ length: n }, (_, i) => ({ line: `l${i}` }));
+
+  it('opens the next page where its paragraph breaks to one', () => {
+    const tail = { line: 'after' };
+    expect(pages(docx([...lines(1), { drawing: PICTURE }, tail]))).toEqual(['LPL']);
+    expect(pages(docx([...lines(1), { drawing: PICTURE, pPr: PAGE_BREAK }, tail]))).toEqual([
+      'L',
+      'PL',
+    ]);
+    const byStyle = '<w:pStyle w:val="Break"/>';
+    expect(pages(docx([...lines(1), { drawing: PICTURE, pPr: byStyle }, tail]))).toEqual([
+      'L',
+      'PL',
+    ]);
+    expect(pages(docx([...lines(1), { drawing: SHAPE, pPr: PAGE_BREAK }, tail]))).toEqual([
+      'L',
+      'SL',
+    ]);
+    // …and a page a w:br has just opened is not left blank for it.
+    const broken = { line: 'l0</w:t><w:br w:type="page"/><w:t>' };
+    expect(pages(docx([broken, { drawing: PICTURE, pPr: PAGE_BREAK }, tail]))).toEqual(['L', 'PL']);
+  });
+
+  it('goes to the next page with what it keeps with, alone or in a chain', () => {
+    const caption = { line: 'caption' };
+    expect(pages(docx([...lines(3), { drawing: PICTURE }, caption]))).toEqual(['LLLP', 'L']);
+    expect(pages(docx([...lines(3), { drawing: PICTURE, pPr: KEEP_NEXT }, caption]))).toEqual([
+      'LLL',
+      'PL',
+    ]);
+    const byStyle = '<w:pStyle w:val="Keep"/>';
+    expect(pages(docx([...lines(3), { drawing: PICTURE, pPr: byStyle }, caption]))).toEqual([
+      'LLL',
+      'PL',
+    ]);
+    expect(pages(docx([...lines(3), { drawing: SHAPE, pPr: KEEP_NEXT }, caption]))).toEqual([
+      'LLL',
+      'SL',
+    ]);
+    const lead = { line: 'lead', pPr: KEEP_NEXT };
+    expect(pages(docx([...lines(2), lead, { drawing: PICTURE, pPr: KEEP_NEXT }, caption]))).toEqual(
+      ['LL', 'LPL'],
+    );
+  });
+
+  /** A .doc of 12pt lines and one-character pictures (`\x01`), on pages of five such lines. */
+  function doc(
+    paragraphs: ReadonlyArray<{ readonly picture?: true } & Omit<DocParaFormat, 'length'>>,
+  ): Uint8Array {
+    const PIC = String.fromCharCode(0x01);
+    let text = '';
+    const formatRuns: Array<DocFormatRun> = [];
+    const paraRuns: Array<DocParaFormat> = [];
+    for (const [i, { picture, ...format }] of paragraphs.entries()) {
+      const words = picture ? PIC : `p${i}`;
+      text += `${words}\r`;
+      formatRuns.push(picture ? { length: 1, picOffset: 0 } : { length: words.length }, {
+        length: 1,
+      });
+      paraRuns.push({
+        length: words.length + 1,
+        ...(picture ? {} : { lineSpacing: { dyaLine: -240 } }),
+        ...format,
+      });
+    }
+    return buildDoc([{ text, compressed: false }], {
+      formatRuns,
+      paraRuns,
+      data: buildPicf(PNG, 400, 400),
+      sections: [
+        {
+          length: text.length,
+          pageSizeTwips: { width: 8400, height: 2640 },
+          marginsTwips: { left: 720, right: 720, top: 720, bottom: 720 },
+        },
+      ],
+    });
+  }
+
+  it('does both in a .doc, from the paragraph’s sprms', () => {
+    expect(pages(doc([{}, { picture: true }, {}]))).toEqual(['LPL']);
+    expect(pages(doc([{}, { picture: true, pageBreakBefore: true }, {}]))).toEqual(['L', 'PL']);
+    expect(pages(doc([{}, {}, {}, { picture: true }, {}]))).toEqual(['LLLP', 'L']);
+    expect(pages(doc([{}, {}, {}, { picture: true, keepNext: true }, {}]))).toEqual(['LLL', 'PL']);
   });
 });
 

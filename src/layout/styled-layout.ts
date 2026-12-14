@@ -606,6 +606,23 @@ type LaidOutBlock =
   | ShapeBlockLaidOut
   | ChartBlockLaidOut;
 
+/**
+ * §17.3.1 — what the paragraph an inline drawing stands for asks of
+ * pagination. A paragraph that holds nothing but one inline drawing is laid out
+ * as the drawing's block, and Word still honours the paragraph's own break and
+ * keep on it: a picture whose paragraph states `w:pageBreakBefore` opens the
+ * next page, and one that keeps with the next goes there with its caption.
+ */
+interface StandsForParagraph {
+  /** §17.3.1.23 — the paragraph starts a new page. */
+  readonly pageBreakBefore?: boolean;
+  /** §17.3.1.15 — the paragraph stays in one column with the start of the next block. */
+  readonly keepNext?: boolean;
+}
+
+/** A drawing laid out as a block of its own: a picture, a shape or a chart. */
+type DrawingBlock = ImageBlockLaidOut | ShapeBlockLaidOut | ChartBlockLaidOut;
+
 // A chart laid out into draw primitives in a LOCAL frame (origin = chart box
 // bottom-left, y-up). Pagination translates these to the page position. Vector
 // primitives reuse the shape pass; text primitives reuse the text (line) pass.
@@ -651,7 +668,7 @@ interface ChartLayout {
   /** Only a metafile has these: a chart draws no bitmaps of its own. */
   readonly images?: ReadonlyArray<ChartImagePrim>;
 }
-interface ChartBlockLaidOut {
+interface ChartBlockLaidOut extends StandsForParagraph {
   readonly kind: 'chart';
   /**
    * §20.1.8.14 — the picture the chart's frame is filled with, already resolved
@@ -680,7 +697,7 @@ interface ChartBlockLaidOut {
   readonly altText?: string;
 }
 
-interface ImageBlockLaidOut {
+interface ImageBlockLaidOut extends StandsForParagraph {
   readonly kind: 'image';
   readonly float?: FloatAnchor;
   readonly widthPt: number;
@@ -722,7 +739,7 @@ interface ImageBlockLaidOut {
 // y-up frame at (widthPt × heightPt); the page-placement transform (rotation
 // about the centre + flips + translate) is finalised at pagination, once the
 // shape's page position is known.
-interface ShapeBlockLaidOut {
+interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly kind: 'shape';
   readonly float?: FloatAnchor;
   readonly widthPt: number;
@@ -2978,38 +2995,73 @@ function layoutBodyElement(
   if (el.kind === 'image') {
     const res = el.image.resource ? imageResources?.get(el.image.resource) : undefined;
     const meta = res?.metafile;
-    return meta
-      ? layoutMetafileBlock(
-          el.image,
-          meta,
-          res.metafileImages,
-          options,
-          fontResources,
-          contentWidth,
-          maxHeight,
-          box,
-        )
-      : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options);
-  }
-  if (el.kind === 'chart') {
-    return layoutChartBlock(
-      el.chart,
+    return standingForParagraph(
+      meta
+        ? layoutMetafileBlock(
+            el.image,
+            meta,
+            res.metafileImages,
+            options,
+            fontResources,
+            contentWidth,
+            maxHeight,
+            box,
+          )
+        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options),
+      el.image,
       options,
-      fontResources,
-      contentWidth,
-      maxHeight,
-      imageResources,
     );
   }
-  return layoutShapeBlock(
+  if (el.kind === 'chart') {
+    return standingForParagraph(
+      layoutChartBlock(el.chart, options, fontResources, contentWidth, maxHeight, imageResources),
+      el.chart,
+      options,
+    );
+  }
+  return standingForParagraph(
+    layoutShapeBlock(
+      el.shape,
+      options,
+      fontResources,
+      imageResources,
+      contentWidth,
+      maxHeight,
+      box,
+    ),
     el.shape,
     options,
-    fontResources,
-    imageResources,
-    contentWidth,
-    maxHeight,
-    box,
   );
+}
+
+/**
+ * §17.3.1.15/23 — an inline drawing laid out as a block, carrying what its
+ * paragraph asks of pagination (see {@link StandsForParagraph}): the
+ * paragraph's own properties cascaded through its style, as a paragraph block
+ * resolves them. In Word for Mac a picture alone in a paragraph that states
+ * `w:pageBreakBefore` opens the next page, by direct formatting or by style,
+ * and an inline shape the same; one that keeps with the next moves to the next
+ * page with the caption below it, alone or as a link of a longer chain. An
+ * anchored drawing is placed by its anchor and stands for no paragraph.
+ *
+ * @param block   The drawing as laid out.
+ * @param drawing The drawing it was laid out from: its paragraph and anchor.
+ * @param options The render options, whose styles the paragraph resolves against.
+ * @returns The block, with the paragraph's break and keep where it states them.
+ */
+function standingForParagraph<T extends DrawingBlock>(
+  block: T,
+  drawing: { readonly paragraphProperties: ParagraphProperties; readonly float?: FloatAnchor },
+  options: StyledRenderOptions,
+): T {
+  if (drawing.float) return block;
+  const pp = resolveParagraphProperties(drawing.paragraphProperties, options.styles);
+  if (!pp.pageBreakBefore && !pp.keepNext) return block;
+  return {
+    ...block,
+    ...(pp.pageBreakBefore ? { pageBreakBefore: true } : {}),
+    ...(pp.keepNext ? { keepNext: true } : {}),
+  };
 }
 
 /**
@@ -11590,6 +11642,46 @@ const seenThrough = (target: Array<PageItem>, window: PageWindow): Array<PageIte
   }) as unknown as Array<PageItem>;
 
 /**
+ * What a block asks of pagination as a paragraph: a paragraph's own keeps and
+ * breaks, or those of the paragraph an inline drawing stands for (see
+ * {@link StandsForParagraph}); undefined for a table or an anchored drawing,
+ * which stand for no paragraph.
+ *
+ * @param block The block, if any.
+ * @returns Its keeps and breaks, and the space it leaves below.
+ */
+function asKeptParagraph(block: LaidOutBlock | undefined):
+  | {
+      readonly keepNext: boolean;
+      readonly keepLines: boolean;
+      /** §17.3.1.23, or §17.3.3.1 a page break before its first word. */
+      readonly breaksBefore: boolean;
+      readonly pageBreakAfter: boolean;
+      readonly spacingAfterPt: number;
+    }
+  | undefined {
+  if (block === undefined || block.kind === 'table') return undefined;
+  if (block.kind === 'paragraph') {
+    return {
+      keepNext: block.resolved.keepNext,
+      keepLines: block.resolved.keepLines,
+      breaksBefore: block.resolved.pageBreakBefore || block.pageBreakBefore === true,
+      pageBreakAfter: block.pageBreakAfter === true,
+      spacingAfterPt: block.spacingAfterPt,
+    };
+  }
+  if (block.float) return undefined;
+  return {
+    keepNext: block.keepNext === true,
+    // One line, the drawing's own: there is nothing to keep together.
+    keepLines: false,
+    breaksBefore: block.pageBreakBefore === true,
+    pageBreakAfter: false,
+    spacingAfterPt: block.spacingAfterPt,
+  };
+}
+
+/**
  * §17.3.1.14/15 — the height a paragraph needs in one column: all of its lines
  * where it keeps them together, and where it keeps with the next, the whole of
  * every paragraph in the chain it heads and as much of the block after as has
@@ -11598,7 +11690,8 @@ const seenThrough = (target: Array<PageItem>, window: PageWindow): Array<PageIte
  * first row; a picture. The space between them counts, the chain's own space
  * before does not. A chain is decided at its head: one that follows a
  * paragraph kept with it moved with that paragraph or not at all, and asks
- * only whether its own lines stay together.
+ * only whether its own lines stay together. An inline drawing standing for its
+ * paragraph heads a chain and links one as that paragraph would.
  *
  * @param blocks The section's blocks.
  * @param from   The paragraph asked about.
@@ -11613,19 +11706,16 @@ function keptTogetherHeight(
   collapse = false,
 ): number | undefined {
   const first = blocks[from];
-  if (first?.kind !== 'paragraph') return undefined;
-  const before = blocks[from - 1];
+  const own = asKeptParagraph(first);
+  if (first === undefined || own === undefined) return undefined;
+  const before = asKeptParagraph(blocks[from - 1]);
   const inChain =
-    before?.kind === 'paragraph' &&
-    before.resolved.keepNext &&
-    !before.pageBreakAfter &&
-    !first.resolved.pageBreakBefore &&
-    !first.pageBreakBefore;
-  const keepsNext = first.resolved.keepNext && !inChain;
-  if (!keepsNext && !first.resolved.keepLines) return undefined;
+    before !== undefined && before.keepNext && !before.pageBreakAfter && !own.breaksBefore;
+  const keepsNext = own.keepNext && !inChain;
+  if (!keepsNext && !own.keepLines) return undefined;
   let height = first.heightPt;
-  let current: ParagraphBlock = first;
-  for (let i = from + 1; keepsNext && current.resolved.keepNext && !current.pageBreakAfter; i++) {
+  let current = own;
+  for (let i = from + 1; keepsNext && current.keepNext && !current.pageBreakAfter; i++) {
     const next = i < end ? blocks[i] : undefined;
     if (next?.kind === 'paragraph') {
       if (next.resolved.pageBreakBefore || next.pageBreakBefore) break;
@@ -11634,7 +11724,7 @@ function keptTogetherHeight(
         : current.spacingAfterPt + next.spacingBeforePt;
       if (next.resolved.keepNext) {
         height += next.heightPt;
-        current = next;
+        current = asKeptParagraph(next)!;
         continue;
       }
       const count = next.lines.length;
@@ -11650,8 +11740,13 @@ function keptTogetherHeight(
       }
     } else if (next?.kind === 'table' && !next.float) {
       height += current.spacingAfterPt + (next.rows[0]?.heightPt ?? 0);
-    } else if (next?.kind === 'image' && !next.float) {
+    } else if (next !== undefined && next.kind !== 'table' && !next.float) {
+      if (next.pageBreakBefore) break;
       height += current.spacingAfterPt + next.heightPt;
+      if (next.keepNext) {
+        current = asKeptParagraph(next)!;
+        continue;
+      }
     }
     break;
   }
@@ -11786,7 +11881,7 @@ function paginateSections(
       // pair into one.
       asm.flushPage(true);
     }
-    // §17.3.1.21 — a drawing anchored off a paragraph that breaks to a new page
+    // §17.3.1.23 — a drawing anchored off a paragraph that breaks to a new page
     // goes to that page with it. A Word document's reader puts the anchored
     // drawings before their paragraph among the blocks, so placed first they
     // stayed on the page the break ends: Word stands such a picture on the
@@ -11807,6 +11902,34 @@ function paginateSections(
     }
     // A non-list-item block ends any open list run (tagged PDF).
     if (builder && !(block.kind === 'paragraph' && block.list)) asm.listStack.length = 0;
+    // §17.3.1.15/23 — an inline drawing standing for its paragraph (see
+    // standingForParagraph) breaks to the next page as that paragraph would,
+    // and goes on to the next column where what it keeps with does not fit
+    // beside it. Word for Mac opens the page with such a picture or shape;
+    // placed where the last block ended, it stood under the page before.
+    const drawingBreak =
+      block.kind !== 'paragraph' &&
+      block.kind !== 'table' &&
+      block.pageBreakBefore === true &&
+      asm.pageHasContent();
+    if (drawingBreak) asm.flushPage();
+    const openDrawing = (drawing: DrawingBlock): void => {
+      const columnInUse = asm.colHasContent();
+      asm.cursorY -= asm.openBefore(drawing.spacingBeforePt, opensSection, drawingBreak);
+      const kept = drawing.keepNext
+        ? keptTogetherHeight(blocks, blockIdx, asm.ctx.endIndex, typesetByWord)
+        : undefined;
+      if (
+        kept !== undefined &&
+        columnInUse &&
+        asm.exclusions.length === 0 &&
+        kept > asm.cursorY - asm.bottomLimit()
+      ) {
+        asm.advanceColumn();
+      } else if (asm.cursorY - drawing.heightPt < asm.bottomLimit() && asm.colHasContent()) {
+        asm.advanceColumn();
+      }
+    };
     if (block.kind === 'paragraph') {
       // Its drawings may have taken the break already (see above).
       const brokeAhead = brokenFor === blockIdx;
@@ -12143,9 +12266,7 @@ function paginateSections(
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         // §17.3.1.13 — a picture standing on its own line is placed by its
         // paragraph's alignment, exactly as a shape below is.
@@ -12176,9 +12297,7 @@ function paginateSections(
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, asm.colWidth());
         emitShapeAt(asm.colLeft() + offset, asm.cursorY, asm.current);
@@ -12211,9 +12330,7 @@ function paginateSections(
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, asm.colWidth());
         emitChartAt(asm.colLeft() + offset, asm.cursorY, asm.current);
