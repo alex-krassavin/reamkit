@@ -3054,15 +3054,14 @@ function layoutImageBlock(
     (image.relativeSize?.widthPct && image.width > 0
       ? image.height * (widthPt / image.width)
       : image.height);
-  // §20.4.2.3 — a picture IN THE FLOW cannot be wider than the column, but an
-  // ANCHORED one is not in the column at all and may hang into the margins:
-  // tdf120760_ZOrderInHeader.docx papers its header with a page-wide picture
-  // and, shrunk to the text width, it covered three quarters of the page.
-  if (widthPt > contentWidth && !image.float) {
-    const scale = contentWidth / widthPt;
-    widthPt = contentWidth;
-    heightPt = heightPt * scale;
-  }
+  // A picture is set at the size it states, in the flow or out of it, even
+  // where that is wider than the column: Word for Mac and LibreOffice set a
+  // 600×200pt inline picture in a 468pt column 200pt tall, its right side in
+  // the margin (.git/wip-widepic). Shrunk to the column, 53379.doc's flow
+  // diagram, 486pt wide in a 432pt column, came out 11% smaller than
+  // LibreOffice draws it. An anchored one never was shrunk:
+  // tdf120760_ZOrderInHeader.docx papers its header with a page-wide picture,
+  // and at the text width it covered three quarters of the page.
   // §20.4.2.6 — the block reserves the picture PLUS the extent its rotation or
   // effects need outside the frame, and the picture is drawn inset by it.
   // effect-extent-inline.docx turns its cover 40° and states 46pt a side.
@@ -3070,28 +3069,9 @@ function layoutImageBlock(
   const eff = image.effectExtent;
   if (eff) {
     const s = image.width > 0 ? widthPt / image.width : 1;
-    let box = {
-      dxPt: eff.leftPt * s,
-      dyTopPt: eff.topPt * s,
-      widthPt,
-      heightPt,
-    };
-    let reservedW = widthPt + (eff.leftPt + eff.rightPt) * s;
-    let reservedH = heightPt + (eff.topPt + eff.bottomPt) * s;
-    if (reservedW > contentWidth) {
-      const k = contentWidth / reservedW;
-      reservedW = contentWidth;
-      reservedH *= k;
-      box = {
-        dxPt: box.dxPt * k,
-        dyTopPt: box.dyTopPt * k,
-        widthPt: box.widthPt * k,
-        heightPt: box.heightPt * k,
-      };
-    }
-    widthPt = reservedW;
-    heightPt = reservedH;
-    drawInset = box;
+    drawInset = { dxPt: eff.leftPt * s, dyTopPt: eff.topPt * s, widthPt, heightPt };
+    widthPt += (eff.leftPt + eff.rightPt) * s;
+    heightPt += (eff.topPt + eff.bottomPt) * s;
   }
   const lineExtraPt = image.float ? 0 : pictureLineExtra(image.paragraphProperties, options);
   const res = image.resource ? imageResources?.get(image.resource) : undefined;
@@ -6901,21 +6881,20 @@ function tokenizeParagraph(
   const plans: Array<RunPlan> = runs.map((run) => {
     if (run.inlineImage) {
       // §20.4.2.6 — the line reserves the picture PLUS its effect extent, and
-      // the picture is drawn inset by it. Both shrink together when the box is
-      // wider than the column.
+      // the picture is drawn inset by it. Neither shrinks to the column (see
+      // `layoutImageBlock`): a picture wider than the line goes on a line of
+      // its own and hangs into the margin, as Word sets it.
       const eff = run.inlineImage.effectExtent;
       const padW = (eff?.leftPt ?? 0) + (eff?.rightPt ?? 0);
       const padH = (eff?.topPt ?? 0) + (eff?.bottomPt ?? 0);
-      const naturalW = run.inlineImage.width + padW;
-      const widthPt = Math.min(naturalW, contentWidth);
-      const scale = naturalW > 0 ? widthPt / naturalW : 1;
-      const heightPt = (run.inlineImage.height + padH) * scale;
+      const widthPt = run.inlineImage.width + padW;
+      const heightPt = run.inlineImage.height + padH;
       const drawBox = eff
         ? {
-            dxPt: eff.leftPt * scale,
-            dyPt: eff.bottomPt * scale,
-            widthPt: run.inlineImage.width * scale,
-            heightPt: run.inlineImage.height * scale,
+            dxPt: eff.leftPt,
+            dyPt: eff.bottomPt,
+            widthPt: run.inlineImage.width,
+            heightPt: run.inlineImage.height,
           }
         : undefined;
       const res = run.inlineImage.resource

@@ -326,6 +326,45 @@ describe('a cropped picture (§20.1.8.55 a:srcRect)', () => {
   });
 });
 
+// Word for Mac and LibreOffice set a picture at the size it states, even where
+// that is wider than the column: a 600×200pt inline picture in a 468pt column
+// takes 200pt of the page, its right side in the margin, alone or between two
+// words (it goes on a line of its own). Shrunk to the column, 53379.doc's flow
+// diagram, 486pt wide in a 432pt column, came out 11% smaller than LibreOffice
+// draws it.
+describe('a picture wider than its column', () => {
+  const png = buildTinyPng(2, 2, [255, 0, 0, 255]);
+  // The picture's width, height and left edge, as the content stream places it.
+  const drawn = (body: string): string | undefined => {
+    const pdf = asLatin1(
+      convertDocxToPdfSync(
+        buildDocxFromBody(
+          body +
+            '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+            '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
+          { images: { rId20: { contentType: 'image/png', bytes: png, extension: 'png' } } },
+        ),
+        { fonts: FONTS },
+      ),
+    );
+    return /\n([\d.]+) 0 0 ([\d.]+) ([\d.]+) [\d.]+ cm\n\/Im\d+ Do/u
+      .exec(pdf)
+      ?.slice(1, 4)
+      .join(' ');
+  };
+  const wide = drawingXml('rId20', 600 * 12700, 200 * 12700);
+
+  it('keeps its size alone in its paragraph', () => {
+    expect(drawn(`<w:p>${wide}</w:p>`)).toBe('600 200 72');
+  });
+
+  it('keeps its size between two words, on a line of its own', () => {
+    expect(drawn(`<w:p><w:r><w:t>Wide</w:t></w:r>${wide}<w:r><w:t>tail</w:t></w:r></w:p>`)).toBe(
+      '600 200 72',
+    );
+  });
+});
+
 describe('a run of inline pictures', () => {
   it('may break a line between two of them', () => {
     // Each inline picture is a character of its own; a run of them with no
