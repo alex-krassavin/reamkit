@@ -887,6 +887,78 @@ describe('a drawing that states where it goes is placed there (§20.4.2.3)', () 
     expect((xml.match(/<w:p>/gu) ?? []).length).toBe(1);
   });
 
+  it('writes a drawing lifted out of a paragraph back into that paragraph', () => {
+    // Both Word readers set an anchored drawing just ahead of the paragraph it
+    // is anchored in, with no paragraph of its own. Written in a carrier, it
+    // came back with one more empty line: F10-word-images.doc's text beside its
+    // JPEG began a line lower after a trip through .docx.
+    const { doc } = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:t>before</w:t></w:r></w:p><w:p><w:r><w:t>beside</w:t></w:r></w:p>',
+      ),
+    );
+    const [before, beside] = doc.body;
+    const body = [before, { kind: 'shape' as const, shape: floatingShape(72, 144) }, beside];
+    const xml = xmlOf(body);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(2);
+    expect(xml).toMatch(/<w:p><w:r><w:drawing><wp:anchor[^]*?<\/w:r><w:r><w:t[^>]*>beside</u);
+    const again = readDocx(writeDocx(docWith(body)).bytes).doc.body;
+    expect(again.map((b) => b.kind)).toEqual(['paragraph', 'shape', 'paragraph']);
+  });
+
+  it('keeps the carrier before a paragraph that opens a page', () => {
+    // What stands before a page break stands on the page before it: a slide's
+    // shapes follow the paragraph that opens their slide, ahead of the next one.
+    const { doc } = readDocx(buildDocxFromBody('<w:p><w:r><w:t>next slide</w:t></w:r></w:p>'));
+    const next = doc.body[0];
+    if (next?.kind !== 'paragraph') throw new Error('expected a paragraph');
+    const opensPage = {
+      kind: 'paragraph' as const,
+      paragraph: {
+        ...next.paragraph,
+        properties: { ...next.paragraph.properties, pageBreakBefore: true },
+      },
+    };
+    const xml = xmlOf([{ kind: 'shape' as const, shape: floatingShape(72, 144) }, opensPage]);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(2);
+    expect(xml).toMatch(/<w:p><w:r><w:drawing><wp:anchor[^]*?<\/w:p><w:p>/u);
+  });
+
+  it('reads a paragraph with an anchored drawing back as one, in the body and in a cell', () => {
+    const anchor =
+      '<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+      ' distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="2"' +
+      ' behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>' +
+      '<wp:positionH relativeFrom="column"><wp:align>right</wp:align></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+      '<wp:extent cx="914400" cy="457200"/><wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+      '<wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="S"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>' +
+      '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
+    const once = readDocx(
+      buildDocxFromBody(
+        `<w:p>${anchor}<w:r><w:t>beside</w:t></w:r></w:p>` +
+          '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+          `<w:p>${anchor}<w:r><w:t>in a cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`,
+      ),
+    ).doc;
+    const twice = readDocx(writeDocx(once).bytes).doc;
+    const kinds = (doc: FlowDoc) => doc.body.map((b) => b.kind);
+    const cellKinds = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      return table.table.rows[0]!.cells[0]!.content.map((b) => b.kind);
+    };
+    expect(kinds(once)).toEqual(['shape', 'paragraph', 'table', 'paragraph']);
+    expect(cellKinds(once)).toEqual(['shape', 'paragraph']);
+    expect(kinds(twice)).toEqual(kinds(once));
+    expect(cellKinds(twice)).toEqual(cellKinds(once));
+  });
+
   it('reserves the area a turned drawing actually reaches (§20.4.2.3)', () => {
     // `wp:extent` is the shape's own size, unrotated — fdo75722-dml.docx states
     // it there and repeats it in `a:ext` — and the turn's overhang goes in

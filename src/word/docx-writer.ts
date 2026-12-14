@@ -738,7 +738,7 @@ function emitNotes(
   const noteXmls: Array<string> = [];
   for (const [id, content] of notes) {
     const inner: Array<string> = [];
-    for (const el of content) emitBlock(inner, el, losses, state, scope);
+    emitBlocks(inner, content, losses, state, scope);
     noteXmls.push(
       `<${cfg.noteTag} w:id="${escapeAttr(id)}">${inner.join('') || '<w:p/>'}</${cfg.noteTag}>`,
     );
@@ -929,7 +929,7 @@ function emitHeadersFooters(
     const root = kind === 'header' ? 'w:hdr' : 'w:ftr';
     const scope = newScope();
     const inner: Array<string> = [];
-    for (const el of content) emitBlock(inner, el, losses, state, scope);
+    emitBlocks(inner, content, losses, state, scope);
     const bandXml = inner.join('');
     const xml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -987,7 +987,8 @@ export const docxWriter: DocumentWriter<FlowDoc> = {
  *
  * A block that closes a section keeps its own paragraph — the section break
  * rides that paragraph's properties, and it must be the last one in the
- * section.
+ * section. Drawings lifted out of the paragraph after them go back into it
+ * (see {@link drawingsHungOff}) and need no carrier.
  */
 function emitBody(
   out: Array<string>,
@@ -997,6 +998,8 @@ function emitBody(
   scope: PartScope,
   sectPrByClosingIndex: ReadonlyMap<number, string>,
 ): void {
+  const hung = drawingsHungOff(blocks, sectPrByClosingIndex);
+  const lifted = new Set([...hung.values()].flat());
   let carried: Array<string> = [];
   // The paragraph the drawings are anchored in is the first one's own: a mark
   // the page drew where it stands comes with a carrier that takes no room, and
@@ -1009,6 +1012,7 @@ function emitBody(
     carrier = undefined;
   };
   blocks.forEach((el, idx) => {
+    if (lifted.has(idx)) return;
     const closing = sectPrByClosingIndex.get(idx);
     const anchored =
       closing === undefined ? floatingDrawingRun(el, losses, state, scope) : undefined;
@@ -1023,9 +1027,119 @@ function emitBody(
       return;
     }
     flush();
-    emitBlock(out, el, losses, state, scope, closing);
+    emitBlock(
+      out,
+      el,
+      losses,
+      state,
+      scope,
+      closing,
+      hungRuns(blocks, hung.get(idx), losses, state, scope),
+    );
   });
   flush();
+}
+
+/**
+ * A sequence of blocks that is not the body — a cell's, a header's, a note's,
+ * a text box's — each block a paragraph of its own, except the drawings that
+ * go back into the paragraph after them (see {@link drawingsHungOff}).
+ */
+function emitBlocks(
+  out: Array<string>,
+  blocks: ReadonlyArray<BodyElement>,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+): void {
+  const hung = drawingsHungOff(blocks);
+  const lifted = new Set([...hung.values()].flat());
+  blocks.forEach((el, idx) => {
+    if (lifted.has(idx)) return;
+    emitBlock(
+      out,
+      el,
+      losses,
+      state,
+      scope,
+      undefined,
+      hungRuns(blocks, hung.get(idx), losses, state, scope),
+    );
+  });
+}
+
+const NO_SECTION_BREAKS: ReadonlyMap<number, string> = new Map();
+
+/**
+ * §20.4.2.3 — the anchored drawings that go back into the paragraph after
+ * them, by that paragraph's index.
+ *
+ * A Word document anchors a drawing IN a paragraph, and both Word readers lift
+ * it out and set it just ahead of that paragraph, stating no paragraph
+ * properties of its own (the docx reader's `parseBodyElements`, the .doc
+ * reader's paragraph blocks); the layout hangs it off the paragraph it meets
+ * next. Written in a paragraph of its own instead, the drawing brought a line
+ * with it: to Word, and to the reader, that paragraph is one more empty line.
+ * F10-word-images.doc anchors its JPEG in the paragraph that wraps it, and
+ * after a trip through .docx the paragraph began a line under the picture —
+ * one line fewer beside it, and both tables a row lower.
+ *
+ * Two kinds stay where they were. A drawing that comes with a paragraph of its
+ * own keeps it: the PDF reconstruction states one that takes no room
+ * (FLOAT_CARRIER), and that is where its marks hang. And a paragraph that
+ * opens a page takes none: what comes before it stands on the page before —
+ * a slide's shapes follow the paragraph that opens their slide, ahead of the
+ * one that opens the next.
+ *
+ * @param blocks               The sequence the drawings and paragraphs are in.
+ * @param sectPrByClosingIndex The blocks that close a section; such a drawing
+ *                             carries the break and keeps its own paragraph.
+ * @returns Each receiving paragraph's index → its drawings' indices, in order.
+ */
+function drawingsHungOff(
+  blocks: ReadonlyArray<BodyElement>,
+  sectPrByClosingIndex: ReadonlyMap<number, string> = NO_SECTION_BREAKS,
+): ReadonlyMap<number, ReadonlyArray<number>> {
+  const hung = new Map<number, ReadonlyArray<number>>();
+  let pending: Array<number> = [];
+  blocks.forEach((el, idx) => {
+    if (!sectPrByClosingIndex.has(idx) && liftedOutOfParagraph(el)) {
+      pending.push(idx);
+      return;
+    }
+    if (
+      pending.length > 0 &&
+      el.kind === 'paragraph' &&
+      el.paragraph.properties.pageBreakBefore !== true
+    ) {
+      hung.set(idx, pending);
+    }
+    pending = [];
+  });
+  return hung;
+}
+
+/** An anchored drawing that states no paragraph of its own. */
+function liftedOutOfParagraph(el: BodyElement): boolean {
+  const own =
+    el.kind === 'image' && el.image.float
+      ? el.image.paragraphProperties
+      : el.kind === 'shape' && el.shape.float
+        ? el.shape.paragraphProperties
+        : undefined;
+  return own !== undefined && Object.values(own).every((v) => v === undefined);
+}
+
+/** The runs of the drawings a paragraph takes back, ahead of its own. */
+function hungRuns(
+  blocks: ReadonlyArray<BodyElement>,
+  drawings: ReadonlyArray<number> | undefined,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+): string | undefined {
+  if (drawings === undefined) return undefined;
+  return drawings.map((i) => floatingDrawingRun(blocks[i]!, losses, state, scope) ?? '').join('');
 }
 
 /**
@@ -1075,9 +1189,12 @@ function emitBlock(
   // §17.6.17 — a mid-document section's sectPr to attach as this block's
   // section break (it closes the section at this body element).
   closingSectPr?: string,
+  // §20.4.2.3 — the runs of the drawings anchored in this paragraph, which
+  // stood ahead of it in the model (see `drawingsHungOff`).
+  anchoredRuns?: string,
 ): void {
   if (el.kind === 'paragraph') {
-    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr));
+    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr, anchoredRuns));
     return;
   }
   if (el.kind === 'table') {
@@ -1696,7 +1813,7 @@ function txbxXml(
   scope: PartScope,
 ): string {
   const inner: Array<string> = [];
-  for (const el of text.content) emitBlock(inner, el, losses, state, scope);
+  emitBlocks(inner, text.content, losses, state, scope);
   return `<wps:txbx><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
@@ -1811,7 +1928,7 @@ function cellXml(
   scope: PartScope,
 ): string {
   const content: Array<string> = [];
-  for (const child of cell.content) emitBlock(content, child, losses, state, scope);
+  emitBlocks(content, cell.content, losses, state, scope);
   // §17.4.66 — a w:tc must contain at least one block, ending in a paragraph.
   if (content.length === 0) content.push('<w:p/>');
   return `<w:tc>${tcPrXml(cell.properties)}${content.join('')}</w:tc>`;
@@ -1903,6 +2020,8 @@ function paragraphXml(
   state: WriteState,
   scope: PartScope,
   closingSectPr?: string,
+  // The drawings anchored in the paragraph, as runs ahead of its text.
+  anchoredRuns = '',
 ): string {
   // The runs the reader actually kept: list markers re-materialize from
   // numbering.xml (where there is one to write), math runs are not written
@@ -1981,7 +2100,7 @@ function paragraphXml(
   const pPrInner =
     pPrBody(props as ResolvedParagraphProperties, levelIndents) + mark + (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
-  return `<w:p>${pPr}${bookmarks}${inner.join('')}</w:p>`;
+  return `<w:p>${pPr}${bookmarks}${anchoredRuns}${inner.join('')}</w:p>`;
 }
 
 // w:hyperlink container: @r:id for an external target (allocates a rel),
