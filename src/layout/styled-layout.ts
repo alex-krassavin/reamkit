@@ -7698,6 +7698,13 @@ interface StreamEntry {
    * nothing but this break is measured by (see {@link lineFromRange}).
    */
   readonly breakToken?: Token;
+  /**
+   * A break inside a word no line can hold, cut after each character: usable
+   * only on a line that starts at or after this entry, where the word's unit
+   * (it and whatever is glued to it since the last break opportunity) opened
+   * a line. See {@link withUnitBreaks}.
+   */
+  readonly unitStart?: number;
 }
 
 // Tokens → the Knuth–Plass item stream: spaces become glue, images/math are
@@ -7770,18 +7777,36 @@ function paragraphItemStream(
       // too wide is too wide, and it cuts after however few characters fit.
       // In F16-narrow-columns.docx's 1 cm column Word sets "1.10 / .12" and
       // "комп / л." where both overran the cell whole (PT-1751).
+      // A word glued to the box before it — a tab, a list marker, the end of
+      // a word in another run — does not start its line: what it is glued to
+      // does, and a piece cut to a whole line ran past the margin by however
+      // much that is. 52420.doc's form puts 300 underscores after a tab, and
+      // the first 515pt of them ran off the page at 36pt. Word sets the whole
+      // unit — from the last break opportunity, a space or the break before a
+      // tab — on a line of its own, and breaks it there after as many
+      // characters as fit (Courier New probes, .git/wip-widepic): "ab", a tab
+      // and 200 x's leave "ab" alone and set the tab and 59 x's on the next
+      // line; "yyyyy" and the x's in another run go down together. Only at a
+      // paragraph's start does the unit fill the line it is on. So such a word
+      // may break after any character, but only on a line its unit opened.
       const widest = lineWidthsPt?.widest ?? 0;
+      const glued = entries.length > 0 && entries[entries.length - 1]!.item.type === 'box';
       const chunks =
         widest > 0 && tok.widthPt > (cutAnyWord ? widest + 0.01 : widest * 1.1)
-          ? (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
-            splitToWidth(tok, widest, cutAnyWord))
+          ? glued
+            ? splitToCharacters(tok, lineWidthsPt!.narrowest, cutAnyWord)
+            : (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
+              splitToWidth(tok, widest, cutAnyWord))
           : undefined;
       if (chunks) {
+        let unitStart = entries.length;
+        while (unitStart > 0 && entries[unitStart - 1]!.item.type === 'box') unitStart--;
         chunks.forEach((chunk, ci) => {
           if (ci > 0) {
             entries.push({
               item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
               token: null,
+              ...(glued ? { unitStart } : {}),
             });
           }
           entries.push({ item: { type: 'box', width: chunk.widthPt }, token: chunk });
@@ -8200,6 +8225,54 @@ function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Toke
   return out.length > 1 ? out : undefined;
 }
 
+/**
+ * Cut an unbreakable word into its characters, for a line breaker to break
+ * after any one of them. A mark, a joiner or a variation selector stays with
+ * the character before it.
+ *
+ * @param tok      The text token.
+ * @param widthPt  The narrowest line the word may be set on.
+ * @param anyCount Word's way: no floor of {@link MIN_SPLIT_CHARS} characters.
+ * @returns The pieces in order, or undefined when the word stays whole: a
+ *          single character, or (not Word's way) a line narrower than the
+ *          floor's worth of them.
+ */
+function splitToCharacters(
+  tok: Token,
+  widthPt: number,
+  anyCount: boolean,
+): Array<Token> | undefined {
+  if (tok.kind !== 'text') return undefined;
+  const clusters: Array<string> = [];
+  for (const ch of tok.text) {
+    if (clusters.length > 0 && clingsToPrevious(ch)) {
+      clusters[clusters.length - 1] += ch;
+    } else {
+      clusters.push(ch);
+    }
+  }
+  if (clusters.length < 2) return undefined;
+  if (
+    !anyCount &&
+    tok.font.measure.textWidthPt(clusters.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) >
+      widthPt
+  ) {
+    return undefined;
+  }
+  let from = 0;
+  return clusters.map((text) => {
+    const piece = tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt));
+    from += [...text].length;
+    return piece;
+  });
+}
+
+/** A mark, a zero-width (non-)joiner or a variation selector: no break before it. */
+function clingsToPrevious(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp === 0x200c || cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f) || /\p{M}/u.test(ch);
+}
+
 /** The fewest characters a mid-word break may leave on a line. */
 const MIN_SPLIT_CHARS = 6;
 
@@ -8417,6 +8490,27 @@ function lineFromRange(
  * @param widths   The lines' widths, the last one for every line after.
  * @returns The measure, or undefined when the paragraph has no tabs.
  */
+/**
+ * A line measure that refuses a break inside a word no line can hold unless
+ * the line starts where the word's unit does, or later (see
+ * {@link StreamEntry.unitStart}); otherwise `inner`'s answer.
+ *
+ * @param entries The paragraph's item stream.
+ * @param inner   The measure the lines are otherwise taken by, if any.
+ * @returns The measure, or `inner` when no break of the stream is bound so.
+ */
+function withUnitBreaks(
+  entries: ReadonlyArray<StreamEntry>,
+  inner: LineMeasure | undefined,
+): LineMeasure | undefined {
+  if (!entries.some((e) => e.unitStart !== undefined)) return inner;
+  return (start, breakAt, line) => {
+    const unit = entries[breakAt]?.unitStart;
+    if (unit !== undefined && start < unit) return Infinity;
+    return inner?.(start, breakAt, line);
+  };
+}
+
 function tabbedLineWidth(
   entries: ReadonlyArray<StreamEntry>,
   resolved: ResolvedParagraphProperties,
@@ -8545,7 +8639,7 @@ function wrap(
   // after a list marker: seen as nothing, it left the first line of every
   // item some 30pt it did not have, and justified bulleted items ran up to
   // 21pt into the right margin where LibreOffice keeps them in.
-  const measure = tabbedLineWidth(entries, resolved, widths);
+  const measure = withUnitBreaks(entries, tabbedLineWidth(entries, resolved, widths));
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
   // like Word/LibreOffice); the default 'ream' keeps Knuth-Plass total-fit —
   // where total-fit can rate the paragraph at all.

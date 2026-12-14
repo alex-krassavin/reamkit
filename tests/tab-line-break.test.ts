@@ -113,4 +113,52 @@ describe('a tab inside a line', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.contentWidthPt).toBeCloseTo(450, 3);
   });
+
+  // Word for Mac, Courier New 12pt on a 468pt measure (.git/wip-widepic): a
+  // word no line can hold goes down with whatever it is glued to since the last
+  // break opportunity, and is broken after as many characters as fit there.
+  describe('a word too long for any line, glued to what comes before it', () => {
+    const word = '_'.repeat(300);
+    const textOf = (lines: ReadonlyArray<Line>): string =>
+      lines
+        .flatMap((l) => l.tokens)
+        .map((tok) => (tok.kind === 'text' && tok.tab !== true ? tok.text : ''))
+        .join('');
+    const fullAfter = (line: Line): void => {
+      const last = line.tokens.at(-1)!;
+      expect(line.contentWidthPt).toBeLessThanOrEqual(468 + 0.01);
+      // One more of its characters would not have fit.
+      expect(
+        line.contentWidthPt + last.widthPt / [...(last.kind === 'text' ? last.text : '_')].length,
+      ).toBeGreaterThan(468);
+    };
+
+    it('fills the first line after a tab at the paragraph start', () => {
+      // 52420.doc: a tab, then 300 underscores. Cut into pieces as wide as a
+      // whole line, the first ran 36pt past the margin.
+      const lines = linesOf('', TAB + t(word));
+      expect(shown(lines)[0]![0]).toBe('TAB 36.0');
+      fullAfter(lines[0]!);
+      for (const line of lines) expect(line.contentWidthPt).toBeLessThanOrEqual(468 + 0.01);
+      expect(textOf(lines)).toBe(word);
+    });
+
+    it('sends a tab and the word down from text before them, then fills', () => {
+      // Word: "ab" alone, then the tab and 59 x's.
+      const lines = linesOf('', t('ab') + TAB + t(word));
+      expect(shown(lines)[0]).toEqual(['ab']);
+      expect(shown(lines)[1]![0]).toBe('TAB 36.0');
+      fullAfter(lines[1]!);
+      expect(textOf(lines)).toBe('ab' + word);
+    });
+
+    it('sends a word that starts in one run and goes on in the next down whole', () => {
+      // Word: "Some words" alone, then "yyyyy" and the x's.
+      const lines = linesOf('', t('Some words yyyyy') + t(word));
+      expect(shown(lines)[0]).toEqual(['Some', 'words']);
+      expect(shown(lines)[1]![0]).toBe('yyyyy');
+      fullAfter(lines[1]!);
+      expect(textOf(lines).replace(/ /g, '')).toBe('Somewordsyyyyy' + word);
+    });
+  });
 });
