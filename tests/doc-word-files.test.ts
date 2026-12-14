@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDoc } from './fixtures/build-doc';
-import type { DocLfoInput, DocListLevel } from './fixtures/build-doc';
+import type { DocLfoInput, DocListLevel, DocStyleDef } from './fixtures/build-doc';
 import type { BodyElement, ImageBlock, Paragraph, Run, Table } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 
@@ -754,3 +754,56 @@ function bandNumbers(doc: FlowDoc): Array<readonly [string, Array<readonly [stri
     ),
   );
 }
+
+// [MS-DOC] §2.6.1 sprmCHps: by default the font size is 20 half-points. A run
+// or mark whose CHPX and style chain state no size is 10 pt under every
+// layout profile, not the cascade root's 11. Word for Mac reads F13, its own
+// .doc of a .docx that states no size, at 10 pt (`font size of font object`
+// of its paragraphs and of its Normal style, 2026-12-14), and LibreOffice
+// writes F13's Normal style back as w:sz 20.
+describe('the size of text a .doc states none for', () => {
+  // The sizes of a body's runs, and of its list items' marks.
+  const sizes = (body: ReadonlyArray<BodyElement>): Array<number | undefined> => [
+    ...new Set(
+      allParagraphs(body).flatMap((p) => [
+        ...p.runs.map((r) => r.properties.fontSizePt),
+        ...(p.properties.numbering ? [p.properties.runProperties?.fontSizePt] : []),
+      ]),
+    ),
+  ];
+
+  it('is 10 pt in Word’s own .doc, through .docx too', () => {
+    const { doc } = load('F13-word-number-formats.doc');
+    expect(sizes(doc.body)).toEqual([10]);
+    expect(sizes(viaDocx(doc).again.body)).toEqual([10]);
+  });
+
+  // "ten", an empty paragraph, then "big" at 12 pt.
+  const built = (styles?: ReadonlyArray<DocStyleDef>): FlowDoc =>
+    readDoc(
+      buildDoc([{ text: 'ten\r\rbig\r', compressed: false }], {
+        formatRuns: [{ length: 5 }, { length: 4, sizeHalfPts: 24 }],
+        ...(styles ? { styles } : {}),
+      }),
+    ).doc;
+  const textSizes = (doc: FlowDoc): Array<[string, number | undefined]> =>
+    runs(doc.body).map((r) => [r.text, r.properties.fontSizePt]);
+
+  it('is 10 pt under a style sheet that states none, and with no style sheet', () => {
+    const want = [
+      ['ten', 10],
+      ['\u200b', 10],
+      ['big', 12],
+    ];
+    expect(textSizes(built([{ istd: 0, kind: 'paragraph' }]))).toEqual(want);
+    expect(textSizes(built())).toEqual(want);
+  });
+
+  it('is its style’s size when its style states one', () => {
+    expect(textSizes(built([{ istd: 0, kind: 'paragraph', chars: { sizeHalfPts: 28 } }]))).toEqual([
+      ['ten', 14],
+      ['\u200b', 14],
+      ['big', 12],
+    ]);
+  });
+});

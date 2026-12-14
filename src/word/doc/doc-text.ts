@@ -211,6 +211,12 @@ const ISTD_NIL = 0x0fff; // no style: the istdBase of a style based on none
 const STI_HEADING_1 = 1;
 const STI_HEADING_9 = 9;
 const MAX_STYLE_DEPTH = 16; // a chain of bases longer than this is a loop
+// What a run is set in when neither its CHPX nor its styles say: [MS-DOC]
+// §2.6.1 gives sprmCHps a default of 20 half-points. Word for Mac reads F13,
+// its own .doc of a .docx that states no size, at 10 pt (`font size of font
+// object`, 2026-12-14), and LibreOffice writes F13's Normal style back with
+// w:sz 20. Read without it, such a run fell to the cascade root's 11 pt.
+const DEFAULT_CHARS: DocCharProps = { sizeHalfPts: 20 };
 
 /** Run (character) formatting decoded from a CHPX grpprl. */
 export interface DocCharProps {
@@ -1286,8 +1292,14 @@ function parseStyles(
   };
   // Word 6's one font is every script's, as its sprmCFtc is.
   const defaults: DocCharProps = word6
-    ? { ...font('fontAscii', 14), ...font('fontEastAsia', 14), ...font('fontOther', 14) }
+    ? {
+        ...DEFAULT_CHARS,
+        ...font('fontAscii', 14),
+        ...font('fontEastAsia', 14),
+        ...font('fontOther', 14),
+      }
     : {
+        ...DEFAULT_CHARS,
         ...font('fontAscii', 14),
         ...font('fontEastAsia', 16),
         ...font('fontOther', 18),
@@ -3163,18 +3175,19 @@ function buildParagraphs(
     flushRun();
     const pap = lookupRun(papx, fc);
     const style = styles?.paragraph(pap?.istd ?? 0);
+    // What the style gives a run; in a file with no style sheet, the defaults.
+    const chars = style?.chars ?? DEFAULT_CHARS;
     // Each run read over the style, and runs of text that come out alike as one.
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
-      const props =
-        style && !run.picture && !run.shape ? runProps(chpxOf[i], style.chars) : run.props;
+      const props = !run.picture && !run.shape ? runProps(chpxOf[i], chars) : run.props;
       const prev = settled[settled.length - 1];
       if (prev && plainText(prev) && plainText(run) && sameProps(prev.props, props)) {
         settled[settled.length - 1] = { text: prev.text + run.text, props: prev.props };
       } else settled.push({ ...run, props });
     });
     const markChpx = lookupRun(chpx, fc);
-    const mark = style ? runProps(markChpx, style.chars) : markChpx?.props;
+    const mark = runProps(markChpx, chars);
     // A list item takes its level's indents (and stops) over its style's, and
     // its own over the level's, as Word sets them: F10's items state no indent
     // of their own and stand where their levels put them, the number at 0 and
@@ -3204,12 +3217,12 @@ function buildParagraphs(
       props,
       ...(cellMark ? { cellMark: true } : {}),
       ...(sectionEnd !== undefined ? { sectionEnd } : {}),
-      ...(mark && Object.keys(mark).length > 0 ? { mark } : {}),
+      mark,
       ...(lvl?.grpprlChpx
         ? {
             markerProps: {
               ...mark,
-              ...decodeChpxGrpprl(lvl.grpprlChpx, mark ?? style?.chars, fonts),
+              ...decodeChpxGrpprl(lvl.grpprlChpx, mark, fonts),
             },
           }
         : {}),

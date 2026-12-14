@@ -324,6 +324,8 @@ describe("under 'word', a Word document's text that states no size is 10 pt", ()
     ]);
   });
 
+  // A .doc's reader states the 10 pt itself ([MS-DOC] gives sprmCHps a
+  // default of 20 half-points), so the other profiles set it so as well.
   it('sets a .doc that states no size the same way, and keeps one that does', () => {
     const plain = Ream.parse(buildDoc([{ text: 'Plain words\r', compressed: false }])).flow;
     expect(sizes(plain, 'word')).toEqual([
@@ -331,8 +333,8 @@ describe("under 'word', a Word document's text that states no size is 10 pt", ()
       ['words', 10],
     ]);
     expect(sizes(plain)).toEqual([
-      ['Plain', 11],
-      ['words', 11],
+      ['Plain', 10],
+      ['words', 10],
     ]);
     const stated = Ream.parse(
       buildDoc([{ text: 'Plain words\r', compressed: false }], {
