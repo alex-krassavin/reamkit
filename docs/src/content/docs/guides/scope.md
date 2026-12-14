@@ -451,7 +451,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   own, even pages' own, and "same as previous" taken from the section before.
   **List items** (`sprmPIlfo` / `sprmPIlvl`) render with their resolved **number
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
-  `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for.
+  `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for,
+  set in the paragraph mark's font with the level's own over it, and indented
+  where the level puts them (its indents over the style's, the paragraph's own
+  over both); a markdown list nests by their levels.
   So an old `.doc`
   renders to PDF/SVG/HTML and re-writes to `.docx`. Text boxes, autoshapes,
   floating metafile pictures and comments are not read (re-save as `.docx` for

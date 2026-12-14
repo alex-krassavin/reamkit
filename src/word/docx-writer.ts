@@ -273,6 +273,10 @@ interface WriteState {
   // The drawings over a spreadsheet grid already written, each once
   // (TableOverlay) — one lying across two column bands is in both tables.
   readonly overlaid: Set<BodyElement>;
+  // The document carries the numbering definitions its lists are written with:
+  // a list item's marker comes back from them, and is not written itself. A
+  // .doc's lists come with none, and their markers stay text.
+  readonly numbered: boolean;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -322,6 +326,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     facesUsed: new Set(),
     zRanks: zRanksOf(flow),
     overlaid: new Set(),
+    numbered: flow.numbering !== undefined,
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -1893,11 +1898,11 @@ function paragraphXml(
   closingSectPr?: string,
 ): string {
   // The runs the reader actually kept: list markers re-materialize from
-  // numbering.xml, math runs are not written yet, and a run is visible if it
-  // has text or an inline image.
+  // numbering.xml (where there is one to write), math runs are not written
+  // yet, and a run is visible if it has text or an inline image.
   const visible = p.runs.filter(
     (run) =>
-      !run.listMarker &&
+      (!run.listMarker || !state.numbered) &&
       (run.math !== undefined ||
         run.text !== '' ||
         run.inlineImage !== undefined ||
@@ -1951,8 +1956,11 @@ function paragraphXml(
     .join('');
 
   // §17.6.17 — a mid-document section break: its sectPr is appended inside the
-  // pPr of this (the section's last) paragraph.
-  const pPrInner = pPrBody(p.properties as ResolvedParagraphProperties) + (closingSectPr ?? '');
+  // pPr of this (the section's last) paragraph. A list reference with no
+  // numbering to name is not written: its marker is in the text.
+  const { numbering, ...unlisted } = p.properties;
+  const props = numbering && !state.numbered ? unlisted : p.properties;
+  const pPrInner = pPrBody(props as ResolvedParagraphProperties) + (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
   return `<w:p>${pPr}${bookmarks}${inner.join('')}</w:p>`;
 }

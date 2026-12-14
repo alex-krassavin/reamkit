@@ -105,6 +105,21 @@ export interface DocTabsChange {
   readonly cb255?: boolean;
 }
 
+// One level of a fixture list: its LVLF, the paragraph and character sprms its
+// items take (grpprlPapx: the indents, as sprmPDxaLeft80 / sprmPDxaLeft1_80, or
+// with `indent2000` as the Word 2000 sprmPDxaLeft / sprmPDxaLeft1; grpprlChpx:
+// sprmCFBold for its number), and its number text.
+export interface DocListLevel {
+  readonly nfc: number;
+  readonly iStartAt?: number;
+  readonly xst: ReadonlyArray<number>;
+  readonly follow?: number; // LVLF.ixchFollow — 0 tab (the default), 1 space, 2 nothing
+  readonly indentLeftTwips?: number;
+  readonly indentFirstTwips?: number; // signed (negative = hanging)
+  readonly indent2000?: boolean;
+  readonly markerBold?: boolean;
+}
+
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
 // 3 double), and the Ico colour index.
 interface DocBrcInput {
@@ -171,12 +186,7 @@ export function buildDoc(
       readonly lstfs: ReadonlyArray<{
         readonly lsid: number;
         readonly simple?: boolean;
-        readonly levels: ReadonlyArray<{
-          readonly nfc: number;
-          readonly iStartAt?: number;
-          readonly xst: ReadonlyArray<number>;
-          readonly follow?: number; // LVLF.ixchFollow — 0 tab (the default), 1 space, 2 nothing
-        }>;
+        readonly levels: ReadonlyArray<DocListLevel>;
       }>;
     };
   } = {},
@@ -428,12 +438,7 @@ function buildListTables(lists: {
   readonly lstfs: ReadonlyArray<{
     readonly lsid: number;
     readonly simple?: boolean;
-    readonly levels: ReadonlyArray<{
-      readonly nfc: number;
-      readonly iStartAt?: number;
-      readonly xst: ReadonlyArray<number>;
-      readonly follow?: number;
-    }>;
+    readonly levels: ReadonlyArray<DocListLevel>;
   }>;
 }): { plfLst: Uint8Array; lcbLstfs: number; plfLfo: Uint8Array } {
   const plfLfo = new Uint8Array(4 + lists.lfos.length * 16);
@@ -456,16 +461,26 @@ function buildListTables(lists: {
   for (const lst of lists.lstfs) {
     const count = lst.simple ? 1 : 9;
     for (let l = 0; l < count; l++) {
-      const lvl = lst.levels[l] ?? lst.levels[lst.levels.length - 1] ?? { nfc: 23, xst: [0x2022] };
-      const lvlf = new Uint8Array(28); // cbGrpprlChpx @24 / cbGrpprlPapx @25 = 0
+      const lvl: DocListLevel = lst.levels[l] ??
+        lst.levels[lst.levels.length - 1] ?? { nfc: 23, xst: [0x2022] };
+      const papx: Array<number> = [];
+      const indent = (op: number, v: number | undefined): void => {
+        if (v !== undefined) papx.push(op & 0xff, op >> 8, v & 0xff, (v >> 8) & 0xff);
+      };
+      indent(lvl.indent2000 ? 0x845e : 0x840f, lvl.indentLeftTwips); // sprmPDxaLeft(80)
+      indent(lvl.indent2000 ? 0x8460 : 0x8411, lvl.indentFirstTwips); // sprmPDxaLeft1(_80)
+      const chpx = lvl.markerBold !== undefined ? [0x35, 0x08, lvl.markerBold ? 1 : 0] : [];
+      const lvlf = new Uint8Array(28);
       new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
       lvlf[4] = lvl.nfc;
       lvlf[15] = lvl.follow ?? 0; // ixchFollow
+      lvlf[24] = chpx.length; // cbGrpprlChpx
+      lvlf[25] = papx.length; // cbGrpprlPapx
       const xst = new Uint8Array(2 + lvl.xst.length * 2);
       const xv = new DataView(xst.buffer);
       xv.setUint16(0, lvl.xst.length, true);
       lvl.xst.forEach((cu, j) => xv.setUint16(2 + j * 2, cu, true));
-      parts.push(lvlf, xst);
+      parts.push(lvlf, Uint8Array.from(papx), Uint8Array.from(chpx), xst);
     }
   }
 

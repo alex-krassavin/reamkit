@@ -52,7 +52,6 @@ import type {
   DocDrawingsNotRead,
   DocFloat,
   DocListTables,
-  DocLvl,
   DocMargins,
   DocParaProps,
   DocParagraph,
@@ -65,14 +64,14 @@ import type {
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
-import { extractDocContent } from '@/word/doc/doc-text';
+import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 
 const ZERO_WIDTH_SPACE = '​';
 
 // US Letter (612pt) minus one-inch margins each side — the table's column band.
 const CONTENT_WIDTH_PT = 468;
-// List items render with a generic bullet per level + a quarter-inch indent per
-// level (the exact numbered format is not read from the LST/LVL tables).
+// A list item whose level the list tables don't hold renders with a generic
+// bullet per level + a quarter-inch indent per level.
 const LIST_BULLETS = ['•', '◦', '▪'];
 const LIST_INDENT_PT = 18;
 const TABLE_BORDER: Border = { style: 'single', width: pt(0.5), colorHex: '000000' };
@@ -96,13 +95,7 @@ const LVL_FOLLOW: ReadonlyArray<string> = ['\t', ' ', ''];
 // resolve the level (the caller uses a generic bullet).
 function createListMarkers(tables: DocListTables | undefined) {
   const counters = new Map<number, Array<number | undefined>>();
-  const resolve = (ilfo: number, ilvl: number): { lsid: number; lvl: DocLvl } | undefined => {
-    if (!tables || ilfo < 1 || ilfo > tables.lfoLsids.length) return undefined;
-    const lsid = tables.lfoLsids[ilfo - 1]!;
-    const list = tables.lists.get(lsid);
-    const lvl = list?.levels[list.simple ? 0 : ilvl];
-    return list && lvl ? { lsid, lvl } : undefined;
-  };
+  const resolve = (ilfo: number, ilvl: number) => listLevel(tables, ilfo, ilvl);
   return {
     marker(ilfo: number, ilvl: number): string | undefined {
       const r = resolve(ilfo, ilvl);
@@ -787,12 +780,30 @@ function mapParagraph(
     let properties = toParaProperties(p.props);
     if (isList) {
       // The LST/LVL number format (DOC-10) → a real "1." / "a)" / bullet marker
-      // and what follows it; an unresolved list falls back to a generic
-      // per-level bullet and a space. + a per-level indent.
-      const marker =
-        markers?.marker(p.props.listIlfo!, ilvl) ?? `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `;
-      runs.unshift({ text: marker, properties: {} });
-      properties = { ...properties, indentLeft: pt((ilvl + 1) * LIST_INDENT_PT) };
+      // and what follows it, set in the paragraph mark's properties with the
+      // level's over them, and the paragraph where its level (or it) indents
+      // it. An unresolved list falls back to a generic per-level bullet and a
+      // space, a quarter inch further in per level.
+      //
+      // The marker is a `listMarker` run, as a .docx list's is: the layout
+      // gives the tab after it its width before it breaks the first line
+      // (counted as nothing, the tab left 53379.doc's note a word it had no
+      // room for, past the margin), and the paragraph names its list and
+      // level, which a markdown list nests by. No `Numbering` comes with it,
+      // so the .docx writer keeps the marker as text.
+      const marker = markers?.marker(p.props.listIlfo!, ilvl);
+      if (marker !== undefined) {
+        const markerProps = p.markerProps ?? p.mark;
+        runs.unshift({
+          text: marker,
+          properties: markerProps ? toRunProperties(markerProps) : {},
+          listMarker: true,
+        });
+        properties = { ...properties, numbering: { numId: String(p.props.listIlfo), ilvl } };
+      } else {
+        runs.unshift({ text: `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `, properties: {} });
+        properties = { ...properties, indentLeft: pt((ilvl + 1) * LIST_INDENT_PT) };
+      }
     }
     out.push({
       kind: 'paragraph',

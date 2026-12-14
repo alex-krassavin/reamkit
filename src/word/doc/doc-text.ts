@@ -90,6 +90,11 @@ const SPRM_P_JC = 0x2403; // paragraph justification
 const SPRM_P_DXA_RIGHT = 0x840e; // right indent (twips)
 const SPRM_P_DXA_LEFT = 0x840f; // left indent (twips)
 const SPRM_P_DXA_LEFT1 = 0x8411; // first-line indent (twips, signed)
+// The same three as Word 2000 and later write them beside the Word 97 ones (a
+// list level of F10 states both), and as LibreOffice writes them alone.
+const SPRM_P_DXA_RIGHT_2000 = 0x845d;
+const SPRM_P_DXA_LEFT_2000 = 0x845e;
+const SPRM_P_DXA_LEFT1_2000 = 0x8460;
 const SPRM_P_DYA_BEFORE = 0xa413; // space before (twips)
 const SPRM_P_DYA_AFTER = 0xa414; // space after (twips)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
@@ -420,6 +425,12 @@ export interface DocParagraph {
   readonly sectionEnd?: number;
   /** The paragraph mark's own character properties: what an empty line is set in. */
   readonly mark?: DocCharProps;
+  /**
+   * A list item's number is set in its paragraph mark's character properties
+   * with its list level's (the LVL's grpprlChpx) over them: these, when the
+   * level states any.
+   */
+  readonly markerProps?: DocCharProps;
 }
 
 /** One section of the main document (§2.8.26 PlcfSed): what its SEP says. */
@@ -488,6 +499,13 @@ export interface DocLvl {
   readonly xst: ReadonlyArray<number>;
   /** `ixchFollow` — what follows the number text: 0 a tab, 1 a space, 2 nothing. */
   readonly follow: number;
+  /**
+   * The level's paragraph sprms (grpprlPapx): the indents, and the stops, its
+   * items take over their style's and under their own.
+   */
+  readonly grpprlPapx?: Uint8Array;
+  /** The level's character sprms (grpprlChpx): what its number is set in over the mark's. */
+  readonly grpprlChpx?: Uint8Array;
 }
 
 /**
@@ -698,6 +716,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   const styles = parseStyles(wd, table, fonts);
   const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN));
   const floats = drawings.floats;
+  const listTables = parseListTables(wd, table);
   const main = buildParagraphs(
     wd,
     pieces,
@@ -710,6 +729,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     styles,
     fonts,
     floats,
+    listTables,
   );
   const headerFooters = extractHeaderFooters(
     wd,
@@ -723,8 +743,8 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     styles,
     fonts,
     floats,
+    listTables,
   );
-  const listTables = parseListTables(wd, table);
   // Dop.fFacingPages, the first bit of the Dop.
   const fcDop = u32(wd, OFF_FCDOP);
   const lcbDop = u32(wd, OFF_LCBDOP);
@@ -986,8 +1006,11 @@ function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | u
   const follow = d[off + 15]!;
   const cbChpx = d[off + 24]!;
   const cbPapx = d[off + 25]!;
-  let p = off + 28 + cbPapx + cbChpx;
+  const papxAt = off + 28;
+  let p = papxAt + cbPapx + cbChpx;
   if (p + 2 > d.length) return undefined;
+  const grpprlPapx = d.subarray(papxAt, papxAt + cbPapx);
+  const grpprlChpx = d.subarray(papxAt + cbPapx, p);
   const cch = u16(d, p);
   p += 2;
   const xst: Array<number> = [];
@@ -995,7 +1018,34 @@ function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | u
     xst.push(u16(d, p));
     p += 2;
   }
-  return { info: { nfc, iStartAt, xst, follow }, next: p };
+  return {
+    info: {
+      nfc,
+      iStartAt,
+      xst,
+      follow,
+      ...(cbPapx > 0 ? { grpprlPapx } : {}),
+      ...(cbChpx > 0 ? { grpprlChpx } : {}),
+    },
+    next: p,
+  };
+}
+
+/**
+ * The list level a list item stands at: its 1-based `ilfo` names the list (by
+ * its LFO's lsid), `ilvl` the level, and a simple list has the one level.
+ * Undefined when the tables don't hold it.
+ */
+export function listLevel(
+  tables: DocListTables | undefined,
+  ilfo: number,
+  ilvl: number,
+): { readonly lsid: number; readonly lvl: DocLvl } | undefined {
+  if (!tables || ilfo < 1 || ilfo > tables.lfoLsids.length) return undefined;
+  const lsid = tables.lfoLsids[ilfo - 1]!;
+  const list = tables.lists.get(lsid);
+  const lvl = list?.levels[list.simple ? 0 : ilvl];
+  return list && lvl ? { lsid, lvl } : undefined;
 }
 
 // The [MS-DOC] Ico colour index (§2.9.59) → "RRGGBB" (0 = auto → black for a
@@ -1155,6 +1205,7 @@ function extractHeaderFooters(
   styles: DocStyles | undefined,
   fonts: ReadonlyArray<string>,
   floats: ReadonlyMap<number, DocPicture>,
+  listTables: DocListTables | undefined,
 ): ReadonlyArray<DocHeaderFooters> | undefined {
   if (u32(wd, OFF_CCPHDD) === 0) return undefined;
   const fc = u32(wd, OFF_FCPLCFHDD);
@@ -1184,6 +1235,7 @@ function extractHeaderFooters(
       styles,
       fonts,
       floats,
+      listTables,
     );
     const last = paras[paras.length - 1];
     if (last && last.runs.length === 0) paras.pop(); // the story's closing mark
@@ -1529,12 +1581,15 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         jc = d[s.op]!;
         break;
       case SPRM_P_DXA_LEFT:
+      case SPRM_P_DXA_LEFT_2000:
         indentLeftTwips = i16(d, s.op);
         break;
       case SPRM_P_DXA_RIGHT:
+      case SPRM_P_DXA_RIGHT_2000:
         indentRightTwips = i16(d, s.op);
         break;
       case SPRM_P_DXA_LEFT1:
+      case SPRM_P_DXA_LEFT1_2000:
         indentFirstTwips = i16(d, s.op);
         break;
       case SPRM_P_DYA_BEFORE:
@@ -2006,7 +2061,8 @@ function readDrawings(
 // `sectionEnds` maps the CP past each section mark of the main document to the
 // index of the section the mark closes. With `styles`, a paragraph's properties
 // are its style's with its PAPX over them, and a run's are its paragraph style's
-// with its character style's and its CHPX over them.
+// with its character style's and its CHPX over them. A list item's list level
+// (from `listTables`) lays its paragraph sprms between the two.
 function buildParagraphs(
   wd: Uint8Array,
   pieces: ReadonlyArray<Piece>,
@@ -2019,6 +2075,7 @@ function buildParagraphs(
   styles?: DocStyles,
   fonts: ReadonlyArray<string> = [],
   floats: ReadonlyMap<number, DocPicture> = new Map(),
+  listTables?: DocListTables,
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
   const paragraphs: Array<DocParagraph> = [];
@@ -2082,13 +2139,24 @@ function buildParagraphs(
     });
     const markChpx = lookupRun(chpx, fc);
     const mark = style ? runProps(markChpx, style.chars) : markChpx?.props;
+    // A list item takes its level's indents (and stops) over its style's, and
+    // its own over the level's, as Word sets them: F10's items state no indent
+    // of their own and stand where their levels put them, the number at 0 and
+    // the text hanging at 567 twips, the second level's a level further in.
+    const ilfo = pap?.props.listIlfo ?? style?.para.listIlfo ?? 0;
+    const ilvl = pap?.props.listIlvl ?? style?.para.listIlvl ?? 0;
+    const lvl = ilfo > 0 ? listLevel(listTables, ilfo, ilvl)?.lvl : undefined;
+    const lvlPara = lvl?.grpprlPapx ? decodePapxGrpprl(lvl.grpprlPapx) : {};
+    const lvlTabs = tabsOver(lvl?.grpprlPapx, style?.para.tabs).tabs ?? style?.para.tabs;
     // The PAPX's tab sprms delete and add over its style's stops: read over
     // none, a paragraph that adds one stop would lose every stop its style
     // gives it.
     const props: DocParaProps = {
       ...style?.para,
+      ...lvlPara,
+      ...(lvlTabs ? { tabs: lvlTabs } : {}),
       ...pap?.props,
-      ...tabsOver(pap?.grpprl, style?.para.tabs),
+      ...tabsOver(pap?.grpprl, lvlTabs),
       // A paragraph in a built-in heading style stands at the style's level
       // (§2.6.2: its sprmPOutLvl "MUST be ignored"). Word reads a Heading 2
       // paragraph whose own level says body text as level 2, and saving it as
@@ -2101,6 +2169,14 @@ function buildParagraphs(
       ...(cellMark ? { cellMark: true } : {}),
       ...(sectionEnd !== undefined ? { sectionEnd } : {}),
       ...(mark && Object.keys(mark).length > 0 ? { mark } : {}),
+      ...(lvl?.grpprlChpx
+        ? {
+            markerProps: {
+              ...mark,
+              ...decodeChpxGrpprl(lvl.grpprlChpx, mark ?? style?.chars, fonts),
+            },
+          }
+        : {}),
     });
     runs = [];
     chpxOf = [];
