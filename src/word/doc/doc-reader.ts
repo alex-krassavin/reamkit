@@ -87,6 +87,7 @@ import {
 } from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
+import { lcidTag } from '@/word/doc/lcid';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -233,12 +234,15 @@ interface ListMarker {
 // levels again, a bullet's too, and an LFO that starts a level again (LFOLVL
 // fStartAt) doing so once, where it is first used, as a `w:startOverride`
 // does: 1, 2, then 5, 6 and on to 7 under the first LFO.
+//
+// A number in words or an ordinal is spelled in the language of the item's
+// mark, as Word spells a .docx's (see `applyNumbering`).
 function createListMarkers(tables: DocListTables | undefined) {
   const counters = new Map<number, Array<number | undefined>>();
   const restarted = new Set<string>();
   const resolve = (ilfo: number, ilvl: number) => listLevel(tables, ilfo, ilvl);
   return {
-    marker(ilfo: number, ilvl: number): ListMarker | undefined {
+    marker(ilfo: number, ilvl: number, lang?: string): ListMarker | undefined {
       const r = resolve(ilfo, ilvl);
       if (!r) return undefined;
       const { lsid, lvl } = r;
@@ -275,7 +279,7 @@ function createListMarkers(tables: DocListTables | undefined) {
           const other = cu === at ? r : resolve(ilfo, cu);
           const nfc = other?.ilvl === cu ? other.lvl.nfc : 0;
           const format = lvl.legal === true && cu !== at ? 'decimal' : nfcFormat(nfc);
-          out += formatCounter(format, col[cu] ?? startOf(cu) ?? 0);
+          out += formatCounter(format, col[cu] ?? startOf(cu) ?? 0, lang);
         } else {
           out += String.fromCharCode(cu);
         }
@@ -1045,7 +1049,7 @@ function mapParagraph(
       // it (`listMarkerSpace`): Word sets it at a width of its own. The mark's
       // properties, which Word sets a number in under the level's, the .docx
       // writer states on a list item's mark.
-      const marker = markers?.marker(p.props.listIlfo!, ilvl);
+      const marker = markers?.marker(p.props.listIlfo!, ilvl, mark?.lang);
       if (marker !== undefined) {
         const markerProps = p.markerProps ?? p.mark;
         const props = markerProps ? toRunProperties(markerProps) : {};
@@ -1393,6 +1397,10 @@ function toRunProperties(p: DocCharProps): RunProperties {
       : p.color
         ? { colorHex: p.color }
         : {};
+  // The languages, as a .docx's w:lang names them: the run's own is the one
+  // Word spells its mark's list number in.
+  const lang = lcidTag(p.lid);
+  const eastAsianLang = lcidTag(p.lidEastAsia);
   return {
     ...(p.bold ? { bold: true } : {}),
     ...(p.italic ? { italic: true } : {}),
@@ -1401,6 +1409,8 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(fontFamily ? { fontFamily } : {}),
     ...(p.rtl ? { rtl: true } : {}),
     ...(p.complexScript ? { complexScript: true } : {}),
+    ...(lang ? { lang } : {}),
+    ...(eastAsianLang ? { eastAsianLang } : {}),
     ...color,
     ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
     ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),

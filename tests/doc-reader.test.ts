@@ -1280,6 +1280,88 @@ describe('doc reader: styles', () => {
   });
 });
 
+describe('doc reader: languages', () => {
+  // [MS-DOC] sprmCRgLid0 / sprmCRgLid1: a run's language and that of its East
+  // Asian text, as LCIDs, which a .docx names in w:lang @w:val and @w:eastAsia.
+  const langsOf = (doc: FlowDoc) =>
+    paragraphs(doc).flatMap((el) =>
+      el.paragraph.runs.map((r) => [r.text, r.properties.lang, r.properties.eastAsianLang]),
+    );
+
+  it('reads the language of each run and of its East Asian text, and parts runs by them', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'privet hello\r', compressed: false }], {
+        formatRuns: [
+          { length: 7, lid: 0x0419, lidEastAsia: 0x0411 },
+          { length: 6, lid: 0x0409 },
+        ],
+      }),
+    ).doc;
+    expect(langsOf(doc)).toEqual([
+      ['privet ', 'ru-RU', 'ja-JP'],
+      ['hello', 'en-US', undefined],
+    ]);
+  });
+
+  it("takes Word 2000's sprm over Word 97's, and a language's own where its region is not known", () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'a b c d\r', compressed: false }], {
+        formatRuns: [
+          { length: 2, lid80: 0x0407, lid: 0x0419 },
+          { length: 2, lid80: 0x0407 },
+          { length: 2, lid: 0x500a },
+          { length: 2, lid: 0x0400 },
+        ],
+      }),
+    ).doc;
+    // Spanish of Puerto Rico is not listed, so it is Spanish; 0x0400 is Word's
+    // "no proofing", no language.
+    expect(langsOf(doc).map(([t, lang]) => [t, lang])).toEqual([
+      ['a ', 'ru-RU'],
+      ['b ', 'de-DE'],
+      ['c ', 'es'],
+      ['d', undefined],
+    ]);
+  });
+
+  it("spells a list number in words in its mark's language, its style's too", () => {
+    // Word prints 1, 2 and 3 of a cardinalText list over marks in Russian,
+    // German and English as these (tests/fixtures/numbering).
+    const list = {
+      lfos: [5],
+      lstfs: [{ lsid: 5, simple: true, levels: [{ nfc: 6, iStartAt: 1, xst: [0x0000] }] }],
+    };
+    const items = { length: 2, listIlfo: 1, listIlvl: 0 };
+    const marks = readDoc(
+      buildDoc([{ text: 'A\rB\rC\r', compressed: false }], {
+        paraRuns: [items, items, items],
+        formatRuns: [
+          { length: 1 },
+          { length: 1, lid: 0x0419 },
+          { length: 1 },
+          { length: 1, lid80: 0x0407 },
+          { length: 1 },
+          { length: 1, lid: 0x0409 },
+        ],
+        lists: list,
+      }),
+    ).doc;
+    expect(paragraphs(marks).map((el) => el.paragraph.runs[0]?.text)).toEqual([
+      'Один\t',
+      'Zwei\t',
+      'Three\t',
+    ]);
+    const styled = readDoc(
+      buildDoc([{ text: 'A\r', compressed: false }], {
+        styles: [{ istd: 0, kind: 'paragraph', chars: { lid: 0x0419 } }],
+        paraRuns: [items],
+        lists: list,
+      }),
+    ).doc;
+    expect(paragraphs(styled)[0]?.paragraph.runs[0]?.text).toBe('Один\t');
+  });
+});
+
 describe('doc reader: fonts', () => {
   // [MS-DOC] SttbfFfn: a run's font sprms and the style sheet name a font by
   // its index in the font table. Measured in Word for Mac on .docs LibreOffice
