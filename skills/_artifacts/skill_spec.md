@@ -330,6 +330,44 @@ the 500-line limit.
   sections, header stories, a table, a fast-saved file, the FIB's FKP
   pages); the `.doc` corpus before and after changes only 52117.doc and
   57843.doc.
+### Theme fonts by the document's languages, and the complex-script default under 'word' — 2026-12-14, reamkit 1.37.1 (v1 after 1bdd042)
+
+- **Change (4e8d536):** a `.docx` theme font is the face its document's
+  `w:themeFontLang` (§17.15.1.88, settings.xml) picks: the theme's
+  `a:font script=…` entry for the language's writing system, else `a:cs` /
+  `a:ea` / `a:latin`; an East Asian or complex-script font names nothing where
+  the document states no language for it. Measured in Word for Mac; the run's
+  own `w:lang` plays no part. `themeFontsForLanguages`
+  (`src/word/theme-fonts.ts`) applies it in the reader and in
+  `docx-to-pdf.ts`'s font detection, under every profile.
+- **Change (this entry's commit):** under `layoutProfile: 'word'`,
+  `withWordDefaultFont` now names the complex-script slot too, in Times New
+  Roman, where no layer names it (an rtl run with only `w:ascii`/`w:hAnsi`
+  named, or `w:cstheme` under a document with no bidi language). Word sets
+  those in Times New Roman, measured. This supersedes the PT-1755 entry's
+  "the complex-script slot is left to the layout": that reason (Office
+  themes' empty `a:cs` read as no font) went away with 4e8d536, and the
+  measurement showed Word does not use Arial there.
+- **Skills:** `supply-fonts` step 2 already says that under 'word' a Word
+  document's text that names no font is Times New Roman, Tinos fetched and the
+  chain asked for Times New Roman; that now covers complex-script text as
+  well, and step 3 (a Noto face for a script the Latin faces cannot draw)
+  still draws what Tinos lacks. No skill text changes. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are untouched: no option,
+  target or loss changes.
+- **Checks:** `tests/word-default-font.test.ts`: an rtl run naming only
+  Courier New for ASCII and high ANSI is drawn in Tinos under 'word' and in
+  Cousine otherwise, and a named `w:cs` is kept; the slot test names `cs`.
+  Both fail on v1 before the change. `tests/theme-fonts.test.ts` covers
+  4e8d536. Corpus (1149 documents, before and after this commit): under 'word' two
+  change, tdf87533_bidi (its rtl runs in Tinos, as Word sets them in Times
+  New Roman under `w:val="ru-RU"` alone) and tdf133647_unicode (Arabic lines
+  lose the Noto Sans Arabic height: 18.4 pt at 16 pt against Word's 18.42 on
+  a probe, 33.8 before); none under the default profile.
+- **Remaining work:** an empty theme font still reads as "no font stated", so
+  a lower layer's literal `w:cs` shows through where Word sets Times New Roman;
+  Arabic/Hebrew letters in a run without `w:rtl` (Word sets them in the
+  ASCII/high-ANSI face, Ream in `cs`) are being measured in a separate session.
 
 ### Release 1.37.0 — 2026-11-30
 

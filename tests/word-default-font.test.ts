@@ -150,16 +150,24 @@ describe("under 'word', a Word document's text that names no font is Times New R
     ]);
   });
 
-  it('sets an unnamed complex-script slot in the run’s ASCII face', () => {
-    // This pins the layout, not Word: Word sets a w:rtl run whose
-    // complex-script slot names no font in Times New Roman, whatever its ASCII
-    // font (see word-default-font.ts).
+  it('sets an unnamed complex-script slot in Times New Roman, whatever the ASCII face', () => {
+    // Word, on the probe: an rtl run naming only w:ascii and w:hAnsi Courier
+    // New set its ten letters where Times New Roman's widths put the next word
+    // (168.55 pt), not Courier New's (204.15). A w:rtl run is complex script
+    // whole, its Latin letters too.
     const named = Ream.parse(
       docx('right to left', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/><w:rtl/>'),
     ).flow;
-    expect(new Set(faces(named, 'word').map(([, family]) => family))).toEqual(new Set(['cousine']));
+    expect(new Set(faces(named, 'word').map(([, family]) => family))).toEqual(new Set(['tinos']));
+    expect(new Set(faces(named).map(([, family]) => family))).toEqual(new Set(['cousine']));
     const unnamed = Ream.parse(docx('right to left', '<w:rtl/>')).flow;
     expect(new Set(faces(unnamed, 'word').map(([, family]) => family))).toEqual(new Set(['tinos']));
+  });
+
+  it('keeps a complex-script face the document names, by theme or outright', () => {
+    const rtl = '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Arial"/><w:rtl/>';
+    const flow = Ream.parse(docx('right to left', rtl)).flow;
+    expect(new Set(faces(flow, 'word').map(([, family]) => family))).toEqual(new Set(['arimo']));
   });
 
   it('still draws a character Times New Roman lacks in the sans default', () => {
@@ -352,17 +360,19 @@ describe('withWordDefaultFont', () => {
   const paragraphs = (body: ReadonlyArray<BodyElement>): Array<Paragraph> =>
     body.flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
 
-  it('names the ASCII and high-ANSI slots of the runs and the mark, and no other', () => {
+  it('names the ASCII, high-ANSI and complex-script slots of the runs and the mark, and no other', () => {
     const { body } = Ream.parse(docx('x', '<w:rFonts w:eastAsia="SimSun"/>')).flow;
     const [p] = paragraphs(withWordDefaultFont(body));
     expect(p!.runs[0]!.properties.fontFamily).toEqual({
       ascii: WORD_DEFAULT_FONT,
       hAnsi: WORD_DEFAULT_FONT,
+      cs: WORD_DEFAULT_FONT,
       eastAsia: 'SimSun',
     });
     expect(p!.properties.runProperties?.fontFamily).toEqual({
       ascii: WORD_DEFAULT_FONT,
       hAnsi: WORD_DEFAULT_FONT,
+      cs: WORD_DEFAULT_FONT,
     });
   });
 

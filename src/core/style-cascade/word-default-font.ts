@@ -22,19 +22,18 @@
 // no styles part at all (form_footnotes.docx). Word itself always writes a
 // font into the defaults or the styles.
 //
+// The complex-script slot falls to it as well: an rtl run naming only
+// `w:ascii` and `w:hAnsi` Courier New sets its ten letters in Times New Roman.
+// So does a slot pointed at a theme font the document's languages leave empty
+// (`w:cstheme="minorBidi"` where `w:themeFontLang` states no `w:bidi`, as in
+// tdf87533_bidi.docx), which the reader reads as no font (see
+// `themeFontsForLanguages`); under a stated language it names the theme's face
+// for that script, Arial for Arabic in every Office theme.
+//
 // A FlowDoc transform, on a copy, for laying a Word document out as Word does
-// (layoutProfile 'word'). Only the ASCII and high-ANSI slots are named here:
-// - The complex-script slot is not. The layout sets it, when unnamed, in the
-//   run's ASCII face, which is then Times New Roman whenever nothing names that
-//   one either. Word does not follow the ASCII face there: a `w:rtl` run whose
-//   complex-script slot names no font is set in Times New Roman. So is one
-//   whose slot points at the theme (`w:cstheme="minorBidi"`) in a document
-//   whose `w:themeFontLang` states no `w:bidi` language, as the theme font then
-//   names nothing (`themeFontsForLanguages`, src/word/theme-fonts.ts).
-//   tdf87533_bidi.docx is one: it states only `w:val="ru-RU"`, and Word sets
-//   its rtl runs in Times New Roman where the layout sets them in Calibri.
-// - The East Asian slot follows the language, and the layout already picks the
-//   Han face by the run's language.
+// (layoutProfile 'word'). The ASCII, high-ANSI and complex-script slots are
+// named here; the East Asian one follows the language, and the layout already
+// picks the Han face by the run's language.
 // The sans face the layout falls back to for a character the run's own face
 // lacks stays as it is (₸ is not in Tinos), and so do maths and chart labels,
 // which are not text runs of the cascade.
@@ -58,12 +57,12 @@ export const WORD_DEFAULT_FONT = 'Times New Roman';
 /** The size Word sets a run in that no layer of the cascade states one for (§17.3.2.38). */
 export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
 
-/** The slots given {@link WORD_DEFAULT_FONT}; the complex-script one follows `ascii`. */
-const FILLED_SLOTS = ['ascii', 'hAnsi'] as const;
+/** The slots given {@link WORD_DEFAULT_FONT}; the East Asian one follows the language. */
+const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 
 /**
  * Word's default font made explicit: every run, paragraph mark and list marker
- * of a resolved Word body whose ASCII or high-ANSI slot names no font is given
+ * of a resolved Word body whose ASCII, high-ANSI or complex-script slot names no font is given
  * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
  * no layer stated (`fontSizeDefault`) is set in {@link WORD_DEFAULT_FONT_SIZE_PT}
  * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
