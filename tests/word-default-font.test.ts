@@ -7,11 +7,18 @@
 // and under layoutProfile 'word' it was set in the sans default, a line longer
 // per paragraph than Word sets it. The sans default stays the face for a
 // character the run's own face lacks: ₸ is not in Tinos.
+//
+// §17.3.2.38 — a size no layer states is the application's as well, and
+// Word's is 10 pt: the same probes' words report 10 pt, and "Mother’s:" fits on
+// one line of a 1080-twip fixed cell. Ream's cascade roots at 11 pt, and under
+// 'word' form_footnotes.docx, which has no styles part at all, broke
+// "Mother’s / :" in that cell.
 
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { BodyElement, Paragraph } from '@/core/document-model';
 import type { FamilyKey } from '@/core/fonts';
@@ -23,7 +30,13 @@ import { convertDocxToPdfSync } from '@/core/converter';
 import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { familiesInFlow } from '@/core/fonts/families';
-import { WORD_DEFAULT_FONT, withWordDefaultFont } from '@/core/style-cascade';
+import {
+  EMPTY_STYLE_SHEET,
+  WORD_DEFAULT_FONT,
+  WORD_DEFAULT_FONT_SIZE_PT,
+  resolveRunProperties,
+  withWordDefaultFont,
+} from '@/core/style-cascade';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const font = (name: string): Uint8Array =>
@@ -48,6 +61,24 @@ const registries = (bytesByKey: Record<FamilyKey & keyof typeof STAND_INS, Uint8
 const REGISTRIES = registries(STAND_INS);
 const WITH_CYRILLIC = registries({ ...STAND_INS, tinos: font('Roboto-Italic') });
 
+/** Each word-bearing token of the laid-out document. */
+function drawn(
+  flow: FlowDoc,
+  layoutProfile?: LayoutProfile,
+  regs: ReadonlyMap<FamilyKey, FontRegistry> = REGISTRIES,
+): Array<TextToken> {
+  const laid = layoutStyledDocument(flow.body, {
+    registry: regs.get('arimo')!,
+    registriesByFamily: regs,
+    ...flowRenderOptions(flow),
+    ...(layoutProfile ? { layoutProfile } : {}),
+  });
+  return laid.pages
+    .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+    .flatMap((l) => l.line.tokens)
+    .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text.trim() !== '');
+}
+
 /** Each word-bearing token of the laid-out document, and the family drawing it. */
 function faces(
   flow: FlowDoc,
@@ -59,18 +90,12 @@ function faces(
       if (reg.resolveByStyle(false, false).parsed === t.font.parsed) return key;
     return '?';
   };
-  const laid = layoutStyledDocument(flow.body, {
-    registry: regs.get('arimo')!,
-    registriesByFamily: regs,
-    ...flowRenderOptions(flow),
-    ...(layoutProfile ? { layoutProfile } : {}),
-  });
-  return laid.pages
-    .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
-    .flatMap((l) => l.line.tokens)
-    .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text.trim() !== '')
-    .map((t) => [t.text, familyOf(t)]);
+  return drawn(flow, layoutProfile, regs).map((t) => [t.text, familyOf(t)]);
 }
+
+/** Each word-bearing token of the laid-out document, and the size it is set in. */
+const sizes = (flow: FlowDoc, layoutProfile?: LayoutProfile): Array<[string, number]> =>
+  drawn(flow, layoutProfile).map((t) => [t.text, t.fontSizePt]);
 
 // The defaults of PT-1755's F18: a size and a language, no font.
 const NO_FONT_STYLES =
@@ -199,6 +224,128 @@ describe("under 'word', a Word document's text that names no font is Times New R
   });
 });
 
+// Word's probe: a language in the defaults, and no size and no font anywhere.
+const NO_SIZE_STYLES = NO_FONT_STYLES.replace('<w:sz w:val="24"/>', '');
+
+describe("under 'word', a Word document's text that states no size is 10 pt", () => {
+  it('sets it in 10 pt, and in 11 pt under any other profile', () => {
+    const flow = Ream.parse(docx('Plain words', '', NO_SIZE_STYLES)).flow;
+    expect(sizes(flow, 'word')).toEqual([
+      ['Plain', 10],
+      ['words', 10],
+    ]);
+    expect(sizes(flow)).toEqual([
+      ['Plain', 11],
+      ['words', 11],
+    ]);
+    expect(sizes(flow, 'libreoffice')).toEqual([
+      ['Plain', 11],
+      ['words', 11],
+    ]);
+  });
+
+  it('sets so a package that has no styles part at all', () => {
+    const flow = Ream.parse(
+      buildDocxFromBody('<w:p><w:r><w:t xml:space="preserve">No styles</w:t></w:r></w:p>'),
+    ).flow;
+    expect(sizes(flow, 'word')).toEqual([
+      ['No', 10],
+      ['styles', 10],
+    ]);
+  });
+
+  // Each layer of §17.7.2 that can state a size, stating Ream's own 11 pt:
+  // a stated 11 pt is not the default, however alike the two read.
+  const sz22 = '<w:sz w:val="22"/>';
+  const layers: Array<[string, Uint8Array]> = [
+    ['w:docDefaults', docx('Plain words', '', NO_FONT_STYLES.replace('w:val="24"', 'w:val="22"'))],
+    [
+      'the paragraph style',
+      docx(
+        'Plain words',
+        '',
+        NO_SIZE_STYLES.replace(
+          '<w:name w:val="Normal"/>',
+          `<w:name w:val="Normal"/><w:rPr>${sz22}</w:rPr>`,
+        ),
+      ),
+    ],
+    [
+      'a character style',
+      docx(
+        'Plain words',
+        '<w:rStyle w:val="c"/>',
+        NO_SIZE_STYLES +
+          `<w:style w:type="character" w:styleId="c"><w:name w:val="Eleven"/><w:rPr>${sz22}</w:rPr></w:style>`,
+      ),
+    ],
+    ['the run', docx('Plain words', sz22, NO_SIZE_STYLES)],
+    [
+      'the table style',
+      buildDocxFromBody(
+        '<w:tbl><w:tblPr><w:tblStyle w:val="t"/><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+          '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' +
+          '<w:p><w:r><w:t xml:space="preserve">Plain words</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+        {
+          stylesXml:
+            NO_SIZE_STYLES +
+            `<w:style w:type="table" w:styleId="t"><w:name w:val="Grid"/><w:rPr>${sz22}</w:rPr></w:style>`,
+        },
+      ),
+    ],
+  ];
+  it.each(layers)('keeps 11 pt that %s states', (_layer, bytes) => {
+    expect(sizes(Ream.parse(bytes).flow, 'word')).toEqual([
+      ['Plain', 11],
+      ['words', 11],
+    ]);
+  });
+
+  it('sets a list marker so, unless its level states a size', () => {
+    const numbering = (lvlRPr: string): string =>
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+      `<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>${lvlRPr}</w:lvl></w:abstractNum>` +
+      '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const item = (numberingXml: string): FlowDoc =>
+      Ream.parse(
+        buildDocxFromBody(
+          '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+            '<w:r><w:t>item</w:t></w:r></w:p>',
+          { stylesXml: NO_SIZE_STYLES, numberingXml },
+        ),
+      ).flow;
+    expect(sizes(item(numbering('')), 'word')).toEqual([
+      ['1.', 10],
+      ['item', 10],
+    ]);
+    expect(sizes(item(numbering('<w:rPr><w:sz w:val="28"/></w:rPr>')), 'word')).toEqual([
+      ['1.', 14],
+      ['item', 10],
+    ]);
+  });
+
+  it('sets a .doc that states no size the same way, and keeps one that does', () => {
+    const plain = Ream.parse(buildDoc([{ text: 'Plain words\r', compressed: false }])).flow;
+    expect(sizes(plain, 'word')).toEqual([
+      ['Plain', 10],
+      ['words', 10],
+    ]);
+    expect(sizes(plain)).toEqual([
+      ['Plain', 11],
+      ['words', 11],
+    ]);
+    const stated = Ream.parse(
+      buildDoc([{ text: 'Plain words\r', compressed: false }], {
+        formatRuns: [{ length: 12, sizeHalfPts: 22 }],
+      }),
+    ).flow;
+    expect(sizes(stated, 'word')).toEqual([
+      ['Plain', 11],
+      ['words', 11],
+    ]);
+  });
+});
+
 describe('withWordDefaultFont', () => {
   const paragraphs = (body: ReadonlyArray<BodyElement>): Array<Paragraph> =>
     body.flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
@@ -217,8 +364,33 @@ describe('withWordDefaultFont', () => {
     });
   });
 
+  it('states 10 pt in the runs and the mark the cascade gave its root size, and no other', () => {
+    const { body } = Ream.parse(docx('x', '', NO_SIZE_STYLES)).flow;
+    const [raw] = paragraphs(body);
+    expect(raw!.runs[0]!.properties).toMatchObject({ fontSizePt: 11, fontSizeDefault: true });
+    const [p] = paragraphs(withWordDefaultFont(body));
+    for (const props of [p!.runs[0]!.properties, p!.properties.runProperties!]) {
+      expect(props.fontSizePt).toBe(WORD_DEFAULT_FONT_SIZE_PT);
+      expect(props.fontSizeDefault).toBeUndefined();
+    }
+    const [eleven] = paragraphs(
+      withWordDefaultFont(Ream.parse(docx('x', '<w:sz w:val="22"/>', NO_SIZE_STYLES)).flow.body),
+    );
+    expect(eleven!.runs[0]!.properties.fontSizePt).toBe(11);
+    expect(eleven!.properties.runProperties?.fontSizePt).toBe(WORD_DEFAULT_FONT_SIZE_PT);
+  });
+
+  it('is told the root size by the cascade, which keeps it through a second resolve', () => {
+    const root = resolveRunProperties({}, {}, EMPTY_STYLE_SHEET);
+    expect(root).toMatchObject({ fontSizePt: 11, fontSizeDefault: true });
+    expect(resolveRunProperties(root, {}, EMPTY_STYLE_SHEET)).toEqual(root);
+    expect(
+      resolveRunProperties({ fontSizePt: root.fontSizePt }, {}, EMPTY_STYLE_SHEET).fontSizeDefault,
+    ).toBeUndefined();
+  });
+
   it('works on a copy, and gives back the very tree where every slot is named', () => {
-    const { body } = Ream.parse(docx('x')).flow;
+    const { body } = Ream.parse(docx('x', '', NO_SIZE_STYLES)).flow;
     const before = JSON.stringify(body);
     const filled = withWordDefaultFont(body);
     expect(filled).not.toBe(body);

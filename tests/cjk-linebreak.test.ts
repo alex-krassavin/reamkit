@@ -81,9 +81,11 @@ function lineCount(docx: Uint8Array): number {
 }
 
 // A single paragraph on a page whose text column is `pageTwips/20 − 72` pt wide.
+// The run states its size, as under 'word' one that states none is 10 pt and
+// the #131 cases compare that profile's breaks with the default one's.
 const doc = (text: string, pageTwips: number): Uint8Array =>
   buildDocxFromBody(
-    `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>` +
       `<w:sectPr><w:pgSz w:w="${pageTwips}" w:h="16838"/>` +
       `<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>`,
   );

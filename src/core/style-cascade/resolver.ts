@@ -221,6 +221,10 @@ function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult
 function mergeRun(base: ResolvedRunProperties, override: RunProperties): ResolvedRunProperties {
   const lang = override.lang ?? base.lang;
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
+  // §17.3.2.38 — whether the size is the root's goes with it, as with the
+  // automatic colour: a layer that states a size says it is not.
+  const sizeDefault =
+    override.fontSizePt !== undefined ? override.fontSizeDefault : base.fontSizeDefault;
   return {
     bold: override.bold ?? base.bold,
     italic: override.italic ?? base.italic,
@@ -232,6 +236,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     caps: override.caps ?? base.caps,
     smallCaps: override.smallCaps ?? base.smallCaps,
     fontSizePt: override.fontSizePt ?? base.fontSizePt,
+    ...(sizeDefault === true ? { fontSizeDefault: true } : {}),
     colorHex: override.colorHex ?? base.colorHex,
     // §17.3.2.6 — whether that colour is the automatic one goes with it: a
     // layer that states a colour states which (see `RunProperties.colorAuto`).
@@ -355,6 +360,16 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
   // that states the first states the second, and its silence on it is "no".
   if (override.colorHex !== undefined && override.colorAuto !== true && out.colorAuto === true) {
     const { colorAuto: _auto, ...rest } = out;
+    out = rest;
+  }
+  // So are a size and whether it is the root's: a list level's `w:sz` over a
+  // resolved mark that states none is a stated size.
+  if (
+    override.fontSizePt !== undefined &&
+    override.fontSizeDefault !== true &&
+    out.fontSizeDefault === true
+  ) {
+    const { fontSizeDefault: _default, ...rest } = out;
     out = rest;
   }
   const fontFamily = mergeFontFamily(base.fontFamily, override.fontFamily);

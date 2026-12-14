@@ -87,6 +87,13 @@ export interface RunProperties {
    */
   readonly smallCaps?: boolean;
   readonly fontSizePt?: Pt;
+  /**
+   * §17.3.2.38 — on a resolved run: no layer of the cascade stated a size, and
+   * `fontSizePt` is the application's own default. Kept apart from a stated
+   * size of the same value because the applications differ: Word sets such
+   * text in 10 pt (see `withWordDefaultFont`).
+   */
+  readonly fontSizeDefault?: boolean;
   readonly colorHex?: string;
   /**
    * §17.3.2.6 — the colour is the AUTOMATIC one (`w:color w:val="auto"`, with

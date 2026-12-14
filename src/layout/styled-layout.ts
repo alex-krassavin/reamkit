@@ -1512,11 +1512,12 @@ function withAutoTextColors(
 
 /**
  * §17.3.2.26 — under layoutProfile 'word', a Word document's text in a slot no
- * layer of its cascade names a font for is set in Times New Roman, as Word
- * sets it (see `withWordDefaultFont`), in the body, the header and footer
- * bands, the notes and the comments. PT-1755's contract states its size and no
- * font, and drawn in the sans default it ran a line longer than Word's. The
- * sans default stays the face for a character the run's own face lacks.
+ * layer of its cascade names a font for is set in Times New Roman, and text no
+ * layer states a size for in 10 pt (§17.3.2.38), as Word sets it (see
+ * `withWordDefaultFont`), in the body, the header and footer bands, the notes
+ * and the comments. PT-1755's contract states its size and no font, and drawn
+ * in the sans default it ran a line longer than Word's. The sans default stays
+ * the face for a character the run's own face lacks.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.

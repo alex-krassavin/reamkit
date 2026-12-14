@@ -109,9 +109,12 @@ describe('ttf-parser exposes vertical metrics (E-PARITY FP2)', () => {
 // greedy first-fit, so the two break it into different lines. (E-PARITY FP3.)
 const varied = Array.from({ length: 160 }, (_, i) => 'x'.repeat(2 + ((i * 7) % 11))).join(' ');
 // A narrow column makes each break decision count, so greedy first-fit and
-// total-fit diverge (on a wide page they often coincide).
+// total-fit diverge (on a wide page they often coincide). The run states its
+// size: under 'word' one that states none is 10 pt, and the profiles would
+// break different widths.
+const SZ_11 = '<w:rPr><w:sz w:val="22"/></w:rPr>';
 const variedDocx = buildDocxFromBody(
-  `<w:p><w:r><w:t>${varied}</w:t></w:r></w:p>` +
+  `<w:p><w:r>${SZ_11}<w:t>${varied}</w:t></w:r></w:p>` +
     `<w:sectPr><w:pgSz w:w="3200" w:h="20000"/>` +
     `<w:pgMar w:top="720" w:right="360" w:bottom="720" w:left="360"/></w:sectPr>`,
 );
@@ -168,7 +171,7 @@ describe('layoutProfile — greedy line breaking (E-PARITY FP3)', () => {
 const kernRich = Array.from({ length: 40 }, () => 'WAVE AVATAR Tomato Yawn Active Vote Wax').join(
   ' ',
 );
-const kernDocx = buildDocxFromBody(`<w:p><w:r><w:t>${kernRich}</w:t></w:r></w:p>`);
+const kernDocx = buildDocxFromBody(`<w:p><w:r>${SZ_11}<w:t>${kernRich}</w:t></w:r></w:p>`);
 
 // Total width of the word (non-space) tokens — independent of where lines break
 // (each word is measured once), so it isolates the kerning difference.

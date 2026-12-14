@@ -36,6 +36,8 @@ export interface ResolvedRunProperties {
   /** §17.3.2.33 `w:smallCaps` — displayed in capitals, the lower case smaller. */
   readonly smallCaps: boolean;
   readonly fontSizePt: Pt;
+  /** §17.3.2.38 — `fontSizePt` is the root default, which no layer of the cascade stated. */
+  readonly fontSizeDefault?: boolean;
   readonly colorHex: string;
   /** §17.3.2.6 — `colorHex` is the automatic colour, which no layer of the cascade named. */
   readonly colorAuto?: boolean;
@@ -150,7 +152,13 @@ export interface ResolvedParagraphProperties {
   readonly defaultTabStopPt?: Pt;
 }
 
-/** Word's empty-document run defaults (used when `docDefaults` is absent). */
+/**
+ * The root of the run cascade: what a run is where no layer, `docDefaults`
+ * included, states a property. Its 11 pt is not what Word sets a run that
+ * states no size in, which is 10 pt: `fontSizeDefault` keeps the root's size
+ * apart from a stated one, for the profile that sets it as Word does (see
+ * `withWordDefaultFont`).
+ */
 export const DEFAULT_RESOLVED_RUN: ResolvedRunProperties = {
   bold: false,
   italic: false,
@@ -159,6 +167,7 @@ export const DEFAULT_RESOLVED_RUN: ResolvedRunProperties = {
   caps: false,
   smallCaps: false,
   fontSizePt: halfPtToPt(22),
+  fontSizeDefault: true,
   colorHex: '000000',
   colorAuto: true,
   fontFamily: {},

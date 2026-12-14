@@ -81,9 +81,10 @@ export function withExactFaces(
  * The document as a layout profile sets it, for the steps that run before the
  * layout and ask what its text is drawn in: the font fetch and the provider
  * chain. Under `'word'`, a Word document's text in a slot no layer of its
- * cascade names a font for is Times New Roman (§17.3.2.26, see
- * `withWordDefaultFont`), as the layout itself sets it; any other profile or
- * source is returned as it is.
+ * cascade names a font for is Times New Roman (§17.3.2.26), and its text that
+ * no layer states a size for is 10 pt (§17.3.2.38, see `withWordDefaultFont`),
+ * as the layout itself sets it; any other profile or source is returned as it
+ * is.
  *
  * @param flow    The parsed document.
  * @param profile The caller's `layoutProfile`.

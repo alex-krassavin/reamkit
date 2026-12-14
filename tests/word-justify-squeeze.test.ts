@@ -24,7 +24,7 @@ import { WORD_SPACE_SHRINK, layoutStyledDocument } from '@/layout/styled-layout'
 const FONTS = { regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')) };
 const registry = FontRegistry.fromBytes(FONTS);
 const face = createFontMeasure(parseTtf(FONTS.regular), false);
-// The default size of a run that states none.
+// The size the paragraph's run states (under 'word', one that states none is 10 pt).
 const SIZE = 11;
 const measure = (text: string): number => face.textWidthPt(text, SIZE);
 
@@ -68,7 +68,7 @@ function paragraph(jc: string, short: number): string {
   const words = Array.from({ length: K + 12 }, () => WORD).join(' ');
   return (
     `<w:p><w:pPr><w:ind w:right="${right}"/><w:jc w:val="${jc}"/></w:pPr>` +
-    `<w:r><w:t xml:space="preserve">${words}</w:t></w:r></w:p>` +
+    `<w:r><w:rPr><w:sz w:val="${SIZE * 2}"/></w:rPr><w:t xml:space="preserve">${words}</w:t></w:r></w:p>` +
     `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>` +
     `<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>`
   );

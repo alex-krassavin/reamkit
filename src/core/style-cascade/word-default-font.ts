@@ -9,10 +9,18 @@
 //   New"` sets ten Ж in Times New Roman, the word after them at 179.60 pt as
 //   with `w:hAnsi` named Times New Roman, against 144.00 for Courier New.
 //
+// §17.3.2.38 — a size no layer states (no `w:sz` in the run, its styles, the
+// table style or `w:docDefaults`) is the application's too, and Word's is
+// 10 pt. The same probe's words report 10 pt, and "Mother’s:" fits on one line
+// of a 1080-twip fixed cell, which it overruns at 11 pt. The cascade's root is
+// 11 pt; it marks a size it gave (`fontSizeDefault`) for this step to tell from
+// a stated 11 pt.
+//
 // The documents that rely on it are the ones a program writes, such as a
 // contract generator or an accounting export that states the size and the
-// language in `w:docDefaults` and no font at all (PT-1755). Word itself always
-// writes a font into the defaults or the styles.
+// language in `w:docDefaults` and no font at all (PT-1755), or a package with
+// no styles part at all (form_footnotes.docx). Word itself always writes a
+// font into the defaults or the styles.
 //
 // A FlowDoc transform, on a copy, for laying a Word document out as Word does
 // (layoutProfile 'word'). Only the ASCII and high-ANSI slots are named here:
@@ -40,9 +48,14 @@ import type {
   ShapeBlock,
   Table,
 } from '@/core/document-model';
+import type { Pt } from '@/core/ir';
+import { halfPtToPt } from '@/core/ir';
 
 /** The face Word sets a slot in that no layer of the cascade names (§17.3.2.26). */
 export const WORD_DEFAULT_FONT = 'Times New Roman';
+
+/** The size Word sets a run in that no layer of the cascade states one for (§17.3.2.38). */
+export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
 
 /** The slots given {@link WORD_DEFAULT_FONT}; the complex-script one follows `ascii`. */
 const FILLED_SLOTS = ['ascii', 'hAnsi'] as const;
@@ -50,12 +63,13 @@ const FILLED_SLOTS = ['ascii', 'hAnsi'] as const;
 /**
  * Word's default font made explicit: every run, paragraph mark and list marker
  * of a resolved Word body whose ASCII or high-ANSI slot names no font is given
- * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26).
- * Recurses into tables and shape text. Returns a new tree where anything
+ * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
+ * no layer stated (`fontSizeDefault`) is set in {@link WORD_DEFAULT_FONT_SIZE_PT}
+ * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
  * changed and the same objects where nothing did; the input is not touched.
  *
  * @param body The body, its properties already resolved by the reader.
- * @returns The body with those slots named.
+ * @returns The body with those slots named and those sizes stated.
  */
 export function withWordDefaultFont(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
   return mapShared(body, visitElement);
@@ -123,7 +137,13 @@ function fillRun(props: RunProperties): RunProperties {
   const hit = filledRuns.get(props);
   if (hit) return hit;
   const family = filledFamily(props.fontFamily);
-  const out = family ? { ...props, fontFamily: family } : props;
+  let out = family ? { ...props, fontFamily: family } : props;
+  if (out.fontSizeDefault === true) {
+    // The size is Word's now, as if stated: the run is set in it, and a
+    // second pass finds nothing left to fill.
+    const { fontSizeDefault: _default, ...stated } = out;
+    out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+  }
   filledRuns.set(props, out);
   return out;
 }

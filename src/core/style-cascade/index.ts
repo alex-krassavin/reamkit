@@ -20,6 +20,7 @@ export {
 } from '@/core/style-cascade/auto-text-color';
 export {
   WORD_DEFAULT_FONT,
+  WORD_DEFAULT_FONT_SIZE_PT,
   withWordDefaultFont,
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,

@@ -59,27 +59,29 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "0f393c5de7de4fd1615eeb60309f75d5606dc6733eec0b97a2fe91b119f5c5dd",
+      "fingerprint": "e3cb9b879c9fbf2a9ab2f61a4afc31c40dc8145fd0068db01138c98729c11c15",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "b770d469f981d8d099cd9f45b26897d55f1ef5bd69258a339766ccbfbde8d022",
+        "src/core/converter/project.ts": "109b36986caa8c059098376218c82f9a74f2019206d035f084becb809ee9b4e4",
         "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/style-cascade/word-default-font.ts": "95df4919863d715c80b1deb34dbae7a7e621f8a2d792e39c3bae9ca1bdc61b03",
+        "src/core/style-cascade/word-default-font.ts": "114976103fa9ec47485fb3348c1362ea86a9e1d958243657945103cd16e88c1d",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "210df55caeddbac0c8622d58298db8464ad2fc71",
+      "head": "85381d18b9f122d42e0d540127c12b77ed3e9213",
       "outcome": "no-change",
-      "reason": "word-default-font.ts changed only in its header comment (the Word measurement of the per-slot fall to Times New Roman: a run naming only w:ascii sets its Cyrillic in Times New Roman, 179.60 pt vs 144.00 for Courier New); the code and the behaviour supply-fonts step 2 and the planning record describe are the same as at the recorded review. tests/word-default-font.test.ts 11/11 and tests/skills 24/24 pass.",
+      "reason": "Under layoutProfile 'word', withWordDefaultFont (word-default-font.ts), applied by the layout and by flowAsTypeset (project.ts), now also sets a Word document's text that states no size in 10 pt, where the cascade's root gave 11 pt; the cascade marks that root size (fontSizeDefault). supply-fonts teaches which faces are fetched and which families a fontProviders chain is asked for, and the face of text that names no font; a size changes none of them: the same families are collected (familiesInFlow reads faces, not sizes), Tinos is still fetched under 'word', and Arimo still draws what the run's face lacks. Step 2's claims stay accurate, and the skill states no size rule.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts at 210df55caeddbac0c8622d58298db8464ad2fc71"
+        "Changed: src/core/style-cascade/word-default-font.ts (fillRun sets WORD_DEFAULT_FONT_SIZE_PT where fontSizeDefault), src/core/converter/project.ts (JSDoc only)",
+        "Checks: tests/skills/skill-recipes.test.ts 24/24 pass, the supply-fonts block included; intent validate skills: 4 passed",
+        "Checks: tests/word-default-font.test.ts 22/22 pass (6 new size cases fail on v1 85381d1), 'fetches Times New Roman’s substitute … only under word' unchanged"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "9591253709a61af0b2cd4f4ce408f33b6ff8e64b568f34d919c2ebcf3c2f46cd",
+      "fingerprint": "bb2db3f1ad0b2a2d73e68157414631b0366b37b0d5b96692a38265c08dc76f07",
       "snapshot": {
         "README.md": "f9449a193f52f377b9709eb8e5cf7d2868fc2599dd93b91d364bbf3c046eb7c3",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
@@ -92,7 +94,7 @@
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "b770d469f981d8d099cd9f45b26897d55f1ef5bd69258a339766ccbfbde8d022",
+        "src/core/converter/project.ts": "109b36986caa8c059098376218c82f9a74f2019206d035f084becb809ee9b4e4",
         "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -100,7 +102,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "95df4919863d715c80b1deb34dbae7a7e621f8a2d792e39c3bae9ca1bdc61b03",
+        "src/core/style-cascade/word-default-font.ts": "114976103fa9ec47485fb3348c1362ea86a9e1d958243657945103cd16e88c1d",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
@@ -108,11 +110,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "210df55caeddbac0c8622d58298db8464ad2fc71",
+      "head": "85381d18b9f122d42e0d540127c12b77ed3e9213",
       "outcome": "no-change",
-      "reason": "word-default-font.ts changed only in its header comment (the Word measurement of the per-slot fall to Times New Roman: a run naming only w:ascii sets its Cyrillic in Times New Roman, 179.60 pt vs 144.00 for Courier New); the code and the behaviour supply-fonts step 2 and the planning record describe are the same as at the recorded review. tests/word-default-font.test.ts 11/11 and tests/skills 24/24 pass.",
+      "reason": "The change is the 10 pt default size of Word text under layoutProfile 'word', a layout rule no skill teaches. domain_map.yaml (supply-fonts covers faces, fetch and providers), skill_tree.yaml (supply-fonts already lists project.ts and word-default-font.ts among its sources) and skill_spec.md (the PT-1755 entry describes withWordDefaultFont naming the slots, which it still does) remain accurate; no skill, source mapping or decision changes, so no history entry is added for this no-op.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts at 210df55caeddbac0c8622d58298db8464ad2fc71"
+        "Read: skills/_artifacts/domain_map.yaml, skill_spec.md, skill_tree.yaml at 85381d1",
+        "Changed sources: src/core/style-cascade/word-default-font.ts, src/core/converter/project.ts",
+        "Checks: intent validate skills: 4 passed; skill-recipes 24/24"
       ]
     }
   }
