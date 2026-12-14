@@ -24,11 +24,12 @@
 //
 // The complex-script slot falls to it as well: an rtl run naming only
 // `w:ascii` and `w:hAnsi` Courier New sets its ten letters in Times New Roman.
-// So does a slot pointed at a theme font the document's languages leave empty
-// (`w:cstheme="minorBidi"` where `w:themeFontLang` states no `w:bidi`, as in
-// tdf87533_bidi.docx), which the reader reads as no font (see
-// `themeFontsForLanguages`); under a stated language it names the theme's face
-// for that script, Arial for Arabic in every Office theme.
+// So does any slot pointed at a theme font the document's languages leave
+// empty (`w:cstheme="minorBidi"` where `w:themeFontLang` states no `w:bidi`, as
+// in tdf87533_bidi.docx), whatever a lower layer or the literal beside it names:
+// the cascade hands such a slot on unnamed (see `rFontsSlotFont`). Under a
+// stated language the pointer names the theme's face for that script, Arial for
+// Arabic in every Office theme.
 //
 // A FlowDoc transform, on a copy, for laying a Word document out as Word does
 // (layoutProfile 'word'). The ASCII, high-ANSI and complex-script slots are

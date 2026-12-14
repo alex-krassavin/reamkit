@@ -107,7 +107,24 @@ function computeRunProperties(
     const chain = resolveStyleChain(runDirect.styleId, sheet);
     acc = mergeRun(acc, chain.rPr);
   }
-  return mergeRun(acc, runDirect);
+  return withoutEmptyFontSlots(mergeRun(acc, runDirect));
+}
+
+// §17.3.2.26 — a layer that points a font slot at a theme font the document
+// leaves empty states the slot as '' (see rFontsSlotFont): the merge lets it
+// hide what the layers below name, as Word does, and here the slot leaves the
+// cascade unnamed, the application's to fill (withWordDefaultFont).
+function withoutEmptyFontSlots(r: ResolvedRunProperties): ResolvedRunProperties {
+  const f = r.fontFamily;
+  if (f.ascii !== '' && f.hAnsi !== '' && f.eastAsia !== '' && f.cs !== '') return r;
+  const named = (name: string | undefined): name is string => name !== undefined && name !== '';
+  const fontFamily: FontFamilyMap = {
+    ...(named(f.ascii) ? { ascii: f.ascii } : {}),
+    ...(named(f.hAnsi) ? { hAnsi: f.hAnsi } : {}),
+    ...(named(f.eastAsia) ? { eastAsia: f.eastAsia } : {}),
+    ...(named(f.cs) ? { cs: f.cs } : {}),
+  };
+  return { ...r, fontFamily };
 }
 
 // Paragraph-side memo, the symmetric half of runCascadeCache: keyed by the

@@ -10,6 +10,7 @@ import { zipSync } from 'fflate';
 import { detectDocxFamilyKeys, detectDocxFontFamily } from '@/word/docx-to-pdf';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
 import { readDocx } from '@/word/docx-reader';
+import { withWordDefaultFont } from '@/core/style-cascade';
 import { parseSettings } from '@/word/settings-parser';
 import {
   resolveWordThemeFont,
@@ -117,10 +118,18 @@ describe('a font named by theme slot (E-FONT F1)', () => {
     expect(doc.styles.defaultRunProperties.fontFamily).toEqual({ ascii: 'Verdana', cs: 'Arial' });
   });
 
-  it('lets a spelled-out font win over the slot beside it', () => {
+  it('lets the theme slot win over a font spelled out beside it', () => {
+    // §17.3.2.26: the literal "shall be ignored". Word, on the probe: a run
+    // writing w:ascii="Courier New" w:asciiTheme="minorHAnsi" set ten letters
+    // where the theme's Verdana puts the next word (187.50 pt), not Courier New
+    // (204.15).
     const both = '<w:rFonts w:ascii="Verdana" w:asciiTheme="minorHAnsi"/>';
-    expect(detectDocxFontFamily(docx(both))).toBe('Verdana');
-    expect(readDocx(docx(both)).doc.styles.defaultRunProperties.fontFamily?.ascii).toBe('Verdana');
+    expect(detectDocxFontFamily(docx(both))).toBe('Calibri');
+    expect([...detectDocxFamilyKeys(docx(both))]).toContain('carlito');
+    expect(readDocx(docx(both)).doc.styles.defaultRunProperties.fontFamily?.ascii).toBe('Calibri');
+    // With no theme part the pointer names nothing, and the literal stands.
+    expect(detectDocxFontFamily(docx(both, { theme: false }))).toBe('Verdana');
+    expect(runFonts(docx(both, { theme: false }))).toEqual({ ascii: 'Verdana' });
   });
 });
 
@@ -236,6 +245,70 @@ describe('a theme font named per writing system (§17.15.1.88 w:themeFontLang)',
     expect(themeFontsForLanguages(fonts, { latin: 'vi-VN' }).minor.latin).toBe('Arial Black');
     expect(themeFontsForLanguages(fonts, { latin: 'vi-VN' }).major.latin).toBe('Impact');
     expect(themeFontsForLanguages(fonts, { latin: 'en-US' }).minor.latin).toBe('Verdana');
+  });
+
+  it('lets a theme font the document leaves empty hide what the layers below name', () => {
+    // Word, on the probe: a character style naming Comic Sans MS, Georgia and
+    // Tahoma, under runs pointing at the theme of a document that states no
+    // theme language. w:cstheme="minorBidi" set ten letters where Times New
+    // Roman's widths put the next word (168.55 pt), not Tahoma's (174.85);
+    // w:asciiTheme="minorBidi" too, not Comic Sans MS (185.15); and
+    // w:eastAsiaTheme reported the empty theme font, not Georgia. The slot is
+    // stated, and the application's to fill.
+    const below =
+      '<w:rFonts w:ascii="Comic Sans MS" w:hAnsi="Comic Sans MS" w:eastAsia="Georgia" w:cs="Tahoma"/>';
+    const pointers =
+      '<w:rFonts w:asciiTheme="minorBidi" w:hAnsiTheme="minorBidi" ' +
+      'w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi"/>';
+    const none = docx(below, {
+      theme: OFFICE_THEME,
+      themeFontLang: 'w:val="en-US"',
+      runRPr: pointers,
+    });
+    expect(runFonts(none)).toEqual({});
+    const body = withWordDefaultFont(readDocx(none).doc.body);
+    const para = body[0];
+    expect(
+      para?.kind === 'paragraph' ? para.paragraph.runs[0]?.properties.fontFamily : undefined,
+    ).toMatchObject({ ascii: 'Times New Roman', hAnsi: 'Times New Roman', cs: 'Times New Roman' });
+    // Under the languages that fill those fonts, the same pointers name them.
+    const filled = docx(below, {
+      theme: OFFICE_THEME,
+      themeFontLang: 'w:val="en-US" w:eastAsia="ja-JP" w:bidi="ar-SA"',
+      runRPr: pointers,
+    });
+    expect(runFonts(filled)).toEqual({
+      ascii: 'Arial',
+      hAnsi: 'Arial',
+      eastAsia: 'Trebuchet MS',
+      cs: 'Arial',
+    });
+  });
+
+  it('lets an empty theme font hide the font spelled out beside it', () => {
+    // Word, on the probe: w:cs="Courier New" w:cstheme="minorBidi" set Times
+    // New Roman's widths (168.55 pt), not Courier New's (204.15).
+    const fonts = runFonts(
+      docx('<w:rFonts w:cs="Tahoma"/>', {
+        theme: OFFICE_THEME,
+        themeFontLang: 'w:val="en-US"',
+        runRPr: '<w:rFonts w:cs="Courier New" w:cstheme="minorBidi"/><w:rtl/>',
+      }),
+    );
+    expect(fonts).toEqual({});
+  });
+
+  it('leaves a pointer it cannot read to the layers below', () => {
+    // No theme part, or a value that is no theme font: nothing is stated.
+    const below = '<w:rFonts w:cs="Tahoma"/>';
+    for (const [runRPr, theme] of [
+      ['<w:rFonts w:cstheme="minorBidi"/>', false],
+      ['<w:rFonts w:cstheme="somethingElse"/>', OFFICE_THEME],
+    ] as const) {
+      expect(runFonts(docx(below, { theme, themeFontLang: 'w:val="en-US"', runRPr }))).toEqual({
+        cs: 'Tahoma',
+      });
+    }
   });
 
   it('knows the writing system of the languages Word was measured with', () => {

@@ -14,6 +14,7 @@
 
 import type { ThemeFontSlot, ThemeFontSlots, ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ThemeFontLanguages } from '@/word/settings-parser';
+import { isThemeFontToken, resolveThemeFont } from '@/core/drawingml/theme-parser';
 
 // §17.18.88 — the eight values, and the (font, script) each one names. `Ascii`
 // and `HAnsi` are both the latin slot: the theme has one latin font and Word
@@ -46,6 +47,51 @@ export function resolveWordThemeFont(
   if (!slot) return undefined;
   const [which, script] = slot;
   return fonts[which][script];
+}
+
+/**
+ * §17.3.2.26 — the typeface one slot of a `w:rFonts` names, from the slot's
+ * literal attribute (`w:cs`) and its theme one (`w:cstheme`).
+ *
+ * The theme attribute wins where an element writes both: the literal "shall be
+ * ignored", and Word ignores it. A theme font the document's languages leave
+ * empty (see {@link themeFontsForLanguages}) names no typeface, yet it states
+ * the slot all the same: Word sets the text in Times New Roman, not in the
+ * font a lower layer of the cascade or the literal beside it names. Measured in
+ * Word for Mac on our own probe, a character style naming Comic Sans MS, Georgia
+ * and Tahoma under runs that point at the theme of a document stating no
+ * theme language: `w:cstheme="minorBidi"` set ten letters where Times New
+ * Roman's widths put the next word (168.55 pt), not Tahoma's (174.85), and so
+ * did `w:cs="Courier New"` beside it; `w:asciiTheme="minorBidi"` likewise, not
+ * Comic Sans MS (185.15); `w:eastAsiaTheme` reported the empty theme font, not
+ * Georgia; and `w:ascii="Courier New" w:asciiTheme="minorHAnsi"` set the
+ * theme's Verdana (187.50), not Courier New (204.15).
+ *
+ * A literal written as a DrawingML token (`w:cs="+mn-cs"`, fdo74605.docx) is
+ * read as the pointer it is. A pointer that cannot be read, an unknown value or
+ * one in a document with no theme part, leaves the slot to the literal.
+ *
+ * @param literal The literal attribute, as written.
+ * @param pointer The theme attribute, as written.
+ * @param fonts   The theme's fonts as the document's languages pick them, when it has a theme.
+ * @returns The typeface; `''` for a slot stated by a pointer at an empty theme
+ *          font; `undefined` where the element states nothing for the slot.
+ */
+export function rFontsSlotFont(
+  literal: string | undefined,
+  pointer: string | undefined,
+  fonts: ThemeFonts | undefined,
+): string | undefined {
+  if (
+    fonts !== undefined &&
+    pointer !== undefined &&
+    THEME_SLOTS.has(pointer.trim().toLowerCase())
+  ) {
+    return resolveWordThemeFont(pointer, fonts) ?? '';
+  }
+  if (fonts !== undefined && isThemeFontToken(literal))
+    return resolveThemeFont(literal, fonts) ?? '';
+  return resolveThemeFont(literal, fonts) || undefined;
 }
 
 /**

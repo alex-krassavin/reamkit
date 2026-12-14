@@ -6,10 +6,10 @@ import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
 import { FontRegistry } from '@/core/font';
 import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
-import { resolveWordThemeFont, themeFontsForLanguages } from '@/word/theme-fonts';
+import { rFontsSlotFont, themeFontsForLanguages } from '@/word/theme-fonts';
 import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
-import { firstTagMatch, tagMatches } from '@/core/opc/tag-scan';
+import { tagMatches } from '@/core/opc/tag-scan';
 import { flowRenderOptions } from '@/core/converter/project';
 import { WORD_DEFAULT_FONT } from '@/core/style-cascade';
 import { readDocx } from '@/word/docx-reader';
@@ -20,12 +20,33 @@ const THEME_PART = 'word/theme/theme1.xml';
 const SETTINGS_PART = 'word/settings.xml';
 const MAIN_DOCUMENT_PART = 'word/document.xml';
 
-// A `w:rFonts` naming its ASCII font, outright or by theme slot — sticky, and
-// run through tagMatches: searched for as it is, a part of `<w:rFonts` with no
-// `>` was read to its end from each of them.
-const ASCII_FONT = /<w:rFonts[^>]*?\bw:(ascii|asciiTheme)="([^"]+)"/y;
-// …and its high-ANSI one, which Word sets the letters above ASCII in.
-const HANSI_FONT = /<w:rFonts[^>]*?\bw:(hAnsi|hAnsiTheme)="([^"]+)"/y;
+// A `w:rFonts` start tag up to its `>` — sticky, and run through tagMatches:
+// searched for as it is, a part of `<w:rFonts` with no `>` was read to its end
+// from each of them.
+const RFONTS_TAG = /<w:rFonts\b[^>]*/y;
+// The ASCII slot's two attributes, outright and by theme slot, and the
+// high-ANSI slot's, which Word sets the letters above ASCII in.
+const SLOT_ATTRS = {
+  ascii: [/\bw:ascii="([^"]+)"/, /\bw:asciiTheme="([^"]+)"/],
+  hAnsi: [/\bw:hAnsi="([^"]+)"/, /\bw:hAnsiTheme="([^"]+)"/],
+} as const;
+
+/**
+ * §17.3.2.26 — what a `w:rFonts` tag says of one slot, read as the run reader
+ * reads it ({@link rFontsSlotFont}): `undefined` when the tag writes neither
+ * attribute, else the typeface, or `''` for a theme font left empty.
+ */
+function tagSlotFont(
+  tag: string,
+  slot: keyof typeof SLOT_ATTRS,
+  themeFonts: ThemeFonts | undefined,
+): string | undefined {
+  const [literal, pointer] = SLOT_ATTRS[slot];
+  const written = literal.exec(tag)?.[1];
+  const pointed = pointer.exec(tag)?.[1];
+  if (written === undefined && pointed === undefined) return undefined;
+  return rFontsSlotFont(written, pointed, themeFonts) ?? '';
+}
 
 /**
  * Options for the `.docx` → PDF converters. Extends the low-level
@@ -147,11 +168,10 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
     const data = pkg.getPart(part);
     if (!data) continue;
     const xml = decoder.decode(data);
-    for (const slot of [ASCII_FONT, HANSI_FONT]) {
-      for (const m of tagMatches(xml, '<w:rFonts', false, slot)) {
-        const literal = m[1] === 'ascii' || m[1] === 'hAnsi';
-        const name = literal ? m[2] : resolveWordThemeFont(m[2], themeFonts);
-        if (name !== undefined) keys.add(resolveFamilyKey(name));
+    for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
+      for (const slot of ['ascii', 'hAnsi'] as const) {
+        const name = tagSlotFont(tag, slot, themeFonts);
+        if (name) keys.add(resolveFamilyKey(name));
       }
     }
   }
@@ -334,8 +354,6 @@ export function detectDocxFontFamily(docx: Uint8Array): string | undefined {
   }
   const decoder = new TextDecoder('utf-8');
   const themeFonts = docxThemeFonts(pkg);
-  const named = (attr: string, value: string): string | undefined =>
-    attr === 'ascii' ? value : resolveWordThemeFont(value, themeFonts);
   const styles = pkg.getPart(STYLES_PART);
   if (styles) {
     const xml = decoder.decode(styles);
@@ -343,17 +361,22 @@ export function detectDocxFontFamily(docx: Uint8Array): string | undefined {
     // `/<w:docDefaults>[\s\S]*?<w:rFonts…/` finds it: a later docDefaults
     // could only find one later still.
     const at = xml.indexOf('<w:docDefaults>');
-    const def = at < 0 ? undefined : firstTagMatch(xml, '<w:rFonts', false, ASCII_FONT, at + 15);
-    const from = def ? named(def[1]!, def[2]!) : undefined;
-    if (from !== undefined && from !== '') return from;
+    if (at >= 0) {
+      for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG, at + 15)) {
+        const from = tagSlotFont(tag, 'ascii', themeFonts);
+        if (from === undefined) continue;
+        if (from !== '') return from;
+        break;
+      }
+    }
   }
   const main = pkg.getPart(MAIN_DOCUMENT_PART);
   if (main) {
     const xml = decoder.decode(main);
     const counts = new Map<string, number>();
-    for (const m of tagMatches(xml, '<w:rFonts', false, ASCII_FONT)) {
-      const name = named(m[1]!, m[2]!);
-      if (name === undefined) continue;
+    for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
+      const name = tagSlotFont(tag, 'ascii', themeFonts);
+      if (!name) continue;
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     let best: string | undefined;

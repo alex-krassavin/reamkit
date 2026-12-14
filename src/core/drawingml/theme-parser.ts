@@ -121,6 +121,17 @@ const THEME_FONT_TOKENS: ReadonlyMap<string, readonly ['major' | 'minor', ThemeF
 );
 
 /**
+ * Whether a typeface is written as one of the theme's six TOKENS (`+mn-lt`, …),
+ * a pointer at the font scheme rather than a name (§20.1.4.1.14).
+ *
+ * @param typeface The `@typeface` as the file writes it.
+ * @returns `true` for a token, whether or not the theme fills it.
+ */
+export function isThemeFontToken(typeface: string | undefined): boolean {
+  return typeface !== undefined && THEME_FONT_TOKENS.has(typeface.toLowerCase());
+}
+
+/**
  * Resolve a typeface written as a theme TOKEN to the name it stands for.
  *
  * A slide states its fonts as `+mn-lt` far more often than by name, and left

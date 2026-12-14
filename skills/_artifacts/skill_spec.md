@@ -369,6 +369,40 @@ the 500-line limit.
   Arabic/Hebrew letters in a run without `w:rtl` (Word sets them in the
   ASCII/high-ANSI face, Ream in `cs`) are being measured in a separate session.
 
+### An empty theme font states its slot — 2026-12-14, reamkit 1.37.1 (v1 after 8d0b933)
+
+- **Change:** closes the previous entry's first remaining item. A `w:rFonts`
+  slot pointed at a theme font the document's languages leave empty is a
+  statement: it hides what the layers below name, and the cascade hands the
+  slot on unnamed (Times New Roman under 'word' via `withWordDefaultFont`, the
+  sans default otherwise). Where one element writes both a literal font and a
+  theme pointer, the pointer wins (§17.3.2.26), the empty one included; the
+  reader used to take the literal. `rFontsSlotFont` (`src/word/theme-fonts.ts`)
+  reads one slot that way for the run reader and for `docx-to-pdf.ts`'s
+  font detection; the resolver drops the empty slot at its exit. Measured in
+  Word for Mac on our own probe (a character style naming fonts under runs
+  pointing at an empty theme font, and literal + pointer pairs).
+- **Skills:** none changes. `supply-fonts` step 2 says text that names no
+  font is Times New Roman under 'word' and Arimo otherwise; a slot stated by
+  an empty pointer is such text, and the faces fetched follow the flow. The
+  precedence of a theme pointer over a literal is a reading rule no skill
+  states. `word-default-font.ts` changed only in its comment.
+- **Checks:** `tests/theme-fonts.test.ts`: the pointer over a literal (also in
+  the fetch detection), an empty pointer over a lower layer in all four slots
+  (unnamed, then Times New Roman under 'word'; the theme's faces under
+  ja-JP/ar-SA), an empty pointer over the literal beside it, and a pointer that
+  cannot be read leaving the slot to the layers below. The first three fail on
+  v1 before the change. `tests/run-properties.test.ts` pinned the literal over
+  the pointer; it now expects the pointer, and `''` for an empty one. Corpus (1149 documents and the 8 `.doc` fixtures),
+  both profiles: two change, no page counts. header-border.docx sets its
+  `w:asciiTheme="minorBidi"` title (bidi `x-none`) in Tinos under 'word' and
+  Arimo otherwise, where the defaults' Calibri showed through; customxml.docx
+  draws the same pixels.
+- **Remaining work:** Word reads a DrawingML token in `w:rFonts`
+  (`w:cs="+mn-cs"`) as an unknown font name, not as a pointer; Ream keeps
+  reading it as the pointer (fdo74605.docx), since what Word substitutes for an
+  unknown name is not measured.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

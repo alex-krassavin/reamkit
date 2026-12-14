@@ -18,8 +18,7 @@ import {
   parseHalfPointAttr,
   parseToggle,
 } from '@/word/xml-helpers';
-import { resolveThemeFont } from '@/core/drawingml/theme-parser';
-import { resolveWordThemeFont } from '@/word/theme-fonts';
+import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
 const UNDERLINE_STYLES = new Set<UnderlineStyle>([
@@ -252,22 +251,20 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
 function parseFontFamily(node: unknown, themeFonts?: ThemeFonts): FontFamilyMap | undefined {
   const ff: Mutable<FontFamilyMap> = {};
   // §17.3.2.26 — each slot may be spelled out or pointed at in the theme, and
-  // the literal wins when a document states both (Word writes both for the
-  // benefit of readers that know no theme). A literal that is itself a
-  // DrawingML token counts as the pointer it is: fdo74605.docx writes
-  // `w:cs="+mn-cs"`, and no substitution table knows a name beginning `+`.
+  // the pointer wins when a document states both (see rFontsSlotFont). A
+  // pointer at a theme font the document leaves empty is kept as '': it hides
+  // what the layers below name, and the cascade hands the slot on unnamed.
   const slot = (literal: string, theme: string): string | undefined =>
-    resolveThemeFont(getAttr(node, literal), themeFonts) ??
-    resolveWordThemeFont(getAttr(node, theme), themeFonts);
+    rFontsSlotFont(getAttr(node, literal), getAttr(node, theme), themeFonts);
   const ascii = slot('ascii', 'asciiTheme');
   const hAnsi = slot('hAnsi', 'hAnsiTheme');
   // The bidi slot's attribute is the one Word spells with a small `t`.
   const cs = slot('cs', 'cstheme');
   const eastAsia = slot('eastAsia', 'eastAsiaTheme');
-  if (ascii) ff.ascii = ascii;
-  if (hAnsi) ff.hAnsi = hAnsi;
-  if (cs) ff.cs = cs;
-  if (eastAsia) ff.eastAsia = eastAsia;
+  if (ascii !== undefined) ff.ascii = ascii;
+  if (hAnsi !== undefined) ff.hAnsi = hAnsi;
+  if (cs !== undefined) ff.cs = cs;
+  if (eastAsia !== undefined) ff.eastAsia = eastAsia;
   return Object.keys(ff).length > 0 ? ff : undefined;
 }
 

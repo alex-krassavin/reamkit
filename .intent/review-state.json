@@ -57,7 +57,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "162645811adbb6d243163bcff430f43f1bff209ed650db8a8c83f366b5e47876",
+      "fingerprint": "0f37ad0007ad923efa434e59cb020b04d3268927be105a1049cbf049f9b44d02",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
@@ -66,26 +66,26 @@
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/style-cascade/word-default-font.ts": "0ab6052eb34527e884a844b4c3748703b30f367f904a25f0078a9d139fdf7c34",
+        "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "1bdd0420428b49734dd7329de5e69e494c8090b8",
+      "head": "8d0b9330298d5954ae4a5341946956a8db69a43e",
       "outcome": "no-change",
-      "reason": "Under layoutProfile 'word', withWordDefaultFont now names the complex-script slot too (FILLED_SLOTS ascii, hAnsi, cs), where no layer names it: Word sets an rtl run with only w:ascii/w:hAnsi named, or w:cstheme under a document with no bidi language, in Times New Roman (measured). supply-fonts step 2 already says a Word document's text that names no font is Times New Roman under 'word', Tinos fetched and the chain asked for Times New Roman, and Arimo still draws what the run's face lacks; step 3 (a Noto face for Arabic, Hebrew, …) still draws the scripts Tinos lacks. The same families are fetched: Tinos was already fetched under 'word' for the ASCII slot. No claim of the skill changes.",
+      "reason": "word-default-font.ts changed only in its header comment: a slot pointed at a theme font the document's languages leave empty is now handed on unnamed by the cascade whatever a lower layer or the literal beside it names (rFontsSlotFont in theme-fonts.ts, withoutEmptyFontSlots in the resolver), so withWordDefaultFont fills it with Times New Roman under 'word'. supply-fonts step 2 already says text that names no font is Times New Roman under 'word' (Tinos fetched, the chain asked for Times New Roman) and Arimo otherwise; such a slot is text that names no font. The precedence of a theme pointer over a literal is a reading rule the skill does not state. Fetched families follow the flow (familiesInFlow) and docx-to-pdf's detection reads slots by the same rule.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts (FILLED_SLOTS gains cs; header comment)",
-        "Checks: tests/word-default-font.test.ts 23/23 (2 changed cases fail on v1 4e8d536; rebased onto 1bdd042); tests/skills/skill-recipes.test.ts 24/24 (the PDF-password recipe timed out once under load 40, passes alone); intent validate skills: 4 passed",
-        "Corpus: 1149 docs, under word 2 change (tdf87533_bidi, tdf133647_unicode), none under the default profile"
+        "Changed: src/core/style-cascade/word-default-font.ts (comment only); src/word/theme-fonts.ts, run-properties.ts, docx-to-pdf.ts, src/core/style-cascade/resolver.ts, src/core/drawingml/theme-parser.ts (not skill sources)",
+        "Checks: tests/theme-fonts.test.ts 16/16 (3 new behaviour cases fail on v1 8d0b933); tests/word-default-font.test.ts pass; intent validate skills: 4 passed",
+        "Corpus: 1157 documents, both profiles: 2 change (header-border, customxml same pixels), no page counts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e40225d87484bb615a0c9bc60598eab60460e70f7ab6e37e828d5b287095746b",
+      "fingerprint": "045fb44aadfe63cb5ba951834ebffdd68c1eef4ebd37c3f70567524b151a8682",
       "snapshot": {
         "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "077a0f14818c994423848fd30c1343b7c70ab5058aa306dab9addac66250e7e9",
+        "skills/_artifacts/skill_spec.md": "88b8f6de0ae9f835a60cd8e125ff9276be13ae3241d853aa1d292741ed90c44a",
         "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -100,7 +100,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "0ab6052eb34527e884a844b4c3748703b30f367f904a25f0078a9d139fdf7c34",
+        "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1bdd0420428b49734dd7329de5e69e494c8090b8",
+      "head": "8d0b9330298d5954ae4a5341946956a8db69a43e",
       "outcome": "updated",
-      "reason": "skill_spec.md gains an entry for 4e8d536 (theme fonts picked by w:themeFontLang) and this change (the complex-script slot named Times New Roman under 'word'), superseding the PT-1755 entry's reason (and the correction ab66ffb added to it) for leaving that slot to the layout; domain_map.yaml and skill_tree.yaml stay accurate (supply-fonts already lists word-default-font.ts; theme-fonts.ts, settings-parser.ts and docx-reader.ts feed no skill).",
+      "reason": "skill_spec.md gains an entry for the empty theme pointer as a statement and the theme pointer's precedence over a literal, closing the previous entry's first remaining item; domain_map.yaml and skill_tree.yaml stay accurate (theme-fonts.ts, run-properties.ts, resolver.ts and docx-to-pdf.ts feed no skill; supply-fonts already lists word-default-font.ts).",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md (new history entry), src/core/style-cascade/word-default-font.ts",
+        "Changed: skills/_artifacts/skill_spec.md (new history entry), src/core/style-cascade/word-default-font.ts (comment)",
         "Read: skills/_artifacts/domain_map.yaml, skill_tree.yaml"
       ]
     }
