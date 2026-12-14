@@ -77,6 +77,41 @@ describe('a line of text (§17.3.1.33)', () => {
     );
   });
 
+  it('stands small sizes on that line too, unrounded', () => {
+    // Word, fitted over 39 lines: 6.8987 for 6pt Times New Roman, 11.4979 for
+    // 10pt, 11.4979 for 10pt Arial — the line to the hundredth, at every size
+    // from 6 to 20pt. Word's positions scatter ±0.4pt about it, so one step
+    // reads 11.10 or 11.85 at 10pt and 6.35 or 7.10 at 6pt.
+    expect(lineHeight(three(run('Times New Roman', 'line #', 6)))).toBeCloseTo(
+      line(6, 1825, 87, 443),
+      3,
+    );
+    expect(lineHeight(three(run('Times New Roman', 'line #', 10)))).toBeCloseTo(
+      line(10, 1825, 87, 443),
+      3,
+    );
+    expect(lineHeight(three(run('Arial', 'line #', 10)))).toBeCloseTo(line(10, 1854, 67, 434), 3);
+  });
+
+  it('leaves the paragraph mark out of it, however much larger the mark', () => {
+    // Word: 6pt Times New Roman lines stand 6.90 apart under a 6pt mark and a
+    // 20pt one alike, every position the same; 12pt lines 13.80 under marks of
+    // 6 to 20pt, Arial marks too — compatibilityMode 15, 14 and none.
+    const under = (mark: string, sizePt: number, markPt: number): Uint8Array =>
+      buildDocxFromBody(
+        [0, 1, 2]
+          .map(
+            (i) =>
+              `<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>${rPr(mark, markPt)}</w:pPr>` +
+              `${run('Times New Roman', `line ${String(i)}`, sizePt)}</w:p>`,
+          )
+          .join('') + SECTION,
+      );
+    expect(lineHeight(under('Times New Roman', 6, 20))).toBeCloseTo(line(6, 1825, 87, 443), 3);
+    expect(lineHeight(under('Arial', 6, 20))).toBeCloseTo(line(6, 1825, 87, 443), 3);
+    expect(lineHeight(under('Times New Roman', 12, 20))).toBeCloseTo(line(12, 1825, 87, 443), 3);
+  });
+
   it('stands a family Word’s line is not known for on the line of the face that draws it', () => {
     const roboto = parseTtf(FONTS.regular);
     const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;

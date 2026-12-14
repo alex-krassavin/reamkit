@@ -8223,7 +8223,10 @@ function lineFromRange(
   // §17.3.1.33 — where the model reads the faces, the line stands as tall as
   // the tallest ascent on it (with the gap its face sets above the text) and
   // the deepest descent, each taken on its own: Word sets 11pt Verdana beside
-  // Courier New 14.36pt apart, Verdana's ascent over Courier's descent.
+  // Courier New 14.36pt apart, Verdana's ascent over Courier's descent. The
+  // paragraph mark is not on it: 6pt Times New Roman lines stand 6.90pt apart
+  // in Word under a 6pt mark and a 20pt one alike (only a line with nothing on
+  // it stands on the mark's, see emptyLine).
   const useMetric = leading.model !== 'flat';
   let textAscent = 0;
   let textDescent = 0;
