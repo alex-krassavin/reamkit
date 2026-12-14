@@ -43,6 +43,10 @@ import type {
   RunProperties,
   Section,
   SectionProperties,
+  ShapeBlock,
+  ShapeFill,
+  ShapeLine,
+  ShapeTextBody,
   TabStop,
   Table,
   TableCell,
@@ -52,6 +56,7 @@ import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt } from '@/core/ir';
 import type {
+  DocArrow,
   DocBorder,
   DocCharProps,
   DocContent,
@@ -64,6 +69,8 @@ import type {
   DocParagraph,
   DocPicture,
   DocSection,
+  DocShape,
+  DocShapeLine,
   DocTab,
   DocTc,
 } from '@/word/doc/doc-text';
@@ -71,6 +78,12 @@ import type {
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { formatCounter } from '@/core/numbering';
 import { isCfb, openCfb } from '@/core/ole/cfb';
+import {
+  customGeometryOf,
+  isLineShapeType,
+  presetOfShapeType,
+  shadeStops,
+} from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 
@@ -296,7 +309,7 @@ const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), fields, the section's headers/footers and list items (with their number format / bullet) are read; text boxes, autoshapes and comments are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
 };
 
 // The drawn objects of this document that were not read, named by kind, on a
@@ -305,13 +318,21 @@ const DOC_TEXT_LOSS: Loss = {
 function drawingsLoss(n: DocDrawingsNotRead): Loss {
   const count = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
   const parts = [
-    ...(n.textBoxes > 0 ? [count(n.textBoxes, 'text box', 'text boxes')] : []),
+    ...(n.textBoxes > 0
+      ? [
+          count(
+            n.textBoxes,
+            'text box whose words were not found',
+            'text boxes whose words were not found',
+          ),
+        ]
+      : []),
     ...(n.shapes > 0
       ? [
           count(
             n.shapes,
-            'autoshape (a drawn shape, line or group)',
-            'autoshapes (drawn shapes, lines or groups)',
+            'shape that could not be drawn (a type with no preset, or a path built from formulas)',
+            'shapes that could not be drawn (types with no preset, or paths built from formulas)',
           ),
         ]
       : []),
@@ -349,10 +370,11 @@ const DOC_WORD6_LOSS: Loss = {
  * Read a legacy Word 97–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
  * cell borders, horizontal and vertical merges, shading, header rows), inline and
- * floating pictures, list items, the sections' page setup and headers/footers. Text
- * boxes, autoshapes and comments are not read, so a `degraded` {@link Loss} is
- * reported — with a `dropped` one counting the drawn objects left out, if any — or
- * a `dropped` one for an encrypted file or a Word 6.0/95 one.
+ * floating pictures, text boxes and autoshapes, list items, the sections' page
+ * setup and headers/footers. Comments, WordArt and shape effects are not read, so
+ * a `degraded` {@link Loss} is reported — with a `dropped` one counting the drawn
+ * objects left out, if any — or a `dropped` one for an encrypted file or a Word
+ * 6.0/95 one.
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The projected {@link FlowDoc} and the read loss(es).
@@ -851,7 +873,9 @@ function toCellBorders(b: NonNullable<DocTc['borders']>): CellBorders {
 }
 
 function isBlank(p: DocParagraph): boolean {
-  return p.runs.every((r) => r.text.length === 0 && r.picture === undefined);
+  return p.runs.every(
+    (r) => r.text.length === 0 && r.picture === undefined && r.shape === undefined,
+  );
 }
 
 // A paragraph → its text paragraph (if it has text or a break) followed by an
@@ -863,7 +887,7 @@ function mapParagraph(
   markers?: ListMarkers,
 ): Array<BodyElement> {
   const out: Array<BodyElement> = [];
-  const textRuns = p.runs.filter((r) => r.picture === undefined);
+  const textRuns = p.runs.filter((r) => r.picture === undefined && r.shape === undefined);
   const ilvl = p.props.listIlvl ?? 0;
   const isList = (p.props.listIlfo ?? 0) > 0;
   if (textRuns.some((r) => r.text.length > 0 || r.pageBreak || r.field) || isList) {
@@ -943,13 +967,15 @@ function mapParagraph(
       },
     });
   }
-  // A floating picture comes before the paragraph it is anchored in, as the
-  // docx reader gives one: it places itself against that paragraph, and the
-  // paragraph's lines wrap round it. An inline one follows the text.
+  // A floating picture or shape comes before the paragraph it is anchored in,
+  // as the docx reader gives one: it places itself against that paragraph, and
+  // the paragraph's lines wrap round it. An inline picture follows the text.
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
     if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
     else if (r.picture) out.push(imageBlock(r.picture, resources, toParaProperties(p.props)));
+    else if (r.shape)
+      floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
   // its mark's size, as Word sets it. Without them a run of empty Normal
@@ -974,6 +1000,158 @@ function imageBlock(
   return { kind: 'image', image };
 }
 
+// [MS-ODRAW] — a drawn shape as the document model draws it: its preset (or a
+// freeform's own path), its fill and outline, turned and flipped as it says;
+// a text box's story as the text inside it, set in by its insets; a group as a
+// box its members stand in, each at its offset.
+function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers): ShapeBlock {
+  const rot = Math.round((s.rotationDeg ?? 0) * 60000) % 21600000;
+  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+  const transform =
+    rotation60k !== 0 || s.flipH || s.flipV
+      ? {
+          ...(rotation60k !== 0 ? { rotation60k } : {}),
+          ...(s.flipH ? { flipH: true } : {}),
+          ...(s.flipV ? { flipV: true } : {}),
+        }
+      : undefined;
+  const area = !isLineShapeType(s.shapeType);
+  const fill: ShapeFill =
+    s.picture && area
+      ? {
+          kind: 'picture',
+          imageResource: resources.put(s.picture),
+          ...(s.tiled ? { tiled: true } : {}),
+        }
+      : s.gradient && area
+        ? {
+            kind: 'gradient',
+            gradient: s.gradient.radial
+              ? { kind: 'radial', stops: shadeStops(s.gradient) }
+              : { kind: 'linear', angle: s.gradient.angleDeg, stops: shadeStops(s.gradient) },
+          }
+        : s.fillHex !== undefined && area
+          ? { kind: 'solid', colorHex: s.fillHex }
+          : { kind: 'none' };
+  const text = s.text;
+  const body: ShapeTextBody | undefined = text
+    ? {
+        content: groupTables(
+          text.paragraphs,
+          resources,
+          markers ?? createListMarkers(undefined),
+          [],
+        ),
+        insetLeft: pt(text.insetsEmu.left / EMU_PER_PT),
+        insetTop: pt(text.insetsEmu.top / EMU_PER_PT),
+        insetRight: pt(text.insetsEmu.right / EMU_PER_PT),
+        insetBottom: pt(text.insetsEmu.bottom / EMU_PER_PT),
+        anchor: TEXT_ANCHORS[text.anchor] ?? 't',
+        ...(text.flow === 2
+          ? { vertical: 'vert270' as const }
+          : text.flow === 1 || text.flow === 3 || text.flow === 5
+            ? { vertical: 'vert' as const }
+            : {}),
+        ...(text.noWrap ? { noWrap: true } : {}),
+        ...(text.chain
+          ? {
+              chain: {
+                id: `doc-txbx-${text.chain.header ? 'h' : 'm'}${text.chain.story}`,
+                seq: text.chain.seq,
+              },
+            }
+          : {}),
+      }
+    : undefined;
+  return {
+    ...(s.float ? { float: toFloatAnchor(s.float) } : {}),
+    width: twipsToPt(s.widthTwips),
+    height: twipsToPt(s.heightTwips),
+    ...(s.children
+      ? {
+          children: s.children.map((c) => ({
+            shape: shapeBlock(c.shape, resources, markers),
+            xPt: twipsToPt(c.xTwips),
+            yPt: twipsToPt(c.yTwips),
+          })),
+        }
+      : {}),
+    geometry: s.path
+      ? { kind: 'custom', custom: customGeometryOf(s.path) }
+      : { kind: 'preset', preset: presetOfShapeType(s.shapeType) ?? 'rect', adjust: new Map() },
+    fill,
+    ...(s.line && !s.children ? { line: toShapeLine(s.line) } : {}),
+    ...(transform ? { transform } : {}),
+    ...(body ? { text: body } : {}),
+    paragraphProperties: {},
+  };
+}
+
+// anchorText → where a text box's lines stand: 0, 3, 6 and 8 at the top, 1
+// and 4 in the middle, the rest at the bottom.
+const TEXT_ANCHORS: ReadonlyArray<ShapeTextBody['anchor']> = [
+  't',
+  'ctr',
+  'b',
+  't',
+  'ctr',
+  'b',
+  't',
+  'b',
+  't',
+  'b',
+];
+
+// MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
+// the GEL ones (5–10). DrawingML has no dash-dot-dot preset, nor a system
+// dash-dot: those are drawn as their pattern, in line widths.
+const DASHES: ReadonlyArray<Pick<ShapeLine, 'dash' | 'customDash'>> = [
+  {},
+  { dash: 'sysDash' },
+  { dash: 'sysDot' },
+  { customDash: [3, 1, 1, 1] },
+  { customDash: [3, 1, 1, 1, 1, 1] },
+  { dash: 'dot' },
+  { dash: 'dash' },
+  { dash: 'lgDash' },
+  { dash: 'dashDot' },
+  { dash: 'lgDashDot' },
+  { customDash: [8, 3, 1, 3, 1, 3] },
+];
+// MSOLINEEND 1–5 → the arrowhead; MSOLINEENDWIDTH / MSOLINEENDLENGTH 0–2.
+const ARROWHEADS: ReadonlyArray<NonNullable<ShapeLine['headEnd']>['type'] | undefined> = [
+  undefined,
+  'triangle',
+  'stealth',
+  'diamond',
+  'oval',
+  'arrow',
+];
+const ARROW_SIZES = ['sm', 'med', 'lg'] as const;
+
+function toShapeLine(l: DocShapeLine): ShapeLine {
+  const end = (a: DocArrow | undefined): ShapeLine['headEnd'] => {
+    const type = a ? ARROWHEADS[a.type] : undefined;
+    return type && a
+      ? {
+          type,
+          width: ARROW_SIZES[a.width] ?? 'med',
+          length: ARROW_SIZES[a.length] ?? 'med',
+        }
+      : undefined;
+  };
+  const headEnd = end(l.startArrow);
+  const tailEnd = end(l.endArrow);
+  return {
+    width: pt(l.widthEmu / EMU_PER_PT),
+    colorHex: l.colorHex,
+    fill: 'solid',
+    ...(DASHES[l.dashing] ?? {}),
+    ...(headEnd ? { headEnd } : {}),
+    ...(tailEnd ? { tailEnd } : {}),
+  };
+}
+
 // FSPA wr → how text runs past the picture: 0 is "like 2", the square wrap.
 const WRAP_OF_WR: ReadonlyArray<FloatAnchor['wrap']> = [
   'square',
@@ -993,23 +1171,12 @@ const WRAP_SIDE_OF_WRK: ReadonlyArray<NonNullable<FloatAnchor['wrapSide']>> = [
 type RelH = NonNullable<FloatAnchor['posH']>['relativeFrom'];
 type RelV = NonNullable<FloatAnchor['posV']>['relativeFrom'];
 // FSPA bx / by — what the offsets count from, unless the shape's posrelh /
-// posrelv ([MS-ODRAW], counted from 1) says otherwise.
+// posrelv ([MS-ODRAW]) says otherwise. Those count from 0 as well, as Word
+// reads them: it puts a shape whose posrelh and posrelv are 1 against the page.
 const REL_H_OF_BX: ReadonlyArray<RelH> = ['margin', 'page', 'column'];
 const REL_V_OF_BY: ReadonlyArray<RelV> = ['margin', 'page', 'paragraph'];
-const REL_H_OF_POSRELH: ReadonlyArray<RelH | undefined> = [
-  undefined,
-  'margin',
-  'page',
-  'column',
-  'character',
-];
-const REL_V_OF_POSRELV: ReadonlyArray<RelV | undefined> = [
-  undefined,
-  'margin',
-  'page',
-  'paragraph',
-  'line',
-];
+const REL_H_OF_POSRELH: ReadonlyArray<RelH> = ['margin', 'page', 'column', 'character'];
+const REL_V_OF_POSRELV: ReadonlyArray<RelV> = ['margin', 'page', 'paragraph', 'line'];
 // The shape's posh / posv ([MS-ODRAW]): an alignment in place of the
 // offset; 0 is the offset itself.
 const ALIGN_OF_POSH: ReadonlyArray<NonNullable<FloatAnchor['posH']>['align'] | undefined> = [

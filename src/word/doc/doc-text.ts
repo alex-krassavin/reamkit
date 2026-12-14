@@ -11,9 +11,10 @@
 // This walks the text character by character, attaches each character's CHPX,
 // splits paragraphs at the CR mark (and the 0x07 table cell mark, and a section's
 // closing mark), attaches each paragraph's PAPX, and emits maximal same-formatting
-// runs. A floating picture is a drawn object: its character (0x08) is anchored by
-// an FSPA in the PlcfSpa, whose shape id names a shape in the OfficeArt drawing
-// ([MS-ODRAW]) that holds its BLIP.
+// runs. A floating picture or shape is a drawn object: its character (0x08) is
+// anchored by an FSPA in the PlcfSpa, whose shape id names a shape in the
+// OfficeArt drawing ([MS-ODRAW]) — a picture's BLIP, or a shape's type and
+// properties, and a text box's story among the text boxes' text.
 //
 // Spec: [MS-DOC] §2.5 (FIB), §2.8.35 (PlcPcd), §2.9.38 (Clx), §2.9.73
 // (FcCompressed), §2.8.6 (PlcBteChpx), §2.8.5 (PlcBtePapx), §2.9.55 (ChpxFkp),
@@ -21,9 +22,11 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
+import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import { isWmf } from '@/core/metafile/wmf';
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
+import { isKnownShapeType, readFreeformGeometry } from '@/core/ole/office-art';
 import { shadingFillHex } from '@/word/shading';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
@@ -35,6 +38,9 @@ const OFF_FLAGS1 = 0x0a; // FibBase bit field (fEncrypted, fWhichTblStm, …)
 const OFF_CCPTEXT = 0x4c; // fibRgLw97.ccpText — main-document char count
 const OFF_CCPFTN = 0x50; // fibRgLw97.ccpFtn — footnote story char count
 const OFF_CCPHDD = 0x54; // fibRgLw97.ccpHdd — header/footer story char count
+const OFF_CCPATN = 0x5c; // fibRgLw97.ccpAtn — comment story char count
+const OFF_CCPEDN = 0x60; // fibRgLw97.ccpEdn — endnote story char count
+const OFF_CCPTXBX = 0x64; // fibRgLw97.ccpTxbx — the main text's text boxes' char count
 const OFF_FCPLCFHDD = 0xf2; // fibRgFcLcb97.fcPlcfHdd — header/footer story divisions
 const OFF_LCBPLCFHDD = 0xf6;
 const OFF_FCDOP = 0x192; // fibRgFcLcb97.fcDop — the document properties (Dop)
@@ -62,6 +68,10 @@ const OFF_FCPLCSPAHDR = 0x1e2; // fibRgFcLcb97.fcPlcSpaHdr — the headers' and 
 const OFF_LCBPLCSPAHDR = 0x1e6;
 const OFF_FCDGGINFO = 0x22a; // fibRgFcLcb97.fcDggInfo — the OfficeArt drawings (OfficeArtContent)
 const OFF_LCBDGGINFO = 0x22e;
+const OFF_FCPLCFTXBXTXT = 0x25a; // fibRgFcLcb97.fcPlcftxbxTxt — the main text's text box stories
+const OFF_LCBPLCFTXBXTXT = 0x25e;
+const OFF_FCPLCFHDRTXBXTXT = 0x26a; // fibRgFcLcb97.fcPlcfHdrtxbxTxt — the headers' text box stories
+const OFF_LCBPLCFHDRTXBXTXT = 0x26e;
 const FLAG_ENCRYPTED = 0x0100; // FibBase.fEncrypted
 const FLAG_WHICH_TBL = 0x0200; // FibBase.fWhichTblStm — 1 ⇒ 1Table, 0 ⇒ 0Table
 
@@ -241,11 +251,11 @@ export interface DocFloat {
   readonly belowText: boolean;
   /** OfficeArt `posh` — 0 absolute, 1 left, 2 centre, 3 right, 4 inside, 5 outside. */
   readonly posh?: number;
-  /** OfficeArt `posrelh` — 1 the margin, 2 the page, 3 the column, 4 the character. */
+  /** OfficeArt `posrelh` — 0 the margin, 1 the page, 2 the column, 3 the character. */
   readonly posrelh?: number;
   /** OfficeArt `posv` — 0 absolute, 1 top, 2 centre, 3 bottom, 4 inside, 5 outside. */
   readonly posv?: number;
-  /** OfficeArt `posrelv` — 1 the margin, 2 the page, 3 the paragraph, 4 the line. */
+  /** OfficeArt `posrelv` — 0 the margin, 1 the page, 2 the paragraph, 3 the line. */
   readonly posrelv?: number;
   /**
    * OfficeArt `dxWrapDistLeft` … `dyWrapDistBottom` — how far wrapped text
@@ -270,10 +280,108 @@ export interface DocPicture {
 }
 
 /**
- * The drawn objects of a document that are not read, by kind: text boxes,
- * shapes with no picture (autoshapes, lines, groups) and pictures, inline or
- * floating, whose bytes are missing or in a format the reader does not decode
- * (a Mac PICT).
+ * A drawn object that is no picture — an autoshape, a line, a freeform, a text
+ * box or a group of them — as its OfficeArt shape states it ([MS-ODRAW]).
+ */
+export interface DocShape {
+  /** The width of the shape's own box, before it is turned. */
+  readonly widthTwips: number;
+  /** The height of the shape's own box, before it is turned. */
+  readonly heightTwips: number;
+  /** The MSOSPT shape type (the FSP's recInstance). */
+  readonly shapeType: number;
+  /** A freeform's own path (pVertices and pSegmentInfo), in its geometry box. */
+  readonly path?: OfficeArtGeometry;
+  /** The fill colour as 6-hex; absent when the shape is not filled. */
+  readonly fillHex?: string;
+  /** The picture the shape is filled with, or is (a picture in a group). */
+  readonly picture?: Uint8Array;
+  /** The picture fill repeats at its own size (a texture) rather than stretching. */
+  readonly tiled?: boolean;
+  /**
+   * A shaded fill: from the fill colour to fillBackColor, along `angleDeg`
+   * (DrawingML's measure, 90 downwards) or out from the centre (`radial`),
+   * and run out from one of them by `focusPct`.
+   */
+  readonly gradient?: {
+    readonly fromHex: string;
+    readonly toHex: string;
+    readonly angleDeg: number;
+    readonly radial: boolean;
+    readonly focusPct?: number;
+  };
+  /** The outline; absent when the shape has none. */
+  readonly line?: DocShapeLine;
+  /** FSP fFlipH — mirrored left to right. */
+  readonly flipH?: boolean;
+  /** FSP fFlipV — mirrored top to bottom. */
+  readonly flipV?: boolean;
+  /** OfficeArt `rotation` — degrees, clockwise. */
+  readonly rotationDeg?: number;
+  /** A text box's words. */
+  readonly text?: DocShapeText;
+  /** A group's members, each at its offset (twips) inside the group's box. */
+  readonly children?: ReadonlyArray<{
+    readonly shape: DocShape;
+    readonly xTwips: number;
+    readonly yTwips: number;
+  }>;
+  /** Where the shape floats: set on the shape an anchor names, not on a group's members. */
+  readonly float?: DocFloat;
+}
+
+/** A shape's outline: its colour, width, dashes and arrowheads. */
+export interface DocShapeLine {
+  readonly colorHex: string;
+  readonly widthEmu: number;
+  /** MSOLINEDASHING — 0 solid. */
+  readonly dashing: number;
+  /** The arrowhead at the line's first point. */
+  readonly startArrow?: DocArrow;
+  /** The arrowhead at the line's last point. */
+  readonly endArrow?: DocArrow;
+}
+
+/** An arrowhead: its MSOLINEEND (1 to 5) and its width and length, 0 to 2 (narrow to wide). */
+export interface DocArrow {
+  readonly type: number;
+  readonly width: number;
+  readonly length: number;
+}
+
+/** A text box's words, how far in from the box's edges they are set, and how. */
+export interface DocShapeText {
+  readonly paragraphs: ReadonlyArray<DocParagraph>;
+  /** dxTextLeft … dyTextBottom, in EMUs. */
+  readonly insetsEmu: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+  /** anchorText — 0 top, 1 middle, 2 bottom; 3 to 9 the same, centred or on a baseline. */
+  readonly anchor: number;
+  /** txflTextFlow — 0 across, 1, 3 and 5 top to bottom, 2 bottom to top. */
+  readonly flow: number;
+  /** WrapText 2 — the lines run as far as their words do. */
+  readonly noWrap: boolean;
+  /**
+   * The box is one of a chain of linked boxes: the story they share (in the
+   * main text's or the headers' list) and the box's place in it, 0 the box
+   * that holds the words.
+   */
+  readonly chain?: { readonly story: number; readonly header: boolean; readonly seq: number };
+}
+
+/** What a drawn object's anchor character stands for: a picture or a shape. */
+export type DocAnchored = { readonly picture: DocPicture } | { readonly shape: DocShape };
+
+/**
+ * The drawn objects of a document that are not read, by kind: text boxes whose
+ * story is not there, shapes with nothing to draw them by (a type with no
+ * preset and no path of its own, or a member with no place in its group) and
+ * pictures, inline or floating, whose bytes are missing or in a format the
+ * reader does not decode (a Mac PICT).
  */
 export interface DocDrawingsNotRead {
   readonly textBoxes: number;
@@ -413,6 +521,8 @@ export interface DocRun {
   readonly props: DocCharProps;
   /** Set instead of `text` when the run is an embedded picture. */
   readonly picture?: DocPicture;
+  /** Set instead of `text` when the run is a floating shape's anchor. */
+  readonly shape?: DocShape;
   /** The run is a manual page break (0x0C), alone in a run with no text. */
   readonly pageBreak?: boolean;
   /** The run is a manual column break (0x0E), alone in a run whose text is `\n`. */
@@ -775,8 +885,6 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   const ccpText = u32(wd, OFF_CCPTEXT);
   const { sections, ends } = readSections(wd, table);
   const styles = parseStyles(wd, table, fonts);
-  const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN));
-  const floats = drawings.floats;
   const listTables = parseListTables(wd, table, fonts);
   // An inline picture is read where its character stands; one that cannot be
   // (a PICT, or a PICF that is not there) is counted with the drawings not read.
@@ -786,6 +894,34 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     if (!pic) inlineNotRead++;
     return pic;
   };
+  // [MS-DOC] §2.4.1 — the text boxes' stories follow the endnotes: the main
+  // text's boxes first (ccpTxbx characters), then the headers'. PlcftxbxTxt
+  // and PlcfHdrtxbxTxt divide each into the stories, by CP from its start.
+  const txbxStart =
+    ccpText + u32(wd, OFF_CCPFTN) + u32(wd, OFF_CCPHDD) + u32(wd, OFF_CCPATN) + u32(wd, OFF_CCPEDN);
+  const mainStories = textBoxStories(wd, table, OFF_FCPLCFTXBXTXT, OFF_LCBPLCFTXBXTXT);
+  const headerStories = textBoxStories(wd, table, OFF_FCPLCFHDRTXBXTXT, OFF_LCBPLCFHDRTXBXTXT);
+  const story: TextBoxStory = (header, index) => {
+    const range = (header ? headerStories : mainStories)[index];
+    if (!range) return undefined;
+    const base = header ? txbxStart + u32(wd, OFF_CCPTXBX) : txbxStart;
+    return buildParagraphs(
+      wd,
+      pieces,
+      chpx,
+      papx,
+      base + range.start,
+      base + range.end,
+      picture,
+      new Map(),
+      styles,
+      fonts,
+      new Map(),
+      listTables,
+    );
+  };
+  const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN), story);
+  const floats = drawings.floats;
   const main = buildParagraphs(
     wd,
     pieces,
@@ -1361,7 +1497,7 @@ function extractHeaderFooters(
   sectionCount: number,
   styles: DocStyles | undefined,
   fonts: ReadonlyArray<string>,
-  floats: ReadonlyMap<number, DocPicture>,
+  floats: ReadonlyMap<number, DocAnchored>,
   listTables: DocListTables | undefined,
 ): ReadonlyArray<DocHeaderFooters> | undefined {
   if (u32(wd, OFF_CCPHDD) === 0) return undefined;
@@ -1396,7 +1532,9 @@ function extractHeaderFooters(
     );
     const last = paras[paras.length - 1];
     if (last && last.runs.length === 0) paras.pop(); // the story's closing mark
-    const hasContent = paras.some((p) => p.runs.some((r) => r.text.length > 0 || r.picture));
+    const hasContent = paras.some((p) =>
+      p.runs.some((r) => r.text.length > 0 || r.picture || r.shape),
+    );
     return hasContent ? paras : undefined;
   };
 
@@ -2063,9 +2201,53 @@ const OPT_WRAP_LEFT = 0x0384; // dxWrapDistLeft … dyWrapDistBottom, in EMUs
 const OPT_WRAP_TOP = 0x0385;
 const OPT_WRAP_RIGHT = 0x0386;
 const OPT_WRAP_BOTTOM = 0x0387;
-const SHAPE_TEXT_BOX = 202; // msosptTextBox, the FSP's recInstance
+const ART_SPGR_CONTAINER = 0xf003; // a group: its own shape, then its members
+const ART_FSPGR = 0xf009; // a group's own coordinate box
+const ART_CHILD_ANCHOR = 0xf00f; // a member's rectangle in its group's box
+const FSP_DELETED = 0x0008; // OfficeArtFSP flags
+const FSP_FLIP_H = 0x0040;
+const FSP_FLIP_V = 0x0080;
+const OPT_ROTATION = 0x0004; // 16.16 fixed degrees, clockwise
+const OPT_TEXT_LEFT = 0x0081; // dxTextLeft … dyTextBottom, in EMUs
+const OPT_TEXT_TOP = 0x0082;
+const OPT_TEXT_RIGHT = 0x0083;
+const OPT_TEXT_BOTTOM = 0x0084;
+const OPT_WRAP_TEXT = 0x0085; // 2: the lines do not wrap
+const WRAP_TEXT_NONE = 2;
+const OPT_ANCHOR_TEXT = 0x0087;
+const OPT_TEXT_FLOW = 0x0088; // txflTextFlow
+const OPT_VERTICES = 0x0145; // a freeform's pVertices
+const OPT_FILL_TYPE = 0x0180;
+const OPT_FILL_COLOR = 0x0181;
+const OPT_FILL_BACK_COLOR = 0x0183; // a shaded fill's far colour
+const OPT_FILL_BLIP = 0x0186; // a picture or texture fill's FBSE, counted from 1
+const OPT_FILL_ANGLE = 0x018b; // 16.16 degrees, clockwise from the shape's downward axis
+const OPT_FILL_FOCUS = 0x018c; // a signed percentage
+const FILL_SHADE_FIRST = 4; // msofillShade … msofillShadeTitle: the shaded fills
+const FILL_SHADE_LAST = 8;
+const OPT_FILL_BOOLS = 0x01bf;
+const FILL_FILLED = 0x0010; // fFilled
+const FILL_USE_FILLED = 0x00100000; // fUsefFilled: fFilled is stated
+const FILL_TEXTURE = 2; // msofillTexture: a picture tiled at its own size
+const FILL_PICTURE = 3; // msofillPicture: a picture stretched over the shape
+const OPT_LINE_COLOR = 0x01c0;
+const OPT_LINE_WIDTH = 0x01cb; // EMUs
+const OPT_LINE_DASHING = 0x01ce; // MSOLINEDASHING
+const OPT_LINE_START_ARROW = 0x01d0; // MSOLINEEND at the line's first point …
+const OPT_LINE_END_ARROW = 0x01d1; // … and at its last
+const OPT_LINE_START_WIDTH = 0x01d2; // MSOLINEENDWIDTH / MSOLINEENDLENGTH: 0–2
+const OPT_LINE_START_LENGTH = 0x01d3;
+const OPT_LINE_END_WIDTH = 0x01d4;
+const OPT_LINE_END_LENGTH = 0x01d5;
+const OPT_LINE_BOOLS = 0x01ff;
+const LINE_LINE = 0x0008; // fLine
+const LINE_USE_LINE = 0x00080000; // fUsefLine: fLine is stated
+const DEFAULT_LINE_EMU = 9525; // three quarters of a point
+const TEXT_INSET_SIDE_EMU = 91440; // a tenth of an inch, a text box's default side inset
+const TEXT_INSET_EDGE_EMU = 45720; // and a twentieth above and below
 const WRAP_SIDE_EMU = 114300; // an eighth of an inch, the default beside a picture
 const FSPA_SIZE = 26;
+const FTXBXS_SIZE = 22;
 const MAX_ART_DEPTH = 16;
 
 // One OfficeArt record: its header's version, instance and type, where its
@@ -2093,18 +2275,39 @@ function* artRecords(d: Uint8Array, start: number, end: number): Generator<ArtRe
 }
 
 // What the OfficeArtContent ([MS-DOC] OfficeArtContent, at fcDggInfo) holds for the
-// floating pictures: each shape's simple properties and type by spid, and the
-// bytes of each BStore entry's picture (undefined for one whose BLIP cannot be
-// read).
+// drawn objects: each shape by spid, and the bytes of each BStore entry's picture
+// (undefined for one whose BLIP cannot be read).
 interface OfficeArt {
-  readonly shapes: Map<number, { readonly type: number; readonly props: Map<number, number> }>;
+  readonly shapes: Map<number, ArtShape>;
   readonly blips: Array<Uint8Array | undefined>;
 }
+
+// One OfficeArtSpContainer: its MSOSPT (the FSP's recInstance) and FSP flags,
+// the simple values of its three FOPTs by property id, the primary FOPT itself
+// (a freeform's path is complex data there), the drawing it is in (its dgglbl:
+// 0 the main text, 1 the headers), and for a group's shapes the box the group
+// lays its members out in (OfficeArtFSPGR), each member's rectangle in its
+// group's box (OfficeArtChildAnchor) and the group's members by spid.
+interface ArtShape {
+  readonly type: number;
+  readonly flags: number;
+  readonly props: Map<number, number>;
+  readonly opt?: { readonly data: Uint8Array; readonly count: number };
+  readonly drawing: number;
+  readonly groupBox?: ArtRect;
+  readonly childAnchor?: ArtRect;
+  members?: ReadonlyArray<number>;
+}
+
+// A rectangle as OfficeArt writes it: left, top, right, bottom.
+type ArtRect = readonly [number, number, number, number];
 
 // The drawing group (OfficeArtDggContainer, whose BStore lists the pictures),
 // then each drawing (a dgglbl byte, 0 the main text and 1 the headers, and an
 // OfficeArtDgContainer of shapes). An FBSE carries its BLIP after its name,
-// or leaves it in the WordDocument stream at foDelay.
+// or leaves it in the WordDocument stream at foDelay. A group is an
+// OfficeArtSpgrContainer: its first shape is the group's own, the anchor names
+// it, and the shapes and groups after it are its members.
 function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
   const shapes: OfficeArt['shapes'] = new Map();
   const blips: OfficeArt['blips'] = [];
@@ -2129,14 +2332,32 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
       } else blips.push(undefined);
     }
   };
-  const readShape = (rec: ArtRecord): void => {
+  const rect = (rec: ArtRecord): ArtRect | undefined =>
+    rec.end - rec.body >= 16
+      ? [
+          i32(content, rec.body),
+          i32(content, rec.body + 4),
+          i32(content, rec.body + 8),
+          i32(content, rec.body + 12),
+        ]
+      : undefined;
+  const readShape = (rec: ArtRecord, drawing: number): number | undefined => {
     let spid: number | undefined;
     let type = 0;
+    let flags = 0;
+    let opt: ArtShape['opt'];
+    let groupBox: ArtRect | undefined;
+    let childAnchor: ArtRect | undefined;
     const props = new Map<number, number>();
     for (const child of artRecords(content, rec.body, rec.end)) {
-      if (child.type === ART_FSP && child.end - child.body >= 4) {
+      if (child.type === ART_FSP && child.end - child.body >= 8) {
         spid = u32(content, child.body);
+        flags = u32(content, child.body + 4);
         type = child.inst;
+      } else if (child.type === ART_FSPGR) {
+        groupBox = rect(child);
+      } else if (child.type === ART_CHILD_ANCHOR) {
+        childAnchor = rect(child);
       } else if (
         child.type === ART_FOPT ||
         child.type === ART_SECONDARY_FOPT ||
@@ -2144,50 +2365,105 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
       ) {
         // recInstance properties of 6 bytes each: the id (complex and blip
         // flags in its top bits) and the value; complex data follows them.
+        if (child.type === ART_FOPT) {
+          opt = { data: content.subarray(child.body, child.end), count: child.inst };
+        }
         for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
           const at = child.body + k * 6;
           props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
         }
       }
     }
-    if (spid !== undefined && !shapes.has(spid)) shapes.set(spid, { type, props });
+    if (spid === undefined || shapes.has(spid) || (flags & FSP_DELETED) !== 0) return undefined;
+    shapes.set(spid, {
+      type,
+      flags,
+      props,
+      ...(opt ? { opt } : {}),
+      drawing,
+      ...(groupBox ? { groupBox } : {}),
+      ...(childAnchor ? { childAnchor } : {}),
+    });
+    return spid;
   };
-  const walk = (start: number, end: number, depth: number): void => {
-    if (depth > MAX_ART_DEPTH) return;
+  // The spids of the shapes and groups laid end to end in [start, end), a
+  // group by its own shape's.
+  const walk = (start: number, end: number, depth: number, drawing: number): Array<number> => {
+    const spids: Array<number> = [];
+    if (depth > MAX_ART_DEPTH) return spids;
     for (const rec of artRecords(content, start, end)) {
-      if (rec.type === ART_SP_CONTAINER) readShape(rec);
-      else if (rec.type === ART_BSTORE_CONTAINER) readBStore(rec);
-      else if (rec.ver === 0x0f) walk(rec.body, rec.end, depth + 1); // a group, a drawing
+      if (rec.type === ART_SP_CONTAINER) {
+        const spid = readShape(rec, drawing);
+        if (spid !== undefined) spids.push(spid);
+      } else if (rec.type === ART_SPGR_CONTAINER) {
+        const [head, ...members] = walk(rec.body, rec.end, depth + 1, drawing);
+        const group = head !== undefined ? shapes.get(head) : undefined;
+        if (group && head !== undefined) {
+          group.members = members;
+          spids.push(head);
+        }
+      } else if (rec.type === ART_BSTORE_CONTAINER) readBStore(rec);
+      else if (rec.ver === 0x0f) spids.push(...walk(rec.body, rec.end, depth + 1, drawing));
     }
+    return spids;
   };
   let p = 0;
   const first = artRecords(content, 0, content.length).next().value;
   if (first?.type === ART_DGG_CONTAINER) {
-    walk(first.body, first.end, 1);
+    walk(first.body, first.end, 1, 0);
     p = first.end;
   }
   // Each drawing: its dgglbl byte, then its container.
   while (p + 9 <= content.length) {
     const rec = artRecords(content, p + 1, content.length).next().value;
     if (rec?.type !== ART_DG_CONTAINER) break;
-    walk(rec.body, rec.end, 1);
+    walk(rec.body, rec.end, 1, content[p]!);
     p = rec.end;
   }
   return { shapes, blips };
 }
 
-// The floating pictures of a document by the CP of the 0x08 character each is
-// anchored at, and a count of the drawn objects that are not read. The main
-// text's anchors are in PlcSpaMom and the headers' in PlcSpaHdr, whose CPs
-// count from the start of the header text (`hddStart`): each a PlcfSpa
-// ([MS-DOC]), n+1 CPs then n FSPAs of 26 bytes. An FSPA names its
-// shape by spid; the shape's pib names its picture in the BStore.
+// §2.8.24 PlcftxbxTxt — n+1 CPs and n 22-byte FTXBXS: story i runs from CP i
+// to CP i+1, counted from the start of its text boxes' text. The last entry
+// is no story but the end of the last one.
+function textBoxStories(
+  wd: Uint8Array,
+  table: Uint8Array,
+  fcOff: number,
+  lcbOff: number,
+): Array<{ start: number; end: number }> {
+  const fc = u32(wd, fcOff);
+  const lcb = u32(wd, lcbOff);
+  if (lcb < 4 + FTXBXS_SIZE || fc + lcb > table.length) return [];
+  const n = Math.floor((lcb - 4) / (4 + FTXBXS_SIZE));
+  const stories: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const start = u32(table, fc + i * 4);
+    const end = u32(table, fc + (i + 1) * 4);
+    stories.push(end > start ? { start, end } : { start, end: start });
+  }
+  return stories;
+}
+
+// A text box's story, as a text box's lTxid names it: the stories of the main
+// text's boxes, or of the headers' (`header`), counted from 0.
+type TextBoxStory = (header: boolean, index: number) => ReadonlyArray<DocParagraph> | undefined;
+
+// The drawn objects of a document by the CP of the 0x08 character each is
+// anchored at, and a count of those that are not read. The main text's anchors
+// are in PlcSpaMom and the headers' in PlcSpaHdr, whose CPs count from the
+// start of the header text (`hddStart`): each a PlcfSpa ([MS-DOC]), n+1 CPs
+// then n FSPAs of 26 bytes. An FSPA names its shape by spid. A shape with a
+// pib is a picture, which the BStore holds; any other is drawn as its shape
+// type and FOPT say (see {@link docShape}), and a text box's words are the
+// story its lTxid names.
 function readDrawings(
   wd: Uint8Array,
   table: Uint8Array,
   hddStart: number,
-): { floats: Map<number, DocPicture>; notRead: DocDrawingsNotRead | undefined } {
-  const floats = new Map<number, DocPicture>();
+  story: TextBoxStory,
+): { floats: Map<number, DocAnchored>; notRead: DocDrawingsNotRead | undefined } {
+  const floats = new Map<number, DocAnchored>();
   const anchors: Array<{ cp: number; at: number; plc: Uint8Array }> = [];
   const plcfSpa = (fcOff: number, lcbOff: number, base: number): void => {
     const fc = u32(wd, fcOff);
@@ -2209,23 +2485,29 @@ function readDrawings(
       ? readOfficeArt(table.subarray(fcDgg, fcDgg + lcbDgg), wd)
       : undefined;
   const notRead = { textBoxes: 0, shapes: 0, pictures: 0 };
+  // The stories more than one box shares: a chain of linked text boxes.
+  const chained = new Set<string>();
+  for (const s of art?.shapes.values() ?? []) {
+    const txid = s.props.get(OPT_LTXID);
+    if (txid !== undefined && (txid & 0xffff) > 0) chained.add(`${s.drawing}:${txid >>> 16}`);
+  }
+  const shapeOf = (s: ArtShape, widthTwips: number, heightTwips: number, depth: number) =>
+    art
+      ? docShape(s, widthTwips, heightTwips, depth, {
+          art,
+          story,
+          chained,
+          notRead,
+        })
+      : undefined;
   for (const { cp, at, plc } of anchors) {
     const shape = art?.shapes.get(u32(plc, at));
     const props = shape?.props;
     const pib = props?.get(OPT_PIB);
-    const bytes = pib !== undefined ? art?.blips[pib - 1] : undefined;
     const width = i32(plc, at + 12) - i32(plc, at + 4);
     const height = i32(plc, at + 16) - i32(plc, at + 8);
-    if (shape?.type === SHAPE_TEXT_BOX || props?.has(OPT_LTXID)) {
-      notRead.textBoxes++;
-      continue;
-    }
-    if (!props || pib === undefined) {
-      notRead.shapes++; // an autoshape, a line, a group, or a shape not found
-      continue;
-    }
-    if (!bytes || width <= 0 || height <= 0) {
-      notRead.pictures++; // a picture whose bytes are not there, or a PICT
+    if (!shape || !props || width < 0 || height < 0) {
+      notRead.shapes++; // a shape not found, or one with no size
       continue;
     }
     const flags = u16(plc, at + 20);
@@ -2248,10 +2530,230 @@ function readDrawings(
         bottom: props.get(OPT_WRAP_BOTTOM) ?? 0,
       },
     };
-    floats.set(cp, { bytes, widthTwips: width, heightTwips: height, float });
+    if (pib !== undefined && !shape.members && !props.has(OPT_LTXID)) {
+      const bytes = art?.blips[pib - 1];
+      if (!bytes || width === 0 || height === 0) {
+        notRead.pictures++; // a picture whose bytes are not there, or a PICT
+        continue;
+      }
+      floats.set(cp, { picture: { bytes, widthTwips: width, heightTwips: height, float } });
+      continue;
+    }
+    // A shape turned through a quarter (45° to 135°, or 225° to 315°) is
+    // anchored by the box it fills once turned: its own box is that one's
+    // width and height swapped, about the same centre.
+    const turned = quarterTurned(props.get(OPT_ROTATION));
+    const w = turned ? height : width;
+    const h = turned ? width : height;
+    const drawn = shapeOf(shape, w, h, 0);
+    if (!drawn) {
+      notRead.shapes++; // a shape type with no geometry to draw it by
+      continue;
+    }
+    floats.set(cp, {
+      shape: {
+        ...drawn,
+        float: {
+          ...float,
+          xTwips: float.xTwips + (width - w) / 2,
+          yTwips: float.yTwips + (height - h) / 2,
+        },
+      },
+    });
   }
   const any = notRead.textBoxes + notRead.shapes + notRead.pictures > 0;
   return { floats, notRead: any ? notRead : undefined };
+}
+
+// Whether an OfficeArt `rotation` (16.16 fixed degrees) turns a shape through
+// a quarter, which anchors it by its turned box.
+function quarterTurned(rotation: number | undefined): boolean {
+  if (rotation === undefined) return false;
+  const deg = ((((rotation | 0) / 65536) % 360) + 360) % 360;
+  return (deg >= 45 && deg < 135) || (deg >= 225 && deg < 315);
+}
+
+// What building a shape needs from the document around it.
+interface ShapeContext {
+  readonly art: OfficeArt;
+  readonly story: TextBoxStory;
+  readonly chained: ReadonlySet<string>;
+  readonly notRead: { textBoxes: number; shapes: number; pictures: number };
+}
+
+const MAX_GROUP_DEPTH = 8;
+
+// [MS-ODRAW] — one shape as it is drawn, at the size its anchor gives it. Its
+// geometry is its shape type (a preset), or the path a freeform states; its
+// fill and outline are the FOPT's, each on unless it is turned off (fFilled,
+// fLine), white and a black 0.75 pt line unless it says otherwise; a text box
+// holds the story its lTxid names. A group is the box its members are laid out
+// in: each member's child anchor, in the group's own coordinates (its FSPGR),
+// scaled to the group's size. A shape with neither a known type nor a path,
+// and nothing else to draw, is not drawn.
+function docShape(
+  s: ArtShape,
+  widthTwips: number,
+  heightTwips: number,
+  depth: number,
+  ctx: ShapeContext,
+): DocShape | undefined {
+  const props = s.props;
+  const flipH = (s.flags & FSP_FLIP_H) !== 0;
+  const flipV = (s.flags & FSP_FLIP_V) !== 0;
+  const rotation = props.get(OPT_ROTATION);
+  const rotationDeg = rotation !== undefined ? (rotation | 0) / 65536 : 0;
+  const placed = {
+    widthTwips,
+    heightTwips,
+    shapeType: s.type,
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
+    ...(rotationDeg !== 0 ? { rotationDeg } : {}),
+  };
+  if (s.members) {
+    if (depth >= MAX_GROUP_DEPTH || !s.groupBox) return undefined;
+    const [gl, gt, gr, gb] = s.groupBox;
+    const sx = gr !== gl ? widthTwips / (gr - gl) : 1;
+    const sy = gb !== gt ? heightTwips / (gb - gt) : 1;
+    const children: Array<{ shape: DocShape; xTwips: number; yTwips: number }> = [];
+    for (const spid of s.members) {
+      const member = ctx.art.shapes.get(spid);
+      const a = member?.childAnchor;
+      if (!member || !a) {
+        ctx.notRead.shapes++;
+        continue;
+      }
+      const turned = quarterTurned(member.props.get(OPT_ROTATION));
+      const bw = (a[2] - a[0]) * sx;
+      const bh = (a[3] - a[1]) * sy;
+      const w = turned ? bh : bw;
+      const h = turned ? bw : bh;
+      const pib = member.props.get(OPT_PIB);
+      const picture = pib !== undefined && !member.members ? ctx.art.blips[pib - 1] : undefined;
+      const shape = picture
+        ? {
+            widthTwips: w,
+            heightTwips: h,
+            shapeType: member.type,
+            picture,
+            ...((member.flags & FSP_FLIP_H) !== 0 ? { flipH: true } : {}),
+            ...((member.flags & FSP_FLIP_V) !== 0 ? { flipV: true } : {}),
+          }
+        : docShape(member, w, h, depth + 1, ctx);
+      if (!shape) {
+        if (pib !== undefined && !member.members) ctx.notRead.pictures++;
+        else ctx.notRead.shapes++;
+        continue;
+      }
+      children.push({
+        shape,
+        xTwips: (a[0] - gl) * sx + (bw - w) / 2,
+        yTwips: (a[1] - gt) * sy + (bh - h) / 2,
+      });
+    }
+    return children.length > 0 ? { ...placed, children } : undefined;
+  }
+  const path =
+    s.opt && props.has(OPT_VERTICES) ? readFreeformGeometry(s.opt.data, s.opt.count) : undefined;
+  const txid = props.get(OPT_LTXID);
+  const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
+  if (txid !== undefined && !text) ctx.notRead.textBoxes++;
+  const known = isKnownShapeType(s.type);
+  if (!path && !known && txid === undefined) return undefined;
+  const fillBools = props.get(OPT_FILL_BOOLS) ?? 0;
+  const filled = (fillBools & FILL_USE_FILLED) === 0 || (fillBools & FILL_FILLED) !== 0;
+  const lineBools = props.get(OPT_LINE_BOOLS) ?? 0;
+  const lined = (lineBools & LINE_USE_LINE) === 0 || (lineBools & LINE_LINE) !== 0;
+  const fillPib = props.get(OPT_FILL_BLIP);
+  const fillType = props.get(OPT_FILL_TYPE) ?? 0;
+  const fillPicture =
+    filled && (fillType === FILL_TEXTURE || fillType === FILL_PICTURE) && fillPib !== undefined
+      ? ctx.art.blips[fillPib - 1]
+      : undefined;
+  // §2.3.7.1 — a shaded fill is two colours and a direction: fillBackColor
+  // white unless it says otherwise, the angle downwards unless it is stated.
+  const fromHex = artColor(props.get(OPT_FILL_COLOR), 'FFFFFF');
+  const angle = props.get(OPT_FILL_ANGLE);
+  const focus = props.get(OPT_FILL_FOCUS);
+  const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
+  const gradient =
+    filled && fillType >= FILL_SHADE_FIRST && fillType <= FILL_SHADE_LAST
+      ? {
+          fromHex,
+          toHex: artColor(props.get(OPT_FILL_BACK_COLOR), 'FFFFFF'),
+          angleDeg: angle === undefined ? 90 : 90 - (angle | 0) / 65536,
+          radial: fillType === 5 || fillType === 6,
+          ...(focusPct !== 0 ? { focusPct } : {}),
+        }
+      : undefined;
+  const arrow = (type: number, width: number, length: number): DocArrow | undefined => {
+    const t = props.get(type);
+    return t !== undefined && t > 0
+      ? { type: t, width: props.get(width) ?? 1, length: props.get(length) ?? 1 }
+      : undefined;
+  };
+  const startArrow = arrow(OPT_LINE_START_ARROW, OPT_LINE_START_WIDTH, OPT_LINE_START_LENGTH);
+  const endArrow = arrow(OPT_LINE_END_ARROW, OPT_LINE_END_WIDTH, OPT_LINE_END_LENGTH);
+  return {
+    ...placed,
+    ...(path ? { path } : {}),
+    ...(filled ? { fillHex: fromHex } : {}),
+    ...(gradient ? { gradient } : {}),
+    ...(fillPicture
+      ? { picture: fillPicture, ...(fillType === FILL_TEXTURE ? { tiled: true } : {}) }
+      : {}),
+    ...(lined
+      ? {
+          line: {
+            colorHex: artColor(props.get(OPT_LINE_COLOR), '000000'),
+            widthEmu: props.get(OPT_LINE_WIDTH) ?? DEFAULT_LINE_EMU,
+            dashing: props.get(OPT_LINE_DASHING) ?? 0,
+            ...(startArrow ? { startArrow } : {}),
+            ...(endArrow ? { endArrow } : {}),
+          },
+        }
+      : {}),
+    ...(text ? { text } : {}),
+  };
+}
+
+// A text box's words: the story its lTxid names (the story in its high word,
+// counted from 1, and its place in a chain of linked boxes in its low word —
+// the first box holds the words, the others take what overruns it), set in by
+// the FOPT's insets, anchored and turned as it says.
+function textBoxText(s: ArtShape, txid: number, ctx: ShapeContext): DocShapeText | undefined {
+  const index = (txid >>> 16) - 1;
+  const seq = txid & 0xffff;
+  const header = s.drawing === 1;
+  const paragraphs = seq === 0 ? ctx.story(header, index) : [];
+  if (!paragraphs || index < 0) return undefined;
+  const props = s.props;
+  const chained = ctx.chained.has(`${s.drawing}:${txid >>> 16}`);
+  return {
+    paragraphs,
+    insetsEmu: {
+      left: props.get(OPT_TEXT_LEFT) ?? TEXT_INSET_SIDE_EMU,
+      top: props.get(OPT_TEXT_TOP) ?? TEXT_INSET_EDGE_EMU,
+      right: props.get(OPT_TEXT_RIGHT) ?? TEXT_INSET_SIDE_EMU,
+      bottom: props.get(OPT_TEXT_BOTTOM) ?? TEXT_INSET_EDGE_EMU,
+    },
+    anchor: props.get(OPT_ANCHOR_TEXT) ?? 0,
+    flow: props.get(OPT_TEXT_FLOW) ?? 0,
+    noWrap: props.get(OPT_WRAP_TEXT) === WRAP_TEXT_NONE,
+    ...(chained || seq > 0 ? { chain: { story: index, header, seq } } : {}),
+  };
+}
+
+// An OfficeArtCOLORREF as 6-hex: the red, green and blue bytes of a literal
+// colour. One that names a palette, scheme or system slot takes the
+// property's default — a .doc has no colour scheme of its own to look it up in.
+function artColor(v: number | undefined, fallback: string): string {
+  if (v === undefined || v >>> 24 !== 0) return fallback;
+  return [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff]
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
 }
 
 // Walk the pieces character by character: attach each character's CHPX (by FC),
@@ -2273,7 +2775,7 @@ function buildParagraphs(
   sectionEnds: ReadonlyMap<number, number> = new Map(),
   styles?: DocStyles,
   fonts: ReadonlyArray<string> = [],
-  floats: ReadonlyMap<number, DocPicture> = new Map(),
+  floats: ReadonlyMap<number, DocAnchored> = new Map(),
   listTables?: DocListTables,
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
@@ -2330,7 +2832,8 @@ function buildParagraphs(
     // Each run read over the style, and runs of text that come out alike as one.
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
-      const props = style && !run.picture ? runProps(chpxOf[i], style.chars) : run.props;
+      const props =
+        style && !run.picture && !run.shape ? runProps(chpxOf[i], style.chars) : run.props;
       const prev = settled[settled.length - 1];
       if (prev && plainText(prev) && plainText(run) && sameProps(prev.props, props)) {
         settled[settled.length - 1] = { text: prev.text + run.text, props: prev.props };
@@ -2470,10 +2973,10 @@ function buildParagraphs(
       // own there; the character itself is not text, and an object that is no
       // picture is left out (and counted among the drawings not read).
       if (code === DRAWN_OBJECT) {
-        const float = floats.get(piece.cpStart + k);
-        if (float) {
+        const drawn = floats.get(piece.cpStart + k);
+        if (drawn) {
           flushRun();
-          push({ text: '', props: {}, picture: float }, undefined);
+          push({ text: '', props: {}, ...drawn }, undefined);
         }
         continue;
       }
@@ -2546,7 +3049,7 @@ function lookupRun<TProps>(
 
 // A run of nothing but text, which may join the one beside it.
 function plainText(run: DocRun): boolean {
-  return !run.picture && !run.pageBreak && !run.columnBreak && !run.field;
+  return !run.picture && !run.shape && !run.pageBreak && !run.columnBreak && !run.field;
 }
 
 // The page field a field's code names: its first word, in any case, whatever

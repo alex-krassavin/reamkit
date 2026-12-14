@@ -324,8 +324,8 @@ PowerPoint 97–2003 formats (OLE2/CFB) parse through a shared container reader:
 and font table), page, column and line breaks, sections with their own page
 size, margins and headers/footers, page numbers, tables (with cell
 borders, merged cells, background shading and repeated header rows), inline
-and floating pictures, text colour, fields and lists (numbered or bulleted, in
-their number format);
+and floating pictures, autoshapes, text boxes and groups of them, text colour,
+fields and lists (numbered or bulleted, in their number format);
 an `.xls` yields the grid with styling, embedded
 images, charts, drawing shapes, cell hyperlinks, the page-setup print model,
 defined names (named ranges, print area, repeated titles), cell comments, data

@@ -447,7 +447,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   raster, or an EMF/WMF metafile unpacked from its deflated header — is pulled out
   and sized from the PICF), as are **floating pictures** (the `PlcfSpa` anchors
   joined to the OfficeArt drawing: a raster or a metafile placed and wrapped as
-  the anchor says). **Fields** resolve to their cached
+  the anchor says), **autoshapes** (their shape type drawn as its DrawingML
+  preset, or a freeform's own path; a solid, shaded or picture fill, the outline
+  with its dashes and arrowheads, turned and mirrored, white and a black
+  three-quarter-point line where the shape leaves them unsaid) and **text boxes**
+  (the story their `lTxid` names among the text boxes' text, set in by the box's
+  insets, a chain of linked boxes running one into the next), with **groups**
+  laying their members out in the group's own coordinates. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
   pages, restarting and in the numerals each section asks for. Each section's
@@ -460,9 +466,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   where the level puts them (its indents over the style's, the paragraph's own
   over both); a markdown list nests by their levels.
   So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Text boxes, autoshapes,
-  Mac PICT pictures and comments are not read (re-save as `.docx` for
-  full fidelity) — the drawn objects left out are counted in the loss report; an
+  renders to PDF/SVG/HTML and re-writes to `.docx`. Comments, WordArt, a
+  shape's adjust handles, shadow and 3-D, a path built from shape formulas and
+  Mac PICT pictures are not read (re-save as `.docx` for full fidelity) — the
+  drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
   older RC4 scheme, which is not the OOXML one above. Nor does a **Word 6.0 / Word 95**
   `.doc`, the binary format before Word 97: it is recognised and reported as not read.

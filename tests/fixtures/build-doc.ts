@@ -146,9 +146,40 @@ interface DocBrcInput {
   readonly ico?: number;
 }
 
-// Where piece text starts in the WordDocument stream — past the FIB fields the
-// reader probes (fcClx/lcbClx sit at 0x1A2/0x1A6).
-const TEXT_BASE = 0x200;
+// A drawn object of the fixture ([MS-ODRAW]), anchored by an FSPA at the 0x08
+// character at `cp` over `rectTwips` (left, top, right, bottom). Its shape is
+// of MSOSPT `type` with the simple FOPT properties `props` (id, value) and the
+// FSP flags `fspFlags` over fHaveAnchor and fHaveSpt; `fspaFlags` are the
+// FSPA's (bx, by, wr …), the page and no wrap unless given. A text box's
+// `text` is its story, each paragraph ending in a CR, and gives it its lTxid.
+// A `group` is a box in its own coordinates and the members laid out in it.
+export interface DocShapeInput {
+  readonly cp: number;
+  readonly rectTwips: readonly [number, number, number, number];
+  readonly type: number;
+  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly fspFlags?: number;
+  readonly fspaFlags?: number;
+  readonly text?: string;
+  readonly group?: {
+    readonly box: readonly [number, number, number, number];
+    readonly members: ReadonlyArray<DocShapeMemberInput>;
+  };
+}
+
+// A group's member: its rectangle in the group's box, and its shape.
+export interface DocShapeMemberInput {
+  readonly anchor: readonly [number, number, number, number];
+  readonly type: number;
+  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly fspFlags?: number;
+  readonly text?: string;
+}
+
+// Where piece text starts in the WordDocument stream — past every FIB field the
+// fixtures write (fibRgFcLcb97 runs to 0x382: the list tables at 0x2E2, the text
+// box stories at 0x25A).
+const TEXT_BASE = 0x400;
 const FKP_SIZE = 512;
 
 export function buildDoc(
@@ -202,6 +233,9 @@ export function buildDoc(
     };
     // The font table (SttbfFfn): each font's name, at its index.
     readonly fonts?: ReadonlyArray<string>;
+    // Floating shapes and text boxes (see DocShapeInput), in CP order; the
+    // main text holds a 0x08 character at each one's CP.
+    readonly shapes?: ReadonlyArray<DocShapeInput>;
     readonly lists?: {
       readonly lfos: ReadonlyArray<DocLfoInput>;
       readonly lstfs: ReadonlyArray<{
@@ -230,6 +264,7 @@ export function buildDoc(
   // Optional header/footer stories: appended after the main text so they sit at
   // CP ≥ ccpText, with a PlcfHdd dividing them.
   let headerCps: Array<number> | undefined;
+  let headerChars = 0;
   if (opts.headerFooter) {
     const story = buildHeaderStream(
       Array.isArray(opts.headerFooter) ? opts.headerFooter : [opts.headerFooter],
@@ -238,6 +273,16 @@ export function buildDoc(
     if (cursor % 2 !== 0) cursor++;
     const bytes = encodeUtf16(story.text);
     placed.push({ offset: cursor, bytes, chars: story.text.length, compressed: false });
+    headerChars = story.text.length;
+    cursor += bytes.length;
+  }
+  // The text boxes' stories: after the header story, each paragraph ending in
+  // a CR, and one more CR closing the last (the PlcftxbxTxt's dummy entry).
+  const drawings = opts.shapes ? buildDrawings(opts.shapes, mainChars) : undefined;
+  if (drawings && drawings.storyText.length > 0) {
+    if (cursor % 2 !== 0) cursor++;
+    const bytes = encodeUtf16(drawings.storyText);
+    placed.push({ offset: cursor, bytes, chars: drawings.storyText.length, compressed: false });
     cursor += bytes.length;
   }
   const totalChars = placed.reduce((sum, p) => sum + p.chars, 0);
@@ -330,6 +375,17 @@ export function buildDoc(
     const sttbfFfn = buildSttbfFfn(opts.fonts);
     fibFields.push({ fc: 0x112, off: addBinTable(sttbfFfn), lcb: sttbfFfn.length }); // fcSttbfFfn
   }
+  if (drawings) {
+    fibFields.push({ fc: 0x1da, off: addBinTable(drawings.plcSpa), lcb: drawings.plcSpa.length }); // fcPlcSpaMom
+    fibFields.push({ fc: 0x22a, off: addBinTable(drawings.content), lcb: drawings.content.length }); // fcDggInfo
+    if (drawings.plcTxbx) {
+      fibFields.push({
+        fc: 0x25a,
+        off: addBinTable(drawings.plcTxbx),
+        lcb: drawings.plcTxbx.length,
+      }); // fcPlcftxbxTxt
+    }
+  }
   if (opts.lists) {
     const { plfLst, lcbLstfs, plfLfo } = buildListTables(opts.lists);
     fibFields.push({ fc: 0x2e2, off: addBinTable(plfLst), lcb: lcbLstfs }); // fcPlfLst/lcbPlfLst
@@ -386,8 +442,9 @@ export function buildDoc(
   wv.setUint32(0x4c, mainChars, true); // ccpText (the header story sits past it)
   if (headerCps) {
     wv.setUint32(0x50, 0, true); // ccpFtn (no footnotes)
-    wv.setUint32(0x54, totalChars - mainChars, true); // ccpHdd
+    wv.setUint32(0x54, headerChars, true); // ccpHdd
   }
+  if (drawings) wv.setUint32(0x64, drawings.storyText.length, true); // ccpTxbx
   for (const f of fibFields) {
     wv.setUint32(f.fc, f.off, true); // fcPlcfBte{Chpx,Papx}
     wv.setUint32(f.fc + 4, f.lcb, true); // lcbPlcfBte{Chpx,Papx}
@@ -403,6 +460,135 @@ export function buildDoc(
     { name: whichTable, data: table },
     ...(opts.data ? [{ name: 'Data', data: opts.data }] : []),
   ]);
+}
+
+// The drawings of `shapes`: the PlcSpaMom (n+1 CPs, then n 26-byte FSPAs), the
+// OfficeArtContent (an empty drawing group, then drawing 0: a patriarch and
+// each shape, a group as an SpgrContainer of its own shape and its members'),
+// and the text boxes' stories with the PlcftxbxTxt that divides them.
+function buildDrawings(
+  shapes: ReadonlyArray<DocShapeInput>,
+  mainChars: number,
+): { plcSpa: Uint8Array; content: Uint8Array; plcTxbx?: Uint8Array; storyText: string } {
+  const stories: Array<{ text: string; spid: number }> = [];
+  let nextSpid = 1026;
+  const optFor = (
+    spid: number,
+    props: ReadonlyArray<readonly [number, number]> | undefined,
+    text: string | undefined,
+  ): Uint8Array => {
+    const all = [...(props ?? [])];
+    if (text !== undefined) {
+      stories.push({ text, spid });
+      all.unshift([0x0080, stories.length << 16]); // lTxid: the story, counted from 1
+    }
+    const body = new Uint8Array(all.length * 6);
+    const v = new DataView(body.buffer);
+    all.forEach(([id, value], i) => {
+      v.setUint16(i * 6, id, true);
+      v.setUint32(i * 6 + 2, value >>> 0, true);
+    });
+    return artRecord(3, all.length, 0xf00b, body);
+  };
+  const fsp = (type: number, spid: number, flags: number): Uint8Array => {
+    const body = new Uint8Array(8);
+    const v = new DataView(body.buffer);
+    v.setUint32(0, spid, true);
+    v.setUint32(4, flags, true);
+    return artRecord(2, type, 0xf00a, body);
+  };
+  const rect = (type: number, ver: number, r: readonly [number, number, number, number]) => {
+    const body = new Uint8Array(16);
+    const v = new DataView(body.buffer);
+    r.forEach((x, i) => v.setInt32(i * 4, x, true));
+    return artRecord(ver, 0, type, body);
+  };
+  const sp = (...children: Array<Uint8Array>): Uint8Array =>
+    artRecord(0xf, 0, 0xf004, concatParts(children));
+  const spgr = (...children: Array<Uint8Array>): Uint8Array =>
+    artRecord(0xf, 0, 0xf003, concatParts(children));
+
+  const spids: Array<number> = [];
+  const containers: Array<Uint8Array> = [sp(rect(0xf009, 1, [0, 0, 0, 0]), fsp(0, 1024, 0x5))];
+  for (const s of shapes) {
+    const spid = nextSpid++;
+    spids.push(spid);
+    if (s.group) {
+      const head = sp(
+        rect(0xf009, 1, s.group.box),
+        fsp(0, spid, 0x201 | (s.fspFlags ?? 0)),
+        optFor(spid, s.props, undefined),
+      );
+      const members = s.group.members.map((m) => {
+        const mspid = nextSpid++;
+        return sp(
+          fsp(m.type, mspid, 0xa02 | (m.fspFlags ?? 0)),
+          optFor(mspid, m.props, m.text),
+          rect(0xf00f, 0, m.anchor),
+        );
+      });
+      containers.push(spgr(head, ...members));
+    } else {
+      containers.push(
+        sp(fsp(s.type, spid, 0xa00 | (s.fspFlags ?? 0)), optFor(spid, s.props, s.text)),
+      );
+    }
+  }
+  const dg = artRecord(0xf, 0, 0xf002, spgr(...containers));
+  const dgg = artRecord(0xf, 0, 0xf000, new Uint8Array(0));
+  const content = concatParts([dgg, Uint8Array.of(0), dg]);
+
+  const n = shapes.length;
+  const plcSpa = new Uint8Array((n + 1) * 4 + n * 26);
+  const pv = new DataView(plcSpa.buffer);
+  shapes.forEach((s, i) => {
+    pv.setUint32(i * 4, s.cp, true);
+    const at = (n + 1) * 4 + i * 26;
+    pv.setUint32(at, spids[i]!, true);
+    s.rectTwips.forEach((x, k) => pv.setInt32(at + 4 + k * 4, x, true));
+    pv.setUint16(at + 20, s.fspaFlags ?? (1 << 1) | (1 << 3) | (3 << 5), true); // page, page, wr none
+  });
+  pv.setUint32(n * 4, mainChars, true);
+
+  if (stories.length === 0) return { plcSpa, content, storyText: '' };
+  const storyText = stories.map((s) => s.text).join('') + '\r';
+  const m = stories.length + 1; // the stories and the dummy after them
+  const plcTxbx = new Uint8Array((m + 1) * 4 + m * 22);
+  const tv = new DataView(plcTxbx.buffer);
+  let cp = 0;
+  stories.forEach((s, i) => {
+    tv.setUint32(i * 4, cp, true);
+    cp += s.text.length;
+    const at = (m + 1) * 4 + i * 22;
+    tv.setInt32(at, 1, true); // cTxbx: one box shows it
+    tv.setInt32(at + 10, -1, true); // itxbxsDest
+    tv.setUint32(at + 14, s.spid, true); // lid: the box's spid
+  });
+  tv.setUint32(stories.length * 4, cp, true);
+  tv.setUint32(m * 4, cp + 1, true);
+  return { plcSpa, content, plcTxbx, storyText };
+}
+
+// An OfficeArt record: its 8-byte header (version and instance, type, length)
+// and its body.
+function artRecord(ver: number, inst: number, type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  const v = new DataView(out.buffer);
+  v.setUint16(0, (ver & 0xf) | (inst << 4), true);
+  v.setUint16(2, type, true);
+  v.setUint32(4, body.length, true);
+  out.set(body, 8);
+  return out;
+}
+
+function concatParts(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
 
 // A section's margins as its SEP states them, in twips.

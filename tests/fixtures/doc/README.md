@@ -13,3 +13,14 @@ contract in Russian and Kazakh); they carry no real names or figures.
   pictures: a merged cell holding two paragraphs, a total row
   declaring five cells over two cell marks, cells centred vertically, and red
   text. Word reports this file as damaged and repairs it on opening.
+
+## Written by LibreOffice
+
+- `F12-lo-shapes.doc` — our own probe (a `.docx` of one paragraph anchoring a
+  text box, a red rectangle with a blue outline, a green ellipse and a blue
+  line, each placed against the page), saved as `.doc` by LibreOffice. It
+  writes the text box as two shapes, a rectangle and a text box over it, every
+  position against the page with `posrelh` and `posrelv` of 1 — which Word
+  reads as the page too — and the ellipse as a freeform whose path is built
+  from formulas, which the reader reports as not drawn. Used by
+  `tests/doc-reader.test.ts`.

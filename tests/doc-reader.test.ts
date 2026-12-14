@@ -1370,3 +1370,278 @@ describe('doc reader: fonts', () => {
     expect(fontsOf(doc)).toEqual([[['past nameless', {}]]]);
   });
 });
+
+describe('doc reader: text boxes and autoshapes', () => {
+  const DRAWN = String.fromCharCode(0x08); // a drawn object's anchor character
+  const shapesOf = (doc: FlowDoc) =>
+    doc.body.flatMap((el) => (el.kind === 'shape' ? [el.shape] : []));
+  // Each paragraph's words; an empty one holds a zero-width space, read as nothing.
+  const ZWSP = String.fromCharCode(0x200b);
+  const textOf = (els: ReadonlyArray<BodyElement> | undefined): Array<string> =>
+    (els ?? []).flatMap((el) =>
+      el.kind === 'paragraph'
+        ? [el.paragraph.runs.map((r) => r.text.split(ZWSP).join('')).join('')]
+        : [],
+    );
+
+  it('draws a text box as Word writes one, with its story inside and the defaults it leaves unsaid', () => {
+    // msosptTextBox with no fill or line of its own: Word draws it white, in a
+    // black three-quarter-point line, its words a tenth of an inch in from the
+    // sides and a twentieth from the top and bottom.
+    const { doc, losses } = readDoc(
+      buildDoc([{ text: `Before ${DRAWN}after\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 7,
+            rectTwips: [1440, 2880, 5760, 4320],
+            type: 202,
+            text: 'In the box\rSecond line\r',
+          },
+        ],
+      }),
+    );
+    const [box] = shapesOf(doc);
+    expect(box).toMatchObject({
+      width: 216,
+      height: 72,
+      geometry: { kind: 'preset', preset: 'rect' },
+      fill: { kind: 'solid', colorHex: 'FFFFFF' },
+      line: { width: 0.75, colorHex: '000000' },
+      float: {
+        wrap: 'none',
+        posH: { relativeFrom: 'page', offsetPt: 72 },
+        posV: { relativeFrom: 'page', offsetPt: 144 },
+      },
+      text: { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 't' },
+    });
+    expect(textOf(box?.text?.content)).toEqual(['In the box', 'Second line']);
+    // The anchor's paragraph keeps its own words, and nothing is reported missing.
+    expect(paragraphs(doc).map((p) => p.paragraph.runs.map((r) => r.text).join(''))).toEqual([
+      'Before after',
+    ]);
+    expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
+  });
+
+  it('draws an autoshape in its own fill and outline: dashes, arrowheads, a shaded fill, none at all', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          // An ellipse in red (a COLORREF is 0x00BBGGRR), outlined 2 pt green.
+          {
+            cp: 0,
+            rectTwips: [0, 0, 1440, 720],
+            type: 3,
+            props: [
+              [0x0181, 0x0000ff],
+              [0x01c0, 0x00ff00],
+              [0x01cb, 25400],
+            ],
+          },
+          // A line, dashed (msolineDashGEL), with an open arrowhead at its end.
+          {
+            cp: 1,
+            rectTwips: [0, 1440, 2880, 1440],
+            type: 20,
+            props: [
+              [0x01ce, 6],
+              [0x01d1, 5],
+              [0x01d4, 2],
+            ],
+          },
+          // A rectangle with its fill and its line turned off.
+          {
+            cp: 2,
+            rectTwips: [0, 2880, 1440, 3600],
+            type: 1,
+            props: [
+              [0x01bf, 0x00100000],
+              [0x01ff, 0x00080000],
+            ],
+          },
+          // A rounded rectangle shaded from blue to white, top to bottom.
+          {
+            cp: 3,
+            rectTwips: [0, 4320, 1440, 5040],
+            type: 2,
+            props: [
+              [0x0180, 4],
+              [0x0181, 0xff0000],
+            ],
+          },
+        ],
+      }),
+    );
+    const [ellipse, line, bare, shaded] = shapesOf(doc);
+    expect(ellipse).toMatchObject({
+      geometry: { preset: 'ellipse' },
+      fill: { kind: 'solid', colorHex: 'FF0000' },
+      line: { width: 2, colorHex: '00FF00' },
+    });
+    expect(line).toMatchObject({
+      geometry: { preset: 'line' },
+      fill: { kind: 'none' },
+      line: { dash: 'dash', tailEnd: { type: 'arrow', width: 'lg', length: 'med' } },
+    });
+    expect(line?.line?.headEnd).toBeUndefined();
+    expect(bare?.fill).toEqual({ kind: 'none' });
+    expect(bare?.line).toBeUndefined();
+    expect(shaded).toMatchObject({
+      geometry: { preset: 'roundRect' },
+      fill: {
+        kind: 'gradient',
+        gradient: {
+          kind: 'linear',
+          angle: 90,
+          stops: [
+            { offset: 0, colorHex: '0000FF' },
+            { offset: 1, colorHex: 'FFFFFF' },
+          ],
+        },
+      },
+    });
+  });
+
+  it("lays a group's members out in the group's own box, scaled to the anchor", () => {
+    // A group 1000 units square drawn over an inch: its members' anchors are
+    // in those units, a text box among them.
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [1440, 1440, 2880, 2880],
+            type: 0,
+            group: {
+              box: [0, 0, 1000, 1000],
+              members: [
+                { anchor: [0, 0, 500, 500], type: 3 },
+                { anchor: [500, 500, 1000, 1000], type: 202, text: 'Label\r' },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const [group] = shapesOf(doc);
+    expect(group).toMatchObject({ width: 72, height: 72, fill: { kind: 'none' } });
+    expect(group?.line).toBeUndefined();
+    expect(group?.children?.map((c) => [c.xPt, c.yPt, c.shape.width, c.shape.height])).toEqual([
+      [0, 0, 36, 36],
+      [36, 36, 36, 36],
+    ]);
+    expect(group?.children?.[0]?.shape.geometry.preset).toBe('ellipse');
+    expect(textOf(group?.children?.[1]?.shape.text?.content)).toEqual(['Label']);
+  });
+
+  it('turns a shape, its box the anchor’s with width and height swapped when it is turned a quarter', () => {
+    // [MS-ODRAW] — a shape turned 45° to 135° is anchored by the box it fills
+    // once turned: a 2-inch-wide anchor of a shape turned 90° holds a shape an
+    // inch wide and two tall, about the same centre.
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [1440, 1440, 4320, 2880],
+            type: 1,
+            props: [[0x0004, 90 * 65536]],
+            fspFlags: 0x40,
+          },
+        ],
+      }),
+    );
+    const [shape] = shapesOf(doc);
+    expect(shape).toMatchObject({
+      width: 72,
+      height: 144,
+      transform: { rotation60k: 5400000, flipH: true },
+      float: { posH: { offsetPt: 108 }, posV: { offsetPt: 36 } },
+    });
+  });
+
+  it('counts posrelh and posrelv from 0, as Word reads them: 0 the margin, 1 the page', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [0, 0, 720, 720],
+            type: 1,
+            props: [
+              [0x0390, 0],
+              [0x0392, 0],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+          {
+            cp: 1,
+            rectTwips: [0, 0, 720, 720],
+            type: 1,
+            props: [
+              [0x0390, 1],
+              [0x0392, 1],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+        ],
+      }),
+    );
+    expect(
+      shapesOf(doc).map((s) => [s.float?.posH?.relativeFrom, s.float?.posV?.relativeFrom]),
+    ).toEqual([
+      ['margin', 'margin'],
+      ['page', 'page'],
+    ]);
+  });
+
+  it('reports a shape it has nothing to draw by, and a text box whose story is not there', () => {
+    // msosptNotPrimitive with no path of its own; a text box naming a second
+    // story the document does not have.
+    const { doc, losses } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          { cp: 0, rectTwips: [0, 0, 720, 720], type: 0 },
+          { cp: 1, rectTwips: [0, 0, 720, 720], type: 202, props: [[0x0080, 2 << 16]] },
+        ],
+      }),
+    );
+    expect(shapesOf(doc)).toHaveLength(1);
+    const dropped = losses.find((l) => l.severity === 'dropped')?.detail;
+    expect(dropped).toContain('1 text box whose words were not found');
+    expect(dropped).toContain('1 shape that could not be drawn');
+  });
+
+  it('reads the shapes LibreOffice writes into a .doc, each where Word puts it', () => {
+    // F12: LibreOffice's text box is a rectangle with a text box over it, and
+    // its ellipse a path built from formulas; Word puts every shape against
+    // the page, at 90/150, 320/150 and 260/280.
+    const { doc, losses } = readDoc(
+      new Uint8Array(readFileSync('tests/fixtures/doc/F12-lo-shapes.doc')),
+    );
+    const shapes = shapesOf(doc);
+    expect(
+      shapes.map((s) => [
+        s.geometry.preset,
+        s.float?.posH?.relativeFrom,
+        s.float?.posH?.offsetPt,
+        s.float?.posV?.offsetPt,
+        s.width,
+        s.height,
+      ]),
+    ).toEqual([
+      ['rect', 'page', 320, 150, 150, 80],
+      ['line', 'page', 260, 280, 200, 0.05],
+      ['rect', 'page', 90, 150, 200, 60],
+      ['rect', 'page', 90, 150, 200, 60],
+    ]);
+    expect(shapes[0]).toMatchObject({
+      fill: { kind: 'solid', colorHex: 'FF0000' },
+      line: { colorHex: '0000FF' },
+    });
+    expect(shapes[1]?.line?.colorHex).toBe('0070C0');
+    expect(textOf(shapes[3]?.text?.content)).toEqual(['Box line one', 'Box line two', '']);
+    expect(losses.find((l) => l.severity === 'dropped')?.detail).toContain(
+      '1 shape that could not be drawn',
+    );
+  });
+});

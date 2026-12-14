@@ -1,0 +1,489 @@
+// [MS-ODRAW] — what every binary Office format's drawing layer says alike: a
+// shape's FOPT properties, simple and complex, and the freeform path its
+// `pVertices` and `pSegmentInfo` arrays draw. The `.ppt` and `.doc` readers both
+// reach shapes through these records, by routes of their own.
+
+import type { CustomGeometry, CustomPathCmd } from '@/core/document-model';
+
+// Freeform geometry OPT properties (§2.3.6 / [MS-ODRAW]); the bounds are simple
+// LONGs, the vertices / segment info complex array properties (PPT-7).
+const PROP_GEO_LEFT = 0x0140;
+const PROP_GEO_TOP = 0x0141;
+const PROP_GEO_RIGHT = 0x0142;
+const PROP_GEO_BOTTOM = 0x0143;
+const PROP_VERTICES = 0x0145;
+const PROP_SEGMENT_INFO = 0x0146;
+
+/**
+ * One command of a freeform path, in geometry-bounds space
+ * (`0..pathWidth`, `0..pathHeight`, y down) — the same path-space the DrawingML
+ * custom geometry uses.
+ */
+export type OfficeArtPathCmd =
+  | { readonly kind: 'move'; readonly x: number; readonly y: number }
+  | { readonly kind: 'line'; readonly x: number; readonly y: number }
+  | {
+      readonly kind: 'cubic';
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+      readonly x: number;
+      readonly y: number;
+    }
+  | { readonly kind: 'close' };
+/**
+ * A shape's exact custom geometry: the freeform path from the OPT's
+ * `pVertices` + `pSegmentInfo` arrays, in its geometry-bounds coordinate space.
+ */
+export interface OfficeArtGeometry {
+  readonly pathWidth: number;
+  readonly pathHeight: number;
+  readonly commands: ReadonlyArray<OfficeArtPathCmd>;
+}
+
+/**
+ * §2.3.7.2 OfficeArtFOPT — `count` properties, each a 2-byte id (low 14 bits) and
+ * a 4-byte value.
+ *
+ * @param d      The FOPT record's body.
+ * @param count  Its property count (the record's instance).
+ * @param wantId The property id.
+ * @returns The simple (non-complex) value of `wantId`, or `undefined`.
+ */
+export function optProperty(d: Uint8Array, count: number, wantId: number): number | undefined {
+  for (let i = 0; i < count && i * 6 + 6 <= d.length; i++) {
+    const id = u16(d, i * 6);
+    if ((id & 0x3fff) === wantId && (id & 0x8000) === 0) return u32(d, i * 6 + 2);
+  }
+  return undefined;
+}
+
+/**
+ * A complex FOPT property's blob: the `count` fixed 6-byte entries come first,
+ * then each complex entry's data follows in entry order, its byte length given
+ * by that entry's 4-byte value.
+ *
+ * @param d      The FOPT record's body.
+ * @param count  Its property count.
+ * @param wantId The property id.
+ * @returns The bytes of `wantId`'s blob (bounds-checked), or `undefined`.
+ */
+export function optComplex(d: Uint8Array, count: number, wantId: number): Uint8Array | undefined {
+  let offset = count * 6; // the complex region starts after the fixed entries
+  for (let i = 0; i < count && i * 6 + 6 <= d.length; i++) {
+    const id = u16(d, i * 6);
+    if ((id & 0x8000) === 0) continue; // fComplex clear ⇒ no trailing data
+    const len = arrayBlobLength(d, offset, id & 0x3fff, u32(d, i * 6 + 2));
+    if ((id & 0x3fff) === wantId) {
+      return offset + len <= d.length && len > 0 ? d.subarray(offset, offset + len) : undefined;
+    }
+    offset += len;
+  }
+  return undefined;
+}
+
+// The array properties whose blob is an IMsoArray, and whose stated length some
+// producers write WITHOUT the 6-byte header.
+const ARRAY_PROPS = new Set([0x0145, 0x0146, 0x0147, 0x0149, 0x014a, 0x0151, 0x0152, 0x0153]);
+
+// How long an array property's blob really is. The length in the fixed entry is
+// normally the whole blob, header and all — but when it is exactly `nElems ×
+// cbElem` the header is extra, and every complex property AFTER it starts six
+// bytes further on than the entry says (Apache POI EscherArrayProperty says the
+// same, having met the same files). Read without this, 37625's chart curves were
+// read as one lineTo apiece: the vertex array came up six bytes short and the
+// segment array's header was six bytes of the previous blob.
+function arrayBlobLength(d: Uint8Array, offset: number, id: number, len: number): number {
+  if (!ARRAY_PROPS.has(id) || offset + 6 > d.length) return len;
+  const nElems = u16(d, offset);
+  const raw = u16(d, offset + 4);
+  const signed = raw >= 0x8000 ? raw - 0x10000 : raw;
+  const size = signed < 0 ? -signed >> 2 : signed;
+  return size > 0 && nElems > 0 && nElems * size === len ? len + 6 : len;
+}
+
+// An IMsoArray complex property: a 6-byte header (nElems u16, nElemsAlloc u16,
+// cbElem i16) then nElems × cbElem bytes. A negative cbElem (e.g. 0xFFF0 = −16)
+// encodes the real element size as (−cbElem) >> 2 (Apache POI EscherArrayProperty).
+function arrayHeader(blob: Uint8Array): { count: number; size: number; base: number } | undefined {
+  if (blob.length < 6) return undefined;
+  const raw = u16(blob, 4);
+  const signed = raw >= 0x8000 ? raw - 0x10000 : raw;
+  const size = signed < 0 ? -signed >> 2 : signed;
+  if (size <= 0) return undefined;
+  return { count: u16(blob, 0), size, base: 6 };
+}
+
+/**
+ * A 4-byte FOPT value as a signed LONG (the geometry bounds may be negative).
+ *
+ * @param v The value as {@link optProperty} read it.
+ * @returns The signed value, or `undefined` for none.
+ */
+export function signedLong(v: number | undefined): number | undefined {
+  return v === undefined ? undefined : v >= 0x80000000 ? v - 0x100000000 : v;
+}
+
+const MAX_PATH_ELEMS = 20000; // a sane cap on a freeform's vertex / segment count
+
+/**
+ * A freeform shape's exact custom geometry: walk the pSegmentInfo opcodes,
+ * pulling points from pVertices, into path commands in the geometry-bounds space.
+ * The opcode's top 3 bits are the MSOPATHTYPE (lineTo 0, curveTo 1, moveTo 2,
+ * close 3, end 4, escape 5); a lineTo/moveTo consumes one point, a curveTo three
+ * (a cubic bezier), close/end none. An arc / ellipse escape (which would consume
+ * points for a curve we do not synthesize) makes the whole path bail to its preset
+ * — a missing custom geometry, never a mis-aligned one. Mirrors POI HSLFAutoShape.
+ *
+ * @param d     The FOPT record's body.
+ * @param count Its property count.
+ * @returns The path in its geometry-bounds space, or `undefined`.
+ */
+export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeometry | undefined {
+  const vBlob = optComplex(d, count, PROP_VERTICES);
+  const sBlob = optComplex(d, count, PROP_SEGMENT_INFO);
+  if (!vBlob || !sBlob) return undefined;
+
+  // The vertices: each a POINT — an i16 pair (4-byte element) or i32 pair (8-byte).
+  const vh = arrayHeader(vBlob);
+  if (!vh || vh.count > MAX_PATH_ELEMS) return undefined;
+  const verts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < vh.count; i++) {
+    const off = vh.base + i * vh.size;
+    if (off + vh.size > vBlob.length) break;
+    if (vh.size >= 8) verts.push({ x: i32(vBlob, off), y: i32(vBlob, off + 4) });
+    else if (vh.size >= 4) verts.push({ x: i16(vBlob, off), y: i16(vBlob, off + 2) });
+    else return undefined;
+  }
+  if (verts.length === 0) return undefined;
+
+  const sh = arrayHeader(sBlob);
+  if (!sh || sh.size < 2 || sh.count > MAX_PATH_ELEMS) return undefined;
+
+  // The geometry-bounds box; absent extents fall back to the vertices' own range.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const v of verts) {
+    if (v.x < minX) minX = v.x;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.y > maxY) maxY = v.y;
+  }
+  const left = signedLong(optProperty(d, count, PROP_GEO_LEFT)) ?? minX;
+  const top = signedLong(optProperty(d, count, PROP_GEO_TOP)) ?? minY;
+  const right = signedLong(optProperty(d, count, PROP_GEO_RIGHT)) ?? maxX;
+  const bottom = signedLong(optProperty(d, count, PROP_GEO_BOTTOM)) ?? maxY;
+  const pathWidth = right - left;
+  const pathHeight = bottom - top;
+  if (!(pathWidth > 0) || !(pathHeight > 0) || pathWidth > 1e7 || pathHeight > 1e7)
+    return undefined;
+
+  const commands: Array<OfficeArtPathCmd> = [];
+  let vi = 0;
+  let drew = false; // a path needs at least one drawing (line / curve) segment
+  for (let i = 0; i < sh.count; i++) {
+    const off = sh.base + i * sh.size;
+    if (off + 2 > sBlob.length) break;
+    const type = (u16(sBlob, off) >> 13) & 0x7;
+    if (type === 2) {
+      const v = verts[vi++];
+      if (!v) break;
+      commands.push({ kind: 'move', x: v.x - left, y: v.y - top });
+    } else if (type === 0) {
+      const v = verts[vi++];
+      if (!v) break;
+      commands.push({ kind: 'line', x: v.x - left, y: v.y - top });
+      drew = true;
+    } else if (type === 1) {
+      const c1 = verts[vi++];
+      const c2 = verts[vi++];
+      const e = verts[vi++];
+      if (!c1 || !c2 || !e) break;
+      commands.push({
+        kind: 'cubic',
+        x1: c1.x - left,
+        y1: c1.y - top,
+        x2: c2.x - left,
+        y2: c2.y - top,
+        x: e.x - left,
+        y: e.y - top,
+      });
+      drew = true;
+    } else if (type === 3) {
+      commands.push({ kind: 'close' });
+    } else if (type === 4) {
+      break; // msopathEnd
+    } else if (type === 5) {
+      // An escape: low-range codes (arc / ellipse / extension) consume points for
+      // geometry we do not model — bail; high-range codes are render hints, skip.
+      if (((u16(sBlob, off) >> 8) & 0x1f) < 0x0a) return undefined;
+    }
+  }
+  return drew ? { pathWidth, pathHeight, commands } : undefined;
+}
+
+/**
+ * A freeform path as the document model's custom geometry: the `kind` tag
+ * becomes `cmd`; the coordinates are already in path-bounds space.
+ *
+ * @param g The path {@link readFreeformGeometry} read.
+ * @returns The custom geometry a ShapeBlock draws.
+ */
+export function customGeometryOf(g: OfficeArtGeometry): CustomGeometry {
+  const commands: Array<CustomPathCmd> = g.commands.map((c) =>
+    c.kind === 'move'
+      ? { cmd: 'move', x: c.x, y: c.y }
+      : c.kind === 'line'
+        ? { cmd: 'line', x: c.x, y: c.y }
+        : c.kind === 'cubic'
+          ? { cmd: 'cubic', x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2, x: c.x, y: c.y }
+          : { cmd: 'close' },
+  );
+  return { pathWidth: g.pathWidth, pathHeight: g.pathHeight, commands };
+}
+
+function u16(d: Uint8Array, off: number): number {
+  return (d[off] ?? 0) | ((d[off + 1] ?? 0) << 8);
+}
+function u32(d: Uint8Array, off: number): number {
+  return (
+    ((d[off] ?? 0) |
+      ((d[off + 1] ?? 0) << 8) |
+      ((d[off + 2] ?? 0) << 16) |
+      ((d[off + 3] ?? 0) << 24)) >>>
+    0
+  );
+}
+function i32(d: Uint8Array, off: number): number {
+  return u32(d, off) | 0;
+}
+function i16(d: Uint8Array, off: number): number {
+  const v = u16(d, off);
+  return v >= 0x8000 ? v - 0x10000 : v;
+}
+
+// [MS-ODRAW] §2.4.24 MSOSPT → the DrawingML preset (ST_ShapeType) that draws the
+// same shape. A text box (202) and a picture frame (75) are rectangles; a type
+// with no preset of its own (the WordArt text paths, the action buttons with
+// icons, a shape left `msosptNotPrimitive`) is not listed.
+const SHAPE_TYPE_PRESETS: ReadonlyMap<number, string> = new Map([
+  [1, 'rect'],
+  [2, 'roundRect'],
+  [3, 'ellipse'],
+  [4, 'diamond'],
+  [5, 'triangle'],
+  [6, 'rtTriangle'],
+  [7, 'parallelogram'],
+  [8, 'trapezoid'],
+  [9, 'hexagon'],
+  [10, 'octagon'],
+  [11, 'plus'],
+  [12, 'star5'],
+  [13, 'rightArrow'],
+  [14, 'rightArrow'],
+  [15, 'homePlate'],
+  [16, 'cube'],
+  [17, 'wedgeRoundRectCallout'],
+  [18, 'star16'],
+  [19, 'arc'],
+  [20, 'line'],
+  [21, 'plaque'],
+  [22, 'can'],
+  [23, 'donut'],
+  [32, 'straightConnector1'],
+  [33, 'bentConnector2'],
+  [34, 'bentConnector3'],
+  [35, 'bentConnector4'],
+  [36, 'bentConnector5'],
+  [37, 'curvedConnector2'],
+  [38, 'curvedConnector3'],
+  [39, 'curvedConnector4'],
+  [40, 'curvedConnector5'],
+  [41, 'callout1'],
+  [42, 'callout2'],
+  [43, 'callout3'],
+  [44, 'accentCallout1'],
+  [45, 'accentCallout2'],
+  [46, 'accentCallout3'],
+  [47, 'borderCallout1'],
+  [48, 'borderCallout2'],
+  [49, 'borderCallout3'],
+  [50, 'accentBorderCallout1'],
+  [51, 'accentBorderCallout2'],
+  [52, 'accentBorderCallout3'],
+  [53, 'ribbon'],
+  [54, 'ribbon2'],
+  [55, 'chevron'],
+  [56, 'pentagon'],
+  [57, 'noSmoking'],
+  [58, 'star8'],
+  [59, 'star16'],
+  [60, 'star32'],
+  [61, 'wedgeRectCallout'],
+  [62, 'wedgeRoundRectCallout'],
+  [63, 'wedgeEllipseCallout'],
+  [64, 'wave'],
+  [65, 'foldedCorner'],
+  [66, 'leftArrow'],
+  [67, 'downArrow'],
+  [68, 'upArrow'],
+  [69, 'leftRightArrow'],
+  [70, 'upDownArrow'],
+  [71, 'irregularSeal1'],
+  [72, 'irregularSeal2'],
+  [73, 'lightningBolt'],
+  [74, 'heart'],
+  [75, 'rect'],
+  [76, 'quadArrow'],
+  [77, 'leftArrowCallout'],
+  [78, 'rightArrowCallout'],
+  [79, 'upArrowCallout'],
+  [80, 'downArrowCallout'],
+  [81, 'leftRightArrowCallout'],
+  [82, 'upDownArrowCallout'],
+  [83, 'quadArrowCallout'],
+  [84, 'bevel'],
+  [85, 'leftBracket'],
+  [86, 'rightBracket'],
+  [87, 'leftBrace'],
+  [88, 'rightBrace'],
+  [89, 'leftUpArrow'],
+  [90, 'bentUpArrow'],
+  [91, 'bentArrow'],
+  [92, 'star24'],
+  [93, 'stripedRightArrow'],
+  [94, 'notchedRightArrow'],
+  [95, 'blockArc'],
+  [96, 'smileyFace'],
+  [97, 'verticalScroll'],
+  [98, 'horizontalScroll'],
+  [99, 'circularArrow'],
+  [101, 'uturnArrow'],
+  [102, 'curvedRightArrow'],
+  [103, 'curvedLeftArrow'],
+  [104, 'curvedUpArrow'],
+  [105, 'curvedDownArrow'],
+  [106, 'cloudCallout'],
+  [107, 'ellipseRibbon'],
+  [108, 'ellipseRibbon2'],
+  [109, 'flowChartProcess'],
+  [110, 'flowChartDecision'],
+  [111, 'flowChartInputOutput'],
+  [112, 'flowChartPredefinedProcess'],
+  [113, 'flowChartInternalStorage'],
+  [114, 'flowChartDocument'],
+  [115, 'flowChartMultidocument'],
+  [116, 'flowChartTerminator'],
+  [117, 'flowChartPreparation'],
+  [118, 'flowChartManualInput'],
+  [119, 'flowChartManualOperation'],
+  [120, 'flowChartConnector'],
+  [121, 'flowChartPunchedCard'],
+  [122, 'flowChartPunchedTape'],
+  [123, 'flowChartSummingJunction'],
+  [124, 'flowChartOr'],
+  [125, 'flowChartCollate'],
+  [126, 'flowChartSort'],
+  [127, 'flowChartExtract'],
+  [128, 'flowChartMerge'],
+  [129, 'flowChartOfflineStorage'],
+  [130, 'flowChartOnlineStorage'],
+  [131, 'flowChartMagneticTape'],
+  [132, 'flowChartMagneticDisk'],
+  [133, 'flowChartMagneticDrum'],
+  [134, 'flowChartDisplay'],
+  [135, 'flowChartDelay'],
+  [176, 'flowChartAlternateProcess'],
+  [177, 'flowChartOffpageConnector'],
+  [178, 'callout1'],
+  [179, 'accentCallout1'],
+  [180, 'borderCallout1'],
+  [181, 'accentBorderCallout1'],
+  [182, 'leftRightUpArrow'],
+  [183, 'sun'],
+  [184, 'moon'],
+  [185, 'bracketPair'],
+  [186, 'bracePair'],
+  [187, 'star4'],
+  [188, 'doubleWave'],
+  [189, 'actionButtonBlank'],
+  [202, 'rect'],
+]);
+
+/**
+ * The DrawingML preset that draws an OfficeArt shape type.
+ *
+ * @param shapeType The MSOSPT (an FSP's recInstance).
+ * @returns The ST_ShapeType name, or `undefined` for a type with none.
+ */
+export function presetOfShapeType(shapeType: number): string | undefined {
+  return SHAPE_TYPE_PRESETS.get(shapeType);
+}
+
+/**
+ * Whether an OfficeArt shape type is one a preset draws.
+ *
+ * @param shapeType The MSOSPT.
+ * @returns `true` when {@link presetOfShapeType} names a preset for it.
+ */
+export function isKnownShapeType(shapeType: number): boolean {
+  return SHAPE_TYPE_PRESETS.has(shapeType);
+}
+
+/**
+ * Whether an OfficeArt shape type is a line rather than an area: a line, an
+ * arc or a connector.
+ *
+ * @param shapeType The MSOSPT.
+ * @returns `true` for msosptLine (20), msosptArc (19) and the connectors (32–40).
+ */
+export function isLineShapeType(shapeType: number): boolean {
+  return shapeType === 19 || shapeType === 20 || (shapeType >= 32 && shapeType <= 40);
+}
+
+/**
+ * §2.3.7.6 `fillFocus` — the stops a shaded fill's two colours make.
+ *
+ * A focus of zero is the plain ramp everyone expects: the first colour at one
+ * end, the second at the other. Any other value means the sweep runs OUT from
+ * one of them — a focus of 50 puts the first colour halfway along with the
+ * second at BOTH ends, which is what 23884's every slide asks for and why its
+ * background read as a flat wash into violet where the reference is blue
+ * across the middle and dark only at the corners.
+ *
+ * @param g The gradient as the file states it: its two colours and its focus.
+ * @returns The stops, in order.
+ */
+export function shadeStops(g: {
+  readonly fromHex: string;
+  readonly toHex: string;
+  readonly focusPct?: number;
+}): Array<{ offset: number; colorHex: string }> {
+  const focus = g.focusPct ?? 0;
+  if (focus === 0) {
+    return [
+      { offset: 0, colorHex: g.fromHex },
+      { offset: 1, colorHex: g.toHex },
+    ];
+  }
+  // ±100 turns the ramp around rather than folding it.
+  if (Math.abs(focus) >= 100) {
+    return [
+      { offset: 0, colorHex: g.toHex },
+      { offset: 1, colorHex: g.fromHex },
+    ];
+  }
+  // The peak is the FIRST colour for a positive focus and the second for a
+  // negative one; the other colour stands at both ends.
+  const peak = focus > 0 ? g.fromHex : g.toHex;
+  const ends = focus > 0 ? g.toHex : g.fromHex;
+  const at = focus > 0 ? focus / 100 : 1 + focus / 100;
+  return [
+    { offset: 0, colorHex: ends },
+    { offset: at, colorHex: peak },
+    { offset: 1, colorHex: ends },
+  ];
+}
