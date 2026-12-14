@@ -296,7 +296,7 @@ const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG), fields, the section's headers/footers and list items (with their number format / bullet) are read; text boxes, autoshapes and comments are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), fields, the section's headers/footers and list items (with their number format / bullet) are read; text boxes, autoshapes and comments are not (re-save as .docx for full fidelity)",
 };
 
 // The drawn objects of this document that were not read, named by kind, on a
@@ -319,8 +319,8 @@ function drawingsLoss(n: DocDrawingsNotRead): Loss {
       ? [
           count(
             n.pictures,
-            'floating picture in a format not decoded (a metafile)',
-            'floating pictures in a format not decoded (metafiles)',
+            'picture that could not be decoded',
+            'pictures that could not be decoded',
           ),
         ]
       : []),

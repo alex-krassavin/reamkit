@@ -410,8 +410,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   own device context — pen, brush, font, current point, window/viewport and
   world transform — and drawn as paths and text: lines, polygons, polylines,
   Béziers, rectangles, ellipses, path brackets, brush blits and both text
-  records. In the flow, floating, in a header, inside a cell, or inline in a
-  line of text.
+  records, and the bitmaps blitted into them — a mask alone as its AND leaves it,
+  and the mask-then-picture pairs (AND with OR, or AND with XOR as an icon is
+  drawn) as one picture with the mask's transparency. In the flow, floating, in
+  a header, inside a cell, or inline in a line of text.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
   in the next of its chain.
 - Tracked changes (`w:ins` / `w:del`).
@@ -441,10 +443,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   header rows**, rows that may not break and **row heights**, the cell padding and
   the table's indent — and **inline images**
   are extracted (the
-  picture character's CHPX points at a PICF in the `Data` stream; the raster blip
-  is pulled out and sized from the PICF), as are **floating pictures** (the
-  `PlcfSpa` anchors joined to the OfficeArt drawing: a JPEG or PNG placed and
-  wrapped as the anchor says). **Fields** resolve to their cached
+  picture character's CHPX points at a PICF in the `Data` stream; its BLIP — a
+  raster, or an EMF/WMF metafile unpacked from its deflated header — is pulled out
+  and sized from the PICF), as are **floating pictures** (the `PlcfSpa` anchors
+  joined to the OfficeArt drawing: a raster or a metafile placed and wrapped as
+  the anchor says). **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
   pages, restarting and in the numerals each section asks for. Each section's
@@ -458,7 +461,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   over both); a markdown list nests by their levels.
   So an old `.doc`
   renders to PDF/SVG/HTML and re-writes to `.docx`. Text boxes, autoshapes,
-  floating metafile pictures and comments are not read (re-save as `.docx` for
+  Mac PICT pictures and comments are not read (re-save as `.docx` for
   full fidelity) — the drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
   older RC4 scheme, which is not the OOXML one above. Nor does a **Word 6.0 / Word 95**

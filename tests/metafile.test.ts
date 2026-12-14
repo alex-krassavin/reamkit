@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import type { MetaPicture, PictureImage, PicturePath, PictureText } from '@/core/metafile/picture';
@@ -767,6 +768,32 @@ function dib1(w: number, h: number, on: Array<number>): Uint8Array {
   return concat(bmi(w, h, 1, 2), palette, bits);
 }
 
+/** META_STRETCHDIB (MS-WMF §2.3.1.6) — a packed bitmap onto the destination box. */
+const stretchDib = (
+  dest: [number, number, number, number],
+  bitmap: Uint8Array,
+  src: [number, number, number, number],
+  rop = 0x00cc0020,
+): Uint8Array =>
+  meta(
+    0x0f43,
+    concat(
+      new Bytes()
+        .u32(rop)
+        .u16(0) // ColorUsage: DIB_RGB_COLORS
+        .i16(src[3])
+        .i16(src[2])
+        .i16(src[1])
+        .i16(src[0])
+        .i16(dest[3])
+        .i16(dest[2])
+        .i16(dest[1])
+        .i16(dest[0])
+        .build(),
+      bitmap,
+    ),
+  );
+
 /** EMR_STRETCHDIBITS (§2.3.1.7) — the whole bitmap onto the destination box. */
 const stretchDibits = (
   dest: [number, number, number, number],
@@ -857,6 +884,21 @@ const polyBezierTo16 = (pts: Array<[number, number]>): Uint8Array => {
 const images = (prims: MetaPicture['prims']): Array<PictureImage> =>
   prims.filter((p): p is PictureImage => p.kind === 'image');
 
+// A PNG's top-left pixel, as RGB: the first row's filter leaves its first
+// pixel as it stands, whichever filter it is.
+const firstPixel = (png: Uint8Array): [number, number, number] => {
+  const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const idat: Array<Uint8Array> = [];
+  for (let p = 8; p + 8 <= png.length; ) {
+    const len = v.getUint32(p);
+    const type = String.fromCharCode(...png.subarray(p + 4, p + 8));
+    if (type === 'IDAT') idat.push(png.subarray(p + 8, p + 8 + len));
+    p += 12 + len;
+  }
+  const raw = unzlibSync(concat(...idat));
+  return [raw[1]!, raw[2]!, raw[3]!];
+};
+
 // A PNG's IHDR: its extent, and colour type 2 (RGB) or 6 (RGBA).
 const ihdr = (png: Uint8Array): { w: number; h: number; color: number } => {
   const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
@@ -915,13 +957,49 @@ describe('a blit (MS-EMF §2.3.1)', () => {
     expect(ihdr(images(copied.prims)[0]!.png).color).toBe(2);
   });
 
-  it('draws nothing for a mask with no picture behind it', () => {
+  it('draws a mask with no picture behind it as the AND leaves it: its dark, the ground through its white', () => {
+    // 53379.doc's crest is one monochrome SRCAND bitmap and nothing else; GDI
+    // and LibreOffice print it black on the page.
     const pic = readEmf(
       emf({ l: 0, t: 0, r: 100, b: 50 }, [
         stretchDibits([0, 0, 20, 20], dib1(2, 2, [1, 1, 0, 0]), [0, 0, 2, 2], 0x008800c6, 48),
       ]),
     );
-    expect(images(pic.prims)).toHaveLength(0);
+    expect(images(pic.prims)).toHaveLength(1);
+    expect(ihdr(images(pic.prims)[0]!.png).color).toBe(6); // its white see-through
+  });
+
+  it('puts an icon back together: an AND mask, then the picture XORed into the hole', () => {
+    // WordWithAttachments.docx draws each attachment icon as DrawIcon does —
+    // SRCAND with the mask, SRCINVERT with the colour bitmap.
+    const dest: [number, number, number, number] = [0, 0, 20, 20];
+    const src: [number, number, number, number] = [0, 0, 2, 2];
+    const pic = readEmf(
+      emf({ l: 0, t: 0, r: 100, b: 50 }, [
+        stretchDibits(dest, dib1(2, 2, [1, 1, 0, 0]), src, 0x008800c6, 48),
+        stretchDibits(dest, dib24(2, 2, [red, red, red, red]), src, 0x00660046),
+      ]),
+    );
+    expect(images(pic.prims)).toHaveLength(1);
+    expect(ihdr(images(pic.prims)[0]!.png).color).toBe(6);
+    // …and an XOR on its own is a rubber band, which draws nothing.
+    const alone = readEmf(
+      emf({ l: 0, t: 0, r: 100, b: 50 }, [
+        stretchDibits(dest, dib24(2, 2, [red, red, red, red]), src, 0x00660046),
+      ]),
+    );
+    expect(images(alone.prims)).toHaveLength(0);
+  });
+
+  it('puts a WMF mask and its picture back together in the mask’s place', () => {
+    const pic = readWmf(
+      wmf([
+        stretchDib([0, 0, 20, 20], dib1(2, 2, [1, 1, 0, 0]), [0, 0, 2, 2], 0x008800c6),
+        stretchDib([0, 0, 20, 20], dib24(2, 2, [red, red, red, red]), [0, 0, 2, 2], 0x00ee0086),
+      ]),
+    );
+    expect(images(pic.prims)).toHaveLength(1);
+    expect(ihdr(images(pic.prims)[0]!.png).color).toBe(6);
   });
 
   it('fills the rectangle with the brush when a WMF blit carries no bitmap', () => {
@@ -959,6 +1037,35 @@ describe('a blit (MS-EMF §2.3.1)', () => {
       { op: 'line', x: 3, y: 8 },
       { op: 'close' },
     ]);
+  });
+
+  it('counts a StretchBlt’s source rows from the top, and a StretchDIBits’ from the bitmap’s first', () => {
+    // WordWithAttachments.docx blits the top half of a 32×64 icon mask with
+    // META_DIBSTRETCHBLT; counted from the bottom, it took the black half.
+    const bitmap = dib24(1, 2, [red, blue]); // red on top
+    const stretchBlt = meta(
+      0x0b41,
+      concat(
+        new Bytes()
+          .u32(0x00cc0020)
+          .i16(1) // SrcHeight
+          .i16(1) // SrcWidth
+          .i16(0) // YSrc
+          .i16(0) // XSrc
+          .i16(10) // DestHeight
+          .i16(10) // DestWidth
+          .i16(0) // YDest
+          .i16(0) // XDest
+          .build(),
+        bitmap,
+      ),
+    );
+    const fromBlt = readWmf(wmf([stretchBlt], [0, 0, 100, 50]));
+    expect(firstPixel(images(fromBlt.prims)[0]!.png)).toEqual(red);
+    const fromDib = readWmf(
+      wmf([stretchDib([0, 0, 10, 10], bitmap, [0, 0, 1, 1])], [0, 0, 100, 50]),
+    );
+    expect(firstPixel(images(fromDib.prims)[0]!.png)).toEqual(blue);
   });
 
   it('reads the bitmap a WMF stretches into its destination rectangle', () => {

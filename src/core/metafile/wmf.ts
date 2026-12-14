@@ -92,12 +92,20 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
   // against an origin set long after they were drawn and came off the slide's
   // left edge.
   let origin: { x: number; y: number } | undefined;
-  const emit = (prim: PicturePrim): void => {
-    if (clippedAway(dc, primBounds(prim))) return;
+  // Draws one primitive, and hands back how to put another in its place (the
+  // blitter's mask, which its picture replaces), moved the same way.
+  const emit = (prim: PicturePrim): ((next: PicturePrim) => void) | undefined => {
+    if (clippedAway(dc, primBounds(prim))) return undefined;
     origin ??= { x: win.x, y: win.y };
     const dx = origin.x - win.x;
     const dy = origin.y - win.y;
-    prims.push(dx === 0 && dy === 0 ? prim : shiftPrim(prim, dx, dy));
+    const moved = (p: PicturePrim): PicturePrim =>
+      dx === 0 && dy === 0 ? p : shiftPrim(p, dx, dy);
+    const at = prims.length;
+    prims.push(moved(prim));
+    return (next) => {
+      prims[at] = moved(next);
+    };
   };
 
   const strokeOf = (): StrokeStyle | undefined => {
@@ -140,6 +148,8 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
     dibAt: number;
     dest: { x: number; y: number; w: number; h: number };
     src: { x: number; y: number; w: number; h: number };
+    /** Whether the source rectangle is stated in the BITMAP's coordinates. */
+    inBitmap: boolean;
     rop: number;
   }): void => {
     const dib = readDib(bytes, off + o.dibAt);
@@ -147,12 +157,24 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
       skipped.add('bitmap');
       return;
     }
-    // The source rectangle is stated in the BITMAP's own coordinates, which run
-    // from its first row — the bottom one, the way a DIB is usually stored.
+    // META_STRETCHDIB is StretchDIBits, whose source rectangle is stated in the
+    // BITMAP's own coordinates, which run from its first row — the bottom one,
+    // the way a DIB is usually stored. META_DIBBITBLT and META_DIBSTRETCHBLT
+    // are BitBlt and StretchBlt from a device holding the bitmap, whose rows
+    // run from the top as every device's do (§2.3.1.2, §2.3.1.3), as EMF's
+    // BITBLT and STRETCHBLT are read. WordWithAttachments.docx blits the top
+    // half of a 32×64 icon mask; counted from the bottom, its icon took the
+    // all-black half and stood in a black square.
     const s = o.src;
     const part =
       s.x !== 0 || s.y !== 0 || s.w !== dib.width || s.h !== dib.height
-        ? cropDib(dib, s.x, dib.bottomUp === true ? dib.height - s.y - s.h : s.y, s.w, s.h)
+        ? cropDib(
+            dib,
+            s.x,
+            o.inBitmap && dib.bottomUp === true ? dib.height - s.y - s.h : s.y,
+            s.w,
+            s.h,
+          )
         : dib;
     blitter.blit(
       part,
@@ -350,6 +372,7 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
             dibAt: f.dib,
             dest: { x: p(f.x), y: p(f.y), w: p(f.w), h: p(f.h) },
             src: { x: p(f.xSrc), y: p(f.ySrc), w: p(f.srcW), h: p(f.srcH) },
+            inBitmap: fn === 0x0f43,
             rop,
           });
         }

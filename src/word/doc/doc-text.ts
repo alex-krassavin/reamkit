@@ -21,7 +21,9 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
+import { isWmf } from '@/core/metafile/wmf';
 import { openCfb } from '@/core/ole/cfb';
+import { readEscherBlip } from '@/core/ole/escher-blip';
 import { shadingFillHex } from '@/word/shading';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
@@ -269,8 +271,9 @@ export interface DocPicture {
 
 /**
  * The drawn objects of a document that are not read, by kind: text boxes,
- * shapes with no picture (autoshapes, lines, groups) and pictures in a format
- * the reader does not decode (metafiles and the like).
+ * shapes with no picture (autoshapes, lines, groups) and pictures, inline or
+ * floating, whose bytes are missing or in a format the reader does not decode
+ * (a Mac PICT).
  */
 export interface DocDrawingsNotRead {
   readonly textBoxes: number;
@@ -595,6 +598,9 @@ export interface DocContent {
   readonly word6?: true;
 }
 
+// The inline picture whose PICF stands at a Data-stream offset.
+type PictureSource = (fcPic: number) => DocPicture | undefined;
+
 interface Piece {
   readonly cpStart: number;
   readonly cpEnd: number;
@@ -772,6 +778,14 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN));
   const floats = drawings.floats;
   const listTables = parseListTables(wd, table, fonts);
+  // An inline picture is read where its character stands; one that cannot be
+  // (a PICT, or a PICF that is not there) is counted with the drawings not read.
+  let inlineNotRead = 0;
+  const picture: PictureSource = (fcPic) => {
+    const pic = data ? extractPicture(data, fcPic) : undefined;
+    if (!pic) inlineNotRead++;
+    return pic;
+  };
   const main = buildParagraphs(
     wd,
     pieces,
@@ -779,7 +793,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     papx,
     0,
     ccpText,
-    data,
+    picture,
     ends,
     styles,
     fonts,
@@ -792,7 +806,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     pieces,
     chpx,
     papx,
-    data,
+    picture,
     ccpText,
     Math.max(1, sections.length),
     styles,
@@ -810,6 +824,14 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     lcbDop >= DOP_DXATAB + 2 && fcDop + DOP_DXATAB + 2 <= table.length
       ? u16(table, fcDop + DOP_DXATAB)
       : undefined;
+  const drawingsNotRead =
+    inlineNotRead > 0
+      ? {
+          textBoxes: drawings.notRead?.textBoxes ?? 0,
+          shapes: drawings.notRead?.shapes ?? 0,
+          pictures: (drawings.notRead?.pictures ?? 0) + inlineNotRead,
+        }
+      : drawings.notRead;
   return {
     paragraphs: main,
     ...(headerFooters ? { headerFooters } : {}),
@@ -817,7 +839,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
-    ...(drawings.notRead ? { drawingsNotRead: drawings.notRead } : {}),
+    ...(drawingsNotRead ? { drawingsNotRead } : {}),
     encrypted: false,
   };
 }
@@ -1334,7 +1356,7 @@ function extractHeaderFooters(
   pieces: ReadonlyArray<Piece>,
   chpx: ReadonlyArray<BteRun<DocCharProps>>,
   papx: ReadonlyArray<BteRun<DocParaProps>>,
-  data: Uint8Array | undefined,
+  picture: PictureSource,
   ccpText: number,
   sectionCount: number,
   styles: DocStyles | undefined,
@@ -1365,7 +1387,7 @@ function extractHeaderFooters(
       papx,
       a,
       b,
-      data,
+      picture,
       undefined,
       styles,
       fonts,
@@ -1931,9 +1953,47 @@ function toggleBool(v: number, style: boolean | undefined): boolean | undefined 
 
 // §2.9.158 PICF — the picture descriptor at a Data-stream offset: a header
 // (cbHeader bytes) then the image. dxaGoal/dyaGoal are the natural size in twips,
-// scaled by mx/my (per-mille). We scan the image region for a raster magic (an
-// OfficeArt blip header precedes the PNG/JPEG); a metafile (WMF/EMF) has no such
-// magic and is skipped.
+// scaled by mx/my (per-mille). What follows the header depends on mfpf.mm: at
+// MM_SHAPE / MM_SHAPEFILE an OfficeArtInlineSpContainer (§2.9.165), the shape
+// and then the FBSE records whose BLIPs hold the picture, which may be a raster
+// or a deflated metafile; at any other mapping mode the metafile itself, a WMF
+// without its placeable header, as Word 6 stored it. 53379.doc's flow diagram is
+// two such WMF BLIPs, and scanning for a raster signature lost both.
+const MM_SHAPE = 0x0064;
+const MM_SHAPEFILE = 0x0066;
+
+// The picture a PICF's image region holds, as bytes the renderer can sniff.
+function pictureBytes(region: Uint8Array, mm: number): Uint8Array | undefined {
+  if (mm !== MM_SHAPE && mm !== MM_SHAPEFILE) {
+    return isWmf(region) ? region : scanImage(region);
+  }
+  for (const rec of artRecords(region, 0, region.length)) {
+    if (rec.type === ART_FBSE && rec.end - rec.body >= FBSE_HEADER) {
+      const named = rec.body + FBSE_HEADER + region[rec.body + 33]!;
+      const blip = artRecords(region, named, rec.end).next().value;
+      const bytes = blip ? blipBytes(region, blip) : undefined;
+      if (bytes) return bytes;
+    } else if (rec.type >= ART_BLIP_FIRST && rec.type <= ART_BLIP_LAST) {
+      const bytes = blipBytes(region, rec);
+      if (bytes) return bytes;
+    }
+  }
+  return scanImage(region);
+}
+
+// An OfficeArt BLIP record's picture: a raster as it stands, a metafile out of
+// its (usually deflated) header — the reader `.ppt` and `.xls` share.
+// A Mac PICT is left out, and counted among the drawings not read: nothing
+// downstream draws one.
+const ART_BLIP_PICT = 0xf01c;
+
+function blipBytes(d: Uint8Array, rec: ArtRecord): Uint8Array | undefined {
+  if (rec.type < ART_BLIP_FIRST || rec.type > ART_BLIP_LAST || rec.type === ART_BLIP_PICT) {
+    return undefined;
+  }
+  return readEscherBlip(rec.type, rec.inst, d.subarray(rec.body, rec.end));
+}
+
 function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined {
   if (fcPic < 0 || fcPic + 0x24 > data.length) return undefined;
   const lcb = u32(data, fcPic);
@@ -1943,7 +2003,7 @@ function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined
   const dyaGoal = u16(data, fcPic + 0x1e);
   const mx = u16(data, fcPic + 0x20) || 1000;
   const my = u16(data, fcPic + 0x22) || 1000;
-  const bytes = scanImage(data.subarray(fcPic + cbHeader, fcPic + lcb));
+  const bytes = pictureBytes(data.subarray(fcPic + cbHeader, fcPic + lcb), u16(data, fcPic + 6));
   if (!bytes) return undefined;
   return {
     bytes,
@@ -2034,8 +2094,8 @@ function* artRecords(d: Uint8Array, start: number, end: number): Generator<ArtRe
 
 // What the OfficeArtContent ([MS-DOC] OfficeArtContent, at fcDggInfo) holds for the
 // floating pictures: each shape's simple properties and type by spid, and the
-// bytes of each BStore entry's picture (undefined for one whose format is not
-// a raster the renderer decodes).
+// bytes of each BStore entry's picture (undefined for one whose BLIP cannot be
+// read).
 interface OfficeArt {
   readonly shapes: Map<number, { readonly type: number; readonly props: Map<number, number> }>;
   readonly blips: Array<Uint8Array | undefined>;
@@ -2050,8 +2110,7 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
   const blips: OfficeArt['blips'] = [];
   const blipAt = (d: Uint8Array, off: number): Uint8Array | undefined => {
     const rec = artRecords(d, off, d.length).next().value;
-    if (!rec || rec.type < ART_BLIP_FIRST || rec.type > ART_BLIP_LAST) return undefined;
-    return scanImage(d.subarray(rec.body, rec.end));
+    return rec ? blipBytes(d, rec) : undefined;
   };
   const readBStore = (rec: ArtRecord): void => {
     for (const entry of artRecords(content, rec.body, rec.end)) {
@@ -2066,7 +2125,7 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
               : undefined,
         );
       } else if (entry.type >= ART_BLIP_FIRST && entry.type <= ART_BLIP_LAST) {
-        blips.push(scanImage(content.subarray(entry.body, entry.end)));
+        blips.push(blipBytes(content, entry));
       } else blips.push(undefined);
     }
   };
@@ -2166,7 +2225,7 @@ function readDrawings(
       continue;
     }
     if (!bytes || width <= 0 || height <= 0) {
-      notRead.pictures++; // a metafile, or a picture whose bytes are not there
+      notRead.pictures++; // a picture whose bytes are not there, or a PICT
       continue;
     }
     const flags = u16(plc, at + 20);
@@ -2210,7 +2269,7 @@ function buildParagraphs(
   papx: ReadonlyArray<BteRun<DocParaProps>>,
   cpStart: number,
   cpEnd: number,
-  data: Uint8Array | undefined,
+  picture: PictureSource,
   sectionEnds: ReadonlyMap<number, number> = new Map(),
   styles?: DocStyles,
   fonts: ReadonlyArray<string> = [],
@@ -2398,13 +2457,11 @@ function buildParagraphs(
       // sprmCPicLocation) at a PICF in the Data stream.
       if (code === PIC_CHAR) {
         const props = lookup(chpx, fc) ?? {};
-        const picture =
-          data && props.fSpec && props.picOffset !== undefined
-            ? extractPicture(data, props.picOffset)
-            : undefined;
-        if (picture) {
+        const pic =
+          props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
+        if (pic) {
           flushRun();
-          push({ text: '', props: {}, picture }, undefined);
+          push({ text: '', props: {}, picture: pic }, undefined);
         }
         continue; // the 0x01 placeholder itself is not text
       }
@@ -2413,10 +2470,10 @@ function buildParagraphs(
       // own there; the character itself is not text, and an object that is no
       // picture is left out (and counted among the drawings not read).
       if (code === DRAWN_OBJECT) {
-        const picture = floats.get(piece.cpStart + k);
-        if (picture) {
+        const float = floats.get(piece.cpStart + k);
+        if (float) {
           flushRun();
-          push({ text: '', props: {}, picture }, undefined);
+          push({ text: '', props: {}, picture: float }, undefined);
         }
         continue;
       }

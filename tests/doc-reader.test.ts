@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildDoc, buildPicf } from './fixtures/build-doc';
@@ -22,6 +23,70 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const CM = String.fromCharCode(0x07); // table cell mark
 const PIC = String.fromCharCode(0x01); // picture placeholder char
+
+// A bare WMF (MS-WMF §2.3.2.2 META_HEADER, no placeable header): a window
+// extent, one rectangle, the end record.
+function bareWmf(): Uint8Array {
+  const words = [
+    ...[1, 9, 0x0300, 0, 0, 0, 0, 5, 0], // META_HEADER (size patched below)
+    ...[5, 0, 0x020c, 100, 200], // META_SETWINDOWEXT 200 × 100
+    ...[7, 0, 0x041b, 90, 190, 10, 10], // META_RECTANGLE
+    ...[3, 0, 0x0000], // META_EOF
+  ];
+  words[3] = words.length; // FileSize, in words
+  const out = new Uint8Array(words.length * 2);
+  words.forEach((w, i) => new DataView(out.buffer).setUint16(i * 2, w, true));
+  return out;
+}
+
+// [MS-ODRAW] §2.2.25 OfficeArtBlipWMF — one UID, the metafile header, and the
+// metafile deflated.
+function wmfBlip(metafile: Uint8Array): Uint8Array {
+  const packed = zlibSync(metafile);
+  const body = new Uint8Array(16 + 34 + packed.length);
+  const dv = new DataView(body.buffer);
+  dv.setUint32(16, metafile.length, true); // cbSize
+  dv.setUint32(16 + 24, packed.length, true); // cbSave
+  body[16 + 32] = 0x00; // compression: deflate
+  body[16 + 33] = 0xfe; // filter: none
+  body.set(packed, 16 + 34);
+  return artRecord(0x0, 0x216, 0xf01b, body);
+}
+
+// §2.9.165 OfficeArtInlineSpContainer — the shape, then the FBSE whose BLIP it
+// draws, the BLIP inside it.
+function inlineShape(blip: Uint8Array): Uint8Array {
+  const fbse = new Uint8Array(36 + blip.length);
+  fbse[0] = 3; // btWin32: WMF
+  fbse[1] = 4; // btMacOS: PICT
+  new DataView(fbse.buffer).setUint32(20, blip.length, true); // size
+  new DataView(fbse.buffer).setUint32(24, 1, true); // cRef
+  fbse.set(blip, 36);
+  return concatBytes(
+    artRecord(0xf, 0, 0xf004, new Uint8Array(0)), // OfficeArtSpContainer
+    artRecord(0x2, 3, 0xf007, fbse), // OfficeArtFBSE
+  );
+}
+
+function artRecord(ver: number, inst: number, type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint16(0, ver | (inst << 4), true);
+  dv.setUint16(2, type, true);
+  dv.setUint32(4, body.length, true);
+  out.set(body, 8);
+  return out;
+}
+
+function concatBytes(...parts: Array<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
 const F13 = String.fromCharCode(0x13); // field begin
 const F14 = String.fromCharCode(0x14); // field separator
 const F15 = String.fromCharCode(0x15); // field end
@@ -467,6 +532,34 @@ describe('doc reader (DOC-1)', () => {
     expect(doc.resources.get(img!.image.resource!)).toEqual(PNG_1x1);
     expect(img!.image.width).toBe(72); // 1440 twips / 20
     expect(img!.image.height).toBe(36); // 720 twips / 20
+  });
+
+  it('reads an inline metafile from the OfficeArt BLIP its PICF holds', () => {
+    // 53379.doc's crest and flow diagram: PICF mm = MM_SHAPE, an
+    // OfficeArtInlineSpContainer whose FBSE carries a deflated WMF BLIP.
+    const metafile = bareWmf();
+    const doc = readDoc(
+      buildDoc([{ text: `${PIC}\r`, compressed: false }], {
+        formatRuns: [{ length: 1, picOffset: 0 }, { length: 1 }],
+        data: buildPicf(inlineShape(wmfBlip(metafile)), 1440, 720),
+      }),
+    ).doc;
+    const img = doc.body.find((el) => el.kind === 'image');
+    expect(img).toBeDefined();
+    expect(doc.resources.get(img!.image.resource!)).toEqual(metafile);
+  });
+
+  it('counts an inline picture it cannot decode among the drawings not read', () => {
+    const result = readDoc(
+      buildDoc([{ text: `${PIC}Body\r`, compressed: false }], {
+        formatRuns: [{ length: 1, picOffset: 0 }, { length: 5 }],
+        data: buildPicf(new Uint8Array(64).fill(0x5a), 1440, 720),
+      }),
+    );
+    expect(paragraphTexts(result.doc)).toEqual(['Body']);
+    expect(result.losses.map((l) => l.detail).join('\n')).toContain(
+      '1 picture that could not be decoded',
+    );
   });
 
   it('drops a picture whose Data stream is absent, without failing', () => {
