@@ -355,6 +355,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
         : [];
   const sectPrByClosingIndex = new Map<number, string>();
   let finalSectPr = '';
+  let before: HeaderFooterRefs | undefined;
   sections.forEach((sec, i) => {
     const refs = emitHeadersFooters(
       flow,
@@ -366,7 +367,13 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       hfCache,
       losses,
     );
-    const sp = sectPrXml(sec.properties, refs);
+    const own = ownReferences(
+      refs,
+      before,
+      (sec.properties.titlePg ?? false) === (sections[i - 1]?.properties.titlePg ?? false),
+    );
+    before = refs;
+    const sp = sectPrXml(sec.properties, own);
     if (i === sections.length - 1) finalSectPr = sp;
     else sectPrByClosingIndex.set(sec.endIndex - 1, sp);
   });
@@ -897,6 +904,30 @@ function emitCommentsExtended(
 interface HeaderFooterRefs {
   readonly headers: Array<{ type: string; relId: string }>;
   readonly footers: Array<{ type: string; relId: string }>;
+}
+
+// §17.10.5 — a section that names no band of a type takes the one the section
+// before it has, and Word writes a band two sections share so: named on the
+// first only. Named again, the same part is a band of its own to Word, which
+// counts its list items on from the first's: F16's second section printed
+// 8–13 where Word's own file prints its first section's 1, 4, 5, 6, 7 again.
+// A section left naming no band takes the first-page choice of the one before
+// it too (`withInheritedBands` in the reader), so one whose own differs keeps
+// its references.
+function ownReferences(
+  refs: HeaderFooterRefs,
+  before: HeaderFooterRefs | undefined,
+  sameTitlePg: boolean,
+): HeaderFooterRefs {
+  if (!before) return refs;
+  const shared = (
+    ref: { type: string; relId: string },
+    prev: ReadonlyArray<{ type: string; relId: string }>,
+  ): boolean => prev.some((p) => p.type === ref.type && p.relId === ref.relId);
+  const headers = refs.headers.filter((h) => !shared(h, before.headers));
+  const footers = refs.footers.filter((f) => !shared(f, before.footers));
+  if (headers.length === 0 && footers.length === 0 && !sameTitlePg) return refs;
+  return { headers, footers };
 }
 
 // Emit the header/footer parts the section references, returning the sectPr

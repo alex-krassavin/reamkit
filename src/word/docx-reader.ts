@@ -567,6 +567,17 @@ function loadTheme(pkg: OpcPackage, mainPart: string): Uint8Array | undefined {
   return pkg.getPart(THEME_PART);
 }
 
+// The bands a section draws: its own of each type, the previous section's of
+// any type it does not name.
+function byType(
+  inherited: ReadonlyArray<HeaderFooterReference>,
+  own: ReadonlyArray<HeaderFooterReference>,
+): ReadonlyArray<HeaderFooterReference> {
+  if (own.length === 0) return inherited;
+  const rest = inherited.filter((r) => !own.some((o) => o.type === r.type));
+  return rest.length === 0 ? own : [...own, ...rest];
+}
+
 /**
  * §17.10.1 — a section that declares no header (or footer) of a given type
  * takes the one before it. endingSectionProps.docx puts its references on the
@@ -586,11 +597,14 @@ function withInheritedBands(sections: ReadonlyArray<Section>): ReadonlyArray<Sec
   let titlePg = false;
   for (const section of sections) {
     const own = section.properties;
-    // Word inherits per SECTION, not per type: a section that names any band
-    // of its own starts a fresh set.
+    // §17.10.5 — Word inherits each TYPE of band on its own: a section that
+    // names only its default header draws the first-page header and footer of
+    // the section before it on its first page (Word for Mac, on a probe of two
+    // sections; LibreOffice draws the same in inheritFirstHeader.docx). Taken
+    // as a set, a section naming any header of its own lost every other one.
     const inherits = own.headers.length === 0 && own.footers.length === 0;
-    headers = own.headers.length > 0 ? own.headers : headers;
-    footers = own.footers.length > 0 ? own.footers : footers;
+    headers = byType(headers, own.headers);
+    footers = byType(footers, own.footers);
     titlePg = inherits ? titlePg : (own.titlePg ?? false);
     out.push(
       headers === own.headers && footers === own.footers && titlePg === (own.titlePg ?? false)
