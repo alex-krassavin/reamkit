@@ -55,7 +55,9 @@ const COMPOSITE_WE_HAVE_A_TWO_BY_TWO = 0x0080;
  * Subset a TrueType font to the glyphs in `usedGids` (plus their composite
  * components and GID 0). All tables are kept intact so the CIDFontType2
  * `/CIDToGIDMap /Identity` contract holds; only `glyf`/`loca` are rebuilt, with
- * unused glyphs zero-length.
+ * unused glyphs zero-length. A glyph only Unicode's format controls reach (the
+ * zero-width non-joiner, the direction marks, the word joiner, …) is kept
+ * without its outline: no reader draws those characters.
  *
  * @param parsed   The parsed source font (must have `glyf` + `loca`).
  * @param usedGids The glyph ids actually used.
@@ -70,8 +72,57 @@ export function subsetTtf(parsed: ParsedTtf, usedGids: Iterable<number>): Uint8A
   }
 
   const closure = computeGlyphClosure(parsed, glyf, usedGids);
+  for (const gid of formatControlGlyphs(parsed)) closure.delete(gid);
   const { newGlyf, newLoca } = rewriteGlyfLoca(parsed, glyf, closure);
   return assembleSubsetTtf(parsed, newGlyf, newLoca);
+}
+
+// Unicode's format controls a text run may hold and no reader draws: the
+// zero-width space, non-joiner and joiner, the direction marks and embeddings,
+// the word joiner and the invisible operators, the isolates, the Arabic letter
+// mark and the BOM (Default_Ignorable_Code_Point, the soft hyphen aside, which
+// shows where a line breaks at it). Arimo and Noto Sans Arabic carry glyphs that
+// SHOW them — a bar with a sign on top, there for editors that display
+// controls — and drawn, every ZWNJ of a Persian word and every RLM Word puts
+// before a Hebrew list number stood on the page as a stroke Word never draws.
+const FORMAT_CONTROLS: ReadonlyArray<readonly [number, number]> = [
+  [0x061c, 0x061c],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
+];
+
+const formatControlCache = new WeakMap<ParsedTtf, ReadonlySet<number>>();
+
+/**
+ * The glyphs a face draws only format controls with — kept in the subset with
+ * no outline, so the text keeps its character (the PDF's /ToUnicode still names
+ * it) and its width (zero, as the face has it) and the page shows nothing.
+ * A glyph some other character also reaches keeps its outline.
+ */
+function formatControlGlyphs(parsed: ParsedTtf): ReadonlySet<number> {
+  const cached = formatControlCache.get(parsed);
+  if (cached) return cached;
+  const isControl = (cp: number): boolean =>
+    FORMAT_CONTROLS.some(([lo, hi]) => cp >= lo && cp <= hi);
+  const hidden = new Set<number>();
+  for (const [lo, hi] of FORMAT_CONTROLS) {
+    for (let cp = lo; cp <= hi; cp++) {
+      const gid = parsed.glyphForCodepoint(cp);
+      if (gid !== 0) hidden.add(gid);
+    }
+  }
+  if (hidden.size > 0) {
+    for (let cp = 0x0020; cp <= 0xffff && hidden.size > 0; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      if (isControl(cp)) continue;
+      hidden.delete(parsed.glyphForCodepoint(cp));
+    }
+  }
+  formatControlCache.set(parsed, hidden);
+  return hidden;
 }
 
 /**
