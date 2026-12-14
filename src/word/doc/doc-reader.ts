@@ -7,20 +7,24 @@
 // CFB container reader (`src/core/ole`) is the keystone both legacy formats reuse.
 //
 // Scope: paragraphs of formatted runs — bold / italic / underline / font size /
-// fonts (CHPX) on each run, alignment / indentation / spacing / tab stops (PAPX) on each paragraph,
-// tables (in-table paragraphs grouped into a row/cell grid, with per-column widths
-// from sprmTDefTable), inline images (the picture char's CHPX → a PICF in the Data
-// stream), fields (resolved to their cached result), the section's headers/footers
-// (the PlcfHdd stories), list items (sprmPIlfo/sprmPIlvl → the LST/LVL number
-// format or bullet — DOC-10) and table cell borders + vertical merges (the row's
-// TC80 array in sprmTDefTable — DOC-11).
+// fonts / colour / highlight / shading (CHPX) on each run, alignment / indentation /
+// spacing / tab stops (PAPX) on each paragraph, tables (in-table paragraphs grouped
+// into a row/cell grid on the union of every row's cell edges from sprmTDefTable,
+// with spans, cells of several paragraphs, header rows and row heights), inline
+// images (the picture char's CHPX → a PICF in the Data stream), floating pictures
+// (an FSPA anchor joined to its OfficeArt shape and BLIP), fields (resolved to their
+// cached result), the section's headers/footers (the PlcfHdd stories), list items
+// (sprmPIlfo/sprmPIlvl → the LST/LVL number format or bullet — DOC-10) and table
+// cell borders + merges (the row's TC80 array in sprmTDefTable — DOC-11).
 
 import type {
   Alignment,
   BodyElement,
   Border,
   CellBorders,
+  CellMargins,
   CellMerge,
+  FloatAnchor,
   FontFamilyMap,
   HeaderFooterReference,
   HeaderFooterType,
@@ -28,6 +32,7 @@ import type {
   NumberingFormat,
   PageMargins,
   ParagraphProperties,
+  RowProperties,
   Run,
   RunProperties,
   Section,
@@ -35,7 +40,6 @@ import type {
   TabStop,
   Table,
   TableCell,
-  TableRow,
   UnderlineStyle,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
@@ -45,6 +49,8 @@ import type {
   DocBorder,
   DocCharProps,
   DocContent,
+  DocDrawingsNotRead,
+  DocFloat,
   DocListTables,
   DocLvl,
   DocMargins,
@@ -193,13 +199,47 @@ function looksLikeDoc(bytes: Uint8Array): boolean {
 }
 
 // The text + run + paragraph formatting is read; the higher-level structure is
-// not. Reported (degraded, keyed on text) so a caller's loss report is honest.
+// not all read. Reported (degraded, keyed on text) so a caller's loss report is
+// honest.
 const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size), paragraph formatting (alignment/indent/spacing), tables (with column widths, cell borders, vertical merges and cell background shading), inline images, fields, the section's headers/footers and list items (with their number format / bullet) are read; drawing shapes / text boxes and comments are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG), fields, the section's headers/footers and list items (with their number format / bullet) are read; text boxes, autoshapes and comments are not (re-save as .docx for full fidelity)",
 };
+
+// The drawn objects of this document that were not read, named by kind, on a
+// line of their own: what the general line above says may be missing, this one
+// says is.
+function drawingsLoss(n: DocDrawingsNotRead): Loss {
+  const count = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
+  const parts = [
+    ...(n.textBoxes > 0 ? [count(n.textBoxes, 'text box', 'text boxes')] : []),
+    ...(n.shapes > 0
+      ? [
+          count(
+            n.shapes,
+            'autoshape (a drawn shape, line or group)',
+            'autoshapes (drawn shapes, lines or groups)',
+          ),
+        ]
+      : []),
+    ...(n.pictures > 0
+      ? [
+          count(
+            n.pictures,
+            'floating picture in a format not decoded (a metafile)',
+            'floating pictures in a format not decoded (metafiles)',
+          ),
+        ]
+      : []),
+  ];
+  return {
+    severity: 'dropped',
+    feature: FEATURES.shapes,
+    detail: `legacy .doc: not read — ${parts.join(', ')}`,
+  };
+}
 
 const DOC_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
@@ -210,10 +250,11 @@ const DOC_ENCRYPTED_LOSS: Loss = {
 /**
  * Read a legacy Word 97–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
- * cell borders, vertical merges, shading), inline images, list items, the first
- * section's page size and the section's headers/footers. The text + formatting is
- * read; drawing shapes / text boxes and comments are not, so a `degraded` (or
- * `dropped`, for an encrypted file) {@link Loss} is reported.
+ * cell borders, horizontal and vertical merges, shading, header rows), inline and
+ * floating pictures, list items, the sections' page setup and headers/footers. Text
+ * boxes, autoshapes and comments are not read, so a `degraded` {@link Loss} is
+ * reported — with a `dropped` one counting the drawn objects left out, if any — or
+ * a `dropped` one for an encrypted file.
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The projected {@link FlowDoc} and the read loss(es).
@@ -325,7 +366,14 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       : {}),
     typesetBy: 'word',
   };
-  return { doc, losses: [content.encrypted ? DOC_ENCRYPTED_LOSS : DOC_TEXT_LOSS] };
+  if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
+  return {
+    doc,
+    losses: [
+      DOC_TEXT_LOSS,
+      ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
+    ],
+  };
 }
 
 // Where a section ends in the body: the index past the last element of the
@@ -378,89 +426,236 @@ function groupTables(
   return out;
 }
 
-// Split a run of in-table paragraphs into rows at each TTP (rowEnd); within a row
-// each paragraph is a cell (an empty terminating paragraph is dropped). Column
-// widths + per-cell borders come from the TTP's sprmTDefTable (DOC-7/DOC-11);
-// vertical-merge markers are resolved across rows into CellMerge roles (DOC-11). A
-// default thin border keeps an undescribed grid visible.
+// Split a run of in-table paragraphs into rows at each TTP (rowEnd). Each row
+// is laid on the table's grid by its OWN cell edges: a .doc states them per row
+// (each TTP's sprmTDefTable), and a row with fewer, wider cells — F10's
+// "Итого", two cells over five columns — spans the columns its edges cover.
+// Per-cell borders come from the row's TC80s (DOC-7/DOC-11); vertical-merge
+// markers are resolved down each grid column into CellMerge roles. A default
+// thin border keeps an undescribed grid visible.
 function buildTable(
   group: ReadonlyArray<DocParagraph>,
   resources: ResourceStore,
   markers: ListMarkers,
 ): Table {
-  const edges = group.find((p) => p.props.cellEdgesTwips)?.props.cellEdgesTwips;
-  const rawRows: Array<Array<RawCell>> = [];
+  const rowGroups: Array<Array<DocParagraph>> = [];
   let rowParas: Array<DocParagraph> = [];
   for (const p of group) {
     rowParas.push(p);
     if (p.props.rowEnd) {
-      rawRows.push(buildRawRow(rowParas, resources, edges, markers));
+      rowGroups.push(rowParas);
       rowParas = [];
     }
   }
-  if (rowParas.length > 0) rawRows.push(buildRawRow(rowParas, resources, edges, markers)); // no TTP
+  if (rowParas.length > 0) rowGroups.push(rowParas); // no TTP
+
+  // Each row's cells and the edges they use. A row with no definition of its
+  // own (the last, when the table ends without a TTP) takes the one above's.
+  // A definition that names more cells than the row has keeps the edges of
+  // the cells there are: F11's "Итого" row declares five cells over two cell
+  // marks, a table Word itself opens only by repairing it.
+  let above: ReadonlyArray<number> | undefined;
+  const rows = rowGroups.map((paras) => {
+    const ttp = paras.find((p) => p.props.rowEnd);
+    const own = (ttp?.props.cellEdgesTwips ? ttp : paras.find((p) => p.props.cellEdgesTwips))?.props
+      .cellEdgesTwips;
+    const defined = own ?? above;
+    above = defined;
+    const cells = cellParagraphs(paras);
+    const edges = defined?.slice(0, cells.length + 1);
+    return { paras, ttp, cells, edges: edges && edges.length >= 2 ? edges : undefined };
+  });
+  const grid = tableGrid(rows.map((r) => r.edges));
+  const rawRows = rows.map((r) =>
+    buildRawRow(r.paras, r.ttp, r.cells, r.edges, grid, resources, markers),
+  );
   resolveVerticalMerges(rawRows);
 
-  const rows: Array<TableRow> = rawRows.map((cells) => ({
-    properties: {},
-    cells: cells.map(toTableCell),
-  }));
+  const cols = Math.max(
+    grid.length - 1,
+    ...rawRows.map((row) => row.cells.reduce((end, c) => Math.max(end, c.gridCol + c.colSpan), 0)),
+  );
+  // The cells' padding, from the first row that states one: Word lets each
+  // row say it, but the table's own is what the docx writer has a place for.
+  // A table whose rows define their cells but state no padding has none
+  // beside its text: dxaGapHalf is 0 in the TAP a row starts from ([MS-DOC]
+  // TAP), not the 5.4pt (108 twips) a .docx assumes. F11 states none, and read
+  // with the .docx's padding its "Кол. 10" broke onto two lines.
+  const padding = rows.find((r) => r.ttp?.props.cellPaddingTwips)?.ttp?.props.cellPaddingTwips;
+  const margins =
+    padding || grid.length >= 2 ? toCellMargins({ left: 0, right: 0, ...padding }) : undefined;
+  // Where the table stands: its first edge is the left side of its first
+  // cell, in twips from the text margin. A table indent counts to the TEXT in
+  // that cell (the layout sets the border its padding further out), so the
+  // padding goes back on. Word 97's table at the margin, edge −108 with a gap
+  // of 108, stands where it did; one indented an inch is no longer flush.
+  const indentTwips = grid.length >= 2 ? grid[0]! + (padding?.left ?? 0) : 0;
   return {
-    properties: { borders: TABLE_BORDERS, layout: 'fixed' },
-    grid: columnWidths(edges, rows),
-    rows,
+    properties: {
+      borders: TABLE_BORDERS,
+      layout: 'fixed',
+      ...(margins ? { defaultCellMargins: margins } : {}),
+      ...(indentTwips !== 0 ? { indentPt: twipsToPt(indentTwips) } : {}),
+    },
+    grid: columnWidths(grid, Math.max(1, cols)),
+    rows: rawRows.map((row) => ({ properties: row.properties, cells: row.cells.map(toTableCell) })),
   };
 }
 
-// A cell before its vertical-merge role is resolved.
-interface RawCell {
-  readonly content: Array<BodyElement>;
-  readonly width: ReturnType<typeof pt> | undefined;
-  readonly borders: CellBorders | undefined;
-  readonly shading: string | undefined; // background-fill hex from sprmTDefTableShd
-  readonly vMergeRaw: 'restart' | 'continue' | undefined;
-  merge?: CellMerge;
+// The cells' padding in twips → the model's margins (only the sides stated).
+function toCellMargins(p: NonNullable<DocParaProps['cellPaddingTwips']>): CellMargins {
+  return {
+    ...(p.top !== undefined ? { top: twipsToPt(p.top) } : {}),
+    ...(p.right !== undefined ? { right: twipsToPt(p.right) } : {}),
+    ...(p.bottom !== undefined ? { bottom: twipsToPt(p.bottom) } : {}),
+    ...(p.left !== undefined ? { left: twipsToPt(p.left) } : {}),
+  };
 }
 
-// Per-column widths from the cell boundaries (twips → points); without them the
-// columns share the content width evenly.
-function columnWidths(edges: ReadonlyArray<number> | undefined, rows: ReadonlyArray<TableRow>) {
-  if (edges && edges.length >= 2) {
-    const widths = [];
-    for (let i = 0; i + 1 < edges.length; i++)
-      widths.push(twipsToPt(Math.max(0, edges[i + 1]! - edges[i]!)));
-    return widths;
+// Cell edges this close (twips) are one line of the grid: rows that mean the
+// same column boundary may round it a twip or two apart.
+const GRID_SNAP_TWIPS = 4;
+
+// The table's grid: every row's cell edges, in order, the ones within a few
+// twips of the last kept read as that one.
+function tableGrid(rows: ReadonlyArray<ReadonlyArray<number> | undefined>): Array<number> {
+  const all = rows.flatMap((edges) => edges ?? []).sort((a, b) => a - b);
+  const grid: Array<number> = [];
+  for (const x of all)
+    if (grid.length === 0 || x - grid[grid.length - 1]! > GRID_SNAP_TWIPS) grid.push(x);
+  return grid;
+}
+
+// The grid line nearest an edge.
+function gridLine(grid: ReadonlyArray<number>, x: number): number {
+  let best = 0;
+  for (let i = 1; i < grid.length; i++) {
+    if (Math.abs(grid[i]! - x) < Math.abs(grid[best]! - x)) best = i;
   }
-  const cols = Math.max(1, ...rows.map((r) => r.cells.length));
-  const even = pt(CONTENT_WIDTH_PT / cols);
-  return Array.from({ length: cols }, () => even);
+  return best;
+}
+
+// The grid's column widths (twips → points). Columns past the grid — cells a
+// row has beyond the edges it defines — take the grid's mean width, or share
+// the content width evenly in a table that defines none.
+function columnWidths(grid: ReadonlyArray<number>, cols: number) {
+  const widths = [];
+  for (let i = 0; i + 1 < grid.length; i++)
+    widths.push(twipsToPt(Math.max(0, grid[i + 1]! - grid[i]!)));
+  const span = grid.length >= 2 ? grid[grid.length - 1]! - grid[0]! : 0;
+  const fill =
+    widths.length > 0 && span > 0 ? twipsToPt(span / widths.length) : pt(CONTENT_WIDTH_PT / cols);
+  while (widths.length < cols) widths.push(fill);
+  return widths;
+}
+
+// A row's cells, each the paragraphs up to the one a cell mark (0x07) ends: a
+// cell of two paragraphs has a CR between them and the mark after the second
+// (F11, table 2, row 4: "4" and "Строка 04 …" in one cell). The TTP ends the
+// row; holding no text, it is no cell. A row with no cell mark before its TTP
+// is read a cell to each paragraph, as it was before cells held more than one.
+function cellParagraphs(rowParas: ReadonlyArray<DocParagraph>): Array<Array<DocParagraph>> {
+  const marked = rowParas.some((p) => p.cellMark && !p.props.rowEnd);
+  const cells: Array<Array<DocParagraph>> = [];
+  let pending: Array<DocParagraph> = [];
+  for (const p of rowParas) {
+    if (p.props.rowEnd) {
+      if (!isBlank(p)) pending.push(p);
+      if (pending.length > 0) cells.push(pending);
+      pending = [];
+      continue;
+    }
+    pending.push(p);
+    if (!marked || p.cellMark) {
+      cells.push(pending);
+      pending = [];
+    }
+  }
+  if (pending.length > 0) cells.push(pending);
+  return cells;
+}
+
+// A row before its cells' vertical-merge roles are resolved.
+interface RawRow {
+  readonly cells: Array<RawCell>;
+  readonly properties: RowProperties;
+}
+
+// A cell before its vertical-merge role is resolved, at the grid column it
+// starts in and over the columns it spans.
+interface RawCell {
+  readonly content: Array<BodyElement>;
+  width: Pt | undefined;
+  borders: CellBorders | undefined;
+  readonly shading: string | undefined; // background-fill hex from sprmTDefTableShd
+  readonly vMergeRaw: 'restart' | 'continue' | undefined;
+  readonly hMergeRaw: 'first' | 'merged' | undefined;
+  readonly vertAlign: 'center' | 'bottom' | undefined;
+  readonly gridCol: number;
+  colSpan: number;
+  merge?: CellMerge;
 }
 
 function buildRawRow(
   rowParas: ReadonlyArray<DocParagraph>,
-  resources: ResourceStore,
+  ttp: DocParagraph | undefined,
+  cellParas: ReadonlyArray<ReadonlyArray<DocParagraph>>,
   edges: ReadonlyArray<number> | undefined,
+  grid: ReadonlyArray<number>,
+  resources: ResourceStore,
   markers: ListMarkers,
-): Array<RawCell> {
-  // The row's TC80 descriptors (borders + vertical merge) + per-cell shading ride
-  // on its TTP.
+): RawRow {
+  // The row's TC80 descriptors (borders + merges) + per-cell shading ride on
+  // its TTP.
   const descriptors = rowParas.find((p) => p.props.cellDescriptors)?.props.cellDescriptors;
   const shadings = rowParas.find((p) => p.props.cellShadings)?.props.cellShadings;
+  const gridBefore = edges ? gridLine(grid, edges[0]!) : 0;
   const cells: Array<RawCell> = [];
-  let col = 0;
-  for (const p of rowParas) {
-    // The TTP terminates the row; when it carries no text it is not itself a cell.
-    if (p.props.rowEnd && isBlank(p)) continue;
-    const tc = descriptors?.[col];
-    cells.push({
-      content: mapParagraph(p, resources, markers),
-      width: cellWidth(edges, col),
+  let next = gridBefore;
+  cellParas.forEach((paras, i) => {
+    const tc = descriptors?.[i];
+    const left = edges?.[i];
+    const right = edges?.[i + 1];
+    let gridCol = next;
+    let colSpan = 1;
+    let width: Pt | undefined;
+    if (left !== undefined && right !== undefined && right > left) {
+      gridCol = gridLine(grid, left);
+      colSpan = Math.max(1, gridLine(grid, right) - gridCol);
+      width = twipsToPt(right - left);
+    }
+    next = gridCol + colSpan;
+    const cell: RawCell = {
+      content: paras.flatMap((p) => mapParagraph(p, resources, markers)),
+      width,
       borders: tc?.borders ? toCellBorders(tc.borders) : undefined,
-      shading: shadings?.[col],
+      shading: shadings?.[i],
       vMergeRaw: tc?.vMerge,
-    });
-    col++;
-  }
+      hMergeRaw: tc?.hMerge,
+      vertAlign: tc?.vertAlign,
+      gridCol,
+      colSpan,
+    };
+    // Word 97's horizontal merge: a cell marked merged joins the one that
+    // opened the run, which then spans its columns too, takes its right
+    // border and keeps whatever text it held.
+    const opened = cells[cells.length - 1];
+    if (cell.hMergeRaw === 'merged' && opened?.hMergeRaw === 'first') {
+      opened.colSpan = cell.gridCol + cell.colSpan - opened.gridCol;
+      if (opened.width !== undefined && cell.width !== undefined)
+        opened.width = pt(opened.width + cell.width);
+      const rightBorder = cell.borders?.right;
+      const { right: _, ...rest } = opened.borders ?? {};
+      opened.borders = rightBorder
+        ? { ...rest, right: rightBorder }
+        : opened.borders
+          ? rest
+          : undefined;
+      opened.content.push(...cell.content.filter((el) => !isEmptyParagraph(el)));
+      return;
+    }
+    cells.push(cell);
+  });
   if (cells.length === 0) {
     cells.push({
       content: [emptyParagraph()],
@@ -468,48 +663,69 @@ function buildRawRow(
       borders: undefined,
       shading: undefined,
       vMergeRaw: undefined,
+      hMergeRaw: undefined,
+      vertAlign: undefined,
+      gridCol: gridBefore,
+      colSpan: 1,
     });
   }
-  return cells;
+  // The row's own properties ride on its TTP: whether it repeats as a header,
+  // whether it may break across pages, and its height (sprmTDyaRowHeight:
+  // positive at least that, negative exactly its size, 0 as tall as it needs).
+  const h = ttp?.props.rowHeightTwips;
+  const properties: RowProperties = {
+    ...(gridBefore > 0 ? { gridBefore } : {}),
+    ...(ttp?.props.rowHeader ? { isHeader: true } : {}),
+    ...(ttp?.props.rowCantSplit ? { cantSplit: true } : {}),
+    ...(h ? { height: twipsToPt(Math.abs(h)), heightRule: h < 0 ? 'exact' : 'atLeast' } : {}),
+  };
+  return { cells, properties };
 }
 
 // Resolve the per-cell vertical-merge markers (DOC-11) into CellMerge roles: in
-// each column, a `restart` followed by ≥1 `continue` becomes start / middle… / end
-// (the renderer then spans the start cell down). A lone restart stays a normal cell.
-function resolveVerticalMerges(rows: ReadonlyArray<ReadonlyArray<RawCell>>): void {
-  const maxCols = Math.max(0, ...rows.map((r) => r.length));
-  for (let c = 0; c < maxCols; c++) {
-    let span: Array<RawCell> = [];
-    const close = (): void => {
-      if (span.length >= 2) {
-        span[0]!.merge = 'start';
-        span[span.length - 1]!.merge = 'end';
-        for (let k = 1; k < span.length - 1; k++) span[k]!.merge = 'middle';
-      }
-      span = [];
-    };
-    for (const row of rows) {
-      const cell = row[c];
-      if (cell?.vMergeRaw === 'restart') {
-        close();
-        span = [cell];
-      } else if (cell?.vMergeRaw === 'continue' && span.length > 0) {
+// each grid column, a `restart` followed by ≥1 `continue` becomes start /
+// middle… / end (the renderer then spans the start cell down). A lone restart
+// stays a normal cell. A span follows the grid column its cells start in, not
+// their place in the row: rows of different cell counts would pair a cell with
+// one in another column.
+function resolveVerticalMerges(rows: ReadonlyArray<RawRow>): void {
+  const open = new Map<number, Array<RawCell>>();
+  const close = (col: number): void => {
+    const span = open.get(col);
+    if (span && span.length >= 2) {
+      span[0]!.merge = 'start';
+      span[span.length - 1]!.merge = 'end';
+      for (let k = 1; k < span.length - 1; k++) span[k]!.merge = 'middle';
+    }
+    open.delete(col);
+  };
+  for (const row of rows) {
+    const starts = new Set(row.cells.map((c) => c.gridCol));
+    for (const col of [...open.keys()]) if (!starts.has(col)) close(col);
+    for (const cell of row.cells) {
+      const span = open.get(cell.gridCol);
+      if (cell.vMergeRaw === 'restart') {
+        close(cell.gridCol);
+        open.set(cell.gridCol, [cell]);
+      } else if (cell.vMergeRaw === 'continue' && span) {
         span.push(cell);
       } else {
-        close();
+        close(cell.gridCol);
       }
     }
-    close();
   }
+  for (const col of [...open.keys()]) close(col);
 }
 
 function toTableCell(raw: RawCell): TableCell {
   return {
     properties: {
       ...(raw.width ? { width: raw.width } : {}),
+      ...(raw.colSpan > 1 ? { colSpan: raw.colSpan } : {}),
       ...(raw.borders ? { borders: raw.borders } : {}),
       ...(raw.shading ? { shading: { colorHex: raw.shading } } : {}),
       ...(raw.merge ? { merge: raw.merge } : {}),
+      ...(raw.vertAlign ? { verticalAlign: raw.vertAlign } : {}),
     },
     content: raw.content,
   };
@@ -531,14 +747,6 @@ function toCellBorders(b: NonNullable<DocTc['borders']>): CellBorders {
     ...(bottom ? { bottom } : {}),
     ...(right ? { right } : {}),
   };
-}
-
-function cellWidth(edges: ReadonlyArray<number> | undefined, col: number) {
-  if (edges && col + 1 < edges.length) {
-    const w = edges[col + 1]! - edges[col]!;
-    if (w > 0) return twipsToPt(w);
-  }
-  return undefined;
 }
 
 function isBlank(p: DocParagraph): boolean {
@@ -594,14 +802,20 @@ function mapParagraph(
       },
     });
   }
+  // A floating picture comes before the paragraph it is anchored in, as the
+  // docx reader gives one: it places itself against that paragraph, and the
+  // paragraph's lines wrap round it. An inline one follows the text.
+  const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
-    if (r.picture) out.push(imageBlock(r.picture, resources, toParaProperties(p.props)));
+    if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
+    else if (r.picture) out.push(imageBlock(r.picture, resources, toParaProperties(p.props)));
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
   // its mark's size, as Word sets it. Without them a run of empty Normal
-  // paragraphs lost the style's space after each.
+  // paragraphs lost the style's space after each. A paragraph that holds
+  // nothing but a floating picture's anchor is such a line too.
   if (out.length === 0) out.push(emptyParagraph(toParaProperties(p.props), p.mark));
-  return out;
+  return [...floats, ...out];
 }
 
 function imageBlock(
@@ -614,8 +828,108 @@ function imageBlock(
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
     paragraphProperties,
+    ...(pic.float ? { float: toFloatAnchor(pic.float) } : {}),
   };
   return { kind: 'image', image };
+}
+
+// FSPA wr → how text runs past the picture: 0 is "like 2", the square wrap.
+const WRAP_OF_WR: ReadonlyArray<FloatAnchor['wrap']> = [
+  'square',
+  'topAndBottom',
+  'square',
+  'none',
+  'tight',
+  'through',
+];
+// FSPA wrk → the sides text may stand on.
+const WRAP_SIDE_OF_WRK: ReadonlyArray<NonNullable<FloatAnchor['wrapSide']>> = [
+  'bothSides',
+  'left',
+  'right',
+  'largest',
+];
+type RelH = NonNullable<FloatAnchor['posH']>['relativeFrom'];
+type RelV = NonNullable<FloatAnchor['posV']>['relativeFrom'];
+// FSPA bx / by — what the offsets count from, unless the shape's posrelh /
+// posrelv ([MS-ODRAW], counted from 1) says otherwise.
+const REL_H_OF_BX: ReadonlyArray<RelH> = ['margin', 'page', 'column'];
+const REL_V_OF_BY: ReadonlyArray<RelV> = ['margin', 'page', 'paragraph'];
+const REL_H_OF_POSRELH: ReadonlyArray<RelH | undefined> = [
+  undefined,
+  'margin',
+  'page',
+  'column',
+  'character',
+];
+const REL_V_OF_POSRELV: ReadonlyArray<RelV | undefined> = [
+  undefined,
+  'margin',
+  'page',
+  'paragraph',
+  'line',
+];
+// The shape's posh / posv ([MS-ODRAW]): an alignment in place of the
+// offset; 0 is the offset itself.
+const ALIGN_OF_POSH: ReadonlyArray<NonNullable<FloatAnchor['posH']>['align'] | undefined> = [
+  undefined,
+  'left',
+  'center',
+  'right',
+  'inside',
+  'outside',
+];
+const ALIGN_OF_POSV: ReadonlyArray<NonNullable<FloatAnchor['posV']>['align'] | undefined> = [
+  undefined,
+  'top',
+  'center',
+  'bottom',
+  'inside',
+  'outside',
+];
+const EMU_PER_PT = 12700;
+
+// A floating picture's FSPA and shape → the anchor the docx reader reads from
+// `wp:anchor`. F10's JPEG: wr 2 (square, both sides), bx 2 and by 2 (column and
+// paragraph), posh 3 — it stands at the right of the column, whatever its
+// offset says.
+function toFloatAnchor(f: DocFloat): FloatAnchor {
+  const wrap = WRAP_OF_WR[f.wr] ?? 'square';
+  const alignH = f.posh !== undefined ? ALIGN_OF_POSH[f.posh] : undefined;
+  const alignV = f.posv !== undefined ? ALIGN_OF_POSV[f.posv] : undefined;
+  const relH =
+    (f.posrelh !== undefined ? REL_H_OF_POSRELH[f.posrelh] : undefined) ??
+    REL_H_OF_BX[f.bx] ??
+    'column';
+  const relV =
+    (f.posrelv !== undefined ? REL_V_OF_POSRELV[f.posrelv] : undefined) ??
+    REL_V_OF_BY[f.by] ??
+    'paragraph';
+  const d = f.wrapDistEmu;
+  const sideways = wrap === 'square' || wrap === 'tight' || wrap === 'through';
+  return {
+    wrap,
+    ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
+    ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
+    posH: {
+      relativeFrom: relH,
+      ...(alignH ? { align: alignH } : { offsetPt: twipsToPt(f.xTwips) }),
+    },
+    posV: {
+      relativeFrom: relV,
+      ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(f.yTwips) }),
+    },
+    ...(d.left + d.top + d.right + d.bottom > 0
+      ? {
+          wrapDist: {
+            topPt: pt(d.top / EMU_PER_PT),
+            bottomPt: pt(d.bottom / EMU_PER_PT),
+            leftPt: pt(d.left / EMU_PER_PT),
+            rightPt: pt(d.right / EMU_PER_PT),
+          },
+        }
+      : {}),
+  };
 }
 
 function emptyParagraph(
@@ -643,12 +957,23 @@ function toRunProperties(p: DocCharProps): RunProperties {
   const underline = p.underlineKul ? underlineStyle(p.underlineKul) : undefined;
   const size = p.sizeHalfPts && p.sizeHalfPts > 0 ? pt(p.sizeHalfPts / 2) : undefined;
   const fontFamily = toFontFamily(p);
+  // The automatic colour is the docx reader's `w:color w:val="auto"`: black,
+  // unless the layout turns it white over a dark background.
+  const color =
+    p.color === 'auto'
+      ? { colorHex: '000000', colorAuto: true }
+      : p.color
+        ? { colorHex: p.color }
+        : {};
   return {
     ...(p.bold ? { bold: true } : {}),
     ...(p.italic ? { italic: true } : {}),
     ...(underline ? { underline } : {}),
     ...(size ? { fontSizePt: size } : {}),
     ...(fontFamily ? { fontFamily } : {}),
+    ...color,
+    ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
+    ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),
   };
 }
 

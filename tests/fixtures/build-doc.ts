@@ -36,6 +36,12 @@ export interface DocFormatRun {
   readonly fontOther?: number;
   readonly fontBi?: number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
+  // Text colour: sprmCCv (a 6-hex COLORREF, or 'auto') and the older sprmCIco
+  // (an index into the 16-colour palette, 0 = auto); Word writes both.
+  readonly colorCv?: string;
+  readonly colorIco?: number;
+  readonly highlightIco?: number; // sprmCHighlight — palette index, 0 = none
+  readonly shadingFill?: string; // sprmCShd — a solid fill (cvBack), 6-hex
 }
 
 // A paragraph's formatting, over its `length` characters (including the CR / cell
@@ -65,7 +71,13 @@ export interface DocParaFormat {
       readonly right?: DocBrcInput;
     };
     readonly vMerge?: 'restart' | 'continue';
+    // Word 97's horizontal merge: the first cell of a run (fFirstMerged) and the
+    // cells merged into it (fMerged).
+    readonly hMerge?: 'first' | 'merged';
   }>;
+  readonly rowHeader?: boolean; // sprmTTableHeader — the row repeats on each page
+  readonly rowCantSplit?: boolean; // sprmTFCantSplit
+  readonly rowHeightTwips?: number; // sprmTDyaRowHeight — negative = exact
   // Per-cell background fill (sprmTDefTableShd): a 6-hex colour, or undefined for an
   // auto (no-fill) cell. Indexed parallel to cellTc.
   readonly cellShadings?: ReadonlyArray<string | undefined>;
@@ -707,6 +719,18 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
     const fc = run.picOffset >>> 0;
     sprm(0x6a03, fc & 0xff, (fc >> 8) & 0xff, (fc >> 16) & 0xff, (fc >> 24) & 0xff); // sprmCPicLocation
   }
+  // A COLORREF: red, green, blue, then 0xFF for auto (cvAuto) or 0.
+  const colorRef = (hex: string): Array<number> =>
+    hex === 'auto'
+      ? [0, 0, 0, 0xff]
+      : [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) & 0xff).concat(0);
+  if (run.colorIco !== undefined) sprm(0x2a42, run.colorIco & 0xff); // sprmCIco
+  if (run.colorCv !== undefined) sprm(0x6870, ...colorRef(run.colorCv)); // sprmCCv
+  if (run.highlightIco !== undefined) sprm(0x2a0c, run.highlightIco & 0xff); // sprmCHighlight
+  if (run.shadingFill !== undefined) {
+    // SDHOperand: cb (10), then a Shd — cvFore, cvBack and ipat 0 (clear: the fill is cvBack).
+    sprm(0xca71, 10, ...colorRef('auto'), ...colorRef(run.shadingFill), 0, 0); // sprmCShd
+  }
   return Uint8Array.from(parts);
 }
 
@@ -752,7 +776,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       const brc = (e?: DocBrcInput): Array<number> =>
         e ? [e.widthEighthPt ?? 8, e.brcType ?? 1, e.ico ?? 1, 0] : [0, 0, 0, 0];
       for (const tc of run.cellTc) {
-        const tcgrf = tc.vMerge === 'restart' ? 0x60 : tc.vMerge === 'continue' ? 0x20 : 0;
+        const tcgrf =
+          (tc.vMerge === 'restart' ? 0x60 : tc.vMerge === 'continue' ? 0x20 : 0) |
+          (tc.hMerge === 'first' ? 0x01 : tc.hMerge === 'merged' ? 0x02 : 0);
         content.push(
           ...i16(tcgrf),
           ...i16(0), // wWidth
@@ -779,6 +805,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     }
     sprm(0xd612, shd.length & 0xff, ...shd); // sprmTDefTableShd
   }
+  if (run.rowHeader) sprm(0x3404, 0x01); // sprmTTableHeader
+  if (run.rowCantSplit) sprm(0x3403, 0x01); // sprmTFCantSplit
+  if (run.rowHeightTwips !== undefined) sprm(0x9407, ...i16(run.rowHeightTwips)); // sprmTDyaRowHeight
   if (run.listIlvl !== undefined) sprm(0x260a, run.listIlvl & 0xff); // sprmPIlvl
   if (run.listIlfo !== undefined) sprm(0x460b, run.listIlfo & 0xff, (run.listIlfo >> 8) & 0xff); // sprmPIlfo
   if (run.inTable) sprm(0x2416, 0x01); // sprmPFInTable

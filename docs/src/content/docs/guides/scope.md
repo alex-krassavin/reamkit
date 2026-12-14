@@ -423,7 +423,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   ("compressed") — are stitched back into the document text and split into
   paragraphs, while the CHPX and PAPX runs (located through the `PlcfBteChpx` /
   `PlcfBtePapx` bin tables and decoded from their sprms) carry **bold / italic /
-  underline / font size / font** onto each run and **alignment / indentation /
+  underline / font size / font / colour / highlight / shading** onto each run and **alignment / indentation /
   spacing / keeps / tab stops** onto each paragraph, over what their **styles** give them (the
   STSH: paragraph and character styles along their bases, down to the default
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).
@@ -432,12 +432,18 @@ yourself, or `{ images: 'drop' }` to omit them.
   — a new page, an odd or even one, or the page in hand — on its own paper size,
   inside its own margins and gutter. **Tables** are reconstructed too — the in-table paragraphs
   (marked by the `fInTable` / `fTtp` PAPX flags, cells delimited by the `0x07`
-  cell mark) become a row-and-cell grid, with per-column widths, **per-cell borders
-  and vertical merges** (the table definition's `TC80` array) and **per-cell
-  background shading** (`sprmTDefTableShd`'s `cvBack` fill) — and **inline images**
+  cell mark, a cell holding as many paragraphs as come before its mark) become a
+  row-and-cell grid laid on the cell edges of every row, so a cell that spans
+  columns in one row only keeps its span, with **per-cell borders, horizontal and
+  vertical merges and vertical alignment** (the table definition's `TC80` array),
+  **per-cell background shading** (`sprmTDefTableShd`'s `cvBack` fill), **repeated
+  header rows**, rows that may not break and **row heights**, the cell padding and
+  the table's indent — and **inline images**
   are extracted (the
   picture character's CHPX points at a PICF in the `Data` stream; the raster blip
-  is pulled out and sized from the PICF). **Fields** resolve to their cached
+  is pulled out and sized from the PICF), as are **floating pictures** (the
+  `PlcfSpa` anchors joined to the OfficeArt drawing: a JPEG or PNG placed and
+  wrapped as the anchor says). **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
   pages, restarting and in the numerals each section asks for. Each section's
@@ -447,8 +453,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
   `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for.
   So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Legacy drawing shapes / text
-  boxes and comments are not read (re-save as `.docx` for full fidelity); an
+  renders to PDF/SVG/HTML and re-writes to `.docx`. Text boxes, autoshapes,
+  floating metafile pictures and comments are not read (re-save as `.docx` for
+  full fidelity) — the drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
   older RC4 scheme, which is not the OOXML one above.
   The shared CFB reader

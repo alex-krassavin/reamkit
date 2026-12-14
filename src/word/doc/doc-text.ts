@@ -11,7 +11,9 @@
 // This walks the text character by character, attaches each character's CHPX,
 // splits paragraphs at the CR mark (and the 0x07 table cell mark, and a section's
 // closing mark), attaches each paragraph's PAPX, and emits maximal same-formatting
-// runs.
+// runs. A floating picture is a drawn object: its character (0x08) is anchored by
+// an FSPA in the PlcfSpa, whose shape id names a shape in the OfficeArt drawing
+// ([MS-ODRAW]) that holds its BLIP.
 //
 // Spec: [MS-DOC] §2.5 (FIB), §2.8.35 (PlcPcd), §2.9.38 (Clx), §2.9.73
 // (FcCompressed), §2.8.6 (PlcBteChpx), §2.8.5 (PlcBtePapx), §2.9.55 (ChpxFkp),
@@ -20,6 +22,7 @@
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
 import { openCfb } from '@/core/ole/cfb';
+import { shadingFillHex } from '@/word/shading';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
 const OFF_FLAGS1 = 0x0a; // FibBase bit field (fEncrypted, fWhichTblStm, …)
@@ -47,6 +50,12 @@ const OFF_FCPLFLST = 0x2e2; // fibRgFcLcb97.fcPlfLst — the list table (PlfLst)
 const OFF_LCBPLFLST = 0x2e6; // (excludes the appended LVL array)
 const OFF_FCPLFLFO = 0x2ea; // fibRgFcLcb97.fcPlfLfo — the list-format-override table
 const OFF_LCBPLFLFO = 0x2ee;
+const OFF_FCPLCSPAMOM = 0x1da; // fibRgFcLcb97.fcPlcSpaMom — the main text's drawn-object anchors
+const OFF_LCBPLCSPAMOM = 0x1de;
+const OFF_FCPLCSPAHDR = 0x1e2; // fibRgFcLcb97.fcPlcSpaHdr — the headers' and footers' anchors
+const OFF_LCBPLCSPAHDR = 0x1e6;
+const OFF_FCDGGINFO = 0x22a; // fibRgFcLcb97.fcDggInfo — the OfficeArt drawings (OfficeArtContent)
+const OFF_LCBDGGINFO = 0x22e;
 const FLAG_ENCRYPTED = 0x0100; // FibBase.fEncrypted
 const FLAG_WHICH_TBL = 0x0200; // FibBase.fWhichTblStm — 1 ⇒ 1Table, 0 ⇒ 0Table
 
@@ -70,7 +79,13 @@ const SPRM_C_RG_FTC0 = 0x4a4f; // the font of ASCII characters (an index into th
 const SPRM_C_RG_FTC1 = 0x4a50; // the font of East Asian characters
 const SPRM_C_RG_FTC2 = 0x4a51; // the font of the other characters
 const SPRM_C_FTC_BI = 0x4a5e; // the font of complex-script characters
+const SPRM_C_CV = 0x6870; // the text colour, a COLORREF (Word 2000 on)
+const SPRM_C_ICO = 0x2a42; // the text colour, an Ico of the 16-colour palette
+const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
+const SPRM_C_SHD = 0xca71; // the run's shading, an SDHOperand: cb, then a Shd
+const SPRM_C_SHD80 = 0x4866; // the run's shading as Word 97 states it, a Shd80
 const PIC_CHAR = 0x01; // the special character a picture occupies in the text
+const DRAWN_OBJECT = 0x08; // the special character a drawn object (FSPA) is anchored at
 const SPRM_P_JC = 0x2403; // paragraph justification
 const SPRM_P_DXA_RIGHT = 0x840e; // right indent (twips)
 const SPRM_P_DXA_LEFT = 0x840f; // left indent (twips)
@@ -84,9 +99,17 @@ const SPRM_P_F_KEEP = 0x2405; // keep the paragraph's lines together
 const SPRM_P_F_KEEP_FOLLOW = 0x2406; // keep the paragraph with the next
 const SPRM_P_F_PAGE_BREAK_BEFORE = 0x2407; // the paragraph starts a new page
 const SPRM_P_OUT_LVL = 0x2640; // the paragraph's outline level (0–8, or 9 for body text)
+const SPRM_P_HUGE_PAPX = 0x6646; // the paragraph's properties are in the Data stream, at this offset
 const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it may take
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
 const SPRM_T_DEF_TABLE_SHD = 0xd612; // per-cell shading array (Shd: cvFore/cvBack/ipat)
+const SPRM_T_TABLE_HEADER = 0x3404; // the row repeats at the top of every page the table runs onto
+const SPRM_T_F_CANT_SPLIT = 0x3403; // the row is not broken across pages
+const SPRM_T_F_CANT_SPLIT_90 = 0x3466; // the same, as Word 97 states it
+const SPRM_T_DYA_ROW_HEIGHT = 0x9407; // the row's height (twips: > 0 at least, < 0 exactly)
+const SPRM_T_DXA_GAP_HALF = 0x9602; // half the space between cells: each cell's text inset (Word 97)
+const SPRM_T_CELL_PADDING_DEFAULT = 0xd634; // the cells' default padding, a CSSA (Word 2000 on)
+const FTS_DXA = 3; // a width in twips (Fts)
 const MAX_ROW_CELLS = 256; // a row's cell count is small; guard a crafted huge array
 const SPRM_P_ILVL = 0x260a; // list level (0–8)
 const SPRM_P_ILFO = 0x460b; // list-format override index (>0 ⇒ the paragraph is a list item)
@@ -166,15 +189,83 @@ export interface DocCharProps {
   readonly fSpec?: boolean;
   /** `sprmCPicLocation` — offset into the `Data` stream of the picture's PICF. */
   readonly picOffset?: number;
+  /**
+   * The text colour, as an upper-case 6-hex RGB or `'auto'`: `sprmCCv` where
+   * the grpprl has it (the exact colour, which Word 2000 on writes), else the
+   * palette colour of `sprmCIco`, where 0 is auto.
+   */
+  readonly color?: string;
+  /** `sprmCHighlight` — the highlighter's colour, a 6-hex RGB, or `'none'`. */
+  readonly highlight?: string;
+  /**
+   * `sprmCShd` (or `sprmCShd80`) — what is painted behind the run's glyphs, the
+   * pattern already blended over the fill: a 6-hex RGB, or `'none'`.
+   */
+  readonly shading?: string;
 }
 
 type FontKey = 'fontAscii' | 'fontEastAsia' | 'fontOther' | 'fontBi';
+
+/**
+ * Where a floating picture stands ([MS-DOC] FSPA, with what its
+ * OfficeArt shape says about it, [MS-ODRAW]): its top-left corner in
+ * twips from the origin `bx`/`by` name, how text runs past it and the
+ * alignment that replaces the offset where the shape states one.
+ */
+export interface DocFloat {
+  /** FSPA `xaLeft` — twips from the horizontal origin. */
+  readonly xTwips: number;
+  /** FSPA `yaTop` — twips from the vertical origin. */
+  readonly yTwips: number;
+  /** FSPA `bx` — 0 the margin, 1 the page, 2 the column. */
+  readonly bx: number;
+  /** FSPA `by` — 0 the margin, 1 the page, 2 the paragraph. */
+  readonly by: number;
+  /** FSPA `wr` — 0 and 2 square, 1 top and bottom, 3 none, 4 tight, 5 through. */
+  readonly wr: number;
+  /** FSPA `wrk` — the sides text may stand on: 0 both, 1 left, 2 right, 3 the larger. */
+  readonly wrk: number;
+  /** FSPA `fBelowText` — behind the text. */
+  readonly belowText: boolean;
+  /** OfficeArt `posh` — 0 absolute, 1 left, 2 centre, 3 right, 4 inside, 5 outside. */
+  readonly posh?: number;
+  /** OfficeArt `posrelh` — 1 the margin, 2 the page, 3 the column, 4 the character. */
+  readonly posrelh?: number;
+  /** OfficeArt `posv` — 0 absolute, 1 top, 2 centre, 3 bottom, 4 inside, 5 outside. */
+  readonly posv?: number;
+  /** OfficeArt `posrelv` — 1 the margin, 2 the page, 3 the paragraph, 4 the line. */
+  readonly posrelv?: number;
+  /**
+   * OfficeArt `dxWrapDistLeft` … `dyWrapDistBottom` — how far wrapped text
+   * stays off each side, in EMUs; absent ones are the defaults, an eighth of
+   * an inch beside the picture and nothing above and below.
+   */
+  readonly wrapDistEmu: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+}
 
 /** An embedded picture: the extracted image bytes and its display size (twips). */
 export interface DocPicture {
   readonly bytes: Uint8Array;
   readonly widthTwips: number;
   readonly heightTwips: number;
+  /** Set when the picture floats: a drawn object anchored at a 0x08 character. */
+  readonly float?: DocFloat;
+}
+
+/**
+ * The drawn objects of a document that are not read, by kind: text boxes,
+ * shapes with no picture (autoshapes, lines, groups) and pictures in a format
+ * the reader does not decode (metafiles and the like).
+ */
+export interface DocDrawingsNotRead {
+  readonly textBoxes: number;
+  readonly shapes: number;
+  readonly pictures: number;
 }
 
 /**
@@ -201,6 +292,13 @@ export interface DocTc {
     readonly right?: DocBorder;
   };
   readonly vMerge?: 'restart' | 'continue';
+  /**
+   * The horizontal merge of Word 97 (`tcgrf` fFirstMerged, fMerged): `first`
+   * opens a run of merged cells, `merged` is merged into the cell before it.
+   */
+  readonly hMerge?: 'first' | 'merged';
+  /** `tcgrf` vertAlign — where the cell's text sits in a taller cell; absent, the top. */
+  readonly vertAlign?: 'center' | 'bottom';
 }
 
 /**
@@ -245,6 +343,23 @@ export interface DocParaProps {
    * for an auto (no-fill) cell. Indexed parallel to `cellDescriptors`.
    */
   readonly cellShadings?: ReadonlyArray<string | undefined>;
+  /** `sprmTTableHeader` — the row repeats at the top of each page the table runs onto. */
+  readonly rowHeader?: boolean;
+  /** `sprmTFCantSplit` (or Word 97's `sprmTFCantSplit90`) — the row is not broken across pages. */
+  readonly rowCantSplit?: boolean;
+  /** `sprmTDyaRowHeight` — the row's height in twips: > 0 at least that, < 0 exactly its size. */
+  readonly rowHeightTwips?: number;
+  /**
+   * The cells' default padding in twips, by side: what `sprmTCellPaddingDefault`
+   * states, over `sprmTDxaGapHalf` — Word 97's inset of each cell's text — on
+   * the left and right.
+   */
+  readonly cellPaddingTwips?: {
+    readonly top?: number;
+    readonly left?: number;
+    readonly bottom?: number;
+    readonly right?: number;
+  };
   /** `sprmPIlfo` — list-format override index (>0 ⇒ the paragraph is a list item). */
   readonly listIlfo?: number;
   /** `sprmPIlvl` — list level (0–8). */
@@ -407,6 +522,8 @@ export interface DocContent {
    * section with no page size takes the reader's default (US Letter).
    */
   readonly sections?: ReadonlyArray<DocSection>;
+  /** The drawn objects the reader could not read, when there are any. */
+  readonly drawingsNotRead?: DocDrawingsNotRead;
   /** The file is encrypted/obfuscated — text cannot be read without the key. */
   readonly encrypted: boolean;
 }
@@ -571,12 +688,29 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     OFF_LCBPLCFBTECHPX,
     (page, out) => parseChpxFkp(page, out, fonts),
   );
-  const papx = parsePlcBte(wd, table, OFF_FCPLCFBTEPAPX, OFF_LCBPLCFBTEPAPX, parsePapxFkp);
-  const ccpText = u32(wd, OFF_CCPTEXT);
   const data = cfb.readStream('Data'); // embedded picture store (PICF + image)
+  const papx = withHugePapx(
+    parsePlcBte(wd, table, OFF_FCPLCFBTEPAPX, OFF_LCBPLCFBTEPAPX, parsePapxFkp),
+    data,
+  );
+  const ccpText = u32(wd, OFF_CCPTEXT);
   const { sections, ends } = readSections(wd, table);
   const styles = parseStyles(wd, table, fonts);
-  const main = buildParagraphs(wd, pieces, chpx, papx, 0, ccpText, data, ends, styles, fonts);
+  const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN));
+  const floats = drawings.floats;
+  const main = buildParagraphs(
+    wd,
+    pieces,
+    chpx,
+    papx,
+    0,
+    ccpText,
+    data,
+    ends,
+    styles,
+    fonts,
+    floats,
+  );
   const headerFooters = extractHeaderFooters(
     wd,
     table,
@@ -588,6 +722,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     Math.max(1, sections.length),
     styles,
     fonts,
+    floats,
   );
   const listTables = parseListTables(wd, table);
   // Dop.fFacingPages, the first bit of the Dop.
@@ -607,6 +742,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
+    ...(drawings.notRead ? { drawingsNotRead: drawings.notRead } : {}),
     encrypted: false,
   };
 }
@@ -886,8 +1022,15 @@ const ICO_RGB: ReadonlyArray<string> = [
 
 // One TC80 (§2.9.328): tcgrf (u16) + wWidth (i16) + 4 × Brc80 (top, left, bottom,
 // right). The 2-bit vertMerge field (tcgrf bits 5–6): 1 = continuation, 3 = restart.
+// Bits 0 and 1 are the horizontal merge of Word 97 (TCGRF fFirstMerged,
+// fMerged), which Word still reads in a file that uses it; bits 7–8 vertAlign
+// (0 top, 1 centre, 2 bottom) — every cell of F11 is centred.
 function parseTc80(d: Uint8Array, off: number): DocTc {
-  const vm = (u16(d, off) >> 5) & 0x3;
+  const tcgrf = u16(d, off);
+  const vm = (tcgrf >> 5) & 0x3;
+  const hMerge = (tcgrf & 0x2) !== 0 ? 'merged' : (tcgrf & 0x1) !== 0 ? 'first' : undefined;
+  const va = (tcgrf >> 7) & 0x3;
+  const vertAlign = va === 1 ? 'center' : va === 2 ? 'bottom' : undefined;
   const top = parseBrc80(d, off + 4);
   const left = parseBrc80(d, off + 8);
   const bottom = parseBrc80(d, off + 12);
@@ -902,6 +1045,8 @@ function parseTc80(d: Uint8Array, off: number): DocTc {
     ...(Object.keys(borders).length > 0 ? { borders } : {}),
     ...(vm === 3 ? { vMerge: 'restart' as const } : {}),
     ...(vm === 1 ? { vMerge: 'continue' as const } : {}),
+    ...(hMerge ? { hMerge } : {}),
+    ...(vertAlign ? { vertAlign } : {}),
   };
 }
 
@@ -928,6 +1073,67 @@ function colorHex(r: number, g: number, b: number): string {
     .toUpperCase();
 }
 
+// A COLORREF at `off` — red, green, blue and fAuto, which is 0xFF for the
+// automatic colour — as a 6-hex RGB or 'auto'.
+function colorRefHex(d: Uint8Array, off: number): string {
+  return d[off + 3] === 0xff ? 'auto' : colorHex(d[off]!, d[off + 1]!, d[off + 2]!);
+}
+
+// An Ico as a 6-hex RGB, or 'auto' for 0 and for an index past the
+// palette.
+function icoHex(ico: number): string {
+  return ico > 0 ? (ICO_RGB[ico] ?? 'auto') : 'auto';
+}
+
+// [MS-DOC] Ipat — a shading pattern, as the ST_Shd it is in a .docx: what
+// `shadingFillHex` blends by. 0xFFFF (ipatNil) paints nothing; a pattern with
+// no counterpart there is drawn as its fill alone.
+const IPAT_SHD: ReadonlyMap<number, string> = new Map([
+  [0x00, 'clear'],
+  [0x01, 'solid'],
+  [0x02, 'pct5'],
+  [0x03, 'pct10'],
+  [0x04, 'pct20'],
+  [0x05, 'pct25'],
+  [0x06, 'pct30'],
+  [0x07, 'pct40'],
+  [0x08, 'pct50'],
+  [0x09, 'pct60'],
+  [0x0a, 'pct70'],
+  [0x0b, 'pct75'],
+  [0x0c, 'pct80'],
+  [0x0d, 'pct90'],
+  [0x0e, 'horzStripe'],
+  [0x0f, 'vertStripe'],
+  [0x10, 'diagStripe'],
+  [0x11, 'diagStripe'],
+  [0x12, 'horzCross'],
+  [0x13, 'diagCross'],
+  [0x14, 'thinHorzStripe'],
+  [0x15, 'thinVertStripe'],
+  [0x16, 'thinDiagStripe'],
+  [0x17, 'thinDiagStripe'],
+  [0x18, 'thinHorzCross'],
+  [0x19, 'thinDiagCross'],
+  [0x25, 'pct12'],
+  [0x26, 'pct15'],
+  [0x2b, 'pct35'],
+  [0x2c, 'pct37'],
+  [0x2e, 'pct45'],
+  [0x31, 'pct55'],
+  [0x33, 'pct62'],
+  [0x34, 'pct65'],
+  [0x39, 'pct85'],
+  [0x3a, 'pct87'],
+  [0x3c, 'pct95'],
+  [0xffff, 'nil'],
+]);
+
+// A Shd's colours and pattern → what it paints, or 'none'.
+function shdHex(fore: string, back: string, ipat: number): string {
+  return shadingFillHex(IPAT_SHD.get(ipat) ?? 'clear', fore, back) ?? 'none';
+}
+
 // [MS-DOC] Plcfhdd — the header/footer stories live in the same piece-table
 // stream, after the main text and footnotes; Plcfhdd is a plex of CPs (relative
 // to that start) dividing it into stories. The first 6 are doc-wide separators;
@@ -948,6 +1154,7 @@ function extractHeaderFooters(
   sectionCount: number,
   styles: DocStyles | undefined,
   fonts: ReadonlyArray<string>,
+  floats: ReadonlyMap<number, DocPicture>,
 ): ReadonlyArray<DocHeaderFooters> | undefined {
   if (u32(wd, OFF_CCPHDD) === 0) return undefined;
   const fc = u32(wd, OFF_FCPLCFHDD);
@@ -965,7 +1172,19 @@ function extractHeaderFooters(
     const a = hddStart + u32(plc, i * 4);
     const b = hddStart + u32(plc, (i + 1) * 4);
     if (b <= a) return 'inherit';
-    const paras = buildParagraphs(wd, pieces, chpx, papx, a, b, data, undefined, styles, fonts);
+    const paras = buildParagraphs(
+      wd,
+      pieces,
+      chpx,
+      papx,
+      a,
+      b,
+      data,
+      undefined,
+      styles,
+      fonts,
+      floats,
+    );
     const last = paras[paras.length - 1];
     if (last && last.runs.length === 0) paras.pop(); // the story's closing mark
     const hasContent = paras.some((p) => p.runs.some((r) => r.text.length > 0 || r.picture));
@@ -1122,6 +1341,32 @@ function parsePapxFkp(page: Uint8Array, out: Array<BteRun<DocParaProps>>): void 
   }
 }
 
+// §2.6.2 sprmPHugePapx — a paragraph whose properties do not fit its FKP page
+// keeps them in the Data stream, at the offset its PAPX gives: a PrcData, an
+// i16 cbGrpprl and that many bytes of grpprl. Word does it for the TTP of a
+// wide table (F10's ten-column one, whose sprmTDefTable alone is 223 bytes);
+// read only from the page, the row lost even sprmPFInTable and fell out of its
+// table. The run's grpprl becomes the page's with the Data stream's after it.
+function withHugePapx(
+  runs: Array<BteRun<DocParaProps>>,
+  data: Uint8Array | undefined,
+): Array<BteRun<DocParaProps>> {
+  if (!data) return runs;
+  return runs.map((run) => {
+    if (!run.grpprl) return run;
+    let off: number | undefined;
+    for (const s of sprms(run.grpprl)) if (s.sprm === SPRM_P_HUGE_PAPX) off = u32(run.grpprl, s.op);
+    if (off === undefined || off + 2 > data.length) return run;
+    const cb = i16(data, off);
+    if (cb <= 0) return run;
+    const huge = data.subarray(off + 2, Math.min(data.length, off + 2 + cb));
+    const grpprl = new Uint8Array(run.grpprl.length + huge.length);
+    grpprl.set(run.grpprl);
+    grpprl.set(huge, run.grpprl.length);
+    return { ...run, props: decodePapxGrpprl(grpprl), grpprl };
+  });
+}
+
 // §2.6.1 — pick the character sprms out of a grpprl, skipping the rest by their
 // spra-derived operand size so the walk stays aligned.
 // `style` is what the run's style gives it: a toggle (0x80, 0x81) is read against it.
@@ -1138,6 +1383,14 @@ function decodeChpxGrpprl(
   let sizeHalfPts: number | undefined;
   let fSpec: boolean | undefined;
   let picOffset: number | undefined;
+  // Word writes the exact colour (sprmCCv) beside the nearest of the palette
+  // (sprmCIco): F10's dark red C00000 comes with ico 13, 800000. The exact one
+  // wins whichever comes first; the palette's is for a file that has no other.
+  let cv: string | undefined;
+  let ico: string | undefined;
+  let highlight: string | undefined;
+  let shd: string | undefined;
+  let shd80: string | undefined;
   const named: { [K in FontKey]?: string } = {};
   const font = (key: FontKey, ftc: number): void => {
     const name = fonts[ftc];
@@ -1175,8 +1428,32 @@ function decodeChpxGrpprl(
       case SPRM_C_PIC_LOCATION:
         picOffset = u32(d, s.op);
         break;
+      case SPRM_C_CV:
+        cv = colorRefHex(d, s.op);
+        break;
+      case SPRM_C_ICO:
+        ico = icoHex(d[s.op]!);
+        break;
+      case SPRM_C_HIGHLIGHT: {
+        const hex = icoHex(d[s.op]!);
+        highlight = hex === 'auto' ? 'none' : hex;
+        break;
+      }
+      case SPRM_C_SHD:
+        // Shd: cvFore, cvBack (COLORREFs) and ipat (u16).
+        if (s.len >= 10)
+          shd = shdHex(colorRefHex(d, s.op), colorRefHex(d, s.op + 4), u16(d, s.op + 8));
+        break;
+      case SPRM_C_SHD80: {
+        // Shd80: icoFore (5 bits), icoBack (5 bits), ipat (6 bits).
+        const v = u16(d, s.op);
+        shd80 = shdHex(icoHex(v & 0x1f), icoHex((v >> 5) & 0x1f), v >> 10);
+        break;
+      }
     }
   }
+  const color = cv ?? ico;
+  const shading = shd ?? shd80;
   return {
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
@@ -1185,6 +1462,9 @@ function decodeChpxGrpprl(
     ...named,
     ...(fSpec ? { fSpec } : {}),
     ...(picOffset !== undefined ? { picOffset } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(highlight !== undefined ? { highlight } : {}),
+    ...(shading !== undefined ? { shading } : {}),
   };
 }
 
@@ -1209,8 +1489,42 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let keepLines: boolean | undefined;
   let pageBreakBefore: boolean | undefined;
   let outlineLevel: number | undefined;
+  let rowHeader: boolean | undefined;
+  let cantSplit: boolean | undefined;
+  let cantSplit90: boolean | undefined;
+  let rowHeightTwips: number | undefined;
+  let gapHalf: number | undefined;
+  const padding: { top?: number; left?: number; bottom?: number; right?: number } = {};
   for (const s of sprms(d)) {
     switch (s.sprm) {
+      // The row's own properties ride on its TTP beside sprmTDefTable.
+      case SPRM_T_TABLE_HEADER:
+        rowHeader = d[s.op] !== 0;
+        break;
+      case SPRM_T_F_CANT_SPLIT:
+        cantSplit = d[s.op] !== 0;
+        break;
+      case SPRM_T_F_CANT_SPLIT_90:
+        cantSplit90 = d[s.op] !== 0;
+        break;
+      case SPRM_T_DYA_ROW_HEIGHT:
+        rowHeightTwips = i16(d, s.op);
+        break;
+      case SPRM_T_DXA_GAP_HALF:
+        gapHalf = i16(d, s.op);
+        break;
+      case SPRM_T_CELL_PADDING_DEFAULT: {
+        // CSSA: itcFirst, itcLim, grfbrc (top 1, left 2, bottom 4,
+        // right 8), ftsWidth and wWidth. F10 states 10 twips left and right.
+        const grfbrc = d[s.op + 2] ?? 0;
+        if (s.len < 6 || d[s.op + 3] !== FTS_DXA) break;
+        const w = u16(d, s.op + 4);
+        if (grfbrc & 0x1) padding.top = w;
+        if (grfbrc & 0x2) padding.left = w;
+        if (grfbrc & 0x4) padding.bottom = w;
+        if (grfbrc & 0x8) padding.right = w;
+        break;
+      }
       case SPRM_P_JC:
         jc = d[s.op]!;
         break;
@@ -1310,6 +1624,18 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(keepLines !== undefined ? { keepLines } : {}),
     ...(pageBreakBefore !== undefined ? { pageBreakBefore } : {}),
     ...(outlineLevel !== undefined ? { outlineLevel } : {}),
+    ...(rowHeader ? { rowHeader } : {}),
+    // Word writes both; the newer one says what the row is where it is there.
+    ...((cantSplit ?? cantSplit90) ? { rowCantSplit: true } : {}),
+    ...(rowHeightTwips ? { rowHeightTwips } : {}),
+    ...(gapHalf !== undefined || Object.keys(padding).length > 0
+      ? {
+          cellPaddingTwips: {
+            ...(gapHalf !== undefined && gapHalf >= 0 ? { left: gapHalf, right: gapHalf } : {}),
+            ...padding,
+          },
+        }
+      : {}),
   };
 }
 
@@ -1459,6 +1785,221 @@ function magicAt(d: Uint8Array, off: number, magic: ReadonlyArray<number>): bool
   return true;
 }
 
+// [MS-ODRAW] record types and shape properties the floating pictures need.
+const ART_DGG_CONTAINER = 0xf000;
+const ART_BSTORE_CONTAINER = 0xf001;
+const ART_DG_CONTAINER = 0xf002;
+const ART_SP_CONTAINER = 0xf004;
+const ART_FBSE = 0xf007;
+const ART_FSP = 0xf00a;
+const ART_FOPT = 0xf00b;
+const ART_SECONDARY_FOPT = 0xf121;
+const ART_TERTIARY_FOPT = 0xf122;
+const ART_BLIP_FIRST = 0xf018; // [MS-ODRAW] OfficeArtBlip — any record type in 0xF018…0xF117
+const ART_BLIP_LAST = 0xf117;
+const FBSE_HEADER = 36; // OfficeArtFBSE up to its name
+const OPT_LTXID = 0x0080; // the shape holds text: a text box
+const OPT_PIB = 0x0104; // the picture's FBSE in the BStore, counted from 1
+const OPT_POSH = 0x038f;
+const OPT_POSRELH = 0x0390;
+const OPT_POSV = 0x0391;
+const OPT_POSRELV = 0x0392;
+const OPT_WRAP_LEFT = 0x0384; // dxWrapDistLeft … dyWrapDistBottom, in EMUs
+const OPT_WRAP_TOP = 0x0385;
+const OPT_WRAP_RIGHT = 0x0386;
+const OPT_WRAP_BOTTOM = 0x0387;
+const SHAPE_TEXT_BOX = 202; // msosptTextBox, the FSP's recInstance
+const WRAP_SIDE_EMU = 114300; // an eighth of an inch, the default beside a picture
+const FSPA_SIZE = 26;
+const MAX_ART_DEPTH = 16;
+
+// One OfficeArt record: its header's version, instance and type, where its
+// body starts and where the record ends.
+interface ArtRecord {
+  readonly ver: number;
+  readonly inst: number;
+  readonly type: number;
+  readonly body: number;
+  readonly end: number;
+}
+
+// The records laid end to end in d[start, end); a record whose length runs
+// past `end` ends the walk.
+function* artRecords(d: Uint8Array, start: number, end: number): Generator<ArtRecord> {
+  let p = start;
+  while (p + 8 <= end) {
+    const verInst = u16(d, p);
+    const body = p + 8;
+    const recEnd = body + u32(d, p + 4);
+    if (recEnd > end) return;
+    yield { ver: verInst & 0x0f, inst: verInst >> 4, type: u16(d, p + 2), body, end: recEnd };
+    p = recEnd;
+  }
+}
+
+// What the OfficeArtContent ([MS-DOC] OfficeArtContent, at fcDggInfo) holds for the
+// floating pictures: each shape's simple properties and type by spid, and the
+// bytes of each BStore entry's picture (undefined for one whose format is not
+// a raster the renderer decodes).
+interface OfficeArt {
+  readonly shapes: Map<number, { readonly type: number; readonly props: Map<number, number> }>;
+  readonly blips: Array<Uint8Array | undefined>;
+}
+
+// The drawing group (OfficeArtDggContainer, whose BStore lists the pictures),
+// then each drawing (a dgglbl byte, 0 the main text and 1 the headers, and an
+// OfficeArtDgContainer of shapes). An FBSE carries its BLIP after its name,
+// or leaves it in the WordDocument stream at foDelay.
+function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
+  const shapes: OfficeArt['shapes'] = new Map();
+  const blips: OfficeArt['blips'] = [];
+  const blipAt = (d: Uint8Array, off: number): Uint8Array | undefined => {
+    const rec = artRecords(d, off, d.length).next().value;
+    if (!rec || rec.type < ART_BLIP_FIRST || rec.type > ART_BLIP_LAST) return undefined;
+    return scanImage(d.subarray(rec.body, rec.end));
+  };
+  const readBStore = (rec: ArtRecord): void => {
+    for (const entry of artRecords(content, rec.body, rec.end)) {
+      if (entry.type === ART_FBSE && entry.end - entry.body >= FBSE_HEADER) {
+        const named = entry.body + FBSE_HEADER + content[entry.body + 33]!;
+        const foDelay = u32(content, entry.body + 28);
+        blips.push(
+          entry.end - named >= 8
+            ? blipAt(content.subarray(0, entry.end), named)
+            : foDelay !== 0xffffffff && foDelay < wd.length
+              ? blipAt(wd, foDelay)
+              : undefined,
+        );
+      } else if (entry.type >= ART_BLIP_FIRST && entry.type <= ART_BLIP_LAST) {
+        blips.push(scanImage(content.subarray(entry.body, entry.end)));
+      } else blips.push(undefined);
+    }
+  };
+  const readShape = (rec: ArtRecord): void => {
+    let spid: number | undefined;
+    let type = 0;
+    const props = new Map<number, number>();
+    for (const child of artRecords(content, rec.body, rec.end)) {
+      if (child.type === ART_FSP && child.end - child.body >= 4) {
+        spid = u32(content, child.body);
+        type = child.inst;
+      } else if (
+        child.type === ART_FOPT ||
+        child.type === ART_SECONDARY_FOPT ||
+        child.type === ART_TERTIARY_FOPT
+      ) {
+        // recInstance properties of 6 bytes each: the id (complex and blip
+        // flags in its top bits) and the value; complex data follows them.
+        for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
+          const at = child.body + k * 6;
+          props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
+        }
+      }
+    }
+    if (spid !== undefined && !shapes.has(spid)) shapes.set(spid, { type, props });
+  };
+  const walk = (start: number, end: number, depth: number): void => {
+    if (depth > MAX_ART_DEPTH) return;
+    for (const rec of artRecords(content, start, end)) {
+      if (rec.type === ART_SP_CONTAINER) readShape(rec);
+      else if (rec.type === ART_BSTORE_CONTAINER) readBStore(rec);
+      else if (rec.ver === 0x0f) walk(rec.body, rec.end, depth + 1); // a group, a drawing
+    }
+  };
+  let p = 0;
+  const first = artRecords(content, 0, content.length).next().value;
+  if (first?.type === ART_DGG_CONTAINER) {
+    walk(first.body, first.end, 1);
+    p = first.end;
+  }
+  // Each drawing: its dgglbl byte, then its container.
+  while (p + 9 <= content.length) {
+    const rec = artRecords(content, p + 1, content.length).next().value;
+    if (rec?.type !== ART_DG_CONTAINER) break;
+    walk(rec.body, rec.end, 1);
+    p = rec.end;
+  }
+  return { shapes, blips };
+}
+
+// The floating pictures of a document by the CP of the 0x08 character each is
+// anchored at, and a count of the drawn objects that are not read. The main
+// text's anchors are in PlcSpaMom and the headers' in PlcSpaHdr, whose CPs
+// count from the start of the header text (`hddStart`): each a PlcfSpa
+// ([MS-DOC]), n+1 CPs then n FSPAs of 26 bytes. An FSPA names its
+// shape by spid; the shape's pib names its picture in the BStore.
+function readDrawings(
+  wd: Uint8Array,
+  table: Uint8Array,
+  hddStart: number,
+): { floats: Map<number, DocPicture>; notRead: DocDrawingsNotRead | undefined } {
+  const floats = new Map<number, DocPicture>();
+  const anchors: Array<{ cp: number; at: number; plc: Uint8Array }> = [];
+  const plcfSpa = (fcOff: number, lcbOff: number, base: number): void => {
+    const fc = u32(wd, fcOff);
+    const lcb = u32(wd, lcbOff);
+    if (lcb < 4 + FSPA_SIZE || fc + lcb > table.length) return;
+    const plc = table.subarray(fc, fc + lcb);
+    const n = Math.floor((lcb - 4) / (4 + FSPA_SIZE));
+    for (let i = 0; i < n; i++) {
+      anchors.push({ cp: base + u32(plc, i * 4), at: (n + 1) * 4 + i * FSPA_SIZE, plc });
+    }
+  };
+  plcfSpa(OFF_FCPLCSPAMOM, OFF_LCBPLCSPAMOM, 0);
+  plcfSpa(OFF_FCPLCSPAHDR, OFF_LCBPLCSPAHDR, hddStart);
+  if (anchors.length === 0) return { floats, notRead: undefined };
+  const fcDgg = u32(wd, OFF_FCDGGINFO);
+  const lcbDgg = u32(wd, OFF_LCBDGGINFO);
+  const art =
+    lcbDgg > 0 && fcDgg + lcbDgg <= table.length
+      ? readOfficeArt(table.subarray(fcDgg, fcDgg + lcbDgg), wd)
+      : undefined;
+  const notRead = { textBoxes: 0, shapes: 0, pictures: 0 };
+  for (const { cp, at, plc } of anchors) {
+    const shape = art?.shapes.get(u32(plc, at));
+    const props = shape?.props;
+    const pib = props?.get(OPT_PIB);
+    const bytes = pib !== undefined ? art?.blips[pib - 1] : undefined;
+    const width = i32(plc, at + 12) - i32(plc, at + 4);
+    const height = i32(plc, at + 16) - i32(plc, at + 8);
+    if (shape?.type === SHAPE_TEXT_BOX || props?.has(OPT_LTXID)) {
+      notRead.textBoxes++;
+      continue;
+    }
+    if (!props || pib === undefined) {
+      notRead.shapes++; // an autoshape, a line, a group, or a shape not found
+      continue;
+    }
+    if (!bytes || width <= 0 || height <= 0) {
+      notRead.pictures++; // a metafile, or a picture whose bytes are not there
+      continue;
+    }
+    const flags = u16(plc, at + 20);
+    const float: DocFloat = {
+      xTwips: i32(plc, at + 4),
+      yTwips: i32(plc, at + 8),
+      bx: (flags >> 1) & 0x3,
+      by: (flags >> 3) & 0x3,
+      wr: (flags >> 5) & 0xf,
+      wrk: (flags >> 9) & 0xf,
+      belowText: (flags & 0x4000) !== 0,
+      ...(props.has(OPT_POSH) ? { posh: props.get(OPT_POSH)! } : {}),
+      ...(props.has(OPT_POSRELH) ? { posrelh: props.get(OPT_POSRELH)! } : {}),
+      ...(props.has(OPT_POSV) ? { posv: props.get(OPT_POSV)! } : {}),
+      ...(props.has(OPT_POSRELV) ? { posrelv: props.get(OPT_POSRELV)! } : {}),
+      wrapDistEmu: {
+        left: props.get(OPT_WRAP_LEFT) ?? WRAP_SIDE_EMU,
+        top: props.get(OPT_WRAP_TOP) ?? 0,
+        right: props.get(OPT_WRAP_RIGHT) ?? WRAP_SIDE_EMU,
+        bottom: props.get(OPT_WRAP_BOTTOM) ?? 0,
+      },
+    };
+    floats.set(cp, { bytes, widthTwips: width, heightTwips: height, float });
+  }
+  const any = notRead.textBoxes + notRead.shapes + notRead.pictures > 0;
+  return { floats, notRead: any ? notRead : undefined };
+}
+
 // Walk the pieces character by character: attach each character's CHPX (by FC),
 // split paragraphs at the CR mark (attaching each paragraph's PAPX, also by FC),
 // clean the in-paragraph control characters, and coalesce same-formatting runs.
@@ -1477,6 +2018,7 @@ function buildParagraphs(
   sectionEnds: ReadonlyMap<number, number> = new Map(),
   styles?: DocStyles,
   fonts: ReadonlyArray<string> = [],
+  floats: ReadonlyMap<number, DocPicture> = new Map(),
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
   const paragraphs: Array<DocParagraph> = [];
@@ -1650,6 +2192,18 @@ function buildParagraphs(
         }
         continue; // the 0x01 placeholder itself is not text
       }
+      // A drawn object is anchored at a 0x08 character, and its FSPA at the
+      // same CP says where it stands. A floating picture becomes a run of its
+      // own there; the character itself is not text, and an object that is no
+      // picture is left out (and counted among the drawings not read).
+      if (code === DRAWN_OBJECT) {
+        const picture = floats.get(piece.cpStart + k);
+        if (picture) {
+          flushRun();
+          push({ text: '', props: {}, picture }, undefined);
+        }
+        continue;
+      }
       // A manual page or column break stands where it is in the paragraph: what
       // comes before it ends its line there, what comes after starts the next
       // page or column. Dropped with the other control characters, a page break
@@ -1739,7 +2293,10 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.fontAscii === b.fontAscii &&
     a.fontEastAsia === b.fontEastAsia &&
     a.fontOther === b.fontOther &&
-    a.fontBi === b.fontBi
+    a.fontBi === b.fontBi &&
+    a.color === b.color &&
+    a.highlight === b.highlight &&
+    a.shading === b.shading
   );
 }
 
@@ -1776,4 +2333,7 @@ function u32(d: Uint8Array, off: number): number {
       ((d[off + 3] ?? 0) << 24)) >>>
     0
   );
+}
+function i32(d: Uint8Array, off: number): number {
+  return u32(d, off) | 0;
 }
