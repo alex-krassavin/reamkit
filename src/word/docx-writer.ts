@@ -1979,14 +1979,23 @@ function cellXml(
   return `<w:tc>${tcPrXml(cell.properties)}${content.join('')}</w:tc>`;
 }
 
+// §17.4.71 — the cell's quarter turn, as `w:textDirection` spells it.
+const CELL_TEXT_DIRECTION = { vert: 'tbRl', vert270: 'btLr' } as const;
+
+// §17.4.70 CT_TcPr is a SEQUENCE: tcW, gridSpan, vMerge, tcBorders, shd,
+// noWrap, tcMar, textDirection, tcFitText, vAlign, hideMark. The shading was
+// written after the margins.
 function tcPrXml(p: CellProperties): string {
   const out: Array<string> = [];
   // §17.4.72 — a percentage width goes back as one (fiftieths of a percent);
-  // re-spelling it in twips would move the cell on the next read.
+  // re-spelling it in twips would move the cell on the next read. A cell that
+  // states its width `auto` or `nil` says so with no width at all.
   if (p.widthFraction !== undefined) {
     out.push(`<w:tcW w:w="${Math.round(p.widthFraction * 5000)}" w:type="pct"/>`);
   } else if (p.width !== undefined) {
     out.push(`<w:tcW w:w="${twips(p.width)}" w:type="dxa"/>`);
+  } else if (p.widthType === 'auto' || p.widthType === 'nil') {
+    out.push(`<w:tcW w:w="0" w:type="${p.widthType}"/>`);
   }
   if (p.colSpan !== undefined && p.colSpan > 1) {
     out.push(`<w:gridSpan w:val="${p.colSpan}"/>`);
@@ -1997,9 +2006,15 @@ function tcPrXml(p: CellProperties): string {
   }
   const borders = bordersXml('w:tcBorders', p.borders);
   if (borders) out.push(borders);
+  if (p.shading) out.push(`<w:shd w:val="clear" w:color="auto" w:fill="${p.shading.colorHex}"/>`);
   const margins = cellMarginsXml('w:tcMar', p.margins);
   if (margins) out.push(margins);
-  if (p.shading) out.push(`<w:shd w:val="clear" w:color="auto" w:fill="${p.shading.colorHex}"/>`);
+  if (p.textDirection) {
+    out.push(`<w:textDirection w:val="${CELL_TEXT_DIRECTION[p.textDirection]}"/>`);
+  }
+  // §17.4.84 — where the content sits in a row taller than itself. Dropped,
+  // bug59058.docx's figures came back at the top of their cells.
+  if (p.verticalAlign !== undefined) out.push(`<w:vAlign w:val="${p.verticalAlign}"/>`);
   // §17.4.20 — the cell's end-of-cell mark is not counted in the row's height.
   // It goes with the mark: once an empty cell's mark came back at its own size
   // and this flag did not, bnc865381.docx's empty cells came back taller.

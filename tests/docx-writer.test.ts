@@ -356,6 +356,32 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(cell(again).hideMark).toBe(true);
   });
 
+  it('round-trips where a cell sets its content, and writes it in CT_TcPr order (§17.4.70)', () => {
+    const body =
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr>' +
+      '<w:tcW w:w="0" w:type="auto"/><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/>' +
+      '<w:tcMar><w:left w:w="200" w:type="dxa"/></w:tcMar><w:textDirection w:val="btLr"/>' +
+      '<w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const bytes = writeDocx(flow).bytes;
+    const cell = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      const p = table.table.rows[0]!.cells[0]!.properties;
+      return [p.verticalAlign, p.textDirection, p.widthType, p.shading?.colorHex];
+    };
+    expect(cell(flow)).toEqual(['center', 'vert270', 'auto', 'DDEEFF']);
+    expect(cell(readDocx(bytes).doc)).toEqual(cell(flow));
+    const tcPr =
+      /<w:tcPr>.*?<\/w:tcPr>/u.exec(decode(OpcPackage.open(bytes).getMainDocument().data))?.[0] ??
+      '';
+    const at = ['w:tcW', 'w:shd', 'w:tcMar', 'w:textDirection', 'w:vAlign'].map((tag) =>
+      tcPr.indexOf(`<${tag}`),
+    );
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
   it('round-trips the face and the language of East Asian text (§17.3.2.26, §17.3.2.20)', () => {
     // Which drawing of a unified Han character a run is in is its East Asian
     // language; the writer stated the Latin one alone, and no East Asian face.
