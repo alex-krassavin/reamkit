@@ -7,7 +7,12 @@
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
-import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
+import {
+  EMPTY_STYLE_SHEET,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
+} from '@/core/style-cascade';
 
 /** Styled-render options projected from a {@link FlowDoc} (everything but the font `registry`). */
 export type FlowRenderOptions = Omit<StyledRenderOptions, 'registry'>;
@@ -70,4 +75,33 @@ export function withExactFaces(
   const own = options.embeddedFonts;
   const embeddedFonts = own && own.size > 0 ? new Map([...exactFaces, ...own]) : exactFaces;
   return { ...options, embeddedFonts };
+}
+
+/**
+ * The document as a layout profile sets it, for the steps that run before the
+ * layout and ask what its text is drawn in: the font fetch and the provider
+ * chain. Under `'word'`, a Word document's text in a slot no layer of its
+ * cascade names a font for is Times New Roman (§17.3.2.26, see
+ * `withWordDefaultFont`), as the layout itself sets it; any other profile or
+ * source is returned as it is.
+ *
+ * @param flow    The parsed document.
+ * @param profile The caller's `layoutProfile`.
+ * @returns The document with those slots named, or `flow` itself.
+ */
+export function flowAsTypeset(
+  flow: FlowDoc,
+  profile: StyledRenderOptions['layoutProfile'],
+): FlowDoc {
+  if (profile !== 'word' || flow.typesetBy !== 'word') return flow;
+  return {
+    ...flow,
+    body: withWordDefaultFont(flow.body),
+    ...(flow.headersFooters
+      ? { headersFooters: withWordDefaultFontOfEach(flow.headersFooters) }
+      : {}),
+    ...(flow.footnotes ? { footnotes: withWordDefaultFontOfEach(flow.footnotes) } : {}),
+    ...(flow.endnotes ? { endnotes: withWordDefaultFontOfEach(flow.endnotes) } : {}),
+    ...(flow.comments ? { comments: withWordDefaultFontInComments(flow.comments) } : {}),
+  };
 }

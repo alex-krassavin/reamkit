@@ -10,6 +10,7 @@ import { resolveWordThemeFont } from '@/word/theme-fonts';
 import { OpcPackage } from '@/core/opc';
 import { firstTagMatch, tagMatches } from '@/core/opc/tag-scan';
 import { flowRenderOptions } from '@/core/converter/project';
+import { WORD_DEFAULT_FONT } from '@/core/style-cascade';
 import { readDocx } from '@/word/docx-reader';
 import { renderStyledPdf, renderStyledPdfEncrypted, signPdf } from '@/pdf';
 
@@ -211,13 +212,18 @@ async function buildUnsignedDocxPdf(
  * {@link Ream} facade — both work from the same source bytes.
  *
  * @param docx    The `.docx` bytes.
- * @param options Optional `fontFamily` override and injectable `fontFetch`.
+ * @param options Optional `fontFamily` override, injectable `fontFetch`, and
+ *   the `layoutProfile` the document will be laid out under.
  * @returns The base font bytes plus, for a multi-family document, a per-family
  *   registry map so each run resolves to its own substitute.
  */
 export async function resolveDocxAutoFonts(
   docx: Uint8Array,
-  options: { readonly fontFamily?: string; readonly fontFetch?: FetchLike } = {},
+  options: {
+    readonly fontFamily?: string;
+    readonly fontFetch?: FetchLike;
+    readonly layoutProfile?: StyledRenderOptions['layoutProfile'];
+  } = {},
 ): Promise<{
   fonts: FontBytesByVariant;
   registriesByFamily?: Map<FamilyKey, FontRegistry>;
@@ -226,6 +232,11 @@ export async function resolveDocxAutoFonts(
   const keys = options.fontFamily
     ? new Set<FamilyKey>([resolveFamilyKey(options.fontFamily)])
     : detectDocxFamilyKeys(docx);
+  // Under 'word' the layout sets text that names no font in Word's default
+  // (see withWordDefaultFont), which the raw-XML scan cannot tell apart.
+  if (!options.fontFamily && options.layoutProfile === 'word') {
+    keys.add(resolveFamilyKey(WORD_DEFAULT_FONT));
+  }
 
   const companions = detectDocxCompanions(docx, keys);
 

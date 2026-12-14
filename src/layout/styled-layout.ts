@@ -137,6 +137,9 @@ import {
   resolveAutoTextColorsOfEach,
   resolveParagraphProperties,
   resolveRunProperties,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
 } from '@/core/style-cascade';
 import { PathBuilder, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
@@ -1503,6 +1506,37 @@ function withAutoTextColors(
 }
 
 /**
+ * §17.3.2.26 — under layoutProfile 'word', a Word document's text in a slot no
+ * layer of its cascade names a font for is set in Times New Roman, as Word
+ * sets it (see `withWordDefaultFont`), in the body, the header and footer
+ * bands, the notes and the comments. PT-1755's contract states its size and no
+ * font, and drawn in the sans default it ran a line longer than Word's. The
+ * sans default stays the face for a character the run's own face lacks.
+ *
+ * @param body    The document body.
+ * @param options The render options, carrying the bands, the notes and the comments.
+ * @returns The body and options to lay out.
+ */
+function withWordDefaultFonts(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return { body, options };
+  return {
+    body: withWordDefaultFont(body),
+    options: {
+      ...options,
+      ...(options.headersFooters
+        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters) }
+        : {}),
+      ...(options.footnotes ? { footnotes: withWordDefaultFontOfEach(options.footnotes) } : {}),
+      ...(options.endnotes ? { endnotes: withWordDefaultFontOfEach(options.endnotes) } : {}),
+      ...(options.comments ? { comments: withWordDefaultFontInComments(options.comments) } : {}),
+    },
+  };
+}
+
+/**
  * Layout phase (the FlowDoc→PageDoc transform of ir-design §7): body →
  * positioned pages (PageItems), font/image resources, logical structure. Drives
  * the whole pass — numbering and note numbering, per-section geometry, per-block
@@ -1517,7 +1551,8 @@ export function layoutStyledDocument(
   documentBody: ReadonlyArray<BodyElement>,
   documentOptions: StyledRenderOptions,
 ): LaidOutPdfDocument {
-  const { body, options } = withAutoTextColors(documentBody, documentOptions);
+  const typeset = withWordDefaultFonts(documentBody, documentOptions);
+  const { body, options } = withAutoTextColors(typeset.body, typeset.options);
   const sectionList = resolveSectionList(body, options);
 
   const noteAssigned = assignNoteNumbers(

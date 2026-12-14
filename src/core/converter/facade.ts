@@ -22,7 +22,7 @@ import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { FontRegistry } from '@/core/font';
 import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { fetchFontSet } from '@/core/fonts';
-import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
+import { flowAsTypeset, flowRenderOptions, withExactFaces } from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { writeDocx } from '@/word/docx-writer';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -236,7 +236,9 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     // converters below are called with the caller's options as they stand.
     let faces: ChainFaces = {};
     if (fontProviders && fontProviders.length > 0 && !rest.fonts && !rest.fontBytes) {
-      const { doc: flow } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
+      const { doc: read } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
+      // …for the text as the layout will set it (see flowAsTypeset).
+      const flow = flowAsTypeset(read, rest.layoutProfile);
       faces = await resolveFacesViaChain(fontProviders, flow, losses);
       // The converters take the per-family registries and the faces answered
       // by name as render options; the caller's own, when given, win, as they

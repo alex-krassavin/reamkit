@@ -27,7 +27,7 @@ import type { SheetDoc } from '@/core/ir/sheet';
 import type { StreamFilters } from '@/pdf-reader/document';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
 import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/facade';
-import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
+import { flowAsTypeset, flowRenderOptions, withExactFaces } from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { FontRegistry, createFontMeasure } from '@/core/font';
 import { fetchFontSet, fetchScriptFont, resolveFamilyKey } from '@/core/fonts';
@@ -388,10 +388,13 @@ export class Ream {
       return { bytes: xlsx.bytes, losses };
     }
 
+    // The faces are fetched for the text as the layout will set it: under
+    // 'word', a Word document's text that names no font is Times New Roman.
+    const typeset = flowAsTypeset(flow, options.layoutProfile);
     const { fonts, registriesByFamily, exactFaces } = await this.resolveFonts(
       options,
       losses,
-      flow,
+      typeset,
     );
     const registry = FontRegistry.fromBytes(fonts);
 
@@ -445,9 +448,9 @@ export class Ream {
             sheetOptions,
             { ...renderOptions, losses },
           )
-        : layoutStyledDocument(flow.body, {
+        : layoutStyledDocument(typeset.body, {
             ...faces,
-            ...withExactFaces(flowRenderOptions(flow), exactFaces),
+            ...withExactFaces(flowRenderOptions(typeset), exactFaces),
             ...renderOptions,
             losses,
           });
@@ -457,7 +460,7 @@ export class Ream {
       return { bytes: svg.bytes, losses };
     }
 
-    const paginated = this.sheet ? projectSheetDoc(this.sheet, sheetOptions) : flow;
+    const paginated = this.sheet ? projectSheetDoc(this.sheet, sheetOptions) : typeset;
 
     // Caller overrides spread over the document's own metadata.
     const info = paginated.info || callerInfo ? { ...paginated.info, ...callerInfo } : undefined;

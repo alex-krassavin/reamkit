@@ -18,3 +18,9 @@ export {
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
 } from '@/core/style-cascade/auto-text-color';
+export {
+  WORD_DEFAULT_FONT,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
+} from '@/core/style-cascade/word-default-font';
