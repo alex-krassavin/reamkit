@@ -4,10 +4,11 @@
 // paragraph's marker as a leading run (plus level-inherited indents). Format
 // readers run this while building the FlowDoc, so writers see ready markers;
 // the PDF renderer also accepts a raw body + numbering for direct callers.
-// Each header/footer band numbers independently (its own NumberingState).
+// The header/footer bands share one count of their own, apart from the body's.
 
 import type {
   BodyElement,
+  HeaderFooterReference,
   Numbering,
   NumberingReference,
   Paragraph,
@@ -41,15 +42,17 @@ const SOFT_HYPHEN = '­';
  * @param numbering The parsed numbering definitions, or `undefined`.
  * @param styles    The style sheet, for a paragraph whose numbering comes from
  *                  its STYLE (§17.9.24) rather than its own `w:numPr`.
+ * @param state     The counters to number with, when the body goes on from
+ *                  another's count; a fresh count by default.
  * @returns A new body with markers materialized.
  */
 export function applyNumbering(
   body: ReadonlyArray<BodyElement>,
   numbering: Numbering | undefined,
   styles?: StyleSheet,
+  state: NumberingState = new NumberingState(),
 ): Array<BodyElement> {
   if (!numbering || numbering.abstractNums.size === 0) return body.map((b) => b);
-  const state = new NumberingState();
 
   // §17.9.24 — a heading is numbered by its style, not by a `w:numPr` of its
   // own: chtoutline.docx numbers Heading 1 "第 %1 章" that way, and reading the
@@ -199,23 +202,74 @@ function mergeIndentFromLevel(
 }
 
 /**
- * Apply {@link applyNumbering} to each header/footer band independently (each
- * gets its own counter state), keyed as in the input map.
+ * Apply {@link applyNumbering} to the header/footer bands as Word numbers
+ * them: in one count of their own, the body's apart, band after band in
+ * `order` (see {@link wordBandOrder}), then any band no section names.
+ *
+ * Word for Mac numbers a list across a document's bands so: a section's even
+ * header 1, its header 2–3, even footer 4, footer 5, first-page header 6 and
+ * first-page footer 7; the next section's own header goes on with 8, and the
+ * bands it takes from the section before print what they print there. The
+ * body's items count 1, 2, 3 beside them. A .doc keeps its bands in the same
+ * order, and Word numbers its own .doc of that document the same.
  *
  * @param hf        The header/footer bodies by key, or `undefined`.
  * @param numbering The parsed numbering definitions, or `undefined`.
+ * @param styles    The style sheet, for a paragraph numbered by its style.
+ * @param order     The bands' keys in the order Word counts them.
  * @returns A new map with numbering applied (empty when `hf` is empty/absent).
  */
 export function applyNumberingToHeadersFooters(
   hf: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
   numbering: Numbering | undefined,
   styles?: StyleSheet,
+  order: ReadonlyArray<string> = [],
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   if (!hf || hf.size === 0) return new Map();
   if (!numbering || numbering.abstractNums.size === 0) return hf;
-  const out = new Map<string, ReadonlyArray<BodyElement>>();
-  for (const [key, value] of hf) {
-    out.set(key, applyNumbering(value, numbering, styles));
+  const state = new NumberingState();
+  const numbered = new Map<string, ReadonlyArray<BodyElement>>();
+  for (const key of [...order, ...hf.keys()]) {
+    const value = hf.get(key);
+    if (value && !numbered.has(key)) {
+      numbered.set(key, applyNumbering(value, numbering, styles, state));
+    }
   }
-  return out;
+  return new Map([...hf.keys()].map((key) => [key, numbered.get(key)!]));
+}
+
+/** The order Word keeps a section's bands in: a .doc's PlcfHdd order. */
+const BAND_ORDER: ReadonlyArray<readonly ['header' | 'footer', HeaderFooterReference['type']]> = [
+  ['header', 'even'],
+  ['header', 'default'],
+  ['footer', 'even'],
+  ['footer', 'default'],
+  ['header', 'first'],
+  ['footer', 'first'],
+];
+
+/**
+ * The keys of a document's header/footer bands in the order Word counts their
+ * list items: section by section, each section's even header, header, even
+ * footer, footer, first-page header and first-page footer, a band two
+ * sections name counted where it first appears.
+ *
+ * @param sections Each section's band references, in document order.
+ * @returns The bands' keys (relationship ids), each once.
+ */
+export function wordBandOrder(
+  sections: ReadonlyArray<{
+    readonly headers?: ReadonlyArray<HeaderFooterReference>;
+    readonly footers?: ReadonlyArray<HeaderFooterReference>;
+  }>,
+): Array<string> {
+  const keys: Array<string> = [];
+  for (const s of sections) {
+    for (const [kind, type] of BAND_ORDER) {
+      const refs = kind === 'header' ? s.headers : s.footers;
+      const ref = refs?.find((r) => r.type === type);
+      if (ref && !keys.includes(ref.relationshipId)) keys.push(ref.relationshipId);
+    }
+  }
+  return keys;
 }

@@ -129,7 +129,12 @@ import {
   greedyBreakLines,
   splitCjkSegment,
 } from '@/core/line-breaker';
-import { applyNumbering, applyNumberingToHeadersFooters, formatCounter } from '@/core/numbering';
+import {
+  applyNumbering,
+  applyNumberingToHeadersFooters,
+  formatCounter,
+  wordBandOrder,
+} from '@/core/numbering';
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
@@ -1564,6 +1569,7 @@ export function layoutStyledDocument(
     options.headersFooters,
     options.numbering,
     options.styles,
+    wordBandOrder(sectionList.map((s) => s.properties)),
   );
 
   // Tagged PDF (ISO 32000-1 §14.8) — implied by PDF/A-1a. When on, paginate

@@ -23,11 +23,17 @@ contract in Russian and Kazakh); they carry no real names or figures.
 - `F15-word-list-overrides.doc` — Word's own `.doc` of four LFOs over one list:
   the third starts it again at 5 and the fourth redefines its level as "(%1)"
   in capital Roman numerals.
+- `F16-word-band-lists.doc` — Word's own `.doc` of a `.docx` with list items
+  in the body and in every band of its first section (even, default and
+  first-page header and footer), and a second section with a header of its own.
+  Word numbers the bands' items in one count of their own: even header 1,
+  header 2–3, even footer 4, footer 5, first-page header 6, first-page footer
+  7, the second section's header 8.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F15 carry no text but their format names and counters; the name Word wrote
-in their summary information as author was overwritten in place.
+F13–F16 carry no text but their format names, counters and labels; the name
+Word wrote in their summary information as author was overwritten in place.
 
 ## Written by LibreOffice
 

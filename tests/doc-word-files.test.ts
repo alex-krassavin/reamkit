@@ -692,4 +692,65 @@ describe('the numbers of a .doc, as Word prints them', () => {
     expect(numbersByText(doc.body)).toEqual(word);
     expect(numbersByText(viaDocx(doc).again.body)).toEqual(word);
   });
+
+  // F16: lists in the body and in every band of a section (even, default and
+  // first-page header and footer), then a section with a header of its own
+  // that takes the rest from the first. Word counts the bands' items in one
+  // count of their own, band after band in the order a .doc keeps them; a
+  // band two sections share prints the same numbers in both.
+  it('numbers the list items of every header and footer as Word does, through .docx too', () => {
+    const { doc } = load('F16-word-band-lists.doc');
+    const word = [
+      ['s1-header-even', [['eh', '1.']]],
+      [
+        's1-header-default',
+        [
+          ['dh-a', '2.'],
+          ['dh-b', 'A.'],
+          ['dh-c', '3.'],
+        ],
+      ],
+      ['s1-header-first', [['fh', '6.']]],
+      ['s1-footer-even', [['ef', '4.']]],
+      ['s1-footer-default', [['df', '5.']]],
+      ['s1-footer-first', [['ff', '7.']]],
+      ['s2-header-even', [['eh', '1.']]],
+      ['s2-header-default', [['dh2', '8.']]],
+      ['s2-header-first', [['fh', '6.']]],
+      ['s2-footer-even', [['ef', '4.']]],
+      ['s2-footer-default', [['df', '5.']]],
+      ['s2-footer-first', [['ff', '7.']]],
+    ];
+    const body = [
+      ['body-a', '1.'],
+      ['body-b', '2.'],
+      ['body-c', 'A.'],
+      ['body-d', '3.'],
+    ];
+    expect(numbersByText(doc.body)).toEqual(body);
+    expect(bandNumbers(doc)).toEqual(word);
+    const { again } = viaDocx(doc);
+    expect(numbersByText(again.body)).toEqual(body);
+    expect(bandNumbers(again)).toEqual(word);
+  });
 });
+
+// Each section's bands, read as Word's AppleScript reads them: for each, the
+// [text, number] of its list items.
+function bandNumbers(doc: FlowDoc): Array<readonly [string, Array<readonly [string, string]>]> {
+  const sections =
+    doc.sections.length > 0
+      ? doc.sections.map((s) => s.properties)
+      : doc.section
+        ? [doc.section]
+        : [];
+  return sections.flatMap((s, i) =>
+    (['header', 'footer'] as const).flatMap((kind) =>
+      (['even', 'default', 'first'] as const).map((type) => {
+        const ref = (kind === 'header' ? s.headers : s.footers).find((r) => r.type === type);
+        const band = ref ? doc.headersFooters?.get(ref.relationshipId) : undefined;
+        return [`s${i + 1}-${kind}-${type}`, band ? numbersByText(band) : []] as const;
+      }),
+    ),
+  );
+}

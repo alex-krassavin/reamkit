@@ -466,6 +466,33 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   // same band.
   const headersFooters = new Map<string, ReadonlyArray<BodyElement>>();
   const bandIds = new Map<ReadonlyArray<DocParagraph>, string>();
+  // Word numbers the list items of the headers and footers in one count of
+  // their own, the body's apart, story by story in the order the .doc keeps
+  // them ([MS-DOC] PlcfHdd): each section's even header, header, even
+  // footer, footer, first-page header, first-page footer — 1, 2–3, 4, 5, 6, 7
+  // in Word's own .doc of such a document, and 8 in the next section's own
+  // header. A story a section takes from the one before is counted once, where
+  // it first appears. Mapped without a count, every band's list item stood
+  // behind a generic bullet.
+  const bandMarkers = createListMarkers(content.listTables);
+  const bandBodies = new Map<ReadonlyArray<DocParagraph>, Array<BodyElement>>();
+  for (const hf of content.headerFooters ?? []) {
+    const stories = [
+      hf.evenHeader,
+      hf.defaultHeader,
+      hf.evenFooter,
+      hf.defaultFooter,
+      hf.firstHeader,
+      hf.firstFooter,
+    ];
+    for (const story of stories) {
+      if (!story || bandBodies.has(story)) continue;
+      bandBodies.set(
+        story,
+        story.flatMap((p) => mapParagraph(p, resources, bandMarkers)),
+      );
+    }
+  }
   const bands = (
     index: number,
   ): { headers: Array<HeaderFooterReference>; footers: Array<HeaderFooterReference> } => {
@@ -485,7 +512,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
         headersFooters.set(
           id,
           resolveBodyStyles(
-            story.flatMap((p) => mapParagraph(p, resources)),
+            bandBodies.get(story) ?? story.flatMap((p) => mapParagraph(p, resources, bandMarkers)),
             EMPTY_STYLE_SHEET,
           ),
         );

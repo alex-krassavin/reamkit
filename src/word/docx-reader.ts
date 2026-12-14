@@ -22,7 +22,7 @@ import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } 
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
-import { applyNumbering, applyNumberingToHeadersFooters } from '@/core/numbering';
+import { applyNumbering, applyNumberingToHeadersFooters, wordBandOrder } from '@/core/numbering';
 import {
   EMPTY_STYLE_SHEET,
   resolveBodyStyles,
@@ -248,7 +248,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
       ? { comments: transformComments(rawComments, styles, numbering) }
       : {}),
     headersFooters: resolveHeadersFootersStyles(
-      applyNumberingToHeadersFooters(headersFooters, numbering, styles),
+      applyNumberingToHeadersFooters(
+        headersFooters,
+        numbering,
+        styles,
+        wordBandOrder(sections.map((s) => s.properties)),
+      ),
       styles,
     ),
     charts,
@@ -464,15 +469,16 @@ function makeImageResolver(
 }
 
 // Notes get the same FlowDoc transforms as the body: table styles, list
-// markers, the resolved cascade (each note numbers its own lists, like a
-// header/footer band).
+// markers, the resolved cascade (each note numbers its own lists).
 function transformNotes(
   notes: Map<string, Array<BodyElement>>,
   styles: StyleSheet,
   numbering: Numbering,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   for (const content of notes.values()) resolveTableStyles(content, styles);
-  return resolveHeadersFootersStyles(applyNumberingToHeadersFooters(notes, numbering), styles);
+  const numbered = new Map<string, ReadonlyArray<BodyElement>>();
+  for (const [id, content] of notes) numbered.set(id, applyNumbering(content, numbering));
+  return resolveHeadersFootersStyles(numbered, styles);
 }
 
 // Comments get the same FlowDoc transforms as notes, applied to each comment's
