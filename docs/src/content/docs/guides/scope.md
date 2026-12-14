@@ -419,7 +419,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Tracked changes (`w:ins` / `w:del`).
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.
-- **Legacy `.doc`** (Word 97–2003) — the binary `WordDocument` stream inside the
+- **Legacy `.doc`** (Word 97–2003, and Word 6.0/95) — the binary `WordDocument` stream inside the
   OLE2/CFB container is read for its **text and formatting**: the FIB locates the
   piece table (the CLX), whose pieces — 16-bit Unicode or 8-bit Windows-1252
   ("compressed") — are stitched back into the document text and split into
@@ -471,8 +471,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   Mac PICT pictures are not read (re-save as `.docx` for full fidelity) — the
   drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
-  older RC4 scheme, which is not the OOXML one above. Nor does a **Word 6.0 / Word 95**
-  `.doc`, the binary format before Word 97: it is recognised and reported as not read.
+  older RC4 scheme, which is not the OOXML one above. A **Word 6.0 / Word 95**
+  `.doc`, the binary format before Word 97, is read the same way — its one-byte
+  sprms, eight-bit text in the code page of each run's font (a Cyrillic word in
+  Windows-1251 beside a Latin one), styles, tables, inline pictures, sections and
+  headers — but for its drawing objects and its automatic paragraph numbering,
+  which the loss report names.
   The shared CFB reader
   (`src/core/ole`) is the same keystone `.xls` uses.
 

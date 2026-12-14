@@ -33,6 +33,16 @@ import {
   shapeTypeGeometry,
 } from '@/core/ole/office-art';
 import { shadingFillHex } from '@/word/shading';
+import {
+  DEFAULT_CHARSET,
+  WORD6_FIB,
+  WORD6_FLAG_COMPLEX,
+  byteDecoder,
+  readWord6Fonts,
+  word6CodePage,
+  word6Grpprl,
+  word6HeaderCps,
+} from '@/word/doc/doc-word6';
 
 const WIDENT = 0xa5ec; // FibBase.wIdent — the "this is a Word doc" magic
 // Word 6.0 and Word 95 write 0xA5DC there and an nFib of 101 or 104; Word 97
@@ -100,6 +110,8 @@ const SPRM_C_RG_FTC0 = 0x4a4f; // the font of ASCII characters (an index into th
 const SPRM_C_RG_FTC1 = 0x4a50; // the font of East Asian characters
 const SPRM_C_RG_FTC2 = 0x4a51; // the font of the other characters
 const SPRM_C_FTC_BI = 0x4a5e; // the font of complex-script characters
+const SPRM_C_CHS = 0xea08; // fChsDiff, then the charset the run's bytes are in
+const SPRM_C_RG_LID0_80 = 0x486d; // the run's language
 const SPRM_C_CV = 0x6870; // the text colour, a COLORREF (Word 2000 on)
 const SPRM_C_ICO = 0x2a42; // the text colour, an Ico of the 16-colour palette
 const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
@@ -130,6 +142,7 @@ const SPRM_P_HUGE_PAPX = 0x6646; // the paragraph's properties are in the Data s
 const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it may take
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
 const SPRM_T_DEF_TABLE_SHD = 0xd612; // per-cell shading array (Shd: cvFore/cvBack/ipat)
+const SPRM_T_DEF_TABLE_SHD80 = 0xd609; // the same as Word 97 states it, an Shd80 per cell
 const SPRM_T_TABLE_HEADER = 0x3404; // the row repeats at the top of every page the table runs onto
 const SPRM_T_F_CANT_SPLIT = 0x3403; // the row is not broken across pages
 const SPRM_T_F_CANT_SPLIT_90 = 0x3466; // the same, as Word 97 states it
@@ -154,6 +167,9 @@ const SPRM_S_DYA_BOTTOM = 0x9024; // bottom margin (twips, signed likewise)
 const SPRM_S_DYA_HDR_TOP = 0xb017; // header's distance from the top edge (twips)
 const SPRM_S_DYA_HDR_BOTTOM = 0xb018; // footer's distance from the bottom edge (twips)
 const SPRM_S_DZA_GUTTER = 0xb025; // binding space beside the left margin (twips)
+// Which header and footer stories the section has — read only from a Word 6
+// file, where it says which the Plcfhdd holds (Word 97's holds all six).
+const SPRM_S_GPRF_IHDT = 0x3014;
 const MAX_PAGE_TWIPS = 31680; // Word's max page dimension (22 inches) — sanity bound
 const SPRA_LEN = [1, 1, 2, 4, 2, 2, 0, 3];
 // spra-6 sprms whose operand is prefixed by a 2-byte (not 1-byte) length. Only
@@ -707,8 +723,10 @@ export interface DocContent {
   /** The file is encrypted/obfuscated — text cannot be read without the key. */
   readonly encrypted: boolean;
   /**
-   * The file is a Word 6.0 or Word 95 one, the binary format before Word 97: its
-   * FIB, sprms and font table are laid out differently, and none of it is read.
+   * The file is a Word 6.0 or Word 95 one, the binary format before Word 97:
+   * its text, formatting, styles, tables, sections and headers are read the
+   * way a Word 97 file's are, and its drawing objects and automatic numbering
+   * are not.
    */
   readonly word6?: true;
 }
@@ -721,6 +739,11 @@ interface Piece {
   readonly cpEnd: number;
   readonly fc: number; // byte offset of the piece's first character
   readonly compressed: boolean;
+  /**
+   * The piece's characters, one per CP, where its bytes are in a code page
+   * of their own (a Word 6 file's): -1 for the second byte of a two-byte one.
+   */
+  readonly units?: Int32Array;
 }
 
 interface BteRun<TProps> {
@@ -752,6 +775,16 @@ interface DocStyles {
     readonly fixedOutlineLevel?: number;
   };
   readonly character: (istd: number, base: DocCharProps) => DocCharProps;
+  /** What a style says of the code page of its runs' bytes (a Word 6 file's). */
+  readonly codeHints: (istd: number) => CodeHints;
+}
+
+// The font (ftc), charset (sprmCChs) and language a grpprl gives its runs:
+// what says which code page a Word 6 run's bytes are in.
+interface CodeHints {
+  readonly ftc?: number;
+  readonly chs?: number;
+  readonly lid?: number;
 }
 
 const EMPTY: DocContent = { paragraphs: [], encrypted: false };
@@ -769,16 +802,22 @@ const EMPTY: DocContent = { paragraphs: [], encrypted: false };
 // Word stores already-swapped dimensions for a landscape section (xaPage >
 // yaPage), so they map straight to the page size — no orientation fix-up. A
 // SED with no Sepx (fcSepx 0xFFFFFFFF) is a section with every default.
+//
+// A Word 6 file's SEDs and Sepxs are laid out the same; its sprms are read as
+// Word 97's, and its sprmSGprfIhdt — which header stories the section has, which
+// Word 97 writes all of — is kept for the Word 6 Plcfhdd.
 function readSections(
   wd: Uint8Array,
   table: Uint8Array,
-): { sections: Array<DocSection>; ends: Map<number, number> } {
+  word6 = false,
+): { sections: Array<DocSection>; ends: Map<number, number>; grpfIhdt: Array<number> } {
   const sections: Array<DocSection> = [];
   const ends = new Map<number, number>();
-  const fc = u32(wd, OFF_FCPLCFSED);
-  const lcb = u32(wd, OFF_LCBPLCFSED);
+  const grpfIhdt: Array<number> = [];
+  const fc = u32(wd, word6 ? WORD6_FIB.fcPlcfSed : OFF_FCPLCFSED);
+  const lcb = u32(wd, word6 ? WORD6_FIB.lcbPlcfSed : OFF_LCBPLCFSED);
   // PlcfSed = (n+1) CPs (4 bytes each) then n SED structures (12 bytes); n ≥ 1.
-  if (lcb < 4 + 16 || fc + lcb > table.length) return { sections, ends };
+  if (lcb < 4 + 16 || fc + lcb > table.length) return { sections, ends, grpfIhdt };
   const plc = table.subarray(fc, fc + lcb);
   const n = Math.floor((lcb - 4) / 16);
   for (let i = 0; i < n; i++) {
@@ -787,10 +826,13 @@ function readSections(
     const fcSepx = u32(plc, (n + 1) * 4 + i * 12 + 2); // SED.fcSepx (offset 2 in the SED)
     if (fcSepx === 0xffffffff || fcSepx + 2 > wd.length) {
       sections.push({});
+      grpfIhdt.push(0);
       continue;
     }
     const cb = u16(wd, fcSepx);
-    const grpprl = wd.subarray(fcSepx + 2, Math.min(wd.length, fcSepx + 2 + cb));
+    const sepx = wd.subarray(fcSepx + 2, Math.min(wd.length, fcSepx + 2 + cb));
+    const grpprl = word6 ? word6Grpprl(sepx) : sepx;
+    let hdrs = 0;
     let bkc: number | undefined;
     let titlePage: boolean | undefined;
     let nfcPgn: number | undefined;
@@ -818,7 +860,9 @@ function readSections(
       else if (sprm === SPRM_S_DYA_HDR_TOP) margin('headerTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_DYA_HDR_BOTTOM) margin('footerTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_DZA_GUTTER) margin('gutterTwips', u16(grpprl, op));
+      else if (sprm === SPRM_S_GPRF_IHDT) hdrs = grpprl[op]!;
     }
+    grpfIhdt.push(hdrs);
     const sane = xa >= 1 && ya >= 1 && xa <= MAX_PAGE_TWIPS && ya <= MAX_PAGE_TWIPS;
     sections.push({
       ...(bkc !== undefined ? { bkc } : {}),
@@ -830,7 +874,7 @@ function readSections(
       ...(nfcPgn ? { pageNumberNfc: nfcPgn } : {}),
     });
   }
-  return { sections, ends };
+  return { sections, ends, grpfIhdt };
 }
 
 /**
@@ -850,10 +894,10 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   const cfb = openCfb(bytes);
   const wd = cfb.readStream('WordDocument');
   if (!wd || wd.length < 4) return EMPTY;
-  // 52117.doc and 57843.doc are Word 6.0 files with their text in them; read as
-  // Word 97 they came out empty and were reported as read.
+  // 52117.doc and 57843.doc are Word 6.0 files; read as Word 97 they came out
+  // empty.
   if (u16(wd, 0) === WIDENT_WORD6 || (u16(wd, 0) === WIDENT && u16(wd, 2) < NFIB_WORD97)) {
-    return { paragraphs: [], encrypted: false, word6: true };
+    return extractWord6Content(wd);
   }
   if (wd.length < OFF_LCBCLX + 4) return EMPTY;
   if (u16(wd, 0) !== WIDENT) return EMPTY;
@@ -941,30 +985,27 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     floats,
     listTables,
   );
-  const headerFooters = extractHeaderFooters(
+  const hddCps = readHddCps(
     wd,
     table,
+    u32(wd, OFF_CCPHDD),
+    u32(wd, OFF_FCPLCFHDD),
+    u32(wd, OFF_LCBPLCFHDD),
+  );
+  const headerFooters = extractHeaderFooters(
+    wd,
+    hddCps ? { start: ccpText + u32(wd, OFF_CCPFTN), cps: hddCps } : undefined,
     pieces,
     chpx,
     papx,
     picture,
-    ccpText,
     Math.max(1, sections.length),
     styles,
     fonts,
     floats,
     listTables,
   );
-  // Dop.fFacingPages, the first bit of the Dop.
-  const fcDop = u32(wd, OFF_FCDOP);
-  const lcbDop = u32(wd, OFF_LCBDOP);
-  const facingPages = lcbDop > 0 && fcDop < table.length && (table[fcDop]! & 0x01) !== 0;
-  // [MS-DOC] DopBase — dxaTab is the u16 after two 32-bit words of bits and
-  // copts60, at byte 10 of the Dop.
-  const dxaTab =
-    lcbDop >= DOP_DXATAB + 2 && fcDop + DOP_DXATAB + 2 <= table.length
-      ? u16(table, fcDop + DOP_DXATAB)
-      : undefined;
+  const { facingPages, dxaTab } = readDop(table, u32(wd, OFF_FCDOP), u32(wd, OFF_LCBDOP));
   const drawingsNotRead =
     inlineNotRead > 0
       ? {
@@ -983,6 +1024,183 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(drawingsNotRead ? { drawingsNotRead } : {}),
     encrypted: false,
   };
+}
+
+// The Dop's facing pages (fFacingPages, its first bit), the interval of the
+// automatic tab stops ([MS-DOC] DopBase: dxaTab, the u16 after two 32-bit
+// words of bits and copts60, at byte 10) and, in a Word 6 file, the footnote
+// and endnote separators the Plcfhdd holds (grpfIhdt, its second byte). A
+// Word 6 Dop starts as Word 97's does.
+function readDop(
+  table: Uint8Array,
+  fc: number,
+  lcb: number,
+): { facingPages: boolean; dxaTab?: number; grpfIhdt: number } {
+  const facingPages = lcb > 0 && fc < table.length && (table[fc]! & 0x01) !== 0;
+  const dxaTab =
+    lcb >= DOP_DXATAB + 2 && fc + DOP_DXATAB + 2 <= table.length
+      ? u16(table, fc + DOP_DXATAB)
+      : undefined;
+  const grpfIhdt = lcb >= 2 && fc + 2 <= table.length ? table[fc + 1]! : 0;
+  return { facingPages, ...(dxaTab !== undefined ? { dxaTab } : {}), grpfIhdt };
+}
+
+// A Word 6.0 or Word 95 file (doc-word6.ts): read the way a Word 97 file is,
+// from the WordDocument stream alone, which holds what Word 97 keeps in the
+// table stream. Its drawing objects, a format of their own, and its automatic
+// numbering are not read; neither are a Word 97 file's footnotes.
+function extractWord6Content(wd: Uint8Array): DocContent {
+  if (wd.length < WORD6_FIB.cpnBtePap + 2) return EMPTY;
+  const flags = u16(wd, OFF_FLAGS1);
+  if ((flags & FLAG_ENCRYPTED) !== 0) return { paragraphs: [], encrypted: true };
+  const { names: fonts, charsets } = readWord6Fonts(
+    wd,
+    u32(wd, WORD6_FIB.fcSttbfFfn),
+    u32(wd, WORD6_FIB.lcbSttbfFfn),
+  );
+  const chpx = parsePlcBte<DocCharProps>(
+    wd,
+    wd,
+    WORD6_FIB.fcPlcfBteChpx,
+    WORD6_FIB.lcbPlcfBteChpx,
+    (page, out) => parseChpxFkp(page, out, fonts, true),
+    { pnFirst: u16(wd, WORD6_FIB.pnChpFirst), cpnBte: u16(wd, WORD6_FIB.cpnBteChp) },
+  );
+  const papx = parsePlcBte<DocParaProps>(
+    wd,
+    wd,
+    WORD6_FIB.fcPlcfBtePapx,
+    WORD6_FIB.lcbPlcfBtePapx,
+    (page, out) => parsePapxFkp(page, out, true),
+    { pnFirst: u16(wd, WORD6_FIB.pnPapFirst), cpnBte: u16(wd, WORD6_FIB.cpnBtePap) },
+  );
+  const styles = parseStyles(wd, wd, fonts, true);
+  const { sections, ends, grpfIhdt } = readSections(wd, wd, true);
+  const pieces = word6Pieces(wd, flags, chpx, papx, styles, charsets);
+  // A Word 6 file's pictures are in the WordDocument stream: it has no Data.
+  let inlineNotRead = 0;
+  const picture: PictureSource = (fcPic) => {
+    const pic = extractPicture(wd, fcPic);
+    if (!pic) inlineNotRead++;
+    return pic;
+  };
+  const ccpText = u32(wd, WORD6_FIB.ccpText);
+  const main = buildParagraphs(wd, pieces, chpx, papx, 0, ccpText, picture, ends, styles, fonts);
+  const {
+    facingPages,
+    dxaTab,
+    grpfIhdt: separators,
+  } = readDop(wd, u32(wd, WORD6_FIB.fcDop), u32(wd, WORD6_FIB.lcbDop));
+  const hddCps = readHddCps(
+    wd,
+    wd,
+    u32(wd, WORD6_FIB.ccpHdd),
+    u32(wd, WORD6_FIB.fcPlcfHdd),
+    u32(wd, WORD6_FIB.lcbPlcfHdd),
+  );
+  const headerFooters = extractHeaderFooters(
+    wd,
+    hddCps
+      ? {
+          start: ccpText + u32(wd, WORD6_FIB.ccpFtn),
+          cps: word6HeaderCps(hddCps, separators, grpfIhdt),
+        }
+      : undefined,
+    pieces,
+    chpx,
+    papx,
+    picture,
+    Math.max(1, sections.length),
+    styles,
+    fonts,
+    new Map(),
+    undefined,
+  );
+  return {
+    paragraphs: main,
+    ...(headerFooters ? { headerFooters } : {}),
+    ...(facingPages ? { facingPages } : {}),
+    ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
+    ...(sections.length > 0 ? { sections } : {}),
+    ...(inlineNotRead > 0
+      ? { drawingsNotRead: { textBoxes: 0, shapes: 0, pictures: inlineNotRead } }
+      : {}),
+    encrypted: false,
+    word6: true,
+  };
+}
+
+// A Word 6 file's text: one byte a character, at fcMin, or — fast-saved — in
+// the pieces of its Clx, whose FCs have no compressed flag, every piece eight-bit.
+// Each byte is read in the code page of its run: the charset of sprmCChs, else
+// of the run's font, else of its paragraph style's font, else the language's,
+// as LibreOffice reads it. 52117.doc's Cyrillic words are in a font of charset
+// 204, Windows-1251, between ASCII ones in a font of charset 0.
+function word6Pieces(
+  wd: Uint8Array,
+  flags: number,
+  chpx: ReadonlyArray<BteRun<DocCharProps>>,
+  papx: ReadonlyArray<BteRun<DocParaProps>>,
+  styles: DocStyles | undefined,
+  charsets: ReadonlyArray<number>,
+): Array<Piece> {
+  let spans: Array<Piece>;
+  if ((flags & WORD6_FLAG_COMPLEX) !== 0) {
+    const fcClx = u32(wd, WORD6_FIB.fcClx);
+    const lcbClx = u32(wd, WORD6_FIB.lcbClx);
+    const plc =
+      lcbClx > 0 && fcClx + lcbClx <= wd.length
+        ? findPlcPcd(wd.subarray(fcClx, fcClx + lcbClx))
+        : undefined;
+    spans = plc ? parsePieces(plc, true) : [];
+  } else {
+    const fcMin = u32(wd, WORD6_FIB.fcMin);
+    const fcMac = Math.min(u32(wd, WORD6_FIB.fcMac), wd.length);
+    spans =
+      fcMac > fcMin ? [{ cpStart: 0, cpEnd: fcMac - fcMin, fc: fcMin, compressed: true }] : [];
+  }
+  const known = (ftc: number | undefined): number | undefined => {
+    const chs = ftc !== undefined ? charsets[ftc] : undefined;
+    return chs === DEFAULT_CHARSET ? undefined : chs;
+  };
+  const memo = new Map<BteRun<DocCharProps> | undefined, Map<number, number>>();
+  const codePageAt = (fc: number): number => {
+    const run = lookupRun(chpx, fc);
+    const istd = lookupRun(papx, fc)?.istd ?? 0;
+    let byStyle = memo.get(run);
+    if (!byStyle) memo.set(run, (byStyle = new Map()));
+    const hit = byStyle.get(istd);
+    if (hit !== undefined) return hit;
+    const own = run?.grpprl ? codeHintsOf(run.grpprl) : {};
+    const para = styles?.codeHints(istd) ?? {};
+    const chs = own.chs ?? known(own.ftc) ?? para.chs ?? known(para.ftc);
+    const cp = word6CodePage(chs, own.lid ?? para.lid);
+    byStyle.set(istd, cp);
+    return cp;
+  };
+  return spans.map((piece) => {
+    const len = Math.max(0, Math.min(piece.cpEnd - piece.cpStart, wd.length - piece.fc, MAX_TEXT));
+    const units = new Int32Array(len);
+    for (let k = 0; k < len; k++) {
+      const b = wd[piece.fc + k]!;
+      if (b < 0x80) {
+        units[k] = b;
+        continue;
+      }
+      const decoder = byteDecoder(codePageAt(piece.fc + k));
+      if (decoder.lead(b) && k + 1 < len) {
+        const ch = decoder.pair(b, wd[piece.fc + k + 1]!);
+        if (ch >= 0) {
+          units[k] = ch;
+          units[k + 1] = -1; // the second byte is no character of its own
+          k++;
+          continue;
+        }
+      }
+      units[k] = decoder.single(b);
+    }
+    return { ...piece, units };
+  });
 }
 
 // §2.9.286 SttbfFfn — the font table, in the table stream: a u16 count and a
@@ -1044,13 +1262,18 @@ interface Std {
 // every style. Word writes its Normal style with no
 // font and names the document's font there: a .doc from Word 2007 on is in
 // Calibri or Cambria that way, and read without it, in no font at all.
+//
+// A Word 6 STSH is the same but for its STDs (see parseStd) and its sprms, read
+// as Word 97's; its Stshi has room for one font, ftcStandardChpStsh, where
+// Word 97's ftcAsci stands.
 function parseStyles(
   wd: Uint8Array,
   table: Uint8Array,
   fonts: ReadonlyArray<string>,
+  word6 = false,
 ): DocStyles | undefined {
-  const fc = u32(wd, OFF_FCSTSHF);
-  const lcb = u32(wd, OFF_LCBSTSHF);
+  const fc = u32(wd, word6 ? WORD6_FIB.fcStshf : OFF_FCSTSHF);
+  const lcb = u32(wd, word6 ? WORD6_FIB.lcbStshf : OFF_LCBSTSHF);
   if (lcb < 6 || fc + lcb > table.length) return undefined;
   const stsh = table.subarray(fc, fc + lcb);
   const cbStshi = u16(stsh, 0);
@@ -1061,12 +1284,15 @@ function parseStyles(
     const name = cbStshi >= off ? fonts[u16(stsh, off)] : undefined;
     return name ? { [key]: name } : {};
   };
-  const defaults: DocCharProps = {
-    ...font('fontAscii', 14),
-    ...font('fontEastAsia', 16),
-    ...font('fontOther', 18),
-    ...font('fontBi', 20),
-  };
+  // Word 6's one font is every script's, as its sprmCFtc is.
+  const defaults: DocCharProps = word6
+    ? { ...font('fontAscii', 14), ...font('fontEastAsia', 14), ...font('fontOther', 14) }
+    : {
+        ...font('fontAscii', 14),
+        ...font('fontEastAsia', 16),
+        ...font('fontOther', 18),
+        ...font('fontBi', 20),
+      };
   const stds: Array<Std | undefined> = [];
   let p = 2 + cbStshi;
   for (let istd = 0; istd < cstd && p + 2 <= stsh.length; istd++) {
@@ -1074,7 +1300,7 @@ function parseStyles(
     p += 2;
     stds.push(
       cbStd > 0 && p + cbStd <= stsh.length
-        ? parseStd(stsh.subarray(p, p + cbStd), cbStdBase)
+        ? parseStd(stsh.subarray(p, p + cbStd), cbStdBase, word6)
         : undefined,
     );
     p += cbStd;
@@ -1129,10 +1355,32 @@ function parseStyles(
       std.base !== ISTD_NIL && std.base !== istd ? character(std.base, under, depth + 1) : under;
     return std.chpx ? { ...base, ...decodeChpxGrpprl(std.chpx, base, fonts) } : base;
   };
-  return { paragraph: (istd) => paragraph(istd), character: (istd, base) => character(istd, base) };
+  // The font, charset and language a style gives its runs, along its bases:
+  // with nothing, the Stshi's font.
+  const plain: CodeHints = cbStshi >= 14 ? { ftc: u16(stsh, 14) } : {};
+  const hintMemo = new Map<number, CodeHints>();
+  const codeHints = (istd: number, depth = 0): CodeHints => {
+    const hit = hintMemo.get(istd);
+    if (hit) return hit;
+    const std = stds[istd];
+    if (!std || depth >= MAX_STYLE_DEPTH) return plain;
+    const base =
+      std.base !== ISTD_NIL && std.base !== istd ? codeHints(std.base, depth + 1) : plain;
+    const out = std.chpx ? { ...base, ...codeHintsOf(std.chpx) } : base;
+    hintMemo.set(istd, out);
+    return out;
+  };
+  return {
+    paragraph: (istd) => paragraph(istd),
+    character: (istd, base) => character(istd, base),
+    codeHints: (istd) => codeHints(istd),
+  };
 }
 
-function parseStd(std: Uint8Array, cbStdBase: number): Std | undefined {
+// A Word 6 STD's base is 8 bytes, not 10, and its name eight-bit: a byte of
+// length, the characters and a NUL. Its UPXs then start on an even byte of the
+// STD, as Word 97's do; their sprms are rewritten as Word 97's.
+function parseStd(std: Uint8Array, cbStdBase: number, word6 = false): Std | undefined {
   if (std.length < 6) return undefined;
   const sti = u16(std, 0) & 0x0fff;
   const stk = u16(std, 2) & 0x0f;
@@ -1140,7 +1388,11 @@ function parseStd(std: Uint8Array, cbStdBase: number): Std | undefined {
   const cupx = u16(std, 4) & 0x0f;
   let q = cbStdBase;
   if (q + 2 > std.length) return { sti, stk, base };
-  q += 2 + u16(std, q) * 2 + 2; // the name and its terminator
+  // The name and its terminator.
+  if (word6) {
+    q += 1 + std[q]! + 1;
+    q += q & 1;
+  } else q += 2 + u16(std, q) * 2 + 2;
   const upx: Array<Uint8Array> = [];
   for (let k = 0; k < cupx && q + 2 <= std.length; k++) {
     const cb = u16(std, q);
@@ -1149,12 +1401,35 @@ function parseStd(std: Uint8Array, cbStdBase: number): Std | undefined {
     upx.push(std.subarray(q, q + cb));
     q += cb + (cb & 1);
   }
+  const grpprl = (g: Uint8Array): Uint8Array => (word6 ? word6Grpprl(g) : g);
   if (stk === STK_PARAGRAPH) {
-    const papx = upx[0] && upx[0].length >= 2 ? upx[0].subarray(2) : undefined; // past its istd
-    return { sti, stk, base, ...(papx ? { papx } : {}), ...(upx[1] ? { chpx: upx[1] } : {}) };
+    const papx = upx[0] && upx[0].length >= 2 ? grpprl(upx[0].subarray(2)) : undefined; // past its istd
+    const chpx = upx[1] ? grpprl(upx[1]) : undefined;
+    return { sti, stk, base, ...(papx ? { papx } : {}), ...(chpx ? { chpx } : {}) };
   }
-  if (stk === STK_CHARACTER) return { sti, stk, base, ...(upx[0] ? { chpx: upx[0] } : {}) };
+  if (stk === STK_CHARACTER) {
+    return { sti, stk, base, ...(upx[0] ? { chpx: grpprl(upx[0]) } : {}) };
+  }
   return { sti, stk, base };
+}
+
+// What a (Word 97) grpprl says of its runs' code page: the font of
+// sprmCRgFtc0, the charset of a sprmCChs that sets one, the language of
+// sprmCRgLid0_80.
+function codeHintsOf(d: Uint8Array): CodeHints {
+  let ftc: number | undefined;
+  let chs: number | undefined;
+  let lid: number | undefined;
+  for (const s of sprms(d)) {
+    if (s.sprm === SPRM_C_RG_FTC0) ftc = u16(d, s.op);
+    else if (s.sprm === SPRM_C_CHS && d[s.op] !== 0) chs = d[s.op + 1];
+    else if (s.sprm === SPRM_C_RG_LID0_80) lid = u16(d, s.op);
+  }
+  return {
+    ...(ftc !== undefined ? { ftc } : {}),
+    ...(chs !== undefined ? { chs } : {}),
+    ...(lid !== undefined ? { lid } : {}),
+  };
 }
 
 // The character style a run's CHPX names (sprmCIstd), if it names one.
@@ -1493,33 +1768,28 @@ function shdHex(fore: string, back: string, ipat: number): string {
 // page shows: LibreOffice writes a one-line header as "text", CR, CR.
 function extractHeaderFooters(
   wd: Uint8Array,
-  table: Uint8Array,
+  hdd: HeaderStories | undefined,
   pieces: ReadonlyArray<Piece>,
   chpx: ReadonlyArray<BteRun<DocCharProps>>,
   papx: ReadonlyArray<BteRun<DocParaProps>>,
   picture: PictureSource,
-  ccpText: number,
   sectionCount: number,
   styles: DocStyles | undefined,
   fonts: ReadonlyArray<string>,
   floats: ReadonlyMap<number, DocAnchored>,
   listTables: DocListTables | undefined,
 ): ReadonlyArray<DocHeaderFooters> | undefined {
-  if (u32(wd, OFF_CCPHDD) === 0) return undefined;
-  const fc = u32(wd, OFF_FCPLCFHDD);
-  const lcb = u32(wd, OFF_LCBPLCFHDD);
-  if (lcb < 8 || fc + lcb > table.length) return undefined;
-  const plc = table.subarray(fc, fc + lcb);
-  const n = Math.floor(lcb / 4); // CP entries
-  const hddStart = ccpText + u32(wd, OFF_CCPFTN); // the header story's first CP
+  if (!hdd) return undefined;
+  const n = hdd.cps.length; // CP entries
+  const hddStart = hdd.start; // the header story's first CP
 
   // Story i spans CP[i]..CP[i+1] (relative to hddStart): `inherit` when it has
   // no characters (or the plex ends before it), else its paragraphs, or
   // undefined when they hold no text.
   const story = (i: number): ReadonlyArray<DocParagraph> | undefined | 'inherit' => {
     if (i + 1 >= n) return 'inherit';
-    const a = hddStart + u32(plc, i * 4);
-    const b = hddStart + u32(plc, (i + 1) * 4);
+    const a = hddStart + hdd.cps[i]!;
+    const b = hddStart + hdd.cps[i + 1]!;
     if (b <= a) return 'inherit';
     const paras = buildParagraphs(
       wd,
@@ -1568,6 +1838,25 @@ function extractHeaderFooters(
   return out.some((hf) => Object.keys(hf).length > 0) ? out : undefined;
 }
 
+// The header stories: where they start, and the Plcfhdd's CPs from there.
+interface HeaderStories {
+  readonly start: number;
+  readonly cps: ReadonlyArray<number>;
+}
+
+// A Plcfhdd's CPs, or none when the stories have no characters or it is not
+// there to read.
+function readHddCps(
+  wd: Uint8Array,
+  table: Uint8Array,
+  ccpHdd: number,
+  fc: number,
+  lcb: number,
+): Array<number> | undefined {
+  if (ccpHdd === 0 || lcb < 8 || fc + lcb > table.length) return undefined;
+  return Array.from({ length: Math.floor(lcb / 4) }, (_, i) => u32(table, fc + i * 4));
+}
+
 // §2.9.38 Clx — zero or more Prc (each a 0x01 byte + i16 length + grpprl) then
 // the Pcdt: a 0x02 byte, a u32 length, and the PlcPcd of that length.
 function findPlcPcd(clx: Uint8Array): Uint8Array | undefined {
@@ -1591,8 +1880,9 @@ function findPlcPcd(clx: Uint8Array): Uint8Array | undefined {
 }
 
 // §2.8.35 PlcPcd — (n+1) CPs then n Pcds (8 bytes). Piece i spans CP[i]..CP[i+1];
-// its Pcd.fc gives the byte offset and 8-vs-16-bit encoding.
-function parsePieces(plc: Uint8Array): Array<Piece> {
+// its Pcd.fc gives the byte offset and 8-vs-16-bit encoding. A Word 6 Pcd.fc is
+// the offset as it stands, of eight-bit text.
+function parsePieces(plc: Uint8Array, word6 = false): Array<Piece> {
   if (plc.length < 4 + 8) return [];
   const n = Math.floor((plc.length - 4) / 12);
   if (n <= 0) return [];
@@ -1600,6 +1890,15 @@ function parsePieces(plc: Uint8Array): Array<Piece> {
   const pieces: Array<Piece> = [];
   for (let i = 0; i < n; i++) {
     const fcRaw = u32(plc, pcdBase + i * 8 + 2);
+    if (word6) {
+      pieces.push({
+        cpStart: u32(plc, i * 4),
+        cpEnd: u32(plc, (i + 1) * 4),
+        fc: fcRaw,
+        compressed: true,
+      });
+      continue;
+    }
     const compressed = (fcRaw & FC_COMPRESSED) !== 0;
     pieces.push({
       cpStart: u32(plc, i * 4),
@@ -1613,23 +1912,37 @@ function parsePieces(plc: Uint8Array): Array<Piece> {
 
 // §2.8.5/§2.8.6 PlcBte{Papx,Chpx} — a PLC of (n+1) FCs then n PnFkp (u32, page in
 // the low 22 bits). Each names a 512-byte FKP page; `parsePage` reads its runs.
+//
+// A Word 6 file's PNs are two bytes, and its PLC may name fewer pages than the
+// FIB counts (cpnBte): then the pages are cpnBte from the first (pnFirst) on,
+// one after another, as LibreOffice reads them.
 function parsePlcBte<TProps>(
   wd: Uint8Array,
   table: Uint8Array,
   fcOff: number,
   lcbOff: number,
   parsePage: (page: Uint8Array, out: Array<BteRun<TProps>>) => void,
+  word6?: { readonly pnFirst: number; readonly cpnBte: number },
 ): Array<BteRun<TProps>> {
   const fcPlc = u32(wd, fcOff);
   const lcbPlc = u32(wd, lcbOff);
-  if (lcbPlc < 4 + 4 || fcPlc + lcbPlc > table.length) return [];
-  const plc = table.subarray(fcPlc, fcPlc + lcbPlc);
-  const n = Math.floor((plc.length - 4) / 8);
-  if (n <= 0) return [];
-  const pnBase = (n + 1) * 4;
+  const pnSize = word6 ? 2 : 4;
+  const plc =
+    lcbPlc >= 4 + pnSize && fcPlc + lcbPlc <= table.length
+      ? table.subarray(fcPlc, fcPlc + lcbPlc)
+      : new Uint8Array(0);
+  const n = plc.length > 0 ? Math.floor((plc.length - 4) / (4 + pnSize)) : 0;
+  const pages: Array<number> = [];
+  if (word6 && word6.cpnBte > n) {
+    for (let i = 0; i < word6.cpnBte; i++) pages.push(word6.pnFirst + i);
+  } else {
+    const pnBase = (n + 1) * 4;
+    for (let i = 0; i < n; i++) {
+      pages.push(word6 ? u16(plc, pnBase + i * 2) : u32(plc, pnBase + i * pnSize) & PN_MASK);
+    }
+  }
   const out: Array<BteRun<TProps>> = [];
-  for (let i = 0; i < n; i++) {
-    const pn = u32(plc, pnBase + i * 4) & PN_MASK;
+  for (const pn of pages) {
     const pageOff = pn * FKP_SIZE;
     if (pageOff + FKP_SIZE > wd.length) continue;
     parsePage(wd.subarray(pageOff, pageOff + FKP_SIZE), out);
@@ -1644,6 +1957,7 @@ function parseChpxFkp(
   page: Uint8Array,
   out: Array<BteRun<DocCharProps>>,
   fonts: ReadonlyArray<string>,
+  word6 = false,
 ): void {
   const crun = page[FKP_SIZE - 1]!;
   if (crun === 0 || (crun + 1) * 4 + crun > FKP_SIZE - 1) return;
@@ -1656,7 +1970,8 @@ function parseChpxFkp(
       const chpxOff = wordOff * 2;
       const cb = chpxOff < FKP_SIZE ? page[chpxOff]! : 0;
       if (cb > 0 && chpxOff + 1 + cb <= FKP_SIZE) {
-        const grpprl = page.subarray(chpxOff + 1, chpxOff + 1 + cb);
+        const chpx = page.subarray(chpxOff + 1, chpxOff + 1 + cb);
+        const grpprl = word6 ? word6Grpprl(chpx) : chpx;
         out.push({ fcStart, fcEnd, props: decodeChpxGrpprl(grpprl, {}, fonts), grpprl });
         continue;
       }
@@ -1669,21 +1984,26 @@ function parseChpxFkp(
 // of the PapxInFkp, the rest is the ignored PHE), and cpara in byte 511. A
 // PapxInFkp is a u8 cb (cb≠0 ⇒ GrpPrlAndIstd is 2·cb−1 bytes; cb=0 ⇒ a second u8
 // gives 2·cb2 bytes), whose first 2 bytes are the istd and the rest the grpprl.
-function parsePapxFkp(page: Uint8Array, out: Array<BteRun<DocParaProps>>): void {
+//
+// A Word 6 BX is 7 bytes (its PHE 6), and a PAPX's byte counts words: 2·cw
+// bytes, the istd and the grpprl, its sprms read as Word 97's.
+function parsePapxFkp(page: Uint8Array, out: Array<BteRun<DocParaProps>>, word6 = false): void {
   const cpara = page[FKP_SIZE - 1]!;
-  if (cpara === 0 || (cpara + 1) * 4 + cpara * 13 > FKP_SIZE - 1) return;
+  const bxSize = word6 ? 7 : 13;
+  if (cpara === 0 || (cpara + 1) * 4 + cpara * bxSize > FKP_SIZE - 1) return;
   const bxBase = (cpara + 1) * 4;
   for (let i = 0; i < cpara; i++) {
     const fcStart = u32(page, i * 4);
     const fcEnd = u32(page, (i + 1) * 4);
     if (fcEnd <= fcStart) continue;
-    const papxOff = page[bxBase + i * 13]! * 2;
+    const papxOff = page[bxBase + i * bxSize]! * 2;
     if (papxOff !== 0 && papxOff < FKP_SIZE) {
       const cb = page[papxOff]!;
-      const size = cb !== 0 ? 2 * cb - 1 : 2 * (page[papxOff + 1] ?? 0);
-      const start = cb !== 0 ? papxOff + 1 : papxOff + 2;
+      const size = word6 ? 2 * cb : cb !== 0 ? 2 * cb - 1 : 2 * (page[papxOff + 1] ?? 0);
+      const start = word6 || cb !== 0 ? papxOff + 1 : papxOff + 2;
       if (size >= 2 && start + size <= FKP_SIZE) {
-        const grpprl = page.subarray(start + 2, start + size);
+        const papx = page.subarray(start + 2, start + size);
+        const grpprl = word6 ? word6Grpprl(papx) : papx;
         const istd = u16(page, start);
         out.push({ fcStart, fcEnd, props: decodePapxGrpprl(grpprl), grpprl, istd });
         continue;
@@ -1835,6 +2155,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let cellEdgesTwips: Array<number> | undefined;
   let cellDescriptors: Array<DocTc> | undefined;
   let cellShadings: Array<string | undefined> | undefined;
+  let cellShadings80: Array<string | undefined> | undefined;
   let listIlfo: number | undefined;
   let listIlvl: number | undefined;
   let widowControl: boolean | undefined;
@@ -1959,6 +2280,19 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         if (shd.length > 0) cellShadings = shd;
         break;
       }
+      case SPRM_T_DEF_TABLE_SHD80: {
+        // §2.6.3 sprmTDefTableShd80 — an Shd80 per cell (icoFore, icoBack and
+        // ipat in a u16), all a row of Word 97's says and all Word 6's (its
+        // sprmTDefTableShd) can: what each paints, pattern blended over fill.
+        const shd: Array<string | undefined> = [];
+        for (let i = 0; (i + 1) * 2 <= s.len && i < MAX_ROW_CELLS; i++) {
+          const v = u16(d, s.op + i * 2);
+          const hex = shdHex(icoHex(v & 0x1f), icoHex((v >> 5) & 0x1f), v >> 10);
+          shd.push(hex === 'none' || hex === 'auto' ? undefined : hex);
+        }
+        if (shd.length > 0) cellShadings80 = shd;
+        break;
+      }
       case SPRM_P_ILFO:
         listIlfo = u16(d, s.op);
         break;
@@ -1976,7 +2310,8 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(rowEnd ? { rowEnd } : {}),
     ...(cellEdgesTwips ? { cellEdgesTwips } : {}),
     ...(cellDescriptors ? { cellDescriptors } : {}),
-    ...(cellShadings ? { cellShadings } : {}),
+    // Word 2000 on writes both; the Shd's exact colours win where they are.
+    ...(cellShadings ? { cellShadings } : cellShadings80 ? { cellShadings: cellShadings80 } : {}),
     ...(listIlfo !== undefined ? { listIlfo } : {}),
     ...(listIlvl !== undefined ? { listIlvl } : {}),
     ...(widowControl !== undefined ? { widowControl } : {}),
@@ -2892,7 +3227,11 @@ function buildParagraphs(
     for (let k = kStart; k < kEnd; k++) {
       const fc = piece.fc + k * step;
       lastFc = fc;
-      const code = piece.compressed ? byteCode(wd, fc) : unitCode(wd, fc);
+      const code = piece.units
+        ? (piece.units[k] ?? -1)
+        : piece.compressed
+          ? byteCode(wd, fc)
+          : unitCode(wd, fc);
       if (code < 0) continue;
       // A CR ends a paragraph; a cell mark (0x07) ends a table cell (and, on the
       // TTP, a row); a section mark ends the section's last paragraph — all three

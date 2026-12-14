@@ -435,22 +435,26 @@ const DOC_ENCRYPTED_LOSS: Loss = {
   detail: 'legacy .doc is encrypted/obfuscated — its text cannot be read',
 };
 
+// A Word 6.0/95 file is read as a Word 97 one is, but for what that format
+// keeps its own way: drawing objects of a kind before OfficeArt, and numbering
+// stated as Word 6's autonumbered paragraphs rather than lists.
 const DOC_WORD6_LOSS: Loss = {
-  severity: 'dropped',
+  severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    'legacy .doc is a Word 6.0/95 file — that format, older than Word 97, is not read (re-save it as .docx)',
+    'legacy .doc is a Word 6.0/95 file: the document text, run formatting, paragraph formatting, styles, tables, inline pictures, fields and the sections with their headers/footers are read; drawing objects, automatic paragraph numbering and comments are not (re-save as .docx for full fidelity)',
 };
 
 /**
- * Read a legacy Word 97–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
+ * Read a legacy Word 6.0–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
  * cell borders, horizontal and vertical merges, shading, header rows), inline and
  * floating pictures, text boxes and autoshapes, list items, the sections' page
  * setup and headers/footers. Comments, WordArt and shape effects are not read, so
  * a `degraded` {@link Loss} is reported — with a `dropped` one counting the drawn
- * objects left out, if any — or a `dropped` one for an encrypted file or a Word
- * 6.0/95 one.
+ * objects left out, if any — or a `dropped` one for an encrypted file. A Word
+ * 6.0/95 file is read the same way, but for its drawing objects and automatic
+ * numbering, which its own `degraded` loss names.
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The projected {@link FlowDoc} and the read loss(es).
@@ -592,11 +596,10 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     typesetBy: 'word',
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
-  if (content.word6) return { doc, losses: [DOC_WORD6_LOSS] };
   return {
     doc,
     losses: [
-      DOC_TEXT_LOSS,
+      content.word6 ? DOC_WORD6_LOSS : DOC_TEXT_LOSS,
       ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
     ],
   };

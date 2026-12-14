@@ -3,9 +3,9 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "b74e6052010fedc2c7a6b6a0c1b53c1f16f3b8e7a274819aabe92480e204872b",
+      "fingerprint": "9a9cc01de7bad5effdac0eb0c4f113c206866447d2d2a79cf97b47109efbe525",
       "snapshot": {
-        "README.md": "f9449a193f52f377b9709eb8e5cf7d2868fc2599dd93b91d364bbf3c046eb7c3",
+        "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
@@ -14,13 +14,11 @@
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
+      "head": "4e8d536d8937200596f27813dd0eb482f17f51d0",
       "outcome": "no-change",
-      "reason": "PT-1751/1753/1755 change only the PDF/SVG layout under layoutProfile 'word' for Word documents (ream.ts now hands the layout and the font fetch flowAsTypeset's flow). convert-documents teaches parse/convert, the target matrix, I/O, passwords and losses; it states no layout or font-default rule, and its targets, options and loss shapes are unchanged. README's edit in 5925b61 (.doc text boxes and autoshapes in the legacy-formats line) adds nothing the skill teaches: it names .doc only among the sniffed inputs.",
+      "reason": "A Word 6.0/95 .doc is now read like a Word 97 one (README and scope.md say so). convert-documents names .doc among its inputs with no version and teaches the loss report's shape, not its wording; no skill states anything of the .doc reader. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 73d1b4a (flowAsTypeset before resolveFonts, svg and pdf layout)",
-        "Changed: README.md at 5925b61",
-        "Checks: tests/skills/skill-recipes.test.ts, convert-documents block, 24/24 pass"
+        "Changed: README.md at 4e8d536d8937200596f27813dd0eb482f17f51d0"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
@@ -81,13 +79,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "bb2db3f1ad0b2a2d73e68157414631b0366b37b0d5b96692a38265c08dc76f07",
+      "fingerprint": "821a73f165e319c3df6384571d19b65ea4358d76d2cdf40a35cf13517959a3b2",
       "snapshot": {
-        "README.md": "f9449a193f52f377b9709eb8e5cf7d2868fc2599dd93b91d364bbf3c046eb7c3",
+        "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "1d2a1407142ccb6a844b4fd00e97b0f32613736698e60e1beb239efd95131288",
+        "skills/_artifacts/skill_spec.md": "b062e448424d27f9d0cd4f645584e2b7ca88f7e7d88166feee570a7134e72660",
         "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -110,13 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "85381d18b9f122d42e0d540127c12b77ed3e9213",
+      "head": "4e8d536d8937200596f27813dd0eb482f17f51d0",
       "outcome": "no-change",
-      "reason": "The change is the 10 pt default size of Word text under layoutProfile 'word', a layout rule no skill teaches. domain_map.yaml (supply-fonts covers faces, fetch and providers), skill_tree.yaml (supply-fonts already lists project.ts and word-default-font.ts among its sources) and skill_spec.md (the PT-1755 entry describes withWordDefaultFont naming the slots, which it still does) remain accurate; no skill, source mapping or decision changes, so no history entry is added for this no-op.",
+      "reason": "A Word 6.0/95 .doc is now read like a Word 97 one (README and scope.md say so). convert-documents names .doc among its inputs with no version and teaches the loss report's shape, not its wording; no skill states anything of the .doc reader. Recorded in skill_spec.md.",
       "evidence": [
-        "Read: skills/_artifacts/domain_map.yaml, skill_spec.md, skill_tree.yaml at 85381d1",
-        "Changed sources: src/core/style-cascade/word-default-font.ts, src/core/converter/project.ts",
-        "Checks: intent validate skills: 4 passed; skill-recipes 24/24"
+        "Changed: README.md, skills/_artifacts/skill_spec.md at 4e8d536d8937200596f27813dd0eb482f17f51d0"
       ]
     }
   }

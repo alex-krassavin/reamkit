@@ -307,6 +307,25 @@ the 500-line limit.
   the slots, the bands, the ₸ fallback and the provider families.
 - **Remaining work:** bump `library_version` at release.
 
+### Word 6.0/95 `.doc` read — 2026-12-14, reamkit 1.37.1 (v1 after 4e8d536)
+
+- **Change:** a Word 6.0 or Word 95 `.doc` (wIdent 0xA5DC, nFib 101/104) is
+  read the way a Word 97 one is, where it was reported as not read:
+  `src/word/doc/doc-word6.ts` rewrites its one-byte sprms as Word 97's and
+  reads its font table; `doc-text.ts` reads its FIB, bin tables, FKPs, STSH,
+  sections and header stories, and each run's eight-bit text in the code
+  page of its font's charset or its language. Its `degraded` loss names what
+  is still not read (drawing objects, automatic numbering, comments). README
+  and scope.md say so.
+- **Skills:** none changes. `convert-documents` names `.doc` among the inputs
+  with no version, and teaches the loss report's shape, not its wording;
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` state nothing
+  of the `.doc` reader.
+- **Checks:** `tests/doc-word6.test.ts` (code pages, formatting, styles,
+  sections, header stories, a table, a fast-saved file, the FIB's FKP
+  pages); the `.doc` corpus before and after changes only 52117.doc and
+  57843.doc.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

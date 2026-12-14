@@ -187,9 +187,6 @@ export function buildDoc(
   opts: {
     readonly whichTable?: '0Table' | '1Table';
     readonly encrypted?: boolean;
-    // The FIB's magic and version of a Word 6.0 file (wIdent 0xA5DC, nFib 101),
-    // over a stream laid out as Word 97's.
-    readonly word6?: boolean;
     readonly formatRuns?: ReadonlyArray<DocFormatRun>;
     readonly paraRuns?: ReadonlyArray<DocParaFormat>;
     // First section's page size in twips → a SEP (sprmSXaPage/sprmSYaPage) plus
@@ -432,8 +429,8 @@ export function buildDoc(
   // Assemble the WordDocument stream: FIB fields, piece bytes, FKP pages.
   const wd = new Uint8Array(wdEnd);
   const wv = new DataView(wd.buffer);
-  wv.setUint16(0x00, opts.word6 ? 0xa5dc : 0xa5ec, true); // wIdent
-  wv.setUint16(0x02, opts.word6 ? 0x0065 : 0x00c1, true); // nFib (Word 6.0 / Word 97)
+  wv.setUint16(0x00, 0xa5ec, true); // wIdent
+  wv.setUint16(0x02, 0x00c1, true); // nFib (Word 97)
   wv.setUint16(
     0x0a,
     (whichTable === '1Table' ? 0x0200 : 0x0000) | (opts.encrypted ? 0x0100 : 0x0000),
