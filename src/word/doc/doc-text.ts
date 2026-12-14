@@ -518,18 +518,50 @@ export interface DocLvl {
   readonly grpprlPapx?: Uint8Array;
   /** The level's character sprms (grpprlChpx): what its number is set in over the mark's. */
   readonly grpprlChpx?: Uint8Array;
+  /**
+   * The level's own indents and stops (grpprlPapx), read over nothing: what a
+   * .docx level's `w:pPr` states.
+   */
+  readonly para?: DocParaProps;
+  /** The level's own character properties (grpprlChpx), read over nothing. */
+  readonly chars?: DocCharProps;
+  /** `LVLF.fLegal` — the levels above this one are numbered in arabic digits. */
+  readonly legal?: boolean;
 }
 
 /**
- * The document's list tables (DOC-10): an LFO → lsid map (a paragraph's 1-based
- * `sprmPIlfo` indexes it) and, per lsid, the list's levels.
+ * One LFOLVL of an LFO ([MS-DOC] §2.9.133): what the override changes at one
+ * level of its list. `startAt` (fStartAt) is the number the level starts again
+ * at where the LFO is first used; `lvl` (fFormatting) is a level the LFO
+ * numbers by in place of its list's.
+ */
+export interface DocLfoLevel {
+  readonly ilvl: number;
+  readonly startAt?: number;
+  readonly lvl?: DocLvl;
+}
+
+/** One LFO ([MS-DOC] §2.9.132): the list it numbers by, and its overrides. */
+export interface DocLfo {
+  readonly lsid: number;
+  readonly levels?: ReadonlyArray<DocLfoLevel>;
+}
+
+/** One list (LSTF and its LVLs): where it stands in the PlfLst, and its levels. */
+export interface DocList {
+  /** Its 0-based place in the PlfLst — what a .docx names its `w:abstractNum` by. */
+  readonly index: number;
+  readonly simple: boolean;
+  readonly levels: ReadonlyArray<DocLvl>;
+}
+
+/**
+ * The document's list tables (DOC-10): the LFOs (a paragraph's 1-based
+ * `sprmPIlfo` indexes them) and, per lsid, the list each names.
  */
 export interface DocListTables {
-  readonly lfoLsids: ReadonlyArray<number>;
-  readonly lists: ReadonlyMap<
-    number,
-    { readonly simple: boolean; readonly levels: ReadonlyArray<DocLvl> }
-  >;
+  readonly lfos: ReadonlyArray<DocLfo>;
+  readonly lists: ReadonlyMap<number, DocList>;
 }
 
 /** Everything extracted from a `.doc`'s `WordDocument` stream. */
@@ -739,7 +771,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   const styles = parseStyles(wd, table, fonts);
   const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN));
   const floats = drawings.floats;
-  const listTables = parseListTables(wd, table);
+  const listTables = parseListTables(wd, table, fonts);
   const main = buildParagraphs(
     wd,
     pieces,
@@ -969,25 +1001,22 @@ function charStyleOf(grpprl: Uint8Array): number | undefined {
   return istd;
 }
 
-// The list tables (DOC-10): PlfLfo (LFO → lsid) and PlfLst (the LSTFs + the LVL
-// array appended after them). Bounds-checked throughout — structural doubt yields
-// no/fewer lists (so a list item falls back to a generic bullet), never a wrong
-// number. [MS-DOC] §2.9.{129,130,131,150}; the LVL array starts at fcPlfLst +
-// lcbPlfLst (lcbPlfLst covers only the LSTFs).
-function parseListTables(wd: Uint8Array, table: Uint8Array): DocListTables | undefined {
+// The list tables (DOC-10): PlfLfo (the LFOs, then each one's LFOLVL overrides)
+// and PlfLst (the LSTFs + the LVL array appended after them). Bounds-checked
+// throughout — structural doubt yields no/fewer lists (so a list item falls back
+// to a generic bullet) or no overrides, never a wrong number. [MS-DOC]
+// §2.9.{129,130,131,132,133,150}; the LVL array starts at fcPlfLst + lcbPlfLst
+// (lcbPlfLst covers only the LSTFs).
+function parseListTables(
+  wd: Uint8Array,
+  table: Uint8Array,
+  fonts: ReadonlyArray<string>,
+): DocListTables | undefined {
   const lstFc = u32(wd, OFF_FCPLFLST);
   const lstLcb = u32(wd, OFF_LCBPLFLST);
   if (lstLcb === 0 || lstFc + 2 > table.length) return undefined;
 
-  // PlfLfo: lfoMac (u32) then lfoMac × 16-byte LFO (lsid at offset 0).
-  const lfoLsids: Array<number> = [];
-  const lfoFc = u32(wd, OFF_FCPLFLFO);
-  if (lfoFc + 4 <= table.length) {
-    const lfoMac = u32(table, lfoFc);
-    for (let i = 0; i < lfoMac && lfoFc + 4 + i * 16 + 4 <= table.length; i++) {
-      lfoLsids.push(u32(table, lfoFc + 4 + i * 16) | 0);
-    }
-  }
+  const lfos = readLfos(wd, table, fonts);
 
   // PlfLst: cLst (i16) then cLst × 28-byte LSTF (lsid @0, flags @26 fSimpleList b0).
   const cLst = i16(table, lstFc);
@@ -1000,12 +1029,12 @@ function parseListTables(wd: Uint8Array, table: Uint8Array): DocListTables | und
 
   // The LVL array follows the LSTFs, in list order; each list contributes 1 LVL
   // (fSimpleList) or 9, in level order. Each LVL is variable-length, so walk it.
-  const lists = new Map<number, { simple: boolean; levels: Array<DocLvl> }>();
+  const lists = new Map<number, DocList>();
   let p = lstFc + lstLcb;
-  for (const lstf of lstfs) {
+  lstfs.forEach((lstf, index) => {
     const levels: Array<DocLvl> = [];
     for (let l = 0; l < (lstf.simple ? 1 : 9); l++) {
-      const lvl = readLvl(table, p);
+      const lvl = readLvl(table, p, fonts);
       if (!lvl) {
         p = table.length;
         break;
@@ -1013,19 +1042,77 @@ function parseListTables(wd: Uint8Array, table: Uint8Array): DocListTables | und
       levels.push(lvl.info);
       p = lvl.next;
     }
-    if (!lists.has(lstf.lsid)) lists.set(lstf.lsid, { simple: lstf.simple, levels });
-  }
-  return lfoLsids.length > 0 || lists.size > 0 ? { lfoLsids, lists } : undefined;
+    if (!lists.has(lstf.lsid)) lists.set(lstf.lsid, { index, simple: lstf.simple, levels });
+  });
+  return lfos.length > 0 || lists.size > 0 ? { lfos, lists } : undefined;
 }
 
-// One LVL = LVLF (28 bytes: iStartAt i32 @0, nfc u8 @4, ixchFollow u8 @15,
-// cbGrpprlChpx @24, cbGrpprlPapx @25) + grpprlPapx + grpprlChpx + the Xst
-// number-text template (u16 cch then cch UTF-16LE code units). Returns the
-// level + the next offset.
-function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | undefined {
+// PlfLfo: lfoMac (u32), lfoMac × 16-byte LFO (lsid @0, clfolvl @12), then one
+// LFOData per LFO in the same order: a 4-byte cp and the LFO's clfolvl LFOLVLs.
+// An LFOLVL is iStartAt (i32) and a 32-bit word (iLvl b0–3, fStartAt b4,
+// fFormatting b5; the rest is grfhic and unused bits, which Word leaves set),
+// followed by a whole LVL when fFormatting is on. 53379.doc's LFOs 2 and 66
+// redefine level 0 of list -2 that way. The overrides are read only while they
+// fit the PlfLfo; past that every LFO keeps its list as it is.
+function readLfos(wd: Uint8Array, table: Uint8Array, fonts: ReadonlyArray<string>): Array<DocLfo> {
+  const fc = u32(wd, OFF_FCPLFLFO);
+  const lcb = u32(wd, OFF_LCBPLFLFO);
+  if (fc + 4 > table.length) return [];
+  const end = Math.min(table.length, lcb > 0 ? fc + lcb : table.length);
+  const lfoMac = u32(table, fc);
+  const heads: Array<{ lsid: number; clfolvl: number }> = [];
+  for (let i = 0; i < lfoMac && fc + 4 + i * 16 + 16 <= table.length; i++) {
+    const base = fc + 4 + i * 16;
+    heads.push({ lsid: u32(table, base) | 0, clfolvl: table[base + 12]! });
+  }
+  const overrides: Array<Array<DocLfoLevel> | undefined> = [];
+  let p = fc + 4 + heads.length * 16;
+  read: for (const head of heads) {
+    // clfolvl "MUST be less than or equal to 0x09".
+    if (head.clfolvl > 9 || p + 4 > end) break;
+    p += 4; // cp
+    const levels: Array<DocLfoLevel> = [];
+    for (let k = 0; k < head.clfolvl; k++) {
+      if (p + 8 > end) break read;
+      const iStartAt = u32(table, p) | 0;
+      const bits = table[p + 4]!;
+      p += 8;
+      const ilvl = bits & 0x0f;
+      let lvl: DocLvl | undefined;
+      if ((bits & 0x20) !== 0) {
+        const read = readLvl(table, p, fonts);
+        if (!read || read.next > end) break read;
+        lvl = read.info;
+        p = read.next;
+      }
+      if (ilvl > 8) continue;
+      // With the formatting comes the level's own start, as a .docx's
+      // `w:lvlOverride/w:lvl` brings its `w:start`.
+      const startAt = (bits & 0x10) !== 0 ? (lvl ? lvl.iStartAt : iStartAt) : undefined;
+      if (startAt === undefined && !lvl) continue;
+      levels.push({ ilvl, ...(startAt !== undefined ? { startAt } : {}), ...(lvl ? { lvl } : {}) });
+    }
+    overrides.push(levels.length > 0 ? levels : undefined);
+  }
+  return heads.map((h, i) => {
+    const levels = overrides[i];
+    return levels ? { lsid: h.lsid, levels } : { lsid: h.lsid };
+  });
+}
+
+// One LVL = LVLF (28 bytes: iStartAt i32 @0, nfc u8 @4, the jc/fLegal/… bits
+// @5, ixchFollow u8 @15, cbGrpprlChpx @24, cbGrpprlPapx @25) + grpprlPapx +
+// grpprlChpx + the Xst number-text template (u16 cch then cch UTF-16LE code
+// units). Returns the level + the next offset.
+function readLvl(
+  d: Uint8Array,
+  off: number,
+  fonts: ReadonlyArray<string>,
+): { info: DocLvl; next: number } | undefined {
   if (off + 28 > d.length) return undefined;
   const iStartAt = u32(d, off) | 0;
   const nfc = d[off + 4]!;
+  const legal = (d[off + 5]! & 0x04) !== 0;
   const follow = d[off + 15]!;
   const cbChpx = d[off + 24]!;
   const cbPapx = d[off + 25]!;
@@ -1041,6 +1128,8 @@ function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | u
     xst.push(u16(d, p));
     p += 2;
   }
+  const para = cbPapx > 0 ? { ...decodePapxGrpprl(grpprlPapx), ...tabsOver(grpprlPapx, []) } : {};
+  const chars = cbChpx > 0 ? decodeChpxGrpprl(grpprlChpx, {}, fonts) : {};
   return {
     info: {
       nfc,
@@ -1049,6 +1138,9 @@ function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | u
       follow,
       ...(cbPapx > 0 ? { grpprlPapx } : {}),
       ...(cbChpx > 0 ? { grpprlChpx } : {}),
+      ...(Object.keys(para).length > 0 ? { para } : {}),
+      ...(Object.keys(chars).length > 0 ? { chars } : {}),
+      ...(legal ? { legal } : {}),
     },
     next: p,
   };
@@ -1056,19 +1148,39 @@ function readLvl(d: Uint8Array, off: number): { info: DocLvl; next: number } | u
 
 /**
  * The list level a list item stands at: its 1-based `ilfo` names the list (by
- * its LFO's lsid), `ilvl` the level, and a simple list has the one level.
- * Undefined when the tables don't hold it.
+ * its LFO's lsid), `ilvl` the level — the LFO's own where it redefines it — and
+ * a simple list has the one level, which `ilvl` comes back as. Undefined when
+ * the tables don't hold it.
  */
 export function listLevel(
   tables: DocListTables | undefined,
   ilfo: number,
   ilvl: number,
-): { readonly lsid: number; readonly lvl: DocLvl } | undefined {
-  if (!tables || ilfo < 1 || ilfo > tables.lfoLsids.length) return undefined;
-  const lsid = tables.lfoLsids[ilfo - 1]!;
-  const list = tables.lists.get(lsid);
-  const lvl = list?.levels[list.simple ? 0 : ilvl];
-  return list && lvl ? { lsid, lvl } : undefined;
+):
+  | {
+      readonly lsid: number;
+      readonly list: DocList;
+      readonly ilvl: number;
+      readonly lvl: DocLvl;
+      /** Where the LFO starts the level again (its fStartAt), if it does. */
+      readonly startAt?: number;
+    }
+  | undefined {
+  if (!tables || ilfo < 1 || ilfo > tables.lfos.length) return undefined;
+  const lfo = tables.lfos[ilfo - 1]!;
+  const list = tables.lists.get(lfo.lsid);
+  if (!list) return undefined;
+  const at = list.simple ? 0 : ilvl;
+  const override = lfo.levels?.find((o) => o.ilvl === at);
+  const lvl = override?.lvl ?? list.levels[at];
+  if (!lvl) return undefined;
+  return {
+    lsid: lfo.lsid,
+    list,
+    ilvl: at,
+    lvl,
+    ...(override?.startAt !== undefined ? { startAt: override.startAt } : {}),
+  };
 }
 
 // The [MS-DOC] Ico colour index (§2.9.59) → "RRGGBB" (0 = auto → black for a

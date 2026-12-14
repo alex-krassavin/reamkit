@@ -649,6 +649,7 @@ describe('doc reader (DOC-1)', () => {
 
   it('ends each marker in what its level puts after it (ixchFollow)', () => {
     // [MS-DOC] §2.9.150 — 0 a tab, 1 a space, 2 nothing; a bullet as a number.
+    // The space is a marker run of its own, as a .docx's `w:suff="space"` is.
     const doc = readDoc(
       buildDoc([{ text: 'A\rB\rC\rD\r', compressed: false }], {
         paraRuns: [
@@ -670,10 +671,12 @@ describe('doc reader (DOC-1)', () => {
     ).doc;
     expect(paragraphs(doc).map((p) => p.paragraph.runs.map((r) => r.text))).toEqual([
       ['1.\t', 'A'],
-      ['1. ', 'B'],
+      ['1.', ' ', 'B'],
       ['1.', 'C'],
-      ['• ', 'D'],
+      ['•', ' ', 'D'],
     ]);
+    const spaced = paragraphs(doc)[1]!.paragraph.runs[1]!;
+    expect([spaced.listMarker, spaced.listMarkerSpace]).toEqual([true, true]);
   });
 
   it('renders a .doc with a table to a valid PDF', async () => {

@@ -14,10 +14,12 @@
 // images (the picture char's CHPX → a PICF in the Data stream), floating pictures
 // (an FSPA anchor joined to its OfficeArt shape and BLIP), fields (resolved to their
 // cached result), the section's headers/footers (the PlcfHdd stories), list items
-// (sprmPIlfo/sprmPIlvl → the LST/LVL number format or bullet — DOC-10) and table
+// (sprmPIlfo/sprmPIlvl → the LST/LVL number format or bullet — DOC-10 — and the
+// document's numbering: each LST an abstract list, each LFO an instance) and table
 // cell borders + merges (the row's TC80 array in sprmTDefTable — DOC-11).
 
 import type {
+  AbstractNumbering,
   Alignment,
   BodyElement,
   Border,
@@ -29,7 +31,11 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
+  Numbering,
   NumberingFormat,
+  NumberingInstance,
+  NumberingLevel,
+  NumberingSuffix,
   PageMargins,
   ParagraphProperties,
   RowProperties,
@@ -52,6 +58,7 @@ import type {
   DocDrawingsNotRead,
   DocFloat,
   DocListTables,
+  DocLvl,
   DocMargins,
   DocParaProps,
   DocParagraph,
@@ -62,6 +69,7 @@ import type {
 } from '@/word/doc/doc-text';
 
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
+import { formatCounter } from '@/core/numbering';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
@@ -86,97 +94,187 @@ const TABLE_BORDERS: CellBorders = {
 
 // What each LVLF ixchFollow puts after the number text: 0 a tab, 1 a space,
 // 2 nothing.
-const LVL_FOLLOW: ReadonlyArray<string> = ['\t', ' ', ''];
+const LVL_SUFFIX: ReadonlyArray<NumberingSuffix> = ['tab', 'space', 'nothing'];
+
+// The MSONFC codes a number is set in ([MS-DOC] §2.9.158) → the .docx format
+// it is written with. Any other code numbers in arabic digits, as it always has
+// here.
+const NFC_FORMAT: ReadonlyMap<number, NumberingFormat> = new Map([
+  [0, 'decimal'],
+  [1, 'upperRoman'],
+  [2, 'lowerRoman'],
+  [3, 'upperLetter'],
+  [4, 'lowerLetter'],
+  [22, 'decimalZero'],
+  [23, 'bullet'],
+  [0xff, 'none'],
+]);
+function nfcFormat(nfc: number): NumberingFormat {
+  return NFC_FORMAT.get(nfc) ?? 'decimal';
+}
+
+// A level's number text is literal — a bullet, or a template that numbers
+// nothing — and is written as it stands, but for the placeholders (code units
+// 0–8) a bullet's may hold, which are no text.
+function literalLevel(lvl: DocLvl): boolean {
+  return lvl.nfc === 23 || !lvl.xst.some((cu) => cu <= 8);
+}
+function literalText(lvl: DocLvl): string {
+  return String.fromCharCode(...lvl.xst.filter((cu) => cu > 8));
+}
+
+/**
+ * A list item's number: the marker text, what parts it from the item's text,
+ * and the level it is numbered at (a simple list's one, whatever the item says).
+ */
+interface ListMarker {
+  readonly text: string;
+  readonly follow: NumberingSuffix;
+  readonly ilvl: number;
+}
 
 // A list marker resolver (DOC-10): maps a list paragraph's (ilfo, ilvl) to its
 // rendered marker text — a real number ("1.", "a)", "iii.") or a bullet glyph,
 // with whatever the level puts after it — keeping per-(lsid, level) running
 // counters across the body. Returns undefined when the list tables can't
 // resolve the level (the caller uses a generic bullet).
+//
+// It counts as the .docx numbering (`NumberingState`) a .doc is written into
+// counts, and as Word numbers that .docx: one count per LIST, whichever of its
+// LFOs an item names (57603.doc has ten LFOs over its list -5) — items of two
+// LFOs over one list, alternating, are 1, 2, 3, 4 in Word, as two `w:num`s over
+// one `w:abstractNum` — every item a level further out starting the deeper
+// levels again, a bullet's too, and an LFO that starts a level again (LFOLVL
+// fStartAt) doing so once, where it is first used, as a `w:startOverride`
+// does: 1, 2, then 5, 6 and on to 7 under the first LFO.
 function createListMarkers(tables: DocListTables | undefined) {
   const counters = new Map<number, Array<number | undefined>>();
+  const restarted = new Set<string>();
   const resolve = (ilfo: number, ilvl: number) => listLevel(tables, ilfo, ilvl);
   return {
-    marker(ilfo: number, ilvl: number): string | undefined {
+    marker(ilfo: number, ilvl: number): ListMarker | undefined {
       const r = resolve(ilfo, ilvl);
       if (!r) return undefined;
       const { lsid, lvl } = r;
+      const at = r.ilvl;
       // [MS-DOC] §2.9.150 ixchFollow — what parts the number from the text: a
       // tab, a space, or nothing. The note under 53379.doc's Table 6 asks for
       // the tab, which carries its first line out to the hanging indent its
       // second line hangs at; the space we always wrote stopped it short.
-      const follow = LVL_FOLLOW[lvl.follow] ?? '\t';
-      // A bullet (nfc 23) / none (0xFF) / placeholder-less template renders literally.
-      if (lvl.nfc === 23 || lvl.nfc === 0xff || !lvl.xst.some((cu) => cu <= 8)) {
-        return lvl.xst.map((cu) => String.fromCharCode(cu)).join('') + follow;
-      }
-      // Advance this level's counter; reset the deeper levels (they re-seed later).
+      const follow = LVL_SUFFIX[lvl.follow] ?? 'tab';
+      // Advance this level's counter; the deeper levels start again.
       const col = counters.get(lsid) ?? [];
-      col[ilvl] = (col[ilvl] ?? lvl.iStartAt - 1) + 1;
-      for (let l = ilvl + 1; l < col.length; l++) col[l] = undefined;
+      const startOf = (l: number): number | undefined =>
+        l === at ? (r.startAt ?? lvl.iStartAt) : resolveStart(ilfo, l);
+      const key = `${ilfo}:${at}`;
+      if (r.startAt !== undefined && !restarted.has(key)) {
+        restarted.add(key);
+        col[at] = r.startAt;
+      } else {
+        col[at] = col[at] === undefined ? (startOf(at) ?? 0) : col[at] + 1;
+      }
+      for (let l = at + 1; l < col.length; l++) col[l] = undefined;
       counters.set(lsid, col);
-      // Each placeholder → the number of that level, formatted by that level's nfc.
+      // A bullet / placeholder-less template renders literally.
+      if (literalLevel(lvl)) {
+        return { text: literalText(lvl), follow, ilvl: at };
+      }
+      // Each placeholder → the number of that level, formatted by that level's
+      // nfc — in arabic digits, a level above this one, when this level is a
+      // legal one (LVLF.fLegal).
       let out = '';
       for (const cu of lvl.xst) {
         if (cu <= 8) {
-          const other = resolve(ilfo, cu);
-          out += formatListNumber(other?.lvl.nfc ?? 0, col[cu] ?? other?.lvl.iStartAt ?? 1);
+          const other = cu === at ? r : resolve(ilfo, cu);
+          const nfc = other?.ilvl === cu ? other.lvl.nfc : 0;
+          const format = lvl.legal === true && cu !== at ? 'decimal' : nfcFormat(nfc);
+          out += formatCounter(format, col[cu] ?? startOf(cu) ?? 0);
         } else {
           out += String.fromCharCode(cu);
         }
       }
-      return out + follow;
+      return { text: out, follow, ilvl: at };
     },
   };
+  // Where an LFO starts one of its levels: its own override's start, else the
+  // level's. A simple list has no level but its first.
+  function resolveStart(ilfo: number, ilvl: number): number | undefined {
+    const r = listLevel(tables, ilfo, ilvl);
+    return r?.ilvl === ilvl ? (r.startAt ?? r.lvl.iStartAt) : undefined;
+  }
 }
 type ListMarkers = ReturnType<typeof createListMarkers>;
 
-// An MSONFC number format + value → the marker text for one level's number.
-function formatListNumber(nfc: number, n: number): string {
-  switch (nfc) {
-    case 1:
-      return toRoman(n);
-    case 2:
-      return toRoman(n).toLowerCase();
-    case 3:
-      return toLetters(n);
-    case 4:
-      return toLetters(n).toLowerCase();
-    case 22:
-      return n < 10 ? `0${n}` : String(n); // arabicLZ (decimal with leading zero)
-    default:
-      return String(n); // arabic + anything not specially numbered
+/**
+ * The document's lists as a .docx numbering (§17.9): every list (LSTF and its
+ * LVLs) an abstract definition named by its place in the PlfLst, every LFO an
+ * instance of the list it names — numbered by the `sprmPIlfo` that names it —
+ * and the LFO's LFOLVLs that instance's level overrides. A paragraph's list
+ * reference (`numId` = its ilfo) resolves through it to the marker
+ * `createListMarkers` gives it, so a .doc written as a .docx comes back with
+ * the numbers it was read with.
+ *
+ * Each level states its number's format, template, start and what follows it,
+ * and the indents, stops and character properties its items take; the
+ * paragraph's own (style → level → own, already resolved) are written beside
+ * it and win.
+ */
+function toNumbering(tables: DocListTables | undefined): Numbering | undefined {
+  if (!tables || tables.lfos.length === 0) return undefined;
+  const abstractNums = new Map<string, AbstractNumbering>();
+  for (const list of tables.lists.values()) {
+    const levels = new Map<number, NumberingLevel>();
+    list.levels.forEach((lvl, ilvl) => levels.set(ilvl, toNumberingLevel(lvl, ilvl)));
+    abstractNums.set(String(list.index), { id: String(list.index), levels });
   }
+  const numInstances = new Map<string, NumberingInstance>();
+  tables.lfos.forEach((lfo, i) => {
+    const list = tables.lists.get(lfo.lsid);
+    if (!list) return;
+    const numId = String(i + 1);
+    const startOverrides = new Map<number, number>();
+    const levelOverrides = new Map<number, NumberingLevel>();
+    for (const o of lfo.levels ?? []) {
+      if (list.simple && o.ilvl !== 0) continue;
+      if (o.startAt !== undefined) startOverrides.set(o.ilvl, o.startAt);
+      if (o.lvl) levelOverrides.set(o.ilvl, toNumberingLevel(o.lvl, o.ilvl));
+    }
+    numInstances.set(numId, {
+      numId,
+      abstractNumId: String(list.index),
+      ...(startOverrides.size > 0 ? { startOverrides } : {}),
+      ...(levelOverrides.size > 0 ? { levelOverrides } : {}),
+    });
+  });
+  return numInstances.size > 0 ? { abstractNums, numInstances } : undefined;
 }
-function toLetters(n: number): string {
-  let s = '';
-  while (n > 0) {
-    n--;
-    s = String.fromCharCode(65 + (n % 26)) + s;
-    n = Math.floor(n / 26);
-  }
-  return s;
-}
-const ROMAN: ReadonlyArray<readonly [number, string]> = [
-  [1000, 'M'],
-  [900, 'CM'],
-  [500, 'D'],
-  [400, 'CD'],
-  [100, 'C'],
-  [90, 'XC'],
-  [50, 'L'],
-  [40, 'XL'],
-  [10, 'X'],
-  [9, 'IX'],
-  [5, 'V'],
-  [4, 'IV'],
-  [1, 'I'],
-];
-function toRoman(n: number): string {
-  if (n <= 0) return String(n);
-  let out = '';
-  for (const [v, sym] of ROMAN) while (n >= v) ((out += sym), (n -= v));
-  return out;
+
+// One LVL → a .docx level. The xst's placeholders (code units 0–8, the
+// zero-based level whose number goes there) are §17.9.11's %1–%9.
+function toNumberingLevel(lvl: DocLvl, ilvl: number): NumberingLevel {
+  const lvlText = literalLevel(lvl)
+    ? literalText(lvl)
+    : lvl.xst.map((cu) => (cu <= 8 ? `%${cu + 1}` : String.fromCharCode(cu))).join('');
+  const suffix = LVL_SUFFIX[lvl.follow] ?? 'tab';
+  const para = lvl.para;
+  const paragraphProperties: ParagraphProperties = para
+    ? toParaProperties({
+        ...(para.indentLeftTwips !== undefined ? { indentLeftTwips: para.indentLeftTwips } : {}),
+        ...(para.indentRightTwips !== undefined ? { indentRightTwips: para.indentRightTwips } : {}),
+        ...(para.indentFirstTwips !== undefined ? { indentFirstTwips: para.indentFirstTwips } : {}),
+        ...(para.tabs ? { tabs: para.tabs } : {}),
+      })
+    : {};
+  return {
+    ilvl,
+    start: lvl.iStartAt,
+    format: nfcFormat(lvl.nfc),
+    lvlText,
+    ...(lvl.legal ? { isLegal: true } : {}),
+    ...(suffix !== 'tab' ? { suffix } : {}),
+    paragraphProperties,
+    runProperties: lvl.chars ? toRunProperties(lvl.chars) : {},
+  };
 }
 
 // A legacy `.doc` is an OLE2 container with a `WordDocument` stream. The check
@@ -263,6 +361,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   const content = extractDocContent(bytes);
   const resources = new ResourceStore();
   const { body, sectionEnds } = buildBody(content, resources);
+  const numbering = toNumbering(content.listTables);
 
   // Header/footer stories → a named-body map + each section's references. A
   // story a section takes from the one before is the same array, and so the
@@ -359,6 +458,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     sections,
     section: sectionProperties(docSections[0], 0),
     styles: EMPTY_STYLE_SHEET,
+    ...(numbering ? { numbering } : {}),
     resources,
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
     ...(content.defaultTabTwips !== undefined
@@ -797,17 +897,39 @@ function mapParagraph(
       // gives the tab after it its width before it breaks the first line
       // (counted as nothing, the tab left 53379.doc's note a word it had no
       // room for, past the margin), and the paragraph names its list and
-      // level, which a markdown list nests by. No `Numbering` comes with it,
-      // so the .docx writer keeps the marker as text.
+      // level, which a markdown list nests by and the document's `Numbering`
+      // (see `toNumbering`) resolves to this marker: the .docx writer writes
+      // the reference, and the marker comes back from it. The space a level
+      // puts after its number is a run of its own, as the .docx reader gives
+      // it (`listMarkerSpace`): Word sets it at a width of its own. The
+      // paragraph carries its mark's properties, which Word sets a number in
+      // under the level's, for the .docx to state on the mark.
       const marker = markers?.marker(p.props.listIlfo!, ilvl);
       if (marker !== undefined) {
         const markerProps = p.markerProps ?? p.mark;
-        runs.unshift({
-          text: marker,
-          properties: markerProps ? toRunProperties(markerProps) : {},
-          listMarker: true,
-        });
-        properties = { ...properties, numbering: { numId: String(p.props.listIlfo), ilvl } };
+        const props = markerProps ? toRunProperties(markerProps) : {};
+        runs.unshift(
+          {
+            text: marker.text + (marker.follow === 'tab' ? '\t' : ''),
+            properties: props,
+            listMarker: true,
+          },
+          ...(marker.follow === 'space'
+            ? [
+                {
+                  text: ' ',
+                  properties: props,
+                  listMarker: true as const,
+                  listMarkerSpace: true as const,
+                },
+              ]
+            : []),
+        );
+        properties = {
+          ...properties,
+          numbering: { numId: String(p.props.listIlfo), ilvl: marker.ilvl },
+          ...(p.mark ? { runProperties: toRunProperties(p.mark) } : {}),
+        };
       } else {
         runs.unshift({ text: `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `, properties: {} });
         properties = { ...properties, indentLeft: pt((ilvl + 1) * LIST_INDENT_PT) };

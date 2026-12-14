@@ -121,7 +121,22 @@ export interface DocListLevel {
   readonly indentFirstTwips?: number; // signed (negative = hanging)
   readonly indent2000?: boolean;
   readonly markerBold?: boolean;
+  readonly legal?: boolean; // LVLF.fLegal
 }
+
+// One LFOLVL of a fixture LFO: `startAt` sets fStartAt with that iStartAt,
+// `lvl` sets fFormatting and the LVL after it. The bits Word leaves set above
+// fFormatting (grfhic and unused) are set too, as 53379.doc's LFO 66 has them.
+export interface DocLfoLevelInput {
+  readonly ilvl: number;
+  readonly startAt?: number;
+  readonly lvl?: DocListLevel;
+}
+
+// A fixture LFO: the lsid of its list, or that and its LFOLVL overrides.
+export type DocLfoInput =
+  | number
+  | { readonly lsid: number; readonly overrides?: ReadonlyArray<DocLfoLevelInput> };
 
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
 // 3 double), and the Ico colour index.
@@ -188,7 +203,7 @@ export function buildDoc(
     // The font table (SttbfFfn): each font's name, at its index.
     readonly fonts?: ReadonlyArray<string>;
     readonly lists?: {
-      readonly lfos: ReadonlyArray<number>;
+      readonly lfos: ReadonlyArray<DocLfoInput>;
       readonly lstfs: ReadonlyArray<{
         readonly lsid: number;
         readonly simple?: boolean;
@@ -436,21 +451,44 @@ function buildSepGrpprl(
   return Uint8Array.from(bytes);
 }
 
-// The list tables (DOC-10): PlfLfo (lfoMac + 16-byte LFOs, lsid @0) and PlfLst
-// (cLst + 28-byte LSTFs, then the appended LVL array — each LVL = a 28-byte LVLF +
-// the xst). lcbPlfLst covers only the LSTFs; the LVLs follow contiguously.
+// The list tables (DOC-10): PlfLfo (lfoMac + 16-byte LFOs, lsid @0 and clfolvl
+// @12, then each LFO's LFOData: a cp and its LFOLVLs) and PlfLst (cLst + 28-byte
+// LSTFs, then the appended LVL array). lcbPlfLst covers only the LSTFs; the LVLs
+// follow contiguously.
 function buildListTables(lists: {
-  readonly lfos: ReadonlyArray<number>;
+  readonly lfos: ReadonlyArray<DocLfoInput>;
   readonly lstfs: ReadonlyArray<{
     readonly lsid: number;
     readonly simple?: boolean;
     readonly levels: ReadonlyArray<DocListLevel>;
   }>;
 }): { plfLst: Uint8Array; lcbLstfs: number; plfLfo: Uint8Array } {
-  const plfLfo = new Uint8Array(4 + lists.lfos.length * 16);
-  const fv = new DataView(plfLfo.buffer);
-  fv.setUint32(0, lists.lfos.length, true); // lfoMac
-  lists.lfos.forEach((lsid, i) => fv.setInt32(4 + i * 16, lsid, true)); // LFO.lsid
+  const lfos = lists.lfos.map((l) => (typeof l === 'number' ? { lsid: l } : l));
+  const lfoParts: Array<Uint8Array> = [];
+  const head = new Uint8Array(4 + lfos.length * 16);
+  const fv = new DataView(head.buffer);
+  fv.setUint32(0, lfos.length, true); // lfoMac
+  lfos.forEach((lfo, i) => {
+    fv.setInt32(4 + i * 16, lfo.lsid, true); // LFO.lsid
+    head[4 + i * 16 + 12] = lfo.overrides?.length ?? 0; // LFO.clfolvl
+  });
+  lfoParts.push(head);
+  for (const lfo of lfos) {
+    lfoParts.push(Uint8Array.of(0xff, 0xff, 0xff, 0xff)); // LFOData.cp
+    for (const o of lfo.overrides ?? []) {
+      const lfolvl = new Uint8Array(8);
+      const ov = new DataView(lfolvl.buffer);
+      // iStartAt — without fStartAt, what 53379.doc's LFO 66 leaves there.
+      ov.setInt32(0, o.startAt ?? 31954300, true);
+      let bits = o.ilvl & 0x0f;
+      if (o.startAt !== undefined) bits |= 0x10; // fStartAt
+      if (o.lvl) bits |= 0x20 | 0xffffffc0; // fFormatting, and what Word leaves set
+      ov.setUint32(4, bits >>> 0, true);
+      lfoParts.push(lfolvl);
+      if (o.lvl) lfoParts.push(...lvlBytes(o.lvl));
+    }
+  }
+  const plfLfo = concat(lfoParts);
 
   const cLst = lists.lstfs.length;
   const lcbLstfs = 2 + cLst * 28;
@@ -469,35 +507,43 @@ function buildListTables(lists: {
     for (let l = 0; l < count; l++) {
       const lvl: DocListLevel = lst.levels[l] ??
         lst.levels[lst.levels.length - 1] ?? { nfc: 23, xst: [0x2022] };
-      const papx: Array<number> = [];
-      const indent = (op: number, v: number | undefined): void => {
-        if (v !== undefined) papx.push(op & 0xff, op >> 8, v & 0xff, (v >> 8) & 0xff);
-      };
-      indent(lvl.indent2000 ? 0x845e : 0x840f, lvl.indentLeftTwips); // sprmPDxaLeft(80)
-      indent(lvl.indent2000 ? 0x8460 : 0x8411, lvl.indentFirstTwips); // sprmPDxaLeft1(_80)
-      const chpx = lvl.markerBold !== undefined ? [0x35, 0x08, lvl.markerBold ? 1 : 0] : [];
-      const lvlf = new Uint8Array(28);
-      new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
-      lvlf[4] = lvl.nfc;
-      lvlf[15] = lvl.follow ?? 0; // ixchFollow
-      lvlf[24] = chpx.length; // cbGrpprlChpx
-      lvlf[25] = papx.length; // cbGrpprlPapx
-      const xst = new Uint8Array(2 + lvl.xst.length * 2);
-      const xv = new DataView(xst.buffer);
-      xv.setUint16(0, lvl.xst.length, true);
-      lvl.xst.forEach((cu, j) => xv.setUint16(2 + j * 2, cu, true));
-      parts.push(lvlf, Uint8Array.from(papx), Uint8Array.from(chpx), xst);
+      parts.push(...lvlBytes(lvl));
     }
   }
+  return { plfLst: concat(parts), lcbLstfs, plfLfo };
+}
 
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const plfLst = new Uint8Array(total);
+// One LVL: its 28-byte LVLF, grpprlPapx, grpprlChpx and the xst.
+function lvlBytes(lvl: DocListLevel): Array<Uint8Array> {
+  const papx: Array<number> = [];
+  const indent = (op: number, v: number | undefined): void => {
+    if (v !== undefined) papx.push(op & 0xff, op >> 8, v & 0xff, (v >> 8) & 0xff);
+  };
+  indent(lvl.indent2000 ? 0x845e : 0x840f, lvl.indentLeftTwips); // sprmPDxaLeft(80)
+  indent(lvl.indent2000 ? 0x8460 : 0x8411, lvl.indentFirstTwips); // sprmPDxaLeft1(_80)
+  const chpx = lvl.markerBold !== undefined ? [0x35, 0x08, lvl.markerBold ? 1 : 0] : [];
+  const lvlf = new Uint8Array(28);
+  new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
+  lvlf[4] = lvl.nfc;
+  lvlf[5] = lvl.legal ? 0x04 : 0x00; // fLegal
+  lvlf[15] = lvl.follow ?? 0; // ixchFollow
+  lvlf[24] = chpx.length; // cbGrpprlChpx
+  lvlf[25] = papx.length; // cbGrpprlPapx
+  const xst = new Uint8Array(2 + lvl.xst.length * 2);
+  const xv = new DataView(xst.buffer);
+  xv.setUint16(0, lvl.xst.length, true);
+  lvl.xst.forEach((cu, j) => xv.setUint16(2 + j * 2, cu, true));
+  return [lvlf, Uint8Array.from(papx), Uint8Array.from(chpx), xst];
+}
+
+function concat(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let off = 0;
   for (const p of parts) {
-    plfLst.set(p, off);
+    out.set(p, off);
     off += p.length;
   }
-  return { plfLst, lcbLstfs, plfLfo };
+  return out;
 }
 
 // §2.8.26 PlcfHdd — lay the 12 header/footer stories (indices 0–5 are doc-wide

@@ -9,8 +9,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDoc } from './fixtures/build-doc';
+import type { DocLfoInput, DocListLevel } from './fixtures/build-doc';
 import type { BodyElement, ImageBlock, Paragraph, Run, Table } from '@/core/document-model';
+import type { FlowDoc } from '@/core/ir/flow';
 
+import { OpcPackage } from '@/core/opc';
 import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
@@ -42,6 +45,53 @@ function listItem(body: ReadonlyArray<BodyElement>, marker: string): Paragraph {
   const hit = body.find((el) => el.kind === 'paragraph' && el.paragraph.runs[0]?.text === marker);
   if (hit?.kind !== 'paragraph') throw new Error(`no list item numbered "${marker}"`);
   return hit.paragraph;
+}
+
+// Every paragraph of a body, those in its tables' cells included, in order.
+function allParagraphs(body: ReadonlyArray<BodyElement>): Array<Paragraph> {
+  return body.flatMap((el) =>
+    el.kind === 'paragraph'
+      ? [el.paragraph]
+      : el.kind === 'table'
+        ? el.table.rows.flatMap((row) => row.cells.flatMap((cell) => allParagraphs(cell.content)))
+        : [],
+  );
+}
+
+// What a list item's number reads: its marker runs, and what follows them.
+function markerOf(p: Paragraph): string {
+  return p.runs
+    .filter((r) => r.listMarker === true)
+    .map((r) => r.text)
+    .join('');
+}
+
+// A .doc written as a .docx, and the .docx read back.
+function viaDocx(doc: FlowDoc): { readonly again: FlowDoc; readonly numberingXml: string } {
+  const { bytes } = writeDocx(doc);
+  const part = OpcPackage.open(bytes).getPart('word/numbering.xml');
+  return {
+    again: readDocx(bytes).doc,
+    numberingXml: part ? new TextDecoder().decode(part) : '',
+  };
+}
+
+// The list items of a body as the numbers, references and indents they stand
+// at, and what their numbers are set in.
+function listItems(body: ReadonlyArray<BodyElement>) {
+  return allParagraphs(body)
+    .filter((p) => p.properties.numbering !== undefined)
+    .map((p) => {
+      const marker = p.runs.find((r) => r.listMarker === true)?.properties;
+      return {
+        marker: markerOf(p),
+        ref: p.properties.numbering,
+        left: p.properties.indentLeft,
+        firstLine: p.properties.indentFirstLine,
+        bold: marker?.bold === true,
+        size: marker?.fontSizePt,
+      };
+    });
 }
 
 // The text of each paragraph of a cell (or any body), without the
@@ -157,6 +207,22 @@ describe('legacy .doc files written by Word', () => {
     expect(item.runs[1]?.text).toMatch(/^Орындаушы осы шартқа/);
     expect(item.properties.indentLeft).toBeCloseTo(56.7, 2);
     expect(item.properties.indentFirstLine).toBeCloseTo(-28.35, 2);
+  });
+
+  it('writes its numbered headings to .docx as Word lists, 1. and 1.1. as they were', () => {
+    const items = listItems(F10.doc.body);
+    expect(items.map((i) => i.marker)).toEqual([
+      '1.\t',
+      '1.1.\t',
+      '1.2.\t',
+      '2.\t',
+      '2.1.\t',
+      '2.2.\t',
+    ]);
+    const { again, numberingXml } = viaDocx(F10.doc);
+    expect(numberingXml).toContain('<w:lvlText w:val="%1."/>');
+    expect(numberingXml).toContain('<w:lvlText w:val="%1.%2."/>');
+    expect(listItems(again.body)).toEqual(items);
   });
 
   it('reports what it does not read in terms of the drawing layer', () => {
@@ -375,20 +441,173 @@ describe('legacy .doc structures built byte by byte', () => {
       { numId: '1', ilvl: 1 },
       { numId: '1', ilvl: 0 },
     ]);
-    expect(new TextDecoder().decode(writeMarkdown(doc).bytes)).toBe('1. one\n   - two\n2. three\n');
+    // The second level is lettered, which markdown numbers as it does a
+    // .docx's: in digits, with the loss reported.
+    const md = writeMarkdown(doc);
+    expect(new TextDecoder().decode(md.bytes)).toBe('1. one\n   1. two\n2. three\n');
+    expect(md.losses.map((l) => l.detail)).toContain('lowerLetter list markers render as decimal');
   });
 
-  it('writes a list item’s number to .docx as text, with no numbering to name', () => {
-    // A .doc gives no Numbering: the writer has none to regenerate the number
-    // from, so the number stays and no w:numPr points at a list never written.
-    const again = readDocx(writeDocx(listed()).bytes).doc;
-    const ps = again.body.flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
-    expect(ps.map((p) => p.runs.map((r) => r.text).join(''))).toEqual([
-      '1.\tone',
-      'a)\ttwo',
-      '2.\tthree',
+  it('writes its lists to .docx as Word lists that number back the same', () => {
+    const doc = listed();
+    const { again, numberingXml } = viaDocx(doc);
+    // The numbers come back from numbering.xml, not from the text.
+    expect(numberingXml).toContain('<w:lvlText w:val="%1."/>');
+    expect(numberingXml).toContain('<w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/>');
+    expect(numberingXml).toContain('<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>');
+    expect(listItems(again.body)).toEqual(listItems(doc.body));
+    expect(listItems(again.body).map((i) => [i.marker, i.left, i.bold])).toEqual([
+      ['1.\t', 36, true],
+      ['a)\t', 72, false],
+      ['2.\t', 36, true],
     ]);
-    expect(ps.map((p) => p.properties.numbering)).toEqual([undefined, undefined, undefined]);
-    expect(ps.map((p) => p.properties.indentLeft)).toEqual([36, 72, 36]);
+    // Each number once: the marker is not written as text beside the list.
+    const texts = allParagraphs(again.body).map((p) => p.runs.map((r) => r.text).join(''));
+    expect(texts).toEqual(['1.\tone', 'a)\ttwo', '2.\tthree']);
+  });
+
+  it('keeps an item’s own indents over its level’s through .docx, the ones at zero too', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'one\rtwo\rthree\r', compressed: false }], {
+        styles: [{ istd: 0, kind: 'paragraph', para: { indentLeftTwips: 2880 } }],
+        paraRuns: [
+          { length: 4, listIlfo: 1, listIlvl: 0 },
+          { length: 4, listIlfo: 1, listIlvl: 0, indentLeftTwips: 0, indentFirstTwips: 0 },
+          { length: 6, listIlfo: 1, listIlvl: 1, indentLeftTwips: 1080 },
+        ],
+        lists: LISTS,
+      }),
+    ).doc;
+    const items = listItems(doc.body);
+    expect(items.map((i) => [i.left, i.firstLine])).toEqual([
+      [36, -18],
+      [0, 0],
+      [54, -18],
+    ]);
+    expect(listItems(viaDocx(doc).again.body)).toEqual(items);
+  });
+
+  it('sets the number in the mark’s size through .docx, as Word does', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'one\rtwo\r', compressed: false }], {
+        formatRuns: [{ length: 8, sizeHalfPts: 28 }],
+        paraRuns: [
+          { length: 4, listIlfo: 1, listIlvl: 0 },
+          { length: 4, listIlfo: 1, listIlvl: 1 },
+        ],
+        lists: LISTS,
+      }),
+    ).doc;
+    const items = listItems(doc.body);
+    expect(items.map((i) => [i.bold, i.size])).toEqual([
+      [true, 14],
+      [false, 14],
+    ]);
+    expect(listItems(viaDocx(doc).again.body)).toEqual(items);
+  });
+
+  // A list of one level 0 numbered "1.", and its items: the LFO each names.
+  const DECIMAL: DocListLevel = { nfc: 0, xst: [0x0000, 0x2e] };
+  const itemsOf = (lfos: ReadonlyArray<DocLfoInput>, ilfos: ReadonlyArray<number>): FlowDoc => {
+    const text = ilfos.map((_, i) => `i${i}\r`).join('');
+    return readDoc(
+      buildDoc([{ text, compressed: false }], {
+        paraRuns: ilfos.map((ilfo, i) => ({ length: `i${i}\r`.length, listIlfo: ilfo })),
+        lists: { lfos, lstfs: [{ lsid: 7, levels: [DECIMAL] }] },
+      }),
+    ).doc;
+  };
+  const markers = (doc: FlowDoc): Array<string> => listItems(doc.body).map((i) => i.marker);
+
+  it('numbers the items of two LFOs over one list as one list, through .docx too', () => {
+    // Word counts a list, not an LFO: the two are its w:nums over one w:abstractNum.
+    const doc = itemsOf([7, 7], [1, 2, 1, 2]);
+    expect(markers(doc)).toEqual(['1.\t', '2.\t', '3.\t', '4.\t']);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numberingXml).toContain('<w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num>');
+    expect(markers(again)).toEqual(markers(doc));
+  });
+
+  it('starts a level again where an LFO that says so is first used (LFOLVL fStartAt)', () => {
+    const doc = itemsOf([7, { lsid: 7, overrides: [{ ilvl: 0, startAt: 5 }] }], [1, 1, 2, 2, 1]);
+    expect(markers(doc)).toEqual(['1.\t', '2.\t', '5.\t', '6.\t', '7.\t']);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numberingXml).toContain(
+      '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>',
+    );
+    expect(markers(again)).toEqual(markers(doc));
+  });
+
+  it('numbers an LFO’s items by the level it redefines (LFOLVL fFormatting)', () => {
+    // As 53379.doc's LFO 2 does, with the bits Word leaves set beside the flag.
+    const roman: DocListLevel = { nfc: 1, xst: [0x28, 0x0000, 0x29], follow: 1 };
+    const doc = itemsOf([7, { lsid: 7, overrides: [{ ilvl: 0, lvl: roman }] }], [1, 2, 1]);
+    expect(markers(doc)).toEqual(['1.\t', '(II) ', '3.\t']);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numberingXml).toMatch(
+      /<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:start w:val="1"\/><w:numFmt w:val="upperRoman"\/><w:suff w:val="space"\/><w:lvlText w:val="\(%1\)"\/>/,
+    );
+    expect(markers(again)).toEqual(markers(doc));
+  });
+
+  it('numbers the levels above a legal level in digits (LVLF.fLegal)', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'a\rb\r', compressed: false }], {
+        paraRuns: [
+          { length: 2, listIlfo: 1, listIlvl: 0 },
+          { length: 2, listIlfo: 1, listIlvl: 1 },
+        ],
+        lists: {
+          lfos: [7],
+          lstfs: [
+            {
+              lsid: 7,
+              levels: [
+                { nfc: 1, xst: [0x0000, 0x2e] },
+                { nfc: 0, xst: [0x0000, 0x2e, 0x0001], legal: true },
+              ],
+            },
+          ],
+        },
+      }),
+    ).doc;
+    expect(markers(doc)).toEqual(['I.\t', '1.1\t']);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numberingXml).toContain('<w:isLgl/>');
+    expect(markers(again)).toEqual(markers(doc));
+  });
+
+  it('numbers a simple list’s items at its one level, whatever level they say', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'a\rb\r', compressed: false }], {
+        paraRuns: [
+          { length: 2, listIlfo: 1, listIlvl: 0 },
+          { length: 2, listIlfo: 1, listIlvl: 3 },
+        ],
+        lists: { lfos: [7], lstfs: [{ lsid: 7, simple: true, levels: [DECIMAL] }] },
+      }),
+    ).doc;
+    expect(listItems(doc.body).map((i) => [i.marker, i.ref?.ilvl])).toEqual([
+      ['1.\t', 0],
+      ['2.\t', 0],
+    ]);
+    expect(markers(viaDocx(doc).again)).toEqual(markers(doc));
+  });
+
+  it('writes the numbering of a list that stands in a table cell', () => {
+    const doc = readDoc(
+      buildDoc([{ text: `one${CM}two${CM}${CM}`, compressed: false }], {
+        paraRuns: [
+          { length: 4, inTable: true, listIlfo: 1 },
+          { length: 4, inTable: true, listIlfo: 1 },
+          { length: 1, inTable: true, rowEnd: true, cellEdgesTwips: [0, 2000, 4000] },
+        ],
+        lists: { lfos: [7], lstfs: [{ lsid: 7, levels: [DECIMAL] }] },
+      }),
+    ).doc;
+    expect(markers(doc)).toEqual(['1.\t', '2.\t']);
+    const { again, numberingXml } = viaDocx(doc);
+    expect(numberingXml).not.toBe('');
+    expect(markers(again)).toEqual(markers(doc));
   });
 });

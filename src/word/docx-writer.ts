@@ -42,6 +42,7 @@ import type {
   ImageCrop,
   Numbering,
   NumberingLevel,
+  NumberingReference,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -71,6 +72,7 @@ import type { OpcPart, Relationship } from '@/core/opc';
 import { FEATURES } from '@/core/ir';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
+import { effectiveAbstract } from '@/core/numbering/state';
 import { buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
@@ -277,6 +279,9 @@ interface WriteState {
   // a list item's marker comes back from them, and is not written itself. A
   // .doc's lists come with none, and their markers stay text.
   readonly numbered: boolean;
+  // The numbering definitions themselves, for the level a list item's indents
+  // are written against.
+  readonly numbering?: Numbering;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -327,6 +332,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     zRanks: zRanksOf(flow),
     overlaid: new Set(),
     numbered: flow.numbering !== undefined,
+    ...(flow.numbering ? { numbering: flow.numbering } : {}),
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -375,10 +381,11 @@ export function writeDocx(flow: FlowDoc): WriteResult {
 
   // §17.9 numbering: re-emit the raw definitions whenever a paragraph carries
   // a list reference (the markers were stripped above — re-read regenerates
-  // them). Lives at the fixed word/numbering.xml path the reader expects.
-  const usesNumbering = flow.body.some(
-    (el) => el.kind === 'paragraph' && el.paragraph.properties.numbering !== undefined,
-  );
+  // them). Lives at the fixed word/numbering.xml path the reader expects. A
+  // list in a table, a band or a note is one too: looked for in the body's
+  // top level alone, a list written in a cell lost its numbers, its markers
+  // stripped and nothing to bring them back.
+  const usesNumbering = flowUsesNumbering(flow);
   const numberingPart =
     usesNumbering && flow.numbering
       ? {
@@ -1958,9 +1965,21 @@ function paragraphXml(
   // §17.6.17 — a mid-document section break: its sectPr is appended inside the
   // pPr of this (the section's last) paragraph. A list reference with no
   // numbering to name is not written: its marker is in the text.
+  //
+  // A list item states every indent its level states, the ones at the default
+  // too: its own are what it stands at, and an indent it leaves out is the
+  // level's. Its mark's properties (§17.3.1.29) are what Word sets its number
+  // in, under the level's.
   const { numbering, ...unlisted } = p.properties;
+  const listed = numbering !== undefined && state.numbered;
   const props = numbering && !state.numbered ? unlisted : p.properties;
-  const pPrInner = pPrBody(props as ResolvedParagraphProperties) + (closingSectPr ?? '');
+  const levelIndents = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
+  const mark =
+    listed && p.properties.runProperties
+      ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
+      : '';
+  const pPrInner =
+    pPrBody(props as ResolvedParagraphProperties, levelIndents) + mark + (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
   return `<w:p>${pPr}${bookmarks}${inner.join('')}</w:p>`;
 }
@@ -2162,7 +2181,7 @@ function runShdXml(fill: string): string {
 
 // §17.3.1 — paragraph properties as a delta from the resolved defaults, the
 // INNER content of w:pPr (no wrapper, so a section break can be appended).
-function pPrBody(p: ResolvedParagraphProperties): string {
+function pPrBody(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
   // below is the schema's — keepNext, keepLines, pageBreakBefore, widowControl,
@@ -2215,7 +2234,7 @@ function pPrBody(p: ResolvedParagraphProperties): string {
   if (p.bidi !== undefined && p.bidi !== DEFAULT_PARA.bidi) out.push(toggle('w:bidi', p.bidi));
   const spacing = spacingXml(p);
   if (spacing) out.push(spacing);
-  const ind = indXml(p);
+  const ind = indXml(p, levelIndents);
   if (ind) out.push(ind);
   if (JC.has(p.alignment) && p.alignment !== DEFAULT_PARA.alignment) {
     out.push(`<w:jc w:val="${p.alignment}"/>`);
@@ -2255,15 +2274,19 @@ const stated = (pt: number): boolean => Number.isFinite(pt);
 /** §17.18.44 ST_Jc — the tokens the attribute admits, so nothing else is written. */
 const JC: ReadonlySet<string> = new Set(['left', 'right', 'center', 'both', 'distribute']);
 
-function indXml(p: ResolvedParagraphProperties): string {
+function indXml(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
   const attrs: Array<string> = [];
-  if (stated(p.indentLeft) && p.indentLeft !== DEFAULT_PARA.indentLeft) {
+  // An indent at the default is left out — but not where a list level the
+  // paragraph is an item of states one, which it would then stand at.
+  const writes = (key: 'indentLeft' | 'indentRight' | 'indentFirstLine'): boolean =>
+    stated(p[key]) && (p[key] !== DEFAULT_PARA[key] || levelIndents?.[key] !== undefined);
+  if (writes('indentLeft')) {
     attrs.push(`w:left="${twips(p.indentLeft)}"`);
   }
-  if (stated(p.indentRight) && p.indentRight !== DEFAULT_PARA.indentRight) {
+  if (writes('indentRight')) {
     attrs.push(`w:right="${twips(p.indentRight)}"`);
   }
-  if (stated(p.indentFirstLine) && p.indentFirstLine !== DEFAULT_PARA.indentFirstLine) {
+  if (writes('indentFirstLine')) {
     // A negative first-line indent is a hanging indent (§17.3.1.12).
     if (p.indentFirstLine < 0) attrs.push(`w:hanging="${twips(-p.indentFirstLine)}"`);
     else attrs.push(`w:firstLine="${twips(p.indentFirstLine)}"`);
@@ -2335,10 +2358,41 @@ function toggle(tag: string, on: boolean): string {
   return on ? `<${tag}/>` : `<${tag} w:val="false"/>`;
 }
 
+// Whether any paragraph the package holds — in the body, its tables and text
+// cells, a header or footer, a note or a comment — names a list.
+function flowUsesNumbering(flow: FlowDoc): boolean {
+  const uses = (els: ReadonlyArray<BodyElement>): boolean =>
+    els.some((el) =>
+      el.kind === 'paragraph'
+        ? el.paragraph.properties.numbering !== undefined
+        : el.kind === 'table' &&
+          el.table.rows.some((row) => row.cells.some((cell) => uses(cell.content))),
+    );
+  const bodies = [
+    flow.body,
+    ...(flow.headersFooters?.values() ?? []),
+    ...(flow.footnotes?.values() ?? []),
+    ...(flow.endnotes?.values() ?? []),
+    ...[...(flow.comments?.values() ?? [])].map((c) => c.content),
+  ];
+  return bodies.some(uses);
+}
+
+// The level a list reference numbers by, in the document's numbering.
+function listLevelOf(
+  state: WriteState,
+  ref: NumberingReference | undefined,
+): NumberingLevel | undefined {
+  const instance = ref ? state.numbering?.numInstances.get(ref.numId) : undefined;
+  if (!state.numbering || !instance || !ref) return undefined;
+  return effectiveAbstract(state.numbering, instance)?.levels.get(ref.ilvl);
+}
+
 // §17.9.1 numbering.xml: every abstractNum (levels with start/numFmt/lvlText
 // and the level's raw pPr/rPr), then the num instances binding numId →
-// abstractNumId. Re-emitted from the FlowDoc's raw `numbering` round-trip
-// material, so re-read regenerates identical markers.
+// abstractNumId, with the levels each one starts again (§17.9.28) or sets
+// in its own way (§17.9.27). Re-emitted from the FlowDoc's raw `numbering`
+// round-trip material, so re-read regenerates identical markers.
 function numberingXml(numbering: Numbering): string {
   const out: Array<string> = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
@@ -2352,9 +2406,26 @@ function numberingXml(numbering: Numbering): string {
     out.push('</w:abstractNum>');
   }
   for (const inst of numbering.numInstances.values()) {
+    const overridden = new Set([
+      ...(inst.startOverrides?.keys() ?? []),
+      ...(inst.levelOverrides?.keys() ?? []),
+    ]);
+    const overrides = [...overridden]
+      .sort((a, b) => a - b)
+      .map((ilvl) => {
+        const start = inst.startOverrides?.get(ilvl);
+        const level = inst.levelOverrides?.get(ilvl);
+        return (
+          `<w:lvlOverride w:ilvl="${ilvl}">` +
+          (start !== undefined ? `<w:startOverride w:val="${start}"/>` : '') +
+          (level ? levelXml(level) : '') +
+          '</w:lvlOverride>'
+        );
+      })
+      .join('');
     out.push(
       `<w:num w:numId="${escapeAttr(inst.numId)}">` +
-        `<w:abstractNumId w:val="${escapeAttr(inst.abstractNumId)}"/></w:num>`,
+        `<w:abstractNumId w:val="${escapeAttr(inst.abstractNumId)}"/>${overrides}</w:num>`,
     );
   }
   out.push('</w:numbering>');
@@ -2366,6 +2437,9 @@ function levelXml(level: NumberingLevel): string {
     `<w:start w:val="${level.start}"/>`,
     `<w:numFmt w:val="${level.format}"/>`,
   ];
+  // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
+  // `w:pStyle` not written) in the schema's order.
+  if (level.isLegal === true) inner.push('<w:isLgl/>');
   // §17.9.29 — between `w:numFmt` and `w:lvlText` in the schema's order; left
   // out, the marker re-reads with the default tab after it.
   if (level.suffix !== undefined) inner.push(`<w:suff w:val="${level.suffix}"/>`);
