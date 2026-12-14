@@ -321,6 +321,57 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     ]);
   });
 
+  it('round-trips the mark of a paragraph that is no list item (§17.3.1.29)', () => {
+    // The mark sets the line of an empty paragraph: written for list items
+    // alone, tdf124398_groupshapeChart.docx's empty 12pt lines came back 11pt.
+    const body =
+      '<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="24"/></w:rPr></w:pPr></w:p>' +
+      '<w:p><w:r><w:t>after</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const mark = (doc: FlowDoc) => {
+      const first = doc.body[0];
+      if (first?.kind !== 'paragraph') throw new Error('expected paragraph');
+      return first.paragraph.properties.runProperties;
+    };
+    expect(mark(flow)?.fontSizePt).toBe(12);
+    expect(mark(again)?.fontSizePt).toBe(12);
+    expect(mark(again)?.fontFamily?.ascii).toBe('Arial');
+  });
+
+  it('round-trips a cell that does not count its mark (§17.4.20)', () => {
+    // Its mark now comes back at its own size, and an empty cell is as tall as
+    // that mark unless the flag comes back with it.
+    const body =
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:hideMark/></w:tcPr>' +
+      '<w:p><w:pPr><w:rPr><w:sz w:val="48"/></w:rPr></w:pPr></w:p></w:tc></w:tr></w:tbl><w:p/>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const cell = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      return table.table.rows[0]!.cells[0]!.properties;
+    };
+    expect(cell(flow).hideMark).toBe(true);
+    expect(cell(again).hideMark).toBe(true);
+  });
+
+  it('round-trips the face and the language of East Asian text (§17.3.2.26, §17.3.2.20)', () => {
+    // Which drawing of a unified Han character a run is in is its East Asian
+    // language; the writer stated the Latin one alone, and no East Asian face.
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="MS Mincho"/>' +
+      '<w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr><w:t>直</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const para = again.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const r = para.paragraph.runs[0]!.properties;
+    expect(r.fontFamily?.eastAsia).toBe('MS Mincho');
+    expect(r.eastAsianLang).toBe('ja-JP');
+    expect(r.lang).toBe('en-US');
+  });
+
   it('round-trips a nested table (table inside a cell)', () => {
     const inner =
       '<w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid>' +
@@ -922,22 +973,43 @@ describe('a drawing that states where it goes is placed there (§20.4.2.3)', () 
     expect(again.map((b) => b.kind)).toEqual(['paragraph', 'shape', 'paragraph']);
   });
 
-  it('keeps the carrier before a paragraph that opens a page', () => {
-    // What stands before a page break stands on the page before it: a slide's
-    // shapes follow the paragraph that opens their slide, ahead of the next one.
-    const { doc } = readDocx(buildDocxFromBody('<w:p><w:r><w:t>next slide</w:t></w:r></w:p>'));
+  const opensPage = (text: string) => {
+    const { doc } = readDocx(buildDocxFromBody(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`));
     const next = doc.body[0];
     if (next?.kind !== 'paragraph') throw new Error('expected a paragraph');
-    const opensPage = {
+    return {
       kind: 'paragraph' as const,
       paragraph: {
         ...next.paragraph,
         properties: { ...next.paragraph.properties, pageBreakBefore: true },
       },
     };
-    const xml = xmlOf([{ kind: 'shape' as const, shape: floatingShape(72, 144) }, opensPage]);
+  };
+
+  it('keeps the carrier before a paragraph that opens a page, where Word does not set it', () => {
+    // What stands before a page break stands on the page before it: a slide's
+    // shapes follow the paragraph that opens their slide, ahead of the next one.
+    const { typesetBy: _word, ...slides } = docWith([
+      { kind: 'shape' as const, shape: floatingShape(72, 144) },
+      opensPage('next slide'),
+    ]);
+    const xml = decode(OpcPackage.open(writeDocx(slides).bytes).getMainDocument().data);
     expect((xml.match(/<w:p>/gu) ?? []).length).toBe(2);
     expect(xml).toMatch(/<w:p><w:r><w:drawing><wp:anchor[^]*?<\/w:p><w:p>/u);
+  });
+
+  it("writes a Word document's drawing back into the paragraph that opens its page", () => {
+    // A Word document's drawing stands before the paragraph it is anchored
+    // in, a page-opening one too: in a carrier, it was anchored on the page
+    // before, and Word drew it there.
+    const xml = xmlOf([
+      { kind: 'shape' as const, shape: floatingShape(72, 144) },
+      opensPage('on its page'),
+    ]);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(1);
+    expect(xml).toMatch(
+      /<w:p><w:pPr><w:pageBreakBefore\/>[^]*?<\/w:pPr><w:r><w:drawing><wp:anchor[^]*?<w:t[^>]*>on its page</u,
+    );
   });
 
   it('reads a paragraph with an anchored drawing back as one, in the body and in a cell', () => {

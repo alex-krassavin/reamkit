@@ -284,6 +284,10 @@ interface WriteState {
   // The numbering definitions themselves, for the level a list item's indents
   // are written against.
   readonly numbering?: Numbering;
+  // The document is set as Word sets it (FlowDoc `typesetBy`): its anchored
+  // drawings stand before the paragraph they are anchored in, a page-opening
+  // one included (see `drawingsHungOff`).
+  readonly typesetByWord: boolean;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -335,6 +339,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     overlaid: new Set(),
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
+    typesetByWord: flow.typesetBy === 'word',
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -1031,7 +1036,7 @@ function emitBody(
   scope: PartScope,
   sectPrByClosingIndex: ReadonlyMap<number, string>,
 ): void {
-  const hung = drawingsHungOff(blocks, sectPrByClosingIndex);
+  const hung = drawingsHungOff(blocks, state.typesetByWord, sectPrByClosingIndex);
   const lifted = new Set([...hung.values()].flat());
   let carried: Array<string> = [];
   // The paragraph the drawings are anchored in is the first one's own: a mark
@@ -1085,7 +1090,7 @@ function emitBlocks(
   state: WriteState,
   scope: PartScope,
 ): void {
-  const hung = drawingsHungOff(blocks);
+  const hung = drawingsHungOff(blocks, state.typesetByWord);
   const lifted = new Set([...hung.values()].flat());
   blocks.forEach((el, idx) => {
     if (lifted.has(idx)) return;
@@ -1117,20 +1122,27 @@ const NO_SECTION_BREAKS: ReadonlyMap<number, string> = new Map();
  * after a trip through .docx the paragraph began a line under the picture —
  * one line fewer beside it, and both tables a row lower.
  *
- * Two kinds stay where they were. A drawing that comes with a paragraph of its
- * own keeps it: the PDF reconstruction states one that takes no room
- * (FLOAT_CARRIER), and that is where its marks hang. And a paragraph that
- * opens a page takes none: what comes before it stands on the page before —
- * a slide's shapes follow the paragraph that opens their slide, ahead of the
- * one that opens the next.
+ * A drawing that comes with a paragraph of its own keeps it: the PDF
+ * reconstruction states one that takes no room (FLOAT_CARRIER), and that is
+ * where its marks hang. A paragraph that opens a page (§17.3.1.23) takes the
+ * drawings before it only in a document set as Word sets it, whose drawings
+ * all belong to the paragraph after them — the layout carries them to that
+ * paragraph's page. Anywhere else what comes before such a paragraph stands
+ * on the page before: a slide's shapes follow the paragraph that opens their
+ * slide, ahead of the one that opens the next. Written in a carrier of their
+ * own, a Word document's drawings anchored in a paragraph that opens a page
+ * were anchored in a paragraph on the page before, and drawn there.
  *
  * @param blocks               The sequence the drawings and paragraphs are in.
+ * @param typesetByWord        Whether the document is set as Word sets it
+ *                             (FlowDoc `typesetBy`).
  * @param sectPrByClosingIndex The blocks that close a section; such a drawing
  *                             carries the break and keeps its own paragraph.
  * @returns Each receiving paragraph's index → its drawings' indices, in order.
  */
 function drawingsHungOff(
   blocks: ReadonlyArray<BodyElement>,
+  typesetByWord: boolean,
   sectPrByClosingIndex: ReadonlyMap<number, string> = NO_SECTION_BREAKS,
 ): ReadonlyMap<number, ReadonlyArray<number>> {
   const hung = new Map<number, ReadonlyArray<number>>();
@@ -1143,7 +1155,7 @@ function drawingsHungOff(
     if (
       pending.length > 0 &&
       el.kind === 'paragraph' &&
-      el.paragraph.properties.pageBreakBefore !== true
+      (typesetByWord || el.paragraph.properties.pageBreakBefore !== true)
     ) {
       hung.set(idx, pending);
     }
@@ -1988,6 +2000,10 @@ function tcPrXml(p: CellProperties): string {
   const margins = cellMarginsXml('w:tcMar', p.margins);
   if (margins) out.push(margins);
   if (p.shading) out.push(`<w:shd w:val="clear" w:color="auto" w:fill="${p.shading.colorHex}"/>`);
+  // §17.4.20 — the cell's end-of-cell mark is not counted in the row's height.
+  // It goes with the mark: once an empty cell's mark came back at its own size
+  // and this flag did not, bnc865381.docx's empty cells came back taller.
+  if (p.hideMark === true) out.push('<w:hideMark/>');
   return out.length > 0 ? `<w:tcPr>${out.join('')}</w:tcPr>` : '';
 }
 
@@ -2120,16 +2136,20 @@ function paragraphXml(
   //
   // A list item states every indent its level states, the ones at the default
   // too: its own are what it stands at, and an indent it leaves out is the
-  // level's. Its mark's properties (§17.3.1.29) are what Word sets its number
-  // in, under the level's.
+  // level's.
+  //
+  // §17.3.1.29 — and every paragraph its mark's properties: a list item's
+  // number is set in them, and so is the line of an empty paragraph, of one
+  // that ends in a break, of one that holds nothing but tabs. Written for list
+  // items alone, tdf124398_groupshapeChart.docx's empty 12pt paragraphs came
+  // back at the default 11, and its two pages ran onto one.
   const { numbering, ...unlisted } = p.properties;
   const listed = numbering !== undefined && state.numbered;
   const props = numbering && !state.numbered ? unlisted : p.properties;
   const levelIndents = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
-  const mark =
-    listed && p.properties.runProperties
-      ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
-      : '';
+  const mark = p.properties.runProperties
+    ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
+    : '';
   const pPrInner =
     pPrBody(props as ResolvedParagraphProperties, levelIndents) + mark + (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
@@ -2300,7 +2320,14 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.7 — after `w:rtl` in CT_RPr. Dropped, a Thai run Word sets in its
   // `cs` font came back set in `hAnsi`.
   if (r.complexScript === true) out.push('<w:cs/>');
-  if (r.lang !== undefined) out.push(`<w:lang w:val="${escapeAttr(r.lang)}"/>`);
+  // §17.3.2.20 — the Latin language, and `@w:eastAsia` the East Asian one:
+  // which drawing of a unified Han character the run is in. Left out, a
+  // Japanese document's Han came back in the Chinese drawing.
+  const lang = [
+    ...(r.lang !== undefined ? [`w:val="${escapeAttr(r.lang)}"`] : []),
+    ...(r.eastAsianLang !== undefined ? [`w:eastAsia="${escapeAttr(r.eastAsianLang)}"`] : []),
+  ];
+  if (lang.length > 0) out.push(`<w:lang ${lang.join(' ')}/>`);
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
   // base schema (see `rootNamespaces` for the namespace it is declared in).
   if (r.ligatures !== undefined && states('ligatures')) {
@@ -2499,7 +2526,11 @@ function rFontsXml(fonts: FontFamilyMap | undefined, state?: WriteState): string
     fonts.ascii !== undefined && state?.faceFamilies?.has(fonts.ascii) === true
       ? family(fonts.ascii)
       : undefined;
-  if (face !== undefined && fonts.eastAsia === undefined) {
+  // The face the run's East Asian text is set in. Left out, a document's
+  // SimSun or MS Mincho came back with no East Asian face at all.
+  if (fonts.eastAsia && fonts.eastAsia !== d.eastAsia) {
+    attrs.push(`w:eastAsia="${escapeAttr(family(fonts.eastAsia))}"`);
+  } else if (face !== undefined && fonts.eastAsia === undefined) {
     attrs.push(`w:eastAsia="${escapeAttr(face)}"`);
   }
   if (fonts.cs && fonts.cs !== d.cs) attrs.push(`w:cs="${escapeAttr(family(fonts.cs))}"`);
