@@ -290,6 +290,11 @@ the 500-line limit.
   maths and chart labels. The complex-script slot is left to the layout,
   which sets it in the run's ASCII face, because every Office theme leaves
   its complex-script font empty and the reader takes that for no font.
+  Correction (after 4e8d536): that reason assumed Word sets such text in the
+  theme's per-script face (Arial for Arabic). Measured, Word sets a `w:rtl`
+  run whose complex-script slot names no font in Times New Roman, and picks a
+  theme's per-script face only by the document's `w:themeFontLang`. Where the
+  slot is unnamed, the run's ASCII face differs from Word.
 - **Same branch, no skill impact:** PT-1751 (a word wider than its line is
   cut after as many characters as fit, under 'word') and PT-1753 (justified
   lines squeeze their spaces by a quarter under 'word' in compatibilityMode

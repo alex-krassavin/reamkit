@@ -151,9 +151,9 @@ describe("under 'word', a Word document's text that names no font is Times New R
   });
 
   it('sets an unnamed complex-script slot in the run’s ASCII face', () => {
-    // Every Office theme leaves its complex-script font empty and names one
-    // per script, which the reader takes for no font: naming the slot here
-    // would put Times New Roman where Word draws Arial.
+    // This pins the layout, not Word: Word sets a w:rtl run whose
+    // complex-script slot names no font in Times New Roman, whatever its ASCII
+    // font (see word-default-font.ts).
     const named = Ream.parse(
       docx('right to left', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/><w:rtl/>'),
     ).flow;

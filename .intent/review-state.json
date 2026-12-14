@@ -57,7 +57,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "e3cb9b879c9fbf2a9ab2f61a4afc31c40dc8145fd0068db01138c98729c11c15",
+      "fingerprint": "bf44d9ee9e1e398bea4a1824c0b0ce0e81b97c6e763aa30691fea175ebcd89fe",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
@@ -66,26 +66,26 @@
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/style-cascade/word-default-font.ts": "114976103fa9ec47485fb3348c1362ea86a9e1d958243657945103cd16e88c1d",
+        "src/core/style-cascade/word-default-font.ts": "972b3fe7b58a26aa2901b4fbf333c813397b95b19b703a6feef16ead4eb6b88d",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "85381d18b9f122d42e0d540127c12b77ed3e9213",
+      "head": "998fd6a9a6a86f62f69de34b3f033990d518bd01",
       "outcome": "no-change",
-      "reason": "Under layoutProfile 'word', withWordDefaultFont (word-default-font.ts), applied by the layout and by flowAsTypeset (project.ts), now also sets a Word document's text that states no size in 10 pt, where the cascade's root gave 11 pt; the cascade marks that root size (fontSizeDefault). supply-fonts teaches which faces are fetched and which families a fontProviders chain is asked for, and the face of text that names no font; a size changes none of them: the same families are collected (familiesInFlow reads faces, not sizes), Tinos is still fetched under 'word', and Arimo still draws what the run's face lacks. Step 2's claims stay accurate, and the skill states no size rule.",
+      "reason": "word-default-font.ts changed only in its header comment: the false claim that Word sets tdf87533_bidi's rtl runs in Arial is replaced by the measured rule (Word sets a w:rtl run with no complex-script font in Times New Roman; a theme per-script face is picked only by w:themeFontLang). The code is unchanged, and supply-fonts says nothing about the complex-script slot, so its step 2 (text that names no font is Times New Roman under 'word') still holds.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts (fillRun sets WORD_DEFAULT_FONT_SIZE_PT where fontSizeDefault), src/core/converter/project.ts (JSDoc only)",
-        "Checks: tests/skills/skill-recipes.test.ts 24/24 pass, the supply-fonts block included; intent validate skills: 4 passed",
-        "Checks: tests/word-default-font.test.ts 22/22 pass (6 new size cases fail on v1 85381d1), 'fetches Times New Roman’s substitute … only under word' unchanged"
+        "Changed: src/core/style-cascade/word-default-font.ts (comment only), tests/word-default-font.test.ts (comment only)",
+        "Measurement: .git/wip-theme-script/FINDINGS.md (session theme-font-lang, 4e8d536)",
+        "Checks: tests/word-default-font.test.ts + tests/theme-fonts.test.ts 35/35 pass"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "821a73f165e319c3df6384571d19b65ea4358d76d2cdf40a35cf13517959a3b2",
+      "fingerprint": "8510a646ca9d34a8fa2c707eadc1e1e67429e31f1cdb85f236ec96b64e0a7fd8",
       "snapshot": {
         "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "b062e448424d27f9d0cd4f645584e2b7ca88f7e7d88166feee570a7134e72660",
+        "skills/_artifacts/skill_spec.md": "9be40f31b2da8a863219b1f8df35bfc06a3abcd759eb6c74f09ade9783544703",
         "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -100,7 +100,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "114976103fa9ec47485fb3348c1362ea86a9e1d958243657945103cd16e88c1d",
+        "src/core/style-cascade/word-default-font.ts": "972b3fe7b58a26aa2901b4fbf333c813397b95b19b703a6feef16ead4eb6b88d",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
@@ -108,11 +108,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4e8d536d8937200596f27813dd0eb482f17f51d0",
-      "outcome": "no-change",
-      "reason": "A Word 6.0/95 .doc is now read like a Word 97 one (README and scope.md say so). convert-documents names .doc among its inputs with no version and teaches the loss report's shape, not its wording; no skill states anything of the .doc reader. Recorded in skill_spec.md.",
+      "head": "998fd6a9a6a86f62f69de34b3f033990d518bd01",
+      "outcome": "updated",
+      "reason": "skill_spec.md's PT-1755 history entry gave the same mistaken reason for leaving the complex-script slot unnamed; it keeps the original text and gains a dated correction with the measured Word rule. domain_map.yaml and skill_tree.yaml are unaffected.",
       "evidence": [
-        "Changed: README.md, skills/_artifacts/skill_spec.md at 4e8d536d8937200596f27813dd0eb482f17f51d0"
+        "Changed: skills/_artifacts/skill_spec.md (correction under the PT-1755 entry)",
+        "Checks: prettier --check passes"
       ]
     }
   }

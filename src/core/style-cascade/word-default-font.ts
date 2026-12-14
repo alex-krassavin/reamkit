@@ -24,14 +24,15 @@
 //
 // A FlowDoc transform, on a copy, for laying a Word document out as Word does
 // (layoutProfile 'word'). Only the ASCII and high-ANSI slots are named here:
-// - The layout sets an unnamed complex-script slot in the run's ASCII face,
-//   which is then Times New Roman whenever nothing names that one either.
-//   Naming the slot outright would be wrong in nearly every document Word
-//   saves: its defaults point the slot at the theme (`w:cstheme="minorBidi"`),
-//   every Office theme leaves that font empty (`<a:cs typeface=""/>`) and
-//   names one per script instead (`<a:font script="Arab" typeface="Arial"/>`),
-//   and the reader takes the empty one for no font at all. tdf87533_bidi.docx
-//   set its Arabic in Tinos that way, where Word uses Arial.
+// - The complex-script slot is not. The layout sets it, when unnamed, in the
+//   run's ASCII face, which is then Times New Roman whenever nothing names that
+//   one either. Word does not follow the ASCII face there: a `w:rtl` run whose
+//   complex-script slot names no font is set in Times New Roman. So is one
+//   whose slot points at the theme (`w:cstheme="minorBidi"`) in a document
+//   whose `w:themeFontLang` states no `w:bidi` language, as the theme font then
+//   names nothing (`themeFontsForLanguages`, src/word/theme-fonts.ts).
+//   tdf87533_bidi.docx is one: it states only `w:val="ru-RU"`, and Word sets
+//   its rtl runs in Times New Roman where the layout sets them in Calibri.
 // - The East Asian slot follows the language, and the layout already picks the
 //   Han face by the run's language.
 // The sans face the layout falls back to for a character the run's own face
