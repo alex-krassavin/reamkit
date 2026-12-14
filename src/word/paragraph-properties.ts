@@ -297,9 +297,14 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // §17.18.90 ST_TabJc. `bar` draws a rule and advances nothing, and `clear`
 // removes an inherited stop; neither places text, so neither becomes a stop.
+// `num`, the stop a list's number tab stood at, Word sets text against as it
+// does a left stop — measured on our own probe: `a<TAB>b` over a num stop at
+// 2880 twips puts b at 144 pt, and two num stops at 72 and 144 pt stop the
+// text at both.
 const TAB_ALIGNMENTS: ReadonlyMap<string, TabStop['alignment']> = new Map([
   ['left', 'left'],
   ['start', 'left'],
+  ['num', 'left'],
   ['center', 'center'],
   ['right', 'right'],
   ['end', 'right'],

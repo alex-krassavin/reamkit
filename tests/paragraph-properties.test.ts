@@ -156,6 +156,21 @@ describe('tab stops (§17.3.1.37)', () => {
     ).toBeUndefined();
   });
 
+  it('sets text against a `num` stop as Word does, as against a left one', () => {
+    // Measured in Word: a<TAB>b over a num stop at 2880 twips puts b at 144 pt.
+    expect(
+      parseParagraphProperties(
+        parsePpr(
+          '<w:pPr><w:tabs><w:tab w:val="num" w:pos="2880"/>' +
+            '<w:tab w:val="right" w:pos="5760"/></w:tabs></w:pPr>',
+        ),
+      ).tabs,
+    ).toEqual([
+      { positionPt: twipsToPt(2880), alignment: 'left' },
+      { positionPt: twipsToPt(5760), alignment: 'right' },
+    ]);
+  });
+
   it('takes `start` and `end` as the left and right they are', () => {
     expect(
       parseParagraphProperties(
