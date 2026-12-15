@@ -51,6 +51,16 @@ export interface FontMeasure {
     before?: ReadonlyMap<number, string>,
   ) => string;
   /**
+   * The font units {@link showText} expects the text state's character
+   * spacing (`Tc`, ISO 32000-1 §9.3.2) to add after each glyph, on top of the
+   * run's own: the widening of a face drawn from another's program (Word's
+   * own bold of it), which the program's widths do not carry. `0` for a face
+   * drawn from its own. A glyph the face does not widen (a blank, a mark) is
+   * moved back by it in the show; text the Indic shaper set is shown with no
+   * `Tc` and takes it glyph by glyph.
+   */
+  readonly spacingUnits: number;
+  /**
    * The glyphs `text` is drawn with and the advance each one takes, in font
    * units — exactly what {@link showText} shows, kerning and ligatures
    * included — for a writer that places each glyph itself. For text the Indic
@@ -320,6 +330,9 @@ function shapedGlyphText(parsed: ParsedTtf, text: string, run: IndicRun): Map<nu
   return out;
 }
 
+/** Font units closer than this are the same advance: a millionth of a unit. */
+const UNIT_EPSILON = 1e-6;
+
 /**
  * Build a {@link FontMeasure} over a parsed font.
  *
@@ -329,14 +342,38 @@ function shapedGlyphText(parsed: ParsedTtf, text: string, run: IndicRun): Map<nu
  *               off (Word leaves font kerning off by default, and Ream's `Tj`
  *               output is un-kerned anyway). Glyph identity is kern-independent,
  *               so only the widths change.
+ * @param drawn  The face whose program the text is drawn from, and whose widths
+ *               the PDF declares for it: `parsed` itself, or the face `parsed`
+ *               widens (Word's own bold), whose glyphs the show operators then
+ *               move on by the difference, so that one program serves both.
  * @returns The measurement / encoding closures.
  */
-export function createFontMeasure(parsed: ParsedTtf, kern = true): FontMeasure {
+export function createFontMeasure(
+  parsed: ParsedTtf,
+  kern = true,
+  drawn: ParsedTtf = parsed,
+): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerning = kern ? parsed.kerning : EMPTY_KERNING;
   const widths: Array<number> = new Array(parsed.numGlyphs);
   for (let i = 0; i < parsed.numGlyphs; i++) {
-    widths[i] = Math.round((parsed.advanceWidths[i] ?? 0) * scale);
+    widths[i] = Math.round((drawn.advanceWidths[i] ?? 0) * scale);
+  }
+  // What the face adds to the widths of the program it is drawn from, where
+  // it adds the same to each glyph it widens (see `spacingUnits`). A widening
+  // under a squeeze is a fraction of a unit, and the difference of two sums
+  // is that fraction only to the last bits.
+  let spacingUnits = 0;
+  if (drawn !== parsed) {
+    for (let g = 0; g < parsed.numGlyphs; g++) {
+      const d = (parsed.advanceWidths[g] ?? 0) - (drawn.advanceWidths[g] ?? 0);
+      if (Math.abs(d) < UNIT_EPSILON) continue;
+      if (spacingUnits === 0) spacingUnits = d;
+      else if (Math.abs(d - spacingUnits) >= UNIT_EPSILON) {
+        spacingUnits = 0;
+        break;
+      }
+    }
   }
   const pdfWidthForGid = (gid: number): number => {
     if (gid < 0 || gid >= parsed.numGlyphs) return 1000;
@@ -412,9 +449,11 @@ export function createFontMeasure(parsed: ParsedTtf, kern = true): FontMeasure {
     for (let i = 0; i < shaped.gids.length; i++) {
       const gid = shaped.gids[i]!;
       hex += gid.toString(16).padStart(4, '0').toUpperCase();
-      // The shaped advance less the glyph's own: whatever pair kerning added.
-      const delta = (shaped.advances[i] ?? 0) - (parsed.advanceWidths[gid] ?? 0);
-      if (delta === 0) continue;
+      // The shaped advance less the glyph's own: whatever pair kerning added,
+      // and whatever widening the face drawn has over the program it is drawn
+      // from (see `drawn`) that `Tc` does not add.
+      const delta = (shaped.advances[i] ?? 0) - (drawn.advanceWidths[gid] ?? 0) - spacingUnits;
+      if (Math.abs(delta) < UNIT_EPSILON) continue;
       // §9.4.3 subtracts the number, in thousandths of text space, from the
       // displacement — so a tightening (negative) kern becomes a positive one.
       const adj = (-delta * 1000) / parsed.unitsPerEm;
@@ -484,7 +523,7 @@ export function createFontMeasure(parsed: ParsedTtf, kern = true): FontMeasure {
       move(dx);
       flushShift();
       hex += gid.toString(16).padStart(4, '0').toUpperCase();
-      move((run.advances[i] ?? 0) - (parsed.advanceWidths[gid] ?? 0) - dx);
+      move((run.advances[i] ?? 0) - (drawn.advanceWidths[gid] ?? 0) - dx);
       const endsCluster = run.clusters[i + 1] !== run.clusters[i];
       if (endsCluster && spacingPt !== 0 && fontSizePt) {
         shift -= (spacingPt * 1000) / fontSizePt;
@@ -574,6 +613,7 @@ export function createFontMeasure(parsed: ParsedTtf, kern = true): FontMeasure {
     textInkPt,
     encodeTextAsCidHex,
     showText,
+    spacingUnits,
     glyphRun,
     clustered,
     glyphSources,

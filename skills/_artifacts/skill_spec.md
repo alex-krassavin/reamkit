@@ -858,6 +858,34 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Word's own bold from its face's own program — 2026-12-16, reamkit 1.37.1 (v1 after 8a191ec)
+
+- **Change:** Word's own bold of a face (bf3d660) was a font resource of its
+  own: a document with plain and bold text in such a face embedded the face's
+  subset twice, the bold one under a `/W` 40/2048 em wider than the program's
+  `hmtx` (ISO 19005-2 §6.2.11.5 wants them to agree), each width rounded to a
+  thousandth, so a glyph came out +39 or +41. It is now drawn from the face's
+  own resource: its glyphs go into that subset, the PDF declares the face's
+  widths, and the character spacing (`Tc`) adds the widening to each glyph
+  exactly; a blank or a mark, which Word does not widen, is moved back in the
+  `TJ` (`createFontMeasure`'s `drawn` face and `spacingUnits`). An equation's
+  glyphs and a picture's words now clear the character spacing a run left.
+  The SVG writer keys glyph outlines by the font's bytes, so Word's bold and
+  a face of boxes define each glyph once.
+- **Skills:** none change: no option, target or loss changes, and no skill
+  tracks the measure, the layout's resources or the SVG writer.
+- **Checks:** in `tests/word-font-substitute.test.ts`, a PDF with plain and
+  bold Century under `'word'` embeds Arimo Regular once, and a widened face
+  drawn from its own program shows `Tc` plus the blanks moved back (a whole
+  and a fractional widening); both fail on 8a191ec. Bold probes: half the font
+  objects, 45 % smaller, every bold glyph exactly +40/2048 em where it was
+  +39 or +41; in SVG half the glyph definitions, every `<use>` unchanged.
+  Corpus (1156 .docx/.doc), both profiles: the default profile unchanged;
+  under `'word'` ten documents change, all smaller (3 % together), no page
+  or loss moves; glyphs within 0.02 pt, a TOC leader's dots ending up to
+  0.69 pt earlier, where the layout counted them.
+- **Remaining work:** none.
+
 ### Symbol's empty bytes as Word's box — 2026-12-16, reamkit 1.37.1 (v1 after 21f7a65)
 
 - **Change:** under `'word'`, a character Word reads into a byte SymbolMT has

@@ -41,6 +41,8 @@ import {
 import { WORD_BOLD_WIDENING_EM, wordBoldWidening, wordHasNoBold } from '@/core/fonts/word-bold';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { createFontMeasure } from '@/core/font/measure';
+import { parseTtf } from '@/core/font/ttf-parser';
 
 const font = (name: string): Uint8Array =>
   new Uint8Array(readFileSync(`tests/fixtures/fonts/${name}.ttf`));
@@ -972,6 +974,61 @@ describe("under 'word', a bold run in a face Word has no bold of", () => {
     expect(width(yu!)).toBeCloseTo(width(plain!), 6);
     const [defaultBold] = lines(flow);
     expect(width(defaultBold!)).toBeCloseTo(width(plain!), 6);
+  });
+  it("draws the bold from the face's own program, under one width table", async () => {
+    const runXml = (bold: boolean, text: string): string =>
+      '<w:r><w:rPr><w:rFonts w:ascii="Century" w:hAnsi="Century"/>' +
+      (bold ? '<w:b/>' : '') +
+      `</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const bytes = buildDocxFromBody(
+      `<w:p>${runXml(false, 'Plain ')}${runXml(true, 'Bold')}</w:p>`,
+      {
+        stylesXml: STYLES,
+      },
+    );
+    const pdf = await Ream.parse(bytes).convert('pdf', {
+      fonts: { regular: font('Arimo-Regular') },
+      layoutProfile: 'word',
+    });
+    // One program of the face, where Word's own bold of it was a second, its
+    // widths wider than the program's.
+    const text = new TextDecoder('latin1').decode(pdf);
+    expect(text.match(/\/FontName \/[A-Z]{6}\+Arimo-Regular/gu)).toHaveLength(1);
+    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toMatch(
+      /^Plain \**Bold\**\n$/u,
+    );
+  });
+
+  it('moves each glyph of the bold on by its widening, in the text state', () => {
+    const face = parseTtf(font('Arimo-Regular'));
+    const space = face.glyphForCodepoint(0x20);
+    // Each glyph 40 units wider but the space, as Word's own bold widens it.
+    const bold = {
+      ...face,
+      advanceWidths: face.advanceWidths.map((w, g) => (g === space ? w : w + 40)),
+    };
+    const hex = (ch: string): string =>
+      face.glyphForCodepoint(ch.codePointAt(0)!).toString(16).padStart(4, '0').toUpperCase();
+    // Drawn from the face's own program, under its widths: the character
+    // spacing adds the 40 units to each glyph, and the space takes them back.
+    const drawn = createFontMeasure(bold, false, face);
+    expect(drawn.spacingUnits).toBe(40);
+    expect(drawn.showText('a b')).toBe(`[<${hex('a')}${hex(' ')}> 19.53 <${hex('b')}>] TJ`);
+    expect(drawn.pdfWidthForGid(face.glyphForCodepoint(0x61))).toBe(
+      Math.round((face.advanceWidths[face.glyphForCodepoint(0x61)]! * 1000) / 2048),
+    );
+    // A widening under a squeeze is a fraction of a unit, the same for each.
+    const squeezed = {
+      ...face,
+      advanceWidths: face.advanceWidths.map((w, g) => (g === space ? w : w + 40 / 1.0325)),
+    };
+    const under = createFontMeasure(squeezed, false, face);
+    expect(under.spacingUnits).toBeCloseTo(40 / 1.0325, 9);
+    expect(under.showText('ab')).toBe(`<${hex('a')}${hex('b')}> Tj`);
+    // From a program of its own, nothing to make up.
+    const own = createFontMeasure(bold, false);
+    expect(own.spacingUnits).toBe(0);
+    expect(own.showText('a b')).toBe(`<${hex('a')}${hex(' ')}${hex('b')}> Tj`);
   });
 });
 

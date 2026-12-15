@@ -79,13 +79,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "d11513e699a309a2c4274e21d71b062a8f2bcdd1822f10e61a10bef5c162f9d4",
+      "fingerprint": "591eb76ac970bf984c4317fca38edb0be902cf6417e751afca4e5266eadee503",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "9abf554757b680ef7609f41dc808cd9ffc3691c39b5480e768e8f33edac2d75b",
+        "skills/_artifacts/skill_spec.md": "d1b8b009826ad3394ea6bc147a1d97bf2b173f93f218434a8be8b3f5332baf5a",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -110,11 +110,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "c86c31e46f4c1b868a0bfbd4adb7029a66019ccb",
+      "head": "12160787fac794e9d5ee8cf4c8b66051354c83f1",
       "outcome": "updated",
-      "reason": "skill_spec.md records the Symbol box change, its Word measurement, checks and corpus.",
+      "reason": "skill_spec.md records that Word's own bold is drawn from its face's own program (one subset, /W matching hmtx, Tc widening), its checks and corpus; no skill text changes.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md \"Symbol's empty bytes as Word's box — 2026-12-16\""
+        "skills/_artifacts/skill_spec.md \"Word's own bold from its face's own program — 2026-12-16\""
       ]
     }
   }

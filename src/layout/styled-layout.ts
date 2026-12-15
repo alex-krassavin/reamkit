@@ -6474,6 +6474,9 @@ const boxFaces = new WeakMap<ParsedTtf, ParsedTtf>();
 /** The faces {@link boxesOf} made. */
 const isBoxFace = new WeakSet<ParsedTtf>();
 
+/** The face each of Word's own bolds widens (see {@link widenedFace}). */
+const widenedFrom = new WeakMap<ParsedTtf, ParsedTtf>();
+
 /** The face each face of boxes is made of: the one Word draws a list marker in. */
 const boxedFace = new WeakMap<ParsedTtf, ParsedTtf>();
 
@@ -6549,6 +6552,7 @@ function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
       ),
     };
     byExtra.set(extra, out);
+    widenedFrom.set(out, parsed);
     // Word's own bold of a face of boxes is a face of boxes too.
     if (isBoxFace.has(parsed)) {
       isBoxFace.add(out);
@@ -7529,20 +7533,64 @@ function collectFontResources(
     used.set(regular.variant, { parsed: regular.parsed, gids: new Set<number>() });
   }
 
+  // Word's own bold of a face is drawn from the face's own program: its glyphs
+  // go into the face's subset, under one width table that matches the
+  // program's (ISO 19005-2 §6.2.11.5), and the show operators move each glyph
+  // on by its widening. As a resource of its own it embedded the program a
+  // second time, its /W wider than the program's widths.
+  const widened = new Map<string, string>();
+  for (const [variant, info] of used) {
+    const from = widenedFrom.get(info.parsed);
+    if (from === undefined || !variant.endsWith(':wordBold')) continue;
+    const key = variant.slice(0, -':wordBold'.length);
+    let sink = used.get(key);
+    if (!sink) {
+      sink = { parsed: from, gids: new Set<number>() };
+      used.set(key, sink);
+    }
+    if (sink.parsed !== from) continue;
+    for (const g of info.gids) sink.gids.add(g);
+    for (const [g, t] of info.glyphText ?? []) {
+      sink.glyphText ??= new Map();
+      if (!sink.glyphText.has(g)) sink.glyphText.set(g, t);
+    }
+    for (const [g, counts] of info.drawnAs ?? []) {
+      sink.drawnAs ??= new Map();
+      const into = sink.drawnAs.get(g) ?? new Map<number, number>();
+      for (const [cp, n] of counts) into.set(cp, (into.get(cp) ?? 0) + n);
+      sink.drawnAs.set(g, into);
+    }
+    widened.set(variant, key);
+  }
+
   const out = new Map<string, FontResource>();
   let counter = 0;
+  // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
+  const kern = options.layoutProfile !== 'word';
   for (const [variant, info] of used) {
+    if (widened.has(variant)) continue;
     counter++;
     const resourceName = `F${counter}`;
     out.set(variant, {
       resourceName,
       parsed: info.parsed,
-      // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
-      measure: createFontMeasure(info.parsed, options.layoutProfile !== 'word'),
+      measure: createFontMeasure(info.parsed, kern),
       gids: info.gids,
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
       ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
+    });
+  }
+  for (const [variant, key] of widened) {
+    const parsed = used.get(variant)!.parsed;
+    const own = out.get(key)!;
+    out.set(variant, {
+      resourceName: own.resourceName,
+      parsed,
+      measure: createFontMeasure(parsed, kern, own.parsed),
+      // Drawn from `own`'s program: nothing of its own to embed.
+      gids: new Set<number>(),
+      ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),
     });
   }
   return out;

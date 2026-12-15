@@ -1232,7 +1232,12 @@ function emitPageContent(
     // the spacing unscaled. A run of the scripts of India takes its spacing
     // after each cluster, in its own show operators (see `showTextOf`), and
     // none from `Tc`, which would put it between a consonant and its vowel sign.
-    const tc = tok.font.measure.clustered(tok.text) ? 0 : spacingOf(tok);
+    // …and the widening of a face drawn from another's program, which its
+    // widths do not carry (see `spacingUnits`).
+    const measure = tok.font.measure;
+    const tc = measure.clustered(tok.text)
+      ? 0
+      : spacingOf(tok) + (measure.spacingUnits * tok.fontSizePt) / tok.font.parsed.unitsPerEm;
     if (tc !== lastTc) {
       out.push(`${formatNumber(tc)} Tc`);
       lastTc = tc;
@@ -1276,6 +1281,11 @@ function emitPageContent(
         const [r, g, bl] = hexToRgb01(first.resolvedRun.colorHex);
         out.push('BT');
         out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
+        // The character spacing a run of the page left is not the picture's.
+        if (lastTc !== 0) {
+          out.push('0 Tc');
+          lastTc = 0;
+        }
         out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`);
         out.push(`1 0 0 1 ${formatNumber(ox + t.x)} ${formatNumber(oy + t.y)} Tm`);
         out.push(first.font.measure.showText(first.text));
@@ -1402,6 +1412,11 @@ function emitPageContent(
           out.push(`/${it.font.resourceName} ${formatNumber(it.sizePt)} Tf`);
           lastFont = it.font.resourceName;
           lastSize = it.sizePt;
+        }
+        // An equation's glyphs take no character spacing of the run before.
+        if (lastTc !== 0) {
+          out.push('0 Tc');
+          lastTc = 0;
         }
         if (lastColor !== '000000') {
           out.push('0 0 0 rg');
