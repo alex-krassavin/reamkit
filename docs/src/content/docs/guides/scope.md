@@ -382,7 +382,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   it — under the separator itself in compatibility mode 15, as Word 2013 on
   does; endnotes after the body, behind the endnotes' own separator paragraph
   (kept with the first note) and the continuation separator on each page
-  they go on to. In a section of columns the notes stand as the document's
+  they go on to — over the first column only, and in mode 15 taking none of
+  the page's room, so the notes run below the margin by its height. A note
+  carried on that fills a page leaves the text none of it. In a section of
+  columns the notes stand as the document's
   Word sets them: under each column, at its width, up to compatibility mode
   14; in one band across the foot of the page, under every column, set in
   columns of their own (`w15:footnoteColumns`) and balanced, in mode 15,

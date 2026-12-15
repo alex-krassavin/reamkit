@@ -384,4 +384,32 @@ describe('footnotes in a section of columns in compatibility mode 15 (§17.11, [
     expect(first.baselineY).toBeGreaterThan(lineOf(laid, 'Line 15.').baselineY);
     expect(rulesOf(laid, 0)).toEqual([[72, 144]]);
   });
+
+  it("endnotes going on open each page's first column under a rule its width, and even out on their last", () => {
+    // Body 30 lines in two columns of 216 (15 and 15), the note's 200 under
+    // them. The pages it goes on to set the continuation separator over the
+    // first column only, a rule 216 long, taking none of its room (32 lines
+    // of 20 in each column, the first's last 4 pt under the margin); the last
+    // page's 40 lines stand 20 and 20 (Word for Mac: 51 and 51 lines of 12.65,
+    // then the last 28 at 14 and 14).
+    const text = Array.from({ length: 200 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(
+      'endnote',
+      body('endnote', 30, { 30: [1] }),
+      [note('endnote', 1, text)],
+      MODE15,
+    );
+    const at = (s: string): Placed => linesOf(laid).find((l) => l.text.endsWith(s))!;
+    expect(rulesOf(laid, 1)).toEqual([[72, 216]]);
+    const first = at('Note line 33');
+    expect(first.page).toBe(1);
+    expect(at('Note line 64').page).toBe(1);
+    expect(at('Note line 65')).toMatchObject({ page: 1, x: 324 });
+    expect(at('Note line 96').page).toBe(1);
+    const last = laid.pages.length - 1;
+    expect(at('Note line 161')).toMatchObject({ page: last, x: 72 });
+    expect(at('Note line 181')).toMatchObject({ page: last, x: 324 });
+    // The second column opens at the page's top, the first under the rule.
+    expect(at('Note line 161').baselineY - at('Note line 181').baselineY).toBeCloseTo(12, 1);
+  });
 });

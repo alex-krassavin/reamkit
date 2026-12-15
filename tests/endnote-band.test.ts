@@ -52,6 +52,8 @@ const separators = (sep = SEP, csep = CSEP): string =>
   `<w:endnote w:type="continuationSeparator" w:id="0">${csep}</w:endnote>`;
 /** §17.11.4 — Word takes the separators from endnotes.xml only when the settings name them. */
 const NAMED = '<w:endnotePr><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>';
+const compat = (n: number): string =>
+  `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(n)}"/></w:compat>`;
 
 interface Command {
   readonly type: string;
@@ -186,6 +188,35 @@ describe('the endnotes after the body (§17.11) as Word sets them', () => {
       12,
       1,
     );
+  });
+
+  it('in compatibility mode 15 the continuation separator takes no room: its page holds a line more, the last under the margin', () => {
+    // Three of the note's 40 lines fit on page 1 (as above). Word 2010 (mode
+    // 14) gives page 2 the separator's 12 pt and 31 lines of 20; Word 2013 on
+    // gives the lines the page's whole 648, 32 of them, the last ending 4 pt
+    // under the margin (Word for Mac: 51 lines of 12.65 where mode 14 sets 50,
+    // and 51 under a separator 30 pt tall).
+    const text = Array.from({ length: 40 }, (_, i) => `Note line ${String(i + 1)}`);
+    const m15 = layoutOf(body(28), separators() + note(text), NAMED + compat(15));
+    expect(lineOf(m15, 'Note line 4').page).toBe(1);
+    expect(lineOf(m15, 'Note line 35').page).toBe(1);
+    expect(lineOf(m15, 'Note line 36').page).toBe(2);
+    const m14 = layoutOf(body(28), separators() + note(text), NAMED + compat(14));
+    expect(lineOf(m14, 'Note line 34').page).toBe(1);
+    expect(lineOf(m14, 'Note line 35').page).toBe(2);
+  });
+
+  it("in compatibility mode 15 the continuation separator's space before is dropped at the top of the page", () => {
+    // 24 pt before it: Word 2010 keeps them over the rule, Word 2013 on sets
+    // the rule and the note's first line where they stand without (Word for
+    // Mac: the rule at 79.44 with 24 pt before and without, 103.44 in mode 14).
+    const csep = p('<w:r><w:continuationSeparator/></w:r>', exact(240, 480));
+    const notes =
+      separators(SEP, csep) + note(['Note line 1', 'Note line 2', 'Note line 3', 'Note line 4']);
+    const lift = (laid: Laid): number =>
+      lineOf(laid, 'Note line 4').baselineY - lineOf(laid, 'Line 1.').baselineY;
+    expect(lift(layoutOf(body(28), notes, NAMED + compat(15)))).toBeCloseTo(12, 1);
+    expect(lift(layoutOf(body(28), notes, NAMED + compat(14)))).toBeCloseTo(36, 1);
   });
 
   it('a separator with no room for a line of the note under it goes on with the note', () => {

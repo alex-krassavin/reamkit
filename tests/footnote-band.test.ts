@@ -221,6 +221,27 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     expect(pageOf(laid, 'Note line 1')).toBe(1);
   });
 
+  it('a note carried on that fills the next page leaves it to the note, and the text goes on under the rest', () => {
+    // Line 20's note runs 60 lines: 11 fit under the body on page 1; page 2
+    // is the note's from top to foot (its separator and 31 lines of 20), so
+    // Line 21 does not stand over it but opens page 3, over the note's last
+    // 18 lines (Word for Mac: a note of 120 lines carried from page 1 takes
+    // all of page 2, in modes 14 and 15, and the text goes on on page 3).
+    const text = Array.from({ length: 60 }, (_, i) => `Note line ${String(i + 1)}`);
+    const body = lines(1, 19) + p(t('Line 20.') + ref(1)) + lines(21, 60);
+    const laid = layoutOf(body, separators() + note(1, text));
+    const notesOn = (page: number): number =>
+      pageTexts(laid)
+        [page]!.split('\n')
+        .filter((l) => l.includes('Note line')).length;
+    expect(pageOf(laid, 'Line 20.')).toBe(0);
+    expect(notesOn(0)).toBe(11);
+    expect(notesOn(1)).toBe(31);
+    expect(pageTexts(laid)[1]).not.toContain('Line ');
+    expect(pageOf(laid, 'Line 21.')).toBe(2);
+    expect(pageOf(laid, 'Note line 60')).toBe(2);
+  });
+
   it('a table row is a line: under a note of its page, it stays and its note goes on', () => {
     const cell = (inner: string): string =>
       `<w:tc><w:tcPr><w:tcW w:w="9360" w:type="dxa"/></w:tcPr>${p(inner)}</w:tc>`;

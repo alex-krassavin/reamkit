@@ -1968,7 +1968,7 @@ function notesSection(
       ...(columns && _columns ? { columns: _columns } : {}),
       sectionStart: 'continuous',
     },
-    ...(columns && own ? { columns: own } : {}),
+    ...(columns && own ? { columns: own, endsBalanced: true } : {}),
     continuous: true,
   };
 }
@@ -2475,18 +2475,18 @@ export function layoutStyledDocument(
       const own =
         noteAssigned.endnotes.size > 0 ? options.endnoteSeparators : options.footnoteSeparators;
       const ctxOptions = lastCtx.options ?? options;
-      const separatorOf = (kind: NoteSeparatorKind): SeparatorLayout =>
+      const separatorOf = (kind: NoteSeparatorKind, width = separatorWidth): SeparatorLayout =>
         layoutSeparator(
           own?.get(kind) ?? builtInNoteSeparators().get(kind) ?? [],
           kind,
-          separatorWidth,
+          width,
           (el) =>
             layoutBodyElement(
               el,
               ctxOptions,
               fontResources,
               imageResources,
-              separatorWidth,
+              width,
               lastCtx.pageContentHeight,
             ),
           (run, paragraph) => resolveRunProperties(run, paragraph, ctxOptions.styles),
@@ -2512,7 +2512,10 @@ export function layoutStyledDocument(
         start,
         first: blocks.length,
         end: blocks.length,
-        lead: separatorOf('continuationSeparator'),
+        // The page they go on to opens its first column with it, at the
+        // column's width, across the page or not (Word for Mac, mode 15: a
+        // rule 216 pt long over two columns of 216).
+        lead: separatorOf('continuationSeparator', tailWidth),
       };
     }
     for (const note of tailNotes.sort((a, b) => a.n - b.n)) {
@@ -2771,6 +2774,12 @@ export interface SectionRenderCtx {
    * one before it stopped, rather than on a fresh one.
    */
   readonly continuous: boolean;
+  /**
+   * §17.6.4 — the section's columns are balanced on its last page though no
+   * continuous break ends it: the notes after the body set apart in columns
+   * (mode 15), which Word evens out as it does a band a continuous break ends.
+   */
+  readonly endsBalanced?: boolean;
   /**
    * The render options this section's content is laid out with: `options` plus
    * whatever the section itself decides for its text — today only §17.6.5's
@@ -11898,6 +11907,15 @@ class PageAssembler {
   colHasContent = (): boolean =>
     this.current.length > this.colStartLen || this.cursorY < this.colStartY;
   /**
+   * Whether a line the column cannot hold may go on to the next: the column
+   * holds something, or its band does — a note carried on that fills the page
+   * leaves it to the note, and the text goes on under what is left of it on
+   * the next (Word for Mac: a note of 120 lines carried from the first page
+   * takes the whole of the second, in mode 14 and 15). Each page takes some of
+   * the note, so the text does come.
+   */
+  mayLeaveColumn = (): boolean => this.colHasContent() || this.pageNotes.length > 0;
+  /**
    * Whether this page has ANYTHING on it — including drawings, which is the
    * whole point: a page carrying only floats has an empty `current`, so a page
    * break asked for after it was silently dropped and the next band's drawings
@@ -11945,6 +11963,7 @@ class PageAssembler {
       }
       this.colIdx++;
       this.bodyClosed = false;
+      this.leadOverhangPt = 0;
       this.colStartLen = this.current.length;
       this.bandLowY = Math.min(this.bandLowY ?? this.cursorY, this.cursorY);
       this.cursorY = this.bandTopY;
@@ -12457,7 +12476,7 @@ class PageAssembler {
 
   bottomLimit = (): number =>
     Math.max(
-      this.pageMargins().bottom + Math.max(this.noteReserve, this.noteFloor),
+      this.pageMargins().bottom + Math.max(this.noteReserve, this.noteFloor) - this.leadOverhangPt,
       this.balanceBottomY ?? Number.NEGATIVE_INFINITY,
       this.bodyClosed ? this.cursorY : Number.NEGATIVE_INFINITY,
     );
@@ -13126,6 +13145,7 @@ class PageAssembler {
     this.pageColsLowY = undefined;
     this.flowCuts = [0];
     this.flowBase = 0;
+    this.leadOverhangPt = 0;
     this.colIdx = 0;
     this.colStartLen = 0;
     this.pageInSection++;
@@ -13157,11 +13177,15 @@ class PageAssembler {
   openNoteLead = (): void => {
     const lead = this.noteLead;
     if (!lead) return;
-    const top = this.cursorY;
-    // Across the page, over all its columns, where the notes stand apart from
-    // the body's (mode 15).
-    const across = this.notesAcross();
-    const left = across ? this.ctx.marginLeft : this.colLeft();
+    // Word 2013 on (mode 15) drops its space before at the top of the page,
+    // and the column it opens takes as much more below as it stands tall
+    // (see leadTakesNoRoom).
+    const first = lead.blocks[0];
+    const drop = this.leadTakesNoRoom && first?.kind === 'paragraph' ? first.spacingBeforePt : 0;
+    const top = this.cursorY + drop;
+    // In the column it opens, at that column's width: where the notes stand
+    // apart across the page (mode 15) the next column starts at the page's top.
+    const left = this.colLeft();
     if (lead.drawn) {
       this.current.push(
         ...drawBlocksSequentially(
@@ -13169,7 +13193,7 @@ class PageAssembler {
           left,
           top,
           this.ctx.pageHeight,
-          this.separatorWidth(),
+          this.colWidth(),
           undefined,
           this.floatFrame(),
           this.collapseSpacing,
@@ -13186,12 +13210,24 @@ class PageAssembler {
         fillColorHex: rule.colorHex,
       });
     }
-    this.cursorY -= lead.heightPt;
-    if (across) {
-      this.bandTopY = this.cursorY;
-      this.colStartY = this.cursorY;
-    }
+    this.cursorY -= lead.heightPt - drop;
+    this.colStartY = this.cursorY;
+    if (this.leadTakesNoRoom) this.leadOverhangPt = lead.heightPt - drop;
   };
+
+  /**
+   * §17.11.11 — Word 2013 on (compatibility mode 15) gives the continuation
+   * separator over the notes after the body no room of the page: the column
+   * it opens holds as many lines under it as it would without it, and runs
+   * below the margin by its height; its space before is dropped at the top of
+   * the page. Word 2010 and before (mode 14) count it, space before and all.
+   * Measured in Word for Mac: a page of notes under it holds 51 lines of
+   * 12.65 pt in mode 15, the last 9.8 pt under the margin, and 51 under a
+   * separator 30 pt tall, 50 and 48 in mode 14.
+   */
+  leadTakesNoRoom = false;
+  /** How far the column in hand may run below the margin (see leadTakesNoRoom). */
+  leadOverhangPt = 0;
 
   /**
    * §17.6.4 `w:cols w:sep` — the rule down the middle of every gutter, run the
@@ -13696,6 +13732,7 @@ function paginateSections(
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
   asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
   asm.carriesUnderSeparator = (compatibilityMode ?? 0) >= 15;
+  asm.leadTakesNoRoom = (compatibilityMode ?? 0) >= 15;
   asm.noteFit = noteFit;
   asm.noteFloor = noteFit?.floors.get(0) ?? 0;
 
@@ -13712,18 +13749,35 @@ function paginateSections(
     const own = b.kind !== 'paragraph' && isOutOfFlowFloat(b.float) ? 0 : b.heightPt;
     heightsFrom[i] = heightsFrom[i + 1]! + own;
   }
-  const balanceIfEndsContinuous = (fromBlock: number, usedPt = 0): void => {
+  /**
+   * §17.6.4 — balance the band from `fromBlock` on, if a continuous break ends
+   * it and it fits the page in hand.
+   *
+   * @param fromBlock The first block of the band still to place.
+   * @param usedPt    What the first column holds of it already.
+   * @param head      The lines of the paragraph in hand still to place, when
+   *                  the page begins inside it: Word evens them too (Word for
+   *                  Mac: the last 28 lines of a note of 200 in two columns
+   *                  stand 14 and 14).
+   */
+  const balanceIfEndsContinuous = (fromBlock: number, usedPt = 0, head?: LaidOutBlock): void => {
     const here = asm.ctx;
     const next = sectionCtxs[asm.secIdx + 1];
     const colCount = here.columns?.length ?? 1;
     if (colCount < 2) return;
-    if (!next?.continuous) return;
-    if (next.pageWidth !== here.pageWidth || next.pageHeight !== here.pageHeight) return;
-    if ((next.sheet === undefined) !== (here.sheet === undefined)) return;
+    if (next) {
+      if (!next.continuous && !here.endsBalanced) return;
+      if (next.pageWidth !== here.pageWidth || next.pageHeight !== here.pageHeight) return;
+      if ((next.sheet === undefined) !== (here.sheet === undefined)) return;
+    } else if (!here.endsBalanced) {
+      return;
+    }
     const end = Math.min(here.endIndex, blocks.length);
     const room = asm.colStartY - (asm.pageMargins().bottom + asm.noteReserve);
-    if (usedPt + heightsFrom[fromBlock]! - heightsFrom[end]! > room * colCount) return;
-    asm.beginBalancedBand(blocks.slice(fromBlock, end), usedPt);
+    const own = head?.heightPt ?? 0;
+    if (usedPt + own + heightsFrom[fromBlock]! - heightsFrom[end]! > room * colCount) return;
+    const rest = blocks.slice(fromBlock, end);
+    asm.beginBalancedBand(head ? [head, ...rest] : rest, usedPt);
   };
   balanceIfEndsContinuous(0);
   asm.balanceCheck = false;
@@ -13954,7 +14008,7 @@ function paginateSections(
         if (from === 0 && end === 1) end = 0;
         // A column that holds nothing yet takes a line however the rest falls,
         // or nothing would ever be placed.
-        if (end <= from) return asm.colHasContent() ? from : from + 1;
+        if (end <= from) return asm.mayLeaveColumn() ? from : from + 1;
         return end;
       };
       // The next column, for a line not placed yet: the paragraph's rules move
@@ -14016,7 +14070,7 @@ function paginateSections(
         }
         // §17.3.1.44 — …and so does the line the column has to end before, so
         // that the paragraph's first or last line does not stand alone.
-        if (lineIdx === columnEnd && asm.colHasContent()) {
+        if (lineIdx === columnEnd && asm.mayLeaveColumn()) {
           advanceBefore(lineIdx);
           columnEnd = keptColumnEnd(lineIdx);
         }
@@ -14029,10 +14083,25 @@ function paginateSections(
           newNotes = asm.lineFootnotes(line);
           columnEnd = keptColumnEnd(lineIdx);
         }
-        if (asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) && asm.colHasContent()) {
+        // On until a column holds it: a note carried on that fills the page it
+        // goes on to leaves no room on that one either (see mayLeaveColumn).
+        // Each page takes some of the note, and one it does not open holds
+        // the line as before.
+        let moved = false;
+        while (
+          asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
+          (moved ? asm.pageNotes.length > 0 : asm.mayLeaveColumn())
+        ) {
           advanceBefore(lineIdx);
+          moved = true;
           newNotes = asm.lineFootnotes(line); // reserve restarts on the fresh page
           columnEnd = keptColumnEnd(lineIdx);
+        }
+        // §17.6.4 — a page the paragraph goes on to evens the rest of a band
+        // a continuous break ends (see balanceCheck).
+        if (lineIdx > 0 && asm.takeBalanceCheck() && asm.balanceHeightPt === 0) {
+          const rest = paragraphLines(pb, lineIdx, pb.lines.length);
+          balanceIfEndsContinuous(blockIdx + 1, asm.colStartY - asm.cursorY, rest);
         }
         asm.placeNotes(newNotes, asm.cursorY - h - (asm.pageMargins().bottom + asm.noteReserve));
         if (firstLineOfBlock) {
