@@ -38,7 +38,13 @@ const THEME =
  */
 function docx(
   rPr: string,
-  opts: { theme?: boolean | string; themeFontLang?: string; runRPr?: string } = {},
+  opts: {
+    theme?: boolean | string;
+    themeFontLang?: string;
+    runRPr?: string;
+    /** The `w:font` elements of a `word/fontTable.xml`, when the document has one. */
+    fontTable?: string;
+  } = {},
 ): Uint8Array {
   const rels = (inner: string): Uint8Array =>
     enc.encode(`<?xml version="1.0"?>\n<Relationships xmlns="${PKG}">${inner}</Relationships>`);
@@ -65,6 +71,11 @@ function docx(
   if (opts.theme !== false) {
     files['word/theme/theme1.xml'] = enc.encode(
       typeof opts.theme === 'string' ? opts.theme : THEME,
+    );
+  }
+  if (opts.fontTable !== undefined) {
+    files['word/fontTable.xml'] = enc.encode(
+      `<?xml version="1.0"?>\n<w:fonts xmlns:w="${W_NS}">${opts.fontTable}</w:fonts>`,
     );
   }
   if (opts.themeFontLang !== undefined) {
@@ -108,14 +119,46 @@ describe('a font named by theme slot (E-FONT F1)', () => {
     expect(detectDocxFontFamily(docx(THEMED, { theme: false }))).toBeUndefined();
   });
 
-  it('reads a DrawingML token written into the literal attribute', () => {
+  it('reads a DrawingML token written into the literal attribute as a font Word lacks', () => {
     // fdo74605.docx spells `w:cs="+mn-cs"` — the OTHER dialect's token, in the
-    // slot meant for a name. No substitution table knows a family beginning
-    // with `+`, so it has to resolve here or travel on as a typeface.
-    const { doc } = readDocx(
-      docx('<w:rFonts w:ascii="Verdana" w:cs="+mn-cs"/>', { themeFontLang: 'w:bidi="ar-SA"' }),
+    // slot meant for a name. Word does not follow it to the theme: on our probe
+    // it reported the token as the run's font and set `+mn-lt`, `+mj-lt` and
+    // `+mn-cs` alike, in Cambria, under a theme whose minor fonts were Verdana
+    // and Arial and under an Office one. Read as a pointer, this was Arial.
+    const fonts = (rPr: string, fontTable?: string): unknown =>
+      readDocx(
+        docx(rPr, {
+          themeFontLang: 'w:bidi="ar-SA"',
+          ...(fontTable === undefined ? {} : { fontTable }),
+        }),
+      ).doc.styles.defaultRunProperties.fontFamily;
+    expect(fonts('<w:rFonts w:ascii="Verdana" w:cs="+mn-cs"/>')).toEqual({
+      ascii: 'Verdana',
+      cs: 'Cambria',
+    });
+    expect(fonts('<w:rFonts w:ascii="+mn-lt" w:hAnsi="+mn-lt"/>')).toEqual({
+      ascii: 'Cambria',
+      hAnsi: 'Cambria',
+    });
+    // Its font table decides the substitute, as it does for any font Word
+    // lacks: the alternative name it gives, else Calibri for a swiss or
+    // modern family; a roman one, as LibreOffice writes for fdo74605, stays
+    // Cambria.
+    const entry = (body: string): string =>
+      `<w:font w:name="+mn-cs"><w:panose1 w:val="00000000000000000000"/>${body}</w:font>`;
+    expect(
+      fonts('<w:rFonts w:cs="+mn-cs"/>', entry('<w:altName w:val="Times New Roman"/>')),
+    ).toEqual({ cs: 'Times New Roman' });
+    expect(fonts('<w:rFonts w:cs="+mn-cs"/>', entry('<w:family w:val="swiss"/>'))).toEqual({
+      cs: 'Calibri',
+    });
+    expect(fonts('<w:rFonts w:cs="+mn-cs"/>', entry('<w:family w:val="roman"/>'))).toEqual({
+      cs: 'Cambria',
+    });
+    // The font detection that picks what to download reads it the same way.
+    expect(detectDocxFontFamily(docx('<w:rFonts w:ascii="+mn-lt" w:hAnsi="+mn-lt"/>'))).toBe(
+      'Cambria',
     );
-    expect(doc.styles.defaultRunProperties.fontFamily).toEqual({ ascii: 'Verdana', cs: 'Arial' });
   });
 
   it('lets the theme slot win over a font spelled out beside it', () => {

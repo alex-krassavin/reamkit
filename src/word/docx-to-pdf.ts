@@ -1,12 +1,13 @@
 import type { BodyElement } from '@/core/document-model';
 import type { FontBytesByVariant } from '@/core/font';
 import type { FamilyKey, FetchLike } from '@/core/fonts';
-import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
+import type { WordThemeFonts } from '@/word/theme-fonts';
 import { FontRegistry } from '@/core/font';
 import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
 import { rFontsSlotFont, themeFontsForLanguages } from '@/word/theme-fonts';
+import { wordTokenFaces } from '@/word/font-table';
 import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
 import { tagMatches } from '@/core/opc/tag-scan';
@@ -39,7 +40,7 @@ const SLOT_ATTRS = {
 function tagSlotFont(
   tag: string,
   slot: keyof typeof SLOT_ATTRS,
-  themeFonts: ThemeFonts | undefined,
+  themeFonts: WordThemeFonts | undefined,
 ): string | undefined {
   const [literal, pointer] = SLOT_ATTRS[slot];
   const written = literal.exec(tag)?.[1];
@@ -183,15 +184,18 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
  * each typeface picked by the document's languages as the reader picks it
  * (§17.15.1.88).
  */
-function docxThemeFonts(pkg: OpcPackage): ThemeFonts | undefined {
+function docxThemeFonts(pkg: OpcPackage): WordThemeFonts | undefined {
   const data = pkg.getPart(THEME_PART);
   if (!data) return undefined;
   try {
     const settings = pkg.getPart(SETTINGS_PART);
-    return themeFontsForLanguages(
-      parseThemeFonts(data),
-      settings ? parseSettings(settings).themeFontLang : undefined,
-    );
+    return {
+      ...themeFontsForLanguages(
+        parseThemeFonts(data),
+        settings ? parseSettings(settings).themeFontLang : undefined,
+      ),
+      tokenFaces: wordTokenFaces(pkg),
+    };
   } catch {
     return undefined;
   }

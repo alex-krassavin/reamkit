@@ -72,6 +72,7 @@ import {
   parseStyles,
 } from '@/word';
 import { themeFontsForLanguages } from '@/word/theme-fonts';
+import { wordTokenFaces } from '@/word/font-table';
 
 const STYLES_PART = 'word/styles.xml';
 const FOOTNOTES_PART = 'word/footnotes.xml';
@@ -121,8 +122,13 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // by slot (`w:asciiTheme="minorHAnsi"`) far more often than it spells a font
   // out: 828 of the corpus's docx do, and 414 name a font no other way. Which of
   // a font's per-script faces it means is up to its languages (§17.15.1.88).
+  // The DrawingML tokens it writes into `w:rFonts` are font names to Word, set
+  // in what its font table substitutes for them (see `rFontsSlotFont`).
   const themeFonts = themeData
-    ? themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang)
+    ? {
+        ...themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang),
+        tokenFaces: wordTokenFaces(pkg),
+      }
     : undefined;
   const themeStyles = themeData
     ? {

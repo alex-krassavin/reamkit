@@ -90,6 +90,50 @@ export function parseFontTable(data: Uint8Array): Array<FontTableEntry> {
   return out;
 }
 
+/**
+ * §17.8 — the face Word sets each DrawingML theme token in that the
+ * document writes into `w:rFonts` as a font NAME (`w:cs="+mn-cs"`, as
+ * LibreOffice saves fdo74605.docx), by what its `fontTable` says of that name.
+ *
+ * Word does not read such a token as a pointer at the theme: it is a font it
+ * does not have, and it substitutes one. Measured in Word for Mac on our own
+ * probes (`.git/wip-rle/word/make-unk-probe.py`), by the widths of two
+ * strings set at 20pt, under two different themes with the same result:
+ * - `w:altName` names the face (Courier New, for an entry naming it);
+ * - else `w:family` swiss or modern sets Calibri;
+ * - else (family roman, any other, or no entry at all) Cambria — the plain
+ *   unknown name `NoSuchFontQ` too.
+ *
+ * Every entry the probes had wrote a zero panose, as LibreOffice writes them.
+ *
+ * @param pkg The opened OPC package for the `.docx`.
+ * @returns Lower-cased token → the face Word sets it in, for the tokens the
+ *          font table describes; a token it does not describe is Cambria.
+ */
+export function wordTokenFaces(pkg: OpcPackage): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const data = pkg.getPart(FONT_TABLE_PART);
+  if (!data) return out;
+  const xml = new TextDecoder('utf-8').decode(data);
+  const closed = xml.slice(0, xml.lastIndexOf('</w:font>') + '</w:font>'.length);
+  for (const fm of tagMatches(closed, '<w:font', true, FONT)) {
+    const name = fm[1]!.trim().toLowerCase();
+    if (!name.startsWith('+')) continue;
+    const body = fm[2]!;
+    const alt = /<w:altName\b[^>]*\bw:val="([^"]+)"/.exec(body)?.[1]?.trim();
+    const family = /<w:family\b[^>]*\bw:val="([^"]+)"/.exec(body)?.[1]?.toLowerCase();
+    out.set(
+      name,
+      alt !== undefined && alt !== ''
+        ? alt
+        : family === 'swiss' || family === 'modern'
+          ? 'Calibri'
+          : 'Cambria',
+    );
+  }
+  return out;
+}
+
 /** A named `w:font` and everything up to its close. Sticky, for tagMatches. */
 const FONT = /<w:font\b[^>]*\bw:name="([^"]+)"[^>]*>([\s\S]*?)<\/w:font>/y;
 

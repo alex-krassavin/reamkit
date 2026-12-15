@@ -67,20 +67,27 @@ export function resolveWordThemeFont(
  * Georgia; and `w:ascii="Courier New" w:asciiTheme="minorHAnsi"` set the
  * theme's Verdana (187.50), not Courier New (204.15).
  *
- * A literal written as a DrawingML token (`w:cs="+mn-cs"`, fdo74605.docx) is
- * read as the pointer it is. A pointer that cannot be read, an unknown value or
- * one in a document with no theme part, leaves the slot to the literal.
+ * A literal written as a DrawingML token (`w:cs="+mn-cs"`, as LibreOffice saves
+ * fdo74605.docx) is not a pointer to Word: it is the name of a font Word does
+ * not have, and it sets the text in the face it substitutes for it
+ * (`wordTokenFaces` in font-table.ts), Cambria unless the font table says otherwise. On
+ * the probe, `+mn-lt`, `+mj-lt` and `+mn-cs` were set alike under a theme
+ * whose minor latin font was Verdana and one whose was Calibri, and Word
+ * reported the token itself as the run's font name. A pointer that cannot be
+ * read, an unknown value or one in a document with no theme part, leaves the
+ * slot to the literal.
  *
  * @param literal The literal attribute, as written.
  * @param pointer The theme attribute, as written.
- * @param fonts   The theme's fonts as the document's languages pick them, when it has a theme.
+ * @param fonts   The theme's fonts as the document's languages pick them, when it
+ *                has a theme, and the faces its font table gives the tokens.
  * @returns The typeface; `''` for a slot stated by a pointer at an empty theme
  *          font; `undefined` where the element states nothing for the slot.
  */
 export function rFontsSlotFont(
   literal: string | undefined,
   pointer: string | undefined,
-  fonts: ThemeFonts | undefined,
+  fonts: WordThemeFonts | undefined,
 ): string | undefined {
   if (
     fonts !== undefined &&
@@ -89,9 +96,19 @@ export function rFontsSlotFont(
   ) {
     return resolveWordThemeFont(pointer, fonts) ?? '';
   }
-  if (fonts !== undefined && isThemeFontToken(literal))
-    return resolveThemeFont(literal, fonts) ?? '';
+  if (literal !== undefined && isThemeFontToken(literal)) {
+    return fonts?.tokenFaces?.get(literal.trim().toLowerCase()) ?? 'Cambria';
+  }
   return resolveThemeFont(literal, fonts) || undefined;
+}
+
+/**
+ * The theme as one document's runs read it ({@link themeFontsForLanguages}),
+ * and the faces Word sets the DrawingML tokens that document writes into
+ * `w:rFonts` in, by its font table (`wordTokenFaces` in font-table.ts).
+ */
+export interface WordThemeFonts extends ThemeFonts {
+  readonly tokenFaces?: ReadonlyMap<string, string>;
 }
 
 /**
