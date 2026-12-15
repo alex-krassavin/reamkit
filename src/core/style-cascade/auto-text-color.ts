@@ -83,10 +83,10 @@ export function resolveAutoTextColors(
  * @param sheet  The style sheet runs resolve against.
  * @returns The same ids, each body with its runs' automatic colour stated.
  */
-export function resolveAutoTextColorsOfEach(
-  bodies: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
+export function resolveAutoTextColorsOfEach<TKey extends string>(
+  bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   sheet: StyleSheet,
-): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
   return new Map(
     [...bodies].map(([id, body]) => [id, resolveAutoTextColors(body, sheet)] as const),
   );

@@ -76,6 +76,13 @@ export interface DocumentSettings {
   /** §17.11.12/§17.11.4 the numerals the document's footnotes and endnotes print in. */
   readonly footnoteFormat?: NumberingFormat;
   readonly endnoteFormat?: NumberingFormat;
+  /**
+   * §17.11.11 `w:footnotePr/w:footnote` — the ids of the special footnotes the
+   * document names: its separator, continuation separator and continuation
+   * notice. Word takes a separator out of footnotes.xml only when its id is
+   * listed here, and draws its own otherwise. Absent where none is named.
+   */
+  readonly footnoteSpecialIds?: ReadonlyArray<string>;
 }
 
 /**
@@ -122,6 +129,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let themeFontLang: ThemeFontLanguages | undefined;
   let footnoteFormat: NumberingFormat | undefined;
   let endnoteFormat: NumberingFormat | undefined;
+  const footnoteSpecialIds: Array<string> = [];
   for (const child of poChildren(settings)) {
     if (poIs(child, 'w:evenAndOddHeaders')) {
       evenAndOddHeaders = onOff(child);
@@ -142,6 +150,10 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
       };
     } else if (poIs(child, 'w:footnotePr')) {
       footnoteFormat = noteNumberFormat(child);
+      for (const special of poChildren(child)) {
+        const id = poIs(special, 'w:footnote') ? poAttr(special, 'id') : undefined;
+        if (id !== undefined) footnoteSpecialIds.push(id);
+      }
     } else if (poIs(child, 'w:endnotePr')) {
       endnoteFormat = noteNumberFormat(child);
     } else if (poIs(child, 'w:defaultTabStop')) {
@@ -172,6 +184,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     ...(themeFontLang !== undefined ? { themeFontLang } : {}),
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
     ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
+    ...(footnoteSpecialIds.length > 0 ? { footnoteSpecialIds } : {}),
   };
 }
 

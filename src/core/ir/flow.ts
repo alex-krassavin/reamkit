@@ -17,6 +17,7 @@ import type {
   Chart,
   Comment,
   DocumentInfo,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   Section,
@@ -123,6 +124,14 @@ export interface FlowDoc {
   /** §17.11 footnotes/endnotes content by id (separator stubs excluded). */
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the footnote band opens with: the separator over
+   * the notes a page starts, and the continuation separator over a note the
+   * page before could not hold. Word sets each as text of its own, so its
+   * formatting is the band's height. Absent, the layout's own: one line of the
+   * default font with a rule in it.
+   */
+  readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
   /**
    * §17.11.17 the numerals the footnotes and the endnotes print in, where the
    * document states them. Absent, Word's own: footnotes 1, 2, 3 and endnotes

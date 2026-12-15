@@ -37,6 +37,7 @@ import type {
   ImageBlock,
   ImageCrop,
   MathNode,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   Paragraph,
@@ -612,6 +613,12 @@ export interface StyledRenderOptions {
    */
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the footnote band opens with, by kind: over the
+   * notes a page starts, and over a note continued from the page before. Absent,
+   * the layout's own: one single-spaced line of the default font.
+   */
+  readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
   /**
    * §17.11.17 the numerals the footnotes and the endnotes print in. Absent,
    * Word's own: footnotes 1, 2, 3 and endnotes i, ii, iii.
@@ -1298,8 +1305,9 @@ export interface LaidOutPdfDocument extends LaidOutDocument {
   readonly pdf: PdfLayoutAux;
 }
 
-// §17.11 footnote machinery: the separator rule above the notes band and the
-// space it occupies (rule + breathing room), in points.
+// §17.11 — the rule that leads the endnotes after the body and the space it
+// takes (rule + breathing room), in points. The footnote band sets the
+// document's own separator instead (see layoutSeparator).
 const FOOTNOTE_RULE_PT = 0.75;
 const FOOTNOTE_RULE_GAP_ABOVE = 4;
 const FOOTNOTE_SEPARATOR_HEIGHT = 10;
@@ -1632,6 +1640,253 @@ interface NotePlan {
     ctx: SectionRenderCtx,
     id: string,
   ) => { blocks: ReadonlyArray<LaidOutBlock>; heightPt: number } | undefined;
+  /** The band's separator of a kind, laid out at the section's width. */
+  readonly separator: (ctx: SectionRenderCtx, kind: NoteSeparatorKind) => SeparatorLayout;
+}
+
+/**
+ * §17.11.11 — a separator as the band sets it: its paragraphs, the height they
+ * take above the notes, and the rule each separator mark draws.
+ */
+interface SeparatorLayout {
+  readonly blocks: ReadonlyArray<LaidOutBlock>;
+  readonly heightPt: number;
+  /** Whether the paragraphs hold anything to draw besides the rules. */
+  readonly drawn: boolean;
+  /** Each rule: x from the column's left, its top from the band's top (y down), in points. */
+  readonly rules: ReadonlyArray<{
+    readonly x: number;
+    readonly top: number;
+    readonly width: number;
+    readonly thickness: number;
+    readonly colorHex: string;
+  }>;
+}
+
+// §17.11.23 — the separator's rule as Word draws it, in ems of the separator
+// character's size: as thick as the face's strikeout and standing where it
+// does. Measured in Word for Mac, Arial at 8, 11, 20 and 24 pt and Times New
+// Roman at 12: 0.05 em thick (0.48, 0.96 and 1.2 pt on its 1/300 in grid), its
+// middle 0.235 em above the baseline.
+const SEPARATOR_RULE_EM = 0.05;
+const SEPARATOR_RULE_RISE_EM = 0.235;
+
+/**
+ * §17.11.11 — Word's own separators, for a document that brings none: a
+ * paragraph of the default font, single-spaced and with no space around it,
+ * holding the rule.
+ *
+ * @returns Both kinds, as body content.
+ */
+function builtInFootnoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+  const one = (kind: NoteSeparatorKind): ReadonlyArray<BodyElement> => [
+    {
+      kind: 'paragraph',
+      paragraph: {
+        properties: {
+          spacingBefore: pt(0),
+          spacingAfter: pt(0),
+          spacingLine: pt(12),
+          spacingLineRule: 'auto',
+        },
+        runs: [{ text: '', properties: {}, noteSeparator: kind }],
+      },
+    },
+  ];
+  return new Map([
+    ['separator', one('separator')],
+    ['continuationSeparator', one('continuationSeparator')],
+  ]);
+}
+
+/**
+ * §17.11.11 — lay a separator out as Word sets it: as paragraphs of their own,
+ * the separator mark a character of its run's font, so the band opens one line
+ * of that font (and whatever space the paragraphs ask for) above the notes.
+ * Measured in Word for Mac, a separator of Arial 11 stands 12.65 pt, one of
+ * 24 pt 27.6 whether the mark's run or the paragraph mark is 24 pt, one with
+ * 12 pt before and 6 after 30.65, one with no mark at all a line with no rule;
+ * the short rule is 144 pt long, the continuation's as wide as the column.
+ *
+ * @param content  The separator's paragraphs.
+ * @param kind     Which separator it is.
+ * @param width    The width of the band.
+ * @param layout   Lays one element out at that width.
+ * @param resolve  Resolves a run's properties in its paragraph.
+ * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @returns The blocks, their height and the rules.
+ */
+function layoutSeparator(
+  content: ReadonlyArray<BodyElement>,
+  kind: NoteSeparatorKind,
+  width: number,
+  layout: (el: BodyElement) => LaidOutBlock,
+  resolve: (run: RunProperties, paragraph: ParagraphProperties) => ResolvedRunProperties,
+  collapse: boolean,
+): SeparatorLayout {
+  let drawn = false;
+  // Each paragraph's separator mark, resolved: its size and colour are the rule's.
+  const marks: Array<ResolvedRunProperties | undefined> = [];
+  const prepared = content.map((el): BodyElement => {
+    if (el.kind !== 'paragraph') {
+      drawn = true;
+      marks.push(undefined);
+      return el;
+    }
+    const { properties, runs } = el.paragraph;
+    const sep = runs.find((r) => r.noteSeparator !== undefined);
+    marks.push(sep ? resolve(sep.properties, properties) : undefined);
+    const rest = runs.filter((r) => r.noteSeparator === undefined);
+    if (rest.some((r) => r.text.trim() !== '' || r.inlineImage)) drawn = true;
+    if (!sep || rest.some((r) => r.text !== '' || r.inlineImage)) {
+      return { ...el, paragraph: { ...el.paragraph, runs: rest } };
+    }
+    // A paragraph of the mark alone stands one line of whichever is larger,
+    // the mark's run or the paragraph mark: an empty paragraph of that mark.
+    const markOwn = resolve(properties.runProperties ?? {}, properties);
+    const larger =
+      resolve(sep.properties, properties).fontSizePt > markOwn.fontSizePt
+        ? sep.properties
+        : (properties.runProperties ?? {});
+    return {
+      ...el,
+      paragraph: {
+        ...el.paragraph,
+        properties: { ...properties, runProperties: larger },
+        runs: [],
+      },
+    };
+  });
+  const blocks = prepared.map(layout);
+  const spacing = new SpacingStack(collapse);
+  const rules: Array<SeparatorLayout['rules'][number]> = [];
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== 'paragraph') continue;
+    top += spacing.open(b.spacingBeforePt);
+    const line = b.lines[0];
+    const mark = marks[i];
+    if (mark && line) {
+      const p = b.resolved;
+      const size = mark.fontSizePt;
+      const baseline = top + computeLineHeight(line, p) - lineBaselineOffset(line, p);
+      const thickness = size * SEPARATOR_RULE_EM;
+      const long = kind === 'continuationSeparator';
+      const length = long
+        ? Math.max(0, width - p.indentLeft - p.indentRight)
+        : Math.min(FOOTNOTE_RULE_WIDTH, width);
+      rules.push({
+        x: long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true),
+        top: baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2,
+        width: length,
+        thickness,
+        colorHex: mark.colorHex,
+      });
+    }
+    top += b.heightPt + b.spacingAfterPt;
+    spacing.close(b.spacingAfterPt);
+  }
+  return { blocks, heightPt: top, drawn, rules };
+}
+
+/**
+ * Where a note may be cut between pages: the height of the part above the cut,
+ * the blocks it holds whole, and the lines it takes of the next. Word carries
+ * what does not fit of a note to the next page, line by line, and keeps a
+ * widow-controlled paragraph's first and last two lines together: measured in
+ * Word for Mac, a note of three lines under widow control stays whole, one of
+ * five breaks three and two, one without breaks after its first line.
+ */
+interface NoteCut {
+  readonly heightPt: number;
+  readonly whole: number;
+  readonly lines: number;
+}
+
+/**
+ * Every place `blocks` may be cut, top to bottom, the last the whole note.
+ *
+ * @param blocks   The note's blocks.
+ * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @returns The cuts.
+ */
+function noteCutsOf(
+  blocks: ReadonlyArray<LaidOutBlock>,
+  collapse: boolean,
+): ReadonlyArray<NoteCut> {
+  const cuts: Array<NoteCut> = [];
+  const spacing = new SpacingStack(collapse);
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    // As the note's height counts them: a block other than a paragraph takes
+    // no room in the band.
+    if (b.kind !== 'paragraph') {
+      cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
+      continue;
+    }
+    top += spacing.open(b.spacingBeforePt);
+    const p = b.resolved;
+    const n = b.lines.length;
+    const heights = b.lines.map((line) => computeLineHeight(line, p));
+    // Whatever the block's height holds beyond its lines sits with the last.
+    const extra = b.heightPt - heights.reduce((sum, h) => sum + h, 0);
+    for (let k = 1; k < n; k++) {
+      top += heights[k - 1]!;
+      const allowed = !p.keepLines && (!p.widowControl || (k >= 2 && n - k >= 2));
+      if (allowed) cuts.push({ heightPt: top, whole: i, lines: k });
+    }
+    top += (heights[n - 1] ?? 0) + extra + b.spacingAfterPt;
+    spacing.close(b.spacingAfterPt);
+    cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
+  }
+  return cuts;
+}
+
+/**
+ * The lines `[from, to)` of a paragraph block, as a block of its own: the space
+ * before stays with the first line and the space after with the last.
+ *
+ * @param b    The paragraph block.
+ * @param from The first line taken.
+ * @param to   One past the last.
+ * @returns The block.
+ */
+function paragraphLines(b: ParagraphBlock, from: number, to: number): ParagraphBlock {
+  const lines = b.lines.slice(from, to);
+  const whole = from === 0 && to === b.lines.length;
+  return whole
+    ? b
+    : {
+        ...b,
+        lines,
+        heightPt: lines.reduce((sum, line) => sum + computeLineHeight(line, b.resolved), 0),
+        spacingBeforePt: from === 0 ? b.spacingBeforePt : 0,
+        spacingAfterPt: to === b.lines.length ? b.spacingAfterPt : 0,
+      };
+}
+
+/**
+ * `note` cut at `cut`: the part above, and what is left of it for the next
+ * page, if anything.
+ *
+ * @param note The note.
+ * @param cut  One of its cuts.
+ * @returns The two parts.
+ */
+function splitNote(note: PageNote, cut: NoteCut): readonly [PageNote, PageNote | undefined] {
+  const blocks = note.blocks;
+  const next = blocks[cut.whole];
+  if (cut.lines === 0 && cut.whole >= blocks.length) return [note, undefined];
+  const head = blocks.slice(0, cut.whole);
+  const tail = blocks.slice(cut.whole + (cut.lines > 0 ? 1 : 0));
+  if (cut.lines > 0 && next?.kind === 'paragraph') {
+    head.push(paragraphLines(next, 0, cut.lines));
+    tail.unshift(paragraphLines(next, cut.lines, next.lines.length));
+  }
+  return [
+    { ...note, blocks: head, heightPt: cut.heightPt },
+    { ...note, blocks: tail, heightPt: Math.max(0, note.heightPt - cut.heightPt) },
+  ];
 }
 
 /**
@@ -1650,7 +1905,7 @@ function withAutoTextColors(
   options: StyledRenderOptions,
 ): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
   if (options.typesetBy !== 'word') return { body, options };
-  const each = (bodies: ReadonlyMap<string, ReadonlyArray<BodyElement>>) =>
+  const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
     resolveAutoTextColorsOfEach(bodies, options.styles);
   return {
     body: resolveAutoTextColors(body, options.styles),
@@ -1658,6 +1913,9 @@ function withAutoTextColors(
       ...options,
       ...(options.headersFooters ? { headersFooters: each(options.headersFooters) } : {}),
       ...(options.footnotes ? { footnotes: each(options.footnotes) } : {}),
+      ...(options.footnoteSeparators
+        ? { footnoteSeparators: each(options.footnoteSeparators) }
+        : {}),
       ...(options.endnotes ? { endnotes: each(options.endnotes) } : {}),
     },
   };
@@ -1703,6 +1961,15 @@ function withWordDefaultFonts(
         : {}),
       ...(options.comments
         ? { comments: withWordDefaultFontInComments(options.comments, substitute) }
+        : {}),
+      // Word's own separator, where the document brings none, is Word text too.
+      ...(options.footnotes
+        ? {
+            footnoteSeparators: withWordDefaultFontOfEach(
+              options.footnoteSeparators ?? builtInFootnoteSeparators(),
+              substitute,
+            ),
+          }
         : {}),
     },
   };
@@ -1808,6 +2075,7 @@ export function layoutStyledDocument(
   // that section's width (notes referenced only from shape text flow after the
   // body instead — see assignNoteNumbers).
   const noteBlockCache = new Map<SectionRenderCtx, Map<string, ReturnType<NotePlan['layout']>>>();
+  const separatorCache = new Map<SectionRenderCtx, Map<NoteSeparatorKind, SeparatorLayout>>();
   const notePlan: NotePlan | undefined =
     options.footnotes && noteAssigned.footnotes.size > 0
       ? {
@@ -1844,6 +2112,36 @@ export function layoutStyledDocument(
               laid = { blocks: noteBlocks, heightPt };
             }
             byId.set(id, laid);
+            return laid;
+          },
+          separator: (sectionCtx, kind) => {
+            let byKind = separatorCache.get(sectionCtx);
+            if (!byKind) {
+              byKind = new Map();
+              separatorCache.set(sectionCtx, byKind);
+            }
+            const cached = byKind.get(kind);
+            if (cached) return cached;
+            const content =
+              options.footnoteSeparators?.get(kind) ?? builtInFootnoteSeparators().get(kind) ?? [];
+            const laid = layoutSeparator(
+              content,
+              kind,
+              sectionCtx.contentWidth,
+              (el) =>
+                layoutBodyElement(
+                  el,
+                  sectionCtx.options ?? options,
+                  fontResources,
+                  imageResources,
+                  sectionCtx.contentWidth,
+                  sectionCtx.pageContentHeight,
+                ),
+              (run, paragraph) =>
+                resolveRunProperties(run, paragraph, (sectionCtx.options ?? options).styles),
+              collapsesSpacing(sectionCtx.options ?? options),
+            );
+            byKind.set(kind, laid);
             return laid;
           },
         }
@@ -10911,7 +11209,11 @@ class PageAssembler {
    * all and eleven controls wider than its page.
    */
   pageHasContent = (): boolean =>
-    this.current.length > 0 || this.floatsBehind.length > 0 || this.floatsFront.length > 0;
+    this.current.length > 0 ||
+    this.floatsBehind.length > 0 ||
+    this.floatsFront.length > 0 ||
+    // …and so is a page that holds nothing but notes carried onto it.
+    this.pageNotes.length > 0;
   /**
    * §17.10 — the body's margins on the page being laid out: below the header
    * band that page shows and above its footer band (see `bandMargins`).
@@ -10933,6 +11235,7 @@ class PageAssembler {
   advanceColumn = (): void => {
     if (this.ctx.columns && this.colIdx + 1 < this.ctx.columns.length) {
       this.colIdx++;
+      this.bodyClosed = false;
       this.colStartLen = this.current.length;
       this.bandLowY = Math.min(this.bandLowY ?? this.cursorY, this.cursorY);
       this.cursorY = this.bandTopY;
@@ -11176,7 +11479,21 @@ class PageAssembler {
   pageNotes: Array<{ n: number; blocks: ReadonlyArray<LaidOutBlock>; heightPt: number }> = [];
   noteReserve = 0;
   readonly placedNotes = new Set<string>();
-  /** The page's usable bottom: the margin plus whatever the notes band has claimed so far. */
+  /**
+   * §17.11 — the notes, or the parts of them, this page's band could not hold,
+   * in order: the next page's band opens with them, under the continuation
+   * separator. Word keeps a reference's line where it fits and carries its note
+   * on rather than move the line, once the page has a note of its own.
+   */
+  carriedNotes: Array<PageNote> = [];
+  /** Whether this page's band opens with a note continued from the page before. */
+  bandContinues = false;
+  /**
+   * §17.11 — whether the column ended with the line whose note went on to the
+   * next page. Measured in Word for Mac: the 2.85 pt left under such a line
+   * takes no more of the body, not even 1 pt lines; they start the next page.
+   */
+  bodyClosed = false;
   /**
    * §17.6.4 — where the current column must stop. Normally the page's bottom
    * margin (plus any footnote reserve); inside a BALANCED band it is the line
@@ -11186,6 +11503,7 @@ class PageAssembler {
     Math.max(
       this.pageMargins().bottom + this.noteReserve,
       this.balanceBottomY ?? Number.NEGATIVE_INFINITY,
+      this.bodyClosed ? this.cursorY : Number.NEGATIVE_INFINITY,
     );
 
   /**
@@ -11360,18 +11678,149 @@ class PageAssembler {
     return out;
   };
 
-  /** The room `notes` take from the page: themselves, and the rule over the first. */
-  notesHeight = (notes: ReadonlyArray<PageNote>): number =>
-    notes.reduce((sum, x) => sum + x.heightPt, 0) +
-    (this.pageNotes.length === 0 && notes.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
+  /** The height of the separator this page's band opens with. */
+  separatorHeight = (): number =>
+    this.notes?.separator(this.ctx, this.bandContinues ? 'continuationSeparator' : 'separator')
+      .heightPt ?? 0;
 
-  /** Put `notes` at the foot of the page in hand. */
-  placeNotes = (notes: ReadonlyArray<PageNote>): void => {
-    if (notes.length === 0) return;
-    this.noteReserve += this.notesHeight(notes);
+  private readonly noteCutCache = new WeakMap<
+    ReadonlyArray<LaidOutBlock>,
+    ReadonlyArray<NoteCut>
+  >();
+
+  /** Where `note` may be cut between pages (see {@link noteCutsOf}). */
+  noteCuts = (note: PageNote): ReadonlyArray<NoteCut> => {
+    let cuts = this.noteCutCache.get(note.blocks);
+    if (!cuts) {
+      cuts = noteCutsOf(note.blocks, this.collapseSpacing);
+      this.noteCutCache.set(note.blocks, cuts);
+    }
+    return cuts;
+  };
+
+  /**
+   * §17.11 — the room under a line that the notes it brings need for the line
+   * to stay on the page. On a page whose band is already open, none: a note
+   * that cannot begin there goes on to the next page and the line stays. On a
+   * page with no note yet, the separator and the first piece of the first note
+   * (its first line, or more where widow control keeps more together). Measured
+   * in Word for Mac: with 2.85 pt left under it a line moves on with its note;
+   * under a note of its own page's, the same line stays and the note goes on.
+   *
+   * @param notes The new notes a line, or a piece of a row, refers to.
+   * @returns The room they ask for, in points.
+   */
+  notesNeed = (notes: ReadonlyArray<PageNote>): number => {
+    const first = notes[0];
+    if (!first || this.pageNotes.length > 0 || this.carriedNotes.length > 0) return 0;
+    return this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt);
+  };
+
+  /**
+   * What placing `notes` under a line does: each in turn takes as much as the
+   * room left holds, cut where it may be, and once one is carried on every
+   * note after it is too, so that the notes keep their order.
+   *
+   * @param notes    The notes, in order.
+   * @param room     The room between the line and the band, in points.
+   * @param open     Whether the band is open already (has its separator).
+   * @param carrying Whether a note is already being carried on.
+   * @returns Each note's cut (undefined: carried whole), the height the band
+   *          grows by, and the state after.
+   */
+  planNotes = (
+    notes: ReadonlyArray<PageNote>,
+    room: number,
+    open: boolean,
+    carrying: boolean,
+  ): {
+    readonly cuts: ReadonlyArray<NoteCut | undefined>;
+    readonly grow: number;
+    readonly open: boolean;
+    readonly carrying: boolean;
+  } => {
+    const cuts: Array<NoteCut | undefined> = [];
+    let grow = 0;
     for (const x of notes) {
+      if (carrying) {
+        cuts.push(undefined);
+        continue;
+      }
+      const sep = open ? 0 : this.separatorHeight();
+      let cut: NoteCut | undefined;
+      for (const c of this.noteCuts(x)) {
+        if (c.heightPt > room - grow - sep + 1e-6) break;
+        cut = c;
+      }
+      cuts.push(cut);
+      if (!cut) {
+        carrying = true;
+        continue;
+      }
+      grow += sep + cut.heightPt;
+      open = true;
+      if (splitNote(x, cut)[1]) carrying = true;
+    }
+    return { cuts, grow, open, carrying };
+  };
+
+  /**
+   * Put `notes` at the foot of the page in hand, as much of them as the room
+   * under the line holds; the rest goes on to the next page.
+   *
+   * @param notes The notes, in order.
+   * @param room  The room between the line and the band; by default, from the cursor.
+   */
+  placeNotes = (
+    notes: ReadonlyArray<PageNote>,
+    room = this.cursorY - (this.pageMargins().bottom + this.noteReserve),
+  ): void => {
+    if (notes.length === 0) return;
+    const open = this.pageNotes.length > 0;
+    const plan = this.planNotes(notes, room, open, this.carriedNotes.length > 0);
+    if (!open && plan.open) this.noteReserve += this.separatorHeight();
+    for (const [i, x] of notes.entries()) {
       this.placedNotes.add(x.id);
-      this.pageNotes.push({ n: x.n, blocks: x.blocks, heightPt: x.heightPt });
+      this.takeNote(x, plan.cuts[i]);
+    }
+    if (this.carriedNotes.length > 0) this.bodyClosed = true;
+  };
+
+  /**
+   * Stand the part of `note` above `cut` in this page's band and carry the
+   * rest on; the whole note when there is no cut.
+   *
+   * @param note The note.
+   * @param cut  Where it is cut, if any of it stays.
+   */
+  takeNote = (note: PageNote, cut: NoteCut | undefined): void => {
+    if (!cut || this.carriedNotes.length > 0) {
+      this.carriedNotes.push(note);
+      return;
+    }
+    const [head, tail] = splitNote(note, cut);
+    this.pageNotes.push({ n: head.n, blocks: head.blocks, heightPt: head.heightPt });
+    this.noteReserve += head.heightPt;
+    if (tail) this.carriedNotes.push(tail);
+  };
+
+  /**
+   * Open the band of the page just started with the notes the page before
+   * carried on, under the continuation separator: as much of them as the page
+   * holds, and at least the first piece of the first, so that a note taller
+   * than a page still moves on.
+   */
+  openCarriedBand = (): void => {
+    const carried = this.carriedNotes;
+    this.carriedNotes = [];
+    this.bandContinues = carried.length > 0;
+    if (carried.length === 0) return;
+    const sep = this.separatorHeight();
+    const room = this.cursorY - this.pageMargins().bottom;
+    const plan = this.planNotes(carried, room, false, false);
+    this.noteReserve += sep;
+    for (const [i, x] of carried.entries()) {
+      this.takeNote(x, plan.cuts[i] ?? (i === 0 ? this.noteCuts(x)[0] : undefined));
     }
   };
 
@@ -11389,20 +11838,30 @@ class PageAssembler {
   firstLineOverflowing = (pb: ParagraphBlock, from: number): number => {
     let y = this.cursorY;
     let reserve = 0;
-    let notesOnPage = this.pageNotes.length > 0;
+    let open = this.pageNotes.length > 0;
+    let carrying = this.carriedNotes.length > 0;
     const counted = new Set<string>();
     for (let i = from; i < pb.lines.length; i++) {
       if (i > from && (pb.columnBreakLines?.has(i) || pb.pageBreakLines?.has(i))) return i;
       const line = pb.lines[i]!;
       const h = computeLineHeight(line, pb.resolved);
       const notes = this.lineFootnotes(line).filter((x) => !counted.has(x.id));
-      const added =
-        notes.reduce((sum, x) => sum + x.heightPt, 0) +
-        (!notesOnPage && notes.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
-      if (y - h < this.bottomLimit() + reserve + added) return i;
+      const first = notes[0];
+      const need =
+        first && !open && !carrying
+          ? this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt)
+          : 0;
+      if (y - h < this.bottomLimit() + reserve + need) return i;
       y -= h;
-      reserve += added;
-      if (notes.length > 0) notesOnPage = true;
+      const plan = this.planNotes(
+        notes,
+        y - (this.pageMargins().bottom + this.noteReserve + reserve),
+        open,
+        carrying,
+      );
+      reserve += plan.grow;
+      open = plan.open;
+      carrying = plan.carrying;
       for (const x of notes) counted.add(x.id);
     }
     return pb.lines.length;
@@ -11416,15 +11875,39 @@ class PageAssembler {
     if (this.pageNotes.length === 0) return [];
     const out: Array<PageItem> = [];
     const top = this.pageMargins().bottom + this.noteReserve; // y-up top of the reserve
-    out.push({
-      type: 'fill',
-      x: pt(this.ctx.marginLeft),
-      y: pt(this.ctx.pageHeight - (top - FOOTNOTE_RULE_GAP_ABOVE)),
-      width: pt(FOOTNOTE_RULE_WIDTH),
-      height: pt(FOOTNOTE_RULE_PT),
-      fillColorHex: '000000',
-    });
-    let cursor = top - FOOTNOTE_SEPARATOR_HEIGHT;
+    // §17.11.11 — the band opens with its separator paragraphs: the continuation
+    // separator over a note the page before carried on, the separator else.
+    const sep = this.notes?.separator(
+      this.ctx,
+      this.bandContinues ? 'continuationSeparator' : 'separator',
+    );
+    if (sep) {
+      if (sep.drawn) {
+        out.push(
+          ...drawBlocksSequentially(
+            sep.blocks,
+            this.ctx.marginLeft,
+            top,
+            this.ctx.pageHeight,
+            this.ctx.contentWidth,
+            undefined,
+            this.floatFrame(),
+            this.collapseSpacing,
+          ),
+        );
+      }
+      for (const rule of sep.rules) {
+        out.push({
+          type: 'fill',
+          x: pt(this.ctx.marginLeft + rule.x),
+          y: pt(this.ctx.pageHeight - (top - rule.top)),
+          width: pt(rule.width),
+          height: pt(rule.thickness),
+          fillColorHex: rule.colorHex,
+        });
+      }
+    }
+    let cursor = top - (sep?.heightPt ?? 0);
     for (const note of this.pageNotes.sort((a, b) => a.n - b.n)) {
       let structId: number | undefined;
       if (this.builder) {
@@ -11563,6 +12046,8 @@ class PageAssembler {
     this.balanceBottomY = undefined;
     this.balanceHeightPt = 0;
     this.pageStartCtx = this.ctx;
+    this.bodyClosed = false;
+    this.openCarriedBand();
   };
 
   /**
@@ -11772,6 +12257,8 @@ class PageAssembler {
     this.exclusions = [];
     this.pageNotes = [];
     this.noteReserve = 0;
+    this.bandContinues = false;
+    this.bodyClosed = false;
     this.colIdx = 0;
     this.colStartLen = 0;
     this.cursorY = this.pageTopY();
@@ -12351,21 +12838,12 @@ function paginateSections(
         }
         const h = computeLineHeight(line, pb.resolved);
         let newNotes = asm.lineFootnotes(line);
-        const addedReserve = (sub: typeof newNotes) =>
-          sub.reduce((sum, x) => sum + x.heightPt, 0) +
-          (asm.pageNotes.length === 0 && sub.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
-        if (asm.cursorY - h < asm.bottomLimit() + addedReserve(newNotes) && asm.colHasContent()) {
+        if (asm.cursorY - h < asm.bottomLimit() + asm.notesNeed(newNotes) && asm.colHasContent()) {
           advanceBefore(lineIdx);
           newNotes = asm.lineFootnotes(line); // reserve restarts on the fresh page
           columnEnd = keptColumnEnd(lineIdx);
         }
-        if (newNotes.length > 0) {
-          asm.noteReserve += addedReserve(newNotes);
-          for (const x of newNotes) {
-            asm.placedNotes.add(x.id);
-            asm.pageNotes.push({ n: x.n, blocks: x.blocks, heightPt: x.heightPt });
-          }
-        }
+        asm.placeNotes(newNotes, asm.cursorY - h - (asm.pageMargins().bottom + asm.noteReserve));
         if (firstLineOfBlock) {
           firstLineOfBlock = false;
           // ISO 32000-1 §12.3.3 — a heading opens an outline item, jumping to
@@ -12735,10 +13213,10 @@ function paginateSections(
         // page, the room goes back to the row: the piece is the most lines
         // that fit together with their own notes.
         const fitsWithNotes = (piece: RowLayout): boolean =>
-          piece.heightPt + asm.notesHeight(asm.rowFootnotes(piece)) <= room;
+          piece.heightPt + asm.notesNeed(asm.rowFootnotes(piece)) <= room;
         let reserve = 0;
         for (let k = 0; k < 6; k++) {
-          const need = asm.notesHeight(asm.rowFootnotes(chunks[0]!));
+          const need = asm.notesNeed(asm.rowFootnotes(chunks[0]!));
           if (chunks[0]!.heightPt + need <= room) {
             if (need >= reserve) break;
             const wider = chunksFor(room - need);
@@ -12773,7 +13251,7 @@ function paginateSections(
           // The notes its lines refer to come onto the page with it.
           const chunkNotes = asm.rowFootnotes(chunk);
           const overflow =
-            asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesHeight(chunkNotes) &&
+            asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesNeed(chunkNotes) &&
             asm.colHasContent();
           if (forcedBreak || overflow) {
             sheetView?.show(asm);
@@ -12848,7 +13326,7 @@ function paginateSections(
               next.breakBefore && ri + 1 >= headerRows.length && asm.current.length > 0;
             const nextOverflow =
               asm.cursorY - nextHeight <
-                asm.bottomLimit() + asm.notesHeight(asm.rowFootnotes(next)) && asm.colHasContent();
+                asm.bottomLimit() + asm.notesNeed(asm.rowFootnotes(next)) && asm.colHasContent();
             if (nextForced || nextOverflow) {
               emitRowBottomEdge(asm.current, chunk, tableX, asm.cursorY, asm.ctx.pageHeight);
             }
@@ -12861,6 +13339,8 @@ function paginateSections(
 
   // Trailing content on the last in-progress page.
   asm.flushPage();
+  // §17.11 — and the notes the last pages carried on, on pages of their own.
+  while (asm.pageNotes.length > 0 || asm.carriedNotes.length > 0) asm.flushPage(true);
   // A body that produced no flushable content (e.g. text lives only in the
   // header/footer bands — a header/footer-only document) must still emit one
   // page so those bands render, instead of falling back to a blank page.

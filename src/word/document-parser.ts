@@ -13,6 +13,7 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   InlineImage,
+  NoteSeparatorKind,
   NumberingFormat,
   PageMargins,
   PageSize,
@@ -1490,6 +1491,7 @@ function parseRun(
   let customMark = false;
   let commentRef: string | undefined;
   let noteNumber = false;
+  let noteSeparator: NoteSeparatorKind | undefined;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
@@ -1501,7 +1503,8 @@ function parseRun(
       footnoteRef !== undefined ||
       endnoteRef !== undefined ||
       commentRef !== undefined ||
-      noteNumber;
+      noteNumber ||
+      noteSeparator !== undefined;
     if (holds || (last && runs.length === 0)) {
       runs.push({
         text,
@@ -1514,6 +1517,7 @@ function parseRun(
         ...(customMark && (footnoteRef ?? endnoteRef) !== undefined ? { customMark: true } : {}),
         ...(commentRef !== undefined ? { commentRef } : {}),
         ...(noteNumber ? { noteNumber: true } : {}),
+        ...(noteSeparator !== undefined ? { noteSeparator } : {}),
       });
     }
     text = '';
@@ -1525,6 +1529,7 @@ function parseRun(
     customMark = false;
     commentRef = undefined;
     noteNumber = false;
+    noteSeparator = undefined;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1561,6 +1566,16 @@ function parseRun(
     }
     if (poIs(child, 'w:footnoteRef') || poIs(child, 'w:endnoteRef')) {
       noteNumber = true;
+      continue;
+    }
+    // §17.11.23 / §17.11.1 — the rule over a notes band, which only a
+    // separator note holds.
+    if (poIs(child, 'w:separator')) {
+      noteSeparator = 'separator';
+      continue;
+    }
+    if (poIs(child, 'w:continuationSeparator')) {
+      noteSeparator = 'continuationSeparator';
       continue;
     }
     if (poIs(child, 'w:t')) {
@@ -1757,6 +1772,60 @@ export function parseNotes(
     const id = poAttr(note, 'id');
     if (id === undefined) continue;
     out.set(id, parseBodyElements(poChildren(note), ctx));
+  }
+  return out;
+}
+
+// §17.11.11 — Word's own separators, the ones it draws when the settings name
+// none: a paragraph of the document's default font, single-spaced and with no
+// space before or after it, holding the rule. Measured in Word for Mac: over
+// Normal at 1.5 lines and 10 pt after, the band still opened one 12.65 pt line
+// of Arial 11 above its notes.
+const BUILT_IN_SEPARATOR_PPR =
+  '<w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>';
+
+/**
+ * The separator paragraphs of a notes part (§17.11.11): the separator and the
+ * continuation separator, each the content of the special note the settings
+ * name for it (`w:footnotePr/w:footnote`), else Word's own. Word reads a note
+ * typed `separator` only when the settings list its id: measured in Word for
+ * Mac, an empty separator note drew no rule and one of 24 pt stood 27.6 pt
+ * tall, and the same notes with no settings drew the built-in 12.65 pt line.
+ *
+ * @param notesXml   The raw notes-part bytes, when the package has the part.
+ * @param rootTag    The part's root element.
+ * @param noteTag    The per-note element.
+ * @param specialIds The special note ids the settings name.
+ * @param ctx        The parse context of the notes part.
+ * @returns Both separators by kind, as unresolved body content.
+ */
+export function parseNoteSeparators(
+  notesXml: Uint8Array | undefined,
+  rootTag: 'w:footnotes' | 'w:endnotes',
+  noteTag: 'w:footnote' | 'w:endnote',
+  specialIds: ReadonlyArray<string> | undefined,
+  ctx: ParseContext = DEFAULT_PARSE_CONTEXT,
+): Map<NoteSeparatorKind, Array<BodyElement>> {
+  const out = new Map<NoteSeparatorKind, Array<BodyElement>>();
+  const root =
+    notesXml && specialIds && specialIds.length > 0
+      ? poFindByPath(
+          parser.parse(resolveInternalEntities(decoder.decode(notesXml))) as Array<PoNode>,
+          [rootTag],
+        )
+      : undefined;
+  for (const note of root ? poChildren(root) : []) {
+    if (!poIs(note, noteTag)) continue;
+    const type = poAttr(note, 'type');
+    const id = poAttr(note, 'id');
+    if (type !== 'separator' && type !== 'continuationSeparator') continue;
+    if (id === undefined || !specialIds?.includes(id) || out.has(type)) continue;
+    out.set(type, parseBodyElements(poChildren(note), ctx));
+  }
+  for (const kind of ['separator', 'continuationSeparator'] as const) {
+    if (out.has(kind)) continue;
+    const xml = `<w:p>${BUILT_IN_SEPARATOR_PPR}<w:r><w:${kind}/></w:r></w:p>`;
+    out.set(kind, parseBodyElements(parser.parse(xml) as Array<PoNode>, ctx));
   }
   return out;
 }

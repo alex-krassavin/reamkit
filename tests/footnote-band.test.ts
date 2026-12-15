@@ -1,0 +1,206 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+// §17.11 — the footnote band as Word for Mac sets it (our probes in Word: the
+// separator paragraphs and the carry-over of a note to the next page). Lines
+// here are exact 20 pt, so the page's arithmetic holds whatever the font:
+// a Letter page with 1-inch margins has 648 pt for the body and the band.
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+  bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
+};
+
+const SECT =
+  '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
+const exact = (twips: number, before = 0, after = 0): string =>
+  `<w:spacing w:before="${String(before)}" w:after="${String(after)}" w:line="${String(twips)}" w:lineRule="exact"/>`;
+const LINE20 = exact(400);
+const WOFF = '<w:widowControl w:val="0"/>';
+const WON = '<w:widowControl/>';
+const SUP = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>';
+
+const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const p = (inner: string, pPr = WOFF + LINE20): string =>
+  `<w:p><w:pPr>${pPr}</w:pPr>${inner}</w:p>`;
+const ref = (id: number): string => `<w:r>${SUP}<w:footnoteReference w:id="${String(id)}"/></w:r>`;
+const lines = (from: number, to: number, pPr?: string): string => {
+  let s = '';
+  for (let k = from; k <= to; k++) s += p(t(`Line ${String(k)}.`), pPr);
+  return s;
+};
+/** A note of one paragraph whose lines are broken where `text` has several. */
+const note = (id: number, text: ReadonlyArray<string>, pPr = WOFF + LINE20): string =>
+  `<w:footnote w:id="${String(id)}">${p(
+    `<w:r>${SUP}<w:footnoteRef/></w:r>${t(' ' + text[0]!)}${text
+      .slice(1)
+      .map((x) => `<w:r><w:br/><w:t xml:space="preserve">${x}</w:t></w:r>`)
+      .join('')}`,
+    pPr,
+  )}</w:footnote>`;
+const SEP = p('<w:r><w:separator/></w:r>', exact(240));
+const CSEP = p('<w:r><w:continuationSeparator/></w:r>', exact(240));
+const separators = (sep = SEP, csep = CSEP): string =>
+  `<w:footnote w:type="separator" w:id="-1">${sep}</w:footnote>` +
+  `<w:footnote w:type="continuationSeparator" w:id="0">${csep}</w:footnote>`;
+/** §17.11.11 — Word takes the separators from footnotes.xml only when the settings name them. */
+const NAMED = '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>';
+
+interface Laid {
+  readonly pages: ReadonlyArray<{ readonly commands: ReadonlyArray<{ type: string }> }>;
+}
+
+/** `settingsXml` empty: no settings part at all. */
+function layoutOf(body: string, footnotesXml: string, settingsXml = NAMED): Laid {
+  const docx = buildDocxFromBody(body + SECT, { footnotesXml, settingsXml });
+  const flow = Ream.parse(docx).flow;
+  return layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes(FONTS),
+    ...flowRenderOptions(flow),
+  });
+}
+
+function pageTexts(laid: Laid): Array<string> {
+  return laid.pages.map((page) => {
+    let out = '';
+    for (const c of page.commands) {
+      if (c.type !== 'line') continue;
+      const line = (
+        c as unknown as { line: { tokens: ReadonlyArray<{ kind: string; text?: string }> } }
+      ).line;
+      for (const tok of line.tokens) if (tok.kind === 'text') out += tok.text ?? '';
+      out += '\n';
+    }
+    return out;
+  });
+}
+
+function pageOf(laid: Laid, text: string): number {
+  const at = pageTexts(laid).findIndex((page) => page.includes(text));
+  expect(at, text).toBeGreaterThanOrEqual(0);
+  return at;
+}
+
+/** The thin fills a page draws: the separator's rules (the probes draw no other). */
+function rulesOf(
+  laid: Laid,
+  page: number,
+): Array<{ x: number; y: number; width: number; height: number }> {
+  return laid.pages[page]!.commands.filter(
+    (c): c is { type: 'fill'; x: number; y: number; width: number; height: number } =>
+      c.type === 'fill' && (c as unknown as { height: number }).height < 3,
+  );
+}
+
+describe('the footnote band (§17.11) as Word sets it', () => {
+  it("the separator is a paragraph: its spacing and line take the band's room", () => {
+    // A separator of 20 pt before, a 20 pt line and 20 pt after: 60 pt. A
+    // reference on line 29 (580 pt) leaves 68 pt, less than the separator and
+    // its one-line note; the line moves on with its note. With the guessed
+    // 10 pt of before, it stayed.
+    const body = lines(1, 28) + p(t('Ref line 29') + ref(1)) + lines(30, 40);
+    const sep = p('<w:r><w:separator/></w:r>', exact(400, 400, 400));
+    const laid = layoutOf(body, separators(sep) + note(1, ['The note.']));
+    expect(pageOf(laid, 'Line 28.')).toBe(0);
+    expect(pageOf(laid, 'Ref line 29')).toBe(1);
+    expect(pageOf(laid, 'The note.')).toBe(1);
+  });
+
+  it("the settings not naming the separators, Word's own is one plain line and the part's is not used", () => {
+    // The same part, but no w:footnotePr in the settings: Word draws its
+    // built-in separator, one single line of the default font, and line 29
+    // and its note stand on page 1.
+    const body = lines(1, 28) + p(t('Ref line 29') + ref(1)) + lines(30, 40);
+    const sep = p('<w:r><w:separator/></w:r>', exact(400, 400, 400));
+    const laid = layoutOf(body, separators(sep) + note(1, ['The note.']), '');
+    expect(pageOf(laid, 'Ref line 29')).toBe(0);
+    expect(pageOf(laid, 'The note.')).toBe(0);
+    const [rule] = rulesOf(laid, 0);
+    expect(rule?.width).toBeCloseTo(144, 1);
+  });
+
+  it("an empty separator paragraph draws no rule; the separator run's size sets the rule's weight", () => {
+    const body = p(t('Ref') + ref(1));
+    const empty = layoutOf(body, separators(p('', LINE20)) + note(1, ['The note.']));
+    expect(pageOf(empty, 'The note.')).toBe(0);
+    expect(rulesOf(empty, 0)).toEqual([]);
+    // A 24 pt separator mark: Word's rule is 1.2 pt (a twentieth of the size).
+    const big = layoutOf(
+      body,
+      separators(p('<w:r><w:rPr><w:sz w:val="48"/></w:rPr><w:separator/></w:r>', '')) +
+        note(1, ['The note.']),
+    );
+    const [rule] = rulesOf(big, 0);
+    expect(rule?.height).toBeCloseTo(1.2, 2);
+    expect(rule?.width).toBeCloseTo(144, 1);
+  });
+
+  it('under a note of its own page, a line that fits stays and its note goes on under the continuation separator', () => {
+    // Line 1's note opens the band: 12 + 20 pt. Line 30 ends at 600 pt, above
+    // the band, but its note's 20 pt do not fit under it: Word keeps the line
+    // and carries the note to page 2, under a rule the column's width.
+    const body =
+      p(t('Line 1') + ref(1)) + lines(2, 29) + p(t('Ref line 30') + ref(2)) + lines(31, 40);
+    const laid = layoutOf(body, separators() + note(1, ['Early note.']) + note(2, ['Late note.']));
+    expect(pageOf(laid, 'Ref line 30')).toBe(0);
+    expect(pageOf(laid, 'Early note.')).toBe(0);
+    expect(pageOf(laid, 'Late note.')).toBe(1);
+    expect(rulesOf(laid, 0).map((r) => Math.round(r.width))).toEqual([144]);
+    expect(rulesOf(laid, 1).map((r) => Math.round(r.width))).toEqual([468]);
+  });
+
+  it('a note that only starts under its line is split there, and the body ends with that line', () => {
+    // An empty band: line 30 stays when the separator and the note's first
+    // line fit under it (600 + 12 + 20 pt). The note's other two lines go on.
+    // The 16 pt left under the line take none of the body: Word starts the
+    // 4 pt lines after it on page 2.
+    let fine = '';
+    for (let k = 1; k <= 10; k++) fine += p(t(`fine${String(k)}`), WOFF + exact(80));
+    const body = lines(1, 29) + p(t('Ref line 30') + ref(1)) + fine + p(t('End.'));
+    const laid = layoutOf(
+      body,
+      separators() + note(1, ['Note line 1', 'Note line 2', 'Note line 3']),
+    );
+    expect(pageOf(laid, 'Ref line 30')).toBe(0);
+    expect(pageOf(laid, 'Note line 1')).toBe(0);
+    expect(pageOf(laid, 'Note line 2')).toBe(1);
+    expect(pageOf(laid, 'Note line 3')).toBe(1);
+    expect(pageOf(laid, 'fine1')).toBe(1);
+    expect(rulesOf(laid, 1).map((r) => Math.round(r.width))).toEqual([468]);
+  });
+
+  it('under widow control a three-line note cannot split, and its line moves on with it', () => {
+    const body = lines(1, 29) + p(t('Ref line 30') + ref(1)) + lines(31, 40);
+    const laid = layoutOf(
+      body,
+      separators() + note(1, ['Note line 1', 'Note line 2', 'Note line 3'], WON + LINE20),
+    );
+    expect(pageOf(laid, 'Line 29.')).toBe(0);
+    expect(pageOf(laid, 'Ref line 30')).toBe(1);
+    expect(pageOf(laid, 'Note line 1')).toBe(1);
+  });
+
+  it('a table row is a line: under a note of its page, it stays and its note goes on', () => {
+    const cell = (inner: string): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="9360" w:type="dxa"/></w:tcPr>${p(inner)}</w:tc>`;
+    const rows = ['Row 29', 'Row 30', 'Row 31', 'Row 32'].map(
+      (r) => `<w:tr>${cell(t(r) + (r === 'Row 30' ? ref(2) : ''))}</w:tr>`,
+    );
+    const tbl =
+      '<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid>' +
+      rows.join('') +
+      '</w:tbl>';
+    const body = p(t('Line 1') + ref(1)) + lines(2, 28) + tbl + p(t('After.'));
+    const laid = layoutOf(body, separators() + note(1, ['Early note.']) + note(2, ['Row note.']));
+    expect(pageOf(laid, 'Row 30')).toBe(0);
+    expect(pageOf(laid, 'Row note.')).toBe(1);
+    expect(pageOf(laid, 'Row 31')).toBe(1);
+  });
+});

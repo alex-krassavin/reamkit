@@ -15,6 +15,7 @@ export {
   parseSections,
   parseHeaderFooter,
   parseNotes,
+  parseNoteSeparators,
   parseComments,
   parseCommentThreads,
   parseCommentsExtended,

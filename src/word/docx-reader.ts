@@ -10,6 +10,7 @@ import type {
   Comment,
   DocumentInfo,
   HeaderFooterReference,
+  NoteSeparatorKind,
   Numbering,
   Section,
   StyleSheet,
@@ -64,6 +65,7 @@ import {
   parseCommentThreads,
   parseDocument,
   parseHeaderFooter,
+  parseNoteSeparators,
   parseNotes,
   parseNumbering,
   parsePeople,
@@ -198,6 +200,21 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const rawFootnotes = footnotesData
     ? parseNotes(footnotesData, 'w:footnotes', 'w:footnote', noteCtx(FOOTNOTES_PART))
     : undefined;
+  // §17.11.11 — what the footnote band opens with: the separators the settings
+  // name, else Word's own, resolved like any note's content.
+  const footnoteSeparators =
+    rawFootnotes && rawFootnotes.size > 0
+      ? transformSeparators(
+          parseNoteSeparators(
+            footnotesData,
+            'w:footnotes',
+            'w:footnote',
+            settings.footnoteSpecialIds,
+            noteCtx(FOOTNOTES_PART),
+          ),
+          styles,
+        )
+      : undefined;
   const endnotesData = pkg.getPart(ENDNOTES_PART);
   const rawEndnotes = endnotesData
     ? parseNotes(endnotesData, 'w:endnotes', 'w:endnote', noteCtx(ENDNOTES_PART))
@@ -269,6 +286,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
           ),
         }
       : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
     ...(rawEndnotes && rawEndnotes.size > 0
       ? {
           endnotes: transformNotes(
@@ -535,6 +553,19 @@ function transformNotes(
     applyNumberingToNotes(notes, numbering, styles, order),
     styles,
   );
+}
+
+// A notes band's separators are resolved like notes, but number no list: a
+// separator is no note and holds none.
+function transformSeparators(
+  separators: Map<NoteSeparatorKind, Array<BodyElement>>,
+  styles: StyleSheet,
+): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+  for (const content of separators.values()) {
+    resolveTableStyles(content, styles);
+    resolveBodyStyles(content, styles);
+  }
+  return separators;
 }
 
 // Comments get the same FlowDoc transforms as notes, applied to each comment's

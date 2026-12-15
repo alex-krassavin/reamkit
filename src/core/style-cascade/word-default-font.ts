@@ -94,19 +94,19 @@ export function withWordDefaultFont(
 
 /**
  * {@link withWordDefaultFont} over each body of a set: a document's notes, or
- * its header and footer bands.
+ * its header and footer bands, or its notes band's separators.
  *
  * @param bodies     The bodies, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @returns The same ids, each body with its unnamed slots named; the map itself
  *          when no body changed.
  */
-export function withWordDefaultFontOfEach(
-  bodies: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
+export function withWordDefaultFontOfEach<TKey extends string>(
+  bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   substitute?: WordFontSubstitute,
-): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
   let changed = false;
-  const out = new Map<string, ReadonlyArray<BodyElement>>();
+  const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
     const next = withWordDefaultFont(body, substitute);
     if (next !== body) changed = true;

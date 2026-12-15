@@ -562,6 +562,12 @@ export interface MathEqArray {
 }
 
 /**
+ * §17.11.23 / §17.11.1 — which of the two rules a separator paragraph draws:
+ * the band's own, or the one over a note continued from the page before.
+ */
+export type NoteSeparatorKind = 'separator' | 'continuationSeparator';
+
+/**
  * ECMA-376 Part 1 §17.3.2 — a run: a span of `text` (or an inline image / math
  * object) sharing one set of {@link RunProperties}, plus the reference markers
  * (hyperlink, note, comment, page-number field) the layout acts on.
@@ -615,6 +621,13 @@ export interface Run {
    * render the OWNING note's number here.
    */
   readonly noteNumber?: true;
+  /**
+   * §17.11.23 `w:separator` / §17.11.1 `w:continuationSeparator` — inside a
+   * notes band's separator paragraph: the rule over the band, short over the
+   * notes a page opens and as wide as the column over a note continued from the
+   * page before. It stands in the run's font like a character of its own.
+   */
+  readonly noteSeparator?: NoteSeparatorKind;
   /**
    * The run is a list-item marker materialized by `applyNumbering` (`"1."`,
    * `"•"`). Tagged PDF wraps its glyphs in a Lbl structure element (§14.8.4.3.3).

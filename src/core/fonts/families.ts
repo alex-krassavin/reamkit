@@ -128,6 +128,7 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   visit(flow.body);
   for (const band of flow.headersFooters?.values() ?? []) visit(band);
   for (const note of flow.footnotes?.values() ?? []) visit(note);
+  for (const separator of flow.footnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
 

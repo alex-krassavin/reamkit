@@ -333,7 +333,9 @@ describe('footnotes / endnotes (§17.11)', () => {
   it('layout: a note referred to from a table cell stands at the foot of the page its line lands on, as Word sets it', () => {
     // Word for Mac on cellfn2.docx (our probe, Arial 11 pt): the notes of a
     // small table's cells under it on page 1; a table of a note per row
-    // across a page break, each row's note on its row's page; a row of
+    // across a page break, each row's note on its row's page, but the last
+    // row's on page 1, whose note has no room left under it: Word keeps the
+    // row and carries its note on to page 2, the next row after it; a row of
     // twenty lines that a page breaks after its 17th, with notes in its 3rd
     // and 18th lines, the first under it and the second on the next page.
     // Every one of them used to follow the body, after its last line.
@@ -391,10 +393,18 @@ describe('footnotes / endnotes (§17.11)', () => {
     expect(pageOf('Cell note A.')).toBe(pageOf('Intro'));
     expect(pageOf('Cell note D.')).toBe(pageOf('Intro'));
     const rowPages = new Set<number>();
+    let carried = 0;
     for (let r = 1; r <= 12; r++) {
-      expect(pageOf(`Note for row ${r}.`), `row ${r}`).toBe(pageOf(`Row ${r} `));
-      rowPages.add(pageOf(`Row ${r} `));
+      const row = pageOf(`Row ${r} `);
+      const at = pageOf(`Note for row ${r}.`);
+      rowPages.add(row);
+      if (at === row) continue;
+      // Carried on: to the next page, from the last row of its own.
+      carried += 1;
+      expect(at, `row ${r}`).toBe(row + 1);
+      expect(pageOf(`Row ${r + 1} `), `row ${r + 1}`).toBe(row + 1);
     }
+    expect(carried).toBeLessThanOrEqual(1);
     // The table does cross a page, and its notes with it.
     expect(rowPages.size).toBe(2);
     expect(pageOf('Split row, line three.')).toBe(pageOf('Cell line 3 '));
