@@ -798,6 +798,29 @@ the 500-line limit.
   faces (MS Mincho, Malgun Gothic, Segoe UI Symbol, Cambria Math, Sylfaen,
   Mangal), Ream in the Noto faces of its fallback chain.
 
+### The facade's SVG target with the caller's layout options — 2026-12-16, reamkit 1.37.1 (v1 after de82362)
+
+- **Change:** `createConverter().convert(bytes, { to: 'svg' })` lays the
+  document out as `Ream.convert(… 'svg')` does: a flow document as the
+  layout will set its text (`flowAsTypeset`, so the faces Word substitutes
+  under `'word'`), with the caller's layout options over the document's
+  (`layoutProfile`, hyphenation and the rest) and the layout's losses in the
+  report; a workbook's columns measured in the digit of the face it is drawn
+  in (`workbookDigitWidthPt`, now shared with `Ream.convert`) and its file
+  name passed to the header and footer. Before, the SVG path took the flow's
+  own options alone: under `'word'` a Word document came out as under the
+  default profile (its unsized text 11 pt where Word sets 10), a workbook's
+  columns were measured in a default digit, and undrawn characters went
+  unreported.
+- **Skills:** none changed: no skill says how the facade's SVG target lays a
+  document out, and the option names and targets are unchanged.
+- **Checks:** three cases of `tests/facade.test.ts` (the facade's SVG equals
+  `Ream.convert`'s under `'word'`, a workbook's equals too, unsized Word text
+  is 10 pt under `'word'`) fail on de82362; the same comparison under the
+  default and `'libreoffice'` profiles passes on both. The corpus harness
+  draws its PDFs through `Ream.convert` and does not reach this path.
+- **Remaining work:** none known for this path.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

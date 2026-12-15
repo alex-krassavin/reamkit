@@ -8,12 +8,35 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { LaidOutDocument } from '@/layout/page-doc';
 import type { StyledRenderOptions } from '@/pdf';
 import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
+import { createFontMeasure } from '@/core/font';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { fitPagesToContent } from '@/layout/fit-pages';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 /** The room kept past a sheet's content, as the layout keeps it before it. */
 const SHEET_IMAGE_PAD_PT = 2;
+
+/**
+ * The point size Excel's column-width unit is quoted at — its default theme
+ * font is 11 pt, and 8.43 of its digits are the documented 64 px column.
+ */
+const DEFAULT_WORKBOOK_FONT_PT = 11;
+
+/**
+ * §18.3.1.13 — the Maximum Digit Width a column is measured in, of the face a
+ * workbook is about to be drawn in: the width of its `0` at the default 11 pt.
+ * Measured in another face, every column is laid out to one font's digit and
+ * filled with another's.
+ *
+ * @param registry The faces the workbook is drawn in.
+ * @returns The digit's width, in points.
+ */
+export function workbookDigitWidthPt(registry: FontRegistry): number {
+  return createFontMeasure(registry.resolveByStyle(false, false).parsed).textWidthPt(
+    '0',
+    DEFAULT_WORKBOOK_FONT_PT,
+  );
+}
 
 /**
  * Lay a workbook out as images of its sheets: the screen projection, one page a

@@ -33,8 +33,8 @@ import {
   withExactFaces,
   wordSubstitutedNames,
 } from '@/core/converter/project';
-import { layoutSheetImages } from '@/core/converter/sheet-images';
-import { FontRegistry, createFontMeasure } from '@/core/font';
+import { layoutSheetImages, workbookDigitWidthPt } from '@/core/converter/sheet-images';
+import { FontRegistry } from '@/core/font';
 import { fetchFontSet, fetchScriptFont, resolveFamilyKey } from '@/core/fonts';
 import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
@@ -53,12 +53,6 @@ import { writeSvg } from '@/svg/svg-writer';
 
 /** The output formats {@link Ream.convert} can produce. */
 export type ReamTarget = 'pdf' | 'svg' | 'html' | 'md' | 'docx' | 'xlsx';
-
-/**
- * The point size Excel's column-width unit is quoted at — its default theme
- * font is 11 pt, and 8.43 of its digits are the documented 64 px column.
- */
-const DEFAULT_WORKBOOK_FONT_PT = 11;
 
 /** Options for {@link Ream.parse}. */
 export interface ReamParseOptions {
@@ -422,10 +416,7 @@ export class Ream {
     const sheetOptions = {
       ...(options.now ? { now: options.now } : {}),
       ...(options.fileName ? { fileName: options.fileName } : {}),
-      digitWidthPt: createFontMeasure(registry.resolveByStyle(false, false).parsed).textWidthPt(
-        '0',
-        DEFAULT_WORKBOOK_FONT_PT,
-      ),
+      digitWidthPt: workbookDigitWidthPt(registry),
       // A PDF's outline names each sheet, as LibreOffice's export does.
       ...(to === 'pdf' && options.outline !== false ? { outlineEntries: true } : {}),
     };
