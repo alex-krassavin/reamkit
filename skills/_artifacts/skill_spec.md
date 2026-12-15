@@ -424,6 +424,26 @@ the 500-line limit.
   byte). Corpus before and after: of the `.doc` files only F19 has notes;
   11 `.docx` change, every one to Word's numerals or a custom mark.
 
+### Note labels in HTML — 2026-12-15, reamkit 1.37.1 (v1 after 2259317)
+
+- **Change:** `convert('html')` labels notes as the PDF does: the layout's
+  counting moves to `src/core/numbering/notes.ts` (`NoteCount`,
+  `noteFormatsOf`, `substituteNoteNumber`), and the HTML writer prints each
+  note's label at its reference and at its own mark (endnotes i, ii by
+  default, the document's numerals otherwise, a custom mark as it is) instead
+  of a browser list's 1, 2, 3.
+- **Markdown, decided:** `[^fnN]` stays as it was. A GFM renderer numbers
+  every footnote itself in one count, so neither Word's numerals nor a custom
+  mark has a way into the syntax; the custom note keeps its mark in its
+  definition's text. `markdown-writer.ts` changes only in a comment saying so.
+- **Skills:** none changes. `documents-to-markdown` says Word's footnotes come
+  through, which still holds; no skill states how HTML or the PDF numbers
+  notes.
+- **Checks:** `tests/html-writer.test.ts` (F19's labels and order, a custom
+  mark's anchors and backlink, Word's endnote numerals, chicago and
+  upperLetter from the settings, a FlowDoc's own formats; all five fail on
+  v1 2259317) and `tests/footnotes.test.ts`.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

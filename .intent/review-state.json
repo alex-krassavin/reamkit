@@ -22,19 +22,19 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "f41e56f5177d313e244e447950c79747c26288068ccc5ec4b91addb04b11525c",
+      "fingerprint": "05d21bd70b5539619b09d91d5ab399fab924097a4cfbc10eee553d2ff6c24ef7",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
-        "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d"
+        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2"
       },
-      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
+      "head": "685667c8a45dfb62165f4d1d92df39c2d6413ed6",
       "outcome": "no-change",
-      "reason": "The ream.ts change applies only to the paginated targets (svg, pdf) after the md branch returns; writeMarkdown and its source flow are untouched, so the skill's claims about md options and per-source output still hold.",
+      "reason": "markdown-writer.ts changed only in a comment: the [^fnN] label stays an identifier, since a GFM renderer numbers every footnote itself in one count and neither Word’s numerals nor a custom mark has a way into the syntax. The skill says Word’s footnotes come through, which still holds. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 73d1b4a (md branch unchanged)",
-        "Checks: tests/skills/skill-recipes.test.ts, documents-to-markdown block passes"
+        "Changed: src/markdown/markdown-writer.ts (comment only) at 685667c8a45dfb62165f4d1d92df39c2d6413ed6",
+        "Checks: tests/markdown-writer.test.ts, tests/html-writer.test.ts and tests/skills pass"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "215398630f2a6ef0d46e9e1e7fafb5281e2d41be5480067efc0e8135a2e0c2b9",
+      "fingerprint": "7a30fd0945e3a3118a10e61feb5b934669028f16768b46c514fd5a62627aec61",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "9d53631bd38a5bd86181ba93fec09c11f432b980cd3e8a26a9239b2e2a6b368c",
+        "skills/_artifacts/skill_spec.md": "807ce4df4f74a75a9a5419143ffb1d3abf66c0035a0bc321ecf1fdb83d0fcc19",
         "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -101,16 +101,17 @@
         "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
-        "src/markdown/markdown-writer.ts": "f7d41410e9285992f0b028664c86ae31254228b97d76daece60c9b38685ec07d",
+        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
+      "head": "685667c8a45dfb62165f4d1d92df39c2d6413ed6",
       "outcome": "no-change",
-      "reason": "Note numerals, custom marks and .doc notes change no skill, domain or failure mode; the change is logged in skill_spec.md's batch history.",
+      "reason": "Note labels in HTML (NoteCount shared by the layout and the HTML writer) change no skill, domain or failure mode; the change and the Markdown decision are logged in skill_spec.md’s batch history.",
       "evidence": [
-        "Changed: README.md, skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
+        "Changed: skills/_artifacts/skill_spec.md (new history entry), src/markdown/markdown-writer.ts (comment) at 685667c8a45dfb62165f4d1d92df39c2d6413ed6",
+        "Not skill sources: src/html/html-writer.ts, src/layout/styled-layout.ts, src/core/numbering/notes.ts"
       ]
     }
   }
