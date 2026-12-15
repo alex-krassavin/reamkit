@@ -288,6 +288,64 @@ describe('Hebrew, Arabic, Thai and the scripts of India in a run that is not com
     expect(set(DEVANAGARI, 'हिन्दी', '<w:rtl/>')).toEqual([['हिन्दी', 'tinos']]);
   });
 
+  it('sets a list marker’s Hebrew, Arabic, Indic and Thai letters in cs, whatever its run says', () => {
+    // Measured in Word for Mac: four letters of each in a level's w:lvlText,
+    // its fonts naming one face in ascii and hAnsi and another in cs, take the
+    // cs face's width and swap with it, under decimal, bullet or their own
+    // format, with no w:rtl in the mark or the level; the letters hebrew1,
+    // arabicAlpha, thaiLetters and hindiConsonants count in do the same. The
+    // marker's digits and Latin stay in ascii, its Cyrillic and Greek in hAnsi.
+    for (const cp of [
+      0x05e9, 0x0628, 0x08a0, 0x0915, 0x0b95, 0x0d9a, 0x0e01, 0x0e81, 0x0f40, 0x1780,
+    ]) {
+      expect(fontSlotOf(cp, false, true)).toBe('cs');
+      expect(fontSlotOf(cp)).not.toBe('cs');
+    }
+    expect(fontSlotOf(0x31, false, true)).toBe('ascii');
+    expect(fontSlotOf(0x0416, false, true)).toBe('hAnsi');
+    expect(fontSlotOf(0x03a9, false, true)).toBe('hAnsi');
+  });
+
+  const listed = (format: string, lvlText: string, text: string): Uint8Array =>
+    buildDocxFromBody(
+      '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+        `<w:r><w:rPr><w:rFonts ${SLOTS}/></w:rPr><w:t>${text}</w:t></w:r></w:p>`,
+      {
+        numberingXml:
+          '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+          `<w:numFmt w:val="${format}"/><w:lvlText w:val="${lvlText}"/>` +
+          `<w:rPr><w:rFonts ${SLOTS}/></w:rPr></w:lvl></w:abstractNum>` +
+          '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>',
+      },
+    );
+  const marked = (
+    regs: Map<FamilyKey, FontRegistry>,
+    bytes: Uint8Array,
+  ): Array<[string, string, boolean]> =>
+    textTokens(Ream.parse(bytes).flow, regs)
+      .filter((t) => t.text.trim() !== '')
+      .map((t) => [t.text, familyOf(t, regs), t.listMarker === true]);
+
+  it('draws a hebrew1 marker’s letter in the cs face and its stop in the ascii one', () => {
+    expect(marked(HEBREW, listed('hebrew1', '%1.', 'שלום'))).toEqual([
+      ['א', 'tinos', true],
+      ['.', 'cousine', true],
+      ['שלום', 'cousine', false],
+    ]);
+    expect(marked(HEBREW, listed('decimal', 'שש%1', 'שלום'))).toEqual([
+      ['שש', 'tinos', true],
+      ['1', 'cousine', true],
+      ['שלום', 'cousine', false],
+    ]);
+  });
+
+  it('draws a marker’s Devanagari in the cs face, the text’s in the hAnsi one', () => {
+    expect(marked(DEVANAGARI, listed('bullet', 'हिन्दी', 'हिन्दी'))).toEqual([
+      ['हिन्दी', 'tinos', true],
+      ['हिन्दी', 'carlito', false],
+    ]);
+  });
+
   it('takes w:cs from the run’s style, and lets the run turn it off', () => {
     const styled = (extra: string): Uint8Array =>
       buildDocxFromBody(
@@ -392,6 +450,23 @@ describe('the families fetched for a run’s slots', () => {
     expect(families(docx(arabic, 'بسم'))).toEqual(['arimo']);
     expect(families(docx(arabic, 'بسم', '<w:cs/>'))).toEqual(['arimo', 'tinos']);
     expect(families(docx(arabic, 'بسم', '<w:rtl/>'))).toEqual(['arimo', 'tinos']);
+  });
+
+  it('fetches it for a list whose markers count in Hebrew, though its text is Latin', () => {
+    const level = (format: string): Uint8Array =>
+      buildDocxFromBody(
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+          '<w:r><w:t>abc</w:t></w:r></w:p>',
+        {
+          numberingXml:
+            '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+            `<w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/>` +
+            '<w:rPr><w:rFonts w:ascii="Verdana" w:cs="Times New Roman"/></w:rPr></w:lvl></w:abstractNum>' +
+            '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>',
+        },
+      );
+    expect(families(level('hebrew1'))).toEqual(['arimo', 'tinos']);
+    expect(families(level('decimal'))).toEqual(['arimo']);
   });
 
   it('reads the hAnsi family off a .docx’s XML too', () => {

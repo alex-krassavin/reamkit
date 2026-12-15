@@ -172,7 +172,7 @@ function normalizeBullet(lvlText: string, fonts: FontFamilyMap | undefined): str
   let out = '';
   for (const ch of lvlText) {
     const cp = ch.codePointAt(0) ?? 0;
-    const drawn = fromSymbolFont(ch, fonts?.[fontSlotOf(cp)] ?? fonts?.ascii);
+    const drawn = fromSymbolFont(ch, fonts?.[fontSlotOf(cp, false, true)] ?? fonts?.ascii);
     const code = drawn.codePointAt(0) ?? 0;
     out += code >= 0xe000 && code <= 0xf8ff ? '•' : drawn;
   }

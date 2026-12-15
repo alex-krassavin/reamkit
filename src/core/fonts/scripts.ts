@@ -147,6 +147,31 @@ const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
   [0xfe70, 0xfeff],
 ];
 
+// The blocks Word sets in `cs` when they stand in a list marker, whatever the
+// marker's run says (see `fontSlotOf`): Hebrew through Arabic Extended-A, the
+// scripts of India, Sinhala, Thai, Lao, Tibetan, Khmer, and the Hebrew and
+// Arabic presentation forms. Cyrillic and Greek in a marker keep the text's
+// slots. (Syriac, Thaana and NKo lie among them; with one face each at hand,
+// as wide as Word's fallback, they could not be told apart.)
+const MARKER_CS_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x08ff],
+  [0x0900, 0x0dff],
+  [0x0e00, 0x0eff],
+  [0x0f00, 0x0fff],
+  [0x1780, 0x17ff],
+  [0xfb1d, 0xfdff],
+  [0xfe70, 0xfeff],
+];
+
+/** Whether a code point falls in one of the sorted, disjoint blocks. */
+function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>): boolean {
+  for (const [lo, hi] of blocks) {
+    if (cp < lo) return false;
+    if (cp <= hi) return true;
+  }
+  return false;
+}
+
 /**
  * §17.3.2.26 — the slot of a run's fonts Word sets a character in. A run that
  * is complex script — `w:rtl` (§17.3.2.30) or `w:cs` (§17.3.2.7) — is set in
@@ -172,17 +197,27 @@ const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
  * `w:hint="cs"`, `w:hint="eastAsia"`, a `w:lang w:bidi` and a right-to-left
  * paragraph change none of it.
  *
+ * A list marker (§17.9.6) is set otherwise: its Hebrew, Arabic, Indic, Thai,
+ * Lao, Tibetan and Khmer letters go to `cs` though nothing in the mark or the
+ * level says `w:rtl` (see `MARKER_CS_BLOCKS`). Four letters of each in a
+ * level's `w:lvlText`, its fonts naming one face in `ascii` and `hAnsi` and
+ * another in `cs`, take the cs face's width, and swap when the faces swap;
+ * so do the letters `hebrew1`, `arabicAlpha`, `thaiLetters` and
+ * `hindiConsonants` count in, and literal ones under `decimal` or `bullet`.
+ * The marker's Latin, digits, Cyrillic and Greek keep the text's slots: "1"
+ * and "HHHHH" in `ascii`, "ЖЖЖЖ" and "ΩΩΩΩ" in `hAnsi`, a `hebrew1` level's
+ * Latin too.
+ *
  * @param cp      The code point.
  * @param complex Whether the run is complex script: `w:rtl` or `w:cs`.
+ * @param marker  Whether the character is a list marker's.
  * @returns The slot.
  */
-export function fontSlotOf(cp: number, complex = false): FontSlot {
+export function fontSlotOf(cp: number, complex = false, marker = false): FontSlot {
   if (complex) return 'cs';
   if (cp <= 0x7f) return 'ascii';
-  for (const [lo, hi] of ASCII_SLOT_BLOCKS) {
-    if (cp < lo) break;
-    if (cp <= hi) return 'ascii';
-  }
+  if (marker && inBlocks(cp, MARKER_CS_BLOCKS)) return 'cs';
+  if (inBlocks(cp, ASCII_SLOT_BLOCKS)) return 'ascii';
   const script = scriptForCodepoint(cp);
   return script === 'kr' || script === 'jp' || script === 'sc' ? 'eastAsia' : 'hAnsi';
 }

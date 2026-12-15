@@ -19,6 +19,7 @@ import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { formatCounter } from '@/core/numbering/formats';
 
 const SLOTS: ReadonlyArray<FontSlot> = ['ascii', 'hAnsi', 'eastAsia', 'cs'];
 
@@ -74,11 +75,11 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
     }
     if (props?.rtl === true || props?.complexScript === true) used.add('cs');
   };
-  const read = (text: string): void => {
+  const read = (text: string, marker = false): void => {
     for (const ch of text) {
       if (used.size === SLOTS.length) return;
       const cp = ch.codePointAt(0) ?? 0;
-      if (cp > 0x7f) used.add(fontSlotOf(cp));
+      if (cp > 0x7f) used.add(fontSlotOf(cp, false, marker));
     }
   };
 
@@ -94,7 +95,13 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   for (const abstract of flow.numbering?.abstractNums.values() ?? []) {
     // §17.9.6 — a bullet names the symbol face it is drawn in, and that face is
     // a family of the document like any other.
-    for (const level of abstract.levels.values()) add(level.runProperties);
+    // A marker sets its Hebrew, Arabic, Indic or Thai letters in the cs family
+    // (see `fontSlotOf`), those of its w:lvlText and those its format counts in.
+    for (const level of abstract.levels.values()) {
+      add(level.runProperties);
+      read(level.lvlText, true);
+      read(formatCounter(level.format, Math.max(1, level.start)), true);
+    }
   }
 
   const shapeText = (shape: ShapeBlock): void => {

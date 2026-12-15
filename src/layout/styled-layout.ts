@@ -5856,6 +5856,8 @@ function fallbackFace(
  * @param resolved The run's resolved properties (its faces, weight, slant, direction).
  * @param primary  The run's own face, the one its ascii slot names.
  * @param text     The run's text, for the scripts of India (see {@link INDIC_JOINS}).
+ * @param marker   Whether the run is a list marker, whose complex-script letters
+ *                 Word sets in `cs` (see {@link fontSlotOf}).
  * @returns The face a code point of the run is drawn with.
  */
 function runFaces(
@@ -5863,11 +5865,12 @@ function runFaces(
   resolved: ResolvedRunProperties,
   primary: KeyedFace,
   text: string,
+  marker = false,
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
   const drawing = (cp: number): KeyedFace => {
-    const own = slots?.get(fontSlotOf(cp, complex)) ?? primary;
+    const own = slots?.get(fontSlotOf(cp, complex, marker)) ?? primary;
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
     if (own !== primary && primary.parsed.glyphForCodepoint(cp) !== 0) return primary;
     // The family the face is a substitute of — `caladea` of `caladea:bold` —
@@ -6047,7 +6050,7 @@ function collectFontResources(
     // /ToUnicode (PDF/A §6.3.5 / §6.3.8).
     // A ligature nobody can draw is set as its letters (see
     // {@link drawableText}), so it is those letters the subset must reserve.
-    const faces = runFaces(options, resolved, primary, run.text);
+    const faces = runFaces(options, resolved, primary, run.text, run.listMarker === true);
     const text = drawableText(faces, run.text);
     // A character another slot names a face for, or this face cannot draw, is
     // drawn by ANOTHER one (see {@link runFaces}), and its glyphs have to be
@@ -7048,7 +7051,7 @@ function tokenizeParagraph(
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = SCRIPT_OFFSET[resolvedRun.verticalAlign] ?? 0;
     const own = lookupFont(fontResources, fontKey);
-    const faces = runFaces(options, resolvedRun, primary, run.text);
+    const faces = runFaces(options, resolvedRun, primary, run.text, run.listMarker === true);
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {
@@ -8787,7 +8790,7 @@ function wrap(
  * §17.3.2.26 — the family Word sets a token's characters in: a complex-script
  * run's (`w:rtl`, `w:cs`) in its `cs` font, East Asian text in its `eastAsia`
  * one, the rest in `ascii` — `hAnsi` above ASCII, but for Hebrew and Arabic
- * (see {@link fontSlotOf}).
+ * (see {@link fontSlotOf}); a list marker's complex-script letters in `cs`.
  * The layout draws each character in its slot's face where that face is
  * loaded, and in what it falls back to where not, so the name the run gives for
  * THESE characters is the one Word's line is looked up by: a Chinese sentence
@@ -8801,8 +8804,8 @@ function wordFamilyOf(t: TextToken): string | undefined {
   if (isComplexScript(t.resolvedRun)) return fonts.cs;
   let high = false;
   for (const ch of t.text) {
-    const slot = fontSlotOf(ch.codePointAt(0) ?? 0);
-    if (slot === 'eastAsia') return fonts.eastAsia;
+    const slot = fontSlotOf(ch.codePointAt(0) ?? 0, false, t.listMarker === true);
+    if (slot === 'eastAsia' || slot === 'cs') return fonts[slot];
     if (slot === 'hAnsi') high = true;
   }
   return high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
@@ -9442,7 +9445,7 @@ function paragraphContentWidths(
       resolved.bold,
       resolved.italic,
     );
-    const faces = runFaces(options, resolved, primary, run.text);
+    const faces = runFaces(options, resolved, primary, run.text, run.listMarker === true);
     const measure = (text: string): number => {
       let total = 0;
       for (const span of faceSpans(faces, text)) {
@@ -9688,7 +9691,10 @@ function measureSingleLine(
       resolved.italic,
     );
     // …and each character in the face that draws it (see {@link runFaces}).
-    for (const span of faceSpans(runFaces(options, resolved, primary, run.text), run.text)) {
+    for (const span of faceSpans(
+      runFaces(options, resolved, primary, run.text, run.listMarker === true),
+      run.text,
+    )) {
       total +=
         lookupFont(fontResources, span.fontKey).measure.textWidthPt(
           span.text,
