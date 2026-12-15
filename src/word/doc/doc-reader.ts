@@ -1089,13 +1089,18 @@ function mapParagraph(
   }
   // A floating picture or shape comes before the paragraph it is anchored in,
   // as the docx reader gives one: it places itself against that paragraph, and
-  // the paragraph's lines wrap round it. An inline picture follows the text.
+  // the paragraph's lines wrap round it. An inline picture or shape follows the
+  // text, in its paragraph's properties: alone in it, it is that paragraph.
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
     if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
     else if (r.picture) out.push(imageBlock(r.picture, resources, paraProps()));
-    else if (r.shape)
+    else if (r.shape?.float)
       floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
+    else if (r.shape) {
+      const shape = shapeBlock(r.shape, resources, markers);
+      out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: paraProps() } });
+    }
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
   // its mark's size, as Word sets it. Without them a run of empty Normal

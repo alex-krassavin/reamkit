@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { buildDoc, buildPicf } from './fixtures/build-doc';
+import { buildDoc, buildFramePicf, buildPicf } from './fixtures/build-doc';
 import type { DocSepMargins } from './fixtures/build-doc';
 import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
@@ -1785,6 +1785,47 @@ describe('doc reader: text boxes and autoshapes', () => {
     const dropped = losses.find((l) => l.severity === 'dropped')?.detail;
     expect(dropped).toContain('1 text box whose words were not found');
     expect(dropped).toContain('1 shape that could not be drawn');
+  });
+
+  it('sets a shape in line where Word saves an inline one: a SHAPE field round its anchor', () => {
+    // Word for Mac saves an inline wps:wsp as `SHAPE  \* MERGEFORMAT`, its
+    // result the shape's anchor (at the character and the line, wrapped
+    // "none") and a picture frame of its size. Word lays the shape out in
+    // line, 30 pt on its own line; read as a float, it took no room. A shape
+    // anchored outside such a field still floats.
+    const head = `\x13 SHAPE  \\* MERGEFORMAT \x14${DRAWN}`;
+    const text = `Before\r${head}\x01\x15\r${DRAWN}after\r`;
+    const atFrame = text.indexOf('\x01');
+    const { doc, losses } = readDoc(
+      buildDoc([{ text, compressed: false }], {
+        formatRuns: [
+          { length: atFrame },
+          { length: 1, picOffset: 0 },
+          { length: text.length - atFrame - 1 },
+        ],
+        data: buildFramePicf(600, 600),
+        shapes: [
+          {
+            cp: text.indexOf(DRAWN),
+            rectTwips: [0, 0, 600, 600],
+            type: 1,
+            props: [
+              [0x0390, 3],
+              [0x0392, 3],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+          { cp: text.lastIndexOf(DRAWN), rectTwips: [0, 0, 720, 720], type: 1 },
+        ],
+      }),
+    );
+    expect(doc.body.map((el) => el.kind)).toEqual(['paragraph', 'shape', 'shape', 'paragraph']);
+    const [inLine, floating] = shapesOf(doc);
+    expect(inLine).toMatchObject({ width: 30, height: 30 });
+    expect(inLine?.float).toBeUndefined();
+    expect(floating?.float).toMatchObject({ wrap: 'none' });
+    // The picture frame standing in for the shape is not a picture lost.
+    expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
   });
 
   it('reads the shapes LibreOffice writes into a .doc, each where Word puts it', () => {

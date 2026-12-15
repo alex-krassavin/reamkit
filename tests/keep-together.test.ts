@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import { buildDoc, buildPicf } from './fixtures/build-doc';
+import { buildDoc, buildFramePicf, buildPicf } from './fixtures/build-doc';
 import { buildTinyPng } from './fixtures/build-png';
-import type { DocFormatRun, DocParaFormat } from './fixtures/build-doc';
+import type { DocFormatRun, DocParaFormat, DocShapeInput } from './fixtures/build-doc';
 import type { FlowDoc } from '@/core/ir/flow';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -223,15 +223,44 @@ describe('a drawing alone in its paragraph (§17.3.1.15, §17.3.1.23)', () => {
     );
   });
 
-  /** A .doc of 12pt lines and one-character pictures (`\x01`), on pages of five such lines. */
+  /**
+   * A .doc of 12pt lines, one-character pictures (`\x01`) and shapes set in
+   * line as Word saves them (a SHAPE field round the anchor, then the picture
+   * frame that stands in for it), on pages of five such lines.
+   */
   function doc(
-    paragraphs: ReadonlyArray<{ readonly picture?: true } & Omit<DocParaFormat, 'length'>>,
+    paragraphs: ReadonlyArray<
+      { readonly picture?: true; readonly shape?: true } & Omit<DocParaFormat, 'length'>
+    >,
   ): Uint8Array {
     const PIC = String.fromCharCode(0x01);
+    const FIELD = `\x13 SHAPE  \\* MERGEFORMAT \x14\x08`;
+    const picf = buildPicf(PNG, 400, 400);
     let text = '';
     const formatRuns: Array<DocFormatRun> = [];
     const paraRuns: Array<DocParaFormat> = [];
-    for (const [i, { picture, ...format }] of paragraphs.entries()) {
+    const shapes: Array<DocShapeInput> = [];
+    for (const [i, { picture, shape, ...format }] of paragraphs.entries()) {
+      if (shape) {
+        shapes.push({
+          cp: text.length + FIELD.length - 1,
+          rectTwips: [0, 0, 400, 400],
+          type: 1,
+          props: [
+            [0x0390, 3],
+            [0x0392, 3],
+          ],
+          fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+        });
+        formatRuns.push(
+          { length: FIELD.length },
+          { length: 1, picOffset: picf.length },
+          { length: 2 },
+        );
+        paraRuns.push({ length: FIELD.length + 3, ...format });
+        text += `${FIELD}${PIC}\x15\r`;
+        continue;
+      }
       const words = picture ? PIC : `p${i}`;
       text += `${words}\r`;
       formatRuns.push(picture ? { length: 1, picOffset: 0 } : { length: words.length }, {
@@ -243,10 +272,12 @@ describe('a drawing alone in its paragraph (§17.3.1.15, §17.3.1.23)', () => {
         ...format,
       });
     }
+    const data = new Uint8Array([...picf, ...buildFramePicf(400, 400)]);
     return buildDoc([{ text, compressed: false }], {
       formatRuns,
       paraRuns,
-      data: buildPicf(PNG, 400, 400),
+      data,
+      shapes,
       sections: [
         {
           length: text.length,
@@ -262,6 +293,15 @@ describe('a drawing alone in its paragraph (§17.3.1.15, §17.3.1.23)', () => {
     expect(pages(doc([{}, { picture: true, pageBreakBefore: true }, {}]))).toEqual(['L', 'PL']);
     expect(pages(doc([{}, {}, {}, { picture: true }, {}]))).toEqual(['LLLP', 'L']);
     expect(pages(doc([{}, {}, {}, { picture: true, keepNext: true }, {}]))).toEqual(['LLL', 'PL']);
+  });
+
+  it('does both for a shape a .doc sets in line, which takes its height on the page', () => {
+    // Its 20pt and two lines fill the page after a line: read as the float its
+    // anchor states, the shape took no room, and was left on the page before
+    // its paragraph's break.
+    expect(pages(doc([{}, { shape: true }, {}, {}, {}]))).toEqual(['LSLL', 'L']);
+    expect(pages(doc([{}, { shape: true, pageBreakBefore: true }, {}]))).toEqual(['L', 'SL']);
+    expect(pages(doc([{}, {}, {}, { shape: true, keepNext: true }, {}]))).toEqual(['LLL', 'SL']);
   });
 });
 

@@ -803,6 +803,22 @@ export function buildPicf(image: Uint8Array, widthTwips: number, heightTwips: nu
   return out;
 }
 
+// The PICF Word writes after a SHAPE field's anchor: an OfficeArtInlineSpContainer
+// of one msosptPictureFrame shape and no picture, the shape's size its goal.
+export function buildFramePicf(widthTwips: number, heightTwips: number): Uint8Array {
+  const frame = new Uint8Array(24);
+  const dv = new DataView(frame.buffer);
+  dv.setUint16(0, 0x000f, true); // OfficeArtSpContainer
+  dv.setUint16(2, 0xf004, true);
+  dv.setUint32(4, 16, true);
+  dv.setUint16(8, (75 << 4) | 2, true); // OfficeArtFSP of msosptPictureFrame
+  dv.setUint16(10, 0xf00a, true);
+  dv.setUint32(12, 8, true);
+  dv.setUint32(16, 1025, true); // spid
+  dv.setUint32(20, 0x0a00, true); // fHaveAnchor, fHaveSpt
+  return buildPicf(frame, widthTwips, heightTwips);
+}
+
 // §2.9.55 ChpxFkp — (crun+1) FCs, crun word-offsets to each CHPX (0 = none), the
 // CHPX blobs (u8 length + grpprl) at word-aligned offsets, and crun in byte 511.
 function buildChpxFkp(fcBase: number, step: number, runs: ReadonlyArray<DocFormatRun>): Uint8Array {

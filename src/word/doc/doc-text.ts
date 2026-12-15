@@ -3255,6 +3255,14 @@ function buildParagraphs(
         sep?: BteRun<DocCharProps>;
       }
     | undefined;
+  // The SHAPE field whose result is being read, by its depth, and whether its
+  // drawing has been read: Word's .doc form of a shape set in line with the
+  // text. Word for Mac saves an inline wps:wsp as a field `SHAPE  \* MERGEFORMAT`
+  // whose result is the shape's 0x08 anchor (an FSPA at the character and the
+  // line, wrapped "none") and then a 0x01 picture: an empty picture frame of
+  // the shape's spid and size, standing in for it. Word lays the shape out in
+  // line, its height on its line, as it does the .docx's.
+  let shapeField: { depth: number; drawn: boolean } | undefined;
 
   const push = (run: DocRun, from: BteRun<DocCharProps> | undefined): void => {
     runs.push(run);
@@ -3374,6 +3382,9 @@ function buildParagraphs(
         // not: kept as the cached result, 53446.doc's footer read "Page 9" on
         // all twelve pages. Its result becomes one run that says which field it
         // is, the way the docx reader gives it.
+        if (ended && codeDepth === 0 && isShapeField(instr)) {
+          shapeField = { depth: fieldDepth, drawn: false };
+        }
         const field = ended && codeDepth === 0 && !page ? pageField(instr) : undefined;
         if (field) {
           flushRun();
@@ -3400,6 +3411,7 @@ function buildParagraphs(
           }
           page = undefined;
         }
+        if (shapeField?.depth === fieldDepth) shapeField = undefined;
         if (fieldDepth > 0) fieldDepth--;
         if (codeDepth > fieldDepth) codeDepth = fieldDepth; // a field with no separator
         continue;
@@ -3413,6 +3425,9 @@ function buildParagraphs(
       // A picture occupies a special 0x01 character whose CHPX points (via
       // sprmCPicLocation) at a PICF in the Data stream.
       if (code === PIC_CHAR) {
+        // The picture frame standing in for a SHAPE field's drawing is no
+        // picture: read, it was an empty one, counted among those not read.
+        if (shapeField?.drawn) continue;
         const props = lookup(chpx, fc) ?? {};
         const pic =
           props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
@@ -3423,14 +3438,16 @@ function buildParagraphs(
         continue; // the 0x01 placeholder itself is not text
       }
       // A drawn object is anchored at a 0x08 character, and its FSPA at the
-      // same CP says where it stands. A floating picture becomes a run of its
-      // own there; the character itself is not text, and an object that is no
-      // picture is left out (and counted among the drawings not read).
+      // same CP says where it stands. A floating picture or shape becomes a run
+      // of its own there, and one in a SHAPE field's result stands in line; the
+      // character itself is not text, and an object that is not read is left
+      // out (and counted among the drawings not read).
       if (code === DRAWN_OBJECT) {
         const drawn = floats.get(piece.cpStart + k);
         if (drawn) {
           flushRun();
-          push({ text: '', props: {}, ...drawn }, undefined);
+          push({ text: '', props: {}, ...(shapeField ? inLine(drawn) : drawn) }, undefined);
+          if (shapeField) shapeField.drawn = true;
         }
         continue;
       }
@@ -3512,6 +3529,21 @@ function plainText(run: DocRun): boolean {
 function pageField(code: string): 'PAGE' | 'NUMPAGES' | undefined {
   const keyword = /^\s*([A-Za-z]+)/.exec(code)?.[1]?.toUpperCase();
   return keyword === 'PAGE' || keyword === 'NUMPAGES' ? keyword : undefined;
+}
+
+function isShapeField(code: string): boolean {
+  return /^\s*([A-Za-z]+)/.exec(code)?.[1]?.toUpperCase() === 'SHAPE';
+}
+
+// A drawn object as one set in line with the text: the same drawing, floating
+// nowhere.
+function inLine(drawn: DocAnchored): DocAnchored {
+  if ('picture' in drawn) {
+    const { float: _float, ...picture } = drawn.picture;
+    return { picture };
+  }
+  const { float: _float, ...shape } = drawn.shape;
+  return { shape };
 }
 
 function sameProps(a: DocCharProps, b: DocCharProps): boolean {
