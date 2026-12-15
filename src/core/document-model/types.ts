@@ -594,6 +594,12 @@ export interface Run {
   readonly footnoteRef?: string;
   readonly endnoteRef?: string;
   /**
+   * §17.11.14 `w:customMarkFollows` — the note this run refers to has a mark
+   * of its own, the run's text, which it prints instead of a number. Such a
+   * note takes no number: Word numbers the notes around it 1, *, 2.
+   */
+  readonly customMark?: true;
+  /**
    * §17.13.4.1 `w:commentReference` — the run anchors a review comment by id;
    * the comment's content/author live in `FlowDoc.comments`.
    */

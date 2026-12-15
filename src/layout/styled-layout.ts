@@ -1194,16 +1194,34 @@ function assignNoteNumbers(
     text: label,
     properties: { ...run.properties, verticalAlign: 'superscript' },
   });
-  // The next note of a kind, numbered: its place, and its label.
-  const take = (kind: 'footnote' | 'endnote', places: Map<string, number>, id: string): string => {
+  // The next note of a kind: its place among them, and its label — its
+  // number, or nothing for a note with a mark of its own (§17.11.14), which
+  // takes no number: Word numbers fn2.docx's footnotes 1, *, 2, 3.
+  const shown = { footnote: 0, endnote: 0 };
+  const take = (
+    kind: 'footnote' | 'endnote',
+    places: Map<string, number>,
+    id: string,
+    customMark: boolean,
+  ): string => {
     let label = labels[kind].get(id);
     if (label === undefined) {
-      const n = places.size + 1;
-      places.set(id, n);
-      label = formatCounter(formats[kind], n);
+      places.set(id, places.size + 1);
+      label = customMark ? '' : formatCounter(formats[kind], ++shown[kind]);
       labels[kind].set(id, label);
     }
     return label;
+  };
+  // A reference prints its note's number; one with a mark of its own prints
+  // the mark, its text, as it is.
+  const referenceRun = (
+    run: Run,
+    kind: 'footnote' | 'endnote',
+    places: Map<string, number>,
+    id: string,
+  ): Run => {
+    const label = take(kind, places, id, run.customMark === true);
+    return run.customMark ? run : numberRun(run, label);
   };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
   // number, and — when the comment's entry is rendered — becomes a clickable
@@ -1231,10 +1249,10 @@ function assignNoteNumbers(
       ...paragraph,
       runs: paragraph.runs.map((run) => {
         if (run.footnoteRef !== undefined) {
-          return numberRun(run, take('footnote', footnotes, run.footnoteRef));
+          return referenceRun(run, 'footnote', footnotes, run.footnoteRef);
         }
         if (run.endnoteRef !== undefined) {
-          return numberRun(run, take('endnote', endnotes, run.endnoteRef));
+          return referenceRun(run, 'endnote', endnotes, run.endnoteRef);
         }
         if (run.commentRef !== undefined) {
           let n = comments.get(run.commentRef);
@@ -1252,8 +1270,12 @@ function assignNoteNumbers(
   const mapElement = (el: BodyElement, topLevel: boolean): BodyElement => {
     if (el.kind === 'paragraph') {
       if (topLevel) {
+        // A custom mark with no text of its own leaves the page nothing to
+        // find its note by: the note follows the body instead.
         for (const r of el.paragraph.runs) {
-          if (r.footnoteRef !== undefined) paragraphFootnotes.add(r.footnoteRef);
+          if (r.footnoteRef !== undefined && !(r.customMark && r.text === '')) {
+            paragraphFootnotes.add(r.footnoteRef);
+          }
         }
       }
       return { kind: 'paragraph', paragraph: mapParagraph(el.paragraph) };
@@ -1365,7 +1387,9 @@ function substituteNoteNumber(
       },
     };
   });
-  if (hasPlaceholder || out.length === 0) return out;
+  // A note with a mark of its own has no number to prepend (its label is
+  // empty): its text starts with the mark.
+  if (hasPlaceholder || out.length === 0 || label === '') return out;
   const first = out[0]!;
   if (first.kind !== 'paragraph') return out;
   return [

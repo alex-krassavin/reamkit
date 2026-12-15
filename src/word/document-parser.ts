@@ -1480,6 +1480,7 @@ function parseRun(
   let checkBox: boolean | undefined;
   let footnoteRef: string | undefined;
   let endnoteRef: string | undefined;
+  let customMark = false;
   let commentRef: string | undefined;
   let noteNumber = false;
   // The run read since the last cut, ended: kept when it holds anything, or
@@ -1503,6 +1504,7 @@ function parseRun(
         ...(columnBreak ? { columnBreak: true } : {}),
         ...(footnoteRef !== undefined ? { footnoteRef } : {}),
         ...(endnoteRef !== undefined ? { endnoteRef } : {}),
+        ...(customMark && (footnoteRef ?? endnoteRef) !== undefined ? { customMark: true } : {}),
         ...(commentRef !== undefined ? { commentRef } : {}),
         ...(noteNumber ? { noteNumber: true } : {}),
       });
@@ -1513,6 +1515,7 @@ function parseRun(
     inlineImage = undefined;
     footnoteRef = undefined;
     endnoteRef = undefined;
+    customMark = false;
     commentRef = undefined;
     noteNumber = false;
   };
@@ -1530,14 +1533,18 @@ function parseRun(
       instrText = (instrText ?? '') + poText(child);
       continue;
     }
+    // §17.11.14 — a reference whose custom mark follows prints that mark, the
+    // run's text, and not a number.
     if (poIs(child, 'w:footnoteReference')) {
       const id = poAttr(child, 'id');
       if (id !== undefined) footnoteRef = id;
+      customMark = onAttr(poAttr(child, 'customMarkFollows'));
       continue;
     }
     if (poIs(child, 'w:endnoteReference')) {
       const id = poAttr(child, 'id');
       if (id !== undefined) endnoteRef = id;
+      customMark = onAttr(poAttr(child, 'customMarkFollows'));
       continue;
     }
     if (poIs(child, 'w:commentReference')) {
@@ -1936,4 +1943,9 @@ export function applyAuthorIds(
     out.set(id, userId !== undefined ? { ...c, authorId: userId } : c);
   }
   return out;
+}
+
+// §22.9.2.7 ST_OnOff as an attribute: on when it says so, off when absent.
+function onAttr(val: string | undefined): boolean {
+  return val === '1' || val === 'true' || val === 'on';
 }

@@ -272,4 +272,43 @@ describe('footnotes / endnotes (§17.11)', () => {
     expect([again.footnoteFormat, again.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
     expect(again.sections[0]!.properties.footnoteFormat).toBe('lowerLetter');
   });
+
+  it('layout: a note with a mark of its own prints the mark and takes no number, as Word numbers fn2.docx', () => {
+    // Word for Mac: Alpha1 beta* gamma, Cell2, epsilon3; the notes 1, *, 2, 3.
+    const sup = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>';
+    const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const ref = (id: number): string => `<w:r>${sup}<w:footnoteReference w:id="${id}"/></w:r>`;
+    const note = (id: number, first: string): string =>
+      `<w:footnote w:id="${id}"><w:p>${first}</w:p></w:footnote>`;
+    const mark = `<w:r>${sup}<w:footnoteRef/></w:r>`;
+    const docx = buildDocxFromBody(
+      `<w:p>${t('Alpha')}${ref(1)}${t(' beta')}<w:r>${sup}<w:footnoteReference w:customMarkFollows="1" w:id="2"/><w:t>*</w:t></w:r>${t(' gamma.')}</w:p>` +
+        `<w:p>${t('Cell')}${ref(3)}${t(' and epsilon')}${ref(4)}</w:p>`,
+      {
+        footnotesXml:
+          note(1, mark + t(' First note.')) +
+          note(2, `<w:r>${sup}<w:t>*</w:t></w:r>${t(' Custom-marked note.')}`) +
+          note(3, mark + t(' Third note.')) +
+          note(4, mark + t(' Fourth note.')),
+      },
+    );
+    const { doc } = readDocx(docx);
+    const refRun = (doc.body[0] as Extract<BodyElement, { kind: 'paragraph' }>).paragraph.runs.find(
+      (r) => r.footnoteRef === '2',
+    );
+    expect(refRun).toMatchObject({ text: '*', customMark: true });
+    const text = allText(layoutOf(docx));
+    expect(text).toContain('Alpha1 beta* gamma.');
+    expect(text).toContain('Cell2 and epsilon3');
+    expect(text).toContain('1 First note.');
+    expect(text).toContain('* Custom-marked note.');
+    expect(text).toContain('2 Third note.');
+    expect(text).toContain('3 Fourth note.');
+    // …and the mark goes out after its reference, in the same run.
+    const again = readDocx(writeDocx(doc).bytes).doc;
+    const back = (again.body[0] as Extract<BodyElement, { kind: 'paragraph' }>).paragraph.runs.find(
+      (r) => r.footnoteRef === '2',
+    );
+    expect(back).toMatchObject({ text: '*', customMark: true });
+  });
 });

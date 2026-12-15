@@ -2245,11 +2245,18 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
     if (run.text === '' && !run.pageBreak) return '';
   }
   // §17.11 — note references and the in-note number mark (WT2).
+  // §17.11.14 — a custom mark follows its reference, in the same run.
+  const mark = run.customMark
+    ? run.text !== ''
+      ? `<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`
+      : ''
+    : undefined;
+  const follows = mark !== undefined ? ' w:customMarkFollows="1"' : '';
   if (run.footnoteRef !== undefined) {
-    return `<w:r>${rPr}<w:footnoteReference w:id="${escapeAttr(run.footnoteRef)}"/></w:r>`;
+    return `<w:r>${rPr}<w:footnoteReference${follows} w:id="${escapeAttr(run.footnoteRef)}"/>${mark ?? ''}</w:r>`;
   }
   if (run.endnoteRef !== undefined) {
-    return `<w:r>${rPr}<w:endnoteReference w:id="${escapeAttr(run.endnoteRef)}"/></w:r>`;
+    return `<w:r>${rPr}<w:endnoteReference${follows} w:id="${escapeAttr(run.endnoteRef)}"/>${mark ?? ''}</w:r>`;
   }
   if (run.noteNumber) {
     return `<w:r>${rPr}<${scope.noteKind === 'endnote' ? 'w:endnoteRef' : 'w:footnoteRef'}/></w:r>`;
