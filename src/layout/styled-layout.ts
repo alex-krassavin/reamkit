@@ -8620,10 +8620,24 @@ function tabbedLineWidth(
       runsTo = Math.max(runsTo, tab.runsToPt);
     }
     const item = entries[breakAt]!.item;
+    // A `w:bidi` paragraph's line that holds a tab keeps the spaces it ends
+    // in, and the one it breaks at: they do not hang past its end as they do
+    // on any other line. Word for Mac, given a tab and words that fill the
+    // line exactly, sends the last word down until the line has room for one
+    // more space as well: 3pt in Times New Roman at 12pt, 6pt at 24pt, and
+    // 6pt for 12pt words with 24pt spaces, wherever the tab stands on the
+    // line. The same line without its tab, or left to right, hangs them
+    // (probes in `.git/wip-rle/word/`).
+    const trailing =
+      resolved.bidi === true
+        ? before[breakAt]! -
+          before[et]! +
+          (item.type === 'glue' && entries[breakAt]!.token?.isSpace === true ? item.width : 0)
+        : 0;
     // Room a tab past the indent opened up to the margin is room the line has:
     // it is measured that much shorter against its width.
     const natural =
-      before[et]! - before[st]! + advanced + (item.type === 'penalty' ? item.width : 0);
+      before[et]! - before[st]! + advanced + (item.type === 'penalty' ? item.width : 0) + trailing;
     return natural - (runsTo - (x0 + width));
   };
 }

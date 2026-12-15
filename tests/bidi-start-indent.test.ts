@@ -141,4 +141,41 @@ describe('a right-to-left paragraph', () => {
     expect(first!.line.resolved.alignment).toBe('left');
     expect(first!.originX).toBeCloseTo(next!.originX, 3);
   });
+
+  it('keeps room on a tabbed line for the space it breaks at', () => {
+    // Word for Mac lets the spaces a line ends in hang past its end, except
+    // on a w:bidi paragraph's line that holds a tab: given a tab to 36pt and
+    // ten words that fill the line exactly, it sends the tenth word down
+    // until the line has a space's width more (probes in .git/wip-rle/word/).
+    const words = (n: number): string => Array.from({ length: n }, () => 'nnnn').join(' ');
+    const naturalOf = (n: number): number => itemsOf(para('', t(words(n))))[0]!.line.contentWidthPt;
+    const space = naturalOf(2) - 2 * naturalOf(1);
+    const wordsOnFirstLine = (bidi: boolean, slack: number): number => {
+      const room = 36 + naturalOf(10) + slack;
+      const end = Math.round((468 - room) * 20);
+      const [first] = itemsOf(
+        para(
+          (bidi ? '<w:bidi/>' : '') + stops(['left', 720]) + `<w:ind w:right="${String(end)}"/>`,
+          TAB + t(words(14)),
+        ),
+      );
+      return first!.line.tokens.filter((tok) => tok.kind === 'text' && !tok.isSpace).length;
+    };
+    expect(space).toBeGreaterThan(1);
+    // Room for the words but not for the space after them.
+    expect(wordsOnFirstLine(false, space / 2)).toBe(10);
+    expect(wordsOnFirstLine(true, space / 2)).toBe(9);
+    // Room for the space too.
+    expect(wordsOnFirstLine(true, space + 0.5)).toBe(10);
+    // Without its tab, a right-to-left line hangs its space like any other.
+    const [untabbed] = itemsOf(
+      para(
+        `<w:bidi/><w:ind w:right="${String(Math.round((468 - naturalOf(10) - space / 2) * 20))}"/>`,
+        t(words(14)),
+      ),
+    );
+    expect(untabbed!.line.tokens.filter((tok) => tok.kind === 'text' && !tok.isSpace)).toHaveLength(
+      10,
+    );
+  });
 });
