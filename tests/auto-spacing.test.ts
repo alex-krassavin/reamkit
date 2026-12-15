@@ -8,10 +8,13 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { PageItem, TextLineItem } from '@/layout/page-doc';
+import type { FlowDoc } from '@/core/ir/flow';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { flowRenderOptions } from '@/core/converter/project';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { readDocx } from '@/word/docx-reader';
+import { writeDocx } from '@/word/docx-writer';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -35,13 +38,20 @@ const mode = (n: number): string =>
   '<w:compat><w:compatSetting w:name="compatibilityMode" ' +
   `w:uri="http://schemas.microsoft.com/office/word" w:val="${String(n)}"/></w:compat>`;
 
-function firstPage(body: string, settingsXml?: string): ReadonlyArray<PageItem> {
+function parsed(body: string, settingsXml?: string): FlowDoc {
   const docx = buildDocxFromBody(body + SECTION, settingsXml === undefined ? {} : { settingsXml });
-  const flow = Ream.parse(docx).flow;
+  return Ream.parse(docx).flow;
+}
+
+function laidOut(flow: FlowDoc): ReadonlyArray<PageItem> {
   return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
   }).pages[0]!.commands;
+}
+
+function firstPage(body: string, settingsXml?: string): ReadonlyArray<PageItem> {
+  return laidOut(parsed(body, settingsXml));
 }
 
 function baseline(items: ReadonlyArray<PageItem>, text: string): number {
@@ -71,5 +81,14 @@ describe('automatic paragraph spacing (§17.3.1.1/§17.3.1.3)', () => {
     expect(
       baseline(firstPage(para('A', 'w:before="480" w:after="0"'), mode(15)), 'A') - ASCENT,
     ).toBeCloseTo(72 + 24, 3);
+  });
+
+  it('stays automatic through a .docx of Ream’s own', () => {
+    // Written back as the 14pt alone, the space read as a stated one, and the
+    // document's first paragraph came down by it (bug59058's every page).
+    const back = readDocx(writeDocx(parsed(para('A', AUTO) + para('B', AUTO), mode(15))).bytes);
+    const page = laidOut(back.doc);
+    expect(baseline(page, 'A') - ASCENT).toBeCloseTo(72, 3);
+    expect(baseline(page, 'B') - baseline(page, 'A') - LINE).toBeCloseTo(14, 3);
   });
 });

@@ -86,6 +86,11 @@ export interface ResolvedParagraphProperties {
    */
   readonly spacingBeforeAuto?: Pt;
   readonly spacingAfter: Pt;
+  /**
+   * §17.3.1.1 `w:afterAutospacing` — present, and equal to
+   * {@link spacingAfter}, where the space after is the automatic (HTML) one.
+   */
+  readonly spacingAfterAuto?: Pt;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
   readonly indentLeft: Pt;
