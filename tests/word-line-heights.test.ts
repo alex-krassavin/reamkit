@@ -30,6 +30,25 @@ const line = (sizePt: number, ascent: number, gap: number, descent: number): num
 
 const CALIBRI_11 = line(11, 1950, 0, 550);
 
+/**
+ * An East Asian face's line in Word: 1.3 times its hhea ascent and descent, the
+ * gap left out, half the extra above and half below, each half in whole units
+ * of the face — as ascent, gap and descent in 2048ths.
+ */
+const eastAsian = (
+  ascent: number,
+  descent: number,
+  unitsPerEm: number,
+): [number, number, number] => {
+  const half = Math.round((3 * (ascent + descent)) / 20);
+  const k = 2048 / unitsPerEm;
+  return [(ascent + half) * k, 0, (descent + half) * k];
+};
+const MS = eastAsian(220, 36, 256);
+const MEIRYO = eastAsian(2171, 901, 2048);
+const MALGUN = eastAsian(2229, 495, 2048);
+const MEIRYO_11 = line(11, ...MEIRYO);
+
 const rPr = (font: string, sizePt = 11): string =>
   `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="${sizePt * 2}"/></w:rPr>`;
 const run = (font: string, text: string, sizePt = 11): string =>
@@ -119,15 +138,14 @@ describe('a line of text (§17.3.1.33)', () => {
   });
 
   it('looks East Asian text up by the family the run gives for it, not the Latin one', () => {
-    // §17.3.2.26: Word sets Han in the run's eastAsia font — here one whose
-    // line is not known, so the face that draws it answers, not Calibri.
-    const roboto = parseTtf(FONTS.regular);
-    const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;
-    const han =
-      '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Nobody Mincho"/>' +
-      '<w:sz w:val="22"/></w:rPr><w:t>中文#</w:t></w:r>';
-    expect(lineHeight(three(han))).toBeCloseTo(own, 3);
-    expect(own).not.toBeCloseTo(CALIBRI_11, 1);
+    // §17.3.2.26: Word sets Han in the run's eastAsia font, and Latin in its
+    // ascii one — Han under a Meiryo eastAsia font stands 21.44 apart at 11pt,
+    // Latin in the same run 13.42, Calibri's line.
+    const mixed = (text: string): string =>
+      '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Meiryo"/>' +
+      `<w:sz w:val="22"/></w:rPr><w:t>${text}</w:t></w:r>`;
+    expect(lineHeight(three(mixed('中文#')))).toBeCloseTo(MEIRYO_11, 3);
+    expect(lineHeight(three(mixed('line #')))).toBeCloseTo(CALIBRI_11, 3);
   });
 
   it('looks the text of India up by the hAnsi family, and by the cs one in a complex-script run', () => {
@@ -183,6 +201,108 @@ describe('a line of text (§17.3.1.33)', () => {
   });
 });
 
+describe('a line in an East Asian face (§17.3.1.33)', () => {
+  /** A run of `text` in `font`, every slot of it, at `sizePt`. */
+  const ea = (font: string, text: string, sizePt = 11): string =>
+    `<w:r><w:rPr><w:rFonts w:hint="eastAsia" w:ascii="${font}" w:hAnsi="${font}" ` +
+    `w:eastAsia="${font}" w:cs="${font}"/><w:sz w:val="${sizePt * 2}"/></w:rPr>` +
+    `<w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+  it('stands it 1.3 times its own ascent and descent apart, its gap left out', () => {
+    // Word, fitted over 17–50 lines: MS Gothic, whose lines are all 1.0 em,
+    // 14.26 at 11pt and 51.875 at 40pt (1.296875 em — 1.3 in its 256 units);
+    // Meiryo, 1.5 em, 21.44; Yu Gothic 15.76, not its 17.6 with the gap.
+    expect(lineHeight(three(ea('MS Gothic', '中文#')))).toBeCloseTo(line(11, ...MS), 3);
+    expect(lineHeight(three(ea('MS Gothic', '中文#', 40)))).toBeCloseTo(51.875, 3);
+    expect(lineHeight(three(ea('Meiryo', '中文#')))).toBeCloseTo(MEIRYO_11, 3);
+    expect(lineHeight(three(ea('Yu Gothic', '中文#')))).toBeCloseTo(
+      line(11, ...eastAsian(1802, 455, 2048)),
+      3,
+    );
+    // Latin text in it alike: Word 14.26 for "Expected text" in MS Gothic.
+    expect(lineHeight(three(ea('MS Gothic', 'line #')))).toBeCloseTo(line(11, ...MS), 3);
+  });
+
+  it('knows the face by the names its file gives as well as by the English one', () => {
+    // Word: メイリオ 21.44, ＭＳ 明朝 14.27, 游ゴシック Light 15.77, 맑은 고딕 19.02.
+    expect(lineHeight(three(ea('メイリオ', '中文#')))).toBeCloseTo(MEIRYO_11, 3);
+    expect(lineHeight(three(ea('ＭＳ 明朝', 'line #')))).toBeCloseTo(line(11, ...MS), 3);
+    expect(lineHeight(three(ea('游ゴシック Light', '中文#')))).toBeCloseTo(
+      line(11, ...eastAsian(1802, 455, 2048)),
+      3,
+    );
+    expect(lineHeight(three(ea('맑은 고딕', '中文#')))).toBeCloseTo(line(11, ...MALGUN), 3);
+  });
+
+  it('sets half the extra above the text and half below', () => {
+    // Word: 20pt Calibri beside 11pt Meiryo stands 26.36 — Calibri's ascent
+    // over Meiryo's descent and the half of its extra below it.
+    const mixed = run('Calibri', 'line #', 20) + ea('Meiryo', '中文');
+    expect(lineHeight(three(mixed))).toBeCloseTo((20 * 1950) / 2048 + (11 * MEIRYO[2]) / 2048, 3);
+  });
+
+  it('sets text the run’s face has no glyphs for on the line of the face Word falls back to', () => {
+    // Word: Han and Kana in a Calibri run, or in a family it does not have,
+    // 14.26 at 11pt whatever the w:lang; Hangul 19.02, Malgun Gothic's line.
+    expect(lineHeight(three(ea('Calibri', '中文#')))).toBeCloseTo(line(11, ...MS), 3);
+    expect(lineHeight(three(ea('Calibri', 'あいう#')))).toBeCloseTo(line(11, ...MS), 3);
+    expect(lineHeight(three(ea('Nobody Mincho', '中文字')))).toBeCloseTo(line(11, ...MS), 3);
+    expect(lineHeight(three(ea('Calibri', '예상#')))).toBeCloseTo(line(11, ...MALGUN), 3);
+  });
+
+  it('reads the rule off a family’s own face where its line is not known', () => {
+    // The document's own copy of an East Asian face Word has no line for here
+    // stands by the same rule: Noto Sans JP, 1.448 em by its lines, 1.882.
+    const jp = new Uint8Array(readFileSync('tests/fixtures/fonts/NotoSansJP-subset.ttf'));
+    const flow = Ream.parse(three(ea('Nobody Mincho', '中文字'))).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+      embeddedFonts: new Map([['nobody mincho', FontRegistry.fromBytes({ regular: jp })]]),
+    });
+    const [, second, third] = laid.pages[0]!.commands.filter(
+      (c): c is TextLineItem => c.type === 'line',
+    );
+    expect(third!.baselineY - second!.baselineY).toBeCloseTo(
+      line(11, ...eastAsian(1160, 288, 1000)),
+      3,
+    );
+  });
+
+  it('stands a blank paragraph on its mark’s East Asian line', () => {
+    // Word: 14.26 between blank paragraphs whose marks are MS Gothic.
+    const mark = `<w:rPr><w:rFonts w:ascii="MS Gothic" w:hAnsi="MS Gothic"/><w:sz w:val="22"/></w:rPr>`;
+    const docx = buildDocxFromBody(
+      para(run('Calibri', 'before')) +
+        para('', mark) +
+        para('', mark) +
+        para(run('Calibri', 'after')) +
+        SECTION,
+    );
+    const [before, after] = lines(docx).filter((l) =>
+      l.line.tokens.some((t) => t.kind === 'text' && !t.isSpace),
+    );
+    expect(after!.baselineY - before!.baselineY).toBeCloseTo(CALIBRI_11 + 2 * line(11, ...MS), 3);
+  });
+
+  it('takes as many lines of a document grid as that line needs', () => {
+    // §17.6.5 — Word on an 18pt grid: 10.5pt MS Mincho 18 apart, Meiryo 36
+    // (its line is 20.47); on a 13pt grid MS Mincho 26 (13.61), Calibri 13.
+    const grid = (pitch: number, content: string): Uint8Array =>
+      buildDocxFromBody(
+        [0, 1, 2].map((i) => para(content.replace('#', String(i)))).join('') +
+          SECTION.replace(
+            '</w:sectPr>',
+            `<w:docGrid w:type="lines" w:linePitch="${String(pitch)}"/></w:sectPr>`,
+          ),
+      );
+    expect(lineHeight(grid(360, ea('MS Mincho', '中文#', 10.5)))).toBeCloseTo(18, 3);
+    expect(lineHeight(grid(360, ea('Meiryo', '中文#', 10.5)))).toBeCloseTo(36, 3);
+    expect(lineHeight(grid(260, ea('MS Mincho', '中文#', 10.5)))).toBeCloseTo(26, 3);
+    expect(lineHeight(grid(260, run('Calibri', 'line #', 10.5)))).toBeCloseTo(13, 3);
+  });
+});
+
 describe('a list marker on the line', () => {
   const bullet = (font: string, text: string, sizePt?: number): string =>
     '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
@@ -218,6 +338,33 @@ describe('a list marker on the line', () => {
   it('leaves a line alone that its marker does not reach above', () => {
     // Word: 13.44 under an 11pt Courier New "o", Calibri's line to the point.
     expect(lineHeight(list(bullet('Courier New', 'o')))).toBeCloseTo(CALIBRI_11, 3);
+  });
+
+  it('raises it by an East Asian marker’s line, in the face its eastAsia slot names', () => {
+    // Word, ideographic numbers over 10pt Times New Roman: 15.005 in eastAsia
+    // Meiryo, 12.222 in eastAsia Times New Roman — MS Mincho's line stands in
+    // for a face without Han — and 11.486 under decimal ones. A 中 here, which
+    // the fixture face draws (a marker it cannot draw turns into a bullet).
+    const jp = new Uint8Array(readFileSync('tests/fixtures/fonts/NotoSansJP-subset.ttf'));
+    const han = (eastAsia: string): number => {
+      const numbering =
+        '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+        '<w:numFmt w:val="bullet"/><w:lvlText w:val="中"/><w:lvlJc w:val="left"/>' +
+        '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>' +
+        `<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="${eastAsia}"/></w:rPr>` +
+        '</w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+      const flow = Ream.parse(list(numbering)).flow;
+      const laid = layoutStyledDocument(flow.body, {
+        registry: FontRegistry.fromBytes({ regular: jp }),
+        ...flowRenderOptions(flow),
+      });
+      const [, second, third] = laid.pages[0]!.commands.filter(
+        (c): c is TextLineItem => c.type === 'line',
+      );
+      return third!.baselineY - second!.baselineY;
+    };
+    expect(han('Meiryo')).toBeCloseTo((11 * (MEIRYO[0] + 550)) / 2048, 3);
+    expect(han('Calibri')).toBeCloseTo((11 * (MS[0] + 550)) / 2048, 3);
   });
 });
 

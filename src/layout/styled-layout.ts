@@ -243,6 +243,13 @@ interface LineLeading {
    * flat model, which never asks.
    */
   readonly markLinePt: number;
+  /**
+   * Whether a face is a family's OWN — the document's embedded font, or the
+   * installed one a provider answered for it — rather than a stand-in: what
+   * Word draws with too, and so what its line is read from where the family's
+   * line is not known.
+   */
+  readonly ownFace?: (family: string, parsed: ParsedTtf) => boolean;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
@@ -382,6 +389,150 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['webdings', [1638, 0, 410]],
   ]);
 })();
+
+/**
+ * §17.3.1.33 — the single line Word sets an East Asian face at (one whose
+ * `OS/2` code pages name a Japanese, Chinese or Korean one), in 2048ths of the
+ * size: 1.3 times its `hhea` ascent and descent, the line gap left out, the
+ * extra 0.3 set half above the text and half below, each half a whole number
+ * of the face's own units. MS Gothic's lines are all 220 + 36 of 256, a line of
+ * 1.0 em, and Word stands it 1.296875 em apart (51.875 at 40pt, 14.26 at 11pt):
+ * 38 units above, 38 below. Meiryo, 1.5 em by its own lines, stands 1.95; Yu
+ * Gothic stands 1.433, not its 1.602 with the gap; and a 40pt picture over
+ * 20pt text stands on MS Gothic's descent and 38 units more (measured in Word
+ * for Mac at 10.5, 11, 20 and 40pt, in Han and in Latin text, every
+ * compatibility mode alike).
+ *
+ * @param ascender   The face's `hhea` ascender, in its units.
+ * @param descender  Its `hhea` descender, as a magnitude.
+ * @param unitsPerEm Its units per em.
+ * @returns The ascent, gap (none) and descent, in 2048ths of the size.
+ */
+function eastAsianLine(
+  ascender: number,
+  descender: number,
+  unitsPerEm: number,
+): readonly [number, number, number] {
+  const half = Math.round((3 * (ascender + descender)) / 20);
+  const k = 2048 / unitsPerEm;
+  return [(ascender + half) * k, 0, (descender + half) * k];
+}
+
+/**
+ * {@link eastAsianLine} of the East Asian faces Office ships, by every name
+ * their files give (Word finds メイリオ, 游ゴシック Light and ＭＳ 明朝 by those
+ * names as surely as by the English ones). Measured in Word for Mac on the
+ * families marked `*`; the rest read by the same rule from the faces Office
+ * ships. The layout draws them with a Noto face whose own line is 1.448 em, so
+ * a run's height comes from here, by the family it names.
+ */
+const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, number]> = (() => {
+  const ms = eastAsianLine(220, 36, 256);
+  const yu = eastAsianLine(1802, 455, 2048);
+  const yuUi = eastAsianLine(2210, 514, 2048);
+  const meiryo = eastAsianLine(2171, 901, 2048);
+  const meiryoUi = eastAsianLine(2171, 430, 2048);
+  const yahei = eastAsianLine(2167, 536, 2048);
+  const yaheiUi = eastAsianLine(2080, 521, 2048);
+  const dengxian = eastAsianLine(1659, 475, 2048);
+  const jhenghei = eastAsianLine(2203, 521, 2048);
+  const mingliu = eastAsianLine(820, 204, 1024);
+  const batang = eastAsianLine(879, 145, 1024);
+  const malgun = eastAsianLine(2229, 495, 2048);
+  const names: ReadonlyArray<readonly [ReadonlyArray<string>, readonly [number, number, number]]> =
+    [
+      [
+        ['MS Gothic', 'ＭＳ ゴシック', 'MS Mincho', 'ＭＳ 明朝', 'MS PGothic', 'ＭＳ Ｐゴシック'],
+        ms,
+      ], // *
+      [['MS PMincho', 'ＭＳ Ｐ明朝', 'MS UI Gothic'], ms],
+      [['SimSun', '宋体', 'SimHei'], ms], // *
+      [['NSimSun', '新宋体', '黑体', 'KaiTi', '楷体', 'FangSong', '仿宋', 'SimSun-ExtB'], ms],
+      [['HGGothicE', 'HGｺﾞｼｯｸE', 'HGPGothicE', 'HGPｺﾞｼｯｸE', 'HGSGothicE', 'HGSｺﾞｼｯｸE'], ms],
+      [['HGMinchoE', 'HG明朝E', 'HGPMinchoE', 'HGP明朝E', 'HGSMinchoE', 'HGS明朝E'], ms],
+      [['HGSoeiKakugothicUB', 'HG創英角ｺﾞｼｯｸUB', 'HGPSoeiKakugothicUB', 'HGP創英角ｺﾞｼｯｸUB'], ms],
+      [['HGSSoeiKakugothicUB', 'HGS創英角ｺﾞｼｯｸUB', 'HGMaruGothicMPRO', 'HG丸ｺﾞｼｯｸM-PRO'], ms],
+      [
+        ['Yu Gothic', '游ゴシック', 'Yu Gothic Light', '游ゴシック Light', 'Yu Mincho', '游明朝'],
+        yu,
+      ], // *
+      [['Yu Gothic Medium', '游ゴシック Medium', 'Yu Mincho Light', '游明朝 Light'], yu],
+      [['Yu Mincho Demibold', '游明朝 Demibold'], yu],
+      [
+        ['Yu Gothic UI', 'Yu Gothic UI Light', 'Yu Gothic UI Semilight', 'Yu Gothic UI Semibold'],
+        yuUi,
+      ],
+      [['Meiryo', 'メイリオ'], meiryo], // *
+      [['Meiryo UI'], meiryoUi], // *
+      [['Microsoft YaHei', '微软雅黑'], yahei], // *
+      [['Microsoft YaHei UI', 'Microsoft YaHei UI Light'], yaheiUi], // *
+      [['Microsoft YaHei Light', '微软雅黑 Light'], yuUi],
+      [['DengXian', '等线', 'DengXian Light', '等线 Light'], dengxian], // *
+      [['Microsoft JhengHei', '微軟正黑體'], jhenghei], // *
+      [['PMingLiU', '新細明體'], mingliu], // *
+      [['MingLiU', '細明體', 'MingLiU_HKSCS', '細明體_HKSCS'], mingliu],
+      [['Batang', '바탕', 'Gulim'], batang], // *
+      [
+        ['BatangChe', '바탕체', 'Gungsuh', '궁서', 'GungsuhChe', '궁서체', '굴림', 'GulimChe'],
+        batang,
+      ],
+      [['굴림체', 'Dotum', '돋움', 'DotumChe', '돋움체'], batang],
+      [['Malgun Gothic', '맑은 고딕'], malgun], // *
+      [['Malgun Gothic Semilight', '맑은 고딕 Semilight'], malgun],
+      [['Arial Unicode MS'], eastAsianLine(2189, 555, 2048)], // *
+      [['STZhongsong', '华文中宋'], eastAsianLine(1007, 318, 1000)],
+      [['STXinwei', '华文新魏'], eastAsianLine(800, 236, 1000)],
+      [['STLiti', '华文隶书'], eastAsianLine(800, 259, 1000)],
+      [['STHupo', '华文琥珀'], eastAsianLine(800, 233, 1000)],
+      [['STXingkai', '华文行楷'], eastAsianLine(802, 289, 1000)],
+    ];
+  const map = new Map<string, readonly [number, number, number]>();
+  for (const [list, metrics] of names) for (const n of list) map.set(n.toLowerCase(), metrics);
+  return map;
+})();
+
+/**
+ * The East Asian families Word falls back to for a character the run's own
+ * face cannot draw — a Han or Kana character in a Calibri run, or in a family
+ * Word does not have: Hangul in Malgun Gothic, the rest in a face of 256 units
+ * like MS Mincho (14.26 at 11pt, whatever the run's `w:lang`; no other face
+ * gives that line). Measured in Word for Mac.
+ */
+const WORD_HANGUL_FALLBACK = 'Malgun Gothic';
+const WORD_EAST_ASIAN_FALLBACK = 'MS Mincho';
+
+/**
+ * OS/2 `ulCodePageRange1` bits 17–21: JIS, Simplified Chinese, Korean
+ * Wansung, Traditional Chinese, Korean Johab.
+ */
+const CJK_CODE_PAGES = 0x1f << 17;
+
+const eastAsianFaces = new WeakMap<ParsedTtf, boolean>();
+
+/**
+ * Whether a face is East Asian by Word's line rule (see
+ * {@link eastAsianLine}): its `OS/2` table names a Japanese, Chinese or Korean
+ * code page. Every such face Office ships does, Arial Unicode MS too (Word
+ * stands it 1.742 em, its own lines 1.340), and none of its Latin ones.
+ *
+ * @param parsed The face.
+ */
+function isEastAsianFace(parsed: ParsedTtf): boolean {
+  const known = eastAsianFaces.get(parsed);
+  if (known !== undefined) return known;
+  const os2 = parsed.tables.get('OS/2');
+  let east = false;
+  if (os2 !== undefined && os2.length >= 86) {
+    const raw = parsed.raw;
+    const at = os2.offset;
+    const version = (raw[at]! << 8) | raw[at + 1]!;
+    const pages =
+      ((raw[at + 78]! << 24) | (raw[at + 79]! << 16) | (raw[at + 80]! << 8) | raw[at + 81]!) >>> 0;
+    east = version >= 1 && (pages & CJK_CODE_PAGES) !== 0;
+  }
+  eastAsianFaces.set(parsed, east);
+  return east;
+}
 
 /**
  * The full option set the layout engine and PDF emitter consume: the resolved
@@ -6501,7 +6652,24 @@ function markLine(
   const mark = resolveRunProperties(pp.runProperties ?? {}, pp, options.styles);
   const family = mark.fontFamily.ascii;
   const { parsed } = runFontKeyAndParsed(options, family, mark.bold, mark.italic);
-  return fontLeadingPt(parsed, mark.fontSizePt, model, family);
+  const own = family !== undefined && ownFaceOf(options, family, parsed);
+  return fontLeadingPt(parsed, mark.fontSizePt, model, family, own);
+}
+
+/**
+ * Whether a face is one of a family's own on hand — the document's embedded
+ * font or the installed one a provider answered — and not a stand-in.
+ *
+ * @param options The render options (the loaded faces).
+ * @param family  The family's name.
+ * @param parsed  The face.
+ */
+function ownFaceOf(options: StyledRenderOptions, family: string, parsed: ParsedTtf): boolean {
+  const reg = options.embeddedFonts?.get(family.trim().toLowerCase());
+  if (reg === undefined) return false;
+  return [false, true].some((bold) =>
+    [false, true].some((italic) => reg.resolveByStyle(bold, italic).parsed === parsed),
+  );
 }
 
 /** What a paragraph's lines are reckoned from, under the layout's model. */
@@ -6509,7 +6677,11 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
   const model = leadingOf(options);
   if (model === 'flat') return FLAT_LEADING;
   const m = markLine(pp, options, model);
-  return { model, markLinePt: m.ascentPt + m.descentPt + m.lineGapPt };
+  return {
+    model,
+    markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
+    ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
+  };
 }
 
 function layoutParagraphBlock(
@@ -8533,7 +8705,9 @@ function lineFromRange(
       mathAscent = Math.max(mathAscent, t.ascentPt);
       mathDescent = Math.max(mathDescent, t.descentPt);
     } else if (useMetric && t.kind === 'text') {
-      const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, wordFamilyOf(t));
+      const family = wordFamilyOf(t, leading.ownFace);
+      const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
+      const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, family, own);
       const above = m.ascentPt + m.lineGapPt;
       if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
@@ -8884,16 +9058,35 @@ function wrap(
  * THESE characters is the one Word's line is looked up by: a Chinese sentence
  * in a Calibri run does not stand on Calibri's line.
  *
- * @param t The text token.
+ * Nor on the line of any face that cannot draw it. Word sets East Asian text
+ * the run's `eastAsia` family has no glyphs for — a Latin family, or one Word
+ * does not have — in a face of its own (see {@link WORD_EAST_ASIAN_FALLBACK}),
+ * and so does its line: Han in a Calibri run, or in a family nobody has, stands
+ * 14.26 apart at 11pt where Calibri stands 13.42.
+ *
+ * @param t   The text token.
+ * @param own Whether the face that draws it is the family's own (see
+ *            {@link LineLeading.ownFace}).
  * @returns The family's name, when the run gives one for that slot.
  */
-function wordFamilyOf(t: TextToken): string | undefined {
+function wordFamilyOf(
+  t: TextToken,
+  own?: (family: string, parsed: ParsedTtf) => boolean,
+): string | undefined {
   const fonts = t.resolvedRun.fontFamily;
   if (isComplexScript(t.resolvedRun)) return fonts.cs;
   let high = false;
   for (const ch of t.text) {
-    const slot = fontSlotOf(ch.codePointAt(0) ?? 0, false, t.listMarker === true);
-    if (slot === 'eastAsia' || slot === 'cs') return fonts[slot];
+    const cp = ch.codePointAt(0) ?? 0;
+    const slot = fontSlotOf(cp, false, t.listMarker === true);
+    if (slot === 'cs') return fonts.cs;
+    if (slot === 'eastAsia') {
+      const family = fonts.eastAsia;
+      if (family === undefined) return undefined;
+      const key = family.trim().toLowerCase();
+      if (WORD_EAST_ASIAN_LINES.has(key) || own?.(family, t.font.parsed) === true) return family;
+      return scriptForCodepoint(cp) === 'kr' ? WORD_HANGUL_FALLBACK : WORD_EAST_ASIAN_FALLBACK;
+    }
     if (slot === 'hAnsi') high = true;
   }
   return high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
@@ -8911,13 +9104,16 @@ function isComplexScript(resolved: ResolvedRunProperties): boolean {
 /**
  * A face's single line at a size: its ascent, its descent, and the gap set
  * above the text. Under `'word'` a family Word's own line is known for (see
- * {@link WORD_LINE_METRICS}) takes that; otherwise the face in hand gives its
- * hhea line, or the OS/2 typo one when it sets USE_TYPO_METRICS.
+ * {@link WORD_LINE_METRICS}, {@link WORD_EAST_ASIAN_LINES}) takes that; a
+ * family's own East Asian face, Word's rule for one ({@link eastAsianLine});
+ * otherwise the face in hand gives its hhea line, or the OS/2 typo one when it
+ * sets USE_TYPO_METRICS.
  *
  * @param parsed The face the run is drawn with.
  * @param sizePt The run's size.
  * @param model  The line model (never `'flat'`, which asks no face).
  * @param family The family the run names, when it names one.
+ * @param own    Whether `parsed` is that family's own face, not a stand-in.
  * @returns The three, in points; the descent as a magnitude.
  */
 function fontLeadingPt(
@@ -8925,14 +9121,21 @@ function fontLeadingPt(
   sizePt: number,
   model: Leading,
   family?: string,
+  own = false,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
+  const key = family?.trim().toLowerCase();
   const known =
-    model === 'word' && family !== undefined
-      ? WORD_LINE_METRICS.get(family.trim().toLowerCase())
+    model === 'word' && key !== undefined
+      ? (WORD_LINE_METRICS.get(key) ?? WORD_EAST_ASIAN_LINES.get(key))
       : undefined;
-  if (known) {
+  const line =
+    known ??
+    (model === 'word' && own && isEastAsianFace(parsed)
+      ? eastAsianLine(parsed.ascender, -parsed.descender, parsed.unitsPerEm)
+      : undefined);
+  if (line) {
     const k = sizePt / 2048;
-    return { ascentPt: known[0] * k, lineGapPt: known[1] * k, descentPt: known[2] * k };
+    return { ascentPt: line[0] * k, lineGapPt: line[1] * k, descentPt: line[2] * k };
   }
   const s = sizePt / parsed.unitsPerEm;
   const vm = parsed.vmetrics;
