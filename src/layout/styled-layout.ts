@@ -3040,21 +3040,113 @@ function layoutBandSet(
 }
 
 /**
- * §17.6.4 — the height each column of a BALANCED band is given: the band's
- * share, but never more than the page has room for, and never so little that
- * the band could not fit the columns at all.
+ * §17.6.4 — the height each column of a BALANCED band is given: the least at
+ * which its blocks, filling the columns in turn, all fit — each cut only where
+ * a column may end (see {@link bandCutsOf}). Measured in Word for Mac: 45 lines
+ * in two columns stand 23 and 22; in three columns ten stand 4, 4 and 2, seven
+ * 3, 3 and 1; three paragraphs of three lines under widow control 6 and 3, five
+ * of them 9 and 6. An even share left the first column the shorter, the odd
+ * line in the last, and a paragraph that widow control keeps whole pushed
+ * whole into the second: 3 and 6.
  *
- * @param bandHeightPt The band's whole laid-out height.
- * @param colCount     How many columns it has to share.
- * @param roomPt       What the page has left below the band's top.
- * @returns The per-column height, or 0 when the band should just fill.
+ * @param blocks   The band's blocks.
+ * @param colCount How many columns it has to share.
+ * @param roomPt   What the page has left below the band's top.
+ * @param collapse Whether paragraph spacing collapses (Word documents).
+ * @param usedPt   What the first column holds already, on a page the band
+ *                 began on before (it goes on from the page before).
+ * @returns The per-column height, or 0 when the band should just fill: a
+ *          column break says where its columns end (see
+ *          {@link balancedBandHeight}), or it does not fit the page.
  */
-function balancedColumnHeight(bandHeightPt: number, colCount: number, roomPt: number): number {
-  if (bandHeightPt <= 0 || colCount < 2 || roomPt <= 0) return 0;
+function balancedColumnHeight(
+  blocks: ReadonlyArray<LaidOutBlock>,
+  colCount: number,
+  roomPt: number,
+  collapse: boolean,
+  usedPt = 0,
+): number {
+  if (colCount < 2 || roomPt <= 0) return 0;
+  if (balancedBandHeight(blocks, collapse) <= 0) return 0;
+  const cuts = bandCutsOf(blocks, collapse);
+  const total = cuts[cuts.length - 1]!;
   // A band taller than its columns can hold spills whatever we do; filling
   // column after column is what it did before and is no worse.
-  if (bandHeightPt > roomPt * colCount) return 0;
-  return Math.min(roomPt, bandHeightPt / colCount);
+  if (usedPt + total > roomPt * colCount + 1e-6) return 0;
+  /** The furthest cut at most `limit` down. */
+  const reach = (limit: number): number => {
+    let lo = 0;
+    let hi = cuts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cuts[mid]! <= limit + 1e-6) lo = mid;
+      else hi = mid - 1;
+    }
+    return cuts[lo]!;
+  };
+  const fits = (height: number): boolean => {
+    let at = 0;
+    for (let c = 0; c < colCount; c++) {
+      const end = reach(at + (c === 0 ? height - usedPt : height));
+      if (end >= total - 1e-6) return true;
+      // An empty column cannot hold the next piece at this height — unless it
+      // is the first, which already holds something of its own.
+      if (end <= at && !(c === 0 && usedPt > 0)) return false;
+      at = end;
+    }
+    return false;
+  };
+  if (!fits(roomPt)) return 0;
+  let lo = (usedPt + total) / colCount;
+  let hi = roomPt;
+  if (fits(lo)) return lo + 0.005;
+  for (let i = 0; i < 50 && hi - lo > 0.005; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi + 0.005;
+}
+
+/**
+ * Where a band of blocks may pass to the next column, as heights from its top,
+ * the first 0 and the last its whole height: between blocks, and between the
+ * lines of a paragraph that neither keeps its lines together nor, under widow
+ * control, would leave one line alone (§17.3.1.14, §17.3.1.44). A paragraph
+ * that keeps with the next is not parted from it (§17.3.1.15); a table or a
+ * picture goes whole, and an anchored drawing takes no room.
+ *
+ * @param blocks   The band's blocks.
+ * @param collapse Whether paragraph spacing collapses.
+ * @returns The heights, ascending.
+ */
+function bandCutsOf(blocks: ReadonlyArray<LaidOutBlock>, collapse: boolean): Array<number> {
+  const cuts = [0];
+  const spacing = new SpacingStack(collapse);
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== 'paragraph') {
+      if (isOutOfFlowFloat(b.float)) continue;
+      spacing.close(0);
+      top += b.heightPt;
+      cuts.push(top);
+      continue;
+    }
+    top += spacing.open(b.spacingBeforePt);
+    const p = b.resolved;
+    const n = b.lines.length;
+    const heights = b.lines.map((line) => computeLineHeight(line, p));
+    const extra = b.heightPt - heights.reduce((sum, h) => sum + h, 0);
+    for (let k = 1; k < n; k++) {
+      top += heights[k - 1]!;
+      if (!p.keepLines && (!p.widowControl || (k >= 2 && n - k >= 2))) cuts.push(top);
+    }
+    top += (heights[n - 1] ?? 0) + extra + b.spacingAfterPt;
+    spacing.close(sharedAfter(b));
+    if (!p.keepNext || i === blocks.length - 1) cuts.push(top);
+  }
+  if (cuts[cuts.length - 1] !== top) cuts.push(top);
+  return cuts;
 }
 
 /**
@@ -11595,7 +11687,7 @@ class PageAssembler {
    *
    * @param next The section to continue into.
    */
-  startBandSection = (next: SectionRenderCtx, bandHeightPt: number): void => {
+  startBandSection = (next: SectionRenderCtx, band: ReadonlyArray<LaidOutBlock>): void => {
     this.secIdx++;
     this.ctx = next;
     this.restartPageNumbers(next);
@@ -11619,23 +11711,45 @@ class PageAssembler {
     // §17.6.4 — balance the band when it has columns to share and its content
     // fits them. A band too tall for the page fills column after column as
     // before; there is nothing to even out when it will spill anyway.
-    this.beginBalancedBand(bandHeightPt);
+    this.beginBalancedBand(band);
   };
 
   /**
-   * §17.6.4 — even the columns of the band that starts at the cursor: each gets
-   * the same share of `bandHeightPt`. A band too tall for the page fills column
+   * §17.6.4 — even the columns of the band that starts at the cursor (see
+   * {@link balancedColumnHeight}). A band too tall for the page fills column
    * after column as before; there is nothing to even out when it will spill
    * anyway.
    *
-   * @param bandHeightPt The height of everything the band holds.
+   * @param band   Everything the band holds, from the cursor on.
+   * @param usedPt What the first column holds of it already, on a page it
+   *               went on to: the columns are evened from the column's top.
    */
-  beginBalancedBand = (bandHeightPt: number): void => {
+  beginBalancedBand = (band: ReadonlyArray<LaidOutBlock>, usedPt = 0): void => {
     const colCount = this.ctx.columns?.length ?? 1;
-    const room = this.cursorY - (this.pageMargins().bottom + this.noteReserve);
-    const share = colCount > 1 ? balancedColumnHeight(bandHeightPt, colCount, room) : 0;
+    const top = usedPt > 0 ? this.colStartY : this.cursorY;
+    const room = top - (this.pageMargins().bottom + this.noteReserve);
+    const share =
+      colCount > 1 ? balancedColumnHeight(band, colCount, room, this.collapseSpacing, usedPt) : 0;
     this.balanceHeightPt = share;
-    this.balanceBottomY = share > 0 ? this.cursorY - share : undefined;
+    this.balanceBottomY = share > 0 ? top - share : undefined;
+  };
+
+  /**
+   * §17.6.4 — whether the page just begun should see whether the rest of a
+   * band that ends at a continuous break fits it, to balance it: Word evens
+   * the band's last page, not only a band that fits the page it starts on
+   * (130 lines in two columns: 51 and 51, then 14 and 14).
+   */
+  balanceCheck = false;
+
+  /**
+   * Whether the page in hand is still to see to its band (see balanceCheck):
+   * asked once, in the first column — the asking settles it.
+   */
+  takeBalanceCheck = (): boolean => {
+    if (this.colIdx !== 0 || !this.balanceCheck) return false;
+    this.balanceCheck = false;
+    return true;
   };
 
   /**
@@ -12577,6 +12691,7 @@ class PageAssembler {
     this.bandLowY = undefined;
     this.balanceBottomY = undefined;
     this.balanceHeightPt = 0;
+    this.balanceCheck = true;
     this.pageStartCtx = this.ctx;
     this.bodyClosed = false;
     this.openCarriedBand();
@@ -13137,17 +13252,29 @@ function paginateSections(
   // section's content is a band with a bottom. default-sect-break-cols.docx
   // sets two words in two columns that way, one beside the other, and we
   // stacked both in the first column.
-  const balanceIfEndsContinuous = (fromBlock: number): void => {
+  // What the blocks from each on hold at the least (their own heights, no
+  // spacing): whether the rest of a band may fit a page, at a glance.
+  const heightsFrom: Array<number> = new Array<number>(blocks.length + 1).fill(0);
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!;
+    const own = b.kind !== 'paragraph' && isOutOfFlowFloat(b.float) ? 0 : b.heightPt;
+    heightsFrom[i] = heightsFrom[i + 1]! + own;
+  }
+  const balanceIfEndsContinuous = (fromBlock: number, usedPt = 0): void => {
     const here = asm.ctx;
     const next = sectionCtxs[asm.secIdx + 1];
-    if ((here.columns?.length ?? 1) < 2) return;
+    const colCount = here.columns?.length ?? 1;
+    if (colCount < 2) return;
     if (!next?.continuous) return;
     if (next.pageWidth !== here.pageWidth || next.pageHeight !== here.pageHeight) return;
     if ((next.sheet === undefined) !== (here.sheet === undefined)) return;
     const end = Math.min(here.endIndex, blocks.length);
-    asm.beginBalancedBand(balancedBandHeight(blocks.slice(fromBlock, end), typesetByWord));
+    const room = asm.colStartY - (asm.pageMargins().bottom + asm.noteReserve);
+    if (usedPt + heightsFrom[fromBlock]! - heightsFrom[end]! > room * colCount) return;
+    asm.beginBalancedBand(blocks.slice(fromBlock, end), usedPt);
   };
   balanceIfEndsContinuous(0);
+  asm.balanceCheck = false;
 
   // The paragraph whose own page break its anchored drawings already took.
   let brokenFor: number | undefined;
@@ -13179,7 +13306,8 @@ function paginateSections(
         // §17.6.4 — the band's whole height, so a multi-column one can be
         // balanced: every block from here to the section's end.
         const end = Math.min(next.endIndex, blocks.length);
-        asm.startBandSection(next, balancedBandHeight(blocks.slice(blockIdx, end), typesetByWord));
+        asm.startBandSection(next, blocks.slice(blockIdx, end));
+        asm.balanceCheck = false;
         continue;
       }
       // Forced: a section owns a page even when the body it holds draws
@@ -13214,6 +13342,12 @@ function paginateSections(
       asm.cursorY = asm.pageTopY();
       asm.sectionStart = true;
       balanceIfEndsContinuous(blockIdx);
+      asm.balanceCheck = false;
+    }
+    // §17.6.4 — a band that ends at a continuous break, gone on to a page of
+    // its own, is evened there if the rest of it fits (see balanceCheck).
+    if (asm.takeBalanceCheck() && asm.balanceHeightPt === 0) {
+      balanceIfEndsContinuous(blockIdx, asm.colStartY - asm.cursorY);
     }
 
     const block = blocks[blockIdx]!;
