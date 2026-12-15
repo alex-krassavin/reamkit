@@ -6,6 +6,8 @@
 // thousand, every round thousand below a million, and samples beyond:
 // tests/fixtures/numbering/word-number-formats.tsv. Word keeps slips of its
 // own in some languages, and this follows them.
+//
+// From a million up Word prints nothing at all, in every language it spells.
 
 /** A language's primary subtag, lower-cased: `"de"` for `"de-AT"`. */
 export function primaryLanguage(lang: string | undefined): string {
@@ -14,9 +16,11 @@ export function primaryLanguage(lang: string | undefined): string {
 
 /**
  * `cardinalText` (or, with `ordinal`, `ordinalText`) of `n` in the language
- * `lang`, capitalized as Word writes it: "Vingt et un", "İkinci".
+ * `lang`, capitalized as Word writes it: "Vingt et un", "İkinci". From a
+ * million up, nothing: Word leaves such an item unnumbered.
  */
 export function spelledNumber(n: number, ordinal: boolean, lang: string | undefined): string {
+  if (n >= 1_000_000) return '';
   const s = spelling(lang);
   const words = ordinal ? s.ordinal(n) : s.cardinal(n);
   if (words === '') return words;
@@ -95,7 +99,7 @@ const EN_TENS = [
   'eighty',
   'ninety',
 ];
-const EN_SCALES = ['', ' thousand', ' million', ' billion'];
+const EN_SCALES = ['', ' thousand'];
 
 /** "one thousand two hundred thirty-four": no "and", the tens hyphenated. */
 function englishCardinal(n: number): string {
@@ -211,7 +215,6 @@ function russianThousands(k: number): string {
 
 function russianCardinal(n: number): string {
   if (n === 0) return RU_ONES[0]!;
-  if (n >= 1_000_000) return String(n);
   const k = Math.floor(n / 1000);
   const r = n % 1000;
   return [
@@ -325,7 +328,6 @@ const RU_GENITIVE_HUNDREDS = [
  */
 function russianOrdinal(n: number): string {
   if (n === 0) return RU_ORDINAL_ONES[0]!;
-  if (n >= 1_000_000) return `${String(n)}-й`;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
   if (r === 0) {
@@ -409,7 +411,6 @@ function germanBelow1000(x: number, final: boolean, afterThousand: boolean): str
 /** German cardinals in one word: Eintausendzweihundertvierunddreißig. */
 function germanCardinal(n: number): string {
   if (n === 0) return DE_ONES[0]!;
-  if (n >= 1_000_000) return String(n);
   const k = Math.floor(n / 1000);
   const r = n % 1000;
   return (
@@ -429,7 +430,6 @@ const DE_ORDINAL_SMALL: Readonly<Record<number, string>> = {
 /** German ordinals: -te up to neunzehnte, -ste from zwanzigste on. */
 function germanOrdinal(n: number): string {
   if (n === 0) return 'nullte';
-  if (n >= 1_000_000) return `${String(n)}.`;
   const last = n % 100;
   if (last === 0 || last >= 20) return `${germanCardinal(n)}ste`;
   const head = n - last;
@@ -511,7 +511,7 @@ function frenchWords(n: number, ordinal: boolean): string {
 
 /** French cardinals, the traditional way: deux cents, deux cent un, mille. */
 function frenchCardinal(n: number): string {
-  return n >= 1_000_000 ? '' : frenchWords(n, false);
+  return frenchWords(n, false);
 }
 
 /**
@@ -519,7 +519,6 @@ function frenchCardinal(n: number): string {
  * (vingt et unième, cinquième, neuvième, centième, millième). Zero has none.
  */
 function frenchOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return FR_ONES[0]!;
   if (n === 1) return 'premier';
   return frenchWords(n, true).replace(/[a-z]+$/, (w) => {
@@ -606,24 +605,24 @@ function spanishBelow1000(x: number): string {
  * The thousands of a Spanish cardinal as Word writes them: cien mil, ciento
  * un mil, but veintiuno mil; and with slips of its own, the accented
  * veintidós, veintitrés and veintiséis run into the mil (veintidósmil), and
- * 501 thousand is quinientosun mil.
+ * 501 thousand on its own is quinientosun mil (but quinientos un mil uno).
  */
-function spanishThousands(k: number): string {
+function spanishThousands(k: number, alone: boolean): string {
   if (k === 1) return 'mil';
   if (k === 100) return 'cien mil';
   const h = Math.floor(k / 100);
-  if (k % 100 === 1 && h > 0) return h === 5 ? 'quinientosun mil' : `${ES_HUNDREDS[h]!} un mil`;
+  if (k % 100 === 1 && h > 0)
+    return h === 5 && alone ? 'quinientosun mil' : `${ES_HUNDREDS[h]!} un mil`;
   const words = spanishBelow1000(k);
   return /veinti(?:dós|trés|séis)$/.test(words) ? `${words}mil` : `${words} mil`;
 }
 
 /** Spanish cardinals: 100 is ciento on its own, as Word writes it. */
 function spanishCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return ES_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
-  return [k > 0 ? spanishThousands(k) : '', r > 0 ? spanishBelow1000(r) : '']
+  return [k > 0 ? spanishThousands(k, r === 0) : '', r > 0 ? spanishBelow1000(r) : '']
     .filter(Boolean)
     .join(' ');
 }
@@ -738,7 +737,6 @@ function spanishOrdinalBelow1000(x: number): string {
 
 /** Spanish ordinals, every part ordinal: milésimo ducentésimo trigésimo cuarto. */
 function spanishOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return ES_ORDINAL_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -824,7 +822,6 @@ function italianThousands(k: number): string {
 
 /** Italian cardinals in one word: milleduecentotrentaquattro, ventitré. */
 function italianCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return IT_ONES[0]!;
   const words = italianThousands(Math.floor(n / 1000)) + italianBelow1000(n % 1000);
   // A three that ends a longer number takes its accent: ventitré, centotré.
@@ -842,7 +839,6 @@ function italianEsimo(word: string): string {
  * uno, otto and ottanta in an ordinal (centottantesimo) — not in a cardinal.
  */
 function italianOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n <= 10) return IT_ORDINAL_ONES[n]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -930,7 +926,6 @@ function portugueseBelow1000(x: number, afterMil: boolean, countOfMil: boolean):
 
 /** Portuguese cardinals: mil e um, mil e duzentos, mil duzentos e um. */
 function portugueseCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return PT_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -996,7 +991,6 @@ function portugueseOrdinalBelow1000(x: number): string {
  * thousandth take an e: milésimo e centésimo, milésimo centésimo primeiro.
  */
 function portugueseOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return PT_ORDINAL_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -1085,7 +1079,6 @@ function polishThousands(k: number): Array<string> {
 }
 
 function polishCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return PL_ONES[0]!;
   return [...polishThousands(Math.floor(n / 1000)), ...polishBelow1000(n % 1000)].join(' ');
 }
@@ -1140,7 +1133,7 @@ const PL_ORDINAL_HUNDREDS = [
 
 // The counts of a round thousandth, run into one word with tysięczny
 // (dwudziestojednotysięczny), with Word's own spelling of several of them
-// (piącio-, szeącio-, óąmio-, dziewiącio-).
+// (piącio-, szeącio-, óąmio-, dziewiącio-, and szeuśćset for six hundred).
 const PL_THOUSANDTH_ONES = [
   '',
   'jedno',
@@ -1182,7 +1175,7 @@ const PL_THOUSANDTH_HUNDREDS = [
   'trzystu',
   'czterystu',
   'pięćset',
-  'sześćset',
+  'szeuśćset',
   'siedemset',
   'osiemset',
   'dziewięćset',
@@ -1208,7 +1201,6 @@ function polishThousandth(k: number): string {
  * (dwadzieścia tysięcypierwszy).
  */
 function polishOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return PL_ORDINAL_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -1318,7 +1310,6 @@ function ukrainianThousands(k: number): Array<string> {
 }
 
 function ukrainianCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return UK_ONES[0]!;
   return [...ukrainianThousands(Math.floor(n / 1000)), ...ukrainianBelow1000(n % 1000, false)].join(
     ' ',
@@ -1439,7 +1430,6 @@ function ukrainianThousandth(k: number): string {
 
 /** Ukrainian ordinals: the last word ordinal, the rest cardinal (сто перший). */
 function ukrainianOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return UK_ORDINAL_ONES[0]!;
   const k = Math.floor(n / 1000);
   const r = n % 1000;
@@ -1521,7 +1511,6 @@ function dutchThousands(k: number, alone: boolean): string {
 }
 
 function dutchCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return NL_ONES[0]!;
   const r = n % 1000;
   return dutchThousands(Math.floor(n / 1000), r === 0) + (r > 0 ? dutchBelow1000(r) : '');
@@ -1536,7 +1525,6 @@ const NL_ORDINAL_ONES: Readonly<Record<number, string>> = {
 
 /** Dutch ordinals: -de up to negentiende, -ste from twintigste on, eerste and derde their own. */
 function dutchOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   const last = n % 100;
   if (last >= 20 || (last === 0 && n > 0)) return `${dutchCardinal(n)}ste`;
   const head = dutchThousands(Math.floor(n / 1000), false) + dutchBelow1000((n % 1000) - last);
@@ -1561,7 +1549,6 @@ function turkishBelow1000(x: number): string {
 
 /** Turkish cardinals in one word: bin for a thousand, binikiyüzotuzdört. */
 function turkishCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return TR_ONES[0]!;
   const k = Math.floor(n / 1000);
   return (
@@ -1574,7 +1561,6 @@ function turkishCardinal(n: number): string {
  * vowel (birinci, üçüncü, dokuzuncu, altıncı); dört softens to dördüncü.
  */
 function turkishOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   const words = turkishCardinal(n).replace(/dört$/, 'dörd');
   const vowel = /[aeıioöuü](?=[^aeıioöuü]*$)/.exec(words)?.[0] ?? 'e';
   const harmony = ({ a: 'ı', ı: 'ı', e: 'i', i: 'i', o: 'u', u: 'u', ö: 'ü', ü: 'ü' } as const)[
@@ -1637,7 +1623,6 @@ function swedishBelow1000(x: number): string {
 
 /** Swedish cardinals in one word: etthundraett, ettusentvåhundratrettiofyra. */
 function swedishCardinal(n: number): string {
-  if (n >= 1_000_000) return '';
   if (n === 0) return SV_ONES[0]!;
   const k = Math.floor(n / 1000);
   // ett + tusen is ettusen.
@@ -1670,7 +1655,6 @@ const SV_ORDINAL_ONES = [
 
 /** Swedish ordinals: the last part ordinal, tjugoförsta, etthundrade, ettusende. */
 function swedishOrdinal(n: number): string {
-  if (n >= 1_000_000) return '';
   const last = n % 100;
   if (last === 0 && n > 0) return `${swedishCardinal(n)}de`;
   const head = n - last === 0 ? '' : swedishCardinal(n - last);
