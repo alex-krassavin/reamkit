@@ -1152,6 +1152,13 @@ interface CellLayout {
    */
   readonly lineGaps?: ReadonlyMap<number, number>;
   /**
+   * §17.3.1.44 — for each line, the paragraph it belongs to when that one is
+   * under widow control (its ordinal in the cell), -1 otherwise: a row broken
+   * at the page's foot leaves no such paragraph a lone line on either side
+   * (see splitRowIntoChunks). Absent when no paragraph of the cell is.
+   */
+  readonly widowParas?: ReadonlyArray<number>;
+  /**
    * §17.3.1.33 — the space after the cell's LAST paragraph, which no line
    * claims as its gap: counted in {@link contentHeightPt}, and carried by
    * whichever piece of a broken row that paragraph ends in.
@@ -11231,6 +11238,11 @@ function layoutTableCell(
   // in each cell of negative-cell-margin-twips.docx ran together and the space
   // they should have been given piled up under the last one.
   const lineGaps = new Map<number, number>();
+  // Word 2013 on (mode 15) only: Word 2010 and before, and a document that
+  // names no mode, break a row line by line, widow or not (Word for Mac).
+  const rowWidows = (options.compatibilityMode ?? 0) >= 15;
+  const widowParas: Array<number> = [];
+  let paraOrdinal = 0;
   let contentHeightPt = 0;
   let clipped = false;
   let pendingGapPt = 0;
@@ -11307,8 +11319,11 @@ function layoutTableCell(
         // LibreOffice bookmarks it. Its first line carries the item to the
         // page it is printed on.
         const seed = keep.length > 0 ? outlineSeedsOf(block.resolved, el.paragraph)[0] : undefined;
+        const widow = rowWidows && !markOnly && block.resolved.widowControl ? paraOrdinal : -1;
+        paraOrdinal++;
         for (const [i, line] of keep.entries()) {
           lines.push(i === 0 && seed ? { ...line, outline: seed } : line);
+          widowParas.push(widow);
           if (!markOnly) contentHeightPt += computeLineHeight(line, block.resolved);
         }
         // The space AFTER is the gap before whatever follows — `openParagraph`
@@ -11350,8 +11365,10 @@ function layoutTableCell(
           innerWidth,
         );
         openParagraph(block.spacingBeforePt);
+        paraOrdinal++;
         for (const line of block.lines) {
           lines.push(line);
+          widowParas.push(-1);
           contentHeightPt += computeLineHeight(line, block.resolved);
         }
         // Its space after is the gap before whatever follows, as a paragraph's
@@ -11455,6 +11472,7 @@ function layoutTableCell(
     ...(cell.properties.noteFlag ? { noteFlag: cell.properties.noteFlag } : {}),
     lines,
     ...(lineGaps.size > 0 ? { lineGaps } : {}),
+    ...(widowParas.some((w) => w >= 0) ? { widowParas } : {}),
     ...(afterPt > 0 ? { afterPt } : {}),
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
     ...(cellShapes.length > 0 ? { shapes: cellShapes } : {}),
@@ -15232,9 +15250,14 @@ function splitRowIntoChunks(
   // A cell containing a nested table is not split across pages — the nested
   // layout would be duplicated into every chunk. Keep such a row whole.
   if (row.cells.some((c) => c.nestedTables && c.nestedTables.length > 0)) return [row];
-  type Queue = { remaining: Array<{ line: Line; gapPt: number }>; template: CellLayout };
+  type QueuedLine = { line: Line; gapPt: number; para: number };
+  type Queue = { remaining: Array<QueuedLine>; template: CellLayout };
   const queues: Array<Queue> = row.cells.map((c) => ({
-    remaining: c.lines.map((line, i) => ({ line, gapPt: c.lineGaps?.get(i) ?? 0 })),
+    remaining: c.lines.map((line, i) => ({
+      line,
+      gapPt: c.lineGaps?.get(i) ?? 0,
+      para: c.widowParas?.[i] ?? -1,
+    })),
     template: c,
   }));
 
@@ -15252,6 +15275,8 @@ function splitRowIntoChunks(
   while (anyHasLines() && safety-- > 0) {
     const chunkCells: Array<CellLayout> = [];
     let chunkHeight = 0;
+    // A cell the break cuts that keeps none of its lines here (see below).
+    let cutBare = false;
 
     for (let i = 0; i < queues.length; i++) {
       const q = queues[i]!;
@@ -15263,6 +15288,8 @@ function splitRowIntoChunks(
       const padTop = isFirst ? tpl.padTopPt : 0;
       const capacityForLines = Math.max(0, (isFirst ? capacity : restCapacity) - padTop);
       const taken: Array<{ line: Line; gapPt: number }> = [];
+      // What each taken line came off the queue as, and the height it took.
+      const took: Array<{ item: QueuedLine; heightPt: number }> = [];
       let takenHeight = 0;
       while (q.remaining.length > 0) {
         const next = q.remaining[0]!;
@@ -15280,8 +15307,34 @@ function splitRowIntoChunks(
         // even when a single line is taller than capacity.
         if (taken.length > 0 && takenHeight + lh > capacityForLines) break;
         taken.push({ line: next.line, gapPt });
+        took.push({ item: next, heightPt: lh });
         takenHeight += lh;
         q.remaining.shift();
+      }
+      // §17.3.1.44 — a paragraph under widow control that the break cuts
+      // leaves neither its first line alone at the foot nor its last at the
+      // top: a line goes back to the next piece where two stay, the whole
+      // paragraph where they do not (Word for Mac, mode 15: four-line rows
+      // with room for three break two and two, with room for one move whole;
+      // see layoutTableCell for the modes before). Not where the piece would
+      // be left empty past the first, so the row still moves on.
+      const cutPara = q.remaining[0]?.para ?? -1;
+      if (cutPara >= 0 && took.length > 0 && took[took.length - 1]!.item.para === cutPara) {
+        let before = 0;
+        while (before < took.length && took[took.length - 1 - before]!.item.para === cutPara)
+          before++;
+        let after = 0;
+        while (after < q.remaining.length && q.remaining[after]!.para === cutPara) after++;
+        const back = before < 2 ? before : after < 2 ? (before >= 3 ? 1 : before) : 0;
+        if (back > 0 && (isFirst || back < took.length)) {
+          for (let k = 0; k < back; k++) {
+            const t = took.pop()!;
+            taken.pop();
+            takenHeight -= t.heightPt;
+            q.remaining.unshift(t.item);
+          }
+          if (taken.length === 0) cutBare = true;
+        }
       }
       // §17.3.1.33 — the space after the cell's last paragraph goes where that
       // paragraph ends. Measured from its lines alone, the piece came out short
@@ -15300,7 +15353,7 @@ function splitRowIntoChunks(
       // The gaps are keyed BY LINE INDEX, so a chunk that keeps some of the
       // lines needs its own map; a drawing beside them belongs to the chunk
       // that holds the line it stands after, which is the first.
-      const { lineGaps: _g, shapes: _s, floats: _f, ...restOfCell } = tpl;
+      const { lineGaps: _g, widowParas: _w, shapes: _s, floats: _f, ...restOfCell } = tpl;
       const chunkCell: CellLayout = {
         ...restOfCell,
         ...(isFirst && tpl.shapes ? { shapes: tpl.shapes } : {}),
@@ -15340,6 +15393,13 @@ function splitRowIntoChunks(
         chunkHeight = Math.max(chunkHeight, Math.min(row.minHeightPt, restCapacity));
       }
     }
+
+    // A cell that widow control leaves without a line on the page takes the
+    // row with it: the row moves whole, as one that cannot split does. Each
+    // other cell breaks where it may on its own (Word for Mac, mode 15: beside
+    // a cell whose two-line paragraph has room for one, a one-line cell goes
+    // on too; beside one with room for two of four, a three-line cell stays).
+    if (isFirst && cutBare) return [row];
 
     // Borders: keep top only on first chunk, bottom only on last; left/right always.
     for (let i = 0; i < chunkCells.length; i++) {

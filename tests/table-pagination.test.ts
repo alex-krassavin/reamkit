@@ -396,6 +396,93 @@ const rowsOf = (from: number, to: number, per: number, widthTw = 9360): string =
   );
 };
 
+describe('a row broken at the foot of the page under widow control (§17.4.6, §17.3.1.44)', () => {
+  // Word for Mac: four-line rows with room for three of a row's lines break two
+  // and two in mode 15, three and one in mode 14 and with no mode named; with
+  // room for one, the row moves whole in mode 15 and leaves that line in 14.
+  const pageOfLine = (laid: ReturnType<typeof layoutOf>, k: number): number =>
+    textByPage(laid).findIndex((p) => p.some((t) => t.includes(`Line ${String(k)}.`)));
+  const laidOut = (fillers: number, mode?: number) => {
+    let body = '';
+    for (let k = 1; k <= fillers; k++) body += lineP(k);
+    body += rowsOf(fillers + 1, fillers + 60, 4) + SECT1;
+    return layoutOf(
+      buildDocxFromBody(body, mode === undefined ? {} : { settingsXml: modeXml(mode) }),
+    );
+  };
+
+  it('leaves two lines on each side in compatibility mode 15', () => {
+    const laid = laidOut(1, 15); // the row of lines 30–33 has room for three
+    expect(pageOfLine(laid, 31)).toBe(0);
+    expect(pageOfLine(laid, 32)).toBe(1);
+  });
+
+  it('moves the row whole where one line would stand alone, in mode 15', () => {
+    const laid = laidOut(3, 15); // the row of lines 32–35 has room for one
+    expect(pageOfLine(laid, 31)).toBe(0);
+    expect(pageOfLine(laid, 32)).toBe(1);
+  });
+
+  it('moves the row whole where a cell would keep none of its lines, the other cells too', () => {
+    // A label cell of one line beside a two-line paragraph with room for one:
+    // the paragraph cannot break, so the row goes on whole, label and all
+    // (Word for Mac, mode 15); beside four lines with room for three, a
+    // three-line label stays whole while the paragraph breaks two and two.
+    const twoCell = (label: string, labelLines: number, from: number, per: number): string => {
+      const labelRuns = Array.from(
+        { length: labelLines },
+        (_, i) =>
+          (i > 0 ? '<w:r><w:br/></w:r>' : '') +
+          `<w:r><w:t xml:space="preserve">${label}.${String(i + 1)}</w:t></w:r>`,
+      ).join('');
+      const runs = Array.from(
+        { length: per },
+        (_, i) =>
+          (i > 0 ? '<w:r><w:br/></w:r>' : '') +
+          `<w:r><w:t xml:space="preserve">Line ${String(from + i)}.</w:t></w:r>`,
+      ).join('');
+      const tc = (w: number, inner: string): string =>
+        `<w:tc><w:tcPr><w:tcW w:w="${String(w)}" w:type="dxa"/></w:tcPr><w:p><w:pPr>${W20}</w:pPr>${inner}</w:p></w:tc>`;
+      return `<w:tr>${tc(1440, labelRuns)}${tc(7920, runs)}</w:tr>`;
+    };
+    const table = (per: number, labelLines: number): string => {
+      let trs = '';
+      for (let k = 1; k <= 60; k += per) trs += twoCell(`R${String(k)}`, labelLines, k, per);
+      return (
+        '<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>' +
+        `<w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="7920"/></w:tblGrid>${trs}</w:tbl>`
+      );
+    };
+    const pageOf = (laid: ReturnType<typeof layoutOf>, text: string): number =>
+      textByPage(laid).findIndex((p) => p.some((t) => t.includes(text)));
+    // Rows of two lines under a filler: the row of lines 31–32 has room for one.
+    const bare = layoutOf(
+      buildDocxFromBody(lineP(0) + table(2, 1) + SECT1, { settingsXml: modeXml(15) }),
+    );
+    expect(pageOf(bare, 'Line 30.')).toBe(0);
+    expect(pageOf(bare, 'R31.1')).toBe(1);
+    expect(pageOf(bare, 'Line 31.')).toBe(1);
+    // Rows of four under a filler: the row of lines 29–32 has room for three.
+    const kept = layoutOf(
+      buildDocxFromBody(lineP(0) + table(4, 3) + SECT1, { settingsXml: modeXml(15) }),
+    );
+    expect(pageOf(kept, 'R29.3')).toBe(0);
+    expect(pageOf(kept, 'Line 30.')).toBe(0);
+    expect(pageOf(kept, 'Line 31.')).toBe(1);
+  });
+
+  it('breaks line by line in mode 14 and with no mode named', () => {
+    for (const mode of [14, undefined]) {
+      const three = laidOut(1, mode);
+      expect(pageOfLine(three, 32)).toBe(0);
+      expect(pageOfLine(three, 33)).toBe(1);
+      const one = laidOut(3, mode);
+      expect(pageOfLine(one, 32)).toBe(0);
+      expect(pageOfLine(one, 33)).toBe(1);
+    }
+  });
+});
+
 describe('a table in a section of columns (§17.6.4)', () => {
   it('runs on into the next column at that column’s left', () => {
     // Forty one-line rows in a column of 32: the 33rd opens the second column,

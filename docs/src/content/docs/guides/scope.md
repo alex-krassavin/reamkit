@@ -337,8 +337,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
-  A table in a section of columns runs on into the next column at that
-  column's left.
+  In compatibility mode 15 a row the page breaks leaves no paragraph under
+  widow control a lone line on either side, moving whole where it must; up
+  to mode 14 it breaks line by line, as Word does. A table in a section of
+  columns runs on into the next column at that column's left.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
   Rec. 601 luma below 59.77 of 255.
