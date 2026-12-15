@@ -62,7 +62,7 @@ import type {
   TableRow,
 } from '@/core/document-model';
 import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
-import type { FamilyKey, SubstituteKey } from '@/core/fonts';
+import type { FamilyKey, FamilyStyle, SubstituteKey } from '@/core/fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
@@ -6486,6 +6486,26 @@ function boxesOf(parsed: ParsedTtf): ParsedTtf {
   return out;
 }
 
+/**
+ * The squeeze of a face named `named`: under 'word', a bold of a half-width
+ * East Asian face is Word's own, wider than the face (`wordBoldWidthScale`).
+ *
+ * @param options The render options.
+ * @param named   What the family name says of the face.
+ * @param bold    Whether the run is set bold.
+ * @returns The squeeze, or `undefined` for none.
+ */
+function namedWidthScale(
+  options: StyledRenderOptions,
+  named: FamilyStyle,
+  bold: boolean,
+): number | undefined {
+  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  return bold && word && named.wordBoldWidthScale !== undefined
+    ? named.wordBoldWidthScale
+    : named.widthScale;
+}
+
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
 // (options.registriesByFamily set) the key is `${familyKey}:${variant}` chosen
 // from the run's declared family; otherwise it is just the variant — which keeps
@@ -6537,14 +6557,19 @@ function runFontKeyAndParsed(
     return {
       fontKey: `${key}:${variant}`,
       parsed,
-      ...syntheticFace(variant, wantBold, wantItalic, named.widthScale),
+      ...syntheticFace(variant, wantBold, wantItalic, namedWidthScale(options, named, wantBold)),
     };
   }
   const { variant, parsed } = options.registry.resolveByStyle(bold, italic);
   return {
     fontKey: variant,
     parsed,
-    ...syntheticFace(variant, bold, italic, resolveFamilyStyle(ascii).widthScale),
+    ...syntheticFace(
+      variant,
+      bold,
+      italic,
+      namedWidthScale(options, resolveFamilyStyle(ascii), bold),
+    ),
   };
 }
 

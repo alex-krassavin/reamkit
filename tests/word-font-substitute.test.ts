@@ -441,6 +441,39 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
     expect(mincho!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
   });
 
+  it('sets a half-width Gothic’s Latin at half an em too, a bold one as Word emboldens it', () => {
+    // Word for Mac draws MS Gothic's, SimHei's and GulimChe's Latin half an em
+    // wide, and a bold run of a face with no bold 40/2048 em wider a glyph:
+    // 10.39 pt at 20 pt (our probes, 16.12). Ream set them in the sans.
+    const bold = (name: string, text: string, b: boolean): string =>
+      `<w:r><w:rPr><w:rFonts w:ascii="${name}" w:hAnsi="${name}"/>${b ? '<w:b/>' : ''}</w:rPr>` +
+      `<w:t xml:space="preserve">${text} </w:t></w:r>`;
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        '<w:p>' +
+          bold('MS Gothic', 'Plain', false) +
+          bold('SimHei', 'Plain', false) +
+          bold('GulimChe', 'Plain', true) +
+          bold('Courier New', 'Plain', false) +
+          '</w:p>',
+        { stylesXml: STYLES, fontTableXml: FONT_TABLE },
+      ),
+    ).flow;
+    expect(faces(flow, 'word').map(([, f]) => f)).toEqual([
+      'cousine',
+      'cousine',
+      'cousine',
+      'cousine',
+    ]);
+    const [gothic, simhei, gulim, courier] = wordTokens(flow, 'word');
+    expect(gothic!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
+    expect(simhei!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
+    expect(gulim!.widthPt / courier!.widthPt).toBeCloseTo(1064 / 1229, 6);
+    // Only Word's emboldening is wider.
+    const [, , plainGulim, plainCourier] = wordTokens(flow);
+    expect(plainGulim!.widthPt / plainCourier!.widthPt).toBeCloseTo(1024 / 1229, 6);
+  });
+
   it('sets a font named in a document with no font table in Cambria', () => {
     const flow = Ream.parse(
       buildDocxFromBody(

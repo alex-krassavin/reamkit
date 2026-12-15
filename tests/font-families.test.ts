@@ -69,6 +69,49 @@ describe('a family name that also names the face (E-FONT F3)', () => {
   });
 });
 
+describe('the East Asian faces whose Latin is half an em', () => {
+  // Word for Mac sets the Latin of these in their own face, every letter half
+  // an em wide, a Gothic's as a sans and a Mincho's as a roman (our probes at
+  // 20 pt, 16.12): Ream set the Gothics in the proportional sans.
+  const half = { key: 'cousine', widthScale: 1024 / 1229, wordBoldWidthScale: 1064 / 1229 };
+
+  it.each([
+    'MS Gothic',
+    'ＭＳ ゴシック',
+    'HGGothicE',
+    'HGSoeiKakugothicUB',
+    'UD Digi Kyokasho N-R',
+    'GulimChe',
+    '굴림체',
+    'DotumChe',
+    '돋움체',
+    'SimHei',
+    '黑体',
+    'KaiTi',
+    '楷体',
+    'FangSong',
+    '仿宋',
+    'GungsuhChe',
+    'HGMinchoE',
+    'MS Mincho',
+  ])('sets %s at half an em, a bold one 40/2048 em wider under Word', (name) => {
+    expect(resolveFamilyStyle(name)).toEqual(half);
+  });
+
+  it('sets their proportional cuts in a proportional face', () => {
+    for (const name of ['MS PGothic', 'MS UI Gothic', 'HGPGothicE', 'Gulim', 'Dotum', 'Meiryo'])
+      expect(resolveFamilyStyle(name)).toEqual({ key: 'arimo' });
+    for (const name of ['HGPMinchoE', 'HGSMinchoE', 'STKaiti', 'STFangsong', 'STZhongsong'])
+      expect(resolveFamilyStyle(name)).toEqual({ key: 'tinos' });
+  });
+
+  it('takes the Chinese names only whole, not as the start of Apple’s', () => {
+    expect(resolveFamilyStyle('黑体-简').widthScale).toBeUndefined();
+    expect(resolveFamilyStyle('Kaiti SC').widthScale).toBeUndefined();
+    expect(resolveFamilyStyle('SimHei Bold')).toEqual({ ...half, bold: true });
+  });
+});
+
 describe('the families a PDF names (E-FONT F3)', () => {
   it('reads the families that are a stem and a size', () => {
     // A word processor asks for "Times New Roman"; a PDF carries the face it
@@ -154,19 +197,14 @@ describe('the East Asian serif faces', () => {
       'MingLiU',
       'BatangChe',
     ])
-      expect(resolveFamilyStyle(name), name).toEqual({ key: 'cousine', widthScale: 1024 / 1229 });
+      expect(resolveFamilyStyle(name), name).toMatchObject({
+        key: 'cousine',
+        widthScale: 1024 / 1229,
+      });
   });
 
-  it('leave the Gothic faces in the sans', () => {
-    for (const name of [
-      'Yu Gothic',
-      'MS Gothic',
-      'ＭＳ ゴシック',
-      'Malgun Gothic',
-      'Dotum',
-      'SimHei',
-      'Microsoft YaHei',
-    ])
+  it('leave the proportional Gothic faces in the sans', () => {
+    for (const name of ['Yu Gothic', 'MS PGothic', 'Malgun Gothic', 'Dotum', 'Microsoft YaHei'])
       expect(resolveFamilyStyle(name).key, name).toBe('arimo');
   });
 });

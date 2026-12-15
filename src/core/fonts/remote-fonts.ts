@@ -306,28 +306,31 @@ const MONO = new Set([
   'monospace',
 ]);
 
-// The East Asian faces whose Latin letters are a serif's: the Mincho, Myeongjo,
-// Ming and Song faces of Japanese, Korean and Chinese, each named as Word, its
-// PostScript name or its own script writes it. Ream has no face of these
-// scripts in a serif — Han, Kana and Hangul stay on the Noto Sans faces — but
-// their Latin set in the sans default put a roman document's text in a
-// grotesque: LibreOffice writes Liberation Serif with a Shift-JIS character
-// set, which Word sets in Hiragino Mincho ProN.
+// How the East Asian faces Word has set their Latin letters, where not as a
+// sans in proportion (the Gothic, Hei and Dotum faces, which the sans default
+// already is): the Mincho, Myeongjo, Ming and Song faces of Japanese, Korean
+// and Chinese in a serif, and the faces that set every letter half an em wide,
+// each named as Word, its PostScript name or its own script writes it. Ream has
+// no face of these scripts in a serif — Han, Kana and Hangul stay on the Noto
+// Sans faces — but their Latin set in the sans default put a roman document's
+// text in a grotesque: LibreOffice writes Liberation Serif with a Shift-JIS
+// character set, which Word sets in Hiragino Mincho ProN.
 //
 // Measured in the PDF Word for Mac saves of a probe setting one Latin line in
-// each face, which embeds each face by its PostScript name: every one of these
-// draws its Latin with serifs, every Gothic, Hei and Dotum face without.
-// Hiragino Mincho, Yu Mincho, MS PMincho, Batang, PMingLiU, Songti and
-// AppleMyungjo set it proportionally, some as wide as Arial and some as Times
-// New Roman, but always in a roman, so in Tinos. MS Mincho, BatangChe, MingLiU,
-// SimSun and NSimSun set every letter half an em wide (29 at 20 pt in 294.98
-// pt), so in Cousine squeezed to half an em: a typewriter roman at their own
-// advance.
+// each face, which embeds each face by its PostScript name. Hiragino Mincho, Yu
+// Mincho, MS PMincho, HGPMinchoE, HGSMinchoE, Batang, PMingLiU, Songti, STSong,
+// STZhongsong, STKaiti, STFangsong and AppleMyungjo set it proportionally in a
+// roman, some as wide as Arial and some as Times New Roman, so in Tinos. MS
+// Mincho, HGMinchoE, BatangChe, GungsuhChe, MingLiU, SimSun, NSimSun and
+// FangSong set every letter half an em wide in a serif (29 at 20 pt in 294.98
+// pt), and MS Gothic, HGGothicE, HGSoeiKakugothicUB, UD Digi Kyokasho N-R,
+// GulimChe, DotumChe, SimHei and KaiTi (whose Latin is SimHei's) in a sans:
+// all in Cousine squeezed to half an em, the one fixed-pitch face Ream has.
 //
 // A name matches a key whole or followed by more words: `Yu Mincho Demibold`,
 // `MingLiU_HKSCS`, `HiraMinProN-W3`. A trailing `Pro` is already read off as a
 // face word, so `Hiragino Mincho` covers Pro and ProN alike.
-const EAST_ASIAN_SERIF: ReadonlyMap<string, 'proportional' | 'half-width'> = new Map([
+const EAST_ASIAN_LATIN: ReadonlyMap<string, 'proportional' | 'half-width'> = new Map([
   ['hiragino mincho', 'proportional'],
   ['hiraminpron', 'proportional'],
   ['hiraminpro', 'proportional'],
@@ -337,6 +340,8 @@ const EAST_ASIAN_SERIF: ReadonlyMap<string, 'proportional' | 'half-width'> = new
   ['游明朝', 'proportional'],
   ['ms pmincho', 'proportional'],
   ['ｍｓ ｐ明朝', 'proportional'],
+  ['hgpminchoe', 'proportional'],
+  ['hgsminchoe', 'proportional'],
   ['batang', 'proportional'],
   ['바탕', 'proportional'],
   ['pmingliu', 'proportional'],
@@ -346,27 +351,74 @@ const EAST_ASIAN_SERIF: ReadonlyMap<string, 'proportional' | 'half-width'> = new
   ['stsongti sc', 'proportional'],
   ['stsongti tc', 'proportional'],
   ['stsong', 'proportional'],
+  ['stzhongsong', 'proportional'],
+  ['stkaiti', 'proportional'],
+  ['stfangsong', 'proportional'],
   ['applemyungjo', 'proportional'],
   ['ms mincho', 'half-width'],
   ['ｍｓ 明朝', 'half-width'],
+  ['hgminchoe', 'half-width'],
   ['batangche', 'half-width'],
   ['바탕체', 'half-width'],
+  ['gungsuhche', 'half-width'],
+  ['궁서체', 'half-width'],
   ['mingliu', 'half-width'],
   ['細明體', 'half-width'],
   ['simsun', 'half-width'],
   ['宋体', 'half-width'],
   ['nsimsun', 'half-width'],
   ['新宋体', 'half-width'],
+  ['fangsong', 'half-width'],
+  ['fangsong gb2312', 'half-width'],
+  ['仿宋', 'half-width'],
+  ['仿宋 gb2312', 'half-width'],
+  ['ms gothic', 'half-width'],
+  ['ｍｓ ゴシック', 'half-width'],
+  ['hggothice', 'half-width'],
+  ['hgsoeikakugothicub', 'half-width'],
+  ['ud digi kyokasho n r', 'half-width'],
+  ['uddigikyokashon r', 'half-width'],
+  ['gulimche', 'half-width'],
+  ['굴림체', 'half-width'],
+  ['dotumche', 'half-width'],
+  ['돋움체', 'half-width'],
+  ['simhei', 'half-width'],
+  ['黑体', 'half-width'],
+  ['kaiti', 'half-width'],
+  ['kaiti gb2312', 'half-width'],
+  ['楷体', 'half-width'],
+  ['楷体 gb2312', 'half-width'],
+]);
+
+// Keys a name matches whole only: Apple's Heiti SC is `黑体-简` and its Kaiti
+// SC `楷体-简` or `Kaiti SC`, proportional faces that share SimHei's and KaiTi's
+// first word.
+const WHOLE_NAME_ONLY: ReadonlySet<string> = new Set([
+  'fangsong',
+  '仿宋',
+  'simhei',
+  '黑体',
+  'kaiti',
+  '楷体',
 ]);
 
 /** Cousine's advance (1229 of 2048 units) squeezed to the half em of a half-width face. */
 const HALF_WIDTH_SCALE = 1024 / 1229;
 
-/** How an East Asian serif face sets its Latin, by a name's family words; `undefined` for any other name. */
-function eastAsianSerifOf(words: ReadonlyArray<string>): 'proportional' | 'half-width' | undefined {
+/**
+ * …and to the half em and 40/2048 more of Word's bold of one. Word has no bold
+ * of any of them and makes its own, every glyph 40/2048 em wider than the
+ * face's (10.39 pt a letter at 20 pt, 5.455 at 10.5, at every size from 8 pt
+ * to 40 pt, in each half-width face, Han too); Cousine's bold is as wide as its
+ * regular.
+ */
+const HALF_WIDTH_BOLD_SCALE = (1024 + 40) / 1229;
+
+/** How an East Asian face sets its Latin, by a name's family words; `undefined` for any other name. */
+function eastAsianLatinOf(words: ReadonlyArray<string>): 'proportional' | 'half-width' | undefined {
   const whole = words.join(' ');
-  for (const [key, kind] of EAST_ASIAN_SERIF)
-    if (whole === key || whole.startsWith(`${key} `)) return kind;
+  for (const [key, kind] of EAST_ASIAN_LATIN)
+    if (whole === key || (!WHOLE_NAME_ONLY.has(key) && whole.startsWith(`${key} `))) return kind;
   return undefined;
 }
 
@@ -530,6 +582,13 @@ export interface FamilyStyle {
    * also what LibreOffice's Liberation Sans Narrow reproduces.
    */
   readonly widthScale?: number;
+  /**
+   * The squeeze of the face as Word emboldens it, where Word has no bold of the
+   * face named and its bold is wider than the face: a half-width East Asian
+   * face's (see `HALF_WIDTH_BOLD_SCALE`). Word's alone: other renderers' bold
+   * of it is not measured.
+   */
+  readonly wordBoldWidthScale?: number;
 }
 
 /** Arial Narrow's advance widths, as a fraction of Arial's. */
@@ -550,12 +609,16 @@ const NARROW_SCALE = 0.82;
 export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
   if (!name) return { key: 'arimo' };
   const { words, bold, italic, narrow } = readName(name);
-  const halfWidth = eastAsianSerifOf(words) === 'half-width';
+  const halfWidth = eastAsianLatinOf(words) === 'half-width';
   return {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
     ...(italic ? { italic } : {}),
-    ...(halfWidth ? { widthScale: HALF_WIDTH_SCALE } : narrow ? { widthScale: NARROW_SCALE } : {}),
+    ...(halfWidth
+      ? { widthScale: HALF_WIDTH_SCALE, wordBoldWidthScale: HALF_WIDTH_BOLD_SCALE }
+      : narrow
+        ? { widthScale: NARROW_SCALE }
+        : {}),
   };
 }
 
@@ -604,7 +667,7 @@ function readName(name: string): {
 function familyOfWords(words: ReadonlyArray<string>): FamilyKey | undefined {
   if (words.length === 0) return undefined;
   // Ahead of the tries: `MS Mincho`'s last word must not read it as something else.
-  const eastAsian = eastAsianSerifOf(words);
+  const eastAsian = eastAsianLatinOf(words);
   if (eastAsian !== undefined) return eastAsian === 'half-width' ? 'cousine' : 'tinos';
   // The whole name first, then the words a foundry prefix or a modifier may be
   // hiding the family behind: `Adobe Garamond Pro` is a Garamond.

@@ -734,6 +734,38 @@ the 500-line limit.
   stand-ins for the half-width Gothic faces (SimHei, MS Gothic, GulimChe)
   are proportional Arimo.
 
+### Half-width East Asian Gothics, and Word's own bold of them — 2026-12-16, reamkit 1.37.1 (v1 after 4ecee48)
+
+- **Change:** the East Asian faces Word for Mac sets with half-width Latin
+  now resolve to Cousine squeezed to half an em under every profile, the
+  Gothics too: MS Gothic, HGGothicE, HGSoeiKakugothicUB, UD Digi Kyokasho
+  N-R, GulimChe, DotumChe, SimHei, KaiTi (whose Latin is SimHei's), and the
+  serif HGMinchoE, GungsuhChe, FangSong, SimSun-ExtB/ExtG and the MingLiU
+  ExtB/HKSCS/MSCS cuts, by English or native names. Their proportional cuts
+  stay proportional (MS PGothic, Gulim, Dotum, Meiryo → Arimo; HGPMinchoE,
+  HGSMinchoE, STKaiti, STFangsong, STZhongsong → Tinos). The Chinese names
+  match only whole, so Apple's 黑体-简 and Kaiti SC keep their class;
+  KaiTi_GB2312 and FangSong_GB2312, which Word lacks, go to its
+  substitute. Under `'word'` a bold run of a half-width face is 40/2048 em
+  wider a glyph (`wordBoldWidthScale`), as Word emboldens a face with no
+  bold: 10.39 pt at 20 pt. Measured in Word for Mac's PDFs of our probes,
+  one line per name, regular and bold, 8 to 40 pt.
+- **Skills:** `supply-fonts` step 2 names the half-width Gothics.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** 20 cases of `tests/font-families.test.ts` (the half-width
+  names, their proportional cuts, the whole-name match) and one of
+  `tests/word-font-substitute.test.ts` (MS Gothic, SimHei and a bold
+  GulimChe against Courier New) fail on 4ecee48; the 3f2aae1 case that kept
+  MS Gothic and SimHei in the sans now names their proportional cuts.
+  Corpus (1156 `.docx` and `.doc`) against 4ecee48: no document sets Latin
+  in these faces, so no page changes under either profile; under 'word'
+  tdf129659's PDF drops two empty text-show operators of the face its
+  Liberation Serif entry names (MS Gothic), nothing drawn moving.
+- **Remaining work:** Word's bold of a proportional face with no bold (MS
+  PGothic, Gulim) is 40/2048 em wider a glyph too, not modelled; the
+  stand-in's Han, Kana and Hangul keep their full width when bold.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
