@@ -3,107 +3,104 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "7b42bd66a0169af17d1c3f7cffcbfbfc52a1cf40883d77737913b7da787aead0",
+      "fingerprint": "16c10a55a390691094625e9a04fb69d15d1537cf4edd33fd509a3056ed6caf0b",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
-        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
+      "head": "0c889e1928a08e08cc5b1c99012e9cea463a6555",
       "outcome": "no-change",
-      "reason": "ream.ts only prepares the font fetch differently under layoutProfile 'word' (a provider is asked for a font Word lacks before its substitute is fetched); no option, target or loss changes, and convert-documents states no font rule. Recorded in skill_spec.md.",
+      "reason": "ream.ts only moved the workbook's default digit width into sheet-images (workbookDigitWidthPt), the same 11 pt digit as before; the skill names no constant or behaviour that changed.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts over 512f162 (word-unknown-font)",
-        "Checks: tests/skills/skill-recipes.test.ts, convert-documents block passes"
+        "src/core/converter/ream.ts digitWidthPt: workbookDigitWidthPt(registry); skills/convert-documents/SKILL.md read through, no mention of the digit or the SVG path"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "4d1e0c6e407fbdd5c14a89c154ab3586ac70d4c9d2a1b0028958ce63914c3ee9",
+      "fingerprint": "1333e0b89d3c2dd19f8ae37d26a195d17f975378a024770cbc0c3fabf14d690b",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
-        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2"
       },
-      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
+      "head": "0c889e1928a08e08cc5b1c99012e9cea463a6555",
       "outcome": "no-change",
-      "reason": "The Markdown path loads no font; ream.ts changed only in the PDF/SVG font fetch under 'word'. Recorded in skill_spec.md.",
+      "reason": "ream.ts's change is the workbook digit width's new home; Markdown output does not lay a document out and is untouched.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts over 512f162 (md branch unchanged)",
-        "Checks: tests/skills/skill-recipes.test.ts, documents-to-markdown block passes"
+        "src/core/converter/ream.ts; src/markdown/markdown-writer.ts unchanged; tests/facade.test.ts"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "6dc1edeed51349c1214bfefa4bea03d9bdebef8c357e9881bf9c48eebe4fb9d8",
+      "fingerprint": "406e5ea6fb352476fc1cbfaf9996542fcab4e0793cb3deb5e792408b0045c59d",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
+      "head": "0c889e1928a08e08cc5b1c99012e9cea463a6555",
       "outcome": "no-change",
-      "reason": "pdf-compliance states no font choice; ream.ts changed only in the font fetch under 'word', which PDF/A, PDF/UA, encryption and signing do not touch. Recorded in skill_spec.md.",
+      "reason": "ream.ts's change is the workbook digit width's new home; nothing the skill says about PDF/A, PDF/UA or tagging changed.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts over 512f162",
-        "Checks: tests/skills/skill-recipes.test.ts, pdf-compliance block passes"
+        "src/core/converter/ream.ts; skills/pdf-compliance/SKILL.md read through"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "6ee952e1359a8eff2821da8db89afb344128109449ab56fb027b2b0e43ff94f5",
+      "fingerprint": "725a11423aa65330df95b825e8df80f20171706dfedf28dcda115df0f2e8344d",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "102fa454ecfb53a8b1c11af3c7e89cd5ea2ab2f47304ee4498bbcafeb2e38ef4",
-        "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
+        "skills/supply-fonts/SKILL.md": "300ee493f058643a0046f3ec81a7c072ae56aa10b030f9680a8d697b0d818715",
+        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
-        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "3a06d8f02deb103800c52cfaebe63bb2ab658726b8e773a2fde7ebaa72600816",
         "src/core/fonts/word-mac-fonts.ts": "1823b8da6b7b81ce62bdfd97cd928fabd3fd0e474a8c7a717b64309ffb952394",
-        "src/core/fonts/word-substitute.ts": "58f7d4a0a1337199b5428a95170095da84b1722b2a9af53c9f7c8932c2692602",
-        "src/core/style-cascade/word-default-font.ts": "752660922c88d55803582d1322487d78b518687ecf90b8e3011926f531c6bf48",
+        "src/core/fonts/word-substitute.ts": "8dafabd26d73444c9eab8319d48d7174f5b46d7ed35ae208717a9f6d225d8079",
+        "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "e543d998c943b079dd55eb40ec73b55aa25504a9",
+      "head": "0c889e1928a08e08cc5b1c99012e9cea463a6555",
       "outcome": "updated",
-      "reason": "Step 2 now names the half-width Gothics (MS Gothic, SimHei, GulimChe) among the faces whose Latin is Cousine at half an em, and says which characters of a symbol font Word lacks are boxes (those a Windows code page holds) and that others and list markers are drawn.",
+      "reason": "Step 2 now says how text in a symbol font Word has is drawn under 'word': Symbol's own codes as its glyphs, and in Symbol any other character a Windows code page holds at its byte (α is ⟨); Wingdings named by the document no further than Latin-1. The facade's SVG target now takes the caller's layoutProfile, which the skill already assumes of every target.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 2; src/core/fonts/remote-fonts.ts EAST_ASIAN_LATIN; src/core/fonts/word-substitute.ts inWindowsCodePage; tests/font-families.test.ts 'the East Asian faces whose Latin is half an em'; tests/word-font-substitute.test.ts 'under word, a symbol font Word has no face of'"
+        "skills/supply-fonts/SKILL.md step 2; src/core/fonts/word-substitute.ts wordSymbolChar; src/core/fonts/windows-code-pages.ts; src/core/style-cascade/word-default-font.ts symbols(); tests/word-font-substitute.test.ts 'text in a symbol font Word has'; tests/facade.test.ts 'svg target, laid out as Ream lays it out'"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1e3976a501fe564d08c633ce951679f0a12c05b49ef70fe3f6e41baf907911c0",
+      "fingerprint": "3b9caaeb30ef67da0548ca14f75499105ca47a5b8be185dbbcfd5de2a5790008",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "f459fd9ef3310e816337d939d45d2bed003abc136f6c9954e458deb11ece693f",
+        "skills/_artifacts/skill_spec.md": "e6c19826a2a72584208a85afd12572aa5746102b3066826091361c965ea75275",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "102fa454ecfb53a8b1c11af3c7e89cd5ea2ab2f47304ee4498bbcafeb2e38ef4",
-        "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
+        "skills/supply-fonts/SKILL.md": "300ee493f058643a0046f3ec81a7c072ae56aa10b030f9680a8d697b0d818715",
+        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
-        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "3a06d8f02deb103800c52cfaebe63bb2ab658726b8e773a2fde7ebaa72600816",
         "src/core/fonts/word-mac-fonts.ts": "1823b8da6b7b81ce62bdfd97cd928fabd3fd0e474a8c7a717b64309ffb952394",
-        "src/core/fonts/word-substitute.ts": "58f7d4a0a1337199b5428a95170095da84b1722b2a9af53c9f7c8932c2692602",
+        "src/core/fonts/word-substitute.ts": "8dafabd26d73444c9eab8319d48d7174f5b46d7ed35ae208717a9f6d225d8079",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "752660922c88d55803582d1322487d78b518687ecf90b8e3011926f531c6bf48",
+        "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -111,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "e543d998c943b079dd55eb40ec73b55aa25504a9",
+      "head": "0c889e1928a08e08cc5b1c99012e9cea463a6555",
       "outcome": "updated",
-      "reason": "Two coverage entries added for fc76226 (half-width East Asian Gothics, Word's bold of them) and e543d99 (symbol font text outside its encoding, list markers), each with change, skills, checks, corpus against v1 4ecee48 and remaining work.",
+      "reason": "Two coverage entries added: the facade's SVG target with the caller's layout options (1f0e4dc), and text in a symbol font Word has, read as Word reads it (0c889e1), each with its checks, corpus result and remaining work.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md: 'Half-width East Asian Gothics, and Word's own bold of them' and 'A symbol font Word lacks: text outside its encoding, and list markers'"
+        "skills/_artifacts/skill_spec.md: 'The facade's SVG target with the caller's layout options' and 'Text in a symbol font Word has, read as Word reads it'"
       ]
     }
   }

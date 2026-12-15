@@ -649,6 +649,13 @@ export interface Run {
    */
   readonly listMarkerCode?: string;
   /**
+   * The run's text is already what a symbol face draws, read out of the face's
+   * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it
+   * has, read once (see `withWordDefaultFont`). Read again, the Greek of it
+   * would be taken for a code page's bytes.
+   */
+  readonly symbolsRead?: true;
+  /**
    * §18.8.31 — the run is a blank a spreadsheet number format leaves: what `?`
    * keeps for a digit it has no use for, what `_x` keeps for x, a space the
    * format writes. It is as wide as this text in the run's font, nothing is

@@ -52,6 +52,8 @@ import type {
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
+import { fontSlotOf } from '@/core/fonts/scripts';
+import { wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
 
 /** The face Word sets a slot in that no layer of the cascade names (§17.3.2.26). */
@@ -88,6 +90,11 @@ export type WordFontSubstitute = (name: string) => string | undefined;
  * code itself in a font of the symbol character set it has no face of (given
  * `boxes`, see `wordBoxFace`), where Arial's missing glyph stands for a
  * private-use one.
+ *
+ * A run's text in a symbol font Word has is read as that font's glyphs (see
+ * `wordSymbolChar`): Symbol's `a` is α, and a Greek α set in Symbol is the
+ * glyph at its code-page byte, ⟨. A run read so is marked `symbolsRead`, and is
+ * read no more: the same body filled twice draws the same text.
  *
  * @param body       The body, its properties already resolved by the reader.
  * @param substitute The face for a name no face is had for, under `'word'`.
@@ -287,9 +294,37 @@ function makeFiller(
     return after + run.text.slice(before.length);
   };
 
+  // A run's text read in the symbol fonts its slots name now, Word's glyphs of
+  // them (see `wordSymbolChar`); `undefined` where none of it reads otherwise.
+  // A slot standing in for another font reads further than one the document
+  // names itself.
+  const symbols = (run: Run, properties: RunProperties): string | undefined => {
+    const family = properties.fontFamily;
+    if (!family || run.text === '' || run.symbolsRead === true || run.listMarker === true) {
+      return undefined;
+    }
+    const complex = properties.rtl === true || properties.complexScript === true;
+    let out = '';
+    let read = false;
+    for (const ch of run.text) {
+      const cp = ch.codePointAt(0) ?? 0;
+      const slot = fontSlotOf(cp, complex);
+      const face = family[slot];
+      const drawn =
+        face === undefined
+          ? undefined
+          : wordSymbolChar(cp, face, run.properties.fontFamily?.[slot] !== face);
+      out += drawn ?? ch;
+      if (drawn !== undefined) read = true;
+    }
+    return read ? out : undefined;
+  };
+
   function visitParagraph(p: Paragraph): Paragraph {
     const runs = mapShared(p.runs, (run) => {
       const properties = fillRun(run.properties);
+      const read = symbols(run, properties);
+      if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
       const text = bullet(run, properties);
       if (properties === run.properties && text === run.text) return run;
       return { ...run, properties, text };

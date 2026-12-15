@@ -171,36 +171,35 @@ const WEBDINGS: ReadonlyMap<number, string> = new Map([
   [0xa1, '●'], // ¡
 ]);
 
-// Symbol — a Greek/mathematical face; the letters ARE Greek. The signs are
-// read off the glyph names of the SymbolMT Word itself draws with: 0x2D is
-// `minus`, not a hyphen (the dash a Word list in Symbol marks its items with,
-// 0.549 em wide), 0xB4 is `multiply` and 0xD7 `dotmath`.
-const SYMBOL: ReadonlyMap<number, string> = new Map([
-  [0x2d, '−'],
-  [0x61, 'α'],
-  [0x62, 'β'],
-  [0x63, 'χ'],
-  [0x64, 'δ'],
-  [0x65, 'ε'],
-  [0x66, 'φ'],
-  [0x67, 'γ'],
-  [0x68, 'η'],
-  [0x6c, 'λ'],
-  [0x6d, 'μ'],
-  [0x70, 'π'],
-  [0x72, 'ρ'],
-  [0x73, 'σ'],
-  [0x74, 'τ'],
-  [0x77, 'ω'],
-  [0xb7, '•'], // · — bullet
-  [0xb4, '×'],
-  [0xd7, '⋅'],
-  [0xb1, '±'],
-  [0xa3, '≤'],
-  [0xb3, '≥'],
-  [0xb9, '≠'],
-  [0xbb, '≈'],
-]);
+// Symbol — a Greek/mathematical face; the letters ARE Greek. Every glyph of the
+// SymbolMT Word draws with, by byte from 0x20, read off its glyph names (the
+// Adobe Glyph List): 0x2D is `minus`, not a hyphen (the dash a Word list in
+// Symbol marks its items with, 0.549 em wide), 0xB4 is `multiply` and 0xD7
+// `dotmath`. The names the list sends to the corporate-use area take what
+// Unicode later gave them (the bracket pieces, the sans and serif marks), the
+// angle brackets are the mathematical ones, and the suits the black ones. NUL
+// where the face has no glyph.
+// prettier-ignore
+const SYMBOL_ROWS = [
+  ' !\u2200#\u2203%&\u220b()\u2217+,\u2212./', // 0x20   !∀#∃%&∋()∗+,−./
+  '0123456789:;<=>?', // 0x30  0123456789:;<=>?
+  '\u2245\u0391\u0392\u03a7\u0394\u0395\u03a6\u0393\u0397\u0399\u03d1\u039a\u039b\u039c\u039d\u039f', // 0x40  ≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟ
+  '\u03a0\u0398\u03a1\u03a3\u03a4\u03a5\u03c2\u03a9\u039e\u03a8\u0396[\u2234]\u22a5_', // 0x50  ΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_
+  '\u203e\u03b1\u03b2\u03c7\u03b4\u03b5\u03c6\u03b3\u03b7\u03b9\u03d5\u03ba\u03bb\u03bc\u03bd\u03bf', // 0x60  ‾αβχδεφγηιϕκλμνο
+  '\u03c0\u03b8\u03c1\u03c3\u03c4\u03c5\u03d6\u03c9\u03be\u03c8\u03b6{|}\u223c\u0000', // 0x70  πθρστυϖωξψζ{|}∼·
+  '\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000', // 0x80  ················
+  '\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000', // 0x90  ················
+  '\u0000\u03d2\u2032\u2264\u2044\u221e\u0192\u2663\u2666\u2665\u2660\u2194\u2190\u2191\u2192\u2193', // 0xA0  ·ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓
+  '\u00b0\u00b1\u2033\u2265\u00d7\u221d\u2202\u2022\u00f7\u2260\u2261\u2248\u2026\u23d0\u23af\u21b5', // 0xB0  °±″≥×∝∂•÷≠≡≈…⏐⎯↵
+  '\u2135\u2111\u211c\u2118\u2297\u2295\u2205\u2229\u222a\u2283\u2287\u2284\u2282\u2286\u2208\u2209', // 0xC0  ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉
+  '\u2220\u2207\u00ae\u00a9\u2122\u220f\u221a\u22c5\u00ac\u2227\u2228\u21d4\u21d0\u21d1\u21d2\u21d3', // 0xD0  ∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓
+  '\u25ca\u27e8\u00ae\u00a9\u2122\u2211\u239b\u239c\u239d\u23a1\u23a2\u23a3\u23a7\u23a8\u23a9\u23aa', // 0xE0  ◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪
+  '\u0000\u27e9\u222b\u2320\u23ae\u2321\u239e\u239f\u23a0\u23a4\u23a5\u23a6\u23ab\u23ac\u23ad\u0000', // 0xF0  ·⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭·
+].join('');
+
+const SYMBOL: ReadonlyMap<number, string> = new Map(
+  [...SYMBOL_ROWS].flatMap((ch, i) => (ch === '\u0000' ? [] : [[0x20 + i, ch] as const])),
+);
 
 // What the geometric ones actually draw, measured off the fonts: Webdings `n`
 // is one contour of four quadrant arcs filling the em, `g` is four corners.

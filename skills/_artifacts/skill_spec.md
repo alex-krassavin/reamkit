@@ -798,6 +798,43 @@ the 500-line limit.
   faces (MS Mincho, Malgun Gothic, Segoe UI Symbol, Cambria Math, Sylfaen,
   Mangal), Ream in the Noto faces of its fallback chain.
 
+### Text in a symbol font Word has, read as Word reads it — 2026-12-16, reamkit 1.37.1 (v1 after 1f0e4dc)
+
+- **Change:** under `'word'`, a Word document's text in a slot naming a
+  symbol font Word has (Symbol, Wingdings, Wingdings 2 and 3, Webdings, or
+  the one a charset 02 entry's `w:altName` names for a font Word lacks) is
+  laid out as the characters the font's glyphs stand for. A code of the
+  font's own encoding (0x20 to 0xFF, U+F020 to U+F0FF) is its glyph there:
+  Symbol's `a` is α. In Symbol, and in any symbol font standing in for
+  another, every other character a Windows code page holds is the glyph at
+  its byte (code pages 1252, 1250, 1251, 1253 to 1257 and 874, tried in that
+  order): a Greek α is ⟨, at byte E1 of 1253. Wingdings and the others named
+  by the document read no further than Latin-1. Measured in Word for Mac's
+  PDFs of probes; the language of the run and the font table's entry play no
+  part. Symbol's table now covers all 188 glyphs of SymbolMT, read off its
+  glyph names (its suits the black ones), for metafile text and list bullets
+  too: form_footnotes.docx's bullets in Symbol's diamond printed dots. A run read so is
+  marked `symbolsRead`, as is a `w:sym`, so the typeset step and the layout
+  read it once.
+- **Skills:** supply-fonts: the passage on Word's substitutes says how text
+  in a symbol font Word has is drawn.
+- **Checks:** four cases in `tests/word-font-substitute.test.ts` fail on
+  1f0e4dc (the character rule, Symbol's codes and Greek laid out, the text
+  read once through `Ream.convert`, Wingdings named or standing in), and
+  the full table in `tests/symbol-fonts.test.ts`; a `w:sym` in a run naming
+  Symbol keeps its character. Corpus (1156 .docx/.doc, both profiles): four
+  documents change under `'word'`, two under the default, each a Symbol code
+  now read as its glyph; tdf119200's equation ∈ and tdf126723's ∗ have no
+  face among the corpus fonts and are drawn as missing glyphs.
+- **Remaining work:** where Symbol has no glyph at the byte (`€` at 80, the
+  rest of 0x80 to 0xA0), Word draws its missing-glyph box and Ream the
+  character as written; the Wingdings and Webdings tables know only the
+  bullets, boxes and arrows lists and forms use, so their other codes stay as
+  written; text in a symbol font a font provider supplies is still read into
+  Unicode rather than drawn in that face.
+  No fetched face draws the mathematical operators Symbol holds (∈, ∀, ⟨, the
+  bracket pieces); Noto Sans Math would.
+
 ### The facade's SVG target with the caller's layout options — 2026-12-16, reamkit 1.37.1 (v1 after de82362)
 
 - **Change:** `createConverter().convert(bytes, { to: 'svg' })` lays the

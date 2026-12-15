@@ -125,7 +125,8 @@ import {
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
-import { inWindowsCodePage, wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';

@@ -72,6 +72,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Arabic) is drawn as a missing-glyph box, as Word draws it, and reported as
    a loss; any other (Han, Hangul, arrows) and a list marker are drawn in a
    face that has them. Pass the font through `fontProviders` to draw it.
+   Text in a symbol font Word has (Symbol, Wingdings, or the one a
+   `w:altName` names) is drawn as the characters its glyphs stand for, as
+   Word reads it: Symbol's `a` is α, and in Symbol every other character a
+   Windows code page holds is the glyph at its byte there (α is ⟨, at byte
+   E1); Wingdings named by the document reads no further than Latin-1.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

@@ -19,6 +19,18 @@ describe('Symbol codes are the signs SymbolMT draws', () => {
     expect(fromSymbolFont(pua(0xd7), 'Symbol')).toBe('⋅');
   });
 
+  it('reads every glyph SymbolMT has, by its name', () => {
+    // A bullet list in Symbol's diamond (form_footnotes.docx) printed dots;
+    // the suits are the black ones, as SymbolMT draws them.
+    expect([0xa7, 0xa8, 0xa9, 0xaa].map((b) => fromSymbolFont(pua(b), 'Symbol')).join('')).toBe(
+      '♣♦♥♠',
+    );
+    expect(fromSymbolFont('"$Ce', 'Symbol')).toBe('∀∃Χε');
+    expect(fromSymbolFont(pua(0xce) + pua(0xe1) + pua(0xf2), 'Symbol')).toBe('∈⟨∫');
+    // Where it has no glyph, the code is kept.
+    expect(fromSymbolFont(pua(0x80) + pua(0xf0), 'Symbol')).toBe(pua(0x80) + pua(0xf0));
+  });
+
   it('leaves a hyphen in an ordinary font alone', () => {
     expect(fromSymbolFont('-', 'Times New Roman')).toBe('-');
   });

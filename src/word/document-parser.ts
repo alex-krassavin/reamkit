@@ -1499,6 +1499,7 @@ function parseRun(
   let commentRef: string | undefined;
   let noteNumber = false;
   let noteSeparator: NoteSeparatorKind | undefined;
+  let symbolsRead = false;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
@@ -1525,6 +1526,7 @@ function parseRun(
         ...(commentRef !== undefined ? { commentRef } : {}),
         ...(noteNumber ? { noteNumber: true } : {}),
         ...(noteSeparator !== undefined ? { noteSeparator } : {}),
+        ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
       });
     }
     text = '';
@@ -1537,6 +1539,7 @@ function parseRun(
     commentRef = undefined;
     noteNumber = false;
     noteSeparator = undefined;
+    symbolsRead = false;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1617,6 +1620,8 @@ function parseRun(
       // code point it sits at there (usually in the private-use area). Read
       // nowhere, fdo78384.docx's one arrow left a blank page. What reaches the
       // page is the Unicode character it stands for, which any font may have.
+      // Read here in its own font, whatever the run names (see `symbolsRead`).
+      symbolsRead = true;
       text += symbolChar(poAttr(child, 'font'), poAttr(child, 'char'));
     } else if (poIs(child, 'w:noBreakHyphen')) {
       text += '‑';

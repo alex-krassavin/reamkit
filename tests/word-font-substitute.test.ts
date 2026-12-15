@@ -32,7 +32,12 @@ import { FontRegistry } from '@/core/font';
 import { NO_FONT, remoteFontProvider } from '@/core/fonts/provider';
 import { namesWithOwnFaces } from '@/core/fonts/chain-faces';
 import { familiesInFlow } from '@/core/fonts/families';
-import { wordBoxFace, wordHasFont, wordSubstituteFont } from '@/core/fonts/word-substitute';
+import {
+  wordBoxFace,
+  wordHasFont,
+  wordSubstituteFont,
+  wordSymbolChar,
+} from '@/core/fonts/word-substitute';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
@@ -712,5 +717,102 @@ describe("under 'word', a symbol font Word has no face of", () => {
     const [first] = flowAsTypeset(flow, 'word').body;
     if (first?.kind !== 'paragraph') throw new Error('no paragraph');
     expect(first.paragraph.runs[0]!.properties.fontFamily?.ascii).toBe('Symbol');
+  });
+});
+
+describe("under 'word', text in a symbol font Word has", () => {
+  // Word for Mac's PDFs of our probes (16.12): Symbol's own codes are its
+  // glyphs, and any other character a Windows code page holds is the glyph at
+  // its byte there — α is byte E1 of 1253, Symbol's ⟨; Ą byte A5 of 1250, ∞.
+  // Wingdings named by the document reads no further than Latin-1.
+  const table =
+    '<w:font w:name="Glyphique"><w:altName w:val="Symbol"/><w:charset w:val="02"/>' +
+    '<w:family w:val="roman"/></w:font>' +
+    '<w:font w:name="Pictoral"><w:altName w:val="Wingdings"/><w:charset w:val="02"/>' +
+    '<w:family w:val="auto"/></w:font>';
+
+  it('reads a character as the glyph Word draws for it', () => {
+    expect(wordSymbolChar(0x61, 'Symbol', false)).toBe('α');
+    expect(wordSymbolChar(0xf041, 'Symbol', false)).toBe('Α');
+    expect(wordSymbolChar(0x3b1, 'Symbol', false)).toBe('⟨');
+    expect(wordSymbolChar(0x104, 'Symbol', false)).toBe('∞');
+    // ā is in 1257 alone (E2, Symbol's sans ®); Ş takes 1250's AA over 1254's DE.
+    expect(wordSymbolChar(0x101, 'Symbol', false)).toBe('®');
+    expect(wordSymbolChar(0x15e, 'Symbol', false)).toBe('♠');
+    // Digits are themselves; € is byte 80, where Symbol has no glyph; ŵ has no byte.
+    expect(wordSymbolChar(0x31, 'Symbol', false)).toBeUndefined();
+    expect(wordSymbolChar(0x20ac, 'Symbol', false)).toBeUndefined();
+    expect(wordSymbolChar(0x175, 'Symbol', false)).toBeUndefined();
+    // Ÿ is byte 9F of 1252: Wingdings' bullet where it stands in for a font
+    // Word lacks, and not read at all where the document names it.
+    expect(wordSymbolChar(0xfc, 'Wingdings', false)).toBe('✔');
+    expect(wordSymbolChar(0x178, 'Wingdings', true)).toBe('•');
+    expect(wordSymbolChar(0x178, 'Wingdings', false)).toBeUndefined();
+    expect(wordSymbolChar(0x61, 'Arial', false)).toBeUndefined();
+  });
+
+  it("lays Symbol's own codes out as Greek, and Greek as the glyphs at its bytes", () => {
+    const flow = Ream.parse(
+      docx(
+        [
+          ['Symbol', 'abc'],
+          ['Symbol', 'αΩ'],
+          ['Glyphique', 'pq'],
+          ['Arial', 'lions'],
+        ],
+        table,
+      ),
+    ).flow;
+    // (A token is cut where the face drawing it changes.)
+    expect(
+      wordTokens(flow, 'word')
+        .map((t) => t.text)
+        .join(''),
+    ).toBe('αβχ⟨∧πθlions');
+    // Under any other profile the text is as written.
+    expect(
+      wordTokens(flow)
+        .map((t) => t.text)
+        .join(''),
+    ).toBe('abcαΩpqlions');
+  });
+
+  it('reads the text once, though the typeset step and the layout both fill it', async () => {
+    const bytes = docx(
+      [
+        ['Symbol', 'abc'],
+        ['Arial', 'lions'],
+      ],
+      table,
+    );
+    const pdf = await Ream.parse(bytes).convert('pdf', {
+      fonts: { regular: font('Arimo-Regular') },
+      layoutProfile: 'word',
+    });
+    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toBe('αβχ lions\n');
+  });
+
+  it("keeps a w:sym's character, read in its own font, whatever the run names", () => {
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        '<w:p><w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr>' +
+          '<w:sym w:font="Symbol" w:char="F061"/></w:r></w:p>',
+        { stylesXml: STYLES, fontTableXml: table },
+      ),
+    ).flow;
+    expect(wordTokens(flow, 'word').map((t) => t.text)).toEqual(['α']);
+  });
+
+  it('reads Wingdings no further than Latin-1, but a font it stands in for further', () => {
+    const flow = Ream.parse(
+      docx(
+        [
+          ['Wingdings', 'lŸ'],
+          ['Pictoral', 'lŸ'],
+        ],
+        table,
+      ),
+    ).flow;
+    expect(wordTokens(flow, 'word').map((t) => t.text)).toEqual(['●Ÿ', '●•']);
   });
 });
