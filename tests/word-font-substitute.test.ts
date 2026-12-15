@@ -98,7 +98,8 @@ describe('wordSubstituteFont', () => {
     expect(pick('Arial CYR', entry('swiss', undefined, 'CC'))).toBe('Arial');
     expect(pick('Arial;Arial', entry('roman', 'Times New Roman'))).toBe('Arial');
     expect(pick('TimesNewRomanPSMT')).toBe('Times New Roman');
-    expect(pick('Courier-Bold')).toBe('Courier');
+    // Word reads Courier itself as Courier New.
+    expect(pick('Courier-Bold')).toBe('Courier New');
     expect(pick('HelveticaNeueLT Std Lt', entry('swiss', 'Arial'))).toBe('Arial');
     // Neither a localized face word nor a PostScript name of Office's own.
     expect(pick('Calibri Fett')).toBe('Cambria');
@@ -184,8 +185,7 @@ describe('wordSubstituteFont', () => {
       'Algerian',
       'Noto Sans',
       'Open Sans',
-      'Courier',
-      'Times',
+      'Hiragino Kaku Gothic ProN W3',
     ])
       expect(pick(name, entry('roman', undefined, '80'))).toBeUndefined();
     expect(pick('Kelvane', entry('roman'), true)).toBeUndefined();
@@ -195,10 +195,49 @@ describe('wordSubstituteFont', () => {
   });
 
   it('counts only the fonts Word has by their very names as its own', () => {
-    for (const name of ['Arial', 'Calibri Light', 'Gill Sans Light', 'Lato', 'Times'])
+    for (const name of ['Arial', 'Calibri Light', 'Gill Sans Light', 'Lato'])
       expect(wordHasFont(name)).toBe(true);
     for (const name of ['Liberation Sans', 'Liberation Mono', 'Carlito', 'Arial CYR', 'Arial Bold'])
       expect(wordHasFont(name)).toBe(false);
+  });
+
+  it('counts a name its lists give only where Word set it in a face of that name', () => {
+    // Word's list names Heiti SC, PingFang SC and Hiragino Sans GB, the system
+    // has Hiragino Kaku Gothic ProN and Athelas, and Office ships Georgia
+    // Italic and Calibri Italic: each was Cambria to Word. Of Hiragino's
+    // family it finds only the faces, and it reads Times and Courier as Times
+    // New Roman and Courier New.
+    for (const name of [
+      'Heiti SC',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Hiragino Kaku Gothic ProN',
+      'Athelas',
+      'Georgia Italic',
+      'Calibri Italic',
+      'Avenir Next Regular',
+      'Times',
+      'Courier',
+    ])
+      expect(wordHasFont(name), name).toBe(false);
+    for (const name of ['Hiragino Kaku Gothic ProN W3', 'Hiragino Mincho ProN', 'Avenir Next'])
+      expect(wordHasFont(name), name).toBe(true);
+    // A font with no Latin letters is not settled by the probe's Latin line: kept.
+    expect(wordHasFont('Al Bayan')).toBe(true);
+  });
+
+  it('sets the names its lists give as Word set them: in its reading, or as a name it lacks', () => {
+    expect(pick('Georgia Italic')).toBe('Cambria');
+    expect(pick('Calibri Italic', entry('swiss'))).toBe('Calibri');
+    expect(pick('Garamond Bold', entry('roman', 'Garamond'))).toBe('Garamond');
+    expect(pick('Heiti SC', entry('swiss'))).toBe('Calibri');
+    expect(pick('Futura Bold')).toBe('Century Gothic');
+    expect(pick('PT Sans Bold')).toBe('Arial');
+    expect(pick('Skia Regular')).toBe('Verdana');
+    expect(pick('Times')).toBe('Times New Roman');
+    expect(pick('Courier')).toBe('Courier New');
+    // A cloud font's face name is still its upright face.
+    expect(pick('Segoe UI Bold')).toBe('Segoe UI');
   });
 });
 

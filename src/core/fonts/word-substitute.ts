@@ -11,17 +11,27 @@
 // What Word for Mac has is a lot (`word-mac-fonts.ts`): the families its own
 // font list names (Office's faces and the system's), the faces it finds by their
 // own names (`Gill Sans Light`, `Helvetica Neue Light`), macOS's families, and
-// Office's cloud fonts, which it downloads when a document asks for one. A name
+// Office's cloud fonts, which it downloads when a document asks for one. Each
+// name of Word's and the system's lists was probed, and those Word did not set
+// in a face of that name are cut: it lists Heiti SC and PingFang SC and finds
+// neither, and of macOS's Hiragino Kaku Gothic ProN it finds only the faces
+// (`Hiragino Kaku Gothic ProN W3`). A name
 // the document's own fonts or a font provider answer — a face embedded in the
 // document, or installed where Ream renders it — is taken as one Word would have
 // had too. Such a name is set in its own face, its entry unread.
 //
 // Any other name Word reads first as it reads names it has no font of:
-// - a face's name with Bold, Italic or Regular after a family or face Word has
-//   is that family's or face's upright face (`Arial Bold`, `Calibri Bold`,
-//   `Open Sans Italic`, `Calibri Light Italic`: the style is the run's to set),
-//   and after one of the names Word aliases, the alias (`Adobe Garamond Pro
-//   Bold` is Garamond);
+// - a name of its lists it set in another face is that face, by a table of its
+//   own (`WORD_READINGS`): `Arial Bold`, `Georgia Bold` and `Calibri Light
+//   Italic` the family's upright face (the style is the run's to set), `Futura
+//   Bold` Century Gothic, `PT Sans Bold` Arial, `Courier` Courier New. Most of
+//   the face names it lists are no reading at all: `Georgia Italic`, `Calibri
+//   Italic`, `Garamond Bold` and `Avenir Next Regular` were Cambria, as 95 of
+//   the 130 Bold names of a family it has were;
+// - a face's name with Bold, Italic or Regular after one of Office's cloud
+//   fonts is that font's upright face (`Open Sans Bold`, `Segoe UI Bold` and
+//   `Noto Sans Bold` drew at their upright widths), and after one of the names
+//   Word aliases, the alias (`Adobe Garamond Pro Bold` is Garamond);
 // - a name whose part before a hyphen is a family Word has is that family
 //   (`Verdana-Bold`, `Calibri-Light`, `Optima-Bold`) — no other PostScript
 //   name: Office's own `CenturySchoolbook-Bold` and `BookAntiqua-Italic` were
@@ -80,6 +90,7 @@ import {
   OFFICE_CLOUD_FONTS,
   WORD_MAC_FACES,
   WORD_MAC_FAMILIES,
+  WORD_READINGS,
 } from '@/core/fonts/word-mac-fonts';
 
 /** What a document's font table says of one font (§17.8.3), as far as Word reads it for a font it lacks. */
@@ -248,7 +259,7 @@ const SCRIPT_CHARSETS: ReadonlyMap<
 /** The character set of symbol fonts (§17.8.3.2). */
 const SYMBOL_CHARSET = '02';
 
-/** A face word Word reads past after a family's name, taking the family's upright face. */
+/** A face word Word reads past after a cloud font's name, taking its upright face. */
 const STYLE_SUFFIX = / (?:bold italic|bold|italic|regular)$/;
 
 /** Whether a lower-cased name is a family Word has, by any list of them. */
@@ -258,7 +269,7 @@ function isWordFamily(key: string): boolean {
 
 /** Whether Word has a font of a lower-cased name: a family, or a face found by its own name. */
 function hasExactly(key: string): boolean {
-  return isWordFamily(key) || (WORD_MAC_FACES.has(key) && !STYLE_SUFFIX.test(key));
+  return isWordFamily(key) || WORD_MAC_FACES.has(key);
 }
 
 /**
@@ -277,21 +288,24 @@ export function wordHasFont(name: string): boolean {
 
 /**
  * The face Word reads a name it has no font of as (see the head of this
- * module): a family's upright face for a face's name, the family before a
- * hyphen, a family a name opens with, or one of Word's aliases.
+ * module): its measured reading of a name it lists, a cloud font's upright
+ * face for a face's name, one of Word's aliases, the family before a hyphen,
+ * or a family a name opens with.
  *
  * @param name The name, trimmed.
  * @param key  The same, lower-cased.
  * @returns The face, or `undefined` where Word does not read the name as one.
  */
 function wordReadingOf(name: string, key: string): string | undefined {
+  const measured = WORD_READINGS.get(key);
+  if (measured !== undefined) return measured;
   const alias = WORD_ALIASES.get(key);
   if (alias !== undefined) return alias;
   for (const [prefix, face] of WORD_ALIAS_PREFIXES) if (key.startsWith(prefix)) return face;
   const style = STYLE_SUFFIX.exec(key);
   if (style !== null) {
     const base = key.slice(0, style.index);
-    if (isWordFamily(base) || WORD_MAC_FACES.has(base)) return name.slice(0, style.index);
+    if (OFFICE_CLOUD_FONTS.has(base)) return name.slice(0, style.index);
     const aliased = WORD_ALIASES.get(base);
     if (aliased !== undefined) return aliased;
   }

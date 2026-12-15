@@ -643,6 +643,37 @@ the 500-line limit.
   Arimo; Word sets line numbers in the Line Number style, Ream in the
   line's first face.
 
+### Word's font lists cut to what Word was found to set — 2026-12-15, reamkit 1.37.1 (v1 after 3f2aae1)
+
+- **Change:** under `layoutProfile: 'word'`, a name of Word's font lists or
+  the system's families counts as one Word has only where Word set it in a
+  face of that name (or in its Calibri placeholder for a cloud face) on a
+  probe of each of the 1099 names, a Latin line per name with no font table
+  entry. Heiti SC/TC, PingFang, Hiragino Sans GB, Hiragino Kaku Gothic ProN
+  (Word finds only its W3/W6 faces), Athelas, Iowan Old Style, Seravek, the
+  STIX families and about 300 face names (Georgia Italic, Calibri Italic,
+  Garamond Bold, Avenir Next Regular) are names Word lacks. Its 85 readings
+  of a listed name as another face are a measured table (`WORD_READINGS`:
+  Arial Bold → Arial, Futura Bold → Century Gothic, PT Sans Bold → Arial,
+  Courier → Courier New, Times → Times New Roman). A face word after a name
+  is read off only for Office's cloud fonts. A font installed here with no
+  Latin letters stays listed, the probe being unable to say.
+- **Skills:** `supply-fonts` step 2 says Word's lists are as Word found each
+  name, with examples of names it lacks. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** three cases of `tests/word-font-substitute.test.ts` (the
+  readings, the names the lists give that Word lacks, and how those are
+  set) fail on 3f2aae1. Every one of the 1099 probed names comes out of
+  `wordSubstituteFont` as Word drew it. Corpus (1156 `.docx` and `.doc`)
+  against 3f2aae1: no document changes under either profile. Of the names
+  affected the corpus writes only Times, Courier, Arial Bold, Arial Narrow
+  Bold and Times New Roman Bold, which Word reads as the families they
+  already resolved to.
+- **Remaining work:** what Word sets Latin text in for a font it has that
+  carries no Latin letters (Cambria or Calibri by the font's class, by the
+  probe) is not modelled; nor names outside the lists with a face word after
+  a family Word has (taken as names it lacks).
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
