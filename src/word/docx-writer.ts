@@ -1045,7 +1045,8 @@ function emitBody(
   // the flow for every run of rules and fills an invoice draws.
   let carrier: ParagraphProperties | undefined;
   const flush = (): void => {
-    if (carried.length > 0) out.push(`<w:p>${pPrWithSect(carrier ?? {})}${carried.join('')}</w:p>`);
+    if (carried.length > 0)
+      out.push(`<w:p>${pPrWithSect(carrier ?? {}, state)}${carried.join('')}</w:p>`);
     carried = [];
     carrier = undefined;
   };
@@ -1270,7 +1271,7 @@ function emitBlock(
       // its pPr (like a text paragraph) rather than a separate carrier — which
       // would otherwise re-read as an extra empty paragraph.
       out.push(
-        `<w:p>${pPrWithSect(el.image.paragraphProperties, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
       );
     } else {
       losses.push({
@@ -1287,7 +1288,7 @@ function emitBlock(
     // back to a ShapeBlock); a closing section break rides its pPr, no carrier.
     const drawing = shapeDrawingXml(el.shape, losses, state, scope);
     out.push(
-      `<w:p>${pPrWithSect(el.shape.paragraphProperties, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
     );
     return;
   }
@@ -1295,7 +1296,7 @@ function emitBlock(
   const chartDrawing = chartBlockXml(el.chart, state, scope, losses);
   if (chartDrawing) {
     out.push(
-      `<w:p>${pPrWithSect(el.chart.paragraphProperties, closingSectPr)}<w:r>${chartDrawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${chartDrawing}</w:r></w:p>`,
     );
   } else if (closingSectPr) {
     out.push(`<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`);
@@ -2449,8 +2450,15 @@ function pPrXml(p: ResolvedParagraphProperties): string {
 // A pPr with an optional mid-document section break (§17.6.17) appended — for
 // block elements that emit as a paragraph (image/shape), so a closing sectPr
 // rides their own pPr instead of a separate carrier paragraph.
-function pPrWithSect(p: ParagraphProperties, closingSectPr?: string): string {
-  const inner = pPrBody(p as ResolvedParagraphProperties) + (closingSectPr ?? '');
+//
+// §17.3.1.29 — the paragraph's mark goes between the two, where CT_PPr puts
+// it: what a spacing of more lines adds to a picture alone on its line is a
+// line of the mark. Left out here when every other paragraph wrote its own, a
+// .doc's 30pt picture at 1.5 lines over a 24pt mark came back 6.34pt closer
+// to the line below it (7.27pt under 'word').
+function pPrWithSect(p: ParagraphProperties, state: WriteState, closingSectPr?: string): string {
+  const mark = p.runProperties ? rPrXml(p.runProperties as ResolvedRunProperties, state) : '';
+  const inner = pPrBody(p as ResolvedParagraphProperties) + mark + (closingSectPr ?? '');
   return inner !== '' ? `<w:pPr>${inner}</w:pPr>` : '';
 }
 

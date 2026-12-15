@@ -1952,4 +1952,14 @@ describe('doc reader: the paragraph mark', () => {
       expect(height(pictured(8), profile)).toBeCloseTo(36 + L(8) / 2, 3);
     },
   );
+
+  // §17.3.1.29 — written as a .docx, every mark is the paragraph's `w:pPr/w:rPr`,
+  // a picture's alone on its line as well. Left off the picture's paragraph,
+  // the line a spacing of more lines adds to it came back the package's 11pt.
+  it.each([undefined, 'word'] as const)('stands as tall through .docx (profile %s)', (profile) => {
+    const viaDocx = (doc: FlowDoc): FlowDoc => readDocx(writeDocx(doc).bytes).doc;
+    for (const doc of [built(`P05${LB}`, 24), built(`P06${LB}`, 6), pictured(24), pictured(8)]) {
+      expect(height(viaDocx(doc), profile)).toBeCloseTo(height(doc, profile), 3);
+    }
+  });
 });
