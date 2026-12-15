@@ -1690,6 +1690,32 @@ describe('a document written for another program to read', () => {
     expect(xml).toContain('<w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr>');
   });
 
+  it('reads an outset rule as Word draws it and writes it back as it was read (tdf104354-2)', () => {
+    // tdf104354-2.docx boxes its cells in outset rules of w:sz 6. Word for Mac
+    // draws outset and inset as one line of the stated width, as single:
+    // 0.72pt at w:sz 6 and 2.88pt at 24 (our probe's PDF). They were read as a
+    // double three times as wide, 2.25pt, and written back as a double of 18.
+    const side = (s: string): string =>
+      `<w:${s} w:val="outset" w:sz="6" w:space="0" w:color="auto"/>`;
+    const body =
+      '<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      `<w:tr><w:tc><w:tcPr><w:tcBorders>${['top', 'left', 'bottom', 'right'].map(side).join('')}</w:tcBorders></w:tcPr>` +
+      '<w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const cellBorders = (bytes: Uint8Array) => {
+      const tbl = readDocx(bytes).doc.body.find((el) => el.kind === 'table');
+      if (tbl?.kind !== 'table') throw new Error('expected table');
+      return tbl.table.rows[0]!.cells[0]!.properties.borders;
+    };
+    const written = writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes;
+    expect(bodyOf(written)).toContain('<w:top w:val="single" w:sz="6"/>');
+    for (const bytes of [buildDocxFromBody(body), written]) {
+      const borders = cellBorders(bytes);
+      for (const s of ['top', 'left', 'bottom', 'right'] as const) {
+        expect(borders?.[s]).toMatchObject({ style: 'single', width: 0.75 });
+      }
+    }
+  });
+
   it("writes a paragraph's shading, and how far its rules stand off it (§17.3.1.31)", () => {
     const para =
       '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="404040"/></w:pBdr>' +
