@@ -289,6 +289,10 @@ interface WriteState {
   // drawings stand before the paragraph they are anchored in, a page-opening
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
+  // Some run or paragraph mark of this Word document states its size nowhere
+  // (see `sizeStatedNowhere`): the package's defaults state none either, and
+  // every size a run does state is written on it.
+  readonly sizeStatedNowhere: boolean;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -341,6 +345,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
     typesetByWord: flow.typesetBy === 'word',
+    sizeStatedNowhere: sizeStatedNowhere(flow),
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -517,7 +522,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   // §17.7.5 — what a property stated nowhere is, stated (see `stylesXml`).
   const stylesPart = {
     path: STYLES_PART,
-    data: encoder.encode(stylesXml()),
+    data: encoder.encode(stylesXml(state.sizeStatedNowhere)),
     contentType: STYLES_CONTENT_TYPE,
   };
   docScope.rels.push({
@@ -615,6 +620,23 @@ function settingsXml(
   );
 }
 
+// §17.3.2.38 — whether a document Word sets has a run or paragraph mark whose
+// size no layer states (`fontSizeDefault`, the cascade's root): Word sets it
+// in its own 10pt, and the 'word' profile with it. With the package's 11pt
+// default stated, form_footnotes.docx's every line came back in 11pt under
+// 'word'. Elsewhere such a size is the model's 11pt, which the defaults give.
+function sizeStatedNowhere(flow: FlowDoc): boolean {
+  if (flow.typesetBy !== 'word') return false;
+  const seen = new Set<object>();
+  const visit = (v: unknown): boolean => {
+    if (typeof v !== 'object' || v === null || ArrayBuffer.isView(v) || seen.has(v)) return false;
+    seen.add(v);
+    if ((v as { fontSizeDefault?: unknown }).fontSizeDefault === true) return true;
+    return (v instanceof Map ? [...v.values()] : Object.values(v)).some(visit);
+  };
+  return [flow.body, flow.headersFooters, flow.footnotes, flow.endnotes, flow.comments].some(visit);
+}
+
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
  * values the model resolves an empty sheet to (`DEFAULT_RUN`, `DEFAULT_PARA`
@@ -627,8 +649,13 @@ function settingsXml(
  * further down than its page set it, and a run of the model's own 11pt, which
  * states no size, was set in 12.
  */
-function stylesXml(): string {
+function stylesXml(sizeNowhere: boolean): string {
   const size = Math.round(DEFAULT_RUN.fontSizePt * 2);
+  // …except the size, where the document's own runs state theirs nowhere: Word
+  // sets those in its own 10pt (§17.3.2.38), which a size here states away.
+  const rPrDefault = sizeNowhere
+    ? ''
+    : `<w:rPrDefault><w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:rPrDefault>`;
   const widowControl = DEFAULT_PARA.widowControl
     ? '<w:widowControl/>'
     : '<w:widowControl w:val="0"/>';
@@ -640,7 +667,7 @@ function stylesXml(): string {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:docDefaults>' +
-    `<w:rPrDefault><w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:rPrDefault>` +
+    rPrDefault +
     `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>` +
     '</w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
@@ -2324,7 +2351,12 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (r.kerningMinPt !== undefined && states('kerningMinPt')) {
     out.push(`<w:kern w:val="${Math.round(r.kerningMinPt * 2)}"/>`);
   }
-  if (states('fontSizePt')) {
+  // In a package whose defaults state no size, every size a layer stated goes
+  // on the run, 11pt included, and only one stated nowhere is left out. (A
+  // band's runs come with raw properties, where a size nobody stated is absent.)
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  const statedSize = r.fontSizePt !== undefined && r.fontSizeDefault !== true;
+  if (state?.sizeStatedNowhere === true ? statedSize : states('fontSizePt')) {
     // §17.3.2.38 w:sz — half-points.
     const half = Math.round(r.fontSizePt * 2);
     out.push(`<w:sz w:val="${half}"/>`, `<w:szCs w:val="${half}"/>`);

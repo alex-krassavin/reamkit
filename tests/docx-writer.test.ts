@@ -1435,9 +1435,11 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
   it("are stated in a styles part, so a reader does not take its own template's", () => {
     // Without one, Word set every paragraph in its template's Normal: 8pt
     // after each, lines 1.08 apart, and the model's own 11pt runs in 12.
-    const written = writeDocx(
-      readDocx(buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>')).doc,
-    ).bytes;
+    // (A document no Word set: a size its runs state nowhere is that 11pt.)
+    const { typesetBy: _word, ...flow } = readDocx(
+      buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'),
+    ).doc;
+    const written = writeDocx(flow).bytes;
     const pkg = OpcPackage.open(written);
     const styles = decode(pkg.getPart('word/styles.xml')!);
     expect(styles).toContain(
@@ -1450,6 +1452,26 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
     expect(decode(pkg.getPart('word/_rels/document.xml.rels')!)).toContain(
       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"',
     );
+  });
+});
+
+describe('a size a Word document states nowhere (§17.3.2.38)', () => {
+  it('is left to the reader, and a size stated 11pt is written on its run', () => {
+    // Word sets a run no layer states a size for in its own 10pt, and so does
+    // the 'word' profile; with the package's 11pt default stated, it came back
+    // a stated 11pt.
+    const source = buildDocxFromBody(
+      '<w:p><w:r><w:t>unsized</w:t></w:r>' +
+        '<w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>eleven</w:t></w:r></w:p>',
+    );
+    const written = writeDocx(readDocx(source).doc).bytes;
+    expect(decode(OpcPackage.open(written).getPart('word/styles.xml')!)).not.toContain('w:sz');
+    const para = readDocx(written).doc.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const [unsized, eleven] = para.paragraph.runs.map((r) => r.properties);
+    expect(unsized?.fontSizeDefault).toBe(true);
+    expect(eleven?.fontSizePt).toBe(11);
+    expect(eleven?.fontSizeDefault).toBeUndefined();
   });
 });
 
