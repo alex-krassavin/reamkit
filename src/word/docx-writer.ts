@@ -38,6 +38,7 @@ import type {
   Comment,
   FloatAnchor,
   FontFamilyMap,
+  FrameProperties,
   ImageBlock,
   ImageCrop,
   Numbering,
@@ -2417,18 +2418,46 @@ function runShdXml(fill: string): string {
 }
 
 // §17.3.1 — paragraph properties as a delta from the resolved defaults, the
+// §17.3.1.11 `w:framePr` — the box a text frame takes and where it hangs, in
+// the attributes the reader reads, each only where the frame states it. Read
+// and never written: Bug51170's page number left its frame at the right of
+// the foot for the left margin, a line above it.
+function framePrXml(f: FrameProperties): string {
+  const attrs: Array<string> = [];
+  const length = (name: string, v: number | undefined): void => {
+    if (v !== undefined && stated(v)) attrs.push(`w:${name}="${String(twips(v))}"`);
+  };
+  const word = (name: string, v: string | undefined): void => {
+    if (v !== undefined) attrs.push(`w:${name}="${v}"`);
+  };
+  length('w', f.widthPt);
+  length('h', f.heightPt);
+  word('hRule', f.heightRule);
+  length('hSpace', f.hSpacePt);
+  length('vSpace', f.vSpacePt);
+  word('wrap', f.wrap);
+  word('hAnchor', f.hAnchor);
+  word('vAnchor', f.vAnchor);
+  length('x', f.xPt);
+  word('xAlign', f.xAlign);
+  length('y', f.yPt);
+  word('yAlign', f.yAlign);
+  return attrs.length > 0 ? `<w:framePr ${attrs.join(' ')}/>` : '';
+}
+
 // INNER content of w:pPr (no wrapper, so a section break can be appended).
 function pPrBody(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
-  // below is the schema's — keepNext, keepLines, pageBreakBefore, widowControl,
-  // numPr, pBdr, shd, tabs, bidi, spacing, ind, jc, outlineLvl — and it is not
+  // below is the schema's — keepNext, keepLines, pageBreakBefore, framePr,
+  // widowControl, numPr, pBdr, shd, tabs, bidi, spacing, ind, jc, outlineLvl — and it is not
   // the order these were written in until now: `w:pBdr` and `w:tabs` were
   // appended after `w:jc`, which LibreOffice reads anyway and Word does not.
   const out: Array<string> = [];
   if (p.keepNext) out.push('<w:keepNext/>');
   if (p.keepLines) out.push('<w:keepLines/>');
   if (p.pageBreakBefore) out.push('<w:pageBreakBefore/>');
+  if (p.frame) out.push(framePrXml(p.frame));
   // §17.3.1.44 — on is what the styles part states, so only off is said here.
   if (p.widowControl === false) out.push('<w:widowControl w:val="0"/>');
   if (p.numbering) {

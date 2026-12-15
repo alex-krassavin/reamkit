@@ -1303,7 +1303,9 @@ describe('what a reader can actually draw', () => {
     // `w:jc`, which is exactly the mistake this checks for — on the writer's
     // own output, so no reader is needed to catch it.
     const source =
-      '<w:p><w:pPr><w:pageBreakBefore/><w:pBdr><w:top w:val="single"/></w:pBdr>' +
+      '<w:p><w:pPr><w:pageBreakBefore/>' +
+      '<w:framePr w:w="2880" w:wrap="around" w:hAnchor="page" w:x="5000" w:y="200"/>' +
+      '<w:widowControl w:val="0"/><w:pBdr><w:top w:val="single"/></w:pBdr>' +
       '<w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs>' +
       '<w:spacing w:before="120"/><w:ind w:left="240"/><w:jc w:val="center"/>' +
       '<w:outlineLvl w:val="1"/></w:pPr>' +
@@ -1331,6 +1333,8 @@ describe('what a reader can actually draw', () => {
         'w:keepNext',
         'w:keepLines',
         'w:pageBreakBefore',
+        'w:framePr',
+        'w:widowControl',
         'w:numPr',
         'w:pBdr',
         'w:shd',
@@ -1452,6 +1456,26 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
     expect(decode(pkg.getPart('word/_rels/document.xml.rels')!)).toContain(
       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"',
     );
+  });
+});
+
+describe('a text frame (§17.3.1.11)', () => {
+  it('keeps the box it takes and where it hangs', () => {
+    // Read and never written: Bug51170's page number, framed at the right of
+    // its foot, came back at the left margin a line above it.
+    const frame =
+      '<w:framePr w:w="1440" w:h="400" w:hRule="exact" w:hSpace="180" w:vSpace="90" ' +
+      'w:wrap="around" w:hAnchor="margin" w:vAnchor="page" w:xAlign="right" w:y="15000"/>';
+    const source = buildDocxFromBody(
+      `<w:p><w:pPr>${frame}</w:pPr><w:r><w:t>2</w:t></w:r></w:p>` +
+        '<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="page" w:x="-200" w:y="-30"/>' +
+        '</w:pPr><w:r><w:t>side</w:t></w:r></w:p>',
+    );
+    const { doc } = readDocx(source);
+    const frames = (d: FlowDoc): Array<unknown> =>
+      d.body.map((el) => (el.kind === 'paragraph' ? el.paragraph.properties.frame : undefined));
+    expect(frames(doc)[0]).toBeDefined();
+    expect(frames(readDocx(writeDocx(doc).bytes).doc)).toEqual(frames(doc));
   });
 });
 
