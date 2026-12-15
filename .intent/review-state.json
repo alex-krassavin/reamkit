@@ -58,42 +58,42 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "6e715935565dbe3dab522ba7812d27aec7ac7c2b6a55ade99777a8a1fad803be",
+      "fingerprint": "373d2a2f25c3865bdb27e05ca83f6d64af536dea9256483ed859e462e62e740c",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "d48dbd22fe0f67b4a3c9f2345324b1554455d5709ca7292aa36fd4d1296491d7",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "2f063c77334d088a4ffad4190d8f7b071ae42369074101f60b7223270c969d5e",
+        "src/core/converter/project.ts": "905f0422c654327181b8cb9c165b7b93cc0f38ab55431c05a20e73e5e988e27c",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
-        "src/core/style-cascade/word-default-font.ts": "db9a88aed855e7c7ce9f4ad6b71e6be155afaac5d5bbc0d8c2d4be5334c79075",
+        "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
-      "outcome": "updated",
-      "reason": "Under layoutProfile 'word' a .docx family nothing has a face for (not embedded, not answered by a provider by name, unknown to the tables, not Word for Mac's) is now set in Word's substitute by the font table (altName, else Cambria for roman or no entry, Calibri otherwise). Step 2 says so, and word-substitute.ts is listed among the sources.",
+      "head": "fa6bf4e8487a0d9128ccfda615aaa8cd5b30f991",
+      "outcome": "no-change",
+      "reason": "project.ts passes the footnote separators to the layout and sets them in Word's default font and substitute under 'word', as it did the notes; word-default-font.ts only generalises its map helper's key type. The font options, default font and substitute supply-fonts teaches are unchanged. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/core/fonts/word-substitute.ts (new), project.ts, chain-faces.ts, ream.ts, facade.ts, word-default-font.ts over 512f162",
-        "Checks: new supply-fonts case in tests/skills/skill-recipes.test.ts (Caladea fetched and drawn under 'word', Arimo otherwise; fails on v1)"
+        "Changed: src/core/converter/project.ts, src/core/style-cascade/word-default-font.ts at e3669e5 (separators get the substitute as the notes do)",
+        "Checks: tests/footnote-band.test.ts, tests/footnotes.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "c7e921ed92e82b96bb51a3e113b574b96e2928bb2ccd963e5f9bcc8dca077d59",
+      "fingerprint": "686f7f834cf5121c6dcdede0cf2eae73325ae64a47d95643f168e23f2830c7dc",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "36197484545c12773c8eae368ffdd7bde5ac6c69cfc3b24c9b172c3eb0f133aa",
+        "skills/_artifacts/skill_spec.md": "6d88c83688ec09aff6b7e4ec8c022742c30ea3b06d40205827731942cf8adf02",
         "skills/_artifacts/skill_tree.yaml": "3783a8fc9d98d2263a9845515998ec222853f39c2a6f23a44c9c2fa3299ae16e",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
         "skills/supply-fonts/SKILL.md": "d48dbd22fe0f67b4a3c9f2345324b1554455d5709ca7292aa36fd4d1296491d7",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "2f063c77334d088a4ffad4190d8f7b071ae42369074101f60b7223270c969d5e",
+        "src/core/converter/project.ts": "905f0422c654327181b8cb9c165b7b93cc0f38ab55431c05a20e73e5e988e27c",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -102,7 +102,7 @@
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
         "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "db9a88aed855e7c7ce9f4ad6b71e6be155afaac5d5bbc0d8c2d4be5334c79075",
+        "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -110,11 +110,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
-      "outcome": "updated",
-      "reason": "skill_spec.md logs the change, the supply-fonts update and the remaining work; skill_tree.yaml lists word-substitute.ts among supply-fonts' sources (intent maintainer sync). domain_map.yaml is unchanged: no new skill or domain.",
+      "head": "fa6bf4e8487a0d9128ccfda615aaa8cd5b30f991",
+      "outcome": "no-change",
+      "reason": "The footnote band's separator paragraphs and carry-over change no skill, domain or failure mode; the change is logged in skill_spec.md's batch history.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/supply-fonts/SKILL.md over 512f162"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts, src/core/style-cascade/word-default-font.ts at e3669e5 (separators get the substitute as the notes do)"
       ]
     }
   }

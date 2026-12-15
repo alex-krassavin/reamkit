@@ -484,6 +484,32 @@ the 500-line limit.
   (Liberation Mono, DejaVu Serif, Arimo, Tinos) keep Ream's stand-in where
   Word sets Cambria.
 
+### The footnote band's separator paragraphs and carry-over — 2026-12-15, reamkit 1.37.1 (v1 after 5c90208)
+
+- **Change:** the footnote band opens with the document's separator
+  paragraphs (when the settings' `w:footnotePr` names them; Word's own single
+  line otherwise), and a note with no room under its line goes on to the
+  next page under the continuation separator, where Ream moved the line.
+  `project.ts` passes the separators to the layout and sets them in Word's
+  default font and substitute under 'word', the way it already did the
+  notes; `word-default-font.ts` only generalises its map helper's key type;
+  the font families and scripts a document asks a provider for include the
+  separators'. scope.md says what the band does.
+- **Skills:** none changes. `supply-fonts` lists `project.ts` and
+  `word-default-font.ts` for the font options, the default font and the
+  substitute under 'word', which this change applies to the separators as
+  it did to the notes, without new options or fonts; `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` state nothing of the note
+  band.
+- **Checks:** `tests/footnote-band.test.ts` (separator height, the built-in
+  separator, empty separator and rule weight, carry-over with and without a
+  note on the page, widow control, a table row) and `tests/footnotes.test.ts`
+  (cellfn2's carried row note). Our 34 probes in Word for Mac against Ream:
+  every page's body ends where Word's does, and the rules within 0.3 pt but
+  for two corner cases (a 24 pt paragraph mark under an 11 pt separator, an
+  exact 5 pt separator line). Corpus (31 documents with notes) before and
+  after: only the band changes, no page counts.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
