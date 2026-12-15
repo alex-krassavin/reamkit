@@ -14525,6 +14525,31 @@ function paginateSections(
         // that fit together with their own notes.
         const fitsWithNotes = (piece: RowLayout): boolean =>
           piece.heightPt + asm.notesNeed(asm.rowFootnotes(piece)) <= room;
+        /**
+         * How far down `piece` the line ends whose note will not fit whole in
+         * the band under it — the first that goes on, as placeNotes takes
+         * them in order — or undefined when they all fit.
+         */
+        const cutUnderCarriedNote = (piece: RowLayout): number | undefined => {
+          const refs = asm.rowFootnotes(piece);
+          if (refs.length === 0) return undefined;
+          let left = asm.cursorY - piece.heightPt - (asm.pageMargins().bottom + asm.noteReserve);
+          if (asm.pageNotes.length === 0) left -= asm.separatorHeight();
+          const goesOn = refs.find((x) => (left -= x.heightPt) < -1e-6);
+          if (!goesOn) return undefined;
+          let at: number | undefined;
+          for (const cell of piece.cells) {
+            let y = cell.padTopPt;
+            for (const [i, line] of cell.lines.entries()) {
+              y += (cell.lineGaps?.get(i) ?? 0) + computeLineHeight(line, line.resolved);
+              if (asm.lineFootnotes(line).some((x) => x.id === goesOn.id)) {
+                at = Math.min(at ?? y, y);
+                break;
+              }
+            }
+          }
+          return at !== undefined && at < piece.heightPt - 1e-6 ? at : undefined;
+        };
         let reserve = 0;
         for (let k = 0; k < 6; k++) {
           const need = asm.notesNeed(asm.rowFootnotes(chunks[0]!));
@@ -14539,6 +14564,18 @@ function paginateSections(
           if (need <= reserve) break;
           reserve = need;
           chunks = chunksFor(room - reserve);
+        }
+        // §17.11 — the page's body ends with the line whose note goes on, in a
+        // cell as in the text: the row breaks under it where a note it refers
+        // to does not fit whole beside it (Word for Mac, one column, modes 14
+        // and 15: a four-line row with a note of 60 lines on its second line
+        // breaks after that line). Across the page (mode 15) the columns run on.
+        if (asm.notes && !asm.notesAcross()) {
+          const cut = cutUnderCarriedNote(chunks[0]!);
+          if (cut !== undefined) {
+            const recut = chunksFor(cut + 0.01);
+            if (recut.length > 1) chunks = recut;
+          }
         }
 
         // How far down the row the chunk in hand starts, for the drawings.
@@ -14561,9 +14598,10 @@ function paginateSections(
             ci === 0 && row.breakBefore && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
           // The notes its lines refer to come onto the page with it.
           const chunkNotes = asm.rowFootnotes(chunk);
-          const overflow =
+          const overflows = (): boolean =>
             asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
-              asm.lineLimit(asm.notesNeed(chunkNotes)) && asm.colHasContent();
+            asm.lineLimit(asm.notesNeed(chunkNotes));
+          const overflow = overflows() && asm.mayLeaveColumn();
           // Whether the row opens the page it goes on, and the header row
           // repeated over it there, if one is.
           let opensPage = false;
@@ -14577,6 +14615,12 @@ function paginateSections(
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
             else asm.advanceColumn();
+            // On past a column a note carried on fills, as a line goes (see
+            // mayLeaveColumn): Word, mode 14, two columns, sets the rest of a
+            // row broken under a note of 70 lines atop the next page.
+            while (asm.pageNotes.length > 0 && !asm.colHasContent() && overflows()) {
+              asm.advanceColumn();
+            }
             tableX = asm.colLeft() + block.xOffsetPt;
             // Re-emit the header rows on the fresh page (visual repetition →
             // artifacts, no structIds), but only when the breaking row is not
@@ -14642,6 +14686,12 @@ function paginateSections(
           chunkOffsetPt += piece.heightPt;
           asm.cursorY -= piece.heightPt;
           asm.placeNotes(chunkNotes);
+          // A column may end under any row, or piece of one, the table sets:
+          // Word gives the columns over a note it cuts the least height that
+          // holds the reference's row, rows whole (mode 15, two columns of
+          // four-line rows: 20 and 20 lines over the band, the reference on
+          // the 38th).
+          asm.markFlowCut();
           lastPiece = piece;
           // Only the table's last row paints its bottom edge — every other
           // horizontal rule is the next row's top (see emitCellBorders). That

@@ -258,4 +258,25 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     expect(pageOf(laid, 'Row note.')).toBe(1);
     expect(pageOf(laid, 'Row 31')).toBe(1);
   });
+
+  it('a row breaks under the line whose note goes on, as the body ends with it', () => {
+    // A row of four lines, its second referring to a note of 30: under line
+    // 22 the page holds the separator and 9 of them, so the note goes on and
+    // the row breaks there, its last two lines opening page 2 (Word for Mac,
+    // one column, modes 14 and 15: a four-line row breaks after the line).
+    const cell = (inner: string): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="9360" w:type="dxa"/></w:tcPr>${p(inner)}</w:tc>`;
+    const brk = '<w:r><w:br/></w:r>';
+    const row = `<w:tr>${cell(t('Line 21.') + brk + t('Line 22.') + ref(1) + brk + t('Line 23.') + brk + t('Line 24.'))}</w:tr>`;
+    const tbl =
+      '<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid>' +
+      row +
+      '</w:tbl>';
+    const text = Array.from({ length: 30 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(lines(1, 20) + tbl + lines(25, 40), separators() + note(1, text));
+    expect(pageOf(laid, 'Line 22.')).toBe(0);
+    expect(pageOf(laid, 'Note line 9')).toBe(0);
+    expect(pageOf(laid, 'Note line 10')).toBe(1);
+    expect(pageOf(laid, 'Line 23.')).toBe(1);
+  });
 });

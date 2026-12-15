@@ -62,6 +62,33 @@ const separators = (kind: Kind): string =>
   `<w:${kind} w:type="separator" w:id="-1">${p('<w:r><w:separator/></w:r>', exact(240))}</w:${kind}>` +
   `<w:${kind} w:type="continuationSeparator" w:id="0">${p('<w:r><w:continuationSeparator/></w:r>', exact(240))}</w:${kind}>`;
 
+/** Body lines `from`..`to` as rows of `per` lines in a table a column wide; `refs` as for body. */
+const rows = (
+  kind: Kind,
+  from: number,
+  to: number,
+  per: number,
+  refs: Record<number, ReadonlyArray<number>>,
+): string => {
+  let out = '';
+  for (let k = from; k <= to; k += per) {
+    const ks = Array.from({ length: Math.min(per, to - k + 1) }, (_, i) => k + i);
+    const runs = ks
+      .map(
+        (j, i) =>
+          (i > 0 ? '<w:r><w:br/></w:r>' : '') +
+          t(`Line ${String(j)}.`) +
+          (refs[j] ?? []).map((id) => ref(kind, id)).join(''),
+      )
+      .join('');
+    out += `<w:tr><w:tc><w:tcPr><w:tcW w:w="4320" w:type="dxa"/></w:tcPr>${p(runs)}</w:tc></w:tr>`;
+  }
+  return (
+    '<w:tbl><w:tblPr><w:tblW w:w="4320" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>' +
+    `<w:tblGrid><w:gridCol w:w="4320"/></w:tblGrid>${out}</w:tbl>`
+  );
+};
+
 interface Command {
   readonly type: string;
 }
@@ -411,5 +438,43 @@ describe('footnotes in a section of columns in compatibility mode 15 (§17.11, [
     expect(at('Note line 181')).toMatchObject({ page: last, x: 324 });
     // The second column opens at the page's top, the first under the rule.
     expect(at('Note line 161').baselineY - at('Note line 181').baselineY).toBeCloseTo(12, 1);
+  });
+
+  it('give the columns over a note they cut the least height that holds its row, rows whole', () => {
+    // Rows of four lines, the 38th referring to a note of 70: the columns stop
+    // at five rows each, 20 and 20 lines, the 38th in the second's last row;
+    // the band takes the rest (Word for Mac: 20 and 20 lines of 12.65).
+    const text = Array.from({ length: 70 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(
+      'footnote',
+      rows('footnote', 1, 120, 4, { 38: [1] }),
+      [note('footnote', 1, text)],
+      MODE15,
+    );
+    const at = (s: string): Placed => linesOf(laid).find((l) => l.text.endsWith(s))!;
+    expect(at('Line 20.')).toMatchObject({ page: 0 });
+    expect(at('Line 21.')).toMatchObject({ page: 0 });
+    expect(at('Line 21.').x - at('Line 1.').x).toBeCloseTo(252, 1);
+    expect(at('Line 21.').baselineY).toBeCloseTo(at('Line 1.').baselineY, 1);
+    expect(at('Line 40.').baselineY).toBeCloseTo(at('Line 20.').baselineY, 1);
+    expect(at('Line 41.').page).toBe(1);
+  });
+
+  it('in mode 14 set the rest of a row broken under a note past the column the note fills', () => {
+    // The row of lines 21–24 breaks under the 22nd, whose note of 60 lines
+    // goes on: the second column is the note's from top to foot, so lines 23
+    // and 24 open the next page (Word for Mac, mode 14, two columns).
+    const text = Array.from({ length: 60 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(
+      'footnote',
+      rows('footnote', 1, 120, 4, { 22: [1] }),
+      [note('footnote', 1, text)],
+      { settings: mode(14) },
+    );
+    const at = (s: string): Placed => linesOf(laid).find((l) => l.text.startsWith(s))!;
+    expect(at('Line 22.').page).toBe(0);
+    expect(at('Line 23.')).toMatchObject({ page: 1 });
+    expect(at('Line 23.').x).toBeCloseTo(at('Line 1.').x, 1);
+    expect(linesOf(laid).filter((l) => l.page === 0 && l.text.startsWith('Line ')).length).toBe(22);
   });
 });
