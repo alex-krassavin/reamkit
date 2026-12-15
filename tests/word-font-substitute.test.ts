@@ -936,3 +936,46 @@ describe("under 'word', a bold run in a face Word has no bold of", () => {
     expect(width(defaultBold!)).toBeCloseTo(width(plain!), 6);
   });
 });
+
+describe('a Lucida face, set as wide as Word sets it', () => {
+  // fdo69649.docx's table of contents: a bold Lucida Sans Unicode entry, a
+  // hanging indent whose stop the text passes, and a dotted right tab. Word's
+  // face ends "Headin 2:" at 201.66 pt, past the indent's stop at 198, so the
+  // tab reaches the right one and draws its leader; Arimo, a tenth narrower,
+  // ended it short of the stop, and the tab stopped there.
+  it('ends a table-of-contents entry past the indent’s stop, as Word does', () => {
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs>' +
+          '<w:ind w:left="1800" w:hanging="1080"/></w:pPr>' +
+          '<w:r><w:rPr><w:rFonts w:ascii="Lucida Sans Unicode" w:hAnsi="Lucida Sans Unicode"/><w:b/></w:rPr>' +
+          '<w:t>Headin 2:</w:t><w:tab/><w:t>2</w:t></w:r></w:p>',
+        { stylesXml: STYLES, fontTableXml: FONT_TABLE },
+      ),
+    ).flow;
+    for (const profile of ['word', undefined] as const) {
+      const laid = layoutStyledDocument(flow.body, {
+        registry: REGISTRIES.get('arimo')!,
+        registriesByFamily: REGISTRIES,
+        ...flowRenderOptions(flow),
+        ...(profile ? { layoutProfile: profile } : {}),
+      });
+      const line = laid.pages[0]!.commands.find((c): c is TextLineItem => c.type === 'line')!;
+      const tokens = line.line.tokens;
+      const at = tokens.findIndex((t) => t.kind === 'text' && t.text === '2');
+      const x = tokens.slice(0, at).reduce((sum, t) => sum + t.widthPt, 0);
+      // The page number sits at the right tab (450 pt from the indent's start
+      // at 36 pt, less its width), not at the hanging indent's 90 pt.
+      expect(x, String(profile)).toBeGreaterThan(400);
+      // …and its leader fills the way there and no further: its dots counted as
+      // the stretched face draws them, not at the face's bare width.
+      const tab = tokens[at - 1] as TextToken;
+      expect(tab.text, String(profile)).toMatch(/^\.+$/u);
+      const dot =
+        tab.font.measure.textWidthPt('.', tab.fontSizePt) * (tab.synthetic?.widthScale ?? 1);
+      expect(tab.synthetic?.widthScale, String(profile)).toBeGreaterThan(1);
+      expect(tab.text.length * dot, String(profile)).toBeLessThanOrEqual(tab.widthPt);
+      expect(tab.text.length * dot, String(profile)).toBeGreaterThan(tab.widthPt - dot);
+    }
+  });
+});

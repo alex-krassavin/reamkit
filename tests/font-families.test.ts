@@ -69,6 +69,37 @@ describe('a family name that also names the face (E-FONT F3)', () => {
   });
 });
 
+describe('the Lucida faces, as wide as they are', () => {
+  // No open face matches them: Lucida Sans Unicode, Lucida Sans and Lucida
+  // Grande set English about a tenth wider than Arimo, their bolds and
+  // italics 8.5 to 9.3 % wider, each cut measured against the Arimo cut that
+  // draws it; the fixed-pitch ones 1234 of 2048 units where Cousine has 1229.
+  it('scales the substitute by the cut it draws', () => {
+    expect(resolveFamilyStyle('Lucida Sans Unicode')).toEqual({
+      key: 'arimo',
+      widthScales: { regular: 1.0997, bold: 1.0325, italic: 1.0997, boldItalic: 1.0325 },
+    });
+    expect(resolveFamilyStyle('Lucida Sans').widthScales).toEqual({
+      regular: 1.0979,
+      bold: 1.0846,
+      italic: 1.0923,
+      boldItalic: 1.0857,
+    });
+    expect(resolveFamilyStyle('Lucida Grande Bold')).toMatchObject({
+      key: 'arimo',
+      bold: true,
+      widthScales: { bold: 1.0932 },
+    });
+    for (const name of ['Lucida Console', 'Lucida Sans Typewriter'])
+      expect(resolveFamilyStyle(name)).toMatchObject({
+        key: 'cousine',
+        widthScales: { regular: 1234 / 1229, boldItalic: 1234 / 1229 },
+      });
+    // Not another Lucida.
+    expect(resolveFamilyStyle('Lucida Bright').widthScales).toBeUndefined();
+  });
+});
+
 describe('the East Asian faces whose Latin is half an em', () => {
   // Word for Mac sets the Latin of these in their own face, every letter half
   // an em wide, a Gothic's as a sans and a Mincho's as a roman (our probes at

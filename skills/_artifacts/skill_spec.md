@@ -858,6 +858,35 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The Lucida faces as wide as they are — 2026-12-16, reamkit 1.37.1 (v1 after bf3d660)
+
+- **Change:** Lucida Sans Unicode, Lucida Sans and Lucida Grande, which no
+  open face matches, are set in Arimo widened to their own width, cut by cut
+  (`LUCIDA_WIDTH_SCALES` in `remote-fonts.ts`, a family style's
+  `widthScales`): over a line of English their regulars are 9.8 to 10 % wider
+  than Arimo, their bolds and italics 8.5 to 9.3 % (Word for Mac's own files
+  and the system's Lucida Grande; Lucida Sans Unicode has one face, which Word
+  draws every style in). Lucida Console and Lucida Sans Typewriter,
+  fixed-pitch at 1234 of 2048 units, scale Cousine's 1229. A tab's dot leader
+  is now counted as its face draws it, at the face's and the run's scale and
+  with the run's letter spacing; counted at the bare width, a stretched
+  face's dots ran on past the page number.
+- **Skills:** supply-fonts: step 2 says how the Lucida faces are set.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/font-families.test.ts`, each Lucida family resolves to
+  its substitute at its cut's scale; in `tests/word-font-substitute.test.ts`,
+  a bold Lucida Sans Unicode TOC entry ("Headin 2:", hanging indent, right dot
+  stop) ends past the indent's stop under `'word'` and the default profile,
+  and its leader fills the way to the stop and no further. Both fail on
+  bf3d660. Corpus (1156 .docx/.doc), both profiles: four documents change, no
+  page count moves; fdo69649.docx and style-inheritance.docx draw the
+  "Headin 2:" leader again, and every TOC line's dots end at its page number;
+  fdo66781.docx's Lucida Grande list and bug59058.docx's Lucida Sans Unicode
+  captions are a tenth wider, one caption wrapping onto a second line.
+- **Remaining work:** none for these faces. Other faces with no metric twin
+  are still drawn at the substitute's width.
+
 ### Word's own bold of a face it has no bold of — 2026-12-16, reamkit 1.37.1 (v1 after 184e20d)
 
 - **Change:** under `'word'`, a bold run in a face Word for Mac has no bold
@@ -898,7 +927,7 @@ the 500-line limit.
   style-inheritance.docx) the TOC line "Headin 2:" now ends at 197.2 pt
   before a hanging-indent stop at 198 pt and its tab stops there, where
   Word's face ends it at 201.7 pt and Word draws the dotted leader (Arimo
-  Bold ended it at 198.01 pt). Over Word's 59 bold-less Latin faces the
+  Bold ended it at 198.01 pt); done in the entry above. Over Word's 59 bold-less Latin faces the
   regular widened is nearer Word than the substitute's bold in 38. Faces
   the system has with no bold (Hiragino Maru Gothic, AppleMyungjo, Arial
   Unicode MS) and the em space are unmeasured.

@@ -6644,15 +6644,21 @@ function runFontKeyAndParsed(
     const face = {
       fontKey: `${key}:${variant}`,
       parsed,
-      ...syntheticFace(variant, wantBold, wantItalic, named.widthScale),
+      ...syntheticFace(
+        variant,
+        wantBold,
+        wantItalic,
+        named.widthScales?.[variant] ?? named.widthScale,
+      ),
     };
     return wordBold ? wordBoldOf(face) : face;
   }
   const { variant, parsed } = options.registry.resolveByStyle(bold && !wordBold, italic);
+  const named = resolveFamilyStyle(ascii);
   const face = {
     fontKey: variant,
     parsed,
-    ...syntheticFace(variant, bold, italic, resolveFamilyStyle(ascii).widthScale),
+    ...syntheticFace(variant, bold, italic, named.widthScales?.[variant] ?? named.widthScale),
   };
   return wordBold ? wordBoldOf(face) : face;
 }
@@ -9390,9 +9396,18 @@ function tabStopAt(sp: TabStop, availableWidthPt: number): number {
   return sp.positionPt;
 }
 
-/** As many leader characters as fit the gap, measured in the tab's own font. */
+/**
+ * As many leader characters as fit the gap, measured as the tab's own font
+ * draws them: at its squeeze or stretch and the run's, each with the run's
+ * letter spacing. Counted at the face's bare width, a stretched face's dots
+ * (Lucida Sans Unicode's Arimo, a tenth wider) ran on past the page number.
+ */
 function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
-  const unit = tab.font.measure.textWidthPt(leader, tab.fontSizePt);
+  const unit =
+    tab.font.measure.textWidthPt(leader, tab.fontSizePt) *
+      (tab.synthetic?.widthScale ?? 1) *
+      (tab.resolvedRun.widthScale ?? 1) +
+    [...leader].length * (tab.resolvedRun.letterSpacingPt ?? 0);
   if (!(unit > 0)) return '';
   return leader.repeat(Math.max(0, Math.floor(widthPt / unit)));
 }

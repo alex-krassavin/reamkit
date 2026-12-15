@@ -573,10 +573,50 @@ export interface FamilyStyle {
    * also what LibreOffice's Liberation Sans Narrow reproduces.
    */
   readonly widthScale?: number;
+  /**
+   * …or a face of its own width, wider or narrower than the substitute in each
+   * of its four cuts, as the fraction of the substitute cut's advance it sets
+   * at (see {@link LUCIDA_WIDTH_SCALES}). Where set, it is read before
+   * {@link widthScale}, by the cut the substitute draws.
+   */
+  readonly widthScales?: Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>;
 }
 
 /** Arial Narrow's advance widths, as a fraction of Arial's. */
 const NARROW_SCALE = 0.82;
+
+/** The same fraction in every cut. */
+const everyCut = (
+  scale: number,
+): Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>> => ({
+  regular: scale,
+  bold: scale,
+  italic: scale,
+  boldItalic: scale,
+});
+
+// The Lucida faces, which no open face matches: Lucida Sans Unicode, Lucida
+// Sans and Lucida Grande set a line of English 9.8 to 10 % wider than Arimo,
+// their bolds and italics 8.5 to 9.3 % wider, so a table of contents in Lucida
+// Sans Unicode ran short of Word's and its tab stopped at a hanging indent
+// Word's text had passed (fdo69649.docx). Each cut is the width of the face
+// Word draws that style in, over the Arimo cut Ream draws it with, summed over
+// running English (`.git/wip-symtext/lucida2.mts`): Lucida Sans Unicode has one
+// face, which Word draws every style in, so its bold is Arimo Bold squeezed to
+// the regular's width; Lucida Grande's italics are its uprights slanted.
+// Lucida Console and Lucida Sans Typewriter are fixed-pitch, every glyph 1234
+// of 2048 units where Cousine's are 1229. Word for Mac's own files
+// (`DFonts`) and the system's `LucidaGrande.ttc`.
+const LUCIDA_WIDTH_SCALES: ReadonlyMap<
+  string,
+  Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>
+> = new Map([
+  ['lucida sans unicode', { regular: 1.0997, bold: 1.0325, italic: 1.0997, boldItalic: 1.0325 }],
+  ['lucida sans', { regular: 1.0979, bold: 1.0846, italic: 1.0923, boldItalic: 1.0857 }],
+  ['lucida grande', { regular: 1.0997, bold: 1.0932, italic: 1.0997, boldItalic: 1.0932 }],
+  ['lucida console', everyCut(1234 / 1229)],
+  ['lucida sans typewriter', everyCut(1234 / 1229)],
+]);
 
 /**
  * Map a document-referenced font family to a curated open substitute: an exact
@@ -594,11 +634,13 @@ export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
   if (!name) return { key: 'arimo' };
   const { words, bold, italic, narrow } = readName(name);
   const halfWidth = eastAsianLatinOf(words) === 'half-width';
+  const widthScales = LUCIDA_WIDTH_SCALES.get(words.join(' '));
   return {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
     ...(italic ? { italic } : {}),
     ...(halfWidth ? { widthScale: HALF_WIDTH_SCALE } : narrow ? { widthScale: NARROW_SCALE } : {}),
+    ...(widthScales ? { widthScales } : {}),
   };
 }
 

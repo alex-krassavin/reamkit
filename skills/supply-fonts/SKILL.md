@@ -49,7 +49,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    PMingLiU) sets its Latin in Tinos, and one whose Latin is half-width
    (MS Mincho, SimSun, MingLiU, and the Gothics MS Gothic, SimHei, GulimChe)
    in Cousine squeezed to half an em; its Han, Kana and Hangul stay in the
-   Noto Sans faces of step 3.
+   Noto Sans faces of step 3. Lucida Sans Unicode, Lucida Sans and Lucida
+   Grande are set in Arimo widened to their own width (about a tenth, cut by
+   cut), and Lucida Console and Lucida Sans Typewriter in Cousine widened to
+   their 1234 of 2048 units, so their lines end where Word ends them.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
