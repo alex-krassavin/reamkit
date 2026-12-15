@@ -1085,6 +1085,13 @@ interface CellLayout {
   readonly padBottomPt: number;
   readonly padLeftPt: number;
   readonly borders: CellBorders;
+  /**
+   * §17.4.66 — the top the cell states, or takes from the table, before it
+   * meets the bottom of the row above (see resolveCellBorders); absent where
+   * it has none. It is what the cell draws over a page the table is carried
+   * onto, where that row is not above it (see rowOnCarriedPage).
+   */
+  readonly ownTop?: Border;
   readonly shadingColorHex?: string;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
@@ -10801,7 +10808,7 @@ function layoutTableCell(
     afterPt = pendingGapPt;
   }
   const colEnd = colStart + colSpan - 1;
-  const borders = resolveCellBorders(
+  const { borders, ownTop } = resolveCellBorders(
     cell.properties.borders,
     tableProps.borders,
     rowIdx,
@@ -10845,6 +10852,7 @@ function layoutTableCell(
     padBottomPt,
     padLeftPt,
     borders: ruled ? { ...ruled, ...borders } : borders,
+    ...(ownTop ? { ownTop } : {}),
     ...(cell.properties.shading?.colorHex
       ? { shadingColorHex: cell.properties.shading.colorHex }
       : {}),
@@ -10921,7 +10929,7 @@ function resolveCellBorders(
   mergeRole: MergeRole,
   leftNeighbor?: CellBorders,
   aboveNeighbor?: CellBorders,
-): CellBorders {
+): { borders: CellBorders; ownTop?: Border } {
   const isFirstRow = rowIdx === 0;
   const isLastRow = rowIdx === rowCount - 1;
   const isFirstCol = colStart === 0;
@@ -10944,6 +10952,8 @@ function resolveCellBorders(
   // leaves it out only where both say none.
   const aboveBottom = aboveNeighbor ? (aboveNeighbor.bottom ?? tableBorders?.insideH) : undefined;
   const leftRight = leftNeighbor ? (leftNeighbor.right ?? tableBorders?.insideV) : undefined;
+  // The cell keeps its own top beside the edge's winner: over a page the table
+  // is carried onto, the row above is on the page before (rowOnCarriedPage).
   const top = isFirstRow ? ownTop : heavierBorder(ownTop, aboveBottom);
   const left = isFirstCol ? ownLeft : heavierBorder(ownLeft, leftRight);
   const bottom = ownBottom;
@@ -10954,7 +10964,7 @@ function resolveCellBorders(
   if (bottom && !suppressBottom) out.bottom = bottom;
   if (left) out.left = left;
   if (right) out.right = right;
-  return out;
+  return { borders: out, ...(ownTop && !suppressTop ? { ownTop } : {}) };
 }
 
 // Map a paragraph's resolved properties to a tagged-PDF structure type
@@ -13420,7 +13430,10 @@ function paginateSections(
           const overflow =
             asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesNeed(chunkNotes) &&
             asm.colHasContent();
+          // Whether the row opens the page it goes on, under no repeated header.
+          let opensPage = false;
           if (forcedBreak || overflow) {
+            opensPage = true;
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
             else asm.advanceColumn();
@@ -13432,6 +13445,7 @@ function paginateSections(
               headerRows.length > 0 &&
               asm.cursorY - headerHeightPt - chunk.heightPt >= asm.bottomLimit()
             ) {
+              opensPage = false;
               for (const hr of headerRows) {
                 emitRowChunk(
                   asm.current,
@@ -13447,6 +13461,12 @@ function paginateSections(
               }
             }
           }
+          // §17.4.66 — over a page a Word table is carried onto, a row draws
+          // only the top it states, not the bottom of the row it followed.
+          const piece =
+            typesetByWord && ci === 0 && opensPage
+              ? rowOnCarriedPage(chunk, row.borderBands?.topPt ?? 0)
+              : chunk;
           // A vertical merge's box for vertical alignment: measured only for a
           // row the page takes whole, and only against the room left on the
           // page, so a merge that a break cuts aligns inside the part that is
@@ -13461,7 +13481,7 @@ function paginateSections(
               : undefined;
           emitRowChunk(
             asm.current,
-            chunk,
+            piece,
             tableX,
             asm.cursorY,
             asm.ctx.pageHeight,
@@ -13474,10 +13494,10 @@ function paginateSections(
           sheetView?.lay(
             row.sheetTopPt !== undefined ? row.sheetTopPt + chunkOffsetPt : undefined,
             asm.cursorY,
-            chunk.heightPt,
+            piece.heightPt,
           );
-          chunkOffsetPt += chunk.heightPt;
-          asm.cursorY -= chunk.heightPt;
+          chunkOffsetPt += piece.heightPt;
+          asm.cursorY -= piece.heightPt;
           asm.placeNotes(chunkNotes);
           // Only the table's last row paints its bottom edge — every other
           // horizontal rule is the next row's top (see emitCellBorders). That
@@ -13495,7 +13515,7 @@ function paginateSections(
               asm.cursorY - nextHeight <
                 asm.bottomLimit() + asm.notesNeed(asm.rowFootnotes(next)) && asm.colHasContent();
             if (nextForced || nextOverflow) {
-              emitRowBottomEdge(asm.current, chunk, tableX, asm.cursorY, asm.ctx.pageHeight);
+              emitRowBottomEdge(asm.current, piece, tableX, asm.cursorY, asm.ctx.pageHeight);
             }
           }
         }
@@ -14477,9 +14497,52 @@ function hashFill(line: Line, widthPt: number): Line {
 }
 
 /**
+ * A row as it stands at the top of a page a Word table is carried onto
+ * (§17.4.66): each cell draws the top it states, or takes from the table's
+ * inside border, and not the bottom of the row it followed on the page
+ * before, which drew that bottom under itself there (emitRowBottomEdge). The
+ * room a line no longer drawn took (§17.4.38, withBorderBands) goes with it.
+ *
+ * Measured in Word for Mac on a table of cantSplit rows broken between two:
+ * an edge only the upper row's bottom states is drawn under it on the first
+ * page and not again over the second, whose text stands 0.48pt higher for
+ * it, the room of the half-point line; an edge only the lower row's top
+ * states leaves the first page open and is drawn over the second; the
+ * table's insideH is drawn on both.
+ *
+ * @param row       The row, or the first piece of a row a page break cuts.
+ * @param bandTopPt The room the row gives its top border (RowLayout.borderBands).
+ * @returns The row with its cells' own tops, and only their room.
+ */
+function rowOnCarriedPage(row: RowLayout, bandTopPt: number): RowLayout {
+  if (row.cells.every((c) => c.borders.top === c.ownTop)) return row;
+  const cells = row.cells.map((c): CellLayout => {
+    const { top: _top, ...rest } = c.borders;
+    return { ...c, borders: c.ownTop ? { ...rest, top: c.ownTop } : rest };
+  });
+  const topPt = bandTopPt > 0 ? Math.max(...cells.map((c) => borderWeight(c.borders.top))) : 0;
+  const lessPt = bandTopPt - topPt;
+  if (!(lessPt > 0)) return { ...row, cells };
+  return {
+    ...row,
+    // A pinned row keeps its height: the rule above it is inside it.
+    heightPt: row.exactHeight ? row.heightPt : row.heightPt - lessPt,
+    ...(row.minHeightPt !== undefined ? { minHeightPt: row.minHeightPt - lessPt } : {}),
+    cells: cells.map((c) => ({
+      ...c,
+      padTopPt: c.padTopPt - lessPt,
+      totalHeightPt: c.totalHeightPt - lessPt,
+    })),
+    ...(row.borderBands ? { borderBands: { ...row.borderBands, topPt } } : {}),
+  };
+}
+
+/**
  * The bottom edge of a row that ends a page — the rule the row below it owed it
  * and drew on the next page instead. See the call site: a table that spills over
- * a break is closed on both sides of it, the way Excel and Word print one.
+ * a break is closed on both sides of it, the way Excel and Word print one. The
+ * row's own bottom: Word leaves the page open under a row that states none, and
+ * draws one it states only here, not over the next page (rowOnCarriedPage).
  *
  * A cell whose bottom is suppressed (a vertical merge continuing past the break)
  * stays open; inventing an edge there would cut the merge in half.
