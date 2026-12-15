@@ -58,11 +58,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d9fdaea1dfd863324ea42ef68dd0e168b9ea09ff4a33370519a43485b13e6f98",
+      "fingerprint": "65babad8a916244a87dd7a7f2ca529a28802dad28686be2e7fffdc3a853b6e7f",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "e325dde80221dbe48fa956ed1a75975821346cd4aa529e880669dcf726e44641",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "905f0422c654327181b8cb9c165b7b93cc0f38ab55431c05a20e73e5e988e27c",
+        "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -71,28 +71,29 @@
         "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "9d034709f7695dab0e0b7d5dff408d4c3d17b04a",
-      "outcome": "updated",
-      "reason": "supply-fonts step 2 names the .doc and its alternate name beside the .docx; skill_spec.md records the .doc font table entry; no other skill states .doc fonts",
+      "head": "7d20ca7031ad56d035aa071a06c2d4f5a6db4308",
+      "outcome": "no-change",
+      "reason": "project.ts passes the endnote separators to the layout and sets them in Word's default font and substitute under 'word', as it does the footnote separators. The font options, default font and substitute supply-fonts teaches are unchanged. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 9d034709f7695dab0e0b7d5dff408d4c3d17b04a"
+        "Changed: src/core/converter/project.ts at 7d20ca7 (endnote separators get the substitute as the notes do)",
+        "Checks: tests/endnote-band.test.ts, tests/footnote-band.test.ts, tests/footnotes.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b604beb87cf922549316ca82e4ff95e6ce422352efc7ab1993ca431d79ce49f3",
+      "fingerprint": "07d0b1cc4a174c34a195347fd01ec553e18ec2031ab6002dd4adec3a50fdbf83",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "99830326f6cafae368b0ec9f32642ea83116e70693b71c58facda0281b5e8b65",
+        "skills/_artifacts/skill_spec.md": "3d6fd8ca86a1906d966674a8012fb25d75c300af48978ecd537a6213929c8b7e",
         "skills/_artifacts/skill_tree.yaml": "3783a8fc9d98d2263a9845515998ec222853f39c2a6f23a44c9c2fa3299ae16e",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
         "skills/supply-fonts/SKILL.md": "e325dde80221dbe48fa956ed1a75975821346cd4aa529e880669dcf726e44641",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "905f0422c654327181b8cb9c165b7b93cc0f38ab55431c05a20e73e5e988e27c",
+        "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -109,11 +110,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "744af5b86a04ce6da77be380a4531ee913784e5f",
-      "outcome": "updated",
-      "reason": "skill_spec.md records the .doc font table entry (fixture renamed F22 after the border-styles F21 landed)",
+      "head": "7d20ca7031ad56d035aa071a06c2d4f5a6db4308",
+      "outcome": "no-change",
+      "reason": "The endnotes' separator and continuation change no skill, domain or failure mode; the change is logged in skill_spec.md's batch history.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 744af5b86a04ce6da77be380a4531ee913784e5f"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 7d20ca7 (endnote separators get the substitute as the notes do)"
       ]
     }
   }

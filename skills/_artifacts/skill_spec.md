@@ -537,6 +537,31 @@ the 500-line limit.
 - **Remaining work:** non-Latin character sets and names Ream knows but Word
   lacks, as the previous entry says, are being finished in their own branch.
 
+### The endnotes' separator and continuation — 2026-12-15, reamkit 1.37.1 (v1 after 7f9530f)
+
+- **Change:** the endnotes after the body open with the endnotes' own
+  separator paragraph (named in `w:endnotePr`; Word's single line otherwise),
+  kept with the first note, and each page they go on to opens with the
+  continuation separator, where Ream drew a fixed 0.75 pt rule. A
+  separator's rule weighs a twentieth of its size on Word's 1/300 in grid.
+  `project.ts` passes the endnote separators to the layout and sets them in
+  Word's default font and substitute under 'word', as it does the footnote
+  separators; the font families and scripts a document asks a provider for
+  include them. scope.md says what the endnotes do.
+- **Skills:** none changes. `supply-fonts` lists `project.ts` for the font
+  options, the default font and the substitute under 'word', which this
+  change applies to the endnote separators as it does to the notes, without
+  new options or fonts; `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` state nothing of the note band.
+- **Checks:** `tests/endnote-band.test.ts` (separator height, the built-in
+  separator, empty separator and rule weight, separator text and its glyphs,
+  the continuation separator over notes that go on, the separator moving
+  with the note). Our 17 endnote
+  probes in Word for Mac against Ream: every line within 0.5 pt, rules
+  within 0.2 pt. Corpus (43 documents with notes) before and after: the
+  endnotes move under their separator paragraph, footnote rules change
+  weight only, no page counts.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
