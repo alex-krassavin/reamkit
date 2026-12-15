@@ -34,6 +34,7 @@ import type {
 import type { VectorShape } from '@/core/vector';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
+import { windows1252Char } from '@/core/fonts/windows-code-pages';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
@@ -1730,11 +1731,19 @@ function emitPageContent(
         let text = '';
         // A bullet drawn as a box keeps its code, which names no character
         // either: it is read as the bullet a private-use code is everywhere.
+        // Any other box with a symbol font's code (Symbol's at a byte it has
+        // no glyph at) is the character code page 1252 has at that byte, as
+        // Word reads `€` into byte 80; Word's own PDF gives it no text.
         for (let t = tokens[j]; shaped(t); t = tokens[++j])
           text +=
-            t.font.boxes === true && t.listMarker === true
-              ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
-              : t.text;
+            t.font.boxes !== true
+              ? t.text
+              : t.listMarker === true
+                ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
+                : t.text.replace(
+                    /[\uF020-\uF0FF]/gu,
+                    (ch) => windows1252Char(ch.charCodeAt(0) - 0xf000) ?? '\uFFFD',
+                  );
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;

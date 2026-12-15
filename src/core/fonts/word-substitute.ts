@@ -530,7 +530,9 @@ export function wordBoxFace(
  * @returns The character its glyph stands for, or `undefined` where Word does
  *          not read `cp` so, or the glyph has no counterpart we know: then the
  *          character is drawn as written (where Symbol has no glyph at the
- *          byte, as for `€` at 80, Word draws the face's missing-glyph box).
+ *          byte, as for `€` at 80, Word draws Symbol's missing-glyph box:
+ *          `€` is read as Symbol's own code there, U+F080, which the layout
+ *          draws so (see {@link wordSymbolBox})).
  */
 export function wordSymbolChar(cp: number, face: string, substituted: boolean): string | undefined {
   const key = face.trim().toLowerCase();
@@ -540,10 +542,36 @@ export function wordSymbolChar(cp: number, face: string, substituted: boolean): 
   else if (cp >= 0xf020 && cp <= 0xf0ff) byte = cp - 0xf000;
   else if (key === 'symbol' || substituted) byte = windowsCodePageByte(cp);
   if (byte === undefined) return undefined;
-  const drawn = fromSymbolFont(String.fromCharCode(0xf000 + byte), key);
+  const own = String.fromCharCode(0xf000 + byte);
+  const drawn = fromSymbolFont(own, key);
   const code = drawn.codePointAt(0) ?? 0;
+  // Symbol has no glyph at the byte: its own code, which the layout draws as
+  // Symbol's missing-glyph box (see `wordSymbolBox`).
+  if (key === 'symbol' && code >= 0xf000 && code <= 0xf0ff)
+    return own.codePointAt(0) === cp ? undefined : own;
   return code === cp || (code >= 0xf000 && code <= 0xf0ff) ? undefined : drawn;
 }
+
+/**
+ * §17.8.3 — whether Word draws `cp` as Symbol's missing-glyph box where its
+ * slot names `face`: a code of Symbol's own (U+F020 to U+F0FF) at a byte
+ * SymbolMT has no glyph at, 7F, 80 to A0, F0 and FF. Word reads `€`, `–`, `’`
+ * and the other characters of code page 1252's upper rows into those bytes
+ * (see {@link wordSymbolChar}), and its PDF draws them as SymbolMT's box, 1229
+ * of 2048 units wide (our probes, 16.12).
+ *
+ * @param cp   The character as the layout has it.
+ * @param face The family its slot names, as Word sets it.
+ * @returns `true` where Word draws the box.
+ */
+export function wordSymbolBox(cp: number, face: string | undefined): boolean {
+  if (cp < 0xf020 || cp > 0xf0ff || face?.trim().toLowerCase() !== 'symbol') return false;
+  const code = fromSymbolFont(String.fromCharCode(cp), 'symbol').codePointAt(0) ?? 0;
+  return code >= 0xf000 && code <= 0xf0ff;
+}
+
+/** SymbolMT's missing-glyph box, in ems: 1229 of 2048 units. */
+export const SYMBOL_BOX_EM = 1229 / 2048;
 
 /**
  * {@link wordSubstituteFont} bound to one document: its font table, and the

@@ -741,9 +741,11 @@ describe("under 'word', text in a symbol font Word has", () => {
     // ā is in 1257 alone (E2, Symbol's sans ®); Ş takes 1250's AA over 1254's DE.
     expect(wordSymbolChar(0x101, 'Symbol', false)).toBe('®');
     expect(wordSymbolChar(0x15e, 'Symbol', false)).toBe('♠');
-    // Digits are themselves; € is byte 80, where Symbol has no glyph; ŵ has no byte.
+    // Digits are themselves; € is byte 80, where Symbol has no glyph, and is
+    // read as Symbol's own code there, which is drawn as its box; ŵ has no byte.
     expect(wordSymbolChar(0x31, 'Symbol', false)).toBeUndefined();
-    expect(wordSymbolChar(0x20ac, 'Symbol', false)).toBeUndefined();
+    expect(wordSymbolChar(0x20ac, 'Symbol', false)).toBe('\uf080');
+    expect(wordSymbolChar(0xf080, 'Symbol', false)).toBeUndefined();
     expect(wordSymbolChar(0x175, 'Symbol', false)).toBeUndefined();
     // Ÿ is byte 9F of 1252: Wingdings' bullet where it stands in for a font
     // Word lacks, and not read at all where the document names it.
@@ -777,6 +779,42 @@ describe("under 'word', text in a symbol font Word has", () => {
         .map((t) => t.text)
         .join(''),
     ).toBe('abcαΩpqlions');
+  });
+
+  it("draws a character at a byte Symbol has no glyph at as Symbol's box, 0.6 em wide", () => {
+    // € and – are bytes 80 and 96 of 1252, the no-break space A0, ÿ FF: none
+    // has a glyph in Symbol, and Word draws SymbolMT's box, 1229/2048 em.
+    const flow = Ream.parse(docx([['Symbol', 'a€a–a\u00a0aÿ\uf0f0']], table)).flow;
+    const boxes = wordTokens(flow, 'word').filter((t) => /[\uf020-\uf0ff]/u.test(t.text));
+    expect(boxes.map((t) => t.text).join('')).toBe('\uf080\uf096\uf0a0\uf0ff\uf0f0');
+    for (const t of boxes) {
+      expect(t.font.boxes).toBe(true);
+      expect(t.widthPt / [...t.text].length / t.fontSizePt).toBeCloseTo(1229 / 2048, 5);
+    }
+    // A bold one is Word's own bold of it, 40/2048 em wider.
+    const bold = Ream.parse(
+      buildDocxFromBody(
+        '<w:p><w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/><w:b/></w:rPr>' +
+          '<w:t>a€a</w:t></w:r></w:p>',
+        { stylesXml: STYLES, fontTableXml: table },
+      ),
+    ).flow;
+    const box = wordTokens(bold, 'word').find((t) => t.text === '\uf080')!;
+    expect(box.font.boxes).toBe(true);
+    expect(box.widthPt / box.fontSizePt).toBeCloseTo((1229 + 40) / 2048, 5);
+    // Under any other profile the text is as written, and nothing is a box.
+    const plain = wordTokens(flow);
+    expect(plain.some((t) => t.font.boxes === true)).toBe(false);
+    expect(plain.map((t) => t.text).join('')).toMatch(/^a€a–a/u);
+  });
+
+  it("keeps the character a box of Symbol's stands for in the text layer", async () => {
+    const bytes = docx([['Symbol', 'a€a–aÿ']], table);
+    const pdf = await Ream.parse(bytes).convert('pdf', {
+      fonts: { regular: font('Arimo-Regular') },
+      layoutProfile: 'word',
+    });
+    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toBe('α€α–αÿ\n');
   });
 
   it('reads the text once, though the typeset step and the layout both fill it', async () => {

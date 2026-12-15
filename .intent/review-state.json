@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a11c8409b5175bb4d0648e765e904d7b6adeb2d89a775f4b0554a46ead9f6c88",
+      "fingerprint": "ea0ab2adbe57846fec232efa8027677899c0381488c6f0e9f6c106e49acee87e",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "b86c4590e38dd3812c91828803bae728d1610b23b5e29f7c890c39624ed0ad89",
+        "skills/supply-fonts/SKILL.md": "e075f8d8331d0fa84643df79effb379cee63a42c53859d07ec9676949ef78e06",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,32 +65,32 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
         "src/core/fonts/word-mac-fonts.ts": "1dc510dcb0f6f9382f46e61183f0ac45db96ba3c804fefbd180e4abbb9b0a5c6",
-        "src/core/fonts/word-substitute.ts": "8dafabd26d73444c9eab8319d48d7174f5b46d7ed35ae208717a9f6d225d8079",
+        "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "4da5cf8b7428369690213b0bed0026c69e4c61eb",
+      "head": "c86c31e46f4c1b868a0bfbd4adb7029a66019ccb",
       "outcome": "updated",
-      "reason": "remote-fonts.ts now widens the Lucida substitutes to their own widths (LUCIDA_WIDTH_SCALES); step 2 of supply-fonts says how the Lucida faces are set.",
+      "reason": "word-substitute.ts reads a byte Symbol has no glyph at as Symbol's own code (wordSymbolChar) and adds wordSymbolBox; step 2 of supply-fonts says Ream draws such a character as Symbol's 0.6 em box and keeps it in the text layer.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 2: Lucida Sans Unicode, Lucida Sans and Lucida Grande in Arimo widened; Lucida Console and Lucida Sans Typewriter in Cousine at 1234/2048",
-        "tests/font-families.test.ts \"the Lucida faces, as wide as they are\"",
-        "tests/word-font-substitute.test.ts \"a Lucida face, set as wide as Word sets it\""
+        "skills/supply-fonts/SKILL.md step 2: Symbol empty bytes drawn as the 0.6 em box",
+        "tests/word-font-substitute.test.ts \"draws a character at a byte Symbol has no glyph at as Symbol's box, 0.6 em wide\"",
+        "tests/word-font-substitute.test.ts \"keeps the character a box of Symbol's stands for in the text layer\""
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "aa77aa3c4317f881488b9669f77bc425ba2d8626d295a18932da1fdadfdad232",
+      "fingerprint": "d11513e699a309a2c4274e21d71b062a8f2bcdd1822f10e61a10bef5c162f9d4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "7d71962afc48bf082abb4091826ef7b3e141fa6d4070a95374d05714e8b12cd3",
+        "skills/_artifacts/skill_spec.md": "9abf554757b680ef7609f41dc808cd9ffc3691c39b5480e768e8f33edac2d75b",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "b86c4590e38dd3812c91828803bae728d1610b23b5e29f7c890c39624ed0ad89",
+        "skills/supply-fonts/SKILL.md": "e075f8d8331d0fa84643df79effb379cee63a42c53859d07ec9676949ef78e06",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -100,7 +100,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
         "src/core/fonts/word-mac-fonts.ts": "1dc510dcb0f6f9382f46e61183f0ac45db96ba3c804fefbd180e4abbb9b0a5c6",
-        "src/core/fonts/word-substitute.ts": "8dafabd26d73444c9eab8319d48d7174f5b46d7ed35ae208717a9f6d225d8079",
+        "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -110,11 +110,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4da5cf8b7428369690213b0bed0026c69e4c61eb",
+      "head": "c86c31e46f4c1b868a0bfbd4adb7029a66019ccb",
       "outcome": "updated",
-      "reason": "skill_spec.md records the Lucida widths change, its checks and corpus, and closes the Word-bold entry's remaining TOC item.",
+      "reason": "skill_spec.md records the Symbol box change, its Word measurement, checks and corpus.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md \"The Lucida faces as wide as they are — 2026-12-16\""
+        "skills/_artifacts/skill_spec.md \"Symbol's empty bytes as Word's box — 2026-12-16\""
       ]
     }
   }

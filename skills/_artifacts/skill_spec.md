@@ -858,6 +858,36 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Symbol's empty bytes as Word's box — 2026-12-16, reamkit 1.37.1 (v1 after 21f7a65)
+
+- **Change:** under `'word'`, a character Word reads into a byte SymbolMT has
+  no glyph at (7F, 80 to A0, F0, FF: `€`, `‚`, `’`, `–`, `™`, `Ÿ` of code
+  page 1252, `Ђ` of 1251, the no-break space, `ð`, `ÿ`, and Symbol's own codes
+  U+F080 to U+F0FF written as they are) is read as Symbol's own code at the
+  byte (`wordSymbolChar`) and drawn as a box (`wordSymbolBox`): the missing
+  glyph of the face Symbol's text is set in, squeezed to SymbolMT's 1229/2048
+  em; a bold one is Word's own bold of it, 40/2048 em wider. Measured in Word
+  for Mac's PDF of a probe, one row per character: every one is SymbolMT's
+  glyph 0, 1229 units, bold 1270; Word's PDF gives it no text. The text layer
+  keeps the character code page 1252 has at the byte (`€` for 80), the
+  document's own in a Western document. Word's own bold now widens a face's
+  missing glyph too: a face without a space counted it among the blanks.
+- **Skills:** supply-fonts: step 2 says how Symbol's empty bytes are drawn.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the box case (`€`, `–`,
+  the no-break space, `ÿ` and U+F0F0 in Symbol are boxes 0.6 em wide, a bold
+  one 40/2048 em wider, none under the default profile) and the reading case
+  (`€` is U+F080) fail on 21f7a65; the text-layer case (a PDF of `a€a–aÿ` in
+  Symbol reads back as `α€α–αÿ`) guards the characters. On the probe Ream's
+  boxes are 1229 units where Word's are 1229, bold 1268 where Word's are 1270;
+  macOS's renderer draws Word's boxes as Ream draws its own (poppler and MuPDF
+  paint no glyph 0). Corpus (1156 .docx/.doc), both profiles: no page changes;
+  under `'word'` ten documents change only in the width of glyph 0 in a
+  widened face's `/W`.
+- **Remaining work:** Symbol's Greek is drawn in the substitute's, Arimo's
+  α 1184 units against SymbolMT's 1290.
+
 ### The Lucida faces as wide as they are — 2026-12-16, reamkit 1.37.1 (v1 after bf3d660)
 
 - **Change:** Lucida Sans Unicode, Lucida Sans and Lucida Grande, which no

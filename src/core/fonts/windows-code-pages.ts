@@ -184,6 +184,20 @@ export function windowsCodePageByte(cp: number): number | undefined {
 }
 
 /**
+ * The character of code page 1252 at `byte`: what a symbol font's code names
+ * read as text, as Word's own PDF of it gives the byte (§17.8.3).
+ *
+ * @param byte A byte, 0x20 to 0xFF.
+ * @returns The character, or `undefined` for a byte 1252 leaves undefined.
+ */
+export function windows1252Char(byte: number): string | undefined {
+  if (byte < 0x20 || byte > 0xff || byte === 0x7f) return undefined;
+  if (byte < 0x80) return String.fromCharCode(byte);
+  const ch = UPPER_HALVES[0]![1][byte - 0x80] ?? 0;
+  return ch === 0 ? undefined : String.fromCharCode(ch);
+}
+
+/**
  * Whether Word reads `cp` into the symbol encoding of a font of the symbol
  * character set: whether a code page has a byte for it. Measured in Word for
  * Mac's PDFs of our probes, in such a font it has no face of: Latin, Latin-1,

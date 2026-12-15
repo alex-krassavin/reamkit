@@ -80,6 +80,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word reads it: Symbol's `a` is α, and in Symbol every other character a
    Windows code page holds is the glyph at its byte there (α is ⟨, at byte
    E1); Wingdings named by the document reads no further than Latin-1.
+   Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
+   page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
+   missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the
+   character.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi) is set as Word makes the bold itself: the substitute's
    regular, stroked, each glyph but the spaces 40/2048 em wider. So is the

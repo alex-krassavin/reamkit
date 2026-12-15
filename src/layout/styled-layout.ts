@@ -126,7 +126,12 @@ import {
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
-import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import {
+  SYMBOL_BOX_EM,
+  wordBoxFaces,
+  wordFontSubstitute,
+  wordSymbolBox,
+} from '@/core/fonts/word-substitute';
 import {
   WORD_BOLD_UNWIDENED,
   WORD_BOLD_WIDENING_EM,
@@ -6533,7 +6538,10 @@ function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
   }
   let out = byExtra.get(extra);
   if (!out) {
+    // The missing glyph is no blank, though a face without a space has it for
+    // one: Word widens the box it draws too.
     const blanks = new Set([...WORD_BOLD_UNWIDENED].map((cp) => parsed.glyphForCodepoint(cp)));
+    blanks.delete(0);
     out = {
       ...parsed,
       advanceWidths: parsed.advanceWidths.map((w, gid) =>
@@ -6541,6 +6549,11 @@ function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
       ),
     };
     byExtra.set(extra, out);
+    // Word's own bold of a face of boxes is a face of boxes too.
+    if (isBoxFace.has(parsed)) {
+      isBoxFace.add(out);
+      boxedFace.set(out, boxedFace.get(parsed) ?? parsed);
+    }
   }
   return out;
 }
@@ -6584,6 +6597,37 @@ function wordMakesBold(
     name !== undefined &&
     wordHasNoBold(name)
   );
+}
+
+/**
+ * §17.8.3 — under 'word', the face Symbol's missing-glyph box is drawn in, for
+ * a character Word reads into a byte SymbolMT has no glyph at (see
+ * `wordSymbolBox`): the missing glyph of the face Symbol's text is set in,
+ * squeezed or stretched to SymbolMT's 1229/2048 em, and a bold one is Word's
+ * own bold of it, as Word for Mac's PDFs of our probes draw it.
+ *
+ * @param options The render options.
+ * @param name    The family the character's slot names.
+ * @param bold    Whether the run is bold.
+ * @param italic  Whether the run is italic.
+ * @returns The face, or `undefined` outside Word's typesetting.
+ */
+function symbolBoxFace(
+  options: StyledRenderOptions,
+  name: string,
+  bold: boolean,
+  italic: boolean,
+): KeyedFace | undefined {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return undefined;
+  const inner = runFontKeyAndParsed(options, name, false, false);
+  const own = inner.parsed.advanceWidths[0] ?? 0;
+  if (!(own > 0)) return undefined;
+  const face = {
+    fontKey: `${inner.fontKey}:boxes`,
+    parsed: boxesOf(inner.parsed),
+    ...syntheticFace('regular', bold, italic, (SYMBOL_BOX_EM * inner.parsed.unitsPerEm) / own),
+  };
+  return wordMakesBold(options, name, bold) ? wordBoldOf(face) : face;
 }
 
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
@@ -7005,8 +7049,16 @@ function runFaces(
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
+  let symbolBox: KeyedFace | null | undefined;
   const drawing = (cp: number): KeyedFace => {
-    const own = slots?.get(fontSlotOf(cp, complex, marker)) ?? primary;
+    const slot = fontSlotOf(cp, complex, marker);
+    // A code of Symbol's at a byte it has no glyph at is its box (§17.8.3).
+    if (!marker && wordSymbolBox(cp, resolved.fontFamily[slot])) {
+      symbolBox ??=
+        symbolBoxFace(options, resolved.fontFamily[slot]!, resolved.bold, resolved.italic) ?? null;
+      if (symbolBox) return symbolBox;
+    }
+    const own = slots?.get(slot) ?? primary;
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
     if (isBoxFace.has(own.parsed)) {
       // A face of boxes draws what the symbol encoding holds, a box each: Word
