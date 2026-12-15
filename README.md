@@ -322,7 +322,7 @@ hyperlinks — then converts onward to PDF, SVG, HTML, Markdown or DOCX like any
 PowerPoint 97–2003 formats (OLE2/CFB) parse through a shared container reader: a
 `.doc` yields its text with run and paragraph formatting (through its style sheet
 and font table), page, column and line breaks, sections with their own page
-size, margins and headers/footers, page numbers, tables (with cell
+size, margins and headers/footers, page numbers, footnotes and endnotes, tables (with cell
 borders, merged cells, background shading and repeated header rows), inline
 and floating pictures, autoshapes, text boxes and groups of them, text colour,
 fields and lists (numbered or bulleted, in their number format) — and a Word

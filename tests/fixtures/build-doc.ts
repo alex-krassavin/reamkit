@@ -221,6 +221,8 @@ export function buildDoc(
       // sprmSNfcPgn (the MSONFC of its page numbers) and, with restartAt,
       // sprmSFPgnRestart + sprmSPgnStart97 (the number its first page is given).
       readonly pageNumbers?: { readonly nfc?: number; readonly restartAt?: number };
+      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in.
+      readonly noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number };
     }>;
     readonly data?: Uint8Array; // the Data stream (embedded pictures: see buildPicf)
     // The header/footer stories: one set for the first section, or one per section.
@@ -421,6 +423,7 @@ export function buildDoc(
         section.marginsTwips,
         section.titlePage,
         section.pageNumbers,
+        section.noteNumbers,
       );
       const sepxBytes = new Uint8Array(2 + grpprl.length); // cb + grpprl
       new DataView(sepxBytes.buffer).setUint16(0, grpprl.length, true);
@@ -623,6 +626,7 @@ function buildSepGrpprl(
   margins?: DocSepMargins,
   titlePage?: boolean,
   pageNumbers?: { readonly nfc?: number; readonly restartAt?: number },
+  noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number },
 ): Uint8Array {
   const bytes: Array<number> = [];
   const word = (sprm: number, v: number): void => {
@@ -635,6 +639,8 @@ function buildSepGrpprl(
     bytes.push(0x11, 0x30, 1); // sprmSFPgnRestart
     word(0x501c, pageNumbers.restartAt); // sprmSPgnStart97
   }
+  if (noteNumbers?.footnoteNfc !== undefined) word(0x5040, noteNumbers.footnoteNfc); // sprmSNfcFtnRef
+  if (noteNumbers?.endnoteNfc !== undefined) word(0x5042, noteNumbers.endnoteNfc); // sprmSNfcEdnRef
   if (page) {
     word(0xb01f, page.width); // sprmSXaPage
     word(0xb020, page.height); // sprmSYaPage

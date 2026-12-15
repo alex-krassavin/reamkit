@@ -28,6 +28,7 @@ function load(name: string): ReturnType<typeof readDoc> {
 const F10 = load('F10-word-images.doc');
 const F17 = load('F17-word-complex-script.doc');
 const F18 = load('F18-word-languages.doc');
+const F19 = load('F19-word-notes.doc');
 const F11 = load('F11-word-merged-cells.doc');
 
 function tables(body: ReadonlyArray<BodyElement>): Array<Table> {
@@ -870,5 +871,78 @@ describe('F18: the language a .doc spells its list numbers in', () => {
       ['de-g', 'de-DE'],
       ['ru-h', 'ru-RU'],
     ]);
+  });
+});
+
+describe('F19: footnotes and endnotes, as Word keeps them in a .doc', () => {
+  // Word's own .doc of a .docx with an automatic footnote, one marked "*",
+  // one referred to from a table cell, one of two paragraphs with a bold word,
+  // one holding a numbered list, and two endnotes, one with a list item. Word
+  // for Mac prints the references Alpha1 beta* gamma, Cell2, Deltai epsilon3
+  // zetaii, and the notes 1, *, 2, 3 and i, ii.
+  const refs = allParagraphs(F19.doc.body).flatMap((p) =>
+    p.runs.flatMap((r) =>
+      r.footnoteRef !== undefined || r.endnoteRef !== undefined
+        ? [[r.footnoteRef ?? `e${r.endnoteRef}`, r.text, r.customMark === true]]
+        : [],
+    ),
+  );
+  const noteText = (els: ReadonlyArray<BodyElement> | undefined): Array<string> =>
+    allParagraphs(els ?? []).map((p) => p.runs.map((r) => (r.noteNumber ? '#' : r.text)).join(''));
+
+  it('reads each reference where the text makes it, a custom mark as its mark', () => {
+    expect(refs).toEqual([
+      ['1', '', false],
+      ['2', '*', true],
+      ['3', '', false],
+      ['e1', '', false],
+      ['4', '', false],
+      ['e2', '', false],
+    ]);
+  });
+
+  it("reads each note's text, its own number where Word keeps it, and its lists counted as Word counts them", () => {
+    expect([...(F19.doc.footnotes?.keys() ?? [])]).toEqual(['1', '2', '3', '4']);
+    expect(noteText(F19.doc.footnotes?.get('1'))).toEqual([
+      '# First note.',
+      'Its second paragraph, with bold in it.',
+    ]);
+    expect(noteText(F19.doc.footnotes?.get('2'))).toEqual(['* Custom-marked note.']);
+    expect(noteText(F19.doc.footnotes?.get('3'))).toEqual(['# Note from a cell.']);
+    expect(noteText(F19.doc.footnotes?.get('4'))).toEqual([
+      '# A note with a list:',
+      '1.\titem one',
+      '2.\titem two',
+    ]);
+    expect(noteText(F19.doc.endnotes?.get('1'))).toEqual(['# First endnote.']);
+    expect(noteText(F19.doc.endnotes?.get('2'))).toEqual(['# Second endnote:', '1.\tend item']);
+    const bold = runs(F19.doc.footnotes?.get('1') ?? []).find((r) => r.text === 'bold');
+    expect(bold?.properties.bold).toBe(true);
+    // No numerals named: Word's own, 1, 2, 3 and i, ii, iii.
+    expect([F19.doc.footnoteFormat, F19.doc.endnoteFormat]).toEqual([undefined, undefined]);
+  });
+
+  it('keeps its notes through .docx', () => {
+    const { again } = viaDocx(F19.doc);
+    expect([...(again.footnotes?.keys() ?? [])]).toHaveLength(4);
+    expect(noteText(again.footnotes?.get('2'))).toEqual(['* Custom-marked note.']);
+    expect(noteText(again.endnotes?.get('2'))).toEqual(['# Second endnote:', '1.\tend item']);
+    const custom = runs(again.body).find((r) => r.footnoteRef === '2');
+    expect(custom).toMatchObject({ text: '*', customMark: true });
+  });
+});
+
+describe('legacy .doc note numerals built byte by byte', () => {
+  it('reads sprmSNfcFtnRef and sprmSNfcEdnRef as the numerals the notes print in', () => {
+    // Word's own .doc of fn3.docx, which asks for lowerLetter footnotes and
+    // decimal endnotes, states them so in its section: 0x5040 = 4, 0x5042 = 0.
+    const text = 'Text\r';
+    const doc = readDoc(
+      buildDoc([{ text, compressed: false }], {
+        sections: [{ length: text.length, noteNumbers: { footnoteNfc: 4, endnoteNfc: 0 } }],
+      }),
+    ).doc;
+    expect([doc.footnoteFormat, doc.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
+    expect(doc.section?.footnoteFormat).toBe('lowerLetter');
   });
 });

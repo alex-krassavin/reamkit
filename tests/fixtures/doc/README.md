@@ -39,12 +39,19 @@ contract in Russian and Kazakh); they carry no real names or figures.
   Russian, German and no language, and one item Russian only through its
   paragraph style. Word for Mac prints Один, Два, Drei, Four, Пять and Первый,
   Zweite, Третий, from the `.doc` as from the `.docx`.
+- `F19-word-notes.doc` — Word's own `.doc` of a `.docx` with four footnotes
+  and two endnotes: one footnote marked "*" (a mark of its own), one referred
+  to from a table cell, one of two paragraphs with a bold word, one holding a
+  numbered list, and an endnote with a list item. Word for Mac prints the
+  references Alpha1 beta* gamma, Cell2, Deltai epsilon3 zetaii, and the notes
+  1, *, 2, 3 and i, ii. Used by `tests/doc-word-files.test.ts` and
+  `tests/footnotes.test.ts`.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F18 carry no text but their format names, counters, labels and letters;
-the name Word wrote in their summary information as author was overwritten in
-place.
+F13–F19 carry no text but our probes' own — format names, counters, labels,
+letters and notes; the name Word wrote in their summary information as author
+was overwritten in place.
 
 ## Written by LibreOffice
 

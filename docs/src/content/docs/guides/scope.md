@@ -459,6 +459,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   pages, restarting and in the numerals each section asks for. Each section's
   **headers and footers** are lifted from the `PlcfHdd` stories — a first page's
   own, even pages' own, and "same as previous" taken from the section before.
+  **Footnotes and endnotes** come from their stories (`PlcffndRef` / `PlcffndTxt`,
+  `PlcfendRef` / `PlcfendTxt`): each reference where the text makes it, a note
+  with a mark of its own printing the mark and taking no number, as Word numbers
+  them, in the numerals the section names (`sprmSNfcFtnRef` / `sprmSNfcEdnRef`;
+  else 1, 2, 3 and i, ii, iii).
   **List items** (`sprmPIlfo` / `sprmPIlvl`) render with their resolved **number
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
   `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for,
@@ -475,8 +480,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   `.doc`, the binary format before Word 97, is read the same way — its one-byte
   sprms, eight-bit text in the code page of each run's font (a Cyrillic word in
   Windows-1251 beside a Latin one), styles, tables, inline pictures, sections and
-  headers — but for its drawing objects and its automatic paragraph numbering,
-  which the loss report names.
+  headers — but for its drawing objects, its automatic paragraph numbering and
+  its footnotes and endnotes, which the loss report names.
   The shared CFB reader
   (`src/core/ole`) is the same keystone `.xls` uses.
 

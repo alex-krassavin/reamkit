@@ -56,6 +56,10 @@ const OFF_CCPHDD = 0x54; // fibRgLw97.ccpHdd — header/footer story char count
 const OFF_CCPATN = 0x5c; // fibRgLw97.ccpAtn — comment story char count
 const OFF_CCPEDN = 0x60; // fibRgLw97.ccpEdn — endnote story char count
 const OFF_CCPTXBX = 0x64; // fibRgLw97.ccpTxbx — the main text's text boxes' char count
+const OFF_FCPLCFFNDREF = 0xaa; // fibRgFcLcb97.fcPlcffndRef — where the footnotes are referred to
+const OFF_FCPLCFFNDTXT = 0xb2; // fibRgFcLcb97.fcPlcffndTxt — the footnote story's divisions
+const OFF_FCPLCFENDREF = 0x20a; // fibRgFcLcb97.fcPlcfendRef — where the endnotes are referred to
+const OFF_FCPLCFENDTXT = 0x212; // fibRgFcLcb97.fcPlcfendTxt — the endnote story's divisions
 const OFF_FCPLCFHDD = 0xf2; // fibRgFcLcb97.fcPlcfHdd — header/footer story divisions
 const OFF_LCBPLCFHDD = 0xf6;
 const OFF_FCDOP = 0x192; // fibRgFcLcb97.fcDop — the document properties (Dop)
@@ -129,6 +133,7 @@ const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
 const SPRM_C_SHD = 0xca71; // the run's shading, an SDHOperand: cb, then a Shd
 const SPRM_C_SHD80 = 0x4866; // the run's shading as Word 97 states it, a Shd80
 const PIC_CHAR = 0x01; // the special character a picture occupies in the text
+const NOTE_MARK = 0x02; // an automatically numbered note's reference, and its number in the note
 const DRAWN_OBJECT = 0x08; // the special character a drawn object (FSPA) is anchored at
 const SPRM_P_JC = 0x2403; // paragraph justification
 const SPRM_P_DXA_RIGHT = 0x840e; // right indent (twips)
@@ -167,6 +172,8 @@ const SPRM_P_ILFO = 0x460b; // list-format override index (>0 ⇒ the paragraph 
 const SPRM_S_BKC = 0x3009; // where the section starts (bkc)
 const SPRM_S_F_TITLE_PAGE = 0x300a; // the section's first page has its own header/footer
 const SPRM_S_NFC_PGN = 0x300e; // the numerals of the section's page numbers (MSONFC)
+const SPRM_S_NFC_FTN_REF = 0x5040; // the numerals of the section's footnotes (MSONFC)
+const SPRM_S_NFC_EDN_REF = 0x5042; // the numerals of the section's endnotes (MSONFC)
 const SPRM_S_F_PGN_RESTART = 0x3011; // the section's page numbers start again
 const SPRM_S_PGN_START_97 = 0x501c; // the number they start again at
 const SPRM_S_XA_PAGE = 0xb01f; // section page width in twips (xaPage)
@@ -593,6 +600,17 @@ export interface DocRun {
    * number Word cached when it last saved.
    */
   readonly field?: 'PAGE' | 'NUMPAGES';
+  /**
+   * The run refers to a footnote or an endnote, by its id (its 1-based place
+   * in [MS-DOC] PlcffndRef / PlcfendRef). An automatically numbered one has
+   * no text; one with a mark of its own (FRD.nAuto 0) has the mark's first
+   * character, and `customMark`.
+   */
+  readonly footnoteRef?: string;
+  readonly endnoteRef?: string;
+  readonly customMark?: true;
+  /** In a note, the note's own number (its 0x02 character): a run with no text. */
+  readonly noteNumber?: true;
 }
 
 /** One paragraph: its runs plus the decoded paragraph properties. */
@@ -641,6 +659,9 @@ export interface DocSection {
   readonly pageNumberStart?: number;
   /** `sprmSNfcPgn` — the MSONFC the section's page numbers print in; absent, arabic. */
   readonly pageNumberNfc?: number;
+  /** `sprmSNfcFtnRef` / `sprmSNfcEdnRef` — the MSONFC its notes print in, where it states one. */
+  readonly footnoteNfc?: number;
+  readonly endnoteNfc?: number;
 }
 
 /**
@@ -743,6 +764,12 @@ export interface DocContent {
   readonly paragraphs: ReadonlyArray<DocParagraph>;
   /** Each section's header/footer stories, in section order. */
   readonly headerFooters?: ReadonlyArray<DocHeaderFooters>;
+  /**
+   * The footnotes' and the endnotes' stories, in the order the main text
+   * refers to them: the one at index i is the note whose id is i + 1.
+   */
+  readonly footnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
+  readonly endnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
   /** `Dop.fFacingPages` — even pages show the even header and footer. */
   readonly facingPages?: boolean;
   /**
@@ -876,6 +903,8 @@ function readSections(
     let bkc: number | undefined;
     let titlePage: boolean | undefined;
     let nfcPgn: number | undefined;
+    let nfcFtn: number | undefined;
+    let nfcEdn: number | undefined;
     let restart = false;
     let pgnStart = 1;
     let xa = 0;
@@ -889,6 +918,8 @@ function readSections(
       if (sprm === SPRM_S_BKC) bkc = grpprl[op];
       else if (sprm === SPRM_S_F_TITLE_PAGE) titlePage = grpprl[op] !== 0;
       else if (sprm === SPRM_S_NFC_PGN) nfcPgn = grpprl[op];
+      else if (sprm === SPRM_S_NFC_FTN_REF) nfcFtn = u16(grpprl, op);
+      else if (sprm === SPRM_S_NFC_EDN_REF) nfcEdn = u16(grpprl, op);
       else if (sprm === SPRM_S_F_PGN_RESTART) restart = grpprl[op] !== 0;
       else if (sprm === SPRM_S_PGN_START_97) pgnStart = u16(grpprl, op);
       else if (sprm === SPRM_S_XA_PAGE) xa = u16(grpprl, op);
@@ -912,6 +943,8 @@ function readSections(
       // The start is read only where the count starts again, as Word reads it.
       ...(restart ? { pageNumberStart: pgnStart } : {}),
       ...(nfcPgn ? { pageNumberNfc: nfcPgn } : {}),
+      ...(nfcFtn !== undefined ? { footnoteNfc: nfcFtn } : {}),
+      ...(nfcEdn !== undefined ? { endnoteNfc: nfcEdn } : {}),
     });
   }
   return { sections, ends, grpfIhdt };
@@ -1011,6 +1044,29 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   };
   const drawings = readDrawings(wd, table, ccpText + u32(wd, OFF_CCPFTN), story);
   const floats = drawings.floats;
+  // [MS-DOC] §2.4.1 — the footnotes' story follows the main text, and the
+  // endnotes' the headers' and the comments'. Each plex of references says
+  // where the main text refers to its notes, in order; the plex of texts
+  // divides the story into them, in the same order.
+  const footnotes = readNotes(
+    wd,
+    table,
+    'footnote',
+    OFF_FCPLCFFNDREF,
+    OFF_FCPLCFFNDTXT,
+    ccpText,
+    u32(wd, OFF_CCPFTN),
+  );
+  const endnotes = readNotes(
+    wd,
+    table,
+    'endnote',
+    OFF_FCPLCFENDREF,
+    OFF_FCPLCFENDTXT,
+    ccpText,
+    u32(wd, OFF_CCPEDN),
+  );
+  const noteRefs = new Map([...footnotes.refs, ...endnotes.refs]);
   const main = buildParagraphs(
     wd,
     pieces,
@@ -1024,6 +1080,31 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     fonts,
     floats,
     listTables,
+    noteRefs,
+  );
+  const noteStories = (notes: DocNotes, base: number): ReadonlyArray<ReadonlyArray<DocParagraph>> =>
+    notes.stories.map(({ start, end }) =>
+      buildParagraphs(
+        wd,
+        pieces,
+        chpx,
+        papx,
+        base + start,
+        base + end,
+        picture,
+        new Map(),
+        styles,
+        fonts,
+        new Map(),
+        listTables,
+        new Map(),
+        true,
+      ),
+    );
+  const footnoteStories = noteStories(footnotes, ccpText);
+  const endnoteStories = noteStories(
+    endnotes,
+    ccpText + u32(wd, OFF_CCPFTN) + u32(wd, OFF_CCPHDD) + u32(wd, OFF_CCPATN),
   );
   const hddCps = readHddCps(
     wd,
@@ -1057,6 +1138,8 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   return {
     paragraphs: main,
     ...(headerFooters ? { headerFooters } : {}),
+    ...(footnoteStories.length > 0 ? { footnotes: footnoteStories } : {}),
+    ...(endnoteStories.length > 0 ? { endnotes: endnoteStories } : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
@@ -1064,6 +1147,64 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(drawingsNotRead ? { drawingsNotRead } : {}),
     encrypted: false,
   };
+}
+
+// Where the main text refers to a note: its kind, its id, and whether it has
+// a mark of its own.
+interface DocNoteRef {
+  readonly kind: 'footnote' | 'endnote';
+  readonly id: string;
+  readonly custom: boolean;
+}
+
+// A kind of note: the main text's references to them by CP, and each one's
+// story, by CP from the start of the kind's own story.
+interface DocNotes {
+  readonly refs: ReadonlyMap<number, DocNoteRef>;
+  readonly stories: ReadonlyArray<{ readonly start: number; readonly end: number }>;
+}
+
+/**
+ * [MS-DOC] §2.8.13 PlcffndRef (§2.8.9 PlcfendRef): n + 1 CPs, each note's
+ * reference in the main text, and n two-byte FRDs, whose nAuto is 0 for a note
+ * with a mark of its own. §2.8.14 PlcffndTxt (§2.8.10 PlcfendTxt): n + 2 CPs
+ * into the kind's story, which note i runs from the i-th to the next; the last
+ * is a story of its own, the one Word ends the notes with, and no note. In
+ * Word's own .doc of fn2.docx the footnote references are 0x02 and, for the
+ * note marked "*", the "*" itself; each note's text starts with 0x02, but the
+ * marked one's, which starts with its mark.
+ */
+function readNotes(
+  wd: Uint8Array,
+  table: Uint8Array,
+  kind: 'footnote' | 'endnote',
+  refOffset: number,
+  txtOffset: number,
+  ccpText: number,
+  ccpStory: number,
+): DocNotes {
+  const none: DocNotes = { refs: new Map(), stories: [] };
+  if (ccpStory === 0 || wd.length < txtOffset + 8) return none;
+  const refFc = u32(wd, refOffset);
+  const refLcb = u32(wd, refOffset + 4);
+  const txtFc = u32(wd, txtOffset);
+  const txtLcb = u32(wd, txtOffset + 4);
+  if (refLcb < 10 || refFc + refLcb > table.length) return none;
+  if (txtLcb < 8 || txtFc + txtLcb > table.length) return none;
+  const n = Math.floor((refLcb - 4) / 6);
+  const cps = Math.min(n + 1, Math.floor(txtLcb / 4));
+  const refs = new Map<number, DocNoteRef>();
+  const stories: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i + 1 < cps; i++) {
+    const start = Math.min(u32(table, txtFc + i * 4), ccpStory);
+    const end = Math.min(u32(table, txtFc + (i + 1) * 4), ccpStory);
+    const cp = u32(table, refFc + i * 4);
+    if (end < start || cp >= ccpText) break;
+    const nAuto = i16(table, refFc + (n + 1) * 4 + i * 2);
+    refs.set(cp, { kind, id: String(i + 1), custom: nAuto === 0 });
+    stories.push({ start, end });
+  }
+  return { refs, stories };
 }
 
 // The Dop's facing pages (fFacingPages, its first bit), the interval of the
@@ -1088,7 +1229,7 @@ function readDop(
 // A Word 6.0 or Word 95 file (doc-word6.ts): read the way a Word 97 file is,
 // from the WordDocument stream alone, which holds what Word 97 keeps in the
 // table stream. Its drawing objects, a format of their own, and its automatic
-// numbering are not read; neither are a Word 97 file's footnotes.
+// numbering are not read; nor are its footnotes and endnotes.
 function extractWord6Content(wd: Uint8Array): DocContent {
   if (wd.length < WORD6_FIB.cpnBtePap + 2) return EMPTY;
   const flags = u16(wd, OFF_FLAGS1);
@@ -3226,6 +3367,8 @@ function buildParagraphs(
   fonts: ReadonlyArray<string> = [],
   floats: ReadonlyMap<number, DocAnchored> = new Map(),
   listTables?: DocListTables,
+  noteRefs: ReadonlyMap<number, DocNoteRef> = new Map(),
+  noteStory = false,
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
   const paragraphs: Array<DocParagraph> = [];
@@ -3422,6 +3565,32 @@ function buildParagraphs(
         if (codeDepth === 1 && instr.length < MAX_FIELD_INSTR) instr += String.fromCharCode(code);
         continue;
       }
+      // A note's reference is a run of its own, as a .docx one is: an
+      // automatically numbered one prints its number, which the layout gives
+      // it, and has no text; one with a mark of its own is the mark.
+      const ref = noteRefs.get(piece.cpStart + k);
+      if (ref) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        const custom = ref.custom && code !== NOTE_MARK;
+        push(
+          {
+            text: custom && code >= 0x20 ? String.fromCharCode(code) : '',
+            props: from?.props ?? {},
+            ...(ref.kind === 'footnote' ? { footnoteRef: ref.id } : { endnoteRef: ref.id }),
+            ...(custom ? { customMark: true as const } : {}),
+          },
+          from,
+        );
+        continue;
+      }
+      // In a note, its 0x02 is where its number stands.
+      if (noteStory && code === NOTE_MARK) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        push({ text: '', props: from?.props ?? {}, noteNumber: true }, from);
+        continue;
+      }
       // A picture occupies a special 0x01 character whose CHPX points (via
       // sprmCPicLocation) at a PICF in the Data stream.
       if (code === PIC_CHAR) {
@@ -3520,7 +3689,16 @@ function lookupRun<TProps>(
 
 // A run of nothing but text, which may join the one beside it.
 function plainText(run: DocRun): boolean {
-  return !run.picture && !run.shape && !run.pageBreak && !run.columnBreak && !run.field;
+  return (
+    !run.picture &&
+    !run.shape &&
+    !run.pageBreak &&
+    !run.columnBreak &&
+    !run.field &&
+    run.footnoteRef === undefined &&
+    run.endnoteRef === undefined &&
+    !run.noteNumber
+  );
 }
 
 // The page field a field's code names: its first word, in any case, whatever

@@ -68,6 +68,7 @@ import type {
   DocParaProps,
   DocParagraph,
   DocPicture,
+  DocRun,
   DocSection,
   DocShape,
   DocShapeLine,
@@ -389,7 +390,7 @@ const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
 };
 
 // The drawn objects of this document that were not read, named by kind, on a
@@ -446,7 +447,7 @@ const DOC_WORD6_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    'legacy .doc is a Word 6.0/95 file: the document text, run formatting, paragraph formatting, styles, tables, inline pictures, fields and the sections with their headers/footers are read; drawing objects, automatic paragraph numbering and comments are not (re-save as .docx for full fidelity)',
+    'legacy .doc is a Word 6.0/95 file: the document text, run formatting, paragraph formatting, styles, tables, inline pictures, fields and the sections with their headers/footers are read; drawing objects, automatic paragraph numbering, footnotes, endnotes and comments are not (re-save as .docx for full fidelity)',
 };
 
 /**
@@ -454,11 +455,12 @@ const DOC_WORD6_LOSS: Loss = {
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
  * cell borders, horizontal and vertical merges, shading, header rows), inline and
  * floating pictures, text boxes and autoshapes, list items, the sections' page
- * setup and headers/footers. Comments, WordArt and shape effects are not read, so
- * a `degraded` {@link Loss} is reported — with a `dropped` one counting the drawn
- * objects left out, if any — or a `dropped` one for an encrypted file. A Word
- * 6.0/95 file is read the same way, but for its drawing objects and automatic
- * numbering, which its own `degraded` loss names.
+ * setup, headers/footers, footnotes and endnotes. Comments, WordArt and shape
+ * effects are not read, so a `degraded` {@link Loss} is reported — with a
+ * `dropped` one counting the drawn objects left out, if any — or a `dropped`
+ * one for an encrypted file. A Word
+ * 6.0/95 file is read the same way, but for its drawing objects, automatic
+ * numbering and notes, which its own `degraded` loss names.
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The projected {@link FlowDoc} and the read loss(es).
@@ -548,6 +550,9 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     const sectionStart = sec?.bkc !== undefined ? sectionStartOf(sec.bkc) : undefined;
     const pageNumberFormat =
       sec?.pageNumberNfc !== undefined ? pageNumberFormatOf(sec.pageNumberNfc) : undefined;
+    const footnoteFormat =
+      sec?.footnoteNfc !== undefined ? noteFormatOf(sec.footnoteNfc) : undefined;
+    const endnoteFormat = sec?.endnoteNfc !== undefined ? noteFormatOf(sec.endnoteNfc) : undefined;
     return {
       pageSize: ps
         ? {
@@ -563,6 +568,8 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(sectionStart ? { sectionStart } : {}),
       ...(sec?.pageNumberStart !== undefined ? { pageNumberStart: sec.pageNumberStart } : {}),
       ...(pageNumberFormat ? { pageNumberFormat } : {}),
+      ...(footnoteFormat ? { footnoteFormat } : {}),
+      ...(endnoteFormat ? { endnoteFormat } : {}),
     };
   };
   // §2.8.26 — a document of more than one section is laid out section by
@@ -585,15 +592,25 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       endIndex: body.length,
     });
   }
+  // The notes print in the numerals the last section names, as a .docx's do;
+  // a document of one section has it as its only `section`.
+  const section = sectionProperties(docSections[0], 0);
+  const lastSection = sections[sections.length - 1]?.properties ?? section;
+  const footnotes = noteBodies(content.footnotes, content.listTables, resources);
+  const endnotes = noteBodies(content.endnotes, content.listTables, resources);
   const doc: FlowDoc = {
     kind: 'flow',
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections,
-    section: sectionProperties(docSections[0], 0),
+    section,
     styles: EMPTY_STYLE_SHEET,
     ...(numbering ? { numbering } : {}),
     resources,
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
+    ...(footnotes ? { footnotes } : {}),
+    ...(endnotes ? { endnotes } : {}),
+    ...(lastSection.footnoteFormat ? { footnoteFormat: lastSection.footnoteFormat } : {}),
+    ...(lastSection.endnoteFormat ? { endnoteFormat: lastSection.endnoteFormat } : {}),
     ...(content.defaultTabTwips !== undefined
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
@@ -607,6 +624,30 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
     ],
   };
+}
+
+/**
+ * A kind of note's stories, by id, as the body is read: paragraphs, tables and
+ * pictures. Word numbers the list items of all the footnotes in one count of
+ * their own, note after note in the order the body refers to them, which is
+ * the order the .doc keeps them in; and the endnotes' in another (see
+ * `applyNumberingToNotes`).
+ */
+function noteBodies(
+  stories: ReadonlyArray<ReadonlyArray<DocParagraph>> | undefined,
+  listTables: DocListTables | undefined,
+  resources: ResourceStore,
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined {
+  if (!stories || stories.length === 0) return undefined;
+  const markers = createListMarkers(listTables);
+  const notes = new Map<string, ReadonlyArray<BodyElement>>();
+  stories.forEach((story, i) => {
+    notes.set(
+      String(i + 1),
+      resolveBodyStyles(groupTables(story, resources, markers, []), EMPTY_STYLE_SHEET),
+    );
+  });
+  return notes;
 }
 
 // Where a section ends in the body: the index past the last element of the
@@ -1011,13 +1052,24 @@ function mapParagraph(
     ...toParaProperties(p.props),
     ...(mark ? { runProperties: mark } : {}),
   });
-  if (textRuns.some((r) => r.text.length > 0 || r.pageBreak || r.field) || isList) {
+  const holds = (r: DocRun): boolean =>
+    r.text.length > 0 ||
+    r.pageBreak === true ||
+    r.field !== undefined ||
+    r.footnoteRef !== undefined ||
+    r.endnoteRef !== undefined ||
+    r.noteNumber === true;
+  if (textRuns.some(holds) || isList) {
     const runs: Array<Run> = textRuns.map((r) => ({
       text: r.text,
       properties: toRunProperties(r.props),
       ...(r.pageBreak ? { pageBreak: true } : {}),
       ...(r.columnBreak ? { columnBreak: true } : {}),
       ...(r.field ? { field: r.field } : {}),
+      ...(r.footnoteRef !== undefined ? { footnoteRef: r.footnoteRef } : {}),
+      ...(r.endnoteRef !== undefined ? { endnoteRef: r.endnoteRef } : {}),
+      ...(r.customMark ? { customMark: true } : {}),
+      ...(r.noteNumber ? { noteNumber: true } : {}),
     }));
     // A paragraph that ends in a page or column break has its mark set on a
     // line of its own at the head of the next page or column, in Word's .doc
@@ -1563,6 +1615,14 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
 // like a list level's — Word writes a .docx section's pgNumType numberInDash
 // as 57, hebrew1 as 45, ideographTraditional as 30 — and arabic (0), a code
 // with no format or the none no page number takes left to print arabic.
+// The numerals a section's notes print in (sprmSNfcFtnRef / sprmSNfcEdnRef):
+// any MSONFC that prints a number, decimal included, which is no endnote's
+// default.
+function noteFormatOf(nfc: number): NumberingFormat | undefined {
+  const format = NFC_FORMATS[nfc];
+  return format === 'bullet' || format === 'none' ? undefined : format;
+}
+
 function pageNumberFormatOf(nfc: number): NumberingFormat | undefined {
   const format = nfc === 0 ? undefined : NFC_FORMATS[nfc];
   return format === 'bullet' || format === 'none' ? undefined : format;

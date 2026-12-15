@@ -311,4 +311,20 @@ describe('footnotes / endnotes (§17.11)', () => {
     );
     expect(back).toMatchObject({ text: '*', customMark: true });
   });
+
+  it("layout: a .doc's notes print as Word prints Word's own .doc of fn2.docx", () => {
+    // Word for Mac: Alpha1 beta* gamma, Cell2, Deltai epsilon3 zetaii; the
+    // footnotes 1, *, 2, 3 and the endnotes i, ii.
+    const doc = new Uint8Array(readFileSync('tests/fixtures/doc/F19-word-notes.doc'));
+    const text = allText(layoutOf(doc));
+    expect(text).toContain('Alpha1 beta* gamma.');
+    expect(text).toContain('Cell2');
+    expect(text).toContain('Deltai epsilon3 zetaii.');
+    expect(text).toContain('i First endnote.');
+    expect(text).toContain('ii Second endnote:');
+    expect(text).toContain('1 First note.');
+    expect(text).toContain('* Custom-marked note.');
+    expect(text).toContain('2 Note from a cell.');
+    expect(text).toContain('3 A note with a list:');
+  });
 });
