@@ -14435,7 +14435,10 @@ function paginateSections(
       // reused across row chunks (page splits), so its MCRs accumulate like a
       // split paragraph.
       const tableNode = builder ? builder.create('Table', builder.root) : undefined;
-      const tableX = asm.colLeft() + block.xOffsetPt;
+      // §17.6.4 — in the column it stands in: a table that runs on to the
+      // next column of a section goes on at that column's left, not over the
+      // first's (Word for Mac: rows 52 on at x 324 in two columns of 216).
+      let tableX = asm.colLeft() + block.xOffsetPt;
       // §20.5 — the drawings over a spreadsheet grid go down the pages with
       // it (TableBlock.overlay), each page showing what lies over its rows.
       const sheetView = block.overlay ? new SheetView(block.overlay, tableX, builder) : undefined;
@@ -14556,6 +14559,7 @@ function paginateSections(
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
             else asm.advanceColumn();
+            tableX = asm.colLeft() + block.xOffsetPt;
             // Re-emit the header rows on the fresh page (visual repetition →
             // artifacts, no structIds), but only when the breaking row is not
             // itself a header and the row still fits beneath the repeated band.

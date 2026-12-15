@@ -365,3 +365,59 @@ describe('a row height under borders (§17.4.81)', () => {
     expect(measure(ruledDoc(10, AT_LEAST, ruled(24))).after).toBeCloseTo(37, 2);
   });
 });
+
+// Rows of four exact 20 pt lines (one paragraph, broken), under widow control:
+// a Letter page with 1-inch margins holds 32 such lines.
+const W20 =
+  '<w:widowControl/><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/>';
+const SECT1 =
+  '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
+const modeXml = (n: number): string =>
+  `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(n)}"/></w:compat>`;
+const lineP = (k: number): string =>
+  `<w:p><w:pPr>${W20}</w:pPr><w:r><w:t xml:space="preserve">Line ${String(k)}.</w:t></w:r></w:p>`;
+/** Lines `from`..`to` as rows of `per` lines each, in a one-column table `widthTw` wide. */
+const rowsOf = (from: number, to: number, per: number, widthTw = 9360): string => {
+  let rows = '';
+  for (let k = from; k <= to; k += per) {
+    const ks = Array.from({ length: Math.min(per, to - k + 1) }, (_, i) => k + i);
+    const runs = ks
+      .map(
+        (j, i) =>
+          (i > 0 ? '<w:r><w:br/></w:r>' : '') +
+          `<w:r><w:t xml:space="preserve">Line ${String(j)}.</w:t></w:r>`,
+      )
+      .join('');
+    rows += `<w:tr><w:tc><w:tcPr><w:tcW w:w="${String(widthTw)}" w:type="dxa"/></w:tcPr><w:p><w:pPr>${W20}</w:pPr>${runs}</w:p></w:tc></w:tr>`;
+  }
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="${String(widthTw)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="${String(widthTw)}"/></w:tblGrid>${rows}</w:tbl>`
+  );
+};
+
+describe('a table in a section of columns (§17.6.4)', () => {
+  it('runs on into the next column at that column’s left', () => {
+    // Forty one-line rows in a column of 32: the 33rd opens the second column,
+    // 252 pt to the right (216 pt columns, 36 apart), not over the first.
+    const sect2 = SECT1.replace('</w:sectPr>', '<w:cols w:num="2" w:space="720"/></w:sectPr>');
+    const laid = layoutOf(buildDocxFromBody(rowsOf(1, 40, 1, 4320) + sect2));
+    const xOf = (k: number): number => {
+      for (const { commands } of laid.pages) {
+        for (const c of commands) {
+          if (c.type !== 'line') continue;
+          const line = c as unknown as {
+            line: { tokens: ReadonlyArray<{ text?: string }> };
+            originX: number;
+          };
+          if (line.line.tokens.map((t) => t.text ?? '').join('') === `Line ${String(k)}.`)
+            return line.originX;
+        }
+      }
+      throw new Error(`no line ${String(k)}`);
+    };
+    expect(xOf(32)).toBeCloseTo(xOf(1), 1);
+    expect(xOf(33) - xOf(1)).toBeCloseTo(252, 1);
+    expect(xOf(40) - xOf(1)).toBeCloseTo(252, 1);
+  });
+});
