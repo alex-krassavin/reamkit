@@ -10,7 +10,7 @@ import type { FontBytesByVariant } from '@/core/font';
 import type { OpcPackage } from '@/core/opc';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { FontRegistry } from '@/core/font';
-import { wordHasFont, wordSubstituteFont } from '@/core/fonts/word-substitute';
+import { wordSubstituteFont } from '@/core/fonts/word-substitute';
 import { isWordChar, tagMatches } from '@/core/opc/tag-scan';
 
 const FONT_TABLE_PART = 'word/fontTable.xml';
@@ -147,11 +147,10 @@ export function wordTokenFaces(
   const embedded = new Set(
     data ? parseFontTable(data).map((entry) => entry.name.trim().toLowerCase()) : [],
   );
-  const has = (name: string): boolean =>
-    embedded.has(name.trim().toLowerCase()) || wordHasFont(name);
+  const own = (name: string): boolean => embedded.has(name.trim().toLowerCase());
   for (const name of entries.keys()) {
     if (!name.startsWith('+')) continue;
-    const face = wordSubstituteFont(name, entries, has);
+    const face = wordSubstituteFont(name, entries, own);
     if (face !== undefined) out.set(name, face);
   }
   return out;

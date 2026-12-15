@@ -562,6 +562,53 @@ the 500-line limit.
   endnotes move under their separator paragraph, footnote rules change
   weight only, no page counts.
 
+### Word's substitute for East Asian character sets and the names Ream knows — 2026-12-15, reamkit 1.37.1 (v1 after 6950729)
+
+- **Change:** under `layoutProfile: 'word'`, what Word for Mac has is read
+  from its own lists, not from Ream's substitute tables: a family Word or
+  macOS ships, a face it finds by its own name (`Gill Sans Light`), an
+  Office cloud font, and the measured readings Word gives a name it has no
+  font of — a face's name with Bold/Italic/Regular after a family it has
+  (`Arial Bold` → Arial upright), the family before a hyphen
+  (`Verdana-Bold`), a name opening with Arial/Times/Courier/Helvetica/
+  Palatino/Segoe, LibreOffice's Liberation Serif/Sans and DejaVu Sans
+  (Times New Roman, Arial, Verdana), Myriad Pro (Segoe UI), Adobe Garamond
+  Pro (Garamond). So a name Ream has a face for but Word lacks (Liberation
+  Mono, Carlito, Caladea, Arimo, Tinos, DejaVu Serif, Linux Libertine G,
+  OpenSymbol) is set in Word's substitute; a stand-in Ream picks for an
+  alias (Arial → Arimo) is not a name the document writes and is untouched.
+  An entry of an East Asian character set is now read, ahead of any of
+  that: Shift-JIS Yu Gothic, Hangul Batang/Malgun Gothic, GB2312
+  SimSun/Microsoft YaHei, Big5 PMingLiU/Microsoft JhengHei by the family,
+  an East Asian alternative as itself and a Latin one by the face Word pairs
+  with it (Liberation Serif, alternative Times New Roman, Shift-JIS →
+  Hiragino Mincho ProN). Hebrew, Arabic, Thai and Vietnamese entries
+  without a usable alternative get their script's face; the symbol set and
+  two pairings the probes could not identify stay as they are. All measured
+  in Word for Mac on our own probes under names Word had not met that
+  session (it keeps the face it first chose for a name until it quits). A
+  name embedded in the document or answered by a font provider is one Word
+  is taken to have. The lists are generated into
+  `src/core/fonts/word-mac-fonts.ts`; `wordSubstituteFont` decides.
+- **Skills:** `supply-fonts` step 2 states the order (East Asian character
+  set, Word's reading of the name, `w:altName`, family) and that a name the
+  tables know is substituted too; `word-mac-fonts.ts` joins its sources.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** a new `supply-fonts` case in
+  `tests/skills/skill-recipes.test.ts` sets Liberation Mono with no entry in
+  Caladea under 'word' and in Cousine otherwise; it fails on v1 before the
+  change. `tests/word-font-substitute.test.ts` covers the character-set
+  table, the pairings, Word's readings, the "has" lists and a layout of
+  names Ream knows (29 of its cases fail on v1). Corpus (1156 `.docx` and
+  `.doc`) against v1: 20 `.docx` change under 'word', none under the
+  default profile, no page counts, no `.doc`; most of LibreOffice's
+  Liberation names land on the stand-in they had (Tinos, Arimo).
+- **Remaining work:** Ream's stand-in for Hiragino Mincho ProN, Batang,
+  PMingLiU and SimSun is its sans default, so Latin text Word sets in those
+  serif faces is drawn sans (fdo47669, tdf103931); the symbol character set
+  and GB2312 or modern entries with a Latin alternative are not modelled.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

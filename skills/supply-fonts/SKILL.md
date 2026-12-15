@@ -22,6 +22,7 @@ sources:
   - src/core/converter/project.ts
   - src/core/style-cascade/word-default-font.ts
   - src/core/fonts/word-substitute.ts
+  - src/core/fonts/word-mac-fonts.ts
   - src/core/fonts/provider.ts
   - src/core/fonts/chain-faces.ts
   - src/core/fonts/remote-fonts.ts
@@ -50,11 +51,15 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
    Arimo still draws what the run's face lacks, such as ₸. Under `'word'`
    too, a `.docx` or `.doc` family that the document does not embed, no
-   `fontProviders` chain answers by name, the tables above do not know and
-   Word for Mac does not ship is set in the face Word substitutes, by the
-   document's font table: the entry's `w:altName` (a `.doc` font's alternate
-   name) where Word has it, else Cambria (Caladea) for a `w:family` of roman
-   or a family with no entry, and Calibri (Carlito) for any other.
+   `fontProviders` chain answers by name and Word for Mac does not have (its
+   own fonts, Office's cloud fonts, the system's) is set in the face Word
+   substitutes, even one the tables above know (Liberation Mono, Carlito):
+   by an East Asian character set in the font table, a face of that script
+   (Yu Gothic for Shift-JIS); else Word's own reading of the name (Liberation
+   Sans is Arial, Arial Bold Arial's upright face); else the entry's
+   `w:altName` (a `.doc` font's alternate name) where Word has it, Cambria
+   (Caladea) for a `w:family` of roman or a family with no entry, and Calibri
+   (Carlito) for any other.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

@@ -58,40 +58,41 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "65babad8a916244a87dd7a7f2ca529a28802dad28686be2e7fffdc3a853b6e7f",
+      "fingerprint": "dacbe7e42ce0d604a4236f9f9fa9932a77094d998fe49f6f02b52cfb62b5369d",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "e325dde80221dbe48fa956ed1a75975821346cd4aa529e880669dcf726e44641",
+        "skills/supply-fonts/SKILL.md": "015178ac8cbfc3e93db19a7b1b7e3a8fb403e0319b7cfad1cb4f0a5a0127afc5",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
         "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
+        "src/core/fonts/word-mac-fonts.ts": "b615a23352253a009aed772b4d29f5df8725e83a3d2dd5d7fe726a4c966a6af0",
+        "src/core/fonts/word-substitute.ts": "8718dc36ec3dc0221f2106c2ba492ac862619b28564920c70227e140cefe0b6d",
         "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "7d20ca7031ad56d035aa071a06c2d4f5a6db4308",
-      "outcome": "no-change",
-      "reason": "project.ts passes the endnote separators to the layout and sets them in Word's default font and substitute under 'word', as it does the footnote separators. The font options, default font and substitute supply-fonts teaches are unchanged. Recorded in skill_spec.md.",
+      "head": "6950729f97c036a1469b1216d0acccddb4a09dad",
+      "outcome": "updated",
+      "reason": "Under layoutProfile 'word' what Word for Mac has is now read from its own lists (word-mac-fonts.ts), not Ream's tables, so a name Ream knows but Word lacks (Liberation Mono, Carlito) is substituted too; East Asian character sets get a face of their script, and Word's readings of a name (Liberation Sans → Arial, Arial Bold → Arial) come before w:altName. Step 2 states the order, and word-mac-fonts.ts joins the sources.",
       "evidence": [
-        "Changed: src/core/converter/project.ts at 7d20ca7 (endnote separators get the substitute as the notes do)",
-        "Checks: tests/endnote-band.test.ts, tests/footnote-band.test.ts, tests/footnotes.test.ts"
+        "Changed: src/core/fonts/word-substitute.ts, src/core/fonts/word-mac-fonts.ts (new, generated), src/word/font-table.ts over 6950729",
+        "Checks: new supply-fonts case in tests/skills/skill-recipes.test.ts (Liberation Mono → Caladea under 'word', Cousine otherwise; fails on v1); tests/word-font-substitute.test.ts (29 cases fail on v1)"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "07d0b1cc4a174c34a195347fd01ec553e18ec2031ab6002dd4adec3a50fdbf83",
+      "fingerprint": "b453a82cf7b342dd54344306510f4fb74752a964a007618dd76d89911ff1ed83",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "3d6fd8ca86a1906d966674a8012fb25d75c300af48978ecd537a6213929c8b7e",
-        "skills/_artifacts/skill_tree.yaml": "3783a8fc9d98d2263a9845515998ec222853f39c2a6f23a44c9c2fa3299ae16e",
+        "skills/_artifacts/skill_spec.md": "db2ff56b33344caa56b902b770b6fd9eba0b20e795bbe7dfbf0054aaf7347793",
+        "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "e325dde80221dbe48fa956ed1a75975821346cd4aa529e880669dcf726e44641",
+        "skills/supply-fonts/SKILL.md": "015178ac8cbfc3e93db19a7b1b7e3a8fb403e0319b7cfad1cb4f0a5a0127afc5",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
         "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
@@ -100,7 +101,8 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
+        "src/core/fonts/word-mac-fonts.ts": "b615a23352253a009aed772b4d29f5df8725e83a3d2dd5d7fe726a4c966a6af0",
+        "src/core/fonts/word-substitute.ts": "8718dc36ec3dc0221f2106c2ba492ac862619b28564920c70227e140cefe0b6d",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -110,11 +112,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "7d20ca7031ad56d035aa071a06c2d4f5a6db4308",
-      "outcome": "no-change",
-      "reason": "The endnotes' separator and continuation change no skill, domain or failure mode; the change is logged in skill_spec.md's batch history.",
+      "head": "6950729f97c036a1469b1216d0acccddb4a09dad",
+      "outcome": "updated",
+      "reason": "skill_spec.md logs the change, the skill update and its checks (corpus against v1); skill_tree.yaml is regenerated by sync for supply-fonts' new source word-mac-fonts.ts; domain_map.yaml stays accurate: the same four skills and tasks.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 7d20ca7 (endnote separators get the substitute as the notes do)"
+        "skills/_artifacts/skill_spec.md: entry 'Word's substitute for East Asian character sets and the names Ream knows'",
+        "skills/_artifacts/skill_tree.yaml: intent maintainer sync (supply-fonts sources)"
       ]
     }
   }

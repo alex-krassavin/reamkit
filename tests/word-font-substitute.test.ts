@@ -1,14 +1,18 @@
 // §17.8.3 — a font Word for Mac does not have is set in a face the document's
 // font table picks. Measured in Word for Mac 16 on our own probes, by where ten
-// letters at 20 pt put the word after them: no entry → Cambria; an entry's
-// w:altName → that face, when Word has it; else w:family roman → Cambria and
-// every other family (swiss, modern, script, decorative, auto, none) →
-// Calibri; w:panose1 and w:pitch change nothing. A few names Word reads as its
-// own fonts before any of that (Tms Rmn → Times New Roman, Helv → Arial).
+// letters at 20 pt put the word after them: no entry → Cambria; an East Asian
+// character set → a face of its script, by the family and the alternative;
+// names Word reads as its own (Tms Rmn, Liberation Sans, Arial Bold,
+// Verdana-Bold) → that face; an entry's w:altName → that face, when Word has
+// it; a Hebrew, Arabic, Thai or Vietnamese set → a face of its script; else
+// w:family roman → Cambria and every other family (swiss, modern, script,
+// decorative, auto, none) → Calibri; w:panose1 and w:pitch change nothing.
 //
 // Under layoutProfile 'word' Ream set every such name in its sans default, so a
 // document whose roman face neither Ream nor Word had came out in Arimo where
-// Word sets it in Cambria, a narrower face of other widths and other breaks.
+// Word sets it in Cambria, a narrower face of other widths and other breaks;
+// and a name Ream had its own stand-in for (Liberation Mono → Cousine) kept it
+// where Word, which has no such font, sets it by the same rule.
 
 import { readFileSync } from 'node:fs';
 
@@ -41,11 +45,7 @@ describe('wordSubstituteFont', () => {
     ...(charset === undefined ? {} : { charset }),
   });
   const pick = (name: string, e?: WordFontEntry, own = false): string | undefined =>
-    wordSubstituteFont(
-      name,
-      new Map(e === undefined ? [] : [[name.toLowerCase(), e]]),
-      (n) => own || wordHasFont(n),
-    );
+    wordSubstituteFont(name, new Map(e === undefined ? [] : [[name.toLowerCase(), e]]), () => own);
 
   it.each<[string, WordFontEntry | undefined, string]>([
     ['no entry', undefined, 'Cambria'],
@@ -60,51 +60,145 @@ describe('wordSubstituteFont', () => {
     expect(pick('Kelvane', e)).toBe(face);
   });
 
-  it('takes the alternative name when Word has that face, and passes over one it lacks', () => {
+  it('takes the alternative name when Word has a font of it, and passes over any other', () => {
     expect(pick('Kelvane', entry('swiss', 'Georgia'))).toBe('Georgia');
     expect(pick('Kelvane', entry('roman', 'Arial'))).toBe('Arial');
     expect(pick('Kelvane', entry('roman', 'Nowhere'))).toBe('Cambria');
     expect(pick('Kelvane', entry('swiss', ''))).toBe('Calibri');
-    // A list is no alternative to Word, nor a name it would read as its own.
+    // A list is no alternative to Word, nor a name it only reads as its own.
     expect(pick('Kelvane', entry('swiss', 'Georgia,Arial'))).toBe('Calibri');
     expect(pick('Kelvane', entry('swiss', 'Tms Rmn'))).toBe('Calibri');
   });
 
-  it('reads the names Word takes for its own fonts first, whatever the entry says', () => {
+  it('reads the names Word takes for its own fonts first, whatever a Latin entry says', () => {
     expect(pick('Tms Rmn', entry('swiss', 'Georgia'))).toBe('Times New Roman');
     expect(pick('Thorndale')).toBe('Times New Roman');
     expect(pick('Helv', entry('roman'))).toBe('Arial');
     expect(pick('Segoe')).toBe('Segoe UI');
     expect(pick('System')).toBe('Calibri');
+    // LibreOffice's fonts, by their openings.
+    expect(pick('Liberation Sans', entry('swiss', 'Arial', '01'))).toBe('Arial');
+    expect(pick('Liberation Serif', entry('roman', undefined, 'EE'))).toBe('Times New Roman');
+    expect(pick('Liberation Sans Narrow')).toBe('Arial');
+    expect(pick('DejaVu Sans Mono', entry('roman', 'Times New Roman'))).toBe('Verdana');
+    expect(pick('Myriad Pro', entry('swiss', 'Arial'))).toBe('Segoe UI');
+    expect(pick('Adobe Garamond Pro Bold', entry('roman', 'Adobe Garamond Pro Bold'))).toBe(
+      'Garamond',
+    );
   });
 
-  it('applies the family only to a Latin, Greek, Cyrillic or central European character set', () => {
-    expect(pick('Kelvane', entry('swiss', undefined, 'CC'))).toBe('Calibri');
-    expect(pick('Kelvane', entry('roman', undefined, 'CC'))).toBe('Cambria');
-    expect(pick('Kelvane', entry('swiss', undefined, 'A1'))).toBe('Calibri');
-    expect(pick('Kelvane', entry('roman', undefined, '4D'))).toBe('Cambria');
-    expect(pick('Kelvane', entry('swiss', undefined, 'EE'))).toBe('Calibri');
-    // Word sets these in a face of their script, which Ream does not model.
-    expect(pick('Kelvane', entry('swiss', undefined, '80'))).toBeUndefined();
-    expect(pick('Kelvane', entry('roman', undefined, 'B1'))).toBeUndefined();
+  it("reads a face's name and the openings of its own families as the family's upright face", () => {
+    expect(pick('Arial Bold', entry('roman'))).toBe('Arial');
+    expect(pick('Times New Roman Bold')).toBe('Times New Roman');
+    expect(pick('Calibri Bold')).toBe('Calibri');
+    expect(pick('Calibri Light Italic')).toBe('Calibri Light');
+    expect(pick('Open Sans Italic')).toBe('Open Sans');
+    expect(pick('Verdana-Bold')).toBe('Verdana');
+    expect(pick('Calibri-Light')).toBe('Calibri');
+    expect(pick('Arial CYR', entry('swiss', undefined, 'CC'))).toBe('Arial');
+    expect(pick('Arial;Arial', entry('roman', 'Times New Roman'))).toBe('Arial');
+    expect(pick('TimesNewRomanPSMT')).toBe('Times New Roman');
+    expect(pick('Courier-Bold')).toBe('Courier');
+    expect(pick('HelveticaNeueLT Std Lt', entry('swiss', 'Arial'))).toBe('Arial');
+    // Neither a localized face word nor a PostScript name of Office's own.
+    expect(pick('Calibri Fett')).toBe('Cambria');
+    expect(pick('CenturySchoolbook-Bold', entry('roman'))).toBe('Cambria');
+    expect(pick('GillSans', entry('auto'))).toBe('Calibri');
   });
 
-  it('leaves a font Word has, Ream knows, or the caller has a face for', () => {
-    // Castellar and Algerian are Office cloud fonts Word drew in their own faces.
+  it('sets the fonts Ream has a face for and Word lacks as any font Word lacks', () => {
+    expect(pick('Liberation Mono')).toBe('Cambria');
+    expect(pick('Liberation Mono', entry('roman', 'Courier New', '01'))).toBe('Courier New');
+    expect(pick('Carlito', entry('swiss'))).toBe('Calibri');
+    expect(pick('Caladea', entry('swiss'))).toBe('Calibri');
+    expect(pick('Arimo')).toBe('Cambria');
+    expect(pick('DejaVu Serif', entry('roman'))).toBe('Cambria');
+    expect(pick('Linux Libertine G', entry('auto', 'Times New Roman', '01'))).toBe(
+      'Times New Roman',
+    );
+    expect(pick('OpenSymbol', entry('auto', 'Arial Unicode MS', '01'))).toBe('Arial Unicode MS');
+    expect(pick('Frutiger 45 Light', entry('swiss'))).toBe('Calibri');
+    expect(pick('Univers 45 Light', entry('auto', 'Courier New'))).toBe('Courier New');
+  });
+
+  it.each<[string, WordFontEntry, string | undefined]>([
+    ['Shift-JIS', entry('roman', undefined, '80'), 'Yu Gothic'],
+    ['Shift-JIS swiss', entry('swiss', undefined, '80'), 'Yu Gothic'],
+    ['Hangul roman', entry('roman', undefined, '81'), 'Batang'],
+    ['Hangul swiss', entry('swiss', undefined, '81'), 'Malgun Gothic'],
+    ['GB2312 roman', entry('roman', undefined, '86'), 'SimSun'],
+    ['GB2312 swiss', entry('swiss', undefined, '86'), 'Microsoft YaHei'],
+    ['Big5 roman', entry('roman', undefined, '88'), 'PMingLiU'],
+    ['Big5 auto', entry('auto', undefined, '88'), 'Microsoft JhengHei'],
+    ['Shift-JIS with a serif alternative', entry('roman', 'Georgia', '80'), 'Hiragino Mincho ProN'],
+    ['Hangul with a sans alternative', entry('swiss', 'Verdana', '81'), 'Dotum'],
+    ['Big5 with a sans alternative', entry('swiss', 'Calibri', '88'), 'Microsoft JhengHei'],
+    [
+      'Shift-JIS with an East Asian alternative',
+      entry('auto', 'Arial Unicode MS', '80'),
+      'Arial Unicode MS',
+    ],
+    ['GB2312 with a sans alternative', entry('swiss', 'Verdana', '86'), undefined],
+    ['Shift-JIS with a monospaced alternative', entry('modern', 'Courier New', '80'), undefined],
+    ['Vietnamese', entry('roman', undefined, 'A3'), 'Arial'],
+    ['Hebrew roman', entry('roman', undefined, 'B1'), 'Times New Roman'],
+    ['Hebrew modern', entry('modern', undefined, 'B1'), 'Tahoma'],
+    ['Hebrew swiss', entry('swiss', undefined, 'B1'), 'Arial'],
+    ['Arabic roman', entry('roman', undefined, 'B2'), 'Sakkal Majalla'],
+    ['Arabic auto', entry('auto', undefined, 'B2'), 'Arial'],
+    ['Thai roman', entry('roman', undefined, 'DE'), 'Angsana New'],
+    ['Thai swiss', entry('swiss', undefined, 'DE'), 'Browallia New'],
+    ['Hebrew with an alternative', entry('roman', 'Verdana', 'B1'), 'Verdana'],
+    ['Johab', entry('roman', undefined, '82'), 'Cambria'],
+    ['Cyrillic', entry('swiss', undefined, 'CC'), 'Calibri'],
+    ['Mac', entry('roman', undefined, '4D'), 'Cambria'],
+    ['symbol', entry('auto', 'Arial Unicode MS', '02'), undefined],
+  ])('sets a font Word lacks by its %s entry in a face of its script', (_what, e, face) => {
+    expect(pick('Kelvane', e)).toBe(face);
+  });
+
+  it('reads an East Asian character set ahead of the names Word reads as its own', () => {
+    // fdo47669.docx: LibreOffice writes Liberation Serif for Shift-JIS.
+    expect(pick('Liberation Serif', entry('roman', 'Times New Roman', '80'))).toBe(
+      'Hiragino Mincho ProN',
+    );
+    expect(pick('Liberation Sans', entry('swiss', 'Arial', '88'))).toBe('Microsoft JhengHei');
+    expect(pick('Liberation Serif', entry('roman', 'MS Gothic', '80'))).toBe('MS Gothic');
+    expect(pick('DejaVu Sans', entry('swiss', undefined, '81'))).toBe('Malgun Gothic');
+  });
+
+  it('leaves a font Word has, or the caller has a face for', () => {
+    // Castellar and Algerian are Office cloud fonts, Noto Sans and Open Sans
+    // fonts Office serves, Courier and Times the system's.
     for (const name of [
       'Arial',
       'Aptos',
       'Wingdings',
       'Symbol',
       'Segoe UI',
-      'Liberation Mono',
+      'Segoe UI Semibold',
+      'Calibri Light',
+      'Gill Sans Light',
+      'Helvetica Neue Light',
       'Castellar',
       'Algerian',
+      'Noto Sans',
+      'Open Sans',
+      'Courier',
+      'Times',
     ])
-      expect(pick(name, entry('roman'))).toBeUndefined();
+      expect(pick(name, entry('roman', undefined, '80'))).toBeUndefined();
     expect(pick('Kelvane', entry('roman'), true)).toBeUndefined();
+    expect(pick('Liberation Mono', entry('roman'), true)).toBeUndefined();
     expect(pick('新細明體', entry('roman'))).toBeUndefined();
     expect(pick('  ', entry('roman'))).toBeUndefined();
+  });
+
+  it('counts only the fonts Word has by their very names as its own', () => {
+    for (const name of ['Arial', 'Calibri Light', 'Gill Sans Light', 'Lato', 'Times'])
+      expect(wordHasFont(name)).toBe(true);
+    for (const name of ['Liberation Sans', 'Liberation Mono', 'Carlito', 'Arial CYR', 'Arial Bold'])
+      expect(wordHasFont(name)).toBe(false);
   });
 });
 
@@ -187,6 +281,30 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
     ]);
     for (const profile of [undefined, 'libreoffice'] as const)
       expect(faces(flow, profile)).toEqual(RUNS.map(([, word]) => [word, 'arimo']));
+  });
+
+  it('sets the fonts Ream has a face for and Word lacks in that substitute too', () => {
+    const table =
+      '<w:font w:name="Liberation Mono"><w:charset w:val="00"/><w:family w:val="modern"/></w:font>' +
+      '<w:font w:name="Caladea"><w:charset w:val="00"/><w:family w:val="swiss"/></w:font>' +
+      '<w:font w:name="Frutiger 45 Light"><w:charset w:val="00"/><w:family w:val="swiss"/></w:font>' +
+      '<w:font w:name="Calibri Light"><w:charset w:val="00"/><w:family w:val="roman"/></w:font>';
+    const runs: ReadonlyArray<[string, string]> = [
+      ['Carlito', 'Plain'],
+      ['Liberation Mono', 'words'],
+      ['Caladea', 'drawn'],
+      ['Frutiger 45 Light', 'rain'],
+      ['Calibri Light', 'lions'],
+    ];
+    const flow = Ream.parse(docx(runs, table)).flow;
+    expect(faces(flow, 'word')).toEqual([
+      ['Plain', 'caladea'],
+      ['words', 'carlito'],
+      ['drawn', 'carlito'],
+      ['rain', 'carlito'],
+      ['lions', 'carlito'],
+    ]);
+    expect(faces(flow).map(([, f]) => f)).toEqual(['arimo', 'arimo', 'arimo', 'arimo', 'carlito']);
   });
 
   it('sets a font named in a document with no font table in Cambria', () => {

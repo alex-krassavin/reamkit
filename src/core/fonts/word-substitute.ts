@@ -1,41 +1,86 @@
 // ECMA-376 Part 1 §17.8.3 — the face Word for Mac sets a font name in that it
 // does not have, which a document's font table (`word/fontTable.xml`) decides.
 //
-// Measured in Word for Mac 16 on our own probes (`.git/wip-unk-font/word`), by
-// where ten letters at 20pt put the word after them ("abcdefghij" and
-// "WWWWWiiiii", two strings no two faces of the probe set alike):
-// - a name Word lacks with no entry in the font table is set in Cambria;
-// - an entry's `w:altName` names the face, when Word has that face — an
-//   alternative it lacks too, or one written as a list (`Georgia,Arial`), is
-//   passed over, and an alternative's own entry is not read;
-// - else, for an entry of a Latin, Greek, Cyrillic, Turkish, Baltic, central
-//   European, Mac or OEM character set (or none stated), `w:family` roman sets
-//   Cambria and every other family — swiss, modern, script, decorative, auto,
-//   or none written — Calibri;
+// Measured in Word for Mac 16 on our own probes (`.git/wip-unk-font/word`,
+// `.git/wip-unk-font2/word`), by where ten characters at 20pt put the word after
+// them ("abcdefghij", "WWWWWiiiii" and "ABCDE01234", strings no two faces of the
+// probe set alike). Word keeps the face it first found for a name for as long as
+// it runs, whatever a later document's font table says, so every probe name was
+// one Word had not met before.
+//
+// What Word for Mac has is a lot (`word-mac-fonts.ts`): the families its own
+// font list names (Office's faces and the system's), the faces it finds by their
+// own names (`Gill Sans Light`, `Helvetica Neue Light`), macOS's families, and
+// Office's cloud fonts, which it downloads when a document asks for one. A name
+// the document's own fonts or a font provider answer — a face embedded in the
+// document, or installed where Ream renders it — is taken as one Word would have
+// had too. Such a name is set in its own face, its entry unread.
+//
+// Any other name Word reads first as it reads names it has no font of:
+// - a face's name with Bold, Italic or Regular after a family or face Word has
+//   is that family's or face's upright face (`Arial Bold`, `Calibri Bold`,
+//   `Open Sans Italic`, `Calibri Light Italic`: the style is the run's to set),
+//   and after one of the names Word aliases, the alias (`Adobe Garamond Pro
+//   Bold` is Garamond);
+// - a name whose part before a hyphen is a family Word has is that family
+//   (`Verdana-Bold`, `Calibri-Light`, `Optima-Bold`) — no other PostScript
+//   name: Office's own `CenturySchoolbook-Bold` and `BookAntiqua-Italic` were
+//   Cambria;
+// - any name opening with "Arial" is Arial, "Times" Times New Roman, "Courier"
+//   Courier New, "Helvetica" Arial, "Palatino" Palatino Linotype and "Segoe"
+//   Segoe UI, however it goes on (`Arial CYR`, `Arialish`,
+//   `TimesNewRomanPSMT`, `Courier-Bold`, `HelveticaNeueLT Std Lt`, `SegoeUI`);
+// - any opening with "Liberation Serif" is Times New Roman, "Liberation Sans"
+//   Arial and "DejaVu Sans" Verdana (`Liberation Sans Narrow`, `DejaVu Sans
+//   Mono`; not `LiberationSans`);
+// - and a few names are Word's own fonts: Tms Rmn, CG Times, New York and
+//   Thorndale Times New Roman; Helv and Albany Arial; MS Sans Serif Microsoft
+//   Sans Serif; Myriad Pro Segoe UI; Adobe Garamond Pro Garamond.
+// Every other name is one Word lacks, whatever face Ream's substitute tables
+// would have drawn it in: Liberation Mono, Carlito, Caladea, Arimo, Tinos,
+// Cousine, DejaVu Serif, Linux Libertine G, OpenSymbol, Frutiger and Minion Pro
+// were all set as the unknown names were.
+//
+// Where Word has no font of a name, the font table decides:
+// - an entry of a Shift-JIS, Hangul, GB2312 or Big5 character set is set in a
+//   face of that script, by its family, ahead of any reading of the name: Yu
+//   Gothic for Shift-JIS whatever the family; Batang for a roman Hangul entry
+//   and Malgun Gothic for any other; SimSun or Microsoft YaHei for GB2312;
+//   PMingLiU or Microsoft JhengHei for Big5. An entry naming an alternative
+//   Word has is set in that alternative where it is an East Asian face (Arial
+//   Unicode MS and MS Gothic were, for Shift-JIS), and in the face Word pairs
+//   with a Latin one otherwise — a roman entry in Hiragino Mincho ProN, Batang,
+//   SimSun or PMingLiU, any other in Yu Gothic, Dotum or Microsoft JhengHei
+//   (for GB2312 in a face the probe did not identify, and a modern one in a
+//   half-width face it could not tell apart, neither modelled). LibreOffice's
+//   "Liberation Serif" with Times New Roman for its alternative and a
+//   Shift-JIS character set is so Hiragino Mincho ProN, not Times;
+// - an entry of the symbol character set is drawn as boxes of one width, the
+//   face's glyphs not found, which is not modelled: such a name is left;
+// - else Word's reading of the name above, where it has one;
+// - else, with no entry, Cambria;
+// - else the entry's `w:altName`, when Word has a font of that very name — an
+//   alternative it lacks too, one it only reads as its own (`Tms Rmn`), or
+//   one written as a list (`Georgia,Arial`) is passed over, and an
+//   alternative's own entry is not read;
+// - else an entry of the Vietnamese character set is set in Arial; a Hebrew one
+//   in Times New Roman if roman, Tahoma if modern, Arial otherwise; an Arabic
+//   one in Sakkal Majalla, Tahoma or Arial alike; a Thai one in Angsana New if
+//   roman and Browallia New otherwise;
+// - and any other — Latin, Greek, Cyrillic, Turkish, Baltic, central European,
+//   Mac, OEM, Johab, or none stated — in Cambria for `w:family` roman and in
+//   Calibri for every other family (swiss, modern, script, decorative, auto, or
+//   none written);
 // - `w:panose1` and `w:pitch` play no part: a swiss entry carrying Arial's
 //   PANOSE, Times New Roman's or Impact's is Calibri alike, a roman one with
-//   Arial's or Georgia's is Cambria, a fixed pitch changes neither;
-// - an entry of an East Asian, Hebrew, Arabic, Thai, Vietnamese or symbol
-//   character set is set in a face of that script (Yu Gothic for Shift-JIS,
-//   Malgun Gothic for Hangul, Microsoft YaHei or SimSun for GB2312, Arial or
-//   Times New Roman for Hebrew…), which is not modelled: such a name is left
-//   as it is.
-// Before any of that Word reads a few names as its own fonts: Tms Rmn, CG
-// Times, New York and Thorndale are Times New Roman to it, Helv and Albany
-// Arial — a font-table entry beside them does not change that.
-//
-// Which names it lacks is the part Ream cannot know: the author's Word may have
-// had any font at all. What Word for Mac itself has is known, and it is a lot:
-// the families its own font list names (Office's faces and the system's), and
-// Office's cloud fonts, which it downloads when a document asks for one and
-// which no file of Word's lists (Algerian, Castellar, Sylfaen and Aptos Display
-// were drawn in faces of their own on the probe). Ream sets a name as one Word
-// lacks only when Ream has no face for it either — not embedded, not answered
-// by a font provider, unknown to the substitute tables — and neither Word's own
-// list nor the cloud fonts the probe drew name it. Any other cloud font Ream
-// does not know is then set as one Word lacks.
+//   Arial's or Georgia's is Cambria, a fixed pitch changes neither.
 
-import { knowsFamily } from '@/core/fonts/remote-fonts';
+import {
+  MAC_SYSTEM_FAMILIES,
+  OFFICE_CLOUD_FONTS,
+  WORD_MAC_FACES,
+  WORD_MAC_FAMILIES,
+} from '@/core/fonts/word-mac-fonts';
 
 /** What a document's font table says of one font (§17.8.3), as far as Word reads it for a font it lacks. */
 export interface WordFontEntry {
@@ -48,365 +93,22 @@ export interface WordFontEntry {
 }
 
 /**
- * The families Word for Mac has, by every Latin name its own font list gives
- * them (`Microsoft Word.app/Contents/Resources/fontsInfo.plist`: Office's
- * bundled faces and the system's), lower-cased.
+ * The openings that make any longer name one of Word's own families to it,
+ * however it goes on (`Arial Kursiv`, `Arialish`, `Times-Roman`,
+ * `TimesNewRoman`, `Courier Newer`, `HelveticaNeue`, `PalatinoLinotype-Roman`,
+ * `SegoeUI`), lower-cased, by the family: Helvetica's is Arial, its metric
+ * twin, as `Helvetica Neue LT Std` and `Helvetica-Bold` were.
  */
-const WORD_MAC_FAMILIES: ReadonlySet<string> = new Set(
-  `
-abadi mt condensed extra bold
-abadi mt condensed light
-academy engraved let
-al bayan
-al nile
-al tarikh
-american typewriter
-andale mono
-angsana new
-apple braille
-apple chancery
-apple color emoji
-apple sd gothic neo
-apple symbols
-applegothic
-applemyungjo
-aptos
-aptos narrow
-arial
-arial black
-arial hebrew
-arial hebrew scholar
-arial narrow
-arial rounded mt bold
-arial unicode ms
-avenir
-avenir next
-avenir next condensed
-ayuthaya
-baghdad
-bangla mn
-bangla sangam mn
-baskerville
-baskerville old face
-batang
-batangche
-bauhaus 93
-beirut
-bell mt
-bernard mt condensed
-big caslon
-bodoni 72
-bodoni 72 oldstyle
-bodoni 72 smallcaps
-bodoni ornaments
-book antiqua
-bookman old style
-bookshelf symbol 7
-bradley hand
-braggadocio
-britannic bold
-brush script mt
-calibri
-calisto mt
-cambria
-cambria math
-candara
-century
-century gothic
-century schoolbook
-chalkboard
-chalkboard se
-chalkduster
-charter
-cochin
-colonna mt
-comic sans ms
-consolas
-constantia
-cooper black
-copperplate
-copperplate gothic bold
-corbel
-cordia new
-cordiaupc
-corsiva hebrew
-courier new
-curlz mt
-damascus
-david
-decotype naskh
-dengxian
-desdemona
-devanagari mt
-devanagari sangam mn
-didot
-din alternate
-din condensed
-diwan kufi
-diwan thuluth
-dotum
-dotumche
-dubai
-edwardian script itc
-engravers mt
-euphemia ucas
-eurostile
-fangsong
-farah
-farisi
-footlight mt light
-franklin gothic book
-franklin gothic demi
-franklin gothic demi cond
-franklin gothic heavy
-franklin gothic medium
-franklin gothic medium cond
-futura
-gabriola
-galvji
-garamond
-gautami
-gb18030 bitmap
-geeza pro
-geneva
-georgia
-gill sans
-gill sans mt
-gill sans mt condensed
-gill sans mt ext condensed bold
-gill sans ultra bold
-gloucester mt extra condensed
-goudy old style
-grantha sangam mn
-gujarati mt
-gujarati sangam mn
-gulim
-gulimche
-gungsuh
-gungsuhche
-gurmukhi mn
-gurmukhi mt
-gurmukhi sangam mn
-haettenschweiler
-harrington
-heiti sc
-heiti tc
-helvetica
-helvetica neue
-herculanum
-hggothice
-hgmarugothicmpro
-hgminchoe
-hgpgothice
-hgpminchoe
-hgpsoeikakugothicub
-hgsgothice
-hgsminchoe
-hgsoeikakugothicub
-hgssoeikakugothicub
-hiragino maru gothic pron
-hiragino mincho pron
-hiragino sans
-hiragino sans gb
-hoefler text
-impact
-imprint mt shadow
-inaimathi
-itf devanagari
-itf devanagari marathi
-kailasa
-kaiti
-kannada mn
-kannada sangam mn
-kartika
-kefa iii
-khmer mn
-khmer sangam mn
-kino mt
-kohinoor bangla
-kohinoor devanagari
-kohinoor gujarati
-kohinoor telugu
-kokonor
-krungthep
-kufistandardgk
-lao mn
-lao sangam mn
-latha
-lucida blackletter
-lucida bright
-lucida calligraphy
-lucida console
-lucida fax
-lucida grande
-lucida handwriting
-lucida sans
-lucida sans typewriter
-lucida sans unicode
-luminari
-malayalam mn
-malayalam sangam mn
-malgun gothic
-mangal
-marker felt
-marlett
-matura mt script capitals
-meiryo
-meiryo ui
-menlo
-microsoft himalaya
-microsoft jhenghei
-microsoft new tai lue
-microsoft sans serif
-microsoft tai le
-microsoft yahei
-microsoft yahei ui
-microsoft yi baiti
-mingliu
-mingliu-extb
-mingliu_hkscs
-mingliu_hkscs-extb
-mishafi
-mishafi gold
-mistral
-modern no. 20
-monaco
-mongolian baiti
-monotype corsiva
-monotype sorts
-ms gothic
-ms mincho
-ms pgothic
-ms pmincho
-ms reference sans serif
-ms reference specialty
-ms ui gothic
-mshtakan
-mt extra
-mukta mahee
-muna
-myanmar mn
-myanmar sangam mn
-myanmar text
-nadeem
-new peninim mt
-news gothic mt
-noteworthy
-noto nastaliq urdu
-noto sans batak
-noto sans kannada
-noto sans myanmar
-noto sans nko
-noto sans oriya
-noto sans syriac
-noto sans tagalog
-noto serif myanmar
-nsimsun
-nyala
-onyx
-optima
-oriya mn
-oriya sangam mn
-palatino
-palatino linotype
-papyrus
-party let
-perpetua
-perpetua titling mt
-phosphate
-pingfang hk
-pingfang mo
-pingfang sc
-pingfang tc
-plantagenet cherokee
-pmingliu
-pmingliu-extb
-pt mono
-pt sans
-pt sans caption
-pt sans narrow
-pt serif
-pt serif caption
-raanana
-rockwell
-rockwell condensed
-rockwell extra bold
-sana
-sathu
-savoye let
-segoe print
-segoe script
-segoe ui historic
-segoe ui symbol
-shree devanagari 714
-signpainter
-silom
-simhei
-simsun
-simsun-extb
-sinhala mn
-sinhala sangam mn
-skia
-snell roundhand
-songti sc
-songti tc
-stencil
-sthupo
-stix two math
-stix two text
-stliti
-stsong
-stxingkai
-stxinwei
-stzhongsong
-sukhumvit set
-symbol
-tahoma
-tamil mn
-tamil sangam mn
-telugu mn
-telugu sangam mn
-th sarabunpsk
-thonburi
-times new roman
-trattatello
-trebuchet ms
-tunga
-tw cen mt
-tw cen mt condensed
-tw cen mt condensed extra bold
-verdana
-waseem
-webdings
-wide latin
-wingdings
-wingdings 2
-wingdings 3
-yu gothic
-yu gothic ui
-yu mincho
-zapf dingbats
-zapfino
-`
-    .trim()
-    .split('\n'),
-);
+const WORD_FAMILY_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['arial', 'Arial'],
+  ['times', 'Times New Roman'],
+  ['courier', 'Courier New'],
+  ['helvetica', 'Arial'],
+  ['palatino', 'Palatino Linotype'],
+  ['segoe', 'Segoe UI'],
+];
 
-/**
- * Office cloud fonts Word for Mac drew in a face of their own on the probe,
- * which its own font list does not name, lower-cased. Office has hundreds more
- * that no file of Word's lists.
- */
-const WORD_CLOUD_FAMILIES: ReadonlySet<string> = new Set([
-  'agency fb',
-  'algerian',
-  'aptos display',
-  'castellar',
-  'gisha',
-  'sylfaen',
-]);
-
-/** Names Word sets in a face of its own before reading the font table, lower-cased, by that face. */
+/** Names Word reads as one of its own fonts, lower-cased, by that font. */
 const WORD_ALIASES: ReadonlyMap<string, string> = new Map([
   ['tms rmn', 'Times New Roman'],
   ['cg times', 'Times New Roman'],
@@ -416,70 +118,249 @@ const WORD_ALIASES: ReadonlyMap<string, string> = new Map([
   ['helv', 'Arial'],
   ['albany', 'Arial'],
   ['albany amt', 'Arial'],
+  ['ms sans serif', 'Microsoft Sans Serif'],
   ['segoe', 'Segoe UI'],
   ['system', 'Calibri'],
-]);
-
-/** The character sets whose entries Word substitutes by family alone (§17.8.3.2). */
-const LATIN_CHARSETS: ReadonlySet<string> = new Set([
-  '00', // ANSI
-  '01', // DEFAULT
-  '4D', // MAC
-  'A1', // GREEK
-  'A2', // TURKISH
-  'BA', // BALTIC
-  'CC', // RUSSIAN
-  'EE', // EASTEUROPE
-  'FF', // OEM
+  ['calibri (body)', 'Calibri'],
+  ['calibri (headings)', 'Calibri'],
+  ['myriad pro', 'Segoe UI'],
+  ['myriad pro cond', 'Segoe UI'],
+  ['myriad pro semibold', 'Segoe UI'],
+  ['myriad pro light', 'Segoe UI Light'],
+  ['adobe garamond pro', 'Garamond'],
 ]);
 
 /**
- * Whether Ream counts a font as one Word for Mac has: one of Word's own
- * families or of the cloud fonts it was seen to draw, or a name Ream's
- * substitute tables know (an open twin or a face of the same class stands in
- * for it).
- *
- * @param name The family name, as a document writes it.
- * @returns `true` where the name is not to be set as a font Word lacks.
+ * The openings of the names Word sets in one of its faces, however they go on
+ * (`Liberation Sans Narrow`, `Liberation Sansx`, `DejaVu Sans Mono`; not
+ * `LiberationSans`), lower-cased, by that face.
  */
-export function wordHasFont(name: string): boolean {
-  const key = name.trim().toLowerCase();
-  return WORD_MAC_FAMILIES.has(key) || WORD_CLOUD_FAMILIES.has(key) || knowsFamily(name);
+const WORD_ALIAS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['liberation serif', 'Times New Roman'],
+  ['liberation sans', 'Arial'],
+  ['dejavu sans', 'Verdana'],
+];
+
+/**
+ * The East Asian character sets (§17.8.3.2), by the face Word sets an entry of
+ * one in: with no alternative it has, roman and otherwise; with one (a Latin
+ * face), roman and otherwise. `undefined` where the face was not identified.
+ */
+const EAST_ASIAN_CHARSETS: ReadonlyMap<
+  string,
+  {
+    readonly roman: string;
+    readonly other: string;
+    readonly pairedRoman: string;
+    readonly pairedOther: string | undefined;
+  }
+> = new Map([
+  [
+    '80', // SHIFTJIS
+    {
+      roman: 'Yu Gothic',
+      other: 'Yu Gothic',
+      pairedRoman: 'Hiragino Mincho ProN',
+      pairedOther: 'Yu Gothic',
+    },
+  ],
+  [
+    '81', // HANGUL
+    { roman: 'Batang', other: 'Malgun Gothic', pairedRoman: 'Batang', pairedOther: 'Dotum' },
+  ],
+  [
+    '86', // GB2312
+    { roman: 'SimSun', other: 'Microsoft YaHei', pairedRoman: 'SimSun', pairedOther: undefined },
+  ],
+  [
+    '88', // CHINESEBIG5
+    {
+      roman: 'PMingLiU',
+      other: 'Microsoft JhengHei',
+      pairedRoman: 'PMingLiU',
+      pairedOther: 'Microsoft JhengHei',
+    },
+  ],
+]);
+
+/**
+ * The East Asian faces Word has that an entry of an East Asian character set
+ * takes as its alternative as written, lower-cased. Arial Unicode MS and MS
+ * Gothic were measured; the rest are faces of the same scripts.
+ */
+const EAST_ASIAN_FACES: ReadonlySet<string> = new Set([
+  'arial unicode ms',
+  'ms gothic',
+  'ms pgothic',
+  'ms ui gothic',
+  'ms mincho',
+  'ms pmincho',
+  'meiryo',
+  'meiryo ui',
+  'yu gothic',
+  'yu gothic ui',
+  'yu mincho',
+  'hiragino mincho pron',
+  'hiragino kaku gothic pron',
+  'hiragino sans',
+  'malgun gothic',
+  'batang',
+  'batangche',
+  'gulim',
+  'gulimche',
+  'dotum',
+  'dotumche',
+  'gungsuh',
+  'gungsuhche',
+  'apple sd gothic neo',
+  'applegothic',
+  'applemyungjo',
+  'microsoft yahei',
+  'microsoft yahei ui',
+  'simsun',
+  'nsimsun',
+  'simhei',
+  'dengxian',
+  'fangsong',
+  'kaiti',
+  'pingfang sc',
+  'songti sc',
+  'stsong',
+  'pmingliu',
+  'mingliu',
+  'microsoft jhenghei',
+  'microsoft jhenghei ui',
+  'pingfang tc',
+  'songti tc',
+]);
+
+/** The other character sets Word sets an entry of in a face of their script, by family. */
+const SCRIPT_CHARSETS: ReadonlyMap<
+  string,
+  { readonly roman: string; readonly modern: string; readonly other: string }
+> = new Map([
+  ['A3', { roman: 'Arial', modern: 'Arial', other: 'Arial' }], // VIETNAMESE
+  ['B1', { roman: 'Times New Roman', modern: 'Tahoma', other: 'Arial' }], // HEBREW
+  ['B2', { roman: 'Sakkal Majalla', modern: 'Tahoma', other: 'Arial' }], // ARABIC
+  ['DE', { roman: 'Angsana New', modern: 'Browallia New', other: 'Browallia New' }], // THAI
+]);
+
+/** The character set of symbol fonts (§17.8.3.2). */
+const SYMBOL_CHARSET = '02';
+
+/** A face word Word reads past after a family's name, taking the family's upright face. */
+const STYLE_SUFFIX = / (?:bold italic|bold|italic|regular)$/;
+
+/** Whether a lower-cased name is a family Word has, by any list of them. */
+function isWordFamily(key: string): boolean {
+  return WORD_MAC_FAMILIES.has(key) || MAC_SYSTEM_FAMILIES.has(key) || OFFICE_CLOUD_FONTS.has(key);
+}
+
+/** Whether Word has a font of a lower-cased name: a family, or a face found by its own name. */
+function hasExactly(key: string): boolean {
+  return isWordFamily(key) || (WORD_MAC_FACES.has(key) && !STYLE_SUFFIX.test(key));
 }
 
 /**
- * §17.8.3 — the face Word sets a font name in, where it has no font by that
- * name: its own alias for the name, else the font table entry's alternative
- * name where Word has that face, else by the entry's family, Cambria for roman
- * and Calibri for any other; Cambria where the table has no entry for it.
+ * Whether Word for Mac has a font of this very name: one of its own families
+ * or cloud fonts, one of the system's families, or a face it finds by its own
+ * name (`Gill Sans Light`). A name only Ream's substitute tables know
+ * (Liberation Mono, Carlito) is not one, nor one Word only reads as one of its
+ * own (`Arial CYR`, `Liberation Sans`).
+ *
+ * @param name The family name, as a document writes it.
+ * @returns `true` where Word sets the name in a face of that name.
+ */
+export function wordHasFont(name: string): boolean {
+  return hasExactly(name.trim().toLowerCase());
+}
+
+/**
+ * The face Word reads a name it has no font of as (see the head of this
+ * module): a family's upright face for a face's name, the family before a
+ * hyphen, a family a name opens with, or one of Word's aliases.
+ *
+ * @param name The name, trimmed.
+ * @param key  The same, lower-cased.
+ * @returns The face, or `undefined` where Word does not read the name as one.
+ */
+function wordReadingOf(name: string, key: string): string | undefined {
+  const alias = WORD_ALIASES.get(key);
+  if (alias !== undefined) return alias;
+  for (const [prefix, face] of WORD_ALIAS_PREFIXES) if (key.startsWith(prefix)) return face;
+  const style = STYLE_SUFFIX.exec(key);
+  if (style !== null) {
+    const base = key.slice(0, style.index);
+    if (isWordFamily(base) || WORD_MAC_FACES.has(base)) return name.slice(0, style.index);
+    const aliased = WORD_ALIASES.get(base);
+    if (aliased !== undefined) return aliased;
+  }
+  const hyphen = key.indexOf('-');
+  if (hyphen > 0 && isWordFamily(key.slice(0, hyphen))) return name.slice(0, hyphen);
+  // Longer only: `Segoe` alone is one of Word's aliases.
+  for (const [prefix, face] of WORD_FAMILY_PREFIXES)
+    if (key.length > prefix.length && key.startsWith(prefix)) return face;
+  return undefined;
+}
+
+/**
+ * §17.8.3 — the face Word sets a font name in, where it has no font of that
+ * name: by an entry of an East Asian character set, a face of its script; else
+ * the face Word reads the name as; else the font table entry's alternative
+ * name where Word has a font of it; else by the entry's character set and
+ * family — Cambria for roman and Calibri for any other where the set is Latin;
+ * Cambria where the table has no entry for it.
  *
  * @param name  The family name, as the document writes it.
  * @param table The document's font table, by lower-cased name.
- * @param has   Whether there is a face for a name: the document's own, one a
- *              font provider answered, one Word has ({@link wordHasFont}).
+ * @param own   Whether the document has a face of its own for a name, embedded
+ *              or answered by a font provider (asked with the name as written).
  * @returns The face to set the name in, or `undefined` where the name has a
- *          face, is not written in Latin letters, or names a font of a
- *          character set whose substitute is not modelled.
+ *          face of its own, is not written in Latin letters, or its entry's
+ *          substitute is not modelled (a symbol font's, or a face the probe did
+ *          not identify).
  */
 export function wordSubstituteFont(
   name: string,
   table: ReadonlyMap<string, WordFontEntry>,
-  has: (name: string) => boolean,
+  own: (name: string) => boolean,
 ): string | undefined {
   const trimmed = name.trim();
   // A name in another script (ＭＳ 明朝, 宋体) names an East Asian face, which
   // Word finds by that name and picks by its script; only names in Latin
   // letters were probed.
-  if (trimmed === '' || !/^[\x20-\x7e]+$/.test(trimmed) || has(trimmed)) return undefined;
+  if (trimmed === '' || !/^[\x20-\x7e]+$/.test(trimmed) || own(trimmed)) return undefined;
   const key = trimmed.toLowerCase();
-  const alias = WORD_ALIASES.get(key);
-  if (alias !== undefined) return alias;
+  if (hasExactly(key)) return undefined;
   const entry = table.get(key);
+  const charset = entry?.charset ?? '00';
+  const roman = entry?.family === 'roman';
+  const rawAlt = entry?.altName?.trim();
+  const alt =
+    rawAlt !== undefined &&
+    rawAlt !== '' &&
+    !/[,;]/.test(rawAlt) &&
+    (own(rawAlt) || hasExactly(rawAlt.toLowerCase()))
+      ? rawAlt
+      : undefined;
+  if (entry !== undefined) {
+    if (charset === SYMBOL_CHARSET) return undefined;
+    const eastAsian = EAST_ASIAN_CHARSETS.get(charset);
+    if (eastAsian !== undefined) {
+      if (alt === undefined) return roman ? eastAsian.roman : eastAsian.other;
+      if (EAST_ASIAN_FACES.has(alt.toLowerCase())) return alt;
+      if (roman) return eastAsian.pairedRoman;
+      return entry.family === 'modern' ? undefined : eastAsian.pairedOther;
+    }
+  }
+  const reading = wordReadingOf(trimmed, key);
+  if (reading !== undefined) return reading;
   if (entry === undefined) return 'Cambria';
-  const alt = entry.altName?.trim();
-  if (alt !== undefined && alt !== '' && !/[,;]/.test(alt) && has(alt)) return alt;
-  if (!LATIN_CHARSETS.has(entry.charset ?? '00')) return undefined;
-  return entry.family === 'roman' ? 'Cambria' : 'Calibri';
+  if (alt !== undefined) return alt;
+  const script = SCRIPT_CHARSETS.get(charset);
+  if (script !== undefined)
+    return roman ? script.roman : entry.family === 'modern' ? script.modern : script.other;
+  return roman ? 'Cambria' : 'Calibri';
 }
 
 /**
@@ -498,8 +379,7 @@ export function wordFontSubstitute(
   own?: (name: string) => boolean,
 ): ((name: string) => string | undefined) | undefined {
   if (table === undefined) return undefined;
-  const has = (name: string): boolean =>
-    own?.(name.trim().toLowerCase()) === true || wordHasFont(name);
+  const has = (name: string): boolean => own?.(name.trim().toLowerCase()) === true;
   const memo = new Map<string, string | undefined>();
   return (name) => {
     if (memo.has(name)) return memo.get(name);

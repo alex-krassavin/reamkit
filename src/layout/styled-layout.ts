@@ -580,8 +580,9 @@ export interface StyledRenderOptions {
   readonly embeddedFonts?: ReadonlyMap<string, FontRegistry>;
   /**
    * §17.8.3 — the document's font table, by lower-cased font name: under
-   * `layoutProfile` `'word'`, a font neither Ream nor Word has a face for is set
-   * in the face Word substitutes for it (see `FlowDoc.fontTable`).
+   * `layoutProfile` `'word'`, a font neither the document, a font provider nor
+   * Word has a face for is set in the face Word substitutes for it (see
+   * `FlowDoc.fontTable`).
    */
   readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /** §18.8 / ECMA-376 style table the cascade resolves against. */
@@ -2083,7 +2084,8 @@ function withAutoTextColors(
  * the face for a character the run's own face lacks. A font neither the
  * document, a font provider nor Word has a face for is set in the face Word
  * substitutes for it, by the document's font table (§17.8.3, see
- * `wordSubstituteFont`): a roman one in Cambria, any other in Calibri.
+ * `wordSubstituteFont`): a Latin roman one in Cambria, any other in Calibri,
+ * an East Asian one in a face of its script.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.
