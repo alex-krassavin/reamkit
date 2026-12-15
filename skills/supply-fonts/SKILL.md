@@ -49,12 +49,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
    Arimo still draws what the run's face lacks, such as ₸. Under `'word'`
-   too, a `.docx` family that the document does not embed, no
+   too, a `.docx` or `.doc` family that the document does not embed, no
    `fontProviders` chain answers by name, the tables above do not know and
    Word for Mac does not ship is set in the face Word substitutes, by the
-   document's font table: the entry's `w:altName` where Word has it, else
-   Cambria (Caladea) for a `w:family` of roman or a family with no entry, and
-   Calibri (Carlito) for any other.
+   document's font table: the entry's `w:altName` (a `.doc` font's alternate
+   name) where Word has it, else Cambria (Caladea) for a `w:family` of roman
+   or a family with no entry, and Calibri (Carlito) for any other.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

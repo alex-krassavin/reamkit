@@ -64,10 +64,21 @@ contract in Russian and Kazakh); they carry no real names or figures.
   writes each as the [MS-DOC] brcType of the same pattern in the cell's TC80
   (single 1, thick 2, double 3, dotted 6 … threeDEngrave 25), except `outset`
   and `inset`: 18 and 17 in the TC80, with 26 and 27 in sprmTCellBrcType.
+- `F22-word-font-table.doc` — Word's own `.doc` of a `.docx` whose rows are
+  ten letters ("abcdefghij", "WWWWWiiiii") at 20 pt in one font each, then
+  " X<row>" in Courier New: faces Word has, and names it lacks with font-table
+  entries of every family, PANOSE, pitch, alternate name and charset. Word
+  writes the face it set a font it lacks in as that font's alternate name
+  (Calibri, Cambria, Yu Gothic, …). Twelve FFNs were then patched in place —
+  the last letter of the name made a `J`, so Word had not met it that
+  session, and the alternate name dropped or overwritten (Georgia, Verdana,
+  Zzzzzzz) or the family changed. Word for Mac set each where the X stands:
+  an alternate name it has, else Cambria for a roman family and Calibri for
+  any other. Used by `tests/doc-word-files.test.ts`.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F21 carry no text but our probes' own — format names, counters, labels,
+F13–F22 carry no text but our probes' own — format names, counters, labels,
 letters and notes; the name Word wrote in their summary information as author
 was overwritten in place.
 

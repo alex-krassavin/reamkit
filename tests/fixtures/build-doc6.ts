@@ -45,7 +45,16 @@ export interface Doc6Input {
   readonly ccpText?: number;
   readonly runs?: ReadonlyArray<Doc6Run>;
   readonly paras?: ReadonlyArray<Doc6Para>;
-  readonly fonts?: ReadonlyArray<{ readonly name: string; readonly chs: number }>;
+  /**
+   * The font table: each font's name and charset, its family (ff, roman when
+   * not given) and alternate name.
+   */
+  readonly fonts?: ReadonlyArray<{
+    readonly name: string;
+    readonly chs: number;
+    readonly ff?: number;
+    readonly alt?: string;
+  }>;
   readonly styles?: ReadonlyArray<Doc6Style>;
   /** The Stshi's ftcStandardChpStsh. */
   readonly styleFont?: number;
@@ -225,14 +234,16 @@ export function buildDoc6(input: Doc6Input): Uint8Array {
   if (input.fonts) {
     const ffns: Array<number> = [];
     for (const font of input.fonts) {
+      const alt = font.alt ? [...Array.from(font.alt, (c) => c.charCodeAt(0)), 0] : [];
       const body = [
-        0x16,
+        ((font.ff ?? 1) << 4) | 0x06,
         0x90,
         0x01,
         font.chs,
-        0,
+        alt.length > 0 ? font.name.length + 1 : 0,
         ...Array.from(font.name, (c) => c.charCodeAt(0)),
         0,
+        ...alt,
       ];
       ffns.push(body.length, ...body);
     }

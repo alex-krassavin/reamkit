@@ -9,6 +9,7 @@ import { buildDoc6 } from './fixtures/build-doc6';
 import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 
+import { flowAsTypeset } from '@/core/converter/project';
 import { readDoc } from '@/word/doc/doc-reader';
 
 const CR = '\r';
@@ -89,6 +90,30 @@ describe('doc reader: Word 6.0 / Word 95 files', () => {
     });
     expect(doc.losses[0]).toMatchObject({ severity: 'degraded', feature: 'text' });
     expect(doc.losses[0]?.detail).toContain('Word 6.0/95');
+  });
+
+  it("reads the font table's family, charset and alternate name, which set a font Word lacks under 'word'", () => {
+    const doc = readDoc(
+      buildDoc6({
+        text: [...bytes('one two'), 0x0d],
+        fonts: [
+          { name: 'Kelvane', chs: 0, ff: 2, alt: 'Georgia' },
+          { name: 'Zentrum', chs: 204 },
+        ],
+        runs: [
+          { length: 4, grpprl: [C_FTC, ...u16(0)] },
+          { length: 4, grpprl: [C_FTC, ...u16(1)] },
+        ],
+      }),
+    ).doc;
+    expect(doc.fontTable).toEqual(
+      new Map([
+        ['kelvane', { altName: 'Georgia', family: 'swiss', charset: '00' }],
+        ['zentrum', { family: 'roman', charset: 'CC' }],
+      ]),
+    );
+    const typeset = paragraphs(flowAsTypeset(doc, 'word'))[0]!.paragraph.runs;
+    expect(typeset.map((r) => r.properties.fontFamily?.ascii)).toEqual(['Georgia', 'Cambria']);
   });
 
   it('takes the code page from the language where the font names none, and from sprmCChs over the font', () => {

@@ -510,6 +510,33 @@ the 500-line limit.
   exact 5 pt separator line). Corpus (31 documents with notes) before and
   after: only the band changes, no page counts.
 
+### A `.doc`'s font table under layoutProfile 'word' — 2026-12-15, reamkit 1.37.1 (v1 after 9d03470)
+
+- **Change:** the `.doc` reader reads what each FFN of the font table says of
+  its font — the family its `ff` names, its charset and its alternate name —
+  into the flow's `fontTable`, Word 97 and Word 6 alike, so a `.doc` font
+  Word lacks is set under 'word' in the face Word substitutes, as a
+  `.docx`'s is (the previous entry left the `.doc` out). Measured in Word for
+  Mac on our own probe saved as `.doc` by Word, its FFNs patched in place
+  under names Word had not met that session: an alternate name Word has is
+  the face, else ff roman is Cambria and swiss or none Calibri, and an
+  alternate name Word lacks is passed over. Word writes the face it set a
+  font in as that font's alternate name. `ffnFontEntry`
+  (`src/word/doc/doc-word6.ts`) builds the entry; `wordSubstituteFont`
+  decides, unchanged.
+- **Skills:** `supply-fonts` step 2 names the `.doc` and its alternate name
+  beside the `.docx` and `w:altName`. Its sources are unchanged: the rule is
+  still `word-substitute.ts`'s, and the `.doc` reader's FFN layout is no
+  guidance of the skill's. `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` are unchanged: no option, target or loss changes.
+- **Checks:** `tests/doc-word-files.test.ts` reads F22 (Word's own `.doc`
+  of the probe, patched) for its entries and sets each patched row in the
+  face Word set it in; `tests/doc-word6.test.ts` reads a Word 6 FFN's
+  family, charset and alternate name. Both fail on v1 before the change.
+  Corpus (25 `.doc`), both profiles: only F22 changes, under 'word'.
+- **Remaining work:** non-Latin character sets and names Ream knows but Word
+  lacks, as the previous entry says, are being finished in their own branch.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

@@ -23,6 +23,7 @@
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { isWmf } from '@/core/metafile/wmf';
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
@@ -38,6 +39,7 @@ import {
   WORD6_FIB,
   WORD6_FLAG_COMPLEX,
   byteDecoder,
+  ffnFontEntry,
   readWord6Fonts,
   word6CodePage,
   word6Grpprl,
@@ -835,6 +837,12 @@ export interface DocContent {
   readonly sections?: ReadonlyArray<DocSection>;
   /** The drawn objects the reader could not read, when there are any. */
   readonly drawingsNotRead?: DocDrawingsNotRead;
+  /**
+   * What the font table says of each font, by its name in lower case: the
+   * family, charset and alternate name Word reads to choose a face for a font
+   * it does not have (see `ffnFontEntry`). The first FFN of a name is kept.
+   */
+  readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /** The file is encrypted/obfuscated — text cannot be read without the key. */
   readonly encrypted: boolean;
   /**
@@ -1039,7 +1047,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
   if (!plcPcd) return EMPTY;
 
   const pieces = parsePieces(plcPcd);
-  const fonts = readFonts(wd, table);
+  const { names: fonts, table: fontTable } = readFonts(wd, table);
   const chpx = parsePlcBte<DocCharProps>(
     wd,
     table,
@@ -1193,6 +1201,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
     ...(drawingsNotRead ? { drawingsNotRead } : {}),
+    fontTable,
     encrypted: false,
   };
 }
@@ -1282,11 +1291,11 @@ function extractWord6Content(wd: Uint8Array): DocContent {
   if (wd.length < WORD6_FIB.cpnBtePap + 2) return EMPTY;
   const flags = u16(wd, OFF_FLAGS1);
   if ((flags & FLAG_ENCRYPTED) !== 0) return { paragraphs: [], encrypted: true };
-  const { names: fonts, charsets } = readWord6Fonts(
-    wd,
-    u32(wd, WORD6_FIB.fcSttbfFfn),
-    u32(wd, WORD6_FIB.lcbSttbfFfn),
-  );
+  const {
+    names: fonts,
+    charsets,
+    table: fontTable,
+  } = readWord6Fonts(wd, u32(wd, WORD6_FIB.fcSttbfFfn), u32(wd, WORD6_FIB.lcbSttbfFfn));
   const chpx = parsePlcBte<DocCharProps>(
     wd,
     wd,
@@ -1354,6 +1363,7 @@ function extractWord6Content(wd: Uint8Array): DocContent {
     ...(inlineNotRead > 0
       ? { drawingsNotRead: { textBoxes: 0, shapes: 0, pictures: inlineNotRead } }
       : {}),
+    fontTable,
     encrypted: false,
     word6: true,
   };
@@ -1438,28 +1448,44 @@ function word6Pieces(
 // name a font by its index here. An FFN's name, xszFfn, is a NUL-terminated
 // UTF-16 string after the 39 bytes that follow the length (prq/fTrueType/ff,
 // wWeight, chs, ixchSzAlt, the PANOSE and the FONTSIGNATURE); the alternate
-// name that may follow it is not read. An FFN too short to hold a name keeps
-// its index, named "".
-function readFonts(wd: Uint8Array, table: Uint8Array): Array<string> {
-  const fonts: Array<string> = [];
+// name, where ixchSzAlt is not 0, starts that many characters into it. An FFN
+// too short to hold a name keeps its index, named "".
+function readFonts(
+  wd: Uint8Array,
+  table: Uint8Array,
+): { names: Array<string>; table: Map<string, WordFontEntry> } {
+  const names: Array<string> = [];
+  const entries = new Map<string, WordFontEntry>();
   const fc = u32(wd, OFF_FCSTTBFFFN);
   const lcb = u32(wd, OFF_LCBSTTBFFFN);
-  if (lcb < 4 || fc + lcb > table.length) return fonts;
+  if (lcb < 4 || fc + lcb > table.length) return { names, table: entries };
   const sttb = table.subarray(fc, fc + lcb);
   const count = u16(sttb, 0);
   let p = 4;
   for (let i = 0; i < count && p < sttb.length; i++) {
     const end = Math.min(sttb.length, p + 1 + sttb[p]!);
-    let name = '';
-    for (let q = p + 40; q + 1 < end; q += 2) {
-      const c = u16(sttb, q);
-      if (c === 0) break;
-      name += String.fromCharCode(c);
+    const text = (from: number): string => {
+      let s = '';
+      for (let q = from; q + 1 < end; q += 2) {
+        const c = u16(sttb, q);
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      return s;
+    };
+    const name = text(p + 40);
+    names.push(name);
+    const key = name.trim().toLowerCase();
+    if (key !== '' && !entries.has(key)) {
+      const ix = sttb[p + 5]!;
+      entries.set(
+        key,
+        ffnFontEntry(sttb[p + 1]!, sttb[p + 4]!, ix > 0 ? text(p + 40 + 2 * ix) : ''),
+      );
     }
-    fonts.push(name);
     p = end;
   }
-  return fonts;
+  return { names, table: entries };
 }
 
 // One style of the STSH, as far as the reader takes it: which built-in style it

@@ -150,8 +150,9 @@ export interface FlowDoc {
   /**
    * §17.8.3 — what the document's font table says of each font it lists, by
    * the font's name in lower case: what Word reads to choose a face for a font
-   * it does not have (see `wordSubstituteFont`). Set for a `.docx`, empty when
-   * it has no font table; absent for a document that keeps none of its own.
+   * it does not have (see `wordSubstituteFont`). Set for a `.docx` and a
+   * `.doc`, empty when it has no font table; absent for a document that keeps
+   * none of its own.
    */
   readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /**

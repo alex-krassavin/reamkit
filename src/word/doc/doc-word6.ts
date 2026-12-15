@@ -16,6 +16,8 @@
 // The sprm numbers and operand lengths are LibreOffice's (sw/source/filter/ww8,
 // GetWW6SprmSearcher); the FIB offsets are those both files have.
 
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
+
 /** The Word 6 FIB's offsets read here (fc/lcb pairs and counts). */
 export const WORD6_FIB = {
   /** fcMin — the main text's first byte. */
@@ -415,33 +417,74 @@ function brc80(v: number): readonly [number, number, number, number] {
 export interface Word6Fonts {
   readonly names: Array<string>;
   readonly charsets: Array<number>;
+  /** What each font says of itself, by name in lower case ({@link ffnFontEntry}). */
+  readonly table: Map<string, WordFontEntry>;
+}
+
+/** An FFN's `ff`, by the name a `.docx`'s `w:family` gives it: FF_DONTCARE is `auto`. */
+const FFN_FAMILIES = ['auto', 'roman', 'swiss', 'modern', 'script', 'decorative'] as const;
+
+/**
+ * What a `.doc`'s font table says of one font, as a `.docx`'s says it (see
+ * `wordSubstituteFont`): the family its FFN's `ff` names, its charset in
+ * upper-case hex, and its alternate name where it has one. Word for Mac reads
+ * a `.doc`'s entry for a font it lacks as it reads a `.docx`'s: on our own
+ * probe, saved as `.doc` by Word and its FFNs patched in place under names
+ * Word had not met that session, an alternate name Word has was the face
+ * (Georgia, Verdana), else ff roman set Cambria and swiss or none Calibri,
+ * the alternate name it lacked passed over (`.git/wip-doc-ffn`). Word itself
+ * writes the face it set a font in as the alternate name.
+ *
+ * @param flags   The FFN's byte of prq, fTrueType and ff.
+ * @param chs     Its charset.
+ * @param altName Its alternate name; `''` for none.
+ * @returns The entry.
+ */
+export function ffnFontEntry(flags: number, chs: number, altName: string): WordFontEntry {
+  const family = FFN_FAMILIES[(flags >> 4) & 7];
+  return {
+    ...(altName !== '' ? { altName } : {}),
+    ...(family !== undefined ? { family } : {}),
+    charset: chs.toString(16).toUpperCase().padStart(2, '0'),
+  };
 }
 
 /**
  * The Word 6 SttbfFfn: a u16 of its size, then each FFN behind a byte of its
  * length less one — a byte of flags, a u16 weight, the charset (chs), the
- * alternate name's offset and the name, eight-bit and NUL-terminated.
+ * alternate name's offset into the name and the name, eight-bit and
+ * NUL-terminated, the alternate name after it.
  *
  * @param wd The WordDocument stream.
  * @param fc Where the table starts.
  * @param lcb Its size.
- * @returns The fonts' names and charsets, by index.
+ * @returns The fonts' names and charsets, by index, and their entries by name.
  */
 export function readWord6Fonts(wd: Uint8Array, fc: number, lcb: number): Word6Fonts {
   const names: Array<string> = [];
   const charsets: Array<number> = [];
-  if (lcb < 2 || fc + lcb > wd.length) return { names, charsets };
+  const table = new Map<string, WordFontEntry>();
+  if (lcb < 2 || fc + lcb > wd.length) return { names, charsets, table };
   const end = fc + lcb;
+  const text = (from: number, to: number): string => {
+    let s = '';
+    for (let q = from; q < to && wd[q] !== 0; q++) s += String.fromCharCode(wd[q]!);
+    return s;
+  };
   let p = fc + 2;
   while (p < end) {
     const next = Math.min(end, p + 1 + wd[p]!);
-    let name = '';
-    for (let q = p + 6; q < next && wd[q] !== 0; q++) name += String.fromCharCode(wd[q]!);
+    const name = text(p + 6, next);
     names.push(name);
     charsets.push(p + 4 < next ? wd[p + 4]! : DEFAULT_CHARSET);
+    const key = name.trim().toLowerCase();
+    if (key !== '' && !table.has(key)) {
+      const ib = wd[p + 5]!;
+      table.set(key, ffnFontEntry(wd[p + 1]!, wd[p + 4]!, ib > 0 ? text(p + 6 + ib, next) : ''));
+    }
     p = next;
   }
-  return { names, charsets };
+  return { names, charsets, table };
 }
 
 /**

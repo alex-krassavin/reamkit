@@ -22,6 +22,7 @@ import type {
 import type { FlowDoc } from '@/core/ir/flow';
 
 import { pt } from '@/core/ir/units';
+import { flowAsTypeset } from '@/core/converter/project';
 import { OpcPackage } from '@/core/opc';
 import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
@@ -39,6 +40,7 @@ const F17 = load('F17-word-complex-script.doc');
 const F18 = load('F18-word-languages.doc');
 const F19 = load('F19-word-notes.doc');
 const F20 = load('F20-word-table-borders.doc');
+const F22 = load('F22-word-font-table.doc');
 const F11 = load('F11-word-merged-cells.doc');
 
 function tables(body: ReadonlyArray<BodyElement>): Array<Table> {
@@ -247,6 +249,80 @@ describe('legacy .doc files written by Word', () => {
       /comments, WordArt and a shape's adjust handles, shadow and 3-D are not/,
     );
     expect(detail).not.toMatch(/drawing shapes/);
+  });
+
+  // F22's rows are ten letters in a font of the probe's, then " X<row>": Word
+  // set each font it lacks in the face its FFN picks, measured by where the X
+  // stands (see the fixture's README).
+  const fontOfRow = (body: ReadonlyArray<BodyElement>, row: string): string | undefined =>
+    body.flatMap((el) =>
+      el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.text.endsWith(` Xa${row}`))
+        ? [el.paragraph.runs[0]!.properties.fontFamily?.ascii]
+        : [],
+    )[0];
+
+  it('reads what the font table says of each font: family, charset and alternate name', () => {
+    const table = F22.doc.fontTable!;
+    expect(table.get('panswisstimesj')).toEqual({
+      altName: 'Georgia',
+      family: 'swiss',
+      charset: '00',
+    });
+    expect(table.get('panswissarialj')).toEqual({ family: 'roman', charset: '00' });
+    expect(table.get('panscriptcomicq')).toEqual({
+      altName: 'Calibri',
+      family: 'script',
+      charset: '00',
+    });
+    expect(table.get('autofamq')).toEqual({ altName: 'Calibri', family: 'auto', charset: '00' });
+    expect(table.get('cyrswissj')).toEqual({ family: 'roman', charset: 'CC' });
+    expect(table.get('ms mincho')).toEqual({
+      altName: 'ＭＳ 明朝',
+      family: 'modern',
+      charset: '80',
+    });
+    expect(fontOfRow(F22.doc.body, 'PA')).toBe('PanSwissArialJ');
+  });
+
+  it("under 'word', sets a font Word lacks in the face its font table picks, as Word does", () => {
+    const body = flowAsTypeset(F22.doc, 'word').body;
+    const rows = [
+      'PA',
+      'PB',
+      'PC',
+      'PD',
+      'PF',
+      'PH',
+      'PJ',
+      'TR',
+      'CR',
+      'N6',
+      'NG',
+      'PI',
+      'AU',
+      'N7',
+    ];
+    expect(Object.fromEntries(rows.map((row) => [row, fontOfRow(body, row)]))).toEqual({
+      // the FFNs patched: no alternate name, so the family; or an alternate
+      // name Word has; or one it lacks, passed over for the family
+      PA: 'Cambria',
+      PB: 'Calibri',
+      PC: 'Georgia',
+      PD: 'Verdana',
+      PF: 'Calibri',
+      PH: 'Cambria',
+      PJ: 'Cambria',
+      TR: 'Cambria',
+      CR: 'Cambria',
+      N6: 'Calibri',
+      NG: 'Cambria',
+      // as Word saved them: the face it set the font in, as the alternate name
+      PI: 'Calibri',
+      AU: 'Cambria',
+      // a name Word takes for one of its own fonts
+      N7: 'Times New Roman',
+    });
+    expect(fontOfRow(flowAsTypeset(F22.doc, undefined).body, 'PA')).toBe('PanSwissArialJ');
   });
 });
 

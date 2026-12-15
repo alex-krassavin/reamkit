@@ -608,6 +608,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     ...(content.defaultTabTwips !== undefined
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
+    ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
