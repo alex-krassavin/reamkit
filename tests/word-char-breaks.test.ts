@@ -153,6 +153,29 @@ describe("a word wider than its line, under the 'word' profile (PT-1751)", () =>
     expect(pieces).toEqual(['W', 'W', 'W']);
   });
 
+  it('leaves one character over, and the words after it join it on the next line', () => {
+    // Word for Mac, Courier New 12pt on a 75pt measure (.git/wip-widepic/
+    // make-split.py): "1 abcdefghijk xyz" is "1" / "abcdefghij" / "k xyz", 21
+    // letters 10 / 10 / "u". LibreOffice cuts bug65649's "1 оптический
+    // кросс" the same way: "1" / "оптически" / "й кросс".
+    const word = 'оптический';
+    const fits = measure(word.slice(0, -1));
+    // A cell whose text holds all but the last letter.
+    const twips = Math.ceil(((fits + measure(word)) / 2) * 20) + 216;
+    const width = (twips - 216) / 20;
+    expect(measure(word)).toBeGreaterThan(width);
+    expect(fits).toBeLessThanOrEqual(width);
+    const all = lines(
+      table([
+        [twips, `1 ${word} кросс`],
+        [4400, 'x'],
+      ]),
+      'word',
+    ).map(text);
+    const from = all.indexOf('1');
+    expect(all.slice(from, from + 3).map((l) => l.trim())).toEqual(['1', 'оптически', 'й кросс']);
+  });
+
   it('leaves a word that fits its line whole, and the default profile as it was', () => {
     // A wide column: nothing to cut.
     const wide = lines(

@@ -358,6 +358,22 @@ describe('a picture wider than its column', () => {
     expect(drawn(`<w:p>${wide}</w:p>`)).toBe('600 200 72');
   });
 
+  it('starts at the line start in a centred or right-aligned paragraph', () => {
+    // Word for Mac (.git/wip-widepic/make-align.py): a 600pt picture under
+    // jc="center" and jc="right" starts at the text boundary and runs on into
+    // the right margin, as a left-aligned one does; a 300pt one is centred at
+    // 84pt and set flush right at 168pt. LibreOffice keeps a right-aligned one's
+    // right edge and spills it left.
+    for (const jc of ['center', 'right']) {
+      expect(drawn(`<w:p><w:pPr><w:jc w:val="${jc}"/></w:pPr>${wide}</w:p>`)).toBe('600 200 72');
+      expect(
+        drawn(
+          `<w:p><w:pPr><w:jc w:val="${jc}"/></w:pPr><w:r><w:t>Wide</w:t></w:r>${wide}<w:r><w:t>tail</w:t></w:r></w:p>`,
+        ),
+      ).toBe('600 200 72');
+    }
+  });
+
   it('keeps its size between two words, on a line of its own', () => {
     expect(drawn(`<w:p><w:r><w:t>Wide</w:t></w:r>${wide}<w:r><w:t>tail</w:t></w:r></w:p>`)).toBe(
       '600 200 72',
