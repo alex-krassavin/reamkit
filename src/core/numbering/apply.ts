@@ -139,6 +139,7 @@ export function applyNumbering(
             text: `${marker.replaceAll(SOFT_HYPHEN, '-')}${suffix === 'tab' ? '\t' : ''}`,
             properties: markerProps,
             listMarker: true,
+            ...(level?.format === 'bullet' ? { listMarkerCode: level.lvlText } : {}),
           },
         ];
     // The space is a run of its own: Word sets it at a width of its own too

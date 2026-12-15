@@ -168,11 +168,34 @@ export function formatLevelMarker(
 // private-use code used to become "•" whatever it drew, and a list Word marks
 // with Symbol dashes printed dots; only a code no table knows still does.
 function normalizeBullet(lvlText: string, fonts: FontFamilyMap | undefined): string {
+  return bulletText(lvlText, fonts);
+}
+
+/**
+ * A bullet level's marker text: its `w:lvlText` read in the fonts each
+ * character's slot names (see {@link normalizeBullet}).
+ *
+ * @param lvlText The level's text as written.
+ * @param fonts   The fonts the marker is set in.
+ * @param asCode  Whether a font's codes are drawn as they stand, unread: a
+ *                face Word draws the code's own glyph of (see `wordBoxFace`).
+ * @returns The marker text.
+ */
+export function bulletText(
+  lvlText: string,
+  fonts: FontFamilyMap | undefined,
+  asCode?: (name: string) => boolean,
+): string {
   if (lvlText.length === 0) return '•';
   let out = '';
   for (const ch of lvlText) {
     const cp = ch.codePointAt(0) ?? 0;
-    const drawn = fromSymbolFont(ch, fonts?.[fontSlotOf(cp, false, true)] ?? fonts?.ascii);
+    const name = fonts?.[fontSlotOf(cp, false, true)] ?? fonts?.ascii;
+    if (name !== undefined && asCode?.(name) === true) {
+      out += ch;
+      continue;
+    }
+    const drawn = fromSymbolFont(ch, name);
     const code = drawn.codePointAt(0) ?? 0;
     out += code >= 0xe000 && code <= 0xf8ff ? '•' : drawn;
   }

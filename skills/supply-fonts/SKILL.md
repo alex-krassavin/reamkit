@@ -67,9 +67,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    alternate name) where Word has it, Cambria (Caladea) for a `w:family` of
    roman or a family with no entry, and Calibri (Carlito) for any other.
    A font of the symbol character set (`w:charset` 02) Word lacks is set in
-   the symbol font its `w:altName` names (Symbol, Wingdings); with none, every
-   character of it is drawn as a missing-glyph box, as Word draws it, and
-   reported as a loss. Pass the font through `fontProviders` to draw it.
+   the symbol font its `w:altName` names (Symbol, Wingdings); with none, each
+   character a Windows code page holds (Latin, Greek, Cyrillic, Hebrew,
+   Arabic) is drawn as a missing-glyph box, as Word draws it, and reported as
+   a loss; any other (Han, Hangul, arrows) and a list marker are drawn in a
+   face that has them. Pass the font through `fontProviders` to draw it.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

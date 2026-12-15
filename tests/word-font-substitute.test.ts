@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import type { FamilyKey } from '@/core/fonts';
+import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontAnswer, FontProvider } from '@/core/fonts/provider';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem, TextToken } from '@/layout/page-doc';
@@ -606,6 +606,105 @@ describe("under 'word', a symbol font Word has no face of", () => {
       },
     );
     expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toBe('ab cd lions\n');
+  });
+
+  it('looks for what the symbol encoding cannot hold elsewhere, and boxes the rest', () => {
+    // Word draws a box for each character with a byte in a Windows code page
+    // (Greek, Cyrillic, Latin-1…) and looks for any other in a face that has
+    // it: ŵ in Arial, Han in MS Mincho (our probes, 16.12). Ream boxed them all.
+    const registries = new Map<SubstituteKey, FontRegistry>(REGISTRIES).set(
+      'jp',
+      FontRegistry.fromBytes({ regular: font('NotoSansJP-subset') }),
+    );
+    const flow = flowAsTypeset(Ream.parse(docx([['Dingbatz', 'ŵ α 中']], table)).flow, 'word');
+    const laid = layoutStyledDocument(flow.body, {
+      registry: REGISTRIES.get('arimo')!,
+      registriesByFamily: registries,
+      ...flowRenderOptions(flow),
+      layoutProfile: 'word',
+    });
+    const drawn = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line')
+      .flatMap((l) => l.line.tokens)
+      .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text.trim() !== '')
+      .map((t) => [t.text, t.font.parsed.glyphForCodepoint(t.text.codePointAt(0)!) !== 0]);
+    expect(drawn).toEqual([
+      ['ŵ', true],
+      ['α', false],
+      ['中', true],
+    ]);
+  });
+
+  it('draws a list marker in the face its boxes are made of, a private-use bullet as a box', async () => {
+    // Word draws "1.", "•" and "§" set in such a font as Arial's own glyphs,
+    // and only U+F0B7 as Arial's box. Ream drew every marker as boxes.
+    const numbering =
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+      '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>' +
+      '<w:rPr><w:rFonts w:ascii="Dingbatz" w:hAnsi="Dingbatz"/></w:rPr></w:lvl></w:abstractNum>' +
+      [
+        ['1', '•'],
+        ['2', '\uf0b7'],
+      ]
+        .map(
+          ([id, text]) =>
+            `<w:abstractNum w:abstractNumId="${id}"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/>` +
+            `<w:lvlText w:val="${text}"/>` +
+            '<w:rPr><w:rFonts w:ascii="Dingbatz" w:hAnsi="Dingbatz"/></w:rPr></w:lvl></w:abstractNum>',
+        )
+        .join('') +
+      [0, 1, 2]
+        .map((id) => `<w:num w:numId="${id + 1}"><w:abstractNumId w:val="${id}"/></w:num>`)
+        .join('');
+    const item = (numId: number): string =>
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>` +
+      '<w:r><w:t>Item</w:t></w:r></w:p>';
+    const flow = Ream.parse(
+      buildDocxFromBody(item(1) + item(2) + item(3), {
+        stylesXml: STYLES,
+        fontTableXml: table,
+        numberingXml: numbering,
+      }),
+    ).flow;
+    const markers = wordTokens(flow, 'word')
+      .filter((t) => t.text !== 'Item')
+      .map((t) => [t.text, t.font.parsed.glyphForCodepoint(t.text.codePointAt(0)!) !== 0]);
+    expect(markers).toEqual([
+      ['1.', true],
+      ['•', true],
+      ['\uf0b7', false],
+    ]);
+    // The box's text in the PDF is the bullet such a code is read as.
+    const pdf = convertDocxToPdfSync(
+      buildDocxFromBody(item(3), {
+        stylesXml: STYLES,
+        fontTableXml: table,
+        numberingXml: numbering,
+      }),
+      { fonts: { regular: font('Arimo-Regular') }, layoutProfile: 'word' },
+    );
+    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).not.toMatch(/\uf0b7/u);
+  });
+
+  it('reads a bullet in the symbol font its alternative names', () => {
+    // A Wingdings-alternative bullet U+F0A7 is Wingdings' square in Word, not
+    // the dot a private-use code no table knows becomes.
+    const wing =
+      '<w:font w:name="Wingdingz"><w:altName w:val="Wingdings"/><w:charset w:val="02"/>' +
+      '<w:family w:val="auto"/></w:font>';
+    const numbering =
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/>' +
+      '<w:lvlText w:val="\uf0a7"/>' +
+      '<w:rPr><w:rFonts w:ascii="Wingdingz" w:hAnsi="Wingdingz"/></w:rPr></w:lvl></w:abstractNum>' +
+      '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+          '<w:r><w:t>Item</w:t></w:r></w:p>',
+        { stylesXml: STYLES, fontTableXml: wing, numberingXml: numbering },
+      ),
+    ).flow;
+    expect(wordTokens(flow, 'word')[0]!.text).toBe('\u25aa');
+    expect(wordTokens(flow)[0]!.text).toBe('•');
   });
 
   it('is set in the symbol font its alternative names', () => {

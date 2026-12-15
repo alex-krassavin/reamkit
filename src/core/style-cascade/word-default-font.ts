@@ -45,12 +45,14 @@ import type {
   FontFamilyMap,
   Paragraph,
   ParagraphProperties,
+  Run,
   RunProperties,
   ShapeBlock,
   Table,
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
+import { bulletText } from '@/core/numbering/state';
 
 /** The face Word sets a slot in that no layer of the cascade names (§17.3.2.26). */
 export const WORD_DEFAULT_FONT = 'Times New Roman';
@@ -81,15 +83,23 @@ export type WordFontSubstitute = (name: string) => string | undefined;
  * three slots: the East Asian one names a face Word picks by script, which is
  * not modelled.
  *
+ * A bullet (`listMarkerCode`) is read again in the faces its slots are set
+ * in now: Word draws a symbol face's code as that face's character, and the
+ * code itself in a font of the symbol character set it has no face of (given
+ * `boxes`, see `wordBoxFace`), where Arial's missing glyph stands for a
+ * private-use one.
+ *
  * @param body       The body, its properties already resolved by the reader.
  * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
  * @returns The body with those slots named and those sizes stated.
  */
 export function withWordDefaultFont(
   body: ReadonlyArray<BodyElement>,
   substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
 ): ReadonlyArray<BodyElement> {
-  return fillerFor(substitute).body(body);
+  return fillerFor(substitute, boxes).body(body);
 }
 
 /**
@@ -98,17 +108,19 @@ export function withWordDefaultFont(
  *
  * @param bodies     The bodies, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
  * @returns The same ids, each body with its unnamed slots named; the map itself
  *          when no body changed.
  */
 export function withWordDefaultFontOfEach<TKey extends string>(
   bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
 ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
   let changed = false;
   const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = withWordDefaultFont(body, substitute);
+    const next = withWordDefaultFont(body, substitute, boxes);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -136,17 +148,19 @@ export function withWordDefaultFontOfRun(
  *
  * @param comments   The comments, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
  * @returns The same ids, each comment with its unnamed slots named; the map
  *          itself when no comment changed.
  */
 export function withWordDefaultFontInComments(
   comments: ReadonlyMap<string, Comment>,
   substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
 ): ReadonlyMap<string, Comment> {
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = withWordDefaultFont(comment.content, substitute);
+    const content = withWordDefaultFont(comment.content, substitute, boxes);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
@@ -168,19 +182,24 @@ interface Filler {
 // filler with no substitute is shared by every document; one with a
 // substitute lives as long as its substitute does.
 const PLAIN = makeFiller(undefined);
-const fillers = new WeakMap<WordFontSubstitute, Filler>();
+const fillers = new WeakMap<
+  WordFontSubstitute,
+  { readonly boxes: WordFontSubstitute | undefined; readonly filler: Filler }
+>();
 
-function fillerFor(substitute: WordFontSubstitute | undefined): Filler {
+function fillerFor(substitute: WordFontSubstitute | undefined, boxes?: WordFontSubstitute): Filler {
   if (!substitute) return PLAIN;
-  let filler = fillers.get(substitute);
-  if (!filler) {
-    filler = makeFiller(substitute);
-    fillers.set(substitute, filler);
-  }
+  const hit = fillers.get(substitute);
+  if (hit && hit.boxes === boxes) return hit.filler;
+  const filler = makeFiller(substitute, boxes);
+  fillers.set(substitute, { boxes, filler });
   return filler;
 }
 
-function makeFiller(substitute: WordFontSubstitute | undefined): Filler {
+function makeFiller(
+  substitute: WordFontSubstitute | undefined,
+  boxes?: WordFontSubstitute,
+): Filler {
   const filledRuns = new WeakMap<RunProperties, RunProperties>();
   const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
 
@@ -256,10 +275,24 @@ function makeFiller(substitute: WordFontSubstitute | undefined): Filler {
     }
   }
 
+  // A bullet read again in the faces Word sets it in: the same text unless a
+  // slot now names a symbol face or a face of boxes.
+  const asCode = (name: string): boolean => boxes?.(name) !== undefined;
+  const bullet = (run: Run, properties: RunProperties): string => {
+    const code = run.listMarkerCode;
+    if (code === undefined || substitute === undefined) return run.text;
+    const before = bulletText(code, run.properties.fontFamily);
+    const after = bulletText(code, properties.fontFamily, asCode);
+    if (after === before || !run.text.startsWith(before)) return run.text;
+    return after + run.text.slice(before.length);
+  };
+
   function visitParagraph(p: Paragraph): Paragraph {
     const runs = mapShared(p.runs, (run) => {
       const properties = fillRun(run.properties);
-      return properties === run.properties ? run : { ...run, properties };
+      const text = bullet(run, properties);
+      if (properties === run.properties && text === run.text) return run;
+      return { ...run, properties, text };
     });
     const properties = fillParagraph(p.properties);
     if (runs === p.runs && properties === p.properties) return p;

@@ -641,6 +641,14 @@ export interface Run {
    */
   readonly listMarkerSpace?: true;
   /**
+   * §17.9.11 — a bullet level's `w:lvlText` as written, on its `listMarker`
+   * run: the codes `text` reads in the fonts the marker names (a symbol face's
+   * private-use code as the character it draws, one no table knows as a dot).
+   * Word reads them in the faces it sets the marker in, which a font it has no
+   * face of changes (see `withWordDefaultFont`).
+   */
+  readonly listMarkerCode?: string;
+  /**
    * §18.8.31 — the run is a blank a spreadsheet number format leaves: what `?`
    * keeps for a digit it has no use for, what `_x` keeps for x, a space the
    * format writes. It is as wide as this text in the run's font, nothing is

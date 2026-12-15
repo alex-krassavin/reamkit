@@ -1728,7 +1728,13 @@ function emitPageContent(
         if (!shaped(tokens[i])) continue;
         let j = i;
         let text = '';
-        for (let t = tokens[j]; shaped(t); t = tokens[++j]) text += t.text;
+        // A bullet drawn as a box keeps its code, which names no character
+        // either: it is read as the bullet a private-use code is everywhere.
+        for (let t = tokens[j]; shaped(t); t = tokens[++j])
+          text +=
+            t.font.boxes === true && t.listMarker === true
+              ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
+              : t.text;
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;

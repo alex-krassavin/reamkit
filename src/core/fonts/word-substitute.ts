@@ -486,7 +486,10 @@ export function wordSubstituteFont(
  * reads such text in the symbol encoding and finds none of it in a text face,
  * so each character, a space too, is the box of the alternative where Word has
  * a font of it and of Arial otherwise, as wide as that face's box (0.75 em of
- * Arial's, 1 em of Georgia's), whatever the entry's family.
+ * Arial's, 1 em of Georgia's), whatever the entry's family. Only a character
+ * the symbol encoding can hold is read so (see {@link inWindowsCodePage}); any
+ * other is looked for elsewhere, as for a font without it. A list marker set
+ * in such a name is not read so at all: Word draws it in the face itself.
  *
  * @param name  The family name, as the document writes it.
  * @param table The document's font table, by lower-cased name.
@@ -503,6 +506,49 @@ export function wordBoxFace(
   const { alt } = unknown;
   if (alt === undefined) return BOX_FACE;
   return SYMBOL_FACES.has(alt.toLowerCase()) ? undefined : alt;
+}
+
+/**
+ * The characters above ASCII that have a byte in one of Windows' single-byte
+ * code pages Word converts text with: 874 (Thai) and 1250 to 1257, not 1258.
+ * As `[first, last]` pairs.
+ */
+// prettier-ignore
+const WINDOWS_CODE_PAGE_RANGES: ReadonlyArray<number> = [
+  0x00a0, 0x0107, 0x010c, 0x0113, 0x0116, 0x011b, 0x011e, 0x011f, 0x0122, 0x0123, 0x012a, 0x012b,
+  0x012e, 0x0131, 0x0136, 0x0137, 0x0139, 0x013e, 0x0141, 0x0148, 0x014c, 0x014d, 0x0150, 0x015b,
+  0x015e, 0x0165, 0x016a, 0x016b, 0x016e, 0x0173, 0x0178, 0x017e, 0x0192, 0x0192, 0x02c6, 0x02c7,
+  0x02d8, 0x02d9, 0x02db, 0x02dd, 0x0384, 0x0386, 0x0388, 0x038a, 0x038c, 0x038c, 0x038e, 0x03a1,
+  0x03a3, 0x03ce, 0x0401, 0x040c, 0x040e, 0x044f, 0x0451, 0x045c, 0x045e, 0x045f, 0x0490, 0x0491,
+  0x05b0, 0x05b9, 0x05bb, 0x05c3, 0x05d0, 0x05ea, 0x05f0, 0x05f4, 0x060c, 0x060c, 0x061b, 0x061b,
+  0x061f, 0x061f, 0x0621, 0x063a, 0x0640, 0x0652, 0x0679, 0x0679, 0x067e, 0x067e, 0x0686, 0x0686,
+  0x0688, 0x0688, 0x0691, 0x0691, 0x0698, 0x0698, 0x06a9, 0x06a9, 0x06af, 0x06af, 0x06ba, 0x06ba,
+  0x06be, 0x06be, 0x06c1, 0x06c1, 0x06d2, 0x06d2, 0x0e01, 0x0e3a, 0x0e3f, 0x0e5b, 0x200c, 0x200f,
+  0x2013, 0x2015, 0x2018, 0x201a, 0x201c, 0x201e, 0x2020, 0x2022, 0x2026, 0x2026, 0x2030, 0x2030,
+  0x2039, 0x203a, 0x20aa, 0x20aa, 0x20ac, 0x20ac, 0x2116, 0x2116, 0x2122, 0x2122,
+];
+
+/**
+ * Whether Word reads `cp` into the symbol encoding of a font of the symbol
+ * character set: whether it has a byte in a Windows code page, ASCII and those
+ * of {@link WINDOWS_CODE_PAGE_RANGES}. Measured in Word for Mac's PDFs of our
+ * probes, in such a font it has no face of: Latin, Latin-1, Greek, Cyrillic,
+ * Hebrew, Arabic, Thai, `đ`, `№`, `€`, `‰`, `™` and the no-break space are
+ * boxes; `ơ` and `ư` (code page 1258 alone), `ŵ`, `ǎ`, `≤`, `←`, `■`, `─`, `∀`,
+ * `①`, `☐`, `✓`, Han, Kana, Hangul, the full-width forms, Armenian, Georgian,
+ * Devanagari and emoji are drawn by the faces Word looks to for a character a
+ * font lacks.
+ *
+ * @param cp A code point.
+ * @returns Whether Word draws it in the symbol encoding.
+ */
+export function inWindowsCodePage(cp: number): boolean {
+  if (cp < 0x80) return cp >= 0x20;
+  for (let i = 0; i < WINDOWS_CODE_PAGE_RANGES.length; i += 2) {
+    if (cp < WINDOWS_CODE_PAGE_RANGES[i]!) return false;
+    if (cp <= WINDOWS_CODE_PAGE_RANGES[i + 1]!) return true;
+  }
+  return false;
 }
 
 /**

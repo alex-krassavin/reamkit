@@ -766,6 +766,38 @@ the 500-line limit.
   PGothic, Gulim) is 40/2048 em wider a glyph too, not modelled; the
   stand-in's Han, Kana and Hangul keep their full width when bold.
 
+### A symbol font Word lacks: text outside its encoding, and list markers — 2026-12-16, reamkit 1.37.1 (v1 after fc76226)
+
+- **Change:** under `layoutProfile: 'word'`, in a font of the symbol
+  character set Word has no face of (see `wordBoxFace`), only a character
+  with a byte in a Windows code page (874, 1250 to 1257: Latin, Greek,
+  Cyrillic, Hebrew, Arabic, Thai, `€`, `№`, `™`) is drawn as a box; any
+  other (`ŵ`, `ơ`, arrows, `≤`, Han, Kana, Hangul, symbols, emoji) is looked
+  for first in the face the boxes are made of and then as for any font
+  that lacks it (`inWindowsCodePage`). A list marker set in such a font is
+  drawn in that face, "1.", "•" and "§" as letters, a private-use bullet as
+  its box, which the PDF's text layer reads as "•". A bullet is read again
+  in the faces Word sets it in (`listMarkerCode`): a Wingdings-alternative
+  U+F0A7 is Wingdings' square ▪, not the dot an unknown private-use code
+  became. Measured in Word for Mac's PDFs of our probes, ten scripts and
+  eight marker kinds in three such fonts.
+- **Skills:** `supply-fonts` step 2 says which characters of such a font
+  are boxes and that list markers are drawn. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged: no option or
+  target changes, and the loss is the existing undrawn-characters one.
+- **Checks:** three cases of `tests/word-font-substitute.test.ts` (ŵ and Han
+  drawn while Greek stays a box, the markers' faces and the boxed bullet's
+  text, the Wingdings square) fail on fc76226. Corpus (1156 `.docx` and
+  `.doc`) against 4ecee48: no page changes under either profile; the
+  corpus's two such fonts (StarSymbol, ITC Zapf Dingbats) set no text and
+  no list item.
+- **Remaining work:** body text in a symbol font Word has (Symbol,
+  Wingdings, or one by `w:altName`) is drawn by Word as that font's glyph
+  at the character's code-page byte (Greek α as Symbol's `a`), and by Ream
+  as the letter; Word looks for a character outside the encoding in its own
+  faces (MS Mincho, Malgun Gothic, Segoe UI Symbol, Cambria Math, Sylfaen,
+  Mangal), Ream in the Noto faces of its fallback chain.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

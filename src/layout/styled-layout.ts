@@ -125,7 +125,7 @@ import {
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
-import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { inWindowsCodePage, wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -2176,7 +2176,7 @@ function withWordDefaultFonts(
     (name) => options.embeddedFonts?.has(name) === true,
   );
   return {
-    body: withWordDefaultFont(body, substitute),
+    body: withWordDefaultFont(body, substitute, boxFace),
     options: {
       ...options,
       ...(boxFace ? { wordBoxFace: boxFace } : {}),
@@ -2191,16 +2191,16 @@ function withWordDefaultFonts(
           }
         : {}),
       ...(options.headersFooters
-        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute) }
+        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute, boxFace) }
         : {}),
       ...(options.footnotes
-        ? { footnotes: withWordDefaultFontOfEach(options.footnotes, substitute) }
+        ? { footnotes: withWordDefaultFontOfEach(options.footnotes, substitute, boxFace) }
         : {}),
       ...(options.endnotes
-        ? { endnotes: withWordDefaultFontOfEach(options.endnotes, substitute) }
+        ? { endnotes: withWordDefaultFontOfEach(options.endnotes, substitute, boxFace) }
         : {}),
       ...(options.comments
-        ? { comments: withWordDefaultFontInComments(options.comments, substitute) }
+        ? { comments: withWordDefaultFontInComments(options.comments, substitute, boxFace) }
         : {}),
       // Word's own separator, where the document brings none, is Word text too.
       ...(options.footnotes
@@ -6462,6 +6462,9 @@ const boxFaces = new WeakMap<ParsedTtf, ParsedTtf>();
 /** The faces {@link boxesOf} made. */
 const isBoxFace = new WeakSet<ParsedTtf>();
 
+/** The face each face of boxes is made of: the one Word draws a list marker in. */
+const boxedFace = new WeakMap<ParsedTtf, ParsedTtf>();
+
 /**
  * `parsed` with none of its characters: each one it is asked for is its
  * missing glyph, at that glyph's width, unkerned and never joined — Word's
@@ -6482,8 +6485,25 @@ function boxesOf(parsed: ParsedTtf): ParsedTtf {
     };
     boxFaces.set(parsed, out);
     isBoxFace.add(out);
+    boxedFace.set(out, parsed);
   }
   return out;
+}
+
+/**
+ * The face a face of boxes is made of, as its own key: what Word draws a
+ * character of such a font in where the symbol encoding cannot hold it, and a
+ * list marker in, letters and all (see `wordBoxFace`).
+ *
+ * @param face A face of boxes ({@link boxesOf}).
+ * @returns The face it is made of.
+ */
+function unboxed(face: KeyedFace): KeyedFace {
+  return {
+    ...face,
+    fontKey: face.fontKey.replace(/:boxes$/u, ''),
+    parsed: boxedFace.get(face.parsed) ?? face.parsed,
+  };
 }
 
 /**
@@ -6912,9 +6932,18 @@ function runFaces(
   const complex = isComplexScript(resolved);
   const drawing = (cp: number): KeyedFace => {
     const own = slots?.get(fontSlotOf(cp, complex, marker)) ?? primary;
-    // A face of boxes draws every character it is given: Word looks for none
-    // of them elsewhere.
-    if (own.parsed.glyphForCodepoint(cp) !== 0 || isBoxFace.has(own.parsed)) return own;
+    if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
+    if (isBoxFace.has(own.parsed)) {
+      // A face of boxes draws what the symbol encoding holds, a box each: Word
+      // looks for none of it elsewhere. What it cannot hold is looked for as
+      // in a font without it, first in the face the boxes are made of; and a
+      // list marker is drawn in that face, its box only where it has none.
+      const face = unboxed(own);
+      const has = face.parsed.glyphForCodepoint(cp) !== 0;
+      if (marker) return has ? face : own;
+      if (inWindowsCodePage(cp)) return own;
+      if (has) return face;
+    }
     if (own !== primary && primary.parsed.glyphForCodepoint(cp) !== 0) return primary;
     // The family the face is a substitute of — `caladea` of `caladea:bold` —
     // for the companion it borrows what it lacks from.
