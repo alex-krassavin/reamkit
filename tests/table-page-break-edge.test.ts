@@ -2,8 +2,10 @@
 // falls between. Each side of it draws only what that row states: the row
 // that ends the page draws its own bottom under it, and the row carried onto
 // the next page draws its own top over it, not the bottom of the row above
-// it. Measured in Word for Mac's PDFs of 2-column, 22-row tables of
-// three-line cantSplit rows, broken between the 16th row and the 17th.
+// it; under a header row repeated there, it meets the header's bottom
+// instead. Measured in Word for Mac's PDFs of 2-column, 22-row tables of
+// three-line cantSplit rows, broken between the 16th row and the 17th
+// (between the 15th and the 16th under a header).
 
 import { readFileSync } from 'node:fs';
 
@@ -37,17 +39,30 @@ const STYLES =
   '<w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
   '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>';
 
-const rule = (side: string): string =>
-  `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
+const rule = (side: string, color = '000000', sz = 4): string =>
+  `<w:${side} w:val="single" w:sz="${sz}" w:space="0" w:color="${color}"/>`;
 
 const para = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 
 /**
  * A 2-column table of {@link ROWS} three-line rows that never break inside;
- * `tblBorders` is the table's own, `own(r)` each cell's tcBorders in row `r`.
+ * `tblBorders` is the table's own, `own(r)` each cell's tcBorders in row `r`,
+ * and `header`, when given, the tcBorders of a one-line header row over them
+ * that repeats on every page (w:tblHeader).
  */
-function table(tblBorders: string, own: (r: number) => string): string {
-  let rows = '';
+function table(tblBorders: string, own: (r: number) => string, header?: string): string {
+  let rows =
+    header === undefined
+      ? ''
+      : '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' +
+        [1, 2]
+          .map(
+            (c) =>
+              `<w:tc><w:tcPr><w:tcW w:w="4680" w:type="dxa"/><w:tcBorders>${header}</w:tcBorders>` +
+              `</w:tcPr>${para(`H${c}`)}</w:tc>`,
+          )
+          .join('') +
+        '</w:tr>';
   for (let r = 0; r < ROWS; r++) {
     const tc = (c: number): string =>
       `<w:tc><w:tcPr><w:tcW w:w="4680" w:type="dxa"/>` +
@@ -75,7 +90,7 @@ const topOnly = table('', (r) => sides(rule('top') + (r === ROWS - 1 ? rule('bot
 
 /** The table states every edge, the cells none. */
 const inside = table(
-  ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(rule).join(''),
+  ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((side) => rule(side)).join(''),
   () => '',
 );
 
@@ -163,5 +178,61 @@ describe('the edge a page break falls on (§17.4.66)', () => {
     // Word: R17's text stands 0.48pt higher on page 2 when no line is drawn
     // over it than when its own half-point top is.
     expect(seam(topOnly).firstBaseline - seam(bottomOnly).firstBaseline).toBeCloseTo(0.5, 2);
+  });
+});
+
+describe('the edge under a header row repeated on the next page (§17.4.49, §17.4.66)', () => {
+  // The header: a black top and sides, and the bottom each probe gives it.
+  const header = (bottom: string): string => rule('top') + rule('left') + rule('right') + bottom;
+  const red3 = rule('bottom', 'FF0000', 24);
+  const red05 = rule('bottom', 'FF0000', 4);
+  const blue1 = rule('bottom', '0000FF', 8);
+  const green05 = rule('top', '00AA00', 4);
+  const green3 = rule('top', '00AA00', 24);
+
+  /** The rules between the repeated header and the first row under it on page 2. */
+  function underHeader(tbl: string): { rules: Array<string>; firstBaseline: number } {
+    const two = pages(tbl)[1];
+    if (!two) throw new Error('the table did not break across pages');
+    const lines = textLines(two);
+    const at = (pick: (l: TextLineItem) => boolean): number => lines.find(pick)!.baselineY;
+    const head = at((l) => words(l) === 'H1');
+    const first = at((l) => /^R\d+C1$/.test(words(l)));
+    return {
+      rules: horizontalRules(two)
+        .filter((b) => ruleY(b) > head && ruleY(b) < first)
+        .map((b) => `${b.borderColorHex} ${b.borderSizePt}pt`),
+      firstBaseline: first,
+    };
+  }
+
+  it("is the header's bottom when the row states no top", () => {
+    // Word: the header's 3pt red bottom, not the 1pt blue bottom of the row
+    // the carried row followed on page 1.
+    expect(underHeader(table('', () => sides(blue1), header(red3))).rules).toEqual([
+      'FF0000 3pt',
+      'FF0000 3pt',
+    ]);
+  });
+
+  it("is the heavier of the header's bottom and the row's own top", () => {
+    // Word: the 3pt red header bottom over a 0.5pt green top, and a 3pt
+    // green top over a 0.5pt red header bottom.
+    expect(underHeader(table('', () => sides(green05 + blue1), header(red3))).rules).toEqual([
+      'FF0000 3pt',
+      'FF0000 3pt',
+    ]);
+    expect(underHeader(table('', () => sides(green3 + blue1), header(red05))).rules).toEqual([
+      '00AA00 3pt',
+      '00AA00 3pt',
+    ]);
+  });
+
+  it('is nothing under a header with no bottom, and takes no room', () => {
+    // Word: no line, and the row's text 3.12pt higher than under the 3pt one.
+    const bare = underHeader(table('', () => sides(blue1), header('')));
+    expect(bare.rules).toEqual([]);
+    const ruled = underHeader(table('', () => sides(blue1), header(red3)));
+    expect(ruled.firstBaseline - bare.firstBaseline).toBeCloseTo(3, 2);
   });
 });

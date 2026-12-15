@@ -13430,8 +13430,10 @@ function paginateSections(
           const overflow =
             asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesNeed(chunkNotes) &&
             asm.colHasContent();
-          // Whether the row opens the page it goes on, under no repeated header.
+          // Whether the row opens the page it goes on, and the header row
+          // repeated over it there, if one is.
           let opensPage = false;
+          let underHeader: RowLayout | undefined;
           if (forcedBreak || overflow) {
             opensPage = true;
             sheetView?.show(asm);
@@ -13445,7 +13447,7 @@ function paginateSections(
               headerRows.length > 0 &&
               asm.cursorY - headerHeightPt - chunk.heightPt >= asm.bottomLimit()
             ) {
-              opensPage = false;
+              underHeader = headerRows[headerRows.length - 1];
               for (const hr of headerRows) {
                 emitRowChunk(
                   asm.current,
@@ -13461,11 +13463,11 @@ function paginateSections(
               }
             }
           }
-          // §17.4.66 — over a page a Word table is carried onto, a row draws
-          // only the top it states, not the bottom of the row it followed.
+          // §17.4.66 — over a page a Word table is carried onto, a row meets
+          // the header repeated there, or nothing, and not the row it followed.
           const piece =
             typesetByWord && ci === 0 && opensPage
-              ? rowOnCarriedPage(chunk, row.borderBands?.topPt ?? 0)
+              ? rowOnCarriedPage(chunk, row, underHeader)
               : chunk;
           // A vertical merge's box for vertical alignment: measured only for a
           // row the page takes whole, and only against the room left on the
@@ -14498,43 +14500,75 @@ function hashFill(line: Line, widthPt: number): Line {
 
 /**
  * A row as it stands at the top of a page a Word table is carried onto
- * (§17.4.66): each cell draws the top it states, or takes from the table's
- * inside border, and not the bottom of the row it followed on the page
- * before, which drew that bottom under itself there (emitRowBottomEdge). The
- * room a line no longer drawn took (§17.4.38, withBorderBands) goes with it.
+ * (§17.4.66). The row it followed is on the page before, where it drew its
+ * own bottom (emitRowBottomEdge): the row meets the header row repeated over
+ * it instead, its top the heavier of the header's bottom and its own, or,
+ * under no header, draws only the top it states or takes from the table's
+ * inside border. The room its band gives that top (§17.4.38,
+ * withBorderBands) is the room of the line it draws.
  *
- * Measured in Word for Mac on a table of cantSplit rows broken between two:
- * an edge only the upper row's bottom states is drawn under it on the first
- * page and not again over the second, whose text stands 0.48pt higher for
- * it, the room of the half-point line; an edge only the lower row's top
- * states leaves the first page open and is drawn over the second; the
- * table's insideH is drawn on both.
+ * Measured in Word for Mac on tables of cantSplit rows broken between two:
+ * - no header: an edge only the upper row's bottom states is drawn under it
+ *   on the first page and not again over the second, whose text stands
+ *   0.48pt higher for it, the room of the half-point line; an edge only the
+ *   lower row's top states is drawn over the second page alone; the table's
+ *   insideH is drawn on both;
+ * - under a repeated header: a 3pt red header bottom is drawn over the row
+ *   whether the row states no top or a 0.5pt green one, the row's own 3pt
+ *   green top beats a 0.5pt red header bottom, and under a header with no
+ *   bottom the row has no line over it, the 1pt blue bottom of the row it
+ *   followed nowhere, and its text 3.12pt higher than under the 3pt line.
  *
- * @param row       The row, or the first piece of a row a page break cuts.
- * @param bandTopPt The room the row gives its top border (RowLayout.borderBands).
- * @returns The row with its cells' own tops, and only their room.
+ * @param piece  The row, or the first piece of it a page break cuts.
+ * @param row    The row the piece is of, which holds its band.
+ * @param header The last header row repeated over it on the page, if one is.
+ * @returns The piece with the tops it draws there, and their room.
  */
-function rowOnCarriedPage(row: RowLayout, bandTopPt: number): RowLayout {
-  if (row.cells.every((c) => c.borders.top === c.ownTop)) return row;
-  const cells = row.cells.map((c): CellLayout => {
+function rowOnCarriedPage(piece: RowLayout, row: RowLayout, header?: RowLayout): RowLayout {
+  const tops = piece.cells.map((c) =>
+    header ? heavierBorder(c.ownTop, headerBottomOver(header, c)) : c.ownTop,
+  );
+  if (piece.cells.every((c, i) => c.borders.top === tops[i])) return piece;
+  const cells = piece.cells.map((c, i): CellLayout => {
     const { top: _top, ...rest } = c.borders;
-    return { ...c, borders: c.ownTop ? { ...rest, top: c.ownTop } : rest };
+    const top = tops[i];
+    return { ...c, borders: top ? { ...rest, top } : rest };
   });
-  const topPt = bandTopPt > 0 ? Math.max(...cells.map((c) => borderWeight(c.borders.top))) : 0;
-  const lessPt = bandTopPt - topPt;
-  if (!(lessPt > 0)) return { ...row, cells };
+  // Every row of a Word table gives its top border room (layoutTableRow).
+  const bandTopPt = row.borderBands?.topPt ?? 0;
+  const topPt = Math.max(0, ...tops.map(borderWeight));
+  const morePt = topPt - bandTopPt;
+  if (morePt === 0) return { ...piece, cells };
+  const bottomPt = row.borderBands?.bottomPt ?? 0;
   return {
-    ...row,
+    ...piece,
     // A pinned row keeps its height: the rule above it is inside it.
-    heightPt: row.exactHeight ? row.heightPt : row.heightPt - lessPt,
-    ...(row.minHeightPt !== undefined ? { minHeightPt: row.minHeightPt - lessPt } : {}),
+    heightPt: piece.exactHeight ? piece.heightPt : piece.heightPt + morePt,
+    ...(piece.minHeightPt !== undefined ? { minHeightPt: piece.minHeightPt + morePt } : {}),
     cells: cells.map((c) => ({
       ...c,
-      padTopPt: c.padTopPt - lessPt,
-      totalHeightPt: c.totalHeightPt - lessPt,
+      padTopPt: c.padTopPt + morePt,
+      totalHeightPt: c.totalHeightPt + morePt,
     })),
-    ...(row.borderBands ? { borderBands: { ...row.borderBands, topPt } } : {}),
+    // A piece a break cut from the row draws its rules on its edges.
+    ...(piece === row && (topPt > 0 || bottomPt > 0) ? { borderBands: { topPt, bottomPt } } : {}),
   };
+}
+
+/**
+ * The bottom a header row gives the cell under it: the heaviest of its cells'
+ * bottoms over the columns the cell spans (as aboveOfSpan takes the row above).
+ */
+function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefined {
+  const from = cell.colStart;
+  const to = cell.colStart + cell.colSpan;
+  let bottom: Border | undefined;
+  for (const h of header.cells) {
+    if (h.colStart >= to || h.colStart + h.colSpan <= from) continue;
+    const b = h.borders.bottom;
+    if (heavierBorder(bottom, b) === b) bottom = b;
+  }
+  return bottom;
 }
 
 /**
