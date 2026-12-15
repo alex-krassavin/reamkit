@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "def0542e4321a804e5377a213c3eb398bb114e2b57e2e149de787adb73f054e3",
+      "fingerprint": "9ef6d86ca971f5588a66f4fabea05b7e05d9cde8c097df3b5ccdfff1be7f7ba6",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "d2c3a1058b4414bed73d559f01ca9a532f964095e4b37d554740dd620d24d96e",
+        "skills/supply-fonts/SKILL.md": "1981a9e82fd3b81f476ea79c8418cae0dadc3a6b6bfefe6219d972c16f050f74",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
+        "src/core/fonts/remote-fonts.ts": "afbfdf917f70601766cf74a8a3407589fc5f07663c034b266860096dae19a98b",
         "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
         "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "1bb4ea1a6f67a5a4420a3132c02bc83fcb397e47",
+      "head": "1b6f62b80a64c6012a0f18ced064590a463c6244",
       "outcome": "updated",
-      "reason": "Word's own bold now widens by a fiftieth of the face's em (41/2048 in most faces, 40/2048 in MS Gothic or Gulim), covers the system's faces Word has with no bold, and leaves the en and em spaces Word sets in Times New Roman or Arial; step 2 of supply-fonts says so.",
+      "reason": "The remote provider now fetches Noto Sans Math for the mathematical characters the Latin substitutes lack, and under 'word' sets them on Cambria Math's line with Word's own bold of it; step 3 of supply-fonts names them among what a writing-system face is fetched for.",
       "evidence": [
-        "src/core/fonts/word-bold.ts wordOwnBoldWidening/wordBoldUnwidened; src/core/fonts/word-mac-fonts.ts WORD_MAC_NO_BOLD, WORD_MAC_NO_BOLD_UNITS_PER_EM, WORD_MAC_BLANKS_FROM; tests/word-font-substitute.test.ts; skills/supply-fonts/SKILL.md step 2."
+        "src/core/fonts/remote-fonts.ts SCRIPTS.math; src/core/fonts/scripts.ts RANGES and LATIN_MATH; src/layout/styled-layout.ts WORD_MATH_FACE, mathFaceOf, fallbackFace; tests/math-face.test.ts; skills/supply-fonts/SKILL.md step 3."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7dd5ce5c4b2706ed92578295be1d10c8679d5322727d69c8e35bbc7374d0b54a",
+      "fingerprint": "a866313961461ef24ab2abd1e8d76ed03beb7bdcd411787e19efd9d4239edf72",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "793fb79a46333433b359af8d8b0380ea076156a9c8a6bbaca3ad0eaf4fc41f5f",
+        "skills/_artifacts/skill_spec.md": "d288077c13229f77839f313a477a599adb6bc965ef6775f9beeb3c2288b992ba",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "d2c3a1058b4414bed73d559f01ca9a532f964095e4b37d554740dd620d24d96e",
+        "skills/supply-fonts/SKILL.md": "1981a9e82fd3b81f476ea79c8418cae0dadc3a6b6bfefe6219d972c16f050f74",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
+        "src/core/fonts/remote-fonts.ts": "afbfdf917f70601766cf74a8a3407589fc5f07663c034b266860096dae19a98b",
         "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
         "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1bb4ea1a6f67a5a4420a3132c02bc83fcb397e47",
+      "head": "1b6f62b80a64c6012a0f18ced064590a463c6244",
       "outcome": "updated",
-      "reason": "skill_spec.md records the widening by units per em, the system's faces, the en and em spaces by the face drawing them, the checks and the remaining work.",
+      "reason": "skill_spec.md records the math face, Word's Cambria Math line and bold, the checks, the corpus and the remaining work.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Word's own bold by its face's em, the system's faces and the en and em spaces — 2026-12-16\"."
+        "skills/_artifacts/skill_spec.md entry \"Mathematics in Noto Sans Math, on Cambria Math's line — 2026-12-16\"."
       ]
     }
   }

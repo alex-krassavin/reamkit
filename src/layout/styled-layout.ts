@@ -276,6 +276,12 @@ interface LineLeading {
    * line is not known.
    */
   readonly ownFace?: (family: string, parsed: ParsedTtf) => boolean;
+  /**
+   * Whether a face is the one that stands in for Cambria Math, in which Word
+   * draws the mathematical characters a run's own face lacks (see
+   * {@link WORD_MATH_FACE}).
+   */
+  readonly mathFace?: (parsed: ParsedTtf) => boolean;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
@@ -358,6 +364,7 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['calibri light', [1950, 0, 550]], // *
     ['carlito', [1950, 0, 550]],
     ['cambria', [1946, 0, 455]], // *
+    ['cambria math', [1946, 0, 455]], // *
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -7051,7 +7058,13 @@ function fallbackFace(
   // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
   const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
-  const em = word && resolved.bold ? wordBoldWidening(named, cp) : 0;
+  // A mathematical character Word draws in Cambria Math, which has no bold.
+  const em =
+    word && resolved.bold
+      ? drawnInMathFace(face.fontKey)
+        ? wordOwnBoldWidening(WORD_MATH_FACE)
+        : wordBoldWidening(named, cp)
+      : 0;
   return em > 0 ? wordBoldOf(out, em) : out;
 }
 
@@ -7753,15 +7766,47 @@ function ownFaceOf(options: StyledRenderOptions, family: string, parsed: ParsedT
   );
 }
 
+/**
+ * The face Word draws a mathematical character in when the run's own face has
+ * none: ∈ ∀ ⟨ ⨁ in an Arial, Calibri or Times New Roman run come out of Word's
+ * PDF in Cambria Math, at its widths and on its line, and a bold one as Word's
+ * own bold of it (Word for Mac, our probes). Noto Sans Math stands in for it.
+ */
+const WORD_MATH_FACE = 'Cambria Math';
+
+/**
+ * Whether a character is drawn in the face that stands in for Cambria Math
+ * ({@link WORD_MATH_FACE}): the one fetched for the mathematical blocks.
+ *
+ * @param fontKey The key of the face that draws it.
+ */
+function drawnInMathFace(fontKey: string): boolean {
+  return fontKey.startsWith('math:');
+}
+
+/**
+ * The test {@link LineLeading.mathFace} answers: whether a face is the program
+ * of the one fetched for the mathematical blocks, a bold run's stroked or
+ * widened face included.
+ *
+ * @param options The render options (the loaded faces).
+ */
+function mathFaceOf(options: StyledRenderOptions): ((parsed: ParsedTtf) => boolean) | undefined {
+  const math = options.registriesByFamily?.get('math')?.resolveByStyle(false, false).parsed.raw;
+  return math === undefined ? undefined : (parsed) => parsed.raw === math;
+}
+
 /** What a paragraph's lines are reckoned from, under the layout's model. */
 function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions): LineLeading {
   const model = leadingOf(options);
   if (model === 'flat') return FLAT_LEADING;
   const m = markLine(pp, options, model);
+  const mathFace = mathFaceOf(options);
   return {
     model,
     markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
     ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
+    ...(mathFace ? { mathFace } : {}),
   };
 }
 
@@ -9795,7 +9840,12 @@ function lineFromRange(
       mathAscent = Math.max(mathAscent, t.ascentPt);
       mathDescent = Math.max(mathDescent, t.descentPt);
     } else if (useMetric && t.kind === 'text') {
-      const family = wordFamilyOf(t, leading.ownFace);
+      // A character Word draws in Cambria Math stands on Cambria Math's line,
+      // not on the run's family's, nor on its stand-in's, a third taller.
+      const family =
+        leading.model === 'word' && leading.mathFace?.(t.font.parsed) === true
+          ? WORD_MATH_FACE
+          : wordFamilyOf(t, leading.ownFace);
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
       const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, family, own);
       const above = m.ascentPt + m.lineGapPt;

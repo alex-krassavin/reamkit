@@ -98,8 +98,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
-   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols and
-   the pictures of the symbol fonts.
+   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols,
+   the pictures of the symbol fonts, and the mathematical operators, brackets
+   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁`, Noto Sans Math, on
+   Cambria Math's line under `'word'`).
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and

@@ -858,6 +858,40 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Mathematics in Noto Sans Math, on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 01d1a89)
+
+- **Change:** the mathematical characters the Latin substitutes lack (`∈ ∀ ⟨
+  ⨁ ⦃`) were a box in every one of them. Word for Mac draws them in Cambria
+  Math, at its widths, on its line (1946 over 455 of 2048: an Arial or Times
+  New Roman line holding one grows to it, a Calibri or Verdana one does not)
+  and, in a bold run, as its own bold of Cambria Math, 41/2048 em wider (our
+  probes). The remote provider now fetches Noto Sans Math from the same CDN
+  as the other Noto faces, no new dependency, for the mathematical operators,
+  Miscellaneous Mathematical Symbols A and B, the supplemental arrows and the
+  supplemental operators, but not for the sixteen operators every Latin
+  substitute draws (− ≤ ≥ ≠ ≈ ∑ √ ∞ …). Under `'word'` what it draws stands
+  on Cambria Math's line, not its own 1.49 em, and a bold run widens it as
+  Word does. Mathematical Symbols B moves from Noto Sans Symbols 2, which has
+  3 of its 128 characters, to the math face, Wingdings `t` with it; a
+  mathematical letter (𝑥) is drawn from it too once the document has fetched it.
+- **Skills:** `supply-fonts` step 3 names the mathematical characters among
+  what a writing-system face is fetched for.
+- **Checks:** `tests/math-face.test.ts` (block routing, no fetch for what the
+  Latin faces draw, one fetch of Noto Sans Math, Cambria Math's line under
+  `'word'`, Word's own bold of it) fails on 01d1a89; `tests/symbol-fonts.test.ts`
+  routes Wingdings `t` to the math face. Corpus (1156 .docx/.doc, 91 decks)
+  against 01d1a89: decks unchanged under both profiles; four documents under
+  `'word'`, three under the default, no page moves. tdf126723's `∗` is drawn
+  (a loss less); bug59058 and bug57031 draw `⋯` and `⎷` where boxes stood and
+  set OMML variables (𝑘 𝑃 α) as the math face's italic, read back in the
+  text layer, where they were U+FFFD; `⎷`, a stacking piece, reaches into the
+  line above, as Cambria Math's does.
+- **Remaining work:** Noto Sans Math's advances differ from Cambria Math's by
+  −23 % to +33 % (`⋅ ≤` narrower, `∅ ⦃ ⨁ ∧` wider), so a line of
+  mathematics ends elsewhere than Word's; the arrows U+2190–21FF stay with the
+  symbol faces, which lack 90 of 112; the mathematical alphanumerics (𝑥) are
+  still set as the letters they stand for; ⤴ is Apple Color Emoji in Word.
+
 ### Word's own bold by its face's em, the system's faces and the en and em spaces — 2026-12-16, reamkit 1.37.1 (v1 after 8f72257)
 
 - **Change:** Word's own bold of a face it has no bold of was 40/2048 em a

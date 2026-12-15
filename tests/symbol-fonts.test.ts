@@ -128,7 +128,8 @@ describe('the pictures of the symbol faces Office documents name', () => {
     expect(scriptForCodepoint(0x1f8a0)).toBe('symbols2'); // Wingdings 3 `Z`
     expect(scriptForCodepoint(0x1f10b)).toBe('symbols1'); // Wingdings 0x80
     expect(scriptForCodepoint(0x2423)).toBe('symbols2'); // Wingdings 3 `V`
-    expect(scriptForCodepoint(0x29eb)).toBe('symbols2'); // Wingdings `t`
+    // Mathematical Symbols-B is the math face's: Symbols 2 has 3 of its 128.
+    expect(scriptForCodepoint(0x29eb)).toBe('math'); // Wingdings `t`
   });
 
   it("fetches the symbol faces for a Webdings picture under 'word'", async () => {

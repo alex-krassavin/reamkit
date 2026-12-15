@@ -3,9 +3,9 @@
 //
 // The curated substitutes are Latin families. Greek and Cyrillic ride along in
 // all but Caladea, which borrows them (see `companionsInFlow`); Hebrew in the
-// Croscore three. Han, Kana, Hangul, Arabic, Thai, the scripts of India and the
-// geometric symbols do not, and 2145 characters of the corpus are exactly
-// those — a notdef box every one. A face for them is fetched only when a
+// Croscore three. Han, Kana, Hangul, Arabic, Thai, the scripts of India, the
+// geometric symbols and most of mathematics do not, and 2145 characters of the
+// corpus are exactly those — a notdef box every one. A face for them is fetched only when a
 // document holds such a character (see `fetchScriptFont`), so the question
 // this answers is: which ones.
 
@@ -43,11 +43,15 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   // Both symbol faces are fetched whenever either is called for, so these say
   // only which one is TRIED first — the other answers for what it lacks.
   [0x2190, 0x21ff, 'symbols1'], // arrows
+  [0x2200, 0x22ff, 'math'], // mathematical operators
   [0x2300, 0x23ff, 'symbols1'], // technical
   [0x2400, 0x243f, 'symbols2'], // control pictures
   [0x2460, 0x24ff, 'symbols1'], // enclosed alphanumerics
   [0x2500, 0x27bf, 'symbols2'], // box drawing, geometric shapes, dingbats
-  [0x2980, 0x29ff, 'symbols2'], // miscellaneous mathematical symbols B
+  [0x27c0, 0x27ff, 'math'], // miscellaneous mathematical symbols A, arrows A
+  // Arrows B, mathematical symbols B, supplemental operators: Noto Sans Math
+  // draws all 640 of them, the two symbol faces five.
+  [0x2900, 0x2aff, 'math'],
   [0x2b00, 0x2bff, 'symbols2'],
   [0x3000, 0x303f, 'han'], // CJK punctuation
   [0x3040, 0x30ff, 'jp'], // Hiragana + Katakana
@@ -66,6 +70,14 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   [0x1f100, 0x1f1ff, 'symbols1'], // enclosed alphanumeric supplement
   [0x1f300, 0x1f8ff, 'symbols2'], // pictographs, ornaments, shapes, arrows
 ];
+
+// The mathematical operators every Latin substitute draws (Arimo, Tinos,
+// Cousine and Carlito alike: ∂ ∆ ∏ ∑ − ∕ √ ∞ ∟ ∩ ∫ ≈ ≠ ≡ ≤ ≥), which send for
+// no face of their own: a minus sign is in most documents with a number.
+const LATIN_MATH: ReadonlySet<number> = new Set([
+  0x2202, 0x2206, 0x220f, 0x2211, 0x2212, 0x2215, 0x221a, 0x221e, 0x221f, 0x2229, 0x222b, 0x2248,
+  0x2260, 0x2261, 0x2264, 0x2265,
+]);
 
 /** The three faces unified Han is drawn in: Japanese, Korean, Chinese. */
 export type HanFace = Extract<ScriptKey, 'jp' | 'kr' | 'sc'>;
@@ -274,6 +286,7 @@ export function scriptsInFlow(flow: FlowDoc): {
         scripts.add('symbols2');
         continue;
       }
+      if (key === 'math' && LATIN_MATH.has(cp)) continue;
       scripts.add(key);
     }
     // The body carries the cascade's final properties (FlowDoc stage 6), so

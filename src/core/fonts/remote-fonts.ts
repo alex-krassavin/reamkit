@@ -69,7 +69,8 @@ export type ScriptKey =
   | 'kannada'
   | 'malayalam'
   | 'symbols1'
-  | 'symbols2';
+  | 'symbols2'
+  | 'math';
 
 /** Either kind of substitute — a Latin family or a per-script face. */
 export type SubstituteKey = FamilyKey | ScriptKey;
@@ -107,6 +108,9 @@ const SCRIPTS: Record<ScriptKey, ScriptFamily> = {
   // first, the other answers for what it lacks.
   symbols1: { pkg: 'noto-sans-symbols', file: 'NotoSansSymbols' },
   symbols2: { pkg: 'noto-sans-symbols-2', file: 'NotoSansSymbols2' },
+  // The mathematical operators, brackets and alphabets the Latin faces lack
+  // (∈ ∀ ⟨ ⟩, 𝑥): Word draws them in Cambria Math, a face of the same kind.
+  math: { pkg: 'noto-sans-math', file: 'NotoSansMath' },
 };
 
 /** Whether a substitute key names a writing system rather than a Latin family. */
