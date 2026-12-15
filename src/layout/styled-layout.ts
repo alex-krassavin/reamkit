@@ -1087,12 +1087,17 @@ interface CellLayout {
   readonly padLeftPt: number;
   readonly borders: CellBorders;
   /**
-   * §17.4.66 — the top the cell states, or takes from the table, before it
-   * meets the bottom of the row above (see resolveCellBorders); absent where
-   * it has none. It is what the cell draws over a page the table is carried
-   * onto, where that row is not above it (see rowOnCarriedPage).
+   * §17.4.66 — the top the cell draws where a page break cuts the table above
+   * it: the one it states, or else the table's own top edge, never its
+   * insideH (see rowOnCarriedPage); absent where it has none.
    */
-  readonly ownTop?: Border;
+  readonly pageTop?: Border;
+  /**
+   * §17.4.66 — the bottom the cell draws where a page break cuts the table
+   * under it: the one it states, or else the table's own bottom edge, never
+   * its insideH (see emitPageBottomEdge); absent where it has none.
+   */
+  readonly pageBottom?: Border;
   readonly shadingColorHex?: string;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
@@ -11087,7 +11092,7 @@ function layoutTableCell(
     afterPt = pendingGapPt;
   }
   const colEnd = colStart + colSpan - 1;
-  const { borders, ownTop } = resolveCellBorders(
+  const { borders, pageTop, pageBottom } = resolveCellBorders(
     cell.properties.borders,
     tableProps.borders,
     rowIdx,
@@ -11131,7 +11136,8 @@ function layoutTableCell(
     padBottomPt,
     padLeftPt,
     borders: ruled ? { ...ruled, ...borders } : borders,
-    ...(ownTop ? { ownTop } : {}),
+    ...(pageTop ? { pageTop } : {}),
+    ...(pageBottom ? { pageBottom } : {}),
     ...(cell.properties.shading?.colorHex
       ? { shadingColorHex: cell.properties.shading.colorHex }
       : {}),
@@ -11208,7 +11214,7 @@ function resolveCellBorders(
   mergeRole: MergeRole,
   leftNeighbor?: CellBorders,
   aboveNeighbor?: CellBorders,
-): { borders: CellBorders; ownTop?: Border } {
+): { borders: CellBorders; pageTop?: Border; pageBottom?: Border } {
   const isFirstRow = rowIdx === 0;
   const isLastRow = rowIdx === rowCount - 1;
   const isFirstCol = colStart === 0;
@@ -11231,8 +11237,6 @@ function resolveCellBorders(
   // leaves it out only where both say none.
   const aboveBottom = aboveNeighbor ? (aboveNeighbor.bottom ?? tableBorders?.insideH) : undefined;
   const leftRight = leftNeighbor ? (leftNeighbor.right ?? tableBorders?.insideV) : undefined;
-  // The cell keeps its own top beside the edge's winner: over a page the table
-  // is carried onto, the row above is on the page before (rowOnCarriedPage).
   const top = isFirstRow ? ownTop : heavierBorder(ownTop, aboveBottom);
   const left = isFirstCol ? ownLeft : heavierBorder(ownLeft, leftRight);
   const bottom = ownBottom;
@@ -11243,7 +11247,17 @@ function resolveCellBorders(
   if (bottom && !suppressBottom) out.bottom = bottom;
   if (left) out.left = left;
   if (right) out.right = right;
-  return { borders: out, ...(ownTop && !suppressTop ? { ownTop } : {}) };
+  // Where a page break cuts the table, each page's part of it is edged as a
+  // table of its own: the cell keeps, beside the edges it meets its
+  // neighbours on, the top and bottom it would have there (rowOnCarriedPage,
+  // emitPageBottomEdge).
+  const pageTop = cellBorders?.top ?? tableBorders?.top;
+  const pageBottom = cellBorders?.bottom ?? tableBorders?.bottom;
+  return {
+    borders: out,
+    ...(pageTop && !suppressTop ? { pageTop } : {}),
+    ...(pageBottom && !suppressBottom ? { pageBottom } : {}),
+  };
 }
 
 // Map a paragraph's resolved properties to a tagged-PDF structure type
@@ -13942,6 +13956,9 @@ function paginateSections(
       // §20.5 — the drawings over a spreadsheet grid go down the pages with
       // it (TableBlock.overlay), each page showing what lies over its rows.
       const sheetView = block.overlay ? new SheetView(block.overlay, tableX, builder) : undefined;
+      // The table's row, or piece of one, set last, which closes the page
+      // when a break comes before the next (emitPageBottomEdge).
+      let lastPiece: RowLayout | undefined;
       for (let ri = 0; ri < block.rows.length; ri++) {
         const row = block.rows[ri]!;
         const isLeadingHeader = ri < headerRows.length;
@@ -13972,20 +13989,26 @@ function paginateSections(
         // first piece takes the room left here and the rest a page apiece, so
         // table-row-data-displayed-twice.docx's one 713pt row now ends where
         // the page does instead of printing over what follows.
-        const room = asm.cursorY - asm.bottomLimit();
-        const page = asm.ctx.pageContentHeight;
+        // §17.4.66 — a Word row keeps room under it for the bottom it draws
+        // where the page ends after it (emitPageBottomEdge), and a piece of it
+        // carried onto a page for the top it draws there (rowOnCarriedPage).
+        const closePt = typesetByWord ? pageBottomRoom(row) : 0;
+        const room = asm.cursorY - asm.bottomLimit() - closePt;
+        const fullPage = asm.ctx.pageContentHeight;
+        const page = fullPage - closePt;
+        const restPage = typesetByWord ? page - pageTopRoom(row) : page;
         const chunksFor = (roomPt: number): Array<RowLayout> =>
           !rowMovesWhole(row, roomPt) && row.heightPt > roomPt && asm.colHasContent() && roomPt > 0
-            ? splitRowIntoChunks(row, roomPt, page)
-            : row.heightPt > page
+            ? splitRowIntoChunks(row, roomPt, restPage)
+            : row.heightPt > fullPage
               ? row.exactHeight
                 ? // A pinned row taller than the page: Word gives it a page of
                   // its own and carries nothing of it over — an 800pt row on a
                   // 728.5pt page, and the next row at the top of the next one.
-                  [clipRowToHeight(row, page)]
+                  [clipRowToHeight(row, fullPage)]
                 : // Taller than any page: chunked whatever the row says, because
                   // the alternative is losing everything past the first page.
-                  splitRowIntoChunks(row, page)
+                  splitRowIntoChunks(row, page, restPage)
               : [row];
         let chunks = chunksFor(room);
         // §17.11 — a footnote stands at the foot of the page its reference
@@ -14035,14 +14058,18 @@ function paginateSections(
           // The notes its lines refer to come onto the page with it.
           const chunkNotes = asm.rowFootnotes(chunk);
           const overflow =
-            asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesNeed(chunkNotes) &&
-            asm.colHasContent();
+            asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
+              asm.bottomLimit() + asm.notesNeed(chunkNotes) && asm.colHasContent();
           // Whether the row opens the page it goes on, and the header row
           // repeated over it there, if one is.
           let opensPage = false;
           let underHeader: RowLayout | undefined;
           if (forcedBreak || overflow) {
             opensPage = true;
+            // The row, or piece, it follows closes the page it leaves.
+            if (typesetByWord && lastPiece) {
+              emitPageBottomEdge(asm.current, lastPiece, tableX, asm.cursorY, asm.ctx.pageHeight);
+            }
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
             else asm.advanceColumn();
@@ -14075,12 +14102,8 @@ function paginateSections(
           // its rules end against what stands over it on this page (see
           // emitCellBorders).
           const piece =
-            typesetByWord && ci === 0 && opensPage
-              ? withVerticalsOnPage(
-                  rowOnCarriedPage(chunk, row, underHeader),
-                  underHeader,
-                  colCount,
-                )
+            typesetByWord && opensPage
+              ? withVerticalsOnPage(rowOnCarriedPage(chunk, underHeader), underHeader, colCount)
               : chunk;
           // A vertical merge's box for vertical alignment: measured only for a
           // row the page takes whole, and only against the room left on the
@@ -14114,14 +14137,16 @@ function paginateSections(
           chunkOffsetPt += piece.heightPt;
           asm.cursorY -= piece.heightPt;
           asm.placeNotes(chunkNotes);
+          lastPiece = piece;
           // Only the table's last row paints its bottom edge — every other
           // horizontal rule is the next row's top (see emitCellBorders). That
           // convention has no notion of a page: when the next row starts a new
           // page, the edge it owed this one is drawn up there, and the table is
           // left hanging open at the bottom of the page it just left. Look
           // ahead and close it. tdf58243.xlsx shows the seam plainly — the
-          // vertical rules run past the last row into white space.
-          if (ci === chunks.length - 1 && ri < block.rows.length - 1) {
+          // vertical rules run past the last row into white space. (A Word
+          // table is closed where the break comes, by the piece before it.)
+          if (!typesetByWord && ci === chunks.length - 1 && ri < block.rows.length - 1) {
             const next = block.rows[ri + 1]!;
             const nextHeight = Math.min(next.heightPt, asm.ctx.pageContentHeight);
             const nextForced =
@@ -14705,9 +14730,11 @@ function emitRowChunk(
 // Slice an oversized row into vertical chunks, each ≤ capacity. Each chunk is
 // shaped like a normal RowLayout so the emit code doesn't have to special-case
 // it. Convention:
-//   - first chunk keeps padTop and the top border
-//   - last chunk keeps padBottom and the bottom border
-//   - middle chunks have no top/bottom padding or borders
+//   - first chunk keeps padTop and the top border, and the top's band
+//   - last chunk keeps padBottom and the bottom border, and the bottom's band
+//   - middle chunks have no top/bottom padding or borders (a Word table gives
+//     them the edges of the pages they are on: rowOnCarriedPage,
+//     emitPageBottomEdge)
 // Left/right borders and shading are kept on every chunk.
 function splitRowIntoChunks(
   row: RowLayout,
@@ -14839,6 +14866,13 @@ function splitRowIntoChunks(
       chunkCells[i] = { ...cell, borders };
     }
 
+    // §17.4.38 — the room a Word row gives its top and bottom rules goes
+    // with the padding it is in: the first piece's top, the last piece's
+    // bottom (withBorderBands), and their rules stand in it there. Word, a
+    // row of sixty lines broken across a page under a 1.5pt rule: the rule
+    // from 123.12pt to 124.56, the band's middle, not astride its top.
+    const topPt = isFirst ? (row.borderBands?.topPt ?? 0) : 0;
+    const bottomPt = isLast ? (row.borderBands?.bottomPt ?? 0) : 0;
     out.push({
       heightPt: chunkHeight,
       cells: chunkCells,
@@ -14846,6 +14880,9 @@ function splitRowIntoChunks(
       rowIdx: row.rowIdx,
       rowCount: row.rowCount,
       ...(row.isHeader ? { isHeader: true } : {}),
+      ...(topPt > 0 || bottomPt > 0 ? { borderBands: { topPt, bottomPt } } : {}),
+      // …and the first piece meets what stands above the row, as it does.
+      ...(isFirst && row.verticalsAbove ? { verticalsAbove: row.verticalsAbove } : {}),
     });
     isFirst = false;
   }
@@ -15172,34 +15209,40 @@ function hashFill(line: Line, widthPt: number): Line {
 }
 
 /**
- * A row as it stands at the top of a page a Word table is carried onto
- * (§17.4.66). The row it followed is on the page before, where it drew its
- * own bottom (emitRowBottomEdge): the row meets the header row repeated over
- * it instead, its top the heavier of the header's bottom and its own, or,
- * under no header, draws only the top it states or takes from the table's
- * inside border. The room its band gives that top (§17.4.38,
- * withBorderBands) is the room of the line it draws.
+ * A row, or a piece of one, as it stands at the top of a page a Word table is
+ * carried onto (§17.4.66). The table's part on that page is edged as a table
+ * of its own: the row draws the top it states, or else the table's own top
+ * edge, and not the insideH it would meet the row above with, which is on the
+ * page before, where it drew its own bottom (emitPageBottomEdge). Under a
+ * header row repeated over it the row meets the header instead, its top the
+ * heavier of the header's bottom and that one. The room its band gives that
+ * top (§17.4.38, withBorderBands) is the room of the line it draws.
  *
- * Measured in Word for Mac on tables of cantSplit rows broken between two:
- * - no header: an edge only the upper row's bottom states is drawn under it
- *   on the first page and not again over the second, whose text stands
- *   0.48pt higher for it, the room of the half-point line; an edge only the
- *   lower row's top states is drawn over the second page alone; the table's
- *   insideH is drawn on both;
+ * Measured in Word for Mac:
+ * - on tables of cantSplit rows broken between two, no header: an edge only
+ *   the upper row's bottom states is drawn under it on the first page and not
+ *   again over the second, whose text stands 0.48pt higher for it, the room
+ *   of the half-point line; an edge only the lower row's top states is drawn
+ *   over the second page alone; under a table's black 0.5pt top, purple 2.25pt
+ *   bottom and red 1.5pt insideH the second page opens with the black line,
+ *   and with no top on the table, with none;
+ * - on a row of sixty lines broken inside itself, the same: the row's own
+ *   0.5pt green top over its part on the second page, nothing where it states
+ *   none, the table's black top where only the table states one;
  * - under a repeated header: a 3pt red header bottom is drawn over the row
  *   whether the row states no top or a 0.5pt green one, the row's own 3pt
  *   green top beats a 0.5pt red header bottom, and under a header with no
  *   bottom the row has no line over it, the 1pt blue bottom of the row it
  *   followed nowhere, and its text 3.12pt higher than under the 3pt line.
  *
- * @param piece  The row, or the first piece of it a page break cuts.
- * @param row    The row the piece is of, which holds its band.
+ * @param piece  The row, or the piece of it a page break cuts that opens the
+ *               page.
  * @param header The last header row repeated over it on the page, if one is.
  * @returns The piece with the tops it draws there, and their room.
  */
-function rowOnCarriedPage(piece: RowLayout, row: RowLayout, header?: RowLayout): RowLayout {
+function rowOnCarriedPage(piece: RowLayout, header?: RowLayout): RowLayout {
   const tops = piece.cells.map((c) =>
-    header ? heavierBorder(c.ownTop, headerBottomOver(header, c)) : c.ownTop,
+    header ? heavierBorder(c.pageTop, headerBottomOver(header, c)) : c.pageTop,
   );
   if (piece.cells.every((c, i) => c.borders.top === tops[i])) return piece;
   const cells = piece.cells.map((c, i): CellLayout => {
@@ -15207,12 +15250,13 @@ function rowOnCarriedPage(piece: RowLayout, row: RowLayout, header?: RowLayout):
     const top = tops[i];
     return { ...c, borders: top ? { ...rest, top } : rest };
   });
-  // Every row of a Word table gives its top border room (layoutTableRow).
-  const bandTopPt = row.borderBands?.topPt ?? 0;
+  // Every row of a Word table gives its top border room (layoutTableRow),
+  // which a piece a break carries on from the row's first has none of.
+  const bandTopPt = piece.borderBands?.topPt ?? 0;
   const topPt = Math.max(0, ...tops.map(borderWeight));
   const morePt = topPt - bandTopPt;
   if (morePt === 0) return { ...piece, cells };
-  const bottomPt = row.borderBands?.bottomPt ?? 0;
+  const bottomPt = piece.borderBands?.bottomPt ?? 0;
   return {
     ...piece,
     // A pinned row keeps its height: the rule above it is inside it.
@@ -15223,9 +15267,26 @@ function rowOnCarriedPage(piece: RowLayout, row: RowLayout, header?: RowLayout):
       padTopPt: c.padTopPt + morePt,
       totalHeightPt: c.totalHeightPt + morePt,
     })),
-    // A piece a break cut from the row draws its rules on its edges.
-    ...(piece === row && (topPt > 0 || bottomPt > 0) ? { borderBands: { topPt, bottomPt } } : {}),
+    ...(topPt > 0 || bottomPt > 0 ? { borderBands: { topPt, bottomPt } } : {}),
   };
+}
+
+/**
+ * The room a Word row's top takes where it opens a page (rowOnCarriedPage),
+ * at most: its cells' widest top there.
+ */
+function pageTopRoom(row: RowLayout): number {
+  return Math.max(0, ...row.cells.map((c) => borderWeight(c.pageTop)));
+}
+
+/**
+ * The room a Word row, or a piece of one, needs under it to close a page
+ * (emitPageBottomEdge): its cells' widest bottom there, less what its band
+ * already gives the table's bottom edge.
+ */
+function pageBottomRoom(row: RowLayout): number {
+  const widest = Math.max(0, ...row.cells.map((c) => borderWeight(c.pageBottom)));
+  return Math.max(0, widest - (row.borderBands?.bottomPt ?? 0));
 }
 
 /**
@@ -15269,13 +15330,8 @@ function withVerticalsOnPage(
 /**
  * The bottom edge of a row that ends a page — the rule the row below it owed it
  * and drew on the next page instead. See the call site: a table that spills over
- * a break is closed on both sides of it, the way Excel and Word print one. The
- * row's own bottom: Word leaves the page open under a row that states none, and
- * draws one it states only here, not over the next page (rowOnCarriedPage).
- * In a Word table it ends as the table's bottom does: measured on our own
- * probe, a 0.5pt rule under the first page's last row lies in the room under
- * the row (687.12…687.60), the verticals stop at its head, a 6pt insideV
- * among them, and it passes over them, square.
+ * a break is closed on both sides of it, the way Excel prints one. (A Word
+ * table is closed by emitPageBottomEdge.)
  *
  * A cell whose bottom is suppressed (a vertical merge continuing past the break)
  * stays open; inventing an edge there would cut the merge in half.
@@ -15291,23 +15347,79 @@ function emitRowBottomEdge(
     const cell = row.cells[i]!;
     const border = cell.borders.bottom;
     if (!border || border.style === 'none') continue;
-    // A Word table's (one whose rows give their rules room) is drawn in the
-    // room under the row, as its last row's bottom is in its own, and reaches
-    // square over the verticals at its ends, which stop at its head.
-    const word = row.borderBands !== undefined;
-    const reach = word ? borderWeight(cell.borders.left) / 2 : 0;
-    const reachRight = word ? borderWeight(cell.borders.right) / 2 : 0;
+    out.push({
+      type: 'border',
+      side: 'bottom',
+      x: pt(marginLeft + (row.columnXOffsets[i] ?? 0)),
+      y: pt(pageHeight - rowBottom - row.heightPt),
+      width: pt(cell.widthPt),
+      height: pt(row.heightPt),
+      borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+      borderColorHex: border.colorHex ?? '000000',
+      ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+    });
+  }
+}
+
+/**
+ * §17.4.66 — the bottom a Word row, or the piece of one a page break cuts,
+ * draws where it is the last of its table on a page: the table's part on that
+ * page is edged as a table of its own, so each cell draws the bottom it
+ * states, or else the table's own bottom edge, and not the insideH it would
+ * meet the row below with, which is on the next page (rowOnCarriedPage). The
+ * line stands in room of its own under the row (§17.4.38), which the page
+ * kept for it (pageBottomRoom).
+ *
+ * Measured in Word for Mac: under a table's black 0.5pt top, purple 2.25pt
+ * bottom and red 1.5pt insideH, the first page closes on the purple line,
+ * whether the table breaks between two rows or inside a row of sixty lines;
+ * under a 0.5pt green bottom and the same insideH, on the green one; a cell's
+ * own 1pt blue bottom closes it where the cell states one, and nothing where
+ * neither the cell nor the table states one. The line stands under the row's
+ * last line, a 6pt one from 709.44pt to 715.44 under text ending at 709.38,
+ * and a row the room for it does not fit goes to the next page: a row of 6pt
+ * bottoms that would end at 715.9pt, short of the 720pt margin, starts page 2,
+ * and a row of sixty lines with a 2.25pt bottom leaves the line that would end
+ * at 718.98pt to it. It ends as the table's bottom does: a 0.5pt line under
+ * the first page's last row lies in the room under the row (687.12 to
+ * 687.60), the verticals stop at its head, a 6pt insideV among them, and it
+ * passes over them, square.
+ *
+ * A cell whose bottom is suppressed (a vertical merge continuing past the
+ * break) stays open.
+ */
+function emitPageBottomEdge(
+  out: Array<PageItem>,
+  row: RowLayout,
+  marginLeft: number,
+  rowBottom: number,
+  pageHeight: number,
+): void {
+  // Down the middle of the room the line has under the row's text: the band
+  // the table's last row already has (withBorderBands), and what the page
+  // kept under it past that (pageBottomRoom), as emitCellBorders sets a rule
+  // in its band.
+  const bandPt = row.borderBands?.bottomPt ?? 0;
+  const roomPt = bandPt + pageBottomRoom(row);
+  for (let i = 0; i < row.cells.length; i++) {
+    const cell = row.cells[i]!;
+    const border = cell.pageBottom;
+    if (!border || border.style === 'none') continue;
+    // Square over the verticals at its ends (as emitCellBorders draws a Word
+    // table's bottom).
+    const reach = borderWeight(cell.borders.left) / 2;
+    const reachRight = borderWeight(cell.borders.right) / 2;
     out.push({
       type: 'border',
       side: 'bottom',
       x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) - reach),
       y: pt(pageHeight - rowBottom - row.heightPt),
       width: pt(cell.widthPt + reach + reachRight),
-      height: pt(row.heightPt + (word ? borderWeight(border) / 2 : 0)),
+      height: pt(row.heightPt - bandPt + roomPt / 2),
       borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
-      ...(word ? { exactEnds: true } : {}),
+      exactEnds: true,
     });
   }
 }
