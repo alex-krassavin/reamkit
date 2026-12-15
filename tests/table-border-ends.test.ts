@@ -24,7 +24,13 @@
 //   (0.5, 3 and 1 pt tops of one row all start at one y), and a vertical
 //   between a 3 pt and a 1 pt top starts at the foot of the 1 pt one;
 // - over a cell spanning three columns Word rules the edge column by column:
-//   under a 0.5 pt red bottom, a 3 pt blue one and none, red, blue and nothing.
+//   under a 0.5 pt red bottom, a 3 pt blue one and none, red, blue and nothing;
+// - where a vertical stands above and below a row's top, the corner is one
+//   colour down the room the row gives its tops: a top's where it weighs what
+//   the vertical does and is the darker (or, the same weight on both sides,
+//   the right one's), the vertical's above otherwise; where one stands only
+//   below, the lighter top closes it, and along the table's bottom the
+//   lighter bottom, the rest of the corner left empty.
 
 import { readFileSync } from 'node:fs';
 
@@ -126,6 +132,65 @@ function grid3(
       '</w:tbl><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
   );
+}
+
+/** The four-column table of our corner probe: rows 1 and 3 plain, row 2 stating `tops`. */
+function corners(
+  tops: ReadonlyArray<readonly [number, string] | null>,
+  // The vertical at each of the five grid edges: its eighths, its colour in
+  // row 1 (above row 2's top) and in rows 2 and 3.
+  verticals: ReadonlyArray<readonly [number, string, string]>,
+): Uint8Array {
+  const none = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((s) => `<w:${s} w:val="nil"/>`)
+    .join('');
+  const row = (r: number): string =>
+    '<w:tr>' +
+    [0, 1, 2, 3]
+      .map((k) => {
+        const [l, rt] = [verticals[k]!, verticals[k + 1]!];
+        const c = r === 1 ? 1 : 2;
+        const top = r === 2 && tops[k] ? rule('top', tops[k][0], tops[k][1]) : '';
+        const own = top + rule('left', l[0], l[c]) + rule('right', rt[0], rt[c]);
+        return `<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:tcBorders>${own}</w:tcBorders></w:tcPr><w:p><w:r><w:t>r${String(r)}</w:t></w:r></w:p></w:tc>`;
+      })
+      .join('') +
+    '</w:tr>';
+  return buildDocxFromBody(
+    `<w:tbl><w:tblPr><w:tblW w:w="5760" w:type="dxa"/><w:tblBorders>${none}</w:tblBorders>` +
+      '<w:tblLayout w:type="fixed"/></w:tblPr>' +
+      `<w:tblGrid>${'<w:gridCol w:w="1440"/>'.repeat(4)}</w:tblGrid>` +
+      row(1) +
+      row(2) +
+      row(3) +
+      '</w:tbl><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
+  );
+}
+
+/** The colour a page shows at a point: the last rule painted whose ink covers it. */
+function shown(all: ReadonlyArray<BorderItem>, x: number, y: number): string | undefined {
+  let color: string | undefined;
+  for (const b of all) {
+    const i = ink(b);
+    if (i.x0 <= x && x <= i.x1 && i.y0 <= y && y <= i.y1) color = b.borderColorHex;
+  }
+  return color;
+}
+
+/** Where the corner probe's grid edges stand, and its row-2 tops' room starts. */
+function cornerGrid(all: ReadonlyArray<BorderItem>): { edges: Array<number>; top: number } {
+  const x0 = Math.min(...all.filter((b) => b.side === 'left').map((b) => b.x));
+  const top = Math.min(...all.filter((b) => b.side === 'top').map((b) => ink(b).y0));
+  return { edges: [0, 1, 2, 3, 4].map((k) => x0 + 72 * k), top };
+}
+
+/** The grid edges inside a three-column table: where its second and third columns start. */
+function innerEdges(all: ReadonlyArray<BorderItem>): [number, number] {
+  const xs = [...new Set(all.filter((b) => b.side === 'left').map((b) => b.x))].sort(
+    (a, b) => a - b,
+  );
+  return [xs[1]!, xs[2]!];
 }
 
 const HEADER = 'FF8000';
@@ -388,6 +453,96 @@ describe('where a Word table’s rules end', () => {
       .map(ink)
       .find((v) => Math.abs(v.x0 - third.x0) < 0.01);
     expect(between!.y0).toBeCloseTo(third.y1, 2);
+  });
+
+  it('fills a corner inside the table as Word does where the tops beside it differ', () => {
+    // bp-junc2's tables A and B: 0.5pt verticals green above the row, purple
+    // in it (1pt at B's fourth edge). Word: A dark red, dark red, green,
+    // green, green; B green, green, green, dark red, green.
+    const G = [4, '00A000', '8000FF'] as const;
+    const cases = [
+      {
+        tops: [
+          [4, '800000'],
+          [24, '0000FF'],
+          [8, 'FF8000'],
+          [24, '00C0C0'],
+        ] as const,
+        verticals: [G, G, G, G, G],
+        word: ['800000', '800000', '00A000', '00A000', '00A000'],
+      },
+      {
+        tops: [
+          [24, '0000FF'],
+          [4, 'FF8000'],
+          [8, '800000'],
+          [24, '00C0C0'],
+        ] as const,
+        verticals: [G, G, G, [8, '00A000', '8000FF'] as const, G],
+        word: ['00A000', '00A000', '00A000', '800000', '00A000'],
+      },
+      // bp-junc3's F: the same 0.5pt orange either side of a black 0.5pt
+      // vertical — orange, though black is darker.
+      {
+        tops: [
+          [4, 'FF8000'],
+          [4, 'FF8000'],
+          [8, '00C0C0'],
+          [24, '0000FF'],
+        ] as const,
+        verticals: [G, [4, '000000', '000000'] as const, G, G, G],
+        word: ['00A000', 'FF8000'],
+      },
+    ];
+    for (const { tops, verticals, word } of cases) {
+      const all = rules(corners(tops, verticals));
+      const { edges, top } = cornerGrid(all);
+      // Halfway down the 3pt room, at each edge.
+      expect(word.map((_, k) => shown(all, edges[k]!, top + 1.5))).toEqual(word);
+    }
+  });
+
+  it('closes a corner with only a vertical below it with the lighter top', () => {
+    // bp-hang's H2, the table's top: 0.5pt red, 3pt blue and 1pt orange over
+    // 0.5pt green verticals. Word: red, then green, at the first inside
+    // corner; orange, then green, at the second.
+    const sides = rule('left', 4, LEFT) + rule('right', 4, LEFT);
+    const all = rules(
+      grid3([
+        [
+          { own: rule('top', 4, TOP) + sides },
+          { own: rule('top', 24, BOTTOM) + sides },
+          { own: rule('top', 8, HEADER) + sides },
+        ],
+        [{ own: sides }, { own: sides }, { own: sides }],
+      ]),
+    );
+    const y = Math.min(...all.filter((b) => b.side === 'top').map((t) => ink(t).y0));
+    const [first, second] = innerEdges(all);
+    expect([shown(all, first, y + 0.25), shown(all, first, y + 1.5)]).toEqual([TOP, LEFT]);
+    expect([shown(all, second, y + 0.5), shown(all, second, y + 1.5)]).toEqual([HEADER, LEFT]);
+  });
+
+  it('closes a corner along the table’s bottom with the lighter bottom', () => {
+    // bp-hang's H3: the last row's 0.5pt red, 3pt blue and 1pt orange bottoms
+    // under 0.5pt green verticals. Word closes the first inside corner red
+    // and the second orange, each down its own depth, and leaves the rest of
+    // the corner empty: the blue stops at the verticals' edges.
+    const sides = rule('left', 4, LEFT) + rule('right', 4, LEFT);
+    const all = rules(
+      grid3([
+        [{ own: sides }, { own: sides }, { own: sides }],
+        [
+          { own: rule('bottom', 4, TOP) + sides },
+          { own: rule('bottom', 24, BOTTOM) + sides },
+          { own: rule('bottom', 8, HEADER) + sides },
+        ],
+      ]),
+    );
+    const y = Math.min(...all.filter((b) => b.side === 'bottom').map((t) => ink(t).y0));
+    const [first, second] = innerEdges(all);
+    expect([shown(all, first, y + 0.25), shown(all, first, y + 2)]).toEqual([TOP, undefined]);
+    expect([shown(all, second, y + 0.5), shown(all, second, y + 2)]).toEqual([HEADER, undefined]);
   });
 
   it('strokes those rules with square ends that stop at the box', async () => {

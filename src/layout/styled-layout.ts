@@ -1217,14 +1217,15 @@ interface RowLayout {
    */
   readonly borderBands?: { readonly topPt: number; readonly bottomPt: number };
   /**
-   * The weight of the vertical rule at each grid edge of the row above, 0
-   * where none stands, for a row with {@link borderBands}: its top rule
-   * reaches over the heavier of the verticals above and below a corner
-   * (see emitCellBorders). Absent where nothing stands above the row: the
-   * table's first row, and a row at the top of a page it is carried onto,
-   * unless a header row is repeated over it there (withVerticalsOnPage).
+   * The vertical rule at each grid edge of the row above, undefined where
+   * none stands, for a row with {@link borderBands}: its top rule reaches
+   * over the heavier of the verticals above and below a corner, and where
+   * one stands both above and below, the two meet as Word meets them (see
+   * topJunction). Absent where nothing stands above the row: the table's
+   * first row, and a row at the top of a page it is carried onto, unless a
+   * header row is repeated over it there (withVerticalsOnPage).
    */
-  readonly verticalsAbove?: ReadonlyArray<number>;
+  readonly verticalsAbove?: ReadonlyArray<Border | undefined>;
   /**
    * Where the row's top stands on its sheet (RowProperties.sheetTopPt), which
    * is what places the drawings over a spreadsheet grid (TableBlock.overlay).
@@ -10002,7 +10003,7 @@ function layoutTableBlock(
   // empty set, not a missing neighbour (undefined is a column no cell above
   // covers).
   let aboveBordersByCol: Array<CellBorders | undefined> = [];
-  let verticalsAbove: ReadonlyArray<number> | undefined;
+  let verticalsAbove: ReadonlyArray<Border | undefined> | undefined;
   for (let r = 0; r < table.rows.length; r++) {
     const laidRow = layoutTableRow(
       table.rows[r]!,
@@ -10653,20 +10654,23 @@ function measureSingleLine(
 }
 
 /**
- * The weight of the vertical rule at each grid edge of a laid-out row, 0
- * where none stands: a cell's left at the edge it starts on, its right at the
- * one it ends on.
+ * The vertical rule at each grid edge of a laid-out row, undefined where
+ * none stands: a cell's left at the edge it starts on, its right at the one
+ * it ends on, the heavier where two cells meet.
  *
  * @param cells    The row's cells, their borders resolved.
  * @param colCount The table's grid columns.
- * @returns One weight for each of the `colCount + 1` edges.
+ * @returns One rule, or none, for each of the `colCount + 1` edges.
  */
-function gridVerticals(cells: ReadonlyArray<CellLayout>, colCount: number): Array<number> {
-  const out = new Array<number>(colCount + 1).fill(0);
+function gridVerticals(
+  cells: ReadonlyArray<CellLayout>,
+  colCount: number,
+): Array<Border | undefined> {
+  const out = new Array<Border | undefined>(colCount + 1).fill(undefined);
   for (const c of cells) {
     const end = Math.min(colCount, c.colStart + c.colSpan);
-    out[c.colStart] = Math.max(out[c.colStart] ?? 0, borderWeight(c.borders.left));
-    out[end] = Math.max(out[end] ?? 0, borderWeight(c.borders.right));
+    out[c.colStart] = heavierBorder(out[c.colStart], c.borders.left);
+    out[end] = heavierBorder(out[end], c.borders.right);
   }
   return out;
 }
@@ -10760,17 +10764,17 @@ function topSegmentsOf(
 }
 
 /**
- * The weight of a cell's top at its left or right end: of its first or last
- * piece where it has them (CellLayout.topSegments).
+ * A cell's top at its left or right end: its first or last piece where it
+ * has them (CellLayout.topSegments).
  *
  * @param cell The laid-out cell.
  * @param end  Which end.
- * @returns The weight, 0 where no rule stands there.
+ * @returns The rule, or undefined where none stands there.
  */
-function topWeightAt(cell: CellLayout, end: 'start' | 'end'): number {
+function topBorderAt(cell: CellLayout, end: 'start' | 'end'): Border | undefined {
   const segs = cell.topSegments;
-  if (!segs || segs.length === 0) return borderWeight(cell.borders.top);
-  return borderWeight((end === 'start' ? segs[0] : segs[segs.length - 1])!.border);
+  if (!segs || segs.length === 0) return cell.borders.top;
+  return (end === 'start' ? segs[0] : segs[segs.length - 1])!.border;
 }
 
 function layoutTableRow(
@@ -14768,7 +14772,8 @@ function emitRowChunk(
       colCount,
       row.borderBands,
       row.verticalsAbove,
-      i > 0 ? topWeightAt(row.cells[i - 1]!, 'end') : 0,
+      i > 0 ? row.cells[i - 1] : undefined,
+      row.cells[i + 1],
     );
     // Diagonal cell strokes (Excel diagonal borders): a line across the cell box,
     // drawn in the shapes pass like the icon / dropdown glyphs. diagonalDown runs
@@ -15229,7 +15234,11 @@ const FILL_SEAM_PT = 0.07;
 // the table through the rule it crosses: an inside vertical where it is the
 // heavier of the two, the table's side wherever their weights differ (a
 // 0.5 pt side runs through a 3 pt insideH, which a 0.5 pt insideV does not;
-// at equal weights the rule closes the corner).
+// at equal weights the darker closes the corner). Where a vertical stands
+// both above and below a row's top, the corner is one rule down the room's
+// depth (topJunction); where one stands only below it, as at the table's top,
+// the lighter of the two tops closes the corner and the heavier stops beside
+// the vertical, and so do the table's bottoms over the verticals above them.
 // The top and foot of a page the table breaks over are its edges too (a 6 pt
 // insideV starts under the 0.5 pt rule over the second page, as under the
 // table's top); see emitRowBottomEdge for the foot.
@@ -15247,9 +15256,10 @@ function emitCellBorders(
   colCount: number,
   bands?: RowLayout['borderBands'],
   // The verticals of the row above at each grid edge (RowLayout.verticalsAbove),
-  // and the weight of the top rule of the cell to the left.
-  verticalsAbove?: ReadonlyArray<number>,
-  leftTop = 0,
+  // and the cells before and after this one in its row.
+  verticalsAbove?: ReadonlyArray<Border | undefined>,
+  before?: CellLayout,
+  after?: CellLayout,
 ): void {
   const lastCol = cell.colStart + cell.colSpan - 1 === colCount - 1;
   const lastRow = rowIdx === rowCount - 1;
@@ -15263,19 +15273,50 @@ function emitCellBorders(
   // of one row, and of the table's last row's bottoms, all start at one y).
   const bottom = lastRow ? borderWeight(cell.borders.bottom) : 0;
   const end = Math.min(colCount, cell.colStart + cell.colSpan);
+  const above = (edge: number): Border | undefined => verticalsAbove?.[edge];
   const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
-    bands ? Math.max(borderWeight(own), side === 'top' ? (verticalsAbove?.[edge] ?? 0) : 0) / 2 : 0;
-  // Two tops meet a vertical: it starts at the foot of the lighter, so no
-  // notch opens beside it under the lighter one (Word fills the junction down
-  // the room's depth: 0.96 under a 1pt top beside a 3pt one).
-  const junction = (a: number, b: number): number =>
-    a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b);
-  const head = (weight: number, meets: number, side: boolean): number =>
-    !bands ||
-    meets === 0 ||
-    (verticalsAbove !== undefined && (weight > meets || (side && weight !== meets)))
-      ? 0
-      : meets;
+    bands ? Math.max(borderWeight(own), side === 'top' ? borderWeight(above(edge)) : 0) / 2 : 0;
+  // The cells beside this one, where they meet it.
+  const left = before && before.colStart + before.colSpan === cell.colStart ? before : undefined;
+  const right = after && after.colStart === end ? after : undefined;
+  // The corners of the row's top at the cell's left edge and, the table's
+  // last column, at its right (see topJunction).
+  const atStart = bands
+    ? topJunction(
+        left ? topBorderAt(left, 'end') : undefined,
+        topBorderAt(cell, 'start'),
+        above(cell.colStart),
+        cell.borders.left,
+        verticalsAbove !== undefined,
+        cell.colStart === 0,
+        bands.topPt,
+      )
+    : undefined;
+  const atEnd =
+    bands && lastCol
+      ? topJunction(
+          topBorderAt(cell, 'end'),
+          undefined,
+          above(end),
+          cell.borders.right,
+          verticalsAbove !== undefined,
+          true,
+          bands.topPt,
+        )
+      : undefined;
+  // Along the table's bottom the lighter of two rules closes the corner over
+  // the vertical between them, and the heavier stops beside it, the rest of
+  // the corner left empty (Word: a 0.5pt bottom beside a 3pt one closes it,
+  // and the 3pt starts at the vertical's far edge; a 1pt one to the right of
+  // a 3pt one, and the 3pt ends at the vertical's near edge).
+  const lighter = (other: CellLayout | undefined): boolean =>
+    bands !== undefined &&
+    lastRow &&
+    other !== undefined &&
+    borderWeight(other.borders.bottom) > 0 &&
+    borderWeight(other.borders.bottom) < bottom;
+  const bottomStops = lighter(left);
+  const bottomStopsRight = lighter(right);
   const foot = !bands || bottom === 0 ? 0 : bands.bottomPt;
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
@@ -15289,15 +15330,32 @@ function emitCellBorders(
     const vertical = side === 'left' || side === 'right';
     // The box the side is the edge of: a top rule lowered, a bottom one raised,
     // to hang from the top of the room the row gives it; a vertical between.
-    const meets =
-      side === 'left' ? junction(topWeightAt(cell, 'start'), leftTop) : topWeightAt(cell, 'end');
-    const tableSide = side === 'right' || (side === 'left' && cell.colStart === 0);
     const lowered =
-      side === 'top' ? (bands ? sz / 2 : 0) : vertical ? head(sz, meets, tableSide) : 0;
+      side === 'top'
+        ? bands
+          ? sz / 2
+          : 0
+        : vertical
+          ? ((side === 'left' ? atStart : atEnd)?.headPt ?? 0)
+          : 0;
     const raised = side === 'bottom' ? (bands ? bands.bottomPt - sz / 2 : 0) : vertical ? foot : 0;
     const across = side === 'top' || side === 'bottom' ? side : undefined;
-    const reach = piece?.reach ?? (across ? reachAt(cell.borders.left, cell.colStart, across) : 0);
-    const reachRight = piece?.reachRight ?? (across ? reachAt(cell.borders.right, end, across) : 0);
+    const reach =
+      piece?.reach ??
+      (side === 'top' && atStart?.rightStops
+        ? -atStart.rightStops / 2
+        : side === 'bottom' && bottomStops
+          ? -borderWeight(cell.borders.left) / 2
+          : across
+            ? reachAt(cell.borders.left, cell.colStart, across)
+            : 0);
+    const reachRight =
+      piece?.reachRight ??
+      (side === 'bottom' && bottomStopsRight
+        ? -borderWeight(cell.borders.right) / 2
+        : across
+          ? reachAt(cell.borders.right, end, across)
+          : 0);
     out.push({
       type: 'border',
       side,
@@ -15322,29 +15380,173 @@ function emitCellBorders(
       ...(bands ? { exactEnds: true } : {}),
     });
   };
+  // The corner where a vertical stands above and below the row's top: one
+  // rule down the room's depth, over the ends of the tops beside it.
+  const pushCorner = (at: TopJunction | undefined, x: number): void => {
+    if (!bands || !at?.fill) return;
+    out.push({
+      type: 'border',
+      side: 'left',
+      x: pt(x),
+      y: pt(pageHeight - cellY - rowHeight),
+      width: pt(0),
+      height: pt(bands.topPt),
+      borderSizePt: at.widthPt,
+      borderColorHex: at.fill.colorHex ?? '000000',
+      exactEnds: true,
+    });
+  };
   if (cell.topSegments) {
     // Each piece reaches over the verticals at its ends: the cell's own at
     // the cell's, the ones above it between (a box's bottom closes its
     // corners over the span).
-    const above = (edge: number): number => (bands ? (verticalsAbove?.[edge] ?? 0) / 2 : 0);
+    const over = (edge: number): number => (bands ? borderWeight(above(edge)) / 2 : 0);
     for (const seg of cell.topSegments) {
       pushSide('top', seg.border, {
         offsetPt: seg.offsetPt,
         widthPt: seg.widthPt,
         reach:
           seg.fromEdge === cell.colStart
-            ? reachAt(cell.borders.left, cell.colStart, 'top')
-            : above(seg.fromEdge),
-        reachRight:
-          seg.toEdge === end ? reachAt(cell.borders.right, end, 'top') : above(seg.toEdge),
+            ? atStart?.rightStops
+              ? -atStart.rightStops / 2
+              : reachAt(cell.borders.left, cell.colStart, 'top')
+            : over(seg.fromEdge),
+        reachRight: seg.toEdge === end ? reachAt(cell.borders.right, end, 'top') : over(seg.toEdge),
       });
     }
   } else {
     pushSide('top', cell.borders.top);
   }
+  pushCorner(atStart, cellX);
   pushSide('left', cell.borders.left);
   if (lastRow) pushSide('bottom', cell.borders.bottom);
   if (lastCol) pushSide('right', cell.borders.right);
+  pushCorner(atEnd, cellX + cell.widthPt);
+}
+
+/**
+ * Where a Word table row's top meets a vertical at a grid edge (see
+ * topJunction).
+ */
+interface TopJunction {
+  /** Where the vertical under the corner starts, down from the row's top. */
+  readonly headPt: number;
+  /**
+   * The rule the corner is filled with down the depth of the room the row
+   * gives its tops, over the ends of the tops beside it; absent where they
+   * close it themselves.
+   */
+  readonly fill?: Border;
+  /** How wide that fill is: the heavier of the verticals above and below. */
+  readonly widthPt: number;
+  /**
+   * The width of the vertical the top to the right of the corner stops
+   * beside, where the lighter top to its left closes the corner; 0 where it
+   * reaches over it.
+   */
+  readonly rightStops: number;
+}
+
+/**
+ * How a Word table's row top meets a vertical at one grid edge: the top to
+ * the left of it and the one to the right, the vertical of the row above and
+ * the row's own. Measured in Word for Mac's PDF fills on our own probes, each
+ * rule its own colour:
+ * - Where a vertical stands both above and below, the corner is one rule down
+ *   the depth of the room the row gives its tops, the vertical below starting
+ *   under it, and the vertical is the heavier of the two, the one above where
+ *   they weigh the same. Where the tops weigh the same on both sides, the top
+ *   to the right closes the corner if it is at least as heavy as the vertical
+ *   (a 0.5pt orange over a 0.5pt black vertical; a 1.5pt teal with a 1.5pt
+ *   blue to its left), down its own depth where it is the heavier, the
+ *   vertical below starting at its foot, and the vertical runs through where
+ *   it is the heavier (6pt through 3pt). Where they differ, or one side has
+ *   none, the corner goes to the vertical unless a top weighs what the
+ *   vertical does; then the darker of the two, by R + B + 2G (dark red over a
+ *   green vertical beside a 3pt blue top, a green vertical over a 0.5pt
+ *   orange, black over orange; a 3pt blue top over a 3pt purple vertical
+ *   below it beside a 1.5pt teal). A 0.5pt vertical between a 3pt and a 1pt
+ *   top runs through in the colour above.
+ * - Where a vertical stands only below, as at the table's top, the lighter
+ *   top closes the corner down its own depth, the heavier stopping at the
+ *   vertical's far edge, and the vertical starts at its foot (a 0.5pt red
+ *   beside a 3pt blue, the 3pt blue starting past the vertical).
+ * - Where one stands only above, the top to the right closes it (a 3pt blue
+ *   beside a 1pt teal).
+ * The corner goes to the rules as they were measured only where every rule
+ * at it is single; any other meets as before, a vertical running through
+ * where it is the heavier and, at the table's side, wherever the weights
+ * differ.
+ *
+ * @param leftTop   The top to the left of the edge, if any.
+ * @param rightTop  The top to the right of it, if any.
+ * @param above     The vertical of the row above at the edge, if any.
+ * @param below     The row's own vertical there, if any.
+ * @param rowAbove  Whether a row stands above this one on the page.
+ * @param tableSide Whether the edge is the table's left or right side.
+ * @param bandPt    The room the row gives its tops.
+ * @returns How the corner is drawn.
+ */
+function topJunction(
+  leftTop: Border | undefined,
+  rightTop: Border | undefined,
+  above: Border | undefined,
+  below: Border | undefined,
+  rowAbove: boolean,
+  tableSide: boolean,
+  bandPt: number,
+): TopJunction {
+  const lw = borderWeight(leftTop);
+  const rw = borderWeight(rightTop);
+  const aw = borderWeight(above);
+  const bw = borderWeight(below);
+  // Two tops meet a vertical: it starts at the foot of the lighter.
+  const meets = lw > 0 && rw > 0 ? Math.min(lw, rw) : Math.max(lw, rw);
+  const plain = [leftTop, rightTop, above, below].every(
+    (b) => borderWeight(b) === 0 || b!.style === 'single',
+  );
+  if (!plain) {
+    const through = meets === 0 || (rowAbove && (bw > meets || (tableSide && bw !== meets)));
+    return { headPt: through ? 0 : meets, widthPt: 0, rightStops: 0 };
+  }
+  if (bw === 0) return { headPt: 0, widthPt: 0, rightStops: 0 };
+  if (aw === 0) {
+    return { headPt: meets, widthPt: 0, rightStops: lw > 0 && lw < rw ? bw : 0 };
+  }
+  const vertical = bw > aw ? below! : above!;
+  const vw = Math.max(aw, bw);
+  // The corner is drawn of its own only where the rules beside it leave it
+  // otherwise: the vertical below runs through where it is the one that
+  // closes it, and a top that fills the room closes it where it is the last
+  // to reach over it (the one to the right of it, or the only one).
+  const corner = (fill: Border): TopJunction => {
+    const same = (a: Border | undefined): boolean =>
+      a !== undefined &&
+      borderWeight(a) === vw &&
+      (a.colorHex ?? '000000').toLowerCase() === (fill.colorHex ?? '000000').toLowerCase();
+    if (fill === vertical && same(below)) return { headPt: 0, widthPt: 0, rightStops: 0 };
+    const last = rw > 0 ? rightTop : leftTop;
+    if (fill === last && borderWeight(fill) >= bandPt) {
+      return { headPt: bandPt, widthPt: 0, rightStops: 0 };
+    }
+    return { headPt: bandPt, ...(bandPt > 0 ? { fill } : {}), widthPt: vw, rightStops: 0 };
+  };
+  if (lw > 0 && lw === rw) {
+    if (vw < lw) return { headPt: lw, widthPt: 0, rightStops: 0 };
+    return corner(vw === lw ? rightTop! : vertical);
+  }
+  const tie = lw === vw ? leftTop : rw === vw ? rightTop : undefined;
+  return corner(tie && brightness(tie) <= brightness(vertical) ? tie : vertical);
+}
+
+/**
+ * How bright a rule's colour is, as Word weighs two rules of one weight that
+ * meet: R + B + 2G, the darker the less; an automatic colour is black.
+ */
+function brightness(b: Border): number {
+  const hex = /^[0-9a-f]{6}$/i.test(b.colorHex ?? '') ? b.colorHex! : '000000';
+  const [r, g, bl] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r! + bl! + 2 * g!;
 }
 
 // Wide enough that the line breaker never breaks: a non-wrapping cell is laid
@@ -15709,9 +15911,23 @@ function emitPageBottomEdge(
     const border = cell.pageBottom;
     if (!border || border.style === 'none') continue;
     // Square over the verticals at its ends (as emitCellBorders draws a Word
-    // table's bottom).
-    const reach = borderWeight(cell.borders.left) / 2;
-    const reachRight = borderWeight(cell.borders.right) / 2;
+    // table's bottom), but for a vertical a lighter line beside it closes:
+    // there it stops at the vertical's edge.
+    const lighter = (other: CellLayout | undefined, meets: boolean): boolean =>
+      other !== undefined &&
+      meets &&
+      borderWeight(other.pageBottom) > 0 &&
+      borderWeight(other.pageBottom) < borderWeight(border);
+    const before = row.cells[i - 1];
+    const after = row.cells[i + 1];
+    const end = cell.colStart + cell.colSpan;
+    const reach =
+      (lighter(before, before !== undefined && before.colStart + before.colSpan === cell.colStart)
+        ? -1
+        : 1) *
+      (borderWeight(cell.borders.left) / 2);
+    const reachRight =
+      (lighter(after, after?.colStart === end) ? -1 : 1) * (borderWeight(cell.borders.right) / 2);
     out.push({
       type: 'border',
       side: 'bottom',
