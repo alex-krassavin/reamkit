@@ -207,6 +207,24 @@ describe('a table style’s borders against the table’s own', () => {
     expect(t.properties.borders?.insideV?.style).toBe('single');
   });
 
+  it('lends a double as wide as a table’s own: three times its w:sz', () => {
+    // Word for Mac draws a w:sz 4 double as two 0.5 pt lines 0.5 pt apart,
+    // whoever states it.
+    const style = STYLE.replace(
+      '<w:top w:val="single" w:sz="4"/>',
+      '<w:top w:val="double" w:sz="4"/>',
+    );
+    const body =
+      '<w:tbl><w:tblPr><w:tblStyle w:val="Grid"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const el = Ream.parse(buildDocxFromBody(body, { stylesXml: style })).flow.body.find(
+      (b) => b.kind === 'table',
+    );
+    if (el?.kind !== 'table') throw new Error('expected a table');
+    expect(el.table.properties.borders?.top).toEqual({ style: 'double', width: 1.5 });
+  });
+
   // §17.4.39 / §17.4.23 — a side the table's own `w:tblBorders` leaves out
   // comes from the style, side by side (issue #135). Word, on a probe of nine
   // such tables over TableGrid: frame and verticals off with `insideH` left

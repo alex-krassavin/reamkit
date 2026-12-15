@@ -1176,7 +1176,8 @@ describe('F20: the borders of a .doc’s tables, as Word keeps them', () => {
     expect(cellBorders(ts[3]!)).toEqual([
       [{ bottom: line(1.5, 'FF0000') }, undefined, undefined],
       [undefined, { top: blue, left: blue, bottom: blue, right: blue }, undefined],
-      [undefined, undefined, { right: line(0.5, '000000', 'double') }],
+      // A double's w:sz 4 is each of its two lines: 1.5 pt in all.
+      [undefined, undefined, { right: line(1.5, '000000', 'double') }],
     ]);
   });
 
@@ -1196,15 +1197,16 @@ describe('F21: every line pattern of a .doc’s cell borders', () => {
   // Word's own .doc of a .docx whose table boxes a cell in each of the 25
   // patterns Word draws in a cell, at w:sz 4 (column 2) and 12 (column 4).
   // Word writes each as the brcType of the same pattern, and the .doc reads as
-  // the .docx does: the dash-dot pair as dash-dot rules, compound patterns as
-  // a double of three lines, waves, 3-D rules, outset and inset (their true
-  // type in sprmTCellBrcType) as a single line.
+  // the .docx does: the dash-dot pair as dash-dot rules; a double and the
+  // compound patterns three times w:sz wide, w:sz being one of their lines;
+  // waves, 3-D rules, outset and inset (their true type in sprmTCellBrcType)
+  // as a single line.
   const F21 = load('F21-word-border-styles.doc');
   const table = tables(F21.doc.body)[0]!;
   const drawnAs: Record<string, readonly [Border['style'], number]> = {
     single: ['single', 1],
     thick: ['thick', 1],
-    double: ['double', 1],
+    double: ['double', 3],
     dotted: ['dotted', 1],
     dashed: ['dashed', 1],
     dotDash: ['dashDot', 1],

@@ -1645,6 +1645,27 @@ describe('a document written for another program to read', () => {
     expect(xml).not.toContain('w:insideH');
   });
 
+  it('writes a border as it was read: a double at its w:sz, a dash-dot rule as ST_Border names it', () => {
+    // A double's width is three times its w:sz, each line w:sz wide; written
+    // as its width it came back three times as heavy each time round. The
+    // model names the dash-dot pair as a spreadsheet does, which §17.18.2 does
+    // not: written as `dashDot` it was no ST_Border at all.
+    const body =
+      '<w:tbl><w:tblPr><w:tblBorders><w:top w:val="dotDash" w:sz="4"/>' +
+      '<w:left w:val="dotDotDash" w:sz="4"/><w:bottom w:val="double" w:sz="4"/></w:tblBorders></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+      '<w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr></w:pPr></w:p>';
+    let bytes = buildDocxFromBody(body);
+    for (let i = 0; i < 2; i++) bytes = writeDocx(readDocx(bytes).doc).bytes;
+    const xml = bodyOf(bytes);
+    expect(xml).toContain(
+      '<w:tblBorders><w:top w:val="dotDash" w:sz="4"/><w:left w:val="dotDotDash" w:sz="4"/>' +
+        '<w:bottom w:val="double" w:sz="4"/></w:tblBorders>',
+    );
+    expect(xml).toContain('<w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr>');
+  });
+
   it("writes a paragraph's shading, and how far its rules stand off it (§17.3.1.31)", () => {
     const para =
       '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="404040"/></w:pBdr>' +

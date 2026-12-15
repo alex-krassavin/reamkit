@@ -22,11 +22,12 @@ import type {
 } from '@/core/document-model';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
-import { eighthPtToPt, twipsToPt } from '@/core/ir';
+import { twipsToPt } from '@/core/ir';
 
 import { parseParagraphProperties } from '@/word/paragraph-properties';
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
+import { stBorderWidth } from '@/word/st-border';
 import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
 import { asArray, asElement, getAttr, getVal } from '@/word/xml-helpers';
 
@@ -274,7 +275,9 @@ function parseFlatBorder(node: unknown): Border | undefined {
   const color = getAttr(el, 'color');
   return {
     style: val as BorderStyle,
-    ...(Number.isFinite(sz) ? { width: eighthPtToPt(sz) } : {}),
+    // The width as a table's own border takes it (st-border.ts): a double's
+    // w:sz is one of its two lines.
+    ...(Number.isFinite(sz) ? { width: stBorderWidth(val, sz) } : {}),
     ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(color)
       ? { colorHex: color.toUpperCase() }
       : {}),

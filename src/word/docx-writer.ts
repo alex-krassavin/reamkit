@@ -81,6 +81,7 @@ import { buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
+import { stBorderName, stBorderSz } from '@/word/st-border';
 import {
   EMPTY_STYLE_SHEET,
   resolveParagraphProperties,
@@ -2128,8 +2129,9 @@ function bordersXml(
     // vertical inside edge at all. Written as `w:insideH` Word refuses the file.
     if (tag === 'w:pBdr' && key === 'insideV') return '';
     const el = tag === 'w:pBdr' && key === 'insideH' ? 'w:between' : name;
-    // §17.4.x — w:sz in eighths of a point; the reader divides by 8.
-    const sz = b.width !== undefined ? ` w:sz="${Math.round(b.width * 8)}"` : '';
+    // §17.4.x — w:sz in eighths of a point, a double's one of its lines, as
+    // the reader takes it (st-border.ts).
+    const sz = b.width !== undefined ? ` w:sz="${stBorderSz(b.style, b.width)}"` : '';
     // §17.3.4 `w:space` — how far a paragraph's rule stands off its text, in
     // whole points (ST_PointMeasure). Read and not written, a rule set off its
     // text came back hard against it.
@@ -2138,7 +2140,7 @@ function bordersXml(
         ? ` w:space="${Math.min(Math.round(b.spacePt), MOST_BORDER_SPACE_PT)}"`
         : '';
     const color = b.colorHex !== undefined ? ` w:color="${b.colorHex}"` : '';
-    return `<${el} w:val="${b.style}"${sz}${space}${color}/>`;
+    return `<${el} w:val="${stBorderName(b.style)}"${sz}${space}${color}/>`;
   }).join('');
   return sides ? `<${tag}>${sides}</${tag}>` : '';
 }

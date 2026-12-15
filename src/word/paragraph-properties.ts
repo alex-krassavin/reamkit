@@ -3,7 +3,6 @@
 import type {
   Alignment,
   Border,
-  BorderStyle,
   CellBorders,
   CellShading,
   FrameProperties,
@@ -16,6 +15,7 @@ import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
+import { stBorderStyle, stBorderWidth } from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -314,34 +314,6 @@ const TAB_ALIGNMENTS: ReadonlyMap<string, TabStop['alignment']> = new Map([
 
 const TAB_LEADERS: ReadonlySet<string> = new Set(['dot', 'hyphen', 'underscore', 'middleDot']);
 
-const BORDER_STYLES = new Set<BorderStyle>([
-  'none',
-  'single',
-  'double',
-  'thick',
-  'dotted',
-  'dashed',
-  'dashSmallGap',
-]);
-
-/**
- * §17.18.2 ST_Border — the rule's pattern, of which the standard names some
- * hundred and eighty. The handful we draw pass through; `nil` and `none` are no
- * rule at all; everything else is a rule we cannot draw exactly, and a solid
- * one of the stated width and colour is far closer than none. Rejected
- * outright, SdtContent.docx lost the `thickThinSmallGap` rule under its header.
- *
- * @param val The `w:val` attribute.
- * @returns The style to draw, or `undefined` when there is nothing to draw.
- */
-function borderStyleOf(val: string | undefined): BorderStyle | undefined {
-  if (!val) return undefined;
-  // `nil` and `none` are a rule that is explicitly ABSENT: recorded as such, so
-  // it overrides the one a style would otherwise lend the edge.
-  if (val === 'nil' || val === 'none') return 'none';
-  return BORDER_STYLES.has(val as BorderStyle) ? (val as BorderStyle) : 'single';
-}
-
 /**
  * §17.3.1.24 `w:pBdr` — the rules around a paragraph. Spelled exactly as a
  * cell's `w:tcBorders` is, but reached through the flat parse shape this module
@@ -357,14 +329,26 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     const found = names.map((n) => el[n]).find((v) => v !== undefined);
     const b = asElement(found);
     if (!b) return undefined;
-    const style = borderStyleOf(getVal(b));
-    if (!style) return undefined;
+    // §17.18.2 ST_Border, drawn as a table's border is (st-border.ts). `nil`
+    // and `none` are a rule that is explicitly ABSENT: recorded as such, so it
+    // overrides the one a style would otherwise lend the edge. A pattern we
+    // cannot draw exactly is a solid rule of its width: rejected outright,
+    // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
+    // A compound one stays that rule, where a table draws a double three
+    // times its w:sz: a paragraph keeps no room for its rules
+    // (paragraphDecoration), and drawn three times as wide FancyFoot.docx's
+    // thin-thick rule ran into the words of its footer.
+    const val = getVal(b);
+    if (!val) return undefined;
+    const drawn = stBorderStyle(val);
+    const compound = drawn === 'double' && val !== 'double';
+    const style = compound ? 'single' : drawn;
     const sz = parseIntAttr(b, 'sz');
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
     return {
       style,
-      ...(sz !== undefined ? { width: eighthPtToPt(sz) } : {}),
+      ...(sz !== undefined ? { width: compound ? eighthPtToPt(sz) : stBorderWidth(val, sz) } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),
       ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
