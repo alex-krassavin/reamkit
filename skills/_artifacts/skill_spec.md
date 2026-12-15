@@ -700,6 +700,40 @@ the 500-line limit.
 - **Remaining work:** Word's numbering of a line holding only a picture,
   and of lines in a frame or a text box, is not measured.
 
+### Symbol fonts Word lacks, and East Asian pairings by family — 2026-12-16, reamkit 1.37.1 (v1 after c4095da)
+
+- **Change:** under `layoutProfile: 'word'`, a font Word has no face of
+  whose font table entry gives the symbol character set (`w:charset` 02) is
+  set as Word sets it, by Word for Mac's PDFs of our probes. With a symbol
+  font Word has for its `w:altName` (Symbol, Wingdings, Wingdings 2,
+  Webdings; Wingdings 3 by its kind) it is set in that font. With none, or
+  an alternative Word lacks, every character, spaces too, is drawn as
+  Arial's missing-glyph box (0.75 em); with a text face Word has for its
+  alternative (Georgia, Times New Roman, Courier New, Segoe UI Symbol), as
+  that face's box; the family plays no part (`wordBoxFace`). Ream draws the
+  stand-in's own missing glyph for each character, borrowing from no other
+  face; Arimo's and Tinos's are Arial's and Times New Roman's widths. The
+  words keep their text in the PDF through `/ActualText`, as Word's PDF
+  does, and the characters are reported as undrawn. An East Asian entry
+  with a Latin alternative Word has is now paired by its character set and
+  family alone (`EAST_ASIAN_CHARSETS`): GB2312 swiss is Microsoft YaHei
+  Light, modern entries a half-width face (MS Mincho, BatangChe, SimHei,
+  MingLiU), auto Heiti TC Light, AppleGothic, SimSun or Songti TC Light.
+- **Skills:** `supply-fonts` step 2 says how a symbol font Word lacks is
+  drawn and that a `fontProviders` face avoids the boxes.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option or target changes, and the loss is the existing
+  undrawn-characters one.
+- **Checks:** eight cases of `tests/word-font-substitute.test.ts` (the
+  per-family pairings, the symbol entries, the boxes' face, width and
+  text layer) fail on c4095da. Corpus (1156 `.docx` and `.doc`)
+  against 54a2ffc: no document changes under either profile; its two
+  symbol fonts Word lacks (StarSymbol, ITC Zapf Dingbats) draw no text.
+- **Remaining work:** a symbol entry's text outside Latin and the private
+  use area, and a list marker in such a font, are not measured; Ream's
+  stand-ins for the half-width Gothic faces (SimHei, MS Gothic, GulimChe)
+  are proportional Arimo.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

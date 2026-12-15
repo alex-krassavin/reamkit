@@ -8,7 +8,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
 import { familyNamesInFlow } from '@/core/fonts/families';
-import { wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import {
   EMPTY_STYLE_SHEET,
   withWordDefaultFont,
@@ -145,10 +145,12 @@ export function wordSubstitutedNames(
   profile: StyledRenderOptions['layoutProfile'],
 ): Array<string> {
   if (profile !== 'word' || flow.typesetBy !== 'word') return [];
-  const substitute = wordFontSubstitute(
-    flow.fontTable,
-    (name) => flow.embeddedFonts?.has(name) === true,
+  const own = (name: string): boolean => flow.embeddedFonts?.has(name) === true;
+  const substitute = wordFontSubstitute(flow.fontTable, own);
+  const boxes = wordBoxFaces(flow.fontTable, own);
+  if (!substitute || !boxes) return [];
+  // …a symbol font Word draws as boxes too (see `wordBoxFace`).
+  return [...familyNamesInFlow(flow)].filter(
+    (name) => substitute(name) !== undefined || boxes(name) !== undefined,
   );
-  if (!substitute) return [];
-  return [...familyNamesInFlow(flow)].filter((name) => substitute(name) !== undefined);
 }

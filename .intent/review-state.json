@@ -58,44 +58,42 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "8b3c90e9043516cf8266d96557ac296ddd136fe8de65e63fcde99c83bff0fabf",
+      "fingerprint": "37aaa51ef85315280c5a40245aa1265f8aacb80d15da1355df179aba725106ee",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "09b8ffe354bfe9164baa46bd264b553df5520166dc9e188422c3ba52b6c11745",
+        "skills/supply-fonts/SKILL.md": "c52f83f458d67b974a01111cf441a59fa0b614f5a89c59b05a4a7f17db2e23ed",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
+        "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cfe09a21682879b78f1685e7bf7da63a087f4b810caf39b6a4ff2766722d7447",
         "src/core/fonts/word-mac-fonts.ts": "1823b8da6b7b81ce62bdfd97cd928fabd3fd0e474a8c7a717b64309ffb952394",
-        "src/core/fonts/word-substitute.ts": "5b0b809a8a2c8d18720e5490c234adec8bf5c4bd6a79ed7a1d81c581a16ca8fa",
-        "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
+        "src/core/fonts/word-substitute.ts": "53ffe67b9c84ee5bfb8d315db0e17744c363943a46fae6eac1a0d904ef5cfa6b",
+        "src/core/style-cascade/word-default-font.ts": "7b41ad82b5f8379fe6f174c56a939830b4d8fa0d1767da4d5525b95c973a90af",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "3f2aae1012f104c19b0b5628c60a0ef03390b9db",
+      "head": "18018e536a6beca4dc6d474d04eb071abf8a6be4",
       "outcome": "updated",
-      "reason": "word-mac-fonts.ts is cut to the names Word for Mac set in their own face on a probe of each listed name, with a measured readings table; step 2 now says the lists are as Word found each name and names examples it lacks.",
+      "reason": "Under layoutProfile 'word' a symbol-charset font Word lacks is now drawn as Word draws it (its symbol alternative, else missing-glyph boxes), and East Asian entries with a Latin alternative pair by family; step 2 of supply-fonts describes the font substitution, so it gains the symbol-font rule and how a fontProviders face avoids the boxes. The line-number change (word-default-font.ts) touches no guidance the skill gives.",
       "evidence": [
-        "src/core/fonts/word-mac-fonts.ts WORD_READINGS",
-        "src/core/fonts/word-substitute.ts wordReadingOf",
-        "tests/word-font-substitute.test.ts \"counts a name its lists give only where Word set it in a face of that name\""
+        "skills/supply-fonts/SKILL.md step 2; src/core/fonts/word-substitute.ts (wordBoxFace, EAST_ASIAN_CHARSETS); tests/word-font-substitute.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "91c313f5eb671e0a1bfa40b337cd3ab93554f275988f36df677ed56ba84ec0e7",
+      "fingerprint": "a8089b39ce19d55f1eda53baa49298865859c164f1f040a3592a2593b09e11ee",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "6e1740d40d4a58acf5618636f3bdce793cad0e77309c35a406f89ed5ed030ca9",
+        "skills/_artifacts/skill_spec.md": "63e7b31363ea1aee105d0174259fc4c25c02464135a52dcb15e6b1e65af6f342",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "09b8ffe354bfe9164baa46bd264b553df5520166dc9e188422c3ba52b6c11745",
+        "skills/supply-fonts/SKILL.md": "c52f83f458d67b974a01111cf441a59fa0b614f5a89c59b05a4a7f17db2e23ed",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
-        "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
+        "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -103,9 +101,9 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cfe09a21682879b78f1685e7bf7da63a087f4b810caf39b6a4ff2766722d7447",
         "src/core/fonts/word-mac-fonts.ts": "1823b8da6b7b81ce62bdfd97cd928fabd3fd0e474a8c7a717b64309ffb952394",
-        "src/core/fonts/word-substitute.ts": "5b0b809a8a2c8d18720e5490c234adec8bf5c4bd6a79ed7a1d81c581a16ca8fa",
+        "src/core/fonts/word-substitute.ts": "53ffe67b9c84ee5bfb8d315db0e17744c363943a46fae6eac1a0d904ef5cfa6b",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
+        "src/core/style-cascade/word-default-font.ts": "7b41ad82b5f8379fe6f174c56a939830b4d8fa0d1767da4d5525b95c973a90af",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -113,11 +111,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "3f2aae1012f104c19b0b5628c60a0ef03390b9db",
-      "outcome": "updated",
-      "reason": "skill_spec.md records the measured has-lists and readings, with checks, the corpus no-op and remaining work.",
+      "head": "1ee6173463cf231effa44d66ca3ad0b6f5b17640",
+      "outcome": "no-change",
+      "reason": "Only the commit hashes the two 2026-12-16 entries cite changed, after rebasing onto v1 ac4037e; their content stands as recorded.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md \"Word's font lists cut to what Word was found to set\""
+        "skills/_artifacts/skill_spec.md headers: v1 after ac4037e, v1 after c4095da"
       ]
     }
   }

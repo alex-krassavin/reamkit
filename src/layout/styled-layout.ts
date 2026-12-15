@@ -125,7 +125,7 @@ import {
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
-import { wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -611,6 +611,13 @@ export interface StyledRenderOptions {
    * state it on the section, not here.
    */
   readonly gridLinePitchPt?: Pt;
+  /**
+   * §17.8.3 — under `'word'`, the face whose missing-glyph box Word draws every
+   * character of a font name in, for a symbol font it has no face of (see
+   * `wordBoxFace`). Set by the layout itself, from the font table; callers
+   * leave it.
+   */
+  readonly wordBoxFace?: (name: string) => string | undefined;
   /** Header/footer body content keyed by relationship id. */
   readonly headersFooters?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   /**
@@ -2140,8 +2147,9 @@ function withAutoTextColors(
  * document, a font provider nor Word has a face for is set in the face Word
  * substitutes for it, by the document's font table (§17.8.3, see
  * `wordSubstituteFont`): a Latin roman one in Cambria, any other in Calibri,
- * an East Asian one in a face of its script. The run a section prints its
- * line numbers as is filled the same way.
+ * an East Asian one in a face of its script; and a symbol font is drawn as
+ * boxes (`wordBoxFace`). The run a section prints its line numbers as is
+ * filled the same way.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.
@@ -2156,10 +2164,15 @@ function withWordDefaultFonts(
     options.fontTable,
     (name) => options.embeddedFonts?.has(name) === true,
   );
+  const boxFace = wordBoxFaces(
+    options.fontTable,
+    (name) => options.embeddedFonts?.has(name) === true,
+  );
   return {
     body: withWordDefaultFont(body, substitute),
     options: {
       ...options,
+      ...(boxFace ? { wordBoxFace: boxFace } : {}),
       // §17.6.8 — and the run a section prints its line numbers as.
       ...(options.section ? { section: withLineNumberFont(options.section, substitute) } : {}),
       ...(options.sections
@@ -6427,6 +6440,36 @@ function paragraphDecoration(
 // hanging indent (negative indentFirstLine) places the marker itself
 // to the left of the body indent.
 
+/** The faces of boxes made of each face, so a face has one (see {@link boxesOf}). */
+const boxFaces = new WeakMap<ParsedTtf, ParsedTtf>();
+
+/** The faces {@link boxesOf} made. */
+const isBoxFace = new WeakSet<ParsedTtf>();
+
+/**
+ * `parsed` with none of its characters: each one it is asked for is its
+ * missing glyph, at that glyph's width, unkerned and never joined — Word's
+ * drawing of a symbol font it has no face of (`wordBoxFace`). Arimo's box is
+ * Arial's 0.75 em and Tinos's Times New Roman's 0.7778.
+ *
+ * @param parsed The face whose box is drawn.
+ * @returns The face of boxes, the same object for the same face.
+ */
+function boxesOf(parsed: ParsedTtf): ParsedTtf {
+  let out = boxFaces.get(parsed);
+  if (!out) {
+    out = {
+      ...parsed,
+      glyphForCodepoint: () => 0,
+      ligatures: new Map(),
+      kerning: new Map(),
+    };
+    boxFaces.set(parsed, out);
+    isBoxFace.add(out);
+  }
+  return out;
+}
+
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
 // (options.registriesByFamily set) the key is `${familyKey}:${variant}` chosen
 // from the run's declared family; otherwise it is just the variant — which keeps
@@ -6453,6 +6496,13 @@ function runFontKeyAndParsed(
         ...syntheticFace(variant, bold, italic),
       };
     }
+  }
+  // §17.8.3 — a symbol font Word has no face of is drawn as boxes: every
+  // character the missing glyph of the face Word falls to (see `wordBoxFace`).
+  const boxFace = ascii === undefined ? undefined : options.wordBoxFace?.(ascii);
+  if (boxFace !== undefined) {
+    const inner = runFontKeyAndParsed(options, boxFace, bold, italic);
+    return { ...inner, fontKey: `${inner.fontKey}:boxes`, parsed: boxesOf(inner.parsed) };
   }
   const byFamily = options.registriesByFamily;
   if (byFamily && byFamily.size > 0) {
@@ -6821,7 +6871,9 @@ function runFaces(
   const complex = isComplexScript(resolved);
   const drawing = (cp: number): KeyedFace => {
     const own = slots?.get(fontSlotOf(cp, complex, marker)) ?? primary;
-    if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
+    // A face of boxes draws every character it is given: Word looks for none
+    // of them elsewhere.
+    if (own.parsed.glyphForCodepoint(cp) !== 0 || isBoxFace.has(own.parsed)) return own;
     if (own !== primary && primary.parsed.glyphForCodepoint(cp) !== 0) return primary;
     // The family the face is a substitute of — `caladea` of `caladea:bold` —
     // for the companion it borrows what it lacks from.
@@ -7293,6 +7345,7 @@ function collectFontResources(
       gids: info.gids,
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
+      ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
     });
   }
   return out;

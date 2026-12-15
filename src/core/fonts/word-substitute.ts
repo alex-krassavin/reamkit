@@ -58,15 +58,23 @@
 //   and Malgun Gothic for any other; SimSun or Microsoft YaHei for GB2312;
 //   PMingLiU or Microsoft JhengHei for Big5. An entry naming an alternative
 //   Word has is set in that alternative where it is an East Asian face (Arial
-//   Unicode MS and MS Gothic were, for Shift-JIS), and in the face Word pairs
-//   with a Latin one otherwise — a roman entry in Hiragino Mincho ProN, Batang,
-//   SimSun or PMingLiU, any other in Yu Gothic, Dotum or Microsoft JhengHei
-//   (for GB2312 in a face the probe did not identify, and a modern one in a
-//   half-width face it could not tell apart, neither modelled). LibreOffice's
+//   Unicode MS and MS Gothic were, for Shift-JIS), and otherwise in the face
+//   Word pairs with a Latin one, by the character set and the family alone —
+//   the alternative's kind (Verdana, Georgia, Courier New) and the pitch play
+//   no part (`EAST_ASIAN_CHARSETS`): a roman entry in Hiragino Mincho ProN,
+//   Batang, SimSun or PMingLiU, a swiss one in Yu Gothic, Dotum, Microsoft
+//   YaHei Light or Microsoft JhengHei, a modern one in a face of fixed
+//   half-width Latin, and the rest as the table has it. LibreOffice's
 //   "Liberation Serif" with Times New Roman for its alternative and a
 //   Shift-JIS character set is so Hiragino Mincho ProN, not Times;
-// - an entry of the symbol character set is drawn as boxes of one width, the
-//   face's glyphs not found, which is not modelled: such a name is left;
+// - an entry of the symbol character set is read as text in the symbol
+//   encoding, which Word draws in a symbol font only: one whose alternative is
+//   a symbol font Word has (Symbol, Wingdings, Wingdings 2, Webdings) is set in
+//   that font, its Latin letters drawing its symbols (`a` is Symbol's α); any
+//   other draws every character, spaces too, as the missing-glyph box of the
+//   alternative where Word has it (Georgia's, Times New Roman's, Courier New's,
+//   even Segoe UI Symbol's) and of Arial otherwise, whatever the family
+//   (`wordBoxFace`);
 // - else Word's reading of the name above, where it has one;
 // - else, with no entry, Cambria;
 // - else the entry's `w:altName`, when Word has a font of that very name — an
@@ -152,18 +160,22 @@ const WORD_ALIAS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['dejavu sans', 'Verdana'],
 ];
 
+/** The families (§17.18.30) Word pairs a face by; `auto` stands for no family too. */
+type PairFamily = 'roman' | 'swiss' | 'modern' | 'script' | 'decorative' | 'auto';
+
 /**
  * The East Asian character sets (§17.8.3.2), by the face Word sets an entry of
  * one in: with no alternative it has, roman and otherwise; with one (a Latin
- * face), roman and otherwise. `undefined` where the face was not identified.
+ * face), by the entry's family. Measured in Word for Mac with Verdana, Georgia
+ * and Courier New for the alternative, which set the same face; an entry with
+ * no family is set as an `auto` one.
  */
 const EAST_ASIAN_CHARSETS: ReadonlyMap<
   string,
   {
     readonly roman: string;
     readonly other: string;
-    readonly pairedRoman: string;
-    readonly pairedOther: string | undefined;
+    readonly paired: Readonly<Record<PairFamily, string>>;
   }
 > = new Map([
   [
@@ -171,28 +183,73 @@ const EAST_ASIAN_CHARSETS: ReadonlyMap<
     {
       roman: 'Yu Gothic',
       other: 'Yu Gothic',
-      pairedRoman: 'Hiragino Mincho ProN',
-      pairedOther: 'Yu Gothic',
+      paired: {
+        roman: 'Hiragino Mincho ProN',
+        swiss: 'Yu Gothic',
+        modern: 'MS Mincho',
+        script: 'MS Mincho',
+        decorative: 'MS Mincho',
+        auto: 'Heiti TC Light',
+      },
     },
   ],
   [
     '81', // HANGUL
-    { roman: 'Batang', other: 'Malgun Gothic', pairedRoman: 'Batang', pairedOther: 'Dotum' },
+    {
+      roman: 'Batang',
+      other: 'Malgun Gothic',
+      paired: {
+        roman: 'Batang',
+        swiss: 'Dotum',
+        modern: 'BatangChe',
+        script: 'Batang',
+        decorative: 'Batang',
+        auto: 'AppleGothic',
+      },
+    },
   ],
   [
     '86', // GB2312
-    { roman: 'SimSun', other: 'Microsoft YaHei', pairedRoman: 'SimSun', pairedOther: undefined },
+    {
+      roman: 'SimSun',
+      other: 'Microsoft YaHei',
+      paired: {
+        roman: 'SimSun',
+        swiss: 'Microsoft YaHei Light',
+        modern: 'SimHei',
+        script: 'Brush Script MT',
+        decorative: 'SimSun',
+        auto: 'SimSun',
+      },
+    },
   ],
   [
     '88', // CHINESEBIG5
     {
       roman: 'PMingLiU',
       other: 'Microsoft JhengHei',
-      pairedRoman: 'PMingLiU',
-      pairedOther: 'Microsoft JhengHei',
+      paired: {
+        roman: 'PMingLiU',
+        swiss: 'Microsoft JhengHei',
+        modern: 'MingLiU',
+        script: 'PMingLiU',
+        decorative: 'PMingLiU',
+        auto: 'Songti TC Light',
+      },
     },
   ],
 ]);
+
+/** The family an entry is paired by: its own where Word knows it, else `auto`. */
+function pairFamily(family: string | undefined): PairFamily {
+  return family === 'roman' ||
+    family === 'swiss' ||
+    family === 'modern' ||
+    family === 'script' ||
+    family === 'decorative'
+    ? family
+    : 'auto';
+}
 
 /**
  * The East Asian faces Word has that an entry of an East Asian character set
@@ -259,6 +316,22 @@ const SCRIPT_CHARSETS: ReadonlyMap<
 /** The character set of symbol fonts (§17.8.3.2). */
 const SYMBOL_CHARSET = '02';
 
+/**
+ * The symbol fonts Word has, lower-cased: an entry of the symbol character
+ * set naming one for its alternative is set in it. Measured for all but
+ * Wingdings 3, which is of their kind.
+ */
+const SYMBOL_FACES: ReadonlySet<string> = new Set([
+  'symbol',
+  'wingdings',
+  'wingdings 2',
+  'wingdings 3',
+  'webdings',
+]);
+
+/** The face whose missing-glyph box Word draws a symbol entry in with no alternative it has. */
+const BOX_FACE = 'Arial';
+
 /** A face word Word reads past after a cloud font's name, taking its upright face. */
 const STYLE_SUFFIX = / (?:bold italic|bold|italic|regular)$/;
 
@@ -317,28 +390,29 @@ function wordReadingOf(name: string, key: string): string | undefined {
   return undefined;
 }
 
+/** A name Word has no font of, with what the document's font table says of it. */
+interface UnknownName {
+  /** The name, trimmed. */
+  readonly trimmed: string;
+  /** The same, lower-cased. */
+  readonly key: string;
+  readonly entry: WordFontEntry | undefined;
+  /** The entry's character set; Latin (`00`) where it states none. */
+  readonly charset: string;
+  /** The entry's alternative, where Word or the document has a font of that very name. */
+  readonly alt: string | undefined;
+}
+
 /**
- * §17.8.3 — the face Word sets a font name in, where it has no font of that
- * name: by an entry of an East Asian character set, a face of its script; else
- * the face Word reads the name as; else the font table entry's alternative
- * name where Word has a font of it; else by the entry's character set and
- * family — Cambria for roman and Calibri for any other where the set is Latin;
- * Cambria where the table has no entry for it.
- *
- * @param name  The family name, as the document writes it.
- * @param table The document's font table, by lower-cased name.
- * @param own   Whether the document has a face of its own for a name, embedded
- *              or answered by a font provider (asked with the name as written).
- * @returns The face to set the name in, or `undefined` where the name has a
- *          face of its own, is not written in Latin letters, or its entry's
- *          substitute is not modelled (a symbol font's, or a face the probe did
- *          not identify).
+ * A name as Word meets it in a document: `undefined` where it has a face of
+ * its own (Word's, embedded, or a font provider's) or is not written in Latin
+ * letters; else its font table entry, read as far as Word reads it.
  */
-export function wordSubstituteFont(
+function unknownName(
   name: string,
   table: ReadonlyMap<string, WordFontEntry>,
   own: (name: string) => boolean,
-): string | undefined {
+): UnknownName | undefined {
   const trimmed = name.trim();
   // A name in another script (ＭＳ 明朝, 宋体) names an East Asian face, which
   // Word finds by that name and picks by its script; only names in Latin
@@ -347,8 +421,6 @@ export function wordSubstituteFont(
   const key = trimmed.toLowerCase();
   if (hasExactly(key)) return undefined;
   const entry = table.get(key);
-  const charset = entry?.charset ?? '00';
-  const roman = entry?.family === 'roman';
   const rawAlt = entry?.altName?.trim();
   const alt =
     rawAlt !== undefined &&
@@ -357,14 +429,44 @@ export function wordSubstituteFont(
     (own(rawAlt) || hasExactly(rawAlt.toLowerCase()))
       ? rawAlt
       : undefined;
+  return { trimmed, key, entry, charset: entry?.charset ?? '00', alt };
+}
+
+/**
+ * §17.8.3 — the face Word sets a font name in, where it has no font of that
+ * name: by an entry of an East Asian character set, a face of its script; by
+ * one of the symbol set, the symbol font its alternative names; else the face
+ * Word reads the name as; else the font table entry's alternative name where
+ * Word has a font of it; else by the entry's character set and family —
+ * Cambria for roman and Calibri for any other where the set is Latin; Cambria
+ * where the table has no entry for it.
+ *
+ * @param name  The family name, as the document writes it.
+ * @param table The document's font table, by lower-cased name.
+ * @param own   Whether the document has a face of its own for a name, embedded
+ *              or answered by a font provider (asked with the name as written).
+ * @returns The face to set the name in, or `undefined` where the name has a
+ *          face of its own, is not written in Latin letters, or is a symbol
+ *          font Word draws as boxes (see {@link wordBoxFace}).
+ */
+export function wordSubstituteFont(
+  name: string,
+  table: ReadonlyMap<string, WordFontEntry>,
+  own: (name: string) => boolean,
+): string | undefined {
+  const unknown = unknownName(name, table, own);
+  if (unknown === undefined) return undefined;
+  const { trimmed, key, entry, charset, alt } = unknown;
+  const roman = entry?.family === 'roman';
   if (entry !== undefined) {
-    if (charset === SYMBOL_CHARSET) return undefined;
+    if (charset === SYMBOL_CHARSET) {
+      return alt !== undefined && SYMBOL_FACES.has(alt.toLowerCase()) ? alt : undefined;
+    }
     const eastAsian = EAST_ASIAN_CHARSETS.get(charset);
     if (eastAsian !== undefined) {
       if (alt === undefined) return roman ? eastAsian.roman : eastAsian.other;
       if (EAST_ASIAN_FACES.has(alt.toLowerCase())) return alt;
-      if (roman) return eastAsian.pairedRoman;
-      return entry.family === 'modern' ? undefined : eastAsian.pairedOther;
+      return eastAsian.paired[pairFamily(entry.family)];
     }
   }
   const reading = wordReadingOf(trimmed, key);
@@ -375,6 +477,32 @@ export function wordSubstituteFont(
   if (script !== undefined)
     return roman ? script.roman : entry.family === 'modern' ? script.modern : script.other;
   return roman ? 'Cambria' : 'Calibri';
+}
+
+/**
+ * §17.8.3 — the face whose missing-glyph box Word draws every character of a
+ * font name in: a name it has no font of, whose entry is of the symbol
+ * character set and names no symbol font Word has for its alternative. Word
+ * reads such text in the symbol encoding and finds none of it in a text face,
+ * so each character, a space too, is the box of the alternative where Word has
+ * a font of it and of Arial otherwise, as wide as that face's box (0.75 em of
+ * Arial's, 1 em of Georgia's), whatever the entry's family.
+ *
+ * @param name  The family name, as the document writes it.
+ * @param table The document's font table, by lower-cased name.
+ * @param own   Whether the document has a face of its own for a name.
+ * @returns The face, or `undefined` where Word draws the name otherwise.
+ */
+export function wordBoxFace(
+  name: string,
+  table: ReadonlyMap<string, WordFontEntry>,
+  own: (name: string) => boolean,
+): string | undefined {
+  const unknown = unknownName(name, table, own);
+  if (unknown?.entry === undefined || unknown.charset !== SYMBOL_CHARSET) return undefined;
+  const { alt } = unknown;
+  if (alt === undefined) return BOX_FACE;
+  return SYMBOL_FACES.has(alt.toLowerCase()) ? undefined : alt;
 }
 
 /**
@@ -398,6 +526,31 @@ export function wordFontSubstitute(
   return (name) => {
     if (memo.has(name)) return memo.get(name);
     const face = wordSubstituteFont(name, table, has);
+    memo.set(name, face);
+    return face;
+  };
+}
+
+/**
+ * {@link wordBoxFace} bound to one document, as {@link wordFontSubstitute} is.
+ *
+ * @param table The document's font table; `undefined` for a document that
+ *              keeps none.
+ * @param own   Whether the document has a face of its own for a name, asked
+ *              with the name in lower case.
+ * @returns The face of boxes for a name, or `undefined` where there is no
+ *          font table.
+ */
+export function wordBoxFaces(
+  table: ReadonlyMap<string, WordFontEntry> | undefined,
+  own?: (name: string) => boolean,
+): ((name: string) => string | undefined) | undefined {
+  if (table === undefined) return undefined;
+  const has = (name: string): boolean => own?.(name.trim().toLowerCase()) === true;
+  const memo = new Map<string, string | undefined>();
+  return (name) => {
+    if (memo.has(name)) return memo.get(name);
+    const face = wordBoxFace(name, table, has);
     memo.set(name, face);
     return face;
   };

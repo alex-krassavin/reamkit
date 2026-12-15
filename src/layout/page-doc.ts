@@ -40,6 +40,14 @@ export interface FontResource {
    * names it (see `sharedGlyphCodes`).
    */
   readonly glyphChars?: ReadonlyMap<number, number>;
+  /**
+   * §17.8.3 — the face draws nothing but its missing glyph, for every
+   * character it is given: Word's drawing of a symbol font it has no face of
+   * (`wordBoxFace`). The glyph names no character, so the text it stands for
+   * is carried beside it (ISO 32000-1 §14.9.4 /ActualText), as Word's PDF
+   * keeps it.
+   */
+  readonly boxes?: true;
 }
 
 /**

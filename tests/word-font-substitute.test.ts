@@ -25,13 +25,14 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import type { LayoutProfile } from '@/layout/styled-layout';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
+import { convertDocxToPdfSync } from '@/core/converter';
 import { Ream } from '@/core/converter/ream';
 import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { NO_FONT, remoteFontProvider } from '@/core/fonts/provider';
 import { namesWithOwnFaces } from '@/core/fonts/chain-faces';
 import { familiesInFlow } from '@/core/fonts/families';
-import { wordHasFont, wordSubstituteFont } from '@/core/fonts/word-substitute';
+import { wordBoxFace, wordHasFont, wordSubstituteFont } from '@/core/fonts/word-substitute';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
@@ -139,8 +140,8 @@ describe('wordSubstituteFont', () => {
       entry('auto', 'Arial Unicode MS', '80'),
       'Arial Unicode MS',
     ],
-    ['GB2312 with a sans alternative', entry('swiss', 'Verdana', '86'), undefined],
-    ['Shift-JIS with a monospaced alternative', entry('modern', 'Courier New', '80'), undefined],
+    ['GB2312 with a sans alternative', entry('swiss', 'Verdana', '86'), 'Microsoft YaHei Light'],
+    ['Shift-JIS with a monospaced alternative', entry('modern', 'Courier New', '80'), 'MS Mincho'],
     ['Vietnamese', entry('roman', undefined, 'A3'), 'Arial'],
     ['Hebrew roman', entry('roman', undefined, 'B1'), 'Times New Roman'],
     ['Hebrew modern', entry('modern', undefined, 'B1'), 'Tahoma'],
@@ -154,8 +155,63 @@ describe('wordSubstituteFont', () => {
     ['Cyrillic', entry('swiss', undefined, 'CC'), 'Calibri'],
     ['Mac', entry('roman', undefined, '4D'), 'Cambria'],
     ['symbol', entry('auto', 'Arial Unicode MS', '02'), undefined],
+    ['symbol with a symbol alternative', entry('roman', 'Wingdings', '02'), 'Wingdings'],
+    ['symbol with Symbol for its alternative', entry('swiss', 'Symbol', '02'), 'Symbol'],
   ])('sets a font Word lacks by its %s entry in a face of its script', (_what, e, face) => {
     expect(pick('Kelvane', e)).toBe(face);
+  });
+
+  it('pairs an East Asian entry with a Latin alternative by its family alone', () => {
+    // Measured in Word for Mac: the alternative's kind and the pitch play no part.
+    const paired = {
+      '80': [
+        'Hiragino Mincho ProN',
+        'Yu Gothic',
+        'MS Mincho',
+        'MS Mincho',
+        'MS Mincho',
+        'Heiti TC Light',
+      ],
+      '81': ['Batang', 'Dotum', 'BatangChe', 'Batang', 'Batang', 'AppleGothic'],
+      '86': ['SimSun', 'Microsoft YaHei Light', 'SimHei', 'Brush Script MT', 'SimSun', 'SimSun'],
+      '88': [
+        'PMingLiU',
+        'Microsoft JhengHei',
+        'MingLiU',
+        'PMingLiU',
+        'PMingLiU',
+        'Songti TC Light',
+      ],
+    };
+    const families = ['roman', 'swiss', 'modern', 'script', 'decorative', 'auto'];
+    for (const [charset, expected] of Object.entries(paired)) {
+      for (const alt of ['Verdana', 'Georgia', 'Courier New']) {
+        expect(families.map((family) => pick('Kelvane', entry(family, alt, charset)))).toEqual(
+          expected,
+        );
+      }
+      // …and an entry that writes no family is an `auto` one.
+      expect(pick('Kelvane', entry(undefined, 'Verdana', charset))).toBe(expected[5]);
+    }
+  });
+
+  it('draws a symbol entry with no symbol font for its alternative as boxes', () => {
+    const box = (e: WordFontEntry, name = 'Kelvane'): string | undefined =>
+      wordBoxFace(name, new Map([[name.toLowerCase(), e]]), () => false);
+    for (const family of ['roman', 'swiss', 'modern', 'script', 'decorative', 'auto', undefined]) {
+      expect(box(entry(family, undefined, '02'))).toBe('Arial');
+    }
+    // An alternative Word lacks is passed over; one it has is the face of the boxes…
+    expect(box(entry('auto', 'Zorbexine Glyphs', '02'))).toBe('Arial');
+    expect(box(entry('roman', 'Georgia', '02'))).toBe('Georgia');
+    expect(box(entry('auto', 'Arial Unicode MS', '02'))).toBe('Arial Unicode MS');
+    expect(box(entry('auto', 'Segoe UI Symbol', '02'))).toBe('Segoe UI Symbol');
+    // …unless it is a symbol font, which draws the text.
+    expect(box(entry('roman', 'Wingdings', '02'))).toBeUndefined();
+    expect(box(entry('swiss', 'Webdings', '02'))).toBeUndefined();
+    // No other character set, and no name Word has, is drawn so.
+    expect(box(entry('roman', undefined, '00'))).toBeUndefined();
+    expect(box(entry('roman', undefined, '02'), 'Wingdings')).toBeUndefined();
   });
 
   it('reads an East Asian character set ahead of the names Word reads as its own', () => {
@@ -461,5 +517,68 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
   it('leaves a document other than Word’s as it is', () => {
     const { typesetBy: _word, ...flow } = Ream.parse(docx(RUNS)).flow;
     expect(faces(flow, 'word')).toEqual(RUNS.map(([, word]) => [word, 'arimo']));
+  });
+});
+
+describe("under 'word', a symbol font Word has no face of", () => {
+  const table =
+    '<w:font w:name="Dingbatz"><w:charset w:val="02"/><w:family w:val="decorative"/></w:font>' +
+    '<w:font w:name="Glyphique"><w:altName w:val="Symbol"/><w:charset w:val="02"/>' +
+    '<w:family w:val="roman"/></w:font>';
+
+  it("is drawn as Arial's missing-glyph box, spaces too, each 0.75 em", () => {
+    const flow = Ream.parse(
+      docx(
+        [
+          ['Dingbatz', 'ab'],
+          ['Arial', 'lions'],
+        ],
+        table,
+      ),
+    ).flow;
+    const [ab, lions] = wordTokens(flow, 'word');
+    expect(ab!.text).toBe('ab');
+    expect(ab!.font.parsed.glyphForCodepoint(0x61)).toBe(0);
+    expect(ab!.widthPt).toBeCloseTo(2 * 0.75 * 12, 6);
+    expect(lions!.font.parsed.glyphForCodepoint(0x6c)).not.toBe(0);
+    // A space between its words is a box as wide.
+    const spaced = Ream.parse(docx([['Dingbatz', 'ab cd']], table)).flow;
+    const laid = layoutStyledDocument(spaced.body, {
+      registry: REGISTRIES.get('arimo')!,
+      registriesByFamily: REGISTRIES,
+      ...flowRenderOptions(flowAsTypeset(spaced, 'word')),
+      layoutProfile: 'word',
+    });
+    const space = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line')
+      .flatMap((l) => l.line.tokens)
+      .find((t): t is TextToken => t.kind === 'text' && t.isSpace);
+    expect(space!.widthPt).toBeCloseTo(0.75 * 12, 6);
+    // Under any other profile it is text in the sans default.
+    const [plain] = wordTokens(flow);
+    expect(plain!.font.parsed.glyphForCodepoint(0x61)).not.toBe(0);
+  });
+
+  it('keeps its text in the PDF, as Word keeps it', async () => {
+    const pdf = convertDocxToPdfSync(
+      docx(
+        [
+          ['Dingbatz', 'ab cd'],
+          ['Arial', 'lions'],
+        ],
+        table,
+      ),
+      {
+        fonts: { regular: font('Arimo-Regular') },
+        layoutProfile: 'word',
+      },
+    );
+    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toBe('ab cd lions\n');
+  });
+
+  it('is set in the symbol font its alternative names', () => {
+    const flow = Ream.parse(docx([['Glyphique', 'ab']], table)).flow;
+    const [first] = flowAsTypeset(flow, 'word').body;
+    if (first?.kind !== 'paragraph') throw new Error('no paragraph');
+    expect(first.paragraph.runs[0]!.properties.fontFamily?.ascii).toBe('Symbol');
   });
 });

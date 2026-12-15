@@ -8,7 +8,7 @@ import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
 import { rFontsSlotFont, themeFontsForLanguages } from '@/word/theme-fonts';
 import { parseFontTable, readFontTableEntries, wordTokenFaces } from '@/word/font-table';
-import { wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
 import { tagMatches } from '@/core/opc/tag-scan';
@@ -174,6 +174,7 @@ export function detectDocxFamilyKeys(
     return keys;
   }
   const substitute = layoutProfile === 'word' ? docxWordSubstitute(pkg) : undefined;
+  const boxes = layoutProfile === 'word' ? docxWordSubstitute(pkg, wordBoxFaces) : undefined;
   const decoder = new TextDecoder('utf-8');
   const themeFonts = docxThemeFonts(pkg);
   for (const part of [STYLES_PART, MAIN_DOCUMENT_PART]) {
@@ -183,7 +184,7 @@ export function detectDocxFamilyKeys(
     for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
       for (const slot of ['ascii', 'hAnsi'] as const) {
         const name = tagSlotFont(tag, slot, themeFonts);
-        if (name) keys.add(resolveFamilyKey(substitute?.(name) ?? name));
+        if (name) keys.add(resolveFamilyKey(boxes?.(name) ?? substitute?.(name) ?? name));
       }
     }
   }
@@ -192,16 +193,20 @@ export function detectDocxFamilyKeys(
 
 /**
  * §17.8.3 — the face Word sets each font name of the package in that neither
- * it nor Word has a face for ({@link wordFontSubstitute}): the font table's
- * entries, and the fonts the package embeds as its own.
+ * it nor Word has a face for ({@link wordFontSubstitute}), or draws its boxes
+ * in ({@link wordBoxFaces}): the font table's entries, and the fonts the
+ * package embeds as its own.
  */
-function docxWordSubstitute(pkg: OpcPackage): ((name: string) => string | undefined) | undefined {
+function docxWordSubstitute(
+  pkg: OpcPackage,
+  bind: typeof wordFontSubstitute = wordFontSubstitute,
+): ((name: string) => string | undefined) | undefined {
   try {
     const table = pkg.getPart(FONT_TABLE_PART);
     const embedded = new Set(
       table ? parseFontTable(table).map((entry) => entry.name.trim().toLowerCase()) : [],
     );
-    return wordFontSubstitute(readFontTableEntries(pkg), (name) => embedded.has(name));
+    return bind(readFontTableEntries(pkg), (name) => embedded.has(name));
   } catch {
     return undefined;
   }

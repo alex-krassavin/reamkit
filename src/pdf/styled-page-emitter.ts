@@ -1718,8 +1718,12 @@ function emitPageContent(
     const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
+      // …and so is a word drawn as boxes, whose glyphs name no character.
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
-        t?.kind === 'text' && !t.isSpace && t.tab !== true && t.font.measure.clustered(t.text);
+        t?.kind === 'text' &&
+        !t.isSpace &&
+        t.tab !== true &&
+        (t.font.boxes === true || t.font.measure.clustered(t.text));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;
