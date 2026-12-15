@@ -233,6 +233,16 @@ describe('a font that names its glyphs rather than mapping them (§9.6.6.1)', ()
     expect(textForGlyphName('ff')).toBe('ﬀ');
   });
 
+  it('reads the four card suits as the Adobe Glyph List names them: the black ones', () => {
+    // AGL: club 2663, diamond 2666, heart 2665, spade 2660, all four black;
+    // the white suits are named `diamondwhite`, `heartwhite` and so on. Symbol
+    // names its ♦ and ♥ `diamond` and `heart`, and they came back hollow.
+    expect(textForGlyphName('club')).toBe('\u2663');
+    expect(textForGlyphName('diamond')).toBe('\u2666');
+    expect(textForGlyphName('heart')).toBe('\u2665');
+    expect(textForGlyphName('spade')).toBe('\u2660');
+  });
+
   it('reads the Greek and the mathematics TeX names its glyphs by', () => {
     // comments.pdf sets "The α symbol is used…" with its α in CMMI9, named
     // `alpha`, and the letter was traced and left out of the line.
