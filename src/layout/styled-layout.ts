@@ -1194,7 +1194,9 @@ interface RowLayout {
    * The weight of the vertical rule at each grid edge of the row above, 0
    * where none stands, for a row with {@link borderBands}: its top rule
    * reaches over the heavier of the verticals above and below a corner
-   * (see emitCellBorders).
+   * (see emitCellBorders). Absent where nothing stands above the row: the
+   * table's first row, and a row at the top of a page it is carried onto,
+   * unless a header row is repeated over it there (withVerticalsOnPage).
    */
   readonly verticalsAbove?: ReadonlyArray<number>;
   /**
@@ -14069,10 +14071,16 @@ function paginateSections(
             }
           }
           // §17.4.66 — over a page a Word table is carried onto, a row meets
-          // the header repeated there, or nothing, and not the row it followed.
+          // the header repeated there, or nothing, and not the row it followed;
+          // its rules end against what stands over it on this page (see
+          // emitCellBorders).
           const piece =
             typesetByWord && ci === 0 && opensPage
-              ? rowOnCarriedPage(chunk, row, underHeader)
+              ? withVerticalsOnPage(
+                  rowOnCarriedPage(chunk, row, underHeader),
+                  underHeader,
+                  colCount,
+                )
               : chunk;
           // A vertical merge's box for vertical alignment: measured only for a
           // row the page takes whole, and only against the room left on the
@@ -14931,7 +14939,13 @@ const FILL_SEAM_PT = 0.07;
 // the verticals at its ends, so a corner closes inside the table too, where a
 // box around one cell otherwise lost its corners. A vertical runs from the
 // foot of the rule above it to the head of the rule below, and only inside
-// the table, where it is the heavier of the two, through the rule it crosses.
+// the table through the rule it crosses: an inside vertical where it is the
+// heavier of the two, the table's side wherever their weights differ (a
+// 0.5 pt side runs through a 3 pt insideH, which a 0.5 pt insideV does not;
+// at equal weights the rule closes the corner).
+// The top and foot of a page the table breaks over are its edges too (a 6 pt
+// insideV starts under the 0.5 pt rule over the second page, as under the
+// table's top); see emitRowBottomEdge for the foot.
 // Stroked with ends projecting half a width, a 6 pt top overhung a table by
 // 3 pt each side and every vertical ran down through a 6 pt bottom.
 function emitCellBorders(
@@ -14962,8 +14976,12 @@ function emitCellBorders(
   const end = Math.min(colCount, cell.colStart + cell.colSpan);
   const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
     bands ? Math.max(borderWeight(own), side === 'top' ? (verticalsAbove?.[edge] ?? 0) : 0) / 2 : 0;
-  const head = (weight: number, meets: number): number =>
-    !bands || meets === 0 || (rowIdx > 0 && weight > meets) ? 0 : (bands.topPt + meets) / 2;
+  const head = (weight: number, meets: number, side: boolean): number =>
+    !bands ||
+    meets === 0 ||
+    (verticalsAbove !== undefined && (weight > meets || (side && weight !== meets)))
+      ? 0
+      : (bands.topPt + meets) / 2;
   const foot = !bands || bottom === 0 ? 0 : (bands.bottomPt + bottom) / 2;
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
@@ -14975,7 +14993,9 @@ function emitCellBorders(
     // The box the side is the edge of: a top rule lowered, a bottom one raised,
     // to the middle of the room the row gives it; a vertical between them.
     const meets = side === 'left' ? Math.max(top, leftTop) : top;
-    const lowered = side === 'top' ? (bands?.topPt ?? 0) / 2 : vertical ? head(sz, meets) : 0;
+    const tableSide = side === 'right' || (side === 'left' && cell.colStart === 0);
+    const lowered =
+      side === 'top' ? (bands?.topPt ?? 0) / 2 : vertical ? head(sz, meets, tableSide) : 0;
     const raised = side === 'bottom' ? (bands?.bottomPt ?? 0) / 2 : vertical ? foot : 0;
     const across = side === 'top' || side === 'bottom' ? side : undefined;
     const reach = across ? reachAt(cell.borders.left, cell.colStart, across) : 0;
@@ -15225,11 +15245,37 @@ function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefin
 }
 
 /**
+ * A row at the top of a page, with the verticals that stand over it there:
+ * those of the header row repeated over it, or none.
+ *
+ * @param row      The row laid out.
+ * @param header   The last header row repeated over it on the page, if one is.
+ * @param colCount The table's grid columns.
+ * @returns The row with its {@link RowLayout.verticalsAbove} on the page.
+ */
+function withVerticalsOnPage(
+  row: RowLayout,
+  header: RowLayout | undefined,
+  colCount: number,
+): RowLayout {
+  if (header && row.borderBands) {
+    return { ...row, verticalsAbove: gridVerticals(header.cells, colCount) };
+  }
+  if (row.verticalsAbove === undefined) return row;
+  const { verticalsAbove: _above, ...rest } = row;
+  return rest;
+}
+
+/**
  * The bottom edge of a row that ends a page — the rule the row below it owed it
  * and drew on the next page instead. See the call site: a table that spills over
  * a break is closed on both sides of it, the way Excel and Word print one. The
  * row's own bottom: Word leaves the page open under a row that states none, and
  * draws one it states only here, not over the next page (rowOnCarriedPage).
+ * In a Word table it ends as the table's bottom does: measured on our own
+ * probe, a 0.5pt rule under the first page's last row lies in the room under
+ * the row (687.12…687.60), the verticals stop at its head, a 6pt insideV
+ * among them, and it passes over them, square.
  *
  * A cell whose bottom is suppressed (a vertical merge continuing past the break)
  * stays open; inventing an edge there would cut the merge in half.
@@ -15245,16 +15291,23 @@ function emitRowBottomEdge(
     const cell = row.cells[i]!;
     const border = cell.borders.bottom;
     if (!border || border.style === 'none') continue;
+    // A Word table's (one whose rows give their rules room) is drawn in the
+    // room under the row, as its last row's bottom is in its own, and reaches
+    // square over the verticals at its ends, which stop at its head.
+    const word = row.borderBands !== undefined;
+    const reach = word ? borderWeight(cell.borders.left) / 2 : 0;
+    const reachRight = word ? borderWeight(cell.borders.right) / 2 : 0;
     out.push({
       type: 'border',
       side: 'bottom',
-      x: pt(marginLeft + (row.columnXOffsets[i] ?? 0)),
+      x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) - reach),
       y: pt(pageHeight - rowBottom - row.heightPt),
-      width: pt(cell.widthPt),
-      height: pt(row.heightPt),
+      width: pt(cell.widthPt + reach + reachRight),
+      height: pt(row.heightPt + (word ? borderWeight(border) / 2 : 0)),
       borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+      ...(word ? { exactEnds: true } : {}),
     });
   }
 }
