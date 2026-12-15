@@ -3,9 +3,9 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "9a9cc01de7bad5effdac0eb0c4f113c206866447d2d2a79cf97b47109efbe525",
+      "fingerprint": "d14012c506a285bd2234b19b49d0002d71d31aa086ff784c23a13d50b6f83528",
       "snapshot": {
-        "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
+        "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
@@ -14,11 +14,11 @@
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "4e8d536d8937200596f27813dd0eb482f17f51d0",
+      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
       "outcome": "no-change",
-      "reason": "A Word 6.0/95 .doc is now read like a Word 97 one (README and scope.md say so). convert-documents names .doc among its inputs with no version and teaches the loss report's shape, not its wording; no skill states anything of the .doc reader. Recorded in skill_spec.md.",
+      "reason": "README now lists a .doc's footnotes and endnotes among what it yields. convert-documents names .doc among the inputs and teaches the loss report's shape, not its wording; no skill states what the .doc reader reads. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: README.md at 4e8d536d8937200596f27813dd0eb482f17f51d0"
+        "Changed: README.md at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
@@ -57,11 +57,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "0f37ad0007ad923efa434e59cb020b04d3268927be105a1049cbf049f9b44d02",
+      "fingerprint": "304c40cdf3200b2d7d5e8d0f250bf4adc4c037f259bd35f959f4a7325b011248",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "109b36986caa8c059098376218c82f9a74f2019206d035f084becb809ee9b4e4",
+        "src/core/converter/project.ts": "10e0ce353929db88d6c30c8248c13bfff0ae008536f7fb28d0f2e7fb2f9cb212",
         "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,30 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "8d0b9330298d5954ae4a5341946956a8db69a43e",
+      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
       "outcome": "no-change",
-      "reason": "word-default-font.ts changed only in its header comment: a slot pointed at a theme font the document's languages leave empty is now handed on unnamed by the cascade whatever a lower layer or the literal beside it names (rFontsSlotFont in theme-fonts.ts, withoutEmptyFontSlots in the resolver), so withWordDefaultFont fills it with Times New Roman under 'word'. supply-fonts step 2 already says text that names no font is Times New Roman under 'word' (Tinos fetched, the chain asked for Times New Roman) and Arimo otherwise; such a slot is text that names no font. The precedence of a theme pointer over a literal is a reading rule the skill does not state. Fetched families follow the flow (familiesInFlow) and docx-to-pdf's detection reads slots by the same rule.",
+      "reason": "project.ts passes the footnote and endnote numeral formats to the layout; the font options supply-fonts teaches are passed as they were. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts (comment only); src/word/theme-fonts.ts, run-properties.ts, docx-to-pdf.ts, src/core/style-cascade/resolver.ts, src/core/drawingml/theme-parser.ts (not skill sources)",
-        "Checks: tests/theme-fonts.test.ts 16/16 (3 new behaviour cases fail on v1 8d0b933); tests/word-default-font.test.ts pass; intent validate skills: 4 passed",
-        "Corpus: 1157 documents, both profiles: 2 change (header-border, customxml same pixels), no page counts"
+        "Changed: src/core/converter/project.ts at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "045fb44aadfe63cb5ba951834ebffdd68c1eef4ebd37c3f70567524b151a8682",
+      "fingerprint": "215398630f2a6ef0d46e9e1e7fafb5281e2d41be5480067efc0e8135a2e0c2b9",
       "snapshot": {
-        "README.md": "a319d5c561230642ecd289baf200389258cc3d5769fa7a0c4b284ed6991939b5",
+        "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "88b8f6de0ae9f835a60cd8e125ff9276be13ae3241d853aa1d292741ed90c44a",
+        "skills/_artifacts/skill_spec.md": "9d53631bd38a5bd86181ba93fec09c11f432b980cd3e8a26a9239b2e2a6b368c",
         "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
         "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
         "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "109b36986caa8c059098376218c82f9a74f2019206d035f084becb809ee9b4e4",
+        "src/core/converter/project.ts": "10e0ce353929db88d6c30c8248c13bfff0ae008536f7fb28d0f2e7fb2f9cb212",
         "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -108,12 +106,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "8d0b9330298d5954ae4a5341946956a8db69a43e",
-      "outcome": "updated",
-      "reason": "skill_spec.md gains an entry for the empty theme pointer as a statement and the theme pointer's precedence over a literal, closing the previous entry's first remaining item; domain_map.yaml and skill_tree.yaml stay accurate (theme-fonts.ts, run-properties.ts, resolver.ts and docx-to-pdf.ts feed no skill; supply-fonts already lists word-default-font.ts).",
+      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
+      "outcome": "no-change",
+      "reason": "Note numerals, custom marks and .doc notes change no skill, domain or failure mode; the change is logged in skill_spec.md's batch history.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md (new history entry), src/core/style-cascade/word-default-font.ts (comment)",
-        "Read: skills/_artifacts/domain_map.yaml, skill_tree.yaml"
+        "Changed: README.md, skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
       ]
     }
   }

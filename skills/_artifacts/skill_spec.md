@@ -403,6 +403,27 @@ the 500-line limit.
   reading it as the pointer (fdo74605.docx), since what Word substitutes for an
   unknown name is not measured.
 
+### Note numerals, custom marks and `.doc` notes — 2026-12-15, reamkit 1.37.1 (v1 after 71cbf29)
+
+- **Change:** notes print as Word prints them: endnotes in lower-case Roman
+  numerals unless the document names others (`w:footnotePr` / `w:endnotePr`
+  in the settings or the last section; in a `.doc`, the section's
+  `sprmSNfcFtnRef` / `sprmSNfcEdnRef`), and a note with a mark of its own
+  (`w:customMarkFollows`, a `.doc` FRD's nAuto 0) prints the mark and takes
+  no number. A Word 97 `.doc`'s footnotes and endnotes are read (README and
+  scope.md say so; its loss text names them). `project.ts` passes the two
+  numeral formats to the layout.
+- **Skills:** none changes. `convert-documents` names `.doc` among the inputs
+  and teaches the loss report's shape, not its wording; `supply-fonts` lists
+  `project.ts` for the font options it passes, which this change leaves as
+  they were; `documents-to-markdown` and `pdf-compliance` state nothing of
+  notes.
+- **Checks:** `tests/footnotes.test.ts` (numerals, custom marks, round trips,
+  F19's layout) and `tests/doc-word-files.test.ts` (F19, Word's own `.doc` of
+  a document with every kind of note; the section's numerals built byte by
+  byte). Corpus before and after: of the `.doc` files only F19 has notes;
+  11 `.docx` change, every one to Word's numerals or a custom mark.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
