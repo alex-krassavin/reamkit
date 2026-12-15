@@ -1457,6 +1457,30 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"',
     );
   });
+
+  it("states Word's Normal Table as the default table style, for margins a table leaves out", () => {
+    // A table that states no cell margins is laid out 5.4pt in from its left
+    // and right rules, Normal Table's 108 twips. Written without a default
+    // table style, Word for Mac set its text 0.48pt from the left rule.
+    const source = buildDocxFromBody(
+      '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+        '<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' +
+        '<w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>',
+    );
+    const pkg = OpcPackage.open(writeDocx(readDocx(source).doc).bytes);
+    const styles = decode(pkg.getPart('word/styles.xml')!);
+    const table = /<w:style w:type="table"[^>]*>.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    expect(table).toContain('w:default="1"');
+    // Word knows the style by its name, and takes its margins from that.
+    expect(table).toContain('<w:name w:val="Normal Table"/>');
+    expect(table).toContain(
+      '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+        '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>',
+    );
+    // The table names no style of its own, so the default is the one it takes.
+    expect(decode(pkg.getPart('word/document.xml')!)).not.toContain('w:tblStyle');
+  });
 });
 
 describe('a text frame (§17.3.1.11)', () => {

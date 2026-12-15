@@ -663,6 +663,19 @@ function sizeStatedNowhere(flow: FlowDoc): boolean {
   return [flow.body, flow.headersFooters, flow.footnotes, flow.endnotes, flow.comments].some(visit);
 }
 
+// §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
+// package: the margins the layout gives a cell nothing else sets (108 twips
+// left and right, none top and bottom). Word knows the style by its name and
+// takes these values from it whatever the file says, so the name is what
+// counts (see foldTableStyleChain).
+const NORMAL_TABLE_STYLE =
+  '<w:style w:type="table" w:default="1" w:styleId="TableNormal">' +
+  '<w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>' +
+  '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>' +
+  '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>' +
+  '</w:tblCellMar></w:tblPr></w:style>';
+
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
  * values the model resolves an empty sheet to (`DEFAULT_RUN`, `DEFAULT_PARA`
@@ -674,6 +687,13 @@ function sizeStatedNowhere(flow: FlowDoc): boolean {
  * apart, runs in 12pt — so every paragraph of a reconstruction stood 8pt
  * further down than its page set it, and a run of the model's own 11pt, which
  * states no size, was set in 12.
+ *
+ * …and the default table style (§17.7.4.17), Word's "Normal Table": a table
+ * whose cell margins nothing states is laid out 108 twips in from each side
+ * and none from the top and bottom, which is that style's, and the writer
+ * names no style on a table. With no default table style in the package,
+ * Word for Mac set such a table's text against its left rule, 0.48pt in from
+ * it where the model and Word's own documents put it 5.4pt in.
  */
 function stylesXml(sizeNowhere: boolean): string {
   const size = Math.round(DEFAULT_RUN.fontSizePt * 2);
@@ -697,6 +717,7 @@ function stylesXml(sizeNowhere: boolean): string {
     `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>` +
     '</w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    NORMAL_TABLE_STYLE +
     '</w:styles>'
   );
 }
