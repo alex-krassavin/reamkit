@@ -7778,6 +7778,7 @@ function emptyLine(
     firstLine: true,
     resolved,
     isLastInParagraph: true,
+    ...(model === 'word' ? { exactAtFourFifths: true as const } : {}),
     ...(metric && metric.ascentPt + metric.descentPt > 0
       ? {
           metricHeightPt: metric.ascentPt + metric.descentPt + metric.lineGapPt,
@@ -9940,6 +9941,7 @@ function lineFromRange(
     isLastInParagraph: false,
     mathAscentPt: mathAscent,
     mathDescentPt: mathDescent,
+    ...(leading.model === 'word' ? { exactAtFourFifths: true as const } : {}),
     ...(hasMetric
       ? {
           metricHeightPt: Math.max(ascent, pictureHeight) + descent,
@@ -10413,9 +10415,20 @@ function lineDescent(line: Line): number {
  * §17.3.1.33 — how far the baseline stands above the BOTTOM of the line box,
  * which is what says where the extra height of a spaced-out line goes.
  *
- * A line given a fixed height (`exact`, `atLeast`) hangs from the bottom of its
- * box: the space a taller `w:line` asks for opens ABOVE the text, which is what
+ * A line given a least height (`atLeast`) hangs from the bottom of its box:
+ * the space a taller `w:line` asks for opens ABOVE the text, which is what
  * makes "at least 24pt" push a heading down its own line.
+ *
+ * A line given its height `exact`ly stands its baseline four fifths of the way
+ * down, whatever the faces on it: Word for Mac sets the baseline 24.00 under
+ * the top of a 30pt line in Arial, Courier New, Calibri, Cambria, Georgia,
+ * Verdana and MS Gothic alike, at 6, 11 and 22pt, 9.60 under the top of a 12pt
+ * line holding 22pt text, 48.00 in a 60pt line, in compatibility modes 14, 15
+ * and none. LibreOffice's fixed line takes 80% for its ascent too. Hung from
+ * the bottom by the faces' descent, an exact 30pt line of 11pt Arial stood its
+ * text 3.67pt low. That is Word's line model ({@link Line.exactAtFourFifths});
+ * elsewhere an exact line hangs from the bottom as it did, PowerPoint's and the
+ * PDF reader's lines not being Word's to measure.
  *
  * `auto` — Word's "Multiple", the 1.15 every modern template sets — scales the
  * line instead, and the space it gains falls BELOW: the first line of a spaced
@@ -10436,9 +10449,14 @@ function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number 
   // What this line would stand at spacing 1 — its font's own height, or the
   // math box that outgrows it. Whatever the multiple adds on top of that is
   // the space that falls below the text.
+  const centred = (computeLineHeight(line, p) - natural) / 2;
+  // A math box taller than the line outgrows it, and stands on its descent.
+  if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
+    return natural / 5 + centred;
+  }
   const singled = naturalLineHeight(line, { ...p, spacingLineRule: 'auto', spacingLine: pt(0) });
   const extraBelow = p.spacingLineRule === 'auto' ? Math.max(0, natural - singled) : 0;
-  return descent + extraBelow + (computeLineHeight(line, p) - natural) / 2;
+  return descent + extraBelow + centred;
 }
 
 function alignmentOffset(

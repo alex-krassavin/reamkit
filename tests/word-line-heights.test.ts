@@ -436,6 +436,35 @@ describe('a blank paragraph', () => {
   });
 });
 
+describe('a line of exact height', () => {
+  /** The first baseline under the top margin of a page of lines `rule` `line` twips apart. */
+  const firstBaseline = (content: string, twips: number, rule = 'exact'): number => {
+    const p = `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${String(twips)}" w:lineRule="${rule}"/></w:pPr>${content}</w:p>`;
+    const [first] = lines(buildDocxFromBody(p + p + SECTION));
+    return first!.baselineY - 72;
+  };
+
+  it('stands its baseline four fifths of the way down, whatever the faces on it', () => {
+    // Word: 24.00 under the top of a 30pt line in Arial, Courier New, Calibri,
+    // Cambria, Georgia, Verdana and MS Gothic, at 6, 11 and 22pt alike; 48.00
+    // in a 60pt line; 9.60 in a 12pt line holding 22pt text.
+    expect(firstBaseline(run('Arial', 'line'), 600)).toBeCloseTo(24, 3);
+    expect(firstBaseline(run('Courier New', 'line'), 600)).toBeCloseTo(24, 3);
+    expect(firstBaseline(run('Calibri', 'line', 22), 600)).toBeCloseTo(24, 3);
+    expect(firstBaseline(run('Arial', 'line', 6), 600)).toBeCloseTo(24, 3);
+    expect(firstBaseline(run('Courier New', 'line'), 1200)).toBeCloseTo(48, 3);
+    expect(firstBaseline(run('Arial', 'line', 22), 240)).toBeCloseTo(9.6, 3);
+  });
+
+  it('leaves a line of least height hung from the bottom by its descent', () => {
+    // Word: 27.57 under the top of a 30pt atLeast line of 11pt Arial.
+    expect(firstBaseline(run('Arial', 'line'), 600, 'atLeast')).toBeCloseTo(
+      30 - (11 * 434) / 2048,
+      3,
+    );
+  });
+});
+
 describe('the documents set as Word sets them', () => {
   it('are the ones Word writes: .docx and .doc', () => {
     expect(readDocx(buildDocxFromBody(para(run('Calibri', 'x')))).doc.typesetBy).toBe('word');

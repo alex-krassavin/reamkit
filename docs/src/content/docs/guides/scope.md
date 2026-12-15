@@ -367,7 +367,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   stands as tall as Word sets its faces: the face's hhea line, or its typo line
   where it asks for that, the tallest ascent and the deepest descent on the line
   taken apart, a list marker adding its ascent, a picture standing on the
-  baseline. Two paragraphs stand the larger of their spacings apart, not the
+  baseline. A line of exact height stands its baseline four fifths of the way
+  down, whatever its faces. Two paragraphs stand the larger of their spacings apart, not the
   sum, and a space before is dropped at the head of a page or column where Word
   drops it; automatic spacing is 14pt in every compatibility mode. A paragraph's
   first and last lines never stand alone (§17.3.1.44 widow control), a heading

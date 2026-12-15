@@ -287,6 +287,11 @@ export interface Line {
   readonly metricHeightPt?: number;
   readonly metricDescentPt?: number;
   /**
+   * §17.3.1.33 — the line is set by Word's line model, which stands a line of
+   * exact height on a baseline four fifths of the way down it.
+   */
+  readonly exactAtFourFifths?: true;
+  /**
    * The line of its TEXT alone (the paragraph mark's, on a line with none):
    * what a spacing of more lines adds per line, where a picture on the line
    * adds nothing.
