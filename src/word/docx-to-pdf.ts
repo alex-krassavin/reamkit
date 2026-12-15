@@ -7,7 +7,8 @@ import { FontRegistry } from '@/core/font';
 import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
 import { rFontsSlotFont, themeFontsForLanguages } from '@/word/theme-fonts';
-import { wordTokenFaces } from '@/word/font-table';
+import { parseFontTable, readFontTableEntries, wordTokenFaces } from '@/word/font-table';
+import { wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
 import { tagMatches } from '@/core/opc/tag-scan';
@@ -20,6 +21,7 @@ const STYLES_PART = 'word/styles.xml';
 const THEME_PART = 'word/theme/theme1.xml';
 const SETTINGS_PART = 'word/settings.xml';
 const MAIN_DOCUMENT_PART = 'word/document.xml';
+const FONT_TABLE_PART = 'word/fontTable.xml';
 
 // A `w:rFonts` start tag up to its `>` — sticky, and run through tagMatches:
 // searched for as it is, a part of `<w:rFonts` with no `>` was read to its end
@@ -151,11 +153,19 @@ function prepareDocxStyledRender(
  * fallback for unstyled runs / math / charts. The async path fetches one
  * substitute set per family so each run renders in the right one.
  *
- * @param docx The `.docx` bytes.
+ * Under `layoutProfile` `'word'`, a font neither the document nor Word has a
+ * face for counts as the face Word substitutes for it, by the document's font
+ * table (§17.8.3, see `wordSubstituteFont`), as the layout sets it.
+ *
+ * @param docx          The `.docx` bytes.
+ * @param layoutProfile The profile the document will be laid out under.
  * @returns The resolved {@link FamilyKey} set; just the default when the package
  *   cannot be opened.
  */
-export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
+export function detectDocxFamilyKeys(
+  docx: Uint8Array,
+  layoutProfile?: StyledRenderOptions['layoutProfile'],
+): Set<FamilyKey> {
   const keys = new Set<FamilyKey>(['arimo']);
   let pkg: OpcPackage;
   try {
@@ -163,6 +173,7 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
   } catch {
     return keys;
   }
+  const substitute = layoutProfile === 'word' ? docxWordSubstitute(pkg) : undefined;
   const decoder = new TextDecoder('utf-8');
   const themeFonts = docxThemeFonts(pkg);
   for (const part of [STYLES_PART, MAIN_DOCUMENT_PART]) {
@@ -172,11 +183,28 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
     for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
       for (const slot of ['ascii', 'hAnsi'] as const) {
         const name = tagSlotFont(tag, slot, themeFonts);
-        if (name) keys.add(resolveFamilyKey(name));
+        if (name) keys.add(resolveFamilyKey(substitute?.(name) ?? name));
       }
     }
   }
   return keys;
+}
+
+/**
+ * §17.8.3 — the face Word sets each font name of the package in that neither
+ * it nor Word has a face for ({@link wordFontSubstitute}): the font table's
+ * entries, and the fonts the package embeds as its own.
+ */
+function docxWordSubstitute(pkg: OpcPackage): ((name: string) => string | undefined) | undefined {
+  try {
+    const table = pkg.getPart(FONT_TABLE_PART);
+    const embedded = new Set(
+      table ? parseFontTable(table).map((entry) => entry.name.trim().toLowerCase()) : [],
+    );
+    return wordFontSubstitute(readFontTableEntries(pkg), (name) => embedded.has(name));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -265,7 +293,7 @@ export async function resolveDocxAutoFonts(
   const fetchOpt = options.fontFetch ? { fetch: options.fontFetch } : {};
   const keys = options.fontFamily
     ? new Set<FamilyKey>([resolveFamilyKey(options.fontFamily)])
-    : detectDocxFamilyKeys(docx);
+    : detectDocxFamilyKeys(docx, options.layoutProfile);
   // Under 'word' the layout sets text that names no font in Word's default
   // (see withWordDefaultFont), which the raw-XML scan cannot tell apart.
   if (!options.fontFamily && options.layoutProfile === 'word') {

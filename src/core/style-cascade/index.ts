@@ -25,3 +25,4 @@ export {
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
 } from '@/core/style-cascade/word-default-font';
+export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';

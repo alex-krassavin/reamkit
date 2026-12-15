@@ -7,6 +7,8 @@
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
+import { familyNamesInFlow } from '@/core/fonts/families';
+import { wordFontSubstitute } from '@/core/fonts/word-substitute';
 import {
   EMPTY_STYLE_SHEET,
   withWordDefaultFont,
@@ -47,6 +49,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     resources: flow.resources,
     ...(flow.charts ? { charts: flow.charts } : {}),
     ...(flow.embeddedFonts ? { embeddedFonts: flow.embeddedFonts } : {}),
+    ...(flow.fontTable ? { fontTable: flow.fontTable } : {}),
     ...(flow.language ? { language: flow.language } : {}),
     ...(flow.doNotExpandShiftReturn ? { doNotExpandShiftReturn: true } : {}),
     ...(flow.pageBackgroundColorHex ? { pageBackgroundColorHex: flow.pageBackgroundColorHex } : {}),
@@ -83,28 +86,61 @@ export function withExactFaces(
  * The document as a layout profile sets it, for the steps that run before the
  * layout and ask what its text is drawn in: the font fetch and the provider
  * chain. Under `'word'`, a Word document's text in a slot no layer of its
- * cascade names a font for is Times New Roman (§17.3.2.26), and its text that
- * no layer states a size for is 10 pt (§17.3.2.38, see `withWordDefaultFont`),
- * as the layout itself sets it; any other profile or source is returned as it
- * is.
+ * cascade names a font for is Times New Roman (§17.3.2.26), its text that no
+ * layer states a size for is 10 pt (§17.3.2.38, see `withWordDefaultFont`), and
+ * a font that neither it, a font provider nor Word has a face for is set in
+ * the face Word substitutes for it (§17.8.3, see `wordSubstituteFont`), as the
+ * layout itself sets them; any other profile or source is returned as it is.
  *
  * @param flow    The parsed document.
  * @param profile The caller's `layoutProfile`.
+ * @param own     The families a font provider answered with a face of their
+ *                own, by name in lower case ({@link wordSubstitutedNames}).
  * @returns The document with those slots named, or `flow` itself.
  */
 export function flowAsTypeset(
   flow: FlowDoc,
   profile: StyledRenderOptions['layoutProfile'],
+  own?: { has: (name: string) => boolean },
 ): FlowDoc {
   if (profile !== 'word' || flow.typesetBy !== 'word') return flow;
+  const substitute = wordFontSubstitute(
+    flow.fontTable,
+    (name) => flow.embeddedFonts?.has(name) === true || own?.has(name) === true,
+  );
   return {
     ...flow,
-    body: withWordDefaultFont(flow.body),
+    body: withWordDefaultFont(flow.body, substitute),
     ...(flow.headersFooters
-      ? { headersFooters: withWordDefaultFontOfEach(flow.headersFooters) }
+      ? { headersFooters: withWordDefaultFontOfEach(flow.headersFooters, substitute) }
       : {}),
-    ...(flow.footnotes ? { footnotes: withWordDefaultFontOfEach(flow.footnotes) } : {}),
-    ...(flow.endnotes ? { endnotes: withWordDefaultFontOfEach(flow.endnotes) } : {}),
-    ...(flow.comments ? { comments: withWordDefaultFontInComments(flow.comments) } : {}),
+    ...(flow.footnotes ? { footnotes: withWordDefaultFontOfEach(flow.footnotes, substitute) } : {}),
+    ...(flow.endnotes ? { endnotes: withWordDefaultFontOfEach(flow.endnotes, substitute) } : {}),
+    ...(flow.comments
+      ? { comments: withWordDefaultFontInComments(flow.comments, substitute) }
+      : {}),
   };
+}
+
+/**
+ * The families a document's text is drawn in that, under `'word'`, it would
+ * set as fonts Word lacks for want of a face of its own (§17.8.3): the ones to
+ * ask a font provider for by name before {@link flowAsTypeset} gives them
+ * Word's substitute, so a face installed for one is still drawn.
+ *
+ * @param flow    The parsed document.
+ * @param profile The caller's `layoutProfile`.
+ * @returns The names as the document spells them; none under another profile.
+ */
+export function wordSubstitutedNames(
+  flow: FlowDoc,
+  profile: StyledRenderOptions['layoutProfile'],
+): Array<string> {
+  if (profile !== 'word' || flow.typesetBy !== 'word') return [];
+  const substitute = wordFontSubstitute(
+    flow.fontTable,
+    (name) => flow.embeddedFonts?.has(name) === true,
+  );
+  if (!substitute) return [];
+  return [...familyNamesInFlow(flow)].filter((name) => substitute(name) !== undefined);
 }

@@ -21,6 +21,7 @@ sources:
   - src/core/converter/facade.ts
   - src/core/converter/project.ts
   - src/core/style-cascade/word-default-font.ts
+  - src/core/fonts/word-substitute.ts
   - src/core/fonts/provider.ts
   - src/core/fonts/chain-faces.ts
   - src/core/fonts/remote-fonts.ts
@@ -47,7 +48,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
-   Arimo still draws what the run's face lacks, such as ₸.
+   Arimo still draws what the run's face lacks, such as ₸. Under `'word'`
+   too, a `.docx` family that the document does not embed, no
+   `fontProviders` chain answers by name, the tables above do not know and
+   Word for Mac does not ship is set in the face Word substitutes, by the
+   document's font table: the entry's `w:altName` where Word has it, else
+   Cambria (Caladea) for a `w:family` of roman or a family with no entry, and
+   Calibri (Carlito) for any other.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

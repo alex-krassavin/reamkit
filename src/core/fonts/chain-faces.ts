@@ -181,6 +181,41 @@ export async function resolveFacesViaChain(
 }
 
 /**
+ * The families a provider chain has a face of their own for, among `names`:
+ * the ones {@link resolveFacesViaChain} would keep as exact faces — answered
+ * by a provider other than the remote substitutes, with faces that are not the
+ * default ones again.
+ *
+ * Under `'word'` a font no face is had for is set in Word's substitute
+ * (`wordSubstitutedNames`), and the chain is asked first so that one it has,
+ * a font installed for it, is still drawn in its own face.
+ *
+ * @param providers The provider chain, highest priority first.
+ * @param names     The families to ask for.
+ * @returns Those answered with a face of their own, by name in lower case.
+ */
+export async function namesWithOwnFaces(
+  providers: ReadonlyArray<FontProvider>,
+  names: ReadonlyArray<string>,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (names.length === 0 || providers.length === 0) return out;
+  const chain = chainProviders(providers);
+  const base = await askFaces(chain);
+  const hasDefault = defaultSetOf(base) !== undefined;
+  const answered = await Promise.all(
+    names.map(async (name) => ({ name, answers: await askFaces(chain, { family: name }) })),
+  );
+  for (const { name, answers } of answered) {
+    const regular = answers[0];
+    if (regular.kind !== 'bytes' || regular.providerId === 'remote') continue;
+    if (hasDefault && sameAnswers(answers, base)) continue;
+    out.add(name.toLowerCase());
+  }
+  return out;
+}
+
+/**
  * Ask for the family each remote substitute borrows the letters it lacks from,
  * where the text holds them: Caladea, Cambria's twin, has no Cyrillic and no
  * Greek. The companion is asked for by its curated key, which the remote

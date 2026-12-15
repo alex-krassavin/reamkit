@@ -27,13 +27,18 @@ import type { SheetDoc } from '@/core/ir/sheet';
 import type { StreamFilters } from '@/pdf-reader/document';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
 import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/facade';
-import { flowAsTypeset, flowRenderOptions, withExactFaces } from '@/core/converter/project';
+import {
+  flowAsTypeset,
+  flowRenderOptions,
+  withExactFaces,
+  wordSubstitutedNames,
+} from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { FontRegistry, createFontMeasure } from '@/core/font';
 import { fetchFontSet, fetchScriptFont, resolveFamilyKey } from '@/core/fonts';
 import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
-import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
+import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
 import { decryptPackage, isEncryptedPackage } from '@/core/crypto/offcrypto';
 import { WrongPasswordError } from '@/core/crypto/password-error';
@@ -389,8 +394,19 @@ export class Ream {
     }
 
     // The faces are fetched for the text as the layout will set it: under
-    // 'word', a Word document's text that names no font is Times New Roman.
-    const typeset = flowAsTypeset(flow, options.layoutProfile);
+    // 'word', a Word document's text that names no font is Times New Roman,
+    // and a font no face is had for is set in Word's substitute — unless a
+    // font provider has one for it.
+    const typeset = flowAsTypeset(
+      flow,
+      options.layoutProfile,
+      options.fontProviders && !options.fonts && !options.fontBytes
+        ? await namesWithOwnFaces(
+            options.fontProviders,
+            wordSubstitutedNames(flow, options.layoutProfile),
+          )
+        : undefined,
+    );
     const { fonts, registriesByFamily, exactFaces } = await this.resolveFonts(
       options,
       losses,

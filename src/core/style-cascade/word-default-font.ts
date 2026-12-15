@@ -62,6 +62,13 @@ export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
 const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 
 /**
+ * The face a slot that names a font no face is had for is set in under
+ * `'word'`: `wordSubstituteFont` bound to the document's font table and the
+ * faces on hand. `undefined` keeps the name the slot gives.
+ */
+export type WordFontSubstitute = (name: string) => string | undefined;
+
+/**
  * Word's default font made explicit: every run, paragraph mark and list marker
  * of a resolved Word body whose ASCII, high-ANSI or complex-script slot names no font is given
  * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
@@ -69,28 +76,39 @@ const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
  * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
  * changed and the same objects where nothing did; the input is not touched.
  *
- * @param body The body, its properties already resolved by the reader.
+ * Given `substitute`, a slot that names a font Word would not have a face for
+ * either is set in the face Word substitutes for it (§17.8.3), in the same
+ * three slots: the East Asian one names a face Word picks by script, which is
+ * not modelled.
+ *
+ * @param body       The body, its properties already resolved by the reader.
+ * @param substitute The face for a name no face is had for, under `'word'`.
  * @returns The body with those slots named and those sizes stated.
  */
-export function withWordDefaultFont(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
-  return mapShared(body, visitElement);
+export function withWordDefaultFont(
+  body: ReadonlyArray<BodyElement>,
+  substitute?: WordFontSubstitute,
+): ReadonlyArray<BodyElement> {
+  return fillerFor(substitute).body(body);
 }
 
 /**
  * {@link withWordDefaultFont} over each body of a set: a document's notes, or
  * its header and footer bands.
  *
- * @param bodies The bodies, by id.
+ * @param bodies     The bodies, by id.
+ * @param substitute The face for a name no face is had for, under `'word'`.
  * @returns The same ids, each body with its unnamed slots named; the map itself
  *          when no body changed.
  */
 export function withWordDefaultFontOfEach(
   bodies: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
+  substitute?: WordFontSubstitute,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   let changed = false;
   const out = new Map<string, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = withWordDefaultFont(body);
+    const next = withWordDefaultFont(body, substitute);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -101,134 +119,168 @@ export function withWordDefaultFontOfEach(
  * {@link withWordDefaultFont} over a document's review comments, each body of
  * which is Word text like any other.
  *
- * @param comments The comments, by id.
+ * @param comments   The comments, by id.
+ * @param substitute The face for a name no face is had for, under `'word'`.
  * @returns The same ids, each comment with its unnamed slots named; the map
  *          itself when no comment changed.
  */
 export function withWordDefaultFontInComments(
   comments: ReadonlyMap<string, Comment>,
+  substitute?: WordFontSubstitute,
 ): ReadonlyMap<string, Comment> {
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = withWordDefaultFont(comment.content);
+    const content = withWordDefaultFont(comment.content, substitute);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
   return changed ? out : comments;
 }
 
-// One filled object per distinct input: the reader shares one resolved
-// properties object across every run the cascade gave the same result.
-const filledRuns = new WeakMap<RunProperties, RunProperties>();
-const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
-
-function named(name: string | undefined): boolean {
+function named(name: string | undefined): name is string {
   return name !== undefined && name.trim() !== '';
 }
 
-function filledFamily(family: FontFamilyMap | undefined): FontFamilyMap | undefined {
-  if (FILLED_SLOTS.every((slot) => named(family?.[slot]))) return undefined;
-  const out: { -readonly [K in keyof FontFamilyMap]: FontFamilyMap[K] } = { ...family };
-  for (const slot of FILLED_SLOTS) if (!named(out[slot])) out[slot] = WORD_DEFAULT_FONT;
-  return out;
+/** One way of filling a body, with the objects it filled kept per input. */
+interface Filler {
+  readonly body: (body: ReadonlyArray<BodyElement>) => ReadonlyArray<BodyElement>;
 }
 
-function fillRun(props: RunProperties): RunProperties {
-  const hit = filledRuns.get(props);
-  if (hit) return hit;
-  const family = filledFamily(props.fontFamily);
-  let out = family ? { ...props, fontFamily: family } : props;
-  if (out.fontSizeDefault === true) {
-    // The size is Word's now, as if stated: the run is set in it, and a
-    // second pass finds nothing left to fill.
-    const { fontSizeDefault: _default, ...stated } = out;
-    out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+// One filled object per distinct input: the reader shares one resolved
+// properties object across every run the cascade gave the same result. The
+// filler with no substitute is shared by every document; one with a
+// substitute lives as long as its substitute does.
+const PLAIN = makeFiller(undefined);
+const fillers = new WeakMap<WordFontSubstitute, Filler>();
+
+function fillerFor(substitute: WordFontSubstitute | undefined): Filler {
+  if (!substitute) return PLAIN;
+  let filler = fillers.get(substitute);
+  if (!filler) {
+    filler = makeFiller(substitute);
+    fillers.set(substitute, filler);
   }
-  filledRuns.set(props, out);
-  return out;
+  return filler;
 }
 
-function fillParagraph(props: ParagraphProperties): ParagraphProperties {
-  const hit = filledParagraphs.get(props);
-  if (hit) return hit;
-  // §17.3.1.29 — the mark is a run of the cascade too, and an empty paragraph
-  // stands as tall as its face.
-  const mark = props.runProperties ? fillRun(props.runProperties) : undefined;
-  const out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
-  filledParagraphs.set(props, out);
-  return out;
-}
+function makeFiller(substitute: WordFontSubstitute | undefined): Filler {
+  const filledRuns = new WeakMap<RunProperties, RunProperties>();
+  const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
 
-function visitElement(el: BodyElement): BodyElement {
-  switch (el.kind) {
-    case 'paragraph': {
-      const paragraph = visitParagraph(el.paragraph);
-      return paragraph === el.paragraph ? el : { ...el, paragraph };
+  const filledFamily = (family: FontFamilyMap | undefined): FontFamilyMap | undefined => {
+    let out: { -readonly [K in keyof FontFamilyMap]: FontFamilyMap[K] } | undefined;
+    for (const slot of FILLED_SLOTS) {
+      const name = family?.[slot];
+      const face = !named(name) ? WORD_DEFAULT_FONT : substitute?.(name);
+      if (face === undefined || face === name) continue;
+      out ??= { ...family };
+      out[slot] = face;
     }
-    case 'table': {
-      const table = visitTable(el.table);
-      return table === el.table ? el : { ...el, table };
-    }
-    case 'shape': {
-      const shape = visitShape(el.shape);
-      const paragraphProperties = fillParagraph(shape.paragraphProperties);
-      if (shape === el.shape && paragraphProperties === shape.paragraphProperties) return el;
-      return { ...el, shape: { ...shape, paragraphProperties } };
-    }
-    case 'image': {
-      const paragraphProperties = fillParagraph(el.image.paragraphProperties);
-      return paragraphProperties === el.image.paragraphProperties
-        ? el
-        : { ...el, image: { ...el.image, paragraphProperties } };
-    }
-    case 'chart': {
-      const paragraphProperties = fillParagraph(el.chart.paragraphProperties);
-      return paragraphProperties === el.chart.paragraphProperties
-        ? el
-        : { ...el, chart: { ...el.chart, paragraphProperties } };
-    }
-  }
-}
-
-function visitParagraph(p: Paragraph): Paragraph {
-  const runs = mapShared(p.runs, (run) => {
-    const properties = fillRun(run.properties);
-    return properties === run.properties ? run : { ...run, properties };
-  });
-  const properties = fillParagraph(p.properties);
-  if (runs === p.runs && properties === p.properties) return p;
-  return { ...p, runs, properties };
-}
-
-function visitTable(table: Table): Table {
-  const rows = mapShared(table.rows, (row) => {
-    const cells = mapShared(row.cells, (cell) => {
-      const content = withWordDefaultFont(cell.content);
-      return content === cell.content ? cell : { ...cell, content };
-    });
-    return cells === row.cells ? row : { ...row, cells };
-  });
-  return rows === table.rows ? table : { ...table, rows };
-}
-
-function visitShape(shape: ShapeBlock): ShapeBlock {
-  const text = shape.text;
-  const content = text ? withWordDefaultFont(text.content) : undefined;
-  const children = shape.children
-    ? mapShared(shape.children, (child) => {
-        const next = visitShape(child.shape);
-        return next === child.shape ? child : { ...child, shape: next };
-      })
-    : undefined;
-  const newText = text && content && content !== text.content ? { ...text, content } : undefined;
-  const newChildren = children !== shape.children ? children : undefined;
-  if (!newText && !newChildren) return shape;
-  return {
-    ...shape,
-    ...(newText ? { text: newText } : {}),
-    ...(newChildren ? { children: newChildren } : {}),
+    return out;
   };
+
+  const fillRun = (props: RunProperties): RunProperties => {
+    const hit = filledRuns.get(props);
+    if (hit) return hit;
+    const family = filledFamily(props.fontFamily);
+    let out = family ? { ...props, fontFamily: family } : props;
+    if (out.fontSizeDefault === true) {
+      // The size is Word's now, as if stated: the run is set in it, and a
+      // second pass finds nothing left to fill.
+      const { fontSizeDefault: _default, ...stated } = out;
+      out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+    }
+    filledRuns.set(props, out);
+    return out;
+  };
+
+  const fillParagraph = (props: ParagraphProperties): ParagraphProperties => {
+    const hit = filledParagraphs.get(props);
+    if (hit) return hit;
+    // §17.3.1.29 — the mark is a run of the cascade too, and an empty paragraph
+    // stands as tall as its face.
+    const mark = props.runProperties ? fillRun(props.runProperties) : undefined;
+    const out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    filledParagraphs.set(props, out);
+    return out;
+  };
+
+  const body = (elements: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> =>
+    mapShared(elements, visitElement);
+
+  function visitElement(el: BodyElement): BodyElement {
+    switch (el.kind) {
+      case 'paragraph': {
+        const paragraph = visitParagraph(el.paragraph);
+        return paragraph === el.paragraph ? el : { ...el, paragraph };
+      }
+      case 'table': {
+        const table = visitTable(el.table);
+        return table === el.table ? el : { ...el, table };
+      }
+      case 'shape': {
+        const shape = visitShape(el.shape);
+        const paragraphProperties = fillParagraph(shape.paragraphProperties);
+        if (shape === el.shape && paragraphProperties === shape.paragraphProperties) return el;
+        return { ...el, shape: { ...shape, paragraphProperties } };
+      }
+      case 'image': {
+        const paragraphProperties = fillParagraph(el.image.paragraphProperties);
+        return paragraphProperties === el.image.paragraphProperties
+          ? el
+          : { ...el, image: { ...el.image, paragraphProperties } };
+      }
+      case 'chart': {
+        const paragraphProperties = fillParagraph(el.chart.paragraphProperties);
+        return paragraphProperties === el.chart.paragraphProperties
+          ? el
+          : { ...el, chart: { ...el.chart, paragraphProperties } };
+      }
+    }
+  }
+
+  function visitParagraph(p: Paragraph): Paragraph {
+    const runs = mapShared(p.runs, (run) => {
+      const properties = fillRun(run.properties);
+      return properties === run.properties ? run : { ...run, properties };
+    });
+    const properties = fillParagraph(p.properties);
+    if (runs === p.runs && properties === p.properties) return p;
+    return { ...p, runs, properties };
+  }
+
+  function visitTable(table: Table): Table {
+    const rows = mapShared(table.rows, (row) => {
+      const cells = mapShared(row.cells, (cell) => {
+        const content = body(cell.content);
+        return content === cell.content ? cell : { ...cell, content };
+      });
+      return cells === row.cells ? row : { ...row, cells };
+    });
+    return rows === table.rows ? table : { ...table, rows };
+  }
+
+  function visitShape(shape: ShapeBlock): ShapeBlock {
+    const text = shape.text;
+    const content = text ? body(text.content) : undefined;
+    const children = shape.children
+      ? mapShared(shape.children, (child) => {
+          const next = visitShape(child.shape);
+          return next === child.shape ? child : { ...child, shape: next };
+        })
+      : undefined;
+    const newText = text && content && content !== text.content ? { ...text, content } : undefined;
+    const newChildren = children !== shape.children ? children : undefined;
+    if (!newText && !newChildren) return shape;
+    return {
+      ...shape,
+      ...(newText ? { text: newText } : {}),
+      ...(newChildren ? { children: newChildren } : {}),
+    };
+  }
+
+  return { body };
 }
 
 /** `items` mapped by `f`, or `items` itself when `f` gave every item back unchanged. */

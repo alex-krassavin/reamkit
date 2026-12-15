@@ -3,102 +3,106 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "d14012c506a285bd2234b19b49d0002d71d31aa086ff784c23a13d50b6f83528",
+      "fingerprint": "7b42bd66a0169af17d1c3f7cffcbfbfc52a1cf40883d77737913b7da787aead0",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
-        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
+        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
+      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
       "outcome": "no-change",
-      "reason": "README now lists a .doc's footnotes and endnotes among what it yields. convert-documents names .doc among the inputs and teaches the loss report's shape, not its wording; no skill states what the .doc reader reads. Recorded in skill_spec.md.",
+      "reason": "ream.ts only prepares the font fetch differently under layoutProfile 'word' (a provider is asked for a font Word lacks before its substitute is fetched); no option, target or loss changes, and convert-documents states no font rule. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: README.md at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
+        "Changed: src/core/converter/ream.ts over 512f162 (word-unknown-font)",
+        "Checks: tests/skills/skill-recipes.test.ts, convert-documents block passes"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "05d21bd70b5539619b09d91d5ab399fab924097a4cfbc10eee553d2ff6c24ef7",
+      "fingerprint": "4d1e0c6e407fbdd5c14a89c154ab3586ac70d4c9d2a1b0028958ce63914c3ee9",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
-        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
+        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2"
       },
-      "head": "685667c8a45dfb62165f4d1d92df39c2d6413ed6",
+      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
       "outcome": "no-change",
-      "reason": "markdown-writer.ts changed only in a comment: the [^fnN] label stays an identifier, since a GFM renderer numbers every footnote itself in one count and neither Word’s numerals nor a custom mark has a way into the syntax. The skill says Word’s footnotes come through, which still holds. Recorded in skill_spec.md.",
+      "reason": "The Markdown path loads no font; ream.ts changed only in the PDF/SVG font fetch under 'word'. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/markdown/markdown-writer.ts (comment only) at 685667c8a45dfb62165f4d1d92df39c2d6413ed6",
-        "Checks: tests/markdown-writer.test.ts, tests/html-writer.test.ts and tests/skills pass"
+        "Changed: src/core/converter/ream.ts over 512f162 (md branch unchanged)",
+        "Checks: tests/skills/skill-recipes.test.ts, documents-to-markdown block passes"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "e4ab55c6304cb4f0480fadb85d17ef7275beabe7248ab5bb50d08e760b71e3ac",
+      "fingerprint": "6dc1edeed51349c1214bfefa4bea03d9bdebef8c357e9881bf9c48eebe4fb9d8",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
+        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "73d1b4acdab84b490b8fb008fe04c28481256e40",
+      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
       "outcome": "no-change",
-      "reason": "pdf-compliance's 'Match Word's or LibreOffice's pagination' section says the profile changes how flowing text is measured, broken and stacked; the branch makes 'word' break narrow-cell words and justified lines as Word does, which that sentence already covers, and states no break rule to correct. The default-font change is a font matter, documented in supply-fonts. PDF/A, PDF/UA, signing, encryption and outline paths are untouched.",
+      "reason": "pdf-compliance states no font choice; ream.ts changed only in the font fetch under 'word', which PDF/A, PDF/UA, encryption and signing do not touch. Recorded in skill_spec.md.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 73d1b4a",
+        "Changed: src/core/converter/ream.ts over 512f162",
         "Checks: tests/skills/skill-recipes.test.ts, pdf-compliance block passes"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "304c40cdf3200b2d7d5e8d0f250bf4adc4c037f259bd35f959f4a7325b011248",
+      "fingerprint": "6e715935565dbe3dab522ba7812d27aec7ac7c2b6a55ade99777a8a1fad803be",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
-        "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "10e0ce353929db88d6c30c8248c13bfff0ae008536f7fb28d0f2e7fb2f9cb212",
-        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
-        "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
+        "skills/supply-fonts/SKILL.md": "d48dbd22fe0f67b4a3c9f2345324b1554455d5709ca7292aa36fd4d1296491d7",
+        "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
+        "src/core/converter/project.ts": "2f063c77334d088a4ffad4190d8f7b071ae42369074101f60b7223270c969d5e",
+        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
+        "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
-        "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
+        "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
+        "src/core/style-cascade/word-default-font.ts": "db9a88aed855e7c7ce9f4ad6b71e6be155afaac5d5bbc0d8c2d4be5334c79075",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "245c12a85c8c39ea43a7884ad180aac06c2fd630",
-      "outcome": "no-change",
-      "reason": "project.ts passes the footnote and endnote numeral formats to the layout; the font options supply-fonts teaches are passed as they were. Recorded in skill_spec.md.",
+      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
+      "outcome": "updated",
+      "reason": "Under layoutProfile 'word' a .docx family nothing has a face for (not embedded, not answered by a provider by name, unknown to the tables, not Word for Mac's) is now set in Word's substitute by the font table (altName, else Cambria for roman or no entry, Calibri otherwise). Step 2 says so, and word-substitute.ts is listed among the sources.",
       "evidence": [
-        "Changed: src/core/converter/project.ts at 245c12a85c8c39ea43a7884ad180aac06c2fd630"
+        "Changed: src/core/fonts/word-substitute.ts (new), project.ts, chain-faces.ts, ream.ts, facade.ts, word-default-font.ts over 512f162",
+        "Checks: new supply-fonts case in tests/skills/skill-recipes.test.ts (Caladea fetched and drawn under 'word', Arimo otherwise; fails on v1)"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7a30fd0945e3a3118a10e61feb5b934669028f16768b46c514fd5a62627aec61",
+      "fingerprint": "c7e921ed92e82b96bb51a3e113b574b96e2928bb2ccd963e5f9bcc8dca077d59",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "807ce4df4f74a75a9a5419143ffb1d3abf66c0035a0bc321ecf1fdb83d0fcc19",
-        "skills/_artifacts/skill_tree.yaml": "30e1c0c2596222dfc83683b8a10fdffbafcad837260b8f618972858d35884f45",
+        "skills/_artifacts/skill_spec.md": "36197484545c12773c8eae368ffdd7bde5ac6c69cfc3b24c9b172c3eb0f133aa",
+        "skills/_artifacts/skill_tree.yaml": "3783a8fc9d98d2263a9845515998ec222853f39c2a6f23a44c9c2fa3299ae16e",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "cc59f38321c8dc5f65c78086981ffd799ca138bd19a8afab85ae85f178e84eba",
-        "src/core/converter/facade.ts": "9121a1b66c0a82b5da4fc1e6eb9c753a61525cfc7b42679ce8a71b435fa8ea9d",
-        "src/core/converter/project.ts": "10e0ce353929db88d6c30c8248c13bfff0ae008536f7fb28d0f2e7fb2f9cb212",
-        "src/core/converter/ream.ts": "b518fa4d2c10a7fc3d258203d714bdb874c95032e9b16f8201a8be7dd1f9b0ed",
+        "skills/supply-fonts/SKILL.md": "d48dbd22fe0f67b4a3c9f2345324b1554455d5709ca7292aa36fd4d1296491d7",
+        "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
+        "src/core/converter/project.ts": "2f063c77334d088a4ffad4190d8f7b071ae42369074101f60b7223270c969d5e",
+        "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
-        "src/core/fonts/chain-faces.ts": "f4303ac2572e05bc99511926e1921817fc0ff70c6025c380013dfdd57960f712",
+        "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
+        "src/core/fonts/word-substitute.ts": "9ba2114b70f05efe3aa46291fc9a0ed16d2fd8e4e39a77d51cb6585c6f626110",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "3961193f71ac4eb9d9d8a98d6ae75e0ae3f2452b668a192422da8a069a7513ec",
+        "src/core/style-cascade/word-default-font.ts": "db9a88aed855e7c7ce9f4ad6b71e6be155afaac5d5bbc0d8c2d4be5334c79075",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -106,12 +110,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "685667c8a45dfb62165f4d1d92df39c2d6413ed6",
-      "outcome": "no-change",
-      "reason": "Note labels in HTML (NoteCount shared by the layout and the HTML writer) change no skill, domain or failure mode; the change and the Markdown decision are logged in skill_spec.md’s batch history.",
+      "head": "512f1626c00c10a7d6449a870f83dd113a7b1b7f",
+      "outcome": "updated",
+      "reason": "skill_spec.md logs the change, the supply-fonts update and the remaining work; skill_tree.yaml lists word-substitute.ts among supply-fonts' sources (intent maintainer sync). domain_map.yaml is unchanged: no new skill or domain.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md (new history entry), src/markdown/markdown-writer.ts (comment) at 685667c8a45dfb62165f4d1d92df39c2d6413ed6",
-        "Not skill sources: src/html/html-writer.ts, src/layout/styled-layout.ts, src/core/numbering/notes.ts"
+        "Changed: skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/supply-fonts/SKILL.md over 512f162"
       ]
     }
   }

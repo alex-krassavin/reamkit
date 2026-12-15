@@ -25,6 +25,7 @@ import type {
   StyleSheet,
 } from '@/core/document-model';
 import type { FontRegistry, GlyphSeg } from '@/core/font';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { ResourceStore } from '@/core/ir/resources';
 import type { Pt } from '@/core/ir/units';
 
@@ -137,6 +138,13 @@ export interface FlowDoc {
   readonly resources: ResourceStore;
   /** Fonts embedded in the source document itself (docx fontTable), by name. */
   readonly embeddedFonts?: ReadonlyMap<string, FontRegistry>;
+  /**
+   * §17.8.3 — what the document's font table says of each font it lists, by
+   * the font's name in lower case: what Word reads to choose a face for a font
+   * it does not have (see `wordSubstituteFont`). Set for a `.docx`, empty when
+   * it has no font table; absent for a document that keeps none of its own.
+   */
+  readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /**
    * The family each face a run names belongs to, where the two are not the
    * same name. A PDF names a FACE — `Inter-SemiBold` — where a word processor

@@ -444,6 +444,46 @@ the 500-line limit.
   upperLetter from the settings, a FlowDoc's own formats; all five fail on
   v1 2259317) and `tests/footnotes.test.ts`.
 
+### A font Word lacks under layoutProfile 'word' — 2026-12-15, reamkit 1.37.1 (v1 after 512f162)
+
+- **Change:** under `layoutProfile: 'word'`, a `.docx` family that the
+  document does not embed, no `fontProviders` chain answers by name, Ream's
+  substitute tables do not know and Word for Mac does not have is set in the
+  face Word substitutes for it, by the document's font table (§17.8.3).
+  Measured in Word for Mac on our own probes: Word's own aliases first (Tms
+  Rmn, CG Times, New York and Thorndale are Times New Roman, Helv and Albany
+  Arial), else the entry's `w:altName` where Word has that face, else
+  Cambria for `w:family` roman or a name with no entry and Calibri for any
+  other family; `w:panose1` and `w:pitch` play no part. What Word has is its
+  own font list (`fontsInfo.plist`, 333 families) and the cloud fonts the
+  probe drew (Algerian, Castellar, Sylfaen, Aptos Display, Agency FB, Gisha).
+  An entry of an East Asian, Hebrew, Arabic, Thai, Vietnamese or symbol
+  character set, a name not in Latin letters and the East Asian slot are left
+  as they are. `wordSubstituteFont` (`src/core/fonts/word-substitute.ts`)
+  decides; `withWordDefaultFont` applies it in the layout, `flowAsTypeset`
+  for `Ream`'s fetch and the chain of `Ream` and `createConverter` (which is
+  first asked for the name itself, `namesWithOwnFaces`), and
+  `detectDocxFamilyKeys` for `resolveDocxAutoFonts`. It replaces e243606's
+  rule for a DrawingML token written as a font name, which closes the last
+  entry's remaining work and corrects it: only roman is Cambria.
+- **Skills:** `supply-fonts` step 2 states the substitute and lists
+  `word-substitute.ts` among its sources. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged: `ream.ts`
+  changes only how the fetch is prepared under 'word'; no option, target or
+  loss changes.
+- **Checks:** a new `supply-fonts` case in `tests/skills/skill-recipes.test.ts`
+  converts a `.docx` whose roman family no one has: under 'word' it fetches
+  Caladea and draws it, otherwise Arimo. It fails on v1 before the change.
+  `tests/word-font-substitute.test.ts` covers the measured table, the faces
+  laid out, the fetch detection and a provider's own face. Corpus (1156
+  `.docx` and `.doc`), both profiles: 18 change under 'word', none under the
+  default, no page counts.
+- **Remaining work:** Office's other cloud fonts (no file of Word's lists
+  them) are set as fonts Word lacks; non-Latin character sets; a `.doc`'s
+  font table is not read for this; names Ream knows and Word lacks
+  (Liberation Mono, DejaVu Serif, Arimo, Tinos) keep Ream's stand-in where
+  Word sets Cambria.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

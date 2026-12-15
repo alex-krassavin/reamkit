@@ -63,6 +63,7 @@ import type {
 import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
 import type { Item, LineMeasure } from '@/core/line-breaker';
@@ -119,6 +120,7 @@ import {
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
+import { wordFontSubstitute } from '@/core/fonts/word-substitute';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -575,6 +577,12 @@ export interface StyledRenderOptions {
    * the real font — glyph-exact, no substitution. Highest priority.
    */
   readonly embeddedFonts?: ReadonlyMap<string, FontRegistry>;
+  /**
+   * §17.8.3 — the document's font table, by lower-cased font name: under
+   * `layoutProfile` `'word'`, a font neither Ream nor Word has a face for is set
+   * in the face Word substitutes for it (see `FlowDoc.fontTable`).
+   */
+  readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /** §18.8 / ECMA-376 style table the cascade resolves against. */
   readonly styles: StyleSheet;
   /** §17.9 numbering definitions; applied to list paragraphs before layout. */
@@ -1662,7 +1670,10 @@ function withAutoTextColors(
  * `withWordDefaultFont`), in the body, the header and footer bands, the notes
  * and the comments. PT-1755's contract states its size and no font, and drawn
  * in the sans default it ran a line longer than Word's. The sans default stays
- * the face for a character the run's own face lacks.
+ * the face for a character the run's own face lacks. A font neither the
+ * document, a font provider nor Word has a face for is set in the face Word
+ * substitutes for it, by the document's font table (§17.8.3, see
+ * `wordSubstituteFont`): a roman one in Cambria, any other in Calibri.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.
@@ -1673,16 +1684,26 @@ function withWordDefaultFonts(
   options: StyledRenderOptions,
 ): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return { body, options };
+  const substitute = wordFontSubstitute(
+    options.fontTable,
+    (name) => options.embeddedFonts?.has(name) === true,
+  );
   return {
-    body: withWordDefaultFont(body),
+    body: withWordDefaultFont(body, substitute),
     options: {
       ...options,
       ...(options.headersFooters
-        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters) }
+        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute) }
         : {}),
-      ...(options.footnotes ? { footnotes: withWordDefaultFontOfEach(options.footnotes) } : {}),
-      ...(options.endnotes ? { endnotes: withWordDefaultFontOfEach(options.endnotes) } : {}),
-      ...(options.comments ? { comments: withWordDefaultFontInComments(options.comments) } : {}),
+      ...(options.footnotes
+        ? { footnotes: withWordDefaultFontOfEach(options.footnotes, substitute) }
+        : {}),
+      ...(options.endnotes
+        ? { endnotes: withWordDefaultFontOfEach(options.endnotes, substitute) }
+        : {}),
+      ...(options.comments
+        ? { comments: withWordDefaultFontInComments(options.comments, substitute) }
+        : {}),
     },
   };
 }

@@ -8,7 +8,9 @@
 
 import type { FontBytesByVariant } from '@/core/font';
 import type { OpcPackage } from '@/core/opc';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { FontRegistry } from '@/core/font';
+import { wordHasFont, wordSubstituteFont } from '@/core/fonts/word-substitute';
 import { isWordChar, tagMatches } from '@/core/opc/tag-scan';
 
 const FONT_TABLE_PART = 'word/fontTable.xml';
@@ -91,47 +93,114 @@ export function parseFontTable(data: Uint8Array): Array<FontTableEntry> {
 }
 
 /**
- * §17.8 — the face Word sets each DrawingML theme token in that the
- * document writes into `w:rFonts` as a font NAME (`w:cs="+mn-cs"`, as
- * LibreOffice saves fdo74605.docx), by what its `fontTable` says of that name.
- *
- * Word does not read such a token as a pointer at the theme: it is a font it
- * does not have, and it substitutes one. Measured in Word for Mac on our own
- * probes (`.git/wip-rle/word/make-unk-probe.py`), by the widths of two
- * strings set at 20pt, under two different themes with the same result:
- * - `w:altName` names the face (Courier New, for an entry naming it);
- * - else `w:family` swiss or modern sets Calibri;
- * - else (family roman, any other, or no entry at all) Cambria — the plain
- *   unknown name `NoSuchFontQ` too.
- *
- * Every entry the probes had wrote a zero panose, as LibreOffice writes them.
+ * §17.8.3 — what a document's font table says of each font it lists, by the
+ * font's name in lower case: the alternative name, family and character set
+ * Word reads to choose a face for a font it does not have (see
+ * `wordSubstituteFont`). The first entry for a name is the one kept.
  *
  * @param pkg The opened OPC package for the `.docx`.
- * @returns Lower-cased token → the face Word sets it in, for the tokens the
- *          font table describes; a token it does not describe is Cambria.
+ * @returns The entries; empty when the package has no font table.
  */
-export function wordTokenFaces(pkg: OpcPackage): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
+export function readFontTableEntries(pkg: OpcPackage): ReadonlyMap<string, WordFontEntry> {
+  const out = new Map<string, WordFontEntry>();
   const data = pkg.getPart(FONT_TABLE_PART);
   if (!data) return out;
   const xml = new TextDecoder('utf-8').decode(data);
-  const closed = xml.slice(0, xml.lastIndexOf('</w:font>') + '</w:font>'.length);
-  for (const fm of tagMatches(closed, '<w:font', true, FONT)) {
-    const name = fm[1]!.trim().toLowerCase();
-    if (!name.startsWith('+')) continue;
-    const body = fm[2]!;
-    const alt = /<w:altName\b[^>]*\bw:val="([^"]+)"/.exec(body)?.[1]?.trim();
-    const family = /<w:family\b[^>]*\bw:val="([^"]+)"/.exec(body)?.[1]?.toLowerCase();
-    out.set(
-      name,
-      alt !== undefined && alt !== ''
-        ? alt
-        : family === 'swiss' || family === 'modern'
-          ? 'Calibri'
-          : 'Cambria',
-    );
+  for (const { name, body } of fontElements(xml)) {
+    const key = name.trim().toLowerCase();
+    if (key === '' || out.has(key)) continue;
+    const altName = childValue(body, '<w:altName');
+    const family = childValue(body, '<w:family')?.toLowerCase();
+    const charset = childValue(body, '<w:charset')?.toUpperCase();
+    out.set(key, {
+      ...(altName !== undefined ? { altName } : {}),
+      ...(family !== undefined ? { family } : {}),
+      ...(charset !== undefined ? { charset } : {}),
+    });
   }
   return out;
+}
+
+/**
+ * §17.8 — the face Word sets each DrawingML theme token in that the document
+ * writes into `w:rFonts` as a font NAME (`w:cs="+mn-cs"`, as LibreOffice saves
+ * fdo74605.docx): Word does not read it as a pointer at the theme but as a
+ * font it does not have, set in the face its font table gives
+ * (`wordSubstituteFont`). Measured in Word for Mac on our own probes
+ * (`.git/wip-rle/word/make-unk-probe.py`): `+mn-lt`, `+mj-lt` and `+mn-cs`
+ * were set as the plain unknown name `NoSuchFontQ` was, under two different
+ * themes alike.
+ *
+ * @param pkg     The opened OPC package for the `.docx`.
+ * @param entries Its font table, when already read.
+ * @returns Lower-cased token → the face Word sets it in, for the tokens the
+ *          font table describes with a modelled character set; any other
+ *          token is Cambria.
+ */
+export function wordTokenFaces(
+  pkg: OpcPackage,
+  entries: ReadonlyMap<string, WordFontEntry> = readFontTableEntries(pkg),
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  if (entries.size === 0) return out;
+  const data = pkg.getPart(FONT_TABLE_PART);
+  const embedded = new Set(
+    data ? parseFontTable(data).map((entry) => entry.name.trim().toLowerCase()) : [],
+  );
+  const has = (name: string): boolean =>
+    embedded.has(name.trim().toLowerCase()) || wordHasFont(name);
+  for (const name of entries.keys()) {
+    if (!name.startsWith('+')) continue;
+    const face = wordSubstituteFont(name, entries, has);
+    if (face !== undefined) out.set(name, face);
+  }
+  return out;
+}
+
+/**
+ * Each `w:font` of a font table: its name and the text between its tags (none
+ * for one that closes itself). One pass, each element read once from its start
+ * tag to its end tag.
+ */
+function* fontElements(xml: string): Generator<{ name: string; body: string }> {
+  let at = xml.indexOf('<w:font');
+  while (at >= 0) {
+    const after = xml.charCodeAt(at + 7);
+    const tagEnd = xml.indexOf('>', at);
+    if (tagEnd < 0) return;
+    // `<w:fonts>` and `<w:fontKey…>` start the same way; only `<w:font ` is one.
+    if (after !== 0x20 && after !== 0x09 && after !== 0x0a && after !== 0x0d) {
+      at = xml.indexOf('<w:font', at + 7);
+      continue;
+    }
+    const tag = xml.slice(at, tagEnd);
+    const name = /\bw:name="([^"]*)"/.exec(tag)?.[1];
+    let next = tagEnd + 1;
+    let body = '';
+    if (!tag.endsWith('/')) {
+      const close = xml.indexOf('</w:font>', next);
+      if (close < 0) return;
+      body = xml.slice(next, close);
+      next = close + '</w:font>'.length;
+    }
+    if (name !== undefined) yield { name, body };
+    at = xml.indexOf('<w:font', next);
+  }
+}
+
+/** The `w:val` of the first child `open` names in a font's body, read off its start tag alone. */
+function childValue(body: string, open: string): string | undefined {
+  let at = body.indexOf(open);
+  while (at >= 0) {
+    const after = body.charCodeAt(at + open.length);
+    const tagEnd = body.indexOf('>', at);
+    if (tagEnd < 0) return undefined;
+    if (!isWordChar(after)) {
+      return /\bw:val="([^"]*)"/.exec(body.slice(at, tagEnd))?.[1];
+    }
+    at = body.indexOf(open, tagEnd);
+  }
+  return undefined;
 }
 
 /** A named `w:font` and everything up to its close. Sticky, for tagMatches. */

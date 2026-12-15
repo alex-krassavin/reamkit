@@ -72,7 +72,7 @@ import {
   parseStyles,
 } from '@/word';
 import { themeFontsForLanguages } from '@/word/theme-fonts';
-import { wordTokenFaces } from '@/word/font-table';
+import { readFontTableEntries, wordTokenFaces } from '@/word/font-table';
 
 const STYLES_PART = 'word/styles.xml';
 const FOOTNOTES_PART = 'word/footnotes.xml';
@@ -124,10 +124,14 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // a font's per-script faces it means is up to its languages (§17.15.1.88).
   // The DrawingML tokens it writes into `w:rFonts` are font names to Word, set
   // in what its font table substitutes for them (see `rFontsSlotFont`).
+  // §17.8.3 — what the font table says of a font Word lacks decides the face
+  // it sets it in: the reader reads it for those tokens, the layout under
+  // 'word' for every name no face is had for (see `wordSubstituteFont`).
+  const fontTable = readFontTableEntries(pkg);
   const themeFonts = themeData
     ? {
         ...themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang),
-        tokenFaces: wordTokenFaces(pkg),
+        tokenFaces: wordTokenFaces(pkg, fontTable),
       }
     : undefined;
   const themeStyles = themeData
@@ -310,6 +314,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
       ? { defaultTabStopPt: settings.defaultTabStopPt }
       : {}),
     ...noteFormats(sections, settings),
+    fontTable,
     typesetBy: 'word',
   };
   return { doc, losses };

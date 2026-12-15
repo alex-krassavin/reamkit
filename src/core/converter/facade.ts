@@ -20,9 +20,14 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import { ConversionLossError } from '@/core/ir';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { FontRegistry } from '@/core/font';
-import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
+import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { fetchFontSet } from '@/core/fonts';
-import { flowAsTypeset, flowRenderOptions, withExactFaces } from '@/core/converter/project';
+import {
+  flowAsTypeset,
+  flowRenderOptions,
+  withExactFaces,
+  wordSubstitutedNames,
+} from '@/core/converter/project';
 import { layoutSheetImages } from '@/core/converter/sheet-images';
 import { writeDocx } from '@/word/docx-writer';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -237,8 +242,13 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     let faces: ChainFaces = {};
     if (fontProviders && fontProviders.length > 0 && !rest.fonts && !rest.fontBytes) {
       const { doc: read } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
-      // …for the text as the layout will set it (see flowAsTypeset).
-      const flow = flowAsTypeset(read, rest.layoutProfile);
+      // …for the text as the layout will set it (see flowAsTypeset), a font
+      // the chain has a face of its own for kept as it is.
+      const own = await namesWithOwnFaces(
+        fontProviders,
+        wordSubstitutedNames(read, rest.layoutProfile),
+      );
+      const flow = flowAsTypeset(read, rest.layoutProfile, own);
       faces = await resolveFacesViaChain(fontProviders, flow, losses);
       // The converters take the per-family registries and the faces answered
       // by name as render options; the caller's own, when given, win, as they
