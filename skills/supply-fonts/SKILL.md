@@ -45,6 +45,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
    Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
    other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
+   An East Asian Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Batang,
+   PMingLiU) sets its Latin in Tinos, and one whose Latin is half-width
+   (MS Mincho, SimSun, MingLiU) in Cousine squeezed to half an em; its Han,
+   Kana and Hangul stay in the Noto Sans faces of step 3.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

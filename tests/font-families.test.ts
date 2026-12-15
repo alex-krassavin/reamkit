@@ -125,6 +125,52 @@ describe('the sans families a PDF names (E-FONT F3)', () => {
   });
 });
 
+describe('the East Asian serif faces', () => {
+  it('set their Latin in a roman, as Word for Mac draws it', () => {
+    for (const name of [
+      'Hiragino Mincho ProN',
+      'HiraMinProN-W3',
+      'Yu Mincho Demibold',
+      'MS PMincho',
+      'ＭＳ Ｐ明朝',
+      'Batang',
+      'PMingLiU',
+      '新細明體',
+      'Songti SC',
+      'AppleMyungjo',
+    ])
+      expect(resolveFamilyStyle(name).key, name).toBe('tinos');
+    expect(knowsFamily('Hiragino Mincho ProN')).toBe(true);
+  });
+
+  it('set a half-width face’s Latin in the typewriter face at half an em', () => {
+    for (const name of [
+      'MS Mincho',
+      'MS-Mincho',
+      'ＭＳ 明朝',
+      'SimSun',
+      '宋体',
+      'NSimSun',
+      'MingLiU',
+      'BatangChe',
+    ])
+      expect(resolveFamilyStyle(name), name).toEqual({ key: 'cousine', widthScale: 1024 / 1229 });
+  });
+
+  it('leave the Gothic faces in the sans', () => {
+    for (const name of [
+      'Yu Gothic',
+      'MS Gothic',
+      'ＭＳ ゴシック',
+      'Malgun Gothic',
+      'Dotum',
+      'SimHei',
+      'Microsoft YaHei',
+    ])
+      expect(resolveFamilyStyle(name).key, name).toBe('arimo');
+  });
+});
+
 describe('a face the font set does not carry (E-FONT F3)', () => {
   it('draws the weight and the slant the file has no cut for', async () => {
     // `FontBytesByVariant` requires only `regular`: a caller who supplies one

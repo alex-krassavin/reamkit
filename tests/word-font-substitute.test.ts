@@ -209,6 +209,7 @@ const STAND_INS = {
   carlito: font('Roboto-Bold'),
   caladea: font('Caladea-subset'),
   tinos: font('Roboto-Italic'),
+  cousine: font('Roboto-BoldItalic'),
 } as const;
 const REGISTRIES = new Map<FamilyKey, FontRegistry>(
   (Object.keys(STAND_INS) as Array<keyof typeof STAND_INS>).map((k) => [
@@ -219,22 +220,28 @@ const REGISTRIES = new Map<FamilyKey, FontRegistry>(
 
 /** Each word-bearing token of the laid-out document, and the family drawing it. */
 function faces(flow: FlowDoc, layoutProfile?: LayoutProfile): Array<[string, string]> {
+  return wordTokens(flow, layoutProfile).map((t) => [t.text, familyOfToken(t)]);
+}
+
+/** The family a token is drawn in, by its stand-in. */
+function familyOfToken(t: TextToken): string {
+  for (const [key, reg] of REGISTRIES)
+    if (reg.resolveByStyle(false, false).parsed === t.font.parsed) return key;
+  return '?';
+}
+
+/** Each word-bearing token of the laid-out document. */
+function wordTokens(flow: FlowDoc, layoutProfile?: LayoutProfile): Array<TextToken> {
   const laid = layoutStyledDocument(flow.body, {
     registry: REGISTRIES.get('arimo')!,
     registriesByFamily: REGISTRIES,
     ...flowRenderOptions(flow),
     ...(layoutProfile ? { layoutProfile } : {}),
   });
-  const familyOf = (t: TextToken): string => {
-    for (const [key, reg] of REGISTRIES)
-      if (reg.resolveByStyle(false, false).parsed === t.font.parsed) return key;
-    return '?';
-  };
   return laid.pages
     .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
     .flatMap((l) => l.line.tokens)
-    .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text.trim() !== '')
-    .map((t) => [t.text, familyOf(t)]);
+    .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text.trim() !== '');
 }
 
 const STYLES =
@@ -304,7 +311,39 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
       ['rain', 'carlito'],
       ['lions', 'carlito'],
     ]);
-    expect(faces(flow).map(([, f]) => f)).toEqual(['arimo', 'arimo', 'arimo', 'arimo', 'carlito']);
+    expect(faces(flow).map(([, f]) => f)).toEqual([
+      'arimo',
+      'cousine',
+      'arimo',
+      'arimo',
+      'carlito',
+    ]);
+  });
+
+  it('sets Word’s serif East Asian substitutes in a roman, a half-width one at half an em', () => {
+    // fdo47669.docx: LibreOffice's Liberation Serif with a Shift-JIS character
+    // set, which Word sets in Hiragino Mincho ProN, a roman; its Liberation
+    // Sans in Yu Gothic, a sans. MS Mincho sets each Latin letter half an em.
+    const table =
+      '<w:font w:name="Liberation Serif"><w:altName w:val="Times New Roman"/>' +
+      '<w:charset w:val="80"/><w:family w:val="roman"/></w:font>' +
+      '<w:font w:name="Liberation Sans"><w:altName w:val="Arial"/>' +
+      '<w:charset w:val="80"/><w:family w:val="swiss"/></w:font>';
+    const runs: ReadonlyArray<[string, string]> = [
+      ['Liberation Serif', 'Plain'],
+      ['Liberation Sans', 'words'],
+      ['MS Mincho', 'drawn'],
+      ['Courier New', 'drawn'],
+    ];
+    const flow = Ream.parse(docx(runs, table)).flow;
+    expect(faces(flow, 'word')).toEqual([
+      ['Plain', 'tinos'],
+      ['words', 'arimo'],
+      ['drawn', 'cousine'],
+      ['drawn', 'cousine'],
+    ]);
+    const [, , mincho, courier] = wordTokens(flow, 'word');
+    expect(mincho!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
   });
 
   it('sets a font named in a document with no font table in Cambria', () => {

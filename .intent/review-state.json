@@ -58,41 +58,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "dacbe7e42ce0d604a4236f9f9fa9932a77094d998fe49f6f02b52cfb62b5369d",
+      "fingerprint": "47b3cbf05bf4059134f5258e572399e45fb0bc2f6786d38a5fdc081efaed9759",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "015178ac8cbfc3e93db19a7b1b7e3a8fb403e0319b7cfad1cb4f0a5a0127afc5",
+        "skills/supply-fonts/SKILL.md": "107f2180f595465753d9edad3f09a3fea0753d456911b4e16e1ef6514b94ce5a",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
         "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
+        "src/core/fonts/remote-fonts.ts": "cfe09a21682879b78f1685e7bf7da63a087f4b810caf39b6a4ff2766722d7447",
         "src/core/fonts/word-mac-fonts.ts": "b615a23352253a009aed772b4d29f5df8725e83a3d2dd5d7fe726a4c966a6af0",
         "src/core/fonts/word-substitute.ts": "8718dc36ec3dc0221f2106c2ba492ac862619b28564920c70227e140cefe0b6d",
         "src/core/style-cascade/word-default-font.ts": "2e496de228c38146769e3b5ed8725648fe098f7c7c97e26c68fb8914e4b7d9ce",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "6950729f97c036a1469b1216d0acccddb4a09dad",
-      "outcome": "updated",
-      "reason": "Under layoutProfile 'word' what Word for Mac has is now read from its own lists (word-mac-fonts.ts), not Ream's tables, so a name Ream knows but Word lacks (Liberation Mono, Carlito) is substituted too; East Asian character sets get a face of their script, and Word's readings of a name (Liberation Sans → Arial, Arial Bold → Arial) come before w:altName. Step 2 states the order, and word-mac-fonts.ts joins the sources.",
+      "head": "d2d5d7a2e13e9d04a4d7bc9b592f1ed9b2cc276c",
+      "outcome": "no-change",
+      "reason": "Only a comment in remote-fonts.ts was reworded after the review was recorded; the guidance recorded as updated for the East Asian serif stand-ins still holds.",
       "evidence": [
-        "Changed: src/core/fonts/word-substitute.ts, src/core/fonts/word-mac-fonts.ts (new, generated), src/word/font-table.ts over 6950729",
-        "Checks: new supply-fonts case in tests/skills/skill-recipes.test.ts (Liberation Mono → Caladea under 'word', Cousine otherwise; fails on v1); tests/word-font-substitute.test.ts (29 cases fail on v1)"
+        "src/core/fonts/remote-fonts.ts comment above EAST_ASIAN_SERIF"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b453a82cf7b342dd54344306510f4fb74752a964a007618dd76d89911ff1ed83",
+      "fingerprint": "fe40b74f160846de1ab89f96c84d9d0fc2634c28adb42443d67dfd6a870772ec",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "db2ff56b33344caa56b902b770b6fd9eba0b20e795bbe7dfbf0054aaf7347793",
+        "skills/_artifacts/skill_spec.md": "f1b13e50c9e06c7ec00e2303c28db79c6408c69d749ca37d81e206fe336b9af4",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "015178ac8cbfc3e93db19a7b1b7e3a8fb403e0319b7cfad1cb4f0a5a0127afc5",
+        "skills/supply-fonts/SKILL.md": "107f2180f595465753d9edad3f09a3fea0753d456911b4e16e1ef6514b94ce5a",
         "src/core/converter/facade.ts": "4719ee12ad4c43cea64023fae2b13ace5c3a9c9988390c41b8060876369b0203",
         "src/core/converter/project.ts": "b8d0e0d3537092e20597c163274ee951740591eee5ada34bfcfe275ab2cdb08a",
         "src/core/converter/ream.ts": "a61b31d047047c729c2599409936f3cc42e1da344dd260adcd33c3edec4b1428",
@@ -100,7 +99,7 @@
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "b7f8569a874d0f17fb5d173b97fe81ac044dd05de7ccc6a1810240c03587b9ca",
+        "src/core/fonts/remote-fonts.ts": "cfe09a21682879b78f1685e7bf7da63a087f4b810caf39b6a4ff2766722d7447",
         "src/core/fonts/word-mac-fonts.ts": "b615a23352253a009aed772b4d29f5df8725e83a3d2dd5d7fe726a4c966a6af0",
         "src/core/fonts/word-substitute.ts": "8718dc36ec3dc0221f2106c2ba492ac862619b28564920c70227e140cefe0b6d",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -112,12 +111,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6950729f97c036a1469b1216d0acccddb4a09dad",
-      "outcome": "updated",
-      "reason": "skill_spec.md logs the change, the skill update and its checks (corpus against v1); skill_tree.yaml is regenerated by sync for supply-fonts' new source word-mac-fonts.ts; domain_map.yaml stays accurate: the same four skills and tasks.",
+      "head": "d2d5d7a2e13e9d04a4d7bc9b592f1ed9b2cc276c",
+      "outcome": "no-change",
+      "reason": "Only a comment in remote-fonts.ts was reworded after the review was recorded; the guidance recorded as updated for the East Asian serif stand-ins still holds.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md: entry 'Word's substitute for East Asian character sets and the names Ream knows'",
-        "skills/_artifacts/skill_tree.yaml: intent maintainer sync (supply-fonts sources)"
+        "src/core/fonts/remote-fonts.ts comment above EAST_ASIAN_SERIF"
       ]
     }
   }

@@ -609,6 +609,40 @@ the 500-line limit.
   serif faces is drawn sans (fdo47669, tdf103931); the symbol character set
   and GB2312 or modern entries with a Latin alternative are not modelled.
 
+### East Asian serif faces set their Latin in a roman — 2026-12-15, reamkit 1.37.1 (v1 after 155fb47)
+
+- **Change:** a Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Yu
+  Mincho, MS PMincho, Batang, PMingLiU, Songti, AppleMyungjo, by their
+  English, PostScript or native names) now resolves to Tinos rather than
+  the sans default, and one that sets Latin half an em wide (MS Mincho,
+  BatangChe, MingLiU, SimSun, NSimSun) to Cousine squeezed to half an em
+  (`widthScale` 1024/1229). Gothic, Hei and Dotum faces stay on Arimo.
+  Measured in Word for Mac's own PDF of our probe, which embeds each face
+  by its PostScript name: every Mincho/Ming/Song face draws serif Latin,
+  every Gothic/Hei one sans; the half-width group sets 29 letters at 20 pt
+  in 294.98 pt. Ream ships no serif face for Han, Kana or Hangul, so those
+  stay on the Noto Sans faces. The class holds under every profile, since
+  the name says it, and `knowsFamily` now knows these names. In the same
+  change, a section numbering its lines reserves the digits in every face
+  the body draws, not only the default font: a line set in another face
+  lost its number (tdf131594, tdf121663, fdo66543).
+- **Skills:** `supply-fonts` step 2 says where an East Asian serif face's
+  Latin goes and that its Han, Kana and Hangul stay in step 3's faces.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** new cases in `tests/font-families.test.ts` (serif, half-width,
+  Gothic) and `tests/word-font-substitute.test.ts` (LibreOffice's Liberation
+  Serif with a Shift-JIS set in Tinos under 'word', MS Mincho at half an em)
+  fail on 0a3972d; `tests/line-numbers.test.ts` fails on 155fb47. Corpus
+  (1156 `.docx` and `.doc`) against 155fb47: under 'word' fdo47669,
+  tdf103931 and fdo69548 go back to serif, tdf131594 is set in Cousine at
+  half an em; nonbmpchar draws its CJK Extension B character as Tinos's
+  blank .notdef instead of Arimo's box (no face Ream ships has it). The
+  line-number fix brings back 4, 117 and 8 missing digits. No page counts.
+- **Remaining work:** Gungsuh draws a heavy slab typewriter Latin, left on
+  Arimo; Word sets line numbers in the Line Number style, Ream in the
+  line's first face.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
