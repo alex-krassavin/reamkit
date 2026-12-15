@@ -198,6 +198,28 @@ function computeParagraphProperties(
     : resolved;
 }
 
+/**
+ * §17.6.8 — the run Word prints a section's line numbers as: its built-in
+ * "line number" character style (known by its name, whatever its id) over the
+ * default paragraph style and the document defaults. Measured in Word for Mac:
+ * the numbers of a Courier 24 line, of an Arial 8 line and of a line in a
+ * paragraph style of its own are all set in Normal's 14 pt Georgia; a "line
+ * number" style naming 8 pt Courier New sets them in that; a Normal naming
+ * nothing leaves them to the defaults' 11 pt Verdana.
+ *
+ * @param sheet The document's styles.
+ * @returns The resolved run.
+ */
+export function resolveLineNumberRun(sheet: StyleSheet): ResolvedRunProperties {
+  let styleId: string | undefined;
+  for (const style of sheet.styles.values()) {
+    if (style.type === 'character' && style.name?.trim().toLowerCase() === 'line number') {
+      styleId = style.id;
+    }
+  }
+  return resolveRunProperties(styleId !== undefined ? { styleId } : {}, {}, sheet);
+}
+
 /** The id of the `w:default="1"` paragraph style, cached per sheet. */
 const defaultParagraphStyleCache = new WeakMap<StyleSheet, string | null>();
 

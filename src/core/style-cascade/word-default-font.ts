@@ -116,6 +116,21 @@ export function withWordDefaultFontOfEach<TKey extends string>(
 }
 
 /**
+ * {@link withWordDefaultFont} for one run the body does not hold: the run a
+ * section prints its line numbers as (§17.6.8).
+ *
+ * @param properties The run, resolved.
+ * @param substitute The face for a name no face is had for, under `'word'`.
+ * @returns The run with its unnamed slots named; the same object when none was.
+ */
+export function withWordDefaultFontOfRun(
+  properties: RunProperties,
+  substitute?: WordFontSubstitute,
+): RunProperties {
+  return fillerFor(substitute).run(properties);
+}
+
+/**
  * {@link withWordDefaultFont} over a document's review comments, each body of
  * which is Word text like any other.
  *
@@ -145,6 +160,7 @@ function named(name: string | undefined): name is string {
 /** One way of filling a body, with the objects it filled kept per input. */
 interface Filler {
   readonly body: (body: ReadonlyArray<BodyElement>) => ReadonlyArray<BodyElement>;
+  readonly run: (props: RunProperties) => RunProperties;
 }
 
 // One filled object per distinct input: the reader shares one resolved
@@ -280,7 +296,7 @@ function makeFiller(substitute: WordFontSubstitute | undefined): Filler {
     };
   }
 
-  return { body };
+  return { body, run: fillRun };
 }
 
 /** `items` mapped by `f`, or `items` itself when `f` gave every item back unchanged. */

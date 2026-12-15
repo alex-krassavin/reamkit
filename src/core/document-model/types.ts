@@ -2316,6 +2316,15 @@ export interface SectionProperties {
     readonly distancePt?: Pt;
     /** §17.18.55 — where the count restarts. */
     readonly restart: 'newPage' | 'newSection' | 'continuous';
+    /**
+     * §17.7.4.17 — the run the numbers are printed as in Word: the built-in
+     * "line number" character style over the default paragraph style and the
+     * document defaults, resolved. The line being numbered has no say in it:
+     * Word sets the numbers of a Courier 24 line and of an Arial 8 line alike
+     * in the default paragraph style's face and size. Absent where the reader
+     * has no styles to resolve it from.
+     */
+    readonly runProperties?: RunProperties;
   };
   /**
    * ECMA-376 §17.15.1.36 — `w:evenAndOddHeaders` toggle in `word/settings.xml`

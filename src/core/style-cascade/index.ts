@@ -3,6 +3,7 @@ export {
   mergeRunPartial,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
+  resolveLineNumberRun,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,
@@ -24,5 +25,6 @@ export {
   withWordDefaultFont,
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
+  withWordDefaultFontOfRun,
 } from '@/core/style-cascade/word-default-font';
 export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';

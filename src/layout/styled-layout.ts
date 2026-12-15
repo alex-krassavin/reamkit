@@ -69,7 +69,11 @@ import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
 import type { Item, LineMeasure } from '@/core/line-breaker';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
-import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
+import type {
+  ResolvedParagraphProperties,
+  ResolvedRunProperties,
+  WordFontSubstitute,
+} from '@/core/style-cascade';
 import type { ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
 import type {
   ChartFont,
@@ -154,6 +158,7 @@ import {
   withWordDefaultFont,
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
+  withWordDefaultFontOfRun,
 } from '@/core/style-cascade';
 import { PathBuilder, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
@@ -2135,7 +2140,8 @@ function withAutoTextColors(
  * document, a font provider nor Word has a face for is set in the face Word
  * substitutes for it, by the document's font table (§17.8.3, see
  * `wordSubstituteFont`): a Latin roman one in Cambria, any other in Calibri,
- * an East Asian one in a face of its script.
+ * an East Asian one in a face of its script. The run a section prints its
+ * line numbers as is filled the same way.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.
@@ -2154,6 +2160,16 @@ function withWordDefaultFonts(
     body: withWordDefaultFont(body, substitute),
     options: {
       ...options,
+      // §17.6.8 — and the run a section prints its line numbers as.
+      ...(options.section ? { section: withLineNumberFont(options.section, substitute) } : {}),
+      ...(options.sections
+        ? {
+            sections: options.sections.map((sec) => {
+              const properties = withLineNumberFont(sec.properties, substitute);
+              return properties === sec.properties ? sec : { ...sec, properties };
+            }),
+          }
+        : {}),
       ...(options.headersFooters
         ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute) }
         : {}),
@@ -2185,6 +2201,53 @@ function withWordDefaultFonts(
         : {}),
     },
   };
+}
+
+/**
+ * The section with the run its line numbers print as given Word's default
+ * font and size where it names none (see `withWordDefaultFontOfRun`).
+ *
+ * @param properties The section's properties.
+ * @param substitute The face for a name no face is had for.
+ * @returns The properties; the same object when nothing changed.
+ */
+function withLineNumberFont(
+  properties: SectionProperties,
+  substitute: WordFontSubstitute | undefined,
+): SectionProperties {
+  const numbering = properties.lineNumbering;
+  const run = numbering?.runProperties;
+  if (!numbering || !run) return properties;
+  const filled = withWordDefaultFontOfRun(run, substitute);
+  return filled === run
+    ? properties
+    : { ...properties, lineNumbering: { ...numbering, runProperties: filled } };
+}
+
+/** The characters a line number is written in. */
+const LINE_NUMBER_DIGITS = '0123456789';
+
+/**
+ * §17.6.8 — the face and run a section's line numbers are printed in under
+ * `'word'`: the run its "line number" style gives (see `resolveLineNumberRun`),
+ * whatever the line it numbers is set in. `undefined` under any other profile,
+ * or for a section whose reader left no such run, where the number takes the
+ * face and size of the line's first word.
+ *
+ * @param options    The render options.
+ * @param properties The section's properties.
+ * @returns The run and the face drawing its digits.
+ */
+function lineNumberFace(
+  options: StyledRenderOptions,
+  properties: SectionProperties | undefined,
+): { readonly run: ResolvedRunProperties; readonly face: KeyedFace } | undefined {
+  const own = properties?.lineNumbering?.runProperties;
+  if (options.layoutProfile !== 'word' || own === undefined) return undefined;
+  const run = resolveRunProperties(own, {}, options.styles);
+  const primary = runFontKeyAndParsed(options, run.fontFamily.ascii, run.bold, run.italic);
+  const face = runFaces(options, run, primary, LINE_NUMBER_DIGITS)(0x30);
+  return { run, face };
 }
 
 /**
@@ -2703,6 +2766,16 @@ export interface SectionRenderCtx {
    */
   readonly options?: StyledRenderOptions;
   /**
+   * §17.6.8 — the run and face the section's line numbers are printed in,
+   * where the layout sets them apart from the line they number (see
+   * `lineNumberFace`). Absent ⇒ each number takes its line's first face.
+   */
+  readonly lineNumbers?: {
+    readonly run: ResolvedRunProperties;
+    readonly font: FontResource;
+    readonly synthetic?: SyntheticFace;
+  };
+  /**
    * §17.6.20 — the sheet a section whose lines run DOWN it prints on. Such a
    * section's body is laid out in the frame its text reads in, which the
    * geometry above describes — the sheet turned back a quarter — and turned
@@ -2738,6 +2811,18 @@ function buildSectionContext(
 ): SectionRenderCtx {
   const dims = resolvePageDimensions(options, section.properties);
   const contentWidth = dims.pageWidth - dims.marginLeft - dims.marginRight;
+  const ownNumbers = lineNumberFace(options, section.properties);
+  const numberFont = ownNumbers && fontResources.get(ownNumbers.face.fontKey);
+  const lineNumbers =
+    ownNumbers && numberFont
+      ? {
+          lineNumbers: {
+            run: ownNumbers.run,
+            font: numberFont,
+            ...(ownNumbers.face.synthetic ? { synthetic: ownNumbers.face.synthetic } : {}),
+          },
+        }
+      : {};
   // §17.6.5 — the grid belongs to the section, and every paragraph laid out
   // inside it stands on it (bar the ones that say `w:snapToGrid w:val="0"`).
   const secOptions: StyledRenderOptions =
@@ -2849,6 +2934,7 @@ function buildSectionContext(
       evenAndOddHeaders: section.properties.evenAndOddHeaders === true,
       continuous: section.properties.sectionStart === 'continuous',
       options: secOptions,
+      ...lineNumbers,
       sheet,
     };
   }
@@ -2872,6 +2958,7 @@ function buildSectionContext(
     evenAndOddHeaders: section.properties.evenAndOddHeaders === true,
     continuous: section.properties.sectionStart === 'continuous',
     options: secOptions,
+    ...lineNumbers,
   };
 }
 
@@ -7137,14 +7224,26 @@ function collectFontResources(
   };
   visit(body);
   // §17.6.8 — a section numbering its lines draws digits that may appear
-  // nowhere else in the document; the number is set in the face of the line's
-  // first word (see `emitLineNumber`), which may be any face the body drew, so
-  // the digits go into each of them. Asking for them in the document's default
-  // font alone lost every number of tdf131594.docx, whose lines are all SimSun.
-  if ((options.sections ?? []).some((sec) => sec.properties.lineNumbering)) {
+  // nowhere else in the document. Under 'word' they are set in the face its
+  // "line number" style gives (see `lineNumberFace`), and go into that face.
+  // Otherwise the number is set in the face of the line's first word (see
+  // `emitLineNumber`), which may be any face the body drew, so the digits go
+  // into each of them. Asking for them in the document's default font alone
+  // lost every number of tdf131594.docx, whose lines are all SimSun.
+  const numbered = [options.section, ...(options.sections ?? []).map((sec) => sec.properties)]
+    .filter((p): p is SectionProperties => p?.lineNumbering !== undefined)
+    .map((p) => lineNumberFace(options, p));
+  if (numbered.includes(undefined)) {
     for (const bucket of used.values())
-      for (const ch of '0123456789')
+      for (const ch of LINE_NUMBER_DIGITS)
         bucket.gids.add(bucket.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+  }
+  // A body with no text has no line to number, and the face would be
+  // embedded for nothing (tdf121664.docx).
+  for (const own of numbered) {
+    if (own && used.size > 0) {
+      addRun({ text: LINE_NUMBER_DIGITS, properties: own.run }, { properties: {}, runs: [] });
+    }
   }
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
@@ -11821,10 +11920,12 @@ class PageAssembler {
   /**
    * §17.6.8 — the margin number for the body line just placed, if the section
    * asks for one at this count. Pushed at the line's own baseline, right-
-   * aligned a quarter inch off the text.
+   * aligned a quarter inch off the text (Word's, measured: the digits end
+   * 18 pt short of the text's left edge, `w:distance` when it is given).
    *
    * @param baselineY The line's baseline, in page (y-down) coordinates.
-   * @param line      The line being numbered — its font draws the digits.
+   * @param line      The line being numbered — its font draws the digits,
+   *                  unless the section sets them in a face of their own.
    */
   emitLineNumber = (baselineY: number, line: Line): void => {
     const ln = this.ctx.properties.lineNumbering;
@@ -11837,16 +11938,22 @@ class PageAssembler {
     const token = line.tokens.find((t): t is TextToken => t.kind === 'text');
     if (!token) return;
     const text = String(n);
-    const sizePt = token.fontSizePt;
-    const widthPt = token.font.measure.textWidthPt(text, sizePt);
-    // A token of the line's own font and size, carrying nothing else it had —
+    // Word's are in the run its "line number" style gives (see
+    // `lineNumberFace`): a Courier 24 line and an Arial 8 one alike carry the
+    // number in the default paragraph style's face and size.
+    const own = this.ctx.lineNumbers;
+    const font = own?.font ?? token.font;
+    const sizePt = own?.run.fontSizePt ?? token.fontSizePt;
+    const widthPt = font.measure.textWidthPt(text, sizePt);
+    // A token of that font and size, carrying nothing else the line's had —
     // no link, no tab, no note reference.
     const digits: TextToken = {
       kind: 'text',
       text,
       isSpace: false,
-      resolvedRun: token.resolvedRun,
-      font: token.font,
+      resolvedRun: own?.run ?? token.resolvedRun,
+      font,
+      ...(own?.synthetic ? { synthetic: own.synthetic } : {}),
       fontSizePt: sizePt,
       widthPt,
       bidiLevel: 0,

@@ -13,6 +13,7 @@ import type {
   NoteSeparatorKind,
   Numbering,
   Section,
+  SectionProperties,
   StyleSheet,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
@@ -35,6 +36,7 @@ import {
   EMPTY_STYLE_SHEET,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
+  resolveLineNumberRun,
   resolveTableStyles,
 } from '@/core/style-cascade';
 
@@ -246,13 +248,18 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
 
   // evenAndOddHeaders lives in settings.xml; replicate the flag onto every
   // section so the renderer sees a per-section view of header bands.
+  // §17.6.8 — and a section that numbers its lines prints them as the "line
+  // number" style has it, which only the styles can say.
   const sections: Array<Section> = withInheritedBands(
     rawSections.length > 0
       ? rawSections.map((s) => ({
           ...s,
-          properties: settings.evenAndOddHeaders
-            ? { ...s.properties, evenAndOddHeaders: true }
-            : s.properties,
+          properties: withLineNumberRun(
+            settings.evenAndOddHeaders
+              ? { ...s.properties, evenAndOddHeaders: true }
+              : s.properties,
+            styles,
+          ),
         }))
       : [
           {
@@ -690,6 +697,24 @@ function byType(
   if (own.length === 0) return inherited;
   const rest = inherited.filter((r) => !own.some((o) => o.type === r.type));
   return rest.length === 0 ? own : [...own, ...rest];
+}
+
+/**
+ * The section with the run its line numbers print as resolved from the
+ * document's styles (see {@link resolveLineNumberRun}); the same section when
+ * it numbers none.
+ *
+ * @param properties The section's properties.
+ * @param styles     The document's styles.
+ * @returns The properties, their line numbering carrying its run.
+ */
+function withLineNumberRun(properties: SectionProperties, styles: StyleSheet): SectionProperties {
+  const numbering = properties.lineNumbering;
+  if (!numbering) return properties;
+  return {
+    ...properties,
+    lineNumbering: { ...numbering, runProperties: resolveLineNumberRun(styles) },
+  };
 }
 
 /**

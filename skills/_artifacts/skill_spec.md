@@ -674,6 +674,32 @@ the 500-line limit.
   probe) is not modelled; nor names outside the lists with a face word after
   a family Word has (taken as names it lacks).
 
+### Line numbers in Word's Line Number style — 2026-12-16, reamkit 1.37.1 (v1 after ac4037e)
+
+- **Change:** under `layoutProfile: 'word'`, a section's line numbers are set
+  in the run Word prints them as: the built-in "line number" character style
+  (found by its name) over the default paragraph style and the document
+  defaults, filled with Word's default font and size where it names none.
+  Measured in Word for Mac's PDFs of our probes: with Normal in 14 pt
+  Georgia every number is Georgia 14, beside Courier 24, Arial 8 and Times
+  28 lines alike; a "line number" style of 8 pt Courier New sets them in
+  that; an empty Normal leaves them to the defaults' 11 pt Verdana. The
+  number stands on the line's baseline, its right edge 18 pt (or
+  `w:distance`) short of the text, as before. The `.docx` reader resolves
+  the run into the section (`lineNumbering.runProperties`); any other
+  profile keeps the face and size of the line's first word.
+- **Skills:** none changed: no option, target or loss changes, and no skill
+  speaks of line numbers.
+- **Checks:** three cases of `tests/line-numbers.test.ts` (Normal's face
+  and size under a Courier 24 line, a "line number" style, the defaults
+  when Normal names nothing) fail on 54a2ffc. Corpus (1156 `.docx` and
+  `.doc`) against 54a2ffc: under 'word' fdo79738 and tdf131594 set their
+  numbers in Normal's Calibri (11 pt beside 20 pt lines, 10.5 pt beside
+  SimSun 14 pt ones); the four other numbered documents and every document
+  under the default profile are unchanged.
+- **Remaining work:** Word's numbering of a line holding only a picture,
+  and of lines in a frame or a text box, is not measured.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
