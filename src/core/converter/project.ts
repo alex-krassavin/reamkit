@@ -43,6 +43,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.headersFooters ? { headersFooters: flow.headersFooters } : {}),
     ...(flow.footnotes ? { footnotes: flow.footnotes } : {}),
     ...(flow.footnoteSeparators ? { footnoteSeparators: flow.footnoteSeparators } : {}),
+    ...(flow.endnoteSeparators ? { endnoteSeparators: flow.endnoteSeparators } : {}),
     ...(flow.endnotes ? { endnotes: flow.endnotes } : {}),
     ...(flow.footnoteFormat ? { footnoteFormat: flow.footnoteFormat } : {}),
     ...(flow.endnoteFormat ? { endnoteFormat: flow.endnoteFormat } : {}),
@@ -122,6 +123,9 @@ export function flowAsTypeset(
       : {}),
     ...(flow.footnoteSeparators
       ? { footnoteSeparators: withWordDefaultFontOfEach(flow.footnoteSeparators, substitute) }
+      : {}),
+    ...(flow.endnoteSeparators
+      ? { endnoteSeparators: withWordDefaultFontOfEach(flow.endnoteSeparators, substitute) }
       : {}),
   };
 }

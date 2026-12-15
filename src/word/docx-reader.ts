@@ -219,6 +219,20 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const rawEndnotes = endnotesData
     ? parseNotes(endnotesData, 'w:endnotes', 'w:endnote', noteCtx(ENDNOTES_PART))
     : undefined;
+  // …and what the endnotes open with after the body, the same way.
+  const endnoteSeparators =
+    rawEndnotes && rawEndnotes.size > 0
+      ? transformSeparators(
+          parseNoteSeparators(
+            endnotesData,
+            'w:endnotes',
+            'w:endnote',
+            settings.endnoteSpecialIds,
+            noteCtx(ENDNOTES_PART),
+          ),
+          styles,
+        )
+      : undefined;
   const commentsData = pkg.getPart(COMMENTS_PART);
   const commentsExtendedData = pkg.getPart(COMMENTS_EXTENDED_PART);
   const peopleData = pkg.getPart(PEOPLE_PART);
@@ -287,6 +301,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
         }
       : {}),
     ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
     ...(rawEndnotes && rawEndnotes.size > 0
       ? {
           endnotes: transformNotes(

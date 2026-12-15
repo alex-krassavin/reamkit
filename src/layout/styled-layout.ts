@@ -620,6 +620,11 @@ export interface StyledRenderOptions {
    */
   readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
   /**
+   * §17.11.11 — the paragraphs the endnotes open with after the body, and over
+   * each page they go on to. Absent, the layout's own, as for the footnotes.
+   */
+  readonly endnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
    * §17.11.17 the numerals the footnotes and the endnotes print in. Absent,
    * Word's own: footnotes 1, 2, 3 and endnotes i, ii, iii.
    */
@@ -1061,6 +1066,8 @@ interface ParagraphBlock {
   // The source paragraph — kept so pagination can re-wrap the block with
   // per-line widths when it overlaps a float's exclusion area.
   readonly source?: Paragraph;
+  /** §17.11.23 — the rules its first line draws: a separator's in the text flow. */
+  readonly rules?: ReadonlyArray<ParagraphRule>;
 }
 
 type MergeRole = 'standalone' | 'start' | 'middle' | 'end';
@@ -1304,13 +1311,6 @@ export interface PdfLayoutAux {
 export interface LaidOutPdfDocument extends LaidOutDocument {
   readonly pdf: PdfLayoutAux;
 }
-
-// §17.11 — the rule that leads the endnotes after the body and the space it
-// takes (rule + breathing room), in points. The footnote band sets the
-// document's own separator instead (see layoutSeparator).
-const FOOTNOTE_RULE_PT = 0.75;
-const FOOTNOTE_RULE_GAP_ABOVE = 4;
-const FOOTNOTE_SEPARATOR_HEIGHT = 10;
 
 // §17.6.8 — how far a line number stands off the text when the section states
 // no `w:distance`: Word's own quarter inch.
@@ -1653,14 +1653,45 @@ interface SeparatorLayout {
   readonly heightPt: number;
   /** Whether the paragraphs hold anything to draw besides the rules. */
   readonly drawn: boolean;
-  /** Each rule: x from the column's left, its top from the band's top (y down), in points. */
-  readonly rules: ReadonlyArray<{
-    readonly x: number;
-    readonly top: number;
-    readonly width: number;
-    readonly thickness: number;
-    readonly colorHex: string;
-  }>;
+  /**
+   * Each rule: x from the column's left, its top from the band's top (y down),
+   * in points; the block whose first line draws it, and its top from that line's.
+   */
+  readonly rules: ReadonlyArray<
+    ParagraphRule & {
+      readonly top: number;
+      readonly block: number;
+    }
+  >;
+}
+
+/**
+ * §17.11.11 — the notes after the body: the blocks their separator takes from
+ * `start`, the notes' from `first` up to `end`, and the continuation separator
+ * each page they go on to opens with.
+ */
+interface NoteTail {
+  /** The separator's first block. */
+  readonly start: number;
+  /** The first note's first block. */
+  readonly first: number;
+  readonly end: number;
+  readonly lead: SeparatorLayout;
+}
+
+/**
+ * §17.11.23 — a rule a paragraph's first line draws: a separator mark's. Where
+ * the separator flows with the text (the endnotes' after the body), its
+ * paragraph carries the rule.
+ */
+interface ParagraphRule {
+  /** From the column's left, in points. */
+  readonly x: number;
+  /** The rule's top below the top of the line, in points. */
+  readonly dy: number;
+  readonly width: number;
+  readonly thickness: number;
+  readonly colorHex: string;
 }
 
 // §17.11.23 — the separator's rule as Word draws it, in ems of the separator
@@ -1670,6 +1701,8 @@ interface SeparatorLayout {
 // middle 0.235 em above the baseline.
 const SEPARATOR_RULE_EM = 0.05;
 const SEPARATOR_RULE_RISE_EM = 0.235;
+/** Word's grid for the rule's weight: 1/300 in, in points. */
+const SEPARATOR_RULE_GRID_PT = 0.24;
 
 /**
  * §17.11.11 — Word's own separators, for a document that brings none: a
@@ -1678,7 +1711,7 @@ const SEPARATOR_RULE_RISE_EM = 0.235;
  *
  * @returns Both kinds, as body content.
  */
-function builtInFootnoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+function builtInNoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
   const one = (kind: NoteSeparatorKind): ReadonlyArray<BodyElement> => [
     {
       kind: 'paragraph',
@@ -1770,14 +1803,20 @@ function layoutSeparator(
       const p = b.resolved;
       const size = mark.fontSizePt;
       const baseline = top + computeLineHeight(line, p) - lineBaselineOffset(line, p);
-      const thickness = size * SEPARATOR_RULE_EM;
+      const thickness = Math.max(
+        SEPARATOR_RULE_GRID_PT,
+        Math.round((size * SEPARATOR_RULE_EM) / SEPARATOR_RULE_GRID_PT) * SEPARATOR_RULE_GRID_PT,
+      );
       const long = kind === 'continuationSeparator';
       const length = long
         ? Math.max(0, width - p.indentLeft - p.indentRight)
         : Math.min(FOOTNOTE_RULE_WIDTH, width);
+      const ruleTop = baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2;
       rules.push({
         x: long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true),
-        top: baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2,
+        top: ruleTop,
+        dy: ruleTop - top,
+        block: i,
         width: length,
         thickness,
         colorHex: mark.colorHex,
@@ -1917,6 +1956,7 @@ function withAutoTextColors(
         ? { footnoteSeparators: each(options.footnoteSeparators) }
         : {}),
       ...(options.endnotes ? { endnotes: each(options.endnotes) } : {}),
+      ...(options.endnoteSeparators ? { endnoteSeparators: each(options.endnoteSeparators) } : {}),
     },
   };
 }
@@ -1966,7 +2006,15 @@ function withWordDefaultFonts(
       ...(options.footnotes
         ? {
             footnoteSeparators: withWordDefaultFontOfEach(
-              options.footnoteSeparators ?? builtInFootnoteSeparators(),
+              options.footnoteSeparators ?? builtInNoteSeparators(),
+              substitute,
+            ),
+          }
+        : {}),
+      ...(options.endnotes
+        ? {
+            endnoteSeparators: withWordDefaultFontOfEach(
+              options.endnoteSeparators ?? builtInNoteSeparators(),
               substitute,
             ),
           }
@@ -2123,7 +2171,7 @@ export function layoutStyledDocument(
             const cached = byKind.get(kind);
             if (cached) return cached;
             const content =
-              options.footnoteSeparators?.get(kind) ?? builtInFootnoteSeparators().get(kind) ?? [];
+              options.footnoteSeparators?.get(kind) ?? builtInNoteSeparators().get(kind) ?? [];
             const laid = layoutSeparator(
               content,
               kind,
@@ -2150,6 +2198,7 @@ export function layoutStyledDocument(
   // Endnotes (and footnotes whose references the greedy pass cannot track)
   // flow after the body at the LAST section's width.
   const lastCtx = sectionCtxs[sectionCtxs.length - 1];
+  let tail: NoteTail | undefined;
   if (lastCtx) {
     const tailNotes: Array<{ content: ReadonlyArray<BodyElement>; n: number; label: string }> = [];
     for (const id of noteAssigned.deferredFootnotes) {
@@ -2163,29 +2212,57 @@ export function layoutStyledDocument(
       const label = noteAssigned.labels.endnote.get(id);
       if (content && label !== undefined) tailNotes.push({ content, n, label });
     }
-    // §17.11.6 — the notes after the body are led by the same short rule the
-    // footnote band draws, which is how a reader tells them from the text
-    // above: endnotes.docx ends with one in both references and we ran the
-    // note straight on from the last paragraph.
+    // §17.11.11 — the notes after the body open with the endnotes' separator,
+    // a paragraph flowing on from the last of the body's and kept with the
+    // first note, and each page they go on to opens with the continuation
+    // separator. Measured in Word for Mac: one line of the separator's font
+    // under the body's last paragraph (its space after kept), a separator
+    // with no room for a note's line under it moved on with the note, the
+    // notes split line by line under a rule the column's width. Footnotes
+    // the tail takes on their own are led by the footnotes' separator.
     if (tailNotes.length > 0) {
-      blocks.push(
-        layoutShapeBlock(
-          {
-            width: pt(FOOTNOTE_RULE_WIDTH),
-            height: pt(FOOTNOTE_RULE_PT),
-            geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-            fill: { kind: 'solid', colorHex: '000000' },
-            paragraphProperties: {
-              spacingBefore: pt(FOOTNOTE_SEPARATOR_HEIGHT),
-              spacingAfter: pt(FOOTNOTE_RULE_GAP_ABOVE),
-            },
-          },
-          options,
-          fontResources,
-          imageResources,
+      const own =
+        noteAssigned.endnotes.size > 0 ? options.endnoteSeparators : options.footnoteSeparators;
+      const ctxOptions = lastCtx.options ?? options;
+      const separatorOf = (kind: NoteSeparatorKind): SeparatorLayout =>
+        layoutSeparator(
+          own?.get(kind) ?? builtInNoteSeparators().get(kind) ?? [],
+          kind,
           lastCtx.contentWidth,
-        ),
-      );
+          (el) =>
+            layoutBodyElement(
+              el,
+              ctxOptions,
+              fontResources,
+              imageResources,
+              lastCtx.contentWidth,
+              lastCtx.pageContentHeight,
+            ),
+          (run, paragraph) => resolveRunProperties(run, paragraph, ctxOptions.styles),
+          collapsesSpacing(ctxOptions),
+        );
+      const separator = separatorOf('separator');
+      const start = blocks.length;
+      for (const [i, b] of separator.blocks.entries()) {
+        const rules = separator.rules
+          .filter((r) => r.block === i)
+          .map(({ x, dy, width, thickness, colorHex }) => ({ x, dy, width, thickness, colorHex }));
+        blocks.push(
+          b.kind === 'paragraph'
+            ? {
+                ...b,
+                resolved: { ...b.resolved, keepNext: true },
+                ...(rules.length > 0 ? { rules } : {}),
+              }
+            : b,
+        );
+      }
+      tail = {
+        start,
+        first: blocks.length,
+        end: blocks.length,
+        lead: separatorOf('continuationSeparator'),
+      };
     }
     for (const note of tailNotes.sort((a, b) => a.n - b.n)) {
       for (const el of substituteNoteNumber(note.content, note.label)) {
@@ -2201,6 +2278,7 @@ export function layoutStyledDocument(
         );
       }
     }
+    if (tail) tail = { ...tail, end: blocks.length };
     // Review comments follow the notes (E-COMMENTS CM1): each entry led by its
     // [n] marker and author/date, anchoring the in-text marker. Replies indent
     // by thread depth and note their parent's number (CM4).
@@ -2271,6 +2349,7 @@ export function layoutStyledDocument(
     collapsesSpacing(options),
     options.compatibilityMode,
     outlineMarks,
+    tail,
   );
   // A document that states its outline (Paragraph.outlineEntries) takes those
   // entries alone: a PDF's own bookmarks and the headings read off its pages
@@ -4806,6 +4885,9 @@ function collectImageResources(
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
   for (const note of options.endnotes?.values() ?? []) visit(note);
+  // §17.11.11 — and the separators, which print like a note.
+  for (const separator of options.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   for (const comment of options.comments?.values() ?? []) visit(comment.content);
 
   // Only PDF/A-1 forbids transparency; PDF/A-2/3 keep the image soft mask.
@@ -6742,6 +6824,9 @@ function collectFontResources(
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
   for (const note of options.endnotes?.values() ?? []) visit(note);
+  // §17.11.11 — and the separators, which print like a note.
+  for (const separator of options.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   // A comment's content is only half of what gets drawn. `commentTailBlocks`
   // synthesises the rest — the author, the date, the `[n]` marker, the `re [n]`
   // reply cue, the `(resolved)` tag — and none of it lives in `comment.content`,
@@ -11498,6 +11583,12 @@ class PageAssembler {
   /** Whether this page's band opens with a note continued from the page before. */
   bandContinues = false;
   /**
+   * §17.11.11 — what a page opens with while the notes after the body go on
+   * to it: their continuation separator. Set from their first block to their
+   * last.
+   */
+  noteLead: SeparatorLayout | undefined = undefined;
+  /**
    * §17.11 — whether the column ended with the line whose note went on to the
    * next page. Measured in Word for Mac: the 2.85 pt left under such a line
    * takes no more of the body, not even 1 pt lines; they start the next page.
@@ -12057,6 +12148,43 @@ class PageAssembler {
     this.pageStartCtx = this.ctx;
     this.bodyClosed = false;
     this.openCarriedBand();
+    this.openNoteLead();
+  };
+
+  /**
+   * Open the page just started with the continuation separator of the notes
+   * after the body, when they go on to it: its paragraphs where they hold
+   * anything to draw, its rules, and the room they take.
+   */
+  openNoteLead = (): void => {
+    const lead = this.noteLead;
+    if (!lead) return;
+    const top = this.cursorY;
+    if (lead.drawn) {
+      this.current.push(
+        ...drawBlocksSequentially(
+          lead.blocks,
+          this.colLeft(),
+          top,
+          this.ctx.pageHeight,
+          this.colWidth(),
+          undefined,
+          this.floatFrame(),
+          this.collapseSpacing,
+        ),
+      );
+    }
+    for (const rule of lead.rules) {
+      this.current.push({
+        type: 'fill',
+        x: pt(this.colLeft() + rule.x),
+        y: pt(this.ctx.pageHeight - (top - rule.top)),
+        width: pt(rule.width),
+        height: pt(rule.thickness),
+        fillColorHex: rule.colorHex,
+      });
+    }
+    this.cursorY -= lead.heightPt;
   };
 
   /**
@@ -12549,6 +12677,9 @@ function paginateSections(
   // Out-param: the document outline's items, by what opens each (see
   // PdfLayoutAux.outline).
   outlineMarks?: Map<unknown, OutlineMark>,
+  // §17.11.11 — the blocks the notes after the body take, and what opens each
+  // page they go on to.
+  tail?: NoteTail,
 ): Array<LaidOutPage> {
   if (sectionCtxs.length === 0) return [];
   const asm = new PageAssembler(sectionCtxs, builder, notes, bookmarkPositions, backgroundImage);
@@ -12575,7 +12706,14 @@ function paginateSections(
 
   // The paragraph whose own page break its anchored drawings already took.
   let brokenFor: number | undefined;
+  // Where a keep may reach from a block: the section's end, or for the notes
+  // after the body, which lie past the last section's, the notes' own end —
+  // their separator keeps with the first note.
+  const keepEnd = (blockIdx: number): number =>
+    tail && blockIdx >= tail.start && blockIdx < tail.end ? tail.end : asm.ctx.endIndex;
   for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
+    if (tail && blockIdx === tail.first) asm.noteLead = tail.lead;
+    if (tail && blockIdx === tail.end) asm.noteLead = undefined;
     // Advance to the section that owns this block. A section boundary forces
     // a page break before the next section's first block.
     while (asm.secIdx < sectionCtxs.length - 1 && blockIdx >= asm.ctx.endIndex) {
@@ -12685,7 +12823,7 @@ function paginateSections(
       const columnInUse = asm.colHasContent();
       asm.cursorY -= asm.openBefore(drawing.spacingBeforePt, opensSection, drawingBreak);
       const kept = drawing.keepNext
-        ? keptTogetherHeight(blocks, blockIdx, asm.ctx.endIndex, typesetByWord)
+        ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord)
         : undefined;
       if (
         kept !== undefined &&
@@ -12719,7 +12857,11 @@ function paginateSections(
         asm.collapseSpacing && opensDocument && block.resolved.spacingBeforeAuto !== undefined
           ? 0
           : block.spacingBeforePt;
-      asm.cursorY -= asm.openBefore(beforePt, opensSection, ownBreak);
+      // §17.11.11 — the endnotes' separator keeps its space before at the top
+      // of the page it moves to with the first note, as a section's first
+      // paragraph does (Word for Mac).
+      const opensNotes = tail !== undefined && blockIdx === tail.start;
+      asm.cursorY -= asm.openBefore(beforePt, opensSection || opensNotes, ownBreak);
       // §17.3.1.14/15 — a paragraph that keeps its lines together, or keeps with
       // the start of the next, goes whole to the next column where this one
       // cannot hold what it keeps: a heading is not left at the foot of a page
@@ -12727,7 +12869,7 @@ function paginateSections(
       // page would hold it all, and break it there. It moves the way a first
       // line that runs past the foot does, its space before spent here. Not
       // beside a float, whose exclusions shape lines the count cannot foresee.
-      const kept = keptTogetherHeight(blocks, blockIdx, asm.ctx.endIndex, typesetByWord);
+      const kept = keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord);
       if (
         kept !== undefined &&
         columnInUse &&
@@ -12735,6 +12877,7 @@ function paginateSections(
         kept > asm.cursorY - asm.bottomLimit()
       ) {
         asm.advanceColumn();
+        if (opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
       }
       // Float text wrapping: when the paragraph overlaps an exclusion, re-wrap
       // it with per-line widths (the source paragraph re-lays at the column
@@ -12787,6 +12930,7 @@ function paginateSections(
       // with its first line.
       const advanceBefore = (lineIdx: number): void => {
         asm.advanceColumn();
+        if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
         if (lineIdx === 0) {
           borderTopY = asm.cursorY;
           borderPage = asm.pages.length;
@@ -12952,6 +13096,20 @@ function paginateSections(
           });
         }
         asm.emitLineNumber(baselineY, line);
+        // §17.11.23 — a separator mark's rule, on its own line.
+        if (lineIdx === 0 && pb.rules) {
+          const lineTop = asm.ctx.pageHeight - (asm.cursorY + h);
+          for (const rule of pb.rules) {
+            asm.current.push({
+              type: 'fill',
+              x: pt(asm.colLeft() + rule.x),
+              y: pt(lineTop + rule.dy),
+              width: pt(rule.width),
+              height: pt(rule.thickness),
+              fillColorHex: rule.colorHex,
+            });
+          }
+        }
       }
       // §17.3.1.24 `w:pBdr` — the rules around the paragraph, each standing
       // `w:space` points off the text it frames. Drawn only when the paragraph
@@ -13346,6 +13504,7 @@ function paginateSections(
     }
   }
 
+  asm.noteLead = undefined;
   // Trailing content on the last in-progress page.
   asm.flushPage();
   // §17.11 — and the notes the last pages carried on, on pages of their own.

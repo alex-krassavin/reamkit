@@ -83,6 +83,8 @@ export interface DocumentSettings {
    * listed here, and draws its own otherwise. Absent where none is named.
    */
   readonly footnoteSpecialIds?: ReadonlyArray<string>;
+  /** §17.11.4 `w:endnotePr/w:endnote` — the same for the endnotes. */
+  readonly endnoteSpecialIds?: ReadonlyArray<string>;
 }
 
 /**
@@ -130,6 +132,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let footnoteFormat: NumberingFormat | undefined;
   let endnoteFormat: NumberingFormat | undefined;
   const footnoteSpecialIds: Array<string> = [];
+  const endnoteSpecialIds: Array<string> = [];
   for (const child of poChildren(settings)) {
     if (poIs(child, 'w:evenAndOddHeaders')) {
       evenAndOddHeaders = onOff(child);
@@ -156,6 +159,10 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
       }
     } else if (poIs(child, 'w:endnotePr')) {
       endnoteFormat = noteNumberFormat(child);
+      for (const special of poChildren(child)) {
+        const id = poIs(special, 'w:endnote') ? poAttr(special, 'id') : undefined;
+        if (id !== undefined) endnoteSpecialIds.push(id);
+      }
     } else if (poIs(child, 'w:defaultTabStop')) {
       // §22.9.2.14 ST_TwipsMeasure — twips, or a number with a unit; never
       // negative. Zero is a value like any other (see the layout's tabs).
@@ -185,6 +192,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
     ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
     ...(footnoteSpecialIds.length > 0 ? { footnoteSpecialIds } : {}),
+    ...(endnoteSpecialIds.length > 0 ? { endnoteSpecialIds } : {}),
   };
 }
 

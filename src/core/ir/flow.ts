@@ -133,6 +133,11 @@ export interface FlowDoc {
    */
   readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
   /**
+   * §17.11.11 — the paragraphs the endnotes open with after the body, and the
+   * continuation separator over each page they go on to, the same way.
+   */
+  readonly endnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
    * §17.11.17 the numerals the footnotes and the endnotes print in, where the
    * document states them. Absent, Word's own: footnotes 1, 2, 3 and endnotes
    * i, ii, iii.

@@ -378,7 +378,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   with each piece), behind the document's own separator paragraphs (Word's
   rule when the settings name none). A note with no room left under its line
   goes on to the next page, under the continuation separator, as Word carries
-  it; endnotes after the body.
+  it; endnotes after the body, behind the endnotes' own separator paragraph
+  (kept with the first note) and the continuation separator on each page
+  they go on to.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from
