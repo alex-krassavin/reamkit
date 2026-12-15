@@ -73,7 +73,7 @@ describe('the East Asian faces whose Latin is half an em', () => {
   // Word for Mac sets the Latin of these in their own face, every letter half
   // an em wide, a Gothic's as a sans and a Mincho's as a roman (our probes at
   // 20 pt, 16.12): Ream set the Gothics in the proportional sans.
-  const half = { key: 'cousine', widthScale: 1024 / 1229, wordBoldWidthScale: 1064 / 1229 };
+  const half = { key: 'cousine', widthScale: 1024 / 1229 };
 
   it.each([
     'MS Gothic',

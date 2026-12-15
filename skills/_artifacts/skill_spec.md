@@ -858,6 +858,51 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Word's own bold of a face it has no bold of — 2026-12-16, reamkit 1.37.1 (v1 after 184e20d)
+
+- **Change:** under `'word'`, a bold run in a face Word for Mac has no bold
+  cut of (102 families of its own fonts: MS PGothic, Gulim, MS Gothic, SimSun,
+  KaiTi, Century, Lucida Sans Unicode, Franklin Gothic, Stencil, Symbol, the
+  Wingdings…, by every name, `WORD_MAC_NO_BOLD`) is set as Word makes that
+  bold: the substitute's regular, stroked, each glyph 40/2048 em wider, but
+  the space, the no-break space, the thin space and the ideographic space.
+  What counts is the face Word draws a character in: Han and Kana in a face
+  without them fall to MS Mincho, so a bold Arial or Times New Roman run's
+  Han is wider too, and Hangul to Malgun Gothic, which has a bold
+  (`wordBoldWidening`; the faces holding Han and Hangul are read from the
+  fonts' own tables). Measured in Word for Mac's PDFs of probes, one line per
+  face plain and bold, 19 faces, units per em 256 to 2048; Yu Gothic's,
+  Arial's and Calibri's own bolds keep their widths. The widening is a face
+  of its own (`:wordBold`), so the measure, the PDF's widths and the SVG's
+  advances agree. It replaces fc76226's wider squeeze of a half-width face's
+  bold, which widened its spaces too. An embedded or supplied face of such a
+  family is drawn in its regular the same way, and so is exact.
+- **Skills:** supply-fonts: step 2 says how a bold run in such a face is set.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the bold MS PGothic
+  and Gulim case (their regular, each letter wider, the space not) and the
+  Han case (a half-width Gothic's, a bold Arial run's, not Yu Gothic's) fail
+  on 184e20d's layout, and the half-width Gothic case now states the
+  widening per letter; the rule's own case covers names, Han, Kana, Hangul
+  and the blanks. On the bold probe Ream's PDF now gives each letter of MS
+  Gothic, MS PGothic, Gulim and SimHei +41/2048 em where Word gives +40, the
+  spaces +0, and a bold Arial run's Han +41. Corpus (1156 .docx/.doc): the
+  default profile is unchanged; under `'word'` ten documents change, no page
+  count moves. Bold Lucida Sans Unicode, Franklin Gothic Medium, Monotype
+  Corsiva and bold Symbol or Wingdings bullets and checks are drawn in the
+  regular, stroked and widened.
+- **Remaining work:** the substitute's own width still differs from the face
+  where no metric twin exists, and the bold no longer hides it: Arimo is 9 %
+  narrower than Lucida Sans Unicode, so in fdo69649.docx (and
+  style-inheritance.docx) the TOC line "Headin 2:" now ends at 197.2 pt
+  before a hanging-indent stop at 198 pt and its tab stops there, where
+  Word's face ends it at 201.7 pt and Word draws the dotted leader (Arimo
+  Bold ended it at 198.01 pt). Over Word's 59 bold-less Latin faces the
+  regular widened is nearer Word than the substitute's bold in 38. Faces
+  the system has with no bold (Hiragino Maru Gothic, AppleMyungjo, Arial
+  Unicode MS) and the em space are unmeasured.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library

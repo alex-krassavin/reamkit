@@ -405,15 +405,6 @@ const WHOLE_NAME_ONLY: ReadonlySet<string> = new Set([
 /** Cousine's advance (1229 of 2048 units) squeezed to the half em of a half-width face. */
 const HALF_WIDTH_SCALE = 1024 / 1229;
 
-/**
- * …and to the half em and 40/2048 more of Word's bold of one. Word has no bold
- * of any of them and makes its own, every glyph 40/2048 em wider than the
- * face's (10.39 pt a letter at 20 pt, 5.455 at 10.5, at every size from 8 pt
- * to 40 pt, in each half-width face, Han too); Cousine's bold is as wide as its
- * regular.
- */
-const HALF_WIDTH_BOLD_SCALE = (1024 + 40) / 1229;
-
 /** How an East Asian face sets its Latin, by a name's family words; `undefined` for any other name. */
 function eastAsianLatinOf(words: ReadonlyArray<string>): 'proportional' | 'half-width' | undefined {
   const whole = words.join(' ');
@@ -582,13 +573,6 @@ export interface FamilyStyle {
    * also what LibreOffice's Liberation Sans Narrow reproduces.
    */
   readonly widthScale?: number;
-  /**
-   * The squeeze of the face as Word emboldens it, where Word has no bold of the
-   * face named and its bold is wider than the face: a half-width East Asian
-   * face's (see `HALF_WIDTH_BOLD_SCALE`). Word's alone: other renderers' bold
-   * of it is not measured.
-   */
-  readonly wordBoldWidthScale?: number;
 }
 
 /** Arial Narrow's advance widths, as a fraction of Arial's. */
@@ -614,11 +598,7 @@ export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
     ...(italic ? { italic } : {}),
-    ...(halfWidth
-      ? { widthScale: HALF_WIDTH_SCALE, wordBoldWidthScale: HALF_WIDTH_BOLD_SCALE }
-      : narrow
-        ? { widthScale: NARROW_SCALE }
-        : {}),
+    ...(halfWidth ? { widthScale: HALF_WIDTH_SCALE } : narrow ? { widthScale: NARROW_SCALE } : {}),
   };
 }
 

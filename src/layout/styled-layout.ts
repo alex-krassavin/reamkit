@@ -62,7 +62,7 @@ import type {
   TableRow,
 } from '@/core/document-model';
 import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
-import type { FamilyKey, FamilyStyle, SubstituteKey } from '@/core/fonts';
+import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
@@ -127,6 +127,12 @@ import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import {
+  WORD_BOLD_UNWIDENED,
+  WORD_BOLD_WIDENING_EM,
+  wordBoldWidening,
+  wordHasNoBold,
+} from '@/core/fonts/word-bold';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -6507,24 +6513,77 @@ function unboxed(face: KeyedFace): KeyedFace {
   };
 }
 
+// Each face widened as Word's own bold widens it, by the widening in font units.
+const wordBoldFaces = new WeakMap<ParsedTtf, Map<number, ParsedTtf>>();
+
 /**
- * The squeeze of a face named `named`: under 'word', a bold of a half-width
- * East Asian face is Word's own, wider than the face (`wordBoldWidthScale`).
+ * `parsed` with each glyph `extra` units wider, as Word's own bold sets a face
+ * it has no bold of (see `wordBoldWidening`): all but the blanks it leaves
+ * alone and the glyphs with no advance, which are marks.
+ *
+ * @param parsed The face.
+ * @param extra  The widening, in the face's units.
+ * @returns The widened face; the same object for the same face and widening.
+ */
+function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
+  let byExtra = wordBoldFaces.get(parsed);
+  if (!byExtra) {
+    byExtra = new Map();
+    wordBoldFaces.set(parsed, byExtra);
+  }
+  let out = byExtra.get(extra);
+  if (!out) {
+    const blanks = new Set([...WORD_BOLD_UNWIDENED].map((cp) => parsed.glyphForCodepoint(cp)));
+    out = {
+      ...parsed,
+      advanceWidths: parsed.advanceWidths.map((w, gid) =>
+        w === 0 || blanks.has(gid) ? w : w + extra,
+      ),
+    };
+    byExtra.set(extra, out);
+  }
+  return out;
+}
+
+/**
+ * A face as Word's own bold sets it: each glyph 40/2048 em wider, under the
+ * face's squeeze (see `wordBoldWidening`), as a face of its own key.
+ *
+ * @param face The face, stroked for the weight it lacks.
+ * @returns The widened face.
+ */
+function wordBoldOf<TFace extends KeyedFace>(face: TFace): TFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  return {
+    ...face,
+    fontKey: `${face.fontKey}:wordBold`,
+    parsed: widenedFace(face.parsed, (WORD_BOLD_WIDENING_EM * face.parsed.unitsPerEm) / scale),
+  };
+}
+
+/**
+ * Under 'word', whether a bold run in a face named `name` is set in Word's own
+ * bold of it: Word has no bold of the face (see `wordHasNoBold`), and Ream
+ * draws the face's regular, stroked and widened as Word's, not a bold
+ * substitute's wider letters.
  *
  * @param options The render options.
- * @param named   What the family name says of the face.
- * @param bold    Whether the run is set bold.
- * @returns The squeeze, or `undefined` for none.
+ * @param name    The face's name.
+ * @param bold    Whether the run is bold.
+ * @returns `true` where Word makes the bold.
  */
-function namedWidthScale(
+function wordMakesBold(
   options: StyledRenderOptions,
-  named: FamilyStyle,
+  name: string | undefined,
   bold: boolean,
-): number | undefined {
-  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
-  return bold && word && named.wordBoldWidthScale !== undefined
-    ? named.wordBoldWidthScale
-    : named.widthScale;
+): boolean {
+  return (
+    bold &&
+    options.layoutProfile === 'word' &&
+    options.typesetBy === 'word' &&
+    name !== undefined &&
+    wordHasNoBold(name)
+  );
 }
 
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
@@ -6542,16 +6601,20 @@ function runFontKeyAndParsed(
   // any substitution. A bold or italic it does not carry is stroked or slanted,
   // as for a substitute: a family installed in its regular face alone drew its
   // bold runs regular.
+  // Under 'word', a bold run in a face Word has no bold of is Word's own bold:
+  // the regular, stroked and widened (see `wordMakesBold`).
+  const wordBold = wordMakesBold(options, ascii, bold);
   if (ascii && options.embeddedFonts) {
     const name = ascii.trim().toLowerCase();
     const emb = options.embeddedFonts.get(name);
     if (emb) {
-      const { variant, parsed } = emb.resolveByStyle(bold, italic);
-      return {
+      const { variant, parsed } = emb.resolveByStyle(bold && !wordBold, italic);
+      const face = {
         fontKey: `embed:${name}:${variant}`,
         parsed,
         ...syntheticFace(variant, bold, italic),
       };
+      return wordBold ? wordBoldOf(face) : face;
     }
   }
   // §17.8.3 — a symbol font Word has no face of is drawn as boxes: every
@@ -6574,24 +6637,24 @@ function runFontKeyAndParsed(
     }
     const wantBold = bold || named.bold === true;
     const wantItalic = italic || named.italic === true;
-    const { variant, parsed } = reg.resolveByStyle(wantBold, wantItalic);
-    return {
+    const { variant, parsed } = reg.resolveByStyle(
+      wantBold && !(wordBold && named.bold !== true),
+      wantItalic,
+    );
+    const face = {
       fontKey: `${key}:${variant}`,
       parsed,
-      ...syntheticFace(variant, wantBold, wantItalic, namedWidthScale(options, named, wantBold)),
+      ...syntheticFace(variant, wantBold, wantItalic, named.widthScale),
     };
+    return wordBold ? wordBoldOf(face) : face;
   }
-  const { variant, parsed } = options.registry.resolveByStyle(bold, italic);
-  return {
+  const { variant, parsed } = options.registry.resolveByStyle(bold && !wordBold, italic);
+  const face = {
     fontKey: variant,
     parsed,
-    ...syntheticFace(
-      variant,
-      bold,
-      italic,
-      namedWidthScale(options, resolveFamilyStyle(ascii), bold),
-    ),
+    ...syntheticFace(variant, bold, italic, resolveFamilyStyle(ascii).widthScale),
   };
+  return wordBold ? wordBoldOf(face) : face;
 }
 
 /**
@@ -6896,7 +6959,12 @@ function fallbackFace(
   const variant = face.fontKey.split(':')[1];
   const got: FontVariant =
     variant === 'bold' || variant === 'boldItalic' || variant === 'italic' ? variant : 'regular';
-  return { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, widthScale) };
+  const out = { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, widthScale) };
+  // Under 'word', what Word draws in a face it makes the bold of is widened as
+  // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
+  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
+  return word && resolved.bold && wordBoldWidening(named, cp) > 0 ? wordBoldOf(out) : out;
 }
 
 /**

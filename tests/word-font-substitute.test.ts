@@ -38,6 +38,7 @@ import {
   wordSubstituteFont,
   wordSymbolChar,
 } from '@/core/fonts/word-substitute';
+import { WORD_BOLD_WIDENING_EM, wordBoldWidening, wordHasNoBold } from '@/core/fonts/word-bold';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
@@ -323,10 +324,10 @@ function faces(flow: FlowDoc, layoutProfile?: LayoutProfile): Array<[string, str
   return wordTokens(flow, layoutProfile).map((t) => [t.text, familyOfToken(t)]);
 }
 
-/** The family a token is drawn in, by its stand-in. */
+/** The family a token is drawn in, by its stand-in's font program (Word's own bold widens a face as a face of its own). */
 function familyOfToken(t: TextToken): string {
   for (const [key, reg] of REGISTRIES)
-    if (reg.resolveByStyle(false, false).parsed === t.font.parsed) return key;
+    if (reg.resolveByStyle(false, false).parsed.raw === t.font.parsed.raw) return key;
   return '?';
 }
 
@@ -473,7 +474,8 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
     const [gothic, simhei, gulim, courier] = wordTokens(flow, 'word');
     expect(gothic!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
     expect(simhei!.widthPt / courier!.widthPt).toBeCloseTo(1024 / 1229, 6);
-    expect(gulim!.widthPt / courier!.widthPt).toBeCloseTo(1064 / 1229, 6);
+    // 12 pt: five letters, each 40/2048 em wider than the face sets it.
+    expect(gulim!.widthPt).toBeCloseTo((courier!.widthPt * 1024) / 1229 + (5 * 12 * 40) / 2048, 6);
     // Only Word's emboldening is wider.
     const [, , plainGulim, plainCourier] = wordTokens(flow);
     expect(plainGulim!.widthPt / plainCourier!.widthPt).toBeCloseTo(1024 / 1229, 6);
@@ -814,5 +816,123 @@ describe("under 'word', text in a symbol font Word has", () => {
       ),
     ).flow;
     expect(wordTokens(flow, 'word').map((t) => t.text)).toEqual(['●Ÿ', '●•']);
+  });
+});
+
+describe("under 'word', a bold run in a face Word has no bold of", () => {
+  // Word for Mac makes the bold of a face it has no bold of itself, each glyph
+  // 40/2048 em wider than the face sets it, but the blanks (our probes, one
+  // line per face plain and bold, 16.12): MS PGothic, Gulim, Century, KaiTi…
+  // and Han that falls to MS Mincho in a bold Arial run.
+  it('reads which faces Word widens, and for which characters', () => {
+    const em = WORD_BOLD_WIDENING_EM;
+    expect(em).toBe(40 / 2048);
+    for (const [name, ch] of [
+      ['MS PGothic', 'x'],
+      ['ＭＳ Ｐゴシック', 'x'],
+      ['Gulim', 'A'],
+      ['Century', 'x'],
+      ['Lucida Console', 'x'],
+      ['MS PGothic', '中'],
+      ['MS Gothic', 'あ'],
+      ['Gulim', '가'],
+      // Han and Kana in a face without them fall to MS Mincho, which has no bold.
+      ['Arial', '中'],
+      [undefined, 'あ'],
+    ] as const)
+      expect(wordBoldWidening(name, ch.codePointAt(0)!), `${name} ${ch}`).toBe(em);
+    for (const [name, ch] of [
+      ['Arial', 'x'],
+      ['Times New Roman', 'x'],
+      ['Yu Gothic', '中'],
+      // Hangul in a face without it falls to Malgun Gothic, which has a bold.
+      ['Arial', '가'],
+      ['MS Gothic', ' '],
+      ['MS PGothic', ' '],
+      ['Century', '　'],
+      ['Lucida Console', ' '],
+    ] as const)
+      expect(wordBoldWidening(name, ch.codePointAt(0)!), `${name} ${ch}`).toBe(0);
+    expect(wordHasNoBold('KaiTi')).toBe(true);
+    expect(wordHasNoBold('Calibri')).toBe(false);
+  });
+
+  // Arimo with a bold of its own wider than its regular, and a Han face.
+  const registries = new Map<SubstituteKey, FontRegistry>([
+    [
+      'arimo',
+      FontRegistry.fromBytes({ regular: font('Arimo-Regular'), bold: font('Roboto-Bold') }),
+    ],
+    ['cousine', FontRegistry.fromBytes({ regular: font('Roboto-BoldItalic') })],
+    ['jp', FontRegistry.fromBytes({ regular: font('NotoSansJP-subset') })],
+  ]);
+  const run = (name: string, text: string, bold: boolean): string =>
+    `<w:r><w:rPr><w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:eastAsia="${name}"/>` +
+    `${bold ? '<w:b/>' : ''}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  /** One paragraph per run. */
+  const flowOf = (runs: ReadonlyArray<[string, string, boolean]>): FlowDoc =>
+    Ream.parse(
+      buildDocxFromBody(runs.map(([n, t, b]) => `<w:p>${run(n, t, b)}</w:p>`).join(''), {
+        stylesXml: STYLES,
+        fontTableXml: FONT_TABLE,
+      }),
+    ).flow;
+  /** Each line's text tokens, spaces too. */
+  const lines = (flow: FlowDoc, layoutProfile?: LayoutProfile): Array<Array<TextToken>> =>
+    layoutStyledDocument(flow.body, {
+      registry: registries.get('arimo')!,
+      registriesByFamily: registries,
+      ...flowRenderOptions(flow),
+      ...(layoutProfile ? { layoutProfile } : {}),
+    })
+      .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+      .map((l) => l.line.tokens.filter((t): t is TextToken => t.kind === 'text'));
+  const width = (tokens: ReadonlyArray<TextToken>): number =>
+    tokens.reduce((sum, t) => sum + t.widthPt, 0);
+  // 12 pt text (STYLES): 40/2048 em is this many points a glyph.
+  const wider = (12 * 40) / 2048;
+
+  it('sets a proportional face’s bold as Word makes it: its regular, each glyph wider, but the space', () => {
+    const flow = flowOf([
+      ['MS PGothic', 'Plain Plain', true],
+      ['MS PGothic', 'Plain Plain', false],
+      ['Gulim', 'Plain Plain', true],
+      ['Arial', 'Plain Plain', true],
+    ]);
+    const [pgBold, pgPlain, gulim, arial] = lines(flow, 'word');
+    const regular = registries.get('arimo')!.resolveByStyle(false, false).parsed.raw;
+    const bold = registries.get('arimo')!.resolveByStyle(true, false).parsed.raw;
+    // Word draws the face's own letters, stroked: not Arimo Bold's wider ones.
+    expect([...pgBold!, ...gulim!].every((t) => t.font.parsed.raw === regular)).toBe(true);
+    expect(arial!.every((t) => t.font.parsed.raw === bold)).toBe(true);
+    const [word, space] = pgBold!;
+    const [plainWord, plainSpace] = pgPlain!;
+    expect(word!.widthPt).toBeCloseTo(plainWord!.widthPt + 5 * wider, 6);
+    expect(space!.widthPt).toBeCloseTo(plainSpace!.widthPt, 6);
+    expect(width(gulim!)).toBeCloseTo(width(pgPlain!) + 10 * wider, 6);
+    // A face with a bold of its own sets it at that bold's widths.
+    const [, , , arialDefault] = lines(flow);
+    expect(width(arial!)).toBeCloseTo(width(arialDefault!), 6);
+    // Word's alone: the default profile draws the substitute's bold.
+    const [pgDefault] = lines(flow);
+    expect(pgDefault!.every((t) => t.font.parsed.raw === bold)).toBe(true);
+  });
+
+  it('widens Han as Word draws it: in a face with no bold, or falling to MS Mincho', () => {
+    const flow = flowOf([
+      ['MS Gothic', '中文あ', true],
+      ['MS Gothic', '中文あ', false],
+      ['Arial', '中文あ', true],
+      ['Yu Gothic', '中文あ', true],
+    ]);
+    const [gothicBold, plain, arial, yu] = lines(flow, 'word');
+    // A half-width Gothic's Han and Kana, as its Latin…
+    expect(width(gothicBold!)).toBeCloseTo(width(plain!) + 3 * wider, 6);
+    // …a bold Arial run's, which Word draws in MS Mincho…
+    expect(width(arial!)).toBeCloseTo(width(plain!) + 3 * wider, 6);
+    // …but not Yu Gothic's, whose bold is its own.
+    expect(width(yu!)).toBeCloseTo(width(plain!), 6);
+    const [defaultBold] = lines(flow);
+    expect(width(defaultBold!)).toBeCloseTo(width(plain!), 6);
   });
 });

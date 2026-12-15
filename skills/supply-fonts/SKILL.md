@@ -77,6 +77,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word reads it: Symbol's `a` is α, and in Symbol every other character a
    Windows code page holds is the glyph at its byte there (α is ⟨, at byte
    E1); Wingdings named by the document reads no further than Latin-1.
+   A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
+   Century, KaiTi) is set as Word makes the bold itself: the substitute's
+   regular, stroked, each glyph but the spaces 40/2048 em wider. So is the
+   Han and Kana Word draws in MS Mincho, which a bold Arial run's are.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
