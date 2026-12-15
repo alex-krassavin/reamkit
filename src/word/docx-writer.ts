@@ -41,6 +41,7 @@ import type {
   FrameProperties,
   ImageBlock,
   ImageCrop,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   NumberingLevel,
@@ -428,6 +429,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   // whenever the document carries note content.
   emitNotes(
     flow.footnotes,
+    flow.footnoteSeparators,
     {
       noteKind: 'footnote',
       partPath: FOOTNOTES_PART,
@@ -445,6 +447,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   );
   emitNotes(
     flow.endnotes,
+    flow.endnoteSeparators,
     {
       noteKind: 'endnote',
       partPath: ENDNOTES_PART,
@@ -605,13 +608,26 @@ function settingsXml(
     parts.push('<w:evenAndOddHeaders/>');
   }
   // §17.11.12/§17.11.4 — the numerals the document's notes print in, which
-  // CT_Settings keeps after the drawing grid and before w:compat.
-  if (flow.footnoteFormat !== undefined) {
-    parts.push(`<w:footnotePr>${noteNumFmtXml(flow.footnoteFormat)}</w:footnotePr>`);
-  }
-  if (flow.endnoteFormat !== undefined) {
-    parts.push(`<w:endnotePr>${noteNumFmtXml(flow.endnoteFormat)}</w:endnotePr>`);
-  }
+  // CT_Settings keeps after the drawing grid and before w:compat; and, after
+  // them, the ids of the separators the notes part writes (§17.11.11): Word
+  // takes a separator from the part only where the settings name it.
+  const notePr = (
+    tag: 'footnote' | 'endnote',
+    format: NumberingFormat | undefined,
+    named: boolean,
+  ): void => {
+    if (format === undefined && !named) return;
+    const ids = named ? `<w:${tag} w:id="-1"/><w:${tag} w:id="0"/>` : '';
+    parts.push(
+      `<w:${tag}Pr>${format !== undefined ? noteNumFmtXml(format) : ''}${ids}</w:${tag}Pr>`,
+    );
+  };
+  notePr(
+    'footnote',
+    flow.footnoteFormat,
+    writesSeparators(flow.footnotes, flow.footnoteSeparators),
+  );
+  notePr('endnote', flow.endnoteFormat, writesSeparators(flow.endnotes, flow.endnoteSeparators));
   const compat = [
     ...(flow.doNotExpandShiftReturn === true ? ['<w:doNotExpandShiftReturn/>'] : []),
     ...(flow.compatibilityMode !== undefined
@@ -768,12 +784,35 @@ interface NoteConfig {
   readonly target: string;
 }
 
+/**
+ * §17.11.11 — whether a notes part writes the document's own separators (and
+ * the settings name them): where it has notes and the document states them.
+ *
+ * @param notes      The notes by id.
+ * @param separators The separator paragraphs by kind.
+ * @returns Whether both kinds are written.
+ */
+function writesSeparators(
+  notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  separators: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined,
+): boolean {
+  return (
+    notes !== undefined &&
+    notes.size > 0 &&
+    separators?.get('separator') !== undefined &&
+    separators.get('continuationSeparator') !== undefined
+  );
+}
+
 // §17.11 — emit a footnotes.xml / endnotes.xml part from the note content by id,
-// prefixed with the separator / continuationSeparator stubs Word expects (the
-// reader skips those on re-read). A note's blocks go through emitBlock with a
-// scope flagged so its number-mark run emits w:footnoteRef / w:endnoteRef.
+// opened with the separator and continuation separator Word expects: the
+// document's own paragraphs where it states them (which the settings then
+// name), else a bare stub of each (the reader skips those on re-read). A note's
+// blocks go through emitBlock with a scope flagged so its number-mark run emits
+// w:footnoteRef / w:endnoteRef.
 function emitNotes(
   notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  separators: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined,
   cfg: NoteConfig,
   state: WriteState,
   losses: Array<Loss>,
@@ -784,8 +823,14 @@ function emitNotes(
   if (!notes || notes.size === 0) return;
   const scope = newScope();
   scope.noteKind = cfg.noteKind;
-  const stub = (type: string, id: number, mark: string): string =>
-    `<${cfg.noteTag} w:type="${type}" w:id="${id}"><w:p><w:r>${mark}</w:r></w:p></${cfg.noteTag}>`;
+  const own = writesSeparators(notes, separators);
+  const special = (type: NoteSeparatorKind, id: number): string => {
+    const inner: Array<string> = [];
+    const content = own ? separators?.get(type) : undefined;
+    if (content) emitBlocks(inner, content, losses, state, scope);
+    const body = inner.join('') || `<w:p><w:r><w:${type}/></w:r></w:p>`;
+    return `<${cfg.noteTag} w:type="${type}" w:id="${id}">${body}</${cfg.noteTag}>`;
+  };
   const noteXmls: Array<string> = [];
   for (const [id, content] of notes) {
     const inner: Array<string> = [];
@@ -798,8 +843,8 @@ function emitNotes(
   const xml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<${cfg.rootTag}${rootNamespaces(notesXml)}>` +
-    stub('separator', -1, '<w:separator/>') +
-    stub('continuationSeparator', 0, '<w:continuationSeparator/>') +
+    special('separator', -1) +
+    special('continuationSeparator', 0) +
     notesXml +
     `</${cfg.rootTag}>`;
   extraParts.push({ path: cfg.partPath, data: encoder.encode(xml), contentType: cfg.contentType });
@@ -2140,6 +2185,8 @@ function paragraphXml(
         run.footnoteRef !== undefined ||
         run.endnoteRef !== undefined ||
         run.noteNumber === true ||
+        // §17.11.23 — a separator's mark, which draws its rule.
+        run.noteSeparator !== undefined ||
         // §17.13.4.1 — a comment reference (CM3): an empty run that anchors a
         // comment must survive the round-trip.
         run.commentRef !== undefined ||
@@ -2261,6 +2308,8 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   if (run.noteNumber) {
     return `<w:r>${rPr}<${scope.noteKind === 'endnote' ? 'w:endnoteRef' : 'w:footnoteRef'}/></w:r>`;
   }
+  // §17.11.23 — a separator's mark, its run's size the rule's weight.
+  if (run.noteSeparator !== undefined) return `<w:r>${rPr}<w:${run.noteSeparator}/></w:r>`;
   // §17.13.4.1 — a review comment reference (CM3).
   if (run.commentRef !== undefined) {
     return `<w:r>${rPr}<w:commentReference w:id="${escapeAttr(run.commentRef)}"/></w:r>`;

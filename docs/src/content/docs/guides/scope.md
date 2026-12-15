@@ -201,7 +201,8 @@ Markdown), `convert('docx')` (write WordprocessingML back out) and
 `convert('xlsx')` (write SpreadsheetML back out — spreadsheet input only). The writers are for normalization, sanitization,
 in-browser editing, and round-tripping. The docx round-trip is semantic, not
 byte-exact, but complete — text, tables, images, lists, links, headers/footers,
-multi-section geometry, footnotes/endnotes, charts and OfficeMath all write
+multi-section geometry, footnotes/endnotes (with the separator paragraphs
+their band opens with, §17.11.11), charts and OfficeMath all write
 back, and so do a paragraph's tab stops (§17.3.1.38) and its own rules
 (§17.3.1.24 `w:pBdr`), and the page-number fields a running foot is written with
 (§17.16.19 `w:fldSimple` — `PAGE` and `NUMPAGES`, so the second sheet does not
