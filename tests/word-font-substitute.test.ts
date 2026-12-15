@@ -750,8 +750,9 @@ describe("under 'word', text in a symbol font Word has", () => {
     expect(wordSymbolChar(0xf080, 'Symbol', false)).toBeUndefined();
     expect(wordSymbolChar(0x175, 'Symbol', false)).toBeUndefined();
     // Ÿ is byte 9F of 1252: Wingdings' bullet where it stands in for a font
-    // Word lacks, and not read at all where the document names it.
-    expect(wordSymbolChar(0xfc, 'Wingdings', false)).toBe('✔');
+    // Word lacks, and not read at all where the document names it. Wingdings'
+    // check mark is CHECK MARK, as Unicode has it (Webdings' is the heavy one).
+    expect(wordSymbolChar(0xfc, 'Wingdings', false)).toBe('✓');
     expect(wordSymbolChar(0x178, 'Wingdings', true)).toBe('•');
     expect(wordSymbolChar(0x178, 'Wingdings', false)).toBeUndefined();
     expect(wordSymbolChar(0x61, 'Arial', false)).toBeUndefined();

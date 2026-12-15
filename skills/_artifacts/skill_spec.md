@@ -858,6 +858,49 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Wingdings and Webdings read glyph by glyph — 2026-12-16, reamkit 1.37.1 (v1 after 1db8bce)
+
+- **Change:** a run in Wingdings, Wingdings 2 or 3 or Webdings, and a list
+  or slide bullet in one, was read through a table of 19 bytes shared by all
+  of them and Monotype Sorts, so most of their pictures came out as the
+  byte's Latin letter or a box, and some as the wrong shape (Wingdings `q`
+  ❒ where it is ❑, `w` ◇ where it is a black diamond, `ü` the heavy check
+  mark Webdings has). Each face now has its own table of all 224 bytes, the
+  characters Unicode encoded for their pictures (as Wikipedia's Wingdings and
+  Webdings articles tabulate them), each checked against the glyph names of
+  Word's own fonts (`Microsoft Word.app/Contents/Resources/DFonts`): all 870
+  agree. The plain circle and squares (Wingdings `l`, `n`, `o`, Webdings `g`,
+  `c`) are read as ●, ■ and □ rather than the published MEDIUM BLACK CIRCLE,
+  BLACK MEDIUM SQUARE and the white and black large squares: a page paints
+  those as emoji, and Noto Sans Symbols 2's line is half as tall again as a
+  Latin face's. Wingdings `ÿ`, the Windows logo, has no character. The shapes
+  drawn as geometry are cut to those whose outlines are the shape (Wingdings
+  `o`, `r`, `s` and Webdings `l` were not). Control pictures, Miscellaneous
+  Mathematical Symbols-B and the planes' pictures from U+1F100 are sent to
+  Noto Sans Symbols and Symbols 2. The `/ToUnicode` map of a subset now
+  names the glyphs only planes 1 to 3 reach, so a picture beyond the BMP
+  (the spider, U+1F577) reads back as itself where it read U+FFFD.
+- **Skills:** `supply-fonts` step 2 says the four faces are read glyph by
+  glyph and drawn in Noto Sans Symbols and Symbols 2, the logo having none;
+  step 3 adds the pictures of the symbol fonts to what the symbol faces
+  serve.
+- **Checks:** `tests/symbol-fonts.test.ts` reads every byte of the four faces
+  in both spellings, spot-checks each face, keeps the plain shapes plain,
+  limits geometry to real shapes, sends the code points to the symbol faces,
+  fetches Noto Sans Symbols 2 for a Webdings `!` under `'word'` and reads
+  U+1F577 back from the page; `tests/numbering.test.ts` reads Word's gallery
+  bullets (⮚ ❖ ✓ ▪ ❑ •). Eight fail on 1db8bce, and the `/ToUnicode` case
+  fails with the new tables alone. Corpus: 1156 .docx/.doc under `'word'`,
+  three change (two notdef boxes become ☺ and ☑/⮽, one ✔ becomes ✓), under
+  the default profile one; the 91 decks and workbooks that name the faces,
+  eight change under both profiles (arrowheads for Ø, triangles for dots, a
+  black diamond for ◇, mailboxes and arrows in a .ppt), no page moves.
+- **Remaining work:** Monotype Sorts and ZapfDingbats keep the old handful
+  (their ITC encoding is in `pdf-reader/dingbats.ts`, which core does not
+  import); a picture is drawn at Noto's advance, not the Wingdings glyph's;
+  six code points (U+203B, U+203D, U+2042, U+2296, U+29B8, U+2E3F) have no
+  glyph in Noto Sans Symbols or Symbols 2 and are left to the other faces.
+
 ### Word's own bold from its face's own program — 2026-12-16, reamkit 1.37.1 (v1 after 8a191ec)
 
 - **Change:** Word's own bold of a face (bf3d660) was a font resource of its

@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "ea0ab2adbe57846fec232efa8027677899c0381488c6f0e9f6c106e49acee87e",
+      "fingerprint": "fcccb9e962fe3bf700833040d2abad7e67232d4a52170d9a0bbb3e35dbd2f2ab",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "e075f8d8331d0fa84643df79effb379cee63a42c53859d07ec9676949ef78e06",
+        "skills/supply-fonts/SKILL.md": "6ec916f73b2f7c715ef4b40bd0e2ea5eb7ad23320b645504e5ba021f1f75592d",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,28 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "c86c31e46f4c1b868a0bfbd4adb7029a66019ccb",
+      "head": "f5400b1b3b47953cd58abc226f9a585728bad408",
       "outcome": "updated",
-      "reason": "word-substitute.ts reads a byte Symbol has no glyph at as Symbol's own code (wordSymbolChar) and adds wordSymbolBox; step 2 of supply-fonts says Ream draws such a character as Symbol's 0.6 em box and keeps it in the text layer.",
+      "reason": "Wingdings, Wingdings 2 and 3 and Webdings are now read glyph by glyph as the characters Unicode encoded for their pictures and drawn in Noto Sans Symbols and Symbols 2; step 2 says so, and step 3 adds the pictures of the symbol fonts to what the symbol faces serve.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 2: Symbol empty bytes drawn as the 0.6 em box",
-        "tests/word-font-substitute.test.ts \"draws a character at a byte Symbol has no glyph at as Symbol's box, 0.6 em wide\"",
-        "tests/word-font-substitute.test.ts \"keeps the character a box of Symbol's stands for in the text layer\""
+        "src/core/metafile/symbol-fonts.ts per-face tables; src/core/fonts/scripts.ts new symbol ranges; tests/symbol-fonts.test.ts \"the pictures of the symbol faces Office documents name\"; skills/supply-fonts/SKILL.md steps 2 and 3."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "591eb76ac970bf984c4317fca38edb0be902cf6417e751afca4e5266eadee503",
+      "fingerprint": "441e6eca42c826eab48f9484c3bcd838b7b1293f55a65300dca00520876efc5a",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "d1b8b009826ad3394ea6bc147a1d97bf2b173f93f218434a8be8b3f5332baf5a",
+        "skills/_artifacts/skill_spec.md": "730239cc505de15f5961e357da1cd834a7bc49de15519665cc0c0becaff4c4c1",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "e075f8d8331d0fa84643df79effb379cee63a42c53859d07ec9676949ef78e06",
+        "skills/supply-fonts/SKILL.md": "6ec916f73b2f7c715ef4b40bd0e2ea5eb7ad23320b645504e5ba021f1f75592d",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -110,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "12160787fac794e9d5ee8cf4c8b66051354c83f1",
+      "head": "f5400b1b3b47953cd58abc226f9a585728bad408",
       "outcome": "updated",
-      "reason": "skill_spec.md records that Word's own bold is drawn from its face's own program (one subset, /W matching hmtx, Tc widening), its checks and corpus; no skill text changes.",
+      "reason": "skill_spec.md records the per-face symbol tables, the plain-shape exceptions, the geometry cut, the new symbol ranges and the /ToUnicode map beyond the BMP, with checks and remaining work.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md \"Word's own bold from its face's own program — 2026-12-16\""
+        "skills/_artifacts/skill_spec.md entry \"Wingdings and Webdings read glyph by glyph — 2026-12-16\"."
       ]
     }
   }

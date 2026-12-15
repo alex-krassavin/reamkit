@@ -250,6 +250,30 @@ describe('NumberingState marker generation', () => {
     expect([0, 1, 2, 3, 4].map(marker)).toEqual(['−', '•', '▪', '•', 'o']);
   });
 
+  it('reads the Wingdings bullets of Word’s gallery as the characters Wingdings draws', () => {
+    // The arrowhead `Ø`, the diamond `v`, the check `ü`, the square `§`, the
+    // shadowed square `q`; the Windows logo `ÿ` Unicode has no character for.
+    const level = (ilvl: number, code: number): string =>
+      `<w:lvl w:ilvl="${ilvl}"><w:numFmt w:val="bullet"/><w:lvlText w:val="&#x${code.toString(16)};"/>` +
+      '<w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr></w:lvl>';
+    const codes = [0xf0d8, 0xf076, 0xf0fc, 0xf0a7, 0xf071, 0xf0ff];
+    const numbering = parse(`
+      <w:abstractNum w:abstractNumId="0">${codes.map((c, i) => level(i, c)).join('')}</w:abstractNum>
+      <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+    `);
+    const state = new NumberingState();
+    const marker = (ilvl: number): string | null =>
+      state.resolveMarker(numbering, { numId: '1', ilvl });
+    expect(codes.map((_, i) => marker(i))).toEqual([
+      String.fromCodePoint(0x2b9a),
+      '❖',
+      '✓',
+      '▪',
+      String.fromCodePoint(0x2751),
+      '•',
+    ]);
+  });
+
   it('reads the bullet in the paragraph mark’s font when the level names none', () => {
     const numberingXml =
       '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/>' +

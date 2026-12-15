@@ -238,8 +238,9 @@ function codeRank(cp: number): 0 | 1 | 2 {
 // codepoint mapped to a non-.notdef glyph. A glyph several codepoints reach
 // keeps the one the document drew it for (`glyphChars`), else the first.
 //
-// Supplementary plane characters (U+10000+) are not yet enumerated; they
-// will render correctly but won't appear in copy-paste output.
+// A glyph of the subset no code of the BMP reaches is looked for in planes 1
+// to 3 next, where the pictures of Webdings and Wingdings are (U+1F577, the
+// spider): scanned only while one is left, since most subsets have none.
 function buildToUnicodeCMap(
   parsed: ParsedTtf,
   subsetGids?: ReadonlyArray<number>,
@@ -278,6 +279,17 @@ function buildToUnicodeCMap(
     }
     gidToCps.set(gid, [cp]);
     order.push(gid);
+  }
+  const unmapped = (): boolean =>
+    inSubset !== undefined &&
+    [...inSubset].some((g) => g !== 0 && !gidToCps.has(g) && !glyphText?.has(g));
+  for (let plane = 1; plane <= 3 && unmapped(); plane++) {
+    for (let cp = plane * 0x10000; cp < (plane + 1) * 0x10000; cp++) {
+      const gid = parsed.glyphForCodepoint(cp);
+      if (gid === 0 || gidToCps.has(gid)) continue;
+      gidToCps.set(gid, [cp]);
+      order.push(gid);
+    }
   }
   // One glyph, two letters: Arimo draws the Latin schwa and the Cyrillic one
   // alike, and the scan above, running upward, named it Latin — a Kazakh

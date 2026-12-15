@@ -44,8 +44,10 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   // only which one is TRIED first — the other answers for what it lacks.
   [0x2190, 0x21ff, 'symbols1'], // arrows
   [0x2300, 0x23ff, 'symbols1'], // technical
+  [0x2400, 0x243f, 'symbols2'], // control pictures
   [0x2460, 0x24ff, 'symbols1'], // enclosed alphanumerics
   [0x2500, 0x27bf, 'symbols2'], // box drawing, geometric shapes, dingbats
+  [0x2980, 0x29ff, 'symbols2'], // miscellaneous mathematical symbols B
   [0x2b00, 0x2bff, 'symbols2'],
   [0x3000, 0x303f, 'han'], // CJK punctuation
   [0x3040, 0x30ff, 'jp'], // Hiragana + Katakana
@@ -59,6 +61,10 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   [0xfb50, 0xfdff, 'arabic'],
   [0xfe70, 0xfeff, 'arabic'],
   [0xff00, 0xffef, 'han'], // halfwidth + fullwidth forms
+  // The pictures of Wingdings and Webdings Unicode encoded (see `fromSymbolFont`),
+  // which Noto's two symbol faces draw, as they do most of these blocks.
+  [0x1f100, 0x1f1ff, 'symbols1'], // enclosed alphanumeric supplement
+  [0x1f300, 0x1f8ff, 'symbols2'], // pictographs, ornaments, shapes, arrows
 ];
 
 /** The three faces unified Han is drawn in: Japanese, Korean, Chinese. */

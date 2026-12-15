@@ -80,6 +80,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word reads it: Symbol's `a` is α, and in Symbol every other character a
    Windows code page holds is the glyph at its byte there (α is ⟨, at byte
    E1); Wingdings named by the document reads no further than Latin-1.
+   Wingdings, Wingdings 2 and 3 and Webdings are read glyph by glyph as the
+   characters Unicode encoded for their pictures (Wingdings `J` is ☺, the
+   list arrowhead `Ø` ⮚, Webdings `!` the spider), drawn in Noto Sans
+   Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none.
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the
@@ -91,7 +95,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
-   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam) and geometric symbols.
+   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols and
+   the pictures of the symbol fonts.
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and
