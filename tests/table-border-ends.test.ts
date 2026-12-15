@@ -19,14 +19,19 @@
 //   row and passes over it;
 // - under a header repeated over the second page, the verticals meet the
 //   header's 3 pt bottom as inside the table: the 6 pt insideV and the
-//   0.5 pt sides alike run through it, there as on the first page.
+//   0.5 pt sides alike run through it, there as on the first page;
+// - the rules along an edge hang from the top of the room the row gives them
+//   (0.5, 3 and 1 pt tops of one row all start at one y), and a vertical
+//   between a 3 pt and a 1 pt top starts at the foot of the 1 pt one;
+// - over a cell spanning three columns Word rules the edge column by column:
+//   under a 0.5 pt red bottom, a 3 pt blue one and none, red, blue and nothing.
 
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import type { BorderItem } from '@/layout/page-doc';
+import type { BorderItem, TextLineItem } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -72,16 +77,56 @@ function docx(top: number, sides: number, bottom: number, insideH = 4): Uint8Arr
 }
 
 /** A page's rules, in paint order. */
-function rules(bytes: Uint8Array, page = 0): ReadonlyArray<BorderItem> {
+function pages(bytes: Uint8Array) {
   const flow = Ream.parse(bytes).flow;
-  const laid = layoutStyledDocument(flow.body, {
+  return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
-  });
-  return laid.pages[page]!.commands.filter((c): c is BorderItem => c.type === 'border');
+  }).pages;
+}
+
+/** A page's rules, in paint order. */
+function rules(bytes: Uint8Array, page = 0): ReadonlyArray<BorderItem> {
+  return pages(bytes)[page]!.commands.filter((c): c is BorderItem => c.type === 'border');
 }
 
 const HEAVY = '00C0C0';
+
+/**
+ * A table of three 96pt columns: `rows` gives each row's cells, a cell's own
+ * tcBorders and how many columns it spans. The table states no borders.
+ */
+function grid3(
+  rows: ReadonlyArray<ReadonlyArray<{ own?: string; span?: number }>>,
+  text: (t: string) => string = (t) => t,
+): Uint8Array {
+  const none = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((s) => `<w:${s} w:val="nil"/>`)
+    .join('');
+  const cell = ({ own = '', span = 1 }: { own?: string; span?: number }, t: string): string =>
+    `<w:tc><w:tcPr><w:tcW w:w="${String(1920 * span)}" w:type="dxa"/>` +
+    (span > 1 ? `<w:gridSpan w:val="${String(span)}"/>` : '') +
+    (own ? `<w:tcBorders>${own}</w:tcBorders>` : '') +
+    '</w:tcPr>' +
+    text(t)
+      .split(' ')
+      .map((w) => `<w:p><w:r><w:t>${w}</w:t></w:r></w:p>`)
+      .join('') +
+    '</w:tc>';
+  return buildDocxFromBody(
+    `<w:tbl><w:tblPr><w:tblW w:w="5760" w:type="dxa"/><w:tblBorders>${none}</w:tblBorders>` +
+      '<w:tblLayout w:type="fixed"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="1920"/><w:gridCol w:w="1920"/><w:gridCol w:w="1920"/></w:tblGrid>' +
+      rows
+        .map(
+          (r, i) =>
+            `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((c, j) => cell(c, `r${String(i)}c${String(j)}`)).join('')}</w:tr>`,
+        )
+        .join('') +
+      '</w:tbl><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
+  );
+}
 
 const HEADER = 'FF8000';
 
@@ -270,6 +315,79 @@ describe('where a Word table’s rules end', () => {
       2,
     );
     for (const v of verticals) expect(v.y1).toBeCloseTo(rowFoot, 2);
+  });
+
+  it('rules the edge over a spanning cell only under the cells that state a bottom', () => {
+    const all = rules(
+      grid3([
+        [{ own: rule('bottom', 4, TOP) }, { own: rule('bottom', 24, BOTTOM) }, {}],
+        [{ span: 3 }],
+      ]),
+    );
+    const edge = all.filter((b) => b.side === 'top').map((b) => ({ b, ink: ink(b) }));
+    expect(edge.map((e) => e.b.borderColorHex)).toEqual([TOP, BOTTOM]);
+    const [red, blue] = edge;
+    // Each under its own column, 96pt wide, and nothing under the third.
+    expect(red!.ink.x1 - red!.ink.x0).toBeCloseTo(96, 2);
+    expect(blue!.ink.x0).toBeCloseTo(red!.ink.x1, 2);
+    expect(blue!.ink.x1 - blue!.ink.x0).toBeCloseTo(96, 2);
+    // …hanging from one y.
+    expect(red!.ink.y0).toBeCloseTo(blue!.ink.y0, 2);
+  });
+
+  it('rules under a box over a spanning cell only under the box', () => {
+    const box = ['top', 'left', 'bottom', 'right'].map((s) => rule(s, 4, LEFT)).join('');
+    const all = rules(grid3([[{}, { own: box }, {}], [{ span: 3 }]]));
+    const tops = all.filter((b) => b.side === 'top').map(ink);
+    const sides = all.filter((b) => b.side === 'left' || b.side === 'right').map(ink);
+    expect(tops).toHaveLength(2);
+    for (const t of tops) {
+      expect(t.x0).toBeCloseTo(Math.min(...sides.map((v) => v.x0)), 2);
+      expect(t.x1).toBeCloseTo(Math.max(...sides.map((v) => v.x1)), 2);
+    }
+  });
+
+  it('draws a spanning row carried onto a page with no pieces of the page before', () => {
+    // 22 three-line rows that never break inside, three cells stating a red
+    // and a blue bottom between rows spanning all three: the second page
+    // opens with a spanning row, and the row it followed is on the first.
+    const rows = Array.from({ length: 22 }, (_, r) =>
+      r % 2 === 1
+        ? [{ own: rule('bottom', 4, TOP) }, { own: rule('bottom', 24, BOTTOM) }, {}]
+        : [{ span: 3 }],
+    );
+    const page = pages(grid3(rows, (t) => `${t} two three`))[1]!.commands;
+    const first = page.find((c): c is TextLineItem => c.type === 'line')!;
+    const text = JSON.stringify(first.line);
+    expect(text).toMatch(/r\d*[02468]c0/);
+    const tops = page.filter((c): c is BorderItem => c.type === 'border' && c.side === 'top');
+    expect(tops.length).toBeGreaterThan(0);
+    // The first rule on the page is under the row that opens it, not over it.
+    expect(Math.min(...tops.map((b) => ink(b).y0))).toBeGreaterThan(first.baselineY);
+  });
+
+  it('hangs the rules of one edge from one y, and starts a vertical under the lighter', () => {
+    const side = rule('left', 4, LEFT) + rule('right', 4, LEFT);
+    const all = rules(
+      grid3([
+        [
+          { own: rule('top', 4, TOP) + side },
+          { own: rule('top', 24, BOTTOM) + side },
+          { own: rule('top', 8, RIGHT) + side },
+        ],
+      ]),
+    );
+    const tops = all.filter((b) => b.side === 'top').map(ink);
+    expect(tops).toHaveLength(3);
+    for (const t of tops) expect(t.y0).toBeCloseTo(tops[0]!.y0, 2);
+    // At the table's top, the vertical between the 3pt and the 1pt top starts
+    // at the 1pt one's foot (Word: a 0.96pt orange square, then green).
+    const third = tops[2]!;
+    const between = all
+      .filter((b) => b.side === 'left' && b.y >= third.y0 - 0.01)
+      .map(ink)
+      .find((v) => Math.abs(v.x0 - third.x0) < 0.01);
+    expect(between!.y0).toBeCloseTo(third.y1, 2);
   });
 
   it('strokes those rules with square ends that stop at the box', async () => {

@@ -1079,6 +1079,18 @@ interface CellFloat {
   readonly afterLine: number;
 }
 
+/** A piece of a spanning cell's top (CellLayout.topSegments). */
+interface TopSegment {
+  /** Where the piece starts, from the cell's left edge. */
+  readonly offsetPt: number;
+  readonly widthPt: number;
+  /** The grid edges it runs between. */
+  readonly fromEdge: number;
+  readonly toEdge: number;
+  /** The rule, or none where nothing meets the cell there. */
+  readonly border?: Border;
+}
+
 interface CellLayout {
   readonly widthPt: number;
   readonly padTopPt: number;
@@ -1098,6 +1110,14 @@ interface CellLayout {
    * its insideH (see emitPageBottomEdge); absent where it has none.
    */
   readonly pageBottom?: Border;
+  /**
+   * The top of a cell that spans columns under more than one cell, where the
+   * rule they meet it with differs from column to column: one piece for each
+   * run of columns that come to the same rule (see topSegmentsOf). Absent
+   * where one rule runs the cell's whole width; `borders.top` is the heaviest
+   * piece, which is what sizes the row's band.
+   */
+  readonly topSegments?: ReadonlyArray<TopSegment>;
   readonly shadingColorHex?: string;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
@@ -1192,7 +1212,8 @@ interface RowLayout {
   /**
    * §17.4.38 — the room the row gives its top border, and (the table's last
    * row) its bottom one, where the document is set as Word sets it (see
-   * {@link withBorderBands}). The borders are drawn down the middle of it.
+   * {@link withBorderBands}). The borders hang from its top, the heaviest
+   * filling it.
    */
   readonly borderBands?: { readonly topPt: number; readonly bottomPt: number };
   /**
@@ -10641,6 +10662,82 @@ function aboveOfSpan(
   return { ...first, ...(bottom ? { bottom } : {}) };
 }
 
+/**
+ * The top of a cell spanning columns in a Word table, column by column: the
+ * cell's own top against the bottom of the cell above each column, runs of
+ * columns that come to the same rule made one piece. Undefined where they all
+ * come to one rule.
+ *
+ * Word rules the edge column by column. Measured on our own probe, a cell
+ * spanning three columns under cells that state a 0.5pt red bottom, a 3pt
+ * blue one and none is ruled red, blue and not at all, and a box around the
+ * middle cell above leaves its bottom under that cell alone. With a 1pt green
+ * top of its own the span is ruled green, blue, green; under a table insideH,
+ * black, blue, black. aboveOfSpan drew the heaviest of them across the whole
+ * span: tdf123705 ruled the full width of the page under two boxes.
+ *
+ * @param ownTop       The span's own top, or the table's insideH it takes.
+ * @param aboveByCol   The borders of the cell above each grid column.
+ * @param insideH      The table's insideH, the bottom of a cell above that
+ *                     states none.
+ * @param columnWidths The grid's column widths, in points.
+ * @param colIdx       The span's first column.
+ * @param span         How many columns it spans.
+ * @returns The pieces, left to right, or undefined.
+ */
+function topSegmentsOf(
+  ownTop: Border | undefined,
+  aboveByCol: ReadonlyArray<CellBorders | undefined>,
+  insideH: Border | undefined,
+  columnWidths: ReadonlyArray<number>,
+  colIdx: number,
+  span: number,
+): Array<TopSegment> | undefined {
+  const same = (a: Border | undefined, b: Border | undefined): boolean =>
+    a === b ||
+    (a !== undefined &&
+      b !== undefined &&
+      a.style === b.style &&
+      a.width === b.width &&
+      a.colorHex === b.colorHex);
+  const out: Array<{ -readonly [K in keyof TopSegment]: TopSegment[K] }> = [];
+  let offsetPt = 0;
+  for (let k = 0; k < span && colIdx + k < columnWidths.length; k++) {
+    const above = aboveByCol[colIdx + k];
+    const border = heavierBorder(ownTop, above ? (above.bottom ?? insideH) : undefined);
+    const widthPt = columnWidths[colIdx + k]!;
+    const last = out[out.length - 1];
+    if (last && same(last.border, border)) {
+      last.widthPt += widthPt;
+      last.toEdge = colIdx + k + 1;
+    } else {
+      out.push({
+        offsetPt,
+        widthPt,
+        fromEdge: colIdx + k,
+        toEdge: colIdx + k + 1,
+        ...(border ? { border } : {}),
+      });
+    }
+    offsetPt += widthPt;
+  }
+  return out.length > 1 ? out : undefined;
+}
+
+/**
+ * The weight of a cell's top at its left or right end: of its first or last
+ * piece where it has them (CellLayout.topSegments).
+ *
+ * @param cell The laid-out cell.
+ * @param end  Which end.
+ * @returns The weight, 0 where no rule stands there.
+ */
+function topWeightAt(cell: CellLayout, end: 'start' | 'end'): number {
+  const segs = cell.topSegments;
+  if (!segs || segs.length === 0) return borderWeight(cell.borders.top);
+  return borderWeight((end === 'start' ? segs[0] : segs[segs.length - 1])!.border);
+}
+
 function layoutTableRow(
   row: TableRow,
   rowIdx: number,
@@ -10702,10 +10799,22 @@ function layoutTableRow(
       leftNeighbor,
       aboveOfSpan(aboveBordersByCol, colIdx, span),
     );
+    const topSegments =
+      options.typesetBy === 'word' && rowIdx > 0 && span > 1 && cellLayout.borders.top
+        ? topSegmentsOf(
+            cell.properties.borders?.top ?? tableProps.borders?.insideH,
+            aboveBordersByCol,
+            tableProps.borders?.insideH,
+            columnWidthsPt,
+            colIdx,
+            span,
+          )
+        : undefined;
+    const laidCell = topSegments ? { ...cellLayout, topSegments } : cellLayout;
     cells.push(
       paintWidthPt < widthPt
-        ? { ...cellLayout, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
-        : cellLayout,
+        ? { ...laidCell, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
+        : laidCell,
     );
     cursorX += widthPt;
     colIdx += span;
@@ -14517,7 +14626,7 @@ function emitRowChunk(
       colCount,
       row.borderBands,
       row.verticalsAbove,
-      i > 0 ? borderWeight(row.cells[i - 1]!.borders.top) : 0,
+      i > 0 ? topWeightAt(row.cells[i - 1]!, 'end') : 0,
     );
     // Diagonal cell strokes (Excel diagonal borders): a line across the cell box,
     // drawn in the shapes pass like the icon / dropdown glyphs. diagonalDown runs
@@ -14862,7 +14971,7 @@ function splitRowIntoChunks(
         ...(src.left ? { left: src.left } : {}),
         ...(src.right ? { right: src.right } : {}),
       };
-      chunkCells[i] = { ...cell, borders };
+      chunkCells[i] = { ...(isFirst ? cell : withoutTopSegments(cell)), borders };
     }
 
     // §17.4.38 — the room a Word row gives its top and bottom rules goes
@@ -14966,7 +15075,7 @@ const FILL_SEAM_PT = 0.07;
 // render it exactly once. Convention: every cell paints its top + left; the
 // last row paints its bottom and the last spanned column paints its right.
 // A row that gives its horizontal borders room (RowLayout.borderBands) has
-// them drawn down the middle of it rather than astride its edge, and, being a
+// them hang from the top of it rather than astride its edge, and, being a
 // Word table's, each rule ending where Word ends it. Measured on our own probe
 // (Word for Mac's PDF fills, each side its own colour): a horizontal rule runs
 // from the outer edge of the vertical at the table's side to that of the one
@@ -15005,48 +15114,65 @@ function emitCellBorders(
   // How far a Word table's horizontal rule reaches past the cell, square, to
   // the far edge of the heaviest vertical at each end (a top rule's corner
   // has one above it as well); how far a vertical stands off the row's top and
-  // bottom, at the foot of the heavier rule above it and the head of the rule
-  // below (the rules sit in the middle of their bands).
-  const top = borderWeight(cell.borders.top);
+  // bottom, at the foot of the rules above it and the head of the rule below.
+  // The rules along an edge hang from the top of the room the row gives them:
+  // a 0.5pt rule beside a 3pt one starts where it does, not a point and a
+  // quarter lower in the middle of that room (our probe: 0.5, 3 and 1pt tops
+  // of one row, and of the table's last row's bottoms, all start at one y).
   const bottom = lastRow ? borderWeight(cell.borders.bottom) : 0;
   const end = Math.min(colCount, cell.colStart + cell.colSpan);
   const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
     bands ? Math.max(borderWeight(own), side === 'top' ? (verticalsAbove?.[edge] ?? 0) : 0) / 2 : 0;
+  // Two tops meet a vertical: it starts at the foot of the lighter, so no
+  // notch opens beside it under the lighter one (Word fills the junction down
+  // the room's depth: 0.96 under a 1pt top beside a 3pt one).
+  const junction = (a: number, b: number): number =>
+    a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b);
   const head = (weight: number, meets: number, side: boolean): number =>
     !bands ||
     meets === 0 ||
     (verticalsAbove !== undefined && (weight > meets || (side && weight !== meets)))
       ? 0
-      : (bands.topPt + meets) / 2;
-  const foot = !bands || bottom === 0 ? 0 : (bands.bottomPt + bottom) / 2;
+      : meets;
+  const foot = !bands || bottom === 0 ? 0 : bands.bottomPt;
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
     border: CellBorders[keyof CellBorders],
+    // A piece of a spanning cell's top (CellLayout.topSegments), and how far
+    // it reaches past its ends.
+    piece?: { offsetPt: number; widthPt: number; reach: number; reachRight: number },
   ) => {
     if (!border || border.style === 'none') return;
     const sz = border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
     const vertical = side === 'left' || side === 'right';
     // The box the side is the edge of: a top rule lowered, a bottom one raised,
-    // to the middle of the room the row gives it; a vertical between them.
-    const meets = side === 'left' ? Math.max(top, leftTop) : top;
+    // to hang from the top of the room the row gives it; a vertical between.
+    const meets =
+      side === 'left' ? junction(topWeightAt(cell, 'start'), leftTop) : topWeightAt(cell, 'end');
     const tableSide = side === 'right' || (side === 'left' && cell.colStart === 0);
     const lowered =
-      side === 'top' ? (bands?.topPt ?? 0) / 2 : vertical ? head(sz, meets, tableSide) : 0;
-    const raised = side === 'bottom' ? (bands?.bottomPt ?? 0) / 2 : vertical ? foot : 0;
+      side === 'top' ? (bands ? sz / 2 : 0) : vertical ? head(sz, meets, tableSide) : 0;
+    const raised = side === 'bottom' ? (bands ? bands.bottomPt - sz / 2 : 0) : vertical ? foot : 0;
     const across = side === 'top' || side === 'bottom' ? side : undefined;
-    const reach = across ? reachAt(cell.borders.left, cell.colStart, across) : 0;
-    const reachRight = across ? reachAt(cell.borders.right, end, across) : 0;
+    const reach = piece?.reach ?? (across ? reachAt(cell.borders.left, cell.colStart, across) : 0);
+    const reachRight = piece?.reachRight ?? (across ? reachAt(cell.borders.right, end, across) : 0);
     out.push({
       type: 'border',
       side,
       // A left rule closes the whole span; the others edge the painted box.
-      x: pt((side === 'left' ? cellX : cellX + (cell.paintOffsetPt ?? 0)) - reach),
+      x: pt(
+        (piece
+          ? cellX + piece.offsetPt
+          : side === 'left'
+            ? cellX
+            : cellX + (cell.paintOffsetPt ?? 0)) - reach,
+      ),
       y: pt(pageHeight - cellY - rowHeight + lowered),
       // A rule belongs to the CELL, not to the run of empty neighbours its text
       // borrowed. The fill beside it already knows that; the border did not, so
       // 53734.xlsx framed one bold cell in a box twice its width, running out
       // past its own green fill and past where both references close it.
-      width: pt((cell.paintWidthPt ?? cell.widthPt) + reach + reachRight),
+      width: pt((piece?.widthPt ?? cell.paintWidthPt ?? cell.widthPt) + reach + reachRight),
       height: pt(rowHeight - lowered - raised),
       borderSizePt: sz,
       borderColorHex: border.colorHex ?? '000000',
@@ -15054,7 +15180,26 @@ function emitCellBorders(
       ...(bands ? { exactEnds: true } : {}),
     });
   };
-  pushSide('top', cell.borders.top);
+  if (cell.topSegments) {
+    // Each piece reaches over the verticals at its ends: the cell's own at
+    // the cell's, the ones above it between (a box's bottom closes its
+    // corners over the span).
+    const above = (edge: number): number => (bands ? (verticalsAbove?.[edge] ?? 0) / 2 : 0);
+    for (const seg of cell.topSegments) {
+      pushSide('top', seg.border, {
+        offsetPt: seg.offsetPt,
+        widthPt: seg.widthPt,
+        reach:
+          seg.fromEdge === cell.colStart
+            ? reachAt(cell.borders.left, cell.colStart, 'top')
+            : above(seg.fromEdge),
+        reachRight:
+          seg.toEdge === end ? reachAt(cell.borders.right, end, 'top') : above(seg.toEdge),
+      });
+    }
+  } else {
+    pushSide('top', cell.borders.top);
+  }
   pushSide('left', cell.borders.left);
   if (lastRow) pushSide('bottom', cell.borders.bottom);
   if (lastCol) pushSide('right', cell.borders.right);
@@ -15306,7 +15451,9 @@ function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefin
 
 /**
  * A row at the top of a page, with the verticals that stand over it there:
- * those of the header row repeated over it, or none.
+ * those of the header row repeated over it, or none. A spanning cell's top
+ * is the one rowOnCarriedPage gives it, whole: its pieces were cut against
+ * the row it followed, on the page before (CellLayout.topSegments).
  *
  * @param row      The row laid out.
  * @param header   The last header row repeated over it on the page, if one is.
@@ -15318,11 +15465,26 @@ function withVerticalsOnPage(
   header: RowLayout | undefined,
   colCount: number,
 ): RowLayout {
-  if (header && row.borderBands) {
-    return { ...row, verticalsAbove: gridVerticals(header.cells, colCount) };
+  const whole = row.cells.some((c) => c.topSegments)
+    ? { ...row, cells: row.cells.map(withoutTopSegments) }
+    : row;
+  if (header && whole.borderBands) {
+    return { ...whole, verticalsAbove: gridVerticals(header.cells, colCount) };
   }
-  if (row.verticalsAbove === undefined) return row;
-  const { verticalsAbove: _above, ...rest } = row;
+  if (whole.verticalsAbove === undefined) return whole;
+  const { verticalsAbove: _above, ...rest } = whole;
+  return rest;
+}
+
+/**
+ * A cell whose top is one rule again (see CellLayout.topSegments).
+ *
+ * @param cell The laid-out cell.
+ * @returns The cell without its top's pieces.
+ */
+function withoutTopSegments(cell: CellLayout): CellLayout {
+  if (!cell.topSegments) return cell;
+  const { topSegments: _pieces, ...rest } = cell;
   return rest;
 }
 
@@ -15394,12 +15556,12 @@ function emitPageBottomEdge(
   rowBottom: number,
   pageHeight: number,
 ): void {
-  // Down the middle of the room the line has under the row's text: the band
-  // the table's last row already has (withBorderBands), and what the page
-  // kept under it past that (pageBottomRoom), as emitCellBorders sets a rule
-  // in its band.
+  // Hung from the top of the room the line has under the row's text: the
+  // band the table's last row already has (withBorderBands), and what the
+  // page kept under it past that (pageBottomRoom), as emitCellBorders hangs
+  // a rule in its band (in Word, 0.5, 3 and 1pt bottoms of a table's last
+  // row start at one y, the lighter not centred in the room the 3pt takes).
   const bandPt = row.borderBands?.bottomPt ?? 0;
-  const roomPt = bandPt + pageBottomRoom(row);
   for (let i = 0; i < row.cells.length; i++) {
     const cell = row.cells[i]!;
     const border = cell.pageBottom;
@@ -15414,7 +15576,7 @@ function emitPageBottomEdge(
       x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) - reach),
       y: pt(pageHeight - rowBottom - row.heightPt),
       width: pt(cell.widthPt + reach + reachRight),
-      height: pt(row.heightPt - bandPt + roomPt / 2),
+      height: pt(row.heightPt - bandPt + borderWeight(border) / 2),
       borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
