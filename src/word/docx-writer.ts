@@ -2293,6 +2293,11 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // back at the reader's default ten.
   if (states('bold')) out.push(toggle('w:b', r.bold), toggle('w:bCs', r.bold));
   if (states('italic')) out.push(toggle('w:i', r.italic), toggle('w:iCs', r.italic));
+  // §17.3.2.5/§17.3.2.33 — capitals and small capitals, between the slant and
+  // the strike. Read and never written: tdf104354's heading, set in capitals,
+  // and FDO77715's small capitals came back in the case they were typed in.
+  if (states('caps')) out.push(toggle('w:caps', r.caps));
+  if (states('smallCaps')) out.push(toggle('w:smallCaps', r.smallCaps));
   if (states('strike')) out.push(toggle('w:strike', r.strike));
   // §17.3.2.6 — a stated 000000 is not the automatic colour, which Word sets
   // white over a dark background; equal to the default's hex, it was left out

@@ -75,6 +75,21 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(r1.verticalAlign).toBe('superscript');
   });
 
+  it('round-trips capitals and small capitals (§17.3.2.5, §17.3.2.33)', () => {
+    // Read and never written: tdf104354's heading, set in capitals, and
+    // FDO77715's small capitals came back in the case they were typed in.
+    const body =
+      '<w:p><w:r><w:rPr><w:caps/></w:rPr><w:t>caps</w:t></w:r>' +
+      '<w:r><w:rPr><w:smallCaps/></w:rPr><w:t>small</w:t></w:r>' +
+      '<w:r><w:t>plain</w:t></w:r></w:p>';
+    const { doc: again } = readDocx(writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes);
+    const para = again.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const props = para.paragraph.runs.map((r) => r.properties as Record<string, unknown>);
+    expect(props.map((p) => p.caps === true)).toEqual([true, false, false]);
+    expect(props.map((p) => p.smallCaps === true)).toEqual([false, true, false]);
+  });
+
   it('writes a line spaced in lines back in 240ths of a line, as it was read (§17.3.1.33)', () => {
     // Word's own Normal sets its lines 1.08 apart (259); written as twelfths
     // of a point it came back 0.65 of a line (155), each line over the last.
@@ -1292,8 +1307,9 @@ describe('what a reader can actually draw', () => {
       '<w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs>' +
       '<w:spacing w:before="120"/><w:ind w:left="240"/><w:jc w:val="center"/>' +
       '<w:outlineLvl w:val="1"/></w:pPr>' +
-      '<w:r><w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr>' +
-      '<w:t>a line the page set out</w:t></w:r></w:p>' +
+      '<w:r><w:rPr><w:b/><w:caps/><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr>' +
+      '<w:t>a line the page set out</w:t></w:r>' +
+      '<w:r><w:rPr><w:i/><w:smallCaps/><w:strike/></w:rPr><w:t>in small capitals</w:t></w:r></w:p>' +
       '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/><w:tblInd w:w="360" w:type="dxa"/>' +
       '<w:tblLayout w:type="fixed"/>' +
       '<w:tblCellMar><w:left w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
@@ -1335,6 +1351,8 @@ describe('what a reader can actually draw', () => {
         'w:bCs',
         'w:i',
         'w:iCs',
+        'w:caps',
+        'w:smallCaps',
         'w:strike',
         'w:color',
         'w:spacing',
