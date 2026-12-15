@@ -9588,7 +9588,10 @@ function layoutTableBlock(
   const rows: Array<RowLayout> = [];
   const colCount = columnWidthsPt.length;
   // Per-column borders of the row above (for a cell's top-border fallback to the
-  // cell above's bottom). Rebuilt after each row.
+  // cell above's bottom). Rebuilt after each row. A cell that states no borders
+  // is there all the same, with the table's inside edge for its bottom: an
+  // empty set, not a missing neighbour (undefined is a column no cell above
+  // covers).
   let aboveBordersByCol: Array<CellBorders | undefined> = [];
   for (let r = 0; r < table.rows.length; r++) {
     const rl = layoutTableRow(
@@ -9608,7 +9611,7 @@ function layoutTableBlock(
     let ci = table.rows[r]!.properties.gridBefore ?? 0;
     for (const cell of table.rows[r]!.cells) {
       const span = Math.max(1, cell.properties.colSpan ?? 1);
-      for (let k = 0; k < span; k++) nextAbove[ci + k] = cell.properties.borders;
+      for (let k = 0; k < span; k++) nextAbove[ci + k] = cell.properties.borders ?? {};
       ci += span;
     }
     aboveBordersByCol = nextAbove;
@@ -10304,7 +10307,10 @@ function layoutTableRow(
     }
     columnXOffsets.push(cursorX);
     const mergeRole = rowMergeRoles[cellIdx] ?? 'standalone';
-    const leftNeighbor = cellIdx > 0 ? row.cells[cellIdx - 1]!.properties.borders : undefined;
+    // The cell to the left, which takes the table's inside edge for its right
+    // when it states no borders of its own.
+    const leftNeighbor =
+      cellIdx > 0 ? (row.cells[cellIdx - 1]!.properties.borders ?? {}) : undefined;
     const cellLayout = layoutTableCell(
       cell,
       tableProps,
@@ -10847,7 +10853,10 @@ function resolveCellBorders(
   // §17.4 border-conflict resolution: an INTERNAL edge is shared by two cells and
   // drawn once (we draw it on the lower/right cell's top/left side). The two
   // facing borders compete — the heavier wins (§17.4.* table border conflict).
-  // The neighbour's facing border also inherits the table's insideH/insideV.
+  // The neighbour's facing border also inherits the table's insideH/insideV,
+  // a neighbour with no borders of its own too: Word draws the inside edge
+  // between a cell whose top says none and the plain cell above it, and
+  // leaves it out only where both say none.
   const aboveBottom = aboveNeighbor ? (aboveNeighbor.bottom ?? tableBorders?.insideH) : undefined;
   const leftRight = leftNeighbor ? (leftNeighbor.right ?? tableBorders?.insideV) : undefined;
   const top = isFirstRow ? ownTop : heavierBorder(ownTop, aboveBottom);
