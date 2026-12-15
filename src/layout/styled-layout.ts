@@ -7080,15 +7080,14 @@ function collectFontResources(
   };
   visit(body);
   // §17.6.8 — a section numbering its lines draws digits that may appear
-  // nowhere else in the document; the number is set in the line's own font, so
-  // ask for the digits in every font the body uses.
+  // nowhere else in the document; the number is set in the face of the line's
+  // first word (see `emitLineNumber`), which may be any face the body drew, so
+  // the digits go into each of them. Asking for them in the document's default
+  // font alone lost every number of tdf131594.docx, whose lines are all SimSun.
   if ((options.sections ?? []).some((sec) => sec.properties.lineNumbering)) {
-    visit([
-      {
-        kind: 'paragraph',
-        paragraph: { properties: {}, runs: [{ text: '0123456789', properties: {} }] },
-      },
-    ]);
+    for (const bucket of used.values())
+      for (const ch of '0123456789')
+        bucket.gids.add(bucket.parsed.glyphForCodepoint(ch.codePointAt(0)!));
   }
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
