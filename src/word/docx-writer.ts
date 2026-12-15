@@ -2013,7 +2013,8 @@ function tcPrXml(p: CellProperties): string {
     out.push(`<w:textDirection w:val="${CELL_TEXT_DIRECTION[p.textDirection]}"/>`);
   }
   // §17.4.84 — where the content sits in a row taller than itself. Dropped,
-  // bug59058.docx's figures came back at the top of their cells.
+  // tdf118668.xlsx's date and its bottom-aligned figures came back at the top
+  // of their cells through .docx.
   if (p.verticalAlign !== undefined) out.push(`<w:vAlign w:val="${p.verticalAlign}"/>`);
   // §17.4.20 — the cell's end-of-cell mark is not counted in the row's height.
   // It goes with the mark: once an empty cell's mark came back at its own size
