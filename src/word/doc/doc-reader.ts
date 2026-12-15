@@ -58,6 +58,7 @@ import type { Loss, Pt } from '@/core/ir';
 import type {
   DocArrow,
   DocBorder,
+  DocCellEdge,
   DocCharProps,
   DocContent,
   DocDrawingsNotRead,
@@ -73,6 +74,7 @@ import type {
   DocShape,
   DocShapeLine,
   DocTab,
+  DocTableBorders,
   DocTc,
 } from '@/word/doc/doc-text';
 
@@ -98,15 +100,6 @@ const CONTENT_WIDTH_PT = 468;
 // bullet per level + a quarter-inch indent per level.
 const LIST_BULLETS = ['•', '◦', '▪'];
 const LIST_INDENT_PT = 18;
-const TABLE_BORDER: Border = { style: 'single', width: pt(0.5), colorHex: '000000' };
-const TABLE_BORDERS: CellBorders = {
-  top: TABLE_BORDER,
-  right: TABLE_BORDER,
-  bottom: TABLE_BORDER,
-  left: TABLE_BORDER,
-  insideH: TABLE_BORDER,
-  insideV: TABLE_BORDER,
-};
 
 // What each LVLF ixchFollow puts after the number text: 0 a tab, 1 a space,
 // 2 nothing.
@@ -744,6 +737,17 @@ function buildTable(
     buildRawRow(r.paras, r.ttp, r.cells, r.edges, grid, resources, markers),
   );
   resolveVerticalMerges(rawRows);
+  // The table's borders are its first row's: what a .doc states is each row's
+  // own TAP, and Word draws no grid a row does not state (F19's 1×2 table,
+  // Word's own .doc of a .docx table with no borders, prints with none). A row
+  // whose table borders are not the first's takes its own into its cells.
+  const tableBorders = rows.find((r) => r.ttp)?.ttp?.props.tableBorders;
+  const tableKey = JSON.stringify(tableBorders ?? {});
+  rows.forEach((r, i) => {
+    if (!r.ttp || JSON.stringify(r.ttp.props.tableBorders ?? {}) === tableKey) return;
+    stateRowBorders(rawRows[i]!, r.ttp.props.tableBorders ?? {}, i === 0, i === rows.length - 1);
+  });
+  const borders = toTableBorders(tableBorders);
 
   const cols = Math.max(
     grid.length - 1,
@@ -766,7 +770,7 @@ function buildTable(
   const indentTwips = grid.length >= 2 ? grid[0]! + (padding?.left ?? 0) : 0;
   return {
     properties: {
-      borders: TABLE_BORDERS,
+      ...(borders ? { borders } : {}),
       layout: 'fixed',
       ...(margins ? { defaultCellMargins: margins } : {}),
       ...(indentTwips !== 0 ? { indentPt: twipsToPt(indentTwips) } : {}),
@@ -1005,12 +1009,48 @@ function toTableCell(raw: RawCell): TableCell {
   };
 }
 
-// One TC80's borders → the model's CellBorders (only the edges that have a border).
+// One border line → the model's Border.
+function toBorder(db: DocBorder): Border {
+  return { style: db.double ? 'double' : 'single', width: pt(db.widthPt), colorHex: db.colorHex };
+}
+
+// The table's own borders → the model's (only the sides that have a line), or
+// undefined when it has none.
+function toTableBorders(b: DocTableBorders | undefined): CellBorders | undefined {
+  if (!b) return undefined;
+  const out: { -readonly [K in keyof CellBorders]: Border } = {};
+  for (const side of ['top', 'right', 'bottom', 'left', 'insideH', 'insideV'] as const) {
+    const line = b[side];
+    if (line) out[side] = toBorder(line);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// A row whose table borders differ from the table's: Word draws each row by
+// its own TAP, so its cells take, on each side they leave unset, what that TAP
+// gives their place — the outer side at the table's edge, the inside edge
+// within — and none where it gives nothing, which keeps the table's away.
+// 53379.doc's ninth table runs six rows of table borders into seven that
+// state none and draw lines cell by cell.
+function stateRowBorders(row: RawRow, b: DocTableBorders, first: boolean, last: boolean): void {
+  const line = (db: DocBorder | undefined): Border => (db ? toBorder(db) : { style: 'none' });
+  row.cells.forEach((cell, i) => {
+    const own = cell.borders ?? {};
+    cell.borders = {
+      ...own,
+      top: own.top ?? line(first ? b.top : b.insideH),
+      bottom: own.bottom ?? line(last ? b.bottom : b.insideH),
+      left: own.left ?? line(i === 0 ? b.left : b.insideV),
+      right: own.right ?? line(i === row.cells.length - 1 ? b.right : b.insideV),
+    };
+  });
+}
+
+// One TC80's borders → the model's CellBorders: a line, or 'none' for an edge
+// the cell takes the table's border away from; an unset edge is left out.
 function toCellBorders(b: NonNullable<DocTc['borders']>): CellBorders {
-  const edge = (db: DocBorder | undefined): Border | undefined =>
-    db
-      ? { style: db.double ? 'double' : 'single', width: pt(db.widthPt), colorHex: db.colorHex }
-      : undefined;
+  const edge = (db: DocCellEdge | undefined): Border | undefined =>
+    db === undefined ? undefined : db === 'none' ? { style: 'none' } : toBorder(db);
   const top = edge(b.top);
   const left = edge(b.left);
   const bottom = edge(b.bottom);

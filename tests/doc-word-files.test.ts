@@ -10,9 +10,18 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDoc } from './fixtures/build-doc';
 import type { DocLfoInput, DocListLevel, DocStyleDef } from './fixtures/build-doc';
-import type { BodyElement, ImageBlock, Paragraph, Run, Table } from '@/core/document-model';
+import type {
+  BodyElement,
+  Border,
+  CellBorders,
+  ImageBlock,
+  Paragraph,
+  Run,
+  Table,
+} from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 
+import { pt } from '@/core/ir/units';
 import { OpcPackage } from '@/core/opc';
 import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
@@ -29,6 +38,7 @@ const F10 = load('F10-word-images.doc');
 const F17 = load('F17-word-complex-script.doc');
 const F18 = load('F18-word-languages.doc');
 const F19 = load('F19-word-notes.doc');
+const F20 = load('F20-word-table-borders.doc');
 const F11 = load('F11-word-merged-cells.doc');
 
 function tables(body: ReadonlyArray<BodyElement>): Array<Table> {
@@ -315,6 +325,41 @@ describe('legacy .doc structures built byte by byte', () => {
     expect(row.cells.map((c) => c.properties.colSpan ?? 1)).toEqual([2, 1]);
     expect(paragraphTexts(row.cells[0]!.content)).toEqual(['ab']);
     expect(paragraphTexts(row.cells[1]!.content)).toEqual(['c']);
+  });
+
+  it('reads a TC80 edge of no line as none, and one all zero as unset', () => {
+    // brcType 0 with a width, and brcNil (type 0xFF): the cell takes the
+    // table's border away there, as Word draws it; all four bytes 0 state
+    // nothing, and the table's border holds.
+    const doc = readDoc(
+      buildDoc([{ text: `a${CM}${CM}`, compressed: false }], {
+        paraRuns: [
+          { length: 2, inTable: true },
+          {
+            length: 1,
+            inTable: true,
+            rowEnd: true,
+            cellEdgesTwips: [0, 1440],
+            cellTc: [
+              {
+                borders: {
+                  top: { widthEighthPt: 4, brcType: 0, ico: 0 },
+                  left: { widthEighthPt: 255, brcType: 255, ico: 255 },
+                  bottom: { widthEighthPt: 4, brcType: 1, ico: 6 },
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).doc;
+    const t = tables(doc.body)[0]!;
+    expect(t.properties.borders).toBeUndefined();
+    expect(t.rows[0]?.cells[0]?.properties.borders).toEqual({
+      top: { style: 'none' },
+      left: { style: 'none' },
+      bottom: { style: 'single', width: 0.5, colorHex: 'FF0000' },
+    });
   });
 
   it('reads the header row, cannot-split and the row height', () => {
@@ -929,6 +974,94 @@ describe('F19: footnotes and endnotes, as Word keeps them in a .doc', () => {
     expect(noteText(again.endnotes?.get('2'))).toEqual(['# Second endnote:', '1.\tend item']);
     const custom = runs(again.body).find((r) => r.footnoteRef === '2');
     expect(custom).toMatchObject({ text: '*', customMark: true });
+  });
+});
+
+describe('F20: the borders of a .doc’s tables, as Word keeps them', () => {
+  // Word's own .doc of a .docx with five 3-column tables: one with no
+  // borders; one with green 2.25 pt top and bottom and grey rules between
+  // its rows; one with every edge whose cells take some away (and one an
+  // orange 3 pt bottom); one with borders of cells only; and one whose last
+  // two rows state no table borders (a w:tblPrEx), the first of them a 1 pt
+  // bottom to each cell. Word for Mac prints them so: no grid where none is
+  // stated, an edge one cell takes away drawn by the cell across it.
+  const ts = tables(F20.doc.body);
+  const line = (width: number, colorHex = '000000', style = 'single'): Border => ({
+    style: style as Border['style'],
+    width: pt(width),
+    colorHex,
+  });
+  const none: Border = { style: 'none' };
+  const cellBorders = (t: Table): Array<Array<CellBorders | undefined>> =>
+    t.rows.map((r) => r.cells.map((c) => c.properties.borders));
+  const every = (b: Border): CellBorders => ({
+    top: b,
+    right: b,
+    bottom: b,
+    left: b,
+    insideH: b,
+    insideV: b,
+  });
+
+  it('draws no grid a table does not state, nor one in F19', () => {
+    expect(ts).toHaveLength(5);
+    expect(ts[0]!.properties.borders).toBeUndefined();
+    expect(
+      cellBorders(ts[0]!)
+        .flat()
+        .every((b) => b === undefined),
+    ).toBe(true);
+    // F19's 1×2 table, Word's .doc of a .docx table with no borders.
+    const t19 = tables(F19.doc.body)[0]!;
+    expect(t19.properties.borders).toBeUndefined();
+    expect(
+      cellBorders(t19)
+        .flat()
+        .every((b) => b === undefined),
+    ).toBe(true);
+  });
+
+  it('reads the table’s own borders, their exact colours, and no side it does not state', () => {
+    expect(ts[1]!.properties.borders).toEqual({
+      top: line(2.25, '00B050'),
+      bottom: line(2.25, '00B050'),
+      insideH: line(0.5, '808080'),
+    });
+    expect(ts[2]!.properties.borders).toEqual(every(line(0.5)));
+    // F10's tables state theirs (sprmTTableBorders): every edge, 0.5 pt.
+    expect(tables(F10.doc.body).every((t) => t.properties.borders?.insideV?.width === 0.5)).toBe(
+      true,
+    );
+  });
+
+  it('reads a cell edge that takes the table’s border away as none, an unset one as unset', () => {
+    expect(cellBorders(ts[2]!)).toEqual([
+      [{ bottom: none }, { top: none, right: none }, { bottom: none }],
+      [{ left: none }, { top: none }, { top: none }],
+      // ico 7 is yellow; sprmTCellBottomColor says FFC000, which Word draws.
+      [undefined, undefined, { bottom: line(3, 'FFC000') }],
+    ]);
+  });
+
+  it('reads the borders of cells in a table that states none', () => {
+    expect(ts[3]!.properties.borders).toBeUndefined();
+    const blue = line(1, '0000FF');
+    expect(cellBorders(ts[3]!)).toEqual([
+      [{ bottom: line(1.5, 'FF0000') }, undefined, undefined],
+      [undefined, { top: blue, left: blue, bottom: blue, right: blue }, undefined],
+      [undefined, undefined, { right: line(0.5, '000000', 'double') }],
+    ]);
+  });
+
+  it('gives the rows that state other table borders theirs, cell by cell', () => {
+    expect(ts[4]!.properties.borders).toEqual(every(line(0.5)));
+    const plain = { top: none, bottom: none, left: none, right: none };
+    expect(cellBorders(ts[4]!)).toEqual([
+      [undefined, undefined, undefined],
+      [undefined, undefined, undefined],
+      Array(3).fill({ ...plain, bottom: line(1) }),
+      Array(3).fill(plain),
+    ]);
   });
 });
 

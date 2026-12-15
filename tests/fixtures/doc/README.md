@@ -46,10 +46,22 @@ contract in Russian and Kazakh); they carry no real names or figures.
   references Alpha1 beta* gamma, Cell2, Deltai epsilon3 zetaii, and the notes
   1, *, 2, 3 and i, ii. Used by `tests/doc-word-files.test.ts` and
   `tests/footnotes.test.ts`.
+- `F20-word-table-borders.doc` — Word's own `.doc` of a `.docx` with five
+  3-column tables: one with no borders; one with green 2.25 pt top and bottom
+  and grey rules between its rows, nothing else; one with every edge, whose
+  cells take some away (`w:val="nil"`) on one side or both, and one cell an
+  orange (FFC000) 3 pt bottom; one with borders of cells only; and one whose
+  last two rows state no table borders (a `w:tblPrEx`), the first of them a
+  1 pt bottom to each cell. Word writes the table's borders as
+  sprmTTableBorders80 and sprmTTableBorders, a cell's as its TC80 (all zero
+  where it states none, type 0 where it takes one away) with the exact colours
+  in sprmTCellTopColor … sprmTCellRightColor, and the rows of no borders as
+  brcNil. Word for Mac prints no grid where none is stated, and an edge one
+  cell takes away drawn by the cell across it.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F19 carry no text but our probes' own — format names, counters, labels,
+F13–F20 carry no text but our probes' own — format names, counters, labels,
 letters and notes; the name Word wrote in their summary information as author
 was overwritten in place.
 

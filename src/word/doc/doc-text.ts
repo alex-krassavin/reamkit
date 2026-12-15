@@ -159,6 +159,16 @@ const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it ma
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
 const SPRM_T_DEF_TABLE_SHD = 0xd612; // per-cell shading array (Shd: cvFore/cvBack/ipat)
 const SPRM_T_DEF_TABLE_SHD80 = 0xd609; // the same as Word 97 states it, an Shd80 per cell
+const SPRM_T_TABLE_BORDERS_80 = 0xd605; // the table's six borders, a Brc80 each
+const SPRM_T_TABLE_BORDERS = 0xd613; // the same with their exact colours, a Brc each (Word 2000 on)
+// Each cell's border colours, a COLORREF per cell for one side: the exact
+// colour of a TC80 border, whose ico names only the nearest of 16.
+const SPRM_T_CELL_COLORS: ReadonlyArray<readonly [number, 'top' | 'left' | 'bottom' | 'right']> = [
+  [0xd61a, 'top'],
+  [0xd61b, 'left'],
+  [0xd61c, 'bottom'],
+  [0xd61d, 'right'],
+];
 const SPRM_T_TABLE_HEADER = 0x3404; // the row repeats at the top of every page the table runs onto
 const SPRM_T_F_CANT_SPLIT = 0x3403; // the row is not broken across pages
 const SPRM_T_F_CANT_SPLIT_90 = 0x3466; // the same, as Word 97 states it
@@ -458,8 +468,8 @@ export interface DocDrawingsNotRead {
 }
 
 /**
- * One cell border (DOC-11) from a Brc80: its width in points, colour and whether
- * it is a double line. Absent when the cell edge has no border.
+ * One border line (DOC-11) from a Brc80 or a Brc: its width in points, colour
+ * and whether it is a double line.
  */
 export interface DocBorder {
   readonly widthPt: number;
@@ -469,16 +479,40 @@ export interface DocBorder {
 }
 
 /**
+ * A cell edge as its TC80 states it: a line, `'none'` where the cell takes the
+ * table's border away (`brcType` 0 with any other byte set, or brcNil), and
+ * absent where all four bytes are 0, the cell stating nothing and the table's
+ * border holding. Word for Mac writes a .docx cell's `w:val="none"` edge as
+ * width 4, type 0, and draws that edge, and a brcNil one, without the table's
+ * line; an edge it writes all zero it draws with it.
+ */
+export type DocCellEdge = DocBorder | 'none';
+
+/**
+ * A table's own borders (`sprmTTableBorders`, or Word 97's
+ * `sprmTTableBorders80`): the line each outer side and each inside edge takes
+ * where a cell's TC80 states none. A side with no line is absent.
+ */
+export interface DocTableBorders {
+  readonly top?: DocBorder;
+  readonly left?: DocBorder;
+  readonly bottom?: DocBorder;
+  readonly right?: DocBorder;
+  readonly insideH?: DocBorder;
+  readonly insideV?: DocBorder;
+}
+
+/**
  * A table cell's TC80 descriptor (DOC-11): its four edge borders and its
  * vertical-merge marker (`restart` = the top of a vertical span, `continue` = a
  * cell merged into the one above). Carried per cell on the row's TTP.
  */
 export interface DocTc {
   readonly borders?: {
-    readonly top?: DocBorder;
-    readonly left?: DocBorder;
-    readonly bottom?: DocBorder;
-    readonly right?: DocBorder;
+    readonly top?: DocCellEdge;
+    readonly left?: DocCellEdge;
+    readonly bottom?: DocCellEdge;
+    readonly right?: DocCellEdge;
   };
   readonly vMerge?: 'restart' | 'continue';
   /**
@@ -539,6 +573,12 @@ export interface DocParaProps {
    * for an auto (no-fill) cell. Indexed parallel to `cellDescriptors`.
    */
   readonly cellShadings?: ReadonlyArray<string | undefined>;
+  /**
+   * `sprmTTableBorders` (over Word 97's `sprmTTableBorders80`) — the table's
+   * own borders as the row states them; present on the TTP. A row that states
+   * none has no table borders: Word draws no grid the file does not hold.
+   */
+  readonly tableBorders?: DocTableBorders;
   /** `sprmTTableHeader` — the row repeats at the top of each page the table runs onto. */
   readonly rowHeader?: boolean;
   /** `sprmTFCantSplit` (or Word 97's `sprmTFCantSplit90`) — the row is not broken across pages. */
@@ -1841,10 +1881,10 @@ function parseTc80(d: Uint8Array, off: number): DocTc {
   const hMerge = (tcgrf & 0x2) !== 0 ? 'merged' : (tcgrf & 0x1) !== 0 ? 'first' : undefined;
   const va = (tcgrf >> 7) & 0x3;
   const vertAlign = va === 1 ? 'center' : va === 2 ? 'bottom' : undefined;
-  const top = parseBrc80(d, off + 4);
-  const left = parseBrc80(d, off + 8);
-  const bottom = parseBrc80(d, off + 12);
-  const right = parseBrc80(d, off + 16);
+  const top = tcEdge(d, off + 4);
+  const left = tcEdge(d, off + 8);
+  const bottom = tcEdge(d, off + 12);
+  const right = tcEdge(d, off + 16);
   const borders = {
     ...(top ? { top } : {}),
     ...(left ? { left } : {}),
@@ -1860,18 +1900,59 @@ function parseTc80(d: Uint8Array, off: number): DocTc {
   };
 }
 
+// One TC80 edge (a Brc80MayBeNil): unset when all four bytes are 0, so that the
+// table's border holds; 'none' when it draws no line, which takes the table's
+// away; else its line.
+function tcEdge(d: Uint8Array, off: number): DocCellEdge | undefined {
+  if (off + 4 > d.length) return undefined;
+  if (d[off] === 0 && d[off + 1] === 0 && d[off + 2] === 0 && d[off + 3] === 0) return undefined;
+  return parseBrc80(d, off) ?? 'none';
+}
+
 // One Brc80 (§2.9.18): dptLineWidth (u8, ⅛ pt), brcType (u8), ico (u8). An "on"
 // border has a real line style; nil (0x00 / 0xFF) or zero width → no border.
 function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 4 > d.length) return undefined;
-  const width = d[off]!;
-  const brcType = d[off + 1]!;
+  return borderLine(d[off]!, d[off + 1]!, ICO_RGB[d[off + 2]!] ?? '000000');
+}
+
+// One Brc (§2.9.16): cv (a COLORREF), dptLineWidth (u8, ⅛ pt), brcType (u8),
+// then dptSpace and the flags (u16). An automatic colour is drawn black.
+function parseBrc(d: Uint8Array, off: number): DocBorder | undefined {
+  if (off + 8 > d.length) return undefined;
+  const cv = colorRefHex(d, off);
+  return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv);
+}
+
+// A border's line from its width (⅛ pt) and brcType: none for type 0 or nil
+// (0xFF), or for no width.
+function borderLine(width: number, brcType: number, colorHex: string): DocBorder | undefined {
   if (brcType === 0x00 || brcType === 0xff || width === 0) return undefined;
   return {
     widthPt: Math.max(2, width) / 8,
-    colorHex: ICO_RGB[d[off + 2]!] ?? '000000',
+    colorHex,
     ...(brcType === 0x03 ? { double: true } : {}),
   };
+}
+
+// The table's six borders from sprmTTableBorders80 (a Brc80 each, `size` 4)
+// or sprmTTableBorders (a Brc each, `size` 8): top, left, bottom, right, then
+// the inside horizontal and vertical edges.
+function tableBorders(
+  d: Uint8Array,
+  op: number,
+  len: number,
+  size: 4 | 8,
+): DocTableBorders | undefined {
+  if (len < 6 * size) return undefined;
+  const read = size === 4 ? parseBrc80 : parseBrc;
+  const sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'] as const;
+  const out: { -readonly [K in keyof DocTableBorders]: DocBorder } = {};
+  sides.forEach((side, i) => {
+    const line = read(d, op + i * size);
+    if (line) out[side] = line;
+  });
+  return out;
 }
 
 // An (r, g, b) byte triple → an upper-case 6-hex-digit colour (a COLORREF stores
@@ -2412,6 +2493,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let cellDescriptors: Array<DocTc> | undefined;
   let cellShadings: Array<string | undefined> | undefined;
   let cellShadings80: Array<string | undefined> | undefined;
+  let tableBorders80: DocTableBorders | undefined;
+  let tableBorders97: DocTableBorders | undefined;
+  const cellColors = new Map<'top' | 'left' | 'bottom' | 'right', { op: number; len: number }>();
   let listIlfo: number | undefined;
   let listIlvl: number | undefined;
   let widowControl: boolean | undefined;
@@ -2549,11 +2633,26 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         if (shd.length > 0) cellShadings80 = shd;
         break;
       }
+      case SPRM_T_TABLE_BORDERS_80:
+        tableBorders80 = tableBorders(d, s.op, s.len, 4) ?? tableBorders80;
+        break;
+      case SPRM_T_TABLE_BORDERS:
+        tableBorders97 = tableBorders(d, s.op, s.len, 8) ?? tableBorders97;
+        break;
       case SPRM_P_ILFO:
         listIlfo = u16(d, s.op);
         break;
+      default: {
+        const side = SPRM_T_CELL_COLORS.find(([sprm]) => sprm === s.sprm)?.[1];
+        if (side) cellColors.set(side, { op: s.op, len: s.len });
+      }
     }
   }
+  if (cellDescriptors && cellColors.size > 0) {
+    cellDescriptors = cellDescriptors.map((tc, i) => recolorTc(tc, i, d, cellColors));
+  }
+  // Word 2000 on writes both; the Brcs' exact colours win where they are.
+  const tableBordersOf = tableBorders97 ?? tableBorders80;
   return {
     ...(jc !== undefined ? { jc } : {}),
     ...(indentLeftTwips !== undefined ? { indentLeftTwips } : {}),
@@ -2568,6 +2667,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(cellDescriptors ? { cellDescriptors } : {}),
     // Word 2000 on writes both; the Shd's exact colours win where they are.
     ...(cellShadings ? { cellShadings } : cellShadings80 ? { cellShadings: cellShadings80 } : {}),
+    ...(tableBordersOf ? { tableBorders: tableBordersOf } : {}),
     ...(listIlfo !== undefined ? { listIlfo } : {}),
     ...(listIlvl !== undefined ? { listIlvl } : {}),
     ...(widowControl !== undefined ? { widowControl } : {}),
@@ -2624,6 +2724,40 @@ function* sprms(d: Uint8Array): Generator<{ sprm: number; op: number; len: numbe
     yield { sprm, op, len };
     p = op + len;
   }
+}
+
+// A cell's TC80 with the exact colours sprmTCellTopColor … sprmTCellRightColor
+// give its `i`th cell, a COLORREF each: a line keeps its ico's colour where
+// the colour is automatic or not given. Word for Mac writes a .docx cell's
+// FFC000 bottom as ico 7, yellow, and that orange beside it, and draws it orange.
+function recolorTc(
+  tc: DocTc,
+  i: number,
+  d: Uint8Array,
+  colors: ReadonlyMap<'top' | 'left' | 'bottom' | 'right', { op: number; len: number }>,
+): DocTc {
+  const b = tc.borders;
+  if (!b) return tc;
+  const edge = (side: 'top' | 'left' | 'bottom' | 'right'): DocCellEdge | undefined => {
+    const line = b[side];
+    const at = colors.get(side);
+    if (!line || line === 'none' || !at || (i + 1) * 4 > at.len) return line;
+    const cv = colorRefHex(d, at.op + i * 4);
+    return cv === 'auto' ? line : { ...line, colorHex: cv };
+  };
+  const top = edge('top');
+  const left = edge('left');
+  const bottom = edge('bottom');
+  const right = edge('right');
+  return {
+    ...tc,
+    borders: {
+      ...(top ? { top } : {}),
+      ...(left ? { left } : {}),
+      ...(bottom ? { bottom } : {}),
+      ...(right ? { right } : {}),
+    },
+  };
 }
 
 // The custom tab stops a grpprl leaves a paragraph with, over the ones it had
