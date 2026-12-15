@@ -19,6 +19,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId } from '@/core/ir';
 import type { CoreProperties } from '@/core/opc';
 import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } from '@/word';
+import type { DocumentSettings } from '@/word/settings-parser';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
@@ -302,9 +303,25 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(settings.defaultTabStopPt !== undefined
       ? { defaultTabStopPt: settings.defaultTabStopPt }
       : {}),
+    ...noteFormats(sections, settings),
     typesetBy: 'word',
   };
   return { doc, losses };
+}
+
+// §17.11.11 — the numerals the notes print in: the last section's, as Word
+// writes them into every section, else the settings', else none (Word's own).
+function noteFormats(
+  sections: ReadonlyArray<Section>,
+  settings: DocumentSettings,
+): Pick<FlowDoc, 'footnoteFormat' | 'endnoteFormat'> {
+  const last = sections[sections.length - 1]?.properties;
+  const footnoteFormat = last?.footnoteFormat ?? settings.footnoteFormat;
+  const endnoteFormat = last?.endnoteFormat ?? settings.endnoteFormat;
+  return {
+    ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
+    ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
+  };
 }
 
 /**

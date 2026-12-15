@@ -18,6 +18,7 @@ import type {
   Comment,
   DocumentInfo,
   Numbering,
+  NumberingFormat,
   Section,
   SectionProperties,
   ShapeFill,
@@ -121,6 +122,13 @@ export interface FlowDoc {
   /** §17.11 footnotes/endnotes content by id (separator stubs excluded). */
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.17 the numerals the footnotes and the endnotes print in, where the
+   * document states them. Absent, Word's own: footnotes 1, 2, 3 and endnotes
+   * i, ii, iii.
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
   /** §17.13.4 review comments by id, anchored from a run's `commentRef`. */
   readonly comments?: ReadonlyMap<string, Comment>;
   /** Parsed charts keyed by relationship id (ChartBlock.chartRelId). */

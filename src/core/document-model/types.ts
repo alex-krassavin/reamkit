@@ -2279,6 +2279,14 @@ export interface SectionProperties {
    * iii before its body starts again at 1. Absent ⇒ decimal.
    */
   readonly pageNumberFormat?: NumberingFormat;
+  /**
+   * §17.11.17 `w:numFmt` of the section's `w:footnotePr` / `w:endnotePr`
+   * ([MS-DOC] sprmSNfcFtnRef / sprmSNfcEdnRef) — the numerals its notes print
+   * in, where the section states them. Word keeps them per section; the
+   * document prints its notes in the last section's (see FlowDoc).
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
   /** §17.6.8 `w:lnNumType` — line numbers printed in the margin beside the text. */
   readonly lineNumbering?: {
     /** Print every `countBy`-th line (default 1). */

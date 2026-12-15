@@ -9,6 +9,7 @@ import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { readDocx } from '@/word/docx-reader';
+import { writeDocx } from '@/word/docx-writer';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -219,5 +220,56 @@ describe('footnotes / endnotes (§17.11)', () => {
       Object.fromEntries([...(map ?? [])].map(([id, els]) => [id, numbers(els)]));
     expect(notes(doc.footnotes)).toEqual({ '1': ['1.', '2.'], '2': ['A.', '4.'], '3': ['3.'] });
     expect(notes(doc.endnotes)).toEqual({ '1': ['1.'], '2': ['2.', '3.'] });
+  });
+
+  // Word for Mac on fn2.docx (no footnotePr or endnotePr anywhere): footnotes
+  // 1, 2 and endnotes i, ii; on fn3.docx, which asks for lowerLetter footnotes
+  // and decimal endnotes in its settings and its section: a, b and 1, 2.
+  const notesDocx = (settingsXml?: string, sectPr = ''): Uint8Array => {
+    const note = (kind: 'footnote' | 'endnote', id: number, text: string): string =>
+      `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r><w:r><w:t xml:space="preserve"> ${text}</w:t></w:r></w:p></w:${kind}>`;
+    const ref = (kind: 'footnote' | 'endnote', id: number): string =>
+      `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+    return buildDocxFromBody(
+      `<w:p><w:r><w:t>Alpha</w:t></w:r>${ref('footnote', 1)}<w:r><w:t>Beta</w:t></w:r>${ref('endnote', 1)}` +
+        `<w:r><w:t>Gamma</w:t></w:r>${ref('footnote', 2)}<w:r><w:t>Delta</w:t></w:r>${ref('endnote', 2)}</w:p>` +
+        sectPr,
+      {
+        footnotesXml: note('footnote', 1, 'foot one') + note('footnote', 2, 'foot two'),
+        endnotesXml: note('endnote', 1, 'end one') + note('endnote', 2, 'end two'),
+        ...(settingsXml !== undefined ? { settingsXml } : {}),
+      },
+    );
+  };
+  const allText = (laid: ReturnType<typeof layoutOf>): string =>
+    laid.pages.map((p) => pageText(p.commands)).join('');
+
+  it('layout: endnotes print in lower-case Roman numerals unless the document says otherwise, as Word prints them', () => {
+    const text = allText(layoutOf(notesDocx()));
+    expect(text).toContain('Alpha1Betai');
+    expect(text).toContain('Gamma2Deltaii');
+    expect(text).toContain('i end one');
+    expect(text).toContain('ii end two');
+    expect(text).toContain('1 foot one');
+  });
+
+  it("layout: the notes print in the numerals the settings and the section name, the section's first", () => {
+    const formats =
+      '<w:footnotePr><w:numFmt w:val="lowerLetter"/></w:footnotePr>' +
+      '<w:endnotePr><w:numFmt w:val="decimal"/></w:endnotePr>';
+    const bySettings = allText(layoutOf(notesDocx(formats)));
+    expect(bySettings).toContain('AlphaaBeta1');
+    expect(bySettings).toContain('GammabDelta2');
+    const bySection = notesDocx(
+      '<w:footnotePr><w:numFmt w:val="upperRoman"/></w:footnotePr>',
+      `<w:sectPr>${formats}</w:sectPr>`,
+    );
+    expect(allText(layoutOf(bySection))).toContain('AlphaaBeta1');
+    const { doc } = readDocx(bySection);
+    expect([doc.footnoteFormat, doc.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
+    // …and they go out again in the section and the settings.
+    const again = readDocx(writeDocx(doc).bytes).doc;
+    expect([again.footnoteFormat, again.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
+    expect(again.sections[0]!.properties.footnoteFormat).toBe('lowerLetter');
   });
 });

@@ -3,10 +3,12 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
+import type { NumberingFormat } from '@/core/document-model';
 import type { Pt } from '@/core/ir/units';
 import type { PoNode } from '@/core/po-helpers';
 import { twipsToPt } from '@/core/ir/units';
 import { poAttr, poChildren, poFindByPath, poIntAttr, poIs } from '@/core/po-helpers';
+import { FORMATS } from '@/word/numbering-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -71,6 +73,9 @@ export interface DocumentSettings {
    * states none.
    */
   readonly themeFontLang?: ThemeFontLanguages;
+  /** §17.11.12/§17.11.4 the numerals the document's footnotes and endnotes print in. */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
 }
 
 /**
@@ -115,6 +120,8 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let compatibilityMode: number | undefined;
   let defaultTabStopPt: Pt | undefined;
   let themeFontLang: ThemeFontLanguages | undefined;
+  let footnoteFormat: NumberingFormat | undefined;
+  let endnoteFormat: NumberingFormat | undefined;
   for (const child of poChildren(settings)) {
     if (poIs(child, 'w:evenAndOddHeaders')) {
       evenAndOddHeaders = onOff(child);
@@ -133,6 +140,10 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
         ...(eastAsia !== undefined ? { eastAsia } : {}),
         ...(bidi !== undefined ? { bidi } : {}),
       };
+    } else if (poIs(child, 'w:footnotePr')) {
+      footnoteFormat = noteNumberFormat(child);
+    } else if (poIs(child, 'w:endnotePr')) {
+      endnoteFormat = noteNumberFormat(child);
     } else if (poIs(child, 'w:defaultTabStop')) {
       // §22.9.2.14 ST_TwipsMeasure — twips, or a number with a unit; never
       // negative. Zero is a value like any other (see the layout's tabs).
@@ -159,7 +170,27 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(themeFontLang !== undefined ? { themeFontLang } : {}),
+    ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
+    ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
   };
+}
+
+/**
+ * §17.11.17 `w:numFmt` of a `w:footnotePr` or `w:endnotePr`, in the settings or
+ * in a section: the numerals its notes print in, when it names a format.
+ *
+ * @param props The `w:footnotePr` or `w:endnotePr` element.
+ * @returns The format, or undefined when it names none (or one unknown).
+ */
+export function noteNumberFormat(props: PoNode): NumberingFormat | undefined {
+  for (const child of poChildren(props)) {
+    if (!poIs(child, 'w:numFmt')) continue;
+    const val = poAttr(child, 'val');
+    return val !== undefined && FORMATS.has(val as NumberingFormat)
+      ? (val as NumberingFormat)
+      : undefined;
+  }
+  return undefined;
 }
 
 /** §17.17.4 ST_OnOff: an absent or empty `w:val` means on; `0`/`false` mean off. */

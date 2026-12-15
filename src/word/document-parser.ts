@@ -59,6 +59,7 @@ import { poElementToFlat } from '@/word/po-to-flat';
 import { parseRunProperties } from '@/word/run-properties';
 import { parseBorders, parseTable } from '@/word/table-parser';
 import { FORMATS } from '@/word/numbering-parser';
+import { noteNumberFormat } from '@/word/settings-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -430,6 +431,8 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let titlePg = false;
   let pageNumberStart: number | undefined;
   let pageNumberFormat: NumberingFormat | undefined;
+  let footnoteFormat: NumberingFormat | undefined;
+  let endnoteFormat: NumberingFormat | undefined;
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
   let sectionStart: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage' | undefined;
@@ -504,6 +507,11 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       if (fmt !== undefined && FORMATS.has(fmt as NumberingFormat) && fmt !== 'decimal') {
         pageNumberFormat = fmt as NumberingFormat;
       }
+    } else if (poIs(child, 'w:footnotePr')) {
+      // §17.11.11 — the numerals the section's notes print in.
+      footnoteFormat = noteNumberFormat(child);
+    } else if (poIs(child, 'w:endnotePr')) {
+      endnoteFormat = noteNumberFormat(child);
     } else if (poIs(child, 'w:cols')) {
       columns = parseColumns(child);
     } else if (poIs(child, 'w:pgBorders')) {
@@ -549,6 +557,8 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(titlePg ? { titlePg: true } : {}),
     ...(pageNumberStart !== undefined ? { pageNumberStart } : {}),
     ...(pageNumberFormat !== undefined ? { pageNumberFormat } : {}),
+    ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
+    ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
     ...(lineNumbering ? { lineNumbering } : {}),
     ...(columns ? { columns } : {}),
     ...(sectionStart ? { sectionStart } : {}),

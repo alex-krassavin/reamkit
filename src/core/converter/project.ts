@@ -41,6 +41,8 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.headersFooters ? { headersFooters: flow.headersFooters } : {}),
     ...(flow.footnotes ? { footnotes: flow.footnotes } : {}),
     ...(flow.endnotes ? { endnotes: flow.endnotes } : {}),
+    ...(flow.footnoteFormat ? { footnoteFormat: flow.footnoteFormat } : {}),
+    ...(flow.endnoteFormat ? { endnoteFormat: flow.endnoteFormat } : {}),
     ...(flow.comments ? { comments: flow.comments } : {}),
     resources: flow.resources,
     ...(flow.charts ? { charts: flow.charts } : {}),

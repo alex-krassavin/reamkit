@@ -449,6 +449,12 @@ export interface StyledRenderOptions {
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   /**
+   * §17.11.17 the numerals the footnotes and the endnotes print in. Absent,
+   * Word's own: footnotes 1, 2, 3 and endnotes i, ii, iii.
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
+  /**
    * §17.13.4 review comments by id; rendered as superscript markers in text and
    * a list after the body (after endnotes), each with its author/date.
    */
@@ -1162,10 +1168,15 @@ function assignNoteNumbers(
   // Comment ids whose content is actually rendered (the after-body entries):
   // their markers become clickable jumps; a dangling ref gets a marker only.
   commentIds?: ReadonlySet<string>,
+  formats: NoteFormats = WORD_NOTE_FORMATS,
 ): {
   body: ReadonlyArray<BodyElement>;
+  // Each note's place in its count, by id: the order the notes come in.
   footnotes: ReadonlyMap<string, number>;
   endnotes: ReadonlyMap<string, number>;
+  // What each note's reference and its own mark print: its number in the
+  // numerals its kind is set in.
+  labels: NoteLabels;
   comments: ReadonlyMap<string, number>;
   // Footnote ids whose references sit OUTSIDE top-level paragraphs (table
   // cells, shape text): greedy bottom-of-page placement only tracks paragraph
@@ -1175,13 +1186,25 @@ function assignNoteNumbers(
   const footnotes = new Map<string, number>();
   const endnotes = new Map<string, number>();
   const comments = new Map<string, number>();
+  const labels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
   const paragraphFootnotes = new Set<string>();
 
-  const numberRun = (run: Run, n: number): Run => ({
+  const numberRun = (run: Run, label: string): Run => ({
     ...run,
-    text: String(n),
+    text: label,
     properties: { ...run.properties, verticalAlign: 'superscript' },
   });
+  // The next note of a kind, numbered: its place, and its label.
+  const take = (kind: 'footnote' | 'endnote', places: Map<string, number>, id: string): string => {
+    let label = labels[kind].get(id);
+    if (label === undefined) {
+      const n = places.size + 1;
+      places.set(id, n);
+      label = formatCounter(formats[kind], n);
+      labels[kind].set(id, label);
+    }
+    return label;
+  };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
   // number, and — when the comment's entry is rendered — becomes a clickable
   // jump to it (an internal GoTo to the `comment-${n}` bookmark, reusing the
@@ -1208,20 +1231,10 @@ function assignNoteNumbers(
       ...paragraph,
       runs: paragraph.runs.map((run) => {
         if (run.footnoteRef !== undefined) {
-          let n = footnotes.get(run.footnoteRef);
-          if (n === undefined) {
-            n = footnotes.size + 1;
-            footnotes.set(run.footnoteRef, n);
-          }
-          return numberRun(run, n);
+          return numberRun(run, take('footnote', footnotes, run.footnoteRef));
         }
         if (run.endnoteRef !== undefined) {
-          let n = endnotes.get(run.endnoteRef);
-          if (n === undefined) {
-            n = endnotes.size + 1;
-            endnotes.set(run.endnoteRef, n);
-          }
-          return numberRun(run, n);
+          return numberRun(run, take('endnote', endnotes, run.endnoteRef));
         }
         if (run.commentRef !== undefined) {
           let n = comments.get(run.commentRef);
@@ -1291,19 +1304,44 @@ function assignNoteNumbers(
       return false;
     });
   if (!hasRefs(body)) {
-    return { body, footnotes, endnotes, comments, deferredFootnotes: [] };
+    return { body, footnotes, endnotes, labels, comments, deferredFootnotes: [] };
   }
 
   const mapped = body.map((el) => mapElement(el, true));
   const deferredFootnotes = [...footnotes.keys()].filter((id) => !paragraphFootnotes.has(id));
-  return { body: mapped, footnotes, endnotes, comments, deferredFootnotes };
+  return { body: mapped, footnotes, endnotes, labels, comments, deferredFootnotes };
+}
+
+/** The numerals each kind of note prints its numbers in. */
+interface NoteFormats {
+  readonly footnote: NumberingFormat;
+  readonly endnote: NumberingFormat;
+}
+
+/** What each note's reference and its own mark print, by kind and id. */
+interface NoteLabels {
+  readonly footnote: ReadonlyMap<string, string>;
+  readonly endnote: ReadonlyMap<string, string>;
+}
+
+// §17.11.17 — Word's numerals for a document that names none: footnotes 1, 2,
+// 3 and endnotes i, ii, iii (measured in Word for Mac on fn2.docx and on the
+// .doc Word saves of it).
+const WORD_NOTE_FORMATS: NoteFormats = { footnote: 'decimal', endnote: 'lowerRoman' };
+
+/** The numerals a document's notes print in: its own, or Word's. */
+function noteFormatsOf(options: StyledRenderOptions): NoteFormats {
+  return {
+    footnote: options.footnoteFormat ?? WORD_NOTE_FORMATS.footnote,
+    endnote: options.endnoteFormat ?? WORD_NOTE_FORMATS.endnote,
+  };
 }
 
 // Replace the note's own-number placeholder (w:footnoteRef) with the number,
 // or prepend it when the source omitted the placeholder.
 function substituteNoteNumber(
   content: ReadonlyArray<BodyElement>,
-  n: number,
+  label: string,
 ): ReadonlyArray<BodyElement> {
   const hasPlaceholder = content.some(
     (el) => el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.noteNumber),
@@ -1319,7 +1357,7 @@ function substituteNoteNumber(
           r.noteNumber
             ? {
                 ...r,
-                text: String(n),
+                text: label,
                 properties: { ...r.properties, verticalAlign: 'superscript' as const },
               }
             : r,
@@ -1337,7 +1375,7 @@ function substituteNoteNumber(
         ...first.paragraph,
         runs: [
           {
-            text: `${n} `,
+            text: `${label} `,
             properties: { verticalAlign: 'superscript' as const },
           },
           ...first.paragraph.runs,
@@ -1576,6 +1614,7 @@ export function layoutStyledDocument(
   const noteAssigned = assignNoteNumbers(
     applyNumbering(body, options.numbering, options.styles),
     options.comments ? new Set(options.comments.keys()) : undefined,
+    noteFormatsOf(options),
   );
   const numberedBody = noteAssigned.body;
   const numberedHeadersFooters = applyNumberingToHeadersFooters(
@@ -1665,10 +1704,10 @@ export function layoutStyledDocument(
             }
             if (byId.has(id)) return byId.get(id);
             const content = options.footnotes?.get(id);
-            const n = noteAssigned.footnotes.get(id);
+            const label = noteAssigned.labels.footnote.get(id);
             let laid: ReturnType<NotePlan['layout']> = undefined;
-            if (content && n !== undefined && !noteAssigned.deferredFootnotes.includes(id)) {
-              const noteBlocks = substituteNoteNumber(content, n).map((el) =>
+            if (content && label !== undefined && !noteAssigned.deferredFootnotes.includes(id)) {
+              const noteBlocks = substituteNoteNumber(content, label).map((el) =>
                 layoutBodyElement(
                   el,
                   sectionCtx.options ?? options,
@@ -1698,15 +1737,17 @@ export function layoutStyledDocument(
   // flow after the body at the LAST section's width.
   const lastCtx = sectionCtxs[sectionCtxs.length - 1];
   if (lastCtx) {
-    const tailNotes: Array<{ content: ReadonlyArray<BodyElement>; n: number }> = [];
+    const tailNotes: Array<{ content: ReadonlyArray<BodyElement>; n: number; label: string }> = [];
     for (const id of noteAssigned.deferredFootnotes) {
       const content = options.footnotes?.get(id);
       const n = noteAssigned.footnotes.get(id);
-      if (content && n !== undefined) tailNotes.push({ content, n });
+      const label = noteAssigned.labels.footnote.get(id);
+      if (content && n !== undefined && label !== undefined) tailNotes.push({ content, n, label });
     }
     for (const [id, n] of noteAssigned.endnotes) {
       const content = options.endnotes?.get(id);
-      if (content) tailNotes.push({ content, n });
+      const label = noteAssigned.labels.endnote.get(id);
+      if (content && label !== undefined) tailNotes.push({ content, n, label });
     }
     // §17.11.6 — the notes after the body are led by the same short rule the
     // footnote band draws, which is how a reader tells them from the text
@@ -1733,7 +1774,7 @@ export function layoutStyledDocument(
       );
     }
     for (const note of tailNotes.sort((a, b) => a.n - b.n)) {
-      for (const el of substituteNoteNumber(note.content, note.n)) {
+      for (const el of substituteNoteNumber(note.content, note.label)) {
         blocks.push(
           layoutBodyElement(
             el,
@@ -6023,6 +6064,12 @@ function collectFontResources(
   const numerals = [...formats]
     .map((fmt) => Array.from({ length: 200 }, (_, i) => formatCounter(fmt, i + 1)).join(''))
     .join('');
+  // …and a note's reference and its own mark print its number in the
+  // numerals its kind is set in: endnotes, i, ii, iii.
+  const noteFormats = noteFormatsOf(options);
+  const noteNumerals = [...new Set([noteFormats.footnote, noteFormats.endnote])]
+    .map((fmt) => Array.from({ length: 200 }, (_, i) => formatCounter(fmt, i + 1)).join(''))
+    .join('');
   const addRun = (
     run: {
       text: string;
@@ -6152,7 +6199,10 @@ function collectFontResources(
           // Note references and the note's own-number placeholder render
           // substituted numbers — subset every digit for their fonts too.
           if (run.footnoteRef !== undefined || run.endnoteRef !== undefined || run.noteNumber) {
-            addRun({ text: `${run.text}0123456789 `, properties: run.properties }, el.paragraph);
+            addRun(
+              { text: `${run.text}0123456789${noteNumerals} `, properties: run.properties },
+              el.paragraph,
+            );
             continue;
           }
           addRun(run, el.paragraph);

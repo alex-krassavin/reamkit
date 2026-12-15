@@ -604,6 +604,14 @@ function settingsXml(
   if (sections.some((sec) => sec.properties.evenAndOddHeaders === true)) {
     parts.push('<w:evenAndOddHeaders/>');
   }
+  // §17.11.12/§17.11.4 — the numerals the document's notes print in, which
+  // CT_Settings keeps after the drawing grid and before w:compat.
+  if (flow.footnoteFormat !== undefined) {
+    parts.push(`<w:footnotePr>${noteNumFmtXml(flow.footnoteFormat)}</w:footnotePr>`);
+  }
+  if (flow.endnoteFormat !== undefined) {
+    parts.push(`<w:endnotePr>${noteNumFmtXml(flow.endnoteFormat)}</w:endnotePr>`);
+  }
   const compat = [
     ...(flow.doNotExpandShiftReturn === true ? ['<w:doNotExpandShiftReturn/>'] : []),
     ...(flow.compatibilityMode !== undefined
@@ -2735,6 +2743,15 @@ function numFmtXml(format: NumberingFormat): string {
         '</mc:Choice><mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback></mc:AlternateContent>';
 }
 
+/**
+ * §17.11.17 `w:numFmt` of a `w:footnotePr` or `w:endnotePr`: plain, because a
+ * note's numerals take no `custom` sample; one of Word's own formats with a
+ * sample is written as decimal, its Fallback.
+ */
+function noteNumFmtXml(format: NumberingFormat): string {
+  return `<w:numFmt w:val="${CUSTOM_FORMAT_SAMPLES.has(format) ? 'decimal' : format}"/>`;
+}
+
 function levelXml(level: NumberingLevel): string {
   const inner: Array<string> = [`<w:start w:val="${level.start}"/>`, numFmtXml(level.format)];
   // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
@@ -2806,6 +2823,14 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   }
   for (const f of hf.footers) {
     parts.push(`<w:footerReference w:type="${f.type}" r:id="${f.relId}"/>`);
+  }
+  // §17.11.11/§17.11.5 — the numerals the section's notes print in, after
+  // the references.
+  if (s.footnoteFormat !== undefined) {
+    parts.push(`<w:footnotePr>${noteNumFmtXml(s.footnoteFormat)}</w:footnotePr>`);
+  }
+  if (s.endnoteFormat !== undefined) {
+    parts.push(`<w:endnotePr>${noteNumFmtXml(s.endnoteFormat)}</w:endnotePr>`);
   }
   // §17.6.22 — where the section starts, which Word writes between the
   // references and the page size. Left out, a section that asked for the next
