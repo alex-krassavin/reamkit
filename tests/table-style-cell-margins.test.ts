@@ -181,8 +181,12 @@ describe("a table's own w:tblCellMar against its style's", () => {
       registry: FontRegistry.fromBytes(FONTS),
       ...flowRenderOptions(flow),
     }).pages[0]!;
+    // The frame's left edge is its left rule: a horizontal one reaches half
+    // that rule's width past it, to its outer edge, as Word draws it.
     const frameLeft = Math.min(
-      ...page.commands.filter((c): c is BorderItem => c.type === 'border').map((b) => b.x),
+      ...page.commands
+        .filter((c): c is BorderItem => c.type === 'border' && c.side === 'left')
+        .map((b) => b.x),
     );
     const lineX = (text: string): number => {
       const line = page.commands.find(

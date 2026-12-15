@@ -1191,6 +1191,13 @@ interface RowLayout {
    */
   readonly borderBands?: { readonly topPt: number; readonly bottomPt: number };
   /**
+   * The weight of the vertical rule at each grid edge of the row above, 0
+   * where none stands, for a row with {@link borderBands}: its top rule
+   * reaches over the heavier of the verticals above and below a corner
+   * (see emitCellBorders).
+   */
+  readonly verticalsAbove?: ReadonlyArray<number>;
+  /**
    * Where the row's top stands on its sheet (RowProperties.sheetTopPt), which
    * is what places the drawings over a spreadsheet grid (TableBlock.overlay).
    */
@@ -9933,8 +9940,9 @@ function layoutTableBlock(
   // empty set, not a missing neighbour (undefined is a column no cell above
   // covers).
   let aboveBordersByCol: Array<CellBorders | undefined> = [];
+  let verticalsAbove: ReadonlyArray<number> | undefined;
   for (let r = 0; r < table.rows.length; r++) {
-    const rl = layoutTableRow(
+    const laidRow = layoutTableRow(
       table.rows[r]!,
       r,
       table.rows.length,
@@ -9947,6 +9955,8 @@ function layoutTableBlock(
       mergeRoles[r] ?? [],
       aboveBordersByCol,
     );
+    const rl = laidRow.borderBands && verticalsAbove ? { ...laidRow, verticalsAbove } : laidRow;
+    verticalsAbove = gridVerticals(laidRow.cells, colCount);
     const nextAbove: Array<CellBorders | undefined> = [];
     let ci = table.rows[r]!.properties.gridBefore ?? 0;
     for (const cell of table.rows[r]!.cells) {
@@ -10578,6 +10588,25 @@ function measureSingleLine(
     }
   }
   return total;
+}
+
+/**
+ * The weight of the vertical rule at each grid edge of a laid-out row, 0
+ * where none stands: a cell's left at the edge it starts on, its right at the
+ * one it ends on.
+ *
+ * @param cells    The row's cells, their borders resolved.
+ * @param colCount The table's grid columns.
+ * @returns One weight for each of the `colCount + 1` edges.
+ */
+function gridVerticals(cells: ReadonlyArray<CellLayout>, colCount: number): Array<number> {
+  const out = new Array<number>(colCount + 1).fill(0);
+  for (const c of cells) {
+    const end = Math.min(colCount, c.colStart + c.colSpan);
+    out[c.colStart] = Math.max(out[c.colStart] ?? 0, borderWeight(c.borders.left));
+    out[end] = Math.max(out[end] ?? 0, borderWeight(c.borders.right));
+  }
+  return out;
 }
 
 /**
@@ -14455,6 +14484,8 @@ function emitRowChunk(
       row.rowCount,
       colCount,
       row.borderBands,
+      row.verticalsAbove,
+      i > 0 ? borderWeight(row.cells[i - 1]!.borders.top) : 0,
     );
     // Diagonal cell strokes (Excel diagonal borders): a line across the cell box,
     // drawn in the shapes pass like the icon / dropdown glyphs. diagonalDown runs
@@ -14891,7 +14922,18 @@ const FILL_SEAM_PT = 0.07;
 // render it exactly once. Convention: every cell paints its top + left; the
 // last row paints its bottom and the last spanned column paints its right.
 // A row that gives its horizontal borders room (RowLayout.borderBands) has
-// them drawn down the middle of it rather than astride its edge.
+// them drawn down the middle of it rather than astride its edge, and, being a
+// Word table's, each rule ending where Word ends it. Measured on our own probe
+// (Word for Mac's PDF fills, each side its own colour): a horizontal rule runs
+// from the outer edge of the vertical at the table's side to that of the one
+// at the other, square, whether it is the heavier or not, and stops at the
+// table's edge where no vertical stands. Each cell's part of it reaches over
+// the verticals at its ends, so a corner closes inside the table too, where a
+// box around one cell otherwise lost its corners. A vertical runs from the
+// foot of the rule above it to the head of the rule below, and only inside
+// the table, where it is the heavier of the two, through the rule it crosses.
+// Stroked with ends projecting half a width, a 6 pt top overhung a table by
+// 3 pt each side and every vertical ran down through a 6 pt bottom.
 function emitCellBorders(
   out: Array<PageItem>,
   cell: CellLayout,
@@ -14903,38 +14945,63 @@ function emitCellBorders(
   rowCount: number,
   colCount: number,
   bands?: RowLayout['borderBands'],
+  // The verticals of the row above at each grid edge (RowLayout.verticalsAbove),
+  // and the weight of the top rule of the cell to the left.
+  verticalsAbove?: ReadonlyArray<number>,
+  leftTop = 0,
 ): void {
+  const lastCol = cell.colStart + cell.colSpan - 1 === colCount - 1;
+  const lastRow = rowIdx === rowCount - 1;
+  // How far a Word table's horizontal rule reaches past the cell, square, to
+  // the far edge of the heaviest vertical at each end (a top rule's corner
+  // has one above it as well); how far a vertical stands off the row's top and
+  // bottom, at the foot of the heavier rule above it and the head of the rule
+  // below (the rules sit in the middle of their bands).
+  const top = borderWeight(cell.borders.top);
+  const bottom = lastRow ? borderWeight(cell.borders.bottom) : 0;
+  const end = Math.min(colCount, cell.colStart + cell.colSpan);
+  const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
+    bands ? Math.max(borderWeight(own), side === 'top' ? (verticalsAbove?.[edge] ?? 0) : 0) / 2 : 0;
+  const head = (weight: number, meets: number): number =>
+    !bands || meets === 0 || (rowIdx > 0 && weight > meets) ? 0 : (bands.topPt + meets) / 2;
+  const foot = !bands || bottom === 0 ? 0 : (bands.bottomPt + bottom) / 2;
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
     border: CellBorders[keyof CellBorders],
   ) => {
     if (!border || border.style === 'none') return;
     const sz = border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+    const vertical = side === 'left' || side === 'right';
     // The box the side is the edge of: a top rule lowered, a bottom one raised,
-    // to the middle of the room the row gives it.
-    const lowered = side === 'top' ? (bands?.topPt ?? 0) / 2 : 0;
-    const raised = side === 'bottom' ? (bands?.bottomPt ?? 0) / 2 : 0;
+    // to the middle of the room the row gives it; a vertical between them.
+    const meets = side === 'left' ? Math.max(top, leftTop) : top;
+    const lowered = side === 'top' ? (bands?.topPt ?? 0) / 2 : vertical ? head(sz, meets) : 0;
+    const raised = side === 'bottom' ? (bands?.bottomPt ?? 0) / 2 : vertical ? foot : 0;
+    const across = side === 'top' || side === 'bottom' ? side : undefined;
+    const reach = across ? reachAt(cell.borders.left, cell.colStart, across) : 0;
+    const reachRight = across ? reachAt(cell.borders.right, end, across) : 0;
     out.push({
       type: 'border',
       side,
       // A left rule closes the whole span; the others edge the painted box.
-      x: pt(side === 'left' ? cellX : cellX + (cell.paintOffsetPt ?? 0)),
+      x: pt((side === 'left' ? cellX : cellX + (cell.paintOffsetPt ?? 0)) - reach),
       y: pt(pageHeight - cellY - rowHeight + lowered),
       // A rule belongs to the CELL, not to the run of empty neighbours its text
       // borrowed. The fill beside it already knows that; the border did not, so
       // 53734.xlsx framed one bold cell in a box twice its width, running out
       // past its own green fill and past where both references close it.
-      width: pt(cell.paintWidthPt ?? cell.widthPt),
+      width: pt((cell.paintWidthPt ?? cell.widthPt) + reach + reachRight),
       height: pt(rowHeight - lowered - raised),
       borderSizePt: sz,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+      ...(bands ? { exactEnds: true } : {}),
     });
   };
   pushSide('top', cell.borders.top);
   pushSide('left', cell.borders.left);
-  if (rowIdx === rowCount - 1) pushSide('bottom', cell.borders.bottom);
-  if (cell.colStart + cell.colSpan - 1 === colCount - 1) pushSide('right', cell.borders.right);
+  if (lastRow) pushSide('bottom', cell.borders.bottom);
+  if (lastCol) pushSide('right', cell.borders.right);
 }
 
 // Wide enough that the line breaker never breaks: a non-wrapping cell is laid

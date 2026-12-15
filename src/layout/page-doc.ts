@@ -505,6 +505,13 @@ export interface BorderItem extends PageItemBase {
    * painted 57423.xlsx's dashed band as twelve continuous rules.
    */
   readonly borderStyle?: BorderStyle;
+  /**
+   * The box spans the rule from end to end, so it is stroked with square ends
+   * that stop there. Otherwise a rule edging a cell projects half its width
+   * past each end, to close the joints between cells. A Word table's rules are
+   * laid out this way (emitCellBorders in styled-layout.ts).
+   */
+  readonly exactEnds?: boolean;
 }
 
 /** A filled rectangle (cell shading); `(x, y)` is its top-left corner. */

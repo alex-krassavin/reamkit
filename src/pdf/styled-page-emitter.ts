@@ -2164,7 +2164,7 @@ function emitPageContent(
       const [r, g, b] = hexToRgb01(item.borderColorHex);
       out.push(
         'q',
-        dash === '' ? '2 J' : `${dash} 0 d 0 J`,
+        dash === '' && item.exactEnds !== true ? '2 J' : `${dash || '[]'} 0 d 0 J`,
         `${formatNumber(borderStrokeWidth(item))} w`,
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`,
         ...borderPathOps(item, H),
@@ -2263,18 +2263,21 @@ function emitPageContent(
     out.push('2 J');
     let lastWidth = -1;
     let lastStroke = '';
-    let lastDash = '';
+    let lastStrokeState = '[] 0 d 2 J';
     for (const b of borders) {
       const color = b.borderColorHex;
       // §18.18.3 names line PATTERNS, not just weights, and ISO 32000-1 §8.4.3.6
       // is where they belong. 57423.xlsx rules a whole band `dashed` and we drew
       // twelve continuous edges. The projecting cap set above would lengthen
       // every dash by half a width at each end and close the gaps, so a
-      // patterned rule reverts to the butt cap §8.4.3.3 starts with.
+      // patterned rule reverts to the butt cap §8.4.3.3 starts with, as does a
+      // rule laid out end to end (BorderItem.exactEnds).
       const dash = dashPatternFor(b.borderStyle);
-      if (dash !== lastDash) {
-        out.push(dash === '' ? '[] 0 d 2 J' : `${dash} 0 d 0 J`);
-        lastDash = dash;
+      const strokeState =
+        dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[]'} 0 d 0 J`;
+      if (strokeState !== lastStrokeState) {
+        out.push(strokeState);
+        lastStrokeState = strokeState;
       }
       // Each rule of a `double` takes a third of the declared width.
       const strokeW = borderStrokeWidth(b);
