@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { BodyElement } from '@/core/document-model';
 import { createConverter } from '@/core/converter/facade';
 import { Ream } from '@/core/converter/ream';
 import { ConversionLossError, pt } from '@/core/ir';
@@ -552,5 +555,138 @@ describe('html writer (FlowDoc adapter)', () => {
     expect(html).toContain('position:relative;width:144pt;height:72pt');
     expect(html).toContain('justify-content:center');
     expect(html).toContain('boxed text');
+  });
+});
+
+// §17.11 — the notes print what the PDF prints, as Word prints them: a note's
+// number at its reference and at its own mark, in the numerals of its kind
+// (Word's endnotes i, ii, iii), and a note with a mark of its own the mark and
+// no number.
+describe('html writer: note labels', () => {
+  // What a reader sees of the page: the text, without the notes' ↩ backlinks.
+  const seen = (html: string): string =>
+    html
+      .slice(html.indexOf('<article'))
+      .replace(/<a href="#(?:fn|en)ref-\d+">↩<\/a>/gu, '')
+      .replace(/<[^>]+>/gu, '');
+
+  const sup = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>';
+  const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+  it("labels a .doc's notes as Word prints Word's own .doc of fn2.docx", async () => {
+    // Word for Mac: Alpha1 beta* gamma, Cell2, Deltai epsilon3 zetaii; the
+    // footnotes 1, *, 2, 3 and the endnotes i, ii.
+    const doc = new Uint8Array(readFileSync('tests/fixtures/doc/F19-word-notes.doc'));
+    const text = seen(decode(await Ream.parse(doc).convert('html')));
+    expect(text).toContain('Alpha1 beta* gamma.');
+    expect(text).toContain('Cell2');
+    expect(text).toContain('Deltai epsilon3 zetaii.');
+    const notes = [
+      '1 First note.',
+      '* Custom-marked note.',
+      '2 Note from a cell.',
+      '3 A note with a list:',
+      'i First endnote.',
+      'ii Second endnote:',
+    ];
+    const at = notes.map((note) => text.indexOf(note));
+    expect(at.every((i) => i > text.indexOf('Last line.'))).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('prints a mark of its own at the reference and in the note, and keeps the anchors', async () => {
+    const ref = (id: number): string => `<w:r>${sup}<w:footnoteReference w:id="${id}"/></w:r>`;
+    const note = (id: number, first: string): string =>
+      `<w:footnote w:id="${id}"><w:p>${first}</w:p></w:footnote>`;
+    const mark = `<w:r>${sup}<w:footnoteRef/></w:r>`;
+    const docx = buildDocxFromBody(
+      `<w:p>${t('Alpha')}${ref(1)}${t(' beta')}<w:r>${sup}<w:footnoteReference w:customMarkFollows="1" w:id="2"/><w:t>*</w:t></w:r>${t(' gamma.')}</w:p>` +
+        `<w:p>${t('Cell')}${ref(3)}</w:p>`,
+      {
+        footnotesXml:
+          note(1, mark + t(' First note.')) +
+          note(2, `<w:r>${sup}<w:t>*</w:t></w:r>${t(' Custom-marked note.')}`) +
+          note(3, mark + t(' Third note.')),
+      },
+    );
+    const html = decode(await Ream.parse(docx).convert('html'));
+    const text = seen(html);
+    expect(text).toContain('Alpha1 beta* gamma.');
+    expect(text).toContain('Cell2');
+    expect(text).toContain('1 First note.');
+    expect(text).toContain('* Custom-marked note.');
+    expect(text).toContain('2 Third note.');
+    // The anchors go by the notes' places, the custom one's included: the
+    // mark links to its note, and the note back to it.
+    expect(html).toMatch(/<a href="#fn-2" id="fnref-2"><sup><span[^>]*>\*<\/span><\/sup><\/a>/);
+    expect(html).toContain('<sup><a href="#fn-3" id="fnref-3">2</a></sup>');
+    const second = html.slice(html.indexOf('<li id="fn-2">'), html.indexOf('<li id="fn-3">'));
+    expect(second).toContain('Custom-marked note.');
+    expect(second).toContain('<a href="#fnref-2">↩</a>');
+    // The list adds no numbers of its own beside the notes' marks.
+    expect(html).toContain('.notes ol{list-style:none');
+  });
+
+  // fn2.docx-like: footnotes and endnotes interleaved, in Word's numerals or
+  // the document's own.
+  const notesDocx = (settingsXml?: string): Uint8Array => {
+    const note = (kind: 'footnote' | 'endnote', id: number, text: string): string =>
+      `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r>${t(` ${text}`)}</w:p></w:${kind}>`;
+    const ref = (kind: 'footnote' | 'endnote', id: number): string =>
+      `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+    return buildDocxFromBody(
+      `<w:p>${t('Alpha')}${ref('footnote', 1)}${t('Beta')}${ref('endnote', 1)}` +
+        `${t('Gamma')}${ref('footnote', 2)}${t('Delta')}${ref('endnote', 2)}</w:p>`,
+      {
+        footnotesXml: note('footnote', 1, 'foot one') + note('footnote', 2, 'foot two'),
+        endnotesXml: note('endnote', 1, 'end one') + note('endnote', 2, 'end two'),
+        ...(settingsXml !== undefined ? { settingsXml } : {}),
+      },
+    );
+  };
+
+  it('prints endnotes in lower-case Roman numerals unless the document says otherwise', async () => {
+    const text = seen(decode(await Ream.parse(notesDocx()).convert('html')));
+    expect(text).toContain('Alpha1BetaiGamma2Deltaii');
+    for (const note of ['1 foot one', '2 foot two', 'i end one', 'ii end two']) {
+      expect(text).toContain(note);
+    }
+  });
+
+  it('prints the notes in the numerals the document names, which no list style has', async () => {
+    const formats =
+      '<w:footnotePr><w:numFmt w:val="chicago"/></w:footnotePr>' +
+      '<w:endnotePr><w:numFmt w:val="upperLetter"/></w:endnotePr>';
+    const text = seen(decode(await Ream.parse(notesDocx(formats)).convert('html')));
+    expect(text).toContain('Alpha*BetaAGamma†DeltaB');
+    for (const note of ['* foot one', '† foot two', 'A end one', 'B end two']) {
+      expect(text).toContain(note);
+    }
+  });
+
+  it("follows a FlowDoc's own formats, and leads a note that has no placeholder with its label", () => {
+    const { doc } = readDocx(notesDocx());
+    const para = (text: string): BodyElement => ({
+      kind: 'paragraph',
+      paragraph: { properties: {}, runs: [{ text, properties: {} }] },
+    });
+    const bare = new Map([
+      ['1', [para('foot one')]],
+      ['2', [para('foot two')]],
+    ]);
+    const text = seen(
+      decode(
+        writeHtml({
+          ...doc,
+          footnotes: bare,
+          footnoteFormat: 'upperRoman',
+          endnoteFormat: 'decimal',
+        }).bytes,
+      ),
+    );
+    expect(text).toContain('AlphaIBeta1GammaIIDelta2');
+    expect(text).toContain('I foot one');
+    expect(text).toContain('II foot two');
+    expect(text).toContain('1 end one');
   });
 });

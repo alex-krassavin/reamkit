@@ -104,6 +104,7 @@ import type { MetaPicture } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
+import type { NoteFormats, NoteLabels } from '@/core/numbering';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -131,9 +132,13 @@ import {
   splitCjkSegment,
 } from '@/core/line-breaker';
 import {
+  NoteCount,
+  WORD_NOTE_FORMATS,
   applyNumbering,
   applyNumberingToHeadersFooters,
   formatCounter,
+  noteFormatsOf,
+  substituteNoteNumber,
   wordBandOrder,
 } from '@/core/numbering';
 import {
@@ -1335,10 +1340,10 @@ function assignNoteNumbers(
   // note to the foot of the page its line lands on.
   deferredFootnotes: ReadonlyArray<string>;
 } {
-  const footnotes = new Map<string, number>();
-  const endnotes = new Map<string, number>();
+  const count = new NoteCount(formats);
+  const { footnote: footnotes, endnote: endnotes } = count.places;
+  const { labels } = count;
   const comments = new Map<string, number>();
-  const labels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
   const paragraphFootnotes = new Set<string>();
 
   const numberRun = (run: Run, label: string): Run => ({
@@ -1346,33 +1351,11 @@ function assignNoteNumbers(
     text: label,
     properties: { ...run.properties, verticalAlign: 'superscript' },
   });
-  // The next note of a kind: its place among them, and its label — its
-  // number, or nothing for a note with a mark of its own (§17.11.14), which
-  // takes no number: Word numbers fn2.docx's footnotes 1, *, 2, 3.
-  const shown = { footnote: 0, endnote: 0 };
-  const take = (
-    kind: 'footnote' | 'endnote',
-    places: Map<string, number>,
-    id: string,
-    customMark: boolean,
-  ): string => {
-    let label = labels[kind].get(id);
-    if (label === undefined) {
-      places.set(id, places.size + 1);
-      label = customMark ? '' : formatCounter(formats[kind], ++shown[kind]);
-      labels[kind].set(id, label);
-    }
-    return label;
-  };
-  // A reference prints its note's number; one with a mark of its own prints
-  // the mark, its text, as it is.
-  const referenceRun = (
-    run: Run,
-    kind: 'footnote' | 'endnote',
-    places: Map<string, number>,
-    id: string,
-  ): Run => {
-    const label = take(kind, places, id, run.customMark === true);
+  // A reference prints its note's number; one with a mark of its own
+  // (§17.11.14) takes no number and prints the mark, its text, as it is: Word
+  // numbers fn2.docx's footnotes 1, *, 2, 3 (see NoteCount).
+  const referenceRun = (run: Run, kind: 'footnote' | 'endnote', id: string): Run => {
+    const label = count.take(kind, id, run.customMark === true);
     return run.customMark ? run : numberRun(run, label);
   };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
@@ -1401,10 +1384,10 @@ function assignNoteNumbers(
       ...paragraph,
       runs: paragraph.runs.map((run) => {
         if (run.footnoteRef !== undefined) {
-          return referenceRun(run, 'footnote', footnotes, run.footnoteRef);
+          return referenceRun(run, 'footnote', run.footnoteRef);
         }
         if (run.endnoteRef !== undefined) {
-          return referenceRun(run, 'endnote', endnotes, run.endnoteRef);
+          return referenceRun(run, 'endnote', run.endnoteRef);
         }
         if (run.commentRef !== undefined) {
           let n = comments.get(run.commentRef);
@@ -1487,82 +1470,6 @@ function assignNoteNumbers(
   const mapped = body.map((el) => mapElement(el, true));
   const deferredFootnotes = [...footnotes.keys()].filter((id) => !paragraphFootnotes.has(id));
   return { body: mapped, footnotes, endnotes, labels, comments, deferredFootnotes };
-}
-
-/** The numerals each kind of note prints its numbers in. */
-interface NoteFormats {
-  readonly footnote: NumberingFormat;
-  readonly endnote: NumberingFormat;
-}
-
-/** What each note's reference and its own mark print, by kind and id. */
-interface NoteLabels {
-  readonly footnote: ReadonlyMap<string, string>;
-  readonly endnote: ReadonlyMap<string, string>;
-}
-
-// §17.11.17 — Word's numerals for a document that names none: footnotes 1, 2,
-// 3 and endnotes i, ii, iii (measured in Word for Mac on fn2.docx and on the
-// .doc Word saves of it).
-const WORD_NOTE_FORMATS: NoteFormats = { footnote: 'decimal', endnote: 'lowerRoman' };
-
-/** The numerals a document's notes print in: its own, or Word's. */
-function noteFormatsOf(options: StyledRenderOptions): NoteFormats {
-  return {
-    footnote: options.footnoteFormat ?? WORD_NOTE_FORMATS.footnote,
-    endnote: options.endnoteFormat ?? WORD_NOTE_FORMATS.endnote,
-  };
-}
-
-// Replace the note's own-number placeholder (w:footnoteRef) with the number,
-// or prepend it when the source omitted the placeholder.
-function substituteNoteNumber(
-  content: ReadonlyArray<BodyElement>,
-  label: string,
-): ReadonlyArray<BodyElement> {
-  const hasPlaceholder = content.some(
-    (el) => el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.noteNumber),
-  );
-  const out = content.map((el) => {
-    if (el.kind !== 'paragraph') return el;
-    if (!el.paragraph.runs.some((r) => r.noteNumber)) return el;
-    return {
-      kind: 'paragraph' as const,
-      paragraph: {
-        ...el.paragraph,
-        runs: el.paragraph.runs.map((r) =>
-          r.noteNumber
-            ? {
-                ...r,
-                text: label,
-                properties: { ...r.properties, verticalAlign: 'superscript' as const },
-              }
-            : r,
-        ),
-      },
-    };
-  });
-  // A note with a mark of its own has no number to prepend (its label is
-  // empty): its text starts with the mark.
-  if (hasPlaceholder || out.length === 0 || label === '') return out;
-  const first = out[0]!;
-  if (first.kind !== 'paragraph') return out;
-  return [
-    {
-      kind: 'paragraph',
-      paragraph: {
-        ...first.paragraph,
-        runs: [
-          {
-            text: `${label} `,
-            properties: { verticalAlign: 'superscript' as const },
-          },
-          ...first.paragraph.runs,
-        ],
-      },
-    },
-    ...out.slice(1),
-  ];
 }
 
 // Flatten a comment's block content to one plain string (paragraphs joined by

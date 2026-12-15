@@ -90,7 +90,8 @@ describe('footnotes / endnotes (§17.11)', () => {
     const html = decode(
       await Ream.parse(buildDocxFromBody(body, { endnotesXml: endnotes })).convert('html'),
     );
-    expect(html).toContain('<sup><a href="#en-1" id="enref-1">1</a></sup>');
+    // Word prints endnotes i, ii, iii where the document names no numerals.
+    expect(html).toContain('<sup><a href="#en-1" id="enref-1">i</a></sup>');
     expect(html).toContain('<li id="en-1">');
     expect(html).toContain('the endnote');
   });

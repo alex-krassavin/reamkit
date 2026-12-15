@@ -1059,6 +1059,12 @@ function literalRun(run: Run, ctx: EmitCtx): string | undefined {
     const id = foot ? run.footnoteRef : run.endnoteRef!;
     const n = (foot ? ctx.notes.footnotes : ctx.notes.endnotes).get(id);
     // A reference whose note is not in the package has nothing to point at.
+    // The label is only an identifier: a GFM renderer numbers every footnote
+    // itself, 1, 2, 3 in one count, so neither Word's numerals (endnotes i,
+    // ii) nor a mark of a note's own (§17.11.14) has a way into the syntax,
+    // and a mark written beside the reference would stand beside the
+    // renderer's own number. The custom note keeps its mark in its
+    // definition, as its text.
     return n === undefined ? '' : `[^${foot ? 'fn' : 'en'}${String(n)}]`;
   }
   if (run.commentRef !== undefined) {

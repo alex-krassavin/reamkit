@@ -7,3 +7,10 @@ export {
   noteReferenceOrder,
   wordBandOrder,
 } from '@/core/numbering/apply';
+export {
+  NoteCount,
+  WORD_NOTE_FORMATS,
+  noteFormatsOf,
+  substituteNoteNumber,
+} from '@/core/numbering/notes';
+export type { NoteFormats, NoteKind, NoteLabels } from '@/core/numbering/notes';
