@@ -58,10 +58,16 @@ contract in Russian and Kazakh); they carry no real names or figures.
   in sprmTCellTopColor … sprmTCellRightColor, and the rows of no borders as
   brcNil. Word for Mac prints no grid where none is stated, and an edge one
   cell takes away drawn by the cell across it.
+- `F21-word-border-styles.doc` — Word's own `.doc` of a `.docx` whose table
+  boxes a cell in each of the 25 line patterns Word draws in a cell (`single`
+  through `inset`), at `w:sz` 4 and 12, a spacer row between patterns. Word
+  writes each as the [MS-DOC] brcType of the same pattern in the cell's TC80
+  (single 1, thick 2, double 3, dotted 6 … threeDEngrave 25), except `outset`
+  and `inset`: 18 and 17 in the TC80, with 26 and 27 in sprmTCellBrcType.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F20 carry no text but our probes' own — format names, counters, labels,
+F13–F21 carry no text but our probes' own — format names, counters, labels,
 letters and notes; the name Word wrote in their summary information as author
 was overwritten in place.
 

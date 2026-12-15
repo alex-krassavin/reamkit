@@ -93,6 +93,9 @@ export interface DocParaFormat {
     // cells merged into it (fMerged).
     readonly hMerge?: 'first' | 'merged';
   }>;
+  // sprmTCellBrcType — each cell's four border types (top, left, bottom, right),
+  // cell after cell; the cells past the end are left out, as Word does.
+  readonly cellBrcTypes?: ReadonlyArray<readonly [number, number, number, number]>;
   readonly rowHeader?: boolean; // sprmTTableHeader — the row repeats on each page
   readonly rowCantSplit?: boolean; // sprmTFCantSplit
   readonly rowHeightTwips?: number; // sprmTDyaRowHeight — negative = exact
@@ -1109,6 +1112,10 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       shd.push(0, 0); // ipat
     }
     sprm(0xd612, shd.length & 0xff, ...shd); // sprmTDefTableShd
+  }
+  if (run.cellBrcTypes) {
+    const types = run.cellBrcTypes.flat();
+    sprm(0xd662, types.length & 0xff, ...types); // sprmTCellBrcType
   }
   if (run.rowHeader) sprm(0x3404, 0x01); // sprmTTableHeader
   if (run.rowCantSplit) sprm(0x3403, 0x01); // sprmTFCantSplit

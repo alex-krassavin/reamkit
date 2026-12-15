@@ -169,6 +169,10 @@ const SPRM_T_CELL_COLORS: ReadonlyArray<readonly [number, 'top' | 'left' | 'bott
   [0xd61c, 'bottom'],
   [0xd61d, 'right'],
 ];
+// Each cell's four border types, a brcType byte each (top, left, bottom,
+// right), cell after cell: Word writes it beside a TC80 that has a type its
+// Brc80 cannot name (`outset`, `inset`), and the TC80 a type it can.
+const SPRM_T_CELL_BRC_TYPE = 0xd662;
 const SPRM_T_TABLE_HEADER = 0x3404; // the row repeats at the top of every page the table runs onto
 const SPRM_T_F_CANT_SPLIT = 0x3403; // the row is not broken across pages
 const SPRM_T_F_CANT_SPLIT_90 = 0x3466; // the same, as Word 97 states it
@@ -468,14 +472,18 @@ export interface DocDrawingsNotRead {
 }
 
 /**
- * One border line (DOC-11) from a Brc80 or a Brc: its width in points, colour
- * and whether it is a double line.
+ * One border line (DOC-11) from a Brc80 or a Brc: its pattern, width and
+ * colour.
  */
 export interface DocBorder {
-  readonly widthPt: number;
+  /**
+   * The line's pattern, its `brcType` by the §17.18.2 ST_Border name a .docx
+   * spells it with (`single`, `dotDash`, `thinThickSmallGap`…).
+   */
+  readonly lineType: string;
+  /** `dptLineWidth`: the width of one of its lines, in eighths of a point. */
+  readonly widthEighths: number;
   readonly colorHex: string;
-  /** The border is a double line (`brcType` 0x03). */
-  readonly double?: boolean;
 }
 
 /**
@@ -1924,14 +1932,53 @@ function parseBrc(d: Uint8Array, off: number): DocBorder | undefined {
   return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv);
 }
 
+// [MS-DOC] §2.9.16 brcType → the ST_Border name of the same pattern. Word for
+// Mac saves a .docx cell boxed in each pattern as exactly these (our probe of
+// all of them), except `outset` and `inset`: their TC80 says
+// thickThinLargeGap (18) and thinThickLargeGap (17), with 26 and 27 in
+// sprmTCellBrcType beside it (a table's own sprmTTableBorders says 26 and
+// 27). Word draws the two as a single line, the TC80's types as a double.
+// 5 is Word 97's hairline, which ST_Border has no name for: a thin single. A
+// type with no name here (the art borders from 0x40) is drawn as a single.
+const BRC_TYPES: ReadonlyArray<string | undefined> = [
+  undefined,
+  'single',
+  'thick',
+  'double',
+  undefined,
+  'single', // hairline
+  'dotted',
+  'dashed',
+  'dotDash',
+  'dotDotDash',
+  'triple',
+  'thinThickSmallGap',
+  'thickThinSmallGap',
+  'thinThickThinSmallGap',
+  'thinThickMediumGap',
+  'thickThinMediumGap',
+  'thinThickThinMediumGap',
+  'thinThickLargeGap',
+  'thickThinLargeGap',
+  'thinThickThinLargeGap',
+  'wave',
+  'doubleWave',
+  'dashSmallGap',
+  'dashDotStroked',
+  'threeDEmboss',
+  'threeDEngrave',
+  'outset',
+  'inset',
+];
+
 // A border's line from its width (⅛ pt) and brcType: none for type 0 or nil
 // (0xFF), or for no width.
-function borderLine(width: number, brcType: number, colorHex: string): DocBorder | undefined {
+function borderLine(width: number, brcType: number, hex: string): DocBorder | undefined {
   if (brcType === 0x00 || brcType === 0xff || width === 0) return undefined;
   return {
-    widthPt: Math.max(2, width) / 8,
-    colorHex,
-    ...(brcType === 0x03 ? { double: true } : {}),
+    lineType: BRC_TYPES[brcType] ?? 'single',
+    widthEighths: Math.max(2, width),
+    colorHex: hex,
   };
 }
 
@@ -2496,6 +2543,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let tableBorders80: DocTableBorders | undefined;
   let tableBorders97: DocTableBorders | undefined;
   const cellColors = new Map<'top' | 'left' | 'bottom' | 'right', { op: number; len: number }>();
+  let cellBrcTypes: { op: number; len: number } | undefined;
   let listIlfo: number | undefined;
   let listIlvl: number | undefined;
   let widowControl: boolean | undefined;
@@ -2639,6 +2687,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
       case SPRM_T_TABLE_BORDERS:
         tableBorders97 = tableBorders(d, s.op, s.len, 8) ?? tableBorders97;
         break;
+      case SPRM_T_CELL_BRC_TYPE:
+        cellBrcTypes = { op: s.op, len: s.len };
+        break;
       case SPRM_P_ILFO:
         listIlfo = u16(d, s.op);
         break;
@@ -2650,6 +2701,10 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   }
   if (cellDescriptors && cellColors.size > 0) {
     cellDescriptors = cellDescriptors.map((tc, i) => recolorTc(tc, i, d, cellColors));
+  }
+  if (cellDescriptors && cellBrcTypes) {
+    const at = cellBrcTypes;
+    cellDescriptors = cellDescriptors.map((tc, i) => retypeTc(tc, i, d, at));
   }
   // Word 2000 on writes both; the Brcs' exact colours win where they are.
   const tableBordersOf = tableBorders97 ?? tableBorders80;
@@ -2724,6 +2779,26 @@ function* sprms(d: Uint8Array): Generator<{ sprm: number; op: number; len: numbe
     yield { sprm, op, len };
     p = op + len;
   }
+}
+
+// A cell's TC80 with the types sprmTCellBrcType gives its `i`th cell, four
+// bytes from `at.op + 4i` (top, left, bottom, right): a line takes the type
+// named there. Word for Mac writes a .docx cell's `outset` top as
+// thickThinLargeGap (18) in the TC80 and 26 here, and draws it as a single
+// line; a cell past the end of the operand (Word leaves out the last ones)
+// keeps its TC80's types.
+function retypeTc(tc: DocTc, i: number, d: Uint8Array, at: { op: number; len: number }): DocTc {
+  const b = tc.borders;
+  if (!b || (i + 1) * 4 > at.len) return tc;
+  const sides = ['top', 'left', 'bottom', 'right'] as const;
+  const out: { -readonly [K in keyof NonNullable<DocTc['borders']>]: DocCellEdge } = {};
+  sides.forEach((side, k) => {
+    const line = b[side];
+    if (!line) return;
+    const type = BRC_TYPES[d[at.op + i * 4 + k]!];
+    out[side] = line === 'none' || !type ? line : { ...line, lineType: type };
+  });
+  return { ...tc, borders: out };
 }
 
 // A cell's TC80 with the exact colours sprmTCellTopColor … sprmTCellRightColor

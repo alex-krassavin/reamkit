@@ -362,6 +362,57 @@ describe('legacy .doc structures built byte by byte', () => {
     });
   });
 
+  it('takes a cell border’s type from sprmTCellBrcType over its TC80', () => {
+    // Word writes an outset (26) or inset (27) edge as thickThinLargeGap (18)
+    // or thinThickLargeGap (17) in the TC80, and the true type of every side
+    // in sprmTCellBrcType, top, left, bottom, right, leaving out the cells
+    // after the last that needs it. Word draws outset and inset as a single
+    // line; the second cell keeps its TC80's types.
+    const doc = readDoc(
+      buildDoc([{ text: `a${CM}b${CM}${CM}`, compressed: false }], {
+        paraRuns: [
+          { length: 4, inTable: true },
+          {
+            length: 1,
+            inTable: true,
+            rowEnd: true,
+            cellEdgesTwips: [0, 1440, 2880],
+            cellTc: [
+              {
+                borders: {
+                  top: { widthEighthPt: 12, brcType: 18, ico: 1 },
+                  left: { widthEighthPt: 12, brcType: 17, ico: 1 },
+                  bottom: { widthEighthPt: 12, brcType: 1, ico: 1 },
+                  right: { widthEighthPt: 12, brcType: 6, ico: 1 },
+                },
+              },
+              {
+                borders: {
+                  top: { widthEighthPt: 12, brcType: 7, ico: 1 },
+                  left: { widthEighthPt: 12, brcType: 18, ico: 1 },
+                },
+              },
+            ],
+            cellBrcTypes: [[26, 27, 1, 6]],
+          },
+        ],
+      }),
+    ).doc;
+    const [a, b] = tables(doc.body)[0]!.rows[0]!.cells;
+    const line = (style: Border['style'], width = 1.5): Border => ({
+      style,
+      width: pt(width),
+      colorHex: '000000',
+    });
+    expect(a!.properties.borders).toEqual({
+      top: line('single'),
+      left: line('single'),
+      bottom: line('single'),
+      right: line('dotted'),
+    });
+    expect(b!.properties.borders).toEqual({ top: line('dashed'), left: line('double', 4.5) });
+  });
+
   it('reads the header row, cannot-split and the row height', () => {
     const doc = readDoc(
       buildDoc([{ text: `h${CM}${CM}b${CM}${CM}`, compressed: false }], {
@@ -1062,6 +1113,68 @@ describe('F20: the borders of a .doc’s tables, as Word keeps them', () => {
       Array(3).fill({ ...plain, bottom: line(1) }),
       Array(3).fill(plain),
     ]);
+  });
+});
+
+describe('F21: every line pattern of a .doc’s cell borders', () => {
+  // Word's own .doc of a .docx whose table boxes a cell in each of the 25
+  // patterns Word draws in a cell, at w:sz 4 (column 2) and 12 (column 4).
+  // Word writes each as the brcType of the same pattern, and the .doc reads as
+  // the .docx does: the dash-dot pair as dash-dot rules, compound patterns as
+  // a double of three lines, waves, 3-D rules, outset and inset (their true
+  // type in sprmTCellBrcType) as a single line.
+  const F21 = load('F21-word-border-styles.doc');
+  const table = tables(F21.doc.body)[0]!;
+  const drawnAs: Record<string, readonly [Border['style'], number]> = {
+    single: ['single', 1],
+    thick: ['thick', 1],
+    double: ['double', 1],
+    dotted: ['dotted', 1],
+    dashed: ['dashed', 1],
+    dotDash: ['dashDot', 1],
+    dotDotDash: ['dashDotDot', 1],
+    triple: ['double', 3],
+    thinThickSmallGap: ['double', 3],
+    thickThinSmallGap: ['double', 3],
+    thinThickThinSmallGap: ['double', 3],
+    thinThickMediumGap: ['double', 3],
+    thickThinMediumGap: ['double', 3],
+    thinThickThinMediumGap: ['double', 3],
+    thinThickLargeGap: ['double', 3],
+    thickThinLargeGap: ['double', 3],
+    thinThickThinLargeGap: ['double', 3],
+    wave: ['single', 1],
+    doubleWave: ['double', 3],
+    dashSmallGap: ['dashSmallGap', 1],
+    dashDotStroked: ['single', 1],
+    threeDEmboss: ['single', 1],
+    threeDEngrave: ['single', 1],
+    outset: ['single', 1],
+    inset: ['single', 1],
+  };
+  const cellText = (c: Table['rows'][number]['cells'][number]): string =>
+    c.content
+      .flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs.map((r) => r.text) : []))
+      .join('');
+
+  it('reads each pattern as the .docx reads it', () => {
+    const rows = table.rows.filter((r) => cellText(r.cells[0]!) !== '');
+    expect(rows.map((r) => cellText(r.cells[0]!))).toEqual(Object.keys(drawnAs));
+    for (const r of rows) {
+      const [style, lines] = drawnAs[cellText(r.cells[0]!)]!;
+      for (const [col, sz] of [
+        [1, 4],
+        [3, 12],
+      ] as const) {
+        const box: Border = { style, width: pt((sz * lines) / 8), colorHex: '000000' };
+        expect(r.cells[col]!.properties.borders, `${cellText(r.cells[0]!)} at sz ${sz}`).toEqual({
+          top: box,
+          left: box,
+          bottom: box,
+          right: box,
+        });
+      }
+    }
   });
 });
 
