@@ -379,13 +379,16 @@ yourself, or `{ images: 'drop' }` to omit them.
   with each piece), behind the document's own separator paragraphs (Word's
   rule when the settings name none). A note with no room left under its line
   goes on to the next page, under the continuation separator, as Word carries
-  it; endnotes after the body, behind the endnotes' own separator paragraph
+  it — under the separator itself in compatibility mode 15, as Word 2013 on
+  does; endnotes after the body, behind the endnotes' own separator paragraph
   (kept with the first note) and the continuation separator on each page
   they go on to. In a section of columns the notes stand as the document's
   Word sets them: under each column, at its width, up to compatibility mode
   14; in one band across the foot of the page, under every column, set in
   columns of their own (`w15:footnoteColumns`) and balanced, in mode 15,
-  where the endnotes stand apart under the body's balanced columns.
+  where a note the page cannot hold whole takes the rest of it below the
+  least body that keeps its line, and the endnotes stand apart under the
+  body's balanced columns.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from

@@ -306,6 +306,65 @@ describe('footnotes in a section of columns in compatibility mode 15 (§17.11, [
     expect(lineOf(laid, 'Note line 5')).toMatchObject({ page: 1, x: 324 });
   });
 
+  it('give a note they cannot hold whole the rest of the page, the body the least that holds its line', () => {
+    // A note of 40 lines referred to on line 40: whole it would leave the
+    // columns no room for its line. Word sets lines 1 to 40 twenty and twenty —
+    // the least that holds the line — and gives the note the rest: the
+    // separator (12) and eleven rows of two (Word for Mac: 70 lines on the
+    // 40th, 20 and 20 above 30 and 30). The rest goes on to the next page,
+    // under the separator, not the continuation separator.
+    const lines = Array.from({ length: 40 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(
+      'footnote',
+      body('footnote', 120, { 40: [1] }),
+      [note('footnote', 1, lines)],
+      MODE15,
+    );
+    expect(lineOf(laid, 'Line 20.')).toMatchObject({ page: 0, x: 72 });
+    expect(lineOf(laid, 'Line 21.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Line 40.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Line 41.').page).toBe(1);
+    expect(lineOf(laid, 'Note line 11')).toMatchObject({ page: 0, x: 72 });
+    expect(lineOf(laid, 'Note line 12')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note line 22')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note line 23').page).toBe(1);
+    expect(rulesOf(laid, 1)).toEqual([[72, 144]]);
+  });
+
+  it('run their columns on to the band under the line whose note goes on', () => {
+    // The same note on line 39: twenty lines a column hold it, and line 40
+    // stands under it in column 2 (Word: a note of 120 lines on the 5th line,
+    // the 6th under it; one of eight on the 93rd, the 94th).
+    const lines = Array.from({ length: 40 }, (_, i) => `Note line ${String(i + 1)}`);
+    const laid = layoutOf(
+      'footnote',
+      body('footnote', 120, { 39: [1] }),
+      [note('footnote', 1, lines)],
+      MODE15,
+    );
+    expect(lineOf(laid, 'Line 21.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Line 40.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Line 41.').page).toBe(1);
+    expect(lineOf(laid, 'Note line 22').page).toBe(0);
+  });
+
+  it('cut a note under widow control where the longer piece fits, past a shorter one that does not', () => {
+    // A widow-controlled note of eight lines on line 58: 29 lines a column
+    // leave the separator and two rows. Three lines cannot be cut and stand
+    // three rows; four stand two and two (Word for Mac: an eight-line note on
+    // the 95th line, four on the page).
+    const lines = Array.from({ length: 8 }, (_, i) => `Note line ${String(i + 1)}`);
+    const widow = (id: number): string =>
+      note('footnote', id, lines).replace(PPR, '<w:widowControl/>' + exact(400));
+    const laid = layoutOf('footnote', body('footnote', 120, { 58: [1] }), [widow(1)], MODE15);
+    expect(lineOf(laid, 'Line 29.')).toMatchObject({ page: 0, x: 72 });
+    expect(lineOf(laid, 'Line 58.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note line 2')).toMatchObject({ page: 0, x: 72 });
+    expect(lineOf(laid, 'Note line 3')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note line 4')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note line 5').page).toBe(1);
+  });
+
   it('endnotes stand under the balanced columns, balanced in columns of their own', () => {
     // 30 lines stand 15 and 15; the separator across the page under them, the
     // twelve notes six and six, column 2 opened by no separator of its own.

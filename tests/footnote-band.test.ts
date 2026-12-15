@@ -156,6 +156,40 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     expect(rulesOf(laid, 1).map((r) => Math.round(r.width))).toEqual([468]);
   });
 
+  it('in compatibility mode 15 the page a note goes on to opens with the separator, in 14 with the continuation separator', () => {
+    // The same page, its settings naming a mode: Word 2013 on draws the short
+    // rule over the note carried on, Word 2010 the continuation's (Word for
+    // Mac, separators of their own text: "SEP" over the carried note in mode
+    // 15, "CONT" in mode 14). Endnotes keep the continuation separator in both.
+    const body =
+      p(t('Line 1') + ref(1)) + lines(2, 29) + p(t('Ref line 30') + ref(2)) + lines(31, 40);
+    const notes = separators() + note(1, ['Early note.']) + note(2, ['Late note.']);
+    const compat = (n: number): string =>
+      `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(n)}"/></w:compat>`;
+    const m15 = layoutOf(body, notes, NAMED + compat(15));
+    expect(pageOf(m15, 'Late note.')).toBe(1);
+    expect(rulesOf(m15, 1).map((r) => Math.round(r.width))).toEqual([144]);
+    const m14 = layoutOf(body, notes, NAMED + compat(14));
+    expect(rulesOf(m14, 1).map((r) => Math.round(r.width))).toEqual([468]);
+  });
+
+  it('a separator with text before its mark draws its rule after the text', () => {
+    // "SEP" before the separator mark: Word starts the 144 pt rule where the
+    // text ends; "CONT" before the continuation's, its rule runs from there to
+    // the margin.
+    const body =
+      p(t('Line 1') + ref(1)) + lines(2, 29) + p(t('Ref line 30') + ref(2)) + lines(31, 40);
+    const sep = p(t('SEP') + '<w:r><w:separator/></w:r>', exact(240));
+    const csep = p(t('CONT') + '<w:r><w:continuationSeparator/></w:r>', exact(240));
+    const laid = layoutOf(body, separators(sep, csep) + note(1, ['Early.']) + note(2, ['Late.']));
+    const [short] = rulesOf(laid, 0);
+    expect(short!.x).toBeGreaterThan(80);
+    expect(short!.width).toBeCloseTo(144, 1);
+    const [long] = rulesOf(laid, 1);
+    expect(long!.x).toBeGreaterThan(short!.x);
+    expect(long!.x + long!.width).toBeCloseTo(540, 1);
+  });
+
   it('a note that only starts under its line is split there, and the body ends with that line', () => {
     // An empty band: line 30 stays when the separator and the note's first
     // line fit under it (600 + 12 + 20 pt). The note's other two lines go on.

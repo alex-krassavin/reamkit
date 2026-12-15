@@ -1809,15 +1809,26 @@ function layoutSeparator(
   let drawn = false;
   // Each paragraph's separator mark, resolved: its size and colour are the rule's.
   const marks: Array<ResolvedRunProperties | undefined> = [];
+  // Whether the mark ends a line of text: the rule then starts where the text
+  // does not (Word for Mac: "SEP" before the mark, the rule 144 pt from its
+  // end; "CONT" before the continuation's, the rule from there to the margin).
+  const afterText: Array<boolean> = [];
   const prepared = content.map((el): BodyElement => {
     if (el.kind !== 'paragraph') {
       drawn = true;
       marks.push(undefined);
+      afterText.push(false);
       return el;
     }
     const { properties, runs } = el.paragraph;
     const sep = runs.find((r) => r.noteSeparator !== undefined);
     marks.push(sep ? resolve(sep.properties, properties) : undefined);
+    const at = sep ? runs.indexOf(sep) : -1;
+    afterText.push(
+      at > 0 &&
+        runs.slice(0, at).some((r) => r.text !== '') &&
+        runs.slice(at + 1).every((r) => r.text === '' && !r.inlineImage),
+    );
     const rest = runs.filter((r) => r.noteSeparator === undefined);
     if (rest.some((r) => r.text.trim() !== '' || r.inlineImage)) drawn = true;
     if (!sep || rest.some((r) => r.text !== '' || r.inlineImage)) {
@@ -1857,12 +1868,15 @@ function layoutSeparator(
         Math.round((size * SEPARATOR_RULE_EM) / SEPARATOR_RULE_GRID_PT) * SEPARATOR_RULE_GRID_PT,
       );
       const long = kind === 'continuationSeparator';
+      const shift = afterText[i] && !p.bidi ? line.contentWidthPt : 0;
       const length = long
-        ? Math.max(0, width - p.indentLeft - p.indentRight)
+        ? Math.max(0, width - p.indentLeft - p.indentRight - shift)
         : Math.min(FOOTNOTE_RULE_WIDTH, width);
       const ruleTop = baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2;
       rules.push({
-        x: long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true),
+        x:
+          (long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true)) +
+          shift,
         top: ruleTop,
         dy: ruleTop - top,
         block: i,
@@ -3103,11 +3117,32 @@ function balancedColumnHeight(
 ): number {
   if (colCount < 2 || roomPt <= 0) return 0;
   if (balancedBandHeight(blocks, collapse) <= 0) return 0;
-  const cuts = bandCutsOf(blocks, collapse);
-  const total = cuts[cuts.length - 1]!;
   // A band taller than its columns can hold spills whatever we do; filling
   // column after column is what it did before and is no worse.
-  if (usedPt + total > roomPt * colCount + 1e-6) return 0;
+  const height = leastFillHeight(bandCutsOf(blocks, collapse), colCount, roomPt, usedPt);
+  return height === undefined ? 0 : height + 0.005;
+}
+
+/**
+ * §17.6.4 — the least column height at which content that may pass to the
+ * next column only at `cuts` fills `colCount` columns in turn, each column
+ * taking all it holds up to that height.
+ *
+ * @param cuts     Where the content may pass on, as heights from its top,
+ *                 ascending: the first 0, the last its whole height.
+ * @param colCount How many columns it fills.
+ * @param roomPt   The most a column holds.
+ * @param usedPt   What the first column holds already of its own.
+ * @returns The height, or undefined when even `roomPt` does not hold it.
+ */
+function leastFillHeight(
+  cuts: ReadonlyArray<number>,
+  colCount: number,
+  roomPt: number,
+  usedPt = 0,
+): number | undefined {
+  const total = cuts[cuts.length - 1] ?? 0;
+  if (usedPt + total > roomPt * colCount + 1e-6) return undefined;
   /** The furthest cut at most `limit` down. */
   const reach = (limit: number): number => {
     let lo = 0;
@@ -3131,16 +3166,16 @@ function balancedColumnHeight(
     }
     return false;
   };
-  if (!fits(roomPt)) return 0;
+  if (!fits(roomPt)) return undefined;
   let lo = (usedPt + total) / colCount;
   let hi = roomPt;
-  if (fits(lo)) return lo + 0.005;
+  if (fits(lo)) return lo;
   for (let i = 0; i < 50 && hi - lo > 0.005; i++) {
     const mid = (lo + hi) / 2;
     if (fits(mid)) hi = mid;
     else lo = mid;
   }
-  return hi + 0.005;
+  return hi;
 }
 
 /**
@@ -11745,6 +11780,8 @@ class PageAssembler {
       const across = this.notesAcross();
       if (across) {
         this.pageColsLowY = Math.min(this.pageColsLowY ?? this.cursorY, this.cursorY);
+        this.markFlowCut();
+        this.flowBase += this.colStartY - this.cursorY;
       } else {
         this.current.push(...this.renderNotesBand());
         this.pageNotes = [];
@@ -11861,6 +11898,8 @@ class PageAssembler {
     this.bandLowY = undefined;
     this.bandTopY = this.cursorY;
     this.colStartY = this.cursorY;
+    this.flowCuts = [0];
+    this.flowBase = 0;
     // §17.6.4 — balance the band when it has columns to share and its content
     // fits them. A band too tall for the page fills column after column as
     // before; there is nothing to even out when it will spill anyway.
@@ -12059,6 +12098,55 @@ class PageAssembler {
    */
   pageColsLowY: number | undefined = undefined;
 
+  /**
+   * §17.11.11 — Word 2013 on (compatibility mode 15) opens the band of a page a
+   * footnote goes on to with the footnotes' separator, not their continuation
+   * separator; Word 2010 and before with the continuation separator. Measured
+   * in Word for Mac with separators of their own text: in mode 15 the page a
+   * note goes on to shows the separator's, in one column or in two, in mode
+   * 14 the continuation separator's. Endnotes go on under the continuation
+   * separator in either.
+   */
+  carriesUnderSeparator = false;
+
+  /** The separator this page's (or column's) band opens with. */
+  bandSeparatorKind = (): NoteSeparatorKind =>
+    this.bandContinues && !this.carriesUnderSeparator ? 'continuationSeparator' : 'separator';
+
+  /**
+   * §17.11 — where the body of this page may pass from one of its columns to
+   * the next, as heights through the columns from the band's top, the first
+   * 0: the foot of each line a column may end under, and each column's end.
+   * Kept where the notes stand across the page (see {@link leastBodyHeight}).
+   */
+  flowCuts: Array<number> = [0];
+  /** The height of the columns before this one, through the page (see {@link flowCuts}). */
+  flowBase = 0;
+
+  /** Note that a column may end under the line just placed (see {@link flowCuts}). */
+  markFlowCut = (): void => {
+    if (!this.noteFit || !this.notesAcross()) return;
+    const at = this.flowBase + this.colStartY - this.cursorY;
+    if (at > (this.flowCuts[this.flowCuts.length - 1] ?? 0) + 1e-6) this.flowCuts.push(at);
+  };
+
+  /**
+   * §17.11 — the least height of this page's columns at which a line, its foot
+   * `lineBottomY` (y-up) in the current column, still stands on the page: the
+   * body through it set in the columns in turn (see {@link flowCuts}). Word
+   * gives a note it cannot hold whole the rest of the page (mode 15; see
+   * placeNotes).
+   *
+   * @param lineBottomY The foot of the line, y-up.
+   * @returns The height, or undefined when the columns cannot hold it at all.
+   */
+  leastBodyHeight = (lineBottomY: number): number | undefined => {
+    const count = this.ctx.columns?.length ?? 1;
+    const through = this.flowBase + this.colStartY - lineBottomY;
+    const cuts = [...this.flowCuts.filter((c) => c < through - 1e-6), through];
+    return leastFillHeight(cuts, count, this.bandTopY - this.pageMargins().bottom);
+  };
+
   /** Whether this page's notes stand in one band across it (see {@link wideNoteBand}). */
   notesAcross = (): boolean => this.wideNoteBand && this.ctx.columns !== undefined;
 
@@ -12186,6 +12274,23 @@ class PageAssembler {
    * margin (plus any footnote reserve); inside a BALANCED band it is the line
    * the band's share of the height reaches, so the columns come out even.
    */
+  /**
+   * The lowest a line may reach that brings notes needing `need` onto the page
+   * (see notesNeed), over a band already `reserve` taller than the page's: under
+   * the band and the room their first piece takes. Across the page, the room
+   * the pass before reserved from the top (NoteFit) is the band's own: the
+   * piece stands in it, as it was reserved for.
+   *
+   * @param need    The room the notes' first piece needs.
+   * @param reserve What the band has grown by already, beyond `noteReserve`.
+   */
+  lineLimit = (need: number, reserve = 0): number => {
+    const limit = this.bottomLimit() + reserve;
+    if (need === 0) return limit;
+    if (!this.notesAcross()) return limit + need;
+    return Math.max(limit, this.pageMargins().bottom + this.noteReserve + reserve + need);
+  };
+
   bottomLimit = (): number =>
     Math.max(
       this.pageMargins().bottom + Math.max(this.noteReserve, this.noteFloor),
@@ -12367,11 +12472,7 @@ class PageAssembler {
 
   /** The height of the separator this column's (or page's) band opens with. */
   separatorHeight = (): number =>
-    this.notes?.separator(
-      this.ctx,
-      this.bandContinues ? 'continuationSeparator' : 'separator',
-      this.separatorWidth(),
-    ).heightPt ?? 0;
+    this.notes?.separator(this.ctx, this.bandSeparatorKind(), this.separatorWidth()).heightPt ?? 0;
 
   private readonly noteCutCache = new WeakMap<
     ReadonlyArray<LaidOutBlock>,
@@ -12482,14 +12583,24 @@ class PageAssembler {
     const base = this.bandHeightOf(pieces);
     const held = [...pieces];
     const cuts: Array<NoteCut | undefined> = [];
+    const count = this.noteColumns().length;
     for (const x of notes) {
       if (carrying) {
         cuts.push(undefined);
         continue;
       }
+      // The furthest cut that fits — not the last before the first that does
+      // not: set in columns, a piece widow control keeps whole may stand
+      // taller than a longer one it lets be cut (three lines three and none,
+      // four two and two).
+      // Past a piece that no balancing could fit, none longer fits either.
       let cut: NoteCut | undefined;
+      const heldPt = held.reduce((sum, h) => sum + h.heightPt, 0);
+      const least = (c: NoteCut): number =>
+        this.separatorHeight() + (heldPt + c.heightPt) / count - base;
       for (const c of this.noteCuts(x)) {
-        if (this.bandHeightOf([...held, splitNote(x, c)[0]]) - base > room + 1e-6) break;
+        if (least(c) > room + 1e-6) break;
+        if (this.bandHeightOf([...held, splitNote(x, c)[0]]) - base > room + 1e-6) continue;
         cut = c;
       }
       cuts.push(cut);
@@ -12531,14 +12642,35 @@ class PageAssembler {
     // that holds them, and the line moves on to the next column (Word for Mac,
     // mode 15: a note of 24 lines referred to on the 40th line of the first
     // column stands whole, twelve and twelve, the line in the second column).
+    //
+    // A note the page cannot hold whole beside the line is cut where the line
+    // still stands on it with the least body the columns take: Word gives the
+    // rest of the page to the note (Word for Mac, mode 15, two columns: a note
+    // of 70 lines referred to on the 40th line leaves 20 and 20 lines above a
+    // band of 30 and 30; one of 50 on the 70th, 35 and 35 above 15 and 15).
+    // Where not even its first piece fits so, the line goes on to the next
+    // page (NoteFit).
     const early = this.earlyRoom();
     const plan = this.planNotes(notes, Math.min(room, early), open, carrying);
     const later = this.ctx.columns !== undefined && this.colIdx + 1 < this.ctx.columns.length;
-    if (this.noteFit && this.notesAcross() && (early < room || later)) {
+    if (this.noteFit && this.notesAcross()) {
       const whole = this.planNotes(notes, Number.POSITIVE_INFINITY, open, carrying);
       const pageRoom = this.bandTopY - (this.pageMargins().bottom + this.noteReserve);
-      const free =
-        later && whole.grow < pageRoom / 2 ? whole : this.planNotes(notes, room, open, carrying);
+      const body = this.leastBodyHeight(this.pageMargins().bottom + this.noteReserve + room);
+      const most =
+        body === undefined
+          ? undefined
+          : this.bandTopY - this.pageMargins().bottom - body - this.noteReserve - 0.01;
+      let free: typeof plan;
+      if (most === undefined) {
+        free =
+          later && whole.grow < pageRoom / 2 ? whole : this.planNotes(notes, room, open, carrying);
+      } else if (whole.grow <= most + 1e-6) {
+        free = whole;
+      } else {
+        const split = this.planNotes(notes, most, open, carrying);
+        free = split.grow > 0 ? split : whole;
+      }
       if (free.grow > plan.grow + 1e-6) {
         const page = this.pages.length;
         const want = this.noteReserve + free.grow;
@@ -12555,7 +12687,11 @@ class PageAssembler {
       this.takeNote(x, plan.cuts[i]);
     }
     if (this.notesAcross()) this.noteReserve = this.bandHeightOf(this.pageNotes);
-    if (this.carriedNotes.length > 0) this.bodyClosed = true;
+    // The page's body ends with the line whose note goes on (Word for Mac) —
+    // in one column. Across the page the columns run on to the band: the line
+    // after it stands under it (mode 15: a note of eight lines referred to on
+    // the 93rd line, the 94th the last of the second column above the band).
+    if (this.carriedNotes.length > 0 && !this.notesAcross()) this.bodyClosed = true;
   };
 
   /**
@@ -12625,7 +12761,7 @@ class PageAssembler {
         first && !open && !carrying
           ? this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt)
           : 0;
-      if (y - h < this.bottomLimit() + reserve + need) return i;
+      if (y - h < this.lineLimit(need, reserve)) return i;
       y -= h;
       const plan = this.planNotes(
         notes,
@@ -12659,11 +12795,7 @@ class PageAssembler {
     const across = this.notesAcross();
     const left = across ? this.ctx.marginLeft : this.colLeft();
     const width = this.separatorWidth();
-    const sep = this.notes?.separator(
-      this.ctx,
-      this.bandContinues ? 'continuationSeparator' : 'separator',
-      width,
-    );
+    const sep = this.notes?.separator(this.ctx, this.bandSeparatorKind(), width);
     if (sep) {
       if (sep.drawn) {
         out.push(
@@ -12828,6 +12960,8 @@ class PageAssembler {
     this.noteReserve = 0;
     this.noteFloor = this.noteFit?.floors.get(this.pages.length) ?? 0;
     this.pageColsLowY = undefined;
+    this.flowCuts = [0];
+    this.flowBase = 0;
     this.colIdx = 0;
     this.colStartLen = 0;
     this.pageInSection++;
@@ -13397,6 +13531,7 @@ function paginateSections(
   asm.collapseSpacing = typesetByWord;
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
   asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
+  asm.carriesUnderSeparator = (compatibilityMode ?? 0) >= 15;
   asm.noteFit = noteFit;
   asm.noteFloor = noteFit?.floors.get(0) ?? 0;
 
@@ -13730,7 +13865,7 @@ function paginateSections(
           newNotes = asm.lineFootnotes(line);
           columnEnd = keptColumnEnd(lineIdx);
         }
-        if (asm.cursorY - h < asm.bottomLimit() + asm.notesNeed(newNotes) && asm.colHasContent()) {
+        if (asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) && asm.colHasContent()) {
           advanceBefore(lineIdx);
           newNotes = asm.lineFootnotes(line); // reserve restarts on the fresh page
           columnEnd = keptColumnEnd(lineIdx);
@@ -13776,6 +13911,13 @@ function paginateSections(
             asm.cursorY = blocked;
           }
           asm.cursorY -= h;
+          // §17.11 — a column may end under this line, as widow control and
+          // keeping the lines together let it (see flowCuts).
+          const left = pb.lines.length - lineIdx - 1;
+          const { keepLines, widowControl } = pb.resolved;
+          if (left === 0 || (!keepLines && (!widowControl || (lineIdx >= 1 && left >= 2)))) {
+            asm.markFlowCut();
+          }
         }
         const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
         const offset = alignmentOffset(
@@ -14167,7 +14309,7 @@ function paginateSections(
           const chunkNotes = asm.rowFootnotes(chunk);
           const overflow =
             asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
-              asm.bottomLimit() + asm.notesNeed(chunkNotes) && asm.colHasContent();
+              asm.lineLimit(asm.notesNeed(chunkNotes)) && asm.colHasContent();
           // Whether the row opens the page it goes on, and the header row
           // repeated over it there, if one is.
           let opensPage = false;
@@ -14260,8 +14402,8 @@ function paginateSections(
             const nextForced =
               next.breakBefore && ri + 1 >= headerRows.length && asm.current.length > 0;
             const nextOverflow =
-              asm.cursorY - nextHeight <
-                asm.bottomLimit() + asm.notesNeed(asm.rowFootnotes(next)) && asm.colHasContent();
+              asm.cursorY - nextHeight < asm.lineLimit(asm.notesNeed(asm.rowFootnotes(next))) &&
+              asm.colHasContent();
             if (nextForced || nextOverflow) {
               emitRowBottomEdge(asm.current, piece, tableX, asm.cursorY, asm.ctx.pageHeight);
             }
