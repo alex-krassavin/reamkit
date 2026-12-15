@@ -373,8 +373,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   cell's. Each page sets its body below the header and
   above the footer it shows, and a page break typed on a line of its own stays
   on the page it ends.
-- **Footnotes and endnotes** — notes at the bottom of the referencing page behind
-  Word's separator rule; endnotes after the body.
+- **Footnotes and endnotes** — notes at the bottom of the page their reference
+  stands on, in the text or a table cell (a row a page breaks takes its notes
+  with each piece), behind Word's separator rule; endnotes after the body.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from

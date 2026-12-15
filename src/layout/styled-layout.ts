@@ -1329,9 +1329,10 @@ function assignNoteNumbers(
   // numerals its kind is set in.
   labels: NoteLabels;
   comments: ReadonlyMap<string, number>;
-  // Footnote ids whose references sit OUTSIDE top-level paragraphs (table
-  // cells, shape text): greedy bottom-of-page placement only tracks paragraph
-  // lines, so these notes flow after the body instead (documented v1).
+  // Footnote ids whose references the pages cannot find (shape text, which
+  // is drawn whole, and a custom mark with no text): these notes flow after
+  // the body instead. A reference in a paragraph or a table cell brings its
+  // note to the foot of the page its line lands on.
   deferredFootnotes: ReadonlyArray<string>;
 } {
   const footnotes = new Map<string, number>();
@@ -1418,9 +1419,12 @@ function assignNoteNumbers(
     };
   };
 
-  const mapElement = (el: BodyElement, topLevel: boolean): BodyElement => {
+  // `tracked`: the element's lines are placed one by one on the pages (a
+  // paragraph of the body, or of a table cell, however deep), so a line
+  // brings its notes with it.
+  const mapElement = (el: BodyElement, tracked: boolean): BodyElement => {
     if (el.kind === 'paragraph') {
-      if (topLevel) {
+      if (tracked) {
         // A custom mark with no text of its own leaves the page nothing to
         // find its note by: the note follows the body instead.
         for (const r of el.paragraph.runs) {
@@ -1440,7 +1444,7 @@ function assignNoteNumbers(
             ...row,
             cells: row.cells.map((cell) => ({
               ...cell,
-              content: cell.content.map((c) => mapElement(c, false)),
+              content: cell.content.map((c) => mapElement(c, tracked)),
             })),
           })),
         },
@@ -1696,6 +1700,15 @@ function dropContextualSpacing(blocks: Array<LaidOutBlock>): void {
   }
 }
 
+// A footnote on its way to the foot of a page: its id, its place in the
+// count, and its layout at the section's width.
+interface PageNote {
+  readonly id: string;
+  readonly n: number;
+  readonly blocks: ReadonlyArray<LaidOutBlock>;
+  readonly heightPt: number;
+}
+
 // What pagination needs to place footnotes: per-id content, numbers, and a
 // per-section lazily-cached layout of each note at that section's width.
 interface NotePlan {
@@ -1864,8 +1877,8 @@ export function layoutStyledDocument(
   flowLinkedTextBoxes(blocks);
 
   // Footnote plan: per-section lazily-cached layout of each note's content at
-  // that section's width (notes referenced only from tables/shape text flow
-  // after the body instead — see assignNoteNumbers).
+  // that section's width (notes referenced only from shape text flow after the
+  // body instead — see assignNoteNumbers).
   const noteBlockCache = new Map<SectionRenderCtx, Map<string, ReturnType<NotePlan['layout']>>>();
   const notePlan: NotePlan | undefined =
     options.footnotes && noteAssigned.footnotes.size > 0
@@ -11401,6 +11414,40 @@ class PageAssembler {
   };
 
   /**
+   * §17.11 — the new footnotes a row (or the piece of it a page takes) refers
+   * to: its cells' lines and the tables nested in them, in order.
+   */
+  rowFootnotes = (row: RowLayout): Array<PageNote> => {
+    const out: Array<PageNote> = [];
+    const visit = (r: RowLayout): void => {
+      for (const cell of r.cells) {
+        for (const line of cell.lines) {
+          for (const x of this.lineFootnotes(line))
+            if (!out.some((o) => o.id === x.id)) out.push(x);
+        }
+        for (const nested of cell.nestedTables ?? []) for (const nr of nested.block.rows) visit(nr);
+      }
+    };
+    if (this.notes) visit(row);
+    return out;
+  };
+
+  /** The room `notes` take from the page: themselves, and the rule over the first. */
+  notesHeight = (notes: ReadonlyArray<PageNote>): number =>
+    notes.reduce((sum, x) => sum + x.heightPt, 0) +
+    (this.pageNotes.length === 0 && notes.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
+
+  /** Put `notes` at the foot of the page in hand. */
+  placeNotes = (notes: ReadonlyArray<PageNote>): void => {
+    if (notes.length === 0) return;
+    this.noteReserve += this.notesHeight(notes);
+    for (const x of notes) {
+      this.placedNotes.add(x.id);
+      this.pageNotes.push({ n: x.n, blocks: x.blocks, heightPt: x.heightPt });
+    }
+  };
+
+  /**
    * The first of a paragraph's lines, from `from` on, that the current column
    * no longer holds: each line is counted with the notes it brings onto the
    * page, the way the line loop places it, and an explicit column or page break
@@ -12676,6 +12723,8 @@ function paginateSections(
             cellAnchorCtx(asm),
           );
           rowY -= row.heightPt;
+          // Its notes stand at the foot of the page it is anchored on.
+          asm.placeNotes(asm.rowFootnotes(row));
         }
         if (block.float.wrap !== 'none') {
           asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt);
@@ -12735,9 +12784,9 @@ function paginateSections(
         // the page does instead of printing over what follows.
         const room = asm.cursorY - asm.bottomLimit();
         const page = asm.ctx.pageContentHeight;
-        const chunks =
-          !rowMovesWhole(row, room) && row.heightPt > room && asm.colHasContent() && room > 0
-            ? splitRowIntoChunks(row, room, page)
+        const chunksFor = (roomPt: number): Array<RowLayout> =>
+          !rowMovesWhole(row, roomPt) && row.heightPt > roomPt && asm.colHasContent() && roomPt > 0
+            ? splitRowIntoChunks(row, roomPt, page)
             : row.heightPt > page
               ? row.exactHeight
                 ? // A pinned row taller than the page: Word gives it a page of
@@ -12748,6 +12797,32 @@ function paginateSections(
                   // the alternative is losing everything past the first page.
                   splitRowIntoChunks(row, page)
               : [row];
+        let chunks = chunksFor(room);
+        // §17.11 — a footnote stands at the foot of the page its reference
+        // does, a reference in a cell as one in the text: the piece of the
+        // row this page takes leaves room for the notes its lines bring. Word
+        // breaks a row of twenty lines with notes in its 3rd and 18th after
+        // the 10th, the first note under it and the second on the next page.
+        // Held back for the notes of lines the piece then leaves to the next
+        // page, the room goes back to the row: the piece is the most lines
+        // that fit together with their own notes.
+        const fitsWithNotes = (piece: RowLayout): boolean =>
+          piece.heightPt + asm.notesHeight(asm.rowFootnotes(piece)) <= room;
+        let reserve = 0;
+        for (let k = 0; k < 6; k++) {
+          const need = asm.notesHeight(asm.rowFootnotes(chunks[0]!));
+          if (chunks[0]!.heightPt + need <= room) {
+            if (need >= reserve) break;
+            const wider = chunksFor(room - need);
+            if (!fitsWithNotes(wider[0]!)) break;
+            chunks = wider;
+            reserve = need;
+            continue;
+          }
+          if (need <= reserve) break;
+          reserve = need;
+          chunks = chunksFor(room - reserve);
+        }
 
         // How far down the row the chunk in hand starts, for the drawings.
         let chunkOffsetPt = 0;
@@ -12767,7 +12842,11 @@ function paginateSections(
           // under the one before it, mid-page.
           const forcedBreak =
             ci === 0 && row.breakBefore && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
-          const overflow = asm.cursorY - chunk.heightPt < asm.bottomLimit() && asm.colHasContent();
+          // The notes its lines refer to come onto the page with it.
+          const chunkNotes = asm.rowFootnotes(chunk);
+          const overflow =
+            asm.cursorY - chunk.heightPt < asm.bottomLimit() + asm.notesHeight(chunkNotes) &&
+            asm.colHasContent();
           if (forcedBreak || overflow) {
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
@@ -12826,6 +12905,7 @@ function paginateSections(
           );
           chunkOffsetPt += chunk.heightPt;
           asm.cursorY -= chunk.heightPt;
+          asm.placeNotes(chunkNotes);
           // Only the table's last row paints its bottom edge — every other
           // horizontal rule is the next row's top (see emitCellBorders). That
           // convention has no notion of a page: when the next row starts a new
@@ -12839,7 +12919,8 @@ function paginateSections(
             const nextForced =
               next.breakBefore && ri + 1 >= headerRows.length && asm.current.length > 0;
             const nextOverflow =
-              asm.cursorY - nextHeight < asm.bottomLimit() && asm.colHasContent();
+              asm.cursorY - nextHeight <
+                asm.bottomLimit() + asm.notesHeight(asm.rowFootnotes(next)) && asm.colHasContent();
             if (nextForced || nextOverflow) {
               emitRowBottomEdge(asm.current, chunk, tableX, asm.cursorY, asm.ctx.pageHeight);
             }

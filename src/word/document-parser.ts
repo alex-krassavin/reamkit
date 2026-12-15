@@ -764,6 +764,13 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
           acc.hasOther = true;
+        } else if (poIs(rc, 'w:footnoteReference') || poIs(rc, 'w:endnoteReference')) {
+          // §17.11.14 — a note's reference is text: it prints its number, and
+          // its note stands where the line does. form_footnotes.docx refers to
+          // its only footnote just before the picture in its first cell, and
+          // collapsed to the picture, the paragraph lost the reference and
+          // the note never printed.
+          acc.hasOther = true;
         } else if (
           poIs(rc, 'w:tab') ||
           poIs(rc, 'w:ptab') ||

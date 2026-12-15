@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildTinyPng } from './fixtures/build-png';
 import type { BodyElement } from '@/core/document-model';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
@@ -326,5 +327,115 @@ describe('footnotes / endnotes (§17.11)', () => {
     expect(text).toContain('* Custom-marked note.');
     expect(text).toContain('2 Note from a cell.');
     expect(text).toContain('3 A note with a list:');
+  });
+
+  it('layout: a note referred to from a table cell stands at the foot of the page its line lands on, as Word sets it', () => {
+    // Word for Mac on cellfn2.docx (our probe, Arial 11 pt): the notes of a
+    // small table's cells under it on page 1; a table of a note per row
+    // across a page break, each row's note on its row's page; a row of
+    // twenty lines that a page breaks after its 17th, with notes in its 3rd
+    // and 18th lines, the first under it and the second on the next page.
+    // Every one of them used to follow the body, after its last line.
+    let id = 0;
+    const notes: Array<string> = [];
+    const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const fn = (text: string): string => {
+      id += 1;
+      notes.push(
+        `<w:footnote w:id="${id}"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>${t(' ' + text)}</w:p></w:footnote>`,
+      );
+      return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`;
+    };
+    const p = (inner: string): string => `<w:p>${inner}</w:p>`;
+    const tc = (inner: string): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="4680" w:type="dxa"/></w:tcPr>${inner}</w:tc>`;
+    const tbl = (rows: ReadonlyArray<string>): string =>
+      `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4680"/><w:gridCol w:w="4680"/></w:tblGrid>${rows.join('')}</w:tbl>`;
+    let body = p(t('Intro') + fn('Body note one.'));
+    body += tbl([
+      `<w:tr>${tc(p(t('A') + fn('Cell note A.')))}${tc(p(t('B')))}</w:tr>`,
+      `<w:tr>${tc(p(t('C')))}${tc(p(t('D') + fn('Cell note D.')))}</w:tr>`,
+    ]);
+    body += p(t('After') + fn('Body note two.'));
+    for (let k = 1; k <= 30; k++) body += p(t(`Filler line ${k}.`));
+    const rows: Array<string> = [];
+    for (let r = 1; r <= 12; r++) {
+      rows.push(`<w:tr>${tc(p(t(`Row ${r} `) + fn(`Note for row ${r}.`)))}${tc(p(t('x')))}</w:tr>`);
+    }
+    body += tbl(rows) + p(t('Tail.')) + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    for (let k = 1; k <= 32; k++) body += p(t(`Second filler ${k}.`));
+    let cell = '';
+    for (let k = 1; k <= 20; k++) {
+      const note =
+        k === 3 ? fn('Split row, line three.') : k === 18 ? fn('Split row, line eighteen.') : '';
+      cell += p(t(`Cell line ${k} `) + note);
+    }
+    body += tbl([`<w:tr>${tc(cell)}${tc(p(t('y')))}</w:tr>`]) + p(t('End.'));
+    const separators =
+      '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+      '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>';
+    const laid = layoutOf(
+      buildDocxFromBody(
+        body +
+          '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>',
+        { footnotesXml: separators + notes.join('') },
+      ),
+    );
+    const pages = laid.pages.map((page) => pageText(page.commands));
+    const pageOf = (text: string): number => {
+      const at = pages.findIndex((page) => page.includes(text));
+      expect(at, text).toBeGreaterThanOrEqual(0);
+      return at;
+    };
+    expect(pageOf('Cell note A.')).toBe(pageOf('Intro'));
+    expect(pageOf('Cell note D.')).toBe(pageOf('Intro'));
+    const rowPages = new Set<number>();
+    for (let r = 1; r <= 12; r++) {
+      expect(pageOf(`Note for row ${r}.`), `row ${r}`).toBe(pageOf(`Row ${r} `));
+      rowPages.add(pageOf(`Row ${r} `));
+    }
+    // The table does cross a page, and its notes with it.
+    expect(rowPages.size).toBe(2);
+    expect(pageOf('Split row, line three.')).toBe(pageOf('Cell line 3 '));
+    expect(pageOf('Split row, line eighteen.')).toBe(pageOf('Cell line 18 '));
+    expect(pageOf('Cell line 3 ')).toBeLessThan(pageOf('Cell line 18 '));
+  });
+
+  it('a paragraph of a note reference and a picture keeps the reference, as form_footnotes.docx needs', () => {
+    // §17.11.14 — the reference prints its number before the picture, and
+    // its note stands at the foot of the page. Taken for a picture alone in
+    // its paragraph, the paragraph became the picture and the note was lost.
+    const drawing =
+      '<w:r><w:drawing><wp:inline ' +
+      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<wp:extent cx="457200" cy="457200"/><wp:docPr id="1" name="Pic"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:blipFill><a:blip r:embed="rId20"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="457200" cy="457200"/></a:xfrm></pic:spPr>' +
+      '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+    const docx = buildDocxFromBody(
+      `<w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="1"/></w:r>${drawing}</w:p>`,
+      {
+        footnotesXml: FOOTNOTES,
+        images: {
+          rId20: {
+            contentType: 'image/png',
+            bytes: buildTinyPng(2, 2, [255, 0, 0, 255]),
+            extension: 'png',
+          },
+        },
+      },
+    );
+    const { doc } = readDocx(docx);
+    const para = doc.body[0]!;
+    if (para.kind !== 'paragraph') throw new Error(`expected a paragraph, got ${para.kind}`);
+    expect(para.paragraph.runs.some((r) => r.footnoteRef === '1')).toBe(true);
+    expect(para.paragraph.runs.some((r) => r.inlineImage !== undefined)).toBe(true);
+    expect(allText(layoutOf(docx))).toContain('1 first note');
+    // …and the writer's paragraph reads back the same.
+    const again = readDocx(writeDocx(doc).bytes).doc.body[0]!;
+    expect(again.kind).toBe('paragraph');
   });
 });
