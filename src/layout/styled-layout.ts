@@ -134,9 +134,10 @@ import {
 } from '@/core/fonts/word-substitute';
 import {
   WORD_BOLD_UNWIDENED,
-  WORD_BOLD_WIDENING_EM,
+  wordBoldUnwidened,
   wordBoldWidening,
   wordHasNoBold,
+  wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
@@ -6521,29 +6522,38 @@ function unboxed(face: KeyedFace): KeyedFace {
   };
 }
 
-// Each face widened as Word's own bold widens it, by the widening in font units.
-const wordBoldFaces = new WeakMap<ParsedTtf, Map<number, ParsedTtf>>();
+// Each face widened as Word's own bold widens it, by the widening in font units
+// and the characters it leaves alone.
+const wordBoldFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
 
 /**
  * `parsed` with each glyph `extra` units wider, as Word's own bold sets a face
  * it has no bold of (see `wordBoldWidening`): all but the blanks it leaves
  * alone and the glyphs with no advance, which are marks.
  *
- * @param parsed The face.
- * @param extra  The widening, in the face's units.
- * @returns The widened face; the same object for the same face and widening.
+ * @param parsed    The face.
+ * @param extra     The widening, in the face's units.
+ * @param unwidened The characters it leaves as wide as they are (see
+ *                  `wordBoldUnwidened`).
+ * @returns The widened face; the same object for the same face, widening and
+ *          characters.
  */
-function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
+function widenedFace(
+  parsed: ParsedTtf,
+  extra: number,
+  unwidened: ReadonlySet<number> = WORD_BOLD_UNWIDENED,
+): ParsedTtf {
   let byExtra = wordBoldFaces.get(parsed);
   if (!byExtra) {
     byExtra = new Map();
     wordBoldFaces.set(parsed, byExtra);
   }
-  let out = byExtra.get(extra);
+  const at = `${extra}|${[...unwidened].join(',')}`;
+  let out = byExtra.get(at);
   if (!out) {
     // The missing glyph is no blank, though a face without a space has it for
     // one: Word widens the box it draws too.
-    const blanks = new Set([...WORD_BOLD_UNWIDENED].map((cp) => parsed.glyphForCodepoint(cp)));
+    const blanks = new Set([...unwidened].map((cp) => parsed.glyphForCodepoint(cp)));
     blanks.delete(0);
     out = {
       ...parsed,
@@ -6551,7 +6561,7 @@ function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
         w === 0 || blanks.has(gid) ? w : w + extra,
       ),
     };
-    byExtra.set(extra, out);
+    byExtra.set(at, out);
     widenedFrom.set(out, parsed);
     // Word's own bold of a face of boxes is a face of boxes too.
     if (isBoxFace.has(parsed)) {
@@ -6562,20 +6572,43 @@ function widenedFace(parsed: ParsedTtf, extra: number): ParsedTtf {
   return out;
 }
 
+/** The end of the key of a face as Word's own bold sets it (see {@link wordBoldOf}). */
+const WORD_BOLD_KEY = /:wordBold~[\d.]+(?:~en-em)?$/u;
+
 /**
- * A face as Word's own bold sets it: each glyph 40/2048 em wider, under the
- * face's squeeze (see `wordBoldWidening`), as a face of its own key.
+ * A face as Word's own bold sets it: each glyph `em` wider, under the face's
+ * squeeze (see `wordBoldWidening`), as a face of its own key, which names the
+ * widening (in 2048ths of an em) and whether the en and em spaces are left.
  *
- * @param face The face, stroked for the weight it lacks.
+ * @param face      The face, stroked for the weight it lacks.
+ * @param em        The widening, in ems.
+ * @param unwidened The characters it leaves as wide as they are.
  * @returns The widened face.
  */
-function wordBoldOf<TFace extends KeyedFace>(face: TFace): TFace {
+function wordBoldOf<TFace extends KeyedFace>(
+  face: TFace,
+  em: number,
+  unwidened: ReadonlySet<number> = WORD_BOLD_UNWIDENED,
+): TFace {
   const scale = face.synthetic?.widthScale ?? 1;
+  const enEm = unwidened.has(0x2003) ? '~en-em' : '';
   return {
     ...face,
-    fontKey: `${face.fontKey}:wordBold`,
-    parsed: widenedFace(face.parsed, (WORD_BOLD_WIDENING_EM * face.parsed.unitsPerEm) / scale),
+    fontKey: `${face.fontKey}:wordBold~${+(em * 2048).toFixed(3)}${enEm}`,
+    parsed: widenedFace(face.parsed, (em * face.parsed.unitsPerEm) / scale, unwidened),
   };
+}
+
+/**
+ * {@link wordBoldOf} by the face Word makes the bold of: its widening, and the
+ * characters it leaves alone.
+ *
+ * @param face The face, stroked for the weight it lacks.
+ * @param name The face Word draws, as the run names it.
+ * @returns The widened face.
+ */
+function wordBoldOfNamed<TFace extends KeyedFace>(face: TFace, name: string | undefined): TFace {
+  return wordBoldOf(face, wordOwnBoldWidening(name), wordBoldUnwidened(name));
 }
 
 /**
@@ -6631,7 +6664,7 @@ function symbolBoxFace(
     parsed: boxesOf(inner.parsed),
     ...syntheticFace('regular', bold, italic, (SYMBOL_BOX_EM * inner.parsed.unitsPerEm) / own),
   };
-  return wordMakesBold(options, name, bold) ? wordBoldOf(face) : face;
+  return wordMakesBold(options, name, bold) ? wordBoldOfNamed(face, name) : face;
 }
 
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
@@ -6662,7 +6695,7 @@ function runFontKeyAndParsed(
         parsed,
         ...syntheticFace(variant, bold, italic),
       };
-      return wordBold ? wordBoldOf(face) : face;
+      return wordBold ? wordBoldOfNamed(face, ascii) : face;
     }
   }
   // §17.8.3 — a symbol font Word has no face of is drawn as boxes: every
@@ -6699,7 +6732,7 @@ function runFontKeyAndParsed(
         named.widthScales?.[variant] ?? named.widthScale,
       ),
     };
-    return wordBold ? wordBoldOf(face) : face;
+    return wordBold ? wordBoldOfNamed(face, ascii) : face;
   }
   const { variant, parsed } = options.registry.resolveByStyle(bold && !wordBold, italic);
   const named = resolveFamilyStyle(ascii);
@@ -6708,7 +6741,7 @@ function runFontKeyAndParsed(
     parsed,
     ...syntheticFace(variant, bold, italic, named.widthScales?.[variant] ?? named.widthScale),
   };
-  return wordBold ? wordBoldOf(face) : face;
+  return wordBold ? wordBoldOfNamed(face, ascii) : face;
 }
 
 /**
@@ -7018,7 +7051,8 @@ function fallbackFace(
   // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
   const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
-  return word && resolved.bold && wordBoldWidening(named, cp) > 0 ? wordBoldOf(out) : out;
+  const em = word && resolved.bold ? wordBoldWidening(named, cp) : 0;
+  return em > 0 ? wordBoldOf(out, em) : out;
 }
 
 /**
@@ -7541,8 +7575,9 @@ function collectFontResources(
   const widened = new Map<string, string>();
   for (const [variant, info] of used) {
     const from = widenedFrom.get(info.parsed);
-    if (from === undefined || !variant.endsWith(':wordBold')) continue;
-    const key = variant.slice(0, -':wordBold'.length);
+    const suffix = WORD_BOLD_KEY.exec(variant);
+    if (from === undefined || suffix === null) continue;
+    const key = variant.slice(0, suffix.index);
     let sink = used.get(key);
     if (!sink) {
       sink = { parsed: from, gids: new Set<number>() };

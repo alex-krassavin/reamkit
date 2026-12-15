@@ -89,9 +89,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the
    character.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
-   Century, KaiTi) is set as Word makes the bold itself: the substitute's
-   regular, stroked, each glyph but the spaces 40/2048 em wider. So is the
-   Han and Kana Word draws in MS Mincho, which a bold Arial run's are.
+   Century, KaiTi, and the system's AppleMyungjo, Arial Unicode MS, Impact)
+   is set as Word makes the bold itself: the substitute's regular, stroked,
+   each glyph a fiftieth of the face's em wider (41/2048 em in most faces,
+   40/2048 in MS Gothic or Gulim), but the spaces, and the en and em spaces
+   of a face that has none, which Word sets in Times New Roman or Arial. So
+   is the Han and Kana Word draws in MS Mincho, which a bold Arial run's are.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

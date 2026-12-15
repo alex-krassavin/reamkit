@@ -858,6 +858,43 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Word's own bold by its face's em, the system's faces and the en and em spaces — 2026-12-16, reamkit 1.37.1 (v1 after 8f72257)
+
+- **Change:** Word's own bold of a face it has no bold of was 40/2048 em a
+  glyph in every face. Measured against each face's own advances (47 faces,
+  units per em 256 to 4096, our probes), it is a fiftieth of the face's em,
+  to the nearest unit, half a unit up: 41/2048 in a face of 2048 units
+  (Century, Lucida Console, Symbol, Arial Unicode MS) and of 4096, 40/2048 in
+  one of 256 or 1024 (MS Gothic, Gulim), 20/1000, 21/1025 (AppleMyungjo),
+  18/905 (Chalkduster); a plain run is set at the face's own advances. The
+  faces of the system Word has with no bold get it too (AppleMyungjo, Arial
+  Unicode MS, Impact, Andale Mono, the Noto faces of scripts; not Helvetica
+  Neue nor STIX Two Text, whose bold is a variable font's, nor Hiragino Maru
+  Gothic ProN, which Word does not have). The en and em spaces are widened by
+  the face Word draws them in: a face with neither has them drawn by its
+  PANOSE in Cambria Math (monospaced), Arial (sans) or Times New Roman, and
+  only Cambria Math has no bold (`WORD_MAC_BLANKS_FROM`). The widened face's
+  key names the widening and whether the en and em spaces are left, so two
+  faces Word widens differently can share a substitute.
+- **Skills:** `supply-fonts` step 2 says a fiftieth of the face's em (41/2048
+  in most faces, 40/2048 in MS Gothic or Gulim), names the system's faces,
+  and leaves the en and em spaces Word sets in Times New Roman or Arial.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the widening by units
+  per em, the system's faces, the en and em spaces by the face drawing them,
+  a laid-out em space of Century (left) and Lucida Console (widened), and
+  Symbol's bold box at (1229 + 41)/2048 em fail on 8f72257 (five cases).
+  Corpus (1156 .docx/.doc): the default profile unchanged; under `'word'`
+  nine documents change, no page or loss moves, six only in their streams;
+  a TOC's leaders (fdo69649, style-inheritance) now stop short of two-digit
+  page numbers as they do of one-digit ones, and one line of bug59058 moves
+  0.23 pt.
+- **Remaining work:** MS Gothic and MS Mincho set U+2003 half or whole an em
+  by context, and MS PGothic's at 171/256 em, which no table here explains;
+  a monospaced face with a bold of its own (Courier New, Consolas) may draw
+  its em space in Cambria Math and widen it, unmeasured; Cambria Math's
+  41/2048 is taken at the face's own widening for a monospaced face of 256 or
+  1024 units (1/2048 em short).
+
 ### Wingdings and Webdings read glyph by glyph — 2026-12-16, reamkit 1.37.1 (v1 after 1db8bce)
 
 - **Change:** a run in Wingdings, Wingdings 2 or 3 or Webdings, and a list

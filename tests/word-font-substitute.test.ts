@@ -38,7 +38,12 @@ import {
   wordSubstituteFont,
   wordSymbolChar,
 } from '@/core/fonts/word-substitute';
-import { WORD_BOLD_WIDENING_EM, wordBoldWidening, wordHasNoBold } from '@/core/fonts/word-bold';
+import {
+  wordBoldUnwidened,
+  wordBoldWidening,
+  wordHasNoBold,
+  wordOwnBoldWidening,
+} from '@/core/fonts/word-bold';
 import { detectDocxFamilyKeys } from '@/word/docx-to-pdf';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { createFontMeasure } from '@/core/font/measure';
@@ -794,7 +799,7 @@ describe("under 'word', text in a symbol font Word has", () => {
       expect(t.font.boxes).toBe(true);
       expect(t.widthPt / [...t.text].length / t.fontSizePt).toBeCloseTo(1229 / 2048, 5);
     }
-    // A bold one is Word's own bold of it, 40/2048 em wider.
+    // A bold one is Word's own bold of it, 41/2048 em wider (a fiftieth of the em).
     const bold = Ream.parse(
       buildDocxFromBody(
         '<w:p><w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/><w:b/></w:rPr>' +
@@ -804,7 +809,7 @@ describe("under 'word', text in a symbol font Word has", () => {
     ).flow;
     const box = wordTokens(bold, 'word').find((t) => t.text === '\uf080')!;
     expect(box.font.boxes).toBe(true);
-    expect(box.widthPt / box.fontSizePt).toBeCloseTo((1229 + 40) / 2048, 5);
+    expect(box.widthPt / box.fontSizePt).toBeCloseTo((1229 + 41) / 2048, 5);
     // Under any other profile the text is as written, and nothing is a box.
     const plain = wordTokens(flow);
     expect(plain.some((t) => t.font.boxes === true)).toBe(false);
@@ -862,18 +867,16 @@ describe("under 'word', text in a symbol font Word has", () => {
 
 describe("under 'word', a bold run in a face Word has no bold of", () => {
   // Word for Mac makes the bold of a face it has no bold of itself, each glyph
-  // 40/2048 em wider than the face sets it, but the blanks (our probes, one
-  // line per face plain and bold, 16.12): MS PGothic, Gulim, Century, KaiTi…
-  // and Han that falls to MS Mincho in a bold Arial run.
+  // a fiftieth of the face's em wider than the face sets it, to a unit of the
+  // face, but the blanks (our probes, one line per face plain and bold,
+  // 16.12): MS PGothic, Gulim, Century, KaiTi… and Han that falls to MS
+  // Mincho in a bold Arial run.
   it('reads which faces Word widens, and for which characters', () => {
-    const em = WORD_BOLD_WIDENING_EM;
-    expect(em).toBe(40 / 2048);
+    const em = 40 / 2048;
     for (const [name, ch] of [
       ['MS PGothic', 'x'],
       ['ＭＳ Ｐゴシック', 'x'],
       ['Gulim', 'A'],
-      ['Century', 'x'],
-      ['Lucida Console', 'x'],
       ['MS PGothic', '中'],
       ['MS Gothic', 'あ'],
       ['Gulim', '가'],
@@ -882,6 +885,11 @@ describe("under 'word', a bold run in a face Word has no bold of", () => {
       [undefined, 'あ'],
     ] as const)
       expect(wordBoldWidening(name, ch.codePointAt(0)!), `${name} ${ch}`).toBe(em);
+    for (const [name, ch] of [
+      ['Century', 'x'],
+      ['Lucida Console', 'x'],
+    ] as const)
+      expect(wordBoldWidening(name, ch.codePointAt(0)!), `${name} ${ch}`).toBe(41 / 2048);
     for (const [name, ch] of [
       ['Arial', 'x'],
       ['Times New Roman', 'x'],
@@ -896,6 +904,51 @@ describe("under 'word', a bold run in a face Word has no bold of", () => {
       expect(wordBoldWidening(name, ch.codePointAt(0)!), `${name} ${ch}`).toBe(0);
     expect(wordHasNoBold('KaiTi')).toBe(true);
     expect(wordHasNoBold('Calibri')).toBe(false);
+  });
+
+  it("widens by a fiftieth of the face's em, to a unit of the face", () => {
+    // Our probe: each face's bold against its own advances, in its own units.
+    for (const [name, units, unitsPerEm] of [
+      ['Century', 41, 2048],
+      ['Arial Unicode MS', 41, 2048],
+      ['Gabriola', 82, 4096],
+      ['MS Gothic', 5, 256],
+      ['SimHei', 5, 256],
+      ['Gulim', 20, 1024],
+      ['Batang', 20, 1024],
+      ['Haettenschweiler', 20, 1000],
+      ['PT Serif Caption', 20, 1000],
+      // 20.5 units, half a unit up.
+      ['AppleMyungjo', 21, 1025],
+      ['Chalkduster', 18, 905],
+    ] as const)
+      expect(wordOwnBoldWidening(name), name).toBe(units / unitsPerEm);
+    // The system's faces with no bold Word makes its own bold of, and those
+    // whose bold is their own or a variable face's.
+    for (const name of ['AppleMyungjo', 'Arial Unicode MS', 'Impact', 'Andale Mono', 'Luminari'])
+      expect(wordHasNoBold(name), name).toBe(true);
+    for (const name of ['Helvetica Neue', 'STIX Two Text', 'Arial', 'Hiragino Maru Gothic ProN'])
+      expect(wordOwnBoldWidening(name), name).toBe(0);
+  });
+
+  it('widens the en and em spaces by the face Word draws them in', () => {
+    const en = 0x2002;
+    const em = 0x2003;
+    // A face that has them widens them as any glyph…
+    expect(wordBoldWidening('Arial Unicode MS', em)).toBe(41 / 2048);
+    expect(wordBoldWidening('MS Gothic', en)).toBe(5 / 256);
+    // …one that has none has them drawn in Times New Roman or Arial, which have
+    // a bold, or in Cambria Math, which has none: a monospaced face's.
+    for (const name of ['Century', 'Stencil', 'AppleMyungjo', 'SimSun', 'Gulim', 'Impact']) {
+      expect(wordBoldWidening(name, em), name).toBe(0);
+      expect(wordBoldUnwidened(name).has(en), name).toBe(true);
+    }
+    for (const name of ['Lucida Console', 'SimHei', 'GulimChe', 'Andale Mono']) {
+      expect(wordBoldWidening(name, en), name).toBe(41 / 2048);
+      expect(wordBoldUnwidened(name).has(em), name).toBe(false);
+    }
+    // The thin space is left in every face.
+    expect(wordBoldWidening('Arial Unicode MS', 0x2009)).toBe(0);
   });
 
   // Arimo with a bold of its own wider than its regular, and a Han face.
@@ -932,6 +985,26 @@ describe("under 'word', a bold run in a face Word has no bold of", () => {
     tokens.reduce((sum, t) => sum + t.widthPt, 0);
   // 12 pt text (STYLES): 40/2048 em is this many points a glyph.
   const wider = (12 * 40) / 2048;
+
+  it('leaves the em space of a face with none as wide as the face it is drawn in sets it', () => {
+    const text = `x${String.fromCodePoint(0x2003)}x`;
+    const flow = flowOf([
+      ['Century', text, true],
+      ['Century', text, false],
+      ['Lucida Console', text, true],
+      ['Lucida Console', text, false],
+    ]);
+    const [century, centuryPlain, lucida, lucidaPlain] = lines(flow, 'word');
+    const widened = (12 * 41) / 2048;
+    // Century's own glyphs 41/2048 em wider, its em space Times New Roman's…
+    expect(century!.map((t) => t.widthPt)).toEqual(
+      centuryPlain!.map((t, i) => expect.closeTo(t.widthPt + (i === 1 ? 0 : widened), 6)),
+    );
+    // …Lucida Console's Cambria Math's, which Word widens too.
+    expect(lucida!.map((t) => t.widthPt)).toEqual(
+      lucidaPlain!.map((t) => expect.closeTo(t.widthPt + widened, 6)),
+    );
+  });
 
   it('sets a proportional face’s bold as Word makes it: its regular, each glyph wider, but the space', () => {
     const flow = flowOf([

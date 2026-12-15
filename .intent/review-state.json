@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "fcccb9e962fe3bf700833040d2abad7e67232d4a52170d9a0bbb3e35dbd2f2ab",
+      "fingerprint": "def0542e4321a804e5377a213c3eb398bb114e2b57e2e149de787adb73f054e3",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "6ec916f73b2f7c715ef4b40bd0e2ea5eb7ad23320b645504e5ba021f1f75592d",
+        "skills/supply-fonts/SKILL.md": "d2c3a1058b4414bed73d559f01ca9a532f964095e4b37d554740dd620d24d96e",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
-        "src/core/fonts/word-mac-fonts.ts": "1dc510dcb0f6f9382f46e61183f0ac45db96ba3c804fefbd180e4abbb9b0a5c6",
+        "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
         "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "f5400b1b3b47953cd58abc226f9a585728bad408",
+      "head": "1bb4ea1a6f67a5a4420a3132c02bc83fcb397e47",
       "outcome": "updated",
-      "reason": "Wingdings, Wingdings 2 and 3 and Webdings are now read glyph by glyph as the characters Unicode encoded for their pictures and drawn in Noto Sans Symbols and Symbols 2; step 2 says so, and step 3 adds the pictures of the symbol fonts to what the symbol faces serve.",
+      "reason": "Word's own bold now widens by a fiftieth of the face's em (41/2048 in most faces, 40/2048 in MS Gothic or Gulim), covers the system's faces Word has with no bold, and leaves the en and em spaces Word sets in Times New Roman or Arial; step 2 of supply-fonts says so.",
       "evidence": [
-        "src/core/metafile/symbol-fonts.ts per-face tables; src/core/fonts/scripts.ts new symbol ranges; tests/symbol-fonts.test.ts \"the pictures of the symbol faces Office documents name\"; skills/supply-fonts/SKILL.md steps 2 and 3."
+        "src/core/fonts/word-bold.ts wordOwnBoldWidening/wordBoldUnwidened; src/core/fonts/word-mac-fonts.ts WORD_MAC_NO_BOLD, WORD_MAC_NO_BOLD_UNITS_PER_EM, WORD_MAC_BLANKS_FROM; tests/word-font-substitute.test.ts; skills/supply-fonts/SKILL.md step 2."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "441e6eca42c826eab48f9484c3bcd838b7b1293f55a65300dca00520876efc5a",
+      "fingerprint": "7dd5ce5c4b2706ed92578295be1d10c8679d5322727d69c8e35bbc7374d0b54a",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "730239cc505de15f5961e357da1cd834a7bc49de15519665cc0c0becaff4c4c1",
+        "skills/_artifacts/skill_spec.md": "793fb79a46333433b359af8d8b0380ea076156a9c8a6bbaca3ad0eaf4fc41f5f",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "6ec916f73b2f7c715ef4b40bd0e2ea5eb7ad23320b645504e5ba021f1f75592d",
+        "skills/supply-fonts/SKILL.md": "d2c3a1058b4414bed73d559f01ca9a532f964095e4b37d554740dd620d24d96e",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -97,7 +97,7 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "c92b94cb638b860041778d51a04ab86091318442c1091d9de11f0cd8d0866c39",
-        "src/core/fonts/word-mac-fonts.ts": "1dc510dcb0f6f9382f46e61183f0ac45db96ba3c804fefbd180e4abbb9b0a5c6",
+        "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
         "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "f5400b1b3b47953cd58abc226f9a585728bad408",
+      "head": "1bb4ea1a6f67a5a4420a3132c02bc83fcb397e47",
       "outcome": "updated",
-      "reason": "skill_spec.md records the per-face symbol tables, the plain-shape exceptions, the geometry cut, the new symbol ranges and the /ToUnicode map beyond the BMP, with checks and remaining work.",
+      "reason": "skill_spec.md records the widening by units per em, the system's faces, the en and em spaces by the face drawing them, the checks and the remaining work.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Wingdings and Webdings read glyph by glyph — 2026-12-16\"."
+        "skills/_artifacts/skill_spec.md entry \"Word's own bold by its face's em, the system's faces and the en and em spaces — 2026-12-16\"."
       ]
     }
   }

@@ -1,15 +1,22 @@
 // Word's own bold of a face it has no bold of.
 //
 // Word for Mac makes the bold of such a face itself, and that bold is wider: in
-// the PDF Word saves, every glyph of a bold run set in one is 40/2048 em wider
-// than the same glyph in a plain run, at any size and in any face Word has with
-// no bold cut, whatever the face's units per em (Century and Lucida Console at
-// 2048, MS Gothic, MS PGothic, Gulim, SimHei, Batang, PMingLiU, KaiTi, Stencil,
-// Gabriola and Segoe UI Symbol among them; our probes, one line per face,
-// plain and bold, 16.12). An italic adds nothing. The blanks keep their width:
-// the space, the no-break space, the thin space and the ideographic space. A
-// face with a bold of its own sets its bold at that face's widths and no wider:
-// Arial, Times New Roman, Calibri and Yu Gothic, Yu Gothic's Han too.
+// the PDF Word saves, a plain run is set at the face's own advances and every
+// glyph of a bold one a fiftieth of the face's em wider, to the nearest unit of
+// the face, half a unit up. That is 41/2048 em in a face of 2048 units
+// (Century, Lucida Console, Stencil, Arial Unicode MS) and of 4096 (Gabriola),
+// 40/2048 in one of 256 or 1024 (MS Gothic, SimHei, Gulim, Batang), 20/1000 in
+// one of 1000 (Haettenschweiler, PT Serif Caption), 21/1025 in AppleMyungjo,
+// 18/905 in Chalkduster, at any size (our probes, one line per face, plain and
+// bold, of 47 faces, 16.12). An italic adds nothing. The blanks keep their
+// width: the space, the no-break space, the thin space and the ideographic
+// space. The en and em spaces are widened as any glyph, by the face Word draws
+// them in, which for a face that has neither is Times New Roman, Arial or
+// Cambria Math (see `WORD_MAC_BLANKS_FROM`): the first two have a bold of
+// their own and widen nothing, Cambria Math has none. A face with a bold of
+// its own sets its bold at that face's widths and no wider: Arial, Times New
+// Roman, Calibri and Yu Gothic, Yu Gothic's Han too, and Helvetica Neue and
+// STIX Two Text, the system's.
 //
 // What decides is the face Word DRAWS a character in. Han and Kana in a face
 // without them (Arial, Times New Roman, Calibri) fall to MS Mincho, which has
@@ -18,13 +25,12 @@
 
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
+  WORD_MAC_BLANKS_FROM,
   WORD_MAC_HANGUL_FACES,
   WORD_MAC_HAN_FACES,
   WORD_MAC_NO_BOLD,
+  WORD_MAC_NO_BOLD_UNITS_PER_EM,
 } from '@/core/fonts/word-mac-fonts';
-
-/** How much wider Word's own bold sets a glyph: 40/2048 em. */
-export const WORD_BOLD_WIDENING_EM = 40 / 2048;
 
 /**
  * The blanks Word's own bold leaves as wide as they are: the space, the
@@ -32,6 +38,9 @@ export const WORD_BOLD_WIDENING_EM = 40 / 2048;
  * PGothic, Century and Lucida Console alike (our probe, 16.12).
  */
 export const WORD_BOLD_UNWIDENED: ReadonlySet<number> = new Set([0x20, 0xa0, 0x2009, 0x3000]);
+
+// …and the en and em spaces, where Word draws them in a face with a bold.
+const UNWIDENED_EN_EM: ReadonlySet<number> = new Set([...WORD_BOLD_UNWIDENED, 0x2002, 0x2003]);
 
 // The face Word draws Han and Kana in where a run's face has none, and Hangul.
 const HAN_FALLBACK = 'ms mincho';
@@ -52,8 +61,8 @@ export function wordHasNoBold(name: string): boolean {
 /**
  * The face Word draws a character in, for a run naming `name` in the
  * character's slot: that face, but for Han, Kana and Hangul it has no glyphs
- * for, which fall to MS Mincho and Malgun Gothic (see the head of this
- * module). Lower-cased.
+ * for, which fall to MS Mincho and Malgun Gothic, and for the en and em spaces
+ * of a face with neither (see the head of this module). Lower-cased.
  *
  * @param name The face the character's slot names, if any.
  * @param cp   The code point.
@@ -67,22 +76,54 @@ function wordDrawingFace(name: string | undefined, cp: number): string | undefin
     return key !== undefined && WORD_MAC_HANGUL_FACES.has(key) ? key : HANGUL_FALLBACK;
   if (script === 'jp' || script === 'sc')
     return key !== undefined && WORD_MAC_HAN_FACES.has(key) ? key : HAN_FALLBACK;
+  if ((cp === 0x2002 || cp === 0x2003) && key !== undefined)
+    return WORD_MAC_BLANKS_FROM.get(key) ?? key;
   return key;
 }
 
 /**
+ * How much wider, in ems, Word's own bold of a face sets each glyph it widens:
+ * a fiftieth of the face's em, to the nearest unit of the face (see the head
+ * of this module).
+ *
+ * @param name The face's name.
+ * @returns The widening in ems, or 0 where Word has a bold of the face.
+ */
+export function wordOwnBoldWidening(name: string | undefined): number {
+  const key = name?.trim().toLowerCase();
+  if (key === undefined || !WORD_MAC_NO_BOLD.has(key)) return 0;
+  const unitsPerEm = WORD_MAC_NO_BOLD_UNITS_PER_EM.get(key) ?? 2048;
+  return Math.round(unitsPerEm / 50) / unitsPerEm;
+}
+
+/**
+ * The characters Word's own bold of a face leaves as wide as they are: the
+ * blanks of {@link WORD_BOLD_UNWIDENED}, and the en and em spaces of a face
+ * that has neither where Word draws them in a face with a bold of its own
+ * (Times New Roman, Arial; see `WORD_MAC_BLANKS_FROM`). Those it draws in
+ * Cambria Math are widened, by Cambria Math's 41/2048 em.
+ *
+ * @param name The face's name.
+ * @returns The code points.
+ */
+export function wordBoldUnwidened(name: string | undefined): ReadonlySet<number> {
+  const from = WORD_MAC_BLANKS_FROM.get(name?.trim().toLowerCase() ?? '');
+  return from !== undefined && !WORD_MAC_NO_BOLD.has(from) ? UNWIDENED_EN_EM : WORD_BOLD_UNWIDENED;
+}
+
+/**
  * How much wider, in ems, Word sets a character of a bold run than a plain
- * one: 40/2048 em where it draws the character in a face it makes the bold of
- * itself, none where the face has a bold or the character is a blank Word's
- * bold leaves alone (see the head of this module).
+ * one: the widening of the face it draws the character in where it makes the
+ * bold of that face itself (see {@link wordOwnBoldWidening}), none where the
+ * face has a bold or the character is a blank Word's bold leaves alone (see
+ * the head of this module).
  *
  * @param name The face the character's slot names in the run, as Word reads
  *             it (its substitute, where Word has no font of the name).
  * @param cp   The code point.
- * @returns The widening in ems: {@link WORD_BOLD_WIDENING_EM} or 0.
+ * @returns The widening in ems, or 0.
  */
 export function wordBoldWidening(name: string | undefined, cp: number): number {
   if (WORD_BOLD_UNWIDENED.has(cp)) return 0;
-  const face = wordDrawingFace(name, cp);
-  return face !== undefined && WORD_MAC_NO_BOLD.has(face) ? WORD_BOLD_WIDENING_EM : 0;
+  return wordOwnBoldWidening(wordDrawingFace(name, cp));
 }
