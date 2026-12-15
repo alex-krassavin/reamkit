@@ -436,6 +436,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let endnoteFormat: NumberingFormat | undefined;
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
+  let footnoteColumns: number | undefined;
   let sectionStart: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage' | undefined;
   let pageBorders: SectionProperties['pageBorders'];
   let gridLinePitchPt: Pt | undefined;
@@ -515,6 +516,11 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       endnoteFormat = noteNumberFormat(child);
     } else if (poIs(child, 'w:cols')) {
       columns = parseColumns(child);
+    } else if (poIsLocal(child, 'footnoteColumns')) {
+      // [MS-DOCX] w15:footnoteColumns — the columns the section's footnotes
+      // are set in. tdf124637_sectionMargin.docx asks for one under two.
+      const n = poIntAttr(child, 'val');
+      if (n !== undefined && n >= 1) footnoteColumns = n;
     } else if (poIs(child, 'w:pgBorders')) {
       // §17.6.10 — the rules around the page, spelled exactly as a cell's are.
       // `@w:offsetFrom` defaults to the text margin (§17.18.65 ST_PageBorderOffset).
@@ -563,6 +569,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(lineNumbering ? { lineNumbering } : {}),
     ...(columns ? { columns } : {}),
     ...(sectionStart ? { sectionStart } : {}),
+    ...(footnoteColumns !== undefined ? { footnoteColumns } : {}),
     ...(pageBorders ? { pageBorders } : {}),
     ...(gridLinePitchPt !== undefined ? { gridLinePitchPt } : {}),
     ...(textDirection ? { textDirection } : {}),

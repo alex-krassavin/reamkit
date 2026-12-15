@@ -2343,6 +2343,12 @@ export interface SectionProperties {
    */
   readonly sectionStart?: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage';
   /**
+   * [MS-DOCX] `w15:footnoteColumns` — how many columns the footnotes of a
+   * section of columns are set in, where Word lays them out in one band across
+   * the page (compatibility mode 15). Unset, as many as the section has.
+   */
+  readonly footnoteColumns?: number;
+  /**
    * §17.6.20 `w:textDirection` — which way the section's lines run. `tbRl`
    * sets each line top to bottom and the next one to the left of it: the
    * text turned a quarter clockwise on the sheet, which is how a viewer shows

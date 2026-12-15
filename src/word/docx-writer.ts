@@ -158,9 +158,16 @@ function rootNamespaces(inner: string): string {
   const base =
     ' xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
     ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-  return inner.includes('<w14:')
-    ? `${base} xmlns:w14="${W14_NS}" xmlns:mc="${MC_NS}" mc:Ignorable="w14"`
-    : base;
+  // …and Word 2013's `w15` likewise (a section's w15:footnoteColumns).
+  const ignorable = [
+    ...(inner.includes('<w14:') ? ['w14'] : []),
+    ...(inner.includes('<w15:') ? ['w15'] : []),
+  ];
+  if (ignorable.length === 0) return base;
+  const declared = ignorable
+    .map((prefix) => ` xmlns:${prefix}="${prefix === 'w14' ? W14_NS : W15_NS}"`)
+    .join('');
+  return `${base}${declared} xmlns:mc="${MC_NS}" mc:Ignorable="${ignorable.join(' ')}"`;
 }
 const W15_NS = 'http://schemas.microsoft.com/office/word/2012/wordml';
 const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
@@ -2949,6 +2956,10 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   // §17.6.20 — which way the lines run, after the title-page toggle as
   // CT_SectPr orders them.
   if (s.textDirection) parts.push(`<w:textDirection w:val="${s.textDirection}"/>`);
+  // [MS-DOCX] — the columns the footnotes are set in, last, as Word writes it.
+  if (s.footnoteColumns !== undefined) {
+    parts.push(`<w15:footnoteColumns w:val="${String(s.footnoteColumns)}"/>`);
+  }
   if (parts.length === 0) return '';
   return `<w:sectPr>${parts.join('')}</w:sectPr>`;
 }

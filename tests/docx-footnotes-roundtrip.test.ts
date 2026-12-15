@@ -104,6 +104,19 @@ describe('docx note separators write-back (§17.11.11)', () => {
     },
   );
 
+  it('keeps the columns a section sets its footnotes in ([MS-DOCX] w15:footnoteColumns)', async () => {
+    const sectPr =
+      '<w:sectPr><w:cols w:num="2" w:space="720"/><w15:footnoteColumns w:val="1"/></w:sectPr>';
+    const docx = buildDocxFromBody(BODY + sectPr, { footnotesXml: FOOTNOTES });
+    const written = await roundTrip(docx);
+    const [section] = Ream.parse(written).flow.sections;
+    expect(section?.properties.footnoteColumns).toBe(1);
+    const document = new TextDecoder().decode(
+      OpcPackage.open(written).getPart('word/document.xml'),
+    );
+    expect(document).toMatch(/<w:document [^>]*xmlns:w15="[^"]+"[^>]*mc:Ignorable="w15"/);
+  });
+
   it("writes Word's own separator back where the document named none: its part's spacing is not used", async () => {
     const docx = buildDocxFromBody(BODY, { footnotesXml: separators('footnote') + FOOTNOTES });
     const flow = Ream.parse(await roundTrip(docx)).flow;
