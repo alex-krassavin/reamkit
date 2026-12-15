@@ -34,10 +34,15 @@ contract in Russian and Kazakh); they carry no real names or figures.
   `w:rtl`, ten Thai under `w:cs`, ten Arabic under neither, ten Hebrew under
   both. Word writes them as sprmCFBiDi and sprmCFComplexScripts; in Word for
   Mac only the unmarked Arabic is set in Courier New.
+- `F18-word-languages.doc` — Word's own `.doc` of a `.docx` with a list in
+  words (`cardinalText`) and one in ordinal words (`ordinalText`), over marks in
+  Russian, German and no language, and one item Russian only through its
+  paragraph style. Word for Mac prints Один, Два, Drei, Four, Пять and Первый,
+  Zweite, Третий, from the `.doc` as from the `.docx`.
 - `word-list-strings.json` — what Word for Mac prints as the number of every
   list item of F13–F15 (`list string`, read by AppleScript).
 
-F13–F17 carry no text but their format names, counters, labels and letters;
+F13–F18 carry no text but their format names, counters, labels and letters;
 the name Word wrote in their summary information as author was overwritten in
 place.
 

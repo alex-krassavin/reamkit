@@ -27,6 +27,7 @@ function load(name: string): ReturnType<typeof readDoc> {
 
 const F10 = load('F10-word-images.doc');
 const F17 = load('F17-word-complex-script.doc');
+const F18 = load('F18-word-languages.doc');
 const F11 = load('F11-word-merged-cells.doc');
 
 function tables(body: ReadonlyArray<BodyElement>): Array<Table> {
@@ -834,5 +835,40 @@ describe('F17: which runs Word marks right-to-left and complex script', () => {
       ascii: 'Courier New',
       cs: 'Tahoma',
     });
+  });
+});
+
+describe('F18: the language a .doc spells its list numbers in', () => {
+  // Word's own .doc of a list in words and one in ordinal words, over marks
+  // in Russian, German and no language, and one item Russian only through its
+  // paragraph style. Word for Mac prints each number in its mark's language,
+  // the language-less in English, and reads the .doc so as it read the .docx.
+  it('spells each number in the language of its paragraph mark, as Word does', () => {
+    expect(listItems(F18.doc.body).map((i) => i.marker)).toEqual([
+      'Один\t',
+      'Два\t',
+      'Drei\t',
+      'Four\t',
+      'Пять\t',
+      'Первый\t',
+      'Zweite\t',
+      'Третий\t',
+    ]);
+  });
+
+  it("reads sprmCRgLid0 as the runs' language", () => {
+    const langs = runs(F18.doc.body)
+      .filter((r) => r.listMarker !== true && r.text.length > 0)
+      .map((r) => [r.text, r.properties.lang]);
+    expect(langs).toEqual([
+      ['ru-a', 'ru-RU'],
+      ['ru-b', 'ru-RU'],
+      ['de-c', 'de-DE'],
+      ['none-d', undefined],
+      ['style-e', 'ru-RU'],
+      ['ru-f', 'ru-RU'],
+      ['de-g', 'de-DE'],
+      ['ru-h', 'ru-RU'],
+    ]);
   });
 });
