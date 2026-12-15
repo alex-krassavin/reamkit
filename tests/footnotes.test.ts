@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { BodyElement } from '@/core/document-model';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -164,5 +165,59 @@ describe('footnotes / endnotes (§17.11)', () => {
     expect(text).toContain('main text');
     expect(text).toContain('closing remark');
     expect(text.indexOf('closing remark')).toBeGreaterThan(text.indexOf('main text'));
+  });
+
+  it("counts the footnotes' lists as one, in the order the body refers to them, the endnotes' apart", () => {
+    // Word for Mac's list strings for this document: the body 1, 2, A, 3; the
+    // footnotes, which the body refers to as 1, 3 and 2, 1 2 | 3 | A 4; the
+    // endnotes 1 | 2 3.
+    const numPr = (num: number): string =>
+      `<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr></w:pPr>`;
+    const item = (num: number, text: string, after = ''): string =>
+      `<w:p>${numPr(num)}<w:r><w:t>${text}</w:t></w:r>${after}</w:p>`;
+    const ref = (kind: 'footnote' | 'endnote', id: number): string =>
+      `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+    const note = (kind: 'footnote' | 'endnote', id: number, items: string): string =>
+      `<w:${kind} w:id="${id}">${items}</w:${kind}>`;
+    const level = (id: number, format: string): string =>
+      `<w:abstractNum w:abstractNumId="${id}"><w:lvl w:ilvl="0"><w:start w:val="1"/>` +
+      `<w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>`;
+    const docx = buildDocxFromBody(
+      item(1, 'body-a', ref('footnote', 1)) +
+        item(1, 'body-b', ref('footnote', 3)) +
+        item(2, 'body-c', ref('endnote', 1)) +
+        item(1, 'body-d', ref('endnote', 2) + ref('footnote', 2)),
+      {
+        numberingXml:
+          level(0, 'decimal') +
+          level(1, 'upperLetter') +
+          '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' +
+          '<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>',
+        footnotesXml:
+          note('footnote', 1, item(1, 'fn1-a') + item(1, 'fn1-b')) +
+          note('footnote', 2, item(2, 'fn2-a') + item(1, 'fn2-b')) +
+          note('footnote', 3, item(1, 'fn3-a')),
+        endnotesXml:
+          note('endnote', 1, item(1, 'en1-a')) +
+          note('endnote', 2, item(1, 'en2-a') + item(1, 'en2-b')),
+      },
+    );
+    const { doc } = readDocx(docx);
+    const numbers = (els: ReadonlyArray<BodyElement> | undefined): Array<string> =>
+      (els ?? []).flatMap((el) =>
+        el.kind === 'paragraph'
+          ? [
+              el.paragraph.runs
+                .filter((r) => r.listMarker)
+                .map((r) => r.text.trim())
+                .join(''),
+            ]
+          : [],
+      );
+    expect(numbers(doc.body)).toEqual(['1.', '2.', 'A.', '3.']);
+    const notes = (map: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined) =>
+      Object.fromEntries([...(map ?? [])].map(([id, els]) => [id, numbers(els)]));
+    expect(notes(doc.footnotes)).toEqual({ '1': ['1.', '2.'], '2': ['A.', '4.'], '3': ['3.'] });
+    expect(notes(doc.endnotes)).toEqual({ '1': ['1.'], '2': ['2.', '3.'] });
   });
 });

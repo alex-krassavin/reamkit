@@ -4,7 +4,8 @@
 // paragraph's marker as a leading run (plus level-inherited indents). Format
 // readers run this while building the FlowDoc, so writers see ready markers;
 // the PDF renderer also accepts a raw body + numbering for direct callers.
-// The header/footer bands share one count of their own, apart from the body's.
+// The header/footer bands share one count of their own, apart from the body's;
+// the footnotes another, and the endnotes a third.
 
 import type {
   BodyElement,
@@ -243,17 +244,87 @@ export function applyNumberingToHeadersFooters(
   styles?: StyleSheet,
   order: ReadonlyArray<string> = [],
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
-  if (!hf || hf.size === 0) return new Map();
-  if (!numbering || numbering.abstractNums.size === 0) return hf;
+  return inOneCount(hf, numbering, styles, order);
+}
+
+/**
+ * Apply {@link applyNumbering} to a document's footnotes, or to its endnotes,
+ * as Word numbers them: all the notes of the kind in one count of their own,
+ * the body's and the bands' apart, note after note in the order the body
+ * refers to them (see {@link noteReferenceOrder}), then any note it does not.
+ *
+ * Word for Mac numbers a list across the footnotes so: of three footnotes
+ * the body refers to as 1, 3 and 2, footnote 1's two items are 1 and 2, the
+ * one of footnote 3 is 3, and footnote 2's is 4. The endnotes count 1, 2, 3
+ * on their own, and the body and a header 1 beside them.
+ *
+ * @param notes     The notes' bodies by id, or `undefined`.
+ * @param numbering The parsed numbering definitions, or `undefined`.
+ * @param styles    The style sheet, for a paragraph numbered by its style.
+ * @param order     The notes' ids in the order the body refers to them.
+ * @returns A new map with numbering applied (empty when `notes` is empty/absent).
+ */
+export function applyNumberingToNotes(
+  notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  numbering: Numbering | undefined,
+  styles?: StyleSheet,
+  order: ReadonlyArray<string> = [],
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+  return inOneCount(notes, numbering, styles, order);
+}
+
+// Number every story in one count, those `order` names first, in its order,
+// then the rest; the map comes back in its own order.
+function inOneCount(
+  stories: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  numbering: Numbering | undefined,
+  styles: StyleSheet | undefined,
+  order: ReadonlyArray<string>,
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+  if (!stories || stories.size === 0) return new Map();
+  if (!numbering || numbering.abstractNums.size === 0) return stories;
   const state = new NumberingState();
   const numbered = new Map<string, ReadonlyArray<BodyElement>>();
-  for (const key of [...order, ...hf.keys()]) {
-    const value = hf.get(key);
+  for (const key of [...order, ...stories.keys()]) {
+    const value = stories.get(key);
     if (value && !numbered.has(key)) {
       numbered.set(key, applyNumbering(value, numbering, styles, state));
     }
   }
-  return new Map([...hf.keys()].map((key) => [key, numbered.get(key)!]));
+  return new Map([...stories.keys()].map((key) => [key, numbered.get(key)!]));
+}
+
+/**
+ * The ids of a document's footnotes, or of its endnotes, in the order its
+ * body refers to them: in reading order, through table cells and the text of
+ * shapes, each note where it is first referred to. Word numbers its notes so,
+ * whatever their ids.
+ *
+ * @param body The document's body.
+ * @param kind Which notes.
+ * @returns The notes' ids, each once.
+ */
+export function noteReferenceOrder(
+  body: ReadonlyArray<BodyElement>,
+  kind: 'footnote' | 'endnote',
+): Array<string> {
+  const ids: Array<string> = [];
+  const walk = (els: ReadonlyArray<BodyElement>): void => {
+    for (const el of els) {
+      if (el.kind === 'paragraph') {
+        for (const r of el.paragraph.runs) {
+          const id = kind === 'footnote' ? r.footnoteRef : r.endnoteRef;
+          if (id !== undefined && !ids.includes(id)) ids.push(id);
+        }
+      } else if (el.kind === 'table') {
+        for (const row of el.table.rows) for (const cell of row.cells) walk(cell.content);
+      } else if (el.kind === 'shape' && el.shape.text) {
+        walk(el.shape.text.content);
+      }
+    }
+  };
+  walk(body);
+  return ids;
 }
 
 /** The order Word keeps a section's bands in: a .doc's PlcfHdd order. */

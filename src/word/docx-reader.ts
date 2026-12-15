@@ -22,7 +22,13 @@ import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } 
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
-import { applyNumbering, applyNumberingToHeadersFooters, wordBandOrder } from '@/core/numbering';
+import {
+  applyNumbering,
+  applyNumberingToHeadersFooters,
+  applyNumberingToNotes,
+  noteReferenceOrder,
+  wordBandOrder,
+} from '@/core/numbering';
 import {
   EMPTY_STYLE_SHEET,
   resolveBodyStyles,
@@ -243,10 +249,24 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     styles,
     numbering,
     ...(rawFootnotes && rawFootnotes.size > 0
-      ? { footnotes: transformNotes(rawFootnotes, styles, numbering) }
+      ? {
+          footnotes: transformNotes(
+            rawFootnotes,
+            styles,
+            numbering,
+            noteReferenceOrder(body, 'footnote'),
+          ),
+        }
       : {}),
     ...(rawEndnotes && rawEndnotes.size > 0
-      ? { endnotes: transformNotes(rawEndnotes, styles, numbering) }
+      ? {
+          endnotes: transformNotes(
+            rawEndnotes,
+            styles,
+            numbering,
+            noteReferenceOrder(body, 'endnote'),
+          ),
+        }
       : {}),
     ...(rawComments && rawComments.size > 0
       ? { comments: transformComments(rawComments, styles, numbering) }
@@ -473,16 +493,20 @@ function makeImageResolver(
 }
 
 // Notes get the same FlowDoc transforms as the body: table styles, list
-// markers, the resolved cascade (each note numbers its own lists).
+// markers, the resolved cascade. The footnotes' lists count as one, in the
+// order the body refers to the notes, apart from the body's, and so do the
+// endnotes' (see `applyNumberingToNotes`).
 function transformNotes(
   notes: Map<string, Array<BodyElement>>,
   styles: StyleSheet,
   numbering: Numbering,
+  order: ReadonlyArray<string>,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   for (const content of notes.values()) resolveTableStyles(content, styles);
-  const numbered = new Map<string, ReadonlyArray<BodyElement>>();
-  for (const [id, content] of notes) numbered.set(id, applyNumbering(content, numbering));
-  return resolveHeadersFootersStyles(numbered, styles);
+  return resolveHeadersFootersStyles(
+    applyNumberingToNotes(notes, numbering, styles, order),
+    styles,
+  );
 }
 
 // Comments get the same FlowDoc transforms as notes, applied to each comment's
@@ -493,8 +517,14 @@ function transformComments(
   numbering: Numbering,
 ): ReadonlyMap<string, Comment> {
   const contentById = new Map<string, Array<BodyElement>>();
-  for (const [id, c] of comments) contentById.set(id, [...c.content]);
-  const transformed = transformNotes(contentById, styles, numbering);
+  for (const [id, c] of comments) {
+    const content = [...c.content];
+    resolveTableStyles(content, styles);
+    // Each comment numbers its own lists: how Word counts across them is
+    // not measured.
+    contentById.set(id, applyNumbering(content, numbering));
+  }
+  const transformed = resolveHeadersFootersStyles(contentById, styles);
   const out = new Map<string, Comment>();
   for (const [id, c] of comments) out.set(id, { ...c, content: transformed.get(id) ?? c.content });
   return out;
