@@ -3,11 +3,17 @@ import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { buildDoc } from './fixtures/build-doc';
+import { buildDoc6 } from './fixtures/build-doc6';
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { DocParaFormat } from './fixtures/build-doc';
+import type { BodyElement, FrameProperties } from '@/core/document-model';
+import type { FlowDoc } from '@/core/ir/flow';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
 
@@ -60,8 +66,8 @@ interface LineAt {
   readonly clip?: { x: number; y: number; width: number; height: number };
 }
 
-function layoutOf(body: string): Laid {
-  const flow = Ream.parse(buildDocxFromBody(body + SECT)).flow;
+function layoutOf(body: string | Uint8Array): Laid {
+  const flow = Ream.parse(typeof body === 'string' ? buildDocxFromBody(body + SECT) : body).flow;
   return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
@@ -208,5 +214,171 @@ describe('raised and lowered text (§17.3.2.24 w:position)', () => {
     const lowered = pitch(layoutOf(para('<w:position w:val="-20"/>')));
     expect(lowered.first - plain.first).toBeCloseTo(10, 1);
     expect(lowered.second).toBeCloseTo(plain.second, 1);
+  });
+});
+
+describe('a .doc frame ([MS-DOC] §2.6.2 sprmPPc, sprmPDxaAbs … sprmPDcs)', () => {
+  // Word 16 for Mac saving its frames and drop caps as Word 97 (probes fn-fr,
+  // fn-dc, 2026-12-16) writes these sprms, and reads the .doc back as the same
+  // frames: its PDFs of the .doc and of the .docx set every line alike.
+  const framesOf = (flow: FlowDoc): Array<FrameProperties | undefined> =>
+    flow.body.map((el: BodyElement) =>
+      el.kind === 'paragraph' ? el.paragraph.properties.frame : undefined,
+    );
+  /** "W", then "One" to "Five" broken by vertical tabs: the cap and its paragraph. */
+  const capDoc = (frame: DocParaFormat['frame']): Uint8Array =>
+    buildDoc([{ text: 'W\rOne\vTwo\vThree\vFour\vFive\r', compressed: true }], {
+      formatRuns: [{ length: 1, sizeHalfPts: 120 }],
+      paraRuns: [
+        { length: 2, keepNext: true, lineSpacing: { dyaLine: -1200 }, ...(frame ? { frame } : {}) },
+        { length: 24, lineSpacing: { dyaLine: -400 } },
+      ],
+      pageSizeTwips: { width: 12240, height: 15840 },
+    });
+
+  it('reads a drop cap as w:framePr w:dropCap, and sets it as the .docx one', () => {
+    // dA-drop3: sprmPPc 0x20 (column, paragraph), sprmPWr 2 (around),
+    // sprmPDcs 0x19 (fdct 1 drop, 3 lines).
+    const bytes = capDoc({ pc: 0x20, wr: 2, dcs: 0x19 });
+    expect(framesOf(readDoc(bytes).doc)[0]).toEqual({
+      hAnchor: 'text',
+      vAnchor: 'text',
+      wrap: 'around',
+      dropCap: 'drop',
+      lines: 3,
+    });
+    const doc = layoutOf(bytes);
+    const docx = layoutOf(cap() + anchor());
+    for (const line of ['One', 'Three', 'Four', 'Five'])
+      expect(lineOf(doc, line).x, line).toBeCloseTo(lineOf(docx, line).x, 2);
+    // Four's top is the letter's foot (3 × 20 pt): beside it, as in Word.
+    expect(lineOf(doc, 'Four').x).toBeGreaterThan(72 + 20);
+    expect(lineOf(doc, 'Five').x).toBeCloseTo(72, 2);
+  });
+
+  it('reads a margin drop cap, and its distance from the text', () => {
+    // dD-margin-page: sprmPPc 0xA0 (page, paragraph), fdct 2, hSpace 288.
+    expect(
+      framesOf(readDoc(capDoc({ pc: 0xa0, wr: 2, dcs: 0x1a, hSpaceTwips: 288 })).doc)[0],
+    ).toEqual({
+      hAnchor: 'page',
+      vAnchor: 'text',
+      wrap: 'around',
+      hSpacePt: 14.4,
+      dropCap: 'margin',
+      lines: 3,
+    });
+  });
+
+  it('reads a frame: its box, its place or alignment, its anchors and its wrap', () => {
+    const one = (frame: DocParaFormat['frame']): FrameProperties | undefined =>
+      framesOf(
+        readDoc(
+          buildDoc([{ text: 'Frame\rBody\r', compressed: true }], {
+            paraRuns: [{ length: 6, ...(frame ? { frame } : {}) }, { length: 5 }],
+          }),
+        ).doc,
+      )[0];
+    // fC-right-h: 2880 × 1440 exact, xAlign right (XAS −8), margin/paragraph
+    // (sprmPPc 0x60), around, hSpace 288.
+    expect(
+      one({ pc: 0x60, xas: -8, widthTwips: 2880, heightAbs: 1440, wr: 2, hSpaceTwips: 288 }),
+    ).toEqual({
+      widthPt: 144,
+      heightPt: 72,
+      heightRule: 'exact',
+      xAlign: 'right',
+      hAnchor: 'margin',
+      vAnchor: 'text',
+      wrap: 'around',
+      hSpacePt: 14.4,
+    });
+    // fF-page-hv: x 2880, y 2880 from the page (sprmPPc 0x90), no height;
+    // fG: notBeside (sprmPWr 1); bit 15 of sprmPWHeightAbs: at least.
+    expect(
+      one({ pc: 0x90, xas: 2880, yas: 2880, widthTwips: 2880, wr: 1, vSpaceTwips: 288 }),
+    ).toEqual({
+      widthPt: 144,
+      xPt: 144,
+      yPt: 144,
+      hAnchor: 'page',
+      vAnchor: 'page',
+      wrap: 'notBeside',
+      vSpacePt: 14.4,
+    });
+    expect(one({ pc: 0x40, yas: -12, widthTwips: 1440, heightAbs: 0x8000 | 720 })).toMatchObject({
+      heightPt: 36,
+      heightRule: 'atLeast',
+      yAlign: 'bottom',
+      vAnchor: 'margin',
+    });
+    // Nothing sized or placed — as `<w:framePr w:wrap="around"/>` — is no frame.
+    expect(one({ pc: 0x60, wr: 2 })).toBeUndefined();
+  });
+
+  it("leaves a floating table's cells unframed", () => {
+    // Word 97 wrote a positioned table as frame sprms on its cells' paragraphs.
+    const doc = readDoc(
+      buildDoc([{ text: 'a\x07b\x07\x07After\r', compressed: true }], {
+        paraRuns: [
+          { length: 2, inTable: true, frame: { pc: 0x60, widthTwips: 2880, wr: 2 } },
+          { length: 2, inTable: true, frame: { pc: 0x60, widthTwips: 2880, wr: 2 } },
+          {
+            length: 1,
+            inTable: true,
+            rowEnd: true,
+            cellEdgesTwips: [0, 1440, 2880],
+            frame: { pc: 0x60, widthTwips: 2880, wr: 2 },
+          },
+          { length: 6 },
+        ],
+      }),
+    ).doc;
+    expect(doc.body[0]!.kind).toBe('table');
+    expect(JSON.stringify(doc.body)).not.toContain('"frame"');
+  });
+
+  it('reads Word 6 frame sprms as the Word 97 ones', () => {
+    // Word 6 numbers the same sprms two higher: sprmPPc 29, sprmPWr 37,
+    // sprmPDcs 46, sprmPDxaWidth 28, sprmPDxaFromText 49.
+    const flow = readDoc(
+      buildDoc6({
+        text: 'W\rBody\r',
+        paras: [
+          { length: 2, grpprl: [29, 0x20, 37, 2, 46, 0x19, 0, 49, 0x20, 0x01] },
+          { length: 5 },
+        ],
+      }),
+    ).doc;
+    expect(framesOf(flow)[0]).toEqual({
+      hAnchor: 'text',
+      vAnchor: 'text',
+      wrap: 'around',
+      hSpacePt: 14.4,
+      dropCap: 'drop',
+      lines: 3,
+    });
+  });
+
+  it('keeps a raised run apart from the plain text around it', () => {
+    // dP-position saved as .doc: "Hline ", "Hp4" raised 2 pt (sprmCHpsPos 4),
+    // " Hafter" — all else alike, so the runs were merged as one and the
+    // raise went with the first's formatting.
+    const flow = readDoc(
+      buildDoc([{ text: 'Hline Hp4 Hafter\r', compressed: true }], {
+        formatRuns: [{ length: 6 }, { length: 3, hpsPos: 4 }, { length: 8 }],
+      }),
+    ).doc;
+    const para = flow.body[0]!;
+    expect(para.kind).toBe('paragraph');
+    const runs = (para as Extract<BodyElement, { kind: 'paragraph' }>).paragraph.runs.map((r) => [
+      (r as { text?: string }).text,
+      r.properties.raisePt,
+    ]);
+    expect(runs).toEqual([
+      ['Hline ', undefined],
+      ['Hp4', 2],
+      [' Hafter', undefined],
+    ]);
   });
 });

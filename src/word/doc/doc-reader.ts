@@ -28,6 +28,7 @@ import type {
   CellMerge,
   FloatAnchor,
   FontFamilyMap,
+  FrameProperties,
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
@@ -1571,7 +1572,80 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.pageBreakBefore !== undefined ? { pageBreakBefore: p.pageBreakBefore } : {}),
     ...(p.tabs ? { tabs: toTabStops(p.tabs) } : {}),
     ...(p.outlineLevel !== undefined ? { outlineLevel: p.outlineLevel } : {}),
+    ...withFrame(p),
   };
+}
+
+// [MS-DOC] PositionCodeOperand's pcHorz and pcVert → the anchors of the docx
+// `w:framePr` (§17.3.1.11); 3 is "no change", left to the default.
+const PC_HORZ: ReadonlyArray<FrameProperties['hAnchor']> = ['text', 'margin', 'page'];
+const PC_VERT: ReadonlyArray<FrameProperties['vAnchor']> = ['margin', 'page', 'text'];
+// XAS/YAS: the negative codes that name an alignment, not a place.
+const XAS_ALIGN = new Map<number, NonNullable<FrameProperties['xAlign']>>([
+  [-4, 'center'],
+  [-8, 'right'],
+  [-12, 'inside'],
+  [-16, 'outside'],
+]);
+const YAS_ALIGN = new Map<number, NonNullable<FrameProperties['yAlign']>>([
+  [-4, 'top'],
+  [-8, 'center'],
+  [-12, 'bottom'],
+  [-16, 'inside'],
+  [-20, 'outside'],
+]);
+// sprmPWr → §17.18.104 ST_Wrap.
+const WR: ReadonlyArray<FrameProperties['wrap']> = [
+  'auto',
+  'notBeside',
+  'around',
+  'none',
+  'tight',
+  'through',
+];
+
+/**
+ * The text frame a .doc paragraph stands in, as the docx `w:framePr` Word
+ * saves for it: Word 16 for Mac saving its own frames and drop caps as Word
+ * 97 (2026-12-16) writes `sprmPPc` with the anchors, `sprmPDxaAbs`/
+ * `sprmPDyaAbs` for a place other than 0 (an alignment as a negative code),
+ * `sprmPDxaWidth`, `sprmPWHeightAbs` (bit 15: at least), `sprmPWr`,
+ * `sprmPDxaFromText`/`sprmPDyaFromText` and, for a drop cap, `sprmPDcs`
+ * (fdct 1 drop, 2 margin; then the lines) — and reads it back as the same
+ * frame. A paragraph of a table is not framed by these: Word 97 put them on
+ * the cells of a table that floats.
+ */
+function withFrame(p: DocParaProps): { frame?: FrameProperties } {
+  if (p.inTable) return {};
+  const dcs = p.frameDcs ?? 0;
+  const dropCap = (dcs & 7) === 1 ? 'drop' : (dcs & 7) === 2 ? 'margin' : undefined;
+  const pc = p.framePc;
+  const h = p.frameHeightAbs ?? 0;
+  const heightTwips = h & 0x7fff;
+  const xas = p.frameXas ?? 0;
+  const yas = p.frameYas ?? 0;
+  const xAlign = XAS_ALIGN.get(xas);
+  const yAlign = YAS_ALIGN.get(yas);
+  const frame: FrameProperties = {
+    ...(p.frameWidthTwips ? { widthPt: pt(p.frameWidthTwips / 20) } : {}),
+    ...(heightTwips > 0
+      ? { heightPt: pt(heightTwips / 20), heightRule: h & 0x8000 ? 'atLeast' : 'exact' }
+      : {}),
+    ...(xAlign ? { xAlign } : xas !== 0 ? { xPt: pt(xas / 20) } : {}),
+    ...(yAlign ? { yAlign } : yas !== 0 ? { yPt: pt(yas / 20) } : {}),
+    ...(pc !== undefined && PC_HORZ[(pc >> 6) & 3] ? { hAnchor: PC_HORZ[(pc >> 6) & 3]! } : {}),
+    ...(pc !== undefined && PC_VERT[(pc >> 4) & 3] ? { vAnchor: PC_VERT[(pc >> 4) & 3]! } : {}),
+    ...(p.frameWr !== undefined && WR[p.frameWr] ? { wrap: WR[p.frameWr]! } : {}),
+    ...(p.frameHSpaceTwips ? { hSpacePt: pt(p.frameHSpaceTwips / 20) } : {}),
+    ...(p.frameVSpaceTwips ? { vSpacePt: pt(p.frameVSpaceTwips / 20) } : {}),
+    ...(dropCap ? { dropCap } : {}),
+    ...(dropCap && dcs >> 3 > 0 ? { lines: dcs >> 3 } : {}),
+  };
+  // As the .docx reader takes a `w:framePr`: a drop cap, or a box with a
+  // size, or one placed somewhere other than where it stands.
+  const sized = (p.frameWidthTwips ?? 0) > 0 || heightTwips > 0;
+  const placed = xAlign !== undefined || yAlign !== undefined || xas !== 0 || yas !== 0;
+  return dropCap || sized || placed ? { frame } : {};
 }
 
 // [MS-DOC] TabJC → the stop's alignment. A bar tab (4) draws a rule and places

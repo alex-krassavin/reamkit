@@ -58,6 +58,7 @@ export interface DocFormatRun {
   readonly caps?: boolean | number; // sprmCFCaps
   readonly smallCaps?: boolean | number; // sprmCFSmallCaps
   readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
+  readonly hpsPos?: number; // sprmCHpsPos — the text raised, in signed half-points
   readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
   readonly charScale?: number; // sprmCCharScale — percent of each character's width
 }
@@ -82,6 +83,21 @@ export interface DocParaFormat {
   readonly keepLines?: boolean; // sprmPFKeep
   readonly pageBreakBefore?: boolean; // sprmPFPageBreakBefore
   readonly outlineLevel?: number; // sprmPOutLvl — 0–8 the zero-based level, 9 body text
+  // The paragraph's text frame, each sprm's operand as Word writes it:
+  // sprmPPc (the PositionCodeOperand byte), sprmPDxaAbs/sprmPDyaAbs (XAS/YAS),
+  // sprmPDxaWidth, sprmPWHeightAbs, sprmPWr, sprmPDxaFromText/sprmPDyaFromText
+  // and sprmPDcs.
+  readonly frame?: {
+    readonly pc?: number;
+    readonly xas?: number;
+    readonly yas?: number;
+    readonly widthTwips?: number;
+    readonly heightAbs?: number;
+    readonly wr?: number;
+    readonly hSpaceTwips?: number;
+    readonly vSpaceTwips?: number;
+    readonly dcs?: number;
+  };
   readonly cellEdgesTwips?: ReadonlyArray<number>; // sprmTDefTable cell boundaries
   // Per-cell TC80 descriptors (DOC-11): borders (each a Brc80) + vertical merge.
   readonly cellTc?: ReadonlyArray<{
@@ -1002,6 +1018,7 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
   if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps
   if (run.iss !== undefined) sprm(0x2a48, run.iss & 0xff); // sprmCIss
+  if (run.hpsPos !== undefined) sprm(0x4845, run.hpsPos & 0xff, (run.hpsPos >> 8) & 0xff); // sprmCHpsPos
   if (run.dxaSpaceTwips !== undefined) {
     const v = run.dxaSpaceTwips & 0xffff;
     sprm(0x8840, v & 0xff, v >> 8); // sprmCDxaSpace
@@ -1082,6 +1099,16 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.keepLines !== undefined) sprm(0x2405, run.keepLines ? 1 : 0); // sprmPFKeep
   if (run.pageBreakBefore !== undefined) sprm(0x2407, run.pageBreakBefore ? 1 : 0); // sprmPFPageBreakBefore
   if (run.outlineLevel !== undefined) sprm(0x2640, run.outlineLevel & 0xff); // sprmPOutLvl
+  const fr = run.frame;
+  if (fr?.pc !== undefined) sprm(0x261b, fr.pc & 0xff); // sprmPPc
+  if (fr?.xas !== undefined) sprm(0x8418, ...i16(fr.xas)); // sprmPDxaAbs
+  if (fr?.yas !== undefined) sprm(0x8419, ...i16(fr.yas)); // sprmPDyaAbs
+  if (fr?.widthTwips !== undefined) sprm(0x841a, ...i16(fr.widthTwips)); // sprmPDxaWidth
+  if (fr?.wr !== undefined) sprm(0x2423, fr.wr & 0xff); // sprmPWr
+  if (fr?.heightAbs !== undefined) sprm(0x442b, ...i16(fr.heightAbs)); // sprmPWHeightAbs
+  if (fr?.dcs !== undefined) sprm(0x442c, ...i16(fr.dcs)); // sprmPDcs
+  if (fr?.vSpaceTwips !== undefined) sprm(0x842e, ...i16(fr.vSpaceTwips)); // sprmPDyaFromText
+  if (fr?.hSpaceTwips !== undefined) sprm(0x842f, ...i16(fr.hSpaceTwips)); // sprmPDxaFromText
   // sprmTDefTable (a long-operand sprm) goes before the table flags so the reader
   // must skip its 2-byte-length operand correctly to still reach sprmPFTtp.
   if (run.cellEdgesTwips) {

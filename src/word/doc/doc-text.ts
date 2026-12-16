@@ -159,6 +159,16 @@ const SPRM_P_F_KEEP = 0x2405; // keep the paragraph's lines together
 const SPRM_P_F_KEEP_FOLLOW = 0x2406; // keep the paragraph with the next
 const SPRM_P_F_PAGE_BREAK_BEFORE = 0x2407; // the paragraph starts a new page
 const SPRM_P_OUT_LVL = 0x2640; // the paragraph's outline level (0–8, or 9 for body text)
+// [MS-DOC] §2.6.2 — the text frame a paragraph stands in (docx `w:framePr`).
+const SPRM_P_PC = 0x261b; // PositionCodeOperand: what the frame's place is measured from
+const SPRM_P_DXA_ABS = 0x8418; // XAS: the frame's x, or an alignment
+const SPRM_P_DYA_ABS = 0x8419; // YAS: the frame's y, or an alignment
+const SPRM_P_DXA_WIDTH = 0x841a; // the frame's width (twips)
+const SPRM_P_W_HEIGHT_ABS = 0x442b; // WHeightAbs: the frame's height, and whether at least
+const SPRM_P_WR = 0x2423; // how the text runs past the frame
+const SPRM_P_DXA_FROM_TEXT = 0x842f; // the frame's horizontal distance from the text (twips)
+const SPRM_P_DYA_FROM_TEXT = 0x842e; // its vertical distance from the text (twips)
+const SPRM_P_DCS = 0x442c; // DCS: the paragraph is a drop cap, and how many lines deep
 const SPRM_P_HUGE_PAPX = 0x6646; // the paragraph's properties are in the Data stream, at this offset
 const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it may take
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
@@ -629,6 +639,22 @@ export interface DocParaProps {
   readonly keepLines?: boolean;
   /** `sprmPFPageBreakBefore` — the paragraph starts a new page. */
   readonly pageBreakBefore?: boolean;
+  /**
+   * The text frame the paragraph stands in ([MS-DOC] §2.6.2), each sprm's
+   * operand as it is, field by field so that a paragraph changing one of
+   * them keeps its style's others: `sprmPPc`'s byte, `sprmPDxaAbs`/
+   * `sprmPDyaAbs` (XAS/YAS), `sprmPDxaWidth`, `sprmPWHeightAbs`, `sprmPWr`,
+   * `sprmPDxaFromText`/`sprmPDyaFromText` and `sprmPDcs`.
+   */
+  readonly framePc?: number;
+  readonly frameXas?: number;
+  readonly frameYas?: number;
+  readonly frameWidthTwips?: number;
+  readonly frameHeightAbs?: number;
+  readonly frameWr?: number;
+  readonly frameHSpaceTwips?: number;
+  readonly frameVSpaceTwips?: number;
+  readonly frameDcs?: number;
   /**
    * The zero-based outline level, 0–8, or 9 for body text: `sprmPOutLvl`
    * ([MS-DOC] §2.6.2), the style's or the paragraph's own, or the level a
@@ -2604,6 +2630,17 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let keepLines: boolean | undefined;
   let pageBreakBefore: boolean | undefined;
   let outlineLevel: number | undefined;
+  const frame: {
+    framePc?: number;
+    frameXas?: number;
+    frameYas?: number;
+    frameWidthTwips?: number;
+    frameHeightAbs?: number;
+    frameWr?: number;
+    frameHSpaceTwips?: number;
+    frameVSpaceTwips?: number;
+    frameDcs?: number;
+  } = {};
   let rowHeader: boolean | undefined;
   let cantSplit: boolean | undefined;
   let cantSplit90: boolean | undefined;
@@ -2675,6 +2712,33 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_F_KEEP_FOLLOW:
         keepNext = d[s.op] !== 0;
+        break;
+      case SPRM_P_PC:
+        frame.framePc = d[s.op]!;
+        break;
+      case SPRM_P_DXA_ABS:
+        frame.frameXas = i16(d, s.op);
+        break;
+      case SPRM_P_DYA_ABS:
+        frame.frameYas = i16(d, s.op);
+        break;
+      case SPRM_P_DXA_WIDTH:
+        frame.frameWidthTwips = i16(d, s.op);
+        break;
+      case SPRM_P_W_HEIGHT_ABS:
+        frame.frameHeightAbs = u16(d, s.op);
+        break;
+      case SPRM_P_WR:
+        frame.frameWr = d[s.op]!;
+        break;
+      case SPRM_P_DXA_FROM_TEXT:
+        frame.frameHSpaceTwips = i16(d, s.op);
+        break;
+      case SPRM_P_DYA_FROM_TEXT:
+        frame.frameVSpaceTwips = i16(d, s.op);
+        break;
+      case SPRM_P_DCS:
+        frame.frameDcs = u16(d, s.op);
         break;
       case SPRM_P_F_KEEP:
         keepLines = d[s.op] !== 0;
@@ -2783,6 +2847,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(keepLines !== undefined ? { keepLines } : {}),
     ...(pageBreakBefore !== undefined ? { pageBreakBefore } : {}),
     ...(outlineLevel !== undefined ? { outlineLevel } : {}),
+    ...frame,
     ...(rowHeader ? { rowHeader } : {}),
     // Word writes both; the newer one says what the row is where it is there.
     ...((cantSplit ?? cantSplit90) ? { rowCantSplit: true } : {}),
@@ -4030,6 +4095,8 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.caps === b.caps &&
     a.smallCaps === b.smallCaps &&
     a.vertAlign === b.vertAlign &&
+    // sprmCHpsPos 0 raises nothing: as no raise, it parts no runs.
+    (a.raiseHalfPts ?? 0) === (b.raiseHalfPts ?? 0) &&
     a.spacingTwips === b.spacingTwips &&
     a.charScale === b.charScale
   );

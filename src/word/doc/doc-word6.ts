@@ -235,6 +235,15 @@ const TO_WORD97: ReadonlyMap<number, number> = new Map([
   [23, 0xc615], // sprmPChgTabs (VAR, its count kept)
   [24, 0x2416], // sprmPFInTable
   [25, 0x2417], // sprmPFTtp
+  [26, 0x8418], // sprmPDxaAbs
+  [27, 0x8419], // sprmPDyaAbs
+  [28, 0x841a], // sprmPDxaWidth
+  [29, 0x261b], // sprmPPc
+  [37, 0x2423], // sprmPWr
+  [45, 0x442b], // sprmPWHeightAbs
+  [46, 0x442c], // sprmPDcs
+  [48, 0x842e], // sprmPDyaFromText
+  [49, 0x842f], // sprmPDxaFromText
   [51, 0x2431], // sprmPFWidowControl
   // Character.
   [73, 0xea08], // sprmCChs: fChsDiff, then the charset the run's bytes are in
