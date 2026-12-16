@@ -538,7 +538,9 @@ export function wordBoxFace(
  * Symbol, and in any symbol font standing in for a font Word lacks (the entry's
  * alternative), every other character Windows' code pages hold is read as its
  * byte there too ({@link windowsCodePageByte}): `α` is ⟨, the glyph at byte E1
- * of code page 1253, and `Ą` ¥, at byte A5 of 1250. Wingdings, Wingdings 2 and
+ * of code page 1253, and `Ą` ¥, at byte A5 of 1250; U+FFFD, which no code
+ * page holds, Symbol reads as byte FD, its brace's middle (our probe wsym3,
+ * 16.12). Wingdings, Wingdings 2 and
  * 3 and Webdings named by the document itself read no further than Latin-1,
  * and Word looks for every other character elsewhere, as for a font without
  * it; so do Monotype Sorts and Zapf Dingbats (see {@link READ_BY_BYTE}). Measured in Word for Mac's PDFs of our probes: the document's language
@@ -562,7 +564,8 @@ export function wordSymbolChar(cp: number, face: string, substituted: boolean): 
   let byte: number | undefined;
   if ((cp >= 0x20 && cp < 0x7f) || (cp >= 0xa0 && cp <= 0xff)) byte = cp;
   else if (cp >= 0xf020 && cp <= 0xf0ff) byte = NO_OWN_CODES.has(key) ? undefined : cp - 0xf000;
-  else if (key === 'symbol' || substituted) byte = windowsCodePageByte(cp);
+  else if (key === 'symbol' || substituted)
+    byte = cp === 0xfffd && key === 'symbol' ? 0xfd : windowsCodePageByte(cp);
   if (byte === undefined) return undefined;
   const own = String.fromCharCode(0xf000 + byte);
   // The face has no glyph at the byte: its own code, which the layout draws
@@ -582,7 +585,9 @@ export function wordSymbolChar(cp: number, face: string, substituted: boolean): 
  * - in a symbol face Word has (Symbol, Wingdings, Wingdings 2 and 3,
  *   Webdings), a code of its own (U+F020 to U+F0FF) at a byte it has no glyph
  *   at (`symbolFaceLacks`), and U+FFFD, which Word draws as the face's own
- *   missing glyph, looking for it nowhere else. Word reads `€`, `–`, `’` and
+ *   missing glyph, looking for it nowhere else (but for one typed in Symbol,
+ *   which Word reads as byte FD before, see {@link wordSymbolChar}; the one a
+ *   `w:sym` is read as stays). Word reads `€`, `–`, `’` and
  *   the other characters of code page 1252's upper rows into Symbol's empty
  *   bytes (see {@link wordSymbolChar}), and a `w:sym` a face cannot draw is
  *   read as U+FFFD (`symbolFontChar`);

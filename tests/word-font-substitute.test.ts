@@ -840,13 +840,27 @@ describe("under 'word', text in a symbol font Word has", () => {
     ).toBe('\u03b1\u2663\uf0f0\u03b2');
   });
 
-  it("keeps the character a box of Symbol's stands for in the text layer", async () => {
+  it('reads a U+FFFD typed in Symbol as its byte FD, the middle of its brace', () => {
+    // Word draws byte FD's glyph for it (our probe wsym3, 16.12), where Ream
+    // drew Symbol's missing glyph; a w:sym read as U+FFFD stays that.
+    const flow = Ream.parse(docx([['Symbol', 'a\ufffdb']], table)).flow;
+    const tokens = wordTokens(flow, 'word');
+    expect(tokens.map((t) => t.text).join('')).toBe('\u03b1\u23ac\u03b2');
+    expect(tokens.some((t) => t.font.boxes === true)).toBe(false);
+  });
+
+  it("gives a box of Symbol's U+FFFD in the text layer, as Word's PDF does", async () => {
+    // Word's PDF of our probe wsym3 reads Symbol's missing glyph as U+FFFD
+    // (16.12), not as the character code page 1252 has at its byte.
     const bytes = docx([['Symbol', 'a€a–aÿ']], table);
     const pdf = await Ream.parse(bytes).convert('pdf', {
       fonts: { regular: font('Arimo-Regular') },
       layoutProfile: 'word',
     });
-    expect(new TextDecoder().decode(await Ream.parse(pdf).convert('md'))).toBe('α€α–αÿ\n');
+    const text = new TextDecoder('latin1').decode(pdf);
+    expect(text.match(/\/ActualText <FEFFFFFD>/gu)).toHaveLength(3);
+    const md = new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
+    expect(md).toMatch(/^α\s?α\s?α\s*\n$/u);
   });
 
   it('reads the text once, though the typeset step and the layout both fill it', async () => {
@@ -1275,7 +1289,7 @@ describe("under 'word', a face's missing glyph", () => {
     }
   });
 
-  it('reads as U+FFFD in the text layer in a text face, as its byte in a symbol face', async () => {
+  it('reads as U+FFFD in the text layer, in a text face and a symbol face alike', async () => {
     const bytes = docx(
       [
         ['Arial', 'a\uf0e8b'],
@@ -1287,10 +1301,14 @@ describe("under 'word', a face's missing glyph", () => {
       fonts: { regular: font('Arimo-Regular') },
       layoutProfile: 'word',
     });
-    // Read back, U+FFFD is a glyph no character stands for, and is left out;
-    // Ream read U+F0E8 as è, the byte's character in code page 1252.
+    // Both boxes are U+FFFD, as Word's PDF reads them (our probe wsym3,
+    // 16.12); read back, it is a glyph no character stands for, and is left
+    // out. Ream read U+F0E8 as è, the byte's character in code page 1252, and
+    // Wingdings 2's empty FA as ú.
+    const text = new TextDecoder('latin1').decode(pdf);
+    expect(text.match(/\/ActualText <FEFFFFFD>/gu)).toHaveLength(2);
     const md = new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
     expect(md).not.toContain('è');
-    expect(md).toMatch(/^a\uFFFD?\s?b ú\n$/u);
+    expect(md).not.toContain('ú');
   });
 });

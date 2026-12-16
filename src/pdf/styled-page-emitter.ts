@@ -34,9 +34,6 @@ import type {
 import type { VectorShape } from '@/core/vector';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
-import { windows1252Char } from '@/core/fonts/windows-code-pages';
-import { wordMissingGlyphEm } from '@/core/fonts/word-substitute';
-import { fontSlotOf } from '@/core/fonts/scripts';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
@@ -830,18 +827,6 @@ function embedImageResources(doc: PdfDocument, laid: LaidOutDocument): Map<Resou
     out.set(resourceId, addImage(doc, res.prepared).ref);
   }
   return out;
-}
-
-/**
- * Whether a box token's symbol font code `ch` stands in a symbol face (Symbol,
- * Wingdings, ...), where Word read it out of a character at that byte, rather
- * than in a text face, where it is no character (see `wordSymbolBox`).
- */
-function symbolFaceCode(t: TextToken, ch: string): boolean {
-  const run = t.resolvedRun;
-  const slot = fontSlotOf(ch.charCodeAt(0), run.rtl === true || run.complexScript === true);
-  const face = run.fontFamily[slot];
-  return face !== undefined && wordMissingGlyphEm(face) !== undefined;
 }
 
 // Emit-phase counterpart: create the PDF font objects (subset to the collected
@@ -1763,22 +1748,17 @@ function emitPageContent(
         let text = '';
         // A bullet drawn as a box keeps its code, which names no character
         // either: it is read as the bullet a private-use code is everywhere.
-        // Any other box with a symbol font's code (Symbol's at a byte it has
-        // no glyph at) is the character code page 1252 has at that byte, as
-        // Word reads `€` into byte 80; Word's own PDF gives it no text. In a
-        // text face such a code is no character at all: U+FFFD, as Word's
-        // PDF reads its missing glyph.
+        // Any other box with a symbol font's code is no character at all:
+        // U+FFFD, as Word's PDF reads a face's missing glyph, in a text face
+        // and in a symbol face alike (Symbol's at byte 80, where Word reads
+        // `€`; our probe wsym3, 16.12).
         for (let t = tokens[j]; shaped(t); t = tokens[++j])
           text +=
             t.font.boxes !== true
               ? t.text
               : t.listMarker === true
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
-                : t.text.replace(/[\uF020-\uF0FF]/gu, (ch) =>
-                    symbolFaceCode(t, ch)
-                      ? (windows1252Char(ch.charCodeAt(0) - 0xf000) ?? '\uFFFD')
-                      : '\uFFFD',
-                  );
+                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD');
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;
