@@ -12,7 +12,10 @@ import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import type { ShapeGroupChild } from '@/core/document-model';
+import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 import { PdfFile } from '@/pdf-reader/document';
 import { extractPageText } from '@/pdf-reader/text';
 
@@ -201,6 +204,32 @@ describe('SmartArt diagrams in docx (E-SMARTART SA2/SA3)', () => {
       .sort((a, b) => a - b);
     // NodeA at 0; NodeB at 2743200 EMU = 216pt inside the diagram's box.
     expect(xs).toEqual([0, 216]);
+  });
+
+  it('sets a node outlined 6 pt with its insets from the box edge, not the outline', () => {
+    // A Word text box measures its insets from its outline's inner edge; a
+    // diagram's label is set by the drawing engine, and NodeA keeps 7.2 pt from
+    // its edge as NodeB does.
+    const ln = `<a:ln w="76200">${srgb('000000')}</a:ln>`;
+    const flow = Ream.parse(smartArtDocx(true, { fillA: srgb('4472C4') + ln })).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    });
+    const at = (word: string): number => {
+      const items = laid.pages[0]!.commands as unknown as ReadonlyArray<{
+        readonly type: string;
+        readonly originX?: number;
+        readonly line?: { readonly tokens: ReadonlyArray<{ kind: string; text?: string }> };
+      }>;
+      const line = items.find(
+        (c) =>
+          c.type === 'line' &&
+          (c.line?.tokens ?? []).some((tok) => tok.kind === 'text' && tok.text === word),
+      );
+      return line!.originX!;
+    };
+    expect(at('NodeB') - at('NodeA')).toBeCloseTo(216, 1);
   });
 
   it('resolves a node scheme-colour fill through the document theme (SA3)', () => {

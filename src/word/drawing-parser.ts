@@ -2208,9 +2208,11 @@ function parseWspNode(
   const txBody =
     poChildren(wsp).find((c) => poIs(c, 'a:txBody')) ??
     (txSp ? poChildren(txSp).find((c) => poIs(c, 'a:txBody')) : undefined);
+  const drawingText =
+    txBody && parseDrawingText ? parseDrawingText(txBody, resolveColor) : undefined;
   const text =
     (parseBody ? parseTextBox(wsp, parseBody) : undefined) ??
-    (txBody && parseDrawingText ? parseDrawingText(txBody, resolveColor) : undefined);
+    (drawingText ? { ...drawingText, insetFromEdge: true } : undefined);
   // §20.1.4.2.19/20.1.4.2.10 — a shape drawn from a gallery style keeps its
   // fill and outline in `<wps:style>` and carries none in `spPr` at all; read
   // alone, spPr says the shape has neither. TextEffects_Groupshapes.docx's

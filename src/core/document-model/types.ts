@@ -1779,6 +1779,12 @@ export interface ShapeTextBody {
    */
   readonly autoFit?: boolean;
   /**
+   * The insets stand in from the box's own edge, not from its outline's inner
+   * edge as a Word text box's do: DrawingML text (`a:txBody`, a diagram's
+   * `dsp:txBody`) that the drawing engine sets rather than Word.
+   */
+  readonly insetFromEdge?: boolean;
+  /**
    * §14.1.2.22 `v:textpath @fitshape` — the TEXT follows the shape: legacy
    * WordArt is set at whatever size fills the box it was drawn in.
    */

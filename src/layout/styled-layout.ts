@@ -1197,6 +1197,11 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly insetRightPt: number;
   readonly insetTopPt: number;
   readonly insetBottomPt: number;
+  /**
+   * How far in from the box's edges its outline's inner edge stands, where
+   * Word measures the insets from it: what is inside the box stops there.
+   */
+  readonly outlineInPt?: number;
   readonly anchor: 't' | 'ctr' | 'b';
   /** §20.1.10.83 — text set along the box's long axis. */
   readonly vertical?: 'vert' | 'vert270';
@@ -4848,10 +4853,17 @@ function layoutShapeBlock(
   const pp = shape.paragraphProperties;
 
   const text = shape.text;
-  const insetLeftPt = text?.insetLeft ?? DEFAULT_INSET_LR_PT;
-  const insetRightPt = text?.insetRight ?? DEFAULT_INSET_LR_PT;
-  const insetTopPt = text?.insetTop ?? DEFAULT_INSET_TB_PT;
-  const insetBottomPt = text?.insetBottom ?? DEFAULT_INSET_TB_PT;
+  // Word measures a box's insets from the inner edge of its outline, half the
+  // line's width in from the box's: a 1 pt line sets the text 0.5 pt further in
+  // on every side and a 6 pt one 3 pt, at every anchor and in an ellipse too,
+  // and a line drawn fully transparent counts as much. Text the drawing engine
+  // sets itself (a diagram's labels) keeps its insets from the box's edge.
+  const outlineIn =
+    options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
+  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn;
+  const insetRightPt = (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn;
+  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn;
+  const insetBottomPt = (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn;
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
@@ -5185,6 +5197,7 @@ function layoutShapeBlock(
     insetRightPt,
     insetTopPt,
     insetBottomPt,
+    ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
     anchor: text?.anchor ?? 't',
     ...(upright ? { upright } : {}),
     ...(vertical ? { vertical } : {}),
@@ -6254,7 +6267,8 @@ function emitShapeText(
               paragraphTop,
               textY,
               pageHeight,
-              [x, x + sh.widthPt],
+              // Word's band stops at the outline's inner edge (probes tB, tG, tJ).
+              [x + (sh.outlineInPt ?? 0), x + sh.widthPt - (sh.outlineInPt ?? 0)],
             )
           : undefined;
       if (band) sink.push(band);
@@ -7125,8 +7139,14 @@ function paragraphShadingItem(
     (edge: Border | undefined) => edge !== undefined && edge.style !== 'none',
   );
   const out = ruled ? 0 : PARAGRAPH_SHADE_OUT_PT;
-  const left = Math.max(x0 - (reach?.left ?? out), within?.[0] ?? -Infinity);
-  const right = Math.min(x1 + (reach?.right ?? out), within?.[1] ?? Infinity);
+  // A first line hanging out past the indent is inside the band too, on the
+  // right in a right-to-left paragraph — in the body, a cell, a header and a
+  // text box alike, as in a box (where `reach` comes with it counted).
+  const hang = reach ? 0 : Math.min(0, resolved.indentFirstLine);
+  const from = x0 + (resolved.bidi === true ? 0 : hang);
+  const to = x1 - (resolved.bidi === true ? hang : 0);
+  const left = Math.max(from - (reach?.left ?? out), within?.[0] ?? -Infinity);
+  const right = Math.min(to + (reach?.right ?? out), within?.[1] ?? Infinity);
   return {
     type: 'fill',
     x: pt(left),
