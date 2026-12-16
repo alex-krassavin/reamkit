@@ -140,11 +140,17 @@ export function fromSymbolFont(text: string, family: string | undefined): string
  * our probe wsym1, 16.12). A face of the tables reads through them (see
  * {@link fromSymbolFont}), by its family name or its PostScript one
  * (`SymbolMT`, `Wingdings-Regular`); any other code, or a code in any other
- * face, is the code point it is.
+ * face, is the code point it is. Where Wingdings, Wingdings 2 or 3 or
+ * Webdings has no glyph, at a byte it leaves empty (see
+ * {@link symbolFaceLacks}) or for a code outside its bytes, Word draws the
+ * face's missing glyph (our probes wsym2 and wsym3): that is U+FFFD, what
+ * Word's PDF reads it as, and what the face draws its missing glyph for.
  *
  * @param family The font the character is taken from.
  * @param code   The character's code there.
- * @returns The character: the private-use code where the face has no glyph at the byte.
+ * @returns The character: U+FFFD where the face draws its missing glyph, the
+ *          private-use code where the face has a glyph no character stands
+ *          for (the Windows logo, Wingdings' FF) or Symbol none at the byte.
  */
 export function symbolFontChar(family: string | undefined, code: number): string {
   const face = family === undefined ? undefined : SQUEEZED.get(squeeze(family));
@@ -154,8 +160,57 @@ export function symbolFontChar(family: string | undefined, code: number): string
       : code >= 0x20 && code <= 0xff
         ? code
         : undefined;
-  if (face === undefined || byte === undefined) return String.fromCodePoint(code);
+  if (face === undefined) return String.fromCodePoint(code);
+  const pictures = WORD_PICTURE_FACES.has(face);
+  if (byte === undefined) return pictures ? MISSING : String.fromCodePoint(code);
+  if (pictures && symbolFaceLacks(face, byte)) return MISSING;
   return fromSymbolFont(String.fromCharCode(0xf000 + byte), face);
+}
+
+/**
+ * Whether a character read out of a symbol face (see {@link symbolFontChar})
+ * is a glyph of that face alone: its missing glyph (U+FFFD), or a private-use
+ * code no table reads (Symbol's empty bytes, the Windows logo). Set in any
+ * other face it would be another face's glyph, or none.
+ *
+ * @param text The character read.
+ * @returns `true` for such a glyph.
+ */
+export function symbolOwnGlyph(text: string): boolean {
+  const cp = text.codePointAt(0) ?? 0;
+  return cp === 0xfffd || (cp >= 0xf000 && cp <= 0xf0ff);
+}
+
+/** The character a face's missing glyph is read as (U+FFFD). */
+const MISSING = String.fromCharCode(0xfffd);
+
+/** The picture faces Word draws a missing glyph of where it has none to give (see {@link symbolFontChar}). */
+const WORD_PICTURE_FACES: ReadonlySet<string> = new Set([
+  'wingdings',
+  'wingdings 2',
+  'wingdings 3',
+  'webdings',
+]);
+
+/**
+ * Whether a symbol face Word has leaves `byte` empty, drawing its missing
+ * glyph there: Symbol's 7F, 80 to A0, F0 and FF, Wingdings 2's FA to FF,
+ * Wingdings 3's F1 to FF, and Wingdings' and Webdings' 7F; the bytes the
+ * tables give no character for (see {@link fromSymbolFont}), all but
+ * Wingdings' FF, the Windows logo, which is a glyph Unicode has no character
+ * for (our probes wsym1 and wsym3, 16.12).
+ *
+ * @param family The face, by its family name or its PostScript one.
+ * @param byte   The byte, 0x20 to 0xFF.
+ * @returns `true` where the face has no glyph at the byte; `false` for a face
+ *          that is not one of Symbol, Wingdings, Wingdings 2 and 3 and Webdings.
+ */
+export function symbolFaceLacks(family: string, byte: number): boolean {
+  const face = SQUEEZED.get(squeeze(family));
+  if (face === undefined || (face !== 'symbol' && !WORD_PICTURE_FACES.has(face))) return false;
+  if (face === 'wingdings' && byte === 0xff) return false;
+  const code = fromSymbolFont(String.fromCharCode(0xf000 + byte), face).codePointAt(0) ?? 0;
+  return code >= 0xf000 && code <= 0xf0ff;
 }
 
 /**

@@ -25,7 +25,7 @@
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { isWmf } from '@/core/metafile/wmf';
-import { isSymbolFace, symbolFontChar } from '@/core/metafile/symbol-fonts';
+import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -3689,13 +3689,18 @@ function buildParagraphs(
       const props = !run.picture && !run.shape ? runProps(chpxOf[i], chars) : run.props;
       // A symbol character stands in the text as `(`: it is the character its
       // font draws at its code, as a docx `w:sym` is (see `symbolFontChar`),
-      // and a run of its own, in that font where it is an ordinary one.
+      // and a run of its own, in that font where it is an ordinary one, or
+      // where it is a glyph of the symbol face alone (its missing glyph).
       const sym = props.symbol;
       if (sym !== undefined && plainText(run)) {
-        const face = sym.font !== undefined && !isSymbolFace(sym.font) ? sym.font : undefined;
+        const char = symbolFontChar(sym.font, sym.code);
+        const face =
+          sym.font !== undefined && (!isSymbolFace(sym.font) || symbolOwnGlyph(char))
+            ? sym.font
+            : undefined;
         settled.push({
           ...run,
-          text: run.text.replaceAll('(', symbolFontChar(sym.font, sym.code)),
+          text: run.text.replaceAll('(', char),
           symbolsRead: true,
           props: face
             ? { ...props, fontAscii: face, fontOther: face, fontEastAsia: face, fontBi: face }

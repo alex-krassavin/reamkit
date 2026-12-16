@@ -101,7 +101,7 @@ import {
   WORD_READINGS,
 } from '@/core/fonts/word-mac-fonts';
 import { windowsCodePageByte } from '@/core/fonts/windows-code-pages';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+import { fromSymbolFont, symbolFaceLacks } from '@/core/metafile/symbol-fonts';
 
 /** What a document's font table says of one font (§17.8.3), as far as Word reads it for a font it lacks. */
 export interface WordFontEntry {
@@ -550,10 +550,11 @@ export function wordBoxFace(
  * @param substituted Whether `face` stands in for a font Word lacks.
  * @returns The character its glyph stands for, or `undefined` where Word does
  *          not read `cp` so, or the glyph has no counterpart we know: then the
- *          character is drawn as written (where Symbol has no glyph at the
- *          byte, as for `€` at 80, Word draws Symbol's missing-glyph box:
- *          `€` is read as Symbol's own code there, U+F080, which the layout
- *          draws so (see {@link wordSymbolBox})).
+ *          character is drawn as written (where the face has no glyph at the
+ *          byte, as Symbol at 80 for `€` or Wingdings 2 at FA for `ú`, Word
+ *          draws the face's missing glyph: the character is read as the face's
+ *          own code there, U+F080, which the layout draws so (see
+ *          {@link wordSymbolBox})).
  */
 export function wordSymbolChar(cp: number, face: string, substituted: boolean): string | undefined {
   const key = face.trim().toLowerCase();
@@ -564,35 +565,66 @@ export function wordSymbolChar(cp: number, face: string, substituted: boolean): 
   else if (key === 'symbol' || substituted) byte = windowsCodePageByte(cp);
   if (byte === undefined) return undefined;
   const own = String.fromCharCode(0xf000 + byte);
+  // The face has no glyph at the byte: its own code, which the layout draws
+  // as the face's missing glyph (see `wordSymbolBox`).
+  if (SYMBOL_FACES.has(key) && symbolFaceLacks(key, byte))
+    return own.codePointAt(0) === cp ? undefined : own;
   const drawn = fromSymbolFont(own, key);
   const code = drawn.codePointAt(0) ?? 0;
-  // Symbol has no glyph at the byte: its own code, which the layout draws as
-  // Symbol's missing-glyph box (see `wordSymbolBox`).
-  if (key === 'symbol' && code >= 0xf000 && code <= 0xf0ff)
-    return own.codePointAt(0) === cp ? undefined : own;
   return code === cp || (code >= 0xf000 && code <= 0xf0ff) ? undefined : drawn;
 }
 
 /**
- * §17.8.3 — whether Word draws `cp` as Symbol's missing-glyph box where its
- * slot names `face`: a code of Symbol's own (U+F020 to U+F0FF) at a byte
- * SymbolMT has no glyph at, 7F, 80 to A0, F0 and FF. Word reads `€`, `–`, `’`
- * and the other characters of code page 1252's upper rows into those bytes
- * (see {@link wordSymbolChar}), and its PDF draws them as SymbolMT's box, 1229
- * of 2048 units wide (our probes, 16.12).
+ * §17.8.3 — whether Word draws `cp` as a face's missing glyph where its slot
+ * names `face`, a blank in Word's PDF as wide as that glyph (see
+ * {@link wordMissingGlyphEm}):
+ *
+ * - in a symbol face Word has (Symbol, Wingdings, Wingdings 2 and 3,
+ *   Webdings), a code of its own (U+F020 to U+F0FF) at a byte it has no glyph
+ *   at (`symbolFaceLacks`), and U+FFFD, which Word draws as the face's own
+ *   missing glyph, looking for it nowhere else. Word reads `€`, `–`, `’` and
+ *   the other characters of code page 1252's upper rows into Symbol's empty
+ *   bytes (see {@link wordSymbolChar}), and a `w:sym` a face cannot draw is
+ *   read as U+FFFD (`symbolFontChar`);
+ * - in any other face, a symbol face's code (U+F020 to U+F0FF), which Word
+ *   draws as that face's missing glyph, in text and in a `w:sym` alike, and
+ *   does not look for in a symbol font: a bullet U+F0B7 pasted into Arial
+ *   text is Arial's missing glyph. The layout asks only where the face it
+ *   sets the slot in has no glyph there.
+ *
+ * Monotype Sorts and Zapf Dingbats, read byte by byte, are neither. Measured
+ * in Word for Mac's PDFs of our probes (symbox1, wsym1 to wsym3, 16.12).
  *
  * @param cp   The character as the layout has it.
  * @param face The family its slot names, as Word sets it.
- * @returns `true` where Word draws the box.
+ * @returns `true` where Word draws the face's missing glyph.
  */
 export function wordSymbolBox(cp: number, face: string | undefined): boolean {
-  if (cp < 0xf020 || cp > 0xf0ff || face?.trim().toLowerCase() !== 'symbol') return false;
-  const code = fromSymbolFont(String.fromCharCode(cp), 'symbol').codePointAt(0) ?? 0;
-  return code >= 0xf000 && code <= 0xf0ff;
+  const key = face?.trim().toLowerCase();
+  if (key === undefined || key === '' || READ_BY_BYTE.has(key)) return false;
+  const own = cp >= 0xf020 && cp <= 0xf0ff;
+  if (!SYMBOL_FACES.has(key)) return own;
+  return cp === 0xfffd || (own && symbolFaceLacks(key, cp - 0xf000));
 }
 
 /** SymbolMT's missing-glyph box, in ems: 1229 of 2048 units. */
 export const SYMBOL_BOX_EM = 1229 / 2048;
+
+/**
+ * The width of a symbol face's missing glyph, in ems, as Word draws it (see
+ * {@link wordSymbolBox}): SymbolMT's 1229 of 2048 units, and half an em in
+ * Wingdings, Wingdings 2 and 3 and Webdings (6 pt at 12 pt, our probes wsym2
+ * and wsym3, 16.12).
+ *
+ * @param face The family.
+ * @returns The width, or `undefined` for any other face, whose missing glyph
+ *          is its stand-in's own (Arimo's is Arial's 0.75 em).
+ */
+export function wordMissingGlyphEm(face: string): number | undefined {
+  const key = face.trim().toLowerCase();
+  if (key === 'symbol') return SYMBOL_BOX_EM;
+  return SYMBOL_FACES.has(key) ? 0.5 : undefined;
+}
 
 /**
  * {@link wordSubstituteFont} bound to one document: its font table, and the

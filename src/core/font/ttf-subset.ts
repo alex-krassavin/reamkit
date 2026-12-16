@@ -61,10 +61,17 @@ const COMPOSITE_WE_HAVE_A_TWO_BY_TWO = 0x0080;
  *
  * @param parsed   The parsed source font (must have `glyf` + `loca`).
  * @param usedGids The glyph ids actually used.
+ * @param options  `blankNotdef`: keep GID 0, the missing glyph, without its
+ *                 outline, as Word's PDFs draw a missing glyph (a blank as wide
+ *                 as the glyph, where the face draws a box).
  * @returns The subset font bytes.
  * @throws Error when the font has no `glyf`/`loca` (e.g. a CFF/OTF font).
  */
-export function subsetTtf(parsed: ParsedTtf, usedGids: Iterable<number>): Uint8Array {
+export function subsetTtf(
+  parsed: ParsedTtf,
+  usedGids: Iterable<number>,
+  options: { readonly blankNotdef?: boolean } = {},
+): Uint8Array {
   const glyf = parsed.tables.get('glyf');
   const loca = parsed.tables.get('loca');
   if (!glyf || !loca) {
@@ -73,6 +80,7 @@ export function subsetTtf(parsed: ParsedTtf, usedGids: Iterable<number>): Uint8A
 
   const closure = computeGlyphClosure(parsed, glyf, usedGids);
   for (const gid of formatControlGlyphs(parsed)) closure.delete(gid);
+  if (options.blankNotdef === true) closure.delete(0);
   const { newGlyf, newLoca } = rewriteGlyfLoca(parsed, glyf, closure);
   return assembleSubsetTtf(parsed, newGlyf, newLoca);
 }

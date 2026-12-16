@@ -39,4 +39,14 @@ describe('the glyphs a subset keeps (ISO/IEC 14496-22 glyf)', () => {
     expect(subsetOutlineBytes(subset, a)).toBe(outlineBytes(ARIMO, a));
     expect(controls.map((gid) => subsetOutlineBytes(subset, gid))).toEqual([0, 0, 0, 0]);
   });
+
+  it('keeps the missing glyph without its outline where asked, as Word draws it', () => {
+    // Arimo's missing glyph is a box; Word's PDFs leave Arial's blank.
+    expect(outlineBytes(ARIMO, 0)).toBeGreaterThan(0);
+    const a = ARIMO.glyphForCodepoint(0x61);
+    expect(subsetOutlineBytes(subsetTtf(ARIMO, [0, a]), 0)).toBeGreaterThan(0);
+    const blank = subsetTtf(ARIMO, [0, a], { blankNotdef: true });
+    expect(subsetOutlineBytes(blank, 0)).toBe(0);
+    expect(subsetOutlineBytes(blank, a)).toBeGreaterThan(0);
+  });
 });

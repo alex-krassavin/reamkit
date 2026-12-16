@@ -9,7 +9,7 @@ import { Ream } from '@/core/converter/ream';
 import { clearFontCache } from '@/core/fonts';
 import { buildTrueType } from '@/core/font/ttf-build';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
-import { fromSymbolFont, symbolGeometryOf } from '@/core/metafile/symbol-fonts';
+import { fromSymbolFont, symbolFaceLacks, symbolGeometryOf } from '@/core/metafile/symbol-fonts';
 import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 
@@ -220,10 +220,54 @@ describe("a w:sym's character, as the face it names draws it", () => {
   it('reads every byte of the five faces through their tables', () => {
     for (const font of ['Wingdings', 'Wingdings 2', 'Wingdings 3', 'Webdings', 'Symbol']) {
       const bytes = range(0x20, 0xff);
+      // A byte a picture face has no glyph at is its missing glyph (below).
+      const missing = (b: number): boolean => font !== 'Symbol' && symbolFaceLacks(font, b);
       expect(symText(font, bytes.map(code)), font).toBe(
-        bytes.map((b) => fromSymbolFont(pua(b), font)).join(''),
+        bytes.map((b) => (missing(b) ? u(0xfffd) : fromSymbolFont(pua(b), font))).join(''),
       );
     }
+  });
+
+  it('knows the bytes each face has no glyph at, as Word draws them', () => {
+    const empty = (font: string): Array<number> =>
+      range(0x20, 0xff).filter((b) => symbolFaceLacks(font, b));
+    expect(empty('Wingdings')).toEqual([0x7f]);
+    expect(empty('Wingdings 2')).toEqual([0x7f, ...range(0xfa, 0xff)]);
+    expect(empty('Wingdings 3')).toEqual([0x7f, ...range(0xf1, 0xff)]);
+    expect(empty('Webdings')).toEqual([0x7f]);
+    expect(empty('Symbol')).toEqual([0x7f, ...range(0x80, 0xa0), 0xf0, 0xff]);
+    expect(empty('Monotype Sorts')).toEqual([]);
+  });
+
+  it('reads a code a picture face has no glyph for as U+FFFD, set in that face', () => {
+    // Word draws the face's missing glyph for a byte it leaves empty and for
+    // a code outside its bytes, and its PDF reads it as U+FFFD (our probes
+    // wsym2 and wsym3, 16.12). Ream drew the code in the run's font, an arrow
+    // or a box. The Windows logo, Wingdings' FF, is a glyph of its own.
+    const syms = [
+      ['Wingdings', '2192'],
+      ['Webdings', '0391'],
+      ['Wingdings 2', 'F0FB'],
+      ['Wingdings 3', 'F0F1'],
+      ['Webdings', 'F07F'],
+      ['Wingdings', 'F0FF'],
+      ['Wingdings', 'F0E8'],
+    ];
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>' +
+      syms.map(([f, c]) => `<w:sym w:font="${f}" w:char="${c}"/>`).join('') +
+      '</w:r></w:p>';
+    const { doc } = readDocx(buildDocxFromBody(body));
+    const runs = doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []));
+    expect(runs.map((r) => [r.text, r.properties.fontFamily?.ascii])).toEqual([
+      [u(0xfffd), 'Wingdings'],
+      [u(0xfffd), 'Webdings'],
+      [u(0xfffd), 'Wingdings 2'],
+      [u(0xfffd), 'Wingdings 3'],
+      [u(0xfffd), 'Webdings'],
+      [u(0xf0ff), 'Wingdings'],
+      [u(0x1f87a), 'Calibri'],
+    ]);
   });
 
   it("reads Wingdings' ticks and boxes as the face draws them", () => {
@@ -318,5 +362,23 @@ describe("a .doc's symbol character, as the face it names draws it", () => {
   it('puts no `(` in their place in Markdown', async () => {
     const md = new TextDecoder().decode(await Ream.parse(DOC).convert('md'));
     expect(md).toContain(`a${u(0x2713)}b${u(0x3b1, 0x3b1)}c${u(0x2192)}d (x)`);
+  });
+
+  it('reads a code a picture face has no glyph for as U+FFFD, set in that face', () => {
+    const doc = buildDoc([{ text: '((x\r', compressed: false }], {
+      fonts: ['Times New Roman', 'Wingdings', 'Wingdings 3'],
+      formatRuns: [
+        { length: 1, symbol: { font: 1, code: 0x2192 } },
+        { length: 1, symbol: { font: 2, code: 0xf0f5 } },
+        { length: 2 },
+      ],
+    });
+    const read = readDoc(doc).doc.body.flatMap((b) =>
+      b.kind === 'paragraph' ? b.paragraph.runs : [],
+    );
+    expect(read.map((r) => [r.text, r.properties.fontFamily?.ascii]).slice(0, 2)).toEqual([
+      [u(0xfffd), 'Wingdings'],
+      [u(0xfffd), 'Wingdings 3'],
+    ]);
   });
 });

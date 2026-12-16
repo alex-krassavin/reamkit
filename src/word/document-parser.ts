@@ -36,7 +36,7 @@ import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawi
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
 import { parseOMath } from '@/word/omml-parser';
-import { isSymbolFace, symbolFontChar } from '@/core/metafile/symbol-fonts';
+import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
 import {
@@ -1551,8 +1551,10 @@ function parseRun(
       // Read here in its own font, whatever the run names (see `symbolsRead`),
       // as a run of its own: the run's text is read in the run's fonts. In an
       // ordinary face Word draws the code as that face's character, in the
-      // face (our probe wsym2, 16.12). After a note's reference it is the
-      // reference's own mark (`w:customMarkFollows`, tdf129912), not cut off.
+      // face (our probe wsym2, 16.12), and a symbol face's missing glyph, or
+      // a glyph no character stands for, in that face too. After a note's
+      // reference it is the reference's own mark (`w:customMarkFollows`,
+      // tdf129912), not cut off.
       const font = poAttr(child, 'font')?.trim();
       const symbol = symbolChar(font, poAttr(child, 'char'));
       const mark = footnoteRef !== undefined || endnoteRef !== undefined;
@@ -1560,7 +1562,8 @@ function parseRun(
         if (!mark) cut(false);
         text += symbol;
         symbolsRead = true;
-        if (font !== undefined && font !== '' && !isSymbolFace(font)) symbolFace = font;
+        if (font !== undefined && font !== '' && (!isSymbolFace(font) || symbolOwnGlyph(symbol)))
+          symbolFace = font;
         if (!mark) cut(false);
       }
     } else if (poIs(child, 'w:noBreakHyphen')) {

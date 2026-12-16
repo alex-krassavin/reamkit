@@ -130,6 +130,7 @@ import {
   SYMBOL_BOX_EM,
   wordBoxFaces,
   wordFontSubstitute,
+  wordMissingGlyphEm,
   wordSymbolBox,
 } from '@/core/fonts/word-substitute';
 import {
@@ -6670,6 +6671,7 @@ function symbolBoxFace(
   name: string,
   bold: boolean,
   italic: boolean,
+  em = SYMBOL_BOX_EM,
 ): KeyedFace | undefined {
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return undefined;
   const inner = runFontKeyAndParsed(options, name, false, false);
@@ -6678,9 +6680,27 @@ function symbolBoxFace(
   const face = {
     fontKey: `${inner.fontKey}:boxes`,
     parsed: boxesOf(inner.parsed),
-    ...syntheticFace('regular', bold, italic, (SYMBOL_BOX_EM * inner.parsed.unitsPerEm) / own),
+    ...syntheticFace('regular', bold, italic, (em * inner.parsed.unitsPerEm) / own),
   };
   return wordMakesBold(options, name, bold) ? wordBoldOfNamed(face, name) : face;
+}
+
+/**
+ * §17.8.3 — under 'word', the face a text face's missing glyph is drawn in,
+ * for a symbol font's code it has no glyph for (see `wordSymbolBox`): the
+ * missing glyph of the face the slot is set in, at that glyph's own width
+ * (Arimo's is Arial's 0.75 em, Carlito's Calibri's 0.507), as Word for Mac's
+ * PDFs of our probes wsym2 and wsym3 draw it, blank.
+ *
+ * @param options The render options.
+ * @param own     The face the slot is set in.
+ * @returns The face, or `undefined` outside Word's typesetting.
+ */
+function missingGlyphFace(options: StyledRenderOptions, own: KeyedFace): KeyedFace | undefined {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return undefined;
+  if (isBoxFace.has(own.parsed)) return own;
+  if (!((own.parsed.advanceWidths[0] ?? 0) > 0)) return undefined;
+  return { ...own, fontKey: `${own.fontKey}:boxes`, parsed: boxesOf(own.parsed) };
 }
 
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
@@ -7146,16 +7166,29 @@ function runFaces(
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
-  let symbolBox: KeyedFace | null | undefined;
+  const missing = new Map<string, KeyedFace | null>();
   const chosen = (cp: number): KeyedFace => {
     const slot = fontSlotOf(cp, complex, marker);
-    // A code of Symbol's at a byte it has no glyph at is its box (§17.8.3).
-    if (!marker && wordSymbolBox(cp, resolved.fontFamily[slot])) {
-      symbolBox ??=
-        symbolBoxFace(options, resolved.fontFamily[slot]!, resolved.bold, resolved.italic) ?? null;
-      if (symbolBox) return symbolBox;
-    }
     const own = slots?.get(slot) ?? primary;
+    // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
+    // at a byte it has no glyph at, as wide as Word's, and a text face's for
+    // a symbol font's code it has no glyph for.
+    const named = resolved.fontFamily[slot];
+    if (!marker && named !== undefined && wordSymbolBox(cp, named)) {
+      const em = wordMissingGlyphEm(named);
+      if (em !== undefined || own.parsed.glyphForCodepoint(cp) === 0) {
+        const key = em === undefined ? own.fontKey : named;
+        let face = missing.get(key);
+        if (face === undefined) {
+          face =
+            (em === undefined
+              ? missingGlyphFace(options, own)
+              : symbolBoxFace(options, named, resolved.bold, resolved.italic, em)) ?? null;
+          missing.set(key, face);
+        }
+        if (face) return face;
+      }
+    }
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
     if (isBoxFace.has(own.parsed)) {
       // A face of boxes draws what the symbol encoding holds, a box each: Word

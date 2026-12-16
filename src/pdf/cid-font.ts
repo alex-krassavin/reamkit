@@ -35,6 +35,11 @@ export interface EmbedTtfOptions {
    * glyph — so that /ToUnicode names the one the page means.
    */
   readonly glyphChars?: ReadonlyMap<number, number>;
+  /**
+   * Draw the missing glyph (GID 0) as a blank as wide as it: the face is
+   * Word's drawing of a missing glyph, which Word's PDFs leave empty.
+   */
+  readonly blankNotdef?: boolean;
 }
 
 /** The result of {@link embedTtfFont}: the Type 0 font reference plus measurement/encoding helpers. */
@@ -75,7 +80,9 @@ export function embedTtfFont(
   const subsetGids = usedGidsArr
     ? [...glyphClosure(parsed, usedGidsArr)].sort((a, b) => a - b)
     : undefined;
-  const fontFileBytes = usedGidsArr ? subsetTtf(parsed, usedGidsArr) : parsed.raw;
+  const fontFileBytes = usedGidsArr
+    ? subsetTtf(parsed, usedGidsArr, { blankNotdef: options.blankNotdef === true })
+    : parsed.raw;
   // §9.9 wants the UNCOMPRESSED length in /Length1; the stream itself deflates.
   const fontFileRef = doc.add(deflatedStream({ Length1: fontFileBytes.byteLength }, fontFileBytes));
 

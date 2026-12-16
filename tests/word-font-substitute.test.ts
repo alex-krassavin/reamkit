@@ -1148,3 +1148,71 @@ describe('a Lucida face, set as wide as Word sets it', () => {
     }
   });
 });
+
+// A face's missing glyph, where Word draws one: Word's PDFs leave it blank,
+// as wide as the face's, though Arial's and SymbolMT's glyph is a box (our
+// probes symbox1 and wsym1 to wsym3, 16.12). A symbol font's code pasted into
+// Arial text, U+F0B7, is Arial's missing glyph, 0.75 em; Wingdings 2 has no
+// glyph at FA, Wingdings 3 none at F1, and their missing glyph is half an em.
+describe("under 'word', a face's missing glyph", () => {
+  const table = '<w:font w:name="Arial"><w:family w:val="swiss"/></w:font>';
+
+  it("is a text face's own for a symbol font's code it has no glyph for", () => {
+    const flow = Ream.parse(docx([['Arial', 'a\uf0b7\uf0e8b']], table)).flow;
+    const box = wordTokens(flow, 'word').find((t) => t.text.includes('\uf0b7'))!;
+    expect(box.text).toBe('\uf0b7\uf0e8');
+    expect(box.font.boxes).toBe(true);
+    expect(box.widthPt).toBeCloseTo(2 * 0.75 * 12, 6);
+    // Under any other profile nothing is a box.
+    expect(wordTokens(flow).some((t) => t.font.boxes === true)).toBe(false);
+  });
+
+  it('is half an em in Wingdings 2 and 3, at a byte they have no glyph at', () => {
+    const flow = Ream.parse(
+      docx(
+        [
+          ['Wingdings 2', 'ú'],
+          ['Wingdings 3', 'ñ'],
+        ],
+        table,
+      ),
+    ).flow;
+    const boxes = wordTokens(flow, 'word').filter((t) => t.font.boxes === true);
+    expect(boxes.map((t) => t.text)).toEqual(['\uf0fa', '\uf0f1']);
+    for (const t of boxes) expect(t.widthPt / t.fontSizePt).toBeCloseTo(0.5, 6);
+  });
+
+  it("is a picture face's own for a w:sym it cannot draw", () => {
+    const body =
+      '<w:p><w:r><w:t>a</w:t><w:sym w:font="Wingdings" w:char="2192"/>' +
+      '<w:sym w:font="Webdings" w:char="F07F"/><w:t>b</w:t></w:r></w:p>';
+    const flow = Ream.parse(
+      buildDocxFromBody(body, { stylesXml: STYLES, fontTableXml: table }),
+    ).flow;
+    const boxes = wordTokens(flow, 'word').filter((t) => t.text === '\ufffd');
+    expect(boxes).toHaveLength(2);
+    for (const t of boxes) {
+      expect(t.font.boxes).toBe(true);
+      expect(t.widthPt / t.fontSizePt).toBeCloseTo(0.5, 6);
+    }
+  });
+
+  it('reads as U+FFFD in the text layer in a text face, as its byte in a symbol face', async () => {
+    const bytes = docx(
+      [
+        ['Arial', 'a\uf0e8b'],
+        ['Wingdings 2', 'ú'],
+      ],
+      table,
+    );
+    const pdf = await Ream.parse(bytes).convert('pdf', {
+      fonts: { regular: font('Arimo-Regular') },
+      layoutProfile: 'word',
+    });
+    // Read back, U+FFFD is a glyph no character stands for, and is left out;
+    // Ream read U+F0E8 as è, the byte's character in code page 1252.
+    const md = new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
+    expect(md).not.toContain('è');
+    expect(md).toMatch(/^a\uFFFD?\s?b ú\n$/u);
+  });
+});
