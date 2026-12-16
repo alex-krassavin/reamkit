@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "7d235beaae3a384a2e8139cc0f8f49cea6c762de40ff1c0fe9e85c7a46ab67bc",
+      "fingerprint": "c33e8aeefaef6bfe8c6ba5c3497845c2f879f4e872249fe242ac4ceffe56b407",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "fd2240c60df2a50aa1b39010eb112e8df2974fa04c478756d86759fb2f52e34e",
+        "skills/supply-fonts/SKILL.md": "3b4800df29571080471322d70c71996aa8feffed8c8eee9ff20b02c6f6d8bb67",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,29 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "38db5cf420145feb3b9fb0c25dbf9feed1a46bed",
+      "head": "27fe2533d8013a0cae24de26d377b66c209f3291",
       "outcome": "updated",
-      "reason": "Step 2's example of a name Word lacks (Georgia Italic) is now the style-word reading: a name Word has with Bold, Italic, Oblique, Regular, Normal or BoldItalic after it, by a space or a comma, is that name's upright face, and a name it lacks with Bold Italic after it, by a space, is Arial.",
+      "reason": "Step 3 says that under 'word' a character read out of a symbol face stands on that face's line whichever face draws it (Webdings' x, ⦸, in Noto Sans Math on Webdings' line), the change in src/layout/styled-layout.ts runFaces.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
-        "src/core/fonts/word-substitute.ts",
-        "src/core/fonts/word-mac-fonts.ts",
-        "tests/word-font-substitute.test.ts"
+        "src/layout/styled-layout.ts",
+        "tests/symbol-line.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "ba5db7b1a3bd6243267c1864f4deadc4e8cc83c7a8a8e08f0c8d3de15cf0c648",
+      "fingerprint": "b10f6d7c7154cf52d2274cc42f32a8f068fd2f9f65b7f3173b1cea276fd907f3",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "22b5b95eecbdaecf1242e573fef498188074ec596ab3f690b9e91edb601715bb",
+        "skills/_artifacts/skill_spec.md": "9ae3bde233d229edf48b3bc9908b16758ea943d7f4576ce3a93396892d608487",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "fd2240c60df2a50aa1b39010eb112e8df2974fa04c478756d86759fb2f52e34e",
+        "skills/supply-fonts/SKILL.md": "3b4800df29571080471322d70c71996aa8feffed8c8eee9ff20b02c6f6d8bb67",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -111,9 +110,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "38db5cf420145feb3b9fb0c25dbf9feed1a46bed",
+      "head": "ddfbbefda6e267e815ca3fcb4b72f1d486194275",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry 'Style words after a name Word has' (v1 after e1ec1b1), and the previous entry's open note points to it.",
+      "reason": "skill_spec.md gains the entry 'A symbol face's characters on its own line, whatever face draws them' (v1 after 281627d, rebased); the faces-without-Latin entry's open note on Webdings' ⦸ points to it.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

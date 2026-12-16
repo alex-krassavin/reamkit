@@ -10,10 +10,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { SubstituteKey } from '@/core/fonts';
 import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
+import { buildTrueType } from '@/core/font/ttf-build';
 import { wordEmojiArrows, wordFaceHasArrow } from '@/core/fonts/word-bold';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
@@ -108,5 +110,76 @@ describe("a w:sym in a symbol face, on that face's line", () => {
     const { tokens, step } = lay(symbols('Symbol', ['F0AB']), 'word');
     expect(tokens.some((t) => t.text.includes(String.fromCodePoint(0x2194)))).toBe(true);
     expect(step).toBeCloseTo((12 * (2059 + 450)) / 2048, 6);
+  });
+});
+
+describe("a symbol face's character Ream draws in its math face", () => {
+  // Noto Sans Math as far as these tests need it: ⦸, on a line of two ems.
+  const MATH = FontRegistry.fromBytes({
+    regular: buildTrueType({
+      family: 'Test Math',
+      bold: false,
+      italic: false,
+      postScriptName: 'TestMath',
+      glyphs: [
+        { codePoints: [0x20], outline: [], advance: 260 },
+        {
+          codePoints: [0x29b8],
+          outline: [
+            { op: 'move' as const, x: 100, y: 0 },
+            { op: 'line' as const, x: 600, y: 0 },
+            { op: 'line' as const, x: 600, y: 600 },
+            { op: 'close' as const },
+          ],
+          advance: 700,
+        },
+      ],
+      ascent: 1500,
+      descent: -500,
+      fsType: 0,
+    }),
+  });
+  const registriesByFamily = new Map<SubstituteKey, FontRegistry>([
+    ['arimo', ARIMO],
+    ['math', MATH],
+  ]);
+  const step = (p: string): { step: number; text: string } => {
+    const flow = Ream.parse(buildDocxFromBody(p + p + p, { stylesXml: STYLES })).flow;
+    const lines = layoutStyledDocument(flow.body, {
+      registry: ARIMO,
+      registriesByFamily,
+      ...flowRenderOptions(flow),
+      layoutProfile: 'word',
+    }).pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line');
+    const text = lines[0]!.line.tokens
+      .filter((t): t is TextToken => t.kind === 'text')
+      .map((t) => t.text)
+      .join('');
+    return { step: lines[1]!.baselineY - lines[0]!.baselineY, text };
+  };
+
+  it("stands on the symbol face's line, not Cambria Math's (probe symline2)", () => {
+    // Webdings' `x` is ⦸ to Word, drawn in Webdings at its 1638 over 410;
+    // Ream draws it in its math face, and stood it at Cambria Math's 1946
+    // over 455, 14.07 pt at 12 pt.
+    const ring = String.fromCodePoint(0x29b8);
+    const typed = step(
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Webdings" w:hAnsi="Webdings"/></w:rPr><w:t>x</w:t></w:r></w:p>',
+    );
+    expect(typed.text).toBe(ring);
+    expect(typed.step).toBeCloseTo((12 * (1638 + 410)) / 2048, 6);
+    const sym = step(
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr><w:sym w:font="Webdings" w:char="F078"/></w:r></w:p>',
+    );
+    expect(sym.text).toBe(ring);
+    expect(sym.step).toBeCloseTo((12 * (1638 + 410)) / 2048, 6);
+  });
+
+  it("leaves a mathematical character a text face lacks on Cambria Math's line", () => {
+    const ring = String.fromCodePoint(0x29b8);
+    const { step: s } = step(
+      `<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>${ring}</w:t></w:r></w:p>`,
+    );
+    expect(s).toBeCloseTo((12 * (1946 + 455)) / 2048, 6);
   });
 });

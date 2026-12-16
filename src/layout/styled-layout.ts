@@ -8306,6 +8306,8 @@ function emOf(parsed: ParsedTtf, cp: number): number {
  * @param text     The run's text, for the scripts of India (see {@link INDIC_JOINS}).
  * @param marker   Whether the run is a list marker, whose complex-script letters
  *                 Word sets in `cs` (see {@link fontSlotOf}).
+ * @param symbols  Whether the run's text was read out of a symbol face's
+ *                 encoding (see {@link Run.symbolsRead}).
  * @returns The face a code point of the run is drawn with.
  */
 function runFaces(
@@ -8314,6 +8316,7 @@ function runFaces(
   primary: KeyedFace,
   text: string,
   marker = false,
+  symbols = false,
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
@@ -8419,6 +8422,13 @@ function runFaces(
         if (emoji?.has(cp) === true) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
+        }
+        // A character read out of a symbol face is that face's glyph to Word,
+        // drawn in it and standing on its line, whichever face Ream draws it
+        // in: Webdings' `x`, ⦸, which Noto Sans Math draws, on Webdings' line,
+        // not Cambria Math's (our probe symline2, 16.12).
+        if (symbols && named !== undefined && face.fontKey !== ownOf(cp).fontKey) {
+          return { ...face, wordFace: named };
         }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
@@ -8607,6 +8617,7 @@ function collectFontResources(
       text: string;
       properties: { bold?: boolean; italic?: boolean; styleId?: string };
       listMarker?: boolean;
+      symbolsRead?: true;
     },
     para: Paragraph,
   ) => {
@@ -8629,7 +8640,14 @@ function collectFontResources(
     // /ToUnicode (PDF/A §6.3.5 / §6.3.8).
     // A ligature nobody can draw is set as its letters (see
     // {@link drawableText}), so it is those letters the subset must reserve.
-    const faces = runFaces(options, resolved, primary, run.text, run.listMarker === true);
+    const faces = runFaces(
+      options,
+      resolved,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     const text = drawableText(faces, run.text);
     // A character another slot names a face for, or this face cannot draw, is
     // drawn by ANOTHER one (see {@link runFaces}), and its glyphs have to be
@@ -9837,7 +9855,14 @@ function tokenizeParagraph(
               sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
               risePt: resolvedRun.fontSizePt * script,
             };
-    const faces = runFaces(options, resolvedRun, primary, run.text, run.listMarker === true);
+    const faces = runFaces(
+      options,
+      resolvedRun,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {
@@ -12690,7 +12715,14 @@ function paragraphContentWidths(
       resolved.bold,
       resolved.italic,
     );
-    const faces = runFaces(options, resolved, primary, run.text, run.listMarker === true);
+    const faces = runFaces(
+      options,
+      resolved,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     const measure = (text: string): number => {
       let total = 0;
       for (const span of faceSpans(faces, text)) {
@@ -12937,7 +12969,14 @@ function measureSingleLine(
     );
     // …and each character in the face that draws it (see {@link runFaces}).
     for (const span of faceSpans(
-      runFaces(options, resolved, primary, run.text, run.listMarker === true),
+      runFaces(
+        options,
+        resolved,
+        primary,
+        run.text,
+        run.listMarker === true,
+        run.symbolsRead === true,
+      ),
       run.text,
     )) {
       total +=

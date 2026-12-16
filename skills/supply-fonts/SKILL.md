@@ -111,7 +111,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    or a picture face has no glyph for it) is that font's missing glyph. A
    `w:sym` of a symbol face is set in that face, on its line, as its text
    is, under either profile, and that face is what `fontProviders` is asked
-   for.
+   for. Under `'word'` a character read out of a symbol face stands on that
+   face's line whichever face draws it: Webdings `x`, ⦸, drawn in Noto Sans
+   Math, on Webdings' line, not on Cambria Math's.
    Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under

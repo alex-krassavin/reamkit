@@ -906,7 +906,7 @@ the 500-line limit.
   Nile's hamza in Times New Roman): to be measured face by face. Webdings'
   `x`, which Ream reads as ⦸ and draws in Noto Sans Math, stands on Cambria
   Math's line; Word draws it in Webdings, on Webdings' line (symline2, 94
-  of 116 steps off, as on 1dd19ee). Word sets the cloud face Aptos's
+  of 116 steps off, as on 1dd19ee; since set so, two entries on). Word sets the cloud face Aptos's
   italic names in its Calibri placeholder where the face is not downloaded,
   a state of the machine, not modelled. Word reads a family it has with
   Bold, Italic, Oblique, Regular or Normal after it, by a space or a comma,
@@ -956,6 +956,29 @@ the 500-line limit.
   Cordia New and `Aptos SemiBold,Italic` in Calibri are the machine's state.
   The 13 readings left in `WORD_READINGS` were not probed again: the Word
   that drew them has met the names.
+
+### A symbol face's characters on its own line, whatever face draws them — 2026-12-16, reamkit 1.37.1 (v1 after 281627d)
+
+- **Change:** under `layoutProfile: 'word'`, a character read out of a
+  symbol face's encoding (a run in Symbol, Wingdings 1 to 3 or Webdings, or
+  a `w:sym` of one) stands on that face's line, as Word draws it in that
+  face, whichever face Ream draws it in. Ream stood the ones its math face
+  draws on Cambria Math's line, the line of mathematics a text face lacks:
+  Webdings' `x`, ⦸, drawn in Noto Sans Math, stood 14.07 pt at 12 pt where
+  Word sets 12.00, Webdings' 1638 over 410 (probe symline2, 16.12).
+- **Skills:** `supply-fonts` step 3 says a symbol face's character stands
+  on its face's line whichever face draws it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/symbol-line.test.ts` (Webdings' `x` typed
+  and as a `w:sym`, beside a test math face drawing ⦸) fails on 964c633;
+  ⦸ typed in Arial still stands on Cambria Math's line. Probes against
+  Word's PDFs, summed step error, 964c633 then now: symline2 248.82 to
+  30.78 pt (96 steps off by more than 0.3 pt to 2), wsym1 10.17 to 4.95 (6
+  to none); symline1, wsym2, wsym3, hint1 to hint6 and hintline1
+  unchanged. Corpus (1156 `.docx` and `.doc`, 91 decks) against 964c633:
+  one document changes, under `'word'` only, tdf126723, whose footnote
+  mark's Symbol `*`, ∗ in Noto Sans Math, now stands on Symbol's line and
+  the line after it 0.03 pt higher; no page count changes.
 
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
