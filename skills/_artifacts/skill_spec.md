@@ -858,6 +858,42 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The line of every face Word has, cut by cut — 2026-12-16, reamkit 1.37.1 (v1 after dffae29)
+
+- **Change:** Word for Mac sets a face at its own line: its hhea line (the
+  typo line where the face sets USE_TYPO_METRICS) or, for an East Asian face,
+  Word's rule for one. It sets each cut at its own face's line: a bold
+  Helvetica Neue stands at its bold face's 2056 of 2048 above the baseline,
+  not the regular's 2007; a bold Calisto MT at 1766, not 1894; a bold italic
+  Didot, which has no such face, at Didot Bold's. A face whose code pages name
+  a Chinese, Japanese or Korean one is East Asian to Word, Brush Script MT's
+  among them, and so is a face with no OS/2 table that has Hangul, Han or
+  kana: AppleMyungjo stands at 2146 above, not its hhea 1780 (probes lines1
+  to lines4: 161 names and the cuts of 16 families, each within Word's
+  1/300-inch grid). Ream knew the line of 70 families. Every other face it
+  drew with a stand-in stood at the stand-in's line (Zapfino 1918/2048 of its
+  size short, Gabriola 915), and every cut at its regular's. A generated table
+  of the 288 names Word finds a face by, read by that rule from Office's faces
+  and the system's, now answers by family and cut (`wordFaceLine`,
+  `wordFaceCutLine`). A character the layout draws in a face it falls back to
+  (a Palatino run's U+1F799 bullet) keeps that face's line.
+- **Skills:** none; a line's height is not part of a skill's guidance.
+- **Checks:** `tests/word-face-lines.test.ts`; its four tests fail on
+  f35572a. The fallback test also fails on the table without the fallback
+  rule. Corpus against f35572a, documents under 'word': 13 change, none by a
+  page. Six take the line of Hiragino Mincho ProN, which Word sets their
+  charset-80 Latin fonts in. The rest take Lucida Sans Typewriter, Segoe
+  Script, Engravers MT, Helvetica Neue, David, Monotype Corsiva or Rockwell
+  Extra Bold. Under 'ream', eight of the same documents change. Decks under
+  'word': 37625.ppt (Palatino, six slides) and 41246-2.ppt (Monotype Corsiva);
+  none under 'ream'.
+- **Open:** faces with no Latin letters (Al Bayan, Kailasa, Noto Sans
+  Armenian), whose Latin text Word sets in Cambria or Calibri. MT Extra and
+  Marlett, whose lines Word splits otherwise than their hhea. "Aptos Italic",
+  "Aptos Bold Italic" and "Aptos Narrow Italic", which `WORD_MAC_FACES` lists
+  and Word set in Calibri on lines3. East Asian text in a family
+  `WORD_EAST_ASIAN_LINES` lacks still takes the East Asian fallback's line.
+
 ### The blanks Word stands on a line — 2026-12-16, reamkit 1.37.1 (v1 after 4a6bdb8)
 
 - **Change:** Word for Mac sets a line's height without five blanks: the

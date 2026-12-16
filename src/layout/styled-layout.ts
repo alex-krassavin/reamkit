@@ -153,6 +153,7 @@ import {
   wordOwnArrowEm,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
+import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -293,6 +294,19 @@ interface LineLeading {
    * line is not known.
    */
   readonly ownFace?: (family: string, parsed: ParsedTtf) => boolean;
+  /**
+   * Whether a face is the one the layout draws a family's cut with, its own or
+   * its stand-in, rather than one it fell back to for characters that face
+   * lacks. Word's line of a face (`wordFaceLine`) is that face's: a character
+   * drawn elsewhere (a Palatino run's U+1F799 bullet) keeps the line of the
+   * face that draws it.
+   */
+  readonly drawsFamily?: (
+    family: string,
+    parsed: ParsedTtf,
+    bold: boolean,
+    italic: boolean,
+  ) => boolean;
   /**
    * Whether a face is the one that stands in for Cambria Math, in which Word
    * draws the mathematical characters a run's own face lacks (see
@@ -8242,7 +8256,7 @@ function markLine(
   const family = mark.fontFamily.ascii;
   const { parsed } = runFontKeyAndParsed(options, family, mark.bold, mark.italic);
   const own = family !== undefined && ownFaceOf(options, family, parsed);
-  return fontLeadingPt(parsed, mark.fontSizePt, model, family, own);
+  return fontLeadingPt(parsed, mark.fontSizePt, model, family, own, mark.bold, mark.italic);
 }
 
 /**
@@ -8332,10 +8346,20 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
   if (model === 'flat') return FLAT_LEADING;
   const m = markLine(pp, options, model);
   const mathFace = mathFaceOf(options);
+  const drawing = new Map<string, ParsedTtf>();
   return {
     model,
     markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
     ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
+    drawsFamily: (family, parsed, bold, italic) => {
+      const key = `${family}|${bold}|${italic}`;
+      let face = drawing.get(key);
+      if (face === undefined) {
+        face = runFontKeyAndParsed(options, family, bold, italic).parsed;
+        drawing.set(key, face);
+      }
+      return face === parsed;
+    },
     ...(mathFace ? { mathFace } : {}),
     ...(model === 'word' && options.typesetBy === 'word' ? { blanksStand: true } : {}),
   };
@@ -8972,6 +8996,8 @@ function tokenizeParagraph(
                 own.parsed,
                 family,
                 family !== undefined && ownFaceOf(options, family, own.parsed),
+                resolvedRun.bold,
+                resolvedRun.italic,
               ),
               lineSizePt: resolvedRun.fontSizePt,
             }
@@ -10537,12 +10563,17 @@ function lineFromRange(
             ? WORD_MATH_FACE
             : wordFamilyOf(t, leading.ownFace);
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
+      const { bold, italic } = t.resolvedRun;
       const m = fontLeadingPt(
         t.font.parsed,
         t.lineSizePt ?? t.fontSizePt,
         leading.model,
         family,
         own,
+        bold,
+        italic,
+        family === undefined ||
+          leading.drawsFamily?.(family, t.font.parsed, bold, italic) !== false,
       );
       // §17.3.2.24 — raised text reaches that much higher, lowered text
       // that much lower, and the line with it.
@@ -11006,6 +11037,8 @@ function isComplexScript(resolved: ResolvedRunProperties): boolean {
  * @param parsed The face the run is drawn with.
  * @param family The family the run names.
  * @param own    Whether `parsed` is that family's own face.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
  * @returns The size the small text is drawn at, and how far its baseline moves
  *   up (negative: down).
  */
@@ -11015,6 +11048,8 @@ function wordScript(
   parsed: ParsedTtf,
   family: string | undefined,
   own: boolean,
+  bold = false,
+  italic = false,
 ): { sizePt: number; risePt: number } {
   const known =
     family === undefined ? undefined : WORD_SCRIPT_METRICS.get(family.trim().toLowerCase());
@@ -11026,7 +11061,7 @@ function wordScript(
       ? ([face.superSize * k, face.superOffset * k, face.subSize * k, face.subOffset * k] as const)
       : WORD_SCRIPT_METRICS.get('arial')!);
   const halfPoints = (points: number): number => Math.round(points * 2) / 2;
-  const line = fontLeadingPt(parsed, sizePt, 'word', family, own);
+  const line = fontLeadingPt(parsed, sizePt, 'word', family, own, bold, italic);
   const [size, offset] = align === 'superscript' ? [asked[0], asked[1]] : [asked[2], asked[3]];
   const small = halfPoints((sizePt * size) / 2048);
   if (small <= 0) return { sizePt: sizePt * SCRIPT_SCALE, risePt: 0 };
@@ -11039,17 +11074,25 @@ function wordScript(
 
 /**
  * A face's single line at a size: its ascent, its descent, and the gap set
- * above the text. Under `'word'` a family Word's own line is known for (see
- * {@link WORD_LINE_METRICS}, {@link WORD_EAST_ASIAN_LINES}) takes that; a
- * family's own East Asian face, Word's rule for one ({@link eastAsianLine});
- * otherwise the face in hand gives its hhea line, or the OS/2 typo one when it
- * sets USE_TYPO_METRICS.
+ * above the text. Under `'word'` a family Word's own line is known for takes
+ * that: its bold, italic or bold italic face's where Word sets that cut at
+ * another line (`wordFaceCutLine`), else {@link WORD_LINE_METRICS},
+ * {@link WORD_EAST_ASIAN_LINES} or the line of any other face Word has
+ * (`wordFaceLine`); a family's own East Asian face, Word's rule for one
+ * ({@link eastAsianLine}); otherwise the face in hand gives its hhea line, or
+ * the OS/2 typo one when it sets USE_TYPO_METRICS.
  *
  * @param parsed The face the run is drawn with.
  * @param sizePt The run's size.
  * @param model  The line model (never `'flat'`, which asks no face).
  * @param family The family the run names, when it names one.
  * @param own    Whether `parsed` is that family's own face, not a stand-in.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @param drawn  Whether `parsed` is the face the layout draws that family's
+ *               cut with, not one it fell back to for a character that face
+ *               lacks (see {@link LineLeading.drawsFamily}): only then do
+ *               `wordFaceCutLine` and `wordFaceLine` answer.
  * @returns The three, in points; the descent as a magnitude.
  */
 function fontLeadingPt(
@@ -11058,11 +11101,17 @@ function fontLeadingPt(
   model: Leading,
   family?: string,
   own = false,
+  bold = false,
+  italic = false,
+  drawn = true,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
   const key = family?.trim().toLowerCase();
   const known =
     model === 'word' && key !== undefined
-      ? (WORD_LINE_METRICS.get(key) ?? WORD_EAST_ASIAN_LINES.get(key))
+      ? ((drawn ? wordFaceCutLine(key, bold, italic) : undefined) ??
+        WORD_LINE_METRICS.get(key) ??
+        WORD_EAST_ASIAN_LINES.get(key) ??
+        (drawn ? wordFaceLine(key) : undefined))
       : undefined;
   const line =
     known ??
