@@ -2673,35 +2673,225 @@ sans yu gothic ui semilight
 /** A cut of a face, as a run's weight and slant take it. */
 export type WordCut = 'regular' | 'bold' | 'italic' | 'boldItalic';
 
-const ALL_CUTS: ReadonlySet<WordCut> = new Set(['regular', 'bold', 'italic', 'boldItalic']);
-
 /**
- * The faces Word for Mac draws the emoji arrows ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ in itself, by
- * the cuts that map all eight. Every other face, and the other cuts of these
- * (Cambria Bold, which has ↔ and ↕ alone), leave all eight to Apple Color
- * Emoji, though Arial, Calibri and Times New Roman have some (our probes
- * arrows1 and emoji1, 16.12). Read from the cmaps of the faces Word ships and
- * the system's; a face of one cut keeps them in Word's own bold and italic of
- * it, as Apple Symbols, Cambria Math, MS Gothic and Segoe UI Symbol do.
+ * Which of the emoji arrows ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ each cut of a face Word for Mac has
+ * maps, by name: a mask of eight bits in that order (↔ the lowest), one value
+ * for every cut or one each for regular, bold, italic and bold italic. Arial,
+ * Times New Roman and Courier New map ↔ and ↕ (3), Calibri ↔ to ↙ (63),
+ * Cambria all eight in its regular cut and ↔ and ↕ in the others; a name not
+ * here maps none. A ninth bit (511) marks a cut that maps every arrow of
+ * U+2190–21FF: regular Cambria, Cambria Math, Menlo, Apple Symbols and Segoe
+ * UI Symbol. Read from the cmaps of the faces Word ships and the
+ * system's, for the names Word has (`.git/wip-wsym/gen-arrow-cover.py`); a
+ * cut a family has no face of is Word's own bold or italic of the cut it
+ * falls to, and maps what that cut maps. Word draws an emoji arrow in the
+ * face only where the face maps it, every arrow beside it and the character
+ * after them (see `wordEmojiArrows`; our probes arrows1, emoji1 and arrowctx1,
+ * 16.12).
  */
-export const WORD_MAC_ARROW_FACES: ReadonlyMap<string, ReadonlySet<WordCut>> = new Map([
-  ['apple symbols', ALL_CUTS],
-  ['arial unicode ms', ALL_CUTS],
-  ['cambria', new Set<WordCut>(['regular'])],
-  ['cambria math', ALL_CUTS],
-  ['lucida sans unicode', ALL_CUTS],
-  ['meiryo', ALL_CUTS],
-  ['meiryo ui', ALL_CUTS],
-  ['menlo', ALL_CUTS],
-  ['ms gothic', ALL_CUTS],
-  ['ms mincho', ALL_CUTS],
-  ['ms pgothic', ALL_CUTS],
-  ['ms pmincho', ALL_CUTS],
-  ['ms ui gothic', ALL_CUTS],
-  ['segoe ui symbol', ALL_CUTS],
-  ['stix two math', ALL_CUTS],
-  ['stixgeneral', new Set<WordCut>(['regular', 'bold'])],
-]);
+export const WORD_MAC_ARROW_COVER: ReadonlyMap<string, readonly [number, number, number, number]> =
+  new Map(
+    `
+andale mono|3
+apple color emoji|255
+apple sd gothic neo|63
+apple sd gothic neo extrabold|63
+apple sd gothic neo heavy|63
+apple sd gothic neo light|63
+apple sd gothic neo medium|63
+apple sd gothic neo semibold|63
+apple sd gothic neo thin|63
+apple sd gothic neo ultralight|63
+apple symbols|511
+applegothic|63
+applemyungjo|63
+aptos|63
+aptos black|63
+aptos bold italic|63
+aptos extrabold|63
+aptos extrabold italic|63
+aptos italic|63
+aptos light|63
+aptos light italic|63
+aptos narrow|63
+aptos narrow bold|63
+aptos narrow bold italic|63
+aptos narrow italic|63
+aptos semibold|63
+aptos semibold italic|63
+arial|3
+arial black|3
+arial narrow|3|3|0|0
+arial unicode ms|255
+batang|63
+batangche|63
+book antiqua|3
+bookman old style|3
+calibri|63
+calibri light|63
+cambria|511|3|3|3
+cambria math|511
+century|3
+century gothic|3
+century schoolbook|3
+consolas|3
+courier new|3
+dengxian|60
+dengxian light|60
+dotum|63
+dotumche|63
+fangsong|60
+franklin gothic book|3
+franklin gothic demi|3
+franklin gothic demi cond|3
+franklin gothic heavy|3
+franklin gothic medium|3
+franklin gothic medium cond|3
+garamond|3
+gulim|63
+gulimche|63
+gungsuh|63
+gungsuhche|63
+heiti sc light|63
+heiti sc medium|63
+heiti tc light|63
+heiti tc medium|63
+hggothice|61
+hgmarugothicmpro|61
+hgminchoe|61
+hgpgothice|61
+hgpminchoe|61
+hgpsoeikakugothicub|61
+hgp創英角ｺﾞｼｯｸub|61
+hgp明朝e|61
+hgpｺﾞｼｯｸe|61
+hgsgothice|61
+hgsminchoe|61
+hgsoeikakugothicub|61
+hgssoeikakugothicub|61
+hgs創英角ｺﾞｼｯｸub|61
+hgs明朝e|61
+hgsｺﾞｼｯｸe|61
+hg丸ｺﾞｼｯｸm-pro|61
+hg創英角ｺﾞｼｯｸub|61
+hg明朝e|61
+hgｺﾞｼｯｸe|61
+hiragino kaku gothic pro w3|61
+hiragino kaku gothic pro w6|61
+hiragino kaku gothic pron w3|61
+hiragino kaku gothic pron w6|61
+hiragino maru gothic pro w4|61
+hiragino maru gothic pron w4|61
+hiragino mincho pro w3|61
+hiragino mincho pro w6|61
+hiragino mincho pron|61
+hiragino mincho pron w3|61
+hiragino mincho pron w6|61
+hiragino sans|61
+hiragino sans gb w3|60
+hiragino sans gb w6|60
+hiragino sans w1|61
+hiragino sans w2|61
+hiragino sans w3|61
+hiragino sans w4|61
+hiragino sans w5|61
+hiragino sans w6|61
+impact|3
+kaiti|60
+kefa iii|63
+lucida console|3
+lucida grande|212
+lucida sans unicode|255
+malgun gothic|63
+malgun gothic semilight|63
+meiryo|255
+meiryo ui|255
+menlo|511
+microsoft jhenghei|60
+microsoft yahei|60
+microsoft yahei light|60
+microsoft yahei ui|60
+microsoft yahei ui light|60
+mingliu|60
+mingliu_hkscs|60
+mistral|3
+ms gothic|255
+ms mincho|255
+ms pgothic|255
+ms pmincho|255
+ms reference sans serif|8
+ms ui gothic|255
+nsimsun|60
+pmingliu|60
+pt mono|3
+segoe print|3
+segoe script|3
+segoe ui symbol|511
+simhei|60
+simsun|60
+songti sc|63
+songti sc light|63
+songti tc|63
+songti tc light|63
+stix two math|255
+stsong|63
+stzhongsong|63
+tahoma|3
+times new roman|3
+yu gothic|61
+yu gothic light|61
+yu gothic medium|61
+yu gothic ui|61
+yu gothic ui light|61
+yu gothic ui semibold|61
+yu gothic ui semilight|61
+yu mincho|61
+yu mincho demibold|61
+yu mincho light|61
+zapf dingbats|3
+メイリオ|255
+仿宋|60
+华文中宋|63
+宋体|60
+微軟正黑體|60
+微软雅黑|60
+新宋体|60
+新細明體|60
+楷体|60
+游ゴシック|61
+游ゴシック light|61
+游ゴシック medium|61
+游明朝|61
+游明朝 demibold|61
+游明朝 light|61
+等线|60
+等线 light|60
+細明體|60
+細明體_hkscs|60
+黑体|60
+굴림|63
+굴림체|63
+궁서|63
+궁서체|63
+돋움|63
+돋움체|63
+맑은 고딕|63
+바탕|63
+바탕체|63
+ｍｓ ゴシック|255
+ｍｓ 明朝|255
+ｍｓ ｐゴシック|255
+ｍｓ ｐ明朝|255
+`
+      .trim()
+      .split('\n')
+      .map((line): [string, readonly [number, number, number, number]] => {
+        const [name = '', ...masks] = line.split('|');
+        const [regular = 0, bold = regular, italic = regular, boldItalic = regular] =
+          masks.map(Number);
+        return [name, [regular, bold, italic, boldItalic]];
+      }),
+  );
 
 /**
  * The face Word for Mac draws Hangul in where the eastAsia slot of a run NAMES

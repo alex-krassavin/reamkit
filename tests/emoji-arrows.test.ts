@@ -1,10 +1,12 @@
 // The emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪), which Word for Mac draws in Apple Color
-// Emoji, an em wide and on that face's line (1.3125 of the size), where the
-// run's face has not all eight: Arial's ↔ and ↕ too, and Cambria Bold's, but
-// not regular Cambria's, Menlo's or MS Gothic's (our probes arrows1 and
-// emoji1, 16.12). Ream set them at its stand-ins' widths, Arimo's ↕ half an
-// em, on the run's line.
-
+// Emoji, an em wide and on that face's line (1.3125 of the size), by the
+// stretch they stand in: where the run's face lacks an arrow of the stretch,
+// or lacks the character right after it. A lone ↔ in Arial is Arial's, on
+// Arial's line; ↔↖ and ↔↚ are emoji (our probes arrowctx1 and arrowline1,
+// 16.12). Ream sent every one of them to Apple Color Emoji where the face had
+// not all eight, Arial's lone ↔ a pt and a half too tall. The white arrows ⇦
+// to ⇰ and ⇳, which Ream draws in Noto Sans Symbols 2, Word draws in Cambria
+// Math, on its line, where the face has none.
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
@@ -16,11 +18,13 @@ import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { buildTrueType } from '@/core/font/ttf-build';
-import { wordDrawsEmoji } from '@/core/fonts/word-bold';
+import { wordEmojiArrows, wordFaceHasArrow } from '@/core/fonts/word-bold';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const UP_DOWN = String.fromCodePoint(0x2195); // ↕, half an em in Arimo
 const NORTH_WEST = String.fromCodePoint(0x2196); // ↖, which Arimo has not
+const LEFT_STROKE = String.fromCodePoint(0x219a); // ↚, which Arimo has not
+const UP_DOWN_WHITE = String.fromCodePoint(0x21f3); // ⇳, Noto Sans Symbols 2's
 
 const square = [
   { op: 'move' as const, x: 50, y: 0 },
@@ -28,7 +32,7 @@ const square = [
   { op: 'line' as const, x: 650, y: 600 },
   { op: 'close' as const },
 ];
-/** Noto Sans Symbols as far as these tests need it: ↖, 700 units of 1000. */
+/** Noto Sans Symbols as far as these tests need it: ↖ and ↚, 700 units of 1000. */
 const SYMBOLS = buildTrueType({
   family: 'Test Symbols',
   bold: false,
@@ -37,6 +41,7 @@ const SYMBOLS = buildTrueType({
   glyphs: [
     { codePoints: [0x20], outline: [], advance: 260 },
     { codePoints: [0x2196], outline: square, advance: 700 },
+    { codePoints: [0x219a], outline: square, advance: 700 },
   ],
   ascent: 900,
   descent: -300,
@@ -58,6 +63,21 @@ const MATH = buildTrueType({
   fsType: 0,
 });
 
+/** Noto Sans Symbols 2 as far as these tests need it: ⇳, on a line of 1.6 em. */
+const SYMBOLS2 = buildTrueType({
+  family: 'Test Symbols Two',
+  bold: false,
+  italic: false,
+  postScriptName: 'TestSymbolsTwo',
+  glyphs: [
+    { codePoints: [0x20], outline: [], advance: 260 },
+    { codePoints: [0x21f3], outline: square, advance: 600 },
+  ],
+  ascent: 1200,
+  descent: -400,
+  fsType: 0,
+});
+
 const ARIMO = FontRegistry.fromBytes({
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
 });
@@ -65,6 +85,7 @@ const registries = new Map<SubstituteKey, FontRegistry>([
   ['arimo', ARIMO],
   ['symbols1', FontRegistry.fromBytes({ regular: SYMBOLS })],
   ['math', FontRegistry.fromBytes({ regular: MATH })],
+  ['symbols2', FontRegistry.fromBytes({ regular: SYMBOLS2 })],
 ]);
 
 const STYLES =
@@ -102,44 +123,98 @@ const lay = (
 };
 
 describe('an emoji arrow, as Word for Mac sets it', () => {
-  it('is drawn in Apple Color Emoji unless the cut has all eight', () => {
-    expect(wordDrawsEmoji('Arial', 0x2194, false, false)).toBe(true);
-    expect(wordDrawsEmoji('Calibri', 0x21a9, false, false)).toBe(true);
-    expect(wordDrawsEmoji('Cambria', 0x2194, false, false)).toBe(false);
-    expect(wordDrawsEmoji('Cambria', 0x2194, true, false)).toBe(true);
-    expect(wordDrawsEmoji('Cambria', 0x2194, false, true)).toBe(true);
-    expect(wordDrawsEmoji('MS Gothic', 0x2196, true, false)).toBe(false);
-    expect(wordDrawsEmoji('Menlo', 0x21aa, true, true)).toBe(false);
-    expect(wordDrawsEmoji('STIXGeneral', 0x2197, false, true)).toBe(true);
-    // ← → are not emoji: the run's own face draws them.
-    expect(wordDrawsEmoji('Arial', 0x2192, false, false)).toBe(false);
+  const cps = (text: string): Array<number> => Array.from(text, (c) => c.codePointAt(0) ?? 0);
+  /** The emoji arrows of `text` in a run of `face`, whose stand-in lacks ↚ and ∈. */
+  const emoji = (face: string, text: string, bold = false): Array<number> =>
+    [
+      ...wordEmojiArrows(
+        text,
+        () => face,
+        bold,
+        false,
+        (cp) => cp === 0x219a || cp === 0x2208,
+      ),
+    ].sort((a, b) => a - b);
+
+  it('is mapped or not by each cut of the face Word has', () => {
+    expect(wordFaceHasArrow('Arial', 0x2194, false, false)).toBe(true);
+    expect(wordFaceHasArrow('Arial', 0x2196, false, false)).toBe(false);
+    expect(wordFaceHasArrow('Calibri', 0x2199, false, false)).toBe(true);
+    expect(wordFaceHasArrow('Calibri', 0x21a9, false, false)).toBe(false);
+    expect(wordFaceHasArrow('Cambria', 0x21a9, false, false)).toBe(true);
+    expect(wordFaceHasArrow('Cambria', 0x21a9, true, false)).toBe(false);
+    expect(wordFaceHasArrow('Cambria', 0x2195, true, false)).toBe(true);
+    expect(wordFaceHasArrow('MS Gothic', 0x2196, true, false)).toBe(true);
+    expect(wordFaceHasArrow('Menlo', 0x21aa, true, true)).toBe(true);
+    // A name Word lacks maps none; ← is no emoji arrow.
+    expect(wordFaceHasArrow('STIXGeneral', 0x2194, false, false)).toBe(false);
+    expect(wordFaceHasArrow('Arial', 0x2192, false, false)).toBe(false);
   });
 
-  it('is an em wide, and a fiftieth more in bold, whatever face draws it', () => {
-    expect(lay('Arial', UP_DOWN, UP_DOWN).width).toBeCloseTo(12, 6);
+  it('is an emoji by the stretch it stands in and the character after it', () => {
+    // Our probe arrowctx1 (16.12): Arial maps ↔ and ↕, Calibri ↔ to ↙.
+    expect(emoji('Arial', '\u2194')).toEqual([]);
+    expect(emoji('Arial', 'a\u2194 b\u2194\u2190')).toEqual([]);
+    expect(emoji('Arial', '\u2194\u2195')).toEqual([]);
+    expect(emoji('Arial', '\u2194\u2196')).toEqual(cps('\u2194\u2196'));
+    expect(emoji('Arial', '\u2194\u219a')).toEqual(cps('\u2194'));
+    expect(emoji('Arial', '\u2194\u2208')).toEqual(cps('\u2194'));
+    expect(emoji('Arial', '\u219a\u2194')).toEqual([]);
+    expect(emoji('Calibri', '\u2194\u2195\u2196\u2197\u2198\u2199')).toEqual([]);
+    expect(emoji('Calibri', '\u2194\u2195\u2196\u2197\u2198\u2199\u219a')).toEqual(
+      cps('\u2194\u2195\u2196\u2197\u2198\u2199'),
+    );
+    expect(emoji('Calibri', '\u21a9\u21a9')).toEqual(cps('\u21a9'));
+    // Regular Cambria maps every arrow of U+2190–21FF, ↚ too, whatever its
+    // stand-in lacks; its bold not even ↖.
+    expect(emoji('Cambria', '\u2194\u219a')).toEqual([]);
+    expect(emoji('Cambria', '\u2194\u2196', true)).toEqual(cps('\u2194\u2196'));
+    // One arrow is drawn one way throughout a run: the first decides.
+    expect(emoji('Arial', '\u2194 \u2194\u219a')).toEqual([]);
+    // A symbol face draws the glyph at the arrow's byte.
+    expect(emoji('Symbol', '\u2194\u219a')).toEqual([]);
+  });
+
+  it('is an em wide, and a fiftieth more in bold, where Word draws it as an emoji', () => {
     expect(lay('Arial', NORTH_WEST, NORTH_WEST).width).toBeCloseTo(12, 6);
-    expect(lay('Arial', UP_DOWN, UP_DOWN, true).width).toBeCloseTo(12.24, 6);
+    expect(lay('Arial', NORTH_WEST, NORTH_WEST, true).width).toBeCloseTo(12.24, 6);
+    expect(lay('Arial', `${UP_DOWN}${LEFT_STROKE}`, UP_DOWN).width).toBeCloseTo(12, 6);
+  });
+
+  it("keeps the face's width where the face draws it, and under the 'ream' profile", () => {
+    // Arial maps ↕: Word draws a lone one in Arial (Arimo's is half an em).
+    expect(lay('Arial', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
+    expect(lay('Cambria', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
+    expect(lay('Arial', NORTH_WEST, NORTH_WEST, false, false).width).not.toBeCloseTo(12, 6);
   });
 
   it('is judged in the face Word sets a name it lacks in, not by the name', () => {
     // Hiragino Sans GB is a name Word for Mac has no font of: it sets the run
-    // in Cambria, whose regular has all eight and whose bold has not (our probe
-    // hira1, 16.12). Hiragino Sans it has (has2, 15.12: HiraginoSans-W3), and
-    // that face has none of them.
+    // in Cambria, whose regular has all eight and whose bold ↔ and ↕ alone
+    // (our probe hira1, 16.12). Hiragino Sans it has (has2, 15.12:
+    // HiraginoSans-W3), and that face maps no ↕.
     expect(lay('Hiragino Sans GB', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
-    expect(lay('Hiragino Sans GB', UP_DOWN, UP_DOWN, true).width).toBeCloseTo(12.24, 6);
+    expect(lay('Hiragino Sans GB', NORTH_WEST, NORTH_WEST, true).width).toBeCloseTo(12.24, 6);
     expect(lay('Hiragino Sans', UP_DOWN, UP_DOWN).width).toBeCloseTo(12, 6);
   });
 
-  it("keeps the face's width where the face draws it, and under the 'ream' profile", () => {
-    expect(lay('Cambria', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
-    expect(lay('Arial', UP_DOWN, UP_DOWN, false, false).width).toBeCloseTo(6, 6);
-  });
-
-  it("stands on Apple Color Emoji's line", () => {
+  it("stands on Apple Color Emoji's line where Word draws it so, else on the face's", () => {
     // 800 above and 250 below, of 800 units; Arial's line is 13.8 pt.
-    expect(lay('Arial', `a${UP_DOWN}b`, UP_DOWN).step).toBeCloseTo(15.75, 2);
+    expect(lay('Arial', `a${NORTH_WEST}b`, NORTH_WEST).step).toBeCloseTo(15.75, 2);
+    expect(lay('Arial', `a${UP_DOWN}${LEFT_STROKE}`, UP_DOWN).step).toBeCloseTo(15.75, 2);
+    expect(lay('Arial', `a${UP_DOWN}b`, UP_DOWN).step).toBeCloseTo(13.8, 1);
     expect(lay('Arial', 'ab', 'a').step).toBeCloseTo(13.8, 1);
+  });
+});
+
+describe('a white arrow Word draws in Cambria Math', () => {
+  it("stands on Cambria Math's line, not on its stand-in's nor on the run's", () => {
+    // Word's steps on our probes arrows1 and arrowline1 (16.12): an Arial,
+    // Calibri or Courier New run's ⇳ and ⇦ on Cambria Math's line, 1946 over
+    // 455; Ream stood them on Noto Sans Symbols 2's, or on the run's face's.
+    const line = (12 * (1946 + 455)) / 2048;
+    expect(lay('Arial', UP_DOWN_WHITE, UP_DOWN_WHITE).step).toBeCloseTo(line, 6);
+    expect(lay('Arial', `a${UP_DOWN_WHITE}b`, UP_DOWN_WHITE).step).toBeCloseTo(line, 6);
   });
 });
 

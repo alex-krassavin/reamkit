@@ -175,6 +175,12 @@ export interface TextToken {
    * Word's line model; elsewhere the line takes the token's own size.
    */
   readonly lineSizePt?: number;
+  /**
+   * The token holds an emoji arrow (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) Word draws in Apple Color
+   * Emoji, whatever face Ream draws it in: under Word's line model it stands
+   * on that face's line. Set under the 'word' profile only.
+   */
+  readonly wordEmoji?: true;
   readonly widthPt: number;
   /**
    * UAX #9 embedding level of this token's characters (0 for pure-LTR docs).

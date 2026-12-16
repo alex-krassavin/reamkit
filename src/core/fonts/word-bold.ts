@@ -29,7 +29,7 @@ import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
-  WORD_MAC_ARROW_FACES,
+  WORD_MAC_ARROW_COVER,
   WORD_MAC_BLANKS_FROM,
   WORD_MAC_BOLD_FACE_BLANKS_FROM,
   WORD_MAC_HANGUL_EM,
@@ -317,59 +317,119 @@ export function wordOwnBoldWidening(name: string | undefined): number {
 }
 
 /**
- * The face Word for Mac draws the emoji arrows in (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) where a
- * run's face has not all eight: Apple Color Emoji, at its 1 em and on its
- * line (our probes arrows1 and emoji1, 16.12).
+ * The face Word for Mac draws the emoji arrows in (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) where it
+ * does not draw them in the run's face (see {@link wordEmojiArrows}): Apple
+ * Color Emoji, at its 1 em and on its line (our probes arrows1 and emoji1,
+ * 16.12).
  */
 export const WORD_EMOJI_FACE = 'Apple Color Emoji';
 
-const WORD_EMOJI_ARROWS: ReadonlySet<number> = new Set([
+/** The emoji arrows, in the order of the bits of `WORD_MAC_ARROW_COVER`. */
+const WORD_EMOJI_ARROWS: ReadonlyArray<number> = [
   0x2194, 0x2195, 0x2196, 0x2197, 0x2198, 0x2199, 0x21a9, 0x21aa,
-]);
+];
 
-/**
- * Whether Word draws `cp` in {@link WORD_EMOJI_FACE} where its slot names
- * `name`: an emoji arrow, in a face whose cut has not all eight (see
- * `WORD_MAC_ARROW_FACES`): Arial's ↔ too, but not regular Cambria's.
- *
- * @param name   The face the character's slot names.
- * @param cp     The code point.
- * @param bold   Whether the run is bold.
- * @param italic Whether the run is italic.
- * @returns `true` where Word draws the arrow in Apple Color Emoji.
- */
-export function wordDrawsEmoji(
-  name: string | undefined,
-  cp: number,
-  bold: boolean,
-  italic: boolean,
-): boolean {
-  // A symbol face's arrow is the glyph at its byte (Symbol's AB is ↔).
-  if (!WORD_EMOJI_ARROWS.has(cp) || (name !== undefined && isSymbolFace(name))) return false;
-  const cuts = name === undefined ? undefined : WORD_MAC_ARROW_FACES.get(name.trim().toLowerCase());
-  const cut = bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'regular';
-  return cuts?.has(cut) !== true;
+/** Whether a character is one of the emoji arrows. */
+export function isWordEmojiArrow(cp: number): boolean {
+  return WORD_EMOJI_ARROWS.includes(cp);
 }
 
 /**
- * Whether Word draws an emoji arrow in the face the character's slot names,
- * the cut having all eight (see `WORD_MAC_ARROW_FACES`): Menlo's `↖` in Menlo,
- * on Menlo's line, though Ream draws it in the math face, whose line is
- * Cambria Math's.
+ * Whether the cut of a face Word has maps an emoji arrow (see
+ * `WORD_MAC_ARROW_COVER`): Arial's ↔ and ↕, Calibri's ↔ to ↙, all eight of
+ * regular Cambria's. A symbol face draws its own glyph at the arrow's byte
+ * (Symbol's AB is ↔) and is never sent to Apple Color Emoji, so it counts as
+ * mapping it.
  *
  * @param name   The face the character's slot names.
- * @param cp     The code point.
+ * @param cp     The code point, an emoji arrow.
  * @param bold   Whether the run is bold.
  * @param italic Whether the run is italic.
- * @returns `true` where the named face draws the arrow itself.
  */
-export function wordDrawsOwnArrow(
+export function wordFaceHasArrow(
   name: string | undefined,
   cp: number,
   bold: boolean,
   italic: boolean,
 ): boolean {
-  return WORD_EMOJI_ARROWS.has(cp) && !wordDrawsEmoji(name, cp, bold, italic);
+  if (name !== undefined && isSymbolFace(name)) return true;
+  const bit = WORD_EMOJI_ARROWS.indexOf(cp);
+  if (bit < 0 || name === undefined) return false;
+  const masks = WORD_MAC_ARROW_COVER.get(name.trim().toLowerCase());
+  if (masks === undefined) return false;
+  const mask = masks[bold ? (italic ? 3 : 1) : italic ? 2 : 0];
+  return (mask & (1 << bit)) !== 0;
+}
+
+/**
+ * Whether the cut of a face Word has maps every arrow of U+2190–21FF (see
+ * `WORD_MAC_ARROW_COVER`): regular Cambria, whose stand-in lacks most of them.
+ */
+function wordFaceHasArrowBlock(name: string | undefined, bold: boolean, italic: boolean): boolean {
+  const masks =
+    name === undefined ? undefined : WORD_MAC_ARROW_COVER.get(name.trim().toLowerCase());
+  return masks !== undefined && (masks[bold ? (italic ? 3 : 1) : italic ? 2 : 0] & 0x100) !== 0;
+}
+
+/**
+ * The emoji arrows of a run Word draws in {@link WORD_EMOJI_FACE}. Word takes
+ * each unbroken stretch of them together: the whole stretch to Apple Color
+ * Emoji where the face the run names lacks any arrow of it, or lacks the
+ * character right after it, and the whole stretch in that face otherwise. A
+ * lone ↔ in Arial is Arial's; ↔ before ↖, ↚ or ∈, which Arial lacks, is an
+ * emoji, but not after them, nor before a space, a letter or ←; and Calibri,
+ * which maps ↔ to ↙, draws `↔↕↖↗↘↙` itself and sends it to Apple Color Emoji
+ * before ↚ (our probe arrowctx1, Arial, Calibri and Courier New, 16.12). One
+ * arrow is drawn one way throughout a run: where it stands twice, the first
+ * decides.
+ *
+ * @param text   The run's text.
+ * @param nameOf The face the slot of a character names.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @param lacks  Whether the face a character other than an emoji arrow is set
+ *               in lacks it. An arrow of U+2190–21FF is one Word's face has
+ *               where it maps them all (regular Cambria's ↚), whatever its
+ *               stand-in lacks.
+ * @returns The arrows drawn in Apple Color Emoji.
+ */
+export function wordEmojiArrows(
+  text: string,
+  nameOf: (cp: number) => string | undefined,
+  bold: boolean,
+  italic: boolean,
+  lacks: (cp: number) => boolean,
+): ReadonlySet<number> {
+  const out = new Set<number>();
+  const decided = new Set<number>();
+  const cps = Array.from(text, (ch) => ch.codePointAt(0) ?? 0);
+  for (let i = 0; i < cps.length; ) {
+    if (!isWordEmojiArrow(cps[i]!)) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < cps.length && isWordEmojiArrow(cps[end]!)) end++;
+    const stretch = cps.slice(i, end);
+    const after = cps[end];
+    const block =
+      after !== undefined &&
+      after >= 0x2190 &&
+      after <= 0x21ff &&
+      wordFaceHasArrowBlock(nameOf(after), bold, italic);
+    const emoji =
+      stretch.some((cp) => !wordFaceHasArrow(nameOf(cp), cp, bold, italic)) ||
+      (after !== undefined && !block && lacks(after));
+    for (const cp of stretch) {
+      if (decided.has(cp)) continue;
+      decided.add(cp);
+      // A symbol face's arrow is the glyph at its byte, never an emoji.
+      const named = nameOf(cp);
+      if (emoji && !(named !== undefined && isSymbolFace(named))) out.add(cp);
+    }
+    i = end;
+  }
+  return out;
 }
 
 /**
@@ -390,7 +450,7 @@ const WORD_OWN_ARROW_EM: ReadonlyMap<string, number> = new Map([
 
 /**
  * The width Word draws an emoji arrow at where the face the character's slot
- * names draws it itself (see {@link wordDrawsOwnArrow}) at one width for all
+ * names draws it itself (see {@link wordEmojiArrows}) at one width for all
  * eight: Menlo's `↖` 0.6 em, where Ream's stand-in for it, the math face's,
  * is 0.75. Word's own bold of the face widens it as any glyph.
  *
@@ -407,7 +467,8 @@ export function wordOwnArrowEm(
   bold: boolean,
   italic: boolean,
 ): number | undefined {
-  if (name === undefined || !wordDrawsOwnArrow(name, cp, bold, italic)) return undefined;
+  if (name === undefined || !isWordEmojiArrow(cp) || !wordFaceHasArrow(name, cp, bold, italic))
+    return undefined;
   return WORD_OWN_ARROW_EM.get(name.trim().toLowerCase());
 }
 

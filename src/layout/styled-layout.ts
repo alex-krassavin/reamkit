@@ -141,14 +141,15 @@ import {
   WORD_BOLD_UNWIDENED,
   WORD_EMOJI_FACE,
   WORD_LINE_BLANKS,
+  isWordEmojiArrow,
   wordBlankLineFace,
   wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
-  wordDrawsEmoji,
-  wordDrawsOwnArrow,
   wordEastAsianDrawingFace,
   wordEastAsianFace,
+  wordEmojiArrows,
+  wordFaceHasArrow,
   wordHangulWidth,
   wordHasNoBold,
   wordHintFace,
@@ -161,6 +162,7 @@ import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scri
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { analyzeString, hasBidiCharacters, segmentLevels } from '@/core/bidi';
 import {
   FORCED_BREAK,
@@ -7747,7 +7749,8 @@ function splitByFace(plan: RunPlan, text: string): Array<{ text: string; face: R
     const next = faceOf(plan, ch.codePointAt(0)!);
     // One face may be drawn at two widths: a halfwidth jamo beside a syllable.
     const scale = (next.synthetic?.widthScale ?? 1) !== (face.synthetic?.widthScale ?? 1);
-    if (buf !== '' && (next.font !== face.font || scale)) {
+    const emoji = next.wordEmoji !== face.wordEmoji;
+    if (buf !== '' && (next.font !== face.font || scale || emoji)) {
       out.push({ text: buf, face });
       buf = '';
     }
@@ -7775,6 +7778,8 @@ function faceOf(plan: RunPlan, cp: number): RunFace {
 interface RunFace {
   readonly font: FontResource;
   readonly synthetic?: SyntheticFace;
+  /** An emoji arrow Word draws in Apple Color Emoji (see {@link TextToken.wordEmoji}). */
+  readonly wordEmoji?: true;
 }
 
 // Characters a word of the scripts of India is written with that a Latin face
@@ -7789,6 +7794,8 @@ interface KeyedFace {
   readonly fontKey: string;
   readonly parsed: ParsedTtf;
   readonly synthetic?: SyntheticFace;
+  /** An emoji arrow Word draws in Apple Color Emoji (see {@link TextToken.wordEmoji}). */
+  readonly wordEmoji?: true;
 }
 
 /**
@@ -7939,9 +7946,14 @@ function runFaces(
   // MS Mincho where the slot names a Latin face (see `wordHintFace`).
   const hinted =
     wordSlotHint(resolved, marker) === undefined ? undefined : hintFace(options, resolved);
+  // The face the slot of a character names, or the run's own.
+  const ownOf = (cp: number): KeyedFace => {
+    const { slot, moved } = wordSlotOf(resolved, cp, complex, marker);
+    return (moved ? hinted : undefined) ?? slots?.get(slot) ?? primary;
+  };
   const chosen = (cp: number): KeyedFace => {
-    const { slot, name: named, moved } = wordSlotOf(resolved, cp, complex, marker);
-    const own = (moved ? hinted : undefined) ?? slots?.get(slot) ?? primary;
+    const { name: named } = wordSlotOf(resolved, cp, complex, marker);
+    const own = ownOf(cp);
     // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
     // at a byte it has no glyph at, as wide as Word's under 'word' and as the
     // stand-in's under 'ream', and, under 'word', a text face's for a symbol
@@ -7987,6 +7999,18 @@ function runFaces(
   // names, whichever face draws it: MS Gothic's thin space half an em, where
   // the face Ream draws it in has a fifth (see `wordBlankWidth`).
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  // The emoji arrows Word draws in Apple Color Emoji: by the stretch they
+  // stand in and the character after it (see `wordEmojiArrows`), one the face
+  // lacks being one Ream draws in another.
+  const emoji = word
+    ? wordEmojiArrows(
+        text,
+        (cp) => wordSlotOf(resolved, cp, complex, marker).name,
+        resolved.bold,
+        resolved.italic,
+        (cp) => chosen(cp).fontKey !== ownOf(cp).fontKey,
+      )
+    : undefined;
   // The face drawing the run's Han, which draws a → or a ① an em wide.
   let han: KeyedFace | undefined;
   const drawing = !word
@@ -7994,12 +8018,12 @@ function runFaces(
     : (cp: number): KeyedFace => {
         const face = chosen(cp);
         const named = wordSlotOf(resolved, cp, complex, marker).name;
-        // An emoji arrow, which Word draws in Apple Color Emoji: an em wide,
-        // and its own bold of it a fiftieth wider. The glyph on hand is set
-        // at that width.
-        if (wordDrawsEmoji(named, cp, resolved.bold, resolved.italic)) {
+        // An emoji arrow Word draws in Apple Color Emoji: an em wide, and its
+        // own bold of it a fiftieth wider. The glyph on hand is set at that
+        // width, and stands on that face's line.
+        if (emoji?.has(cp) === true) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
-          return atWidth(face, cp, 1 + bold);
+          return { ...atWidth(face, cp, 1 + bold), wordEmoji: true };
         }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
@@ -8132,12 +8156,13 @@ function facesForRun(
     // The run's own face, but at a width of its own (see `atWidth`), is a face
     // of its own here.
     const scale = (face.synthetic?.widthScale ?? 1) === (primary.synthetic?.widthScale ?? 1);
-    if (face.fontKey === primary.fontKey && scale) continue;
+    if (face.fontKey === primary.fontKey && scale && face.wordEmoji !== true) continue;
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {
       font,
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
+      ...(face.wordEmoji ? { wordEmoji: true as const } : {}),
     });
   }
   return out;
@@ -8679,38 +8704,55 @@ function ownFaceOf(options: StyledRenderOptions, family: string, parsed: ParsedT
 const WORD_MATH_FACE = 'Cambria Math';
 
 /**
- * Whether a token holds a character Word draws in Apple Color Emoji (see
- * `wordDrawsEmoji`), whose line it then stands on.
- *
- * @param t The token.
- */
-function wordEmojiToken(t: TextToken): boolean {
-  return wordArrowToken(t, wordDrawsEmoji);
-}
-
-/**
  * Whether a token holds an emoji arrow the face its slot names draws itself
- * (see `wordDrawsOwnArrow`): it stands on that face's line, not on the line of
+ * (see `wordEmojiArrows`): it stands on that face's line, not on the line of
  * the face Ream draws it in.
  */
 function wordOwnArrowToken(t: TextToken): boolean {
-  return wordArrowToken(t, wordDrawsOwnArrow);
-}
-
-/** Whether `rule` holds for an emoji arrow of the token, in the face its slot names. */
-function wordArrowToken(
-  t: TextToken,
-  rule: (name: string | undefined, cp: number, bold: boolean, italic: boolean) => boolean,
-): boolean {
+  if (t.wordEmoji === true) return false;
   const run = t.resolvedRun;
   const complex = isComplexScript(run);
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
-    if (cp < 0x2194 || cp > 0x21aa) continue;
+    if (!isWordEmojiArrow(cp)) continue;
     const named = wordSlotOf(run, cp, complex, t.listMarker === true).name;
-    if (rule(named, cp, run.bold, run.italic)) return true;
+    if (wordFaceHasArrow(named, cp, run.bold, run.italic)) return true;
   }
   return false;
+}
+
+/**
+ * The arrows Word draws in Cambria Math where the run's face lacks them that
+ * Ream draws in the second symbol face, to keep the shapes the Wingdings bytes
+ * read as: ↯, ⇦ to ⇰ and ⇳ (see `scripts.ts`).
+ */
+function wordMathArrow(cp: number): boolean {
+  return cp === 0x21af || (cp >= 0x21e6 && cp <= 0x21f0) || cp === 0x21f3;
+}
+
+/**
+ * Whether a token is of {@link wordMathArrow} arrows drawn in a face the run
+ * fell back to, in a run whose face is no symbol face: it stands on Cambria
+ * Math's line, as Word draws them there. A Courier New run's ⇳ stood on
+ * Courier New's line, 0.9 pt deeper, and a Calibri run's on Calibri's (our
+ * probes arrows1 and arrowline1, 16.12).
+ *
+ * @param t       The token.
+ * @param leading What the paragraph's lines are reckoned from.
+ */
+function wordMathArrowToken(t: TextToken, leading: LineLeading): boolean {
+  const run = t.resolvedRun;
+  const complex = isComplexScript(run);
+  let any = false;
+  for (const ch of t.text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (!wordMathArrow(cp)) return false;
+    const named = wordSlotOf(run, cp, complex, t.listMarker === true).name;
+    if (named === undefined || isSymbolFace(named)) return false;
+    if (leading.drawsFamily?.(named, t.font.parsed, run.bold, run.italic) !== false) return false;
+    any = true;
+  }
+  return any;
 }
 
 /**
@@ -9606,6 +9648,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           resolvedRun: plan.resolvedRun,
           font: piece.face.font,
           ...(piece.face.synthetic ? { synthetic: piece.face.synthetic } : {}),
+          ...(piece.face.wordEmoji ? { wordEmoji: true as const } : {}),
           fontSizePt: plan.fontSizePt,
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
           ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
@@ -10952,9 +10995,11 @@ function lineFromRange(
       // itself, on that face's (Menlo's), whatever face Ream draws it in.
       const word = leading.model === 'word';
       const chosen: WordFamily =
-        word && wordEmojiToken(t)
+        word && t.wordEmoji === true
           ? { family: WORD_EMOJI_FACE, ruled: false }
-          : word && leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)
+          : word &&
+              ((leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)) ||
+                wordMathArrowToken(t, leading))
             ? { family: WORD_MATH_FACE, ruled: false }
             : wordFamilyOf(t, leading.ownFace);
       const { family } = chosen;

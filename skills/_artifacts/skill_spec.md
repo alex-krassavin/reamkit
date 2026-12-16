@@ -858,6 +858,48 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
+
+- **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in
+  Apple Color Emoji by the stretch they stand in: an unbroken stretch of
+  them goes there whole where the run's face lacks an arrow of it, or lacks
+  the character right after it, and stays in the face otherwise. What comes
+  before the stretch, a space, a letter or ← after it change nothing; a lone
+  ↔ in Arial is Arial's, `↔↖`, `↔↚` and `↔∈` in Arial are emoji, Calibri
+  draws `↔↕↖↗↘↙` itself and sends it to Apple Color Emoji before ↚ (probe
+  arrowctx1, 30 cases in Arial, Calibri and Courier New). Ream sent every
+  emoji arrow to Apple Color Emoji where the face had not all eight, so a
+  lone ↔ or ↕ in Arial stood 1.95 pt too tall. Which arrows each cut of
+  Word's faces maps is a table of masks (`WORD_MAC_ARROW_COVER`, coverage
+  only, one value a cut), with a bit for the faces that map the whole block
+  U+2190–21FF, as regular Cambria does: its ↚ counts as the face's, whatever
+  Caladea lacks. The white arrows ⇦ to ⇰ and ⇳, and ↯, which Ream draws in
+  Noto Sans Symbols 2 or Noto Sans Math where the face lacks them, now
+  stand on Cambria Math's line under `'word'`, where Word draws them; they
+  stood on the run face's line, 0.5 to 1.2 pt off in Courier New and Calibri
+  (probes arrows1, arrowline1).
+- **Skills:** supply-fonts step 3 states the stretch rule and the white
+  arrows on Cambria Math's line.
+- **Checks:** `tests/emoji-arrows.test.ts` (Arial's lone ↕ half an em wide
+  on Arial's line, ↕ before ↚ an emoji, ⇳ on Cambria Math's line: each
+  fails on 30fdd86) and `tests/symbol-line.test.ts`. Probe arrows1: summed
+  step error 15.12 pt on 30fdd86, 9.63 now, every row within 0.3 pt of
+  Word's. Probe arrowline1 (⇳ ⇦ ↔ ↩ ↚ ← between x rows, Arial, Courier New
+  and Calibri, regular and bold): every row within 0.3 pt; Arial's lone ↔
+  steps 13.80 (Word 13.76 and 13.84, Ream had 14.54 and 15.00). Probe
+  arrowctx1, 88 steps: summed error 66.51 pt on 30fdd86, 10.21 now. Probe
+  emojiline1 (Arial rows of ↩↩↩, 9 to 26 pt, 180 steps): Apple Color
+  Emoji's line splits 2044 over 644 of 2048, as the table's 2048 over 640.
+  Corpus against 30fdd86, docs and decks under `'word'` and `'ream'`: no
+  page changed.
+- **Open:** ♥ and the other emoji characters outside the eight are not
+  read as the stretch's (arrowctx1's `♥↔` and `↔♥` in Calibri). Word draws
+  Apple Color Emoji and Cambria Math bold 0.35 and 0.18 pt above the
+  baseline at 12 pt in its PDF, the line unmoved; Ream does not. Calibri's
+  line splits 1988 over 512 in Word's steps beside an emoji row (arrowctx1
+  rows 30, 34 and 35), where Ream stands it at its hhea 1950 over 550: to
+  be measured on its own.
+
 ### Font names in other scripts than Latin — 2026-12-16, reamkit 1.37.1 (v1 after d17433c)
 
 - **Change:** Word for Mac finds Office's faces by their names in their

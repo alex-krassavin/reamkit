@@ -14,7 +14,7 @@ import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
-import { wordDrawsEmoji } from '@/core/fonts/word-bold';
+import { wordEmojiArrows, wordFaceHasArrow } from '@/core/fonts/word-bold';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const ARIMO = FontRegistry.fromBytes({
@@ -90,10 +90,21 @@ describe("a w:sym in a symbol face, on that face's line", () => {
   });
 
   it("draws Symbol's arrow at byte AB as Symbol's, not as an emoji", () => {
-    // ↔ is an emoji arrow in a face without all eight, on Apple Color Emoji's
-    // line (15.75 pt at 12 pt); Symbol's is the glyph at its byte, on its line.
-    expect(wordDrawsEmoji('Symbol', 0x2194, false, false)).toBe(false);
-    expect(wordDrawsEmoji('Wingdings', 0x2194, false, false)).toBe(false);
+    // ↔ is an emoji arrow where the face lacks it or what follows it, on
+    // Apple Color Emoji's line (15.75 pt at 12 pt); Symbol's is the glyph at
+    // its byte, on its line, whatever stands after it.
+    for (const face of ['Symbol', 'Wingdings']) {
+      expect(wordFaceHasArrow(face, 0x2194, false, false)).toBe(true);
+      expect(
+        wordEmojiArrows(
+          '\u2194\u2196',
+          () => face,
+          false,
+          false,
+          () => true,
+        ).size,
+      ).toBe(0);
+    }
     const { tokens, step } = lay(symbols('Symbol', ['F0AB']), 'word');
     expect(tokens.some((t) => t.text.includes(String.fromCodePoint(0x2194)))).toBe(true);
     expect(step).toBeCloseTo((12 * (2059 + 450)) / 2048, 6);
