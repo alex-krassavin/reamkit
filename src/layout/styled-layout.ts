@@ -3778,6 +3778,10 @@ function layoutFrameBlock(
   return build(Math.min(contentWidth, natural));
 }
 
+// Half a twip: how far past a drop cap's foot a line's top may stand and still
+// run beside it (see exclusionAt).
+const DROP_CAP_FOOT_PT = 0.025;
+
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
 
@@ -3843,7 +3847,7 @@ function frameShape(
           },
         }
       : {}),
-    float: frameFloat(frame),
+    float: frameFloat(frame, widthPt),
     paragraphProperties: {},
     text: {
       content: paragraphs.map((paragraph) => ({ kind: 'paragraph' as const, paragraph })),
@@ -3970,7 +3974,8 @@ function framePositioned(frame: FrameProperties): boolean {
   return frame.yAlign !== undefined || frame.vAnchor !== 'text';
 }
 
-function frameFloat(frame: FrameProperties): FloatAnchor {
+function frameFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
+  if (frame.dropCap) return dropCapFloat(frame, widthPt);
   // §17.18.104 — `notBeside` is a mode of its own: the frame stands where its
   // `w:x`/`w:y` put it, and no text may stand BESIDE it. Read as a top-and-
   // bottom wrap it went back into the flow and lost its x, so two frames
@@ -4018,6 +4023,33 @@ function frameFloat(frame: FrameProperties): FloatAnchor {
       relativeFrom: vRel,
       ...(vAlign ? { align: vAlign } : { offsetPt: frame.yPt ?? pt(0) }),
     },
+  };
+}
+
+/**
+ * §17.3.1.11 `w:dropCap` — a drop cap's frame: as wide as its letter and as
+ * tall as its line, standing where its paragraph does, at the start of the
+ * next paragraph's lines, which run beside it `w:hSpace` off. Measured in
+ * Word for Mac (Arial 11 under a W of 46.5 pt): the frame stands at the
+ * column's edge whatever the next paragraph's indent, and above that
+ * paragraph's space before. `w:lines` places nothing: a frame of 3 lines
+ * whose letter's line is 2 lines tall has 3 lines beside it, the line that
+ * starts at its foot included. A `margin` drop cap measured from the page
+ * stands in the margin, its letter `w:hSpace` short of the text, and nothing
+ * runs beside it; measured from the text, Word draws it as `drop`.
+ *
+ * @param frame   The frame, with its `w:dropCap`.
+ * @param widthPt The frame's width: its letter's.
+ */
+function dropCapFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
+  const gap = frame.hSpacePt ?? pt(0);
+  const out = frame.dropCap === 'margin' && frame.hAnchor === 'page';
+  return {
+    wrap: 'square',
+    posH: { relativeFrom: 'column', offsetPt: pt(out ? -(widthPt + gap) : 0) },
+    posV: { relativeFrom: 'paragraph', offsetPt: pt(0) },
+    wrapDist: { topPt: pt(0), bottomPt: pt(0), leftPt: pt(0), rightPt: gap },
+    dropCap: true,
   };
 }
 
@@ -8287,8 +8319,10 @@ interface RunPlan {
    */
   readonly charColorsHex?: ReadonlyArray<string>;
   readonly fontSizePt: number;
-  /** How far off the baseline this run draws (super/subscript), in points. */
+  /** How far off the baseline this run draws (super/subscript, raise), in points. */
   readonly risePt?: number;
+  /** §17.3.2.24 — the run's raise, part of {@link risePt} (see {@link TextToken.raisePt}). */
+  readonly raisePt?: number;
   /** The size a super/subscript's line is measured at (see {@link TextToken.lineSizePt}). */
   readonly lineSizePt?: number;
   readonly isImage: boolean;
@@ -8737,6 +8771,8 @@ function tokenizeParagraph(
     })();
     const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
+    const raise = resolvedRun.raisePt ?? 0;
+    const rise = (placed?.risePt ?? 0) + raise;
     return {
       run: drawn,
       resolvedRun,
@@ -8745,7 +8781,8 @@ function tokenizeParagraph(
       ...(charColorsHex ? { charColorsHex } : {}),
       ...(synthetic ? { synthetic } : {}),
       fontSizePt: placed?.sizePt ?? resolvedRun.fontSizePt,
-      ...(placed ? { risePt: placed.risePt } : {}),
+      ...(placed || raise !== 0 ? { risePt: rise } : {}),
+      ...(raise !== 0 ? { raisePt: raise } : {}),
       ...(placed && 'lineSizePt' in placed ? { lineSizePt: placed.lineSizePt } : {}),
       isImage: false,
       imageWidthPt: 0,
@@ -8933,6 +8970,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(piece.face.synthetic ? { synthetic: piece.face.synthetic } : {}),
           fontSizePt: plan.fontSizePt,
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+          ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
           ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
           widthPt: measureRunText(plan, text, piece.face),
           bidiLevel: 0,
@@ -9014,6 +9052,7 @@ function formatPieceToken(plan: RunPlan, bidiLevel: number): TextToken {
     resolvedRun: plan.resolvedRun,
     fontSizePt: plan.fontSizePt,
     ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+    ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
     ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
     bidiLevel,
   };
@@ -9193,6 +9232,7 @@ function tokenizePlansBidi(
         ...(curFace.synthetic ? { synthetic: curFace.synthetic } : {}),
         fontSizePt: plan.fontSizePt,
         ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+        ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
         ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
         widthPt: measureRunText(plan, text, curFace),
         bidiLevel: curLevel,
@@ -10276,13 +10316,17 @@ function lineFromRange(
         family,
         own,
       );
-      const above = m.ascentPt + m.lineGapPt;
+      // §17.3.2.24 — raised text reaches that much higher, lowered text
+      // that much lower, and the line with it.
+      const lift = t.raisePt ?? 0;
+      const above = m.ascentPt + m.lineGapPt + Math.max(0, lift);
+      const below = m.descentPt + Math.max(0, -lift);
       if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
-        markerDescent = Math.max(markerDescent, m.descentPt);
+        markerDescent = Math.max(markerDescent, below);
       } else {
         textAscent = Math.max(textAscent, above);
-        textDescent = Math.max(textDescent, m.descentPt);
+        textDescent = Math.max(textDescent, below);
       }
     } else if (useMetric && t.kind === 'image') {
       pictureHeight = Math.max(pictureHeight, t.heightPt);
@@ -13030,7 +13074,61 @@ class PageAssembler {
     bottomYUp: number;
     /** §20.4.2.3 `@wrapText` — whether text may stand on BOTH sides of it. */
     wrapBothSides?: boolean;
+    /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
+    dropCap?: boolean;
   }> = [];
+  /**
+   * §17.3.1.11 — the drop caps on this page, each with the items its letter
+   * was drawn as and the box Word cuts them to (see {@link clipDropCap}).
+   */
+  dropCaps: Array<{
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly bottomYUp: number;
+    footYUp: number;
+  }> = [];
+  /**
+   * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
+   * `w:hSpace` wider each side, from its top down to the foot of the last
+   * line beside it (or its own, where none is), each edge out to the whole
+   * point. A descender below the frame is cut at the next line's top: Word
+   * for Mac clips "Lqgp" 3 lines deep at 111 pt, its third line ending at
+   * 109.95 pt, and a 4-line W at 123 pt, its fourth ending at 122.6.
+   */
+  clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
+    const h = this.ctx.pageHeight;
+    const x = Math.floor(cap.x0);
+    const y = Math.floor(h - cap.topYUp);
+    const clip = {
+      x: pt(x),
+      y: pt(y),
+      width: pt(Math.ceil(cap.x1) - x),
+      height: pt(Math.ceil(h - cap.footYUp) - y),
+    };
+    for (let i = cap.from; i < cap.to; i++) {
+      const item = cap.items[i];
+      if (item?.type === 'line') cap.items[i] = { ...item, clip };
+    }
+  };
+  /**
+   * A body line has been placed from `yTop` down `h`: the drop caps it stands
+   * beside (as {@link exclusionAt} finds them) are cut no higher than its foot.
+   */
+  besideDropCaps = (yTop: number, h: number): void => {
+    const cl = this.colLeft();
+    for (const cap of this.dropCaps) {
+      // One standing in the margin has no line beside it.
+      if (cap.x1 <= cl + 1e-6 || cap.x0 >= cl + this.colWidth()) continue;
+      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      if (yTop - h >= cap.footYUp) continue;
+      cap.footYUp = yTop - h;
+      this.clipDropCap(cap);
+    }
+  };
   /**
    * Claim the area a side-wrapping float keeps to itself: its own box grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
@@ -13046,6 +13144,7 @@ class PageAssembler {
       topYUp: topYUp + (d?.topPt ?? 0),
       bottomYUp: topYUp - h - (d?.bottomPt ?? 0),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
+      ...(f.dropCap ? { dropCap: true } : {}),
     });
   };
   /**
@@ -13354,12 +13453,23 @@ class PageAssembler {
     yTop: number,
     h: number,
   ):
-    | { x0: number; x1: number; topYUp: number; bottomYUp: number; wrapBothSides?: boolean }
+    | {
+        x0: number;
+        x1: number;
+        topYUp: number;
+        bottomYUp: number;
+        wrapBothSides?: boolean;
+        dropCap?: boolean;
+      }
     | undefined => {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
     for (const e of this.exclusions) {
-      if (yTop - h >= e.topYUp || yTop <= e.bottomYUp) continue; // no y overlap
+      // A drop cap keeps beside it the line that starts at its foot: in
+      // twips, Word runs a line whose top is 759 beside a frame 759 tall, and
+      // not one whose top is 552 beside one of 551.
+      const foot = e.dropCap === true ? e.bottomYUp - DROP_CAP_FOOT_PT : e.bottomYUp;
+      if (yTop - h >= e.topYUp || yTop <= foot) continue; // no y overlap
       if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
       return e;
     }
@@ -13373,6 +13483,7 @@ class PageAssembler {
   lineGeometryAt = (
     yTop: number,
     h: number,
+    indentPt = 0,
   ): {
     width: number;
     xOffset: number;
@@ -13402,6 +13513,13 @@ class PageAssembler {
     // the wider side alone left the narrow one blank.
     if (leftRoom >= MIN_WRAP_WIDTH && rightRoom >= MIN_WRAP_WIDTH && e.wrapBothSides) {
       return { width: leftRoom, xOffset: 0, pair: { width: rightRoom, xOffset: full - rightRoom } };
+    }
+    // Beside a drop cap the paragraph's indent counts from the column's edge,
+    // and the frame only moves the line's start out to its own: under an
+    // indent of 36 pt the lines beside a W 43.9 pt wide start at 43.9.
+    if (e.dropCap === true && rightRoom >= leftRoom) {
+      const shift = Math.max(0, full - rightRoom - Math.max(0, indentPt));
+      return { width: full - shift, xOffset: shift };
     }
     if (rightRoom >= leftRoom) return { width: rightRoom, xOffset: full - rightRoom };
     return { width: leftRoom, xOffset: 0 };
@@ -13439,7 +13557,7 @@ class PageAssembler {
     let narrowed = false;
     let y = startY;
     for (let i = 0; i < 200; i++) {
-      const g = this.lineGeometryAt(y, h0);
+      const g = this.lineGeometryAt(y, h0, p.indentLeft);
       // A blocked line is not narrowed — it moves below the float whole, and
       // the placement loop is what moves it.
       if (g.blockedUntilYUp !== undefined) {
@@ -14056,6 +14174,7 @@ class PageAssembler {
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
     this.noteFloor = this.noteFit?.floors.get(this.pages.length) ?? 0;
@@ -14351,6 +14470,7 @@ class PageAssembler {
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
     this.bandContinues = false;
@@ -15111,7 +15231,10 @@ function paginateSections(
           asm.ctx.pageHeight - (asm.cursorY + lineBaselineOffset(line, pb.resolved)),
         );
         const geometry =
-          asm.exclusions.length > 0 ? asm.lineGeometryAt(asm.cursorY + h, h) : undefined;
+          asm.exclusions.length > 0
+            ? asm.lineGeometryAt(asm.cursorY + h, h, pb.resolved.indentLeft)
+            : undefined;
+        if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
         const exclusionShift = pairedNow ?? geometry?.xOffset ?? 0;
         // …and if the float here leaves room on both sides, the NEXT line fills
         // the other one at this same baseline.
@@ -15265,14 +15388,28 @@ function paginateSections(
       if (isOutOfFlowFloat(block.float)) {
         const fx = asm.floatX(block.float, block.widthPt);
         const fy = asm.floatTopYUp(block.float, block.heightPt);
-        emitShapeAt(
-          fx,
-          fy - block.heightPt,
-          PageAssembler.zSink(
-            block.float.behind ? asm.floatsBehind : asm.floatsFront,
-            block.float.zOrder,
-          ),
+        const sink = PageAssembler.zSink(
+          block.float.behind ? asm.floatsBehind : asm.floatsFront,
+          block.float.zOrder,
         );
+        const from = sink.length;
+        emitShapeAt(fx, fy - block.heightPt, sink);
+        if (block.float.dropCap && sink === asm.floatsFront) {
+          const gap = block.float.wrapDist?.rightPt ?? 0;
+          const bottomYUp = fy - block.heightPt;
+          const cap = {
+            items: sink,
+            from,
+            to: sink.length,
+            x0: fx - gap,
+            x1: fx + block.widthPt + gap,
+            topYUp: fy,
+            bottomYUp,
+            footYUp: bottomYUp,
+          };
+          asm.dropCaps.push(cap);
+          asm.clipDropCap(cap);
+        }
         if (block.float.wrap !== 'none') {
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }

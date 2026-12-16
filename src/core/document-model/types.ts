@@ -105,6 +105,12 @@ export interface RunProperties {
   readonly fontFamily?: FontFamilyMap;
   readonly verticalAlign?: VerticalAlign;
   /**
+   * §17.3.2.24 `w:position` — how far the run's text is raised off the
+   * baseline (lowered where negative), at the size it has: a drop cap's
+   * letter is set down to the baseline of its last line by it.
+   */
+  readonly raisePt?: Pt;
+  /**
    * ECMA-376 §17.3.2.30 — `w:rtl`. Marks the run as right-to-left, which seeds
    * the BiDi algorithm with an R/AL bias even for neutral characters.
    */
@@ -231,6 +237,15 @@ export interface FrameProperties {
   readonly wrap?: 'auto' | 'around' | 'none' | 'notBeside' | 'tight' | 'through';
   readonly hSpacePt?: Pt;
   readonly vSpacePt?: Pt;
+  /**
+   * §17.3.1.11 `w:dropCap` — the frame is a drop cap: the paragraph's letter
+   * stands at the start of the next paragraph (`drop`) or in the margin
+   * before it (`margin`), and that paragraph's first {@link lines} lines run
+   * beside it.
+   */
+  readonly dropCap?: 'drop' | 'margin';
+  /** `w:lines` — the lines of the next paragraph a drop cap stands beside. */
+  readonly lines?: number;
 }
 
 export interface ParagraphProperties {
@@ -2494,6 +2509,12 @@ export interface FloatAnchor {
     readonly leftPt: Pt;
     readonly rightPt: Pt;
   };
+  /**
+   * §17.3.1.11 `w:dropCap` — the float is a drop cap's frame. The text beside
+   * it runs from its edge or from its paragraph's indent, whichever is
+   * further, and a line whose top meets the frame's foot is beside it too.
+   */
+  readonly dropCap?: true;
 }
 
 /**

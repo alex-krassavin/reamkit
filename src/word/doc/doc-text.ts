@@ -112,6 +112,7 @@ const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
 const SPRM_C_FSMALL_CAPS = 0x083a; // small capitals, a toggle
 const SPRM_C_FCAPS = 0x083b; // capitals, a toggle
 const SPRM_C_ISS = 0x2a48; // 0 on the baseline, 1 superscript, 2 subscript
+const SPRM_C_HPS_POS = 0x4845; // the text raised, in signed half-points (w:position)
 const SPRM_C_DXA_SPACE = 0x8840; // space added after each character (signed twips)
 const SPRM_C_CHAR_SCALE = 0x4852; // each character at this percentage of its width
 const SPRM_C_KUL = 0x2a3e; // underline kind
@@ -307,6 +308,8 @@ export interface DocCharProps {
   readonly smallCaps?: boolean;
   /** `sprmCIss` — set above or below the baseline (`w:vertAlign`). */
   readonly vertAlign?: 'baseline' | 'superscript' | 'subscript';
+  /** `sprmCHpsPos` — raised (lowered where negative), in half-points (`w:position`). */
+  readonly raiseHalfPts?: number;
   /** `sprmCDxaSpace` — space after each character, in twips (negative tightens). */
   readonly spacingTwips?: number;
   /** `sprmCCharScale` — each character at this percentage of its own width. */
@@ -2408,6 +2411,7 @@ function decodeChpxGrpprl(
   let caps: boolean | undefined;
   let smallCaps: boolean | undefined;
   let vertAlign: DocCharProps['vertAlign'];
+  let raiseHalfPts: number | undefined;
   let spacingTwips: number | undefined;
   let charScale: number | undefined;
   let underlineKul: number | undefined;
@@ -2456,6 +2460,9 @@ function decodeChpxGrpprl(
       case SPRM_C_ISS:
         // §2.6.1 — "MUST be one of" 0, 1 and 2, so any other says nothing.
         vertAlign = (['baseline', 'superscript', 'subscript'] as const)[d[s.op]!];
+        break;
+      case SPRM_C_HPS_POS:
+        raiseHalfPts = i16(d, s.op);
         break;
       case SPRM_C_DXA_SPACE:
         spacingTwips = i16(d, s.op);
@@ -2551,6 +2558,7 @@ function decodeChpxGrpprl(
     ...(caps !== undefined ? { caps } : {}),
     ...(smallCaps !== undefined ? { smallCaps } : {}),
     ...(vertAlign !== undefined ? { vertAlign } : {}),
+    ...(raiseHalfPts !== undefined ? { raiseHalfPts } : {}),
     ...(spacingTwips !== undefined ? { spacingTwips } : {}),
     ...(charScale !== undefined ? { charScale } : {}),
     ...(underlineKul !== undefined ? { underlineKul } : {}),

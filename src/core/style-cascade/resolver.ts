@@ -285,6 +285,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       : {}),
     fontFamily: mergeFontFamily(base.fontFamily, override.fontFamily),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
+    ...((override.raisePt ?? base.raisePt) !== undefined
+      ? { raisePt: override.raisePt ?? base.raisePt }
+      : {}),
     rtl: override.rtl ?? base.rtl,
     ...((override.complexScript ?? base.complexScript) === true ? { complexScript: true } : {}),
     ...(lang !== undefined ? { lang } : {}),

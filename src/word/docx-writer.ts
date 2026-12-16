@@ -2446,6 +2446,10 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (r.kerningMinPt !== undefined && states('kerningMinPt')) {
     out.push(`<w:kern w:val="${Math.round(r.kerningMinPt * 2)}"/>`);
   }
+  // §17.3.2.24 `w:position` — after the kerning, before the size.
+  if (r.raisePt !== undefined && r.raisePt !== 0) {
+    out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);
+  }
   // In a package whose defaults state no size, every size a layer stated goes
   // on the run, 11pt included, and only one stated nowhere is left out. (A
   // band's runs come with raw properties, where a size nobody stated is absent.)
@@ -2524,6 +2528,8 @@ function framePrXml(f: FrameProperties): string {
   const word = (name: string, v: string | undefined): void => {
     if (v !== undefined) attrs.push(`w:${name}="${v}"`);
   };
+  word('dropCap', f.dropCap);
+  word('lines', f.lines === undefined ? undefined : String(f.lines));
   length('w', f.widthPt);
   length('h', f.heightPt);
   word('hRule', f.heightRule);
@@ -2884,6 +2890,9 @@ function rawRunPrXml(r: RunProperties): string {
   if (r.italic !== undefined) out.push(toggle('w:i', r.italic));
   if (r.strike !== undefined) out.push(toggle('w:strike', r.strike));
   if (r.colorHex !== undefined) out.push(`<w:color w:val="${r.colorHex}"/>`);
+  if (r.raisePt !== undefined) {
+    out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);
+  }
   if (r.fontSizePt !== undefined) out.push(`<w:sz w:val="${Math.round(r.fontSizePt * 2)}"/>`);
   out.push(...highlightXml(r.highlightColorHex));
   if (r.underline !== undefined) out.push(underlineXml({ ...r, underline: r.underline }));

@@ -94,6 +94,13 @@ function parseFramePr(node: unknown): FrameProperties | undefined {
   if (hAnchor) out.hAnchor = hAnchor;
   if (vAnchor) out.vAnchor = vAnchor;
   if (wrap) out.wrap = wrap;
+  const dropCap = getAttr(node, 'dropCap');
+  const lines = parseIntAttr(node, 'lines');
+  if (dropCap === 'drop' || dropCap === 'margin') out.dropCap = dropCap;
+  if (lines !== undefined && lines > 0) out.lines = lines;
+  // A drop cap is a frame that states neither size nor place: its letter
+  // gives both.
+  if (out.dropCap) return out;
   // §17.3.1.11 — a frame is a BOX, and one of zero width and zero height is
   // not a frame at all. fdo70812.docx writes exactly that in its document
   // defaults (`w:w="0" w:h="0" w:hRule="exact"`), which every paragraph then

@@ -164,6 +164,12 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (ff) out.fontFamily = ff;
   }
 
+  // §17.3.2.24 — half-points, signed.
+  if ('w:position' in el) {
+    const v = Number(getVal(el['w:position']));
+    if (Number.isFinite(v)) out.raisePt = halfPtToPt(v);
+  }
+
   if ('w:vertAlign' in el) {
     const v = getVal(el['w:vertAlign']);
     if (v && VERTICAL_ALIGNS.has(v as VerticalAlign)) {

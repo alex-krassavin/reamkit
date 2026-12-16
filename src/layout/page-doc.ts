@@ -162,6 +162,13 @@ export interface TextToken {
    */
   readonly risePt?: number;
   /**
+   * §17.3.2.24 `w:position` — the part of {@link risePt} the run's raise asks
+   * for (negative: lowered). Unlike a script's offset it makes the line
+   * taller: Word grows the line's ascent by a raise and its descent by a
+   * lowering, point for point (Arial 11, 2 to 10 pt either way).
+   */
+  readonly raisePt?: number;
+  /**
    * §17.3.2.42 — the size a super/subscript's LINE is measured at: its run's
    * own, before the script made it smaller. Word stands a line of 7pt
    * superscripts of an 11pt Arial run 12.65pt apart, the 11pt line. Set under

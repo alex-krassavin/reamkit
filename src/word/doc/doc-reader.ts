@@ -1524,6 +1524,7 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(p.caps ? { caps: true } : {}),
     ...(p.smallCaps ? { smallCaps: true } : {}),
     ...(p.vertAlign && p.vertAlign !== 'baseline' ? { verticalAlign: p.vertAlign } : {}),
+    ...(p.raiseHalfPts ? { raisePt: pt(p.raiseHalfPts / 2) } : {}),
     ...(p.spacingTwips ? { letterSpacingPt: pt(p.spacingTwips / 20) } : {}),
     ...(p.charScale !== undefined && p.charScale !== 100 ? { widthScale: p.charScale / 100 } : {}),
   };

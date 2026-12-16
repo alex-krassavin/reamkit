@@ -43,6 +43,8 @@ export interface ResolvedRunProperties {
   readonly colorAuto?: boolean;
   readonly fontFamily: FontFamilyMap;
   readonly verticalAlign: VerticalAlign;
+  /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
+  readonly raisePt?: Pt;
   readonly rtl: boolean;
   /** §17.3.2.7 `w:cs` — the run is complex script whole; absent when it is not. */
   readonly complexScript?: boolean;
