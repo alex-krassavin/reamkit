@@ -202,7 +202,7 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene, legendSeriesName } from '@/core/drawingml/chart-geometry';
 import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
-import { rectPath } from '@/core/drawingml/preset-geometry';
+import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -1195,6 +1195,14 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    * The box's height counts it; the emitter has to leave it on the page too.
    */
   readonly textLineGaps?: ReadonlyMap<number, number>;
+  /**
+   * §17.3.1.24 — the box its paragraph's rules make (see BorderBox), by the
+   * index of each line of a bordered paragraph. Its room is in the gaps after
+   * the lines, and above the first line in {@link textLeadPt}.
+   */
+  readonly textLineBoxes?: ReadonlyMap<number, BorderBox>;
+  /** The room over the first line: the top rule of a box the text opens with. */
+  readonly textLeadPt?: number;
   readonly textHeightPt: number;
   /**
    * `wps:txbx @id` / `wps:linkedTxbx @seq` — the chain of boxes this one is
@@ -1329,6 +1337,13 @@ interface CellLayout {
    * paragraph's `w:after`). Absent for a cell whose paragraphs are all flush.
    */
   readonly lineGaps?: ReadonlyMap<number, number>;
+  /**
+   * §17.3.1.24 — the box its paragraph's rules make (see BorderBox), by the
+   * index of each line of a bordered paragraph. Its room is in the gaps: the
+   * room above a paragraph's first line in that line's, the room under its
+   * last in the next line's, or in {@link afterPt}.
+   */
+  readonly lineBoxes?: ReadonlyMap<number, BorderBox>;
   /**
    * §17.3.1.44 — for each line, the paragraph it belongs to when that one is
    * under widow control (its ordinal in the cell), -1 otherwise: a row broken
@@ -1956,10 +1971,29 @@ function sameBorderBox(a: ParagraphBlock, b: ParagraphBlock): boolean {
  * @param blocks The blocks in order, replaced in place.
  */
 function boxBorderedParagraphs(blocks: Array<LaidOutBlock>): void {
+  for (const [i, box] of borderBoxes(blocks).entries()) {
+    const here = blocks[i]!;
+    if (!box || here.kind !== 'paragraph') continue;
+    blocks[i] = { ...here, heightPt: here.heightPt + box.topPt + box.bottomPt, borderBox: box };
+  }
+}
+
+/**
+ * The box each bordered paragraph of a run of blocks makes (see
+ * {@link BorderBox}): in the body, a header or footer, a note, a table cell or
+ * a text box alike, as Word for Mac sets them all (probes fn-bdr2 kA–kG,
+ * xA–xF, hG–hK).
+ *
+ * @param blocks The blocks in order; `undefined` for what is not laid out as a block but still parts two paragraphs.
+ * @returns Each block's box, `undefined` for one that makes none.
+ */
+function borderBoxes(
+  blocks: ReadonlyArray<LaidOutBlock | undefined>,
+): Array<BorderBox | undefined> {
   const room = (edge: Border | undefined): number =>
     edge ? frameRuleDepth(edge) + (edge.spacePt ?? 0) : 0;
-  const boxes = blocks.map((here, i): BorderBox | undefined => {
-    if (here.kind !== 'paragraph') return undefined;
+  return blocks.map((here, i): BorderBox | undefined => {
+    if (here?.kind !== 'paragraph') return undefined;
     const rules = ruledSides(here.resolved.borders);
     if (Object.keys(rules).length === 0) return undefined;
     const above = blocks[i - 1];
@@ -1975,11 +2009,182 @@ function boxBorderedParagraphs(blocks: Array<LaidOutBlock>): void {
       joinsBelow,
     };
   });
-  for (const [i, box] of boxes.entries()) {
-    const here = blocks[i]!;
-    if (!box || here.kind !== 'paragraph') continue;
-    blocks[i] = { ...here, heightPt: here.heightPt + box.topPt + box.bottomPt, borderBox: box };
+}
+
+/**
+ * Where a bordered paragraph's box stands in from the room it is set in: its
+ * indents, a hanging first line inside it (fn-bdr pN), one indented further
+ * not (pO).
+ *
+ * @param resolved The paragraph's properties.
+ * @returns How far the box's sides stand in from the room's left and right.
+ */
+function boxSides(resolved: ResolvedParagraphProperties): { left: number; right: number } {
+  const hang = Math.min(0, resolved.indentFirstLine);
+  return {
+    left: resolved.indentLeft + (resolved.bidi === true ? 0 : hang),
+    right: resolved.indentRight + (resolved.bidi === true ? hang : 0),
+  };
+}
+
+/**
+ * A `w:between` rule under a paragraph whose box goes on below, between the
+ * side rules and over the band (fn-bdr pQ), its top at `topYUp`.
+ *
+ * @param resolved The paragraph's properties.
+ * @param rule The between rule.
+ * @param left The left of the room the paragraph is set in.
+ * @param right Its right.
+ * @param topYUp Where the rule's top stands, y-up.
+ * @param pageHeight The page's height.
+ * @returns The rule.
+ */
+function betweenRuleItem(
+  resolved: ResolvedParagraphProperties,
+  rule: Border,
+  left: number,
+  right: number,
+  topYUp: number,
+  pageHeight: number,
+): PageItem {
+  const sides = boxSides(resolved);
+  const rules = ruledSides(resolved.borders);
+  const depth = frameRuleDepth(rule);
+  const x0 = left + sides.left - FRAME_RULE_OUT_PT - (rules.left?.spacePt ?? 0);
+  const x1 = right - sides.right + FRAME_RULE_OUT_PT + (rules.right?.spacePt ?? 0);
+  return {
+    type: 'border',
+    side: 'top',
+    x: pt(x0),
+    y: pt(pageHeight - (topYUp - depth / 2)),
+    width: pt(Math.max(0, x1 - x0)),
+    height: pt(0),
+    borderSizePt: depth,
+    borderColorHex: rule.colorHex ?? '000000',
+    ...(rule.style !== 'single' ? { borderStyle: rule.style } : {}),
+    exactEnds: true,
+  };
+}
+
+/**
+ * A paragraph box's rules cut at the sides of the cell that holds them, as Word
+ * for Mac cuts them (fn-bdr2 kA: its PDF clips the box to the cell, and side
+ * rules standing 13 pt out from text 5.4 pt in from the cell's edge do not
+ * show): a top or bottom rule shortened to the cell, a side rule outside it
+ * dropped, and a solid one that stands partly in it narrowed to that part.
+ *
+ * @param items The box's items (see {@link boxPartItems}).
+ * @param left The cell's left edge.
+ * @param right Its right edge.
+ * @returns The items as the cell shows them.
+ */
+function cutRulesToCell(
+  items: ReadonlyArray<PageItem>,
+  left: number,
+  right: number,
+): Array<PageItem> {
+  const out: Array<PageItem> = [];
+  for (const item of items) {
+    if (item.type !== 'border') {
+      out.push(item);
+      continue;
+    }
+    if (item.side === 'top' || item.side === 'bottom') {
+      const x0 = Math.max(item.x, left);
+      const x1 = Math.min(item.x + item.width, right);
+      if (x1 > x0) out.push({ ...item, x: pt(x0), width: pt(x1 - x0) });
+      continue;
+    }
+    const half = item.borderSizePt / 2;
+    const x0 = Math.max(item.x - half, left);
+    const x1 = Math.min(item.x + half, right);
+    if (x1 <= x0) continue;
+    if (x1 - x0 >= item.borderSizePt - 1e-9) out.push(item);
+    else if (item.borderStyle === undefined) {
+      out.push({ ...item, x: pt((x0 + x1) / 2), borderSizePt: x1 - x0 });
+    } else out.push(item);
   }
+  return out;
+}
+
+/**
+ * The band and the rules of one part of a bordered paragraph's box (see
+ * {@link BorderBox}) outside the body's pages: in a header or footer, a note,
+ * a table cell or a text box, which Word for Mac sets as the body (fn-bdr2).
+ * The band reaches the rules and the rules stand outside the text, past the
+ * text box that holds it (xF); a cell cuts both at its sides (kA, kG; see
+ * {@link cutRulesToCell}).
+ *
+ * @param resolved The paragraph's properties.
+ * @param box Its box.
+ * @param part Where the part stands: the room it is set in, from `left` to `right`; its top (y-up), above the top rule's room or where the box went on from; the foot of its last line; and whether it holds the paragraph's first and last lines.
+ * @param part.left The left of the room the paragraph is set in.
+ * @param part.right Its right.
+ * @param part.topY Where the part begins, y-up.
+ * @param part.textFootY The foot of its last line, y-up.
+ * @param part.first Whether it holds the paragraph's first line.
+ * @param part.last Whether it holds its last.
+ * @param pageHeight The page's height.
+ * @param within The band's left and right bounds, where something cuts it.
+ * @returns The items, in paint order, and where the part ends (y-up): under its bottom or between rule, where the next paragraph's spacing starts.
+ */
+function boxPartItems(
+  resolved: ResolvedParagraphProperties,
+  box: BorderBox,
+  part: {
+    readonly left: number;
+    readonly right: number;
+    readonly topY: number;
+    readonly textFootY: number;
+    readonly first: boolean;
+    readonly last: boolean;
+  },
+  pageHeight: number,
+  within?: readonly [number, number],
+): { readonly items: Array<PageItem>; readonly endY: number } {
+  const rules = ruledSides(resolved.borders);
+  const topRule = part.first && !box.joinsAbove ? rules.top : undefined;
+  const bottomRule = part.last && !box.joinsBelow ? rules.bottom : undefined;
+  const insideH = resolved.borders?.insideH;
+  const betweenRule =
+    part.last && box.joinsBelow && insideH && insideH.style !== 'none' ? insideH : undefined;
+  const sides = boxSides(resolved);
+  const items: Array<PageItem> = [];
+  let y = part.textFootY - (bottomRule?.spacePt ?? 0) - (betweenRule?.spacePt ?? 0);
+  const band = paragraphShadingItem(
+    resolved,
+    part.left + sides.left,
+    part.right - sides.right,
+    part.topY - (topRule ? frameRuleDepth(topRule) : 0),
+    y,
+    pageHeight,
+    within,
+    boxShadeReach(resolved.borders),
+  );
+  if (band) items.push(band);
+  if (bottomRule) y -= frameRuleDepth(bottomRule);
+  if (betweenRule) {
+    items.push(betweenRuleItem(resolved, betweenRule, part.left, part.right, y, pageHeight));
+    y -= frameRuleDepth(betweenRule);
+  }
+  items.push(
+    ...frameChromeItems(
+      {
+        rules: {
+          ...(topRule ? { top: topRule } : {}),
+          ...(bottomRule ? { bottom: bottomRule } : {}),
+          ...(rules.left ? { left: rules.left } : {}),
+          ...(rules.right ? { right: rules.right } : {}),
+        },
+      },
+      part.left + sides.left,
+      y,
+      Math.max(0, part.right - part.left - sides.left - sides.right),
+      part.topY - y,
+      pageHeight,
+    ),
+  );
+  return { items, endY: y };
 }
 
 /**
@@ -2812,6 +3017,7 @@ export function layoutStyledDocument(
                 ),
               );
               dropContextualSpacing(noteBlocks);
+              boxBorderedParagraphs(noteBlocks);
               const spacing = new SpacingStack(collapsesSpacing(sectionCtx.options ?? options));
               const heightPt = noteBlocks.reduce((sum, b) => {
                 if (b.kind !== 'paragraph') return sum;
@@ -4234,6 +4440,9 @@ function frameChromeItems(
 // run beside it (see exclusionAt).
 const DROP_CAP_FOOT_PT = 0.025;
 
+// A preset with no adjust guides of its own: every guide at its default.
+const NO_ADJUST: ReadonlyMap<string, number> = new Map();
+
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
 
@@ -4261,6 +4470,12 @@ function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
     ),
   };
 }
+
+/**
+ * The text of the frames {@link frameShape} made: its paragraphs' rules are the
+ * frame's, drawn around it (`frameChrome`), and make no box of their own.
+ */
+const frameTexts = new WeakSet<ShapeTextBody>();
 
 function frameShape(
   frame: FrameProperties,
@@ -4290,6 +4505,28 @@ function frameShape(
   // text beside keeps its hSpace off (rM: each side its own rule's).
   const reach = (edge: Border | undefined): number =>
     edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : 0;
+  const text: ShapeTextBody = {
+    // The box paints the shading its paragraphs share with the first, once
+    // (Word for Mac, probe sF: one fill, the box's).
+    content: paragraphs.map((paragraph) => ({
+      kind: 'paragraph' as const,
+      paragraph:
+        shade && paragraph.properties.shading?.colorHex === shade.colorHex
+          ? {
+              ...paragraph,
+              properties: { ...paragraph.properties, shading: { colorHex: 'auto' } },
+            }
+          : paragraph,
+    })),
+    // A frame has no inset at its sides: its text starts at its own edge.
+    insetLeft: pt(0),
+    insetRight: pt(0),
+    insetTop: pt(inset(top)),
+    insetBottom: pt(inset(bottom)),
+    ...(vertical ? { vertical } : {}),
+    ...(exact ? {} : { autoFit: true as const }),
+  };
+  frameTexts.add(text);
   return {
     width: pt(widthPt),
     height: pt(exact ? (frame.heightPt ?? 0) : 0),
@@ -4299,27 +4536,7 @@ function frameShape(
     fill: { kind: 'none' },
     float: frameFloat(frame, widthPt, { left: reach(left), right: reach(right) }),
     paragraphProperties: {},
-    text: {
-      // The box paints the shading its paragraphs share with the first, once
-      // (Word for Mac, probe sF: one fill, the box's).
-      content: paragraphs.map((paragraph) => ({
-        kind: 'paragraph' as const,
-        paragraph:
-          shade && paragraph.properties.shading?.colorHex === shade.colorHex
-            ? {
-                ...paragraph,
-                properties: { ...paragraph.properties, shading: { colorHex: 'auto' } },
-              }
-            : paragraph,
-      })),
-      // A frame has no inset at its sides: its text starts at its own edge.
-      insetLeft: pt(0),
-      insetRight: pt(0),
-      insetTop: pt(inset(top)),
-      insetBottom: pt(inset(bottom)),
-      ...(vertical ? { vertical } : {}),
-      ...(exact ? {} : { autoFit: true as const }),
-    },
+    text,
   };
 }
 
@@ -4359,7 +4576,7 @@ function flowLinkedTextBoxes(blocks: Array<LaidOutBlock>): void {
       const last = n === indices.length - 1;
       const room = box.heightPt - box.insetTopPt - box.insetBottomPt;
       const kept: Array<LineWithExtras> = [];
-      let used = 0;
+      let used = n === 0 ? (box.textLeadPt ?? 0) : 0;
       for (const l of all) {
         const h = computeLineHeight(l.line, l.line.resolved) + l.gapPt;
         if (!last && kept.length > 0 && used + h > room) break;
@@ -4379,12 +4596,14 @@ interface LineWithExtras {
   readonly chart?: ChartBlockLaidOut;
   readonly shape?: ShapeBlockLaidOut;
   readonly table?: TableBlock;
+  readonly box?: BorderBox;
 }
 
 function boxLines(box: ShapeBlockLaidOut): Array<LineWithExtras> {
   return box.textLines.map((line, i) => ({
     line,
     gapPt: box.textLineGaps?.get(i) ?? 0,
+    ...(box.textLineBoxes?.get(i) ? { box: box.textLineBoxes.get(i)! } : {}),
     ...(box.textCharts?.get(i) ? { chart: box.textCharts.get(i)! } : {}),
     ...(box.textShapes?.get(i) ? { shape: box.textShapes.get(i)! } : {}),
     ...(box.textTables?.get(i) ? { table: box.textTables.get(i)! } : {}),
@@ -4399,8 +4618,11 @@ function rebuildBoxLines(
   const shapes = new Map<number, ShapeBlockLaidOut>();
   const tables = new Map<number, TableBlock>();
   const gaps = new Map<number, number>();
-  let height = 0;
+  const boxes = new Map<number, BorderBox>();
+  // The room over the first line stays with the box whose own text opens with it.
+  let height = box.textLeadPt ?? 0;
   lines.forEach((l, i) => {
+    if (l.box) boxes.set(i, l.box);
     if (l.chart) charts.set(i, l.chart);
     if (l.shape) shapes.set(i, l.shape);
     if (l.table) tables.set(i, l.table);
@@ -4409,9 +4631,17 @@ function rebuildBoxLines(
   });
   // The maps are keyed BY LINE INDEX, so a box that keeps a different set of
   // lines needs them rebuilt rather than carried over.
-  const { textCharts: _c, textShapes: _s, textTables: _t, textLineGaps: _g, ...rest } = box;
+  const {
+    textCharts: _c,
+    textShapes: _s,
+    textTables: _t,
+    textLineGaps: _g,
+    textLineBoxes: _b,
+    ...rest
+  } = box;
   return {
     ...rest,
+    ...(boxes.size > 0 ? { textLineBoxes: boxes } : {}),
     textLines: lines.map((l) => l.line),
     ...(charts.size > 0 ? { textCharts: charts } : {}),
     ...(shapes.size > 0 ? { textShapes: shapes } : {}),
@@ -4598,6 +4828,9 @@ function laidOutBlocksFor(
     );
   });
   dropContextualSpacing(blocks);
+  // §17.3.1.24 — a header's or footer's bordered paragraphs make their boxes as
+  // the body's do (fn-bdr2 hG–hJ).
+  boxBorderedParagraphs(blocks);
   return blocks;
 }
 
@@ -4872,16 +5105,38 @@ function layoutShapeBlock(
   // sets itself (a diagram's labels) keeps its insets from the box's edge.
   const outlineIn =
     options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
-  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn;
-  const insetRightPt = (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn;
-  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn;
-  const insetBottomPt = (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn;
+  // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
+  // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
+  // Not in a box that grows to its text, whose rectangle would follow it.
+  const textRect =
+    options.typesetBy === 'word' &&
+    text &&
+    text.insetFromEdge !== true &&
+    text.autoFit !== true &&
+    shape.geometry.kind === 'preset'
+      ? presetTextRect(
+          shape.geometry.preset ?? '',
+          widthPt,
+          heightPt,
+          shape.geometry.adjust ?? NO_ADJUST,
+        )
+      : null;
+  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.left ?? 0);
+  const insetRightPt =
+    (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.right ?? 0);
+  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.top ?? 0);
+  const insetBottomPt =
+    (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.bottom ?? 0);
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
   const textTables = new Map<number, TableBlock>();
   // Extra space to leave AFTER the line at each index (paragraph spacing).
   const textLineGaps = new Map<number, number>();
+  // §17.3.1.24 — the box each line's paragraph makes, by line, and the room
+  // over the first line (see BorderBox).
+  const textLineBoxes = new Map<number, BorderBox>();
+  let textLeadPt = 0;
   let textHeightPt = 0;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
@@ -4902,7 +5157,26 @@ function layoutShapeBlock(
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
           : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
-    for (const el of text.content) {
+    // The box's paragraphs laid out first, for the box a bordered one makes to
+    // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
+    // xA–xF). Not in text set on its side or bent, which draws no rules, nor
+    // in a frame, whose rules are its own (frameShape).
+    const paraBlocks = text.content.map((el) =>
+      el.kind === 'paragraph'
+        ? layoutParagraphBlock(
+            el.paragraph,
+            options,
+            fontResources,
+            imageResources,
+            innerWidth,
+            undefined,
+            false,
+            true,
+          )
+        : undefined,
+    );
+    const boxes = vertical || warp || frameTexts.has(text) ? [] : borderBoxes(paraBlocks);
+    for (const [elIdx, el] of text.content.entries()) {
       // What is not a paragraph keeps no space of its own for the next to share.
       if (el.kind !== 'paragraph') spacing.close(0);
       // A picture standing alone in a text box is a paragraph the reader
@@ -5005,16 +5279,8 @@ function layoutShapeBlock(
       }
       // Everything a text box may hold is now placed; what is left is a
       // paragraph.
-      const blk = layoutParagraphBlock(
-        el.paragraph,
-        options,
-        fontResources,
-        imageResources,
-        innerWidth,
-        undefined,
-        false,
-        true,
-      );
+      const blk = paraBlocks[elIdx]!;
+      const box = boxes[elIdx];
       // §21.1.2.2.3 — a paragraph with no runs is still a LINE (the blank line
       // the author typed); layoutParagraphBlock makes it, so a shape's text no
       // longer closes up over one (shape-macro-ext-ref.xlsx opens its button's
@@ -5023,16 +5289,26 @@ function layoutShapeBlock(
       // above it. Counted in the box's height but never left on the page, the
       // paragraphs of dml-groupshape-capitalization.docx's caption ran together
       // where both references space them out.
+      // §17.3.1.24 — a bordered paragraph's box takes its rules' room above
+      // its first line and under its last, past its spacing; over the box's
+      // first line too, where its spacing before goes (xE).
       const opened = spacing.open(blk.spacingBeforePt);
-      const before = textLines.length > 0 ? opened : 0;
+      const before = (textLines.length > 0 ? opened : 0) + (box?.topPt ?? 0);
       if (before > 0) {
         const last = textLines.length - 1;
-        textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + before);
+        if (last < 0) textLeadPt += before;
+        else textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + before);
         textHeightPt += before;
       }
       for (const line of blk.lines) {
+        if (box) textLineBoxes.set(textLines.length, box);
         textLines.push(line);
         textHeightPt += computeLineHeight(line, blk.resolved);
+      }
+      if (box && box.bottomPt > 0 && textLines.length > 0) {
+        const last = textLines.length - 1;
+        textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + box.bottomPt);
+        textHeightPt += box.bottomPt;
       }
       if (blk.spacingAfterPt > 0) {
         const last = textLines.length - 1;
@@ -5203,6 +5479,8 @@ function layoutShapeBlock(
     ...(textShapes.size > 0 ? { textShapes } : {}),
     ...(textTables.size > 0 ? { textTables } : {}),
     ...(textLineGaps.size > 0 ? { textLineGaps } : {}),
+    ...(textLineBoxes.size > 0 ? { textLineBoxes } : {}),
+    ...(textLeadPt > 0 ? { textLeadPt } : {}),
     textHeightPt,
     ...(text?.chain ? { textChain: text.chain } : {}),
     insetLeftPt,
@@ -6250,14 +6528,29 @@ function emitShapeText(
   } else {
     textY = shapeTop - sh.insetTopPt;
   }
+  textY -= sh.textLeadPt ?? 0;
   // Where the paragraph the current line belongs to began (y-up), for the band
-  // its `w:shd` paints behind it.
+  // its `w:shd` paints behind it: for a bordered one, where its box does.
   let paragraphTop: number | undefined;
+  // §17.3.1.24 — whether the box's part here holds its paragraph's first line,
+  // and where the box above ended when it goes on into this one (BorderBox).
+  let partFirst = false;
+  let boxEnd: number | undefined;
   sh.textLines.forEach((line, i) => {
     const lineTop = textY;
     textY -= computeLineHeight(line, line.resolved);
     const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
-    if (line.firstLine || paragraphTop === undefined) paragraphTop = lineTop;
+    if (line.firstLine || paragraphTop === undefined) {
+      const box = sh.textLineBoxes?.get(i);
+      partFirst = line.firstLine;
+      paragraphTop =
+        box && line.firstLine
+          ? box.joinsAbove && boxEnd !== undefined
+            ? boxEnd
+            : lineTop + box.topPt
+          : lineTop;
+      boxEnd = undefined;
+    }
     // §17.3.1.31 — the band behind the paragraph, as the page draws it, from
     // its first line's top to its last line's foot between its indents. A text
     // box drew none: issue #136's probe shades a paragraph white inside a dark
@@ -6270,8 +6563,30 @@ function emitShapeText(
         sh.textTables?.has(i) === true ||
         sh.textCharts?.has(i) === true ||
         sh.textShapes?.has(i) === true;
+      // §17.3.1.24 — a bordered one's box as the body's: band and rules run
+      // out past the box's outline (fn-bdr2 xA, xF).
+      const box = turnDeg === 0 && !block ? sh.textLineBoxes?.get(i) : undefined;
+      const part = box
+        ? boxPartItems(
+            line.resolved,
+            box,
+            {
+              left: x + sh.insetLeftPt,
+              right: x + sh.insetLeftPt + innerWidth,
+              topY: paragraphTop,
+              textFootY: textY,
+              first: partFirst,
+              last: line.isLastInParagraph === true,
+            },
+            pageHeight,
+          )
+        : undefined;
+      if (part) {
+        sink.push(...part.items);
+        if (box?.joinsBelow === true && line.isLastInParagraph === true) boxEnd = part.endY;
+      }
       const band =
-        turnDeg === 0 && !block
+        turnDeg === 0 && !block && !part
           ? paragraphShadingItem(
               line.resolved,
               x + sh.insetLeftPt + line.resolved.indentLeft,
@@ -6859,6 +7174,9 @@ function drawBlocksSequentially(
   const out: Array<PageItem> = [];
   let cursorY = startY;
   const spacing = new SpacingStack(collapse);
+  // §17.3.1.24 — where the box of the paragraph above ended, when it goes on
+  // into the next (see BorderBox).
+  let boxEnd: number | undefined;
   // §17.3.1.11 — the drop caps in the band: the letter's items, its box (y-up)
   // and how far down it is cut, as the body keeps them (PageAssembler.dropCaps).
   const caps: Array<{
@@ -7030,6 +7348,13 @@ function drawBlocksSequentially(
       continue;
     }
     cursorY -= spacing.open(block.spacingBeforePt);
+    // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and its
+    // space take their room above the first line; a box that goes on from the
+    // paragraph above runs up to where that one's ended.
+    const box = block.borderBox;
+    const boxTopY = box?.joinsAbove === true && boxEnd !== undefined ? boxEnd : cursorY;
+    boxEnd = undefined;
+    cursorY -= box?.topPt ?? 0;
     // §17.3.1.11 — beside a drop cap the lines are narrowed to the room it
     // leaves them, as in the body (PageAssembler.lineWidthsFor): Word for Mac
     // sets the three lines of a header and of a footer beside a W three lines
@@ -7059,16 +7384,35 @@ function drawBlocksSequentially(
         ...(structId !== undefined ? { structId } : {}),
       });
     }
-    out.push(
-      ...paragraphDecoration(
+    if (box) {
+      const part = boxPartItems(
         pb.resolved,
-        startX + pb.resolved.indentLeft,
-        startX + contentWidth - pb.resolved.indentRight,
-        bandTopY,
-        cursorY,
+        box,
+        {
+          left: startX,
+          right: startX + contentWidth,
+          topY: boxTopY,
+          textFootY: cursorY,
+          first: true,
+          last: true,
+        },
         pageHeight,
-      ),
-    );
+      );
+      out.push(...part.items);
+      cursorY = part.endY;
+      if (box.joinsBelow) boxEnd = part.endY;
+    } else {
+      out.push(
+        ...paragraphDecoration(
+          pb.resolved,
+          startX + pb.resolved.indentLeft,
+          startX + contentWidth - pb.resolved.indentRight,
+          bandTopY,
+          cursorY,
+          pageHeight,
+        ),
+      );
+    }
     cursorY -= pb.spacingAfterPt;
     spacing.close(pb.spacingAfterPt);
   }
@@ -13033,12 +13377,21 @@ function layoutTableCell(
   let contentHeightPt = 0;
   let clipped = false;
   let pendingGapPt = 0;
+  // §17.3.1.24 — the room the box of the paragraph above takes under its text
+  // (see BorderBox), which stacks with no spacing.
+  let pendingRoomPt = 0;
   let afterPt = 0;
+  // §17.3.1.24 — the box each line's paragraph makes, by line (see BorderBox).
+  const lineBoxes = new Map<number, BorderBox>();
   const collapse = collapsesSpacing(options);
-  const openParagraph = (spacingBeforePt: number): void => {
+  const openParagraph = (spacingBeforePt: number, roomPt = 0): void => {
     // Word's, the larger of the two (see SpacingStack).
-    const gap = collapse ? Math.max(pendingGapPt, spacingBeforePt) : pendingGapPt + spacingBeforePt;
+    const gap =
+      (collapse ? Math.max(pendingGapPt, spacingBeforePt) : pendingGapPt + spacingBeforePt) +
+      pendingRoomPt +
+      roomPt;
     pendingGapPt = 0;
+    pendingRoomPt = 0;
     if (gap <= 0) return;
     lineGaps.set(lines.length, (lineGaps.get(lines.length) ?? 0) + gap);
     contentHeightPt += gap;
@@ -13049,7 +13402,24 @@ function layoutTableCell(
   // the next element.
   let abovePara: ParagraphBlock | undefined;
   if (mergeRole !== 'middle' && mergeRole !== 'end') {
-    for (const el of cell.content) {
+    // A spreadsheet cell that does not ask to wrap never does (see below).
+    const noWrap = cell.properties.noWrap === true;
+    // The cell's paragraphs laid out first, for the box a bordered one makes to
+    // see the paragraph after it: Word sets a cell's as the body's (fn-bdr2
+    // kA–kG).
+    const paraBlocks = cell.content.map((el) =>
+      el.kind === 'paragraph'
+        ? layoutParagraphBlock(
+            el.paragraph,
+            options,
+            fontResources,
+            imageResources,
+            noWrap ? NO_WRAP_MEASURE_WIDTH : measureWidth,
+          )
+        : undefined,
+    );
+    const boxes = borderBoxes(paraBlocks);
+    for (const [elIdx, el] of cell.content.entries()) {
       const above = abovePara;
       abovePara = undefined;
       if (el.kind === 'paragraph') {
@@ -13065,14 +13435,7 @@ function layoutTableCell(
         // out as "Carta" where every other reader shows "Carta geol" — 22pt of
         // white space in a column whose neighbours run full. So measure the
         // whole line, then trim it to the box.
-        const noWrap = cell.properties.noWrap === true;
-        const block = layoutParagraphBlock(
-          el.paragraph,
-          options,
-          fontResources,
-          imageResources,
-          noWrap ? NO_WRAP_MEASURE_WIDTH : measureWidth,
-        );
+        const block = paraBlocks[elIdx]!;
         // Up to the cell's right EDGE, not to its inner box: the right padding
         // keeps wrapped text off the border, but a clip is the border. Excel and
         // LibreOffice both run the text to it — measured against the inner box
@@ -13100,7 +13463,8 @@ function layoutTableCell(
         // each stood 8pt from the next where Word and LibreOffice set none.
         const drop = above ? contextualDrop(above, block) : KEEP_BOTH;
         if (drop.after) pendingGapPt = 0;
-        if (!markOnly) openParagraph(drop.before ? 0 : block.spacingBeforePt);
+        const box = markOnly ? undefined : boxes[elIdx];
+        if (!markOnly) openParagraph(drop.before ? 0 : block.spacingBeforePt, box?.topPt);
         // A heading in a cell opens an outline item as one in the body does:
         // Word gives it its level (a Heading 1 in a cell reads as level 1) and
         // LibreOffice bookmarks it. Its first line carries the item to the
@@ -13109,6 +13473,7 @@ function layoutTableCell(
         const widow = rowWidows && !markOnly && block.resolved.widowControl ? paraOrdinal : -1;
         paraOrdinal++;
         for (const [i, line] of keep.entries()) {
+          if (box) lineBoxes.set(lines.length, box);
           lines.push(i === 0 && seed ? { ...line, outline: seed } : line);
           widowParas.push(widow);
           if (!markOnly) contentHeightPt += computeLineHeight(line, block.resolved);
@@ -13120,6 +13485,7 @@ function layoutTableCell(
         // more than the page it fits on, and the row was split where no reader
         // splits it.
         if (!markOnly) pendingGapPt = block.spacingAfterPt;
+        if (box) pendingRoomPt = box.bottomPt;
         abovePara = block;
       } else if (el.kind === 'table') {
         // Nested table (a w:tbl inside this w:tc): lay it out within the cell's
@@ -13200,8 +13566,8 @@ function layoutTableCell(
     }
     // …and the space after the LAST paragraph, which nothing follows to claim
     // it: the cell is that much taller, even though no line stands there.
-    contentHeightPt += pendingGapPt;
-    afterPt = pendingGapPt;
+    contentHeightPt += pendingGapPt + pendingRoomPt;
+    afterPt = pendingGapPt + pendingRoomPt;
   }
   const colEnd = colStart + colSpan - 1;
   const { borders, pageTop, pageBottom } = resolveCellBorders(
@@ -13259,6 +13625,7 @@ function layoutTableCell(
     ...(cell.properties.noteFlag ? { noteFlag: cell.properties.noteFlag } : {}),
     lines,
     ...(lineGaps.size > 0 ? { lineGaps } : {}),
+    ...(lineBoxes.size > 0 ? { lineBoxes } : {}),
     ...(widowParas.some((w) => w >= 0) ? { widowParas } : {}),
     ...(afterPt > 0 ? { afterPt } : {}),
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
@@ -16007,9 +16374,7 @@ function paginateSections(
         box?.joinsBelow === true && insideH && insideH.style !== 'none' ? insideH : undefined;
       // The box's sides, from the left of the column: a hanging first line
       // stands in it (pN), one indented further does not (pO).
-      const hang = Math.min(0, pb.resolved.indentFirstLine);
-      const boxLeft = pb.resolved.indentLeft + (pb.resolved.bidi === true ? 0 : hang);
-      const boxRight = pb.resolved.indentRight + (pb.resolved.bidi === true ? hang : 0);
+      const { left: boxLeft, right: boxRight } = boxSides(pb.resolved);
       const ownBox = boxGoesOn;
       boxGoesOn = undefined;
       // The top of the part of the box in this column, and whether a line of
@@ -16398,25 +16763,17 @@ function paginateSections(
       shadeBand();
       if (bottomRule) asm.cursorY -= frameRuleDepth(bottomRule);
       if (betweenRule && linePlaced) {
-        // Between the side rules, over the band (pQ).
-        const depth = frameRuleDepth(betweenRule);
-        const inLeft = FRAME_RULE_OUT_PT + (boxRules.left?.spacePt ?? 0);
-        const inRight = FRAME_RULE_OUT_PT + (boxRules.right?.spacePt ?? 0);
-        const x0 = asm.colLeft() + boxLeft - inLeft;
-        const x1 = asm.colLeft() + asm.colWidth() - boxRight + inRight;
-        asm.current.push({
-          type: 'border',
-          side: 'top',
-          x: pt(x0),
-          y: pt(asm.ctx.pageHeight - (asm.cursorY - depth / 2)),
-          width: pt(Math.max(0, x1 - x0)),
-          height: pt(0),
-          borderSizePt: depth,
-          borderColorHex: betweenRule.colorHex ?? '000000',
-          ...(betweenRule.style !== 'single' ? { borderStyle: betweenRule.style } : {}),
-          exactEnds: true,
-        });
-        asm.cursorY -= depth;
+        asm.current.push(
+          betweenRuleItem(
+            pb.resolved,
+            betweenRule,
+            asm.colLeft(),
+            asm.colLeft() + asm.colWidth(),
+            asm.cursorY,
+            asm.ctx.pageHeight,
+          ),
+        );
+        asm.cursorY -= frameRuleDepth(betweenRule);
       }
       if (box) {
         rulePart(true);
@@ -17443,13 +17800,28 @@ function emitRowChunk(
       drawNestedBefore(cell.lines.length);
       continue;
     }
-    // Where the paragraph the current line belongs to began (y-up).
+    // Where the paragraph the current line belongs to began (y-up): for a
+    // bordered one, where the part of its box in this piece of the row does.
     let paragraphTop: number | undefined;
+    // §17.3.1.24 — whether that part holds the paragraph's first line, and
+    // where the box above ended when it goes on into this one (see BorderBox).
+    let partFirst = false;
+    let boxEnd: number | undefined;
     for (const [lineIdx, line] of cell.lines.entries()) {
       const lineId = lineStructIds?.get(line) ?? structId;
       drawNestedBefore(lineIdx);
       textY -= cell.lineGaps?.get(lineIdx) ?? 0;
-      if (line.firstLine || paragraphTop === undefined) paragraphTop = textY;
+      if (line.firstLine || paragraphTop === undefined) {
+        const box = cell.lineBoxes?.get(lineIdx);
+        partFirst = line.firstLine;
+        paragraphTop =
+          box && line.firstLine
+            ? box.joinsAbove && boxEnd !== undefined
+              ? boxEnd
+              : textY + box.topPt
+            : textY;
+        boxEnd = undefined;
+      }
       if (line.outline) anchored?.outline?.(line.outline, cellX, textY, lineId);
       const h = computeLineHeight(line, line.resolved);
       textY -= h;
@@ -17458,16 +17830,38 @@ function emitRowChunk(
       // issue #137's probe shades a paragraph white in a dark-blue cell, and
       // Word paints the white band — and its text black on it.
       if (line.isLastInParagraph || lineIdx === cell.lines.length - 1) {
-        const band = paragraphShadingItem(
-          line.resolved,
-          cellX + cell.padLeftPt + line.resolved.indentLeft,
-          cellX + cell.widthPt - cell.padRightPt - line.resolved.indentRight,
-          paragraphTop,
-          textY,
-          pageHeight,
-          [cellX, cellX + cell.widthPt],
-        );
-        if (band) out.push(band);
+        // §17.3.1.24 — a bordered one's box as the body's, its rules out past
+        // the cell and its band cut at the cell's edges (fn-bdr2 kA–kG).
+        const box = cell.lineBoxes?.get(lineIdx);
+        if (box) {
+          const part = boxPartItems(
+            line.resolved,
+            box,
+            {
+              left: cellX + cell.padLeftPt,
+              right: cellX + cell.widthPt - cell.padRightPt,
+              topY: paragraphTop,
+              textFootY: textY,
+              first: partFirst,
+              last: line.isLastInParagraph === true,
+            },
+            pageHeight,
+            [cellX, cellX + cell.widthPt],
+          );
+          out.push(...cutRulesToCell(part.items, cellX, cellX + cell.widthPt));
+          if (box.joinsBelow && line.isLastInParagraph === true) boxEnd = part.endY;
+        } else {
+          const band = paragraphShadingItem(
+            line.resolved,
+            cellX + cell.padLeftPt + line.resolved.indentLeft,
+            cellX + cell.widthPt - cell.padRightPt - line.resolved.indentRight,
+            paragraphTop,
+            textY,
+            pageHeight,
+            [cellX, cellX + cell.widthPt],
+          );
+          if (band) out.push(band);
+        }
         paragraphTop = undefined;
       }
       // A clipped cell's line may be wider than its box, and it is set the way
@@ -17528,14 +17922,18 @@ function splitRowIntoChunks(
   // A cell containing a nested table is not split across pages — the nested
   // layout would be duplicated into every chunk. Keep such a row whole.
   if (row.cells.some((c) => c.nestedTables && c.nestedTables.length > 0)) return [row];
-  type QueuedLine = { line: Line; gapPt: number; para: number };
+  type QueuedLine = { line: Line; gapPt: number; para: number; box?: BorderBox };
   type Queue = { remaining: Array<QueuedLine>; template: CellLayout };
   const queues: Array<Queue> = row.cells.map((c) => ({
-    remaining: c.lines.map((line, i) => ({
-      line,
-      gapPt: c.lineGaps?.get(i) ?? 0,
-      para: c.widowParas?.[i] ?? -1,
-    })),
+    remaining: c.lines.map((line, i) => {
+      const box = c.lineBoxes?.get(i);
+      return {
+        line,
+        gapPt: c.lineGaps?.get(i) ?? 0,
+        para: c.widowParas?.[i] ?? -1,
+        ...(box ? { box } : {}),
+      };
+    }),
     template: c,
   }));
 
@@ -17565,7 +17963,7 @@ function splitRowIntoChunks(
       }
       const padTop = isFirst ? tpl.padTopPt : 0;
       const capacityForLines = Math.max(0, (isFirst ? capacity : restCapacity) - padTop);
-      const taken: Array<{ line: Line; gapPt: number }> = [];
+      const taken: Array<{ line: Line; gapPt: number; box?: BorderBox }> = [];
       // What each taken line came off the queue as, and the height it took.
       const took: Array<{ item: QueuedLine; heightPt: number }> = [];
       let takenHeight = 0;
@@ -17579,12 +17977,19 @@ function splitRowIntoChunks(
         // goes, as it does above a paragraph a page break carries over: Word
         // sets the third line of a three-paragraph row broken after its
         // second at the top margin, 57.75pt down, where every row starts.
-        const gapPt = !isFirst && taken.length === 0 ? 0 : next.gapPt;
+        // §17.3.1.24 — but not the room a box's top rule takes over the line,
+        // which goes with it as in the body (see BorderBox).
+        const gapPt =
+          !isFirst && taken.length === 0
+            ? next.line.firstLine
+              ? (next.box?.topPt ?? 0)
+              : 0
+            : next.gapPt;
         const lh = computeLineHeight(next.line, next.line.resolved) + gapPt;
         // Always take at least one line per chunk to guarantee forward progress
         // even when a single line is taller than capacity.
         if (taken.length > 0 && takenHeight + lh > capacityForLines) break;
-        taken.push({ line: next.line, gapPt });
+        taken.push({ line: next.line, gapPt, ...(next.box ? { box: next.box } : {}) });
         took.push({ item: next, heightPt: lh });
         takenHeight += lh;
         q.remaining.shift();
@@ -17623,17 +18028,36 @@ function splitRowIntoChunks(
       if (taken.length > 0 && q.remaining.length === 0 && tpl.afterPt) {
         takenHeight += Math.min(tpl.afterPt, Math.max(0, capacityForLines - takenHeight));
       }
+      // §17.3.1.24 — and the room under a box that ends in the piece, which the
+      // next line's gap held and the next piece does not open with.
+      const lastTaken = taken[taken.length - 1];
+      if (q.remaining.length > 0 && lastTaken?.box && lastTaken.line.isLastInParagraph === true) {
+        takenHeight += Math.min(
+          lastTaken.box.bottomPt,
+          Math.max(0, capacityForLines - takenHeight),
+        );
+      }
       const cellHeight = padTop + takenHeight;
       const gaps = new Map<number, number>();
+      const boxes = new Map<number, BorderBox>();
       taken.forEach((t, li) => {
         if (t.gapPt > 0) gaps.set(li, t.gapPt);
+        if (t.box) boxes.set(li, t.box);
       });
       // The gaps are keyed BY LINE INDEX, so a chunk that keeps some of the
       // lines needs its own map; a drawing beside them belongs to the chunk
       // that holds the line it stands after, which is the first.
-      const { lineGaps: _g, widowParas: _w, shapes: _s, floats: _f, ...restOfCell } = tpl;
+      const {
+        lineGaps: _g,
+        lineBoxes: _b,
+        widowParas: _w,
+        shapes: _s,
+        floats: _f,
+        ...restOfCell
+      } = tpl;
       const chunkCell: CellLayout = {
         ...restOfCell,
+        ...(boxes.size > 0 ? { lineBoxes: boxes } : {}),
         ...(isFirst && tpl.shapes ? { shapes: tpl.shapes } : {}),
         ...(isFirst && tpl.floats ? { floats: tpl.floats } : {}),
         ...(gaps.size > 0 ? { lineGaps: gaps } : {}),
