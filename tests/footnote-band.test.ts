@@ -279,4 +279,61 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     expect(pageOf(laid, 'Note line 10')).toBe(1);
     expect(pageOf(laid, 'Line 23.')).toBe(1);
   });
+
+  describe('widow control under a line whose note goes on (§17.3.1.44)', () => {
+    // A paragraph whose first line refers to a note of 40 lines, its lines
+    // broken by w:br: Word for Mac, 120 one-line notes referred to on the
+    // first of three lines (z8, z5) or of seven (zC), Arial 11, one column.
+    const COMPAT = (n: number): string =>
+      NAMED +
+      `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(n)}"/></w:compat>`;
+    const brk = (text: string): string =>
+      `<w:r><w:br/><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const held = (rest: ReadonlyArray<string>): string =>
+      p(t('Ref A') + ref(1) + rest.map(brk).join(''), WON + LINE20);
+    const notes =
+      separators() +
+      note(
+        1,
+        Array.from({ length: 40 }, (_, i) => `Note line ${String(i + 1)}`),
+      );
+
+    it('in mode 14 keeps a three-line paragraph on its page, the band giving up their room', () => {
+      // Word: the three lines over 45 notes on page 1 (47 under the first
+      // line alone, widow control off), where the body ends. Here 200 pt of
+      // lines and 60 of the paragraph leave 388: the separator and 18 lines.
+      const laid = layoutOf(
+        lines(1, 10) + held(['second', 'third']) + lines(14, 30),
+        notes,
+        COMPAT(14),
+      );
+      expect(pageOf(laid, 'Ref A')).toBe(0);
+      expect(pageOf(laid, 'third')).toBe(0);
+      expect(pageOf(laid, 'Note line 18')).toBe(0);
+      expect(pageOf(laid, 'Note line 19')).toBe(1);
+      expect(pageOf(laid, 'Line 14.')).toBe(1);
+    });
+
+    it('keeps two lines where more follow, and the rest goes on', () => {
+      const rest = ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
+      const laid = layoutOf(lines(1, 10) + held(rest) + lines(14, 30), notes, COMPAT(14));
+      expect(pageOf(laid, 'second')).toBe(0);
+      expect(pageOf(laid, 'Note line 19')).toBe(0);
+      expect(pageOf(laid, 'third')).toBe(1);
+    });
+
+    it('in mode 15 moves the paragraph on, and keeps its three lines where it opens the page', () => {
+      // Word: the paragraph opens page 2, its three lines over the notes.
+      const laid = layoutOf(
+        lines(1, 10) + held(['second', 'third']) + lines(14, 30),
+        notes,
+        COMPAT(15),
+      );
+      expect(pageOf(laid, 'Line 10.')).toBe(0);
+      expect(pageOf(laid, 'Ref A')).toBe(1);
+      expect(pageOf(laid, 'third')).toBe(1);
+      expect(pageOf(laid, 'Note line 28')).toBe(1);
+      expect(pageOf(laid, 'Note line 29')).toBe(2);
+    });
+  });
 });

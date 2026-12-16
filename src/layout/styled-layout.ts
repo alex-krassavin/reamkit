@@ -13766,6 +13766,67 @@ class PageAssembler {
   };
 
   /**
+   * §17.3.1.44, §17.11 — how many of a paragraph's lines a column keeps when
+   * the note of its line `i` goes on to the next page: the column's body ends
+   * with that line, as {@link bodyClosed} says, but not where widow control
+   * forbids it. A first line does not stand alone, and the line after it
+   * stays too; nor does a last line go on alone, and it stays with the rest.
+   * The band gives up the room they take.
+   *
+   * Measured in Word for Mac, 120 notes of a line each referred to by "word"
+   * on the third line of a page, the marks running on over three lines: in
+   * compatibility mode 14 the three stand on the first page above 45 notes
+   * (47 under the first line alone, widow control off); with four lines of
+   * text after them in the paragraph, the first two stand there. In mode 15
+   * the paragraph goes on to the next page instead, and the same holds where
+   * it opens a page: three lines and two. Measured in one column only.
+   *
+   * @param pb      The paragraph.
+   * @param i       The line whose note goes on.
+   * @param opening Whether the paragraph's first line on this column opened it.
+   * @returns The line the column ends before: `i + 1` where nothing is held.
+   */
+  heldLinesEnd = (pb: ParagraphBlock, i: number, opening: boolean): number => {
+    const n = pb.lines.length;
+    const { widowControl, keepLines } = pb.resolved;
+    if (!widowControl || keepLines || this.notesAcross()) return i + 1;
+    if (this.wideNoteBand && !opening) return i + 1;
+    let end = i === 0 ? Math.min(n, 2) : i + 1;
+    if (n - end === 1) end = n;
+    return end;
+  };
+
+  /**
+   * Whether the column can hold a paragraph's lines `i + 1` to `end` under
+   * line `i` and still open its band under them: the room the lines take
+   * comes out of the band's, which must keep the separator and the first
+   * piece of the first note where it has none yet.
+   *
+   * @param pb     The paragraph.
+   * @param i      The line whose note goes on.
+   * @param end    The line the column ends before (see {@link heldLinesEnd}).
+   * @param notes  The new notes line `i` brings.
+   * @param room   The room under line `i` above the band.
+   * @param open   Whether the band is open already.
+   * @param pieces What the band holds already.
+   */
+  holdsLines = (
+    pb: ParagraphBlock,
+    i: number,
+    end: number,
+    notes: ReadonlyArray<PageNote>,
+    room: number,
+    open: boolean,
+    pieces: ReadonlyArray<PageNote>,
+  ): boolean => {
+    let rest = 0;
+    for (let k = i + 1; k < end; k++) rest += computeLineHeight(pb.lines[k]!, pb.resolved);
+    if (open) return room - rest >= 0;
+    const plan = this.planNotes(notes, room - rest, open, false, pieces);
+    return plan.open;
+  };
+
+  /**
    * The first of a paragraph's lines, from `from` on, that the current column
    * no longer holds: each line is counted with the notes it brings onto the
    * page, the way the line loop places it, and an explicit column or page break
@@ -13777,6 +13838,7 @@ class PageAssembler {
    *          `pb.lines.length` when every one does.
    */
   firstLineOverflowing = (pb: ParagraphBlock, from: number): number => {
+    const opening = !this.mayLeaveColumn();
     let y = this.cursorY;
     let reserve = 0;
     let open = this.pageNotes.length > 0;
@@ -13795,13 +13857,13 @@ class PageAssembler {
           : 0;
       if (y - h < this.lineLimit(need, reserve)) return i;
       y -= h;
-      const plan = this.planNotes(
-        notes,
-        y - (this.pageMargins().bottom + this.noteReserve + reserve),
-        open,
-        carrying,
-        pieces,
-      );
+      const room = y - (this.pageMargins().bottom + this.noteReserve + reserve);
+      const plan = this.planNotes(notes, room, open, carrying, pieces);
+      // The column ends with this line, keeping those widow control holds.
+      if (!carrying && plan.carrying) {
+        const end = this.heldLinesEnd(pb, i, opening);
+        if (end > i + 1 && this.holdsLines(pb, i, end, notes, room, open, pieces)) return end;
+      }
       reserve += plan.grow;
       open = plan.open;
       carrying = plan.carrying;
@@ -14863,6 +14925,7 @@ function paginateSections(
       // The next column, for a line not placed yet: the paragraph's rules move
       // with its first line.
       const advanceBefore = (lineIdx: number): void => {
+        openedHere = undefined;
         asm.advanceColumn();
         if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
         if (lineIdx === 0) {
@@ -14870,6 +14933,11 @@ function paginateSections(
           borderPage = asm.pages.length;
         }
       };
+      // Whether the paragraph's first line in this column opened it, and the
+      // line before which the lines widow control holds under one whose note
+      // went on end (see heldLinesEnd).
+      let openedHere: boolean | undefined;
+      let heldUntil = -1;
       let columnEnd = keptColumnEnd(0);
       let structId: number | undefined;
       let markerLblId: number | undefined;
@@ -14909,6 +14977,7 @@ function paginateSections(
         // whichever column of this one the break stands in…
         if (pb.pageBreakLines?.has(lineIdx) && asm.pageHasContent()) {
           asm.flushPage();
+          openedHere = undefined;
           columnEnd = keptColumnEnd(lineIdx);
         }
         // …and the line after a column break the next column, even when this
@@ -14929,6 +14998,7 @@ function paginateSections(
         // the columns before it gave theirs, begins the next page (NoteFit).
         if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
           asm.flushPage();
+          openedHere = undefined;
           newNotes = asm.lineFootnotes(line);
           columnEnd = keptColumnEnd(lineIdx);
         }
@@ -14937,7 +15007,9 @@ function paginateSections(
         // Each page takes some of the note, and one it does not open holds
         // the line as before.
         let moved = false;
+        const held = lineIdx < heldUntil;
         while (
+          !held &&
           asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
           (moved ? asm.pageNotes.length > 0 : asm.mayLeaveColumn())
         ) {
@@ -14952,7 +15024,29 @@ function paginateSections(
           const rest = paragraphLines(pb, lineIdx, pb.lines.length);
           balanceIfEndsContinuous(blockIdx + 1, asm.colStartY - asm.cursorY, rest);
         }
-        asm.placeNotes(newNotes, asm.cursorY - h - (asm.pageMargins().bottom + asm.noteReserve));
+        openedHere ??= !asm.mayLeaveColumn();
+        let noteRoom = asm.cursorY - h - (asm.pageMargins().bottom + asm.noteReserve);
+        // §17.3.1.44 — a note this line sends on ends the column with it,
+        // unless widow control keeps more of the paragraph here: the band
+        // leaves them their room, and their notes go on too.
+        if (!held && newNotes.length > 0 && asm.carriedNotes.length === 0) {
+          const open = asm.pageNotes.length > 0;
+          const room = Math.min(noteRoom, asm.earlyRoom());
+          if (asm.planNotes(newNotes, room, open, false).carrying) {
+            const end = asm.heldLinesEnd(pb, lineIdx, openedHere);
+            const pieces = open ? asm.pageNotes : [];
+            if (
+              end > lineIdx + 1 &&
+              asm.holdsLines(pb, lineIdx, end, newNotes, room, open, pieces)
+            ) {
+              heldUntil = end;
+              for (let k = lineIdx + 1; k < end; k++) {
+                noteRoom -= computeLineHeight(pb.lines[k]!, pb.resolved);
+              }
+            }
+          }
+        }
+        asm.placeNotes(newNotes, noteRoom);
         if (firstLineOfBlock) {
           firstLineOfBlock = false;
           // ISO 32000-1 §12.3.3 — a heading opens an outline item, jumping to
