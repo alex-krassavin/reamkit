@@ -130,8 +130,10 @@ import {
   SYMBOL_BOX_EM,
   wordBoxFaces,
   wordFontSubstitute,
+  wordHasFont,
   wordMissingGlyphEm,
   wordSymbolBox,
+  wordTextMissingGlyphEm,
 } from '@/core/fonts/word-substitute';
 import {
   WORD_BOLD_UNWIDENED,
@@ -7308,12 +7310,16 @@ function runFaces(
     // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
     // at a byte it has no glyph at, as wide as Word's under 'word' and as the
     // stand-in's under 'ream', and, under 'word', a text face's for a symbol
-    // font's code it has no glyph for.
+    // font's code it has no glyph for, or for U+FFFD where Word's face has
+    // none (the face in hand answers for a face Word does not have), as wide
+    // as Word's where it is known.
     const named = resolved.fontFamily[slot];
     if (!marker && named !== undefined && wordSymbolBox(cp, named)) {
-      const em = wordMissingGlyphEm(named);
+      const symbolEm = wordMissingGlyphEm(named);
       const word = options.layoutProfile === 'word';
-      if (em !== undefined || (word && own.parsed.glyphForCodepoint(cp) === 0)) {
+      const lacks = own.parsed.glyphForCodepoint(cp) === 0 || (cp === 0xfffd && wordHasFont(named));
+      if (symbolEm !== undefined || (word && lacks)) {
+        const em = symbolEm ?? wordTextMissingGlyphEm(named, resolved.bold);
         const key = em === undefined ? own.fontKey : named;
         let face = missing.get(key);
         if (face === undefined) {

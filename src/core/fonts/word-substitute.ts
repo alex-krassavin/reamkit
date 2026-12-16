@@ -590,7 +590,12 @@ export function wordSymbolChar(cp: number, face: string, substituted: boolean): 
  *   draws as that face's missing glyph, in text and in a `w:sym` alike, and
  *   does not look for in a symbol font: a bullet U+F0B7 pasted into Arial
  *   text is Arial's missing glyph. The layout asks only where the face it
- *   sets the slot in has no glyph there.
+ *   sets the slot in has no glyph there;
+ * - in any other face, U+FFFD, which Word draws in the face alone: its own
+ *   glyph where it has one ({@link WORD_REPLACEMENT_FACES}), else its missing
+ *   glyph, and never in another face (Arial's is a blank 0.75 em wide, where
+ *   Ream's stand-in has a visible one). For a face Word does not have, the
+ *   layout asks the face in hand.
  *
  * Monotype Sorts and Zapf Dingbats, read byte by byte, are neither. Measured
  * in Word for Mac's PDFs of our probes (symbox1, wsym1 to wsym3, 16.12).
@@ -603,8 +608,58 @@ export function wordSymbolBox(cp: number, face: string | undefined): boolean {
   const key = face?.trim().toLowerCase();
   if (key === undefined || key === '' || READ_BY_BYTE.has(key)) return false;
   const own = cp >= 0xf020 && cp <= 0xf0ff;
-  if (!SYMBOL_FACES.has(key)) return own;
+  if (!SYMBOL_FACES.has(key)) return own || (cp === 0xfffd && !WORD_REPLACEMENT_FACES.has(key));
   return cp === 0xfffd || (own && symbolFaceLacks(key, cp - 0xf000));
+}
+
+/**
+ * The faces Word has whose own glyph for U+FFFD Word draws (see
+ * {@link wordSymbolBox}), lower-cased: those its cmap maps, as Word for Mac's
+ * PDF of our probe symline1 draws them, each at its own width (16.12). Every
+ * other face of Word's draws its missing glyph there.
+ */
+const WORD_REPLACEMENT_FACES: ReadonlySet<string> = new Set([
+  'verdana',
+  'tahoma',
+  'lucida grande',
+  'menlo',
+  'arial unicode ms',
+  'malgun gothic',
+  'apple symbols',
+]);
+
+/**
+ * The width of a text face's missing glyph as Word draws it, in ems, regular
+ * and bold, where Ream's stand-in's is another: one value of the face, read
+ * from the faces Word sets (Cambria's 1348 of 2048 units, Georgia's an em),
+ * not a glyph's. Measured in Word for Mac's PDFs of our probes wsym3 and
+ * symline1 on the regular of each (Arial 9.0 pt at 12 pt, Calibri 6.08,
+ * Times New Roman 9.33, Courier New 7.2, Georgia 12.0, Cambria 7.9, Aptos
+ * 5.65, Helvetica 7.61, Segoe UI Symbol 7.75; 16.12).
+ */
+const WORD_MISSING_GLYPH_EM: ReadonlyMap<string, readonly [number, number]> = new Map([
+  ['arial', [1536 / 2048, 1536 / 2048]],
+  ['calibri', [1038 / 2048, 1038 / 2048]],
+  ['times new roman', [1593 / 2048, 1593 / 2048]],
+  ['courier new', [1229 / 2048, 1229 / 2048]],
+  ['georgia', [1, 1]],
+  ['cambria', [1348 / 2048, 1348 / 2048]],
+  ['aptos', [965 / 2048, 965 / 2048]],
+  ['helvetica', [1298 / 2048, 1479 / 2048]],
+  ['segoe ui symbol', [1322 / 2048, 1322 / 2048]],
+]);
+
+/**
+ * The width of a text face's missing glyph as Word draws it (see
+ * {@link wordSymbolBox}), in ems.
+ *
+ * @param face The family.
+ * @param bold Whether the run is bold.
+ * @returns The width, or `undefined` for a face whose missing glyph is its
+ *          stand-in's own.
+ */
+export function wordTextMissingGlyphEm(face: string, bold: boolean): number | undefined {
+  return WORD_MISSING_GLYPH_EM.get(face.trim().toLowerCase())?.[bold ? 1 : 0];
 }
 
 /** SymbolMT's missing-glyph box, in ems: 1229 of 2048 units. */

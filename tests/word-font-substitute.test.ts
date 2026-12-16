@@ -1191,6 +1191,33 @@ describe("under 'word', a face's missing glyph", () => {
     expect(wordTokens(flow).some((t) => t.font.boxes === true)).toBe(false);
   });
 
+  it("is a text face's own for U+FFFD, unless Word's face has a glyph for it", () => {
+    // Word draws U+FFFD in the run's face alone (our probes wsym3 and
+    // symline1, 16.12): Arial's missing glyph, blank, 0.75 em; Cambria's,
+    // 1348 of 2048 units, where Ream's stand-in's is 0.617; Georgia's, an em;
+    // Verdana's own glyph, which it has. Ream drew Arimo's visible one.
+    const flow = Ream.parse(
+      docx(
+        [
+          ['Arial', 'a\ufffdb'],
+          ['Cambria', 'c\ufffdd'],
+          ['Georgia', 'e\ufffdf'],
+          ['Verdana', 'g\ufffdh'],
+        ],
+        table,
+      ),
+    ).flow;
+    const boxes = wordTokens(flow, 'word').filter((t) => t.font.boxes === true);
+    expect(boxes.map((t) => t.text)).toEqual(['\ufffd', '\ufffd', '\ufffd']);
+    expect(boxes.map((t) => t.widthPt / t.fontSizePt)).toEqual([
+      expect.closeTo(0.75, 6),
+      expect.closeTo(1348 / 2048, 6),
+      expect.closeTo(1, 6),
+    ]);
+    // Under any other profile it is the stand-in's glyph.
+    expect(wordTokens(flow, 'ream').some((t) => t.font.boxes === true)).toBe(false);
+  });
+
   it('is half an em in Wingdings 2 and 3, at a byte they have no glyph at', () => {
     const flow = Ream.parse(
       docx(
