@@ -28,6 +28,7 @@
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
+  WORD_MAC_ARROW_FACES,
   WORD_MAC_BLANKS_FROM,
   WORD_MAC_BOLD_FACE_BLANKS_FROM,
   WORD_MAC_HANGUL_EM,
@@ -274,6 +275,40 @@ export function wordOwnBoldWidening(name: string | undefined): number {
   if (key === undefined || !WORD_MAC_NO_BOLD.has(key)) return 0;
   const unitsPerEm = WORD_MAC_NO_BOLD_UNITS_PER_EM.get(key) ?? 2048;
   return Math.round(unitsPerEm / 50) / unitsPerEm;
+}
+
+/**
+ * The face Word for Mac draws the emoji arrows in (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) where a
+ * run's face has not all eight: Apple Color Emoji, at its 1 em and on its
+ * line (our probes arrows1 and emoji1, 16.12).
+ */
+export const WORD_EMOJI_FACE = 'Apple Color Emoji';
+
+const WORD_EMOJI_ARROWS: ReadonlySet<number> = new Set([
+  0x2194, 0x2195, 0x2196, 0x2197, 0x2198, 0x2199, 0x21a9, 0x21aa,
+]);
+
+/**
+ * Whether Word draws `cp` in {@link WORD_EMOJI_FACE} where its slot names
+ * `name`: an emoji arrow, in a face whose cut has not all eight (see
+ * `WORD_MAC_ARROW_FACES`): Arial's ↔ too, but not regular Cambria's.
+ *
+ * @param name   The face the character's slot names.
+ * @param cp     The code point.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @returns `true` where Word draws the arrow in Apple Color Emoji.
+ */
+export function wordDrawsEmoji(
+  name: string | undefined,
+  cp: number,
+  bold: boolean,
+  italic: boolean,
+): boolean {
+  if (!WORD_EMOJI_ARROWS.has(cp)) return false;
+  const cuts = name === undefined ? undefined : WORD_MAC_ARROW_FACES.get(name.trim().toLowerCase());
+  const cut = bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'regular';
+  return cuts?.has(cut) !== true;
 }
 
 /**

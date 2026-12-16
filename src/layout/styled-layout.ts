@@ -134,9 +134,11 @@ import {
 } from '@/core/fonts/word-substitute';
 import {
   WORD_BOLD_UNWIDENED,
+  WORD_EMOJI_FACE,
   wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
+  wordDrawsEmoji,
   wordEastAsianDrawingFace,
   wordEastAsianFace,
   wordHangulWidth,
@@ -369,6 +371,7 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['carlito', [1950, 0, 550]],
     ['cambria', [1946, 0, 455]], // *
     ['cambria math', [1946, 0, 455]], // *
+    ['apple color emoji', [2048, 0, 640]], // *
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -7179,6 +7182,13 @@ function runFaces(
     : (cp: number): KeyedFace => {
         const face = chosen(cp);
         const named = resolved.fontFamily[fontSlotOf(cp, complex, marker)];
+        // An emoji arrow, which Word draws in Apple Color Emoji: an em wide,
+        // and its own bold of it a fiftieth wider. The glyph on hand is set
+        // at that width.
+        if (wordDrawsEmoji(named, cp, resolved.bold, resolved.italic)) {
+          const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
+          return atWidth(face, cp, 1 + bold);
+        }
         const em = wordBlankWidth(named, cp, resolved.bold);
         if (em === undefined) return face;
         const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
@@ -7834,6 +7844,24 @@ function ownFaceOf(options: StyledRenderOptions, family: string, parsed: ParsedT
  * own bold of it (Word for Mac, our probes). Noto Sans Math stands in for it.
  */
 const WORD_MATH_FACE = 'Cambria Math';
+
+/**
+ * Whether a token holds a character Word draws in Apple Color Emoji (see
+ * `wordDrawsEmoji`), whose line it then stands on.
+ *
+ * @param t The token.
+ */
+function wordEmojiToken(t: TextToken): boolean {
+  const run = t.resolvedRun;
+  const complex = isComplexScript(run);
+  for (const ch of t.text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp < 0x2194 || cp > 0x21aa) continue;
+    const slot = fontSlotOf(cp, complex, t.listMarker === true);
+    if (wordDrawsEmoji(run.fontFamily[slot], cp, run.bold, run.italic)) return true;
+  }
+  return false;
+}
 
 /**
  * Whether a character is drawn in the face that stands in for Cambria Math
@@ -10010,11 +10038,14 @@ function lineFromRange(
       mathDescent = Math.max(mathDescent, t.descentPt);
     } else if (useMetric && t.kind === 'text') {
       // A character Word draws in Cambria Math stands on Cambria Math's line,
-      // not on the run's family's, nor on its stand-in's, a third taller.
+      // not on the run's family's, nor on its stand-in's, a third taller; an
+      // emoji arrow on Apple Color Emoji's.
       const family =
-        leading.model === 'word' && leading.mathFace?.(t.font.parsed) === true
-          ? WORD_MATH_FACE
-          : wordFamilyOf(t, leading.ownFace);
+        leading.model === 'word' && wordEmojiToken(t)
+          ? WORD_EMOJI_FACE
+          : leading.model === 'word' && leading.mathFace?.(t.font.parsed) === true
+            ? WORD_MATH_FACE
+            : wordFamilyOf(t, leading.ownFace);
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
       const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, family, own);
       const above = m.ascentPt + m.lineGapPt;

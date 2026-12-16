@@ -2707,6 +2707,39 @@ sans yu gothic ui semilight
     }),
 );
 
+/** A cut of a face, as a run's weight and slant take it. */
+export type WordCut = 'regular' | 'bold' | 'italic' | 'boldItalic';
+
+const ALL_CUTS: ReadonlySet<WordCut> = new Set(['regular', 'bold', 'italic', 'boldItalic']);
+
+/**
+ * The faces Word for Mac draws the emoji arrows ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ in itself, by
+ * the cuts that map all eight. Every other face, and the other cuts of these
+ * (Cambria Bold, which has ↔ and ↕ alone), leave all eight to Apple Color
+ * Emoji, though Arial, Calibri and Times New Roman have some (our probes
+ * arrows1 and emoji1, 16.12). Read from the cmaps of the faces Word ships and
+ * the system's; a face of one cut keeps them in Word's own bold and italic of
+ * it, as Apple Symbols, Cambria Math, MS Gothic and Segoe UI Symbol do.
+ */
+export const WORD_MAC_ARROW_FACES: ReadonlyMap<string, ReadonlySet<WordCut>> = new Map([
+  ['apple symbols', ALL_CUTS],
+  ['arial unicode ms', ALL_CUTS],
+  ['cambria', new Set<WordCut>(['regular'])],
+  ['cambria math', ALL_CUTS],
+  ['lucida sans unicode', ALL_CUTS],
+  ['meiryo', ALL_CUTS],
+  ['meiryo ui', ALL_CUTS],
+  ['menlo', ALL_CUTS],
+  ['ms gothic', ALL_CUTS],
+  ['ms mincho', ALL_CUTS],
+  ['ms pgothic', ALL_CUTS],
+  ['ms pmincho', ALL_CUTS],
+  ['ms ui gothic', ALL_CUTS],
+  ['segoe ui symbol', ALL_CUTS],
+  ['stix two math', ALL_CUTS],
+  ['stixgeneral', new Set<WordCut>(['regular', 'bold'])],
+]);
+
 /**
  * The face Word for Mac draws Hangul in where the eastAsia slot of a run NAMES
  * a face without it (see `wordEastAsianFace`): Batang after Times New Roman

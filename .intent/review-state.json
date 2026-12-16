@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "cf9118109e1310c6e4ed268818887b84315161229a1d7eb144867219df40da13",
+      "fingerprint": "f53a160c15ced6cb7a8cabad4a816fcc7fc05cac48733e56bebe7db9c7654c04",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "0edd3e4d9bfbebeb8476d846295f550d5a21ec8134b00a54c1ae8f96f2698819",
+        "skills/supply-fonts/SKILL.md": "1eb9284f89704925059af9d02f474436574849d8c77a1b0b5e4bddb7fa9dfc6d",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "10356ff4ad76ac13040c30befc217093456e8736bd75cc0be45a87a1de3a19b2",
+        "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "ef13be447848ab62479be712dccfdcf5dc57038e",
+      "head": "195e258b1ee80b13a9f6ba154e21907f9dfbbdf4",
       "outcome": "updated",
-      "reason": "The supply-fonts skill says a w:sym, and a .doc's ( under sprmCSymbol, is read through the symbol fonts' tables, its code the font's own (U+F0xx or the byte), and one naming an ordinary face is that face's character, set in it.",
+      "reason": "The supply-fonts skill names the white arrows ⇫ to ⇰ among those Word draws in Cambria Math (Noto Sans Math), and says the emoji arrows ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪, which Word draws in Apple Color Emoji where the run's face has not all eight, are an em wide under 'word', on that face's line.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md; src/core/metafile/symbol-fonts.ts symbolFontChar, isSymbolFace; src/word/document-parser.ts symbolChar; src/word/doc/doc-text.ts SPRM_C_SYMBOL; tests/symbol-fonts.test.ts"
+        "skills/supply-fonts/SKILL.md; src/core/fonts/scripts.ts; src/core/fonts/word-bold.ts WORD_EMOJI_FACE, wordDrawsEmoji; src/core/fonts/word-mac-fonts.ts WORD_MAC_ARROW_FACES; src/layout/styled-layout.ts; tests/arrows-face.test.ts; tests/emoji-arrows.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "94180f62fb532fe14206547b07898e8107d484e27265bf9beba38c142dbf4f2a",
+      "fingerprint": "790e9f7047a4dd78b025e9d1c46a5f999f31e8c93a243cc75d19507993bd62e3",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "35dfce0673d1beb69b0c8db3c43c2d6e081008cada0d61ce5e7eb78b7e78467b",
+        "skills/_artifacts/skill_spec.md": "f1b52220870941eb8115f12194485fe5509ee0c2d5f780f17bb59065b684df30",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "0edd3e4d9bfbebeb8476d846295f550d5a21ec8134b00a54c1ae8f96f2698819",
+        "skills/supply-fonts/SKILL.md": "1eb9284f89704925059af9d02f474436574849d8c77a1b0b5e4bddb7fa9dfc6d",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -97,7 +97,7 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "10356ff4ad76ac13040c30befc217093456e8736bd75cc0be45a87a1de3a19b2",
+        "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
@@ -108,9 +108,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "ef13be447848ab62479be712dccfdcf5dc57038e",
+      "head": "c590f2b21a22e538d215d0754c9767b15711fcb0",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry \"Symbol characters in .docx and .doc\"; the skill tree and domain map are unchanged.",
+      "reason": "skill_spec.md: the entries \"White arrows in the math face\" and \"Emoji arrows an em wide\" name the v1 commits they follow after rebasing onto 444cfc7; the skill tree and domain map are unchanged.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

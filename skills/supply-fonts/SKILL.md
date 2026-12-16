@@ -118,8 +118,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
    Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols,
    the pictures of the symbol fonts, and the mathematical operators, brackets
-   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
-   Cambria Math's line under `'word'`). Under `'word'` Hangul is set as wide
+   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, the white arrows
+   `⇫` to `⇰`, Noto Sans Math, on Cambria Math's line under `'word'`). The
+   emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪`, which Word draws in Apple Color Emoji
+   wherever the run's face has not all eight, are an em wide under `'word'`,
+   on that face's line, in whatever face draws them. Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
    Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where
    no layer names a run's eastAsia slot, its Han, Kana and Hangul stand on

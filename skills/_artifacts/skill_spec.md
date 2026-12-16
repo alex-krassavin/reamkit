@@ -858,6 +858,44 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Emoji arrows an em wide — 2026-12-16, reamkit 1.37.1 (v1 after 9bf4635)
+
+- **Change:** Word for Mac draws the emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in
+  Apple Color Emoji, an em wide (Word's own bold a fiftieth wider) and on
+  that face's line, 1.3125 of the size, wherever the run's face has not all
+  eight: Arial's, Calibri's and Times New Roman's `↔ ↕` too, and Cambria
+  Bold's (probes arrows1 and emoji1, 15 faces). Regular Cambria, Cambria
+  Math, Menlo, MS Gothic, Segoe UI Symbol, Apple Symbols, STIX and the
+  other faces that map all eight draw them themselves. Ream set them at its
+  stand-ins' widths (Arimo's `↕` half an em) on the run's line. Under
+  `'word'` they now take the em, the glyph on hand scaled to it, and Apple
+  Color Emoji's line (`WORD_EMOJI_FACE`, `wordDrawsEmoji`); the faces that
+  draw them are a list by cut (`WORD_MAC_ARROW_FACES`), read from the cmaps
+  of the faces Word ships and the system's. No new face.
+- **Skills:** `supply-fonts` names the emoji arrows and their em.
+- **Checks:** `tests/emoji-arrows.test.ts` (the width and line checks fail
+  on 9bf4635). On emoji1, every row Word draws in Apple Color Emoji is 12.0
+  pt a glyph (12.24 bold) as in Word, the step 15.75 against Word's 15.6 to
+  15.84. Corpus against 9bf4635: nothing changes under either profile (no
+  document of it holds an emoji arrow).
+- **Open:** a face Word lacks is judged by its name, not by the face Word
+  sets in its place (Hiragino Sans is Cambria in Word, which draws them);
+  the faces that draw them themselves keep Ream's stand-ins and their lines
+  (Menlo's arrows in Noto, 24.6 pt a line where Word's is 13.9).
+
+### White arrows in the math face — 2026-12-16, reamkit 1.37.1 (v1 after 444cfc7)
+
+- **Change:** Word for Mac draws `↯` and the white arrows `⇫` to `⇰`, which
+  no symbol font has a byte of, in Cambria Math; Ream drew them in Noto Sans
+  Symbols 2. They are now the math face's (`scripts.ts`). The white arrows a
+  Wingdings byte is read as (`⇦ ⇧ ⇨ ⇩ ⇪ ⇳`) keep the second symbol face.
+- **Skills:** `supply-fonts` names the white arrows among Cambria Math's.
+- **Checks:** `tests/arrows-face.test.ts` (fails on cca535e); probe arrows1
+  draws them in Noto Sans Math, bold widened as Word widens Cambria Math's.
+  Corpus against cca535e: nothing changes under either profile.
+- **Open:** Noto Sans Math's arrows are wider than Cambria Math's (7.94
+  against 7.32 pt for `⇫`); not matched, by decision (no per-glyph metrics).
+
 ### Symbol characters in .docx and .doc — 2026-12-16, reamkit 1.37.1 (v1 after 65f6775)
 
 - **Change:** a `w:sym` was read through the reader's own table of 25
