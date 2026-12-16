@@ -103,6 +103,11 @@ export interface RunProperties {
    */
   readonly colorAuto?: boolean;
   readonly fontFamily?: FontFamilyMap;
+  /**
+   * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
+   * document leaves empty (see `ResolvedRunProperties.eastAsiaEmpty`).
+   */
+  readonly eastAsiaEmpty?: boolean;
   readonly verticalAlign?: VerticalAlign;
   /**
    * §17.3.2.24 `w:position` — how far the run's text is raised off the

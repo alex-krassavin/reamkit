@@ -66,13 +66,25 @@ const STYLES =
   '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
   '</w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>';
 
+// Word's own Office theme, as far as these tests need it: its East Asian fonts
+// are empty, the script fonts aside.
+const THEME =
+  '<?xml version="1.0"?>\n<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">' +
+  '<a:themeElements><a:fontScheme name="Office">' +
+  '<a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>' +
+  '<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface=""/>' +
+  '<a:font script="Hang" typeface="맑은 고딕"/><a:font script="Jpan" typeface="游ゴシック"/></a:minorFont>' +
+  '</a:fontScheme></a:themeElements></a:theme>';
+
 /** Three 12 pt paragraphs of eight syllables in `fonts`: the step between their baselines, and the width of each. */
 const hangulLines = (fonts: string, bold: boolean): { step: number; width: number } => {
   const syllables = String.fromCodePoint(HANGUL).repeat(8);
   const p =
     `<w:p><w:r><w:rPr><w:rFonts ${fonts}/>${bold ? '<w:b/>' : ''}</w:rPr>` +
     `<w:t>${syllables}</w:t></w:r></w:p>`;
-  const flow = Ream.parse(buildDocxFromBody(p + p + p, { stylesXml: STYLES })).flow;
+  const flow = Ream.parse(
+    buildDocxFromBody(p + p + p, { stylesXml: STYLES, themeXml: THEME }),
+  ).flow;
   const lines = layoutStyledDocument(flow.body, {
     registry: registries.get('arimo')!,
     registriesByFamily: registries,
@@ -144,5 +156,21 @@ describe("Hangul with the eastAsia slot unset, under 'word'", () => {
       6,
     );
     expect(hangulLines('w:ascii="Arial" w:hAnsi="Arial"', true).width).toBeCloseTo(96, 6);
+  });
+
+  it("stands on Malgun Gothic's line where the slot points at an empty theme font", () => {
+    // Word: Times New Roman's and Georgia's Hangul in Malgun Gothic, 18.90 and
+    // 20.88 apart from the rows above (probe eaunset1, part C), where the
+    // unset slot gives Batang's 15.6; no widening of a bold.
+    const pointer = 'w:eastAsiaTheme="minorEastAsia"';
+    for (const latin of ['Times New Roman', 'Georgia'])
+      expect(
+        hangulLines(`w:ascii="${latin}" w:hAnsi="${latin}" ${pointer}`, false).step,
+        latin,
+      ).toBeCloseTo(MALGUN_LINE, 1);
+    expect(hangulLines(`w:ascii="Georgia" w:hAnsi="Georgia" ${pointer}`, true).width).toBeCloseTo(
+      96,
+      6,
+    );
   });
 });

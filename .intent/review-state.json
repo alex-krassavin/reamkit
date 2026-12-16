@@ -79,13 +79,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e9469257caa5e7aac02b6a0aaf640d5852cf33f9d5d5d646b2c9046b78adc92c",
+      "fingerprint": "93027d37578e944871d1cc0e50aef9b5082a0eb8cc6fb6bc576f709e8424a1a4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "df26ba2a3ddcc1fbee48fc9569952d76a1fcc1bacce91039a867bda5e0999bbb",
+        "skills/_artifacts/skill_spec.md": "e89024951ef7f0e53530d308248464d6d9558a89f653de72806424728ddce336",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
@@ -110,15 +110,14 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "192eadbb4a88fe0188777a6f7e3b4a73c42b2848",
+      "head": "d65a35244d79d8f307f10028d02996f0b6653764",
       "outcome": "updated",
-      "reason": "skill_spec.md gains an entry for the line of the face Word draws East Asian text and Monotype Sorts' pictures in, and bold Microsoft YaHei's, naming the supply-fonts change.",
+      "reason": "skill_spec.md gains an entry for an eastAsia slot pointed at an empty theme font (Hangul in Malgun Gothic, Han in MS Mincho, as Word sets them); no skill's guidance reaches it.",
       "evidence": [
         "skills/_artifacts/skill_spec.md",
-        "skills/supply-fonts/SKILL.md",
-        "tests/word-face-lines.test.ts",
-        "src/layout/styled-layout.ts",
-        "src/core/fonts/word-face-lines.ts"
+        "tests/east-asian-unset.test.ts",
+        "src/core/style-cascade/resolver.ts",
+        "src/layout/styled-layout.ts"
       ]
     }
   }

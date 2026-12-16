@@ -42,6 +42,15 @@ export interface ResolvedRunProperties {
   /** §17.3.2.6 — `colorHex` is the automatic colour, which no layer of the cascade named. */
   readonly colorAuto?: boolean;
   readonly fontFamily: FontFamilyMap;
+  /**
+   * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
+   * document leaves empty, which leaves the cascade unnamed. Word sets such a
+   * run's Hangul in Malgun Gothic and its Han and Kana in MS Mincho, as for a
+   * face without them, not by the class of its Latin face as where no layer
+   * states the slot: Times New Roman's Hangul in Malgun Gothic, not Batang
+   * (Word for Mac's PDF of our probe eaunset1, 16.12).
+   */
+  readonly eastAsiaEmpty?: boolean;
   readonly verticalAlign: VerticalAlign;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;

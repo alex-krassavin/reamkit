@@ -7477,7 +7477,7 @@ function fallbackFace(
   const got: FontVariant =
     variant === 'bold' || variant === 'boldItalic' || variant === 'italic' ? variant : 'regular';
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
-  const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
+  const named = wordSlotName(resolved, fontSlotOf(cp, isComplexScript(resolved)));
   // Under 'word', Hangul is as wide as in the face Word draws it in: Noto Sans
   // KR sets a syllable at 0.92 em, Malgun Gothic at one (`wordHangulWidth`).
   const latin = resolved.fontFamily.ascii;
@@ -10983,7 +10983,7 @@ function wordFamilyOf(
       slot === 'eastAsia' ? undefined : wordBlankLineFace(fonts.hAnsi ?? fonts.ascii, cp);
     if (blank !== undefined) return { family: blank, ruled: true };
     if (slot === 'eastAsia') {
-      const family = fonts.eastAsia;
+      const family = wordSlotName(t.resolvedRun, 'eastAsia');
       if (family !== undefined && own?.(family, t.font.parsed) === true) {
         return { family, ruled: true };
       }
@@ -11018,6 +11018,23 @@ function wordFamilyOf(
   // Sorts' ❘, its `x`, which Ream draws in a symbol face it falls back to.
   const family = high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
   return { family, ruled: family !== undefined && wordDrawsPictures(family, t.text) };
+}
+
+/**
+ * §17.3.2.26 — the name Word reads a run's font slot by, to pick the face it
+ * draws East Asian text in: the slot's family, or `''` for an eastAsia slot
+ * stated by a pointer at an empty theme font, which Word reads as a face
+ * without the script (see {@link ResolvedRunProperties.eastAsiaEmpty}).
+ *
+ * @param resolved The run's resolved properties.
+ * @param slot     The slot.
+ * @returns The name, or `undefined` where no layer states the slot.
+ */
+function wordSlotName(resolved: ResolvedRunProperties, slot: FontSlot): string | undefined {
+  const family = resolved.fontFamily[slot];
+  return family === undefined && slot === 'eastAsia' && resolved.eastAsiaEmpty === true
+    ? ''
+    : family;
 }
 
 /** The family whose line a token stands on in Word (see {@link wordFamilyOf}). */

@@ -858,6 +858,30 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### An eastAsia slot pointed at an empty theme font — 2026-12-16, reamkit 1.37.1 (v1 after 999ef90)
+
+- **Change:** A run whose eastAsia slot points at a theme font the document
+  leaves empty, as in Word's own Office theme, has Word set its Hangul in
+  Malgun Gothic and its Han and Kana in MS Mincho, as for a face without
+  them. Times New Roman's and Georgia's Hangul stand at Malgun Gothic's line,
+  18.90 and 20.88 apart from the rows above (probe eaunset1, part C), not by
+  the Latin face's class as where no layer states the slot (Batang's 15.6).
+  `wordEastAsianFace` had the rule, but the cascade dropped the empty slot,
+  and the layout read the run as one with the slot unset. The resolved run now
+  carries `eastAsiaEmpty`, kept through each merge until a layer names the
+  slot. The layout reads the slot as `''` for Word's East Asian face: its
+  line, its Hangul width and its bold widening.
+- **Skills:** none; the skills' guidance does not reach a theme's empty East
+  Asian font.
+- **Checks:** `tests/east-asian-unset.test.ts`; its new test fails on
+  999ef90. eaunset1 now matches Word on every row within the grid but two:
+  rows 46 and 58, where bold Batang Hangul gives way to MS Mincho Han, are
+  0.42 pt longer in Word. The same step after Times New Roman is 0.18 pt
+  longer, all within two grid steps. Corpus against 999ef90: none of 1156
+  documents and 91 decks changes, under either profile.
+- **Open:** Hangul in a slot that names Times New Roman goes to Batang, as
+  does STSong's; no class rule explains the two. STSong is not modelled.
+
 ### The line of the face Word draws East Asian text and pictures in — 2026-12-16, reamkit 1.37.1 (v1 after a511092)
 
 - **Change:** Word draws Hangul in Apple SD Gothic Neo, AppleMyungjo and

@@ -113,7 +113,9 @@ function computeRunProperties(
 // §17.3.2.26 — a layer that points a font slot at a theme font the document
 // leaves empty states the slot as '' (see rFontsSlotFont): the merge lets it
 // hide what the layers below name, as Word does, and here the slot leaves the
-// cascade unnamed, the application's to fill (withWordDefaultFont).
+// cascade unnamed, the application's to fill (withWordDefaultFont). An eastAsia
+// slot so stated is marked: Word does not set its text as where no layer
+// states the slot (see `eastAsiaEmpty`).
 function withoutEmptyFontSlots(r: ResolvedRunProperties): ResolvedRunProperties {
   const f = r.fontFamily;
   if (f.ascii !== '' && f.hAnsi !== '' && f.eastAsia !== '' && f.cs !== '') return r;
@@ -124,7 +126,7 @@ function withoutEmptyFontSlots(r: ResolvedRunProperties): ResolvedRunProperties 
     ...(named(f.eastAsia) ? { eastAsia: f.eastAsia } : {}),
     ...(named(f.cs) ? { cs: f.cs } : {}),
   };
-  return { ...r, fontFamily };
+  return f.eastAsia === '' ? { ...r, fontFamily, eastAsiaEmpty: true } : { ...r, fontFamily };
 }
 
 // Paragraph-side memo, the symmetric half of runCascadeCache: keyed by the
@@ -265,6 +267,13 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
     override.fontSizePt !== undefined ? override.fontSizeDefault : base.fontSizeDefault;
+  const fontFamily = mergeFontFamily(base.fontFamily, override.fontFamily);
+  // §17.3.2.26 — an eastAsia slot stated empty stays so until a layer names it.
+  const eastAsiaEmpty =
+    fontFamily.eastAsia === undefined &&
+    (override.fontFamily?.eastAsia !== undefined
+      ? override.eastAsiaEmpty
+      : (override.eastAsiaEmpty ?? base.eastAsiaEmpty)) === true;
   return {
     bold: override.bold ?? base.bold,
     italic: override.italic ?? base.italic,
@@ -283,7 +292,8 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.colorHex !== undefined ? override.colorAuto : base.colorAuto) === true
       ? { colorAuto: true }
       : {}),
-    fontFamily: mergeFontFamily(base.fontFamily, override.fontFamily),
+    fontFamily,
+    ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
     ...((override.raisePt ?? base.raisePt) !== undefined
       ? { raisePt: override.raisePt ?? base.raisePt }
