@@ -356,7 +356,8 @@ const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false, shrinkJustified: fal
  * 7.55; five spaces 3.75 and 3.80; at 24pt 7.50 and 7.55; ten Arial spaces of
  * 3.33pt 8.30 and 8.35. `distribute` the same, and the paragraph's last line
  * too; a left-aligned line, and every line under `compatibilityMode` 14, give
- * up nothing.
+ * up nothing. Within the quarter a narrow word stays only where squeezing for
+ * it beats breaking before it (see `squeezeBeatsStretch`).
  */
 export const WORD_SPACE_SHRINK = 0.25;
 
