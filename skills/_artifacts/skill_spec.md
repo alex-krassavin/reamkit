@@ -858,6 +858,59 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The step between lines of two faces — 2026-12-16, reamkit 1.37.1 (v1 after a47bf51)
+
+- **Finding, no change:** Word for Mac steps from one line to the next by
+  the upper line's part below its baseline and the lower line's part above,
+  each face's own split of its line, the rule Ream already follows. At 72 pt
+  (probes split1, split2) every pair lands within Word's grid of 1/300 inch
+  (seven 2048ths): MS Gothic into Segoe UI Symbol 2806 against 2802, back
+  2574 against 2578; STIX Two Math into Segoe UI Symbol 2697 and back 2587,
+  both exact; Arial into and out of STIX Two Math, Segoe UI Symbol, Apple
+  Symbols, Menlo, Arial Unicode MS, Cambria Math, MS Gothic, Meiryo, Yu
+  Gothic, Calibri and Times New Roman likewise. From 9 to 30 pt (sweep1,
+  sweep2), with MS Gothic regular and in Word's own bold, every step falls
+  within 0.31 pt of the rule; over 55 rows the baselines never drift more
+  than 0.26 pt from it, and the nearest 1/300 inch of the rule's position is
+  Word's in three rows of four. The open item named "STIX Two Math into
+  Segoe UI Symbol, Ream 16.42, Word 16.08" was bold MS Gothic into Segoe UI
+  Symbol (a misread row of emoji1): Word's grid, which sets the same step
+  16.32 in sweep2.
+- **Skills:** none.
+- **Checks:** `tests/line-steps.test.ts` holds the 72 pt pairs and Word's own
+  bold of MS Gothic; it passes on the parent, as a finding with no change
+  should.
+- **Open:** Word's grid itself (each baseline on the nearest 1/300 inch, one
+  step off in a row of four) is not modelled: within 0.12 pt a line, no
+  drift.
+
+### A face's own emoji arrows at the one width it draws them at — 2026-12-16, reamkit 1.37.1 (v1 after a47bf51)
+
+- **Change:** Word for Mac draws every emoji arrow of Menlo at 7.22 pt at 12
+  pt, regular and bold (its cell, 1233 of 2048 units), of Arial Unicode MS
+  at 8.55 (1460, as the face's program has it), of MS Gothic and MS Mincho
+  at half an em, with Word's own bold of those a fiftieth more (probe
+  arrows2). Ream drew them at its stand-ins' widths: Cousine's 0.6 em for
+  two, the math face's 0.75 or Noto Sans Symbols' 1.05 for the rest. Under
+  `'word'` an arrow such a face draws itself is now set at that width
+  (`wordOwnArrowEm`): one value a face.
+- **Not changed:** the faces whose eight arrows differ in width keep the
+  stand-ins' (Word, regular, 12 pt: Cambria and Cambria Math 11.05, 5.62,
+  7.83 ×4, 9.88 ×2; Segoe UI Symbol 10.34, 5.67, 8.79 ×4, 10.35 ×2; Apple
+  Symbols 5.88 to 8.96; Lucida Sans Unicode 6.36 to 14.46; Meiryo and
+  Meiryo UI 5.67 to 12.0; MS PGothic, MS PMincho and MS UI Gothic 4.31 to
+  8.02; STIX Two Math 11.38 but ↕ 6.28). One scale over the stand-ins'
+  widths would make the eight's total Word's but leave single arrows a
+  tenth to a quarter off, and for Lucida Sans Unicode, Meiryo and STIX Two
+  Math it does no better than now. STIXGeneral Word sets in Cambria, as
+  Ream does.
+- **Skills:** none; the arrows' widths are not part of a skill's guidance.
+- **Checks:** `tests/emoji-arrows.test.ts` (the width test fails on 93d2637).
+  Probe arrows2 now gives Menlo 7.22, Arial Unicode MS 8.56, MS Gothic 6.0
+  and bold 6.23. Corpus against v1 (93d2637): nothing changes under either
+  profile, decks included.
+- **Open:** the widths of the faces above whose arrows differ.
+
 ### A `w:sym` in a symbol face on that face's line — 2026-12-16, reamkit 1.37.1 (v1 after 3434bb3)
 
 - **Change:** Word for Mac draws a `w:sym` of Wingdings, Webdings or Symbol
