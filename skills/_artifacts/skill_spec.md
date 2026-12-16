@@ -858,6 +858,39 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The blanks Word stands on a line — 2026-12-16, reamkit 1.37.1 (v1 after 4a6bdb8)
+
+- **Change:** Word for Mac sets a line's height without five blanks: the
+  space, the en, em and four-per-em spaces of its own list, and the
+  ideographic space. Every other blank stands on the line as a character
+  does, at its own size and in the face Word draws it in. A 72 pt no-break
+  space lifts a line of 12 pt Arial to Arial's own 72 pt line, 82.80 pt after
+  a 12 pt line, where a space or an em space leaves 13.92 (probes
+  blankline1, blanks2). Where Word draws a face's en and em spaces in another
+  face, it draws its quads and its thin, hair, figure, punctuation and narrow
+  no-break spaces there too (Franklin Gothic Book's in Arial, Bauhaus 93's in
+  Times New Roman, Courier New's, Lucida Console's and Andale Mono's in
+  Cambria Math), so a thin space in Courier New stands on Cambria Math's line
+  (1949 of 2048 above at 72 pt). The no-break space stays in the face
+  (blanks3). The Ogham space mark is drawn in Segoe UI Historic, whose line is
+  Segoe UI Symbol's, whatever the face. The medium mathematical space is
+  drawn in Cambria Math wherever the face has none: 13 of 24 faces, Arial,
+  Aptos and Georgia among them (blanks4). Ream set every blank as Word's space.
+  It now counts these blanks (`WORD_LINE_BLANKS`, `wordBlankLineFace`), in
+  documents Word typesets only: PowerPoint's lines are not measured.
+- **Skills:** none; a line's height is not part of a skill's guidance.
+- **Checks:** `tests/word-line-blanks.test.ts`; two of its four tests fail on
+  76755f0, the one for Word's spaces holds on both. The probe nbsp1 (10 pt
+  text around a 14 pt no-break space, in the body and in a table cell) steps
+  15.23 and 12.37 against Word's 15.12 and 12.48 (Ream before: 11.50).
+  Corpus against 76755f0: under each profile one document changes,
+  bug65649.docx. Two of its table rows hold that construct ("3,42 %",
+  "метилацетат 75 %"), and each grows 1.9 to 2.3 pt on pages 150 and 157,
+  with no page moves. Decks: no change.
+- **Open:** the line values of Word's faces that Ream's table lacks: Andale
+  Mono, Bauhaus 93, Lucida Sans Typewriter and PT Mono rows still differ on
+  the probes by their own lines, not by their blanks.
+
 ### The step between lines of two faces — 2026-12-16, reamkit 1.37.1 (v1 after a47bf51)
 
 - **Finding, no change:** Word for Mac steps from one line to the next by

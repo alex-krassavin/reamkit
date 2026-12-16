@@ -374,6 +374,59 @@ export function wordOwnArrowEm(
 }
 
 /**
+ * The blanks Word for Mac stands on a line as it does any character, at their
+ * own size, in the face it draws them in: every blank but the space, the en,
+ * em and four-per-em spaces of its own list and the ideographic space, which
+ * it sets the line's height without. A 72 pt no-break space lifts a line of
+ * 12 pt Arial to 82.8 pt, where a 72 pt space or em space leaves it 13.9 (our
+ * probes blankline1, blanks2 and blanks3, 16.12).
+ */
+export const WORD_LINE_BLANKS: ReadonlySet<number> = new Set([
+  0xa0, 0x1680, 0x2000, 0x2001, 0x2004, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x202f, 0x205f,
+]);
+
+/**
+ * The face whose line a blank of {@link WORD_LINE_BLANKS} stands on: where
+ * Word draws a face's en and em spaces in another face (see
+ * `WORD_MAC_BLANKS_FROM`), it draws its quads, thin, hair, figure,
+ * punctuation and narrow no-break spaces there too, and a thin space of
+ * Courier New, Lucida Console or Andale Mono stands on Cambria Math's line;
+ * the no-break space stays in the face. The Ogham space mark Word draws in
+ * Segoe UI Historic whatever the face, and the medium mathematical space in
+ * Cambria Math where the face has none (Arial, Aptos, Georgia, Courier New
+ * among 24 faces; our probes blankline1, blanks3 and blanks4, 16.12).
+ *
+ * @param name The face the run names for the blank.
+ * @param cp   The code point.
+ * @returns The face, lower-cased, or `undefined` where Word draws the blank
+ *          in the run's own face.
+ */
+export function wordBlankLineFace(name: string | undefined, cp: number): string | undefined {
+  if (cp === 0x1680) return 'segoe ui historic';
+  const key = name?.trim().toLowerCase();
+  if (cp === 0x205f)
+    return key !== undefined && MATH_SPACE_FACES.has(key) ? undefined : 'cambria math';
+  if (key === undefined || !((cp >= 0x2000 && cp <= 0x200a) || cp === 0x202f)) return undefined;
+  return WORD_MAC_BLANKS_FROM.get(key) ?? WORD_MAC_BOLD_FACE_BLANKS_FROM.get(key);
+}
+
+// The faces of Word's that draw the medium mathematical space themselves, of
+// the 24 our probe blanks4 set it in (16.12).
+const MATH_SPACE_FACES: ReadonlySet<string> = new Set([
+  'calibri',
+  'cambria',
+  'cambria math',
+  'consolas',
+  'helvetica',
+  'helvetica neue',
+  'menlo',
+  'segoe ui',
+  'tahoma',
+  'times',
+  'times new roman',
+]);
+
+/**
  * The characters Word's own bold of a face leaves as wide as they are: the
  * blanks of {@link WORD_BOLD_UNWIDENED}, and the en and em spaces of a face
  * that has neither where Word draws them in a face with a bold of its own

@@ -138,6 +138,8 @@ import {
 import {
   WORD_BOLD_UNWIDENED,
   WORD_EMOJI_FACE,
+  WORD_LINE_BLANKS,
+  wordBlankLineFace,
   wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
@@ -296,6 +298,11 @@ interface LineLeading {
    * {@link WORD_MATH_FACE}).
    */
   readonly mathFace?: (parsed: ParsedTtf) => boolean;
+  /**
+   * Whether the blanks of {@link WORD_LINE_BLANKS} stand on the line, as Word
+   * stands them: in a document Word typesets. PowerPoint's are not measured.
+   */
+  readonly blanksStand?: boolean;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
@@ -384,6 +391,7 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['apple symbols', [1365, 171, 512]], // * the system's
     ['stix two math', [1561, 512, 487]], // * the system's, its typo line
     ['segoe ui symbol', [2210, 0, 514]], // *
+    ['segoe ui historic', [2210, 0, 514]], // *
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -8130,6 +8138,7 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
     markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
     ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
     ...(mathFace ? { mathFace } : {}),
+    ...(model === 'word' && options.typesetBy === 'word' ? { blanksStand: true } : {}),
   };
 }
 
@@ -10294,12 +10303,23 @@ function lineFromRange(
   // 13.45pt tall; and a 24pt break after 12pt text leaves that line 12pt
   // (Courier New, probes in .git/wip-br-tabs). Measured at a default 12pt
   // instead, every such line came out 14.4pt whatever the text around it.
+  //
+  // Word's spaces are the space, the en, em and four-per-em spaces and the
+  // ideographic space. Every other blank stands on its line as a character
+  // does, at its own size: a 72pt no-break space lifts a line of 12pt Arial
+  // to 82.8pt (see WORD_LINE_BLANKS). PowerPoint's lines are not measured.
   const sizer = emptyByBreak && lineTokens.length === 0 ? entries[breakIdx]?.breakToken : undefined;
   const measured = sizer ? [sizer] : lineTokens;
-  const prints = measured.some((t) => !t.isSpace);
+  const blank = (t: Token): boolean =>
+    t.isSpace &&
+    !(
+      leading.blanksStand === true &&
+      [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
+    );
+  const prints = measured.some((t) => !blank(t));
   for (const t of measured) {
     if (t !== sizer) contentWidth += t.widthPt;
-    if (prints && t.isSpace) continue;
+    if (prints && blank(t)) continue;
     const sz = tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
@@ -10702,6 +10722,11 @@ function wordFamilyOf(
     const cp = ch.codePointAt(0) ?? 0;
     const slot = fontSlotOf(cp, false, t.listMarker === true);
     if (slot === 'cs') return fonts.cs;
+    // A blank Word draws in another face stands on that face's line: Courier
+    // New's thin space on Cambria Math's.
+    const blank =
+      slot === 'eastAsia' ? undefined : wordBlankLineFace(fonts.hAnsi ?? fonts.ascii, cp);
+    if (blank !== undefined) return blank;
     if (slot === 'eastAsia') {
       const family = fonts.eastAsia;
       if (family !== undefined && own?.(family, t.font.parsed) === true) return family;
