@@ -13970,12 +13970,36 @@ class PageAssembler {
    * in Word for Mac: with 2.85 pt left under it a line moves on with its note;
    * under a note of its own page's, the same line stays and the note goes on.
    *
+   * In compatibility mode 15 every note the line brings must begin on the
+   * page, after what the band holds already, its own page's notes and those
+   * carried onto it: all but the last whole, and the first piece of the last.
+   * A line that cannot have them goes on, unless the page holds nothing yet.
+   * Across the page, the room is what the balanced band grows by. Measured in
+   * Word for Mac, one-line notes: "word" referring to 61 of them on the third
+   * line of a page goes on to the next, where 49 stand and twelve go on; the
+   * line after it, with 52 more, goes on past the page that holds those
+   * twelve; a line with 40 under one with 40 goes on to the next page, widow
+   * control or none. In two columns, lines of 15 each: the sixth goes on to
+   * the second column and the band holds 90, the seventh to the next page.
+   *
    * @param notes The new notes a line, or a piece of a row, refers to.
    * @returns The room they ask for, in points.
    */
   notesNeed = (notes: ReadonlyArray<PageNote>): number => {
     const first = notes[0];
-    if (!first || this.pageNotes.length > 0 || this.carriedNotes.length > 0) return 0;
+    if (!first || this.carriedNotes.length > 0) return 0;
+    const open = this.pageNotes.length > 0;
+    if (this.wideNoteBand) {
+      const last = notes[notes.length - 1]!;
+      const cut = this.noteCuts(last)[0];
+      const begun = [...notes.slice(0, -1), cut ? splitNote(last, cut)[0] : last];
+      if (this.notesAcross()) {
+        const held = this.pageNotes;
+        return Math.max(0, this.bandHeightOf([...held, ...begun]) - this.bandHeightOf(held));
+      }
+      return begun.reduce((sum, x) => sum + x.heightPt, open ? 0 : this.separatorHeight());
+    }
+    if (open) return 0;
     return this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt);
   };
 

@@ -252,6 +252,26 @@ describe('footnotes in a section of columns in compatibility mode 15 (§17.11, [
     expect(lineOf(old, 'The note.')).toMatchObject({ page: 0, x: 324 });
   });
 
+  it('a line whose notes cannot all begin goes on: to the next column while the band can still grow, then to the next page', () => {
+    // Lines 3 to 10 bring ten one-line notes each. Column 1 holds six lines
+    // over a band of the separator and 25 rows (512 pt); the seventh line
+    // goes on to column 2, where its notes still fit; the eighth's would make
+    // 30 rows, more than the page holds under column 1, and it begins page 2.
+    // Word for Mac, fifteen notes a line (zH): five lines in column 1, three
+    // in column 2 over 90 notes, the next line on page 2.
+    const refs: Record<number, ReadonlyArray<number>> = {};
+    for (let k = 0; k < 8; k++) refs[3 + k] = Array.from({ length: 10 }, (_, i) => 10 * k + i + 1);
+    const notes = Array.from({ length: 80 }, (_, i) =>
+      note('footnote', i + 1, [`Note ${String(i + 1)}.`]),
+    );
+    const laid = layoutOf('footnote', body('footnote', 12, refs), notes, MODE15);
+    expect(lineOf(laid, 'Line 6.')).toMatchObject({ page: 0, x: 72 });
+    expect(lineOf(laid, 'Line 7.')).toMatchObject({ page: 0, x: 324 });
+    expect(lineOf(laid, 'Note 50.').page).toBe(0);
+    expect(lineOf(laid, 'Line 8.').page).toBe(1);
+    expect(lineOf(laid, 'Note 51.').page).toBe(1);
+  });
+
   it("set their notes in the section's columns, balanced", () => {
     // Four one-line notes stand two and two: the band is the separator and two
     // lines (52 pt), and the columns hold 29 lines.

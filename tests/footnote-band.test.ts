@@ -336,4 +336,65 @@ describe('the footnote band (§17.11) as Word sets it', () => {
       expect(pageOf(laid, 'Note line 29')).toBe(2);
     });
   });
+
+  describe('in compatibility mode 15, a line whose notes cannot all begin on its page', () => {
+    // Word for Mac, one-line notes, Arial 11, one column (zA, zE): the line
+    // stands on a page only if every note it brings begins there after what
+    // the band holds, unless the page holds nothing yet. In mode 14 a line
+    // keeps its page while its first note begins there.
+    const COMPAT15 =
+      NAMED +
+      '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>';
+    const refs = (from: number, n: number): string =>
+      Array.from({ length: n }, (_, i) => ref(from + i)).join('');
+    const notes = (n: number): string =>
+      separators() +
+      Array.from({ length: n }, (_, i) => note(i + 1, [`Note ${String(i + 1)}.`])).join('');
+
+    it('goes on to the next page, where all of them stand', () => {
+      // Under ten lines (200 pt) and its own, the band has 428 pt: the
+      // separator and 20 of its 30 notes. Word moves it on; page 2 holds the
+      // line and the separator and all 30 (632 pt).
+      const laid = layoutOf(lines(1, 10) + p(t('Ref A') + refs(1, 30)), notes(30), COMPAT15);
+      expect(pageOf(laid, 'Line 10.')).toBe(0);
+      expect(pageOf(laid, 'Ref A')).toBe(1);
+      expect(pageOf(laid, 'Note 1.')).toBe(1);
+      expect(pageOf(laid, 'Note 30.')).toBe(1);
+      const old = layoutOf(lines(1, 10) + p(t('Ref A') + refs(1, 30)), notes(30), NAMED);
+      expect(pageOf(old, 'Ref A')).toBe(0);
+    });
+
+    it('goes on under a line whose notes stand there already', () => {
+      // Two lines of 15 notes each under ten lines: the first line's take 312
+      // pt of the band, and the second's 300 more do not fit.
+      const laid = layoutOf(
+        lines(1, 10) + p(t('Ref A') + refs(1, 15)) + p(t('Ref B') + refs(16, 15)),
+        notes(30),
+        COMPAT15,
+      );
+      expect(pageOf(laid, 'Ref A')).toBe(0);
+      expect(pageOf(laid, 'Note 15.')).toBe(0);
+      expect(pageOf(laid, 'Ref B')).toBe(1);
+      expect(pageOf(laid, 'Note 16.')).toBe(1);
+    });
+
+    it('stands where the page holds nothing yet, and the next one goes on past the notes carried', () => {
+      // 40 notes: no page holds them all. The line opens page 2 over 30 of
+      // them; page 3 opens with the other 10 (212 pt) and the next line's 25
+      // do not fit under them: it goes on to page 4.
+      const laid = layoutOf(
+        lines(1, 2) + p(t('Ref A') + refs(1, 40)) + p(t('Ref B') + refs(41, 25)) + lines(3, 4),
+        notes(65),
+        COMPAT15,
+      );
+      expect(pageOf(laid, 'Line 2.')).toBe(0);
+      expect(pageOf(laid, 'Ref A')).toBe(1);
+      expect(pageOf(laid, 'Note 30.')).toBe(1);
+      expect(pageOf(laid, 'Note 31.')).toBe(2);
+      expect(pageOf(laid, 'Note 40.')).toBe(2);
+      expect(pageOf(laid, 'Ref B')).toBe(3);
+      expect(pageOf(laid, 'Note 41.')).toBe(3);
+      expect(pageTexts(laid)[2]).not.toContain('Line');
+    });
+  });
 });
