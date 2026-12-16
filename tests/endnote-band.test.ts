@@ -229,3 +229,52 @@ describe('the endnotes after the body (§17.11) as Word sets them', () => {
     expect(rulesOf(laid, 1).map((r) => Math.round(r.width))).toEqual([144]);
   });
 });
+
+describe('a run of reference marks no line can hold', () => {
+  const roman = (n: number): string => {
+    const steps: ReadonlyArray<[number, string]> = [
+      [50, 'l'],
+      [40, 'xl'],
+      [10, 'x'],
+      [9, 'ix'],
+      [5, 'v'],
+      [4, 'iv'],
+      [1, 'i'],
+    ];
+    let out = '';
+    for (const [value, numeral] of steps) {
+      while (n >= value) {
+        out += numeral;
+        n -= value;
+      }
+    }
+    return out;
+  };
+
+  it('goes to a line of its own with the word it is glued to, and breaks between the marks', () => {
+    // Word for Mac (e22): "Line" stands alone, then "30." and the marks to
+    // xlvii fill the next line and xlviii to lxxx the one after, inside the
+    // margin; a mark is never cut. We ran all 80 on one line past the margin.
+    const ids = Array.from({ length: 80 }, (_, i) => i + 1);
+    const notes = ids
+      .map((id) => `<w:endnote w:id="${String(id)}">${p(t(`Note ${String(id)}.`))}</w:endnote>`)
+      .join('');
+    const para = `<w:p><w:pPr>${WOFF}</w:pPr>${t('Line 30.')}${ids.map(ref).join('')}</w:p>`;
+    const laid = layoutOf(para, separators() + notes);
+    type Tok = { kind: string; text?: string; widthPt: number };
+    const lines = laid.pages[0]!.commands.filter((c) => c.type === 'line').map(
+      (c) => (c as unknown as { line: { tokens: ReadonlyArray<Tok> } }).line.tokens,
+    );
+    const texts = (tokens: ReadonlyArray<Tok>): Array<string> =>
+      tokens.filter((tok) => tok.kind === 'text').map((tok) => tok.text!);
+    expect(texts(lines[0]!).join('').trim()).toBe('Line');
+    expect(texts(lines[1]!).join('')).toMatch(/^30\./u);
+    const marks = lines.slice(1).filter((tokens) => !texts(tokens).join('').includes('Note'));
+    expect(marks.length).toBeGreaterThan(1);
+    for (const tokens of marks) {
+      expect(tokens.reduce((sum, tok) => sum + tok.widthPt, 0)).toBeLessThanOrEqual(468.01);
+    }
+    expect(marks.flatMap(texts).join('')).toBe('30.' + ids.map(roman).join(''));
+    expect(marks.flatMap(texts).filter((x) => /^[ivxl]+$/u.test(x))).toEqual(ids.map(roman));
+  });
+});

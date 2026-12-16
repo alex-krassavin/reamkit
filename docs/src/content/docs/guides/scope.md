@@ -807,6 +807,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Knuth–Plass line breaking, Liang hyphenation (en / ru). A paragraph whose every
   breaking leaves a line with nothing to stretch breaks first-fit, as PowerPoint and
   Word set it. That covers CJK text in a narrow box, or a long word alone in a cell.
+  A run of text no line can hold, whether one word or many pieces glued together (a
+  word and the note references after it), goes to a line of its own and breaks
+  between characters, a reference mark counting as one.
 - OpenType ligatures and kerning (GSUB/GPOS), mark positioning.
 - BiDi (UAX #9), Arabic cursive joining.
 - **The scripts of India, shaped.** Devanagari, Bengali, Gurmukhi, Gujarati, Odia,

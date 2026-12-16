@@ -8675,6 +8675,10 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(t.tab ? { tab: true as const } : {}),
           ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
           ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+          ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
+          plan.run.customMark !== true
+            ? { noteMark: true as const }
+            : {}),
           ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
           ...(plan.run.listMarker ? { listMarker: true } : {}),
           ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -8929,6 +8933,10 @@ function tokenizePlansBidi(
         ...(tab ? { tab: true as const } : {}),
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+        ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
+        plan.run.customMark !== true
+          ? { noteMark: true as const }
+          : {}),
         ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
         ...(plan.run.listMarker ? { listMarker: true } : {}),
         ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -9436,6 +9444,9 @@ function paragraphItemStream(
     }
     pushWord(tok);
   }
+  if (lineWidthsPt !== undefined && lineWidthsPt.widest > 0) {
+    entries.splice(0, entries.length, ...withWideUnitsCut(entries, lineWidthsPt, cutAnyWord));
+  }
 
   // Final glue + forced penalty — same convention as before.
   entries.push({ item: { type: 'glue', width: 0, stretch: 1e6, shrink: 0 }, token: null });
@@ -9741,6 +9752,103 @@ function splitToCharacters(
     from += [...text].length;
     return piece;
   });
+}
+
+/**
+ * A unit no line can hold that is made of more than one box: cut it after each
+ * character, and let a line its unit opened break there.
+ *
+ * A unit is everything since the last break opportunity. When one word in it is
+ * too wide, {@link paragraphItemStream} cuts that word; a unit of many narrow
+ * boxes, none too wide alone, stayed whole and ran past the margin. e22's 80
+ * endnote references glued to "30." ran on to x 612 on a page whose text ends
+ * at 540. Word for Mac breaks such a unit the way it breaks one long word: it
+ * goes to a line of its own and fills it, a reference mark a character that is
+ * never cut ("Line" alone, then "30." and the marks to xlvii, then xlviii to
+ * lxxx; 120 footnote marks after "word" as 1–61, 62–113 and 114–120). A unit
+ * that fits a line still goes down whole: "word" and ten marks too wide for
+ * the end of their line leave none behind.
+ *
+ * Too wide is what it is for one word: under Word's rules wider than the line,
+ * under Ream's a tenth wider, and long enough to leave {@link MIN_SPLIT_CHARS}
+ * on each side of a cut (see {@link paragraphItemStream}). A shape's "2Tc" with
+ * its subscript in a run of its own stays whole in a box a hair narrower than
+ * it, as one word of three letters does.
+ *
+ * @param entries      The paragraph's item stream, without its closing pair.
+ * @param lineWidthsPt The widest line the paragraph may be set on, and the
+ *                     narrowest.
+ * @param cutAnyWord   Word's rules: no headroom, and no floor under a cut.
+ * @returns The stream with each such unit cut.
+ */
+function withWideUnitsCut(
+  entries: ReadonlyArray<StreamEntry>,
+  lineWidthsPt: { readonly widest: number; readonly narrowest: number },
+  cutAnyWord: boolean,
+): Array<StreamEntry> {
+  const limit = cutAnyWord ? lineWidthsPt.widest + 0.01 : lineWidthsPt.widest * 1.1;
+  const inUnit = (e: StreamEntry): boolean => e.item.type === 'box' || e.unitStart !== undefined;
+  const out: Array<StreamEntry> = [];
+  for (let i = 0; i < entries.length; ) {
+    let j = i;
+    let width = 0;
+    let boxes = 0;
+    let chars = 0;
+    while (j < entries.length && inUnit(entries[j]!)) {
+      const { item, token } = entries[j]!;
+      if (item.type === 'box') {
+        width += item.width;
+        boxes++;
+        chars += token?.kind === 'text' && token.noteMark !== true ? [...token.text].length : 1;
+      }
+      j++;
+    }
+    if (j === i) {
+      out.push(entries[i]!);
+      i++;
+      continue;
+    }
+    const start = out.length;
+    if (boxes < 2 || width <= limit || (!cutAnyWord && chars < 2 * MIN_SPLIT_CHARS)) {
+      for (let k = i; k < j; k++) {
+        const e = entries[k]!;
+        out.push(e.unitStart === undefined ? e : { ...e, unitStart: start });
+      }
+      i = j;
+      continue;
+    }
+    for (let k = i; k < j; k++) {
+      const e = entries[k]!;
+      if (e.item.type !== 'box') {
+        out.push({ ...e, unitStart: start });
+        continue;
+      }
+      const tok = e.token;
+      const pieces =
+        tok?.kind === 'text' && tok.tab !== true && tok.noteMark !== true
+          ? (splitToCharacters(tok, lineWidthsPt.narrowest, cutAnyWord) ?? [tok])
+          : [tok];
+      for (const piece of pieces) {
+        const before = out[out.length - 1];
+        const cling =
+          piece?.kind === 'text' &&
+          (clingsToPrevious([...piece.text][0] ?? '') ||
+            (piece.tab === true && piece.listMarker === true));
+        if (out.length > start && before?.item.type === 'box' && !cling) {
+          out.push({
+            item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+            token: null,
+            unitStart: start,
+          });
+        }
+        out.push(
+          piece === tok ? e : { item: { type: 'box', width: piece!.widthPt }, token: piece! },
+        );
+      }
+    }
+    i = j;
+  }
+  return out;
 }
 
 /** A mark, a zero-width (non-)joiner or a variation selector: no break before it. */

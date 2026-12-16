@@ -156,7 +156,7 @@ describe('a tab inside a line', () => {
       // Word: "Some words" alone, then "yyyyy" and the x's.
       const lines = linesOf('', t('Some words yyyyy') + t(word));
       expect(shown(lines)[0]).toEqual(['Some', 'words']);
-      expect(shown(lines)[1]![0]).toBe('yyyyy');
+      expect(shown(lines)[1]!.join('')).toMatch(/^yyyyy_/u);
       fullAfter(lines[1]!);
       expect(textOf(lines).replace(/ /g, '')).toBe('Somewordsyyyyy' + word);
     });

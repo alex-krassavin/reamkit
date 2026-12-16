@@ -85,6 +85,11 @@ export interface TextToken {
    */
   readonly footnoteRef?: string;
   /**
+   * §17.11.14, §17.11.7 — the token is the number a footnote or endnote
+   * reference draws: one character to the line breaker, never cut inside.
+   */
+  readonly noteMark?: true;
+  /**
    * §17.16.22 — internal link target: a bookmark name in this document (not a
    * URL; resolves to a GoTo destination, never through the scheme list).
    */
