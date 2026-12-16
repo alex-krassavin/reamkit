@@ -858,6 +858,50 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Missing glyphs blank, as Word draws them — 2026-12-16, reamkit 1.37.1 (v1 after f49175d)
+
+- **Change:** Word for Mac's PDFs draw every missing glyph blank, though
+  Arial's and SymbolMT's are boxes in the fonts (our probes symbox1, sym4,
+  wsym1 to wsym3), each as wide as its face's: a symbol font's code
+  (U+F0xx) in an ordinary face, typed or a `w:sym`, is that face's (Arial
+  0.75 em, Calibri 0.507, looked for nowhere else); a byte Wingdings 2 or 3
+  has no glyph at (FA–FF, F1–FF, 7F) and Wingdings' and Webdings' 7F are
+  half an em; a `w:sym` a picture face cannot draw (Wingdings `2192`) is
+  that face's, read as U+FFFD. Ream drew the stand-in's box, or the code in
+  the run's face (an arrow where Word draws nothing). A `w:sym` a picture
+  face cannot draw is now U+FFFD set in that face, in `.docx` and `.doc`
+  (`symbolFontChar`, `symbolFaceLacks`); under `'word'` each of these is a
+  face of boxes at Word's width (`wordSymbolBox`, `wordMissingGlyphEm`),
+  and a face of boxes is embedded with its missing glyph left without an
+  outline (`subsetTtf`'s `blankNotdef`), so Symbol's boxes and the boxes
+  of a charset-02 face Word lacks are blank too. Under `'ream'` a symbol
+  font's missing glyph is blank at its stand-in's width (Arimo's, a box,
+  stood in for Symbol). In the text layer an ordinary face's code reads as
+  U+FFFD. A `w:sym` of Symbol outside its bytes is read through the Windows
+  code pages, as Symbol's text: `03B1` is ⟨ (byte E1 of 1253), `2022` byte
+  95 (Symbol's missing glyph), `2192` in no code page Symbol's missing
+  glyph (wsym2); Ream drew α, • and → as themselves.
+- **Skills:** `supply-fonts` gives the missing glyphs, their widths and
+  the blank, and Symbol's `w:sym` outside its bytes.
+- **Checks:** `tests/symbol-fonts.test.ts`, `tests/ttf-subset.test.ts`,
+  `tests/word-font-substitute.test.ts` (each new check fails on the commit
+  before it). On wsym2 and wsym3 every box is blank and as wide as Word's,
+  Symbol's row draws Α β ⎝, two blanks, ⟨ Α ⎝ • α as Word does, and the
+  line of a `w:sym` Symbol at empty bytes steps 14.59 pt against Word's
+  14.4 (14.65 before). Corpus against fbfe044: form_footnotes.docx alone
+  changes; its seven `w:sym` Symbol F094 (an empty byte) are set in Symbol,
+  0.6 em, on Symbol's line, and the last row of the official-use table moves
+  to page 2 under `'word'`; under `'ream'` they are blank (they were blank
+  only because Tinos's missing glyph is). tdf105035_framePrC's private-use
+  spaces (U+F020 in Times New Roman) are drawn in a face of boxes, pixel for
+  pixel as before. The decks do not change.
+- **Open:** a literal U+FFFD in an ordinary face is its missing glyph in
+  Word (Arial 9.0 pt at 12 pt, blank), where Ream draws Arimo's �; Symbol's
+  literal U+FFFD is the glyph at byte FD in Word; the text layer of a
+  Symbol box reads code page 1252's character (Word's PDF U+FFFD); Georgia's
+  missing glyph is 1 em, Tinos's 0.778; Webdings' and Wingdings' lines in
+  Ream run 0.8 to 1.7 pt taller than Word's.
+
 ### Emoji arrows an em wide — 2026-12-16, reamkit 1.37.1 (v1 after 9bf4635)
 
 - **Change:** Word for Mac draws the emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in

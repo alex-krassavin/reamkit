@@ -89,14 +89,23 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none. A
    `w:sym`, and a `.doc`'s `(` under `sprmCSymbol`, is read through the same
    tables, its code the font's own (U+F0xx or the byte); one that names an
-   ordinary face is the character it is, set in that face.
+   ordinary face is the character it is, set in that face. A `w:sym` of
+   Symbol outside its bytes is read through the code pages as Symbol's text
+   is (`03B1` is ⟨); one a symbol font cannot draw (no code page holds it,
+   or a picture face has no glyph for it) is that font's missing glyph.
    Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats.
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
-   missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the
-   character.
+   missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,
+   `ñ` to `ÿ`), or Wingdings or Webdings (byte 7F), half an em; and a symbol
+   font's code (U+F0xx) in an ordinary face, typed or a `w:sym`, is that
+   face's missing glyph (Arial's 0.75 em), looked for nowhere else. Word's
+   PDF draws a missing glyph blank, and so does Ream, at Word's widths under
+   `'word'`; under `'ream'` a symbol font's is blank at its stand-in's width.
+   The text layer keeps a symbol font's character (code page 1252's at the
+   byte) and reads an ordinary face's code as U+FFFD.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
    MS, Impact) is set as Word makes the bold itself: the substitute's

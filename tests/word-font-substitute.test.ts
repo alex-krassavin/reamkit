@@ -810,9 +810,10 @@ describe("under 'word', text in a symbol font Word has", () => {
     const box = wordTokens(bold, 'word').find((t) => t.text === '\uf080')!;
     expect(box.font.boxes).toBe(true);
     expect(box.widthPt / box.fontSizePt).toBeCloseTo((1229 + 41) / 2048, 5);
-    // Under any other profile the text is as written, and nothing is a box.
+    // Under any other profile the text is as written; only Symbol's own code
+    // at a byte it has no glyph at is its stand-in's missing glyph, blank.
     const plain = wordTokens(flow);
-    expect(plain.some((t) => t.font.boxes === true)).toBe(false);
+    expect(plain.filter((t) => t.font.boxes === true).map((t) => t.text)).toEqual(['\uf0f0']);
     expect(plain.map((t) => t.text).join('')).toMatch(/^a€a–a/u);
   });
 
@@ -1180,6 +1181,21 @@ describe("under 'word', a face's missing glyph", () => {
     const boxes = wordTokens(flow, 'word').filter((t) => t.font.boxes === true);
     expect(boxes.map((t) => t.text)).toEqual(['\uf0fa', '\uf0f1']);
     for (const t of boxes) expect(t.widthPt / t.fontSizePt).toBeCloseTo(0.5, 6);
+  });
+
+  it("is blank under 'ream' too in a symbol face, at its stand-in's width", () => {
+    // Symbol's byte 94 is empty: Word draws a blank. Under 'ream' Arimo
+    // stands in for Symbol, whose missing glyph is a box.
+    const body =
+      '<w:p><w:r><w:t>a</w:t><w:sym w:font="Symbol" w:char="F094"/><w:t>b</w:t></w:r></w:p>';
+    const flow = Ream.parse(
+      buildDocxFromBody(body, { stylesXml: STYLES, fontTableXml: table }),
+    ).flow;
+    const ream = wordTokens(flow, 'ream').filter((t) => t.font.boxes === true);
+    expect(ream.map((t) => t.text)).toEqual(['\uf094']);
+    expect(ream[0]!.widthPt / ream[0]!.fontSizePt).toBeCloseTo(0.75, 6);
+    const word = wordTokens(flow, 'word').filter((t) => t.font.boxes === true);
+    expect(word[0]!.widthPt / word[0]!.fontSizePt).toBeCloseTo(1229 / 2048, 6);
   });
 
   it("is Symbol's own, 0.6 em, for a w:sym no code page holds", () => {

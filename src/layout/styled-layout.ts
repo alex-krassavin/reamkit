@@ -6686,18 +6686,20 @@ function symbolBoxFace(
 }
 
 /**
- * §17.8.3 — under 'word', the face a text face's missing glyph is drawn in,
- * for a symbol font's code it has no glyph for (see `wordSymbolBox`): the
+ * §17.8.3 — the face a missing glyph is drawn in, for a code a face has no
+ * glyph for where Word draws its missing glyph (see `wordSymbolBox`): the
  * missing glyph of the face the slot is set in, at that glyph's own width
- * (Arimo's is Arial's 0.75 em, Carlito's Calibri's 0.507), as Word for Mac's
- * PDFs of our probes wsym2 and wsym3 draw it, blank.
+ * (Arimo's is Arial's 0.75 em, Carlito's Calibri's 0.507), blank, as Word for
+ * Mac's PDFs of our probes wsym2 and wsym3 draw it. Under `'ream'` a symbol
+ * face's is drawn so too, at its stand-in's width: the stand-in's missing
+ * glyph may be a box (Arimo's is, for Symbol), where Word draws nothing.
  *
  * @param options The render options.
  * @param own     The face the slot is set in.
  * @returns The face, or `undefined` outside Word's typesetting.
  */
 function missingGlyphFace(options: StyledRenderOptions, own: KeyedFace): KeyedFace | undefined {
-  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return undefined;
+  if (options.typesetBy !== 'word') return undefined;
   if (isBoxFace.has(own.parsed)) return own;
   if (!((own.parsed.advanceWidths[0] ?? 0) > 0)) return undefined;
   return { ...own, fontKey: `${own.fontKey}:boxes`, parsed: boxesOf(own.parsed) };
@@ -7171,19 +7173,21 @@ function runFaces(
     const slot = fontSlotOf(cp, complex, marker);
     const own = slots?.get(slot) ?? primary;
     // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
-    // at a byte it has no glyph at, as wide as Word's, and a text face's for
-    // a symbol font's code it has no glyph for.
+    // at a byte it has no glyph at, as wide as Word's under 'word' and as the
+    // stand-in's under 'ream', and, under 'word', a text face's for a symbol
+    // font's code it has no glyph for.
     const named = resolved.fontFamily[slot];
     if (!marker && named !== undefined && wordSymbolBox(cp, named)) {
       const em = wordMissingGlyphEm(named);
-      if (em !== undefined || own.parsed.glyphForCodepoint(cp) === 0) {
+      const word = options.layoutProfile === 'word';
+      if (em !== undefined || (word && own.parsed.glyphForCodepoint(cp) === 0)) {
         const key = em === undefined ? own.fontKey : named;
         let face = missing.get(key);
         if (face === undefined) {
           face =
-            (em === undefined
-              ? missingGlyphFace(options, own)
-              : symbolBoxFace(options, named, resolved.bold, resolved.italic, em)) ?? null;
+            (em !== undefined && word
+              ? symbolBoxFace(options, named, resolved.bold, resolved.italic, em)
+              : missingGlyphFace(options, own)) ?? null;
           missing.set(key, face);
         }
         if (face) return face;
