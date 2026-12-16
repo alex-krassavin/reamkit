@@ -18,7 +18,7 @@
 // comments.pdf's "The α symbol is used…" lost its α, the letter traced as a
 // drawing and left out of the line.
 
-import { dingbatChar } from './dingbats';
+import { dingbatChar } from '@/core/fonts/dingbats';
 
 /** Glyph name → the text it stands for. */
 const GLYPHS: Readonly<Record<string, string>> = {

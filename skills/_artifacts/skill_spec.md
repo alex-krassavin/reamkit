@@ -858,6 +858,36 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Monotype Sorts and Zapf Dingbats from the one Dingbats table — 2026-12-16, reamkit 1.37.1 (v1 after 9f3360b)
+
+- **Change:** Monotype Sorts (Word's) and ZapfDingbats are ITC Zapf
+  Dingbats' 201 pictures at the same bytes: Monotype Sorts' glyph names,
+  byte by byte, are the same `aNN` at the same codes. The PDF reader read
+  ZapfDingbats whole; metafiles, list markers and slides read both through
+  nineteen bytes shared with every symbol face, most of them wrong (`o` □
+  for ❏, `s` ▪ for ▲, `ü` ✔ for ➼), and drew `o`, `r`, `s` and `w` as
+  squares and diamonds they are not. The table moved from
+  `src/pdf-reader/dingbats.ts` to `src/core/fonts/dingbats.ts`, which both
+  sides import; core reads every byte through it, and draws as a shape only
+  `l`, `n` and `u`, the outlines that are one. Under `'word'` a run's text is
+  read as Word for Mac reads it (our probe): Monotype Sorts at the byte or at
+  U+F0xx as its glyph; Zapf Dingbats, which Word has no face of, at the byte
+  as the picture drawn in a face that has it, but no U+F0xx code (U+FFFD in
+  Word's PDF), and Word reads the name `ZapfDingbats` as Zapf Dingbats
+  (`WORD_ALIASES`); `ITC Zapf Dingbats` is a name Word does not know, set as
+  letters.
+- **Skills:** `supply-fonts` step 2 says Monotype Sorts and Zapf Dingbats
+  are read through ITC Zapf Dingbats' encoding.
+- **Checks:** `tests/dingbats.test.ts` (every byte in both spellings and three
+  names, the shapes, Word's reading, a document's runs under `'word'`) fails
+  on 9f3360b. Corpus (1156 .docx/.doc, 91 decks, ZapfDingbats.pdf) against
+  9f3360b: no change under either profile; the one corpus file naming such a
+  face names `ITC Zapf Dingbats`. On our probe Ream reads the four names as
+  Word does, but for U+008A.
+- **Remaining work:** Word reads U+0080–009F in these faces too (U+008A is
+  ❲), as Ream reads no face; a font-table entry naming Monotype Sorts as a
+  symbol font's alternative is unmeasured.
+
 ### Mathematics in Noto Sans Math, on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 01d1a89)
 
 - **Change:** the mathematical characters the Latin substitutes lack (`∈ ∀ ⟨

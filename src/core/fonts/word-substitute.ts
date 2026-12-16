@@ -141,6 +141,9 @@ const WORD_ALIASES: ReadonlyMap<string, string> = new Map([
   ['albany amt', 'Arial'],
   ['ms sans serif', 'Microsoft Sans Serif'],
   ['segoe', 'Segoe UI'],
+  // The PDF's name of the face, read in Zapf Dingbats' encoding as that is
+  // (Word for Mac's PDF of our probe, 16.12; see `READ_BY_BYTE`).
+  ['zapfdingbats', 'Zapf Dingbats'],
   ['system', 'Calibri'],
   ['calibri (body)', 'Calibri'],
   ['calibri (headings)', 'Calibri'],
@@ -331,6 +334,24 @@ const SYMBOL_FACES: ReadonlySet<string> = new Set([
   'webdings',
 ]);
 
+/**
+ * The faces of pictures Word reads a run's text in by byte, besides
+ * {@link SYMBOL_FACES}: Monotype Sorts, which it has, as its glyph at the byte
+ * or at its own code U+F0xx; Zapf Dingbats, which it has no face of, as the
+ * character ITC Zapf Dingbats' encoding gives the byte, drawn in a face that
+ * has it — `l` is ● in Times New Roman, `x` ❘ in Segoe UI Symbol — and not at
+ * U+F0xx, which it draws as U+FFFD (Word for Mac's PDF of our probe, 16.12).
+ * Neither stands in for a font Word lacks.
+ */
+const READ_BY_BYTE: ReadonlySet<string> = new Set([
+  'monotype sorts',
+  'zapf dingbats',
+  'zapfdingbats',
+]);
+
+/** Of {@link READ_BY_BYTE}, the names Word reads no U+F0xx code in. */
+const NO_OWN_CODES: ReadonlySet<string> = new Set(['zapf dingbats', 'zapfdingbats']);
+
 /** The face whose missing-glyph box Word draws a symbol entry in with no alternative it has. */
 const BOX_FACE = 'Arial';
 
@@ -520,7 +541,7 @@ export function wordBoxFace(
  * of code page 1253, and `Ą` ¥, at byte A5 of 1250. Wingdings, Wingdings 2 and
  * 3 and Webdings named by the document itself read no further than Latin-1,
  * and Word looks for every other character elsewhere, as for a font without
- * it. Measured in Word for Mac's PDFs of our probes: the document's language
+ * it; so do Monotype Sorts and Zapf Dingbats (see {@link READ_BY_BYTE}). Measured in Word for Mac's PDFs of our probes: the document's language
  * plays no part, nor whether the font table has an entry for the font, of the
  * symbol character set or another.
  *
@@ -536,10 +557,10 @@ export function wordBoxFace(
  */
 export function wordSymbolChar(cp: number, face: string, substituted: boolean): string | undefined {
   const key = face.trim().toLowerCase();
-  if (!SYMBOL_FACES.has(key)) return undefined;
+  if (!SYMBOL_FACES.has(key) && !READ_BY_BYTE.has(key)) return undefined;
   let byte: number | undefined;
   if ((cp >= 0x20 && cp < 0x7f) || (cp >= 0xa0 && cp <= 0xff)) byte = cp;
-  else if (cp >= 0xf020 && cp <= 0xf0ff) byte = cp - 0xf000;
+  else if (cp >= 0xf020 && cp <= 0xf0ff) byte = NO_OWN_CODES.has(key) ? undefined : cp - 0xf000;
   else if (key === 'symbol' || substituted) byte = windowsCodePageByte(cp);
   if (byte === undefined) return undefined;
   const own = String.fromCharCode(0xf000 + byte);

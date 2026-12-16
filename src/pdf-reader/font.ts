@@ -23,7 +23,6 @@ import {
 } from './glyf-outline';
 import { standardFace, standardWidth } from './standard-widths';
 import { eachPageFont, embeddedFontName, hasLiftableProgram, programStyle } from './embedded-fonts';
-import { isZapfDingbats, zapfDingbatsChar } from './dingbats';
 import {
   baseEncodingTable,
   isStandardLatinFace,
@@ -36,6 +35,7 @@ import type { ContentFont, FaceProgram, GlyphOutline, Matrix, PathSeg, Type3Face
 import type { OutlineSource } from './glyf-outline';
 import type { PdfFile, PdfPage } from './document';
 import type { FaceFamily } from '@/core/ir/flow';
+import { isZapfDingbats, zapfDingbatsChar } from '@/core/fonts/dingbats';
 import { knowsFamily, resolveFamilyStyle } from '@/core/fonts';
 import { PDF_NULL, PdfName, PdfStream } from '@/pdf/objects';
 import { parseTtf } from '@/core/font/ttf-parser';

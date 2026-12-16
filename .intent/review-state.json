@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "9ef6d86ca971f5588a66f4fabea05b7e05d9cde8c097df3b5ccdfff1be7f7ba6",
+      "fingerprint": "ac0007d873fa963b784e0c3210a04b6c7cf305fd7011e27947dc4e8ddaa06455",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "1981a9e82fd3b81f476ea79c8418cae0dadc3a6b6bfefe6219d972c16f050f74",
+        "skills/supply-fonts/SKILL.md": "2fe6d6fa1949614f8545e52fab8f487f61a58e831c0b052aee8229ed13665452",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,30 +65,30 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "afbfdf917f70601766cf74a8a3407589fc5f07663c034b266860096dae19a98b",
         "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
-        "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
+        "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "1b6f62b80a64c6012a0f18ced064590a463c6244",
+      "head": "f20a8b72bda8ee8138eaccee45c68de268fc0954",
       "outcome": "updated",
-      "reason": "The remote provider now fetches Noto Sans Math for the mathematical characters the Latin substitutes lack, and under 'word' sets them on Cambria Math's line with Word's own bold of it; step 3 of supply-fonts names them among what a writing-system face is fetched for.",
+      "reason": "Monotype Sorts and Zapf Dingbats are now read byte by byte through ITC Zapf Dingbats' encoding, the table the PDF reader reads ZapfDingbats with, moved to core; under 'word' as Word reads them. Step 2 of supply-fonts says so.",
       "evidence": [
-        "src/core/fonts/remote-fonts.ts SCRIPTS.math; src/core/fonts/scripts.ts RANGES and LATIN_MATH; src/layout/styled-layout.ts WORD_MATH_FACE, mathFaceOf, fallbackFace; tests/math-face.test.ts; skills/supply-fonts/SKILL.md step 3."
+        "src/core/fonts/dingbats.ts; src/core/metafile/symbol-fonts.ts SORTS, SORTS_GEOMETRY; src/core/fonts/word-substitute.ts READ_BY_BYTE, NO_OWN_CODES, WORD_ALIASES; tests/dingbats.test.ts; skills/supply-fonts/SKILL.md step 2."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a866313961461ef24ab2abd1e8d76ed03beb7bdcd411787e19efd9d4239edf72",
+      "fingerprint": "fd613329cd99318414892cd0918b287b047da647c14c89f48fcd011b1ee0c3a6",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "d288077c13229f77839f313a477a599adb6bc965ef6775f9beeb3c2288b992ba",
+        "skills/_artifacts/skill_spec.md": "1709c3535c0af6234dd5278dfa20bfcb762a47189f5525484568bd00048de56d",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "1981a9e82fd3b81f476ea79c8418cae0dadc3a6b6bfefe6219d972c16f050f74",
+        "skills/supply-fonts/SKILL.md": "2fe6d6fa1949614f8545e52fab8f487f61a58e831c0b052aee8229ed13665452",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -98,7 +98,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "afbfdf917f70601766cf74a8a3407589fc5f07663c034b266860096dae19a98b",
         "src/core/fonts/word-mac-fonts.ts": "5cc5840b4b5b144390d2730e61bc85561ac1e7d105196ddfa6f7bcea71eba4a7",
-        "src/core/fonts/word-substitute.ts": "d6ee98109bb0e90f0cf279d63e425107ae8607f58addf5bce70b8b6fad330cfe",
+        "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1b6f62b80a64c6012a0f18ced064590a463c6244",
+      "head": "f20a8b72bda8ee8138eaccee45c68de268fc0954",
       "outcome": "updated",
-      "reason": "skill_spec.md records the math face, Word's Cambria Math line and bold, the checks, the corpus and the remaining work.",
+      "reason": "skill_spec.md records the shared Dingbats table, the faces read through it, Word's reading, the checks and what is left.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Mathematics in Noto Sans Math, on Cambria Math's line — 2026-12-16\"."
+        "skills/_artifacts/skill_spec.md entry \"Monotype Sorts and Zapf Dingbats from the one Dingbats table — 2026-12-16\"."
       ]
     }
   }

@@ -12,8 +12,18 @@
 // was transcribed from ZapfDingbats.pdf itself, which is the XSL test suite's
 // conformance test for exactly this repertory and prints all 201 of them —
 // code, name and code point, one to a row.
+//
+// Monotype Sorts, which Word for Mac ships, is the same face under another
+// name: its glyph names, byte by byte, are these `aNN` at these codes, all
+// 201 (MonotypeSorts.ttf, post table). So the PDF reader reads ZapfDingbats
+// with this table, and a document's text, bullets and metafiles in Monotype
+// Sorts or Zapf Dingbats are read with it too (see `fromSymbolFont`).
 
-/** The character a ZapfDingbats code stands for, or `undefined` for an unused one. */
+/**
+ * The character a ZapfDingbats code stands for, or `undefined` for an unused one.
+ *
+ * @param code The code, 0x21 to 0xFE.
+ */
 export function zapfDingbatsChar(code: number): string | undefined {
   const cp = BY_CODE.get(code);
   return cp === undefined ? undefined : String.fromCodePoint(cp);
@@ -31,7 +41,11 @@ export function dingbatChar(name: string): string | undefined {
   return cp === undefined ? undefined : String.fromCodePoint(cp);
 }
 
-/** Whether a base font names the ZapfDingbats face (§9.6.2.2 Table 109). */
+/**
+ * Whether a base font names the ZapfDingbats face (§9.6.2.2 Table 109).
+ *
+ * @param baseFont The `/BaseFont`, a subset's tag included.
+ */
 export function isZapfDingbats(baseFont: string): boolean {
   return /^(?:[a-z]{6}\+)?zapfdingbats$/u.test(baseFont.trim().toLowerCase());
 }

@@ -84,6 +84,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    characters Unicode encoded for their pictures (Wingdings `J` is ☺, the
    list arrowhead `Ø` ⮚, Webdings `!` the spider), drawn in Noto Sans
    Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none.
+   Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
+   Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
+   (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats.
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the

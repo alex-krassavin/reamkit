@@ -11,10 +11,12 @@
 // are the low byte plus 0xF000. What they DRAW is public knowledge: Unicode
 // encoded the pictures of Wingdings, Wingdings 2 and 3 and Webdings, so every
 // glyph of those four but the Windows logo is translated to its character,
-// which Noto Sans Symbols and Symbols 2 draw (see `scriptForCodepoint`).
+// which Noto Sans Symbols and Symbols 2 draw (see `scriptForCodepoint`), and
+// so is every glyph of Monotype Sorts and ZapfDingbats.
 // What is left untranslated is drawn as it was, which is no worse than before.
 
 import type { VectorPath } from '@/core/vector';
+import { zapfDingbatsChar } from '@/core/fonts/dingbats';
 import { PathBuilder } from '@/core/vector';
 
 /**
@@ -232,30 +234,15 @@ const WEBDINGS = symbolTable([
   0x1f5e7, 0x1f6ea, 0x1f43f, 0x1f426, 0x1f41f, 0x1f415, 0x1f408, 0x1f66c, 0x1f66e, 0x1f66d, 0x1f66f, 0x1f5fa, 0x1f30d, 0x1f30f, 0x1f30e, 0x1f54a, // 0xF0
 ]);
 
-// Monotype Sorts and ZapfDingbats keep the handful of bullets, boxes and marks
-// every symbol face was read with before: their own encoding, ITC Zapf
-// Dingbats' (the PDF reader has it, in `dingbats.ts`), is not transcribed here.
-const SORTS: ReadonlyMap<number, string> = new Map([
-  [0x6c, '●'], // l — black circle
-  [0x6d, '❍'], // m — shadowed circle
-  [0x6e, '■'], // n — black square
-  [0x6f, '□'], // o — white square
-  [0x70, '❑'], // p — shadowed square
-  [0x71, '❒'], // q — shadowed square
-  [0x72, '▪'], // r — small black square
-  [0x73, '▪'], // s
-  [0x74, '▫'], // t — small white square
-  [0x75, '◆'], // u — black diamond
-  [0x76, '❖'], // v — diamond minus
-  [0x77, '◇'], // w — white diamond
-  [0x78, '✗'], // x — ballot X
-  [0x9f, '•'], // Ÿ — bullet
-  [0xa7, '▪'], // § — small square
-  [0xfc, '✔'], // ü — check mark
-  [0xfd, '✘'], // ý — heavy ballot X
-  [0xfe, '☑'], // þ — boxed check
-  [0xff, '☒'], // ÿ — boxed X
-]);
+// Monotype Sorts and ZapfDingbats — ITC Zapf Dingbats' encoding, every byte of
+// it, from the table the PDF reader reads the face with (see
+// `zapfDingbatsChar`): `o` is ❏ and `s` ▲, not the white square and small
+// square every symbol face was once read with.
+const SORTS: ReadonlyMap<number, string> = new Map(
+  Array.from({ length: 0xdf }, (_, i) => [0x21 + i, zapfDingbatsChar(0x21 + i)] as const).flatMap(
+    ([code, ch]) => (ch === undefined ? [] : [[code, ch] as const]),
+  ),
+);
 
 // Symbol — a Greek/mathematical face; the letters ARE Greek. Every glyph of the
 // SymbolMT Word draws with, by byte from 0x20, read off its glyph names (the
@@ -305,14 +292,13 @@ const WEBDINGS_GEOMETRY: ReadonlyMap<number, SymbolGeometry> = new Map([
   [0x6e, 'circle'],
 ]);
 
+// Monotype Sorts' `l`, `n` and `u` are one contour each, of 12, 4 and 4
+// points; `o` to `r` are squares with a shadow, two contours, `s` and `t`
+// triangles and `w` a half-filled circle.
 const SORTS_GEOMETRY: ReadonlyMap<number, SymbolGeometry> = new Map([
   [0x6c, 'circle'],
   [0x6e, 'square'],
-  [0x6f, 'square'],
-  [0x72, 'square'],
-  [0x73, 'square'],
   [0x75, 'diamond'],
-  [0x77, 'diamond'],
 ]);
 
 const GEOMETRY_TABLES: ReadonlyMap<string, ReadonlyMap<number, SymbolGeometry>> = new Map([
@@ -320,6 +306,7 @@ const GEOMETRY_TABLES: ReadonlyMap<string, ReadonlyMap<number, SymbolGeometry>> 
   ['webdings', WEBDINGS_GEOMETRY],
   ['monotype sorts', SORTS_GEOMETRY],
   ['zapfdingbats', SORTS_GEOMETRY],
+  ['zapf dingbats', SORTS_GEOMETRY],
 ]);
 
 const SYMBOL_TABLES: ReadonlyMap<string, ReadonlyMap<number, string>> = new Map([
@@ -330,4 +317,5 @@ const SYMBOL_TABLES: ReadonlyMap<string, ReadonlyMap<number, string>> = new Map(
   ['symbol', SYMBOL],
   ['monotype sorts', SORTS],
   ['zapfdingbats', SORTS],
+  ['zapf dingbats', SORTS],
 ]);
