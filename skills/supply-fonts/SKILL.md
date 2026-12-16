@@ -122,7 +122,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    the line of the face Word picks by the Latin face's class: Batang and MS
    Mincho after a roman face (Times New Roman, Helvetica), MS Gothic and
    Malgun Gothic after a sans one, MS Mincho and Malgun Gothic after a
-   monospaced one.
+   monospaced one. Where the slot names a face without them, they stand on
+   the line of the face Word draws them in, by Word's own list of names:
+   Batang's after Times New Roman, SimSun or Yu Mincho, Malgun Gothic's after
+   MS Mincho or Georgia.
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and

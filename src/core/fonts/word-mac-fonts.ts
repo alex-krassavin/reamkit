@@ -2708,6 +2708,98 @@ sans yu gothic ui semilight
 );
 
 /**
+ * The face Word for Mac draws Hangul in where the eastAsia slot of a run NAMES
+ * a face without it (see `wordEastAsianFace`): Batang after Times New Roman
+ * and after the proportional Mincho, Song and Ming faces (MS PMincho, SimSun,
+ * PMingLiU, Yu Mincho, Hiragino Mincho, Songti), Malgun Gothic Semilight after
+ * the light Gothics (Hiragino Sans W0 to W3, Yu Gothic Light), Malgun Gothic
+ * after every other. Their monospaced siblings (MS Mincho, NSimSun, MingLiU,
+ * KaiTi) go to Malgun Gothic, and so do Georgia, Cambria and Garamond, so no
+ * class of the face says it: measured, name by name, in Word for Mac's PDF of
+ * our probe named1 (614 names, every one Word has by name, 16.12;
+ * `.git/wip-named-ea/`).
+ */
+export const WORD_MAC_HANGUL_FROM: ReadonlyMap<string, string> = new Map([
+  ...`
+brush script mt
+dengxian
+dengxian light
+hgpminchoe
+hgsminchoe
+hiragino mincho pro w3
+hiragino mincho pro w6
+hiragino mincho pron w3
+hiragino mincho pron w6
+microsoft yi baiti
+mingliu-extb
+mingliu_hkscs
+mingliu_hkscs-extb
+ms pmincho
+pmingliu
+pmingliu-extb
+simsun
+songti sc
+songti tc
+sthupo
+stliti
+stsong
+stxingkai
+stxinwei
+stzhongsong
+times new roman
+yu mincho
+yu mincho demibold
+yu mincho light
+hgp明朝e
+hgs明朝e
+华文中宋
+华文新魏
+华文琥珀
+华文行楷
+华文隶书
+宋体
+宋体-简
+宋体-繁
+新細明體
+游明朝
+游明朝 demibold
+游明朝 light
+等线
+等线 light
+細明體_hkscs
+`
+    .trim()
+    .split('\n')
+    .map((name) => [name, 'batang'] as const),
+  ...`
+hiragino kaku gothic pro w3
+hiragino kaku gothic pron w3
+hiragino sans gb w3
+hiragino sans w0
+hiragino sans w1
+hiragino sans w2
+hiragino sans w3
+microsoft yahei light
+microsoft yahei ui light
+yu gothic light
+yu gothic ui light
+yu gothic ui semilight
+游ゴシック light
+`
+    .trim()
+    .split('\n')
+    .map((name) => [name, 'malgun gothic semilight'] as const),
+]);
+
+/**
+ * …and Han and Kana, which every face the probe named falls to MS Mincho for
+ * but Noto Sans Yi, to MS Gothic.
+ */
+export const WORD_MAC_HAN_FROM: ReadonlyMap<string, string> = new Map([
+  ['noto sans yi', 'ms gothic'],
+]);
+
+/**
  * Every name (each language's) of the families Word for Mac has, its own or
  * the system's, whose `cmap` holds Han and Kana (日, あ): the faces Word draws
  * them in where a run names one.

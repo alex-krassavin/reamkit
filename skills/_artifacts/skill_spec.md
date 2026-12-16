@@ -858,6 +858,31 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Hangul after a named East Asian face — 2026-12-16, reamkit 1.37.1 (v1 after 8401fec)
+
+- **Change:** where a run's eastAsia slot names a face without Hangul, Word
+  for Mac draws it in Malgun Gothic, but in Batang after Times New Roman and
+  the proportional Mincho, Song and Ming faces (MS PMincho, SimSun,
+  PMingLiU, Yu Mincho, Hiragino Mincho, Songti, STSong), and in Malgun
+  Gothic Semilight after the light Gothics (Hiragino Sans W0 to W3, Yu
+  Gothic Light). Their monospaced siblings (MS Mincho, NSimSun, MingLiU,
+  KaiTi) go to Malgun Gothic, and so do Georgia, Cambria and Garamond. No
+  class of the face says it, so the names are a measured list
+  (`WORD_MAC_HANGUL_FROM`, 59 names; `WORD_MAC_HAN_FROM`: Noto Sans Yi's
+  Han in MS Gothic). The line is the drawing face's too: Hangul in a run that
+  names MS Mincho stands on Malgun Gothic's 20.75 pt at 12 pt, not on MS
+  Mincho's 15.6, which Ream took for every script of a face it has a line
+  for (`wordEastAsianDrawingFace`).
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/east-asian-named.test.ts` fails on 8401fec. On the
+  `named1` probe (614 names, every one Word has), Ream's row steps were
+  within 0.3 pt of Word's in 453 of 579 rows, and now in 538. Corpus (1156
+  .docx/.doc, 91 decks) against 8401fec: nothing changes under either
+  profile.
+- **Open:** system faces that draw their own Han or Hangul have no line here
+  (Songti SC and TC: Word 20.6 and 21.8 pt, Ream 15.6), so they keep the
+  fallback's line.
+
 ### Arrows in Word's math face — 2026-12-16, reamkit 1.37.1 (v1 after 30fec8c)
 
 - **Change:** Word for Mac draws the arrows (U+2190–21FF) a run's face lacks

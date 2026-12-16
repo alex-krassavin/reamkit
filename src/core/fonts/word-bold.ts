@@ -32,7 +32,9 @@ import {
   WORD_MAC_BOLD_FACE_BLANKS_FROM,
   WORD_MAC_HANGUL_EM,
   WORD_MAC_HANGUL_FACES,
+  WORD_MAC_HANGUL_FROM,
   WORD_MAC_HAN_FACES,
+  WORD_MAC_HAN_FROM,
   WORD_MAC_LATIN_CLASS,
   WORD_MAC_NO_BOLD,
   WORD_MAC_NO_BOLD_UNITS_PER_EM,
@@ -83,12 +85,14 @@ function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
  * The face Word draws a Han, Kana or Hangul character in where the face the
  * run's eastAsia slot names has none of it. A slot that names a face, or that
  * a theme pointer leaves empty, falls to MS Mincho, and Hangul to Malgun
- * Gothic, but after Times New Roman to Batang. A slot no layer names falls by
- * the class of the run's Latin face (see {@link wordLatinClass}): after a
- * monospaced one to MS Mincho and Malgun Gothic, after a sans one to MS Gothic
- * and Malgun Gothic, after any other to MS Mincho and Batang. Helvetica's is
- * roman. Measured in Word for Mac's PDF of our probes (hangul4, eaunset1;
- * 52 Latin faces, 16.12), Word's own Office theme among them.
+ * Gothic, but where Word's measured lists say otherwise, by the name
+ * (`WORD_MAC_HANGUL_FROM`: Batang after Times New Roman and the proportional
+ * Mincho, Song and Ming faces; `WORD_MAC_HAN_FROM`). A slot no layer names
+ * falls by the class of the run's Latin face (see {@link wordLatinClass}):
+ * after a monospaced one to MS Mincho and Malgun Gothic, after a sans one to
+ * MS Gothic and Malgun Gothic, after any other to MS Mincho and Batang.
+ * Helvetica's is roman. Measured in Word for Mac's PDF of our probes (hangul4,
+ * eaunset1, named1; 16.12), Word's own Office theme among them.
  *
  * @param name  The face the eastAsia slot names: `''` for an empty theme
  *              pointer, `undefined` where no layer names one.
@@ -103,12 +107,33 @@ export function wordEastAsianFace(
 ): string {
   const hangul = scriptForCodepoint(cp) === 'kr';
   if (name !== undefined) {
-    if (!hangul) return HAN_FALLBACK;
-    return name.trim().toLowerCase() === 'times new roman' ? HANGUL_AFTER_ROMAN : HANGUL_FALLBACK;
+    const key = name.trim().toLowerCase();
+    if (!hangul) return WORD_MAC_HAN_FROM.get(key) ?? HAN_FALLBACK;
+    return WORD_MAC_HANGUL_FROM.get(key) ?? HANGUL_FALLBACK;
   }
   const kind = wordLatinClass(latin);
   if (hangul) return kind === 'roman' ? HANGUL_AFTER_ROMAN : HANGUL_FALLBACK;
   return kind === 'sans' ? HAN_AFTER_SANS : HAN_FALLBACK;
+}
+
+/**
+ * The face Word draws a Han, Kana or Hangul character in: the face the run's
+ * eastAsia slot names where it has the script (MS Mincho's Han, Batang's
+ * Hangul), else the one Word falls back to (see {@link wordEastAsianFace}). A
+ * line holding the character stands on this face's line: Hangul in a run that
+ * names MS Mincho on Malgun Gothic's, not on MS Mincho's (our probe named1).
+ *
+ * @param name  The face the eastAsia slot names, if any.
+ * @param cp    The code point, Han, Kana or Hangul.
+ * @param latin The face the run's ascii slot names.
+ * @returns The face, lower-cased.
+ */
+export function wordEastAsianDrawingFace(
+  name: string | undefined,
+  cp: number,
+  latin: string | undefined,
+): string {
+  return wordDrawingFace(name, cp, latin) ?? wordEastAsianFace(name, cp, latin);
 }
 
 /**

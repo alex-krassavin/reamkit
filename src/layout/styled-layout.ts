@@ -137,6 +137,7 @@ import {
   wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
+  wordEastAsianDrawingFace,
   wordEastAsianFace,
   wordHangulWidth,
   wordHasNoBold,
@@ -10281,16 +10282,22 @@ function wordFamilyOf(
     if (slot === 'cs') return fonts.cs;
     if (slot === 'eastAsia') {
       const family = fonts.eastAsia;
-      if (family !== undefined) {
-        const key = family.trim().toLowerCase();
-        if (WORD_EAST_ASIAN_LINES.has(key) || own?.(family, t.font.parsed) === true) return family;
-      }
-      // Where the slot names no face of the script, or none at all, the line
-      // is the face Word falls back to (Batang after Times New Roman).
+      if (family !== undefined && own?.(family, t.font.parsed) === true) return family;
+      // Han, Kana and Hangul stand on the line of the face Word draws them
+      // in: the named face where it has the script, else the one Word falls
+      // back to (Malgun Gothic's for MS Mincho's Hangul, Batang's after Times
+      // New Roman). One with no line of its own here keeps the fallback's.
       const script = scriptForCodepoint(cp);
-      if (script === 'kr' || script === 'jp' || script === 'sc')
-        return wordEastAsianFace(family, cp, fonts.ascii);
-      return family === undefined ? undefined : WORD_EAST_ASIAN_FALLBACK;
+      if (script === 'kr' || script === 'jp' || script === 'sc') {
+        const drawing = wordEastAsianDrawingFace(family, cp, fonts.ascii);
+        return WORD_EAST_ASIAN_LINES.has(drawing)
+          ? drawing
+          : wordEastAsianFace(family, cp, fonts.ascii);
+      }
+      if (family === undefined) return undefined;
+      return WORD_EAST_ASIAN_LINES.has(family.trim().toLowerCase())
+        ? family
+        : WORD_EAST_ASIAN_FALLBACK;
     }
     if (slot === 'hAnsi') high = true;
   }
