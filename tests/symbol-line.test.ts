@@ -61,6 +61,25 @@ describe("a w:sym in a symbol face, on that face's line", () => {
     }
   });
 
+  it("is its own font's character in a run hinted eastAsia", () => {
+    // Our probe hintline1 (16.12): Wingdings' smiley and Arial's arrow, each a
+    // w:sym in an Arial run hinted eastAsia, stood in Wingdings and Arial, on
+    // their lines (13.20 to 13.44 and 13.92 pt at 12 pt); the hint moved the
+    // arrow typed beside them to MS Mincho (15.60).
+    const hinted = (font: string, code: string): Uint8Array => {
+      const p =
+        '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" ' +
+        `w:cs="Arial" w:hint="eastAsia"/></w:rPr><w:sym w:font="${font}" w:char="${code}"/></w:r></w:p>`;
+      return buildDocxFromBody(p + p + p, { stylesXml: STYLES });
+    };
+    for (const profile of ['word', 'ream'] as const) {
+      const wingdings = lay(hinted('Wingdings', 'F04A'), profile);
+      expect(wingdings.step, profile).toBeCloseTo((12 * (1841 + 432)) / 2048, 6);
+      const arial = lay(hinted('Arial', '2192'), profile);
+      expect(arial.step, profile).toBeCloseTo((12 * (1854 + 434 + 67)) / 2048, 6);
+    }
+  });
+
   it('keeps the faces the run names in the document', () => {
     const run = Ream.parse(symbols('Wingdings', ['F06C'])).flow.body[0]!;
     expect(run.kind).toBe('paragraph');

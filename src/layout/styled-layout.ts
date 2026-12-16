@@ -63,7 +63,7 @@ import type {
 } from '@/core/document-model';
 import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
-import type { FontSlot } from '@/core/fonts/scripts';
+import type { FontSlot, SlotHint } from '@/core/fonts/scripts';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
@@ -111,6 +111,7 @@ import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels } from '@/core/numbering';
+import type { CodePage } from '@/core/fonts/word-cell-widths';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -150,10 +151,12 @@ import {
   wordEastAsianFace,
   wordHangulWidth,
   wordHasNoBold,
+  wordHintFace,
   wordOwnArrowEm,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
 import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
+import { wordCellChars, wordCellEm, wordCellPage } from '@/core/fonts/word-cell-widths';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -7185,6 +7188,46 @@ function widenedFace(
 /** The end of the key of a face as Word's own bold sets it (see {@link wordBoldOf}). */
 const WORD_BOLD_KEY = /:wordBold~[\d.]+(?:~en-em)?$/u;
 
+// Each face as Word sets the characters of a face of cells in it, by the code
+// page, the widening of Word's own bold and the face's squeeze.
+const cellFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
+
+/**
+ * A face drawing the characters of a face of cells as wide as Word sets them
+ * (see `wordCellChars`): each glyph at its own width in a cell of Word's — an
+ * α of Noto Sans JP 0.625 em wide, in a cell of one, where squeezed to the
+ * cell it stood twice as wide as MS Gothic's. A font of its own, whose program
+ * carries the cells as its glyphs' advances (see `subsetTtf`): moved on by the
+ * show operators instead, as Word's own bold is (see {@link widenedFace}), a
+ * reader took the rest of each cell for a space.
+ *
+ * @param face  The face drawing them.
+ * @param page  The code page of the face Word draws them in.
+ * @param extra What Word's own bold adds to each, in ems.
+ * @returns The face, of its own key.
+ */
+function wordCellsOf<TFace extends KeyedFace>(face: TFace, page: CodePage, extra: number): TFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  const at = `${page}~${+(extra * 2048).toFixed(3)}~${+scale.toFixed(6)}`;
+  let byKey = cellFaces.get(face.parsed);
+  if (!byKey) {
+    byKey = new Map();
+    cellFaces.set(face.parsed, byKey);
+  }
+  let parsed = byKey.get(at);
+  if (!parsed) {
+    const units = face.parsed.unitsPerEm / scale;
+    const widths = [...face.parsed.advanceWidths];
+    for (const [cp, em] of wordCellChars(page)) {
+      const glyph = face.parsed.glyphForCodepoint(cp);
+      if (glyph !== 0) widths[glyph] = (em + extra) * units;
+    }
+    parsed = { ...face.parsed, advanceWidths: widths };
+    byKey.set(at, parsed);
+  }
+  return { ...face, fontKey: `${face.fontKey}:wordCells~${at}`, parsed };
+}
+
 /**
  * A face as Word's own bold sets it: each glyph `em` wider, under the face's
  * squeeze (see `wordBoldWidening`), as a face of its own key, which names the
@@ -7680,7 +7723,7 @@ function fallbackFace(
   const got: FontVariant =
     variant === 'bold' || variant === 'boldItalic' || variant === 'italic' ? variant : 'regular';
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
-  const named = wordSlotName(resolved, fontSlotOf(cp, isComplexScript(resolved)));
+  const named = wordSlotOf(resolved, cp, isComplexScript(resolved)).name;
   // Under 'word', Hangul is as wide as in the face Word draws it in: Noto Sans
   // KR sets a syllable at 0.92 em, Malgun Gothic at one (`wordHangulWidth`).
   const latin = resolved.fontFamily.ascii;
@@ -7762,16 +7805,19 @@ function runFaces(
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
   const missing = new Map<string, KeyedFace | null>();
+  // The face Word draws what the run's `w:hint` moves to its eastAsia slot in:
+  // MS Mincho where the slot names a Latin face (see `wordHintFace`).
+  const hinted =
+    wordSlotHint(resolved, marker) === undefined ? undefined : hintFace(options, resolved);
   const chosen = (cp: number): KeyedFace => {
-    const slot = fontSlotOf(cp, complex, marker);
-    const own = slots?.get(slot) ?? primary;
+    const { slot, name: named, moved } = wordSlotOf(resolved, cp, complex, marker);
+    const own = (moved ? hinted : undefined) ?? slots?.get(slot) ?? primary;
     // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
     // at a byte it has no glyph at, as wide as Word's under 'word' and as the
     // stand-in's under 'ream', and, under 'word', a text face's for a symbol
     // font's code it has no glyph for, or for U+FFFD where Word's face has
     // none (the face in hand answers for a face Word does not have), as wide
     // as Word's where it is known.
-    const named = resolved.fontFamily[slot];
     if (!marker && named !== undefined && wordSymbolBox(cp, named)) {
       const symbolEm = wordMissingGlyphEm(named);
       const word = options.layoutProfile === 'word';
@@ -7811,11 +7857,13 @@ function runFaces(
   // names, whichever face draws it: MS Gothic's thin space half an em, where
   // the face Ream draws it in has a fifth (see `wordBlankWidth`).
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  // The face drawing the run's Han, which draws a → or a ① an em wide.
+  let han: KeyedFace | undefined;
   const drawing = !word
     ? chosen
     : (cp: number): KeyedFace => {
         const face = chosen(cp);
-        const named = resolved.fontFamily[fontSlotOf(cp, complex, marker)];
+        const named = wordSlotOf(resolved, cp, complex, marker).name;
         // An emoji arrow, which Word draws in Apple Color Emoji: an em wide,
         // and its own bold of it a fiftieth wider. The glyph on hand is set
         // at that width.
@@ -7832,9 +7880,22 @@ function runFaces(
           return atWidth(face, cp, arrow + widened);
         }
         const em = wordBlankWidth(named, cp, resolved.bold);
-        if (em === undefined) return face;
-        const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
-        return atWidth(face, cp, em + widened);
+        if (em !== undefined) {
+          const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
+          return atWidth(face, cp, em + widened);
+        }
+        // A character MS Gothic or SimSun sets a whole em wide, where Ream's
+        // stand-in has it at half (see `wordCellEm`): drawn in the face of the
+        // run's Han where that has it, whose symbols are an em already, in a
+        // cell of an em. Or one MS Gothic sets at half an em, which Ream
+        // draws in a symbol face.
+        const page = wordCellPage(named);
+        const cell = wordCellEm(named, cp);
+        if (page === undefined || cell === undefined) return face;
+        han ??= chosen(0x65e5);
+        const drawn = cell === 1 && han.parsed.glyphForCodepoint(cp) !== 0 ? han : face;
+        if (drawn.parsed.glyphForCodepoint(cp) === 0) return drawn;
+        return wordCellsOf(drawn, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
       };
   const marks = markFaces(drawing, text);
   const withMarks = marks ? (cp: number): KeyedFace => marks.get(cp) ?? drawing(cp) : drawing;
@@ -8516,8 +8577,8 @@ function wordArrowToken(
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
     if (cp < 0x2194 || cp > 0x21aa) continue;
-    const slot = fontSlotOf(cp, complex, t.listMarker === true);
-    if (rule(run.fontFamily[slot], cp, run.bold, run.italic)) return true;
+    const named = wordSlotOf(run, cp, complex, t.listMarker === true).name;
+    if (rule(named, cp, run.bold, run.italic)) return true;
   }
   return false;
 }
@@ -11178,7 +11239,8 @@ function wordFamilyOf(
   let high = false;
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
-    const slot = fontSlotOf(cp, false, t.listMarker === true);
+    const marker = t.listMarker === true;
+    const slot = fontSlotOf(cp, false, marker, wordSlotHint(t.resolvedRun, marker));
     if (slot === 'cs') return { family: fonts.cs, ruled: false };
     // A blank Word draws in another face stands on that face's line: Courier
     // New's thin space on Cambria Math's.
@@ -11238,6 +11300,68 @@ function wordSlotName(resolved: ResolvedRunProperties, slot: FontSlot): string |
   return family === undefined && slot === 'eastAsia' && resolved.eastAsiaEmpty === true
     ? ''
     : family;
+}
+
+/**
+ * §17.3.2.26 — how far a run's `w:hint="eastAsia"` moves characters to its
+ * eastAsia slot (see {@link fontSlotOf}): not at all where the slot is unset or
+ * names Times New Roman, which Word reads as naming no face — ¡ α – → stay in
+ * the run's Arial (Word for Mac's PDF of our probes hint5 and hint6, 16.12) —
+ * nor in a list marker, which no probe has measured; the letters of pinyin as
+ * well where the run's East Asian language is Chinese.
+ *
+ * @param resolved The run's resolved properties.
+ * @param marker   Whether the run is a list marker.
+ * @returns The hint, or `undefined` where it moves nothing.
+ */
+function wordSlotHint(resolved: ResolvedRunProperties, marker = false): SlotHint | undefined {
+  if (marker || resolved.fontHint !== 'eastAsia') return undefined;
+  const name = wordSlotName(resolved, 'eastAsia');
+  if (name === undefined || name.trim().toLowerCase() === 'times new roman') return undefined;
+  return resolved.eastAsianLang?.toLowerCase().startsWith('zh') === true ? 'chinese' : 'eastAsia';
+}
+
+/**
+ * The slot a character of a run is set in, `w:hint` and all (see
+ * {@link wordSlotHint}), and the name of the face Word draws it in by: the
+ * slot's (see {@link wordSlotName}), or, for a character the hint moved to the
+ * eastAsia slot, the face Word draws those in (see `wordHintFace`).
+ *
+ * @param resolved The run's resolved properties.
+ * @param cp       The code point.
+ * @param complex  Whether the run is complex script whole.
+ * @param marker   Whether the run is a list marker.
+ * @returns The slot, the name, and whether the hint moved the character.
+ */
+function wordSlotOf(
+  resolved: ResolvedRunProperties,
+  cp: number,
+  complex: boolean,
+  marker = false,
+): { slot: FontSlot; name: string | undefined; moved: boolean } {
+  const hint = wordSlotHint(resolved, marker);
+  const slot = fontSlotOf(cp, complex, marker, hint);
+  if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, complex, marker) !== slot) {
+    return { slot, name: wordHintFace(wordSlotName(resolved, slot) ?? ''), moved: true };
+  }
+  return { slot, name: wordSlotName(resolved, slot), moved: false };
+}
+
+/**
+ * The face drawing what a run's `w:hint` moves to its eastAsia slot (see
+ * `wordHintFace`), where Ream has one for it.
+ *
+ * @param options  The render options (the loaded faces).
+ * @param resolved The run's resolved properties.
+ * @returns The face, or `undefined` where none is loaded.
+ */
+function hintFace(
+  options: StyledRenderOptions,
+  resolved: ResolvedRunProperties,
+): KeyedFace | undefined {
+  const name = wordHintFace(wordSlotName(resolved, 'eastAsia') ?? '');
+  if (!hasOwnFace(options, name)) return undefined;
+  return runFontKeyAndParsed(options, name, resolved.bold, resolved.italic);
 }
 
 /** The family whose line a token stands on in Word (see {@link wordFamilyOf}). */

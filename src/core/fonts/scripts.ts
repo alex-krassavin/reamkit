@@ -191,6 +191,55 @@ const MARKER_CS_BLOCKS: ReadonlyArray<readonly [number, number]> = [
   [0xfe70, 0xfeff],
 ];
 
+/**
+ * §17.3.2.26 `w:hint="eastAsia"` — how far a run's hint moves characters to its
+ * eastAsia slot: `eastAsia` for the blocks Western and East Asian text share,
+ * `chinese` for those and the Latin letters Chinese writes pinyin in, where the
+ * run's East Asian language is Chinese (see {@link fontSlotOf}).
+ */
+export type SlotHint = 'eastAsia' | 'chinese';
+
+// The characters `w:hint="eastAsia"` moves to the eastAsia slot: the signs of
+// Latin-1 the spec lists (¡ ¤ § ¨ ª, the soft hyphen, ¯ to ´, ¶ to º, ¼ to ¿,
+// × and ÷), the spacing modifier letters, Greek to U+03CF, Cyrillic, and
+// U+2000 to U+27BF — punctuation and its blanks, super- and subscripts,
+// currency, letterlike signs, number forms, arrows, mathematical operators,
+// technical signs, enclosed alphanumerics, box drawing, shapes, symbols and
+// dingbats — the private use area and the Latin ligatures.
+const HINT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0xa1, 0xa1],
+  [0xa4, 0xa4],
+  [0xa7, 0xa8],
+  [0xaa, 0xaa],
+  [0xad, 0xad],
+  [0xaf, 0xb4],
+  [0xb6, 0xba],
+  [0xbc, 0xbf],
+  [0xd7, 0xd7],
+  [0xf7, 0xf7],
+  [0x02b0, 0x02ff],
+  [0x0370, 0x03cf],
+  [0x0400, 0x04ff],
+  [0x2000, 0x27bf],
+  [0xe000, 0xf8ff],
+  [0xfb00, 0xfb1c],
+];
+
+// …and, where the run's East Asian language is Chinese, the letters of pinyin:
+// à á è é ê ì í ò ó ù ú ü, Latin Extended-A and -B, IPA, Latin Extended
+// Additional and Extended-C.
+const CHINESE_HINT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0xe0, 0xe1],
+  [0xe8, 0xea],
+  [0xec, 0xed],
+  [0xf2, 0xf3],
+  [0xf9, 0xfa],
+  [0xfc, 0xfc],
+  [0x0100, 0x02af],
+  [0x1e00, 0x1eff],
+  [0x2c60, 0x2c7f],
+];
+
 /** Whether a code point falls in one of the sorted, disjoint blocks. */
 function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>): boolean {
   for (const [lo, hi] of blocks) {
@@ -225,6 +274,19 @@ function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>):
  * `w:hint="cs"`, `w:hint="eastAsia"`, a `w:lang w:bidi` and a right-to-left
  * paragraph change none of it.
  *
+ * `w:hint="eastAsia"` sets the characters Western and East Asian text share in
+ * `eastAsia` (see `HINT_BLOCKS`): ¡ § ° × ÷, Greek, Cyrillic, curly quotes,
+ * dashes and blanks, arrows, mathematical signs, shapes; and, where the run's
+ * East Asian language is Chinese, the letters of pinyin as well (see
+ * `CHINESE_HINT_BLOCKS`). Measured in Word for Mac by the face its PDF names
+ * for each of some 600 characters, the run naming Arial in `ascii` and `hAnsi`
+ * and MS Gothic, Arial Unicode MS or another face in `eastAsia` (our probes
+ * hint1 to hint6, 16.12): under the hint ¡ α — → ① take the eastAsia face,
+ * ϐ Ԁ ἀ à keep Arial, and à ā ǎ ɑ ḿ go over with `w:lang w:eastAsia` zh-CN or
+ * zh-TW but not ja-JP or ko-KR. ASCII and combining marks never go. Where the
+ * slot is unset or names Times New Roman Word moves nothing: the caller passes
+ * no hint then (see `wordSlotHint` in the layout).
+ *
  * A list marker (§17.9.6) is set otherwise: its Hebrew, Arabic, Indic, Thai,
  * Lao, Tibetan and Khmer letters go to `cs` though nothing in the mark or the
  * level says `w:rtl` (see `MARKER_CS_BLOCKS`). Four letters of each in a
@@ -239,12 +301,19 @@ function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>):
  * @param cp      The code point.
  * @param complex Whether the run is complex script: `w:rtl` or `w:cs`.
  * @param marker  Whether the character is a list marker's.
+ * @param hint    The run's `w:hint="eastAsia"`, where it moves characters.
  * @returns The slot.
  */
-export function fontSlotOf(cp: number, complex = false, marker = false): FontSlot {
+export function fontSlotOf(cp: number, complex = false, marker = false, hint?: SlotHint): FontSlot {
   if (complex) return 'cs';
   if (cp <= 0x7f) return 'ascii';
   if (marker && inBlocks(cp, MARKER_CS_BLOCKS)) return 'cs';
+  if (
+    hint !== undefined &&
+    (inBlocks(cp, HINT_BLOCKS) || (hint === 'chinese' && inBlocks(cp, CHINESE_HINT_BLOCKS)))
+  ) {
+    return 'eastAsia';
+  }
   if (inBlocks(cp, ASCII_SLOT_BLOCKS)) return 'ascii';
   const script = scriptForCodepoint(cp);
   return script === 'kr' || script === 'jp' || script === 'sc' ? 'eastAsia' : 'hAnsi';

@@ -230,6 +230,55 @@ function rewriteGlyfLoca(
   return { newGlyf: concatBytes(parts), newLoca: offsets };
 }
 
+/**
+ * §5.2 of the OpenType `hmtx` and `hhea` tables, rewritten for a face whose
+ * advances are not its program's: one drawing the characters of a face of
+ * cells a whole em wide (see `wordCellsOf` in the layout). The PDF's /W gives
+ * the face's advances, and ISO 19005-2 §6.2.11.5 wants the program's to match.
+ * Every glyph gets a long metric — its advance rounded to a unit, its left side
+ * bearing kept.
+ *
+ * @param parsed The face.
+ * @returns The two tables, or `undefined` where the advances are the program's.
+ */
+function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } | undefined {
+  const hheaInfo = parsed.tables.get('hhea');
+  const hmtxInfo = parsed.tables.get('hmtx');
+  if (!hheaInfo || !hmtxInfo || hheaInfo.length < 36) return undefined;
+  const raw = new DataView(parsed.raw.buffer, parsed.raw.byteOffset, parsed.raw.byteLength);
+  const longs = raw.getUint16(hheaInfo.offset + 34, false);
+  if (longs === 0 || hmtxInfo.length < longs * 4) return undefined;
+  const count = parsed.numGlyphs;
+  const advanceOf = (g: number): number =>
+    raw.getUint16(hmtxInfo.offset + Math.min(g, longs - 1) * 4, false);
+  const bearingOf = (g: number): number => {
+    if (g < longs) return raw.getInt16(hmtxInfo.offset + g * 4 + 2, false);
+    const at = hmtxInfo.offset + longs * 4 + (g - longs) * 2;
+    return at + 2 <= hmtxInfo.offset + hmtxInfo.length ? raw.getInt16(at, false) : 0;
+  };
+  let differs = false;
+  for (let g = 0; g < count && !differs; g++) {
+    differs = Math.round(parsed.advanceWidths[g] ?? 0) !== advanceOf(g);
+  }
+  if (!differs) return undefined;
+  const hmtx = new Uint8Array(count * 4);
+  const out = new DataView(hmtx.buffer);
+  let widest = 0;
+  for (let g = 0; g < count; g++) {
+    const advance = Math.min(0xffff, Math.max(0, Math.round(parsed.advanceWidths[g] ?? 0)));
+    widest = Math.max(widest, advance);
+    out.setUint16(g * 4, advance, false);
+    out.setInt16(g * 4 + 2, bearingOf(g), false);
+  }
+  const hhea = new Uint8Array(
+    parsed.raw.subarray(hheaInfo.offset, hheaInfo.offset + hheaInfo.length),
+  );
+  const head = new DataView(hhea.buffer);
+  head.setUint16(10, widest, false);
+  head.setUint16(34, count, false);
+  return { hhea, hmtx };
+}
+
 function assembleSubsetTtf(
   parsed: ParsedTtf,
   newGlyf: Uint8Array,
@@ -253,10 +302,13 @@ function assembleSubsetTtf(
 
   const orderedTags = [...parsed.tables.keys()].filter((t) => EMBEDDABLE_TABLES.has(t));
   const tableData = new Map<string, Uint8Array>();
+  const metrics = ownMetrics(parsed);
   for (const tag of orderedTags) {
     if (tag === 'glyf') tableData.set(tag, newGlyf);
     else if (tag === 'loca') tableData.set(tag, newLocaBytes);
     else if (tag === 'head') tableData.set(tag, newHead);
+    else if (tag === 'hhea' && metrics) tableData.set(tag, metrics.hhea);
+    else if (tag === 'hmtx' && metrics) tableData.set(tag, metrics.hmtx);
     else {
       const info = parsed.tables.get(tag)!;
       tableData.set(tag, parsed.raw.subarray(info.offset, info.offset + info.length));

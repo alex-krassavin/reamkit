@@ -162,6 +162,8 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
   if ('w:rFonts' in el) {
     const ff = parseFontFamily(el['w:rFonts'], themeFonts);
     if (ff) out.fontFamily = ff;
+    const hint = getAttr(el['w:rFonts'], 'hint');
+    if (hint === 'eastAsia' || hint === 'cs' || hint === 'default') out.fontHint = hint;
   }
 
   // §17.3.2.24 — half-points, signed.

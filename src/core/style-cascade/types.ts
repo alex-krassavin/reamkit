@@ -51,6 +51,11 @@ export interface ResolvedRunProperties {
    * (Word for Mac's PDF of our probe eaunset1, 16.12).
    */
   readonly eastAsiaEmpty?: boolean;
+  /**
+   * §17.3.2.26 — `w:hint="eastAsia"` holds: the characters Western and East
+   * Asian text share are set in the eastAsia font (see `fontSlotOf`).
+   */
+  readonly fontHint?: 'eastAsia';
   readonly verticalAlign: VerticalAlign;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;

@@ -108,6 +108,12 @@ export interface RunProperties {
    * document leaves empty (see `ResolvedRunProperties.eastAsiaEmpty`).
    */
   readonly eastAsiaEmpty?: boolean;
+  /**
+   * §17.3.2.26 `w:rFonts w:hint` — which slot the characters Western and East
+   * Asian text share are set in: `eastAsia` sends them to the eastAsia font
+   * (see `fontSlotOf`), `default` and `cs` leave them where they are.
+   */
+  readonly fontHint?: 'default' | 'eastAsia' | 'cs';
   readonly verticalAlign?: VerticalAlign;
   /**
    * §17.3.2.24 `w:position` — how far the run's text is raised off the

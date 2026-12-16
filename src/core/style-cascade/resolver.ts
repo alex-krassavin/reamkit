@@ -304,6 +304,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       : {}),
     fontFamily,
     ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
+    ...((override.fontHint ?? base.fontHint) === 'eastAsia' ? { fontHint: 'eastAsia' } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
     ...((override.raisePt ?? base.raisePt) !== undefined
       ? { raisePt: override.raisePt ?? base.raisePt }

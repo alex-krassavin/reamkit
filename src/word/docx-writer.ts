@@ -2407,7 +2407,7 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // of every reconstructed PDF, which is not a colour and not valid markup.
   const states = <TKey extends keyof ResolvedRunProperties>(key: TKey): boolean =>
     r[key] !== undefined && r[key] !== DEFAULT_RUN[key];
-  const fonts = rFontsXml(r.fontFamily, state);
+  const fonts = rFontsXml(r.fontFamily, state, r.fontHint);
   if (fonts) out.push(fonts);
   // §17.3.2.2/§17.3.2.17/§17.3.2.39 — Word sets a complex script (Arabic,
   // Hebrew, Thai) by its OWN weight, slant and size, and the run has one of
@@ -2698,11 +2698,17 @@ function spacingXml(p: ResolvedParagraphProperties): string {
 // §17.3.2.26 w:rFonts — only the slots that differ from the resolved default,
 // each named by its FAMILY where the source named a face (see FlowDoc
 // `faceFamilies`): a reader looks a font up by the name it was installed under.
-function rFontsXml(fonts: FontFamilyMap | undefined, state?: WriteState): string {
+// And `w:hint="eastAsia"`, which sets ‘ ” — α → in the eastAsia slot's face.
+function rFontsXml(
+  fonts: FontFamilyMap | undefined,
+  state?: WriteState,
+  hint?: RunProperties['fontHint'],
+): string {
+  const hinted = hint === 'eastAsia' ? ' w:hint="eastAsia"' : '';
   // A band's runs come with RAW properties, and a run that names no face has
   // no font map at all: ZapfDingbats.pdf's foot threw here, and the whole
   // package with it.
-  if (fonts === undefined) return '';
+  if (fonts === undefined) return hinted === '' ? '' : `<w:rFonts${hinted}/>`;
   const d = DEFAULT_RUN.fontFamily;
   const family = (name: string): string => {
     const known = state?.faceFamilies?.get(name);
@@ -2731,6 +2737,7 @@ function rFontsXml(fonts: FontFamilyMap | undefined, state?: WriteState): string
   }
   if (fonts.cs && fonts.cs !== d.cs) attrs.push(`w:cs="${escapeAttr(family(fonts.cs))}"`);
   else if (face !== undefined) attrs.push(`w:cs="${escapeAttr(face)}"`);
+  if (hinted !== '') attrs.push(hinted.trim());
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
 }
 
@@ -2884,7 +2891,8 @@ function rawParaPrXml(p: ParagraphProperties): string {
 function rawRunPrXml(r: RunProperties): string {
   // §17.3.2.28 — the schema's own order; see `rPrXml`.
   const out: Array<string> = [];
-  const fonts = r.fontFamily ? rawRFontsXml(r.fontFamily) : '';
+  const fonts =
+    r.fontFamily || r.fontHint === 'eastAsia' ? rawRFontsXml(r.fontFamily ?? {}, r.fontHint) : '';
   if (fonts) out.push(fonts);
   if (r.bold !== undefined) out.push(toggle('w:b', r.bold));
   if (r.italic !== undefined) out.push(toggle('w:i', r.italic));
@@ -2901,11 +2909,12 @@ function rawRunPrXml(r: RunProperties): string {
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
 }
 
-function rawRFontsXml(fonts: FontFamilyMap): string {
+function rawRFontsXml(fonts: FontFamilyMap, hint?: RunProperties['fontHint']): string {
   const attrs: Array<string> = [];
   if (fonts.ascii) attrs.push(`w:ascii="${escapeAttr(fonts.ascii)}"`);
   if (fonts.hAnsi) attrs.push(`w:hAnsi="${escapeAttr(fonts.hAnsi)}"`);
   if (fonts.cs) attrs.push(`w:cs="${escapeAttr(fonts.cs)}"`);
+  if (hint === 'eastAsia') attrs.push('w:hint="eastAsia"');
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
 }
 

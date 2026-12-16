@@ -139,6 +139,25 @@ export function wordEastAsianDrawingFace(
 }
 
 /**
+ * §17.3.2.26 — the face Word draws the characters a run's `w:hint="eastAsia"`
+ * moves to its eastAsia slot in (see `fontSlotOf`): the face the slot names
+ * where Word has it with Han or Hangul — MS Gothic, SimSun, Batang, Arial
+ * Unicode MS — else the one it falls to for Han, MS Mincho. Arial's,
+ * Georgia's, Calibri's, Courier New's, Consolas's, Symbol's and Apple
+ * Symbols' ¡ α – → ① ★ ° and their blanks are MS Mincho's under the hint, and
+ * so are an empty theme pointer's (Word for Mac's PDF of our probes hint4 and
+ * hint6, 16.12).
+ *
+ * @param name The face the eastAsia slot names, `''` for an empty theme pointer.
+ * @returns The face's name, lower-cased where Word falls back.
+ */
+export function wordHintFace(name: string): string {
+  const key = name.trim().toLowerCase();
+  if (WORD_MAC_HAN_FACES.has(key) || WORD_MAC_HANGUL_FACES.has(key)) return name;
+  return wordEastAsianFace(name, 0x6f22, undefined);
+}
+
+/**
  * Whether Word has no bold of a face, and makes its own: a family among Word
  * for Mac's own fonts with no face whose style says Bold and none of weight 600
  * or more, by any of its names (see {@link WORD_MAC_NO_BOLD}).
@@ -184,6 +203,9 @@ function wordDrawingFace(name: string | undefined, cp: number, latin?: string): 
 // spaces at the half-em cell of their Latin, and the em space at a whole em,
 // but at the cell in a bold, which its own bold then widens (our probes, 8 to
 // 48 pt, plain and bold, with and without Japanese in the document, 16.12).
+// The three-, four- and six-per-em spaces are a third, a quarter and a sixth
+// of the half em of their em dash, the figure and punctuation spaces the cell
+// (our probe hint4, 16.12).
 const CELL_BLANKS: ReadonlySet<string> = new Set([
   'ms gothic',
   'ms mincho',
@@ -201,9 +223,24 @@ const PROPORTIONAL_BLANKS: ReadonlySet<string> = new Set([
   'ｍｓ ｐゴシック',
   'ｍｓ ｐ明朝',
 ]);
+const CELL_SPACE_WIDTHS: ReadonlyMap<number, number> = new Map([
+  [0x2004, 1 / 6],
+  [0x2005, 1 / 8],
+  [0x2006, 1 / 12],
+  [0x2007, 1 / 2],
+  [0x2008, 1 / 2],
+]);
+// The three-, four- and six-per-em spaces are a third, a quarter and a sixth of
+// the em dash's 171, the figure space as wide as a digit, 160, and the
+// punctuation space as a full stop, 80 (our probe hint4, 16.12).
 const PROPORTIONAL_BLANK_WIDTHS: ReadonlyMap<number, number> = new Map([
   [0x2002, 129 / 256],
   [0x2003, 171 / 256],
+  [0x2004, 171 / 768],
+  [0x2005, 171 / 1024],
+  [0x2006, 171 / 1536],
+  [0x2007, 160 / 256],
+  [0x2008, 80 / 256],
   [0x2009, 32 / 256],
   [0x200a, 16 / 256],
   [0x3000, 170 / 256],
@@ -216,8 +253,9 @@ const CONSOLAS_BLANKS: ReadonlySet<number> = new Set([0x2002, 0x2003, 0x2009, 0x
  * The width, in ems, Word sets a blank at in a face whose blanks Ream's
  * stand-in sets at other widths, before its own bold widens it: MS Gothic's and
  * MS Mincho's en, thin and hair spaces at half an em, their em space at one em
- * but half in a bold; MS PGothic's, MS PMincho's and MS UI Gothic's en and em
- * spaces at the width of their dashes; Consolas's en, em, thin and hair
+ * but half in a bold, their three-, four- and six-per-em spaces at a sixth, an
+ * eighth and a twelfth; MS PGothic's, MS PMincho's and MS UI Gothic's en and
+ * em spaces at the width of their dashes; Consolas's en, em, thin and hair
  * spaces at its cell (see the constants above).
  *
  * @param name The face the blank's slot names, if any.
@@ -235,7 +273,7 @@ export function wordBlankWidth(
   if (key === 'consolas') return CONSOLAS_BLANKS.has(cp) ? 1126 / 2048 : undefined;
   if (CELL_BLANKS.has(key)) {
     if (cp === 0x2003) return bold ? 0.5 : 1;
-    return cp === 0x2002 || cp === 0x2009 || cp === 0x200a ? 0.5 : undefined;
+    return cp === 0x2002 || cp === 0x2009 || cp === 0x200a ? 0.5 : CELL_SPACE_WIDTHS.get(cp);
   }
   return PROPORTIONAL_BLANKS.has(key) ? PROPORTIONAL_BLANK_WIDTHS.get(cp) : undefined;
 }

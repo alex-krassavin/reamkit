@@ -131,6 +131,17 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    those of Consolas at its cell, 1126 of 2048 units. The en and em spaces of
    Courier New, Lucida Sans Typewriter and PT Mono, which Word draws in
    Cambria Math, are widened in a bold run as Cambria Math's own bold.
+   Under `'word'` MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe
+   and GulimChe set what their code page (Shift_JIS, GBK, EUC-KR) writes in
+   two bytes an em wide, as Word does: `α → “ ① ★` are drawn at their own
+   width in a cell of one em, in the Noto Sans face of the run's Han where
+   it has them, where the substitute's Cousine has them at half; SimSun's
+   letters of pinyin stay at half an em. A run's `w:hint="eastAsia"` sets
+   `¡ ° × α Ж – “ → ①` and the private use area in its eastAsia face, and the
+   letters of pinyin too where its East Asian language is Chinese: in MS
+   Mincho where that slot names a Latin face, and nowhere else where it names
+   Times New Roman or nothing; a `w:sym` in it stays in its own font. A
+   document with such a run asks `fontProviders` for MS Mincho.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a519ac2a4f4ec771035b884bfb5d6f8e314bac4abc6c03ae6721fcf6535ac75c",
+      "fingerprint": "8ea1b4042502e1b1094cce5998f4fbd3108d254942d6328aea24af0722e0a03f",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "abfc5906224743f62bdd85607bc503e67a68958bd72da7a78b9d95b9287eeb45",
+        "skills/supply-fonts/SKILL.md": "33f593fbe41b1432c221a06068152509ceb7fef5a6a5a5408e9db81290a5283b",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -66,31 +66,35 @@
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "51c38c6f3d293e4cc22f8e0625320128c4b219ad625afe1945dec527934125fd",
-        "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
+        "src/core/style-cascade/word-default-font.ts": "5d8cd605f31329274081661e88fce0f051f2c9280ce6ec0bb793aca53b4b71c7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b564074f7ae8b1b92986fed68a2cc36d1381c8ae",
+      "head": "07f099d7cda937a486e2b9f91ae7fb0a3ef12e83",
       "outcome": "updated",
-      "reason": "word-substitute.ts gains wordDrawsPictures: under 'word' Monotype Sorts' pictures stand on its line whatever face draws them; the skill now says so, and that Hangul in a face Word has with it (Apple SD Gothic Neo, AppleMyungjo) stands on that face's line.",
+      "reason": "w:hint=\"eastAsia\" now routes shared characters to the eastAsia face or MS Mincho, MS Gothic, SimSun and BatangChe set their code page's double-byte characters an em wide under 'word', a w:sym keeps its font, and a hinted document asks fontProviders for MS Mincho; step 2 says so.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
-        "src/core/fonts/word-substitute.ts",
-        "tests/word-face-lines.test.ts"
+        "src/core/fonts/word-cell-widths.ts",
+        "src/core/fonts/scripts.ts",
+        "src/core/fonts/families.ts",
+        "src/core/style-cascade/word-default-font.ts",
+        "tests/word-hint-cells.test.ts",
+        "tests/symbol-line.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "93027d37578e944871d1cc0e50aef9b5082a0eb8cc6fb6bc576f709e8424a1a4",
+      "fingerprint": "45cae96d544e11bc010e1b2369d3b4fe5f44555a09e8aa90db7ed1f2d583e92f",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "e89024951ef7f0e53530d308248464d6d9558a89f653de72806424728ddce336",
+        "skills/_artifacts/skill_spec.md": "5360e124a010e3bcc044cbc4ee3fa0255d0ceec68ba778cefa8bf5ce2bae6fe5",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "abfc5906224743f62bdd85607bc503e67a68958bd72da7a78b9d95b9287eeb45",
+        "skills/supply-fonts/SKILL.md": "33f593fbe41b1432c221a06068152509ceb7fef5a6a5a5408e9db81290a5283b",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -102,7 +106,7 @@
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "51c38c6f3d293e4cc22f8e0625320128c4b219ad625afe1945dec527934125fd",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
+        "src/core/style-cascade/word-default-font.ts": "5d8cd605f31329274081661e88fce0f051f2c9280ce6ec0bb793aca53b4b71c7",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -110,14 +114,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "d65a35244d79d8f307f10028d02996f0b6653764",
+      "head": "0dbdad467dd987cf0767c987e4ee3b22b62fefae",
       "outcome": "updated",
-      "reason": "skill_spec.md gains an entry for an eastAsia slot pointed at an empty theme font (Hangul in Malgun Gothic, Han in MS Mincho, as Word sets them); no skill's guidance reaches it.",
+      "reason": "skill_spec.md records the hint and cell-width change on its rebased base, with probes, checks, corpus and open items.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md",
-        "tests/east-asian-unset.test.ts",
-        "src/core/style-cascade/resolver.ts",
-        "src/layout/styled-layout.ts"
+        "skills/_artifacts/skill_spec.md"
       ]
     }
   }

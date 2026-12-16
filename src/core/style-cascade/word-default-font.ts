@@ -398,9 +398,19 @@ function makeFiller(
     return { ...run.properties, fontFamily };
   };
 
+  // §17.3.3.30 — a `w:sym` is its own font's character whatever the run's
+  // `w:hint` says (our probe hintline1, 16.12): Wingdings' smiley and Arial's
+  // arrow in a run hinted eastAsia stood in Wingdings and Arial, where the
+  // arrow typed beside them went to MS Mincho. Its run says `default`, over
+  // any style's hint.
+  const unhinted = (run: Run, props: RunProperties): RunProperties =>
+    run.symbolsRead === true && props.fontHint !== 'default'
+      ? { ...props, fontHint: 'default' }
+      : props;
+
   function visitParagraph(p: Paragraph): Paragraph {
     const runs = mapShared(p.runs, (run) => {
-      const properties = fillRun(inSymbolFace(run));
+      const properties = fillRun(unhinted(run, inSymbolFace(run)));
       const read = symbols(run, properties);
       if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
       const text = bullet(run, properties);

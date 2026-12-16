@@ -858,6 +858,76 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### w:hint="eastAsia" and the faces of cells — 2026-12-16, reamkit 1.37.1 (v1 after 9093707)
+
+- **Change:** Word sets the characters Western and East Asian text share in
+  a run's eastAsia face where the run says `w:hint="eastAsia"`: ¡ § ° × ÷,
+  the spacing modifiers, Greek to U+03CF, Cyrillic, U+2000 to U+27BF
+  (punctuation and its blanks, arrows, mathematical signs, shapes, symbols,
+  dingbats), the private use area and the Latin ligatures. Where the run's
+  East Asian language is Chinese the letters of pinyin go too (à ā ǎ ɑ ḿ);
+  under ja-JP and ko-KR they do not. ASCII, combining marks and the no-break
+  space never go (probes hint1 to hint6, some 600 characters each by the face
+  Word's PDF names). Where the slot names a face Word has with Han, the face
+  is that one (MS Gothic, SimSun, Batang, Arial Unicode MS). Where it names a
+  Latin face (Arial, Georgia, Calibri, Symbol), or points at an empty theme
+  font, the face is MS Mincho. Where it is unset or names Times New Roman,
+  nothing moves. `w:hint="cs"` changes nothing. A `w:sym` in a hinted run
+  stays its own font's character, Wingdings' smiley in Wingdings and Arial's
+  arrow in Arial, on their lines, where the arrow typed beside them goes to
+  MS Mincho (probe hintline1). MS Gothic's line is the same, hint or no hint
+  (15.60 pt at 12 pt). Ream read no hint. It now parses it, carries it
+  through the cascade and the .docx writer, and routes by it (`fontSlotOf`'s
+  hint); a run read from a `w:sym` says `default`.
+  MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe and GulimChe set
+  each character at half an em or a whole one, by their code page. Every
+  character Shift_JIS writes in two bytes that is not Han or Kana is an em
+  wide in MS Gothic (310 of 310 in probe cells2), and every one of EUC-KR's
+  in BatangChe (606 of 606). SimSun sets 565 of GBK's 597 at an em; the
+  letters of pinyin are half an em, and ḿ is drawn in Cambria Math. MS Gothic
+  sets more at an em that Shift_JIS lacks: Ǎ to ǜ, the Roman numerals, the
+  enclosed alphanumerics, the symbols and dingbats it has. Its suits and ☹ to
+  ☼ are half an em. Ream's stand-in, Cousine squeezed to half an em, set
+  α → “ ① at half, or drew them in a symbol face at its own width.
+  Under `'word'` they are now drawn in the Noto Sans face of the run's Han
+  where it has them, at their own width in a cell of Word's. That face is a
+  font of its own whose subset carries the cells as its advances (`hmtx`
+  rewritten). Moved on by the show operators instead, the rest of each cell
+  read as a space to mutool. The double-byte sets come from the platform's
+  WHATWG decoders, with no table in the repo.
+  MS Gothic's three-, four- and six-per-em spaces are a sixth, an eighth and
+  a twelfth of an em, its figure and punctuation spaces half; MS PGothic's
+  are a third, a quarter and a sixth of its dash, a digit and a full stop
+  (probe hint4).
+- **Skills:** supply-fonts says that under `'word'` the faces of cells set
+  their code page's double-byte characters an em wide, that the hint sets
+  the shared characters in the eastAsia face or MS Mincho, and that a
+  document with it asks for MS Mincho.
+- **Checks:** `tests/word-hint-cells.test.ts`; nine of its ten tests fail on
+  0700447 (the tenth checks that nothing moves). Sum of each character's
+  advance error against Word, in ems: hint1 124.9 → 38.2, hint2 18.1 → 5.7,
+  hint4 52.2 → 12.5, hint6 19.3 → 1.2, cells1 1888 → 1086, cells2 428 →
+  27.2; hint5 (slot unset or Times New Roman) unchanged at 34.9.
+  `tests/symbol-line.test.ts`: a hinted run's `w:sym` of Wingdings and of
+  Arial stands on that face's line (fails without the cascade's `default`;
+  probe hintline1 matches Word on every hinted row). Corpus against 68c1579:
+  decks unchanged; three documents change under `'word'`, two under
+  `'ream'`. FDO78292's ☐ in MS Gothic is an em wide, nothing after it on the
+  line. checkbox-control's hinted ☒ moves from Calibri, which lacks it, to MS
+  Gothic, and its line 0.62 pt down, as Word's in hintline1. tdf103651's
+  Wingdings smiley had gone to MS Mincho; with the `w:sym` rule it is back.
+- **Open:** Word centres a narrow glyph in its cell; Ream sets it at the
+  cell's start. Next to a character the face lacks, Word may draw one it has
+  in its fallback (SimSun's ∈ and √ beside ∆ and ∊ go to Cambria Math in
+  cells1, alone they are SimSun's in cells2); not followed. MingLiU fits
+  neither Big5 nor HKSCS. MS PGothic's α and ° are an em in Word, Arial
+  Unicode MS's → 0.716; neither face is in the rule. A list marker's hint is
+  not measured. What Word draws in Segoe UI Symbol or Apple Color Emoji
+  keeps Ream's fallback widths. A majorEastAsia pointer at MS Gothic drew MS
+  Mincho in probe hint6 without settings.xml; not followed. A ☒ an Arial run
+  draws in Segoe UI Symbol stands in Word on 15.84 pt at 12 pt, in Ream on
+  Arimo's 13.80 (hintline1); untouched here.
+
 ### An eastAsia slot pointed at an empty theme font — 2026-12-16, reamkit 1.37.1 (v1 after 999ef90)
 
 - **Change:** A run whose eastAsia slot points at a theme font the document

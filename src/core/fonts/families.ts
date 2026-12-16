@@ -66,7 +66,11 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
     cs: new Map(),
   };
   const used = new Set<FontSlot>(['ascii']);
+  // §17.3.2.26 — whether a run says `w:hint="eastAsia"`, and whether the text
+  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`).
+  const hint = { hinted: false, shared: false };
   const add = (props: RunProperties | undefined): void => {
+    if (props?.fontHint === 'eastAsia') hint.hinted = true;
     for (const slot of SLOTS) {
       const name = props?.fontFamily?.[slot]?.trim();
       if (name === undefined || name === '') continue;
@@ -77,9 +81,11 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   };
   const read = (text: string, marker = false): void => {
     for (const ch of text) {
-      if (used.size === SLOTS.length) return;
+      if (used.size === SLOTS.length && hint.shared) return;
       const cp = ch.codePointAt(0) ?? 0;
-      if (cp > 0x7f) used.add(fontSlotOf(cp, false, marker));
+      if (cp <= 0x7f) continue;
+      used.add(fontSlotOf(cp, false, marker));
+      if (!marker && fontSlotOf(cp, false, false, 'chinese') === 'eastAsia') hint.shared = true;
     }
   };
 
@@ -133,6 +139,12 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
 
+  // What a hint moves is drawn in the eastAsia face, or in MS Mincho where that
+  // is a Latin face (see `wordHintFace`).
+  if (hint.hinted && hint.shared) {
+    used.add('eastAsia');
+    if (!names.eastAsia.has('ms mincho')) names.eastAsia.set('ms mincho', 'MS Mincho');
+  }
   const out = new Map<string, string>();
   for (const slot of used) {
     for (const [key, name] of names[slot]) if (!out.has(key)) out.set(key, name);
