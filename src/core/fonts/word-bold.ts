@@ -21,8 +21,11 @@
 // What decides is the face Word DRAWS a character in. Han and Kana in a face
 // without them (Arial, Times New Roman, Calibri) fall to MS Mincho, which has
 // no bold, so a bold Arial run's 日 is 40/2048 em wider too; Hangul falls to
-// Malgun Gothic, which has one.
+// Malgun Gothic, which has one. Where no layer names the eastAsia slot at all,
+// the run's Latin face decides by its class (see `wordEastAsianFace`): Hangul
+// after Times New Roman falls to Batang, which has no bold either.
 
+import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
   WORD_MAC_BLANKS_FROM,
@@ -30,6 +33,7 @@ import {
   WORD_MAC_HANGUL_EM,
   WORD_MAC_HANGUL_FACES,
   WORD_MAC_HAN_FACES,
+  WORD_MAC_LATIN_CLASS,
   WORD_MAC_NO_BOLD,
   WORD_MAC_NO_BOLD_UNITS_PER_EM,
 } from '@/core/fonts/word-mac-fonts';
@@ -49,6 +53,63 @@ const UNWIDENED_EN_EM: ReadonlySet<number> = new Set([...WORD_BOLD_UNWIDENED, 0x
 // The face Word draws Han and Kana in where a run's face has none, and Hangul.
 const HAN_FALLBACK = 'ms mincho';
 const HANGUL_FALLBACK = 'malgun gothic';
+// …and, where the eastAsia slot is unset, after a sans and a roman Latin face.
+const HAN_AFTER_SANS = 'ms gothic';
+const HANGUL_AFTER_ROMAN = 'batang';
+
+/**
+ * The class Word gives a Latin face (see `WORD_MAC_LATIN_CLASS`): one of its
+ * own by its PANOSE, one it has no file of by the class of the face that stands
+ * in for it here (Courier is Courier New's, Segoe UI a sans), and an unnamed
+ * one by Times New Roman's, the face Word sets it in.
+ *
+ * @param name The face's name.
+ * @returns `mono`, `sans` or `roman`.
+ */
+function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
+  const key = name?.trim().toLowerCase();
+  if (key === undefined || key === '') return 'roman';
+  const known = WORD_MAC_LATIN_CLASS.get(key);
+  if (known !== undefined) return known;
+  const standIn = resolveFamilyKey(name);
+  return standIn === 'cousine'
+    ? 'mono'
+    : standIn === 'arimo' || standIn === 'carlito'
+      ? 'sans'
+      : 'roman';
+}
+
+/**
+ * The face Word draws a Han, Kana or Hangul character in where the face the
+ * run's eastAsia slot names has none of it. A slot that names a face, or that
+ * a theme pointer leaves empty, falls to MS Mincho, and Hangul to Malgun
+ * Gothic, but after Times New Roman to Batang. A slot no layer names falls by
+ * the class of the run's Latin face (see {@link wordLatinClass}): after a
+ * monospaced one to MS Mincho and Malgun Gothic, after a sans one to MS Gothic
+ * and Malgun Gothic, after any other to MS Mincho and Batang. Helvetica's is
+ * roman. Measured in Word for Mac's PDF of our probes (hangul4, eaunset1;
+ * 52 Latin faces, 16.12), Word's own Office theme among them.
+ *
+ * @param name  The face the eastAsia slot names: `''` for an empty theme
+ *              pointer, `undefined` where no layer names one.
+ * @param cp    The code point, Han, Kana or Hangul.
+ * @param latin The face the run's ascii slot names.
+ * @returns The face, lower-cased.
+ */
+export function wordEastAsianFace(
+  name: string | undefined,
+  cp: number,
+  latin: string | undefined,
+): string {
+  const hangul = scriptForCodepoint(cp) === 'kr';
+  if (name !== undefined) {
+    if (!hangul) return HAN_FALLBACK;
+    return name.trim().toLowerCase() === 'times new roman' ? HANGUL_AFTER_ROMAN : HANGUL_FALLBACK;
+  }
+  const kind = wordLatinClass(latin);
+  if (hangul) return kind === 'roman' ? HANGUL_AFTER_ROMAN : HANGUL_FALLBACK;
+  return kind === 'sans' ? HAN_AFTER_SANS : HAN_FALLBACK;
+}
 
 /**
  * Whether Word has no bold of a face, and makes its own: a family among Word
@@ -68,18 +129,25 @@ export function wordHasNoBold(name: string): boolean {
  * for, which fall to MS Mincho and Malgun Gothic, and for the en and em spaces
  * of a face with neither (see the head of this module). Lower-cased.
  *
- * @param name The face the character's slot names, if any.
- * @param cp   The code point.
+ * @param name  The face the character's slot names, if any.
+ * @param cp    The code point.
+ * @param latin The face the run's ascii slot names, by whose class East Asian
+ *              text falls where the eastAsia slot is unset (see
+ *              {@link wordEastAsianFace}).
  * @returns The face, or `undefined` where the slot names none and the
  *          character is not East Asian.
  */
-function wordDrawingFace(name: string | undefined, cp: number): string | undefined {
+function wordDrawingFace(name: string | undefined, cp: number, latin?: string): string | undefined {
   const key = name?.trim().toLowerCase();
   const script = scriptForCodepoint(cp);
   if (script === 'kr')
-    return key !== undefined && WORD_MAC_HANGUL_FACES.has(key) ? key : HANGUL_FALLBACK;
+    return key !== undefined && WORD_MAC_HANGUL_FACES.has(key)
+      ? key
+      : wordEastAsianFace(name, cp, latin);
   if (script === 'jp' || script === 'sc')
-    return key !== undefined && WORD_MAC_HAN_FACES.has(key) ? key : HAN_FALLBACK;
+    return key !== undefined && WORD_MAC_HAN_FACES.has(key)
+      ? key
+      : wordEastAsianFace(name, cp, latin);
   if ((cp === 0x2002 || cp === 0x2003) && key !== undefined)
     return WORD_MAC_BLANKS_FROM.get(key) ?? WORD_MAC_BOLD_FACE_BLANKS_FROM.get(key) ?? key;
   return key;
@@ -153,14 +221,19 @@ export function wordBlankWidth(
  * (U+FFA0–FFDC) half an em, in Malgun Gothic, the faces without one falling to
  * it. Noto Sans KR, which stands in for them all, sets each at 0.92 em.
  *
- * @param name The face the character's slot names, if any.
- * @param cp   The code point.
+ * @param name  The face the character's slot names, if any.
+ * @param cp    The code point.
+ * @param latin The face the run's ascii slot names (see {@link wordEastAsianFace}).
  * @returns The width, or `undefined` where `cp` is not Hangul.
  */
-export function wordHangulWidth(name: string | undefined, cp: number): number | undefined {
+export function wordHangulWidth(
+  name: string | undefined,
+  cp: number,
+  latin?: string,
+): number | undefined {
   if (cp >= 0xffa0 && cp <= 0xffdc) return 0.5;
   if (scriptForCodepoint(cp) !== 'kr') return undefined;
-  return WORD_MAC_HANGUL_EM.get(wordDrawingFace(name, cp) ?? HANGUL_FALLBACK) ?? 1;
+  return WORD_MAC_HANGUL_EM.get(wordDrawingFace(name, cp, latin) ?? HANGUL_FALLBACK) ?? 1;
 }
 
 /**
@@ -200,12 +273,13 @@ export function wordBoldUnwidened(name: string | undefined): ReadonlySet<number>
  * face has a bold or the character is a blank Word's bold leaves alone (see
  * the head of this module).
  *
- * @param name The face the character's slot names in the run, as Word reads
- *             it (its substitute, where Word has no font of the name).
- * @param cp   The code point.
+ * @param name  The face the character's slot names in the run, as Word reads
+ *              it (its substitute, where Word has no font of the name).
+ * @param cp    The code point.
+ * @param latin The face the run's ascii slot names (see {@link wordEastAsianFace}).
  * @returns The widening in ems, or 0.
  */
-export function wordBoldWidening(name: string | undefined, cp: number): number {
+export function wordBoldWidening(name: string | undefined, cp: number, latin?: string): number {
   if (WORD_BOLD_UNWIDENED.has(cp)) return 0;
-  return wordOwnBoldWidening(wordDrawingFace(name, cp));
+  return wordOwnBoldWidening(wordDrawingFace(name, cp, latin));
 }

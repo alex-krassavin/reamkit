@@ -115,7 +115,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁`, Noto Sans Math, on
    Cambria Math's line under `'word'`). Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
-   Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865).
+   Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where
+   no layer names a run's eastAsia slot, its Han, Kana and Hangul stand on
+   the line of the face Word picks by the Latin face's class: Batang and MS
+   Mincho after a roman face (Times New Roman, Helvetica), MS Gothic and
+   Malgun Gothic after a sans one, MS Mincho and Malgun Gothic after a
+   monospaced one.
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and

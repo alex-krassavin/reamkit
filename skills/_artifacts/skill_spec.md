@@ -858,6 +858,32 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Han and Hangul with no eastAsia face — 2026-12-16, reamkit 1.37.1 (v1 after 85ef786)
+
+- **Change:** where no layer of a run's cascade names the eastAsia slot,
+  Word draws the Han, Kana and Hangul its Latin face lacks by that face's
+  class, from the PANOSE of its regular cut: after a roman face (Times New
+  Roman, Georgia, Helvetica, and any face Word does not have) Batang and MS
+  Mincho; after a sans face Malgun Gothic and MS Gothic; after a monospaced
+  face Malgun Gothic and MS Mincho. A slot that names a face, or points at
+  the empty theme font of Word's own Office theme, keeps Malgun Gothic and
+  MS Mincho, except that Times New Roman's Hangul is Batang's. Under
+  `'word'` Ream set all of these lines on Noto's 17.4 pt at 12 pt; Word sets
+  Batang's and MS Mincho's at 15.6 and Malgun Gothic's at 20.75. Ream also
+  left a bold run's Hangul unwidened where Word's own bold of Batang adds
+  40/2048 em. `WORD_MAC_LATIN_CLASS` holds the class of each face Word has;
+  `wordEastAsianFace` picks the face.
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/east-asian-unset.test.ts` fails on 85ef786. On the
+  `eaunset1` probe (52 Latin faces) every line step matches Word to 0.1 pt
+  and every width to a unit, plain and bold. On `hangul3` the bold Times New
+  Roman row now matches Word's 2088. Corpus (1156 .docx/.doc, 91 decks)
+  against 85ef786: one document changes, with no page moves, and it changes
+  under both profiles because a .doc is typeset by Word.
+  F13-word-number-formats.doc's Korean list markers name Times New Roman in
+  eastAsia, so they now stand on Batang's line; its pages after them pull
+  back by one to three lines, and it is still 12 pages.
+
 ### Consolas at its own width — 2026-12-16, reamkit 1.37.1 (v1 after 496fa41)
 
 - **Change:** Consolas is fixed-pitch at 1126 of 2048 units in every cut, and

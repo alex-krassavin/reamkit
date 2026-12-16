@@ -137,6 +137,7 @@ import {
   wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
+  wordEastAsianFace,
   wordHangulWidth,
   wordHasNoBold,
   wordOwnBoldWidening,
@@ -527,13 +528,12 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
 })();
 
 /**
- * The East Asian families Word falls back to for a character the run's own
- * face cannot draw — a Han or Kana character in a Calibri run, or in a family
- * Word does not have: Hangul in Malgun Gothic, the rest in a face of 256 units
- * like MS Mincho (14.26 at 11pt, whatever the run's `w:lang`; no other face
- * gives that line). Measured in Word for Mac.
+ * The East Asian family Word falls back to for a character of the eastAsia
+ * slot the run's own face cannot draw and that is not Han, Kana or Hangul
+ * (whose face `wordEastAsianFace` gives): a face of 256 units like MS Mincho
+ * (14.26 at 11pt, whatever the run's `w:lang`; no other face gives that line).
+ * Measured in Word for Mac.
  */
-const WORD_HANGUL_FALLBACK = 'Malgun Gothic';
 const WORD_EAST_ASIAN_FALLBACK = 'MS Mincho';
 
 /**
@@ -7061,7 +7061,9 @@ function fallbackFace(
   const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
   // Under 'word', Hangul is as wide as in the face Word draws it in: Noto Sans
   // KR sets a syllable at 0.92 em, Malgun Gothic at one (`wordHangulWidth`).
-  const hangul = word && face.fontKey.startsWith('kr:') ? wordHangulWidth(named, cp) : undefined;
+  const latin = resolved.fontFamily.ascii;
+  const hangul =
+    word && face.fontKey.startsWith('kr:') ? wordHangulWidth(named, cp, latin) : undefined;
   const drawn = hangul === undefined ? 0 : emOf(face.parsed, cp);
   const scale = drawn > 0 ? hangul! / drawn : widthScale;
   const out = { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, scale) };
@@ -7072,7 +7074,7 @@ function fallbackFace(
     word && resolved.bold
       ? drawnInMathFace(face.fontKey)
         ? wordOwnBoldWidening(WORD_MATH_FACE)
-        : wordBoldWidening(named, cp)
+        : wordBoldWidening(named, cp, latin)
       : 0;
   return em > 0 ? wordBoldOf(out, em) : out;
 }
@@ -10276,10 +10278,16 @@ function wordFamilyOf(
     if (slot === 'cs') return fonts.cs;
     if (slot === 'eastAsia') {
       const family = fonts.eastAsia;
-      if (family === undefined) return undefined;
-      const key = family.trim().toLowerCase();
-      if (WORD_EAST_ASIAN_LINES.has(key) || own?.(family, t.font.parsed) === true) return family;
-      return scriptForCodepoint(cp) === 'kr' ? WORD_HANGUL_FALLBACK : WORD_EAST_ASIAN_FALLBACK;
+      if (family !== undefined) {
+        const key = family.trim().toLowerCase();
+        if (WORD_EAST_ASIAN_LINES.has(key) || own?.(family, t.font.parsed) === true) return family;
+      }
+      // Where the slot names no face of the script, or none at all, the line
+      // is the face Word falls back to (Batang after Times New Roman).
+      const script = scriptForCodepoint(cp);
+      if (script === 'kr' || script === 'jp' || script === 'sc')
+        return wordEastAsianFace(family, cp, fonts.ascii);
+      return family === undefined ? undefined : WORD_EAST_ASIAN_FALLBACK;
     }
     if (slot === 'hAnsi') high = true;
   }

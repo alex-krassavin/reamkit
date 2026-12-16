@@ -2148,6 +2148,566 @@ times new roman|바탕
 );
 
 /**
+ * The class Word for Mac gives each face it has, by the PANOSE of the face's
+ * first upright cut of weight 400 (Word's own copy before the system's): `mono`
+ * for proportion 9, `sans` for Latin text of serif style 11 to 15, `roman` for
+ * any other. Helvetica, Helvetica Neue, Avenir, Optima and Monaco are roman by
+ * it, their regular cuts stating no serif style; Menlo is mono, though its
+ * PANOSE says sans too. Word picks by it the face it draws Han, Kana and Hangul
+ * in for a run whose eastAsia slot no layer names (see `wordEastAsianFace`).
+ * Read from Word's `DFonts` and the system's fonts it has by name
+ * (`.git/wip-ea-unset/gen-ea-class.py`); 43 of 43 such faces on our probes
+ * (hangul4, eaunset1; 16.12) fell back as their class says.
+ */
+export const WORD_MAC_LATIN_CLASS: ReadonlyMap<string, 'mono' | 'sans' | 'roman'> = new Map(
+  `
+mono andale mono
+mono batangche
+mono consolas
+mono courier new
+mono dotumche
+mono fangsong
+mono gulimche
+mono gungsuhche
+mono hggothice
+mono hgminchoe
+mono hgsoeikakugothicub
+mono kaiti
+mono lucida console
+mono lucida sans typewriter
+mono menlo
+mono mingliu
+mono ms gothic
+mono ms mincho
+mono nsimsun
+mono pt mono
+mono simhei
+mono simsun-extb
+roman al bayan
+roman al nile
+roman al tarikh
+roman american typewriter
+roman angsana new
+roman apple braille
+roman apple chancery
+roman apple color emoji
+roman apple sd gothic neo
+roman apple symbols
+roman applegothic
+roman applemyungjo
+roman arial hebrew
+roman arial hebrew scholar
+roman avenir
+roman avenir black
+roman avenir black oblique
+roman avenir book
+roman avenir heavy
+roman avenir light
+roman avenir medium
+roman ayuthaya
+roman baghdad
+roman bangla mn
+roman bangla sangam mn
+roman baskerville
+roman baskerville old face
+roman batang
+roman bauhaus 93
+roman beirut
+roman bell mt
+roman bernard mt condensed
+roman bodoni 72
+roman bodoni 72 oldstyle
+roman bodoni ornaments
+roman book antiqua
+roman bookman old style
+roman bookshelf symbol 7
+roman bradley hand
+roman braggadocio
+roman brush script mt
+roman calisto mt
+roman cambria
+roman cambria math
+roman century
+roman century schoolbook
+roman chalkboard
+roman chalkboard se
+roman chalkduster
+roman charter
+roman charter black
+roman cochin
+roman colonna mt
+roman comic sans ms
+roman constantia
+roman cooper black
+roman copperplate
+roman corsiva hebrew
+roman curlz mt
+roman damascus
+roman decotype naskh
+roman dengxian
+roman dengxian light
+roman desdemona
+roman devanagari mt
+roman devanagari sangam mn
+roman didot
+roman din condensed
+roman diwan kufi
+roman diwan thuluth
+roman edwardian script itc
+roman engravers mt
+roman farah
+roman farisi
+roman footlight mt light
+roman gabriola
+roman garamond
+roman geeza pro
+roman georgia
+roman gloucester mt extra condensed
+roman goudy old style
+roman grantha sangam mn
+roman gujarati mt
+roman gujarati sangam mn
+roman gungsuh
+roman gurmukhi mn
+roman gurmukhi mt
+roman gurmukhi sangam mn
+roman harrington
+roman helvetica
+roman helvetica neue
+roman herculanum
+roman hgpminchoe
+roman hgsminchoe
+roman hiragino mincho pro w3
+roman hiragino mincho pro w6
+roman hiragino mincho pron
+roman hiragino mincho pron w3
+roman hiragino mincho pron w6
+roman hoefler text
+roman hoefler text ornaments
+roman imprint mt shadow
+roman inaimathi
+roman itf devanagari
+roman itf devanagari marathi
+roman kailasa
+roman kannada mn
+roman kannada sangam mn
+roman kartika
+roman kefa iii
+roman khmer mn
+roman khmer sangam mn
+roman kino mt
+roman kohinoor bangla
+roman kohinoor devanagari
+roman kohinoor gujarati
+roman kohinoor telugu
+roman kokonor
+roman krungthep
+roman kufistandardgk
+roman lao mn
+roman lao sangam mn
+roman lucida blackletter
+roman lucida bright
+roman lucida calligraphy
+roman lucida fax
+roman lucida handwriting
+roman luminari
+roman malayalam mn
+roman malayalam sangam mn
+roman mangal
+roman marlett
+roman matura mt script capitals
+roman microsoft himalaya
+roman microsoft yi baiti
+roman mingliu-extb
+roman mingliu_hkscs
+roman mingliu_hkscs-extb
+roman mishafi
+roman mishafi gold
+roman mistral
+roman modern no. 20
+roman monaco
+roman mongolian baiti
+roman monotype corsiva
+roman monotype sorts
+roman ms pmincho
+roman ms reference specialty
+roman mshtakan
+roman mt extra
+roman mukta mahee
+roman muktamahee bold
+roman muktamahee extrabold
+roman muktamahee extralight
+roman muktamahee light
+roman muktamahee medium
+roman muktamahee regular
+roman muktamahee semibold
+roman muna
+roman nadeem
+roman new peninim mt
+roman noteworthy
+roman noto sans adlam
+roman noto sans gunjala gondi
+roman noto sans masaram gondi
+roman noto sans nag mundari
+roman noto sans sunuwar
+roman noto sans tifinagh
+roman noto serif ahom
+roman noto serif balinese
+roman noto serif hmong nyiakeng
+roman noto serif myanmar
+roman noto serif myanmar blk
+roman noto serif myanmar extbd
+roman noto serif myanmar extlt
+roman noto serif myanmar light
+roman noto serif myanmar med
+roman noto serif myanmar sembd
+roman noto serif myanmar thin
+roman noto serif yezidi
+roman nyala
+roman onyx
+roman optima
+roman oriya mn
+roman oriya sangam mn
+roman palatino
+roman palatino linotype
+roman perpetua
+roman perpetua titling mt
+roman plantagenet cherokee
+roman pmingliu
+roman pmingliu-extb
+roman pt serif
+roman pt serif caption
+roman raanana
+roman rockwell
+roman rockwell condensed
+roman rockwell extra bold
+roman sana
+roman sathu
+roman segoe print
+roman shree devanagari 714
+roman signpainter-housescript
+roman silom
+roman simsun
+roman sinhala mn
+roman sinhala sangam mn
+roman snell roundhand
+roman songti sc
+roman songti tc
+roman stencil
+roman sthupo
+roman stix two math
+roman stix two text
+roman stixintegralsd
+roman stixintegralssm
+roman stixintegralsup
+roman stixintegralsupd
+roman stixintegralsupsm
+roman stixnonunicode
+roman stixsizefivesym
+roman stixsizefoursym
+roman stixsizeonesym
+roman stixsizethreesym
+roman stixsizetwosym
+roman stixvariants
+roman stliti
+roman stsong
+roman stxingkai
+roman stxinwei
+roman stzhongsong
+roman sukhumvit set
+roman symbol
+roman tamil mn
+roman tamil sangam mn
+roman telugu mn
+roman telugu sangam mn
+roman times new roman
+roman waseem
+roman webdings
+roman wide latin
+roman wingdings
+roman wingdings 2
+roman wingdings 3
+roman yu mincho
+roman yu mincho demibold
+roman yu mincho light
+roman zapf dingbats
+roman zapfino
+sans abadi mt condensed extra bold
+sans abadi mt condensed light
+sans aptos
+sans aptos black
+sans aptos extrabold
+sans aptos light
+sans aptos narrow
+sans aptos semibold
+sans arial
+sans arial black
+sans arial narrow
+sans arial rounded mt bold
+sans arial unicode ms
+sans avenir next
+sans avenir next condensed
+sans avenir next condensed demi bold
+sans avenir next condensed heavy
+sans avenir next condensed medium
+sans avenir next condensed ultra light
+sans avenir next demi bold
+sans avenir next heavy
+sans avenir next medium
+sans avenir next ultra light
+sans britannic bold
+sans calibri
+sans calibri light
+sans candara
+sans century gothic
+sans copperplate gothic bold
+sans corbel
+sans cordia new
+sans cordiaupc
+sans david
+sans din alternate
+sans dotum
+sans dubai
+sans dubai light
+sans dubai medium
+sans euphemia ucas
+sans eurostile
+sans franklin gothic book
+sans franklin gothic demi
+sans franklin gothic demi cond
+sans franklin gothic heavy
+sans franklin gothic medium
+sans franklin gothic medium cond
+sans futura
+sans galvji
+sans gautami
+sans geneva
+sans gill sans
+sans gill sans mt
+sans gill sans mt condensed
+sans gill sans mt ext condensed bold
+sans gill sans ultra bold
+sans gulim
+sans haettenschweiler
+sans hgmarugothicmpro
+sans hgpgothice
+sans hgpsoeikakugothicub
+sans hgsgothice
+sans hgssoeikakugothicub
+sans hiragino kaku gothic pro w3
+sans hiragino kaku gothic pro w6
+sans hiragino kaku gothic pron w3
+sans hiragino kaku gothic pron w6
+sans hiragino kaku gothic std w8
+sans hiragino kaku gothic stdn w8
+sans hiragino maru gothic pro w4
+sans hiragino maru gothic pron w4
+sans hiragino sans
+sans hiragino sans gb w3
+sans hiragino sans gb w6
+sans hiragino sans w0
+sans hiragino sans w1
+sans hiragino sans w2
+sans hiragino sans w3
+sans hiragino sans w4
+sans hiragino sans w5
+sans hiragino sans w6
+sans hiragino sans w7
+sans hiragino sans w8
+sans hiragino sans w9
+sans impact
+sans latha
+sans lucida grande
+sans lucida sans
+sans lucida sans unicode
+sans malgun gothic
+sans malgun gothic semilight
+sans meiryo
+sans meiryo ui
+sans microsoft jhenghei
+sans microsoft new tai lue
+sans microsoft sans serif
+sans microsoft tai le
+sans microsoft yahei
+sans microsoft yahei light
+sans microsoft yahei ui
+sans microsoft yahei ui light
+sans ms pgothic
+sans ms reference sans serif
+sans ms ui gothic
+sans myanmar text
+sans news gothic mt
+sans noto nastaliq urdu
+sans noto sans armenian
+sans noto sans armenian blk
+sans noto sans armenian extbd
+sans noto sans armenian extlt
+sans noto sans armenian light
+sans noto sans armenian med
+sans noto sans armenian sembd
+sans noto sans armenian thin
+sans noto sans avestan
+sans noto sans bamum
+sans noto sans bassa vah
+sans noto sans batak
+sans noto sans bhaiksuki
+sans noto sans buginese
+sans noto sans buhid
+sans noto sans carian
+sans noto sans caucalban
+sans noto sans caucasian albanian
+sans noto sans chakma
+sans noto sans cham
+sans noto sans coptic
+sans noto sans cuneiform
+sans noto sans cypriot
+sans noto sans duployan
+sans noto sans egypthiero
+sans noto sans egyptian hieroglyphs
+sans noto sans elbasan
+sans noto sans glagolitic
+sans noto sans gothic
+sans noto sans hanifi rohingya
+sans noto sans hanifirohg
+sans noto sans hanunoo
+sans noto sans hatran
+sans noto sans imparamaic
+sans noto sans imperial aramaic
+sans noto sans inscriptional pahlavi
+sans noto sans inscriptional parthian
+sans noto sans inspahlavi
+sans noto sans insparthi
+sans noto sans javanese
+sans noto sans kaithi
+sans noto sans kannada
+sans noto sans kannada black
+sans noto sans kannada extrabold
+sans noto sans kannada extralight
+sans noto sans kannada light
+sans noto sans kannada medium
+sans noto sans kannada semibold
+sans noto sans kannada thin
+sans noto sans kayah li
+sans noto sans kharoshthi
+sans noto sans khojki
+sans noto sans khudawadi
+sans noto sans lepcha
+sans noto sans limbu
+sans noto sans linear a
+sans noto sans linear b
+sans noto sans lisu
+sans noto sans lycian
+sans noto sans lydian
+sans noto sans mahajani
+sans noto sans mandaic
+sans noto sans manichaean
+sans noto sans marchen
+sans noto sans meetei mayek
+sans noto sans mende kikakui
+sans noto sans meroitic
+sans noto sans miao
+sans noto sans modi
+sans noto sans mongolian
+sans noto sans mro
+sans noto sans multani
+sans noto sans myanmar
+sans noto sans myanmar blk
+sans noto sans myanmar extbd
+sans noto sans myanmar extlt
+sans noto sans myanmar light
+sans noto sans myanmar med
+sans noto sans myanmar sembd
+sans noto sans myanmar thin
+sans noto sans nabataean
+sans noto sans new tai lue
+sans noto sans newa
+sans noto sans nko
+sans noto sans ol chiki
+sans noto sans old hungarian
+sans noto sans old italic
+sans noto sans old north arabian
+sans noto sans old permic
+sans noto sans old persian
+sans noto sans old south arabian
+sans noto sans old turkic
+sans noto sans oldhung
+sans noto sans oldnorarab
+sans noto sans oldsouarab
+sans noto sans oriya
+sans noto sans osage
+sans noto sans osmanya
+sans noto sans pahawh hmong
+sans noto sans palmyrene
+sans noto sans pau cin hau
+sans noto sans phagspa
+sans noto sans phoenician
+sans noto sans psalter pahlavi
+sans noto sans psapahlavi
+sans noto sans rejang
+sans noto sans samaritan
+sans noto sans saurashtra
+sans noto sans sharada
+sans noto sans siddham
+sans noto sans sora sompeng
+sans noto sans sorasomp
+sans noto sans sundanese
+sans noto sans syloti nagri
+sans noto sans syriac
+sans noto sans tagalog
+sans noto sans tagbanwa
+sans noto sans tai le
+sans noto sans tai tham
+sans noto sans tai viet
+sans noto sans takri
+sans noto sans thaana
+sans noto sans tirhuta
+sans noto sans ugaritic
+sans noto sans vai
+sans noto sans wancho
+sans noto sans warang citi
+sans noto sans yi
+sans noto sans zawgyi
+sans noto sans zawgyi blk
+sans noto sans zawgyi extbd
+sans noto sans zawgyi extlt
+sans noto sans zawgyi light
+sans noto sans zawgyi med
+sans noto sans zawgyi sembd
+sans noto sans zawgyi thin
+sans papyrus
+sans pt sans
+sans pt sans caption
+sans pt sans narrow
+sans segoe script
+sans segoe ui historic
+sans segoe ui symbol
+sans skia
+sans tahoma
+sans th sarabunpsk
+sans trattatello
+sans trebuchet ms
+sans tunga
+sans tw cen mt
+sans tw cen mt condensed
+sans tw cen mt condensed extra bold
+sans verdana
+sans yu gothic
+sans yu gothic light
+sans yu gothic medium
+sans yu gothic ui
+sans yu gothic ui light
+sans yu gothic ui semibold
+sans yu gothic ui semilight
+`
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const at = line.indexOf(' ');
+      return [line.slice(at + 1), line.slice(0, at) as 'mono' | 'sans' | 'roman'] as const;
+    }),
+);
+
+/**
  * Every name (each language's) of the families Word for Mac has, its own or
  * the system's, whose `cmap` holds Han and Kana (日, あ): the faces Word draws
  * them in where a run names one.
