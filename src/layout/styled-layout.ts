@@ -1208,6 +1208,8 @@ interface ParagraphBlock {
   readonly resolved: ResolvedParagraphProperties;
   readonly lines: ReadonlyArray<Line>;
   readonly heightPt: number;
+  /** §17.3.1.24 — the box its rules make in the body (see {@link boxBorderedParagraphs}). */
+  readonly borderBox?: BorderBox;
   readonly spacingBeforePt: number;
   readonly spacingAfterPt: number;
   // ECMA-376 §17.3.3.1 — the paragraph carries a forced page break (w:br
@@ -1861,6 +1863,128 @@ function dropContextualSpacing(blocks: Array<LaidOutBlock>): void {
     if (drop.after) blocks[i] = { ...here, spacingAfterPt: 0 };
     if (drop.before) blocks[i + 1] = { ...next, spacingBeforePt: 0 };
   }
+}
+
+/**
+ * §17.3.1.24 `w:pBdr` — the box a bordered paragraph's rules make, as Word for
+ * Mac sets it (probes fn-bdr pA–pL, Arial 11): the top rule stands where the
+ * paragraph begins, under its space before, and the text starts the rule's
+ * depth and its `w:space` below it; the bottom rule stands its `w:space` under
+ * the text, and the paragraph after starts under it, past the space after.
+ * Paragraphs with the same rules and the same indents make one box: the top
+ * rule over the first, the bottom one under the last, and between them only
+ * the space the paragraphs keep, under the band and between the side rules
+ * (pI, pM). A `w:between` rule stands in that space its own `w:space` under
+ * the one paragraph and as far over the next (pQ).
+ */
+interface BorderBox {
+  /** The room the top rule and its space take above the text; 0 where the box goes on from above. */
+  readonly topPt: number;
+  /** The room the bottom rule and its space take below the text; 0 where the box goes on below. */
+  readonly bottomPt: number;
+  readonly joinsAbove: boolean;
+  readonly joinsBelow: boolean;
+}
+
+/**
+ * A paragraph's sides that are ruled: those with a border whose style draws.
+ *
+ * @param borders The paragraph's borders.
+ * @returns The ruled sides.
+ */
+function ruledSides(
+  borders: CellBorders | undefined,
+): Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>> {
+  const out: Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>> = {};
+  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    const edge = borders?.[side];
+    if (edge && edge.style !== 'none') out[side] = edge;
+  }
+  return out;
+}
+
+/**
+ * Whether two paragraphs make one box of rules (see {@link BorderBox}).
+ *
+ * @param a The paragraph above.
+ * @param b The paragraph below.
+ * @returns Whether they share their rules and their indents.
+ */
+function sameBorderBox(a: ParagraphBlock, b: ParagraphBlock): boolean {
+  const ra = ruledSides(a.resolved.borders);
+  const rb = ruledSides(b.resolved.borders);
+  if (Object.keys(ra).length === 0) return false;
+  const same = (x: Border | undefined, y: Border | undefined): boolean =>
+    x === y ||
+    (x !== undefined &&
+      y !== undefined &&
+      x.style === y.style &&
+      x.width === y.width &&
+      x.spacePt === y.spacePt &&
+      (x.colorHex ?? '000000') === (y.colorHex ?? '000000'));
+  const between = (p: ParagraphBlock): Border | undefined => {
+    const edge = p.resolved.borders?.insideH;
+    return edge && edge.style !== 'none' ? edge : undefined;
+  };
+  return (
+    (['top', 'bottom', 'left', 'right'] as const).every((side) => same(ra[side], rb[side])) &&
+    same(between(a), between(b)) &&
+    a.resolved.indentLeft === b.resolved.indentLeft &&
+    a.resolved.indentRight === b.resolved.indentRight
+  );
+}
+
+/**
+ * Give each bordered paragraph of a run of blocks the box its rules make (see
+ * {@link BorderBox}), its height grown by the room they take.
+ *
+ * @param blocks The blocks in order, replaced in place.
+ */
+function boxBorderedParagraphs(blocks: Array<LaidOutBlock>): void {
+  const room = (edge: Border | undefined): number =>
+    edge ? frameRuleDepth(edge) + (edge.spacePt ?? 0) : 0;
+  const boxes = blocks.map((here, i): BorderBox | undefined => {
+    if (here.kind !== 'paragraph') return undefined;
+    const rules = ruledSides(here.resolved.borders);
+    if (Object.keys(rules).length === 0) return undefined;
+    const above = blocks[i - 1];
+    const below = blocks[i + 1];
+    const joinsAbove = above?.kind === 'paragraph' && sameBorderBox(above, here);
+    const joinsBelow = below?.kind === 'paragraph' && sameBorderBox(here, below);
+    const between = here.resolved.borders?.insideH;
+    const ruledBetween = between && between.style !== 'none' ? between : undefined;
+    return {
+      topPt: joinsAbove ? (ruledBetween?.spacePt ?? 0) : room(rules.top),
+      bottomPt: joinsBelow ? room(ruledBetween) : room(rules.bottom),
+      joinsAbove,
+      joinsBelow,
+    };
+  });
+  for (const [i, box] of boxes.entries()) {
+    const here = blocks[i]!;
+    if (!box || here.kind !== 'paragraph') continue;
+    blocks[i] = { ...here, heightPt: here.heightPt + box.topPt + box.bottomPt, borderBox: box };
+  }
+}
+
+/**
+ * How far past the text a bordered paragraph's shading reaches on each side,
+ * as Word for Mac paints it: 1.5 pt and the RIGHT rule's `w:space` on a ruled
+ * side, whichever side that is (fn-bdr pK: ruled 6 pt off on the left and 12
+ * on the right, the band runs 13.5 pt past the text on both, under and past
+ * its left rule), and 1.5 pt on a side with no rule (pE, pF) — as a ruled
+ * frame's (see {@link frameChrome}).
+ *
+ * @param borders The paragraph's borders.
+ * @returns The reach on the left and on the right.
+ */
+function boxShadeReach(borders: CellBorders | undefined): { left: number; right: number } {
+  const { left, right } = ruledSides(borders);
+  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  return {
+    left: left ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
+    right: right ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
+  };
 }
 
 // A footnote on its way to the foot of a page: its id, its place in the
@@ -2637,6 +2761,7 @@ export function layoutStyledDocument(
   // §17.3.1.9 — read nowhere, every item of ComplexNumberedLists.docx stood
   // ten points from the next.
   dropContextualSpacing(blocks);
+  boxBorderedParagraphs(blocks);
 
   flowLinkedTextBoxes(blocks);
 
@@ -6989,15 +7114,17 @@ function paragraphShadingItem(
   bottomY: number,
   pageHeight: number,
   within?: readonly [number, number],
+  reach?: { readonly left: number; readonly right: number },
 ): FillItem | undefined {
   if (!resolved.shading) return undefined;
-  // Between rules the band stays inside them, as Ream draws them at the text.
+  // Between rules the band stays inside them, as Ream draws them at the text
+  // — but in a body box, as far as Word's reaches (see boxShadeReach).
   const ruled = Object.values(resolved.borders ?? {}).some(
     (edge: Border | undefined) => edge !== undefined && edge.style !== 'none',
   );
   const out = ruled ? 0 : PARAGRAPH_SHADE_OUT_PT;
-  const left = Math.max(x0 - out, within?.[0] ?? -Infinity);
-  const right = Math.min(x1 + out, within?.[1] ?? Infinity);
+  const left = Math.max(x0 - (reach?.left ?? out), within?.[0] ?? -Infinity);
+  const right = Math.min(x1 + (reach?.right ?? out), within?.[1] ?? Infinity);
   return {
     type: 'fill',
     x: pt(left),
@@ -15559,6 +15686,12 @@ function paginateSections(
 
   // The paragraph whose own page break its anchored drawings already took.
   let brokenFor: number | undefined;
+  // §17.3.1.24 — where the last paragraph of a box that goes on below ended,
+  // so that the next one's band and side rules run up to it over the space
+  // between them (fn-bdr pM, pT, pU).
+  let boxGoesOn:
+    | { readonly page: number; readonly colLeft: number; readonly yUp: number }
+    | undefined;
   // Where a keep may reach from a block: the section's end, or for the notes
   // after the body, which lie past the last section's, the notes' own end —
   // their separator keeps with the first note.
@@ -15764,21 +15897,105 @@ function paginateSections(
       // moved with it when its first line goes to the next column.
       let borderTopY = asm.cursorY;
       let borderPage = asm.pages.length;
+      // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and
+      // its space take their room above the first line, wherever that goes.
+      const box = block.borderBox;
+      const boxRules = box ? ruledSides(pb.resolved.borders) : {};
+      const topRule = box && !box.joinsAbove ? boxRules.top : undefined;
+      const topDepth = topRule ? frameRuleDepth(topRule) : 0;
+      const topRoom = box?.topPt ?? 0;
+      const insideH = pb.resolved.borders?.insideH;
+      const betweenRule =
+        box?.joinsBelow === true && insideH && insideH.style !== 'none' ? insideH : undefined;
+      // The box's sides, from the left of the column: a hanging first line
+      // stands in it (pN), one indented further does not (pO).
+      const hang = Math.min(0, pb.resolved.indentFirstLine);
+      const boxLeft = pb.resolved.indentLeft + (pb.resolved.bidi === true ? 0 : hang);
+      const boxRight = pb.resolved.indentRight + (pb.resolved.bidi === true ? hang : 0);
+      const ownBox = boxGoesOn;
+      boxGoesOn = undefined;
+      // The top of the part of the box in this column, and whether a line of
+      // the paragraph stands anywhere yet.
+      let partTopY = asm.cursorY;
+      let firstPart = true;
+      let linePlaced = false;
+      if (
+        box?.joinsAbove === true &&
+        ownBox?.page === asm.pages.length &&
+        ownBox.colLeft === asm.colLeft()
+      ) {
+        partTopY = ownBox.yUp;
+      }
+      asm.cursorY -= topRoom;
       // §17.3.1.31 — the shading of the part of the paragraph in each column
       // it runs through, painted as the part ends there: Word shades a
       // paragraph broken over pages on every page it reaches (probes sJ, sK).
-      let shadeTopY = asm.cursorY;
-      const shadePart = (): void => {
-        if (!pb.resolved.shading || asm.cursorY >= shadeTopY - 0.01) return;
-        const band = paragraphShadingItem(
-          pb.resolved,
-          asm.colLeft() + pb.resolved.indentLeft,
-          asm.colLeft() + asm.colWidth() - pb.resolved.indentRight,
-          shadeTopY,
-          asm.cursorY,
-          asm.ctx.pageHeight,
-        );
+      let shadeTopY = partTopY - topDepth;
+      const shadeBand = (): void => {
+        if (!linePlaced || !pb.resolved.shading || asm.cursorY >= shadeTopY - 0.01) return;
+        const band = box
+          ? paragraphShadingItem(
+              pb.resolved,
+              asm.colLeft() + boxLeft,
+              asm.colLeft() + asm.colWidth() - boxRight,
+              shadeTopY,
+              asm.cursorY,
+              asm.ctx.pageHeight,
+              undefined,
+              boxShadeReach(pb.resolved.borders),
+            )
+          : paragraphShadingItem(
+              pb.resolved,
+              asm.colLeft() + pb.resolved.indentLeft,
+              asm.colLeft() + asm.colWidth() - pb.resolved.indentRight,
+              shadeTopY,
+              asm.cursorY,
+              asm.ctx.pageHeight,
+            );
         if (band) asm.current.push(band);
+      };
+      // §17.3.1.24 — the rules of the part of the box in this column: its side
+      // rules all the way, the top rule over its first part and the bottom one
+      // under its last, none where it breaks (pP).
+      const rulePart = (last: boolean): void => {
+        if (!box || !linePlaced || asm.cursorY >= partTopY - 0.01) return;
+        const bottomRule = last && !box.joinsBelow ? boxRules.bottom : undefined;
+        const top = firstPart ? topRule : undefined;
+        const x = asm.colLeft() + boxLeft;
+        const width = Math.max(0, asm.colWidth() - boxLeft - boxRight);
+        asm.current.push(
+          ...frameChromeItems(
+            {
+              rules: {
+                ...(top ? { top } : {}),
+                ...(bottomRule ? { bottom: bottomRule } : {}),
+                ...(boxRules.left ? { left: boxRules.left } : {}),
+                ...(boxRules.right ? { right: boxRules.right } : {}),
+              },
+            },
+            x,
+            asm.cursorY,
+            width,
+            partTopY - asm.cursorY,
+            asm.ctx.pageHeight,
+          ),
+        );
+        firstPart = false;
+      };
+      const shadePart = (): void => {
+        shadeBand();
+        rulePart(false);
+      };
+      // A new part of the paragraph, in the column the cursor stands in now:
+      // the box's top moves with a first line not placed yet.
+      const openPart = (): void => {
+        partTopY = asm.cursorY;
+        if (!linePlaced) {
+          borderTopY = asm.cursorY;
+          borderPage = asm.pages.length;
+          asm.cursorY -= topRoom;
+        }
+        shadeTopY = linePlaced ? asm.cursorY : partTopY - topDepth;
       };
       // §17.3.1.44 — where the current column has to end for the paragraph's
       // lines from `from` on, so that neither its first line stands alone at
@@ -15822,11 +16039,7 @@ function paginateSections(
         shadePart();
         asm.advanceColumn();
         if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
-        if (lineIdx === 0) {
-          borderTopY = asm.cursorY;
-          borderPage = asm.pages.length;
-        }
-        shadeTopY = asm.cursorY;
+        openPart();
       };
       // Whether the paragraph's first line in this column opened it, and the
       // line before which the lines widow control holds under one whose note
@@ -15873,7 +16086,7 @@ function paginateSections(
         if (pb.pageBreakLines?.has(lineIdx) && asm.pageHasContent()) {
           shadePart();
           asm.flushPage();
-          shadeTopY = asm.cursorY;
+          openPart();
           openedHere = undefined;
           columnEnd = keptColumnEnd(lineIdx);
         }
@@ -15896,7 +16109,7 @@ function paginateSections(
         if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
           shadePart();
           asm.flushPage();
-          shadeTopY = asm.cursorY;
+          openPart();
           openedHere = undefined;
           newNotes = asm.lineFootnotes(line);
           columnEnd = keptColumnEnd(lineIdx);
@@ -15948,6 +16161,7 @@ function paginateSections(
         asm.placeNotes(newNotes, noteRoom);
         if (firstLineOfBlock) {
           firstLineOfBlock = false;
+          linePlaced = true;
           // ISO 32000-1 §12.3.3 — a heading opens an outline item, jumping to
           // the top of its first line. The column's left edge rather than the
           // text's: a viewer that honours /XYZ's left puts it at the window's
@@ -16077,13 +16291,47 @@ function paginateSections(
           }
         }
       }
+      // §17.3.1.24 — the bottom rule stands its space under the last line,
+      // and the band reaches it; a box that goes on below runs on from here.
+      const bottomRule = box && !box.joinsBelow ? boxRules.bottom : undefined;
+      if (bottomRule) asm.cursorY -= bottomRule.spacePt ?? 0;
+      if (betweenRule) asm.cursorY -= betweenRule.spacePt ?? 0;
       // §17.3.1.31 — the shading of the paragraph's last part.
-      shadePart();
-      // §17.3.1.24 `w:pBdr` — the rules around the paragraph, each standing
-      // `w:space` points off the text it frames. Drawn only when the paragraph
-      // stayed on one page: a rule around a fragment is a rule in the wrong
-      // place, and one drawn nowhere is what a bordered paragraph got before.
-      if (asm.pages.length === borderPage) {
+      shadeBand();
+      if (bottomRule) asm.cursorY -= frameRuleDepth(bottomRule);
+      if (betweenRule && linePlaced) {
+        // Between the side rules, over the band (pQ).
+        const depth = frameRuleDepth(betweenRule);
+        const inLeft = FRAME_RULE_OUT_PT + (boxRules.left?.spacePt ?? 0);
+        const inRight = FRAME_RULE_OUT_PT + (boxRules.right?.spacePt ?? 0);
+        const x0 = asm.colLeft() + boxLeft - inLeft;
+        const x1 = asm.colLeft() + asm.colWidth() - boxRight + inRight;
+        asm.current.push({
+          type: 'border',
+          side: 'top',
+          x: pt(x0),
+          y: pt(asm.ctx.pageHeight - (asm.cursorY - depth / 2)),
+          width: pt(Math.max(0, x1 - x0)),
+          height: pt(0),
+          borderSizePt: depth,
+          borderColorHex: betweenRule.colorHex ?? '000000',
+          ...(betweenRule.style !== 'single' ? { borderStyle: betweenRule.style } : {}),
+          exactEnds: true,
+        });
+        asm.cursorY -= depth;
+      }
+      if (box) {
+        rulePart(true);
+        if (box.joinsBelow) {
+          boxGoesOn = { page: asm.pages.length, colLeft: asm.colLeft(), yUp: asm.cursorY };
+        }
+      }
+      // §17.3.1.24 `w:pBdr` — the rules around a paragraph outside a box, each
+      // standing `w:space` points off the text it frames. Drawn only when the
+      // paragraph stayed on one page: a rule around a fragment is a rule in
+      // the wrong place, and one drawn nowhere is what such a paragraph got
+      // before.
+      if (!box && asm.pages.length === borderPage) {
         asm.current.push(
           ...paragraphDecoration(
             pb.resolved,

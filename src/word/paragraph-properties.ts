@@ -343,9 +343,9 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     // cannot draw exactly is a solid rule of its width: rejected outright,
     // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
     // A compound one stays that rule, where a table draws a double three
-    // times its w:sz: a paragraph keeps no room for its rules
-    // (paragraphDecoration), and drawn three times as wide FancyFoot.docx's
-    // thin-thick rule ran into the words of its footer.
+    // times its w:sz: a paragraph outside the body's flow keeps no room for
+    // its rules (paragraphDecoration), and drawn three times as wide
+    // FancyFoot.docx's thin-thick rule ran into the words of its footer.
     const val = getVal(b);
     if (!val) return undefined;
     const drawn = stBorderStyle(val);
