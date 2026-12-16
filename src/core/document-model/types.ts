@@ -1119,6 +1119,12 @@ export interface Border {
   readonly colorHex?: string;
   /** §17.3.1.24 `w:space` — how far a paragraph rule stands off its text. */
   readonly spacePt?: Pt;
+  /**
+   * §17.18.2 — a compound pattern's lines and gaps, alternately, across the
+   * rule's depth from its top or left edge, which `width` is the sum of (see
+   * stBorderParts). Absent on a rule of one line and on a `double`.
+   */
+  readonly parts?: ReadonlyArray<Pt>;
 }
 
 /** §17.4.67 `w:tcBorders` — the per-edge borders of a cell (or, §17.4.39 `w:tblBorders`, a table). */

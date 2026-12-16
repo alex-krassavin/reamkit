@@ -2038,33 +2038,36 @@ function boxSides(resolved: ResolvedParagraphProperties): { left: number; right:
  * @param right Its right.
  * @param topYUp Where the rule's top stands, y-up.
  * @param pageHeight The page's height.
- * @returns The rule.
+ * @returns The rule: one item, or one a line of a compound pattern's.
  */
-function betweenRuleItem(
+function betweenRuleItems(
   resolved: ResolvedParagraphProperties,
   rule: Border,
   left: number,
   right: number,
   topYUp: number,
   pageHeight: number,
-): PageItem {
+): Array<PageItem> {
   const sides = boxSides(resolved);
   const rules = ruledSides(resolved.borders);
   const depth = frameRuleDepth(rule);
   const x0 = left + sides.left - FRAME_RULE_OUT_PT - (rules.left?.spacePt ?? 0);
   const x1 = right - sides.right + FRAME_RULE_OUT_PT + (rules.right?.spacePt ?? 0);
-  return {
+  const item = (y: number, size: number, style?: BorderStyle): PageItem => ({
     type: 'border',
     side: 'top',
     x: pt(x0),
-    y: pt(pageHeight - (topYUp - depth / 2)),
+    y: pt(y),
     width: pt(Math.max(0, x1 - x0)),
     height: pt(0),
-    borderSizePt: depth,
+    borderSizePt: size,
     borderColorHex: rule.colorHex ?? '000000',
-    ...(rule.style !== 'single' ? { borderStyle: rule.style } : {}),
+    ...(style !== undefined && style !== 'single' ? { borderStyle: style } : {}),
     exactEnds: true,
-  };
+  });
+  const top = pageHeight - topYUp;
+  if (!rule.parts) return [item(top + depth / 2, depth, rule.style)];
+  return ruleLines(rule, 'top').map((line) => item(top + line.from + line.width / 2, line.width));
 }
 
 /**
@@ -2165,7 +2168,7 @@ function boxPartItems(
   if (band) items.push(band);
   if (bottomRule) y -= frameRuleDepth(bottomRule);
   if (betweenRule) {
-    items.push(betweenRuleItem(resolved, betweenRule, part.left, part.right, y, pageHeight));
+    items.push(...betweenRuleItems(resolved, betweenRule, part.left, part.right, y, pageHeight));
     y -= frameRuleDepth(betweenRule);
   }
   items.push(
@@ -4420,6 +4423,10 @@ function frameChromeItems(
   // The top and bottom rules run the whole width and take the corners.
   const x0 = x - out(left);
   const x1 = x + widthPt + out(right);
+  if ([top, bottom, left, right].some((edge) => edge?.parts)) {
+    items.push(...ringRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
+    return items;
+  }
   if (top)
     items.push(rule('top', top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }));
   if (bottom) {
@@ -4433,6 +4440,101 @@ function frameChromeItems(
   if (right) {
     const at = x + widthPt + out(right) - depth(right) / 2;
     items.push(rule('right', right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  return items;
+}
+
+/**
+ * A rule's lines from its outer edge in, each where it starts and how wide it
+ * is: a compound pattern's (Border.parts), a double's three thirds, or the
+ * one line of any other.
+ *
+ * @param edge The rule.
+ * @param side The side it rules, which says which edge is its outer one.
+ * @returns Its lines, outermost first.
+ */
+function ruleLines(
+  edge: Border,
+  side: 'top' | 'bottom' | 'left' | 'right',
+): Array<{ readonly from: number; readonly width: number; readonly solid: boolean }> {
+  const depth = frameRuleDepth(edge);
+  const parts =
+    edge.parts ?? (edge.style === 'double' ? [depth / 3, depth / 3, depth / 3] : [depth]);
+  // The parts run from the top or left edge: outside in on the top and left,
+  // inside out on the bottom and right.
+  const inward = side === 'top' || side === 'left' ? parts : [...parts].reverse();
+  const lines: Array<{ from: number; width: number; solid: boolean }> = [];
+  let at = 0;
+  inward.forEach((w, i) => {
+    if (i % 2 === 0) lines.push({ from: at, width: w, solid: parts.length > 1 });
+    at += w;
+  });
+  return lines;
+}
+
+/**
+ * §17.18.2 — the rules of a box with a compound pattern on any side, as Word
+ * for Mac draws them (our probes of each pattern at `w:sz` 4, 12 and 24): in
+ * rings, the k-th line from the outside of each side running to the outer
+ * edges of the k-th lines of the two sides beside it, so that a double's or a
+ * thin-thick's lines meet theirs at the corners. A side without a k-th line
+ * gives its innermost; a side without a rule, the box's edge.
+ *
+ * @param rules The box's rules.
+ * @param x0 The box's left: the left rule's outer edge.
+ * @param x1 Its right: the right rule's outer edge.
+ * @param y0 Its top, y down: the top rule's outer edge.
+ * @param y1 Its foot, y down: the bottom rule's outer edge.
+ * @returns The rules, one item a line.
+ */
+function ringRuleItems(
+  rules: FrameChrome['rules'],
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): Array<PageItem> {
+  const lines = {
+    top: rules.top ? ruleLines(rules.top, 'top') : [],
+    bottom: rules.bottom ? ruleLines(rules.bottom, 'bottom') : [],
+    left: rules.left ? ruleLines(rules.left, 'left') : [],
+    right: rules.right ? ruleLines(rules.right, 'right') : [],
+  };
+  // How far in from the box's edge on a side the k-th ring's outer edge is.
+  const ringIn = (side: keyof typeof lines, k: number): number => {
+    const of = lines[side];
+    return of.length === 0 ? 0 : of[Math.min(k, of.length - 1)]!.from;
+  };
+  const items: Array<PageItem> = [];
+  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    const edge = rules[side];
+    if (!edge) continue;
+    lines[side].forEach((line, k) => {
+      const mid = line.from + line.width / 2;
+      const across = side === 'top' || side === 'bottom';
+      const from = across ? x0 + ringIn('left', k) : y0 + ringIn('top', k);
+      const to = across ? x1 - ringIn('right', k) : y1 - ringIn('bottom', k);
+      const at =
+        side === 'top'
+          ? y0 + mid
+          : side === 'bottom'
+            ? y1 - mid
+            : side === 'left'
+              ? x0 + mid
+              : x1 - mid;
+      items.push({
+        type: 'border',
+        side,
+        x: pt(across ? from : at),
+        y: pt(across ? at : from),
+        width: pt(across ? Math.max(0, to - from) : 0),
+        height: pt(across ? 0 : Math.max(0, to - from)),
+        borderSizePt: line.width,
+        borderColorHex: edge.colorHex ?? '000000',
+        ...(!line.solid && edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+        exactEnds: true,
+      });
+    });
   }
   return items;
 }
@@ -16879,7 +16981,7 @@ function paginateSections(
       if (bottomRule) asm.cursorY -= frameRuleDepth(bottomRule);
       if (betweenRule && linePlaced) {
         asm.current.push(
-          betweenRuleItem(
+          ...betweenRuleItems(
             pb.resolved,
             betweenRule,
             asm.colLeft(),

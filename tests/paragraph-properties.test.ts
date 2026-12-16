@@ -224,17 +224,22 @@ describe('paragraph borders (§17.3.1.24)', () => {
     expect(p.borders?.right?.style).toBe('single');
   });
 
-  it('draws the dash-dot pair as dash-dot rules, and a pattern it cannot spell as a solid rule', () => {
+  it('draws the dash-dot pair as dash-dot rules, a compound pattern line by line, and a pattern it cannot spell as a solid rule', () => {
     // §17.18.2 names some hundred and eighty patterns. Rejecting the ones we
     // cannot draw exactly lost SdtContent.docx the `thickThinSmallGap` rule
-    // under its header: the dash-dot pair is a dash-dot rule, and one we
-    // cannot draw exactly a solid rule of its width, a compound one too (a
-    // paragraph keeps no room for a double three times as wide).
+    // under its header: the dash-dot pair is a dash-dot rule, a compound one
+    // its lines and gaps as Word for Mac draws them (stBorderParts), and one
+    // we cannot draw exactly a solid rule of its width.
     const bottom = (val: string, sz: number) =>
       parseParagraphProperties(
         parsePpr(`<w:pPr><w:pBdr><w:bottom w:val="${val}" w:sz="${sz}"/></w:pBdr></w:pPr>`),
       ).borders?.bottom;
-    expect(bottom('thickThinSmallGap', 24)).toEqual({ style: 'single', width: eighthPtToPt(24) });
+    expect(bottom('thickThinSmallGap', 24)).toEqual({
+      style: 'double',
+      width: 4.5,
+      parts: [0.75, 0.75, 3],
+    });
+    expect(bottom('doubleWave', 6)).toEqual({ style: 'single', width: eighthPtToPt(6) });
     expect(bottom('dotDash', 4)).toEqual({ style: 'dashDot', width: eighthPtToPt(4) });
     expect(bottom('wave', 6)).toEqual({ style: 'single', width: eighthPtToPt(6) });
   });

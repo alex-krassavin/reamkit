@@ -6,7 +6,7 @@
 
 import type { BorderStyle } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
-import { eighthPtToPt } from '@/core/ir';
+import { eighthPtToPt, pt } from '@/core/ir';
 
 // The patterns the model draws as they are named.
 const DRAWN = new Set<BorderStyle>([
@@ -109,4 +109,42 @@ export function stBorderName(style: BorderStyle): string {
  */
 export function stBorderSz(style: BorderStyle, width: Pt): number {
   return Math.round((style === 'double' ? width / 3 : width) * 8);
+}
+
+// The compound patterns' parts as Word for Mac draws them: lines and gaps,
+// alternately, from the top or left edge, for a pattern whose `w:sz` line is
+// `w` points (see stBorderParts).
+const PARTS: ReadonlyMap<string, (w: number) => ReadonlyArray<number>> = new Map([
+  ['triple', (w: number) => [w, w, w, w, w]],
+  ['thinThickSmallGap', (w: number) => [w, 0.75, 0.75]],
+  ['thickThinSmallGap', (w: number) => [0.75, 0.75, w]],
+  ['thinThickThinSmallGap', (w: number) => [0.75, 0.75, w, 0.75, 0.75]],
+  ['thinThickMediumGap', (w: number) => [w, w / 2, w / 2]],
+  ['thickThinMediumGap', (w: number) => [w / 2, w / 2, w]],
+  ['thinThickThinMediumGap', (w: number) => [w / 2, w / 2, w, w / 2, w / 2]],
+  ['thinThickLargeGap', (w: number) => [1.5, w, 0.75]],
+  ['thickThinLargeGap', (w: number) => [0.75, w, 1.5]],
+  ['thinThickThinLargeGap', (w: number) => [0.75, w, 1.5, w, 0.75]],
+]);
+
+/**
+ * §17.18.2 — the lines and gaps of a compound pattern, alternately, across its
+ * depth from its top or left edge, as Word for Mac draws a paragraph's box in
+ * them (our probes of each pattern at `w:sz` 4, 12 and 24, every side of the
+ * box measured): `w:sz` is one line, `w`. A small-gap pattern pairs it with a
+ * 0.75 pt line 0.75 pt off; a medium-gap one with a line and a gap of half
+ * `w`; a large-gap one sets a 1.5 pt and a 0.75 pt line `w` apart; a triple
+ * is three lines of `w`, `w` apart. A `thinThick` pattern puts its first line
+ * over or left of the rest on every side, so a box in `thinThickSmallGap` has
+ * its `w` line outside on the top and left and inside on the bottom and
+ * right; `thickThin` the reverse. The rule is as deep as its parts together,
+ * and a paragraph keeps that room for it.
+ *
+ * @param val The pattern's name, as `w:val` spells it.
+ * @param sz Its `w:sz`, in eighths of a point.
+ * @returns The widths of its lines and gaps, in points, or `undefined` for a pattern of one line or a double.
+ */
+export function stBorderParts(val: string, sz: number): ReadonlyArray<Pt> | undefined {
+  const parts = PARTS.get(val);
+  return parts ? parts(eighthPtToPt(sz)).map(pt) : undefined;
 }

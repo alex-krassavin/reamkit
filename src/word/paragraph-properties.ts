@@ -15,7 +15,7 @@ import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
-import { stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderParts, stBorderStyle, stBorderWidth } from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -342,21 +342,28 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     // overrides the one a style would otherwise lend the edge. A pattern we
     // cannot draw exactly is a solid rule of its width: rejected outright,
     // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
-    // A compound one stays that rule, where a table draws a double three
-    // times its w:sz: a paragraph outside the body's flow keeps no room for
-    // its rules (paragraphDecoration), and drawn three times as wide
-    // FancyFoot.docx's thin-thick rule ran into the words of its footer.
+    // A compound pattern of thin and thick lines is drawn line by line as
+    // Word draws it, as deep as its lines and gaps together (stBorderParts);
+    // one we have not measured (doubleWave) stays a single rule of its w:sz.
     const val = getVal(b);
     if (!val) return undefined;
     const drawn = stBorderStyle(val);
-    const compound = drawn === 'double' && val !== 'double';
-    const style = compound ? 'single' : drawn;
     const sz = parseIntAttr(b, 'sz');
+    const parts = sz !== undefined ? stBorderParts(val, sz) : undefined;
+    const compound = drawn === 'double' && val !== 'double' && !parts;
+    const style = compound ? 'single' : drawn;
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
+    const width = (): Pt =>
+      parts
+        ? pt(parts.reduce((a, b) => a + b, 0))
+        : compound
+          ? eighthPtToPt(sz!)
+          : stBorderWidth(val, sz!);
     return {
       style,
-      ...(sz !== undefined ? { width: compound ? eighthPtToPt(sz) : stBorderWidth(val, sz) } : {}),
+      ...(sz !== undefined ? { width: width() } : {}),
+      ...(parts ? { parts } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),
       ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
