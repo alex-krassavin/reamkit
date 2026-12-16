@@ -956,7 +956,8 @@ the 500-line limit.
   Phosphate Inline: no rule found. `Hiragino Sans GB Bold Oblique` in
   Cordia New and `Aptos SemiBold,Italic` in Calibri are the machine's state.
   The 13 readings left in `WORD_READINGS` were not probed again: the Word
-  that drew them has met the names.
+  that drew them has met the names. (Since probed in a freshly started
+  Word, three entries on.)
 
 ### A symbol face's characters on its own line, whatever face draws them — 2026-12-16, reamkit 1.37.1 (v1 after 281627d)
 
@@ -1020,6 +1021,30 @@ the 500-line limit.
   keep, Word draws in Calibri, and STIXVariants' ℏ in Cambria Math, not
   lent to Cambria. A line of nothing but STIXNonUnicode's no-break spaces
   is not measured.
+
+### The readings a freshly started Word makes — 2026-12-16, reamkit 1.37.1 (v1 after 4454661)
+
+- **Change:** under `layoutProfile: 'word'`, `American Typewriter Condensed
+  Bold` is Courier New and `Helvetica Neue UltraLight Italic` Arial, as Word
+  for Mac read them on 15.12 and reads them again freshly started, though
+  each is a style word after a name Word has, which the style-word rule
+  would read as that name (`Helvetica Neue Light Italic` is still Helvetica
+  Neue Light); `Helvetica Neue Condensed Bold`, which `WORD_READINGS` had in
+  Arial, is a face Word finds by its own name, at its `hhea` line, 1968 and
+  57 over 453 of 2048. Probe readfresh1 opened in a Word started a minute
+  before, after one probe of invented names only: the 42 readings the
+  style-word entry dropped against its rule and the 13 it kept. 40 of the
+  42 Word drew as the rule reads them, two as their old reading; 12 of the
+  13 kept it, Helvetica Neue Condensed Bold did not.
+- **Skills:** none; `supply-fonts` describes the rule, not its exceptions.
+- **Checks:** a case of `tests/word-font-substitute.test.ts` fails on
+  4454661. `wordSubstituteFont` now gives the face Word drew for all 55
+  names of readfresh1 (52 on 4454661), and for the same 485 of the 499
+  names of the style-word entry's probes. Corpus (1156 `.docx` and `.doc`,
+  91 decks) against 4454661, both profiles: no page changed.
+- **Open:** why Word does not read past the style word in those two names
+  is not known; `Helvetica Neue UltraLight Italic` is a face of Helvetica
+  Neue's own file, as `Helvetica Neue Light Italic` is.
 
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 

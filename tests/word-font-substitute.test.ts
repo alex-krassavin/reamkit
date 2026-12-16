@@ -334,6 +334,17 @@ describe('wordSubstituteFont', () => {
     expect(pick('Segoe UI Bold')).toBe('Segoe UI');
   });
 
+  it('keeps the readings a freshly started Word makes again (probe readfresh1)', () => {
+    // A style word after a name Word has, where Word does not read the name:
+    // its 15.12 readings, made again by a Word that had met no names (16.12).
+    expect(pick('American Typewriter Condensed Bold')).toBe('Courier New');
+    expect(pick('Helvetica Neue UltraLight Italic')).toBe('Arial');
+    expect(pick('Helvetica Neue Light Italic')).toBe('Helvetica Neue Light');
+    // …and Word sets one 15.12 had in Arial in that very face.
+    expect(wordHasFont('Helvetica Neue Condensed Bold')).toBe(true);
+    expect(pick('Helvetica Neue Condensed Bold')).toBeUndefined();
+  });
+
   it("reads a style word after a name it has as that name's upright face, by a space or a comma (probes italname1, namevar1 to namevar7)", () => {
     expect(pick('Georgia Italic')).toBe('Georgia');
     expect(pick('Georgia BoldItalic')).toBe('Georgia');

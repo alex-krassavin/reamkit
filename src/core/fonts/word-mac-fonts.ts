@@ -584,9 +584,11 @@ stixvariants
  * The faces Word for Mac finds by a face's own name rather than its family's:
  * of the display names of Office's and the system's faces, those Word set in
  * that very face on our probe (`Gill Sans Light`, `Helvetica Neue Light`,
- * `Hiragino Kaku Gothic ProN W3`). Most face names are not: `Georgia Italic`,
- * `Calibri Italic`, `Garamond Bold`, `Avenir Next Regular` were Cambria to
- * Word, and others it reads as another face (see {@link WORD_READINGS}). Nor
+ * `Hiragino Kaku Gothic ProN W3`, and on a fresh one `Helvetica Neue
+ * Condensed Bold`). Most face names are not: Word reads `Georgia Italic`,
+ * `Calibri Italic` and `Garamond Bold` as their family's upright face (see
+ * `wordFontSubstitute`), and others as another face (see
+ * {@link WORD_READINGS}). Nor
  * a PostScript name: Office's `CenturySchoolbook-Bold` and
  * `BookAntiqua-Italic` were Cambria to Word.
  *
@@ -678,6 +680,7 @@ helvetica bold oblique
 helvetica light
 helvetica light oblique
 helvetica neue condensed black
+helvetica neue condensed bold
 helvetica neue light
 helvetica neue medium
 helvetica neue thin
@@ -1157,21 +1160,24 @@ work sans
 );
 
 /**
- * The names of Word for Mac's lists it set on our probe of 15.12 in a face of
- * another name, and that face (`Courier` in Courier New, `Avenir Roman` in
- * Avenir Book, `Skia Light` in Verdana; not probed since, the Word that drew
- * them having met the names), each as the PDF Word saved embedded it. Its style names after a family Word has are not here: they are that
- * family's upright face (see `wordFontSubstitute`), and the faces of other
- * families it gave them (`Futura Bold` in Century Gothic, `PT Sans Bold` in
- * Arial, `Helvetica Neue Italic` in Arial) were not Word's reading of those
- * names, which our later probes drew in Futura, PT Sans and Helvetica Neue
- * (italname1, namevar1 to namevar7, 16.12).
+ * The names Word for Mac sets in a face of another name, and that face
+ * (`Courier` in Courier New, `Avenir Roman` in Avenir Book, `Skia Light` in
+ * Verdana), each as the PDF Word saved embedded it: the readings of our probe
+ * of 15.12 that a freshly started Word made again (readfresh1, 16.12). Two
+ * are a style word after a name Word has, where the rule of
+ * `wordFontSubstitute` would read that name: `American Typewriter Condensed
+ * Bold` is Courier New and `Helvetica Neue UltraLight Italic` Arial, though
+ * `Helvetica Neue Light Italic` is Helvetica Neue Light. The other style names
+ * of 15.12 (`Futura Bold` in Century Gothic, `PT Sans Bold` and `Helvetica
+ * Neue Italic` in Arial) Word did not draw so again, nor `Helvetica Neue
+ * Condensed Bold` in Arial, which it set in that face.
  */
 export const WORD_READINGS: ReadonlyMap<string, string> = new Map([
   ['academy engraved let', 'Colonna MT'],
+  ['american typewriter condensed bold', 'Courier New'],
   ['avenir roman', 'Avenir Book'],
   ['courier', 'Courier New'],
-  ['helvetica neue condensed bold', 'Arial'],
+  ['helvetica neue ultralight italic', 'Arial'],
   ['skia black', 'Verdana'],
   ['skia black condensed', 'Verdana'],
   ['skia black extended', 'Verdana'],

@@ -160,6 +160,7 @@ heiti tc light|2068 0 594
 heiti tc medium|2068 0 594
 helvetica neue|1950 57 436|b 1997 59 444|i 1960 57 436|bi 1997 59 444
 helvetica neue condensed black|1991 57 465
+helvetica neue condensed bold|1968 57 453
 helvetica neue light|1980 59 436
 helvetica neue medium|1997 59 444
 helvetica neue thin|1980 59 436
