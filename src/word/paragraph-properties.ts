@@ -358,7 +358,7 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     const shadow = getAttr(b, 'shadow');
     const width = (): Pt =>
       parts
-        ? pt(parts.reduce((a, b) => a + b, 0))
+        ? pt(parts.reduce((sum, w) => sum + w, 0))
         : compound
           ? eighthPtToPt(sz!)
           : stBorderWidth(val, sz!);

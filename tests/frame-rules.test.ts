@@ -180,12 +180,16 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
       borderSizePt: 2,
       borderColorHex: '00FF00',
     });
-    expect(rule(items, 'bottom')).toMatchObject({
-      x: 63.5,
-      width: 156,
-      borderSizePt: 2.25,
-      borderStyle: 'double',
-    });
+    // The double's two 0.75 pt lines, 0.75 pt apart, each running between
+    // the single side rules' outer edges (drawn in rings: ringRuleItems).
+    const foot = items
+      .filter((c) => c.type === 'border' && c.side === 'bottom')
+      .sort((a, b) => a.y - b.y);
+    expect(foot.map((c) => [c.x, c.width, c.borderSizePt])).toEqual([
+      [63.5, 156, 0.75],
+      [63.5, 156, 0.75],
+    ]);
+    expect(foot[1]!.y - foot[0]!.y).toBeCloseTo(1.5, 6);
     // The text beside keeps its 14.4 pt off the right rule's outer edge.
     expect(lineStarting(items, 'A1').originX).toBeCloseTo(219.5 + 14.4, 6);
   });

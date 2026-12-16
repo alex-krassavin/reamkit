@@ -111,6 +111,22 @@ describe('a paragraph boxed in a compound pattern', () => {
     }
   });
 
+  it('draws a double in rings too, its inner lines meeting at the corners', () => {
+    // A double of w:sz 6 is 2.25 pt deep: two 0.75 pt lines 0.75 pt apart.
+    const items = lay('double', 6);
+    const top = rules(items, 'top').sort((a, b) => a.y - b.y);
+    const left = rules(items, 'left').sort((a, b) => a.x - b.x);
+    expect(top.map((r) => r.borderSizePt)).toEqual([0.75, 0.75]);
+    expect(across(left, true)).toEqual([
+      [0, 0.75],
+      [1.5, 0.75],
+    ]);
+    // The inner line runs between the side rules' inner lines, not across their gap.
+    expect(top[1]!.x - top[0]!.x).toBeCloseTo(1.5, 6);
+    expect(top[0]!.width - top[1]!.width).toBeCloseTo(3, 6);
+    expect(top[1]!.x).toBeCloseTo(left[1]!.x - 0.375, 6);
+  });
+
   it('keeps the text the whole depth of the pattern and its w:space under the top', () => {
     const baseline = (items: ReadonlyArray<PageItem>): number => {
       const line = items.find(

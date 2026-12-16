@@ -4440,7 +4440,9 @@ function frameChromeItems(
   const x0 = x - out(left);
   const x1 = x + widthPt + out(right);
   if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
-  if ([top, bottom, left, right].some((edge) => edge?.parts)) {
+  // A box with a rule of more than one line on any side is drawn in rings,
+  // a double's as a compound pattern's (c00: its lines meet at the corners).
+  if ([top, bottom, left, right].some((edge) => edge?.parts || edge?.style === 'double')) {
     items.push(...ringRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
     return items;
   }
@@ -4551,8 +4553,8 @@ function ruleLines(
 }
 
 /**
- * §17.18.2 — the rules of a box with a compound pattern on any side, as Word
- * for Mac draws them (our probes of each pattern at `w:sz` 4, 12 and 24): in
+ * §17.18.2 — the rules of a box with a double or a compound pattern on any
+ * side, as Word for Mac draws them (our probes of each at `w:sz` 4, 12 and 24): in
  * rings, the k-th line from the outside of each side running to the outer
  * edges of the k-th lines of the two sides beside it, so that a double's or a
  * thin-thick's lines meet theirs at the corners. A side without a k-th line
