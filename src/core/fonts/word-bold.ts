@@ -38,6 +38,7 @@ import {
   WORD_MAC_HAN_FACES,
   WORD_MAC_HAN_FROM,
   WORD_MAC_LATIN_CLASS,
+  WORD_MAC_LATIN_FROM,
   WORD_MAC_NO_BOLD,
   WORD_MAC_NO_BOLD_UNITS_PER_EM,
 } from '@/core/fonts/word-mac-fonts';
@@ -81,6 +82,56 @@ function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
     : standIn === 'arimo' || standIn === 'carlito'
       ? 'sans'
       : 'roman';
+}
+
+/** The faces of `WORD_MAC_LATIN_FROM`, by the names a run gives them. */
+const LATIN_FROM_NAMES: ReadonlyMap<string, string> = new Map([
+  ['cambria', 'Cambria'],
+  ['calibri', 'Calibri'],
+  ['calibri light', 'Calibri Light'],
+]);
+
+/**
+ * The face Word draws in what a face it has without Latin letters lacks (see
+ * {@link wordLatinFrom}), whatever the character: the face a document naming
+ * Geeza Pro asks for beside it.
+ *
+ * @param name A face a run names.
+ * @returns `Cambria`, `Calibri` or `Calibri Light`, or `undefined`.
+ */
+export function wordLatinFromFace(name: string): string | undefined {
+  const entry = WORD_MAC_LATIN_FROM.get(name.trim().toLowerCase());
+  return entry === undefined ? undefined : LATIN_FROM_NAMES.get(entry[0]);
+}
+
+/**
+ * The face Word draws a character in where the face the run names is one it
+ * has without Latin letters (see `WORD_MAC_LATIN_FROM`) and lacks that
+ * character: Geeza Pro's `x` and `0` in Cambria, Noto Sans Javanese's in
+ * Calibri. Only the Latin, Latin-1, Latin Extended and general punctuation
+ * characters are judged, and the currency and letterlike signs; the face's
+ * own space, full stop or digits stay its own.
+ *
+ * @param name The face the character's slot names.
+ * @param cp   The code point.
+ * @returns The face's name (`Cambria`, `Calibri`, `Calibri Light`), or
+ *          `undefined` where Word draws the character as it would anyway.
+ */
+export function wordLatinFrom(name: string | undefined, cp: number): string | undefined {
+  if (name === undefined) return undefined;
+  const judged =
+    (cp >= 0x20 && cp <= 0x7e) ||
+    (cp >= 0xa0 && cp <= 0x24f) ||
+    (cp >= 0x1e00 && cp <= 0x1eff) ||
+    (cp >= 0x2010 && cp <= 0x204f) ||
+    (cp >= 0x20a0 && cp <= 0x20cf) ||
+    (cp >= 0x2100 && cp <= 0x214f);
+  if (!judged) return undefined;
+  const entry = WORD_MAC_LATIN_FROM.get(name.trim().toLowerCase());
+  if (entry === undefined) return undefined;
+  const [face, kept] = entry;
+  if (kept.some(([a, z]) => cp >= a && cp <= z)) return undefined;
+  return LATIN_FROM_NAMES.get(face);
 }
 
 /**

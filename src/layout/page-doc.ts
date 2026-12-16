@@ -176,11 +176,13 @@ export interface TextToken {
    */
   readonly lineSizePt?: number;
   /**
-   * The token holds an emoji arrow (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) Word draws in Apple Color
-   * Emoji, whatever face Ream draws it in: under Word's line model it stands
-   * on that face's line. Set under the 'word' profile only.
+   * The face Word draws the token in where its own rule takes it out of the
+   * face the run names, whatever face Ream draws it in: Apple Color Emoji for
+   * an emoji arrow (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪), Cambria or Calibri for what a face
+   * without Latin letters lacks (Geeza Pro's `x`). Under Word's line model it
+   * stands on that face's line. Set under the 'word' profile only.
    */
-  readonly wordEmoji?: true;
+  readonly wordFace?: string;
   readonly widthPt: number;
   /**
    * UAX #9 embedding level of this token's characters (0 for pure-LTR docs).

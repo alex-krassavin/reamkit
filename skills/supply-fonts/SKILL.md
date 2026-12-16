@@ -60,8 +60,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
-   Arimo still draws what the run's face lacks, such as ₸. Under `'word'`
-   too, a `.docx` or `.doc` family that the document does not embed, no
+   Arimo still draws what the run's face lacks, such as ₸. A face Word has
+   without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
+   of other scripts) sets the letters it lacks, and the digits and
+   punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
+   Light by its name, as Word does, on the line of the face it lends them
+   to; a `fontProviders` chain is asked for that face beside it. Under
+   `'word'` too, a `.docx` or `.doc` family that the document does not embed, no
    `fontProviders` chain answers by name and Word for Mac does not have (its
    own fonts, Office's cloud fonts and the system's, as Word found each name
    on a probe: not Heiti SC or PingFang SC, nor most face names such as
@@ -107,7 +112,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under
    `'word'` Monotype Sorts' pictures stand on its line, whatever face draws
-   them.
+   them, and MT Extra and Marlett on the lines Word sets them at (0.8 of an
+   em over 0.5, and Marlett's `hhea` line with nothing below).
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,

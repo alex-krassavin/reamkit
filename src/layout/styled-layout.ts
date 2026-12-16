@@ -153,6 +153,7 @@ import {
   wordHangulWidth,
   wordHasNoBold,
   wordHintFace,
+  wordLatinFrom,
   wordOwnArrowEm,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
@@ -468,6 +469,12 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['wingdings 2', [1727, 0, 432]],
     ['wingdings 3', [1900, 0, 432]],
     ['webdings', [1638, 0, 410]],
+    // Measured at 9 to 72 pt beside Arial (our probe symline2, 16.12):
+    // MT Extra at 0.8 of an em above and 0.5 below, no line of its tables
+    // (hhea 1839, 168 and 641; typo 1835, 168 and 410); Marlett at its hhea
+    // line, nothing below.
+    ['mt extra', [1638, 0, 1024]], // *
+    ['marlett', [1920, 0, 0]], // *
   ]);
 })();
 
@@ -7774,8 +7781,8 @@ function splitByFace(plan: RunPlan, text: string): Array<{ text: string; face: R
     const next = faceOf(plan, ch.codePointAt(0)!);
     // One face may be drawn at two widths: a halfwidth jamo beside a syllable.
     const scale = (next.synthetic?.widthScale ?? 1) !== (face.synthetic?.widthScale ?? 1);
-    const emoji = next.wordEmoji !== face.wordEmoji;
-    if (buf !== '' && (next.font !== face.font || scale || emoji)) {
+    const ruled = next.wordFace !== face.wordFace;
+    if (buf !== '' && (next.font !== face.font || scale || ruled)) {
       out.push({ text: buf, face });
       buf = '';
     }
@@ -7803,8 +7810,8 @@ function faceOf(plan: RunPlan, cp: number): RunFace {
 interface RunFace {
   readonly font: FontResource;
   readonly synthetic?: SyntheticFace;
-  /** An emoji arrow Word draws in Apple Color Emoji (see {@link TextToken.wordEmoji}). */
-  readonly wordEmoji?: true;
+  /** The face Word's own rule draws it in (see {@link TextToken.wordFace}). */
+  readonly wordFace?: string;
 }
 
 // Characters a word of the scripts of India is written with that a Latin face
@@ -7819,8 +7826,8 @@ interface KeyedFace {
   readonly fontKey: string;
   readonly parsed: ParsedTtf;
   readonly synthetic?: SyntheticFace;
-  /** An emoji arrow Word draws in Apple Color Emoji (see {@link TextToken.wordEmoji}). */
-  readonly wordEmoji?: true;
+  /** The face Word's own rule draws it in (see {@link TextToken.wordFace}). */
+  readonly wordFace?: string;
 }
 
 /**
@@ -7967,6 +7974,8 @@ function runFaces(
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
   const missing = new Map<string, KeyedFace | null>();
+  const typesetByWord = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  const latinFaces = new Map<string, KeyedFace | null>();
   // The face Word draws what the run's `w:hint` moves to its eastAsia slot in:
   // MS Mincho where the slot names a Latin face (see `wordHintFace`).
   const hinted =
@@ -8002,6 +8011,23 @@ function runFaces(
         }
         if (face) return face;
       }
+    }
+    // What a face Word has without Latin letters lacks, Word draws in
+    // Cambria, Calibri or Calibri Light (see `wordLatinFrom`): Geeza Pro's
+    // `x`, which Ream's stand-in for it has. It stands on that face's line.
+    const latin = typesetByWord ? wordLatinFrom(named, cp) : undefined;
+    if (latin !== undefined) {
+      let face = latinFaces.get(latin);
+      if (face === undefined) {
+        face = hasOwnFace(options, latin)
+          ? {
+              ...runFontKeyAndParsed(options, latin, resolved.bold, resolved.italic),
+              wordFace: latin,
+            }
+          : null;
+        latinFaces.set(latin, face);
+      }
+      if (face && face.parsed.glyphForCodepoint(cp) !== 0) return face;
     }
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
     if (isBoxFace.has(own.parsed)) {
@@ -8048,7 +8074,7 @@ function runFaces(
         // width, and stands on that face's line.
         if (emoji?.has(cp) === true) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
-          return { ...atWidth(face, cp, 1 + bold), wordEmoji: true };
+          return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
         }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
@@ -8181,13 +8207,13 @@ function facesForRun(
     // The run's own face, but at a width of its own (see `atWidth`), is a face
     // of its own here.
     const scale = (face.synthetic?.widthScale ?? 1) === (primary.synthetic?.widthScale ?? 1);
-    if (face.fontKey === primary.fontKey && scale && face.wordEmoji !== true) continue;
+    if (face.fontKey === primary.fontKey && scale && face.wordFace === undefined) continue;
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {
       font,
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
-      ...(face.wordEmoji ? { wordEmoji: true as const } : {}),
+      ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
     });
   }
   return out;
@@ -8734,7 +8760,7 @@ const WORD_MATH_FACE = 'Cambria Math';
  * the face Ream draws it in.
  */
 function wordOwnArrowToken(t: TextToken): boolean {
-  if (t.wordEmoji === true) return false;
+  if (t.wordFace !== undefined) return false;
   const run = t.resolvedRun;
   const complex = isComplexScript(run);
   for (const ch of t.text) {
@@ -9673,7 +9699,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           resolvedRun: plan.resolvedRun,
           font: piece.face.font,
           ...(piece.face.synthetic ? { synthetic: piece.face.synthetic } : {}),
-          ...(piece.face.wordEmoji ? { wordEmoji: true as const } : {}),
+          ...(piece.face.wordFace !== undefined ? { wordFace: piece.face.wordFace } : {}),
           fontSizePt: plan.fontSizePt,
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
           ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
@@ -11020,8 +11046,8 @@ function lineFromRange(
       // itself, on that face's (Menlo's), whatever face Ream draws it in.
       const word = leading.model === 'word';
       const chosen: WordFamily =
-        word && t.wordEmoji === true
-          ? { family: WORD_EMOJI_FACE, ruled: false }
+        word && t.wordFace !== undefined
+          ? { family: t.wordFace, ruled: t.wordFace !== WORD_EMOJI_FACE }
           : word &&
               ((leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)) ||
                 wordMathArrowToken(t, leading))

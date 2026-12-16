@@ -858,6 +858,63 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Faces without Latin letters, MT Extra's and Marlett's lines — 2026-12-16, reamkit 1.37.1 (v1 after 2614172)
+
+- **Change:** under `layoutProfile: 'word'`, a face Word for Mac has that
+  carries no Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, Kailasa, the
+  Noto faces of other scripts) lends what it lacks to Cambria, Calibri or
+  Calibri Light, as Word draws it: its letters always, its digits, space and
+  punctuation where it lacks those too, the run's bold and italic kept
+  (Calibri Light bold in Calibri Bold), on that face's line. Which face, and
+  which of U+0020–007E, U+00A0–024F, U+1E00–1EFF, U+2010–204F, U+20A0–20CF
+  and U+2100–214F the face keeps, is a list by name (`WORD_MAC_LATIN_FROM`,
+  200 names: 105 Cambria, 89 Calibri, 6 Calibri Light), from probes
+  nolatin1 to nolatin4 of every face Word has whose `cmap` lacks `x`. The
+  Latin class decides mostly, roman Cambria and sans Calibri, but not
+  always: a face's typographic name goes to Cambria where its own name
+  goes to Calibri ("Noto Sans Caucasian Albanian" against "Noto Sans
+  CaucAlban"), and a name Word lacks (Noto Sans Armenian, Zawgyi, Al Nile,
+  Damascus) sets all of it in Cambria. No `OS/2` field tells the groups
+  apart. Ream drew all of it in its fallback, Arimo, on Arimo's line. The
+  document's font list now asks for the face lent to (`familyNamesInFlow`),
+  so a font provider is asked for Cambria beside Geeza Pro. MT Extra stands
+  at 0.8 of an em above and 0.5 below, no line of its tables; Marlett at
+  its `hhea` line with nothing below (probe symline2, 9 to 72 pt beside
+  Arial; Webdings, measured alongside, at the table's 1638 over 410).
+- **Skills:** `supply-fonts` step 3 says a face without Latin letters asks
+  for Cambria or Calibri beside it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** `tests/word-latin-from.test.ts`: six of its seven cases (the
+  lookup, the face asked for, Geeza Pro's `xa` in Caladea on Cambria's line
+  with its own `.`, MT Extra's and Marlett's steps) fail on 1dd19ee; the
+  `'ream'` case holds on both. Probes nolatin1 to nolatin4 (795 letters,
+  digits and marks): every one Word draws in Cambria, Calibri or Calibri
+  Light Ream now draws in that face's stand-in, but ẞ, which the stand-ins
+  lack, Arabic's tatweel in three Noto faces and ℏ, which Word draws in
+  Cambria Math. Summed step error against Word's, 1dd19ee then now:
+  nolatin1 88.49 to 10.38 pt, nolatin2 124.11 to 74.97, nolatin3 23.09 to
+  10.10, nolatin4 759.41 to 692.34, lines1 33.60 to 10.34, lines2 87.12 to
+  41.19. Probe symline2: MT Extra's steps off by more than 0.3 pt 116 of
+  116 on 1dd19ee, none now; Marlett's 49 of 116, 2 now. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against 1dd19ee, both profiles: no page
+  changed.
+- **Open:** the line of a face without Latin letters is still its Noto
+  stand-in's, nolatin4's rows 1 to 9 pt off Word's. Its `hhea` line, which
+  `word-face-lines.ts` would read, does not hold for all of them (Arial
+  Hebrew stands about 2580 of 2048 in Word, its `hhea` 2181), and Word draws
+  some of their script in another face (Noto Sans Armenian's in Sylfaen, Al
+  Nile's hamza in Times New Roman): to be measured face by face. Webdings'
+  `x`, which Ream reads as ⦸ and draws in Noto Sans Math, stands on Cambria
+  Math's line; Word draws it in Webdings, on Webdings' line (symline2, 94
+  of 116 steps off, as on 1dd19ee). Word sets the cloud face Aptos's
+  italic names in its Calibri placeholder where the face is not downloaded,
+  a state of the machine, not modelled. Word reads a family it has with
+  Bold, Italic, Oblique, Regular or Normal after it, by a space or a comma,
+  as that family on probes of up to 150 fresh names (namevar1 to namevar4,
+  oldfmt1), not as a name it lacks: the 921-name probe behind
+  `WORD_READINGS` set most such names in Cambria, and set some differently
+  on two days. To be read as the next change.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in
@@ -896,9 +953,10 @@ the 500-line limit.
   read as the stretch's (arrowctx1's `♥↔` and `↔♥` in Calibri). Word draws
   Apple Color Emoji and Cambria Math bold 0.35 and 0.18 pt above the
   baseline at 12 pt in its PDF, the line unmoved; Ream does not. Calibri's
-  line splits 1988 over 512 in Word's steps beside an emoji row (arrowctx1
-  rows 30, 34 and 35), where Ream stands it at its hhea 1950 over 550: to
-  be measured on its own.
+  line, which seemed to split 1988 over 512 beside an emoji row (arrowctx1
+  rows 30, 34 and 35), splits 1950 over 550 measured on its own (probe
+  calsplit1, Calibri beside Arial at six sizes, Word 1957 over 542): its
+  hhea line, as Ream has it; the three rows were Word's 1/300-inch grid.
 
 ### Font names in other scripts than Latin — 2026-12-16, reamkit 1.37.1 (v1 after d17433c)
 
@@ -1034,7 +1092,8 @@ the 500-line limit.
   longer, all within two grid steps. Corpus against 999ef90: none of 1156
   documents and 91 decks changes, under either profile.
 - **Open:** Hangul in a slot that names Times New Roman goes to Batang, as
-  does STSong's; no class rule explains the two. STSong is not modelled.
+  does STSong's; no class rule explains the two. (Since read by name, in
+  `WORD_MAC_HANGUL_FROM`, from probe named1.)
 
 ### The line of the face Word draws East Asian text and pictures in — 2026-12-16, reamkit 1.37.1 (v1 after a511092)
 

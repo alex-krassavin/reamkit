@@ -2670,6 +2670,248 @@ sans yu gothic ui semilight
     }),
 );
 
+/**
+ * The face Word for Mac draws in what a face it has without Latin letters
+ * lacks: Cambria, Calibri or Calibri Light, by the name, and the code points
+ * of U+0020–007E, U+00A0–024F, U+1E00–1EFF, U+2010–204F, U+20A0–20CF and
+ * U+2100–214F the face keeps.
+ * Geeza Pro's `x`, `0` and `,` are Cambria's, its full stop its own; Arial
+ * Hebrew keeps its digits and punctuation; Noto Sans Javanese's Latin is
+ * Calibri's, and the light cuts of Noto Sans Myanmar and Kannada set theirs
+ * in Calibri Light. Word's bold and italic of the run are that face's. The
+ * face's class mostly says which (sans to Calibri, roman to Cambria), but not
+ * always: by its typographic name a Noto Sans face Word has goes to Cambria
+ * (Noto Sans Caucasian Albanian, where Noto Sans CaucAlban goes to Calibri),
+ * and a name Word reads but has no face of (Noto Sans Armenian, whose letters
+ * it draws in Sylfaen) keeps none of them. Measured in Word for Mac's PDF of
+ * our probes nolatin1 to nolatin4 (200 names, every face Word has whose `cmap`
+ * maps fewer than five of `a b x A H`, `xa` and a letter of the face's own,
+ * 16.12; `.git/wip-wsym/gen-latin-from.py`); the code points are the faces'
+ * coverage, read from their `cmap`s.
+ *
+ * Each line: `name|face|ranges`, the ranges in hex, `-` between the ends.
+ */
+export const WORD_MAC_LATIN_FROM: ReadonlyMap<
+  string,
+  readonly [string, ReadonlyArray<readonly [number, number]>]
+> = new Map(
+  `
+al bayan|cambria|20-22 26-29 2b 2d-2f 3a 3c-3e 5b 5d-5f ab bb d7 f7 2022 2026
+al nile|cambria|
+al tarikh|cambria|20-22 24 26-29 2b 2d-3a 3c-3e 5f 7c a0 ab bb d7 f7 2026
+apple braille|cambria|20
+apple color emoji|cambria|20 23 2a 30-39 a9 ae 203c 2049 2122 2139
+arial hebrew|cambria|20-25 27-3f 5b-5d 7b-7d a0 2013-2014 2018-2019 201c-201e 2026 20aa
+arial hebrew scholar|cambria|20-25 27-3f 5b-5d 7b-7d a0 2013-2014 2018-2019 201c-201e 2026 20aa
+baghdad|cambria|20-24 26-29 2b 2d-2f 3a 3c-3e 5b-5f 7b-7d a0 ab bb d7 f7 2026
+beirut|cambria|20-24 26-2b 2d-3a 3c-3e 5b-5f 7b-7d a0 ab bb d7 f7 2026
+corsiva hebrew|cambria|20-25 27-3f 5b-5d 7b-7d a0 2013-2014 2018-2019 201c-201e 2026 20aa
+damascus|cambria|
+decotype naskh|cambria|20-24 26-29 2b 2d-2f 3a 3c-3e 5b-5f 7b-7d a0 ab bb d7 f7 2026
+devanagari mt|cambria|20-23 25 27-3f 5b-5f 7b-7e d7 2013-2014 2018-2019 2026
+diwan kufi|cambria|20-22 24 26-29 2b 2d-3a 3c-3e 5f 7b-7d a0 ab bb d7 f7 2026
+diwan thuluth|cambria|20-21 23-24 26 28-2b 2d-3a 3c-3e 5b-5d 5f 7b-7d ab bb d7 f7
+farisi|cambria|20-21 23-24 26 28-2b 2d-3a 3c-3e 5b-5d 5f 7b-7d ab bb d7 f7
+geeza pro|cambria|20 2e a0 2026
+gujarati mt|cambria|20-23 25 27-3f 5b-5f 7b-7e b2-b3 b9 d7 2013-2014 2018-2019 2026
+gurmukhi mt|cambria|20-23 25 27-3f 5b-5f 7b-7e d7 2013-2014 2018-2019 2026
+itf devanagari|cambria|20-23 25 27-3f 5b-5d 5f 7b-7e ab ae b0-b1 b7 bb d7 f7 2013-2014 2018-2019 201c-201d 2020-2022 2026 2039-203a 20a8 20b9 212e
+itf devanagari marathi|cambria|20-23 25 27-3f 5b-5d 5f 7b-7e ab ae b0-b1 b7 bb d7 f7 2013-2014 2018-2019 201c-201d 2020-2022 2026 2039-203a 20a8 20b9 212e
+kailasa|cambria|20 a0
+kohinoor gujarati|cambria|20-40 5b-60 7b-7e a2-a3 a5 a9 ab ae b0 b7 bb 2013-2014 2018-2019 201c-201d 2020-2022 2026 2039-203a 20ac 20b9 2122
+kokonor|cambria|20
+kufistandardgk|cambria|20-24 26-29 2b 2d-2f 3a 3c-3e 5b-5f 7b-7d a0 ab bb d7 f7 2026
+mishafi gold|cambria|20-21 23-24 26 28-2b 2d-3a 3c-3e 5b-5d 5f 7b-7d ab bb d7 f7
+mshtakan|cambria|20-40 5b-60 7b-7e a0 a2-a3 a5 a7 a9 ab ae b1 b6 bb f7 192 2010 2013-2014 2018-2019 201c-201e 2020 2022 2026 2039-203a 20ac 2116 2122
+muna|cambria|20-22 24 26-29 2b 2d-3a 3d 5f 7c a0 ab bb d7 f7 2026
+nadeem|cambria|20-24 26-29 2b 2d-2f 3a 3c-3e 5b-5f 7b-7d a0 ab bb d7 f7 2026
+new peninim mt|cambria|20-25 27-3f 5b-5d 7b-7d a0 2013-2014 2018-2019 201c-201e 2026 20aa
+noto nastaliq urdu|calibri|20-21 28-29 2b-3a 3d 5b-5d 7b-7d a0 ab b7 bb d7 f7 2010-2011 2013-2014 2018-2019 201c-201d 2039-203a
+noto sans adlam|cambria|
+noto sans armenian|cambria|
+noto sans armenian blk|cambria|
+noto sans armenian extbd|cambria|
+noto sans armenian extlt|cambria|
+noto sans armenian light|cambria|
+noto sans armenian med|cambria|
+noto sans armenian sembd|cambria|
+noto sans armenian thin|cambria|
+noto sans avestan|calibri|20 2e a0 b7
+noto sans bamum|cambria|
+noto sans bassa vah|calibri|20 a0
+noto sans batak|calibri|20 a0
+noto sans bhaiksuki|calibri|20 a0
+noto sans buginese|calibri|20 a0
+noto sans buhid|calibri|20 a0
+noto sans carian|calibri|20 a0
+noto sans caucalban|calibri|20 a0
+noto sans caucasian albanian|cambria|20 a0
+noto sans chakma|calibri|20 a0
+noto sans cham|cambria|20-22 27-29 2c-2f 3a-3b 3f a0 ad 2010
+noto sans coptic|calibri|20 2d a0 2010
+noto sans cuneiform|calibri|20 a0
+noto sans cypriot|calibri|20 a0
+noto sans duployan|calibri|20 a0
+noto sans egypthiero|calibri|20 a0
+noto sans egyptian hieroglyphs|cambria|
+noto sans elbasan|calibri|20 a0 b7
+noto sans glagolitic|calibri|20 a0
+noto sans gothic|calibri|20 a0
+noto sans gunjala gondi|cambria|20-21 25 27-2f 3a 3c-3f a0 d7 f7 2018-2019 201c-201d 2026
+noto sans hanifi rohingya|cambria|
+noto sans hanifirohg|cambria|
+noto sans hanunoo|calibri|20 a0
+noto sans hatran|calibri|20 a0
+noto sans imparamaic|calibri|20 a0
+noto sans imperial aramaic|cambria|20 a0
+noto sans inscriptional pahlavi|cambria|20 a0
+noto sans inscriptional parthian|cambria|20 a0
+noto sans inspahlavi|calibri|20 a0
+noto sans insparthi|calibri|20 a0
+noto sans javanese|calibri|20 a0
+noto sans kaithi|calibri|20 2d a0 2010
+noto sans kannada|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada black|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada extrabold|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada extralight|calibri light|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada light|calibri light|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada medium|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada semibold|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kannada thin|calibri light|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2010 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans kayah li|cambria|20 2d a0 2010
+noto sans kharoshthi|calibri|20 2d a0 2010
+noto sans khojki|calibri|20 a0
+noto sans khudawadi|calibri|20 a0 2013-2014
+noto sans lepcha|calibri|20 a0
+noto sans limbu|calibri|20 a0
+noto sans linear a|calibri|20 a0
+noto sans linear b|calibri|20 a0
+noto sans lisu|cambria|
+noto sans lycian|calibri|20 a0
+noto sans lydian|calibri|20 a0
+noto sans mahajani|calibri|20 a0
+noto sans mandaic|calibri|
+noto sans manichaean|calibri|
+noto sans marchen|calibri|20 a0
+noto sans masaram gondi|cambria|20-22 25 27-2f 3a-3f a0 d7 f7 2018-2019 201c-201d 2026
+noto sans meetei mayek|cambria|20 a0
+noto sans mende kikakui|calibri|20 a0
+noto sans meroitic|calibri|20 3a a0 2026
+noto sans miao|calibri|20 a0
+noto sans modi|calibri|20 a0
+noto sans mongolian|calibri|20 b7 2018-2019 201c-201d 202f 2048-2049
+noto sans mro|calibri|20 a0
+noto sans multani|calibri|20 a0
+noto sans myanmar|calibri|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar blk|calibri|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar extbd|calibri|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar extlt|calibri light|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar light|calibri light|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar med|calibri|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar sembd|calibri|20 3f a0 2018-2019 201c-201d 2026
+noto sans myanmar thin|calibri light|20 3f a0 2018-2019 201c-201d 2026
+noto sans nabataean|calibri|20 a0
+noto sans nag mundari|cambria|20 2c 2e 30-3b 60 a0 20b9
+noto sans new tai lue|cambria|
+noto sans newa|calibri|20 a0 b7
+noto sans nko|calibri|20 a0
+noto sans ol chiki|cambria|
+noto sans old hungarian|cambria|20 a0
+noto sans old italic|calibri|20 a0
+noto sans old north arabian|cambria|20 a0
+noto sans old permic|calibri|20 a0
+noto sans old persian|cambria|
+noto sans old south arabian|cambria|20 a0
+noto sans old turkic|calibri|20 a0
+noto sans oldhung|calibri|20 a0
+noto sans oldnorarab|calibri|20 a0
+noto sans oldsouarab|calibri|20 a0
+noto sans oriya|calibri|20-23 25 27-3f 5b-5f 7b-7e a0 ad d7 f7 2013-2014 2018-2019 201c-201d 2026 20b9
+noto sans osage|calibri|20 a0
+noto sans osmanya|calibri|20 a0
+noto sans pahawh hmong|calibri|20 a0
+noto sans palmyrene|calibri|20 a0
+noto sans pau cin hau|cambria|20 a0
+noto sans phagspa|calibri|20 a0 2025-2026
+noto sans phoenician|calibri|20 a0
+noto sans psalter pahlavi|cambria|
+noto sans psapahlavi|calibri|
+noto sans rejang|calibri|20 a0
+noto sans samaritan|calibri|20 a0
+noto sans saurashtra|calibri|20 a0
+noto sans sharada|calibri|20 a0
+noto sans siddham|calibri|20 a0
+noto sans sora sompeng|cambria|
+noto sans sorasomp|cambria|
+noto sans sundanese|cambria|20 2d a0 2010
+noto sans sunuwar|cambria|20-22 25 27-29 2c-2e 3a-3b 3f 5b 5d 60 7b 7d a0 b4 2018-2019 201c-201d 2026
+noto sans syloti nagri|calibri|20 a0 2010-2011
+noto sans syriac|calibri|20-21 28-2b 2d-2f 3a 3d 5b-5d a0 ab b0 bb 2026 2044
+noto sans tagalog|calibri|20 a0
+noto sans tagbanwa|calibri|20 a0
+noto sans tai le|calibri|20 a0
+noto sans tai tham|cambria|20 a0
+noto sans tai viet|calibri|20 a0
+noto sans takri|calibri|20 a0
+noto sans thaana|cambria|
+noto sans tifinagh|cambria|20 a0 202e
+noto sans tirhuta|calibri|20 a0
+noto sans ugaritic|calibri|20 a0
+noto sans vai|calibri|20 a0
+noto sans wancho|calibri|20 22 27-29 2c-2f 5b-5d 7b 7d a0 201c-201d
+noto sans warang citi|cambria|20 27 a0
+noto sans yi|calibri|20 a0
+noto sans zawgyi|cambria|
+noto sans zawgyi blk|cambria|
+noto sans zawgyi extbd|cambria|
+noto sans zawgyi extlt|cambria|
+noto sans zawgyi light|cambria|
+noto sans zawgyi med|cambria|
+noto sans zawgyi sembd|cambria|
+noto sans zawgyi thin|cambria|
+noto serif ahom|cambria|20 a0
+noto serif balinese|cambria|20 a0
+noto serif hmong nyiakeng|cambria|20 a0
+noto serif myanmar|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar blk|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar extbd|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar extlt|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar light|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar med|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar sembd|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif myanmar thin|cambria|20 3f a0 2018-2019 201c-201d 2026
+noto serif yezidi|cambria|20 a0
+raanana|cambria|20-25 27-3f 5b-5d 7b-7d a0 2013-2014 2018-2019 201c-201e 2026 20aa
+sana|cambria|20-22 24 26-29 2b 2d-3a 3d 5f 7c a0 ab bb d7 f7 2026
+stixintegralsd|cambria|20 a0
+stixintegralssm|cambria|20 a0
+stixintegralsup|cambria|20 a0
+stixintegralsupd|cambria|20 a0
+stixintegralsupsm|cambria|20 a0
+stixnonunicode|cambria|20 a0
+stixsizefivesym|cambria|20 5f a0 203e
+stixsizefoursym|cambria|20 28-29 2f 5b-5d 5f 7b 7d a0 203e
+stixsizeonesym|cambria|20 28-29 2f 5b-5d 5f 7b 7d a0 203e 2140
+stixsizethreesym|cambria|20 28-29 2f 5b-5d 5f 7b 7d a0 203e
+stixsizetwosym|cambria|20 28-29 2f 5b-5d 5f 7b 7d a0 203e
+stixvariants|cambria|
+waseem|cambria|20-21 23-24 26 28-2b 2d-3a 3c-3e 5b-5d 5f 7c ab bb d7 f7
+`
+    .trim()
+    .split('\n')
+    .map((line): [string, readonly [string, ReadonlyArray<readonly [number, number]>]] => {
+      const [name = '', face = '', ranges = ''] = line.split('|');
+      const kept = ranges
+        .split(' ')
+        .filter((r) => r !== '')
+        .map((r): readonly [number, number] => {
+          const [a = '', z = a] = r.split('-');
+          return [parseInt(a, 16), parseInt(z, 16)];
+        });
+      return [name, [face, kept]];
+    }),
+);
+
 /** A cut of a face, as a run's weight and slant take it. */
 export type WordCut = 'regular' | 'bold' | 'italic' | 'boldItalic';
 

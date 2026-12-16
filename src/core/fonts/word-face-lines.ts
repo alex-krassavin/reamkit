@@ -20,11 +20,11 @@
  * (`Microsoft Word.app/Contents/Resources/DFonts`, Word's own copy first) and
  * the system's, under every name Word finds a face by (see
  * `word-mac-fonts.ts`). Not listed: faces with no `x`, whose Latin text Word
- * sets in another face (Al Bayan's in Cambria); symbol faces but Bookshelf
- * Symbol 7 and Monotype Sorts (MT Extra stands at 1634 above and 1021 below
- * where its `hhea` line is 2007 and 641, not explained); a face's own name
- * where `styled-layout.ts`'s tables give its family (Word set "Aptos Italic"
- * in Calibri). A family those tables give is here only for a cut it sets at
+ * sets in another face (Al Bayan's in Cambria, see `wordLatinFrom`); symbol
+ * faces but Bookshelf Symbol 7 and Monotype Sorts (`styled-layout.ts` gives
+ * Symbol's, the Wingdings', Webdings', MT Extra's and Marlett's); a face's
+ * own name where `styled-layout.ts`'s tables give its family (Word set "Aptos
+ * Italic" in Calibri). A family those tables give is here only for a cut it sets at
  * another line (Calisto MT Bold). One cut stands at another face's line, as
  * measured: Word draws a bold Microsoft YaHei in its bold face, whose line is
  * the regular's, and sets it at its Light face's, 2619 above and 923 below.

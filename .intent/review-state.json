@@ -55,43 +55,44 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "0d258a9e6759374b32731fccdc03609e4885ccdbecd1b78b240a460f0e87b353",
+      "fingerprint": "4a24faa71b600b733969d3764da12be62c134e0e55516ec4594ea3f3664040da",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "5ea63b8e6bd6259ac038b41ee9aa826f7d2e58ccd1ce71b564bccb3a8c8b08ce",
+        "skills/supply-fonts/SKILL.md": "e2c4b172b4df1e755eaf42ce655cb03e671c382f1a03ae881e057609b1f109bf",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "bea4e4f42288bdb7b5644a68773ff65ffe9eefa031810772aec0a3ef001d7038",
+        "src/core/fonts/word-mac-fonts.ts": "386f3e722021631e0ed0dda1c10ffc7d23d354aba861b1e047cc965d1799e598",
         "src/core/fonts/word-substitute.ts": "3ff1702b0a88d2e58d9e3ca1c7004fffe15b4659c7c5866e42d100f48250a17f",
         "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "bb2712ec4522381c481f8ad622a28084f27fd59a",
+      "head": "c19a3f4145158d258472ea613baec06c0bf1d95a",
       "outcome": "updated",
-      "reason": "Word for Mac draws an emoji arrow in Apple Color Emoji by the stretch it stands in (the face lacks an arrow of it or the character after it), not wherever the face lacks one of the eight; the white arrows ⇦ to ⇰ and ⇳ stand on Cambria Math's line. Step 3 now states both.",
+      "reason": "Under 'word' a face Word has without Latin letters now lends what it lacks to Cambria, Calibri or Calibri Light by a measured list (WORD_MAC_LATIN_FROM), and the font list asks for that face; MT Extra and Marlett get Word's lines. Step 2 states the lending and the face asked for, the Zapf Dingbats paragraph the two lines.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
         "src/core/fonts/word-mac-fonts.ts",
         "src/core/fonts/word-bold.ts",
-        "tests/emoji-arrows.test.ts"
+        "src/core/fonts/families.ts",
+        "tests/word-latin-from.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a20b831ae512a01ef74c6e6e92a878e381f0e6fff450b959dddbdde5112319c2",
+      "fingerprint": "161bf1910de8a35bffb4650777a84b72d3ea4ac0a50368823b50e604003224a6",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "5252b0862053c06ddce4af38bafe0289c04648bccad2623105c5954cf9180536",
+        "skills/_artifacts/skill_spec.md": "bf664a0d715915e1eb0804b6527dae70f400f0748594edb1502a66adfa266783",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "5ea63b8e6bd6259ac038b41ee9aa826f7d2e58ccd1ce71b564bccb3a8c8b08ce",
+        "skills/supply-fonts/SKILL.md": "e2c4b172b4df1e755eaf42ce655cb03e671c382f1a03ae881e057609b1f109bf",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -100,7 +101,7 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "bea4e4f42288bdb7b5644a68773ff65ffe9eefa031810772aec0a3ef001d7038",
+        "src/core/fonts/word-mac-fonts.ts": "386f3e722021631e0ed0dda1c10ffc7d23d354aba861b1e047cc965d1799e598",
         "src/core/fonts/word-substitute.ts": "3ff1702b0a88d2e58d9e3ca1c7004fffe15b4659c7c5866e42d100f48250a17f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
@@ -111,9 +112,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "dcd17c72cd70403c435d1f00d7b93ccca42814f4",
+      "head": "743ee4b1e9c85918e7fa7222a768da20a50e7df5",
       "outcome": "updated",
-      "reason": "skill_spec.md records the emoji-arrow stretch rule, the per-cut arrow coverage and the white arrows on Cambria Math's line, against v1 after 0717493.",
+      "reason": "skill_spec.md gains the entry for faces without Latin letters and MT Extra's and Marlett's lines (v1 after 2614172), corrects the emoji-arrow entry's open note on Calibri's line (calsplit1: 1950 over 550) and marks the Hangul-after-Times-New-Roman note as since read by name.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

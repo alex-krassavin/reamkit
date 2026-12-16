@@ -19,6 +19,7 @@ import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { wordLatinFromFace } from '@/core/fonts/word-bold';
 import { formatCounter } from '@/core/numbering/formats';
 
 const SLOTS: ReadonlyArray<FontSlot> = ['ascii', 'hAnsi', 'eastAsia', 'cs'];
@@ -148,6 +149,13 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   const out = new Map<string, string>();
   for (const slot of used) {
     for (const [key, name] of names[slot]) if (!out.has(key)) out.set(key, name);
+  }
+  // What a face Word has without Latin letters lacks, Word draws in Cambria,
+  // Calibri or Calibri Light (see `wordLatinFrom`): a run of Geeza Pro asks
+  // for Cambria too.
+  for (const name of [...out.values()]) {
+    const from = wordLatinFromFace(name);
+    if (from !== undefined && !out.has(from.toLowerCase())) out.set(from.toLowerCase(), from);
   }
   return new Set(out.values());
 }
