@@ -67,6 +67,7 @@ import type {
   DocListTables,
   DocLvl,
   DocMargins,
+  DocParaEdge,
   DocParaProps,
   DocParagraph,
   DocPicture,
@@ -385,7 +386,7 @@ const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing/borders/shading), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
 };
 
 // The drawn objects of this document that were not read, named by kind, on a
@@ -1012,6 +1013,32 @@ function toTableCell(raw: RawCell): TableCell {
   };
 }
 
+// One paragraph rule → the model's Border, as a .docx w:pBdr edge is read
+// (paragraph-properties.ts): a compound pattern is a single line of its
+// width, and the rule keeps its w:space; `'none'` takes the style's away.
+function toParaBorder(edge: DocParaEdge): Border {
+  if (edge === 'none') return { style: 'none' };
+  const drawn = stBorderStyle(edge.lineType);
+  const compound = drawn === 'double' && edge.lineType !== 'double';
+  return {
+    style: compound ? 'single' : drawn,
+    width: compound ? pt(edge.widthEighths / 8) : stBorderWidth(edge.lineType, edge.widthEighths),
+    colorHex: edge.colorHex,
+    ...(edge.spacePt !== undefined ? { spacePt: pt(edge.spacePt) } : {}),
+  };
+}
+
+// §17.3.1.24 — the paragraph's rules, by side, or undefined when it states none.
+function toParaBorders(p: DocParaProps): CellBorders | undefined {
+  const out: { -readonly [K in keyof CellBorders]: Border } = {};
+  if (p.brcTop) out.top = toParaBorder(p.brcTop);
+  if (p.brcLeft) out.left = toParaBorder(p.brcLeft);
+  if (p.brcBottom) out.bottom = toParaBorder(p.brcBottom);
+  if (p.brcRight) out.right = toParaBorder(p.brcRight);
+  if (p.brcBetween) out.insideH = toParaBorder(p.brcBetween);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 // One border line → the model's Border.
 function toBorder(db: DocBorder): Border {
   return {
@@ -1557,6 +1584,7 @@ function lineSpacingOf(
 
 function toParaProperties(p: DocParaProps): ParagraphProperties {
   const alignment = p.jc !== undefined ? alignmentFromJc(p.jc) : undefined;
+  const borders = toParaBorders(p);
   // Twips → points (20 twips per point); indents may be negative (hanging).
   return {
     ...(alignment ? { alignment } : {}),
@@ -1576,6 +1604,7 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.shading !== undefined
       ? { shading: { colorHex: p.shading === 'none' ? 'auto' : p.shading } }
       : {}),
+    ...(borders ? { borders } : {}),
     ...withFrame(p),
   };
 }

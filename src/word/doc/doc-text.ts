@@ -171,6 +171,12 @@ const SPRM_P_DYA_FROM_TEXT = 0x842e; // its vertical distance from the text (twi
 const SPRM_P_DCS = 0x442c; // DCS: the paragraph is a drop cap, and how many lines deep
 const SPRM_P_SHD80 = 0x442d; // the paragraph's shading as Word 97 states it, a Shd80
 const SPRM_P_SHD = 0xc64d; // the paragraph's shading, an SDHOperand: cb, then a Shd
+// The paragraph's rules, top, left, bottom, right and between: a Brc80 each as
+// Word 97 states them, and a Brc each (cb, then the Brc) with their exact
+// colours, as Word 2000 on writes beside them (§2.6.2).
+const SPRM_P_BRC_80 = [0x6424, 0x6425, 0x6426, 0x6427, 0x6428] as const;
+const SPRM_P_BRC = [0xc64e, 0xc64f, 0xc650, 0xc651, 0xc652] as const;
+const PARA_BRC_SIDES = ['top', 'left', 'bottom', 'right', 'between'] as const;
 const SPRM_P_HUGE_PAPX = 0x6646; // the paragraph's properties are in the Data stream, at this offset
 const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it may take
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
@@ -509,7 +515,16 @@ export interface DocBorder {
   /** `dptLineWidth`: the width of one of its lines, in eighths of a point. */
   readonly widthEighths: number;
   readonly colorHex: string;
+  /** `dptSpace`: how far the line stands off the text it frames, in points. */
+  readonly spacePt?: number;
 }
+
+/**
+ * A paragraph's rule on one side as its sprm states it: a line, or `'none'`
+ * where the sprm takes away the line its style draws there (a Brc of no line,
+ * or brcNil).
+ */
+export type DocParaEdge = DocBorder | 'none';
 
 /**
  * A cell edge as its TC80 states it: a line, `'none'` where the cell takes the
@@ -663,6 +678,17 @@ export interface DocParaProps {
    * takes away what its style paints.
    */
   readonly shading?: string;
+  /**
+   * `sprmPBrcTop`, `sprmPBrcLeft`, `sprmPBrcBottom`, `sprmPBrcRight` and
+   * `sprmPBrcBetween` (or Word 97's `…80` of each): the paragraph's rules,
+   * each side on its own, so that a paragraph stating one side keeps its
+   * style's others.
+   */
+  readonly brcTop?: DocParaEdge;
+  readonly brcLeft?: DocParaEdge;
+  readonly brcBottom?: DocParaEdge;
+  readonly brcRight?: DocParaEdge;
+  readonly brcBetween?: DocParaEdge;
   /**
    * The zero-based outline level, 0–8, or 9 for body text: `sprmPOutLvl`
    * ([MS-DOC] §2.6.2), the style's or the paragraph's own, or the level a
@@ -1996,7 +2022,7 @@ function tcEdge(d: Uint8Array, off: number): DocCellEdge | undefined {
 // border has a real line style; nil (0x00 / 0xFF) or zero width → no border.
 function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 4 > d.length) return undefined;
-  return borderLine(d[off]!, d[off + 1]!, ICO_RGB[d[off + 2]!] ?? '000000');
+  return borderLine(d[off]!, d[off + 1]!, ICO_RGB[d[off + 2]!] ?? '000000', d[off + 3]! & 0x1f);
 }
 
 // One Brc (§2.9.16): cv (a COLORREF), dptLineWidth (u8, ⅛ pt), brcType (u8),
@@ -2004,7 +2030,7 @@ function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
 function parseBrc(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 8 > d.length) return undefined;
   const cv = colorRefHex(d, off);
-  return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv);
+  return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv, d[off + 6]! & 0x1f);
 }
 
 // [MS-DOC] §2.9.16 brcType → the ST_Border name of the same pattern. Word for
@@ -2046,14 +2072,20 @@ const BRC_TYPES: ReadonlyArray<string | undefined> = [
   'inset',
 ];
 
-// A border's line from its width (⅛ pt) and brcType: none for type 0 or nil
-// (0xFF), or for no width.
-function borderLine(width: number, brcType: number, hex: string): DocBorder | undefined {
+// A border's line from its width (⅛ pt), brcType and dptSpace (points): none
+// for type 0 or nil (0xFF), or for no width.
+function borderLine(
+  width: number,
+  brcType: number,
+  hex: string,
+  spacePt = 0,
+): DocBorder | undefined {
   if (brcType === 0x00 || brcType === 0xff || width === 0) return undefined;
   return {
     lineType: BRC_TYPES[brcType] ?? 'single',
     widthEighths: Math.max(2, width),
     colorHex: hex,
+    ...(spacePt > 0 ? { spacePt } : {}),
   };
 }
 
@@ -2629,6 +2661,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let cellShadings80: Array<string | undefined> | undefined;
   let tableBorders80: DocTableBorders | undefined;
   let tableBorders97: DocTableBorders | undefined;
+  // The paragraph's rules, by side: the Brc80s and the Brcs.
+  const brc80: { [K in (typeof PARA_BRC_SIDES)[number]]?: DocParaEdge } = {};
+  const brc: { [K in (typeof PARA_BRC_SIDES)[number]]?: DocParaEdge } = {};
   const cellColors = new Map<'top' | 'left' | 'bottom' | 'right', { op: number; len: number }>();
   let cellBrcTypes: { op: number; len: number } | undefined;
   let listIlfo: number | undefined;
@@ -2750,6 +2785,27 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
       case SPRM_P_DCS:
         frame.frameDcs = u16(d, s.op);
         break;
+      case SPRM_P_BRC_80[0]:
+      case SPRM_P_BRC_80[1]:
+      case SPRM_P_BRC_80[2]:
+      case SPRM_P_BRC_80[3]:
+      case SPRM_P_BRC_80[4]:
+        // A Brc80 of no line takes the style's away; so does brcNil.
+        if (s.op + 4 <= d.length) {
+          brc80[PARA_BRC_SIDES[(SPRM_P_BRC_80 as ReadonlyArray<number>).indexOf(s.sprm)]!] =
+            parseBrc80(d, s.op) ?? 'none';
+        }
+        break;
+      case SPRM_P_BRC[0]:
+      case SPRM_P_BRC[1]:
+      case SPRM_P_BRC[2]:
+      case SPRM_P_BRC[3]:
+      case SPRM_P_BRC[4]:
+        if (s.len >= 8) {
+          brc[PARA_BRC_SIDES[(SPRM_P_BRC as ReadonlyArray<number>).indexOf(s.sprm)]!] =
+            parseBrc(d, s.op) ?? 'none';
+        }
+        break;
       case SPRM_P_SHD:
         // §2.6.2 — an SDHOperand, its cb read: a Shd, cvFore, cvBack and ipat.
         if (s.len >= 10)
@@ -2848,6 +2904,14 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   const tableBordersOf = tableBorders97 ?? tableBorders80;
   // …and the Shd's.
   const shading = shd ?? shd80;
+  // …and the paragraph's own Brcs'.
+  const edge = (side: (typeof PARA_BRC_SIDES)[number]): DocParaEdge | undefined =>
+    brc[side] ?? brc80[side];
+  const brcTop = edge('top');
+  const brcLeft = edge('left');
+  const brcBottom = edge('bottom');
+  const brcRight = edge('right');
+  const brcBetween = edge('between');
   return {
     ...(jc !== undefined ? { jc } : {}),
     ...(indentLeftTwips !== undefined ? { indentLeftTwips } : {}),
@@ -2871,6 +2935,11 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(pageBreakBefore !== undefined ? { pageBreakBefore } : {}),
     ...(outlineLevel !== undefined ? { outlineLevel } : {}),
     ...(shading !== undefined ? { shading } : {}),
+    ...(brcTop ? { brcTop } : {}),
+    ...(brcLeft ? { brcLeft } : {}),
+    ...(brcBottom ? { brcBottom } : {}),
+    ...(brcRight ? { brcRight } : {}),
+    ...(brcBetween ? { brcBetween } : {}),
     ...frame,
     ...(rowHeader ? { rowHeader } : {}),
     // Word writes both; the newer one says what the row is where it is there.

@@ -103,6 +103,11 @@ export interface DocParaFormat {
   // COLORREFs (0xFF000000 for auto) and the ipat of a Shd for sprmPShd.
   readonly shd80?: number;
   readonly shd?: { readonly fore: number; readonly back: number; readonly ipat: number };
+  // The paragraph's rules as Word writes them: `brc80` a Brc80 per side for
+  // sprmPBrcTop80…sprmPBrcBetween80 (dptSpace in points, `nil` for brcNil),
+  // `brc` a Brc per side for sprmPBrcTop…sprmPBrcBetween (cv a COLORREF).
+  readonly brc80?: { readonly [K in DocParaSide]?: DocParaBrc80Input };
+  readonly brc?: { readonly [K in DocParaSide]?: DocParaBrcInput };
   readonly cellEdgesTwips?: ReadonlyArray<number>; // sprmTDefTable cell boundaries
   // Per-cell TC80 descriptors (DOC-11): borders (each a Brc80) + vertical merge.
   readonly cellTc?: ReadonlyArray<{
@@ -179,6 +184,29 @@ export interface DocLfoLevelInput {
 export type DocLfoInput =
   | number
   | { readonly lsid: number; readonly overrides?: ReadonlyArray<DocLfoLevelInput> };
+
+// A paragraph's sides, in the order of their sprms.
+type DocParaSide = 'top' | 'left' | 'bottom' | 'right' | 'between';
+const DOC_PARA_SIDES: ReadonlyArray<DocParaSide> = ['top', 'left', 'bottom', 'right', 'between'];
+
+// One paragraph Brc80: width (⅛ pt), brcType, Ico and dptSpace (points), or
+// brcNil (0xFFFFFFFF).
+type DocParaBrc80Input =
+  | 'nil'
+  | {
+      readonly width: number;
+      readonly brcType: number;
+      readonly ico?: number;
+      readonly space?: number;
+    };
+
+// One paragraph Brc: a COLORREF, width (⅛ pt), brcType and dptSpace (points).
+interface DocParaBrcInput {
+  readonly cv: number;
+  readonly width: number;
+  readonly brcType: number;
+  readonly space?: number;
+}
 
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
 // 3 double), and the Ico colour index.
@@ -1113,6 +1141,23 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (fr?.heightAbs !== undefined) sprm(0x442b, ...i16(fr.heightAbs)); // sprmPWHeightAbs
   if (fr?.dcs !== undefined) sprm(0x442c, ...i16(fr.dcs)); // sprmPDcs
   if (run.shd80 !== undefined) sprm(0x442d, ...i16(run.shd80)); // sprmPShd80
+  DOC_PARA_SIDES.forEach((side, i) => {
+    const b80 = run.brc80?.[side];
+    if (b80 !== undefined) {
+      // sprmPBrcTop80 (0x6424) … sprmPBrcBetween80 (0x6428).
+      const bytes =
+        b80 === 'nil'
+          ? [0xff, 0xff, 0xff, 0xff]
+          : [b80.width, b80.brcType, b80.ico ?? 0, (b80.space ?? 0) & 0x1f];
+      sprm(0x6424 + i, ...bytes);
+    }
+    const b = run.brc?.[side];
+    if (b !== undefined) {
+      // sprmPBrcTop (0xC64E) … sprmPBrcBetween (0xC652): cb 8, then the Brc.
+      const cv = [b.cv & 0xff, (b.cv >>> 8) & 0xff, (b.cv >>> 16) & 0xff, (b.cv >>> 24) & 0xff];
+      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, (b.space ?? 0) & 0x1f, 0);
+    }
+  });
   if (run.shd) {
     // sprmPShd: an SDHOperand — cb (10), then the Shd.
     const u32 = (v: number): Array<number> => [
