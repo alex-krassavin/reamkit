@@ -21,7 +21,7 @@ const ARIMO = FontRegistry.fromBytes({
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
 });
 
-/** A symbol face as far as these tests need it: ①, two em above and 0.7 below. */
+/** A symbol face as far as these tests need it: ① and ❘, two em above and 0.7 below. */
 const SYMBOLS = FontRegistry.fromBytes({
   regular: buildTrueType({
     family: 'Test Symbols',
@@ -31,7 +31,7 @@ const SYMBOLS = FontRegistry.fromBytes({
     glyphs: [
       { codePoints: [0x20], outline: [], advance: 260 },
       {
-        codePoints: [0x2460],
+        codePoints: [0x2460, 0x2758],
         outline: [
           { op: 'move', x: 50, y: 0 },
           { op: 'line', x: 650, y: 0 },
@@ -47,11 +47,39 @@ const SYMBOLS = FontRegistry.fromBytes({
   }),
 });
 
-/** Arimo for every family here, the symbol face for what it lacks. */
+/** A Korean face as far as these tests need it: 한, 1.5 em above and 0.5 below. */
+const KOREAN = FontRegistry.fromBytes({
+  regular: buildTrueType({
+    family: 'Test Korean',
+    bold: false,
+    italic: false,
+    postScriptName: 'TestKorean',
+    glyphs: [
+      { codePoints: [0x20], outline: [], advance: 260 },
+      {
+        codePoints: [0xd55c],
+        outline: [
+          { op: 'move', x: 50, y: 0 },
+          { op: 'line', x: 950, y: 0 },
+          { op: 'line', x: 950, y: 800 },
+          { op: 'close' },
+        ],
+        advance: 1000,
+      },
+    ],
+    ascent: 1500,
+    descent: -500,
+    fsType: 0,
+  }),
+});
+
+/** Arimo for every family here, the symbol and Korean faces for what it lacks. */
 const REGISTRIES = new Map<SubstituteKey, FontRegistry>([
   ['arimo', ARIMO],
   ['tinos', ARIMO],
   ['symbols1', SYMBOLS],
+  ['symbols2', SYMBOLS],
+  ['kr', KOREAN],
 ]);
 
 const STYLES =
@@ -153,6 +181,43 @@ describe('the line Word sets its faces at', () => {
     expect(line('Palatino', '', `x${String.fromCodePoint(0x2460)}`)).toEqual({
       above: expect.closeTo(4096, 0),
       below: expect.closeTo(1434, 0),
+    });
+  });
+
+  it('is, for East Asian text, the line of the face Word draws it in, whatever face Ream draws it in', () => {
+    // Word: Apple SD Gothic Neo's Hangul 2215 above and 980 below, the line
+    // of the face it draws it in (lines5), where Ream draws it in a Korean face
+    // it falls back to, not on Malgun Gothic's 2638 and 904.
+    expect(line('Apple SD Gothic Neo', '', String.fromCodePoint(0xd55c))).toEqual({
+      above: expect.closeTo(2212, 0),
+      below: expect.closeTo(983, 0),
+    });
+  });
+
+  it("is, for a bold Microsoft YaHei, its Light face's", () => {
+    // Word: 2618 to 2624 above and 919 below on five rows (lines5, lines6),
+    // the line of Microsoft YaHei Light (2619 and 923), though it draws them
+    // in Microsoft YaHei Bold, whose line is the regular's 2572 and 941.
+    expect(line('Microsoft YaHei')).toEqual({
+      above: expect.closeTo(2572, 0),
+      below: expect.closeTo(941, 0),
+    });
+    expect(line('Microsoft YaHei', 'b')).toEqual({
+      above: expect.closeTo(2619, 0),
+      below: expect.closeTo(923, 0),
+    });
+    expect(line('Microsoft YaHei', 'bi')).toEqual({
+      above: expect.closeTo(2619, 0),
+      below: expect.closeTo(923, 0),
+    });
+  });
+
+  it("is, for a picture face Word reads by byte, the face's own", () => {
+    // Word: Monotype Sorts' ❘, its x, 1648 above and 407 below (lines3), its
+    // line, where Ream draws ❘ in a symbol face it falls back to.
+    expect(line('Monotype Sorts')).toEqual({
+      above: expect.closeTo(1641, 0),
+      below: expect.closeTo(411, 0),
     });
   });
 });

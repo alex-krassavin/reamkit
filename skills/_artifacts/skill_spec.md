@@ -858,6 +858,37 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The line of the face Word draws East Asian text and pictures in — 2026-12-16, reamkit 1.37.1 (v1 after a511092)
+
+- **Change:** Word draws Hangul in Apple SD Gothic Neo, AppleMyungjo and
+  AppleGothic, and sets the line at that face's: Apple SD Gothic Neo's Hangul
+  stands at 2215 of 2048 above and 980 below (probe lines5). Ream looked East
+  Asian text's face up only among `WORD_EAST_ASIAN_LINES`, so it stood the
+  others at Malgun Gothic's 2638 and 904. Where Ream drew the text in a face
+  it falls back to, it also kept the face-line table from answering. Now the
+  face Word's rule picks stands whatever face Ream draws in. That face is the
+  one for East Asian text, for a blank, or for the pictures of Monotype
+  Sorts, which Word reads by byte and draws in the face itself (its ❘, the
+  `x`, 1648 above and 407 below, where Ream stood it 1290 below).
+  Word draws a bold Microsoft YaHei in its bold face, whose line is the
+  regular's, but sets it at its Light face's line: 2618 to 2624 above and 919
+  below on five rows of lines5 and lines6. The table gains that cut, as
+  measured. The bold cuts of 24 other East Asian names stand at their
+  regular's line, as the table gives.
+- **Skills:** supply-fonts says that under `'word'` Monotype Sorts' pictures,
+  and Hangul in a face Word has with it, stand on that face's line, whatever
+  face draws them.
+- **Checks:** `tests/word-face-lines.test.ts`; its three new tests fail on
+  a511092. Probes hangul1 to hangul4 now match Word step for step within the
+  grid but one: AppleMyungjo to AppleGothic is 0.36 to 0.54 pt short at
+  12 pt, though both faces match at 72 pt and AppleGothic to AppleGothic
+  matches. lines5 matches on all 51 rows. Corpus against a511092: none of
+  1156 documents and 91 decks changes, under either profile.
+- **Open:** the AppleMyungjo-to-AppleGothic step at 12 pt. Zapf Dingbats,
+  whose pictures Word draws in Segoe UI Symbol and other faces at their lines
+  (2215 and 509 for ❘). A cloud font Word has not downloaded ("Microsoft
+  JhengHei Light"), which Word sets in Cambria.
+
 ### The line of every face Word has, cut by cut — 2026-12-16, reamkit 1.37.1 (v1 after dffae29)
 
 - **Change:** Word for Mac sets a face at its own line: its hhea line (the

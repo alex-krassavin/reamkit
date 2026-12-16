@@ -100,7 +100,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    for.
    Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
-   (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats.
+   (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under
+   `'word'` Monotype Sorts' pictures stand on its line, whatever face draws
+   them.
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,
@@ -145,7 +147,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    the line of the face Word picks by the Latin face's class: Batang and MS
    Mincho after a roman face (Times New Roman, Helvetica), MS Gothic and
    Malgun Gothic after a sans one, MS Mincho and Malgun Gothic after a
-   monospaced one. Where the slot names a face without them, they stand on
+   monospaced one. Where the slot names a face Word has with them (Apple SD
+   Gothic Neo, AppleMyungjo), they stand on its line, whatever face draws
+   them; where it names a face without them, they stand on
    the line of the face Word draws them in, by Word's own list of names:
    Batang's after Times New Roman, SimSun or Yu Mincho, Malgun Gothic's after
    MS Mincho or Georgia.

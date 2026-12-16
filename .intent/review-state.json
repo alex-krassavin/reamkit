@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "b4086b444bac23427a779d69e3fab45827ce32790bc827fa02e964402d987c1f",
+      "fingerprint": "a519ac2a4f4ec771035b884bfb5d6f8e314bac4abc6c03ae6721fcf6535ac75c",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "596a7614d2d44af877f916a8bd9d331ff5186ca24a9d05a6a4690259f440afa4",
+        "skills/supply-fonts/SKILL.md": "abfc5906224743f62bdd85607bc503e67a68958bd72da7a78b9d95b9287eeb45",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,34 +65,32 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
-        "src/core/fonts/word-substitute.ts": "4c5b39f10b9757e69fa07c5e0e1adadf37eba582aa16de200974bc3dbf54db44",
+        "src/core/fonts/word-substitute.ts": "51c38c6f3d293e4cc22f8e0625320128c4b219ad625afe1945dec527934125fd",
         "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "5db1a5aeafbfbd7d5e79ddb6e78182f5a627711e",
+      "head": "b564074f7ae8b1b92986fed68a2cc36d1381c8ae",
       "outcome": "updated",
-      "reason": "supply-fonts names the three behaviours its sources changed: a w:sym of a symbol face is set in that face under either profile and fontProviders is asked for it; U+FFFD is the face's own glyph or its missing glyph, and Symbol's byte FD; the text layer reads every missing glyph as U+FFFD (the sentence about code page 1252's character replaced).",
+      "reason": "word-substitute.ts gains wordDrawsPictures: under 'word' Monotype Sorts' pictures stand on its line whatever face draws them; the skill now says so, and that Hangul in a face Word has with it (Apple SD Gothic Neo, AppleMyungjo) stands on that face's line.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
         "src/core/fonts/word-substitute.ts",
-        "src/core/style-cascade/word-default-font.ts",
-        "tests/symbol-line.test.ts",
-        "tests/word-font-substitute.test.ts"
+        "tests/word-face-lines.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7154e5c6569644ed6c3a372773396e3b9e2acfb2054507c889919758ebb17b57",
+      "fingerprint": "e9469257caa5e7aac02b6a0aaf640d5852cf33f9d5d5d646b2c9046b78adc92c",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "df81d157473d9e5f4d8e97c784469d96a9a4663b58b877e84cb809e798d8dc81",
+        "skills/_artifacts/skill_spec.md": "df26ba2a3ddcc1fbee48fc9569952d76a1fcc1bacce91039a867bda5e0999bbb",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "596a7614d2d44af877f916a8bd9d331ff5186ca24a9d05a6a4690259f440afa4",
+        "skills/supply-fonts/SKILL.md": "abfc5906224743f62bdd85607bc503e67a68958bd72da7a78b9d95b9287eeb45",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -102,7 +100,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
-        "src/core/fonts/word-substitute.ts": "4c5b39f10b9757e69fa07c5e0e1adadf37eba582aa16de200974bc3dbf54db44",
+        "src/core/fonts/word-substitute.ts": "51c38c6f3d293e4cc22f8e0625320128c4b219ad625afe1945dec527934125fd",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -112,12 +110,14 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "8bf37c3789fdefc2752f68b805e2b1f13d915b9a",
+      "head": "192eadbb4a88fe0188777a6f7e3b4a73c42b2848",
       "outcome": "updated",
-      "reason": "After the rebase onto dffae29: skill_spec.md's entry for the line of every face Word has, cut by cut; a line's height is not part of a skill's guidance.",
+      "reason": "skill_spec.md gains an entry for the line of the face Word draws East Asian text and Monotype Sorts' pictures in, and bold Microsoft YaHei's, naming the supply-fonts change.",
       "evidence": [
         "skills/_artifacts/skill_spec.md",
+        "skills/supply-fonts/SKILL.md",
         "tests/word-face-lines.test.ts",
+        "src/layout/styled-layout.ts",
         "src/core/fonts/word-face-lines.ts"
       ]
     }

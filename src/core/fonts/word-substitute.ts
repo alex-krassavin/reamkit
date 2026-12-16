@@ -100,6 +100,7 @@ import {
   WORD_MAC_FAMILIES,
   WORD_READINGS,
 } from '@/core/fonts/word-mac-fonts';
+import { isZapfDingbatsCharacter } from '@/core/fonts/dingbats';
 import { windowsCodePageByte } from '@/core/fonts/windows-code-pages';
 import { fromSymbolFont, symbolFaceLacks } from '@/core/metafile/symbol-fonts';
 
@@ -351,6 +352,30 @@ const READ_BY_BYTE: ReadonlySet<string> = new Set([
 
 /** Of {@link READ_BY_BYTE}, the names Word reads no U+F0xx code in. */
 const NO_OWN_CODES: ReadonlySet<string> = new Set(['zapf dingbats', 'zapfdingbats']);
+
+/**
+ * Whether Word draws `text`, set in `face`, in that face: the pictures of a
+ * face Word reads by byte and has (Monotype Sorts, see {@link READ_BY_BYTE}),
+ * which the layout draws in a face it falls back to. Word sets Monotype Sorts'
+ * ❘, its `x`, at Monotype Sorts' line, 1648 of 2048 above and 407 below
+ * (probe lines3, 16.12); Zapf Dingbats', which it has no face of, in a face
+ * that has the picture.
+ *
+ * @param face The family the text's slot names.
+ * @param text The text as the layout has it, the pictures read.
+ */
+export function wordDrawsPictures(face: string, text: string): boolean {
+  const key = face.trim().toLowerCase();
+  if (!READ_BY_BYTE.has(key) || NO_OWN_CODES.has(key)) return false;
+  let pictures = false;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp === 0x20) continue;
+    if (!isZapfDingbatsCharacter(cp)) return false;
+    pictures = true;
+  }
+  return pictures;
+}
 
 /** The face whose missing-glyph box Word draws a symbol entry in with no alternative it has. */
 const BOX_FACE = 'Arial';

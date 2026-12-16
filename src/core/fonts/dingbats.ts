@@ -50,6 +50,16 @@ export function isZapfDingbats(baseFont: string): boolean {
   return /^(?:[a-z]{6}\+)?zapfdingbats$/u.test(baseFont.trim().toLowerCase());
 }
 
+/**
+ * Whether a character is one of the ZapfDingbats encoding's: ❘ (U+2758), the
+ * picture at `x`, is; `x` is not.
+ *
+ * @param cp The code point.
+ */
+export function isZapfDingbatsCharacter(cp: number): boolean {
+  return CHARACTERS.has(cp);
+}
+
 /** Code, the number in its `aNN` name, the character. */
 const DINGBATS: ReadonlyArray<readonly [number, number, number]> = [
   [33, 1, 0x2701],
@@ -257,3 +267,4 @@ const DINGBATS: ReadonlyArray<readonly [number, number, number]> = [
 
 const BY_CODE = new Map(DINGBATS.map(([code, , cp]) => [code, cp]));
 const BY_NAME = new Map(DINGBATS.map(([, name, cp]) => [name, cp]));
+const CHARACTERS: ReadonlySet<number> = new Set(DINGBATS.map(([, , cp]) => cp));

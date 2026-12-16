@@ -130,6 +130,7 @@ import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import {
   SYMBOL_BOX_EM,
   wordBoxFaces,
+  wordDrawsPictures,
   wordFontSubstitute,
   wordHasFont,
   wordMissingGlyphEm,
@@ -10556,12 +10557,13 @@ function lineFromRange(
       // emoji arrow on Apple Color Emoji's, or, where the run's face draws it
       // itself, on that face's (Menlo's), whatever face Ream draws it in.
       const word = leading.model === 'word';
-      const family =
+      const chosen: WordFamily =
         word && wordEmojiToken(t)
-          ? WORD_EMOJI_FACE
+          ? { family: WORD_EMOJI_FACE, ruled: false }
           : word && leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)
-            ? WORD_MATH_FACE
+            ? { family: WORD_MATH_FACE, ruled: false }
             : wordFamilyOf(t, leading.ownFace);
+      const { family } = chosen;
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
       const { bold, italic } = t.resolvedRun;
       const m = fontLeadingPt(
@@ -10573,6 +10575,7 @@ function lineFromRange(
         bold,
         italic,
         family === undefined ||
+          chosen.ruled ||
           leading.drawsFamily?.(family, t.font.parsed, bold, italic) !== false,
       );
       // §17.3.2.24 — raised text reaches that much higher, lowered text
@@ -10960,46 +10963,75 @@ function wrap(
  * @param t   The text token.
  * @param own Whether the face that draws it is the family's own (see
  *            {@link LineLeading.ownFace}).
- * @returns The family's name, when the run gives one for that slot.
+ * @returns The family's name, when the run gives one for that slot, and
+ *          whether Word's rule chose it (see {@link WordFamily.ruled}).
  */
 function wordFamilyOf(
   t: TextToken,
   own?: (family: string, parsed: ParsedTtf) => boolean,
-): string | undefined {
+): WordFamily {
   const fonts = t.resolvedRun.fontFamily;
-  if (isComplexScript(t.resolvedRun)) return fonts.cs;
+  if (isComplexScript(t.resolvedRun)) return { family: fonts.cs, ruled: false };
   let high = false;
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
     const slot = fontSlotOf(cp, false, t.listMarker === true);
-    if (slot === 'cs') return fonts.cs;
+    if (slot === 'cs') return { family: fonts.cs, ruled: false };
     // A blank Word draws in another face stands on that face's line: Courier
     // New's thin space on Cambria Math's.
     const blank =
       slot === 'eastAsia' ? undefined : wordBlankLineFace(fonts.hAnsi ?? fonts.ascii, cp);
-    if (blank !== undefined) return blank;
+    if (blank !== undefined) return { family: blank, ruled: true };
     if (slot === 'eastAsia') {
       const family = fonts.eastAsia;
-      if (family !== undefined && own?.(family, t.font.parsed) === true) return family;
+      if (family !== undefined && own?.(family, t.font.parsed) === true) {
+        return { family, ruled: true };
+      }
       // Han, Kana and Hangul stand on the line of the face Word draws them
       // in: the named face where it has the script, else the one Word falls
       // back to (Malgun Gothic's for MS Mincho's Hangul, Batang's after Times
-      // New Roman). One with no line of its own here keeps the fallback's.
+      // New Roman). Apple SD Gothic Neo's Hangul stands on its own line,
+      // 18.72pt at 12pt, not on Malgun Gothic's. One with no line of its own
+      // here keeps the fallback's.
       const script = scriptForCodepoint(cp);
       if (script === 'kr' || script === 'jp' || script === 'sc') {
         const drawing = wordEastAsianDrawingFace(family, cp, fonts.ascii);
-        return WORD_EAST_ASIAN_LINES.has(drawing)
-          ? drawing
-          : wordEastAsianFace(family, cp, fonts.ascii);
+        return {
+          family:
+            WORD_EAST_ASIAN_LINES.has(drawing) || wordFaceLine(drawing) !== undefined
+              ? drawing
+              : wordEastAsianFace(family, cp, fonts.ascii),
+          ruled: true,
+        };
       }
-      if (family === undefined) return undefined;
-      return WORD_EAST_ASIAN_LINES.has(family.trim().toLowerCase())
-        ? family
-        : WORD_EAST_ASIAN_FALLBACK;
+      if (family === undefined) return { family: undefined, ruled: false };
+      return {
+        family: WORD_EAST_ASIAN_LINES.has(family.trim().toLowerCase())
+          ? family
+          : WORD_EAST_ASIAN_FALLBACK,
+        ruled: true,
+      };
     }
     if (slot === 'hAnsi') high = true;
   }
-  return high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
+  // Word draws the pictures of a face it reads by byte in that face: Monotype
+  // Sorts' ❘, its `x`, which Ream draws in a symbol face it falls back to.
+  const family = high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
+  return { family, ruled: family !== undefined && wordDrawsPictures(family, t.text) };
+}
+
+/** The family whose line a token stands on in Word (see {@link wordFamilyOf}). */
+interface WordFamily {
+  /** The family's name, when the run gives one for the token's slot. */
+  readonly family: string | undefined;
+  /**
+   * Whether Word's rule chose it: the face Word draws East Asian text, a
+   * blank or a face's pictures in. Word draws these characters in that face,
+   * so they stand on its line whatever face Ream draws them in: Apple SD
+   * Gothic Neo's Hangul, which Ream draws in a Korean face it falls back to,
+   * and Monotype Sorts' ❘ (see `wordDrawsPictures`).
+   */
+  readonly ruled: boolean;
 }
 
 /**

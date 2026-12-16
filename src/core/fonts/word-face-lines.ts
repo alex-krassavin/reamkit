@@ -13,9 +13,10 @@
  * a cut a family has no face of at the face Word draws it in (a bold italic
  * Didot at Didot Bold's).
  *
- * Measured in Word for Mac on 150 names and on the cuts of 16 families
- * (probes lines1 to lines4, 16.12), each within Word's 1/300-inch grid of the
- * line read here; the rest read by the same rule from Office's faces
+ * Measured in Word for Mac on 161 names and on the cuts of 16 families
+ * (probes lines1 to lines4, 16.12), and on the cuts of 25 East Asian ones
+ * (lines5, lines6, 16.12), each within Word's 1/300-inch grid of the line
+ * read here; the rest read by the same rule from Office's faces
  * (`Microsoft Word.app/Contents/Resources/DFonts`, Word's own copy first) and
  * the system's, under every name Word finds a face by (see
  * `word-mac-fonts.ts`). Not listed: faces with no `x`, whose Latin text Word
@@ -24,7 +25,9 @@
  * where its `hhea` line is 2007 and 641, not explained); a face's own name
  * where `styled-layout.ts`'s tables give its family (Word set "Aptos Italic"
  * in Calibri). A family those tables give is here only for a cut it sets at
- * another line (Calisto MT Bold).
+ * another line (Calisto MT Bold). One cut stands at another face's line, as
+ * measured: Word draws a bold Microsoft YaHei in its bold face, whose line is
+ * the regular's, and sets it at its Light face's, 2619 above and 923 below.
  */
 const LINES = `
 abadi mt condensed extra bold|1788 0 568
@@ -232,6 +235,7 @@ microsoft himalaya|1212 0 836
 microsoft new tai lue|1899 0 780
 microsoft sans serif|1888 0 430
 microsoft tai le|1899 0 705
+microsoft yahei|2572 0 941|b 2619 0 923|bi 2619 0 923
 microsoft yi baiti|1760 53 290
 mingliu-extb|1948 0 716
 mingliu_hkscs-extb|1948 0 716
