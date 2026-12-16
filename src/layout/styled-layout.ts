@@ -440,6 +440,91 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
 })();
 
 /**
+ * §17.3.2.42 — the super- and subscript a family asks for, in 2048ths of the
+ * run's size: the `OS/2` ySuperscriptYSize, ySuperscriptYOffset,
+ * ySubscriptYSize and ySubscriptYOffset of the faces Office ships, which Word
+ * reads (see {@link wordScript}). A twin standing in for a family answers for
+ * it, as in {@link WORD_LINE_METRICS}; a family not listed asks the face in
+ * hand.
+ */
+const WORD_SCRIPT_METRICS: ReadonlyMap<string, readonly [number, number, number, number]> = (() => {
+  const arial = [1331, 977, 1331, 283] as const;
+  const times = [1331, 928, 1331, 293] as const;
+  const courier = [1331, 865, 1331, 285] as const;
+  const calibri = [1331, 976, 1331, 286] as const;
+  const cambria = [1331, 503, 1331, 156] as const;
+  const verdana = [1331, 928, 1331, 293] as const;
+  const aptos = [1229, 717, 1229, 154] as const;
+  const century = [1331, 527, 1331, 135] as const;
+  const franklin = [1331, 502, 1331, 136] as const;
+  const lucida = [1065, 790, 1065, 790] as const;
+  const dingbats = [1230, 790, 1230, 790] as const;
+  return new Map<string, readonly [number, number, number, number]>([
+    ['calibri', calibri],
+    ['calibri light', calibri],
+    ['carlito', calibri],
+    ['cambria', cambria],
+    ['cambria math', cambria],
+    ['caladea', cambria],
+    ['arial', arial],
+    ['helvetica', arial],
+    ['liberation sans', arial],
+    ['arimo', arial],
+    ['arial narrow', [1331, 523, 1331, 147]],
+    ['arial black', [1331, 439, 1331, 130]],
+    ['times new roman', times],
+    ['times', times],
+    ['liberation serif', times],
+    ['tinos', times],
+    ['courier new', courier],
+    ['courier', courier],
+    ['liberation mono', courier],
+    ['cousine', courier],
+    ['aptos', aptos],
+    ['aptos narrow', aptos],
+    ['aptos light', aptos],
+    ['aptos semibold', aptos],
+    ['aptos extrabold', aptos],
+    ['aptos black', aptos],
+    ['georgia', [1331, 542, 1331, 155]],
+    ['verdana', verdana],
+    ['tahoma', verdana],
+    ['trebuchet ms', verdana],
+    ['candara', verdana],
+    ['comic sans ms', verdana],
+    ['symbol', verdana],
+    ['consolas', [1331, 977, 1331, 287]],
+    ['constantia', calibri],
+    ['corbel', calibri],
+    ['century gothic', [1331, 530, 1331, 138]],
+    ['century', century],
+    ['century schoolbook', century],
+    ['garamond', [1331, 469, 1331, 189]],
+    ['book antiqua', [1331, 496, 1331, 184]],
+    ['palatino linotype', [1230, 560, 1230, 0]],
+    ['bookman old style', [1331, 488, 1331, 163]],
+    ['rockwell', [1360, 840, 1360, 300]],
+    ['franklin gothic book', franklin],
+    ['franklin gothic medium', franklin],
+    ['franklin gothic demi', franklin],
+    ['gill sans mt', [1331, 424, 1331, 141]],
+    ['tw cen mt', [1331, 495, 1331, 136]],
+    ['lucida sans unicode', [1331, 496, 1331, 163]],
+    ['lucida sans', lucida],
+    ['lucida bright', lucida],
+    ['lucida console', [1331, 469, 1331, 163]],
+    ['impact', [1081, 800, 1081, 0]],
+    ['goudy old style', [1230, 840, 1230, 300]],
+    ['calisto mt', [1228, 870, 1228, 290]],
+    ['perpetua', [1331, 385, 1331, 186]],
+    ['wingdings', dingbats],
+    ['wingdings 2', dingbats],
+    ['wingdings 3', dingbats],
+    ['webdings', dingbats],
+  ]);
+})();
+
+/**
  * §17.3.1.33 — the single line Word sets an East Asian face at (one whose
  * `OS/2` code pages name a Japanese, Chinese or Korean one), in 2048ths of the
  * size: 1.3 times its `hhea` ascent and descent, the line gap left out, the
@@ -8168,9 +8253,11 @@ function layoutParagraphBlock(
 }
 
 /**
- * Word and Excel both draw a super/subscript at about two thirds of the base
- * size, raised a third of it or dropped a sixth. The base line height does not
- * change: a superscript inside a line of body text must not open the leading.
+ * A super/subscript at about two thirds of the base size, raised a third of it
+ * or dropped a sixth, as Excel draws one, and Ream outside Word's line model.
+ * The base line height does not change: a superscript inside a line of body
+ * text must not open the leading. Word's own sizes and offsets are its faces'
+ * (see {@link wordScript}).
  */
 const SCRIPT_SCALE = 0.66;
 const SCRIPT_OFFSET: Partial<Record<string, number>> = { superscript: 1 / 3, subscript: -1 / 6 };
@@ -8196,6 +8283,8 @@ interface RunPlan {
   readonly fontSizePt: number;
   /** How far off the baseline this run draws (super/subscript), in points. */
   readonly risePt?: number;
+  /** The size a super/subscript's line is measured at (see {@link TextToken.lineSizePt}). */
+  readonly lineSizePt?: number;
   readonly isImage: boolean;
   readonly imageWidthPt: number;
   readonly imageHeightPt: number;
@@ -8614,6 +8703,25 @@ function tokenizeParagraph(
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = SCRIPT_OFFSET[resolvedRun.verticalAlign] ?? 0;
     const own = lookupFont(fontResources, fontKey);
+    const family = resolvedRun.fontFamily.ascii;
+    const placed =
+      script === 0
+        ? undefined
+        : leadingOf(options) === 'word'
+          ? {
+              ...wordScript(
+                script > 0 ? 'superscript' : 'subscript',
+                resolvedRun.fontSizePt,
+                own.parsed,
+                family,
+                family !== undefined && ownFaceOf(options, family, own.parsed),
+              ),
+              lineSizePt: resolvedRun.fontSizePt,
+            }
+          : {
+              sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
+              risePt: resolvedRun.fontSizePt * script,
+            };
     const faces = runFaces(options, resolvedRun, primary, run.text, run.listMarker === true);
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
@@ -8630,8 +8738,9 @@ function tokenizeParagraph(
       ...(faceFor ? { faceFor } : {}),
       ...(charColorsHex ? { charColorsHex } : {}),
       ...(synthetic ? { synthetic } : {}),
-      fontSizePt: script === 0 ? resolvedRun.fontSizePt : resolvedRun.fontSizePt * SCRIPT_SCALE,
-      ...(script === 0 ? {} : { risePt: resolvedRun.fontSizePt * script }),
+      fontSizePt: placed?.sizePt ?? resolvedRun.fontSizePt,
+      ...(placed ? { risePt: placed.risePt } : {}),
+      ...(placed && 'lineSizePt' in placed ? { lineSizePt: placed.lineSizePt } : {}),
       isImage: false,
       imageWidthPt: 0,
       imageHeightPt: 0,
@@ -8818,6 +8927,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(piece.face.synthetic ? { synthetic: piece.face.synthetic } : {}),
           fontSizePt: plan.fontSizePt,
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+          ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
           widthPt: measureRunText(plan, text, piece.face),
           bidiLevel: 0,
         });
@@ -8898,6 +9008,7 @@ function formatPieceToken(plan: RunPlan, bidiLevel: number): TextToken {
     resolvedRun: plan.resolvedRun,
     fontSizePt: plan.fontSizePt,
     ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+    ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
     bidiLevel,
   };
   if (plan.run.fillChar !== undefined) {
@@ -9076,6 +9187,7 @@ function tokenizePlansBidi(
         ...(curFace.synthetic ? { synthetic: curFace.synthetic } : {}),
         fontSizePt: plan.fontSizePt,
         ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+        ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
         widthPt: measureRunText(plan, text, curFace),
         bidiLevel: curLevel,
       });
@@ -10091,7 +10203,7 @@ function lineFromRange(
   }
 
   const tokenLineSize = (t: Token): number =>
-    t.kind === 'text' ? t.fontSizePt : t.kind === 'image' ? t.heightPt : 0;
+    t.kind === 'text' ? (t.lineSizePt ?? t.fontSizePt) : t.kind === 'image' ? t.heightPt : 0;
   let contentWidth = 0;
   let maxSize = 0;
   let mathAscent = 0;
@@ -10151,7 +10263,13 @@ function lineFromRange(
             ? WORD_MATH_FACE
             : wordFamilyOf(t, leading.ownFace);
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
-      const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, family, own);
+      const m = fontLeadingPt(
+        t.font.parsed,
+        t.lineSizePt ?? t.fontSizePt,
+        leading.model,
+        family,
+        own,
+      );
       const above = m.ascentPt + m.lineGapPt;
       if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
@@ -10556,6 +10674,63 @@ function wordFamilyOf(
  */
 function isComplexScript(resolved: ResolvedRunProperties): boolean {
   return resolved.rtl || resolved.complexScript === true;
+}
+
+/**
+ * §17.3.2.42 `vertAlign` — where Word draws a super- or subscript, and at what
+ * size: the face's own `OS/2` script size and offset (see
+ * {@link WORD_SCRIPT_METRICS}), each a whole half-point, the offset held so the
+ * small text stays inside the line its run's own size makes. A superscript's
+ * ascent rises no higher than the line's top, its ascent and the gap above it;
+ * a subscript's descent drops no lower than its bottom.
+ *
+ * Measured in Word for Mac by the glyph origins in its PDF, every half point
+ * from 5 to 30pt and on to 72 in 19 faces: an 11pt Arial superscript is 7pt
+ * (22 × 1331/2048 half-points, rounded), Baskerville Old Face's 4.5 (its
+ * 0.416), Bauhaus 93's 9.5 at 24pt (its 0.400); Cambria's and Georgia's rise
+ * by their own offsets (0.246, 0.265 of the size), Arial's 0.477 is held to
+ * 0.350 by the line's top, Candara's 0.453 is not (its gap leaves room), and
+ * a face that asks for no subscript offset gets none. A line of super- or
+ * subscripts alone stands its run's own line (12.65 for 11pt Arial), not the
+ * small text's. Within half a point of Word throughout, and exact where the
+ * offset holds; where the line caps it, Word's rounding is a half point off
+ * either way at some sizes (11pt Arial rises 4.5, the cap 4.0). Garamond, and
+ * Cambria from 60pt, Word draws smaller than they ask, by a rule not found.
+ *
+ * @param align  Which of the two.
+ * @param sizePt The run's own size.
+ * @param parsed The face the run is drawn with.
+ * @param family The family the run names.
+ * @param own    Whether `parsed` is that family's own face.
+ * @returns The size the small text is drawn at, and how far its baseline moves
+ *   up (negative: down).
+ */
+function wordScript(
+  align: 'superscript' | 'subscript',
+  sizePt: number,
+  parsed: ParsedTtf,
+  family: string | undefined,
+  own: boolean,
+): { sizePt: number; risePt: number } {
+  const known =
+    family === undefined ? undefined : WORD_SCRIPT_METRICS.get(family.trim().toLowerCase());
+  const k = 2048 / parsed.unitsPerEm;
+  const face = parsed.scripts;
+  const asked =
+    known ??
+    (face !== undefined && face.superSize > 0 && face.subSize > 0
+      ? ([face.superSize * k, face.superOffset * k, face.subSize * k, face.subOffset * k] as const)
+      : WORD_SCRIPT_METRICS.get('arial')!);
+  const halfPoints = (points: number): number => Math.round(points * 2) / 2;
+  const line = fontLeadingPt(parsed, sizePt, 'word', family, own);
+  const [size, offset] = align === 'superscript' ? [asked[0], asked[1]] : [asked[2], asked[3]];
+  const small = halfPoints((sizePt * size) / 2048);
+  if (small <= 0) return { sizePt: sizePt * SCRIPT_SCALE, risePt: 0 };
+  const shrink = 1 - small / sizePt;
+  const room =
+    align === 'superscript' ? line.lineGapPt + line.ascentPt * shrink : line.descentPt * shrink;
+  const shift = Math.max(0, Math.min(halfPoints((sizePt * offset) / 2048), halfPoints(room)));
+  return { sizePt: small, risePt: align === 'superscript' ? shift : -shift };
 }
 
 /**

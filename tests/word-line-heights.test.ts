@@ -465,6 +465,80 @@ describe('a line of exact height', () => {
   });
 });
 
+describe('a super- or subscript (§17.3.2.42)', () => {
+  const scripted = (font: string, align: string, sizePt = 11): string =>
+    `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:vertAlign w:val="${align}"/>` +
+    `<w:sz w:val="${String(sizePt * 2)}"/></w:rPr><w:t>x</w:t></w:r>`;
+
+  /** The first line's base text token and its scripted one. */
+  const tokensOf = (
+    font: string,
+    align: string,
+    sizePt = 11,
+  ): { base: { fontSizePt: number }; small: { fontSizePt: number; risePt?: number } } => {
+    const [first] = lines(
+      buildDocxFromBody(para(run(font, 'H', sizePt) + scripted(font, align, sizePt)) + SECTION),
+    );
+    const texts = first!.line.tokens.filter((t) => t.kind === 'text');
+    return { base: texts[0]!, small: texts[texts.length - 1]! };
+  };
+
+  it('draws it at the size its face asks, in whole half points', () => {
+    // Word: 7pt for an 11pt run (Arial, Calibri, Cambria and Times New Roman
+    // alike: 22 × 1331/2048 half points, rounded), 15.5 at 24pt, 9 at 14pt.
+    expect(tokensOf('Arial', 'superscript').small.fontSizePt).toBe(7);
+    expect(tokensOf('Cambria', 'subscript').small.fontSizePt).toBe(7);
+    expect(tokensOf('Arial', 'superscript', 24).small.fontSizePt).toBe(15.5);
+    expect(tokensOf('Times New Roman', 'superscript', 14).small.fontSizePt).toBe(9);
+  });
+
+  it('raises it by its face’s offset, held under the top of its run’s line', () => {
+    // Word: Cambria 11pt raised 2.40 (its 503/2048 of 22 half points is 5.4,
+    // so 2.5 snapped to Word's 0.24pt steps), Georgia 24pt 6.48 (6.5). Arial's
+    // 977/2048 would be 5.25 at 11pt, but its 7pt superscript's ascent stops
+    // at the line's top: Word 4.56, the rule 4.0.
+    expect(tokensOf('Cambria', 'superscript').small.risePt).toBe(2.5);
+    expect(tokensOf('Georgia', 'superscript', 24).small.risePt).toBe(6.5);
+    expect(tokensOf('Arial', 'superscript').small.risePt).toBe(4);
+    expect(tokensOf('Arial', 'superscript', 24).small.risePt).toBe(8.5);
+  });
+
+  it('drops a subscript by its offset, held over the bottom of its run’s line', () => {
+    // Word: Arial 11pt dropped 0.96, 36pt 2.40; Cambria 24pt 1.92.
+    expect(tokensOf('Arial', 'subscript').small.risePt).toBe(-1);
+    expect(tokensOf('Arial', 'subscript', 36).small.risePt).toBe(-2.5);
+    expect(tokensOf('Cambria', 'subscript', 24).small.risePt).toBe(-2);
+  });
+
+  it('stands a line of them alone on its run’s own line, not the small text’s', () => {
+    // Word: 12.65 apart for lines of 7pt superscripts of 11pt Arial, as for
+    // 11pt Arial itself; 27.60 at 24pt.
+    expect(lineHeight(three(scripted('Arial', 'superscript')))).toBeCloseTo(
+      line(11, 1854, 67, 434),
+      3,
+    );
+    expect(lineHeight(three(scripted('Arial', 'subscript', 24)))).toBeCloseTo(
+      line(24, 1854, 67, 434),
+      3,
+    );
+  });
+
+  it('keeps Ream’s own two thirds and third outside Word’s line model', () => {
+    const flow = Ream.parse(
+      buildDocxFromBody(para(run('Arial', 'H') + scripted('Arial', 'superscript')) + SECTION),
+    ).flow;
+    const { typesetBy: _word, ...asRead } = flowRenderOptions(flow);
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...asRead,
+    });
+    const [first] = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line');
+    const small = first!.line.tokens.filter((t) => t.kind === 'text').at(-1)!;
+    expect(small.fontSizePt).toBeCloseTo(11 * 0.66, 6);
+    expect(small.risePt).toBeCloseTo(11 / 3, 6);
+  });
+});
+
 describe('the documents set as Word sets them', () => {
   it('are the ones Word writes: .docx and .doc', () => {
     expect(readDocx(buildDocxFromBody(para(run('Calibri', 'x')))).doc.typesetBy).toBe('word');

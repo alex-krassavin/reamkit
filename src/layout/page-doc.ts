@@ -161,6 +161,13 @@ export interface TextToken {
    * baseline. The line's height is unchanged; only the glyphs move.
    */
   readonly risePt?: number;
+  /**
+   * §17.3.2.42 — the size a super/subscript's LINE is measured at: its run's
+   * own, before the script made it smaller. Word stands a line of 7pt
+   * superscripts of an 11pt Arial run 12.65pt apart, the 11pt line. Set under
+   * Word's line model; elsewhere the line takes the token's own size.
+   */
+  readonly lineSizePt?: number;
   readonly widthPt: number;
   /**
    * UAX #9 embedding level of this token's characters (0 for pure-LTR docs).
