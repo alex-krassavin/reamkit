@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "1531777d195d9448f26dc6484d4b956a0935c5e82a2e928075f3b06b77939bec",
+      "fingerprint": "dbdcdeecc9099d7b0c7732ce8efb71985de4e77f374ddb949017e6d042c7b4f1",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "6fc4db95cbab51b118e840cdda9ce53eda09ad00aa18f4a664a8b7734933f54c",
+        "skills/supply-fonts/SKILL.md": "2b9575a30c3d2f85bed97a82e657cfe12dc1e73986c37c3fd2bb3f1aafb6507b",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "ee8c1e6390dfbe1eb2aa6d5dd0f19f457653d061",
+      "head": "b5c06ca820b1c09ffce93be6cb783388a28c9abf",
       "outcome": "updated",
-      "reason": "Under 'word' Hangul is now drawn at the width of the face Word draws it in (Malgun Gothic's one em, Apple SD Gothic Neo's 0.865); step 3 of supply-fonts says so.",
+      "reason": "Under 'word' the blanks of MS Gothic, MS Mincho, MS PGothic, MS PMincho and MS UI Gothic are now set at Word's widths; step 2 of supply-fonts says so.",
       "evidence": [
-        "src/core/fonts/word-bold.ts wordHangulWidth; src/core/fonts/word-mac-fonts.ts WORD_MAC_HANGUL_EM; src/layout/styled-layout.ts fallbackFace, splitByFace; tests/hangul-width.test.ts; skills/supply-fonts/SKILL.md step 3."
+        "src/core/fonts/word-bold.ts wordBlankWidth, WORD_BOLD_UNWIDENED; src/layout/styled-layout.ts runFaces, atWidth, facesForRun; tests/word-blanks.test.ts; skills/supply-fonts/SKILL.md step 2."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "8bd97f6fe3afb1cee25c8f2d4e48202e7a3de46db38a94e62afa4b726b7a1d9e",
+      "fingerprint": "e313046b163b21b32753aa7a874e0f412aeccdc4bbe89f00f0d8c36f2feacc25",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "3cd9212950237a19a2a7e7dc692971118cf86792415864549019b5c9f5ea7535",
+        "skills/_artifacts/skill_spec.md": "ae77bbb965042756bb2fd31aade9c18d5d61ec043f4902e94a4f27bda2714cb1",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "6fc4db95cbab51b118e840cdda9ce53eda09ad00aa18f4a664a8b7734933f54c",
+        "skills/supply-fonts/SKILL.md": "2b9575a30c3d2f85bed97a82e657cfe12dc1e73986c37c3fd2bb3f1aafb6507b",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "ee8c1e6390dfbe1eb2aa6d5dd0f19f457653d061",
+      "head": "b5c06ca820b1c09ffce93be6cb783388a28c9abf",
       "outcome": "updated",
-      "reason": "skill_spec.md records Word's Hangul widths, the change, the checks and the Batang/AppleGothic remainder.",
+      "reason": "skill_spec.md records Word's blank widths for the Japanese faces, the change, the checks and the PGothic remainder.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Hangul at the width of the face Word draws it in — 2026-12-16\"."
+        "skills/_artifacts/skill_spec.md entry \"The blanks of the Japanese faces at Word's widths — 2026-12-16\"."
       ]
     }
   }

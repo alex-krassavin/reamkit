@@ -134,6 +134,7 @@ import {
 } from '@/core/fonts/word-substitute';
 import {
   WORD_BOLD_UNWIDENED,
+  wordBlankWidth,
   wordBoldUnwidened,
   wordBoldWidening,
   wordHangulWidth,
@@ -7077,6 +7078,22 @@ function fallbackFace(
 }
 
 /**
+ * A face drawing `cp` at `em` wide: its squeeze, times what takes the
+ * character's advance there. A face that draws it at no width is left as it is.
+ *
+ * @param face The face.
+ * @param cp   The code point.
+ * @param em   The width, in ems.
+ * @returns The face, squeezed.
+ */
+function atWidth(face: KeyedFace, cp: number, em: number): KeyedFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  const drawn = emOf(face.parsed, cp) * scale;
+  if (drawn <= 0 || Math.abs(drawn - em) < 1e-9) return face;
+  return { ...face, synthetic: { ...face.synthetic, widthScale: (scale * em) / drawn } };
+}
+
+/**
  * A character's advance in a face, in ems.
  *
  * @param parsed The face.
@@ -7121,7 +7138,7 @@ function runFaces(
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
   let symbolBox: KeyedFace | null | undefined;
-  const drawing = (cp: number): KeyedFace => {
+  const chosen = (cp: number): KeyedFace => {
     const slot = fontSlotOf(cp, complex, marker);
     // A code of Symbol's at a byte it has no glyph at is its box (§17.8.3).
     if (!marker && wordSymbolBox(cp, resolved.fontFamily[slot])) {
@@ -7147,6 +7164,20 @@ function runFaces(
     // for the companion it borrows what it lacks from.
     return fallbackFace(options, cp, resolved, own.fontKey.split(':')[0]) ?? own;
   };
+  // Under 'word', a blank is as wide as Word sets it in the face the run
+  // names, whichever face draws it: MS Gothic's thin space half an em, where
+  // the face Ream draws it in has a fifth (see `wordBlankWidth`).
+  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  const drawing = !word
+    ? chosen
+    : (cp: number): KeyedFace => {
+        const face = chosen(cp);
+        const named = resolved.fontFamily[fontSlotOf(cp, complex, marker)];
+        const em = wordBlankWidth(named, cp, resolved.bold);
+        if (em === undefined) return face;
+        const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
+        return atWidth(face, cp, em + widened);
+      };
   const marks = markFaces(drawing, text);
   const withMarks = marks ? (cp: number): KeyedFace => marks.get(cp) ?? drawing(cp) : drawing;
   const indic = indicFace(drawing, text);
@@ -7249,7 +7280,10 @@ function facesForRun(
     const cp = ch.codePointAt(0)!;
     if (out?.has(cp) === true) continue;
     const face = faces(cp);
-    if (face.fontKey === primary.fontKey) continue;
+    // The run's own face, but at a width of its own (see `atWidth`), is a face
+    // of its own here.
+    const scale = (face.synthetic?.widthScale ?? 1) === (primary.synthetic?.widthScale ?? 1);
+    if (face.fontKey === primary.fontKey && scale) continue;
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {

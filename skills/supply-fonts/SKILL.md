@@ -98,6 +98,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    40/2048 in MS Gothic or Gulim), but the spaces, and the en and em spaces
    of a face that has none, which Word sets in Times New Roman or Arial. So
    is the Han and Kana Word draws in MS Mincho, which a bold Arial run's are.
+   The blanks of MS Gothic and MS Mincho are set at Word's widths too: the en,
+   thin and hair spaces at their half-em cell, the em space at one em but
+   half in a bold; those of MS PGothic, MS PMincho and MS UI Gothic at the
+   face's own, the en and em spaces at its dashes' 129 and 171 of 256.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

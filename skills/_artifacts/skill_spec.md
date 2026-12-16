@@ -858,6 +858,31 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The blanks of the Japanese faces at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after da4acef)
+
+- **Change:** Under `'word'` a blank of MS Gothic or MS Mincho was drawn in
+  whatever face had one: Arimo's thin and hair spaces, a fifth and a twelfth
+  of an em, where Word sets MS Gothic's at its half-em cell; a bold em space a
+  whole em widened, where Word sets it at half an em widened (1064/2048). MS
+  PGothic, MS PMincho and MS UI Gothic: Word sets the en and em spaces at the
+  face's en and em dashes, 129 and 171 of 256 units, not its own 128 and 256,
+  and the thin, hair and ideographic spaces at its own 32, 16 and 170, which
+  Arimo and Noto do not share. Measured in Word for Mac's PDF (probes
+  enem1–4: 8 to 48 pt, plain and bold, with and without Japanese in the
+  document, the Japanese name ＭＳ ゴシック too): no context but the bold
+  changes a width. `wordBlankWidth` gives them; `runFaces` draws each such
+  blank at it whichever face draws it (`atWidth`), and `facesForRun` keeps a
+  run's own face at a width of its own. The hair space joins the blanks Word's
+  own bold leaves unwidened, as the thin space is.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/word-blanks.test.ts` fails on da4acef, but the
+  default-profile case. Corpus (1156 .docx/.doc, 91 decks) against da4acef:
+  no change under either profile. On the probes every blank of the five faces
+  matches Word to a unit (the hair space 6 units short in the PDF, its /W
+  rounded under a sixfold squeeze; the layout is exact).
+- **Remaining work:** MS PGothic's dashes and every other glyph are Arimo's,
+  not its own; Word sets them at its proportional widths.
+
 ### Hangul at the width of the face Word draws it in — 2026-12-16, reamkit 1.37.1 (v1 after 1bbdd2b)
 
 - **Change:** Noto Sans KR, which stands in for every face of Hangul, sets a

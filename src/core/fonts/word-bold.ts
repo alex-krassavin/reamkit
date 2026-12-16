@@ -35,10 +35,12 @@ import {
 
 /**
  * The blanks Word's own bold leaves as wide as they are: the space, the
- * no-break space, the thin space and the ideographic space, in MS Gothic, MS
- * PGothic, Century and Lucida Console alike (our probe, 16.12).
+ * no-break space, the thin space, the hair space and the ideographic space, in
+ * MS Gothic, MS PGothic, Century and Lucida Console alike (our probes, 16.12).
  */
-export const WORD_BOLD_UNWIDENED: ReadonlySet<number> = new Set([0x20, 0xa0, 0x2009, 0x3000]);
+export const WORD_BOLD_UNWIDENED: ReadonlySet<number> = new Set([
+  0x20, 0xa0, 0x2009, 0x200a, 0x3000,
+]);
 
 // …and the en and em spaces, where Word draws them in a face with a bold.
 const UNWIDENED_EN_EM: ReadonlySet<number> = new Set([...WORD_BOLD_UNWIDENED, 0x2002, 0x2003]);
@@ -80,6 +82,61 @@ function wordDrawingFace(name: string | undefined, cp: number): string | undefin
   if ((cp === 0x2002 || cp === 0x2003) && key !== undefined)
     return WORD_MAC_BLANKS_FROM.get(key) ?? key;
   return key;
+}
+
+// MS Gothic and MS Mincho, by both their names: Word sets the en, thin and hair
+// spaces at the half-em cell of their Latin, and the em space at a whole em,
+// but at the cell in a bold, which its own bold then widens (our probes, 8 to
+// 48 pt, plain and bold, with and without Japanese in the document, 16.12).
+const CELL_BLANKS: ReadonlySet<string> = new Set([
+  'ms gothic',
+  'ms mincho',
+  'ｍｓ ゴシック',
+  'ｍｓ 明朝',
+]);
+
+// MS PGothic, MS PMincho and MS UI Gothic: Word sets the en and em spaces at
+// the width of the face's en and em dashes, 129 and 171 of its 256 units, not
+// at its own 128 and 256, and the thin, hair and ideographic spaces at its own.
+const PROPORTIONAL_BLANKS: ReadonlySet<string> = new Set([
+  'ms pgothic',
+  'ms pmincho',
+  'ms ui gothic',
+  'ｍｓ ｐゴシック',
+  'ｍｓ ｐ明朝',
+]);
+const PROPORTIONAL_BLANK_WIDTHS: ReadonlyMap<number, number> = new Map([
+  [0x2002, 129 / 256],
+  [0x2003, 171 / 256],
+  [0x2009, 32 / 256],
+  [0x200a, 16 / 256],
+  [0x3000, 170 / 256],
+]);
+
+/**
+ * The width, in ems, Word sets a blank at in a face whose blanks Ream's
+ * stand-in sets at other widths, before its own bold widens it: MS Gothic's and
+ * MS Mincho's en, thin and hair spaces at half an em, their em space at one em
+ * but half in a bold; MS PGothic's, MS PMincho's and MS UI Gothic's en and em
+ * spaces at the width of their dashes (see the constants above).
+ *
+ * @param name The face the blank's slot names, if any.
+ * @param cp   The code point.
+ * @param bold Whether the run is bold.
+ * @returns The width, or `undefined` where Word sets the stand-in's.
+ */
+export function wordBlankWidth(
+  name: string | undefined,
+  cp: number,
+  bold: boolean,
+): number | undefined {
+  const key = name?.trim().toLowerCase();
+  if (key === undefined) return undefined;
+  if (CELL_BLANKS.has(key)) {
+    if (cp === 0x2003) return bold ? 0.5 : 1;
+    return cp === 0x2002 || cp === 0x2009 || cp === 0x200a ? 0.5 : undefined;
+  }
+  return PROPORTIONAL_BLANKS.has(key) ? PROPORTIONAL_BLANK_WIDTHS.get(cp) : undefined;
 }
 
 /**
