@@ -1182,6 +1182,18 @@ describe("under 'word', a face's missing glyph", () => {
     for (const t of boxes) expect(t.widthPt / t.fontSizePt).toBeCloseTo(0.5, 6);
   });
 
+  it("is Symbol's own, 0.6 em, for a w:sym no code page holds", () => {
+    const body =
+      '<w:p><w:r><w:t>a</w:t><w:sym w:font="Symbol" w:char="2192"/>' +
+      '<w:sym w:font="Symbol" w:char="2022"/><w:t>b</w:t></w:r></w:p>';
+    const flow = Ream.parse(
+      buildDocxFromBody(body, { stylesXml: STYLES, fontTableXml: table }),
+    ).flow;
+    const boxes = wordTokens(flow, 'word').filter((t) => t.font.boxes === true);
+    expect(boxes.map((t) => t.text)).toEqual(['\ufffd', '\uf095']);
+    for (const t of boxes) expect(t.widthPt / t.fontSizePt).toBeCloseTo(1229 / 2048, 6);
+  });
+
   it("is a picture face's own for a w:sym it cannot draw", () => {
     const body =
       '<w:p><w:r><w:t>a</w:t><w:sym w:font="Wingdings" w:char="2192"/>' +

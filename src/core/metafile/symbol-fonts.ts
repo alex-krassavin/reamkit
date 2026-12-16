@@ -17,6 +17,7 @@
 
 import type { VectorPath } from '@/core/vector';
 import { zapfDingbatsChar } from '@/core/fonts/dingbats';
+import { windowsCodePageByte } from '@/core/fonts/windows-code-pages';
 import { PathBuilder } from '@/core/vector';
 
 /**
@@ -145,6 +146,10 @@ export function fromSymbolFont(text: string, family: string | undefined): string
  * {@link symbolFaceLacks}) or for a code outside its bytes, Word draws the
  * face's missing glyph (our probes wsym2 and wsym3): that is U+FFFD, what
  * Word's PDF reads it as, and what the face draws its missing glyph for.
+ * Symbol reads a code outside its bytes as the byte a Windows code page holds
+ * the character at, as Word reads Symbol's text (`α` is ⟨, at byte E1 of code
+ * page 1253; `•` its empty byte 95, of 1252), and one no code page holds is
+ * its missing glyph (wsym2).
  *
  * @param family The font the character is taken from.
  * @param code   The character's code there.
@@ -162,6 +167,10 @@ export function symbolFontChar(family: string | undefined, code: number): string
         : undefined;
   if (face === undefined) return String.fromCodePoint(code);
   const pictures = WORD_PICTURE_FACES.has(face);
+  if (byte === undefined && face === 'symbol') {
+    const read = windowsCodePageByte(code);
+    return read === undefined ? MISSING : fromSymbolFont(String.fromCharCode(0xf000 + read), face);
+  }
   if (byte === undefined) return pictures ? MISSING : String.fromCodePoint(code);
   if (pictures && symbolFaceLacks(face, byte)) return MISSING;
   return fromSymbolFont(String.fromCharCode(0xf000 + byte), face);

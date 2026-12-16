@@ -239,6 +239,28 @@ describe("a w:sym's character, as the face it names draws it", () => {
     expect(empty('Monotype Sorts')).toEqual([]);
   });
 
+  it("reads a code outside Symbol's bytes at its byte in a Windows code page", () => {
+    // Word draws `w:char="03B1"` of Symbol as ⟨, the glyph at byte E1, where
+    // code page 1253 holds α; • at byte 95 of 1252, where Symbol has no glyph;
+    // → in no code page as Symbol's missing glyph (our probe wsym2, 16.12).
+    // Ream drew α, • and → as themselves.
+    const body =
+      '<w:p><w:r>' +
+      ['03B1', '0391', '2022', '2192']
+        .map((c) => `<w:sym w:font="Symbol" w:char="${c}"/>`)
+        .join('') +
+      '</w:r></w:p>';
+    const { doc } = readDocx(buildDocxFromBody(body));
+    const runs = doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []));
+    expect(runs.map((r) => [r.text, r.properties.fontFamily?.ascii])).toEqual([
+      [fromSymbolFont(pua(0xe1), 'Symbol'), undefined],
+      [fromSymbolFont(pua(0xc1), 'Symbol'), undefined],
+      [pua(0x95), 'Symbol'],
+      [u(0xfffd), 'Symbol'],
+    ]);
+    expect(runs[0]!.text).toBe(u(0x27e8));
+  });
+
   it('reads a code a picture face has no glyph for as U+FFFD, set in that face', () => {
     // Word draws the face's missing glyph for a byte it leaves empty and for
     // a code outside its bytes, and its PDF reads it as U+FFFD (our probes
@@ -373,6 +395,17 @@ describe("a .doc's symbol character, as the face it names draws it", () => {
         { length: 2 },
       ],
     });
+    // …and Symbol's Greek at its code-page byte, as in a w:sym.
+    const greek = buildDoc([{ text: '(\r', compressed: false }], {
+      fonts: ['Times New Roman', 'Symbol'],
+      formatRuns: [{ length: 1, symbol: { font: 1, code: 0x3b1 } }, { length: 1 }],
+    });
+    expect(
+      readDoc(greek)
+        .doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []))
+        .map((r) => r.text)
+        .join(''),
+    ).toBe(u(0x27e8));
     const read = readDoc(doc).doc.body.flatMap((b) =>
       b.kind === 'paragraph' ? b.paragraph.runs : [],
     );
