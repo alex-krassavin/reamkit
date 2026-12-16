@@ -22,16 +22,20 @@
 //
 // Any other name Word reads first as it reads names it has no font of:
 // - a name of its lists it set in another face is that face, by a table of its
-//   own (`WORD_READINGS`): `Arial Bold`, `Georgia Bold` and `Calibri Light
-//   Italic` the family's upright face (the style is the run's to set), `Futura
-//   Bold` Century Gothic, `PT Sans Bold` Arial, `Courier` Courier New. Most of
-//   the face names it lists are no reading at all: `Georgia Italic`, `Calibri
-//   Italic`, `Garamond Bold` and `Avenir Next Regular` were Cambria, as 95 of
-//   the 130 Bold names of a family it has were;
-// - a face's name with Bold, Italic or Regular after one of Office's cloud
-//   fonts is that font's upright face (`Open Sans Bold`, `Segoe UI Bold` and
-//   `Noto Sans Bold` drew at their upright widths), and after one of the names
-//   Word aliases, the alias (`Adobe Garamond Pro Bold` is Garamond);
+//   own (`WORD_READINGS`): `Courier` Courier New, `Times` Times New Roman,
+//   `Avenir Roman` Avenir Book;
+// - a name it has (a family, a face found by its own name, one of Office's
+//   cloud fonts) with Bold, Italic, Oblique, Regular, Normal or BoldItalic
+//   after it, by a space or a comma, is that name's upright face, the style
+//   the run's to set: `Georgia Italic`, `Calibri,Bold`, `Arial Narrow,BoldItalic`,
+//   `Avenir Next Medium Italic` and `Open Sans Bold` drew in Georgia, Calibri,
+//   Arial Narrow, Avenir Next Medium and Open Sans, where `Georgia Light` and
+//   `Georgia Roman` were Cambria (our probes italname1, italname2 and namevar1
+//   to namevar7, 16.12, of about 450 names Word had not met; a probe of 921
+//   names on 15.12 had drawn most of these in Cambria and some in another
+//   family's face, which Word's later probes did not repeat). After one of the
+//   names Word aliases, it is the alias (`Adobe Garamond Pro Bold` is
+//   Garamond);
 // - a name whose part before a hyphen is a family Word has is that family
 //   (`Verdana-Bold`, `Calibri-Light`, `Optima-Bold`) — no other PostScript
 //   name: Office's own `CenturySchoolbook-Bold` and `BookAntiqua-Italic` were
@@ -43,9 +47,13 @@
 // - any opening with "Liberation Serif" is Times New Roman, "Liberation Sans"
 //   Arial and "DejaVu Sans" Verdana (`Liberation Sans Narrow`, `DejaVu Sans
 //   Mono`; not `LiberationSans`);
-// - and a few names are Word's own fonts: Tms Rmn, CG Times, New York and
+// - a few names are Word's own fonts: Tms Rmn, CG Times, New York and
 //   Thorndale Times New Roman; Helv and Albany Arial; MS Sans Serif Microsoft
-//   Sans Serif; Myriad Pro Segoe UI; Adobe Garamond Pro Garamond.
+//   Sans Serif; Myriad Pro Segoe UI; Adobe Garamond Pro Garamond;
+// - and a name it lacks with Bold Italic, BoldItalic, Bold Oblique or Italic
+//   Bold after it, by a space, is Arial, whatever its entry's family (our
+//   invented names in probes namevar8 to namevar10, 16.12): the same name
+//   with a comma, a hyphen or one style word is a name Word lacks.
 // Every other name is one Word lacks, whatever face Ream's substitute tables
 // would have drawn it in: Liberation Mono, Carlito, Caladea, Arimo, Tinos,
 // Cousine, DejaVu Serif, Linux Libertine G, OpenSymbol, Frutiger and Minion Pro
@@ -388,8 +396,30 @@ export function wordDrawsPictures(face: string, text: string): boolean {
 /** The face whose missing-glyph box Word draws a symbol entry in with no alternative it has. */
 const BOX_FACE = 'Arial';
 
-/** A face word Word reads past after a cloud font's name, taking its upright face. */
-const STYLE_SUFFIX = / (?:bold italic|bold|italic|regular)$/;
+/**
+ * The style words Word reads past after a name it has, by a space or a comma,
+ * taking that name's upright face (the run sets the style): `Georgia Italic`,
+ * `Calibri,Bold`, `Georgia BoldItalic`, `Tahoma Oblique`, `Skia Normal` and
+ * `Avenir Next Medium,Italic` were drawn in Georgia, Calibri, Tahoma, Skia and
+ * Avenir Next Medium. Other words are not read: `Georgia Light`, `Georgia
+ * Roman`, `Georgia Book` and `Georgia Kursiv` were Cambria, as a name Word
+ * lacks (our probes italname1, italname2 and namevar1 to namevar7, 16.12).
+ * One word is read past before two: `Avenir Next Demi Bold Bold` was Avenir
+ * Next Demi Bold.
+ */
+const STYLE_SUFFIXES: ReadonlyArray<RegExp> = [
+  /(?:,\s*|\s+)(?:bolditalic|bold|italic|oblique|regular|normal)$/,
+  /(?:,\s*|\s+)(?:bold\s+italic|bold\s+oblique|italic\s+bold|bold\s+bold)$/,
+];
+
+/**
+ * A bold and italic style after a name Word lacks, by a space: Word sets the
+ * name in Arial whatever its font table entry's family, roman or swiss
+ * (`Qorvane Bold Italic`, `Qorvanf BoldItalic`, `Qorvang Bold Oblique`), where
+ * the same name with a comma (`Qorvanh,BoldItalic`), a hyphen or one style
+ * word is read as any name it lacks (our probes namevar8 to namevar10, 16.12).
+ */
+const BOLD_ITALIC_SUFFIX = /\s(?:bold\s*italic|bold\s+oblique|italic\s+bold)$/;
 
 /** Whether a lower-cased name is a family Word has, by any list of them. */
 function isWordFamily(key: string): boolean {
@@ -443,9 +473,10 @@ export function wordHasFont(name: string): boolean {
 
 /**
  * The face Word reads a name it has no font of as (see the head of this
- * module): its measured reading of a name it lists, a cloud font's upright
- * face for a face's name, one of Word's aliases, the family before a hyphen,
- * or a family a name opens with.
+ * module): its measured reading of a name it lists, one of Word's aliases, a
+ * name it has with style words after it, the family before a hyphen, or a
+ * family a name opens with; and Arial for a name it lacks with a bold and
+ * italic style after it.
  *
  * @param name The name, trimmed.
  * @param key  The same, lower-cased.
@@ -457,10 +488,11 @@ function wordReadingOf(name: string, key: string): string | undefined {
   const alias = WORD_ALIASES.get(key);
   if (alias !== undefined) return alias;
   for (const [prefix, face] of WORD_ALIAS_PREFIXES) if (key.startsWith(prefix)) return face;
-  const style = STYLE_SUFFIX.exec(key);
-  if (style !== null) {
+  for (const suffix of STYLE_SUFFIXES) {
+    const style = suffix.exec(key);
+    if (style === null) continue;
     const base = key.slice(0, style.index);
-    if (OFFICE_CLOUD_FONTS.has(base)) return name.slice(0, style.index);
+    if (hasExactly(base) || OFFICE_CLOUD_FONTS.has(base)) return name.slice(0, style.index);
     const aliased = WORD_ALIASES.get(base);
     if (aliased !== undefined) return aliased;
   }
@@ -472,6 +504,7 @@ function wordReadingOf(name: string, key: string): string | undefined {
   // Longer only: `Segoe` alone is one of Word's aliases.
   for (const [prefix, face] of WORD_FAMILY_PREFIXES)
     if (key.length > prefix.length && key.startsWith(prefix)) return face;
+  if (BOLD_ITALIC_SUFFIX.test(key)) return 'Arial';
   return undefined;
 }
 

@@ -1157,98 +1157,30 @@ work sans
 );
 
 /**
- * The names of Word for Mac's lists it set on our probe in a face of another
- * name, and that face: a face's name in its family's upright face (`Arial
- * Bold`, `Georgia Bold`), or in a face of another family by a table of its own
- * (`Futura Bold` in Century Gothic, `PT Sans Bold` in Arial, `Courier` in
- * Courier New), each as the PDF Word saved embedded it.
+ * The names of Word for Mac's lists it set on our probe of 15.12 in a face of
+ * another name, and that face (`Courier` in Courier New, `Avenir Roman` in
+ * Avenir Book, `Skia Light` in Verdana; not probed since, the Word that drew
+ * them having met the names), each as the PDF Word saved embedded it. Its style names after a family Word has are not here: they are that
+ * family's upright face (see `wordFontSubstitute`), and the faces of other
+ * families it gave them (`Futura Bold` in Century Gothic, `PT Sans Bold` in
+ * Arial, `Helvetica Neue Italic` in Arial) were not Word's reading of those
+ * names, which our later probes drew in Futura, PT Sans and Helvetica Neue
+ * (italname1, namevar1 to namevar7, 16.12).
  */
 export const WORD_READINGS: ReadonlyMap<string, string> = new Map([
   ['academy engraved let', 'Colonna MT'],
-  ['american typewriter bold', 'Courier New'],
-  ['american typewriter condensed bold', 'Courier New'],
-  ['aptos black italic', 'Arial Black'],
-  ['aptos bold', 'Aptos'],
-  ['arial bold', 'Arial'],
-  ['arial bold italic', 'Arial'],
-  ['arial italic', 'Arial'],
-  ['arial narrow bold', 'Arial Narrow'],
-  ['arial narrow bold italic', 'Arial'],
-  ['arial narrow italic', 'Arial'],
   ['avenir roman', 'Avenir Book'],
-  ['baskerville bold', 'Baskerville Old Face'],
-  ['baskerville bold italic', 'Baskerville Old Face'],
-  ['baskerville italic', 'Baskerville Old Face'],
-  ['baskerville semibold italic', 'Baskerville Old Face'],
-  ['book antiqua bold', 'Book Antiqua'],
-  ['calibri bold', 'Calibri'],
-  ['calibri light italic', 'Calibri Light'],
-  ['cambria bold', 'Cambria'],
-  ['cambria bold italic', 'Cambria'],
-  ['cambria italic', 'Cambria'],
-  ['candara bold italic', 'Candara'],
-  ['century gothic bold', 'Century Gothic'],
-  ['century schoolbook bold', 'Century Schoolbook'],
-  ['corbel bold', 'Corbel'],
   ['courier', 'Courier New'],
-  ['courier new bold', 'Courier New'],
-  ['courier new bold italic', 'Courier New'],
-  ['courier new italic', 'Courier New'],
-  ['engravers mt bold', 'Palatino Linotype'],
-  ['eurostile bold', 'Agency FB'],
-  ['franklin gothic book italic', 'Franklin Gothic Book'],
-  ['futura bold', 'Century Gothic'],
-  ['futura medium italic', 'Century Gothic'],
-  ['georgia bold', 'Georgia'],
-  ['gill sans light italic', 'Gill Sans Nova Light'],
-  ['gill sans mt bold', 'Gill Sans MT'],
-  ['helvetica bold', 'Arial'],
-  ['helvetica neue bold', 'Helvetica Neue'],
-  ['helvetica neue bold italic', 'Arial'],
   ['helvetica neue condensed bold', 'Arial'],
-  ['helvetica neue italic', 'Arial'],
-  ['helvetica neue light italic', 'Arial Nova Light'],
-  ['helvetica neue medium italic', 'Arial'],
-  ['helvetica neue thin italic', 'Arial'],
-  ['helvetica neue ultralight italic', 'Arial'],
-  ['lucida grande bold', 'Segoe UI'],
-  ['palatino bold', 'Palatino Linotype'],
-  ['palatino bold italic', 'Palatino Linotype'],
-  ['palatino italic', 'Palatino Linotype'],
-  ['palatino linotype bold', 'Palatino Linotype'],
-  ['palatino linotype bold italic', 'Palatino Linotype'],
-  ['palatino linotype italic', 'Palatino Linotype'],
-  ['pt mono bold', 'Arial'],
-  ['pt sans bold', 'Arial'],
-  ['pt sans bold italic', 'Arial'],
-  ['pt sans caption bold', 'Arial'],
-  ['pt sans italic', 'Arial'],
-  ['pt sans narrow bold', 'Arial'],
-  ['pt serif bold', 'Arial'],
-  ['pt serif bold italic', 'Arial'],
-  ['pt serif caption italic', 'Arial'],
-  ['pt serif italic', 'Arial'],
-  ['segoe print bold', 'Segoe UI'],
-  ['segoe script bold', 'Segoe UI'],
   ['skia black', 'Verdana'],
   ['skia black condensed', 'Verdana'],
   ['skia black extended', 'Verdana'],
-  ['skia bold', 'Verdana'],
   ['skia condensed', 'Verdana'],
   ['skia extended', 'Verdana'],
   ['skia light', 'Verdana'],
   ['skia light condensed', 'Verdana'],
   ['skia light extended', 'Verdana'],
-  ['skia regular', 'Verdana'],
-  ['tahoma bold', 'Tahoma'],
-  ['th sarabunpsk bold', 'Cordia New'],
-  ['th sarabunpsk bold italic', 'Cordia New'],
-  ['th sarabunpsk italic', 'Cordia New'],
   ['times', 'Times New Roman'],
-  ['times new roman bold', 'Times New Roman'],
-  ['times new roman bold italic', 'Times New Roman'],
-  ['times new roman italic', 'Times New Roman'],
-  ['verdana bold', 'Verdana'],
 ]);
 
 /**

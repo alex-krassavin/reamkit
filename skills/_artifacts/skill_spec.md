@@ -913,7 +913,49 @@ the 500-line limit.
   as that family on probes of up to 150 fresh names (namevar1 to namevar4,
   oldfmt1), not as a name it lacks: the 921-name probe behind
   `WORD_READINGS` set most such names in Cambria, and set some differently
-  on two days. To be read as the next change.
+  on two days. (Since read, in the next entry.)
+
+### Style words after a name Word has — 2026-12-16, reamkit 1.37.1 (v1 after e1ec1b1)
+
+- **Change:** under `layoutProfile: 'word'`, a name Word for Mac has (a
+  family, a face found by its own name, one of Office's cloud fonts) with
+  Bold, Italic, Oblique, Regular, Normal or BoldItalic after it, by a space
+  or a comma, or Bold Italic, Bold Oblique, Italic Bold or Bold Bold, is
+  that name's upright face, the run setting the style: `Georgia Italic`,
+  `Calibri,Bold`, `Tahoma Oblique`, `Arial Narrow,BoldItalic`, `Avenir Next
+  Medium Italic` and `Avenir Next Demi Bold Bold` are Georgia, Calibri,
+  Tahoma, Arial Narrow, Avenir Next Medium and Avenir Next Demi Bold. Other
+  words are not read past (`Georgia Light`, `Georgia Roman`, `Georgia
+  Kursiv` are names Word lacks, so Cambria). A name Word lacks with Bold
+  Italic, BoldItalic, Bold Oblique or Italic Bold after it, by a space, is
+  Arial whatever its entry's family; the same name with a comma, a hyphen
+  or one style word is set as any name Word lacks. Ream read a style word
+  only after Office's cloud fonts and set every other such name in Cambria,
+  or by `WORD_READINGS` in another family's face (`Futura Bold` in Century
+  Gothic, `PT Sans Bold` and `Helvetica Neue Italic` in Arial, `Skia
+  Regular` in Verdana): those 72 readings, from a probe of 921 names whose
+  results Word did not repeat, are dropped; 13 readings without a style
+  word stay (Courier, Times, Avenir Roman, Skia's widths).
+- **Skills:** `supply-fonts` step 2's example of a name Word lacks (Georgia
+  Italic) becomes the style-word reading. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-font-substitute.test.ts` (style
+  words after a name Word has; a bold and italic style after a name it
+  lacks) fail on e1ec1b1. Probes italname1, italname2, namevar1 to
+  namevar10 and oldfmt1, 499 names Word had not met (each probe opened in a
+  Word that had never set its names, read by the face its PDF embeds):
+  `wordSubstituteFont` gives the face Word drew for 485. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against e1ec1b1, both profiles: no page
+  changed; none of its 1546 font names ends in two style words.
+- **Open:** of the 499, Word set ten bold and italic names of a family it
+  has in Cambria (`Franklin Gothic Heavy Bold Oblique`, `Kohinoor Devanagari
+  Bold Oblique`, `Avenir Next Condensed Heavy Bold Italic`, where `Verdana
+  Bold Italic` and `Skia Bold Italic` are their families), and `Al Nile Bold
+  Oblique` and `Al Nile BoldItalic` in Arial, `Phosphate Bold Oblique` in
+  Phosphate Inline: no rule found. `Hiragino Sans GB Bold Oblique` in
+  Cordia New and `Aptos SemiBold,Italic` in Calibri are the machine's state.
+  The 13 readings left in `WORD_READINGS` were not probed again: the Word
+  that drew them has met the names.
 
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 

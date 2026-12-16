@@ -326,17 +326,58 @@ describe('wordSubstituteFont', () => {
   });
 
   it('sets the names its lists give as Word set them: in its reading, or as a name it lacks', () => {
-    expect(pick('Georgia Italic')).toBe('Cambria');
-    expect(pick('Calibri Italic', entry('swiss'))).toBe('Calibri');
-    expect(pick('Garamond Bold', entry('roman', 'Garamond'))).toBe('Garamond');
     expect(pick('Heiti SC', entry('swiss'))).toBe('Calibri');
-    expect(pick('Futura Bold')).toBe('Century Gothic');
-    expect(pick('PT Sans Bold')).toBe('Arial');
-    expect(pick('Skia Regular')).toBe('Verdana');
     expect(pick('Times')).toBe('Times New Roman');
     expect(pick('Courier')).toBe('Courier New');
+    expect(pick('Avenir Roman')).toBe('Avenir Book');
     // A cloud font's face name is still its upright face.
     expect(pick('Segoe UI Bold')).toBe('Segoe UI');
+  });
+
+  it("reads a style word after a name it has as that name's upright face, by a space or a comma (probes italname1, namevar1 to namevar7)", () => {
+    expect(pick('Georgia Italic')).toBe('Georgia');
+    expect(pick('Georgia BoldItalic')).toBe('Georgia');
+    expect(pick('Georgia Italic Bold')).toBe('Georgia');
+    expect(pick('Calibri,Bold')).toBe('Calibri');
+    expect(pick('Calibri, Italic')).toBe('Calibri');
+    expect(pick('Calibri Italic', entry('swiss'))).toBe('Calibri');
+    expect(pick('Garamond Bold', entry('roman'))).toBe('Garamond');
+    expect(pick('Tahoma Oblique')).toBe('Tahoma');
+    expect(pick('Verdana Regular')).toBe('Verdana');
+    expect(pick('Skia Normal')).toBe('Skia');
+    expect(pick('Arial Narrow,BoldItalic')).toBe('Arial Narrow');
+    expect(pick('Avenir Next Medium Italic')).toBe('Avenir Next Medium');
+    expect(pick('Calibri Light Italic')).toBe('Calibri Light');
+    expect(pick('Calibri Light Bold Italic')).toBe('Calibri Light');
+    expect(pick('Avenir Next Demi Bold Bold')).toBe('Avenir Next Demi Bold');
+    // Not Century Gothic, Arial and Verdana, as a probe of 921 names had them.
+    expect(pick('Futura Bold')).toBe('Futura');
+    expect(pick('PT Sans Bold')).toBe('PT Sans');
+    expect(pick('Skia Regular')).toBe('Skia');
+    expect(pick('Helvetica Neue Italic')).toBe('Helvetica Neue');
+    // Other words are not read past: a name Word lacks.
+    expect(pick('Georgia Light')).toBe('Cambria');
+    expect(pick('Georgia Roman')).toBe('Cambria');
+    expect(pick('Georgia Kursiv')).toBe('Cambria');
+    expect(pick('Georgia-Italic')).toBe('Georgia');
+  });
+
+  it('sets a name it lacks with a bold and italic style after it, by a space, in Arial (probes namevar8 to namevar10)', () => {
+    for (const name of [
+      'Qorvane Bold Italic',
+      'Qorvanf BoldItalic',
+      'Qorvang Bold Oblique',
+      'Qorvani Italic Bold',
+    ]) {
+      expect(pick(name), name).toBe('Arial');
+      expect(pick(name, entry('roman')), name).toBe('Arial');
+      expect(pick(name, entry('swiss')), name).toBe('Arial');
+    }
+    expect(pick('Qorvanh,BoldItalic')).toBe('Cambria');
+    expect(pick('Qorvanj Bold')).toBe('Cambria');
+    expect(pick('Qorvank Italic')).toBe('Cambria');
+    expect(pick('Qorvanl-BoldItalic')).toBe('Cambria');
+    expect(pick('Qorvcng Bold', entry('swiss'))).toBe('Calibri');
   });
 });
 

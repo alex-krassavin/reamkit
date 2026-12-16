@@ -69,12 +69,16 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    `'word'` too, a `.docx` or `.doc` family that the document does not embed, no
    `fontProviders` chain answers by name and Word for Mac does not have (its
    own fonts, Office's cloud fonts and the system's, as Word found each name
-   on a probe: not Heiti SC or PingFang SC, nor most face names such as
-   Georgia Italic) is set in the face Word substitutes, even one the tables
-   above know (Liberation Mono, Carlito): by an East Asian character set in
-   the font table, a face of that script (Yu Gothic for Shift-JIS); else
-   Word's own reading of the name (Liberation Sans is Arial, Arial Bold
-   Arial's upright face); else the entry's `w:altName` (a `.doc` font's
+   on a probe: not Heiti SC or PingFang SC) is set in the face Word
+   substitutes, even one the tables above know (Liberation Mono, Carlito):
+   by an East Asian character set in the font table, a face of that script
+   (Yu Gothic for Shift-JIS); else Word's own reading of the name
+   (Liberation Sans is Arial; a name Word has with Bold, Italic, Oblique,
+   Regular, Normal or BoldItalic after it, by a space or a comma, that
+   name's upright face, so `Georgia Italic` and `Calibri,Bold` ask for
+   Georgia and Calibri, and `Georgia Light` is a name Word lacks; a name it
+   lacks with Bold Italic after it, by a space, Arial); else the entry's
+   `w:altName` (a `.doc` font's
    alternate name) where Word has it, Cambria (Caladea) for a `w:family` of
    roman or a family with no entry, and Calibri (Carlito) for any other.
    A name in another script is Word's only where it names an Office face so
