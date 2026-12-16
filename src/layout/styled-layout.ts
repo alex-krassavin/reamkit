@@ -3360,6 +3360,15 @@ function layoutBandSet(
           undefined,
           bandFloatFrame(geometry, page),
           collapse,
+          (paragraph, widths) =>
+            layoutParagraphBlock(
+              paragraph,
+              options,
+              fontResources,
+              imageResources,
+              geometry.contentWidth,
+              widths,
+            ),
         ),
       );
     };
@@ -3811,6 +3820,41 @@ function layoutFrameBlock(
       ? Math.max(1, ...measured.textLines.map((l) => l.contentWidthPt))
       : contentWidth;
   return build(Math.min(contentWidth, natural));
+}
+
+/**
+ * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
+ * `w:hSpace` wider each side, from its top down to `footYUp`, each edge out
+ * to the whole point (see `PageAssembler.clipDropCap`).
+ *
+ * @param cap        The items the letter was drawn as (`from`…`to` of
+ *                   `items`) and the box it is cut to, y-up.
+ * @param pageHeight The page's height, for the flip to the page frame.
+ */
+function clipDropCapItems(
+  cap: {
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly footYUp: number;
+  },
+  pageHeight: number,
+): void {
+  const x = Math.floor(cap.x0);
+  const y = Math.floor(pageHeight - cap.topYUp);
+  const clip = {
+    x: pt(x),
+    y: pt(y),
+    width: pt(Math.ceil(cap.x1) - x),
+    height: pt(Math.ceil(pageHeight - cap.footYUp) - y),
+  };
+  for (let i = cap.from; i < cap.to; i++) {
+    const item = cap.items[i];
+    if (item?.type === 'line') cap.items[i] = { ...item, clip };
+  }
 }
 
 // §17.3.1.11 — how far past a text frame's sides Word sets its side rules.
@@ -6455,10 +6499,36 @@ function drawBlocksSequentially(
   frame: BandFloatFrame,
   // Whether paragraph spacing stacks as Word stacks it (see SpacingStack).
   collapse = false,
+  // §17.3.1.11 — a paragraph laid out again at per-line widths: given, the
+  // lines beside a drop cap in the band stand beside it, as in the body.
+  reflow?: (paragraph: Paragraph, widths: ReadonlyArray<number>) => ParagraphBlock,
 ): Array<PageItem> {
   const out: Array<PageItem> = [];
   let cursorY = startY;
   const spacing = new SpacingStack(collapse);
+  // §17.3.1.11 — the drop caps in the band: the letter's items, its box (y-up)
+  // and how far down it is cut, as the body keeps them (PageAssembler.dropCaps).
+  const caps: Array<{
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly bottomYUp: number;
+    footYUp: number;
+  }> = [];
+  // The drop cap a line from `yTop` down `h` stands beside, and how far its
+  // start moves for it: to the frame's edge, or the paragraph's indent where
+  // that is further (see PageAssembler.lineGeometryAt).
+  const besideCap = (yTop: number, h: number, indentPt: number) => {
+    for (const cap of caps) {
+      if (cap.x1 <= startX + 1e-6 || cap.x0 >= startX + contentWidth) continue;
+      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      return { cap, shift: Math.max(0, cap.x1 - startX - Math.max(0, indentPt)) };
+    }
+    return undefined;
+  };
   // An anchored drawing hangs off the paragraph the band's cursor has reached,
   // and its band has one column, its own text area. Its left edge and top, on
   // the page; undefined when the block is not anchored and flows instead.
@@ -6585,21 +6655,44 @@ function drawBlocksSequentially(
         anchored?.x ??
         startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
       const top = anchored?.top ?? cursorY;
+      const from = out.length;
       emitShapeItems(block, x, top - block.heightPt, out, pageHeight, structId);
+      if (anchored !== undefined && block.float?.dropCap && reflow) {
+        const gap = block.float.wrapDist?.rightPt ?? 0;
+        const bottomYUp = top - block.heightPt;
+        caps.push({
+          items: out,
+          from,
+          to: out.length,
+          x0: x - gap,
+          x1: x + block.widthPt + gap,
+          topYUp: top,
+          bottomYUp,
+          footYUp: bottomYUp,
+        });
+      }
       if (anchored === undefined) cursorY -= block.heightPt;
       cursorY -= block.spacingAfterPt;
       if (anchored === undefined) spacing.close(block.spacingAfterPt);
       continue;
     }
     cursorY -= spacing.open(block.spacingBeforePt);
+    // §17.3.1.11 — beside a drop cap the lines are narrowed to the room it
+    // leaves them, as in the body (PageAssembler.lineWidthsFor): Word for Mac
+    // sets the three lines of a header and of a footer beside a W three lines
+    // deep from the W's edge (probes fn-hf hC–hF).
+    const pb = caps.length > 0 && reflow && block.source ? besideCaps(block, cursorY) : block;
     // §17.3.1.24/31 — a band's paragraphs are framed and shaded like any
     // other. SdtContent.docx keeps its whole page in a header whose one
     // paragraph is ruled off underneath, and we drew the words alone.
     const bandTopY = cursorY;
-    for (const line of block.lines) {
-      const h = computeLineHeight(line, block.resolved);
+    for (const line of pb.lines) {
+      const h = computeLineHeight(line, pb.resolved);
+      const beside = caps.length > 0 ? besideCap(cursorY, h, pb.resolved.indentLeft) : undefined;
+      // The letter is cut no higher than the foot of the last line beside it.
+      if (beside && cursorY - h < beside.cap.footYUp) beside.cap.footYUp = cursorY - h;
       cursorY -= h;
-      const indentLeft = lineLeftPt(block.resolved, line.firstLine);
+      const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
       const offset = alignmentOffset(
         lineAlignment(line),
         line.contentWidthPt,
@@ -6608,25 +6701,60 @@ function drawBlocksSequentially(
       out.push({
         type: 'line',
         line,
-        originX: pt(startX + indentLeft + offset),
-        baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, block.resolved))),
+        originX: pt(startX + indentLeft + offset + (beside?.shift ?? 0)),
+        baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, pb.resolved))),
         ...(structId !== undefined ? { structId } : {}),
       });
     }
     out.push(
       ...paragraphDecoration(
-        block.resolved,
-        startX + block.resolved.indentLeft,
-        startX + contentWidth - block.resolved.indentRight,
+        pb.resolved,
+        startX + pb.resolved.indentLeft,
+        startX + contentWidth - pb.resolved.indentRight,
         bandTopY,
         cursorY,
         pageHeight,
       ),
     );
-    cursorY -= block.spacingAfterPt;
-    spacing.close(block.spacingAfterPt);
+    cursorY -= pb.spacingAfterPt;
+    spacing.close(pb.spacingAfterPt);
   }
+  for (const cap of caps) clipDropCapItems(cap, pageHeight);
   return out;
+
+  /**
+   * The paragraph broken again to the room the drop caps leave its lines, from
+   * `topY` down at its first line's height; itself where none stands beside it.
+   */
+  function besideCaps(block: ParagraphBlock, topY: number): ParagraphBlock {
+    const p = block.resolved;
+    const lead = block.lines[0];
+    const h0 = lead ? computeLineHeight(lead, p) : 0;
+    const lowest = Math.min(...caps.map((c) => c.bottomYUp));
+    if (h0 <= 0 || !block.source || !reflow) return block;
+    const widths: Array<number> = [];
+    let narrowed = false;
+    for (let y = topY; widths.length < 200 && y + DROP_CAP_FOOT_PT > lowest; y -= h0) {
+      const beside = besideCap(y, h0, p.indentLeft);
+      const first = widths.length === 0;
+      if (!beside) {
+        if (narrowed) break;
+        widths.push(
+          Math.max(
+            1,
+            contentWidth - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0),
+          ),
+        );
+        continue;
+      }
+      narrowed = true;
+      const room = contentWidth - beside.shift;
+      widths.push(
+        Math.max(1, room - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0)),
+      );
+    }
+    return narrowed ? reflow(block.source, widths) : block;
+  }
 }
 
 /**
@@ -13228,19 +13356,7 @@ class PageAssembler {
    * 109.95 pt, and a 4-line W at 123 pt, its fourth ending at 122.6.
    */
   clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
-    const h = this.ctx.pageHeight;
-    const x = Math.floor(cap.x0);
-    const y = Math.floor(h - cap.topYUp);
-    const clip = {
-      x: pt(x),
-      y: pt(y),
-      width: pt(Math.ceil(cap.x1) - x),
-      height: pt(Math.ceil(h - cap.footYUp) - y),
-    };
-    for (let i = cap.from; i < cap.to; i++) {
-      const item = cap.items[i];
-      if (item?.type === 'line') cap.items[i] = { ...item, clip };
-    }
+    clipDropCapItems(cap, this.ctx.pageHeight);
   };
   /**
    * A body line has been placed from `yTop` down `h`: the drop caps it stands

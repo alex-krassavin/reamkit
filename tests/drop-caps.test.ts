@@ -191,6 +191,44 @@ describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
   });
 });
 
+describe('a drop cap in a header or a footer', () => {
+  // Word for Mac sets the lines of a header and of a footer beside a W three
+  // lines deep from the W's edge, and cuts the letter as in the body (probes
+  // fn-hf hC–hF). Both bands stand 36 pt from the page's edge.
+  const SECT_HF =
+    '<w:sectPr><w:headerReference w:type="default" r:id="rId10"/><w:footerReference w:type="default" r:id="rId11"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
+  const band = (where: 'header' | 'footer'): Laid => {
+    const raw = buildDocxFromBody(p(t('Body')) + SECT_HF, {
+      [where === 'header' ? 'headerXml' : 'footerXml']: cap() + anchor(),
+    });
+    return layoutOf(raw);
+  };
+
+  it('in a header: the lines beside it start at its edge, and it is cut at the last', () => {
+    const w = letterWidth();
+    const laid = band('header');
+    expect(lineOf(laid, 'W').x).toBeCloseTo(72, 1);
+    for (const word of ['One', 'Two', 'Three', 'Four'])
+      expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(laid, 'Five').x).toBeCloseTo(72, 1);
+    const clip = lineOf(laid, 'W').clip;
+    expect(clip).toBeDefined();
+    expect(clip!.y).toBe(36);
+    expect(clip!.y + clip!.height).toBe(36 + 80);
+  });
+
+  it('in a footer the same, the band standing up from its foot', () => {
+    const w = letterWidth();
+    const laid = band('footer');
+    for (const word of ['One', 'Four']) expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(laid, 'Five').x).toBeCloseTo(72, 1);
+    const top = 792 - 36 - 100;
+    const clip = lineOf(laid, 'W').clip;
+    expect(clip!.y).toBe(top);
+    expect(clip!.y + clip!.height).toBe(top + 80);
+  });
+});
+
 describe('raised and lowered text (§17.3.2.24 w:position)', () => {
   // Word grows a line's ascent by a raise and its descent by a lowering,
   // point for point (Arial 11, 2 to 10 pt either way).
