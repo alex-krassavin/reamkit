@@ -12371,7 +12371,8 @@ function layoutTableBlock(
   const xOffsetPt =
     (table.properties.indentPt ?? 0) +
     tableXOffset(table.properties.alignment, contentWidth, totalWidthPt) -
-    legacyTableOutdent(table, rows, options);
+    legacyTableOutdent(table, rows, options) +
+    tableBorderShift(table, rows, options);
   const overlay = table.overlay
     ? layoutOverlay(table.overlay, options, fontResources, imageResources, contentWidth)
     : undefined;
@@ -12482,6 +12483,55 @@ function legacyTableOutdent(
   // at the table's edge to line up.
   if (!first || first.columnXOffsets[0] !== 0) return 0;
   return first.cells[0]?.padLeftPt ?? 0;
+}
+
+/**
+ * [MS-DOCX] `compatibilityMode` 15 — how far right a table stands of its
+ * indent in a document laid out as Word 2013 and later lay it out: by half its
+ * first cell's left border, so that the border's outer edge, not its middle,
+ * stands at the indent. Word for Mac draws a 0.5 pt edge at 72–72.48 and a
+ * 3 pt one at 72–74.88 on a 72 pt margin, every vertical edge of the table
+ * moved with it (fn-cm cA, cJ, cK); in a document of mode 14 or none it draws
+ * them about the grid line (cF, cL).
+ *
+ * @param table   The table.
+ * @param rows    Its laid-out rows, the first cell's borders resolved.
+ * @param options Render options: whose document, and which mode.
+ * @returns The points to move the table right by, 0 where it stays.
+ */
+function tableBorderShift(
+  table: Table,
+  rows: ReadonlyArray<RowLayout>,
+  options: StyledRenderOptions,
+): number {
+  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return 0;
+  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
+  const first = rows[0];
+  if (!first || first.columnXOffsets[0] !== 0) return 0;
+  return borderWeight(first.cells[0]?.borders.left) / 2;
+}
+
+/**
+ * [MS-DOCX] `compatibilityMode` 15 — how far a cell's text stands in from the
+ * middle of its edge's border: its margin, or half the border where that is
+ * more, as Word 2013 and later set it. In Word for Mac a 3 pt edge keeps text
+ * 1.5 pt in from its middle with margins of 0 and 0.5 pt alike (fn-cm cJ,
+ * cK); a 0.5 pt edge keeps text its 0.5 pt margin in (cA), and 0.25 pt with
+ * none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt (cB, cE). On both
+ * sides. Below mode 15 the margin alone.
+ *
+ * @param marginPt The cell's margin on that side.
+ * @param border   The border on that edge.
+ * @param options  Render options: whose document, and which mode.
+ * @returns The inset.
+ */
+function borderedCellInset(
+  marginPt: number,
+  border: Border | undefined,
+  options: StyledRenderOptions,
+): number {
+  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return marginPt;
+  return Math.max(marginPt, borderWeight(border) / 2);
 }
 
 // ECMA-376 §17.4.27 (w:jc) — horizontal placement of a table narrower than the
@@ -13376,8 +13426,31 @@ function layoutTableCell(
   const tableMar = tableProps.defaultCellMargins;
   const padTopPt = cellMar?.top ?? tableMar?.top ?? 0;
   const padBottomPt = cellMar?.bottom ?? tableMar?.bottom ?? 0;
-  const padLeftBase = cellMar?.left ?? tableMar?.left ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
-  const padRightBase = cellMar?.right ?? tableMar?.right ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
+  const colEnd = colStart + colSpan - 1;
+  const { borders, pageTop, pageBottom } = resolveCellBorders(
+    cell.properties.borders,
+    tableProps.borders,
+    rowIdx,
+    colStart,
+    colEnd,
+    rowCount,
+    colCount,
+    mergeRole,
+    leftNeighborBorders,
+    aboveNeighborBorders,
+  );
+  const margin = (side: number | undefined): number =>
+    side ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
+  const padLeftBase = borderedCellInset(
+    margin(cellMar?.left ?? tableMar?.left),
+    borders.left,
+    options,
+  );
+  const padRightBase = borderedCellInset(
+    margin(cellMar?.right ?? tableMar?.right),
+    borders.right,
+    options,
+  );
   // A conditional-format icon (E-SHEET SC1c) reserves a left gutter; the cell's
   // text is inset past it so the glyph and the value never overlap.
   const padLeftPt = padLeftBase + (cell.properties.icon ? CF_ICON_GUTTER_PT : 0);
@@ -13608,19 +13681,6 @@ function layoutTableCell(
     contentHeightPt += pendingGapPt + pendingRoomPt;
     afterPt = pendingGapPt + pendingRoomPt;
   }
-  const colEnd = colStart + colSpan - 1;
-  const { borders, pageTop, pageBottom } = resolveCellBorders(
-    cell.properties.borders,
-    tableProps.borders,
-    rowIdx,
-    colStart,
-    colEnd,
-    rowCount,
-    colCount,
-    mergeRole,
-    leftNeighborBorders,
-    aboveNeighborBorders,
-  );
   // A worksheet's gridlines on a screen (TableProperties.gridlines): the edges
   // no border claims, round a cell no fill covers, and none inside a merge.
   // Each edge is ruled once — on the cell below it or to its right, and the
