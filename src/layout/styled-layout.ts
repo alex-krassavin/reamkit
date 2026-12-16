@@ -12075,6 +12075,7 @@ function legacyTableOutdent(
   options: StyledRenderOptions,
 ): number {
   if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return 0;
+  if (table.properties.legacyOutdent === false) return 0;
   if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
   const first = rows[0];
   // A row that starts some columns in (§17.4.14 `w:gridBefore`) has no cell

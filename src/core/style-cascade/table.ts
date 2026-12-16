@@ -71,8 +71,29 @@ interface FoldedTableStyle {
 }
 
 function applyTableStyle(table: Table, sheet: StyleSheet): void {
-  const styleId = table.properties.styleId;
-  if (!styleId) return;
+  // §17.7.4.17 — a table that names no style takes the one marked
+  // `w:default="1"`: under a default "Plain Grid" stating 200 twips Word insets
+  // its text 10pt, and under one stating none, 0pt (cell margin probes cE, cO).
+  const styleId = table.properties.styleId ?? defaultTableStyleId(sheet);
+  if (!styleId) {
+    // With no default table style at all — none in the styles part, one that is
+    // not marked default, or no styles part — Word insets the text 10 twips
+    // left and right and none top and bottom: 0.48pt on its grid where its own
+    // "Normal Table" gives 5.4pt (probes cA, cH, cP, cQ, cR). Nor does such a
+    // table stand out past its indent in a document of Word 2010 and earlier,
+    // by those margins or by ones of its own (cM, cS, cT, cV), where under any
+    // default style it stands out by its first cell's (cL, cU, cW, cX).
+    const tp = table.properties as {
+      defaultCellMargins?: TableStyleLayer['cellMargins'];
+      legacyOutdent?: boolean;
+    };
+    tp.defaultCellMargins = {
+      ...NO_DEFAULT_STYLE_MARGINS,
+      ...definedOnly(tp.defaultCellMargins ?? {}),
+    };
+    tp.legacyOutdent = false;
+    return;
+  }
   const folded = foldTableStyleChain(styleId, sheet);
   if (!folded) return;
 
@@ -427,6 +448,27 @@ const NO_MARGINS: CellMargins = {
   bottom: twipsToPt(0),
   right: twipsToPt(0),
 };
+const NO_DEFAULT_STYLE_MARGINS: CellMargins = {
+  top: twipsToPt(0),
+  left: twipsToPt(10),
+  bottom: twipsToPt(0),
+  right: twipsToPt(10),
+};
+
+/** The id of the `w:default="1"` table style, cached per sheet. */
+const defaultTableStyleCache = new WeakMap<StyleSheet, string | null>();
+
+function defaultTableStyleId(sheet: StyleSheet): string | undefined {
+  const hit = defaultTableStyleCache.get(sheet);
+  if (hit !== undefined) return hit ?? undefined;
+  // As with paragraph styles, the last style marked default wins.
+  let found: string | null = null;
+  for (const style of sheet.styles.values()) {
+    if (style.type === 'table' && style.isDefault) found = style.id;
+  }
+  defaultTableStyleCache.set(sheet, found);
+  return found ?? undefined;
+}
 
 function isNormalTable(style: Style): boolean {
   return style.name?.toLowerCase() === 'normal table';

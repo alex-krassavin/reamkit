@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
 import type { TextLineItem } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -53,8 +53,9 @@ function firstCellX(tbl: string, mode?: number, asWord = true): number {
       '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
     mode === undefined
-      ? {}
+      ? { stylesXml: NORMAL_TABLE_STYLE }
       : {
+          stylesXml: NORMAL_TABLE_STYLE,
           settingsXml:
             '<w:compat><w:compatSetting w:name="compatibilityMode" ' +
             `w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`,

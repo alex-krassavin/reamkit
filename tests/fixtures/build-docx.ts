@@ -68,6 +68,20 @@ export interface FixtureImage {
   readonly extension: string;
 }
 
+/**
+ * §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
+ * package it saves: the default table style. A package without one sets an
+ * unstyled table's cells 10 twips in, not 108 (see resolveTableStyles), so a
+ * fixture standing for a Word document's table states it.
+ */
+export const NORMAL_TABLE_STYLE =
+  '<w:style w:type="table" w:default="1" w:styleId="TableNormal">' +
+  '<w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>' +
+  '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>' +
+  '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>' +
+  '</w:tblCellMar></w:tblPr></w:style>';
+
 export interface BuildDocxOptions {
   readonly numberingXml?: string;
   /** Inner XML of word/styles.xml (the <w:style>/<w:docDefaults> elements). */

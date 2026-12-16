@@ -1393,6 +1393,12 @@ export interface TableProperties {
   readonly widthType?: 'auto' | 'dxa' | 'pct' | 'nil';
   readonly layout?: 'auto' | 'fixed';
   readonly defaultCellMargins?: CellMargins;
+  /**
+   * `false` where Word lays a table out without its first cell's margin
+   * standing out past the indent even in a document of Word 2010 and earlier:
+   * one whose package has no default table style to fall under.
+   */
+  readonly legacyOutdent?: boolean;
   readonly borders?: CellBorders;
   /**
    * A worksheet's gridlines as its WINDOW draws them (§18.3.1.87), where the
