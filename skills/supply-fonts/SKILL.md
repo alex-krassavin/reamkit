@@ -114,7 +114,7 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
    Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols,
    the pictures of the symbol fonts, and the mathematical operators, brackets
-   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁`, Noto Sans Math, on
+   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
    Cambria Math's line under `'word'`). Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
    Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where

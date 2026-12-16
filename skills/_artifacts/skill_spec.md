@@ -858,6 +858,33 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Arrows in Word's math face — 2026-12-16, reamkit 1.37.1 (v1 after 30fec8c)
+
+- **Change:** Word for Mac draws the arrows (U+2190–21FF) a run's face lacks
+  in Cambria Math, all 112 of which Noto Sans Math stands in for. Ream sent
+  them to the two symbol faces, which hold ← to ↙ and the white arrows and no
+  more, so ↚ ↦ ⇒ ⇄ and 87 others came out as boxes in an Arial, Calibri or
+  Times New Roman run, and so did the arrows of the Symbol font (↵ ⇐ ⇔). The
+  block is now split by the face that holds each: ← to ↙ to the first symbol
+  face, ↯ and the white arrows the Wingdings bytes are read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳)
+  to the second, which drew them before, and the rest to the math face, on
+  Cambria Math's line and widened as its own bold under `'word'`. ↨, which
+  every Latin stand-in has, fetches no face.
+- **Skills:** `supply-fonts` step 3 names ⇒ and ↦ among what Word draws in
+  Cambria Math.
+- **Checks:** `tests/arrows-face.test.ts` fails on 30fec8c. On the `arrows1`
+  probe (six faces, plain and bold) no arrow is a box. Rows Word draws only
+  in Cambria Math step 14.1 pt at 12 pt in Ream, as in Word; Ream drew boxes
+  on a 13.8 pt line before. Wingdings and Wingdings 3 bytes keep Noto Sans
+  Symbols 2's shapes, pixel for pixel. Corpus (1156 .docx/.doc, 91 decks)
+  against 30fec8c: nothing changes under either profile.
+- **Open:** Word draws the emoji-property arrows (↔ to ↙, ↩ ↪) in Apple
+  Color Emoji at 1 em, on a line of about 15.6 pt. Noto Sans Math's arrows
+  are about 13 % wider than Cambria Math's. Text ⇦ to ⇰ are drawn in Noto
+  Sans Symbols 2, not the math face. A `w:sym` byte of Wingdings outside the
+  reader's own small table (⇦ at F0EF, for one) is read as its private-use
+  code point and drawn as nothing.
+
 ### AppleGothic's own Hangul and Han — 2026-12-16, reamkit 1.37.1 (v1 after fb158d8)
 
 - **Change:** AppleGothic, the system's, has Hangul, Han and Kana of its

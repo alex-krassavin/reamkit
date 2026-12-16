@@ -42,7 +42,18 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   [0x1cd0, 0x1cff, 'devanagari'], // Vedic extensions
   // Both symbol faces are fetched whenever either is called for, so these say
   // only which one is TRIED first — the other answers for what it lacks.
-  [0x2190, 0x21ff, 'symbols1'], // arrows
+  // Arrows. Word for Mac draws those a run's face lacks in Cambria Math, all
+  // 112 of which Noto Sans Math stands in for; Noto Sans Symbols has only ←
+  // to ↙ and the second symbol face the white arrows the Wingdings bytes are
+  // read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳), which keep the shape they had.
+  [0x2190, 0x2199, 'symbols1'],
+  [0x219a, 0x21ae, 'math'],
+  [0x21af, 0x21af, 'symbols2'],
+  [0x21b0, 0x21e5, 'math'],
+  [0x21e6, 0x21f0, 'symbols2'],
+  [0x21f1, 0x21f2, 'math'],
+  [0x21f3, 0x21f3, 'symbols2'],
+  [0x21f4, 0x21ff, 'math'],
   [0x2200, 0x22ff, 'math'], // mathematical operators
   [0x2300, 0x23ff, 'symbols1'], // technical
   [0x2400, 0x243f, 'symbols2'], // control pictures
@@ -72,11 +83,12 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
 ];
 
 // The mathematical operators every Latin substitute draws (Arimo, Tinos,
-// Cousine and Carlito alike: ∂ ∆ ∏ ∑ − ∕ √ ∞ ∟ ∩ ∫ ≈ ≠ ≡ ≤ ≥), which send for
-// no face of their own: a minus sign is in most documents with a number.
+// Cousine and Carlito alike: ∂ ∆ ∏ ∑ − ∕ √ ∞ ∟ ∩ ∫ ≈ ≠ ≡ ≤ ≥, and the arrow ↨),
+// which send for no face of their own: a minus sign is in most documents with
+// a number.
 const LATIN_MATH: ReadonlySet<number> = new Set([
-  0x2202, 0x2206, 0x220f, 0x2211, 0x2212, 0x2215, 0x221a, 0x221e, 0x221f, 0x2229, 0x222b, 0x2248,
-  0x2260, 0x2261, 0x2264, 0x2265,
+  0x21a8, 0x2202, 0x2206, 0x220f, 0x2211, 0x2212, 0x2215, 0x221a, 0x221e, 0x221f, 0x2229, 0x222b,
+  0x2248, 0x2260, 0x2261, 0x2264, 0x2265,
 ]);
 
 /** The three faces unified Han is drawn in: Japanese, Korean, Chinese. */
