@@ -656,6 +656,15 @@ export interface Run {
    */
   readonly symbolsRead?: true;
   /**
+   * §17.3.3.30 — the symbol face Word draws the run's character in, a `w:sym`
+   * read as the Unicode character it stands for (Wingdings' ●, Symbol's α), in
+   * a run that keeps its own faces: Word sets it in that face, on that face's
+   * line. The faces the run names are what the document says, for any writer
+   * of it; the layout's typesetting sets the run in this one (see
+   * `withWordDefaultFont`).
+   */
+  readonly symbolFont?: string;
+  /**
    * §18.8.31 — the run is a blank a spreadsheet number format leaves: what `?`
    * keeps for a digit it has no use for, what `_x` keeps for x, a space the
    * format writes. It is as wide as this text in the run's font, nothing is

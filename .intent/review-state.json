@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a5b1a29dbc5600db1e4511024dcbf61368692af4378f790ba274ff7aee8a5747",
+      "fingerprint": "b4086b444bac23427a779d69e3fab45827ce32790bc827fa02e964402d987c1f",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "43f82d3f097915a8bcfc6fa4a5f398da5e068cc04c82bd248b5b89bbff1360c9",
+        "skills/supply-fonts/SKILL.md": "596a7614d2d44af877f916a8bd9d331ff5186ca24a9d05a6a4690259f440afa4",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,30 +65,34 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
-        "src/core/fonts/word-substitute.ts": "4b3e90bfc16eca8774af587ae666c10556e1144b08c6c4570e448e430806462a",
-        "src/core/style-cascade/word-default-font.ts": "274153aebc0c641b210a3efec34005696be8f40e36b5f693b9fa9d1ed72ad44c",
+        "src/core/fonts/word-substitute.ts": "4c5b39f10b9757e69fa07c5e0e1adadf37eba582aa16de200974bc3dbf54db44",
+        "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "9e27a7539da1cf01ae21584b718a8076c75c4d6b",
+      "head": "5db1a5aeafbfbd7d5e79ddb6e78182f5a627711e",
       "outcome": "updated",
-      "reason": "supply-fonts says that under 'ream' only a symbol font's own code (U+F020 to U+F0FF) is read through its table (Symbol's U+F0A7 is ♣), its other text drawn as written.",
+      "reason": "supply-fonts names the three behaviours its sources changed: a w:sym of a symbol face is set in that face under either profile and fontProviders is asked for it; U+FFFD is the face's own glyph or its missing glyph, and Symbol's byte FD; the text layer reads every missing glyph as U+FFFD (the sentence about code page 1252's character replaced).",
       "evidence": [
-        "skills/supply-fonts/SKILL.md; src/core/style-cascade/word-default-font.ts withSymbolCodesRead; src/layout/styled-layout.ts withSymbolCodes; src/core/converter/project.ts flowAsTypeset; tests/word-font-substitute.test.ts"
+        "skills/supply-fonts/SKILL.md",
+        "src/core/fonts/word-substitute.ts",
+        "src/core/style-cascade/word-default-font.ts",
+        "tests/symbol-line.test.ts",
+        "tests/word-font-substitute.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "ccfce7cab50dee1aae854955b035347f2f35c5273e704f4ba8f4dbdbb4f754d2",
+      "fingerprint": "00133947bae1bc507c391f1721abae192f6519ba6e1e22e9b414f4652baa6094",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "4e1acd53b9888d9f69d67e7ff3a5b86d663da5017d0a975e53efd15ff79fed48",
+        "skills/_artifacts/skill_spec.md": "b325ad3058aea016c07df8ca9e80d0e028603b3a29ad6ae825da5dcdee093fa2",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "43f82d3f097915a8bcfc6fa4a5f398da5e068cc04c82bd248b5b89bbff1360c9",
+        "skills/supply-fonts/SKILL.md": "596a7614d2d44af877f916a8bd9d331ff5186ca24a9d05a6a4690259f440afa4",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -98,9 +102,9 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
-        "src/core/fonts/word-substitute.ts": "4b3e90bfc16eca8774af587ae666c10556e1144b08c6c4570e448e430806462a",
+        "src/core/fonts/word-substitute.ts": "4c5b39f10b9757e69fa07c5e0e1adadf37eba582aa16de200974bc3dbf54db44",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "274153aebc0c641b210a3efec34005696be8f40e36b5f693b9fa9d1ed72ad44c",
+        "src/core/style-cascade/word-default-font.ts": "9c3ffb4749bd9013ffcb9afb74bb5e1c4dee93cb16da6dd2fded14aa8f776383",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -108,11 +112,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "ea600ebf76552f8271b7e714a34fca45db84d1a8",
+      "head": "5db1a5aeafbfbd7d5e79ddb6e78182f5a627711e",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry on a face's own emoji arrows standing on its line; the skill tree and domain map are unchanged.",
+      "reason": "skill_spec.md gains two entries: a w:sym in a symbol face on that face's line, and U+FFFD read as Word reads it with a symbol face's box in the text layer; each with its checks, corpus result and open work.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md"
+        "skills/_artifacts/skill_spec.md",
+        "tests/symbol-line.test.ts",
+        "tests/word-font-substitute.test.ts"
       ]
     }
   }

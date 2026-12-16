@@ -53,7 +53,7 @@ import type {
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
-import { wordSymbolChar } from '@/core/fonts/word-substitute';
+import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
 
 /** The face Word sets a slot in that no layer of the cascade names (§17.3.2.26). */
@@ -382,9 +382,25 @@ function makeFiller(
     return read ? out : undefined;
   };
 
+  // §17.3.3.30 — a `w:sym` read as Unicode in a run that keeps its own faces
+  // is set in the symbol face Word draws it in, on that face's line (our probe
+  // symline1, 16.12): Wingdings' ● stood on the run's Calibri line, 14.65 pt
+  // at 12 pt, where Word stands it on Wingdings', 13.32. Only the symbol
+  // faces Word has: one it lacks would be its boxes.
+  const inSymbolFace = (run: Run): RunProperties => {
+    const face = run.symbolFont;
+    if (face === undefined || wordMissingGlyphEm(face) === undefined) return run.properties;
+    const now = run.properties.fontFamily;
+    if (now?.ascii === face && now.hAnsi === face && now.eastAsia === face && now.cs === face) {
+      return run.properties;
+    }
+    const fontFamily = { ascii: face, hAnsi: face, eastAsia: face, cs: face };
+    return { ...run.properties, fontFamily };
+  };
+
   function visitParagraph(p: Paragraph): Paragraph {
     const runs = mapShared(p.runs, (run) => {
-      const properties = fillRun(run.properties);
+      const properties = fillRun(inSymbolFace(run));
       const read = symbols(run, properties);
       if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
       const text = bullet(run, properties);

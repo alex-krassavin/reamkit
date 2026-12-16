@@ -1,0 +1,82 @@
+// A w:sym in a symbol face (Wingdings' ●, Symbol's α) is a character Word
+// draws in that face, on that face's line: three rows of Wingdings' ● in a
+// Calibri run step 13.20 to 13.44 pt at 12 pt in Word for Mac's PDF of our
+// probe symline1, Wingdings' line, as rows of the same characters typed in
+// Wingdings do (16.12). Ream read the character as Unicode in the run's own
+// faces and stood it on Calibri's line, 14.65.
+
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { TextLineItem, TextToken } from '@/layout/page-doc';
+import { Ream } from '@/core/converter/ream';
+import { flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
+import { wordDrawsEmoji } from '@/core/fonts/word-bold';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+const ARIMO = FontRegistry.fromBytes({
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
+});
+
+const STYLES =
+  '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>' +
+  '<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault>' +
+  '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
+  '</w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>';
+
+/** Three paragraphs of a Calibri run holding `w:sym`s of `font` at `codes`. */
+const symbols = (font: string, codes: ReadonlyArray<string>): Uint8Array => {
+  const p =
+    '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>' +
+    codes.map((c) => `<w:sym w:font="${font}" w:char="${c}"/>`).join('') +
+    '</w:r></w:p>';
+  return buildDocxFromBody(p + p + p, { stylesXml: STYLES });
+};
+
+/** The step between the first two baselines, and the tokens of the first line. */
+const lay = (
+  bytes: Uint8Array,
+  profile: 'word' | 'ream',
+): { step: number; tokens: Array<TextToken> } => {
+  const flow = Ream.parse(bytes).flow;
+  const lines = layoutStyledDocument(flow.body, {
+    registry: ARIMO,
+    ...flowRenderOptions(flow),
+    layoutProfile: profile,
+  }).pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line');
+  const tokens = lines[0]!.line.tokens.filter((t): t is TextToken => t.kind === 'text');
+  return { step: lines[1]!.baselineY - lines[0]!.baselineY, tokens };
+};
+
+describe("a w:sym in a symbol face, on that face's line", () => {
+  it("stands on Wingdings' line, and on Webdings', under either profile", () => {
+    for (const profile of ['word', 'ream'] as const) {
+      const wingdings = lay(symbols('Wingdings', ['F041', 'F06C', 'F0A7']), profile);
+      expect(wingdings.step, profile).toBeCloseTo((12 * (1841 + 432)) / 2048, 6);
+      const webdings = lay(symbols('Webdings', ['F041', 'F06C', 'F0A7']), profile);
+      expect(webdings.step, profile).toBeCloseTo((12 * (1638 + 410)) / 2048, 6);
+    }
+  });
+
+  it('keeps the faces the run names in the document', () => {
+    const run = Ream.parse(symbols('Wingdings', ['F06C'])).flow.body[0]!;
+    expect(run.kind).toBe('paragraph');
+    if (run.kind !== 'paragraph') return;
+    const [first] = run.paragraph.runs;
+    expect(first?.properties.fontFamily?.ascii).toBe('Calibri');
+    expect(first?.symbolFont).toBe('Wingdings');
+  });
+
+  it("draws Symbol's arrow at byte AB as Symbol's, not as an emoji", () => {
+    // ↔ is an emoji arrow in a face without all eight, on Apple Color Emoji's
+    // line (15.75 pt at 12 pt); Symbol's is the glyph at its byte, on its line.
+    expect(wordDrawsEmoji('Symbol', 0x2194, false, false)).toBe(false);
+    expect(wordDrawsEmoji('Wingdings', 0x2194, false, false)).toBe(false);
+    const { tokens, step } = lay(symbols('Symbol', ['F0AB']), 'word');
+    expect(tokens.some((t) => t.text.includes(String.fromCodePoint(0x2194)))).toBe(true);
+    expect(step).toBeCloseTo((12 * (2059 + 450)) / 2048, 6);
+  });
+});

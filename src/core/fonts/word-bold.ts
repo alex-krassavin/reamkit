@@ -25,6 +25,7 @@
 // the run's Latin face decides by its class (see `wordEastAsianFace`): Hangul
 // after Times New Roman falls to Batang, which has no bold either.
 
+import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
@@ -305,7 +306,8 @@ export function wordDrawsEmoji(
   bold: boolean,
   italic: boolean,
 ): boolean {
-  if (!WORD_EMOJI_ARROWS.has(cp)) return false;
+  // A symbol face's arrow is the glyph at its byte (Symbol's AB is ↔).
+  if (!WORD_EMOJI_ARROWS.has(cp) || (name !== undefined && isSymbolFace(name))) return false;
   const cuts = name === undefined ? undefined : WORD_MAC_ARROW_FACES.get(name.trim().toLowerCase());
   const cut = bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'regular';
   return cuts?.has(cut) !== true;

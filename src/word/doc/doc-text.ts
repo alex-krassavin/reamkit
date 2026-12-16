@@ -669,6 +669,8 @@ export interface DocRun {
   readonly customMark?: true;
   /** The run's text is a symbol font's characters, read as they draw (`sprmCSymbol`). */
   readonly symbolsRead?: true;
+  /** The symbol face such characters are drawn in, where the run keeps its own (see `Run.symbolFont`). */
+  readonly symbolFont?: string;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
   readonly noteNumber?: true;
 }
@@ -3702,6 +3704,7 @@ function buildParagraphs(
           ...run,
           text: run.text.replaceAll('(', char),
           symbolsRead: true,
+          ...(face === undefined && sym.font !== undefined ? { symbolFont: sym.font } : {}),
           props: face
             ? { ...props, fontAscii: face, fontOther: face, fontEastAsia: face, fontBi: face }
             : props,

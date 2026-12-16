@@ -858,6 +858,58 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### A `w:sym` in a symbol face on that face's line — 2026-12-16, reamkit 1.37.1 (v1 after 3434bb3)
+
+- **Change:** Word for Mac draws a `w:sym` of Wingdings, Webdings or Symbol
+  in that face, on its line: three rows of Wingdings' ● in a Calibri run
+  step 13.20 to 13.44 pt at 12 pt, as rows of the same characters typed in
+  Wingdings do (probe symline1). Ream read the character as Unicode in the
+  run's own faces and stood it on Calibri's line (14.65). The readers
+  (`document-parser.ts`, and `doc-text.ts` for `sprmCSymbol`) keep the run's
+  faces, which the document states and the writers use, and note the face
+  on the run as `Run.symbolFont`; `withWordDefaultFont` sets the run in it
+  under either profile, where it is a symbol face Word has. The table of
+  lines held the right values: typed rows matched already. A symbol face's
+  arrow is the glyph at its byte: Symbol's ↔ at AB is no longer drawn as
+  Apple Color Emoji's.
+- **Skills:** supply-fonts — a `w:sym` of a symbol face is set in that
+  face under either profile, and `fontProviders` is asked for it.
+- **Checks:** `tests/symbol-line.test.ts` (all three fail on the parent:
+  the step, the face noted on the run, and the emoji rule). Corpus against
+  the parent: eight documents under 'word', six under 'ream', every change
+  a `w:sym` now drawn as the same character typed in its face — fdo78384's
+  72 pt arrow 3.9 pt higher on Wingdings' line, Symbol's `1`, `2` and ♣ in
+  its stand-in (tdf129912, tdf121441), Wingdings' □ and space in its
+  stand-in (tdf123705, tdf103664), 🗷 with Word's own bold, which Wingdings
+  has none of (2129393649), a Symbol ° on Symbol's line (53379.doc, 0.2 pt
+  lower on later lines). No page count changes; decks unchanged.
+- **Open:** the widths of Wingdings' and Symbol's own glyphs (a space, □, the
+  digits) are the stand-in's; Word's are per-glyph metrics, not taken.
+
+### U+FFFD read as Word reads it, and a symbol face's box in the text layer — 2026-12-16, reamkit 1.37.1 (v1 after 3434bb3)
+
+- **Change:** Word for Mac draws U+FFFD in the run's face alone: its own
+  glyph where the face has one (Verdana, Tahoma, Lucida Grande, Menlo, Arial
+  Unicode MS, Malgun Gothic, Apple Symbols), else the face's missing glyph,
+  blank (Arial 0.75 em, Calibri, Times New Roman, Courier New, Georgia an em,
+  Cambria 1348 of 2048, Aptos, Helvetica, Segoe UI Symbol); never another
+  face's (probes wsym3, symline1). Ream drew Arimo's visible glyph, 10.08 pt
+  at 12 where Word leaves Arial's 9.0 blank. Under 'word' it is now the
+  face's missing glyph at the width Word gives it (`wordTextMissingGlyphEm`,
+  one width per face). In Symbol, Word reads a typed U+FFFD as byte FD, the
+  brace's middle (`wordSymbolChar`); a `w:sym` read as U+FFFD stays the
+  missing glyph. In the text layer, every box of a symbol face's code is
+  U+FFFD, as Word's PDF reads it, where Ream wrote the character code page
+  1252 has at the byte (” for 94, € for Symbol's 80).
+- **Skills:** supply-fonts — U+FFFD in a text face and in Symbol, and the
+  text layer of every missing glyph (the sentence that said the text layer
+  keeps code page 1252's character is replaced).
+- **Checks:** `tests/word-font-substitute.test.ts` (the U+FFFD widths, Symbol's
+  FD and the two text-layer tests fail on their parents). Corpus: U+FFFD in a
+  text face changes nothing; the text layer changes form_footnotes.docx
+  alone (” → U+FFFD twice), its pixels identical. Decks unchanged.
+- **Open:** none known.
+
 ### A face's own emoji arrows on its line — 2026-12-16, reamkit 1.37.1 (v1 after cdf6e61)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) of a

@@ -94,7 +94,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    ordinary face is the character it is, set in that face. A `w:sym` of
    Symbol outside its bytes is read through the code pages as Symbol's text
    is (`03B1` is ⟨); one a symbol font cannot draw (no code page holds it,
-   or a picture face has no glyph for it) is that font's missing glyph.
+   or a picture face has no glyph for it) is that font's missing glyph. A
+   `w:sym` of a symbol face is set in that face, on its line, as its text
+   is, under either profile, and that face is what `fontProviders` is asked
+   for.
    Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats.
@@ -106,8 +109,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    face's missing glyph (Arial's 0.75 em), looked for nowhere else. Word's
    PDF draws a missing glyph blank, and so does Ream, at Word's widths under
    `'word'`; under `'ream'` a symbol font's is blank at its stand-in's width.
-   The text layer keeps a symbol font's character (code page 1252's at the
-   byte) and reads an ordinary face's code as U+FFFD.
+   A U+FFFD in the text is the face's own glyph where Word's face has one
+   (Verdana, Menlo), else, under `'word'`, that face's missing glyph (Arial's
+   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. The text
+   layer reads every missing glyph as U+FFFD, as Word's PDF does.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
    MS, Impact) is set as Word makes the bold itself: the substitute's

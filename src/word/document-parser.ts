@@ -1416,6 +1416,8 @@ function parseRun(
   let symbolsRead = false;
   // The face a `w:sym` of an ordinary face is drawn in: the run is cut around it.
   let symbolFace: string | undefined;
+  // The symbol face a `w:sym` read as Unicode is drawn in (see `Run.symbolFont`).
+  let symbolFont: string | undefined;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
@@ -1454,6 +1456,7 @@ function parseRun(
         ...(noteNumber ? { noteNumber: true } : {}),
         ...(noteSeparator !== undefined ? { noteSeparator } : {}),
         ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
+        ...(symbolFont !== undefined && text !== '' ? { symbolFont } : {}),
       });
     }
     text = '';
@@ -1468,6 +1471,7 @@ function parseRun(
     noteSeparator = undefined;
     symbolsRead = false;
     symbolFace = undefined;
+    symbolFont = undefined;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1564,6 +1568,7 @@ function parseRun(
         symbolsRead = true;
         if (font !== undefined && font !== '' && (!isSymbolFace(font) || symbolOwnGlyph(symbol)))
           symbolFace = font;
+        else if (font !== undefined && font !== '') symbolFont = font;
         if (!mark) cut(false);
       }
     } else if (poIs(child, 'w:noBreakHyphen')) {

@@ -1117,6 +1117,7 @@ function mapParagraph(
       ...(r.customMark ? { customMark: true } : {}),
       ...(r.noteNumber ? { noteNumber: true } : {}),
       ...(r.symbolsRead && r.text !== '' ? { symbolsRead: true as const } : {}),
+      ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
     }));
     // A paragraph that ends in a page or column break has its mark set on a
     // line of its own at the head of the next page or column, in Word's .doc
