@@ -312,6 +312,27 @@ export function wordDrawsEmoji(
 }
 
 /**
+ * Whether Word draws an emoji arrow in the face the character's slot names,
+ * the cut having all eight (see `WORD_MAC_ARROW_FACES`): Menlo's `↖` in Menlo,
+ * on Menlo's line, though Ream draws it in the math face, whose line is
+ * Cambria Math's.
+ *
+ * @param name   The face the character's slot names.
+ * @param cp     The code point.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @returns `true` where the named face draws the arrow itself.
+ */
+export function wordDrawsOwnArrow(
+  name: string | undefined,
+  cp: number,
+  bold: boolean,
+  italic: boolean,
+): boolean {
+  return WORD_EMOJI_ARROWS.has(cp) && !wordDrawsEmoji(name, cp, bold, italic);
+}
+
+/**
  * The characters Word's own bold of a face leaves as wide as they are: the
  * blanks of {@link WORD_BOLD_UNWIDENED}, and the en and em spaces of a face
  * that has neither where Word draws them in a face with a bold of its own

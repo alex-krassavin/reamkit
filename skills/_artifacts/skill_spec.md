@@ -858,6 +858,35 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### A face's own emoji arrows on its line — 2026-12-16, reamkit 1.37.1 (v1 after cdf6e61)
+
+- **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) of a
+  face that has all eight in that face, on its line. Ream drew them in Noto
+  Sans Symbols or the math face and stood them on that face's line (Menlo's
+  at 21.2 to 24.6 pt at 12 pt) or on Cambria Math's. An arrow the named face
+  draws itself is no longer set on the math face's line, and Word's table
+  of lines has Menlo (1901 + 483 of 2048), Apple Symbols (1365, 171, 512),
+  STIX Two Math (its typo line, 1561, 512, 487) and Segoe UI Symbol (2210 +
+  514): per-face values read from the faces, not per-glyph metrics.
+- **Not changed:** a face Word lacks is judged in the face Word sets it in,
+  as it was: Ream sets Hiragino Sans GB in Cambria first, whose regular
+  draws them and whose bold does not. Hiragino Sans is a name Word has: on
+  15.12 its run stood in HiraginoSans-W3 (probe has2), which has none of
+  the eight. Today's Word set it in Cambria (emoji1, hira1), but that
+  process met the name first in lowercase (named1, 11:18) and kept that
+  choice; of 600 names only Hiragino Sans and Hiragino Mincho ProN differ
+  between the two days, both first met in lowercase today.
+- **Skills:** none; the faces' lines are not part of a skill's guidance.
+- **Checks:** `tests/emoji-arrows.test.ts` (the line test fails on cdf6e61:
+  14.40 against Menlo's 13.97). Probe emoji1 now steps Menlo 13.97 (Word
+  13.92 to 14.16), Apple Symbols 12.0 (12.0), STIX Two Math 15.0 (14.88 to
+  15.12), Segoe UI Symbol 15.96 (15.84 to 16.08). Corpus against cdf6e61:
+  nothing changes under either profile.
+- **Open:** the arrows' widths (Word draws Menlo's at Menlo's 0.6 em, Ream
+  at its stand-in's 0.75); the step from STIX Two Math's line into Segoe UI
+  Symbol's (Ream 16.42, Word 16.08); whether Word looks up Hiragino Sans
+  and Hiragino Mincho ProN by case, to settle in a fresh Word.
+
 ### Songti's line — 2026-12-16, reamkit 1.37.1 (v1 after 959f5ec)
 
 - **Change:** Songti SC and Songti TC, the system's, are East Asian faces

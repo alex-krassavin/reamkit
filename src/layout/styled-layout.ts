@@ -140,6 +140,7 @@ import {
   wordBoldUnwidened,
   wordBoldWidening,
   wordDrawsEmoji,
+  wordDrawsOwnArrow,
   wordEastAsianDrawingFace,
   wordEastAsianFace,
   wordHangulWidth,
@@ -376,6 +377,10 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['cambria', [1946, 0, 455]], // *
     ['cambria math', [1946, 0, 455]], // *
     ['apple color emoji', [2048, 0, 640]], // *
+    ['menlo', [1901, 0, 483]], // * the system's
+    ['apple symbols', [1365, 171, 512]], // * the system's
+    ['stix two math', [1561, 512, 487]], // * the system's, its typo line
+    ['segoe ui symbol', [2210, 0, 514]], // *
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -7932,13 +7937,30 @@ const WORD_MATH_FACE = 'Cambria Math';
  * @param t The token.
  */
 function wordEmojiToken(t: TextToken): boolean {
+  return wordArrowToken(t, wordDrawsEmoji);
+}
+
+/**
+ * Whether a token holds an emoji arrow the face its slot names draws itself
+ * (see `wordDrawsOwnArrow`): it stands on that face's line, not on the line of
+ * the face Ream draws it in.
+ */
+function wordOwnArrowToken(t: TextToken): boolean {
+  return wordArrowToken(t, wordDrawsOwnArrow);
+}
+
+/** Whether `rule` holds for an emoji arrow of the token, in the face its slot names. */
+function wordArrowToken(
+  t: TextToken,
+  rule: (name: string | undefined, cp: number, bold: boolean, italic: boolean) => boolean,
+): boolean {
   const run = t.resolvedRun;
   const complex = isComplexScript(run);
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
     if (cp < 0x2194 || cp > 0x21aa) continue;
     const slot = fontSlotOf(cp, complex, t.listMarker === true);
-    if (wordDrawsEmoji(run.fontFamily[slot], cp, run.bold, run.italic)) return true;
+    if (rule(run.fontFamily[slot], cp, run.bold, run.italic)) return true;
   }
   return false;
 }
@@ -10119,11 +10141,13 @@ function lineFromRange(
     } else if (useMetric && t.kind === 'text') {
       // A character Word draws in Cambria Math stands on Cambria Math's line,
       // not on the run's family's, nor on its stand-in's, a third taller; an
-      // emoji arrow on Apple Color Emoji's.
+      // emoji arrow on Apple Color Emoji's, or, where the run's face draws it
+      // itself, on that face's (Menlo's), whatever face Ream draws it in.
+      const word = leading.model === 'word';
       const family =
-        leading.model === 'word' && wordEmojiToken(t)
+        word && wordEmojiToken(t)
           ? WORD_EMOJI_FACE
-          : leading.model === 'word' && leading.mathFace?.(t.font.parsed) === true
+          : word && leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)
             ? WORD_MATH_FACE
             : wordFamilyOf(t, leading.ownFace);
       const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;

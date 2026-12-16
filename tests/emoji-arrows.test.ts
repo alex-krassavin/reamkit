@@ -43,12 +43,28 @@ const SYMBOLS = buildTrueType({
   fsType: 0,
 });
 
+/** Noto Sans Math as far as these tests need it: ↩, 900 units of 1000, two em tall. */
+const MATH = buildTrueType({
+  family: 'Test Math',
+  bold: false,
+  italic: false,
+  postScriptName: 'TestMath',
+  glyphs: [
+    { codePoints: [0x20], outline: [], advance: 260 },
+    { codePoints: [0x21a9], outline: square, advance: 900 },
+  ],
+  ascent: 1500,
+  descent: -500,
+  fsType: 0,
+});
+
 const ARIMO = FontRegistry.fromBytes({
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
 });
 const registries = new Map<SubstituteKey, FontRegistry>([
   ['arimo', ARIMO],
   ['symbols1', FontRegistry.fromBytes({ regular: SYMBOLS })],
+  ['math', FontRegistry.fromBytes({ regular: MATH })],
 ]);
 
 const STYLES =
@@ -105,6 +121,16 @@ describe('an emoji arrow, as Word for Mac sets it', () => {
     expect(lay('Arial', UP_DOWN, UP_DOWN, true).width).toBeCloseTo(12.24, 6);
   });
 
+  it('is judged in the face Word sets a name it lacks in, not by the name', () => {
+    // Hiragino Sans GB is a name Word for Mac has no font of: it sets the run
+    // in Cambria, whose regular has all eight and whose bold has not (our probe
+    // hira1, 16.12). Hiragino Sans it has (has2, 15.12: HiraginoSans-W3), and
+    // that face has none of them.
+    expect(lay('Hiragino Sans GB', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
+    expect(lay('Hiragino Sans GB', UP_DOWN, UP_DOWN, true).width).toBeCloseTo(12.24, 6);
+    expect(lay('Hiragino Sans', UP_DOWN, UP_DOWN).width).toBeCloseTo(12, 6);
+  });
+
   it("keeps the face's width where the face draws it, and under the 'ream' profile", () => {
     expect(lay('Cambria', UP_DOWN, UP_DOWN).width).toBeCloseTo(6, 6);
     expect(lay('Arial', UP_DOWN, UP_DOWN, false, false).width).toBeCloseTo(6, 6);
@@ -114,5 +140,33 @@ describe('an emoji arrow, as Word for Mac sets it', () => {
     // 800 above and 250 below, of 800 units; Arial's line is 13.8 pt.
     expect(lay('Arial', `a${UP_DOWN}b`, UP_DOWN).step).toBeCloseTo(15.75, 2);
     expect(lay('Arial', 'ab', 'a').step).toBeCloseTo(13.8, 1);
+  });
+});
+
+describe('an emoji arrow a face draws itself, as Word for Mac sets it', () => {
+  const HOOK = String.fromCodePoint(0x21a9); // ↩, drawn in the math face
+
+  it("stands on that face's line, not on the line of the face Ream draws it in", () => {
+    // Word's steps on our probe emoji1 (16.12): Menlo 13.92 to 14.16, Apple
+    // Symbols 12.0, STIX Two Math 14.88 to 15.12, Segoe UI Symbol 15.84 to
+    // 16.08: each face's own line, as Word reads it (see WORD_LINE_METRICS).
+    // Ream stood them on the line of the face it drew them in, Noto Sans
+    // Symbols' (24.6 pt) or Cambria Math's.
+    const lines: ReadonlyArray<readonly [string, number]> = [
+      ['Menlo', 1901 + 483],
+      ['Apple Symbols', 1365 + 171 + 512],
+      ['STIX Two Math', 1561 + 512 + 487],
+      ['Segoe UI Symbol', 2210 + 514],
+    ];
+    for (const [face, line] of lines) {
+      for (const arrow of [NORTH_WEST, HOOK]) {
+        expect(lay(face, arrow, arrow).step).toBeCloseTo((12 * line) / 2048, 6);
+      }
+    }
+  });
+
+  it("leaves an arrow Word draws in Apple Color Emoji on that face's line", () => {
+    // Cambria Bold has not all eight: Word draws its ↩ in Apple Color Emoji.
+    expect(lay('Cambria', HOOK, HOOK, true).step).toBeCloseTo(15.75, 6);
   });
 });
