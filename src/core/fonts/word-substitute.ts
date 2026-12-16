@@ -49,7 +49,11 @@
 // Every other name is one Word lacks, whatever face Ream's substitute tables
 // would have drawn it in: Liberation Mono, Carlito, Caladea, Arimo, Tinos,
 // Cousine, DejaVu Serif, Linux Libertine G, OpenSymbol, Frutiger and Minion Pro
-// were all set as the unknown names were.
+// were all set as the unknown names were. So is a name in another script than
+// Latin, but for Office's faces' names in their languages (メイリオ, 宋体, 바탕,
+// `WORD_MAC_LOCAL_NAMES`): the system's (ヒラギノ角ゴシック, 宋體-簡, بغداد) are
+// names Word lacks, and one with a font table entry is set as the entry says,
+// as any name is (our probes named1, nonascii1 and namedline3, 16.12).
 //
 // Where Word has no font of a name, the font table decides:
 // - an entry of a Shift-JIS, Hangul, GB2312 or Big5 character set is set in a
@@ -76,7 +80,10 @@
 //   even Segoe UI Symbol's) and of Arial otherwise, whatever the family
 //   (`wordBoxFace`);
 // - else Word's reading of the name above, where it has one;
-// - else, with no entry, Cambria;
+// - else, with no entry, Yu Gothic for a name holding Han, Kana, Hangul or a
+//   full-width letter (宋體-簡, 存在しない書体, 없는글꼴, Ｚｚｑｘ, `Zzqx 漢`),
+//   its Latin and its Han, and Cambria for any other, in Cyrillic, Greek,
+//   Arabic or Thai letters alike (our probes namedline1 and namedline2);
 // - else the entry's `w:altName`, when Word has a font of that very name — an
 //   alternative it lacks too, one it only reads as its own (`Tms Rmn`), or
 //   one written as a list (`Georgia,Arial`) is passed over, and an
@@ -98,6 +105,7 @@ import {
   OFFICE_CLOUD_FONTS,
   WORD_MAC_FACES,
   WORD_MAC_FAMILIES,
+  WORD_MAC_LOCAL_NAMES,
   WORD_READINGS,
 } from '@/core/fonts/word-mac-fonts';
 import { isZapfDingbatsCharacter } from '@/core/fonts/dingbats';
@@ -388,9 +396,35 @@ function isWordFamily(key: string): boolean {
   return WORD_MAC_FAMILIES.has(key) || MAC_SYSTEM_FAMILIES.has(key) || OFFICE_CLOUD_FONTS.has(key);
 }
 
+/**
+ * Whether a font name holds a character of the East Asian scripts, Han, Kana
+ * or Hangul, or a full-width or half-width form: the names Word sets in Yu
+ * Gothic where it lacks them and the font table has no entry (see
+ * {@link wordSubstituteFont}).
+ */
+function eastAsianName(name: string): boolean {
+  for (const ch of name) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (
+      (cp >= 0x1100 && cp <= 0x11ff) ||
+      (cp >= 0x3000 && cp <= 0x30ff) ||
+      (cp >= 0x3130 && cp <= 0x318f) ||
+      (cp >= 0x31f0 && cp <= 0x31ff) ||
+      (cp >= 0x3400 && cp <= 0x4dbf) ||
+      (cp >= 0x4e00 && cp <= 0x9fff) ||
+      (cp >= 0xac00 && cp <= 0xd7af) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xff00 && cp <= 0xffef) ||
+      (cp >= 0x20000 && cp <= 0x3ffff)
+    )
+      return true;
+  }
+  return false;
+}
+
 /** Whether Word has a font of a lower-cased name: a family, or a face found by its own name. */
 function hasExactly(key: string): boolean {
-  return isWordFamily(key) || WORD_MAC_FACES.has(key);
+  return isWordFamily(key) || WORD_MAC_FACES.has(key) || WORD_MAC_LOCAL_NAMES.has(key);
 }
 
 /**
@@ -430,8 +464,11 @@ function wordReadingOf(name: string, key: string): string | undefined {
     const aliased = WORD_ALIASES.get(base);
     if (aliased !== undefined) return aliased;
   }
+  // 宋体-简 and 宋体-繁 are SimSun's 宋体 so (our probe named1, 16.12).
   const hyphen = key.indexOf('-');
-  if (hyphen > 0 && isWordFamily(key.slice(0, hyphen))) return name.slice(0, hyphen);
+  const before = key.slice(0, hyphen);
+  if (hyphen > 0 && (isWordFamily(before) || WORD_MAC_LOCAL_NAMES.has(before)))
+    return name.slice(0, hyphen);
   // Longer only: `Segoe` alone is one of Word's aliases.
   for (const [prefix, face] of WORD_FAMILY_PREFIXES)
     if (key.length > prefix.length && key.startsWith(prefix)) return face;
@@ -453,8 +490,8 @@ interface UnknownName {
 
 /**
  * A name as Word meets it in a document: `undefined` where it has a face of
- * its own (Word's, embedded, or a font provider's) or is not written in Latin
- * letters; else its font table entry, read as far as Word reads it.
+ * its own (Word's, embedded, or a font provider's); else its font table
+ * entry, read as far as Word reads it.
  */
 function unknownName(
   name: string,
@@ -462,10 +499,7 @@ function unknownName(
   own: (name: string) => boolean,
 ): UnknownName | undefined {
   const trimmed = name.trim();
-  // A name in another script (ＭＳ 明朝, 宋体) names an East Asian face, which
-  // Word finds by that name and picks by its script; only names in Latin
-  // letters were probed.
-  if (trimmed === '' || !/^[\x20-\x7e]+$/.test(trimmed) || own(trimmed)) return undefined;
+  if (trimmed === '' || own(trimmed)) return undefined;
   const key = trimmed.toLowerCase();
   if (hasExactly(key)) return undefined;
   const entry = table.get(key);
@@ -486,16 +520,17 @@ function unknownName(
  * one of the symbol set, the symbol font its alternative names; else the face
  * Word reads the name as; else the font table entry's alternative name where
  * Word has a font of it; else by the entry's character set and family —
- * Cambria for roman and Calibri for any other where the set is Latin; Cambria
- * where the table has no entry for it.
+ * Cambria for roman and Calibri for any other where the set is Latin; where
+ * the table has no entry for it, Yu Gothic for a name in an East Asian script
+ * and Cambria for any other.
  *
  * @param name  The family name, as the document writes it.
  * @param table The document's font table, by lower-cased name.
  * @param own   Whether the document has a face of its own for a name, embedded
  *              or answered by a font provider (asked with the name as written).
  * @returns The face to set the name in, or `undefined` where the name has a
- *          face of its own, is not written in Latin letters, or is a symbol
- *          font Word draws as boxes (see {@link wordBoxFace}).
+ *          face of its own or is a symbol font Word draws as boxes (see
+ *          {@link wordBoxFace}).
  */
 export function wordSubstituteFont(
   name: string,
@@ -519,7 +554,7 @@ export function wordSubstituteFont(
   }
   const reading = wordReadingOf(trimmed, key);
   if (reading !== undefined) return reading;
-  if (entry === undefined) return 'Cambria';
+  if (entry === undefined) return eastAsianName(trimmed) ? 'Yu Gothic' : 'Cambria';
   if (alt !== undefined) return alt;
   const script = SCRIPT_CHARSETS.get(charset);
   if (script !== undefined)

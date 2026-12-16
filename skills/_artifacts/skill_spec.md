@@ -858,6 +858,48 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Font names in other scripts than Latin — 2026-12-16, reamkit 1.37.1 (v1 after d17433c)
+
+- **Change:** Word for Mac finds Office's faces by their names in their
+  languages (メイリオ, 宋体, 바탕, ＭＳ 明朝, HG明朝E, 新細明體-ExtB), not the
+  system's faces by theirs: ヒラギノ角ゴシック, 冬青黑體簡體中文, 宋體-簡,
+  Apple SD 산돌고딕 Neo, بغداد and गुरुमुखी एमटी are names it lacks, and so
+  are 微软雅黑 Light and 맑은 고딕 Semilight (probes named1 and nonascii1). It
+  reads 宋体-简 and 宋体-繁 by the name before the hyphen, as SimSun's 宋体. A
+  name it lacks with no font table entry is set in Yu Gothic, Latin and Han
+  alike, where it holds Han, Kana, Hangul or full-width letters
+  (存在しない書体, 없는글꼴, Ｚｚｑｘ, `Zzqx 漢`), and in Cambria where it is in
+  Cyrillic, Greek, Arabic or Thai letters (namedline1, namedline2). With an
+  entry Word goes by its character set, alternative and family, as for any
+  name (namedline3: 未知字体三 of GB2312 SimSun, テスト書体 of Shift-JIS Yu
+  Gothic, Неизвестный of a swiss family Calibri). Ream substituted no name
+  outside ASCII. Its lists of names Word has held every name each face gives,
+  and its East Asian lines put all four of Songti's Chinese names on
+  Songti's line and 微软雅黑 Light on Yu Gothic UI's. Under `'word'` such a
+  name is now substituted as Word does, in the eastAsia slot too, where Word
+  draws the run's Han in the substitute. The names Word lacks are out of the
+  lists, and the names in other scripts Word has are a list of their own
+  (`WORD_MAC_LOCAL_NAMES`).
+- **Skills:** supply-fonts step 2 says which names in other scripts Word has,
+  and that one it lacks is set in Yu Gothic or Cambria.
+- **Checks:** `tests/word-font-substitute.test.ts` and
+  `tests/songti-line.test.ts` (each new case fails on d17433c). Probes
+  namedline1 to 3, 99 rows: every row's line within 0.3 pt of Word's. Probe
+  named1, 596 rows: summed step error 86.3 pt on d17433c, 71.6 now, no row
+  worse; 宋体-简 and 宋体-繁 step 15.61 (Word 15.60, Ream had 18.74 and
+  21.84), 宋體-簡 and 宋體-繁 18.96 and 20.75 (Word 19.20 and 20.64, Ream had
+  22.06).
+  Corpus against d17433c, docs and decks under `'word'` and `'ream'`: no
+  page changed. The only names in other scripts the corpus gives are 宋体
+  and 新細明體-ExtB, which Word has, and ヒラギノ角ゴ Pro W3 (bug65649,
+  fdo69649, style-inheritance), which it lacks but whose documents hold no
+  East Asian text to set in it.
+- **Open:** Word sets Yu Gothic's Latin at its own widths (x 0.489 em); Ream
+  draws it in Arimo (0.5). An ASCII name Word lacks keeps its own eastAsia
+  slot: whether Word sets Han in, say, a Shift-JIS `Liberation Serif` by the
+  entry is not measured. A lower-case full-width name (ｍｓ 明朝) is one Word
+  lacks; Ream reads names regardless of case.
+
 ### w:hint="eastAsia" and the faces of cells — 2026-12-16, reamkit 1.37.1 (v1 after 9093707)
 
 - **Change:** Word sets the characters Western and East Asian text share in

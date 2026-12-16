@@ -72,6 +72,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Arial's upright face); else the entry's `w:altName` (a `.doc` font's
    alternate name) where Word has it, Cambria (Caladea) for a `w:family` of
    roman or a family with no entry, and Calibri (Carlito) for any other.
+   A name in another script is Word's only where it names an Office face so
+   (メイリオ, 宋体, 바탕, ＭＳ 明朝); the system's faces' names in theirs
+   (ヒラギノ角ゴシック, 宋體-簡, بغداد) are names Word lacks. With no entry, one
+   holding Han, Kana, Hangul or full-width letters is set in Yu Gothic, its
+   Han too, and any other in Cambria; 宋体-简 is SimSun's 宋体.
    A font of the symbol character set (`w:charset` 02) Word lacks is set in
    the symbol font its `w:altName` names (Symbol, Wingdings); with none, each
    character a Windows code page holds (Latin, Greek, Cyrillic, Hebrew,

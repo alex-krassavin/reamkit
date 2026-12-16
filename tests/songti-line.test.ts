@@ -4,7 +4,10 @@
 // for them and set their Han on Batang's, 15.61 pt. Word's PDF of our probe
 // named1 (16.12): a row of Songti SC after a row of Malgun Gothic steps 20.64
 // (5.30 + 15.24), Songti TC after it 21.84 (6.60 + 15.24), and the Malgun
-// row after that 22.08 (6.60 + 15.46).
+// row after that 22.08 (6.60 + 15.46). By their Chinese names they are not
+// Songti to Word (named1, namedline1): it reads 宋体-简 and 宋体-繁 as SimSun's
+// 宋体, on its line, 15.6 pt, and lacks 宋體-簡 and 宋體-繁, whose Han it sets in
+// Yu Gothic, 17.04 to 17.28. Ream stood all four on Songti's line.
 
 import { readFileSync } from 'node:fs';
 
@@ -78,12 +81,20 @@ const step = (family: string, layoutProfile: LayoutProfile = 'word'): number => 
 };
 
 describe("Songti's Han", () => {
-  it("stands on Songti's line, by every name its files give", () => {
+  it("stands on Songti's line, by its English names", () => {
     const line = (12 * (1060 + 210 + 340 + 210)) / 1000;
     expect(line).toBeCloseTo(21.84, 6);
-    for (const family of ['Songti SC', 'Songti TC', '宋体-简', '宋體-繁']) {
-      expect(step(family)).toBeCloseTo(line, 6);
+    for (const family of ['Songti SC', 'Songti TC']) expect(step(family)).toBeCloseTo(line, 6);
+  });
+
+  it("stands on SimSun's line by 宋体-简, and on Yu Gothic's by 宋體-簡, a name Word lacks", () => {
+    const simsun = (12 * (258 + 74)) / 256;
+    const yu = (12 * (1802 + 339 + 455 + 339)) / 2048;
+    for (const family of ['宋体-简', '宋体-繁']) {
+      expect(step(family), family).toBeCloseTo(simsun, 6);
+      expect(step(family, 'ream'), family).toBeCloseTo(simsun, 6);
     }
+    for (const family of ['宋體-簡', '宋體-繁']) expect(step(family), family).toBeCloseTo(yu, 6);
   });
 
   it("and under 'ream', whose lines of a Word document are Word's", () => {

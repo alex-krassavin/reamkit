@@ -276,6 +276,20 @@ function makeFiller(
       out ??= { ...family };
       out[slot] = face;
     }
+    // An eastAsia slot naming a font in another script than Latin that Word
+    // lacks is set in the face Word substitutes, as the other slots are: Han
+    // in 宋體-簡 is Yu Gothic's, in 微软雅黑-粗 Microsoft YaHei's, and Hangul
+    // in 宋体-简 SimSun's Batang (our probes namedline1 and namedline3, 16.12).
+    // A Latin name there keeps its own, which Word's fallbacks are read by
+    // (see `wordEastAsianFace`).
+    const eastAsia = family?.eastAsia;
+    if (named(eastAsia) && !/^[\x20-\x7e]+$/.test(eastAsia)) {
+      const face = substitute?.(eastAsia);
+      if (face !== undefined && face !== eastAsia) {
+        out ??= { ...family };
+        out.eastAsia = face;
+      }
+    }
     return out;
   };
 

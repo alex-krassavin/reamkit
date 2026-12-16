@@ -586,7 +586,10 @@ function eastAsianLine(
  * their files give (Word finds メイリオ, 游ゴシック Light and ＭＳ 明朝 by those
  * names as surely as by the English ones), and of the system's AppleGothic and
  * Songti (Songti SC and TC 1.82 em, 21.84 pt at 12 pt: Word's steps between
- * their rows of our probe named1 and their neighbours', 16.12).
+ * their rows of our probe named1 and their neighbours', 16.12). Songti's
+ * Chinese names are not Songti to Word: it sets 宋体-简 and 宋体-繁 in SimSun,
+ * on SimSun's line (15.6 pt at 12 pt), and 宋體-簡 and 宋體-繁 as a name it
+ * does not have, Han in Yu Gothic and Hangul in Malgun Gothic (named1).
  * Measured in Word for Mac on the families marked `*`; the rest read by the
  * same rule from the faces Office ships. The layout draws them with a Noto
  * face whose own line is 1.448 em, so a run's height comes from here, by the
@@ -614,7 +617,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
         ms,
       ], // *
       [['MS PMincho', 'ＭＳ Ｐ明朝', 'MS UI Gothic'], ms],
-      [['SimSun', '宋体', 'SimHei'], ms], // *
+      [['SimSun', '宋体', '宋体-简', '宋体-繁', 'SimHei'], ms], // *
       [['NSimSun', '新宋体', '黑体', 'KaiTi', '楷体', 'FangSong', '仿宋', 'SimSun-ExtB'], ms],
       [['HGGothicE', 'HGｺﾞｼｯｸE', 'HGPGothicE', 'HGPｺﾞｼｯｸE', 'HGSGothicE', 'HGSｺﾞｼｯｸE'], ms],
       [['HGMinchoE', 'HG明朝E', 'HGPMinchoE', 'HGP明朝E', 'HGSMinchoE', 'HGS明朝E'], ms],
@@ -648,7 +651,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
       [['Malgun Gothic', '맑은 고딕'], malgun], // *
       [['Malgun Gothic Semilight', '맑은 고딕 Semilight'], malgun],
       [['AppleGothic'], appleGothic], // * the system's
-      [['Songti SC', '宋体-简', '宋體-簡', 'Songti TC', '宋体-繁', '宋體-繁'], songti], // * the system's
+      [['Songti SC', 'Songti TC'], songti], // * the system's
       [['Arial Unicode MS'], eastAsianLine(2189, 555, 2048)], // *
       [['STZhongsong', '华文中宋'], eastAsianLine(1007, 318, 1000)],
       [['STXinwei', '华文新魏'], eastAsianLine(800, 236, 1000)],

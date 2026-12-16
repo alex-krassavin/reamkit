@@ -9,7 +9,9 @@
 // `.git/wip-symtext/gen-bold-tables.py` and `gen-bold-ts.py`, and with the
 // system's faces Word has, their units per em and the face their en and em
 // spaces are drawn in by `.git/wip-hw/upm/gen-bold2.py` and `gen-bold2-ts.py`
-// (see `word-bold.ts`).
+// (see `word-bold.ts`). Of the names in other scripts, those Word lacks were
+// taken out by hand after our probes named1 and nonascii1 (16.12; see
+// `WORD_MAC_LOCAL_NAMES`).
 
 /**
  * The families Word for Mac's own font list names, by every Latin name it gives
@@ -1532,25 +1534,6 @@ wingdings 2
 wingdings 3
 zapf dingbats
 zapfino
-التاريخ
-بغداد
-ديوان ثلث
-ديوان كوفي
-صنعاء
-فارسي
-فرح
-كوفي
-مِصحفي
-مِصحفي ذهبي
-نديم
-نسخ
-وسيم
-गुरुमुखी एमटी
-ਗੁਰਮੁਖੀ ਐਮਜੀ
-ヒラギノ丸ゴ pro
-ヒラギノ丸ゴ pro w4
-ヒラギノ丸ゴ pron
-ヒラギノ丸ゴ pron w4
 仿宋
 华文中宋
 华文新魏
@@ -1766,10 +1749,6 @@ export const WORD_MAC_NO_BOLD_UNITS_PER_EM: ReadonlyMap<string, number> = new Ma
 1000 stxinwei
 1000 stzhongsong
 1000 trattatello
-1000 ヒラギノ丸ゴ pro
-1000 ヒラギノ丸ゴ pro w4
-1000 ヒラギノ丸ゴ pron
-1000 ヒラギノ丸ゴ pron w4
 1000 华文中宋
 1000 华文新魏
 1000 华文琥珀
@@ -1805,7 +1784,6 @@ export const WORD_MAC_NO_BOLD_UNITS_PER_EM: ReadonlyMap<string, number> = new Ma
 1024 바탕체
 1025 applemyungjo
 1147 decotype naskh
-1147 نسخ
 1274 sathu
 2100 ayuthaya
 2560 krungthep
@@ -2110,21 +2088,6 @@ times new roman|wingdings 2
 times new roman|wingdings 3
 times new roman|zapf dingbats
 times new roman|zapfino
-times new roman|التاريخ
-times new roman|بغداد
-times new roman|ديوان ثلث
-times new roman|ديوان كوفي
-times new roman|صنعاء
-times new roman|فارسي
-times new roman|فرح
-times new roman|كوفي
-times new roman|مِصحفي
-times new roman|مِصحفي ذهبي
-times new roman|نديم
-times new roman|نسخ
-times new roman|وسيم
-times new roman|गुरुमुखी एमटी
-times new roman|ਗੁਰਮੁਖੀ ਐਮਜੀ
 times new roman|华文中宋
 times new roman|华文新魏
 times new roman|华文琥珀
@@ -2791,8 +2754,6 @@ hgs明朝e
 华文行楷
 华文隶书
 宋体
-宋体-简
-宋体-繁
 新細明體
 游明朝
 游明朝 demibold
@@ -2835,12 +2796,12 @@ export const WORD_MAC_HAN_FROM: ReadonlyMap<string, string> = new Map([
 /**
  * Every name (each language's) of the families Word for Mac has, its own or
  * the system's, whose `cmap` holds Han and Kana (日, あ): the faces Word draws
- * them in where a run names one.
+ * them in where a run names one. Of the names in other scripts, those Word
+ * finds (see {@link WORD_MAC_LOCAL_NAMES}).
  */
 export const WORD_MAC_HAN_FACES: ReadonlySet<string> = new Set(
   `
 apple sd gothic neo
-apple sd 산돌고딕 neo
 applegothic
 applemyungjo
 arial unicode ms
@@ -2948,61 +2909,16 @@ yu gothic ui semilight
 yu mincho
 yu mincho demibold
 yu mincho light
-ヒラギノ丸ゴ pro
-ヒラギノ丸ゴ pro w4
-ヒラギノ丸ゴ pron
-ヒラギノ丸ゴ pron w4
-ヒラギノ明朝 pro
-ヒラギノ明朝 pro w3
-ヒラギノ明朝 pro w6
-ヒラギノ明朝 pron
-ヒラギノ明朝 pron w3
-ヒラギノ明朝 pron w6
-ヒラギノ角ゴ pro
-ヒラギノ角ゴ pro w3
-ヒラギノ角ゴ pro w6
-ヒラギノ角ゴ pron
-ヒラギノ角ゴ pron w3
-ヒラギノ角ゴ pron w6
-ヒラギノ角ゴ std
-ヒラギノ角ゴ std w8
-ヒラギノ角ゴ stdn
-ヒラギノ角ゴ stdn w8
-ヒラギノ角ゴ 簡体中文
-ヒラギノ角ゴ 簡体中文 w3
-ヒラギノ角ゴ 簡体中文 w6
-ヒラギノ角ゴシック
-ヒラギノ角ゴシック w0
-ヒラギノ角ゴシック w1
-ヒラギノ角ゴシック w2
-ヒラギノ角ゴシック w3
-ヒラギノ角ゴシック w4
-ヒラギノ角ゴシック w5
-ヒラギノ角ゴシック w6
-ヒラギノ角ゴシック w7
-ヒラギノ角ゴシック w8
-ヒラギノ角ゴシック w9
 メイリオ
 仿宋
-冬青黑体简体中文
-冬青黑体简体中文 w3
-冬青黑体简体中文 w6
-冬青黑體簡體中文
-冬青黑體簡體中文 w3
-冬青黑體簡體中文 w6
 华文中宋
 华文新魏
 华文琥珀
 华文行楷
 华文隶书
 宋体
-宋体-简
-宋体-繁
-宋體-簡
-宋體-繁
 微軟正黑體
 微软雅黑
-微软雅黑 light
 新宋体
 新細明體
 楷体
@@ -3024,7 +2940,6 @@ yu mincho light
 돋움
 돋움체
 맑은 고딕
-맑은 고딕 semilight
 바탕
 바탕체
 ｍｓ ゴシック
@@ -3046,7 +2961,6 @@ yu mincho light
  */
 export const WORD_MAC_HANGUL_EM: ReadonlyMap<string, number> = new Map([
   ['apple sd gothic neo', 865 / 1000],
-  ['apple sd 산돌고딕 neo', 865 / 1000],
   ['applemyungjo', 1024 / 1025],
 ]);
 
@@ -3058,7 +2972,6 @@ export const WORD_MAC_HANGUL_EM: ReadonlyMap<string, number> = new Map([
 export const WORD_MAC_HANGUL_FACES: ReadonlySet<string> = new Set(
   `
 apple sd gothic neo
-apple sd 산돌고딕 neo
 applegothic
 applemyungjo
 arial unicode ms
@@ -3079,9 +2992,75 @@ malgun gothic semilight
 돋움
 돋움체
 맑은 고딕
-맑은 고딕 semilight
 바탕
 바탕체
+`
+    .trim()
+    .split('\n'),
+);
+
+/**
+ * The names in another script than Latin that Word for Mac finds a face of its
+ * own by, lower-cased: Office's faces' names in their languages (メイリオ,
+ * 宋体, 바탕, ＭＳ 明朝, HG明朝E), as Word drew a row in each on our probes
+ * named1 and nonascii1 (16.12). Not the system's faces' names in theirs
+ * (ヒラギノ角ゴシック, 宋體-簡, 冬青黑體簡體中文, Apple SD 산돌고딕 Neo, بغداد,
+ * गुरुमुखी एमटी), nor 微软雅黑 Light or 맑은 고딕 Semilight: Word sets those as a
+ * name it lacks (see `wordSubstituteFont`). The lists above hold these names
+ * only.
+ */
+export const WORD_MAC_LOCAL_NAMES: ReadonlySet<string> = new Set(
+  `
+hgp創英角ｺﾞｼｯｸub
+hgp明朝e
+hgpｺﾞｼｯｸe
+hgs創英角ｺﾞｼｯｸub
+hgs明朝e
+hgsｺﾞｼｯｸe
+hg丸ｺﾞｼｯｸm-pro
+hg創英角ｺﾞｼｯｸub
+hg明朝e
+hgｺﾞｼｯｸe
+メイリオ
+仿宋
+华文中宋
+华文新魏
+华文琥珀
+华文行楷
+华文隶书
+宋体
+微軟正黑體
+微软雅黑
+新宋体
+新細明體
+新細明體-extb
+楷体
+游ゴシック
+游ゴシック light
+游ゴシック medium
+游明朝
+游明朝 demibold
+游明朝 light
+等线
+等线 light
+細明體
+細明體-extb
+細明體_hkscs
+細明體_hkscs-extb
+黑体
+굴림
+굴림체
+궁서
+궁서체
+돋움
+돋움체
+맑은 고딕
+바탕
+바탕체
+ｍｓ ゴシック
+ｍｓ 明朝
+ｍｓ ｐゴシック
+ｍｓ ｐ明朝
 `
     .trim()
     .split('\n'),

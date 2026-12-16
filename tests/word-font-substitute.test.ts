@@ -263,6 +263,36 @@ describe('wordSubstituteFont', () => {
     expect(pick('  ', entry('roman'))).toBeUndefined();
   });
 
+  it('sets a name in another script as Word does: its own where Office names a face so', () => {
+    // Our probes named1, nonascii1 and namedline1 to 3 (16.12): Word finds
+    // Office's faces by their names in their languages, not the system's
+    // faces by theirs. With no font table entry it sets a name in Han, Kana,
+    // Hangul or full-width letters it lacks in Yu Gothic, and any other in
+    // Cambria; an entry decides as it does for any name.
+    for (const name of ['メイリオ', '宋体', '바탕', 'ＭＳ 明朝', 'HG明朝E', '新細明體-ExtB'])
+      expect(wordHasFont(name), name).toBe(true);
+    for (const name of [
+      'ヒラギノ角ゴシック W3',
+      '宋體-簡',
+      '冬青黑體簡體中文',
+      'Apple SD 산돌고딕 Neo',
+      '맑은 고딕 Semilight',
+      '微软雅黑 Light',
+      'بغداد',
+    ])
+      expect(wordHasFont(name), name).toBe(false);
+    for (const name of ['宋體-簡', '存在しない書体', '없는글꼴', 'Ｚｚｑｘ', 'ｱｲｳｴｵ', 'Zzqx 漢'])
+      expect(pick(name), name).toBe('Yu Gothic');
+    for (const name of ['Несуществующий', 'Ανύπαρκτη', 'بغداد', 'गुरुमुखी एमटी', 'Zzqx·Sans'])
+      expect(pick(name), name).toBe('Cambria');
+    expect(pick('宋体-简')).toBe('宋体');
+    expect(pick('未知字体一', entry('roman', undefined, '00'))).toBe('Cambria');
+    expect(pick('未知字体二', entry('swiss', 'Arial', '00'))).toBe('Arial');
+    expect(pick('テスト書体', entry('swiss', undefined, '80'))).toBe('Yu Gothic');
+    expect(pick('Неизвестный', entry('swiss', undefined, '00'))).toBe('Calibri');
+    expect(pick('微软雅黑-粗', entry('swiss', undefined, '86'))).toBe('Microsoft YaHei');
+  });
+
   it('counts only the fonts Word has by their very names as its own', () => {
     for (const name of ['Arial', 'Calibri Light', 'Gill Sans Light', 'Lato'])
       expect(wordHasFont(name)).toBe(true);
