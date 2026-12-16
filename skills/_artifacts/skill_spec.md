@@ -858,6 +858,30 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### AppleMyungjo's Latin at the face's width — 2026-12-16, reamkit 1.37.1 (v1 after 65a4975)
+
+- **Change:** Word sets AppleMyungjo's Latin in the face itself, proportionally
+  in a roman, and Ream draws it in Tinos. AppleMyungjo's letters are wider:
+  its space is 819 of 2048 units where Tinos has 512, and its figures 1309
+  where Tinos has 1024. So a line of English came out 14 to 16 % short of
+  Word's under both profiles. Word has no bold of the face and slants the
+  upright for its italic. Each Tinos cut is now widened to the face's own
+  widths, summed over the prose of the guides (105 000 characters): regular
+  1.1711, bold 1.1011, italic 1.1658, bold italic 1.1383. This is the
+  table of the Lucida faces, renamed `OWN_WIDTH_SCALES`. Under `'word'` a bold
+  run keeps Word's own widening, 21/1025 em a glyph, on top.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** all of `tests/applemyungjo-width.test.ts` fails on 65a4975.
+  The probe (`myungjo1`, two English lines, every cut, 12 and 16 pt, Word for
+  Mac's PDF) is now within 0.4 % of Word for running text and within 1.5 %
+  for a line of figures. Before, it was 13.6 to 15.5 % short. Corpus (1156
+  .docx/.doc, 91 decks) against 65a4975: no change under either profile,
+  because no document names the face.
+- **Remaining work:** a scale per cut cannot follow AppleMyungjo's wide
+  figures and punctuation, so a line heavy in them stays up to 1.5 % short.
+  Word's italic is the upright slanted, while Ream draws Tinos Italic's
+  shapes at the face's width.
+
 ### The blanks of Courier New and Consolas at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after 1dc0218)
 
 - **Change:** Courier New has neither an en nor an em space, and Word draws

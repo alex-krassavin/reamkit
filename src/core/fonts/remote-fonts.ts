@@ -580,7 +580,7 @@ export interface FamilyStyle {
   /**
    * …or a face of its own width, wider or narrower than the substitute in each
    * of its four cuts, as the fraction of the substitute cut's advance it sets
-   * at (see {@link LUCIDA_WIDTH_SCALES}). Where set, it is read before
+   * at (see {@link OWN_WIDTH_SCALES}). Where set, it is read before
    * {@link widthScale}, by the cut the substitute draws.
    */
   readonly widthScales?: Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>;
@@ -611,7 +611,16 @@ const everyCut = (
 // Lucida Console and Lucida Sans Typewriter are fixed-pitch, every glyph 1234
 // of 2048 units where Cousine's are 1229. Word for Mac's own files
 // (`DFonts`) and the system's `LucidaGrande.ttc`.
-const LUCIDA_WIDTH_SCALES: ReadonlyMap<
+//
+// AppleMyungjo, whose Latin Word sets in the face itself, proportionally in a
+// roman (see `EAST_ASIAN_LATIN`): 17 % wider than Tinos, its space 819 of 2048
+// units where Tinos has 512, its figures 1309 where Tinos has 1024. Word has
+// no bold of it and sets its italic as the upright slanted, so every cut is
+// the face's own widths over the Tinos cut that draws it, summed over the
+// prose of the guides (`.git/wip-myungjo/ratio2.mts`, 105 000 characters):
+// Word for Mac's PDF of our probe set each cut of two English lines at those
+// widths, and its bold 21 of 1025 units wider a glyph (16.12).
+const OWN_WIDTH_SCALES: ReadonlyMap<
   string,
   Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>
 > = new Map([
@@ -620,6 +629,7 @@ const LUCIDA_WIDTH_SCALES: ReadonlyMap<
   ['lucida grande', { regular: 1.0997, bold: 1.0932, italic: 1.0997, boldItalic: 1.0932 }],
   ['lucida console', everyCut(1234 / 1229)],
   ['lucida sans typewriter', everyCut(1234 / 1229)],
+  ['applemyungjo', { regular: 1.1711, bold: 1.1011, italic: 1.1658, boldItalic: 1.1383 }],
 ]);
 
 /**
@@ -638,7 +648,7 @@ export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
   if (!name) return { key: 'arimo' };
   const { words, bold, italic, narrow } = readName(name);
   const halfWidth = eastAsianLatinOf(words) === 'half-width';
-  const widthScales = LUCIDA_WIDTH_SCALES.get(words.join(' '));
+  const widthScales = OWN_WIDTH_SCALES.get(words.join(' '));
   return {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
