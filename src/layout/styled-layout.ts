@@ -465,7 +465,9 @@ function eastAsianLine(
 /**
  * {@link eastAsianLine} of the East Asian faces Office ships, by every name
  * their files give (Word finds メイリオ, 游ゴシック Light and ＭＳ 明朝 by those
- * names as surely as by the English ones), and of the system's AppleGothic.
+ * names as surely as by the English ones), and of the system's AppleGothic and
+ * Songti (Songti SC and TC 1.82 em, 21.84 pt at 12 pt: Word's steps between
+ * their rows of our probe named1 and their neighbours', 16.12).
  * Measured in Word for Mac on the families marked `*`; the rest read by the
  * same rule from the faces Office ships. The layout draws them with a Noto
  * face whose own line is 1.448 em, so a run's height comes from here, by the
@@ -485,6 +487,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
   const batang = eastAsianLine(879, 145, 1024);
   const malgun = eastAsianLine(2229, 495, 2048);
   const appleGothic = eastAsianLine(891, 325, 1000);
+  const songti = eastAsianLine(1060, 340, 1000);
   const names: ReadonlyArray<readonly [ReadonlyArray<string>, readonly [number, number, number]]> =
     [
       [
@@ -526,6 +529,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
       [['Malgun Gothic', '맑은 고딕'], malgun], // *
       [['Malgun Gothic Semilight', '맑은 고딕 Semilight'], malgun],
       [['AppleGothic'], appleGothic], // * the system's
+      [['Songti SC', '宋体-简', '宋體-簡', 'Songti TC', '宋体-繁', '宋體-繁'], songti], // * the system's
       [['Arial Unicode MS'], eastAsianLine(2189, 555, 2048)], // *
       [['STZhongsong', '华文中宋'], eastAsianLine(1007, 318, 1000)],
       [['STXinwei', '华文新魏'], eastAsianLine(800, 236, 1000)],

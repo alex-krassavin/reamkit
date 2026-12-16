@@ -858,6 +858,25 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Songti's line — 2026-12-16, reamkit 1.37.1 (v1 after 959f5ec)
+
+- **Change:** Songti SC and Songti TC, the system's, are East Asian faces
+  Word for Mac sets on its rule for one: 1.3 times their hhea line (1060 +
+  340 of 1000), the gap left out, 21.84 pt at 12 pt. Ream had no line for
+  them and set their Han on MS Mincho's, 15.56 pt. They are in Word's table
+  of East Asian lines now by the names their files give (Songti SC, 宋体-简,
+  宋體-簡, Songti TC, 宋体-繁, 宋體-繁), as AppleGothic is; the line is
+  per face, not per glyph. A Word document stands on these lines under
+  either profile.
+- **Skills:** none; the faces' lines are not part of a skill's guidance.
+- **Checks:** `tests/songti-line.test.ts` (fails on 959f5ec). Word's PDF
+  of our probe named1 steps 20.64 into a row of Songti SC after a row of
+  Malgun Gothic, 21.84 into Songti TC's after it and 22.08 into the Malgun
+  row after that; Ream now steps 20.54, 21.84 and 22.06. Corpus against
+  959f5ec: nothing changes under either profile (no document names Songti).
+- **Open:** Songti SC Black, Songti SC Light and Songti TC Light are face
+  names Word knows, not families it draws Han in; left out.
+
 ### A symbol font's own code read under 'ream' too — 2026-12-16, reamkit 1.37.1 (v1 after 9d59f50)
 
 - **Change:** Word draws a symbol font's own code typed into its text
