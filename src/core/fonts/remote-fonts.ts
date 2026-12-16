@@ -624,6 +624,13 @@ const everyCut = (
 // prose of the guides (`.git/wip-myungjo/ratio2.mts`, 105 000 characters):
 // Word for Mac's PDF of our probe set each cut of two English lines at those
 // widths, and its bold 21 of 1025 units wider a glyph (16.12).
+//
+// AppleGothic and STSong, whose Latin Word sets in the face itself too, by the
+// same measure (`.git/wip-latin-ea/ratio3.mts`, 92 675 characters):
+// AppleGothic 4 % wider than Arimo, its figures wider still, and STSong 2 %
+// wider than Tinos, its figures narrower. Word has no bold or italic of
+// either: our probes agothic2 and stsong2 set the italic at the upright's
+// width and the bold a fiftieth of an em wider a glyph (16.12).
 const OWN_WIDTH_SCALES: ReadonlyMap<
   string,
   Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>
@@ -635,6 +642,8 @@ const OWN_WIDTH_SCALES: ReadonlyMap<
   ['lucida sans typewriter', everyCut(1234 / 1229)],
   ['consolas', everyCut(1126 / 1229)],
   ['applemyungjo', { regular: 1.1711, bold: 1.1011, italic: 1.1658, boldItalic: 1.1383 }],
+  ['applegothic', { regular: 1.0414, bold: 0.9692, italic: 1.0414, boldItalic: 0.9692 }],
+  ['stsong', { regular: 1.018, bold: 0.9569, italic: 1.0132, boldItalic: 0.9894 }],
 ]);
 
 /**

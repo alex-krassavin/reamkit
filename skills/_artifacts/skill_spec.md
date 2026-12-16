@@ -858,6 +858,25 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### AppleGothic's and STSong's Latin at their own widths — 2026-12-16, reamkit 1.37.1 (v1 after e0b02cc)
+
+- **Change:** Word for Mac sets the Latin of AppleGothic and STSong in the
+  face itself, as it does AppleMyungjo's. Over the prose of the guides
+  (92 675 characters) AppleGothic is 4 % wider than Arimo, which drew it, and
+  STSong 2 % wider than Tinos. Word has no bold or italic of either: its PDF
+  of the probes agothic2 and stsong2 sets the italic at the upright's width
+  and the bold a fiftieth of an em wider a glyph. Each cut of the stand-in is
+  scaled to the face's own widths in `OWN_WIDTH_SCALES` (per-cut factors, no
+  glyph metrics).
+- **Skills:** `supply-fonts` names both beside AppleMyungjo.
+- **Checks:** `tests/ea-latin-width.test.ts` fails on 8401fec. On the
+  probes' prose sentence Ream ran 3.4 % short in AppleGothic and 1.1 % in
+  STSong; now 0.6 % and 0.7 % long. Corpus (1156 .docx/.doc, 91 decks)
+  against e0b02cc: nothing changes under either profile.
+- **Open:** figures differ from the prose: AppleGothic's are wider than its
+  scale says (Ream 5 % short on a line of them), STSong's narrower (3 %
+  long).
+
 ### Hangul after a named East Asian face — 2026-12-16, reamkit 1.37.1 (v1 after 8401fec)
 
 - **Change:** where a run's eastAsia slot names a face without Hangul, Word

@@ -54,7 +54,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    cut), and Lucida Console and Lucida Sans Typewriter in Cousine widened to
    their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
    their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
-   widened to its own width, about a sixth, cut by cut.
+   widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
+   widened by 4 %, STSong's in Tinos by 2 %.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
