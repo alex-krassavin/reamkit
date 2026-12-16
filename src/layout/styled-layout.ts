@@ -154,6 +154,7 @@ import {
   wordHasNoBold,
   wordHintFace,
   wordLatinFrom,
+  wordNoLatinScript,
   wordOwnArrowEm,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
@@ -8430,6 +8431,13 @@ function runFaces(
         if (symbols && named !== undefined && face.fontKey !== ownOf(cp).fontKey) {
           return { ...face, wordFace: named };
         }
+        // A face Word has without Latin letters sets its own script on one
+        // line, whichever face draws it, Ream's stand-in or a fallback: Al
+        // Bayan's ء at 2031 over 1041, not on Noto Sans Arabic's taller line
+        // (see `wordNoLatinScript`; our probe nolines1, 16.12).
+        if (named !== undefined && face.wordFace === undefined && wordNoLatinScript(named, cp)) {
+          return { ...face, wordFace: named };
+        }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
         // math face's 0.75.
@@ -10295,7 +10303,8 @@ function tokenizePlansBidi(
     }
     // Iterate code points, grouping by (isSpace, level, face) — a character the
     // run's own face cannot draw is drawn by another one, and a token carries
-    // exactly one font.
+    // exactly one font, and the one face Word's rule draws it in (see
+    // {@link TextToken.wordFace}), as on the LTR path.
     //
     // A tab is a token of its own, as {@link tokenizeText} makes it on the LTR
     // path: it advances to a stop, and draws nothing.
@@ -10331,6 +10340,7 @@ function tokenizePlansBidi(
         resolvedRun: plan.resolvedRun,
         font: curFace.font,
         ...(curFace.synthetic ? { synthetic: curFace.synthetic } : {}),
+        ...(curFace.wordFace !== undefined ? { wordFace: curFace.wordFace } : {}),
         fontSizePt: plan.fontSizePt,
         ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
         ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
@@ -10352,7 +10362,13 @@ function tokenizePlansBidi(
         curSpace = isSpace;
         curLevel = level;
         curFace = face;
-      } else if (tab || isSpace !== curSpace || level !== curLevel || face.font !== curFace.font) {
+      } else if (
+        tab ||
+        isSpace !== curSpace ||
+        level !== curLevel ||
+        face.font !== curFace.font ||
+        face.wordFace !== curFace.wordFace
+      ) {
         flush(c);
         bufStart = c;
         curSpace = isSpace;

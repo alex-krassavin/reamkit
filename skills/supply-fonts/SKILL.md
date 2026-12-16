@@ -65,7 +65,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    of other scripts) sets the letters it lacks, and the digits and
    punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
    Light by its name, as Word does, on the line of the face it lends them
-   to; a `fontProviders` chain is asked for that face beside it. Under
+   to; a `fontProviders` chain is asked for that face beside it. Its own
+   script, and what it keeps, stand on the line Word sets that face at,
+   whichever face draws them: Al Bayan's Arabic, drawn in Noto Sans Arabic,
+   on Al Bayan's line, 54 pt apart at 36 pt, not Noto Sans Arabic's 76. Under
    `'word'` too, a `.docx` or `.doc` family that the document does not embed, no
    `fontProviders` chain answers by name and Word for Mac does not have (its
    own fonts, Office's cloud fonts and the system's, as Word found each name

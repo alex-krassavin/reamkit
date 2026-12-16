@@ -330,6 +330,230 @@ interface FaceLines {
   readonly boldItalic?: FaceLine;
 }
 
+/**
+ * The line Word for Mac sets a face without Latin letters at (see
+ * `wordLatinFrom`), by the name a run gives it, one value a name: the line of
+ * its script and of the characters below U+0250 it keeps (Geeza Pro's full
+ * stop, Al Bayan's `!`), whichever face draws them, Ream's stand-in or its
+ * fallback, whose line is not the face's: Ream stood Al Bayan's Arabic on
+ * Noto Sans Arabic's line, 76.03 pt apart at 36 pt, where Word sets it at Al
+ * Bayan's 2031 over 1041, 54.00 pt apart. Word draws some of these names'
+ * script in another face, on that face's line: Noto Sans Armenian's
+ * in Sylfaen, Al Nile's, Damascus' and Noto Sans Adlam's in Times New Roman,
+ * Noto Sans Bamum's in Ebrima, Noto Sans Cham's and the STIX faces' in
+ * Cambria, and Noto Sans Cham's `!` too.
+ *
+ * Measured on our probes nolines1 (the script) and nolines2 (a character each
+ * keeps), 16.12: per name, rows of three of its characters at 36 pt between
+ * Calibri rows; the line is the step within the face, the part above the
+ * baseline the steps into and out of it, each within Word's 1/300-inch grid,
+ * 14 of 2048 at 36 pt. The two agree for 66 of the 67 names with both; Noto
+ * Sans Mongolian's `·` Word draws in Calibri. Diwan Thuluth's, Farisi's and
+ * Waseem's lines are nolines2's alone; Apple Color Emoji's is
+ * `styled-layout.ts`'s.
+ */
+const NO_LATIN_LINES = `
+al bayan|2031 0 1041
+al nile|1915 0 447
+al tarikh|1130 0 918
+apple braille|1779 0 515
+arial hebrew|1499 0 686
+arial hebrew scholar|1492 0 693
+baghdad|1881 0 918
+beirut|1567 0 563
+corsiva hebrew|1280 0 631
+damascus|1912 0 443
+decotype naskh|2407 0 1307
+devanagari mt|1895 0 1395
+diwan kufi|2850 0 1000
+diwan thuluth|2072 0 1437
+farisi|2270 0 2003
+geeza pro|2096 0 689
+gujarati mt|1861 0 1293
+gurmukhi mt|1765 0 911
+itf devanagari|2345 0 727
+itf devanagari marathi|2349 0 723
+kailasa|1731 0 918
+kohinoor gujarati|2154 0 918
+kokonor|2175 0 1266
+kufistandardgk|1929 0 966
+mishafi gold|1611 0 1358
+mshtakan|1915 0 447
+muna|1512 0 686
+nadeem|1874 0 939
+new peninim mt|1492 0 597
+noto nastaliq urdu|3905 0 1222
+noto sans adlam|1915 0 447
+noto sans armenian|2120 0 570
+noto sans armenian blk|2120 0 570
+noto sans armenian extbd|2127 0 576
+noto sans armenian extlt|2110 0 580
+noto sans armenian light|2120 0 570
+noto sans armenian med|2120 0 570
+noto sans armenian sembd|2127 0 576
+noto sans armenian thin|2120 0 583
+noto sans avestan|2164 0 621
+noto sans bamum|2256 0 529
+noto sans bassa vah|2175 0 610
+noto sans batak|2181 0 604
+noto sans bhaiksuki|1970 0 938
+noto sans buginese|2164 0 621
+noto sans buhid|2181 0 604
+noto sans carian|2188 0 611
+noto sans caucalban|1997 0 556
+noto sans caucasian albanian|1997 0 556
+noto sans chakma|2328 0 662
+noto sans cham|1949 0 454
+noto sans coptic|2175 0 610
+noto sans cuneiform|3253 0 1416
+noto sans cypriot|2198 0 607
+noto sans duployan|2188 0 611
+noto sans egypthiero|2707 0 665
+noto sans egyptian hieroglyphs|2202 0 515
+noto sans elbasan|1738 0 542
+noto sans glagolitic|2198 0 607
+noto sans gothic|2188 0 611
+noto sans gunjala gondi|2072 0 522
+noto sans hanifi rohingya|1915 0 447
+noto sans hanifirohg|1915 0 447
+noto sans hanunoo|2185 0 607
+noto sans hatran|2188 0 611
+noto sans imparamaic|2175 0 610
+noto sans imperial aramaic|1949 0 454
+noto sans inscriptional pahlavi|1942 0 461
+noto sans inscriptional parthian|1953 0 450
+noto sans inspahlavi|2181 0 727
+noto sans insparthi|2181 0 618
+noto sans javanese|2291 0 1873
+noto sans kaithi|2202 0 870
+noto sans kannada|1632 0 1126
+noto sans kannada black|1642 0 1116
+noto sans kannada extrabold|1649 0 1109
+noto sans kannada extralight|1656 0 1116
+noto sans kannada light|1656 0 1116
+noto sans kannada medium|1632 0 1126
+noto sans kannada semibold|1642 0 1116
+noto sans kannada thin|1649 0 1109
+noto sans kayah li|1949 0 454
+noto sans kharoshthi|2188 0 625
+noto sans khojki|2861 0 935
+noto sans khudawadi|1929 0 774
+noto sans lepcha|2195 0 918
+noto sans limbu|2175 0 610
+noto sans linear a|2185 0 600
+noto sans linear b|2175 0 610
+noto sans lisu|2202 0 529
+noto sans lycian|2175 0 610
+noto sans lydian|2181 0 604
+noto sans mahajani|1557 0 491
+noto sans mandaic|1485 0 863
+noto sans manichaean|1615 0 706
+noto sans marchen|2270 0 1102
+noto sans masaram gondi|2045 0 413
+noto sans meetei mayek|1949 0 454
+noto sans mende kikakui|2096 0 498
+noto sans meroitic|1901 0 857
+noto sans miao|2332 0 726
+noto sans modi|1826 0 946
+noto sans mongolian|2990 0 587
+noto sans mro|2175 0 610
+noto sans multani|2181 0 604
+noto sans myanmar|2714 0 1764
+noto sans myanmar blk|2703 0 1775
+noto sans myanmar extbd|2707 0 1758
+noto sans myanmar extlt|2714 0 1764
+noto sans myanmar light|2707 0 1771
+noto sans myanmar med|2697 0 1768
+noto sans myanmar sembd|2714 0 1764
+noto sans myanmar thin|2707 0 1771
+noto sans nabataean|2185 0 600
+noto sans nag mundari|1949 0 454
+noto sans new tai lue|1895 0 781
+noto sans newa|2127 0 808
+noto sans nko|2175 0 610
+noto sans ol chiki|2198 0 533
+noto sans old hungarian|1765 0 365
+noto sans old italic|2175 0 610
+noto sans old north arabian|2181 0 604
+noto sans old permic|2188 0 611
+noto sans old persian|2212 0 505
+noto sans old south arabian|1949 0 454
+noto sans old turkic|2175 0 610
+noto sans oldhung|1758 0 358
+noto sans oldnorarab|2188 0 597
+noto sans oldsouarab|2188 0 611
+noto sans oriya|1878 0 989
+noto sans osage|2188 0 611
+noto sans osmanya|2175 0 610
+noto sans pahawh hmong|2181 0 604
+noto sans palmyrene|2188 0 611
+noto sans pau cin hau|1946 0 457
+noto sans phagspa|2181 0 604
+noto sans phoenician|2188 0 597
+noto sans psalter pahlavi|1915 0 447
+noto sans psapahlavi|1512 0 1137
+noto sans rejang|2164 0 621
+noto sans samaritan|2181 0 604
+noto sans saurashtra|2188 0 611
+noto sans sharada|1895 0 931
+noto sans siddham|2048 0 2103
+noto sans sora sompeng|2202 0 515
+noto sans sorasomp|2202 0 515
+noto sans sundanese|1949 0 454
+noto sans sunuwar|2175 0 610
+noto sans syloti nagri|2185 0 600
+noto sans syriac|1895 0 1000
+noto sans tagalog|2181 0 604
+noto sans tagbanwa|2188 0 597
+noto sans tai le|2188 0 611
+noto sans tai tham|1953 0 450
+noto sans tai viet|2175 0 610
+noto sans takri|1949 0 631
+noto sans thaana|2332 0 972
+noto sans tifinagh|2175 0 610
+noto sans tirhuta|2089 0 1071
+noto sans ugaritic|1519 0 788
+noto sans vai|2175 0 610
+noto sans wancho|2243 0 337
+noto sans warang citi|1949 0 454
+noto sans yi|2185 0 607
+noto sans zawgyi|2120 0 1703
+noto sans zawgyi blk|2113 0 1696
+noto sans zawgyi extbd|2113 0 1696
+noto sans zawgyi extlt|2116 0 1700
+noto sans zawgyi light|2113 0 1696
+noto sans zawgyi med|2120 0 1689
+noto sans zawgyi sembd|2113 0 1696
+noto sans zawgyi thin|2116 0 1700
+noto serif ahom|1997 0 1389
+noto serif balinese|2181 0 1492
+noto serif hmong nyiakeng|1949 0 454
+noto serif myanmar|2540 0 2587
+noto serif myanmar blk|2536 0 2584
+noto serif myanmar extbd|2530 0 2576
+noto serif myanmar extlt|2540 0 2587
+noto serif myanmar light|2536 0 2584
+noto serif myanmar med|2530 0 2576
+noto serif myanmar sembd|2540 0 2587
+noto serif myanmar thin|2536 0 2584
+noto serif yezidi|1942 0 447
+raanana|1465 0 583
+sana|1526 0 522
+stixintegralsd|1946 0 457
+stixintegralssm|1949 0 454
+stixintegralsup|1942 0 461
+stixintegralsupd|1949 0 454
+stixintegralsupsm|1949 0 454
+stixnonunicode|1953 0 457
+stixsizefivesym|1949 0 454
+stixsizefoursym|1942 0 447
+stixsizeonesym|1949 0 454
+stixsizethreesym|1949 0 454
+stixsizetwosym|1953 0 450
+stixvariants|1949 0 454
+waseem|1820 0 1143
+`;
+
 const CUTS = { b: 'bold', i: 'italic', bi: 'boldItalic' } as const;
 
 const WORD_FACE_LINES: ReadonlyMap<string, FaceLines> = (() => {
@@ -346,6 +570,10 @@ const WORD_FACE_LINES: ReadonlyMap<string, FaceLines> = (() => {
       entry[CUTS[cut.slice(0, at) as keyof typeof CUTS]] = triple(cut.slice(at + 1));
     }
     lines.set(name!, entry);
+  }
+  for (const row of NO_LATIN_LINES.trim().split('\n')) {
+    const [name, regular] = row.split('|');
+    lines.set(name!, { regular: triple(regular!) });
   }
   return lines;
 })();

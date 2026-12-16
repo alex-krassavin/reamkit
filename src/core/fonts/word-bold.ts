@@ -105,6 +105,38 @@ export function wordLatinFromFace(name: string): string | undefined {
 }
 
 /**
+ * Whether a character is one `wordLatinFrom` judges: the Latin, Latin-1,
+ * Latin Extended and general punctuation characters, and the currency and
+ * letterlike signs.
+ */
+function latinJudged(cp: number): boolean {
+  return (
+    (cp >= 0x20 && cp <= 0x7e) ||
+    (cp >= 0xa0 && cp <= 0x24f) ||
+    (cp >= 0x1e00 && cp <= 0x1eff) ||
+    (cp >= 0x2010 && cp <= 0x204f) ||
+    (cp >= 0x20a0 && cp <= 0x20cf) ||
+    (cp >= 0x2100 && cp <= 0x214f)
+  );
+}
+
+/**
+ * Whether a character is of the script of a face Word has without Latin
+ * letters (see `WORD_MAC_LATIN_FROM`): one `wordLatinFrom` does not judge,
+ * Geeza Pro's ء, not its `x` or its digits. Word sets such a character on the
+ * line it sets that face's script at (`wordFaceLine`), whatever face draws it.
+ *
+ * @param name The face the character's slot names.
+ * @param cp   The code point.
+ * @returns `true` where the name is such a face and the character is not one
+ *          `wordLatinFrom` judges.
+ */
+export function wordNoLatinScript(name: string | undefined, cp: number): boolean {
+  if (name === undefined || cp < 0x20 || latinJudged(cp)) return false;
+  return WORD_MAC_LATIN_FROM.has(name.trim().toLowerCase());
+}
+
+/**
  * The face Word draws a character in where the face the run names is one it
  * has without Latin letters (see `WORD_MAC_LATIN_FROM`) and lacks that
  * character: Geeza Pro's `x` and `0` in Cambria, Noto Sans Javanese's in
@@ -118,15 +150,7 @@ export function wordLatinFromFace(name: string): string | undefined {
  *          `undefined` where Word draws the character as it would anyway.
  */
 export function wordLatinFrom(name: string | undefined, cp: number): string | undefined {
-  if (name === undefined) return undefined;
-  const judged =
-    (cp >= 0x20 && cp <= 0x7e) ||
-    (cp >= 0xa0 && cp <= 0x24f) ||
-    (cp >= 0x1e00 && cp <= 0x1eff) ||
-    (cp >= 0x2010 && cp <= 0x204f) ||
-    (cp >= 0x20a0 && cp <= 0x20cf) ||
-    (cp >= 0x2100 && cp <= 0x214f);
-  if (!judged) return undefined;
+  if (name === undefined || !latinJudged(cp)) return undefined;
   const entry = WORD_MAC_LATIN_FROM.get(name.trim().toLowerCase());
   if (entry === undefined) return undefined;
   const [face, kept] = entry;

@@ -3,7 +3,9 @@
 // lacks, its letters and the digits and punctuation it lacks too, in Cambria,
 // Calibri or Calibri Light by the name, on that face's line, the run's bold
 // and italic kept (our probes nolatin1 to nolatin4, 16.12). Ream drew them in
-// its fallback, Arimo, on Arimo's line. MT Extra stands at 0.8 of an em above
+// its fallback, Arimo, on Arimo's line. Such a face's own script Word sets on
+// one line a face, whichever face draws it (nolines1, 16.12); Ream stood it on
+// the line of the face that drew it. MT Extra stands at 0.8 of an em above
 // and 0.5 below, Marlett at its hhea line and nothing below (symline2, 16.12).
 import { readFileSync } from 'node:fs';
 
@@ -101,18 +103,43 @@ describe('a face Word has without Latin letters, as Word for Mac sets it', () =>
     expect([...familyNamesInFlow(flow)]).toContain('Cambria');
   });
 
-  it("draws the letters in Cambria's stand-in, on Cambria's line", () => {
+  it("draws the letters in Cambria's stand-in, on Cambria's line, and its own full stop on its", () => {
+    // Our probe nolatin2 (16.12): Geeza Pro's `x` row stands on Cambria's
+    // line; its full stop's, which Geeza Pro draws, on Geeza Pro's, 2096
+    // over 689 (12.21 and 3.96 pt at 12 pt).
     const { step, faces } = lay('Geeza Pro', 'xa.');
     expect(faces).toEqual([
       ['xa', 'Caladea-Regular'],
       ['.', 'Arimo-Regular'],
     ]);
-    expect(step).toBeCloseTo((12 * (1946 + 455)) / 2048, 2);
+    expect(step).toBeCloseTo((12 * (2096 + 689)) / 2048, 6);
+    expect(lay('Geeza Pro', 'xa').step).toBeCloseTo((12 * (1946 + 455)) / 2048, 2);
   });
 
   it("keeps the 'ream' profile's faces", () => {
     const { faces } = lay('Geeza Pro', 'xa.', false);
     expect(faces.map(([, face]) => face)).toEqual(['Arimo-Regular']);
+  });
+
+  it('stands its own script on the line Word sets it at, whatever face draws it', () => {
+    // Our probe nolines1 (16.12): rows of each such face's script at 36 pt
+    // between Aptos rows. Arial Hebrew's Hebrew stands at 1499 over 686, not
+    // at its hhea 1610 over 571, and here Arimo draws it, whose line Ream
+    // took (13.41 pt at 12 pt); Devanagari MT's at 1895 over 1395, which
+    // Arimo has no glyph of.
+    const hebrew = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd);
+    const he = lay('Arial Hebrew', hebrew);
+    expect(he.faces.map(([, face]) => face)).toEqual(['Arimo-Regular']);
+    expect(he.step).toBeCloseTo((12 * (1499 + 686)) / 2048, 6);
+    const devanagari = String.fromCodePoint(0x915, 0x92e, 0x932);
+    expect(lay('Devanagari MT', devanagari).step).toBeCloseTo((12 * (1895 + 1395)) / 2048, 6);
+  });
+
+  it('keeps its Latin on the line of the face Word draws it in', () => {
+    // Al Tarikh's Arabic stands at 1130 over 918, lower than Cambria's line:
+    // the line of the two is Cambria's above and Al Tarikh's below.
+    const arabic = String.fromCodePoint(0x628, 0x627, 0x628);
+    expect(lay('Al Tarikh', `x ${arabic}`).step).toBeCloseTo((12 * (1946 + 918)) / 2048, 6);
   });
 });
 

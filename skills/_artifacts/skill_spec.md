@@ -903,7 +903,8 @@ the 500-line limit.
   `word-face-lines.ts` would read, does not hold for all of them (Arial
   Hebrew stands about 2580 of 2048 in Word, its `hhea` 2181), and Word draws
   some of their script in another face (Noto Sans Armenian's in Sylfaen, Al
-  Nile's hamza in Times New Roman): to be measured face by face. Webdings'
+  Nile's hamza in Times New Roman): to be measured face by face (since
+  measured, three entries on). Webdings'
   `x`, which Ream reads as ⦸ and draws in Noto Sans Math, stands on Cambria
   Math's line; Word draws it in Webdings, on Webdings' line (symline2, 94
   of 116 steps off, as on 1dd19ee; since set so, two entries on). Word sets the cloud face Aptos's
@@ -979,6 +980,46 @@ the 500-line limit.
   one document changes, under `'word'` only, tdf126723, whose footnote
   mark's Symbol `*`, ∗ in Noto Sans Math, now stands on Symbol's line and
   the line after it 0.03 pt higher; no page count changes.
+
+### The line of a face without Latin letters — 2026-12-16, reamkit 1.37.1 (v1 after f50477d)
+
+- **Change:** under `layoutProfile: 'word'`, the script of a face Word for
+  Mac has without Latin letters, and the characters below U+0250 it keeps,
+  stand on the line Word sets that face at, whichever face Ream draws them
+  in: one value a name (`NO_LATIN_LINES` in `word-face-lines.ts`, 199
+  names), Al Bayan's 2031 over 1041 of 2048, where Ream stood its Arabic on
+  Noto Sans Arabic's line, 76.03 pt apart at 36 pt against Word's 54.00.
+  Some names' script Word draws in another face, and the value is that
+  face's line: Noto Sans Armenian's in Sylfaen, Al Nile's and Damascus' in
+  Times New Roman, Noto Sans Bamum's in Ebrima, Noto Sans Cham's and the
+  STIX faces' in Cambria. A face's own `!` or full stop stands on the line
+  of its script (Geeza Pro's `.` at 2096 over 689, not Cambria's line, as
+  the earlier entry's test had it). A right-to-left line now keeps, token by
+  token, the face Word draws each character in, as a left-to-right line
+  does: Arabic and Hebrew stood on the line of whatever face drew them,
+  and the Cambria lent to such a run, an emoji arrow or a symbol face's
+  character in a right-to-left paragraph lost its line the same way.
+- **Skills:** `supply-fonts` step 3 says such a face's script stands on its
+  line whichever face draws it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** three cases of `tests/word-latin-from.test.ts` (Arial
+  Hebrew's Hebrew in Arimo and Devanagari MT's on their lines, Al Tarikh's
+  Arabic beside Cambria's `x`, Geeza Pro's `xa.`) fail on f50477d. Probes
+  nolines1 (each name's script, 36 pt between Aptos and Calibri rows) and
+  nolines2 (a character each keeps), summed step error against Word's PDF,
+  f50477d then now: nolines1 4526.84 to 59.89 pt (476 steps off by more
+  than 0.3 pt to 5), nolines2 2255.80 to 55.47 (192 to 6), nolatin2 74.97
+  to 31.34, nolatin4 692.34 to 35.06 (158 to 6); nolatin1, nolatin3,
+  lines1 to lines6, hint1 to hint6, hintline1, symline1, symline2, wsym1 to
+  wsym3, arrows1, arrowline1 and emojiline1 unchanged. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against f50477d, both profiles: no page
+  changed.
+- **Open:** the entry on faces without Latin letters had Arial Hebrew at
+  about 2580 of 2048: nolines1 sets it at 1499 over 686, its `hhea` 1495
+  over 686. Noto Sans Mongolian's `·`, which `WORD_MAC_LATIN_FROM` has it
+  keep, Word draws in Calibri, and STIXVariants' ℏ in Cambria Math, not
+  lent to Cambria. A line of nothing but STIXNonUnicode's no-break spaces
+  is not measured.
 
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
