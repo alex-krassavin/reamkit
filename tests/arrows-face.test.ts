@@ -4,7 +4,8 @@
 // so ↚ ↦ ⇒ ⇄ and 87 others of the block came out as boxes in an Arial,
 // Calibri or Times New Roman run (Word for Mac's PDF of our probe arrows1,
 // 16.12). The white arrows the Wingdings bytes are read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳)
-// stay with the second symbol face, which drew them before.
+// stay with the second symbol face, which drew them before; ↯ and the white
+// arrows no symbol font has a byte of (⇫ to ⇰) are Cambria Math's, as the rest.
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,14 +17,15 @@ const ch = (cp: number): string => String.fromCodePoint(cp);
 
 describe('an arrow the run cannot draw', () => {
   it('is sent to the math face, but for those the symbol faces draw', () => {
-    // ↚ ↦ ↵ ⇄ ⇐ ⇒ ⇔ ⇵ ⇿
-    for (const cp of [0x219a, 0x21a6, 0x21b5, 0x21c4, 0x21d0, 0x21d2, 0x21d4, 0x21f5, 0x21ff])
+    // ↚ ↦ ↯ ↵ ⇄ ⇐ ⇒ ⇔ ⇫ ⇬ ⇭ ⇮ ⇯ ⇰ ⇵ ⇿
+    const math = [0x219a, 0x21a6, 0x21af, 0x21b5, 0x21c4, 0x21d0, 0x21d2, 0x21d4];
+    for (const cp of [...math, 0x21eb, 0x21ec, 0x21ed, 0x21ee, 0x21ef, 0x21f0, 0x21f5, 0x21ff])
       expect(scriptForCodepoint(cp), cp.toString(16)).toBe('math');
     // ← ↓ ↖ ↙
     for (const cp of [0x2190, 0x2193, 0x2196, 0x2199])
       expect(scriptForCodepoint(cp), cp.toString(16)).toBe('symbols1');
-    // ↯ and the white arrows of Wingdings and Wingdings 3: ⇦ ⇧ ⇨ ⇩ ⇪ ⇳
-    for (const cp of [0x21af, 0x21e6, 0x21e7, 0x21e8, 0x21e9, 0x21ea, 0x21f3])
+    // The white arrows of Wingdings and Wingdings 3: ⇦ ⇧ ⇨ ⇩ ⇪ ⇳
+    for (const cp of [0x21e6, 0x21e7, 0x21e8, 0x21e9, 0x21ea, 0x21f3])
       expect(scriptForCodepoint(cp), cp.toString(16)).toBe('symbols2');
   });
 

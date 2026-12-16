@@ -44,14 +44,12 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   // only which one is TRIED first — the other answers for what it lacks.
   // Arrows. Word for Mac draws those a run's face lacks in Cambria Math, all
   // 112 of which Noto Sans Math stands in for; Noto Sans Symbols has only ←
-  // to ↙ and the second symbol face the white arrows the Wingdings bytes are
-  // read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳), which keep the shape they had.
+  // to ↙. The white arrows the Wingdings bytes are read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳)
+  // keep the second symbol face's shape, which they had.
   [0x2190, 0x2199, 'symbols1'],
-  [0x219a, 0x21ae, 'math'],
-  [0x21af, 0x21af, 'symbols2'],
-  [0x21b0, 0x21e5, 'math'],
-  [0x21e6, 0x21f0, 'symbols2'],
-  [0x21f1, 0x21f2, 'math'],
+  [0x219a, 0x21e5, 'math'],
+  [0x21e6, 0x21ea, 'symbols2'],
+  [0x21eb, 0x21f2, 'math'],
   [0x21f3, 0x21f3, 'symbols2'],
   [0x21f4, 0x21ff, 'math'],
   [0x2200, 0x22ff, 'math'], // mathematical operators
