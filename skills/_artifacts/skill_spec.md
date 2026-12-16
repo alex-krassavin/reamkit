@@ -858,6 +858,29 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### The blanks of Courier New and Consolas at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after 1dc0218)
+
+- **Change:** Courier New has neither an en nor an em space, and Word draws
+  them in Cambria Math by the rule for a monospaced face without them, though
+  Courier New has a bold of its own: Cambria Math has none, so a bold run's
+  are 41/2048 em wider (2089 and 1065 of 2048), where Ream drew Arimo Bold's,
+  no wider. Lucida Sans Typewriter and PT Mono do the same: they are the only
+  other faces of Word's with a bold, neither blank and PANOSE monospaced
+  (`WORD_MAC_BOLD_FACE_BLANKS_FROM`). Consolas has all four blanks at its
+  cell, 1126 of 2048 units, bold or not, where Ream drew Arimo's whole em,
+  half an em, a fifth and a twelfth (`wordBlankWidth`). Measured in Word for
+  Mac's PDF of probes enem3 and enem4, 12 and 20 pt, plain and bold.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/word-mono-blanks.test.ts` fails on 1dc0218. Corpus (1156
+  .docx/.doc, 91 decks) against 1dc0218: no change under either profile. On
+  the probes the en and em spaces of the three faces and the four blanks of
+  Consolas match Word to a unit.
+- **Remaining work:** Cambria Math's thin and hair spaces (341 and 114 of
+  2048), which Word draws for these faces, stay Arimo's: matching them would
+  store Cambria Math's metrics. Consolas's stand-in is Cousine unscaled, 1229
+  of 2048 units a glyph where Consolas has 1126, so every Consolas line runs
+  9 % long under both profiles.
+
 ### The blanks of the Japanese faces at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after da4acef)
 
 - **Change:** Under `'word'` a blank of MS Gothic or MS Mincho was drawn in

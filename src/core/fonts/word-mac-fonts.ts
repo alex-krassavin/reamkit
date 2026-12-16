@@ -1821,6 +1821,20 @@ export const WORD_MAC_NO_BOLD_UNITS_PER_EM: ReadonlyMap<string, number> = new Ma
 );
 
 /**
+ * The faces of Word's with a bold of their own and neither an en nor an em
+ * space whose en and em spaces Word draws in Cambria Math, by the rule of
+ * {@link WORD_MAC_BLANKS_FROM} (PANOSE proportion 9, monospaced): Courier New
+ * and Lucida Sans Typewriter, as our probe found (16.12), and PT Mono, the
+ * system's. Cambria Math has no bold, so a bold run's are widened by its own;
+ * the others of the rule fall to Times New Roman or Arial, which have bolds.
+ */
+export const WORD_MAC_BOLD_FACE_BLANKS_FROM: ReadonlyMap<string, string> = new Map([
+  ['courier new', 'cambria math'],
+  ['lucida sans typewriter', 'cambria math'],
+  ['pt mono', 'cambria math'],
+]);
+
+/**
  * The face Word for Mac draws the en and em spaces in where a face of
  * {@link WORD_MAC_NO_BOLD} has neither, by every name: a monospaced face's
  * (PANOSE proportion 9) in Cambria Math, a sans one's (PANOSE Latin text of

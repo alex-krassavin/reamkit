@@ -101,7 +101,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    The blanks of MS Gothic and MS Mincho are set at Word's widths too: the en,
    thin and hair spaces at their half-em cell, the em space at one em but
    half in a bold; those of MS PGothic, MS PMincho and MS UI Gothic at the
-   face's own, the en and em spaces at its dashes' 129 and 171 of 256.
+   face's own, the en and em spaces at its dashes' 129 and 171 of 256;
+   those of Consolas at its cell, 1126 of 2048 units. The en and em spaces of
+   Courier New, Lucida Sans Typewriter and PT Mono, which Word draws in
+   Cambria Math, are widened in a bold run as Cambria Math's own bold.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

@@ -26,6 +26,7 @@
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
   WORD_MAC_BLANKS_FROM,
+  WORD_MAC_BOLD_FACE_BLANKS_FROM,
   WORD_MAC_HANGUL_EM,
   WORD_MAC_HANGUL_FACES,
   WORD_MAC_HAN_FACES,
@@ -80,7 +81,7 @@ function wordDrawingFace(name: string | undefined, cp: number): string | undefin
   if (script === 'jp' || script === 'sc')
     return key !== undefined && WORD_MAC_HAN_FACES.has(key) ? key : HAN_FALLBACK;
   if ((cp === 0x2002 || cp === 0x2003) && key !== undefined)
-    return WORD_MAC_BLANKS_FROM.get(key) ?? key;
+    return WORD_MAC_BLANKS_FROM.get(key) ?? WORD_MAC_BOLD_FACE_BLANKS_FROM.get(key) ?? key;
   return key;
 }
 
@@ -113,12 +114,16 @@ const PROPORTIONAL_BLANK_WIDTHS: ReadonlyMap<number, number> = new Map([
   [0x3000, 170 / 256],
 ]);
 
+// Consolas: every blank at the cell of the face, 1126 of 2048 units, bold or not.
+const CONSOLAS_BLANKS: ReadonlySet<number> = new Set([0x2002, 0x2003, 0x2009, 0x200a]);
+
 /**
  * The width, in ems, Word sets a blank at in a face whose blanks Ream's
  * stand-in sets at other widths, before its own bold widens it: MS Gothic's and
  * MS Mincho's en, thin and hair spaces at half an em, their em space at one em
  * but half in a bold; MS PGothic's, MS PMincho's and MS UI Gothic's en and em
- * spaces at the width of their dashes (see the constants above).
+ * spaces at the width of their dashes; Consolas's en, em, thin and hair
+ * spaces at its cell (see the constants above).
  *
  * @param name The face the blank's slot names, if any.
  * @param cp   The code point.
@@ -132,6 +137,7 @@ export function wordBlankWidth(
 ): number | undefined {
   const key = name?.trim().toLowerCase();
   if (key === undefined) return undefined;
+  if (key === 'consolas') return CONSOLAS_BLANKS.has(cp) ? 1126 / 2048 : undefined;
   if (CELL_BLANKS.has(key)) {
     if (cp === 0x2003) return bold ? 0.5 : 1;
     return cp === 0x2002 || cp === 0x2009 || cp === 0x200a ? 0.5 : undefined;
