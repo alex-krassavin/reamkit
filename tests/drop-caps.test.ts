@@ -162,17 +162,18 @@ describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
   });
 
   it('is cut down to the foot of the last line beside it, or to its own', () => {
-    // Word clips the letter, each edge out to the whole point: a descender
-    // below the frame stops at the next line.
+    // Word clips the letter over every whole point it reaches: a descender
+    // below the frame stops at the next line, and a foot on a whole point
+    // takes the point below it (fn-cf cA: lines ending at 132, cut at 133).
     const w = letterWidth();
     const clip = lineOf(layoutOf(cap({ hSpace: 288 }) + anchor()), 'W').clip;
     expect(clip).toBeDefined();
     expect(clip!.x).toBe(Math.floor(72 - 14.4));
-    expect(clip!.x + clip!.width).toBe(Math.ceil(72 + w + 14.4));
+    expect(clip!.x + clip!.width).toBe(Math.floor(72 + w + 14.4) + 1);
     expect(clip!.y).toBe(72);
-    expect(clip!.y + clip!.height).toBe(72 + 80);
+    expect(clip!.y + clip!.height).toBe(72 + 80 + 1);
     const margin = lineOf(layoutOf(cap({ kind: 'margin', hAnchor: 'page' }) + anchor()), 'W').clip;
-    expect(margin!.y + margin!.height).toBe(72 + 60);
+    expect(margin!.y + margin!.height).toBe(72 + 60 + 1);
   });
 
   it('is read and written back', () => {
@@ -194,7 +195,8 @@ describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
 describe('a drop cap in a header or a footer', () => {
   // Word for Mac sets the lines of a header and of a footer beside a W three
   // lines deep from the W's edge, and cuts the letter as in the body (probes
-  // fn-hf hC–hF). Both bands stand 36 pt from the page's edge.
+  // fn-hf hC–hF): its lines ending at 96, at 97. Both bands stand 36 pt from
+  // the page's edge.
   const SECT_HF =
     '<w:sectPr><w:headerReference w:type="default" r:id="rId10"/><w:footerReference w:type="default" r:id="rId11"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
   const band = (where: 'header' | 'footer'): Laid => {
@@ -214,7 +216,7 @@ describe('a drop cap in a header or a footer', () => {
     const clip = lineOf(laid, 'W').clip;
     expect(clip).toBeDefined();
     expect(clip!.y).toBe(36);
-    expect(clip!.y + clip!.height).toBe(36 + 80);
+    expect(clip!.y + clip!.height).toBe(36 + 80 + 1);
   });
 
   it('in a footer the same, the band standing up from its foot', () => {
@@ -225,7 +227,7 @@ describe('a drop cap in a header or a footer', () => {
     const top = 792 - 36 - 100;
     const clip = lineOf(laid, 'W').clip;
     expect(clip!.y).toBe(top);
-    expect(clip!.y + clip!.height).toBe(top + 80);
+    expect(clip!.y + clip!.height).toBe(top + 80 + 1);
   });
 });
 

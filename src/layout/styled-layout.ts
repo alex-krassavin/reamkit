@@ -4040,8 +4040,12 @@ function layoutFrameBlock(
 
 /**
  * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
- * `w:hSpace` wider each side, from its top down to `footYUp`, each edge out
- * to the whole point (see `PageAssembler.clipDropCap`).
+ * `w:hSpace` wider each side, from its top down to `footYUp`, over every whole
+ * point it reaches: from the point its top and left edges fall in to the end
+ * of the point its foot and right edge fall in, so a foot on a whole point
+ * takes the point below it (see `PageAssembler.clipDropCap`). Word for Mac
+ * cuts a W three lines deep in a header or a footer, its lines ending at 96,
+ * at 97 (probes fn-hf hC–hF), and its right edge at 115.89 at 117 (fn-dc dA).
  *
  * @param cap        The items the letter was drawn as (`from`…`to` of
  *                   `items`) and the box it is cut to, y-up.
@@ -4064,8 +4068,8 @@ function clipDropCapItems(
   const clip = {
     x: pt(x),
     y: pt(y),
-    width: pt(Math.ceil(cap.x1) - x),
-    height: pt(Math.ceil(pageHeight - cap.footYUp) - y),
+    width: pt(Math.floor(cap.x1) + 1 - x),
+    height: pt(Math.floor(pageHeight - cap.footYUp) + 1 - y),
   };
   for (let i = cap.from; i < cap.to; i++) {
     const item = cap.items[i];
@@ -13973,10 +13977,11 @@ class PageAssembler {
   /**
    * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
    * `w:hSpace` wider each side, from its top down to the foot of the last
-   * line beside it (or its own, where none is), each edge out to the whole
-   * point. A descender below the frame is cut at the next line's top: Word
-   * for Mac clips "Lqgp" 3 lines deep at 111 pt, its third line ending at
-   * 109.95 pt, and a 4-line W at 123 pt, its fourth ending at 122.6.
+   * line beside it (or its own, where none is), over every whole point it
+   * reaches (see `clipDropCapItems`). A descender below the frame is cut at
+   * the next line's top: Word for Mac clips a 4-line W at 123 pt, its fourth
+   * line ending at 122.6. Not yet as Word: "Lqgp" 3 lines deep is cut at 111
+   * pt, its third line ending at 109.95, where this cuts at 110.
    */
   clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
     clipDropCapItems(cap, this.ctx.pageHeight);
