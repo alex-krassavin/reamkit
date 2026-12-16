@@ -285,6 +285,13 @@ export interface Line {
    */
   readonly noJustify?: boolean;
   /**
+   * §17.3.1.11 — a side of a text frame by this line stands blank, as Word
+   * leaves one the next word does not fit: `near`, the side its baseline opens
+   * on, and the line stands on the far one; `far`, the one after it, and the
+   * next line opens a baseline of its own.
+   */
+  readonly blankSide?: 'near' | 'far';
+  /**
    * The share of their width this line's spaces may give up when it is pulled
    * in, where the breaker counted on Word's squeeze (see `WORD_SPACE_SHRINK`):
    * the line is drawn as far in as that, and no further. Absent ⇒ Ream's own

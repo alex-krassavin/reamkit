@@ -2515,6 +2515,11 @@ export interface FloatAnchor {
    * further, and a line whose top meets the frame's foot is beside it too.
    */
   readonly dropCap?: true;
+  /**
+   * §17.3.1.11 — the float is a text frame (`w:framePr`): text fills each side
+   * of it wider than a quarter inch, where a drawing's side must hold more.
+   */
+  readonly textFrame?: true;
 }
 
 /**

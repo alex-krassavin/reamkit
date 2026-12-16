@@ -30,14 +30,22 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  *                   and later fill a justified line (see `WORD_SPACE_SHRINK`).
  *                   Off, the glue's shrink is not looked at. `measure`: the
  *                   natural width of a line its items' sum does not give
- *                   ({@link LineMeasure}).
+ *                   ({@link LineMeasure}). `sides`: the lines that may hold
+ *                   nothing — a side of a text frame Word leaves blank when
+ *                   the next word does not fit it; each one left so is added
+ *                   to `skipped`, and has no break of its own.
  * @returns Indices into `items` where each line ends — the same shape
  *          {@link breakLines} returns, so the layout consumer is identical.
  */
 export function greedyBreakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
-  options: { readonly shrink?: boolean; readonly measure?: LineMeasure } = {},
+  options: {
+    readonly shrink?: boolean;
+    readonly measure?: LineMeasure;
+    readonly sides?: ReadonlySet<number>;
+    readonly skipped?: Set<number>;
+  } = {},
 ): ReadonlyArray<number> {
   if (items.length === 0) return [];
 
@@ -97,6 +105,14 @@ export function greedyBreakLines(
     const item = items[i]!;
     const forced = item.type === 'penalty' && item.penalty <= FORCED_BREAK;
     const fits = lineWidth(lineStart, i, lineNo) <= widthFor(lineNo);
+
+    // A side of a frame that cannot hold even the first word stays blank, and
+    // the word goes on to the next line's width (see `sides`).
+    if (!fits && lastGood < 0 && options.sides?.has(lineNo) === true) {
+      options.skipped?.add(lineNo);
+      lineNo++;
+      continue; // re-process i against the next line (no i++)
+    }
 
     // The content up to here overflows but an earlier break fit — close the line
     // at that break and re-examine i on the fresh line (also rescues an

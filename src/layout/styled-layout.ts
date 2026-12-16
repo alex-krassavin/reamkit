@@ -51,6 +51,7 @@ import type {
   SectionProperties,
   ShapeBlock,
   ShapeFill,
+  ShapeGeometry,
   ShapeShadow,
   ShapeTextBody,
   StyleSheet,
@@ -1523,6 +1524,22 @@ const LINE_NUMBER_GAP_PT = 18;
 // off, Word ends a justified line 0.15, 9.35 and 17.7pt short of it.
 const MIN_WRAP_WIDTH = 36;
 
+// §17.3.1.11 — beside a text frame Word fills a side wider than a quarter inch
+// and leaves one of a quarter inch or less blank: probes fZ/fZ1 (Word for Mac,
+// one-letter words beside a frame 0 or 288 tw off the text) filled a side of
+// 361 tw and left one of 360 empty.
+const FRAME_MIN_SIDE_PT = 18;
+
+/**
+ * A paragraph's line widths beside a float, one per line, the last reused.
+ * `sides` names the lines that are the two sides of a text frame on one
+ * baseline — the near one, then the far one — either of which Word may leave
+ * blank (see `greedyBreakLines`).
+ */
+type LineWidths = ReadonlyArray<number> & {
+  readonly sides?: ReadonlyMap<number, 'near' | 'far'>;
+};
+
 // Out-of-flow floats: wrap none renders at its anchor with no text effect;
 // the side-wrapping modes additionally claim an exclusion rectangle the
 // paragraphs flow around. topAndBottom stays a plain in-flow block.
@@ -2765,7 +2782,7 @@ export function layoutStyledDocument(
   // Float text wrapping: pagination re-wraps an overlapped paragraph with
   // per-line widths; the closure re-runs the paragraph layout at the given
   // column width with those widths.
-  const reflowParagraph = (paragraph: Paragraph, width: number, widths?: ReadonlyArray<number>) =>
+  const reflowParagraph = (paragraph: Paragraph, width: number, widths?: LineWidths) =>
     layoutParagraphBlock(paragraph, options, fontResources, imageResources, width, widths, true);
   // The notes set apart from the body's columns (notesApart) are laid out as
   // two continuous sections of their own after it: the separator across the
@@ -3771,9 +3788,18 @@ function layoutFrameBlock(
   // height of its one line, half the box every reader draws.
   const atLeast =
     !exact && frame.heightPt !== undefined && frame.heightRule !== 'auto' ? frame.heightPt : 0;
+  // §17.3.1.11 `w:vSpace` — a frame that stands in the flow keeps the text
+  // after it that far below it: Word for Mac starts the paragraph under a
+  // notBeside frame 1440 tw tall and 288 tw off the text 14.4 pt lower than
+  // under one with no vSpace (probe fG).
+  const vSpace = frame.vSpacePt ?? 0;
+  const below = (laid: LaidOutBlock): LaidOutBlock =>
+    vSpace > 0 && laid.kind === 'shape' && laid.float?.wrap === 'topAndBottom'
+      ? { ...laid, spacingAfterPt: laid.spacingAfterPt + vSpace }
+      : laid;
   const build = (widthPt: number): LaidOutBlock => {
     const laid = raw(widthPt, exact);
-    return laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid;
+    return below(laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid);
   };
   if (frame.widthPt !== undefined) return build(frame.widthPt);
   // A frame that states no width is as wide as its text needs (§17.3.1.11):
@@ -3786,6 +3812,9 @@ function layoutFrameBlock(
       : contentWidth;
   return build(Math.min(contentWidth, natural));
 }
+
+// §17.3.1.11 — how far past a text frame's sides Word sets its side rules.
+const FRAME_RULE_OUT_PT = 1.5;
 
 // Half a twip: how far past a drop cap's foot a line's top may stand and still
 // run beside it (see exclusionAt).
@@ -3837,14 +3866,41 @@ function frameShape(
       : lead?.textDirection === 'tbRl'
         ? 'vert'
         : undefined;
-  const painted = lead?.shading !== undefined || (edge !== undefined && edge.style !== 'none');
+  const ruled = edge !== undefined && edge.style !== 'none';
+  const painted = lead?.shading !== undefined || ruled;
+  // How far the box Word paints reaches past the frame's sides: its side rules
+  // stand 1.5 pt and their `w:space` out from it (Word for Mac, probes bA–bF:
+  // a 1 pt rule 0, 10, 20, 40 and 288 tw off the text, 3 pt, 4 pt apart), and
+  // the text beside keeps its hSpace off their outer edge; unruled, the
+  // shading reaches 1.5 pt out where hSpace leaves it room (fM–fO, fH: 0.5 pt
+  // at hSpace 10 tw, 1.5 at 40 tw and more, none at 0).
+  const ruleWidth = ruled ? (edge.width ?? 0.75) : 0;
+  const ruleOut = ruled ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) : 0;
+  const out = ruled ? ruleOut + ruleWidth / 2 : Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT);
+  const box: ShapeGeometry =
+    out > 0
+      ? {
+          kind: 'custom',
+          custom: {
+            pathWidth: widthPt,
+            pathHeight: 1,
+            commands: [
+              { cmd: 'move', x: -out, y: 0 },
+              { cmd: 'line', x: widthPt + out, y: 0 },
+              { cmd: 'line', x: widthPt + out, y: 1 },
+              { cmd: 'line', x: -out, y: 1 },
+              { cmd: 'close' },
+            ],
+          },
+        }
+      : { kind: 'preset', preset: 'rect', adjust: new Map() };
   return {
     width: pt(widthPt),
     height: pt(exact ? (frame.heightPt ?? 0) : 0),
     // A frame draws nothing of its own unless its paragraph asks for a fill or
     // a rule; then the box IS the rectangle they describe.
     geometry: painted
-      ? { kind: 'preset', preset: 'rect', adjust: new Map() }
+      ? box
       : { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
     fill: lead?.shading ? { kind: 'solid', colorHex: lead.shading.colorHex } : { kind: 'none' },
     ...(edge && edge.style !== 'none'
@@ -3856,7 +3912,7 @@ function frameShape(
           },
         }
       : {}),
-    float: frameFloat(frame, widthPt),
+    float: frameFloat(frame, widthPt, ruled ? ruleOut + ruleWidth : 0),
     paragraphProperties: {},
     text: {
       content: paragraphs.map((paragraph) => ({ kind: 'paragraph' as const, paragraph })),
@@ -3983,7 +4039,7 @@ function framePositioned(frame: FrameProperties): boolean {
   return frame.yAlign !== undefined || frame.vAnchor !== 'text';
 }
 
-function frameFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
+function frameFloat(frame: FrameProperties, widthPt: number, rulePt = 0): FloatAnchor {
   if (frame.dropCap) return dropCapFloat(frame, widthPt);
   // §17.18.104 — `notBeside` is a mode of its own: the frame stands where its
   // `w:x`/`w:y` put it, and no text may stand BESIDE it. Read as a top-and-
@@ -4025,6 +4081,16 @@ function frameFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
   // the page's left edge; Word sets that frame on the right of an odd page.
   const align = frame.xAlign;
   const vAlign = frame.yAlign;
+  // §17.3.1.11 `w:hSpace`/`w:vSpace` — how far the text keeps off the frame:
+  // the one beside it, the other above and below it. Word for Mac (probes
+  // fn-fr, a frame 2880 × 1440 tw over Arial 11) starts the lines beside a
+  // frame at its edge plus hSpace, and runs beside it every line that comes
+  // within vSpace of its top or foot. Text stands on both of its sides where
+  // there is room: a frame in the middle of the column has words left of it
+  // and right of it on the same line. A ruled frame's rules stand outside it
+  // (`rulePt`, see frameShape), and the text keeps hSpace off them.
+  const h = (frame.hSpacePt ?? 0) + rulePt;
+  const v = frame.vSpacePt ?? 0;
   return {
     wrap,
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: frame.xPt ?? pt(0) }) },
@@ -4032,6 +4098,11 @@ function frameFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
       relativeFrom: vRel,
       ...(vAlign ? { align: vAlign } : { offsetPt: frame.yPt ?? pt(0) }),
     },
+    ...(wrap === 'square' ? { wrapSide: 'bothSides' as const } : {}),
+    ...(h > 0 || v > 0
+      ? { wrapDist: { topPt: pt(v), bottomPt: pt(v), leftPt: pt(h), rightPt: pt(h) } }
+      : {}),
+    textFrame: true,
   };
 }
 
@@ -8149,7 +8220,7 @@ function layoutParagraphBlock(
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
   // Float wrapping: explicit per-line widths (overrides first/other widths).
-  lineWidths?: ReadonlyArray<number>,
+  lineWidths?: LineWidths,
   // §17.3.3.1 — whether the paragraph stands in the body's flow of pages, the
   // one place a page break has a page to break. In a cell, a text box, a band
   // or a note it breaks nothing, and Word sets the words on either side of it
@@ -8230,7 +8301,7 @@ function layoutParagraphBlock(
   const runWrap = (
     part: ReadonlyArray<Token>,
     firstWidth: number,
-    widths: ReadonlyArray<number> | undefined,
+    widths: LineWidths | undefined,
   ): Array<Line> =>
     wrap(
       part,
@@ -10544,7 +10615,7 @@ function wrap(
   noExpandShiftReturn: boolean,
   // Float text wrapping: explicit per-line widths (the last reuses for the
   // tail, the Knuth-Plass convention). Overrides first/other when given.
-  lineWidths?: ReadonlyArray<number>,
+  lineWidths?: LineWidths,
   // In a document Word typesets: the line the paragraph mark stands on alone,
   // at a width. Given, a soft break at the paragraph's end leaves that line
   // after it, and a line a soft break leaves empty is measured by its break.
@@ -10607,18 +10678,35 @@ function wrap(
   // at the natural width, F17-justified-text.docx set each of its sixteen
   // items in four lines where Word sets three, and took two pages for one.
   const squeezed = breaking.shrinkJustified && justified;
+  // §17.3.1.11 — the sides of a text frame the first-fit pass left blank.
+  const sides = lineWidths?.sides;
+  const skipped = new Set<number>();
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(items, widths, { shrink: squeezed, ...(measure ? { measure } : {}) });
+      : greedyBreakLines(items, widths, {
+          shrink: squeezed,
+          ...(measure ? { measure } : {}),
+          ...(sides ? { sides: new Set(sides.keys()), skipped } : {}),
+        });
 
-  const buildLines = (at: ReadonlyArray<number>): Array<Line> => {
+  const buildLines = (at: ReadonlyArray<number>, blank: ReadonlySet<number>): Array<Line> => {
     const out: Array<Line> = [];
     let start = 0;
     let isFirst = true;
     let lineIdx = 0;
     for (const [i, breakIdx] of at.entries()) {
+      while (blank.has(lineIdx)) lineIdx++;
       const width = lineIdx < widths.length ? widths[lineIdx]! : widths[widths.length - 1]!;
+      // A frame's side left blank: the line after a blank near side stands on
+      // the far one at the same baseline, and a blank far side ends the
+      // baseline at the line before it.
+      const blankSide =
+        sides?.get(lineIdx) === 'far' && blank.has(lineIdx - 1)
+          ? ('near' as const)
+          : sides?.get(lineIdx) === 'near' && blank.has(lineIdx + 1)
+            ? ('far' as const)
+            : undefined;
       const last = i === at.length - 1;
       let line = lineFromRange(
         entries,
@@ -10650,7 +10738,8 @@ function wrap(
       // one, and stretching "Lorem ipsum … elit." across the whole measure is
       // what the flag exists to stop.
       if (line) {
-        const own = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
+        const squeezedLine = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
+        const own = blankSide ? { ...squeezedLine, blankSide } : squeezedLine;
         out.push(
           noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...own, noJustify: true } : own,
         );
@@ -10662,7 +10751,7 @@ function wrap(
     return out;
   };
 
-  let lines = buildLines(breaks);
+  let lines = buildLines(breaks, skipped);
   // One word too wide for the measure must not cost the paragraph every OTHER
   // break. Knuth-Plass scores a line by how badly it fits, and a line that
   // cannot stretch — one word alone in a narrow cell — is infinitely loose,
@@ -10682,7 +10771,10 @@ function wrap(
   // them — are not lines the breaker chose, and do not count.
   const chosen = (ls: ReadonlyArray<Line>): number => ls.filter((l) => l.tokens.length > 0).length;
   if (profile === 'ream' && chosen(lines) === 1 && spill(lines) > 0.01) {
-    const greedy = buildLines(greedyBreakLines(items, widths, measure ? { measure } : {}));
+    const greedy = buildLines(
+      greedyBreakLines(items, widths, measure ? { measure } : {}),
+      new Set(),
+    );
     if (chosen(greedy) > 1 && spill(greedy) < spill(lines) - 0.01) lines = greedy;
   }
 
@@ -13110,6 +13202,8 @@ class PageAssembler {
     wrapBothSides?: boolean;
     /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
     dropCap?: boolean;
+    /** A text frame's (see {@link FloatAnchor.textFrame}). */
+    textFrame?: boolean;
   }> = [];
   /**
    * §17.3.1.11 — the drop caps on this page, each with the items its letter
@@ -13179,6 +13273,7 @@ class PageAssembler {
       bottomYUp: topYUp - h - (d?.bottomPt ?? 0),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
       ...(f.dropCap ? { dropCap: true } : {}),
+      ...(f.textFrame ? { textFrame: true } : {}),
     });
   };
   /**
@@ -13494,6 +13589,7 @@ class PageAssembler {
         bottomYUp: number;
         wrapBothSides?: boolean;
         dropCap?: boolean;
+        textFrame?: boolean;
       }
     | undefined => {
     const cl = this.colLeft();
@@ -13527,26 +13623,41 @@ class PageAssembler {
      * the same baseline once this one is full.
      */
     pair?: { width: number; xOffset: number };
+    /** The two sides are a text frame's: either may stand blank. */
+    frameSides?: true;
   } => {
     const full = this.colWidth();
     const e = this.exclusionAt(yTop, h);
     if (!e) return { width: full, xOffset: 0 };
     const cl = this.colLeft();
     const leftRoom = e.x0 - cl;
-    const rightRoom = cl + full - e.x1;
+    // Right of a text frame that stands in from the column's left edge, Word
+    // starts the text a twip early: at 215.95 beside a frame whose stand-off
+    // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
+    // the margin (fB, fD).
+    const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
+    // A side text may fill: a drawing's of 36 pt or more, a frame's of more
+    // than a quarter inch.
+    const fills = (room: number): boolean =>
+      e.textFrame === true ? room > FRAME_MIN_SIDE_PT + 1e-6 : room >= MIN_WRAP_WIDTH;
     // A float as wide as the column leaves no side to flow down: the line
     // belongs BELOW it, not squeezed into a 36pt gutter that would print on
     // top of the drawing. effect-extent-line-width.docx anchors a text box
     // spanning the whole measure and carries the paragraph's tail underneath.
-    if (Math.max(leftRoom, rightRoom) < MIN_WRAP_WIDTH) {
+    if (!fills(Math.max(leftRoom, rightRoom))) {
       return { width: full, xOffset: 0, blockedUntilYUp: e.bottomYUp };
     }
     // Room on BOTH sides: the text fills the left gap and carries on in the
     // right one at the same baseline, which is what `bothSides` asks for and
     // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
     // the wider side alone left the narrow one blank.
-    if (leftRoom >= MIN_WRAP_WIDTH && rightRoom >= MIN_WRAP_WIDTH && e.wrapBothSides) {
-      return { width: leftRoom, xOffset: 0, pair: { width: rightRoom, xOffset: full - rightRoom } };
+    if (fills(leftRoom) && fills(rightRoom) && e.wrapBothSides) {
+      return {
+        width: leftRoom,
+        xOffset: 0,
+        pair: { width: rightRoom, xOffset: full - rightRoom },
+        ...(e.textFrame === true ? { frameSides: true as const } : {}),
+      };
     }
     // Beside a drop cap the paragraph's indent counts from the column's edge,
     // and the frame only moves the line's start out to its own: under an
@@ -13568,7 +13679,7 @@ class PageAssembler {
   lineWidthsFor = (
     block: { readonly lines: ReadonlyArray<Line>; readonly resolved: ResolvedParagraphProperties },
     startY: number,
-  ): ReadonlyArray<number> | undefined => {
+  ): LineWidths | undefined => {
     if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
     const h0 = computeLineHeight(block.lines[0]!, block.resolved);
     if (h0 <= 0) return undefined;
@@ -13588,6 +13699,8 @@ class PageAssembler {
           (first ? p.indentFirstLine : 0),
       );
     const widths: Array<number> = [];
+    // A text frame's sides, by line: the near one of a baseline, and the far.
+    const sides = new Map<number, 'near' | 'far'>();
     let narrowed = false;
     let y = startY;
     for (let i = 0; i < 200; i++) {
@@ -13600,9 +13713,13 @@ class PageAssembler {
         if (y < this.bottomLimit()) break;
         continue;
       }
+      if (g.frameSides) sides.set(widths.length, 'near');
       widths.push(hold(g.width, g.xOffset, widths.length === 0));
       // The pair is the same baseline's other half: both widths, one step down.
-      if (g.pair) widths.push(hold(g.pair.width, g.pair.xOffset, false));
+      if (g.pair) {
+        if (g.frameSides) sides.set(widths.length, 'far');
+        widths.push(hold(g.pair.width, g.pair.xOffset, false));
+      }
       if (g.width < this.colWidth()) narrowed = true;
       // The scan stops at the first full-width line PAST the float — stopping
       // at any full-width line gave up before ever reaching one anchored part
@@ -13612,7 +13729,7 @@ class PageAssembler {
       y -= h0;
       if (y < this.bottomLimit()) break;
     }
-    return narrowed ? widths : undefined;
+    return narrowed ? (sides.size > 0 ? Object.assign(widths, { sides }) : widths) : undefined;
   };
 
   /**
@@ -15237,6 +15354,9 @@ function paginateSections(
         // stands at that same baseline rather than a line below it.
         const pairedNow = pairPending;
         pairPending = undefined;
+        // A frame's near side left blank: this line opens the baseline, and
+        // stands on its far side.
+        const farOnly = line.blankSide === 'near';
         if (pairedNow === undefined) {
           // A float that leaves no room beside it pushes the line under itself.
           // Two of them stacked push twice, so the walk repeats — bounded, since
@@ -15269,11 +15389,14 @@ function paginateSections(
             ? asm.lineGeometryAt(asm.cursorY + h, h, pb.resolved.indentLeft)
             : undefined;
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
-        const exclusionShift = pairedNow ?? geometry?.xOffset ?? 0;
+        const exclusionShift =
+          pairedNow ?? (farOnly ? geometry?.pair?.xOffset : undefined) ?? geometry?.xOffset ?? 0;
         // …and if the float here leaves room on both sides, the NEXT line fills
-        // the other one at this same baseline.
+        // the other one at this same baseline — unless that side stands blank.
         if (
           pairedNow === undefined &&
+          !farOnly &&
+          line.blankSide !== 'far' &&
           geometry?.pair &&
           Math.abs(line.availableWidthPt - geometry.width) < 1
         ) {
