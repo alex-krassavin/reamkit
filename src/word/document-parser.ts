@@ -1218,7 +1218,11 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
         const shown = macroButtonText(st.instr);
         // §17.16.5.20 FORMCHECKBOX — the box IS the field: it caches no result
         // and Word draws it from the state on the opening character. Read
-        // nowhere, checkboxes.docx printed a form with no boxes at all.
+        // nowhere, checkboxes.docx printed a form with no boxes at all. Word
+        // draws it, not a face, on the line of the run's face, which the
+        // character standing in for it keeps (`symbolsRead`): a box in Times
+        // New Roman 13.80 pt apart at 12 pt, as its `x` (our probe formbox1),
+        // not on the line of a face holding ☐.
         const box =
           fieldKeyword(st.instr) === 'FORMCHECKBOX' && st.checkBox !== undefined
             ? st.checkBox
@@ -1226,7 +1230,9 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
               : CHECKBOX_CLEAR
             : undefined;
         if (shown !== undefined) out.push({ text: shown, properties: {} });
-        else if (box !== undefined) out.push({ text: box, properties: st.properties ?? {} });
+        else if (box !== undefined) {
+          out.push({ text: box, properties: st.properties ?? {}, symbolsRead: true });
+        }
       }
       st = null;
       continue;

@@ -157,8 +157,10 @@ import {
   wordNoLatinScript,
   wordOwnArrowEm,
   wordOwnBoldWidening,
+  wordSymbolFallback,
 } from '@/core/fonts/word-bold';
 import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
+import { wordFaceLacksSymbol } from '@/core/fonts/word-symbol-fallback';
 import { wordCellChars, wordCellEm, wordCellPage } from '@/core/fonts/word-cell-widths';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
@@ -8619,6 +8621,29 @@ function runFaces(
         // (see `wordNoLatinScript`; our probe nolines1, 16.12).
         if (named !== undefined && face.wordFace === undefined && wordNoLatinScript(named, cp)) {
           return { ...face, wordFace: named };
+        }
+        // A symbol the run's face lacks Word draws in one face, whatever the
+        // face, and stands on that face's line, whichever face Ream draws it
+        // in: a ☐ in an Arial run on Segoe UI Symbol's, 15.96 pt at 12 pt (in
+        // Word's PDF 15.84 and 16.08 on its grid), not on Arial's 13.80 (see
+        // `wordSymbolFallback`; our probes symfall1 and formbox1).
+        // Lacks by Word's own face where its holdings are listed (Arimo has
+        // the ━ Arial lacks, Noto Sans JP lacks the ☒ MS Gothic has), else by
+        // the face Ream holds for it, but for an East Asian face, whose
+        // stand-in holds another set. Not in a symbol face, whose text is its
+        // own encoding's (a Wingdings bullet's ❖), nor in a run read out of
+        // one, or a form checkbox's box, which stand on the run's line.
+        if (
+          face.wordFace === undefined &&
+          !symbols &&
+          (named === undefined || !isSymbolFace(named))
+        ) {
+          const eastAsian =
+            named !== undefined && WORD_EAST_ASIAN_LINES.has(named.trim().toLowerCase());
+          const lacks =
+            wordFaceLacksSymbol(named, cp) ?? (!eastAsian && face.fontKey !== ownOf(cp).fontKey);
+          const fallback = lacks ? wordSymbolFallback(cp, named) : undefined;
+          if (fallback !== undefined) return { ...face, wordFace: fallback };
         }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the

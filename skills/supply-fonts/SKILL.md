@@ -174,6 +174,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    where the run's face lacks an arrow of it, or the character right after
    it (Arial's lone `↔` is Arial's, `↔↖` and `↔↚` are emoji). Those are an
    em wide under `'word'`, on that face's line, in whatever face draws them.
+   Any other symbol the run's face lacks stands, under `'word'`, on the line
+   of the face Word draws it in, whichever Noto face draws it: Segoe UI
+   Symbol, Cambria Math, Apple Color Emoji, or MS Gothic after a sans face
+   and MS Mincho after another (Arial's `☐` 15.96 pt apart at 12 pt, not
+   Arial's 13.80; Arial's `━` on MS Gothic's line, though its stand-in Arimo
+   has it). A legacy form checkbox Word draws itself, not as a glyph, on the
+   line of the run's face.
    Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
    Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where

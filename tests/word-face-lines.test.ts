@@ -21,7 +21,7 @@ const ARIMO = FontRegistry.fromBytes({
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
 });
 
-/** A symbol face as far as these tests need it: ① and ❘, two em above and 0.7 below. */
+/** A symbol face as far as these tests need it: ①, ❘ and 🞙, two em above and 0.7 below. */
 const SYMBOLS = FontRegistry.fromBytes({
   regular: buildTrueType({
     family: 'Test Symbols',
@@ -31,7 +31,7 @@ const SYMBOLS = FontRegistry.fromBytes({
     glyphs: [
       { codePoints: [0x20], outline: [], advance: 260 },
       {
-        codePoints: [0x2460, 0x2758],
+        codePoints: [0x2460, 0x2758, 0x1f799],
         outline: [
           { op: 'move', x: 50, y: 0 },
           { op: 'line', x: 650, y: 0 },
@@ -99,9 +99,14 @@ const run = (face: string, cut = '', text = 'x'): string =>
  * in `face`, in 2048ths of its size, between two lines of 72 pt Arial (whose
  * below and above parts are 434 and 1921 of 2048).
  */
-const line = (face: string, cut = '', text = 'x'): { above: number; below: number } => {
+const line = (
+  face: string,
+  cut = '',
+  text = 'x',
+  content?: string,
+): { above: number; below: number } => {
   const arial = `<w:p>${run('Arial')}</w:p>`;
-  const body = arial + `<w:p>${run(face, cut, text)}</w:p>` + arial;
+  const body = arial + `<w:p>${content ?? run(face, cut, text)}</w:p>` + arial;
   const flow = Ream.parse(buildDocxFromBody(body, { stylesXml: STYLES })).flow;
   const ys = layoutStyledDocument(flow.body, {
     registry: ARIMO,
@@ -178,9 +183,61 @@ describe('the line Word sets its faces at', () => {
       above: expect.closeTo(1685, 0),
       below: expect.closeTo(568, 0),
     });
-    expect(line('Palatino', '', `x${String.fromCodePoint(0x2460)}`)).toEqual({
+    expect(line('Palatino', '', `x${String.fromCodePoint(0x1f799)}`)).toEqual({
       above: expect.closeTo(4096, 0),
       below: expect.closeTo(1434, 0),
+    });
+  });
+
+  it('is, for a symbol the face lacks, the line of the face Word draws it in', () => {
+    // Word draws a ① the face lacks in Cambria Math, a ☒ in Segoe UI Symbol,
+    // whatever the face (our probe symfall1), on their lines: 1946 over 455
+    // and 2210 over 514, whatever face Ream draws them in.
+    expect(line('Palatino', '', `x${String.fromCodePoint(0x2460)}`)).toEqual({
+      above: expect.closeTo(1946, 0),
+      below: expect.closeTo(568, 0),
+    });
+    expect(line('Palatino', '', `x${String.fromCodePoint(0x2758)}`)).toEqual({
+      above: expect.closeTo(2210, 0),
+      below: expect.closeTo(568, 0),
+    });
+    // Word's Arial lacks the heavy box-drawing line Arimo has: Word draws it
+    // in MS Gothic, on MS Gothic's line, 15.60 pt at 12 pt, a third of an em
+    // more than Arial's 13.80; its thin one is Arial's own.
+    expect(line('Arial', '', String.fromCodePoint(0x2501))).toEqual({
+      above: expect.closeTo(2064, 0),
+      below: expect.closeTo(592, 0),
+    });
+    expect(line('Arial', '', String.fromCodePoint(0x2500))).toEqual({
+      above: expect.closeTo(1921, 0),
+      below: expect.closeTo(434, 0),
+    });
+    // What Word's own face holds it draws itself, on its own line, whatever
+    // Ream's stand-in holds: Arial its ♥ (arrowctx1), MS Gothic its ☒, on MS
+    // Gothic's line, 15.60 pt at 12 pt (hintline1), where Ream's stand-in for
+    // it has no ☒.
+    expect(line('Arial', '', String.fromCodePoint(0x2665))).toEqual({
+      above: expect.closeTo(1921, 0),
+      below: expect.closeTo(434, 0),
+    });
+    expect(line('MS Gothic', '', String.fromCodePoint(0x2612))).toEqual(line('MS Gothic'));
+  });
+
+  it("is, for a form checkbox, the run's face's, as Word draws the box itself", () => {
+    // Word draws a FORMCHECKBOX, not a face, on the line of the run's face:
+    // a box in Times New Roman as far apart as its x (our probe formbox1),
+    // where a typed ☐ stands on Segoe UI Symbol's.
+    const rPr =
+      '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="144"/></w:rPr>';
+    const field =
+      `<w:r>${rPr}<w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Check1"/><w:enabled/>` +
+      '<w:calcOnExit w:val="0"/><w:checkBox><w:sizeAuto/><w:default w:val="0"/></w:checkBox>' +
+      `</w:ffData></w:fldChar></w:r><w:r>${rPr}<w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>`;
+    expect(line('Times New Roman', '', 'x', field)).toEqual(line('Times New Roman'));
+    expect(line('Times New Roman', '', String.fromCodePoint(0x2610))).toEqual({
+      above: expect.closeTo(2210, 0),
+      below: expect.closeTo(514, 0),
     });
   });
 

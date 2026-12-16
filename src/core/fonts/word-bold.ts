@@ -28,6 +28,7 @@
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
+import { wordSymbolFaceIsEastAsian, wordSymbolFallbackOf } from '@/core/fonts/word-symbol-fallback';
 import {
   WORD_MAC_ARROW_COVER,
   WORD_MAC_BLANKS_FROM,
@@ -82,6 +83,26 @@ function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
     : standIn === 'arimo' || standIn === 'carlito'
       ? 'sans'
       : 'roman';
+}
+
+/**
+ * The face Word for Mac draws a symbol in where the face the run names lacks
+ * it (see `word-symbol-fallback.ts`): Segoe UI Symbol's ☒, Cambria Math's ⦸,
+ * Apple Color Emoji's ☀, and a box-drawing ━ in MS Gothic after a sans face,
+ * in MS Mincho after another (our probe symfall1, 16.12) and after an East
+ * Asian face of either class (cells1).
+ *
+ * @param cp    The code point.
+ * @param latin The face the run names for it.
+ * @returns The face's name, or `undefined` where Word's choice is not
+ *          measured.
+ */
+export function wordSymbolFallback(cp: number, latin: string | undefined): string | undefined {
+  const face = wordSymbolFallbackOf(cp);
+  if (face === undefined) return undefined;
+  if (face !== 'east-asian') return face;
+  if (wordSymbolFaceIsEastAsian(latin)) return 'MS Mincho';
+  return wordLatinClass(latin) === 'sans' ? 'MS Gothic' : 'MS Mincho';
 }
 
 /** The faces of `WORD_MAC_LATIN_FROM`, by the names a run gives them. */

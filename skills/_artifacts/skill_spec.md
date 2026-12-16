@@ -1046,6 +1046,71 @@ the 500-line limit.
   is not known; `Helvetica Neue UltraLight Italic` is a face of Helvetica
   Neue's own file, as `Helvetica Neue Light Italic` is.
 
+### The line of the face Word draws a missing symbol in — 2026-12-17, reamkit 1.37.1 (v1 after afeeb60)
+
+- **Change:** under `layoutProfile: 'word'`, a symbol of U+2300–2BFF the
+  run's face lacks stands on the line of the face Word for Mac draws it in,
+  whichever face Ream draws it in. Probe symfall1 set all 2003 assigned
+  characters of fifteen symbol blocks (Miscellaneous Technical to
+  Miscellaneous Symbols and Arrows) in Arial, Calibri and Times New Roman
+  runs, and Word drew every character two or three of the faces lack in the
+  same face after each, 1820 in all: Segoe UI Symbol (895), Cambria Math
+  (558), an East Asian face (162: MS Gothic after Arial and Calibri, MS
+  Mincho after Times New Roman), Apple Color Emoji (152) and Arial (45 that
+  Calibri lacks). cells1 bears it out for MS Gothic, MS Mincho, SimSun,
+  NSimSun, SimHei, MingLiU, BatangChe, GulimChe and HGGothicE, which send
+  the East Asian rows to MS Mincho whatever their class. The faces are a
+  table of ranges (`word-symbol-fallback.ts`, coverage only). Whether a
+  face lacks a character is read from what Word's own face holds, its cmap
+  in the faces Word ships, for Arial, Times New Roman, Calibri, Calibri
+  Light, Cambria and the MS, SimSun, MingLiU, Batang, Gulim and HG families
+  (coverage only, one set for each family that shares one), and from the
+  stand-in elsewhere, but for an East Asian face, whose stand-in holds
+  another set. Ream stood such a symbol on the line of the Noto face that
+  drew it, or on the run's own where its stand-in held it: Arial's ☐
+  13.80 pt apart at 12 pt against Segoe UI Symbol's 15.96 (15.84 and 16.08
+  in Word's PDF, on its 1/300-inch grid), Arial's ━, which Arimo holds and
+  Word's Arial does not, on Arial's line against MS Gothic's 15.60. A run in
+  a symbol face, or read out of one (`symbolsRead`), keeps its line: a
+  Wingdings bullet's ❖ is the face's own. A legacy form checkbox
+  (FORMCHECKBOX, §17.16.5.20), which Word draws itself, not as a glyph,
+  stands on the run's face's line (probe formbox1: Times New Roman's box
+  13.68 and 13.92 apart, as its `x`, Arial's and Calibri's likewise), so
+  the ☐ or ☒ standing in for it is marked `symbolsRead`.
+- **Skills:** `supply-fonts` step 3 says such a symbol stands on the line
+  of the face Word draws it in. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-face-lines.test.ts` (①, ❘ and ━
+  beside ─, ♥ and MS Gothic's ☒; a form checkbox beside a typed ☐) fail on
+  afeeb60. Probes, summed step error against Word's PDF, afeeb60 then now:
+  symfall1 390.73 to 27.89 pt (197 steps off by more than 0.3 pt to 3),
+  formbox1 52.90 to 40.67 (14 to 6, the six its fixed sizes), cells1 106.21 to 37.69 (115 to 34),
+  cells2 10.80 to 2.13 (9 to none), hint1 36.95 to 18.62, hint2 19.71 to
+  12.78, hint3 20.44 to 17.64, hint4 19.23 to 10.57, hint5 17.31 to 13.38,
+  hint6 5.64 to 1.37, hintline1 8.92 to 3.35 (4 to 1), arrowctx1 10.21 to
+  9.41 (3 to 1); arrows1, arrowline1, emojiline1, symline1, symline2, wsym1
+  to wsym3, nolines1, nolines2, nolatin1 to nolatin4, lines1 to lines6 and
+  blanks2 to blanks4 unchanged. Corpus (1156 `.docx` and `.doc`, 91 decks)
+  against afeeb60: three documents change, under `'word'` only, none in its
+  page count: sdt-duplicated-id, whose content control's ☐ stands on Segoe
+  UI Symbol's line, its line 1.40 pt lower, and numbering-circle and
+  F13-word-number-formats.doc, whose ① and ② stand on Cambria Math's, 0.16
+  to 0.38 pt lower. The legacy checkboxes of checkboxes, form_footnotes and
+  four more, and the Wingdings bullets of n775906 and tdf123636, are as they
+  were.
+- **Open:** Word draws a character its face holds in the face its
+  neighbours fall to (symfall1: Arial's ♥ in Apple Color Emoji beside ♤ and
+  ♧, its ♪ in Segoe UI Symbol beside ♩ and ♬; a lone ♥ is Arial's,
+  arrowctx1); Ream keeps such a character in the face, and the neighbours
+  carry the line. Not in the table: what Word drew in Roboto (8, U+2B4E to
+  2B5F) and what its PDF names no character for (169, U+2B60 to 2BFF among
+  them); the WGL4 characters an East Asian face lacks, which Word draws in
+  Times New Roman after SimSun and Courier New after the others; and what
+  an East Asian face lacks outside these blocks (cells1: SimSun's ⅞ in
+  Cambria Math, Ⅼ in MS Mincho, ‗ in Times New Roman), 34 steps of cells1.
+  A form checkbox's `w:size` Word draws the box and sets its line at
+  (formbox1: 40 half-points 23.04 pt apart, 16 9.36) Ream does not read.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in

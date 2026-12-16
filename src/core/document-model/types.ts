@@ -684,7 +684,9 @@ export interface Run {
    * The run's text is already what a symbol face draws, read out of the face's
    * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it
    * has, read once (see `withWordDefaultFont`). Read again, the Greek of it
-   * would be taken for a code page's bytes.
+   * would be taken for a code page's bytes. A form checkbox's box
+   * (§17.16.5.20), which Word draws itself, is marked so too: it is no text of
+   * the run's face, and stands on that face's line, whichever face draws it.
    */
   readonly symbolsRead?: true;
   /**
