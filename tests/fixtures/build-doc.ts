@@ -98,6 +98,11 @@ export interface DocParaFormat {
     readonly vSpaceTwips?: number;
     readonly dcs?: number;
   };
+  // The paragraph's shading as Word writes it: `shd80` a Shd80 (icoFore,
+  // icoBack << 5, ipat << 10) for sprmPShd80; `shd` the cvFore and cvBack
+  // COLORREFs (0xFF000000 for auto) and the ipat of a Shd for sprmPShd.
+  readonly shd80?: number;
+  readonly shd?: { readonly fore: number; readonly back: number; readonly ipat: number };
   readonly cellEdgesTwips?: ReadonlyArray<number>; // sprmTDefTable cell boundaries
   // Per-cell TC80 descriptors (DOC-11): borders (each a Brc80) + vertical merge.
   readonly cellTc?: ReadonlyArray<{
@@ -1107,6 +1112,17 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (fr?.wr !== undefined) sprm(0x2423, fr.wr & 0xff); // sprmPWr
   if (fr?.heightAbs !== undefined) sprm(0x442b, ...i16(fr.heightAbs)); // sprmPWHeightAbs
   if (fr?.dcs !== undefined) sprm(0x442c, ...i16(fr.dcs)); // sprmPDcs
+  if (run.shd80 !== undefined) sprm(0x442d, ...i16(run.shd80)); // sprmPShd80
+  if (run.shd) {
+    // sprmPShd: an SDHOperand — cb (10), then the Shd.
+    const u32 = (v: number): Array<number> => [
+      v & 0xff,
+      (v >>> 8) & 0xff,
+      (v >>> 16) & 0xff,
+      v >>> 24,
+    ];
+    sprm(0xc64d, 10, ...u32(run.shd.fore), ...u32(run.shd.back), ...i16(run.shd.ipat));
+  }
   if (fr?.vSpaceTwips !== undefined) sprm(0x842e, ...i16(fr.vSpaceTwips)); // sprmPDyaFromText
   if (fr?.hSpaceTwips !== undefined) sprm(0x842f, ...i16(fr.hSpaceTwips)); // sprmPDxaFromText
   // sprmTDefTable (a long-operand sprm) goes before the table flags so the reader

@@ -169,6 +169,8 @@ const SPRM_P_WR = 0x2423; // how the text runs past the frame
 const SPRM_P_DXA_FROM_TEXT = 0x842f; // the frame's horizontal distance from the text (twips)
 const SPRM_P_DYA_FROM_TEXT = 0x842e; // its vertical distance from the text (twips)
 const SPRM_P_DCS = 0x442c; // DCS: the paragraph is a drop cap, and how many lines deep
+const SPRM_P_SHD80 = 0x442d; // the paragraph's shading as Word 97 states it, a Shd80
+const SPRM_P_SHD = 0xc64d; // the paragraph's shading, an SDHOperand: cb, then a Shd
 const SPRM_P_HUGE_PAPX = 0x6646; // the paragraph's properties are in the Data stream, at this offset
 const BODY_TEXT_LEVEL = 9; // sprmPOutLvl's "body text", the highest value it may take
 const SPRM_T_DEF_TABLE = 0xd608; // table definition (cell boundaries + descriptors)
@@ -655,6 +657,12 @@ export interface DocParaProps {
   readonly frameHSpaceTwips?: number;
   readonly frameVSpaceTwips?: number;
   readonly frameDcs?: number;
+  /**
+   * `sprmPShd` (or `sprmPShd80`) — what is painted behind the paragraph, the
+   * pattern already blended over the fill: a 6-hex RGB, or `'none'`, which
+   * takes away what its style paints.
+   */
+  readonly shading?: string;
   /**
    * The zero-based outline level, 0–8, or 9 for body text: `sprmPOutLvl`
    * ([MS-DOC] §2.6.2), the style's or the paragraph's own, or the level a
@@ -2630,6 +2638,8 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let keepLines: boolean | undefined;
   let pageBreakBefore: boolean | undefined;
   let outlineLevel: number | undefined;
+  let shd: string | undefined;
+  let shd80: string | undefined;
   const frame: {
     framePc?: number;
     frameXas?: number;
@@ -2740,6 +2750,17 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
       case SPRM_P_DCS:
         frame.frameDcs = u16(d, s.op);
         break;
+      case SPRM_P_SHD:
+        // §2.6.2 — an SDHOperand, its cb read: a Shd, cvFore, cvBack and ipat.
+        if (s.len >= 10)
+          shd = shdHex(colorRefHex(d, s.op), colorRefHex(d, s.op + 4), u16(d, s.op + 8));
+        break;
+      case SPRM_P_SHD80: {
+        // A Shd80: icoFore (5 bits), icoBack (5 bits), ipat (6 bits).
+        const v = u16(d, s.op);
+        shd80 = shdHex(icoHex(v & 0x1f), icoHex((v >> 5) & 0x1f), v >> 10);
+        break;
+      }
       case SPRM_P_F_KEEP:
         keepLines = d[s.op] !== 0;
         break;
@@ -2825,6 +2846,8 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   }
   // Word 2000 on writes both; the Brcs' exact colours win where they are.
   const tableBordersOf = tableBorders97 ?? tableBorders80;
+  // …and the Shd's.
+  const shading = shd ?? shd80;
   return {
     ...(jc !== undefined ? { jc } : {}),
     ...(indentLeftTwips !== undefined ? { indentLeftTwips } : {}),
@@ -2847,6 +2870,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(keepLines !== undefined ? { keepLines } : {}),
     ...(pageBreakBefore !== undefined ? { pageBreakBefore } : {}),
     ...(outlineLevel !== undefined ? { outlineLevel } : {}),
+    ...(shading !== undefined ? { shading } : {}),
     ...frame,
     ...(rowHeader ? { rowHeader } : {}),
     // Word writes both; the newer one says what the row is where it is there.

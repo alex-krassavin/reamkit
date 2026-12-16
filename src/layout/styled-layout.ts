@@ -3926,7 +3926,8 @@ function frameShape(
         ? 'vert'
         : undefined;
   const ruled = edge !== undefined && edge.style !== 'none';
-  const painted = lead?.shading !== undefined || ruled;
+  const shade = lead?.shading?.colorHex === 'auto' ? undefined : lead?.shading;
+  const painted = shade !== undefined || ruled;
   // How far the box Word paints reaches past the frame's sides: its side rules
   // stand 1.5 pt and their `w:space` out from it (Word for Mac, probes bA–bF:
   // a 1 pt rule 0, 10, 20, 40 and 288 tw off the text, 3 pt, 4 pt apart), and
@@ -3961,7 +3962,7 @@ function frameShape(
     geometry: painted
       ? box
       : { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
-    fill: lead?.shading ? { kind: 'solid', colorHex: lead.shading.colorHex } : { kind: 'none' },
+    fill: shade ? { kind: 'solid', colorHex: shade.colorHex } : { kind: 'none' },
     ...(edge && edge.style !== 'none'
       ? {
           line: {
@@ -3974,7 +3975,18 @@ function frameShape(
     float: frameFloat(frame, widthPt, ruled ? ruleOut + ruleWidth : 0),
     paragraphProperties: {},
     text: {
-      content: paragraphs.map((paragraph) => ({ kind: 'paragraph' as const, paragraph })),
+      // The box paints the shading its paragraphs share with the first, once
+      // (Word for Mac, probe sF: one fill, the box's).
+      content: paragraphs.map((paragraph) => ({
+        kind: 'paragraph' as const,
+        paragraph:
+          shade && paragraph.properties.shading?.colorHex === shade.colorHex
+            ? {
+                ...paragraph,
+                properties: { ...paragraph.properties, shading: { colorHex: 'auto' } },
+              }
+            : paragraph,
+      })),
       // A frame has no inset: its text starts at its own edge.
       insetLeft: pt(0),
       insetRight: pt(0),
@@ -5948,6 +5960,7 @@ function emitShapeText(
               paragraphTop,
               textY,
               pageHeight,
+              [x, x + sh.widthPt],
             )
           : undefined;
       if (band) sink.push(band);
@@ -6772,16 +6785,28 @@ function drawBlocksSequentially(
   }
 }
 
+// §17.3.1.31 — how far past its indents Word paints a paragraph's shading
+// where no rules frame it (Word for Mac, probes sA–sM, .doc and .docx alike:
+// 70.56 to 541.44 between 1-inch margins, 106.56 to 469.44 between indents of
+// 36 and 72 pt, on its 0.24 pt grid) — as far as a frame's (see frameShape).
+// In a table cell it reaches as far, but no further than the cell's edges: a
+// cell with no margin is shaded edge to edge, one 14.4 pt in from them is
+// shaded 1.44 pt past its text, and a negative indent stops at the edge.
+const PARAGRAPH_SHADE_OUT_PT = 1.5;
+
 /**
  * §17.3.1.31 `w:shd` — the band behind a paragraph occupying `topY`…`bottomY`
- * (both in the y-up page frame) between `x0` and `x1`.
+ * (both in the y-up page frame) between its indents `x0` and `x1`: past them
+ * by 1.5 pt each way where no rules frame it, as Word paints it, and line by
+ * line, its spacing before and after left bare.
  *
  * @param resolved   The paragraph's resolved properties.
- * @param x0         Left edge of the band.
- * @param x1         Right edge of the band.
+ * @param x0         Left edge of the band: the left indent.
+ * @param x1         Right edge of the band: the right indent.
  * @param topY       Top of the paragraph's first line (y-up).
  * @param bottomY    Foot of its last line (y-up).
  * @param pageHeight The page's height, for the flip to the page frame.
+ * @param within     The edges the band stops at: a table cell's, a text box's.
  * @returns The fill, or `undefined` when the paragraph is not shaded.
  */
 function paragraphShadingItem(
@@ -6791,13 +6816,21 @@ function paragraphShadingItem(
   topY: number,
   bottomY: number,
   pageHeight: number,
+  within?: readonly [number, number],
 ): FillItem | undefined {
   if (!resolved.shading) return undefined;
+  // Between rules the band stays inside them, as Ream draws them at the text.
+  const ruled = Object.values(resolved.borders ?? {}).some(
+    (edge: Border | undefined) => edge !== undefined && edge.style !== 'none',
+  );
+  const out = ruled ? 0 : PARAGRAPH_SHADE_OUT_PT;
+  const left = Math.max(x0 - out, within?.[0] ?? -Infinity);
+  const right = Math.min(x1 + out, within?.[1] ?? Infinity);
   return {
     type: 'fill',
-    x: pt(x0),
+    x: pt(left),
     y: pt(pageHeight - topY),
-    width: pt(Math.max(0, x1 - x0)),
+    width: pt(Math.max(0, right - left)),
     height: pt(Math.max(0, topY - bottomY)),
     fillColorHex: resolved.shading.colorHex,
   };
@@ -6832,6 +6865,7 @@ function inPassOrder(items: ReadonlyArray<PageItem>): Array<PageItem> {
  * the rules around it, for a paragraph occupying `topY`…`bottomY` (both in the
  * y-up page frame) between `x0` and `x1`.
  *
+ * @param shaded Whether to paint the band too: the body paints it part by part.
  * @returns The fill and border items, in paint order.
  */
 function paragraphDecoration(
@@ -6841,10 +6875,13 @@ function paragraphDecoration(
   topY: number,
   bottomY: number,
   pageHeight: number,
+  shaded = true,
 ): Array<PageItem> {
   const out: Array<PageItem> = [];
   const width = Math.max(0, x1 - x0);
-  const band = paragraphShadingItem(resolved, x0, x1, topY, bottomY, pageHeight);
+  const band = shaded
+    ? paragraphShadingItem(resolved, x0, x1, topY, bottomY, pageHeight)
+    : undefined;
   if (band) out.push(band);
   const borders = resolved.borders;
   if (!borders) return out;
@@ -15415,6 +15452,22 @@ function paginateSections(
       // moved with it when its first line goes to the next column.
       let borderTopY = asm.cursorY;
       let borderPage = asm.pages.length;
+      // §17.3.1.31 — the shading of the part of the paragraph in each column
+      // it runs through, painted as the part ends there: Word shades a
+      // paragraph broken over pages on every page it reaches (probes sJ, sK).
+      let shadeTopY = asm.cursorY;
+      const shadePart = (): void => {
+        if (!pb.resolved.shading || asm.cursorY >= shadeTopY - 0.01) return;
+        const band = paragraphShadingItem(
+          pb.resolved,
+          asm.colLeft() + pb.resolved.indentLeft,
+          asm.colLeft() + asm.colWidth() - pb.resolved.indentRight,
+          shadeTopY,
+          asm.cursorY,
+          asm.ctx.pageHeight,
+        );
+        if (band) asm.current.push(band);
+      };
       // §17.3.1.44 — where the current column has to end for the paragraph's
       // lines from `from` on, so that neither its first line stands alone at
       // the foot of a column nor its last alone at the head of the next;
@@ -15441,12 +15494,14 @@ function paginateSections(
       // with its first line.
       const advanceBefore = (lineIdx: number): void => {
         openedHere = undefined;
+        shadePart();
         asm.advanceColumn();
         if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
         if (lineIdx === 0) {
           borderTopY = asm.cursorY;
           borderPage = asm.pages.length;
         }
+        shadeTopY = asm.cursorY;
       };
       // Whether the paragraph's first line in this column opened it, and the
       // line before which the lines widow control holds under one whose note
@@ -15491,7 +15546,9 @@ function paginateSections(
         // §17.3.3.1 — the line after a page break starts the next page, from
         // whichever column of this one the break stands in…
         if (pb.pageBreakLines?.has(lineIdx) && asm.pageHasContent()) {
+          shadePart();
           asm.flushPage();
+          shadeTopY = asm.cursorY;
           openedHere = undefined;
           columnEnd = keptColumnEnd(lineIdx);
         }
@@ -15512,7 +15569,9 @@ function paginateSections(
         // §17.11 — the line whose note the page could not make room for, once
         // the columns before it gave theirs, begins the next page (NoteFit).
         if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
+          shadePart();
           asm.flushPage();
+          shadeTopY = asm.cursorY;
           openedHere = undefined;
           newNotes = asm.lineFootnotes(line);
           columnEnd = keptColumnEnd(lineIdx);
@@ -15692,14 +15751,12 @@ function paginateSections(
           }
         }
       }
+      // §17.3.1.31 — the shading of the paragraph's last part.
+      shadePart();
       // §17.3.1.24 `w:pBdr` — the rules around the paragraph, each standing
       // `w:space` points off the text it frames. Drawn only when the paragraph
       // stayed on one page: a rule around a fragment is a rule in the wrong
       // place, and one drawn nowhere is what a bordered paragraph got before.
-      // §17.3.1.31 / §17.3.1.24 — the band behind the paragraph and the rules
-      // around it. Drawn only when the paragraph stayed on one page: a rule
-      // around a fragment is a rule in the wrong place, and nothing drawn is
-      // what a bordered paragraph got before either existed.
       if (asm.pages.length === borderPage) {
         asm.current.push(
           ...paragraphDecoration(
@@ -15709,6 +15766,7 @@ function paginateSections(
             borderTopY,
             asm.cursorY,
             asm.ctx.pageHeight,
+            false,
           ),
         );
       }
@@ -16701,6 +16759,7 @@ function emitRowChunk(
           paragraphTop,
           textY,
           pageHeight,
+          [cellX, cellX + cell.widthPt],
         );
         if (band) out.push(band);
         paragraphTop = undefined;

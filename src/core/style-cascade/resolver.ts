@@ -190,7 +190,11 @@ function computeParagraphProperties(
     const chain = resolveStyleChain(styleId, sheet);
     acc = mergePar(acc, chain.pPr);
   }
-  const resolved = mergePar(acc, paragraphDirect);
+  const merged = mergePar(acc, paragraphDirect);
+  // §17.3.1.31 — a layer whose shading paints nothing took the style's away;
+  // what it leaves is no shading at all.
+  const resolved: ResolvedParagraphProperties =
+    merged.shading?.colorHex === 'auto' ? withoutShading(merged) : merged;
   // A built-in heading style fixes the level of every paragraph written in it
   // (see `Style.builtInOutlineLevel`): Word reads a Heading 2 paragraph whose
   // own `w:outlineLvl` says body text as level 2 all the same.
@@ -198,6 +202,12 @@ function computeParagraphProperties(
   return fixed !== undefined && resolved.outlineLevel !== fixed
     ? { ...resolved, outlineLevel: fixed }
     : resolved;
+}
+
+/** `p` with no shading (see `ParagraphProperties.shading`). */
+function withoutShading(p: ResolvedParagraphProperties): ResolvedParagraphProperties {
+  const { shading: _none, ...rest } = p;
+  return rest;
 }
 
 /**

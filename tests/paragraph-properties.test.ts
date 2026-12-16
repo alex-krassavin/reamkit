@@ -272,11 +272,13 @@ describe('paragraph shading (§17.3.1.31)', () => {
     ).toEqual({ colorHex: 'F4E7D3' });
   });
 
-  it('leaves an auto fill unshaded, and paints a pattern over white', () => {
+  it('reads an auto fill as no shading, and paints a pattern over white', () => {
+    // No paint, kept as 'auto': it takes away the style's shading (Word for
+    // Mac, probe sH), and the paragraph resolves unshaded.
     expect(
       parseParagraphProperties(parsePpr('<w:pPr><w:shd w:val="clear" w:fill="auto"/></w:pPr>'))
         .shading,
-    ).toBeUndefined();
+    ).toEqual({ colorHex: 'auto' });
     // A pattern with neither colour is black over white, blended: Word paints
     // `pct25` BFBFBF and `pct75` 404040 behind a paragraph, a cell and a run.
     expect(
@@ -289,7 +291,7 @@ describe('paragraph shading (§17.3.1.31)', () => {
       parseParagraphProperties(
         parsePpr('<w:pPr><w:shd w:val="nil" w:color="auto" w:fill="25397D"/></w:pPr>'),
       ).shading,
-    ).toBeUndefined();
+    ).toEqual({ colorHex: 'auto' });
   });
 });
 

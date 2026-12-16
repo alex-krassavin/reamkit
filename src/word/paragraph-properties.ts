@@ -208,11 +208,12 @@ export function parseParagraphProperties(
 
   // §17.3.1.31 — the paragraph's own background: like a run's (§17.3.2.32), a
   // PATTERN in `w:color` over `w:fill`, painted as the two blended, and nothing
-  // at all for `nil`.
+  // at all for `nil` or an automatic fill — which still takes away the style's
+  // (Word for Mac, probe sH: `clear` over `auto` under a shaded style).
   if ('w:shd' in el) {
     const shd = el['w:shd'];
     const hex = shadingFillHex(getVal(shd), getAttr(shd, 'color'), getAttr(shd, 'fill'));
-    if (hex !== undefined) out.shading = { colorHex: hex };
+    out.shading = { colorHex: hex ?? 'auto' };
   }
 
   // §17.3.1.41 `w:textDirection` — the paragraph reads bottom-to-top (`btLr`)

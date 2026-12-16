@@ -316,7 +316,13 @@ export interface ParagraphProperties {
    * gap each keeps from the text, carried on the {@link Border} as `spacePt`.
    */
   readonly borders?: CellBorders;
-  /** §17.3.1.31 `w:pPr/w:shd` — the paragraph's own background fill. */
+  /**
+   * §17.3.1.31 `w:pPr/w:shd` — the paragraph's own background fill. A colour
+   * of `'auto'` is a `w:shd` that paints nothing: it takes away the shading
+   * of the style below (Word for Mac: a paragraph in a shaded style stating
+   * `clear` over `auto` is drawn unshaded), and a resolved paragraph never
+   * carries it.
+   */
   readonly shading?: CellShading;
   readonly indentLeft?: Pt;
   readonly indentRight?: Pt;

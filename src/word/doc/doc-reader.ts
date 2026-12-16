@@ -1572,6 +1572,10 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.pageBreakBefore !== undefined ? { pageBreakBefore: p.pageBreakBefore } : {}),
     ...(p.tabs ? { tabs: toTabStops(p.tabs) } : {}),
     ...(p.outlineLevel !== undefined ? { outlineLevel: p.outlineLevel } : {}),
+    // §17.3.1.31 — 'none' takes away what the style paints (see ParagraphProperties.shading).
+    ...(p.shading !== undefined
+      ? { shading: { colorHex: p.shading === 'none' ? 'auto' : p.shading } }
+      : {}),
     ...withFrame(p),
   };
 }

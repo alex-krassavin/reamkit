@@ -182,8 +182,9 @@ describe('a shaded paragraph (§17.3.1.31)', () => {
     const band = fills.findIndex(isFill('FFFFFF'));
     expect(cell).toBeGreaterThanOrEqual(0);
     expect(band).toBeGreaterThan(cell);
-    // Inside the cell's margins (108 twips a side), as the body's band is.
-    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * 5.4, 1);
+    // 1.5 pt past the text each side, inside the cell's margins (108 twips a
+    // side), as the body's band reaches past its indents (Word for Mac, sM).
+    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * (5.4 - 1.5), 1);
   });
 });
 
