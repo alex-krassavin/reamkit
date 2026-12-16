@@ -354,6 +354,8 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     const style = compound ? 'single' : drawn;
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
+    // §17.3.4 `w:shadow` — an ST_OnOff attribute: on only when it says so.
+    const shadow = getAttr(b, 'shadow');
     const width = (): Pt =>
       parts
         ? pt(parts.reduce((a, b) => a + b, 0))
@@ -364,6 +366,7 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
       style,
       ...(sz !== undefined ? { width: width() } : {}),
       ...(parts ? { parts } : {}),
+      ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),
       ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)

@@ -1125,6 +1125,12 @@ export interface Border {
    * stBorderParts). Absent on a rule of one line and on a `double`.
    */
   readonly parts?: ReadonlyArray<Pt>;
+  /**
+   * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
+   * Word for Mac draws past a paragraph's right and bottom rules (see
+   * shadowRuleItems).
+   */
+  readonly shadow?: boolean;
 }
 
 /** §17.4.67 `w:tcBorders` — the per-edge borders of a cell (or, §17.4.39 `w:tblBorders`, a table). */

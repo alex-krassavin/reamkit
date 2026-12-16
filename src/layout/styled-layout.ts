@@ -2004,8 +2004,8 @@ function borderBoxes(
     const between = here.resolved.borders?.insideH;
     const ruledBetween = between && between.style !== 'none' ? between : undefined;
     return {
-      topPt: joinsAbove ? (ruledBetween?.spacePt ?? 0) : room(rules.top),
-      bottomPt: joinsBelow ? room(ruledBetween) : room(rules.bottom),
+      topPt: joinsAbove ? (ruledBetween?.spacePt ?? 0) : room(rules.top) + ruleShadow(rules.top),
+      bottomPt: joinsBelow ? room(ruledBetween) : room(rules.bottom) + ruleShadow(rules.bottom),
       joinsAbove,
       joinsBelow,
     };
@@ -2159,7 +2159,7 @@ function boxPartItems(
     resolved,
     part.left + sides.left,
     part.right - sides.right,
-    part.topY - (topRule ? frameRuleDepth(topRule) : 0),
+    part.topY - (topRule ? frameRuleDepth(topRule) + ruleShadow(topRule) : 0),
     y,
     pageHeight,
     within,
@@ -2184,11 +2184,12 @@ function boxPartItems(
       part.left + sides.left,
       y,
       Math.max(0, part.right - part.left - sides.left - sides.right),
-      part.topY - y,
+      part.topY - ruleShadow(topRule) - y,
       pageHeight,
+      true,
     ),
   );
-  return { items, endY: y };
+  return { items, endY: y - ruleShadow(bottomRule) };
 }
 
 /**
@@ -4316,6 +4317,19 @@ interface FrameChrome {
 const frameRuleDepth = (edge: Border): number => edge.width ?? 0.75;
 
 /**
+ * §17.3.4 `w:shadow` — how much room a paragraph's top or bottom rule keeps
+ * for its shadow: as much as the rule is deep, as Word for Mac sets it (our
+ * probes sA–sG at w:sz 4, 12 and 24, single and double): under a bottom rule
+ * the shadow is drawn there (see shadowRuleItems), over a top rule the room
+ * stays empty. Nothing for a rule without one.
+ *
+ * @param edge The rule, if any.
+ * @returns The room, in points.
+ */
+const ruleShadow = (edge: Border | undefined): number =>
+  edge?.shadow === true ? frameRuleDepth(edge) : 0;
+
+/**
  * §17.3.1.24/31 — what a text frame's first paragraph paints around the box,
  * as Word for Mac paints it (probes fn-fr5 bA–bF and fn-fr7 rA–rP, a frame
  * 2880 tw wide over Arial 11). Each side that is ruled is ruled on its own,
@@ -4376,6 +4390,7 @@ function frameChrome(
  * A frame's {@link FrameChrome} as page items, for the box of `widthPt` ×
  * `heightPt` whose text starts at `x` and whose foot is at `bottomYUp`.
  *
+ * @param shadows Whether to draw the shadows its right and bottom rules cast (a paragraph's box; see shadowRuleItems).
  * @returns The shading, then the rules, in paint order.
  */
 function frameChromeItems(
@@ -4385,6 +4400,7 @@ function frameChromeItems(
   widthPt: number,
   heightPt: number,
   pageHeight: number,
+  shadows = false,
 ): Array<PageItem> {
   const { top, bottom, left, right } = chrome.rules;
   const depth = (edge: Border | undefined): number => (edge ? frameRuleDepth(edge) : 0);
@@ -4423,6 +4439,7 @@ function frameChromeItems(
   // The top and bottom rules run the whole width and take the corners.
   const x0 = x - out(left);
   const x1 = x + widthPt + out(right);
+  if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
   if ([top, bottom, left, right].some((edge) => edge?.parts)) {
     items.push(...ringRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
     return items;
@@ -4440,6 +4457,67 @@ function frameChromeItems(
   if (right) {
     const at = x + widthPt + out(right) - depth(right) / 2;
     items.push(rule('right', right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  return items;
+}
+
+/**
+ * §17.3.4 `w:shadow` — the shadows a paragraph's box casts, as Word for Mac
+ * draws them (our probes sA–sG): a solid line as deep as the rule casting it,
+ * in its colour, right of the right rule from the top rule's inner edge down
+ * past the bottom rule by its depth, and under the bottom rule from the left
+ * rule's inner edge right past the right rule by its depth, a double's as one
+ * line as deep as all three of its parts. Neither a top nor a left rule casts
+ * one.
+ *
+ * @param rules The box's rules.
+ * @param x0 The box's left: the left rule's outer edge.
+ * @param x1 Its right: the right rule's outer edge.
+ * @param y0 Its top, y down: the top rule's outer edge.
+ * @param y1 Its foot, y down: the bottom rule's outer edge.
+ * @returns The shadows, under the rules in paint order.
+ */
+function shadowRuleItems(
+  rules: FrameChrome['rules'],
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): Array<PageItem> {
+  const { top, bottom, left, right } = rules;
+  const items: Array<PageItem> = [];
+  if (right?.shadow === true) {
+    const d = frameRuleDepth(right);
+    const from = y0 + (top ? frameRuleDepth(top) : 0);
+    // A part of the box with no bottom rule (one that goes on below) leaves
+    // the shadow to the part that has it.
+    const to = y1 + (bottom ? d : 0);
+    items.push({
+      type: 'border',
+      side: 'right',
+      x: pt(x1 + d / 2),
+      y: pt(from),
+      width: pt(0),
+      height: pt(Math.max(0, to - from)),
+      borderSizePt: d,
+      borderColorHex: right.colorHex ?? '000000',
+      exactEnds: true,
+    });
+  }
+  if (bottom?.shadow === true) {
+    const d = frameRuleDepth(bottom);
+    const from = x0 + (left ? frameRuleDepth(left) : 0);
+    items.push({
+      type: 'border',
+      side: 'bottom',
+      x: pt(from),
+      y: pt(y1 + d / 2),
+      width: pt(Math.max(0, x1 + d - from)),
+      height: pt(0),
+      borderSizePt: d,
+      borderColorHex: bottom.colorHex ?? '000000',
+      exactEnds: true,
+    });
   }
   return items;
 }
@@ -16584,7 +16662,7 @@ function paginateSections(
       const box = block.borderBox;
       const boxRules = box ? ruledSides(pb.resolved.borders) : {};
       const topRule = box && !box.joinsAbove ? boxRules.top : undefined;
-      const topDepth = topRule ? frameRuleDepth(topRule) : 0;
+      const topDepth = topRule ? frameRuleDepth(topRule) + ruleShadow(topRule) : 0;
       const topRoom = box?.topPt ?? 0;
       const insideH = pb.resolved.borders?.insideH;
       const betweenRule =
@@ -16656,8 +16734,9 @@ function paginateSections(
             x,
             asm.cursorY,
             width,
-            partTopY - asm.cursorY,
+            partTopY - ruleShadow(top) - asm.cursorY,
             asm.ctx.pageHeight,
+            true,
           ),
         );
         firstPart = false;
@@ -16994,6 +17073,8 @@ function paginateSections(
       }
       if (box) {
         rulePart(true);
+        // §17.3.4 — and its shadow under it.
+        asm.cursorY -= ruleShadow(bottomRule);
         if (box.joinsBelow) {
           boxGoesOn = { page: asm.pages.length, colLeft: asm.colLeft(), yUp: asm.cursorY };
         }
