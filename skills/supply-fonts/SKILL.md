@@ -52,9 +52,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Noto Sans faces of step 3. Lucida Sans Unicode, Lucida Sans and Lucida
    Grande are set in Arimo widened to their own width (about a tenth, cut by
    cut), and Lucida Console and Lucida Sans Typewriter in Cousine widened to
-   their 1234 of 2048 units, so their lines end where Word ends them.
-   AppleMyungjo's Latin is set in Tinos widened to its own width, about a
-   sixth, cut by cut.
+   their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
+   their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
+   widened to its own width, about a sixth, cut by cut.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

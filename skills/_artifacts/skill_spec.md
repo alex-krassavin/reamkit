@@ -858,6 +858,24 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Consolas at its own width — 2026-12-16, reamkit 1.37.1 (v1 after 496fa41)
+
+- **Change:** Consolas is fixed-pitch at 1126 of 2048 units in every cut, and
+  Cousine, which stands in for it, at 1229. So every line of Consolas ran 9 %
+  longer than Word's under both profiles: a listing's long lines wrapped
+  where Word's fit, and its text crossed tab stops Word's did not reach.
+  Cousine is now narrowed to Consolas's cell in every cut
+  (`OWN_WIDTH_SCALES`), as it is widened to Lucida Console's. The source is
+  Word for Mac's own Consola, Consolab, Consolai and Consolaz.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/consolas-width.test.ts` fails on 496fa41. The `enem3`
+  probe's Consolas rows match Word to a unit, letters, dashes and blanks.
+  Corpus (1156 .docx/.doc, 91 decks) against 496fa41: two documents change
+  under both profiles, with no page moves. tdf120344_FontTypes's list text
+  and tdf131841_HighlightColorGroupedShape's "lightGray" and "darkMagenta"
+  labels are narrower, each still centred in its shape with its highlight.
+- **Remaining work:** none known.
+
 ### AppleMyungjo's Latin at the face's width — 2026-12-16, reamkit 1.37.1 (v1 after 65a4975)
 
 - **Change:** Word sets AppleMyungjo's Latin in the face itself, proportionally

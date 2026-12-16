@@ -612,6 +612,10 @@ const everyCut = (
 // of 2048 units where Cousine's are 1229. Word for Mac's own files
 // (`DFonts`) and the system's `LucidaGrande.ttc`.
 //
+// Consolas, fixed-pitch at 1126 of 2048 units in every cut where Cousine's
+// are 1229, so a line of code ran 9 % longer than Word's (Word for Mac's
+// `DFonts`: Consola, Consolab, Consolai, Consolaz).
+//
 // AppleMyungjo, whose Latin Word sets in the face itself, proportionally in a
 // roman (see `EAST_ASIAN_LATIN`): 17 % wider than Tinos, its space 819 of 2048
 // units where Tinos has 512, its figures 1309 where Tinos has 1024. Word has
@@ -629,6 +633,7 @@ const OWN_WIDTH_SCALES: ReadonlyMap<
   ['lucida grande', { regular: 1.0997, bold: 1.0932, italic: 1.0997, boldItalic: 1.0932 }],
   ['lucida console', everyCut(1234 / 1229)],
   ['lucida sans typewriter', everyCut(1234 / 1229)],
+  ['consolas', everyCut(1126 / 1229)],
   ['applemyungjo', { regular: 1.1711, bold: 1.1011, italic: 1.1658, boldItalic: 1.1383 }],
 ]);
 
