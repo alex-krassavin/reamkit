@@ -858,6 +858,29 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### AppleGothic's own Hangul and Han — 2026-12-16, reamkit 1.37.1 (v1 after fb158d8)
+
+- **Change:** AppleGothic, the system's, has Hangul, Han and Kana of its
+  own, and Word for Mac draws them in it, making its bold itself (each glyph
+  a fiftieth of its 1000-unit em wider). Its family is named only in the Mac
+  platform's records, which kept it out of the faces Word draws Hangul and
+  Han in. A bold AppleGothic run's Hangul fell to Malgun Gothic's own bold,
+  no wider, and stood on Malgun Gothic's 20.75 pt line at 12 pt, where Word
+  sets AppleGothic's 18.96. AppleGothic is now among Word's Hangul and Han
+  faces, with its line in the East Asian line table. STSong's Han and Kana,
+  left out the same way, are now widened as STSong's bold (41/2048 em)
+  rather than as MS Mincho's (40/2048).
+- **Skills:** `supply-fonts` step 2 lists AppleGothic among the faces Word
+  bolds itself, and Batang's Hangul with MS Mincho's Han.
+- **Checks:** `tests/applegothic-bold.test.ts` fails on fb158d8. On the
+  `agothic1` probe, AppleGothic's Hangul, Han and Kana match Word to a unit,
+  plain and bold, and its line step is 18.9 pt, as in Word. Corpus (1156
+  .docx/.doc, 91 decks) against fb158d8: nothing changes under either
+  profile.
+- **Open:** Word draws a named STSong's Hangul in Batang, as it does Times
+  New Roman's; 22 other named Latin faces go to Malgun Gothic. Not modelled.
+  AppleGothic's and STSong's Latin widths differ from their stand-ins'.
+
 ### Han and Hangul with no eastAsia face — 2026-12-16, reamkit 1.37.1 (v1 after 85ef786)
 
 - **Change:** where no layer of a run's cascade names the eastAsia slot,

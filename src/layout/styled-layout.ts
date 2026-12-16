@@ -457,10 +457,11 @@ function eastAsianLine(
 /**
  * {@link eastAsianLine} of the East Asian faces Office ships, by every name
  * their files give (Word finds メイリオ, 游ゴシック Light and ＭＳ 明朝 by those
- * names as surely as by the English ones). Measured in Word for Mac on the
- * families marked `*`; the rest read by the same rule from the faces Office
- * ships. The layout draws them with a Noto face whose own line is 1.448 em, so
- * a run's height comes from here, by the family it names.
+ * names as surely as by the English ones), and of the system's AppleGothic.
+ * Measured in Word for Mac on the families marked `*`; the rest read by the
+ * same rule from the faces Office ships. The layout draws them with a Noto
+ * face whose own line is 1.448 em, so a run's height comes from here, by the
+ * family it names.
  */
 const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, number]> = (() => {
   const ms = eastAsianLine(220, 36, 256);
@@ -475,6 +476,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
   const mingliu = eastAsianLine(820, 204, 1024);
   const batang = eastAsianLine(879, 145, 1024);
   const malgun = eastAsianLine(2229, 495, 2048);
+  const appleGothic = eastAsianLine(891, 325, 1000);
   const names: ReadonlyArray<readonly [ReadonlyArray<string>, readonly [number, number, number]]> =
     [
       [
@@ -515,6 +517,7 @@ const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, numbe
       [['굴림체', 'Dotum', '돋움', 'DotumChe', '돋움체'], batang],
       [['Malgun Gothic', '맑은 고딕'], malgun], // *
       [['Malgun Gothic Semilight', '맑은 고딕 Semilight'], malgun],
+      [['AppleGothic'], appleGothic], // * the system's
       [['Arial Unicode MS'], eastAsianLine(2189, 555, 2048)], // *
       [['STZhongsong', '华文中宋'], eastAsianLine(1007, 318, 1000)],
       [['STXinwei', '华文新魏'], eastAsianLine(800, 236, 1000)],

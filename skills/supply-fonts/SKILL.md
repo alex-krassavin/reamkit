@@ -94,12 +94,14 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    missing-glyph box, 0.6 em wide, and so does Ream; the text layer keeps the
    character.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
-   Century, KaiTi, and the system's AppleMyungjo, Arial Unicode MS, Impact)
-   is set as Word makes the bold itself: the substitute's regular, stroked,
-   each glyph a fiftieth of the face's em wider (41/2048 em in most faces,
-   40/2048 in MS Gothic or Gulim), but the spaces, and the en and em spaces
-   of a face that has none, which Word sets in Times New Roman or Arial. So
-   is the Han and Kana Word draws in MS Mincho, which a bold Arial run's are.
+   Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
+   MS, Impact) is set as Word makes the bold itself: the substitute's
+   regular, stroked, each glyph a fiftieth of the face's em wider (41/2048 em
+   in most faces, 40/2048 in MS Gothic or Gulim), but the spaces, and the en
+   and em spaces of a face that has none, which Word sets in Times New Roman
+   or Arial. So is the Han and Kana Word draws in MS Mincho, which a bold
+   Arial run's are, and the Hangul it draws in Batang, which a bold Times New
+   Roman run's is.
    The blanks of MS Gothic and MS Mincho are set at Word's widths too: the en,
    thin and hair spaces at their half-em cell, the em space at one em but
    half in a bold; those of MS PGothic, MS PMincho and MS UI Gothic at the

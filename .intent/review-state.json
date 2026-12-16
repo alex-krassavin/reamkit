@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "84a152aaf0bfbdea03678c6de13c9b167957aa44cb92f8b9c64de7e98e59f6b1",
+      "fingerprint": "2c79c326329f4400624b932a1ec9dd1bf761e1b1294fd358b5f133515b856b55",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "1d427c6aef6a183bb32425307e4765a49bc8fa25b0f2fea99386526aa076dd9b",
+        "skills/supply-fonts/SKILL.md": "09c46c661a6670f3d8d92d2b74a120e8fe68fbdd2ddd052a53d2182873a160a9",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "60fe70c8d51480b0c9858d8700327342ec24262bafb408422ead39ffc95135ec",
-        "src/core/fonts/word-mac-fonts.ts": "9a32ae0df80fda505fed535a4fe132d0e81257d28e9a3fee8660a7c359096875",
+        "src/core/fonts/word-mac-fonts.ts": "4cdaba295b3b4a6d46d6f51d7393fe2280b6522d49b7481d4941d440032d6eb1",
         "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b67423c7b1b3d456e3e76f6f1c659d2a1a14f28c",
+      "head": "22d35c3aa5ed49fa04a33acc55008112080b3bcc",
       "outcome": "updated",
-      "reason": "Step 3 now says where Han, Kana and Hangul stand when no layer names the eastAsia slot: on the line of the face Word picks by the Latin face's class (Batang and MS Mincho after a roman face, MS Gothic and Malgun Gothic after a sans one, MS Mincho and Malgun Gothic after a monospaced one).",
+      "reason": "Step 2 lists AppleGothic among the faces Word bolds itself, and says a bold Times New Roman run's Hangul, drawn in Batang, is widened as Batang's own bold.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 3; src/core/fonts/word-bold.ts wordEastAsianFace; src/core/fonts/word-mac-fonts.ts WORD_MAC_LATIN_CLASS; tests/east-asian-unset.test.ts"
+        "skills/supply-fonts/SKILL.md step 2; src/core/fonts/word-mac-fonts.ts WORD_MAC_HANGUL_FACES, WORD_MAC_HAN_FACES; src/layout/styled-layout.ts WORD_EAST_ASIAN_LINES; tests/applegothic-bold.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0b89d98e3909bd64bed0b961b9a3cf8e039759549e6c6ac10b8070bf9a109ae9",
+      "fingerprint": "f43fff2ce26c6ab9998989702df4245c518c2651bf30c8893a5e5fc80784b67a",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "987ae7aeb9de315bad0d36192e0b617f0c6dbd7bcab5cb073223cb59bcaa8d25",
+        "skills/_artifacts/skill_spec.md": "21b49edea79e299e300fe469af07d675f178bde196b7b2cda1215aa86789633e",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "1d427c6aef6a183bb32425307e4765a49bc8fa25b0f2fea99386526aa076dd9b",
+        "skills/supply-fonts/SKILL.md": "09c46c661a6670f3d8d92d2b74a120e8fe68fbdd2ddd052a53d2182873a160a9",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -97,7 +97,7 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "60fe70c8d51480b0c9858d8700327342ec24262bafb408422ead39ffc95135ec",
-        "src/core/fonts/word-mac-fonts.ts": "9a32ae0df80fda505fed535a4fe132d0e81257d28e9a3fee8660a7c359096875",
+        "src/core/fonts/word-mac-fonts.ts": "4cdaba295b3b4a6d46d6f51d7393fe2280b6522d49b7481d4941d440032d6eb1",
         "src/core/fonts/word-substitute.ts": "7ad1913f8c87b0c4ee531cabd2004c0a29afcf20bb8cb60e6edf0fcdd2d39b1e",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
@@ -108,9 +108,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b67423c7b1b3d456e3e76f6f1c659d2a1a14f28c",
+      "head": "22d35c3aa5ed49fa04a33acc55008112080b3bcc",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry \"Han and Hangul with no eastAsia face\"; the skill tree and domain map are unchanged, the change staying inside supply-fonts.",
+      "reason": "skill_spec.md gains the entry \"AppleGothic's own Hangul and Han\"; the skill tree and domain map are unchanged.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

@@ -2716,6 +2716,7 @@ export const WORD_MAC_HAN_FACES: ReadonlySet<string> = new Set(
   `
 apple sd gothic neo
 apple sd 산돌고딕 neo
+applegothic
 applemyungjo
 arial unicode ms
 batang
@@ -2808,6 +2809,7 @@ songti sc
 songti tc
 sthupo
 stliti
+stsong
 stxingkai
 stxinwei
 stzhongsong
@@ -2923,11 +2925,16 @@ export const WORD_MAC_HANGUL_EM: ReadonlyMap<string, number> = new Map([
   ['applemyungjo', 1024 / 1025],
 ]);
 
-/** …and of those whose `cmap` holds Hangul (가). */
+/**
+ * …and of those whose `cmap` holds Hangul (가). AppleGothic names its family
+ * only in the Mac platform's records, and Word draws its Hangul, Han and Kana
+ * in it (our probe agothic1, 16.12), as it draws STSong's Han and Kana.
+ */
 export const WORD_MAC_HANGUL_FACES: ReadonlySet<string> = new Set(
   `
 apple sd gothic neo
 apple sd 산돌고딕 neo
+applegothic
 applemyungjo
 arial unicode ms
 batang
