@@ -178,7 +178,7 @@ describe('paragraph shading (§17.3.1.31, [MS-DOC] sprmPShd)', () => {
 
   it('in a frame, the box paints it once', () => {
     // sF: one fill, the frame's box 1.5 pt wider each side where hSpace
-    // leaves it room; the paragraph inside paints none of its own.
+    // leaves it room (fn-fr7 rK); the paragraph inside paints none of its own.
     const laid = layoutOf(
       p(
         t('Frame text'),
@@ -190,6 +190,8 @@ describe('paragraph shading (§17.3.1.31, [MS-DOC] sprmPShd)', () => {
       const k = c as { fillColorHex?: string; shape?: { fillColorHex?: string } };
       return (k.fillColorHex ?? k.shape?.fillColorHex)?.toUpperCase() === 'D9D9D9';
     });
-    expect(painted.map((c) => c.type)).toEqual(['shape']);
+    expect(painted.map((c) => c.type)).toEqual(['fill']);
+    // The frame at the margin, 144 pt wide and 72 tall.
+    expect(fillsOf(laid, 'D9D9D9')).toEqual([{ x: 70.5, y: 72, width: 147, height: 72 }]);
   });
 });

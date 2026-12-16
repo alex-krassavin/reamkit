@@ -51,7 +51,6 @@ import type {
   SectionProperties,
   ShapeBlock,
   ShapeFill,
-  ShapeGeometry,
   ShapeShadow,
   ShapeTextBody,
   StyleSheet,
@@ -1093,6 +1092,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly float?: FloatAnchor;
   readonly widthPt: number;
   readonly heightPt: number;
+  /** A text frame's rules and shading, painted at the box it settled on. */
+  readonly frameChrome?: FrameChrome;
   /**
    * §20.5.2.17 — the members of a drawing group, laid out in the group's own
    * box: each with its own paths and the corner it is drawn at, measured from
@@ -3798,14 +3799,17 @@ function layoutFrameBlock(
 ): LaidOutBlock {
   const frame = paragraphs[0]!.properties.frame!;
   const exact = frame.heightRule === 'exact' && frame.heightPt !== undefined;
-  const raw = (widthPt: number, pin: boolean): LaidOutBlock =>
-    layoutShapeBlock(
+  const chrome = frameChrome(frame, paragraphs[0]!.properties);
+  const raw = (widthPt: number, pin: boolean): LaidOutBlock => {
+    const laid = layoutShapeBlock(
       frameShape(frame, paragraphs, widthPt, pin),
       options,
       fontResources,
       imageResources,
       contentWidth,
     );
+    return chrome ? { ...laid, frameChrome: chrome } : laid;
+  };
   // §17.3.1.11 — a `w:h` that names no `w:hRule` is the height the frame was
   // DRAWN at, and the text only fills it: the box is at least that tall.
   // Dropped for want of a rule, tdf103544.docx's framed note came out at the
@@ -3875,6 +3879,149 @@ function clipDropCapItems(
 // §17.3.1.11 — how far past a text frame's sides Word sets its side rules.
 const FRAME_RULE_OUT_PT = 1.5;
 
+/**
+ * §17.3.1.24/31 — the rules and the shading a text frame's first paragraph
+ * paints around the box (see {@link frameChrome}).
+ */
+interface FrameChrome {
+  /** The sides that are ruled, each its own rule. */
+  readonly rules: Readonly<Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>>>;
+  /** The shading, and how far past the frame's sides it reaches. */
+  readonly shade?: {
+    readonly colorHex: string;
+    readonly outLeftPt: number;
+    readonly outRightPt: number;
+  };
+}
+
+/** How deep a frame's rule is drawn: its width, a double's three lines in all. */
+const frameRuleDepth = (edge: Border): number => edge.width ?? 0.75;
+
+/**
+ * §17.3.1.24/31 — what a text frame's first paragraph paints around the box,
+ * as Word for Mac paints it (probes fn-fr5 bA–bF and fn-fr7 rA–rP, a frame
+ * 2880 tw wide over Arial 11). Each side that is ruled is ruled on its own,
+ * at its own width, colour and pattern. The top and bottom rules lie INSIDE
+ * the box, at its top and foot, and the text keeps their depth and `w:space`
+ * off them (rA–rI: an auto box grows by them; `exact` and `atLeast` heights
+ * hold them). The side rules stand 1.5 pt and their `w:space` out from the
+ * frame's sides, between the top and bottom rules, which run the whole width
+ * out to the side rules' outer edges, or 1.5 pt past the text on a side with
+ * none, whatever its hSpace (rJ). The shading fills the box between the top
+ * and bottom rules, and its sides reach 1.5 pt past the text where there is a
+ * side rule — and the RIGHT rule's `w:space` more, on both sides: Word for
+ * Mac's shading of a frame ruled 2 pt off on the left and 6 on the right
+ * runs past its left rule (rN), and one ruled 6 and 2 stops short of it
+ * (rO). A side without a rule is shaded as far as an unruled frame's, 1.5 pt
+ * where hSpace leaves it room (fM–fO, fH: 0.5 pt at hSpace 10 tw, none at 0).
+ *
+ * @param frame The frame.
+ * @param lead  Its first paragraph's properties.
+ * @returns What it paints, or undefined where it paints nothing.
+ */
+function frameChrome(
+  frame: FrameProperties,
+  lead: ParagraphProperties | undefined,
+): FrameChrome | undefined {
+  const ruled = (edge: Border | undefined): Border | undefined =>
+    edge && edge.style !== 'none' ? edge : undefined;
+  const top = ruled(lead?.borders?.top);
+  const bottom = ruled(lead?.borders?.bottom);
+  const left = ruled(lead?.borders?.left);
+  const right = ruled(lead?.borders?.right);
+  const rules = {
+    ...(top ? { top } : {}),
+    ...(bottom ? { bottom } : {}),
+    ...(left ? { left } : {}),
+    ...(right ? { right } : {}),
+  };
+  const colorHex = lead?.shading?.colorHex;
+  const shaded = colorHex !== undefined && colorHex !== 'auto';
+  if (!shaded && Object.keys(rules).length === 0) return undefined;
+  const unruled = Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT);
+  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  return {
+    rules,
+    ...(shaded
+      ? {
+          shade: {
+            colorHex,
+            outLeftPt: left ? ruledOut : unruled,
+            outRightPt: right ? ruledOut : unruled,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * A frame's {@link FrameChrome} as page items, for the box of `widthPt` ×
+ * `heightPt` whose text starts at `x` and whose foot is at `bottomYUp`.
+ *
+ * @returns The shading, then the rules, in paint order.
+ */
+function frameChromeItems(
+  chrome: FrameChrome,
+  x: number,
+  bottomYUp: number,
+  widthPt: number,
+  heightPt: number,
+  pageHeight: number,
+): Array<PageItem> {
+  const { top, bottom, left, right } = chrome.rules;
+  const depth = (edge: Border | undefined): number => (edge ? frameRuleDepth(edge) : 0);
+  const out = (edge: Border | undefined): number =>
+    edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : FRAME_RULE_OUT_PT;
+  const topY = pageHeight - (bottomYUp + heightPt); // the box's top, y down
+  const innerTop = topY + depth(top);
+  const innerHeight = Math.max(0, heightPt - depth(top) - depth(bottom));
+  const items: Array<PageItem> = [];
+  if (chrome.shade) {
+    items.push({
+      type: 'fill',
+      x: pt(x - chrome.shade.outLeftPt),
+      y: pt(innerTop),
+      width: pt(widthPt + chrome.shade.outLeftPt + chrome.shade.outRightPt),
+      height: pt(innerHeight),
+      fillColorHex: chrome.shade.colorHex,
+    });
+  }
+  const rule = (
+    side: 'top' | 'bottom' | 'left' | 'right',
+    edge: Border,
+    at: { x: number; y: number; width: number; height: number },
+  ): PageItem => ({
+    type: 'border',
+    side,
+    x: pt(at.x),
+    y: pt(at.y),
+    width: pt(at.width),
+    height: pt(at.height),
+    borderSizePt: frameRuleDepth(edge),
+    borderColorHex: edge.colorHex ?? '000000',
+    ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+    exactEnds: true,
+  });
+  // The top and bottom rules run the whole width and take the corners.
+  const x0 = x - out(left);
+  const x1 = x + widthPt + out(right);
+  if (top)
+    items.push(rule('top', top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }));
+  if (bottom) {
+    const footY = topY + heightPt - depth(bottom) / 2;
+    items.push(rule('bottom', bottom, { x: x0, y: footY, width: x1 - x0, height: 0 }));
+  }
+  if (left) {
+    const at = x - out(left) + depth(left) / 2;
+    items.push(rule('left', left, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  if (right) {
+    const at = x + widthPt + out(right) - depth(right) / 2;
+    items.push(rule('right', right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  return items;
+}
+
 // Half a twip: how far past a drop cap's foot a line's top may stand and still
 // run beside it (see exclusionAt).
 const DROP_CAP_FOOT_PT = 0.025;
@@ -3918,61 +4065,31 @@ function frameShape(
   // the direction its lines run. fdo76979.docx's side tab is one paragraph of
   // white-on-black reading bottom-to-top, and we drew it flat and unshaded.
   const lead = paragraphs[0]?.properties;
-  const edge = lead?.borders?.top ?? lead?.borders?.left;
   const vertical =
     lead?.textDirection === 'btLr'
       ? 'vert270'
       : lead?.textDirection === 'tbRl'
         ? 'vert'
         : undefined;
-  const ruled = edge !== undefined && edge.style !== 'none';
-  const shade = lead?.shading?.colorHex === 'auto' ? undefined : lead?.shading;
-  const painted = shade !== undefined || ruled;
-  // How far the box Word paints reaches past the frame's sides: its side rules
-  // stand 1.5 pt and their `w:space` out from it (Word for Mac, probes bA–bF:
-  // a 1 pt rule 0, 10, 20, 40 and 288 tw off the text, 3 pt, 4 pt apart), and
-  // the text beside keeps its hSpace off their outer edge; unruled, the
-  // shading reaches 1.5 pt out where hSpace leaves it room (fM–fO, fH: 0.5 pt
-  // at hSpace 10 tw, 1.5 at 40 tw and more, none at 0).
-  const ruleWidth = ruled ? (edge.width ?? 0.75) : 0;
-  const ruleOut = ruled ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) : 0;
-  const out = ruled ? ruleOut + ruleWidth / 2 : Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT);
-  const box: ShapeGeometry =
-    out > 0
-      ? {
-          kind: 'custom',
-          custom: {
-            pathWidth: widthPt,
-            pathHeight: 1,
-            commands: [
-              { cmd: 'move', x: -out, y: 0 },
-              { cmd: 'line', x: widthPt + out, y: 0 },
-              { cmd: 'line', x: widthPt + out, y: 1 },
-              { cmd: 'line', x: -out, y: 1 },
-              { cmd: 'close' },
-            ],
-          },
-        }
-      : { kind: 'preset', preset: 'rect', adjust: new Map() };
+  const chrome = frameChrome(frame, lead);
+  const shade = chrome?.shade;
+  const { top, bottom, left, right } = chrome?.rules ?? {};
+  // The text starts under the top rule and its `w:space` and ends above the
+  // bottom one's: the box Word sizes holds them (probes rA–rI).
+  const inset = (edge: Border | undefined): number =>
+    edge ? frameRuleDepth(edge) + (edge.spacePt ?? 0) : 0;
+  // How far a side rule's outer edge stands past the frame's side, which the
+  // text beside keeps its hSpace off (rM: each side its own rule's).
+  const reach = (edge: Border | undefined): number =>
+    edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : 0;
   return {
     width: pt(widthPt),
     height: pt(exact ? (frame.heightPt ?? 0) : 0),
-    // A frame draws nothing of its own unless its paragraph asks for a fill or
-    // a rule; then the box IS the rectangle they describe.
-    geometry: painted
-      ? box
-      : { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
-    fill: shade ? { kind: 'solid', colorHex: shade.colorHex } : { kind: 'none' },
-    ...(edge && edge.style !== 'none'
-      ? {
-          line: {
-            fill: 'solid' as const,
-            colorHex: edge.colorHex ?? '000000',
-            width: edge.width ?? pt(0.75),
-          },
-        }
-      : {}),
-    float: frameFloat(frame, widthPt, ruled ? ruleOut + ruleWidth : 0),
+    // The box draws nothing itself: its shading and rules are painted at the
+    // size it settles on (`frameChrome`).
+    geometry: { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
+    fill: { kind: 'none' },
+    float: frameFloat(frame, widthPt, { left: reach(left), right: reach(right) }),
     paragraphProperties: {},
     text: {
       // The box paints the shading its paragraphs share with the first, once
@@ -3987,11 +4104,11 @@ function frameShape(
               }
             : paragraph,
       })),
-      // A frame has no inset: its text starts at its own edge.
+      // A frame has no inset at its sides: its text starts at its own edge.
       insetLeft: pt(0),
       insetRight: pt(0),
-      insetTop: pt(0),
-      insetBottom: pt(0),
+      insetTop: pt(inset(top)),
+      insetBottom: pt(inset(bottom)),
       ...(vertical ? { vertical } : {}),
       ...(exact ? {} : { autoFit: true as const }),
     },
@@ -4110,7 +4227,11 @@ function framePositioned(frame: FrameProperties): boolean {
   return frame.yAlign !== undefined || frame.vAnchor !== 'text';
 }
 
-function frameFloat(frame: FrameProperties, widthPt: number, rulePt = 0): FloatAnchor {
+function frameFloat(
+  frame: FrameProperties,
+  widthPt: number,
+  rulePt: { readonly left: number; readonly right: number } = { left: 0, right: 0 },
+): FloatAnchor {
   if (frame.dropCap) return dropCapFloat(frame, widthPt);
   // §17.18.104 — `notBeside` is a mode of its own: the frame stands where its
   // `w:x`/`w:y` put it, and no text may stand BESIDE it. Read as a top-and-
@@ -4158,9 +4279,12 @@ function frameFloat(frame: FrameProperties, widthPt: number, rulePt = 0): FloatA
   // frame at its edge plus hSpace, and runs beside it every line that comes
   // within vSpace of its top or foot. Text stands on both of its sides where
   // there is room: a frame in the middle of the column has words left of it
-  // and right of it on the same line. A ruled frame's rules stand outside it
-  // (`rulePt`, see frameShape), and the text keeps hSpace off them.
-  const h = (frame.hSpacePt ?? 0) + rulePt;
+  // and right of it on the same line. A ruled frame's side rules stand outside
+  // it (`rulePt`, each side its own; see frameChrome), and the text keeps
+  // hSpace off them.
+  const hSpace = frame.hSpacePt ?? 0;
+  const hLeft = hSpace + rulePt.left;
+  const hRight = hSpace + rulePt.right;
   const v = frame.vSpacePt ?? 0;
   return {
     wrap,
@@ -4170,8 +4294,8 @@ function frameFloat(frame: FrameProperties, widthPt: number, rulePt = 0): FloatA
       ...(vAlign ? { align: vAlign } : { offsetPt: frame.yPt ?? pt(0) }),
     },
     ...(wrap === 'square' ? { wrapSide: 'bothSides' as const } : {}),
-    ...(h > 0 || v > 0
-      ? { wrapDist: { topPt: pt(v), bottomPt: pt(v), leftPt: pt(h), rightPt: pt(h) } }
+    ...(hLeft > 0 || hRight > 0 || v > 0
+      ? { wrapDist: { topPt: pt(v), bottomPt: pt(v), leftPt: pt(hLeft), rightPt: pt(hRight) } }
       : {}),
     textFrame: true,
   };
@@ -6472,6 +6596,11 @@ function emitShapeParts(
       sink,
       pageHeight,
       figId,
+    );
+  }
+  if (sh.frameChrome) {
+    sink.push(
+      ...frameChromeItems(sh.frameChrome, x, bottomYUp, sh.widthPt, sh.heightPt, pageHeight),
     );
   }
   emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
