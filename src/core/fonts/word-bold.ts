@@ -26,6 +26,7 @@
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import {
   WORD_MAC_BLANKS_FROM,
+  WORD_MAC_HANGUL_EM,
   WORD_MAC_HANGUL_FACES,
   WORD_MAC_HAN_FACES,
   WORD_MAC_NO_BOLD,
@@ -79,6 +80,24 @@ function wordDrawingFace(name: string | undefined, cp: number): string | undefin
   if ((cp === 0x2002 || cp === 0x2003) && key !== undefined)
     return WORD_MAC_BLANKS_FROM.get(key) ?? key;
   return key;
+}
+
+/**
+ * The width, in ems, Word sets a Hangul character at, for a run naming `name`
+ * in its slot: one em in Malgun Gothic, which it falls to, and in Batang,
+ * Gulim, Dotum, Gungsuh and Arial Unicode MS, less in the system's Apple SD
+ * Gothic Neo and AppleMyungjo (see `WORD_MAC_HANGUL_EM`); a halfwidth jamo
+ * (U+FFA0–FFDC) half an em, in Malgun Gothic, the faces without one falling to
+ * it. Noto Sans KR, which stands in for them all, sets each at 0.92 em.
+ *
+ * @param name The face the character's slot names, if any.
+ * @param cp   The code point.
+ * @returns The width, or `undefined` where `cp` is not Hangul.
+ */
+export function wordHangulWidth(name: string | undefined, cp: number): number | undefined {
+  if (cp >= 0xffa0 && cp <= 0xffdc) return 0.5;
+  if (scriptForCodepoint(cp) !== 'kr') return undefined;
+  return WORD_MAC_HANGUL_EM.get(wordDrawingFace(name, cp) ?? HANGUL_FALLBACK) ?? 1;
 }
 
 /**

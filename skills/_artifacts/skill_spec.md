@@ -858,6 +858,31 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Hangul at the width of the face Word draws it in — 2026-12-16, reamkit 1.37.1 (v1 after 1bbdd2b)
+
+- **Change:** Noto Sans KR, which stands in for every face of Hangul, sets a
+  syllable and a jamo at 920 of 1000 units. Word sets them at one em in
+  Malgun Gothic, the face it draws Hangul in for a run whose face has none,
+  and in Batang, Gulim, Dotum, Gungsuh and Arial Unicode MS; at 865/1000 in
+  Apple SD Gothic Neo and 1024/1025 in AppleMyungjo, the system's; a
+  halfwidth jamo at half an em (Word for Mac's PDF of our probe, 16 faces
+  plain and bold, and each face's `hmtx`). Under `'word'` the stand-in is
+  drawn at that width (`wordHangulWidth`, `WORD_MAC_HANGUL_EM`), Word's own
+  bold widening from it, and a run is cut where one face is drawn at two
+  widths. The default profile keeps Noto Sans KR's width.
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/hangul-width.test.ts` (Malgun's em, Gulim's, Apple SD
+  Gothic Neo's, the halfwidth jamo, Gulim's own bold) fails on 1bbdd2b, but
+  the default-profile case. Corpus (1156 .docx/.doc, 91 decks) against
+  1bbdd2b: default and decks unchanged; under `'word'` one document,
+  F13-word-number-formats.doc, its Korean list markers as wide as the Han
+  ones, no page moves. The probe's 32 rows match Word's widths but two.
+- **Remaining work:** Word draws a Times New Roman run's Hangul in Batang,
+  not Malgun Gothic, and with the eastAsia slot unset a serif face's in
+  Batang and a sans face's Han in MS Gothic (our probe): the bold of it is
+  40/2048 em wider and its line Batang's, which Ream does not model.
+  AppleGothic, the system's, has no bold, and Word widens it by 41/2048.
+
 ### Monotype Sorts and Zapf Dingbats from the one Dingbats table — 2026-12-16, reamkit 1.37.1 (v1 after 9f3360b)
 
 - **Change:** Monotype Sorts (Word's) and ZapfDingbats are ITC Zapf

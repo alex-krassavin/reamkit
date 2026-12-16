@@ -2335,6 +2335,20 @@ yu mincho light
     .split('\n'),
 );
 
+/**
+ * The width, in ems, of a Hangul syllable or jamo in each face of
+ * {@link WORD_MAC_HANGUL_FACES} that does not set it at one em, as its `hmtx`
+ * gives it: Apple SD Gothic Neo's are 865/1000, AppleMyungjo's 1024/1025 (the
+ * system's faces). Every other face Word draws Hangul in, Malgun Gothic,
+ * Batang, Gulim, Dotum, Gungsuh and Arial Unicode MS, sets it at one em, as
+ * Word does in the PDF it saves (our probe, 16.12).
+ */
+export const WORD_MAC_HANGUL_EM: ReadonlyMap<string, number> = new Map([
+  ['apple sd gothic neo', 865 / 1000],
+  ['apple sd 산돌고딕 neo', 865 / 1000],
+  ['applemyungjo', 1024 / 1025],
+]);
+
 /** …and of those whose `cmap` holds Hangul (가). */
 export const WORD_MAC_HANGUL_FACES: ReadonlySet<string> = new Set(
   `

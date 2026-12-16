@@ -136,6 +136,7 @@ import {
   WORD_BOLD_UNWIDENED,
   wordBoldUnwidened,
   wordBoldWidening,
+  wordHangulWidth,
   wordHasNoBold,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
@@ -6948,7 +6949,9 @@ function splitByFace(plan: RunPlan, text: string): Array<{ text: string; face: R
   let face = first;
   for (const ch of text) {
     const next = faceOf(plan, ch.codePointAt(0)!);
-    if (buf !== '' && next.font !== face.font) {
+    // One face may be drawn at two widths: a halfwidth jamo beside a syllable.
+    const scale = (next.synthetic?.widthScale ?? 1) !== (face.synthetic?.widthScale ?? 1);
+    if (buf !== '' && (next.font !== face.font || scale)) {
       out.push({ text: buf, face });
       buf = '';
     }
@@ -7053,11 +7056,16 @@ function fallbackFace(
   const variant = face.fontKey.split(':')[1];
   const got: FontVariant =
     variant === 'bold' || variant === 'boldItalic' || variant === 'italic' ? variant : 'regular';
-  const out = { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, widthScale) };
-  // Under 'word', what Word draws in a face it makes the bold of is widened as
-  // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
   const named = resolved.fontFamily[fontSlotOf(cp, isComplexScript(resolved))];
+  // Under 'word', Hangul is as wide as in the face Word draws it in: Noto Sans
+  // KR sets a syllable at 0.92 em, Malgun Gothic at one (`wordHangulWidth`).
+  const hangul = word && face.fontKey.startsWith('kr:') ? wordHangulWidth(named, cp) : undefined;
+  const drawn = hangul === undefined ? 0 : emOf(face.parsed, cp);
+  const scale = drawn > 0 ? hangul! / drawn : widthScale;
+  const out = { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, scale) };
+  // Under 'word', what Word draws in a face it makes the bold of is widened as
+  // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
   // A mathematical character Word draws in Cambria Math, which has no bold.
   const em =
     word && resolved.bold
@@ -7066,6 +7074,18 @@ function fallbackFace(
         : wordBoldWidening(named, cp)
       : 0;
   return em > 0 ? wordBoldOf(out, em) : out;
+}
+
+/**
+ * A character's advance in a face, in ems.
+ *
+ * @param parsed The face.
+ * @param cp     The code point.
+ * @returns The advance, 0 where the face has no glyph for it.
+ */
+function emOf(parsed: ParsedTtf, cp: number): number {
+  const glyph = parsed.glyphForCodepoint(cp);
+  return glyph === 0 ? 0 : (parsed.advanceWidths[glyph] ?? 0) / parsed.unitsPerEm;
 }
 
 /**

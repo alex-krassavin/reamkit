@@ -104,7 +104,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols,
    the pictures of the symbol fonts, and the mathematical operators, brackets
    and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁`, Noto Sans Math, on
-   Cambria Math's line under `'word'`).
+   Cambria Math's line under `'word'`). Under `'word'` Hangul is set as wide
+   as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
+   Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865).
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and
