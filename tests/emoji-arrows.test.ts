@@ -169,4 +169,25 @@ describe('an emoji arrow a face draws itself, as Word for Mac sets it', () => {
     // Cambria Bold has not all eight: Word draws its ↩ in Apple Color Emoji.
     expect(lay('Cambria', HOOK, HOOK, true).step).toBeCloseTo(15.75, 6);
   });
+
+  it('is as wide as the face draws all eight, where it draws them at one width', () => {
+    // Word's widths on our probe arrows2 (16.12): every arrow of Menlo 7.22 pt
+    // at 12 pt, regular and bold (its cell, 1233 of 2048 units), of Arial
+    // Unicode MS 8.55 (1460), of MS Gothic 6.0, and 6.23 in Word's own bold of
+    // it (40 of 2048 more). Ream drew them at its stand-ins': 0.9 em here.
+    expect(lay('Menlo', NORTH_WEST, NORTH_WEST).width).toBeCloseTo((12 * 1233) / 2048, 6);
+    expect(lay('Menlo', HOOK, HOOK, true).width).toBeCloseTo((12 * 1233) / 2048, 6);
+    expect(lay('Arial Unicode MS', HOOK, HOOK).width).toBeCloseTo((12 * 1460) / 2048, 6);
+    expect(lay('MS Gothic', NORTH_WEST, NORTH_WEST).width).toBeCloseTo(6, 6);
+    expect(lay('MS Gothic', NORTH_WEST, NORTH_WEST, true).width).toBeCloseTo(
+      6 + (12 * 40) / 2048,
+      6,
+    );
+  });
+
+  it("keeps the stand-in's width where the face's arrows differ, and under 'ream'", () => {
+    // Segoe UI Symbol's are 0.47 to 0.86 em: one width would not be its.
+    expect(lay('Segoe UI Symbol', HOOK, HOOK).width).toBeCloseTo(10.8, 6);
+    expect(lay('Menlo', HOOK, HOOK, false, false).width).toBeCloseTo(10.8, 6);
+  });
 });

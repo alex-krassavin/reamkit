@@ -147,6 +147,7 @@ import {
   wordEastAsianFace,
   wordHangulWidth,
   wordHasNoBold,
+  wordOwnArrowEm,
   wordOwnBoldWidening,
 } from '@/core/fonts/word-bold';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
@@ -7396,6 +7397,14 @@ function runFaces(
         if (wordDrawsEmoji(named, cp, resolved.bold, resolved.italic)) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return atWidth(face, cp, 1 + bold);
+        }
+        // An emoji arrow the named face draws itself at one width for all
+        // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
+        // math face's 0.75.
+        const arrow = wordOwnArrowEm(named, cp, resolved.bold, resolved.italic);
+        if (arrow !== undefined) {
+          const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
+          return atWidth(face, cp, arrow + widened);
         }
         const em = wordBlankWidth(named, cp, resolved.bold);
         if (em === undefined) return face;

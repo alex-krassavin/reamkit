@@ -335,6 +335,45 @@ export function wordDrawsOwnArrow(
 }
 
 /**
+ * The faces that draw all eight of their emoji arrows at one width, and that
+ * width in ems: Menlo's cell (1233 of 2048 units), Arial Unicode MS's 1460,
+ * MS Gothic's and MS Mincho's half an em. One value a face, as wide as Word
+ * draws every arrow of it in its PDF of our probe arrows2 (16.12), regular
+ * and bold, and as the face's own program has them; the faces whose arrows
+ * differ in width (Cambria Math, Segoe UI Symbol, Apple Symbols, Meiryo...)
+ * have none, and Ream draws theirs at its stand-ins' widths.
+ */
+const WORD_OWN_ARROW_EM: ReadonlyMap<string, number> = new Map([
+  ['menlo', 1233 / 2048],
+  ['arial unicode ms', 1460 / 2048],
+  ['ms gothic', 1 / 2],
+  ['ms mincho', 1 / 2],
+]);
+
+/**
+ * The width Word draws an emoji arrow at where the face the character's slot
+ * names draws it itself (see {@link wordDrawsOwnArrow}) at one width for all
+ * eight: Menlo's `↖` 0.6 em, where Ream's stand-in for it, the math face's,
+ * is 0.75. Word's own bold of the face widens it as any glyph.
+ *
+ * @param name   The face the character's slot names.
+ * @param cp     The code point.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @returns The width in ems before any bold, or `undefined` where the face
+ *          draws it at a width of its own or does not draw it.
+ */
+export function wordOwnArrowEm(
+  name: string | undefined,
+  cp: number,
+  bold: boolean,
+  italic: boolean,
+): number | undefined {
+  if (name === undefined || !wordDrawsOwnArrow(name, cp, bold, italic)) return undefined;
+  return WORD_OWN_ARROW_EM.get(name.trim().toLowerCase());
+}
+
+/**
  * The characters Word's own bold of a face leaves as wide as they are: the
  * blanks of {@link WORD_BOLD_UNWIDENED}, and the en and em spaces of a face
  * that has neither where Word draws them in a face with a bold of its own
