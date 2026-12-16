@@ -2155,6 +2155,68 @@ function notesSection(
 const NOTE_FIT_PASSES = 6;
 
 /**
+ * §17.3.1.11 — text frames anchored to the text, pinned where an earlier pass
+ * of the pagination set them. Such a frame stands where the flow has reached
+ * when its paragraph comes, plus its `w:y`, and takes no room in the flow; and
+ * every line within its `w:vSpace` of it is set around it — beside it, or below
+ * it where nothing may stand beside — the lines set before it included. Word
+ * for Mac, probes fn-fr fL, fn-fr6 gA–gF and fn-fr8 nA–nG (Arial 11): after a
+ * paragraph, a frame 288 tw off the text stands where the paragraph ended, and
+ * that paragraph's lines within 14.4 pt above it run beside it (fL) or go on
+ * below it (gB, notBeside), the frame staying put. Two notBeside frames in a
+ * row stand at the same place (gC, gD, nB), unless the lines they push down
+ * come between them: after an empty paragraph, the second frame stands below
+ * the line the first pushed down, and that line goes on below the second
+ * (nA, tdf105035_framePrB's title and authors). A pass learns which frames
+ * stood where lines already set reach into them (`wants`); the next pins the
+ * first of them there, its room claimed from its page's top, and sets the
+ * rest again.
+ */
+interface FramePins {
+  /** Each pinned frame's page, top (y-up) and the room it claims there. */
+  readonly pinned: Map<LaidOutBlock, FramePin>;
+  /** The frames this pass set where lines set before them reach, in order. */
+  readonly wants: Array<FramePin & { readonly block: LaidOutBlock }>;
+}
+
+/** Where a text frame was pinned (see {@link FramePins}). */
+interface FramePin {
+  readonly page: number;
+  readonly topYUp: number;
+  readonly room: PageAssembler['exclusions'][number];
+}
+
+/**
+ * Whether the float is a text frame anchored to the text (§17.3.1.11
+ * `w:vAnchor="text"`), not a drop cap: one that stands where the flow has
+ * reached (see {@link FramePins}).
+ *
+ * @param f The float.
+ * @returns Whether it is.
+ */
+function textAnchored(f: FloatAnchor): boolean {
+  return f.textFrame === true && !f.dropCap && f.posV?.relativeFrom === 'paragraph';
+}
+
+/** How many frames the pagination may run again to pin (see {@link FramePins}). */
+const FRAME_PIN_PASSES = 8;
+
+/**
+ * Pin the first frame a pass set where lines already set reach (see
+ * {@link FramePins}), and clear what the pass reported.
+ *
+ * @param pins The pins, after a pass.
+ * @returns Whether a frame was pinned: whether another pass is needed.
+ */
+function settleFramePins(pins: FramePins): boolean {
+  const next = pins.wants.find((w) => !pins.pinned.has(w.block));
+  pins.wants.length = 0;
+  if (!next) return false;
+  pins.pinned.set(next.block, { page: next.page, topYUp: next.topYUp, room: next.room });
+  return true;
+}
+
+/**
  * Learn from a pass what the next must reserve (see {@link NoteFit}), and
  * clear what the pass reported.
  *
@@ -2811,6 +2873,7 @@ export function layoutStyledDocument(
           notesSection(lastCtx, blocks.length, true),
         ]
       : sectionCtxs;
+  const framePins: FramePins = { pinned: new Map(), wants: [] };
   const paginate = (noteFit?: NoteFit) => {
     const structBuilder = tagged ? new StructTreeBuilder() : undefined;
     const bookmarks = new Map<string, BookmarkPosition>();
@@ -2832,6 +2895,7 @@ export function layoutStyledDocument(
       outlineMarks,
       tail,
       noteFit,
+      framePins,
     );
     return { pages, structBuilder, bookmarks, outlineMarks };
   };
@@ -2853,7 +2917,10 @@ export function layoutStyledDocument(
         }
       : undefined;
   let laid = paginate(noteFit);
-  for (let pass = 0; noteFit && pass < NOTE_FIT_PASSES && settleNoteFit(noteFit); pass++) {
+  for (let pass = 0; pass < NOTE_FIT_PASSES + FRAME_PIN_PASSES; pass++) {
+    const notes = noteFit !== undefined && pass < NOTE_FIT_PASSES && settleNoteFit(noteFit);
+    const frames = pass < FRAME_PIN_PASSES && settleFramePins(framePins);
+    if (!notes && !frames) break;
     laid = paginate(noteFit);
   }
   const { pages, structBuilder, bookmarks, outlineMarks } = laid;
@@ -3816,18 +3883,9 @@ function layoutFrameBlock(
   // height of its one line, half the box every reader draws.
   const atLeast =
     !exact && frame.heightPt !== undefined && frame.heightRule !== 'auto' ? frame.heightPt : 0;
-  // §17.3.1.11 `w:vSpace` — a frame that stands in the flow keeps the text
-  // after it that far below it: Word for Mac starts the paragraph under a
-  // notBeside frame 1440 tw tall and 288 tw off the text 14.4 pt lower than
-  // under one with no vSpace (probe fG).
-  const vSpace = frame.vSpacePt ?? 0;
-  const below = (laid: LaidOutBlock): LaidOutBlock =>
-    vSpace > 0 && laid.kind === 'shape' && laid.float?.wrap === 'topAndBottom'
-      ? { ...laid, spacingAfterPt: laid.spacingAfterPt + vSpace }
-      : laid;
   const build = (widthPt: number): LaidOutBlock => {
     const laid = raw(widthPt, exact);
-    return below(laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid);
+    return laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid;
   };
   if (frame.widthPt !== undefined) return build(frame.widthPt);
   // A frame that states no width is as wide as its text needs (§17.3.1.11):
@@ -4213,20 +4271,6 @@ function rebuildBoxLines(
   };
 }
 
-/**
- * §17.3.1.11 — whether the frame is placed DOWN THE PAGE by itself, rather than
- * where the flow has reached. `w:vAnchor="text"` measures `w:y` from the
- * paragraph's own position, so such frames stack as paragraphs do — and a
- * float takes no flow space, so lifting them out puts every one of them on
- * the same line: tdf105035_framePrB.docx writes its title and its author line
- * as text-anchored frames and both landed on the cursor, one over the other.
- * Any other frame stands somewhere of its own — one that states no anchor
- * too, which Word measures from the MARGIN (see {@link frameFloat}).
- */
-function framePositioned(frame: FrameProperties): boolean {
-  return frame.yAlign !== undefined || frame.vAnchor !== 'text';
-}
-
 function frameFloat(
   frame: FrameProperties,
   widthPt: number,
@@ -4240,19 +4284,12 @@ function frameFloat(
   // read as a square wrap it landed right and the text ran up beside it, which
   // is the one thing the mode forbids (tdf104394_lostTextbox.docx then fits on
   // one page where every reader takes two).
-  // …and a frame that states no position at all is not placed anywhere: its
-  // `w:x`/`w:y` default to the paragraph's own corner, which is the flow. Read
-  // as positioned, two such frames both land on the cursor and print over each
-  // other — tdf105035_framePrB.docx writes its title and its author line that
-  // way, one under the other.
+  // One anchored to the text stands where the flow has reached, its `w:y`
+  // below, and takes no room in it: Word for Mac sets two such frames in a row
+  // at the same place (probes gC, gD), and the lines they push down are what
+  // can come between them (FramePins).
   const wrap: FloatAnchor['wrap'] =
-    frame.wrap === 'none'
-      ? 'none'
-      : frame.wrap === 'notBeside'
-        ? framePositioned(frame)
-          ? 'notBeside'
-          : 'topAndBottom'
-        : 'square';
+    frame.wrap === 'none' ? 'none' : frame.wrap === 'notBeside' ? 'notBeside' : 'square';
   const hRel = frame.hAnchor === 'page' ? 'page' : frame.hAnchor === 'margin' ? 'margin' : 'column';
   // §17.3.1.11 `w:vAnchor` — a frame that names none hangs off the MARGIN, as
   // Word places it: one with `w:y="1440"` and no anchor stands 72pt below the
@@ -13381,6 +13418,7 @@ class PageAssembler {
       this.colIdx++;
       this.bodyClosed = false;
       this.leadOverhangPt = 0;
+      this.lastLineFootYUp = undefined;
       this.colStartLen = this.current.length;
       this.bandLowY = Math.min(this.bandLowY ?? this.cursorY, this.cursorY);
       this.cursorY = this.bandTopY;
@@ -13736,6 +13774,16 @@ class PageAssembler {
    * {@link NoteFit}).
    */
   noteFit: NoteFit | undefined = undefined;
+  /** §17.3.1.11 — the text frames pinned by the passes before (see {@link FramePins}). */
+  framePins: FramePins | undefined = undefined;
+  /** The foot (y-up) of the last body line set in this column of this page. */
+  lastLineFootYUp: number | undefined = undefined;
+  /** Claim the room of the frames pinned to this page, from its top (see {@link FramePins}). */
+  claimPinnedFrames = (): void => {
+    for (const pin of this.framePins?.pinned.values() ?? []) {
+      if (pin.page === this.pages.length) this.exclusions.push({ ...pin.room });
+    }
+  };
   /** The room reserved for the band from the top of this page (see {@link noteFit}). */
   noteFloor = 0;
   /**
@@ -14516,9 +14564,9 @@ class PageAssembler {
    * @returns The index of the first line that does not stay in this column;
    *          `pb.lines.length` when every one does.
    */
-  firstLineOverflowing = (pb: ParagraphBlock, from: number): number => {
+  firstLineOverflowing = (pb: ParagraphBlock, from: number, startYUp = this.cursorY): number => {
     const opening = !this.mayLeaveColumn();
-    let y = this.cursorY;
+    let y = startYUp;
     let reserve = 0;
     let open = this.pageNotes.length > 0;
     let carrying = this.carriedNotes.length > 0;
@@ -14729,6 +14777,8 @@ class PageAssembler {
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.claimPinnedFrames();
+    this.lastLineFootYUp = undefined;
     this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
@@ -15025,6 +15075,8 @@ class PageAssembler {
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.claimPinnedFrames();
+    this.lastLineFootYUp = undefined;
     this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
@@ -15316,9 +15368,13 @@ function paginateSections(
   tail?: NoteTail,
   // §17.11 — mode 15: what the pass before learnt of the band's room (NoteFit).
   noteFit?: NoteFit,
+  // §17.3.1.11 — the text frames the passes before pinned (FramePins).
+  framePins?: FramePins,
 ): Array<LaidOutPage> {
   if (sectionCtxs.length === 0) return [];
   const asm = new PageAssembler(sectionCtxs, builder, notes, bookmarkPositions, backgroundImage);
+  asm.framePins = framePins;
+  asm.claimPinnedFrames();
   asm.outlineMarks = outlineMarks;
   asm.collapseSpacing = typesetByWord;
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
@@ -15605,8 +15661,21 @@ function paginateSections(
       // foresee.
       const keptColumnEnd = (from: number): number | undefined => {
         const n = pb.lines.length;
-        if (!pb.resolved.widowControl || n < 2 || asm.exclusions.length > 0) return undefined;
-        let end = asm.firstLineOverflowing(pb, from);
+        // Where the line will stand: under the floats that leave it no room,
+        // as the walk below puts it…
+        let start = asm.cursorY;
+        const first = pb.lines[from];
+        for (let guard = 0; first && guard < 8 && asm.exclusions.length > 0; guard++) {
+          const h = computeLineHeight(first, pb.resolved);
+          const blocked = asm.lineGeometryAt(start, h).blockedUntilYUp;
+          if (blocked === undefined || blocked >= start) break;
+          start = blocked;
+        }
+        // …and a float that stands wholly above it sets none of the lines left:
+        // Word holds an orphan under a frame as under text (fn-fr9 nM).
+        const beside = asm.exclusions.some((e) => e.bottomYUp < start - 0.01);
+        if (!pb.resolved.widowControl || n < 2 || beside) return undefined;
+        let end = asm.firstLineOverflowing(pb, from, start);
         if (end >= n) return undefined;
         // A break the author put there ends the column, and leaves nothing
         // alone that the column could keep: Word moves none of the lines
@@ -15815,6 +15884,7 @@ function paginateSections(
             ? asm.lineGeometryAt(asm.cursorY + h, h, pb.resolved.indentLeft)
             : undefined;
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
+        asm.lastLineFootYUp = asm.cursorY;
         const exclusionShift =
           pairedNow ?? (farOnly ? geometry?.pair?.xOffset : undefined) ?? geometry?.xOffset ?? 0;
         // …and if the float here leaves room on both sides, the NEXT line fills
@@ -15968,8 +16038,25 @@ function paginateSections(
       const emitShapeAt = (x: number, bottomYUp: number, sink: Array<PageItem>) =>
         emitShapeItems(block, x, bottomYUp, sink, asm.ctx.pageHeight, figId);
       if (isOutOfFlowFloat(block.float)) {
+        // A text frame an earlier pass pinned stands there (see FramePins),
+        // its room claimed from the page's top.
+        const pin = asm.framePins?.pinned.get(block);
+        const pinned = pin !== undefined && pin.page === asm.pages.length ? pin : undefined;
+        // One anchored to the text that would cross the foot of the page goes
+        // on to the next, and the text after it with it: Word for Mac moves a
+        // frame 72 pt tall with 53.5 pt left to the next page's top, whether
+        // text may stand beside it or not (probes fn-fr9 nK, nL), and keeps
+        // one 24 pt tall (nM).
+        if (
+          !pinned &&
+          textAnchored(block.float) &&
+          asm.mayLeaveColumn() &&
+          asm.floatTopYUp(block.float, block.heightPt) - block.heightPt < asm.lineLimit(0) - 0.01
+        ) {
+          asm.advanceColumn();
+        }
         const fx = asm.floatX(block.float, block.widthPt);
-        const fy = asm.floatTopYUp(block.float, block.heightPt);
+        const fy = pinned ? pinned.topYUp : asm.floatTopYUp(block.float, block.heightPt);
         const sink = PageAssembler.zSink(
           block.float.behind ? asm.floatsBehind : asm.floatsFront,
           block.float.zOrder,
@@ -15992,8 +16079,25 @@ function paginateSections(
           asm.dropCaps.push(cap);
           asm.clipDropCap(cap);
         }
-        if (block.float.wrap !== 'none') {
+        if (block.float.wrap !== 'none' && !pinned) {
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
+          // A frame anchored to the text whose room lines already set reach
+          // into: the next pass sets them around it (see FramePins).
+          const foot = asm.lastLineFootYUp;
+          const reach = fy + (block.float.wrapDist?.topPt ?? 0);
+          if (
+            asm.framePins &&
+            textAnchored(block.float) &&
+            foot !== undefined &&
+            foot < reach - 0.01
+          ) {
+            asm.framePins.wants.push({
+              block,
+              page: asm.pages.length,
+              topYUp: fy,
+              room: { ...asm.exclusions[asm.exclusions.length - 1]! },
+            });
+          }
         }
       } else {
         openDrawing(block);
