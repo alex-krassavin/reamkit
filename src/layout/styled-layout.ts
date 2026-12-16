@@ -175,6 +175,9 @@ import {
   resolveAutoTextColorsOfEach,
   resolveParagraphProperties,
   resolveRunProperties,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
   withWordDefaultFont,
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
@@ -2196,7 +2199,8 @@ function withWordDefaultFonts(
   body: ReadonlyArray<BodyElement>,
   options: StyledRenderOptions,
 ): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
-  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return { body, options };
+  if (options.typesetBy !== 'word') return { body, options };
+  if (options.layoutProfile !== 'word') return withSymbolCodes(body, options);
   const substitute = wordFontSubstitute(
     options.fontTable,
     (name) => options.embeddedFonts?.has(name) === true,
@@ -2248,6 +2252,41 @@ function withWordDefaultFonts(
               substitute,
             ),
           }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Under a profile other than `'word'`, a Word document with a symbol font's
+ * own codes read through its table, where they stand in a symbol font Word
+ * has (see `withSymbolCodesRead`), in the body, the bands, the notes and the
+ * comments: tdf129912's footnote U+F0A7 in Symbol is ♣, as under `'word'` and
+ * as a `w:sym` of it is read.
+ *
+ * @param body    The document body.
+ * @param options The render options, carrying the bands, the notes and the comments.
+ * @returns The body and options to lay out.
+ */
+function withSymbolCodes(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
+  return {
+    body: withSymbolCodesRead(body),
+    options: {
+      ...options,
+      ...(options.headersFooters
+        ? { headersFooters: withSymbolCodesReadOfEach(options.headersFooters) }
+        : {}),
+      ...(options.footnotes ? { footnotes: withSymbolCodesReadOfEach(options.footnotes) } : {}),
+      ...(options.endnotes ? { endnotes: withSymbolCodesReadOfEach(options.endnotes) } : {}),
+      ...(options.comments ? { comments: withSymbolCodesReadInComments(options.comments) } : {}),
+      ...(options.footnoteSeparators
+        ? { footnoteSeparators: withSymbolCodesReadOfEach(options.footnoteSeparators) }
+        : {}),
+      ...(options.endnoteSeparators
+        ? { endnoteSeparators: withSymbolCodesReadOfEach(options.endnoteSeparators) }
         : {}),
     },
   };

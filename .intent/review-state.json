@@ -55,42 +55,42 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "e7d47d75be465439fba9dc025623c0fbc84f1d9ca651ff2fcc745eb111c15ee0",
+      "fingerprint": "a5b1a29dbc5600db1e4511024dcbf61368692af4378f790ba274ff7aee8a5747",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "e7fef3f9360eaa656c3b0aae97918955ad47b7747362b89e3b1d0d4b396dada7",
+        "skills/supply-fonts/SKILL.md": "43f82d3f097915a8bcfc6fa4a5f398da5e068cc04c82bd248b5b89bbff1360c9",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
+        "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "4b3e90bfc16eca8774af587ae666c10556e1144b08c6c4570e448e430806462a",
-        "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
+        "src/core/style-cascade/word-default-font.ts": "274153aebc0c641b210a3efec34005696be8f40e36b5f693b9fa9d1ed72ad44c",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "e5481eb16fc9964fc820778f162d49d545dbc5e0",
+      "head": "9e27a7539da1cf01ae21584b718a8076c75c4d6b",
       "outcome": "updated",
-      "reason": "supply-fonts says Word's PDF draws a missing glyph blank, at its face's width (Symbol 0.6 em, Wingdings 2 and 3 at their empty bytes and Wingdings' and Webdings' 7F half an em, a symbol font's U+F0xx in an ordinary face that face's), Ream likewise under 'word' and a symbol font's at the stand-in's width under 'ream'; the text layer; and that a w:sym of Symbol outside its bytes is read through the code pages (03B1 is ⟨), one a symbol font cannot draw its missing glyph.",
+      "reason": "supply-fonts says that under 'ream' only a symbol font's own code (U+F020 to U+F0FF) is read through its table (Symbol's U+F0A7 is ♣), its other text drawn as written.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md; src/core/metafile/symbol-fonts.ts symbolFontChar, symbolFaceLacks, symbolOwnGlyph; src/core/fonts/word-substitute.ts wordSymbolBox, wordMissingGlyphEm; src/layout/styled-layout.ts missingGlyphFace; src/core/font/ttf-subset.ts blankNotdef; src/pdf/styled-page-emitter.ts; src/word/document-parser.ts; src/word/doc/doc-text.ts; tests/symbol-fonts.test.ts; tests/ttf-subset.test.ts; tests/word-font-substitute.test.ts"
+        "skills/supply-fonts/SKILL.md; src/core/style-cascade/word-default-font.ts withSymbolCodesRead; src/layout/styled-layout.ts withSymbolCodes; src/core/converter/project.ts flowAsTypeset; tests/word-font-substitute.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "eb60ef3d9c9a5d01e8c6a31e67ffdf42ab97aed2ee61784187081b63d9b1efdf",
+      "fingerprint": "8cf94d21084e2747c6e39d53b34991e042dc6139b580c9a196380cbb47c9ca24",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "6468152919d38f14efe2c5e22166bf19ac9b92f29b4f354426fdcaa9c0c11682",
+        "skills/_artifacts/skill_spec.md": "b932c95fb64fc4a1d40d2bf82ebf0e34da179ca789cf5d3eb3590c7dc44f6343",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "e7fef3f9360eaa656c3b0aae97918955ad47b7747362b89e3b1d0d4b396dada7",
+        "skills/supply-fonts/SKILL.md": "43f82d3f097915a8bcfc6fa4a5f398da5e068cc04c82bd248b5b89bbff1360c9",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
+        "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -100,7 +100,7 @@
         "src/core/fonts/word-mac-fonts.ts": "31cc47b4bd41fef9d78cc676cfa89adf1a0c7454aa591ba04f6bcfd0ca6c9ae9",
         "src/core/fonts/word-substitute.ts": "4b3e90bfc16eca8774af587ae666c10556e1144b08c6c4570e448e430806462a",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
+        "src/core/style-cascade/word-default-font.ts": "274153aebc0c641b210a3efec34005696be8f40e36b5f693b9fa9d1ed72ad44c",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -108,9 +108,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "e5481eb16fc9964fc820778f162d49d545dbc5e0",
+      "head": "9e27a7539da1cf01ae21584b718a8076c75c4d6b",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry \"Missing glyphs blank, as Word draws them\"; the skill tree and domain map are unchanged.",
+      "reason": "skill_spec.md gains the entry \"A symbol font's own code read under 'ream' too\"; the skill tree and domain map are unchanged.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

@@ -858,6 +858,27 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### A symbol font's own code read under 'ream' too — 2026-12-16, reamkit 1.37.1 (v1 after 9d59f50)
+
+- **Change:** Word draws a symbol font's own code typed into its text
+  (U+F0A7 in Symbol, as tdf129912's footnote holds) as the glyph at its
+  byte, ♣, as it draws a `w:sym` of it. Ream read it so under `'word'`
+  only; under `'ream'` it drew Arimo's missing glyph, a box. A Word
+  document's text is now read for those codes under any profile
+  (`withSymbolCodesRead`), in the body, the bands, the notes and the
+  comments, and in the flow the font fetch reads (`flowAsTypeset`); the
+  rest of its text in a symbol font is drawn as written under `'ream'`, and
+  a code at a byte the font has no glyph at stays its missing glyph.
+- **Skills:** `supply-fonts` says what `'ream'` reads.
+- **Checks:** `tests/word-font-substitute.test.ts` (fails on the commit
+  before). Corpus against 9d59f50: under `'ream'` four documents draw what
+  `'word'` draws where they drew a box, each a dropped character fewer:
+  tdf129912's ♣, tdf171762's ☑ and ☒, tdf126723's note mark (Symbol's
+  space and `*`) and Cool15788_symbolContentControl's Wingdings face.
+  Nothing changes under `'word'`, nor in the decks.
+- **Open:** under `'ream'` a symbol font's text as written (Symbol's `a`)
+  is still drawn as itself, by decision.
+
 ### Missing glyphs blank, as Word draws them — 2026-12-16, reamkit 1.37.1 (v1 after f49175d)
 
 - **Change:** Word for Mac's PDFs draw every missing glyph blank, though

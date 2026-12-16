@@ -83,6 +83,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word reads it: Symbol's `a` is α, and in Symbol every other character a
    Windows code page holds is the glyph at its byte there (α is ⟨, at byte
    E1); Wingdings named by the document reads no further than Latin-1.
+   Under `'ream'` only a symbol font's own code (U+F020 to U+F0FF) is read
+   so (Symbol's U+F0A7 is ♣); its other text is drawn as written.
    Wingdings, Wingdings 2 and 3 and Webdings are read glyph by glyph as the
    characters Unicode encoded for their pictures (Wingdings `J` is ☺, the
    list arrowhead `Ø` ⮚, Webdings `!` the spider), drawn in Noto Sans

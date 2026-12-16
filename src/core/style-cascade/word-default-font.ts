@@ -174,6 +174,61 @@ export function withWordDefaultFontInComments(
   return changed ? out : comments;
 }
 
+/**
+ * Under a profile other than `'word'`, a Word document's text read only where
+ * a symbol font's own code (U+F020 to U+F0FF) stands in a slot set in a symbol
+ * font Word has: the glyph its byte names there, as under `'word'` (see
+ * `wordSymbolChar`), U+F0A7 of Symbol ♣. Text as written stays as it is (a
+ * Symbol `a` is `a`), and no slot is filled.
+ *
+ * @param body The body, its properties already resolved by the reader.
+ * @returns The body with those codes read; `body` itself when none was.
+ */
+export function withSymbolCodesRead(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
+  return CODES.body(body);
+}
+
+/**
+ * {@link withSymbolCodesRead} over each body of a set: a document's notes, its
+ * header and footer bands, or its notes band's separators.
+ *
+ * @param bodies The bodies, by id.
+ * @returns The same ids, each body with its codes read; the map itself when no
+ *          body changed.
+ */
+export function withSymbolCodesReadOfEach<TKey extends string>(
+  bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
+  let changed = false;
+  const out = new Map<TKey, ReadonlyArray<BodyElement>>();
+  for (const [id, body] of bodies) {
+    const next = CODES.body(body);
+    if (next !== body) changed = true;
+    out.set(id, next);
+  }
+  return changed ? out : bodies;
+}
+
+/**
+ * {@link withSymbolCodesRead} over a document's review comments.
+ *
+ * @param comments The comments, by id.
+ * @returns The same ids, each comment with its codes read; the map itself when
+ *          no comment changed.
+ */
+export function withSymbolCodesReadInComments(
+  comments: ReadonlyMap<string, Comment>,
+): ReadonlyMap<string, Comment> {
+  let changed = false;
+  const out = new Map<string, Comment>();
+  for (const [id, comment] of comments) {
+    const content = CODES.body(comment.content);
+    if (content !== comment.content) changed = true;
+    out.set(id, content === comment.content ? comment : { ...comment, content });
+  }
+  return changed ? out : comments;
+}
+
 function named(name: string | undefined): name is string {
   return name !== undefined && name.trim() !== '';
 }
@@ -189,6 +244,7 @@ interface Filler {
 // filler with no substitute is shared by every document; one with a
 // substitute lives as long as its substitute does.
 const PLAIN = makeFiller(undefined);
+const CODES = makeFiller(undefined, undefined, true);
 const fillers = new WeakMap<
   WordFontSubstitute,
   { readonly boxes: WordFontSubstitute | undefined; readonly filler: Filler }
@@ -206,6 +262,7 @@ function fillerFor(substitute: WordFontSubstitute | undefined, boxes?: WordFontS
 function makeFiller(
   substitute: WordFontSubstitute | undefined,
   boxes?: WordFontSubstitute,
+  codesOnly = false,
 ): Filler {
   const filledRuns = new WeakMap<RunProperties, RunProperties>();
   const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
@@ -223,6 +280,7 @@ function makeFiller(
   };
 
   const fillRun = (props: RunProperties): RunProperties => {
+    if (codesOnly) return props;
     const hit = filledRuns.get(props);
     if (hit) return hit;
     const family = filledFamily(props.fontFamily);
@@ -308,6 +366,10 @@ function makeFiller(
     let read = false;
     for (const ch of run.text) {
       const cp = ch.codePointAt(0) ?? 0;
+      if (codesOnly && (cp < 0xf020 || cp > 0xf0ff)) {
+        out += ch;
+        continue;
+      }
       const slot = fontSlotOf(cp, complex);
       const face = family[slot];
       const drawn =

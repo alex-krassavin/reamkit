@@ -817,6 +817,29 @@ describe("under 'word', text in a symbol font Word has", () => {
     expect(plain.map((t) => t.text).join('')).toMatch(/^a€a–a/u);
   });
 
+  it("reads a symbol font's own code under 'ream' too, and only that", () => {
+    // tdf129912's footnote holds U+F0A7 in Symbol: Word draws ♣, the glyph at
+    // byte A7, as it draws a w:sym of it, and Ream drew it under 'word' only.
+    // U+F0F0 stays the code of an empty byte, the face's missing glyph; the
+    // text as written stays as it is under 'ream'.
+    const flow = Ream.parse(docx([['Symbol', 'a\uf0a7\uf0f0b']], table)).flow;
+    const runText = (f: FlowDoc): string =>
+      f.body
+        .flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []))
+        .map((r) => r.text)
+        .join('');
+    expect(runText(flow)).toBe('a\uf0a7\uf0f0b ');
+    expect(runText(flowAsTypeset(flow, 'ream'))).toBe('a\u2663\uf0f0b ');
+    const ream = wordTokens(flow, 'ream');
+    expect(ream.map((t) => t.text).join('')).toBe('a\u2663\uf0f0b');
+    expect(ream.find((t) => t.text === '\uf0f0')?.font.boxes).toBe(true);
+    expect(
+      wordTokens(flow, 'word')
+        .map((t) => t.text)
+        .join(''),
+    ).toBe('\u03b1\u2663\uf0f0\u03b2');
+  });
+
   it("keeps the character a box of Symbol's stands for in the text layer", async () => {
     const bytes = docx([['Symbol', 'a€a–aÿ']], table);
     const pdf = await Ream.parse(bytes).convert('pdf', {

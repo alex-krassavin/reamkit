@@ -26,5 +26,8 @@ export {
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
   withWordDefaultFontOfRun,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
 } from '@/core/style-cascade/word-default-font';
 export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';

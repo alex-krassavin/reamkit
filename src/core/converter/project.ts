@@ -11,6 +11,9 @@ import { familyNamesInFlow } from '@/core/fonts/families';
 import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import {
   EMPTY_STYLE_SHEET,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
   withWordDefaultFont,
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
@@ -92,7 +95,9 @@ export function withExactFaces(
  * layer states a size for is 10 pt (§17.3.2.38, see `withWordDefaultFont`), and
  * a font that neither it, a font provider nor Word has a face for is set in
  * the face Word substitutes for it (§17.8.3, see `wordSubstituteFont`), as the
- * layout itself sets them; any other profile or source is returned as it is.
+ * layout itself sets them. Under any other profile a Word document's symbol
+ * font codes are read through its table (see `withSymbolCodesRead`); any other
+ * source is returned as it is.
  *
  * @param flow    The parsed document.
  * @param profile The caller's `layoutProfile`.
@@ -105,7 +110,8 @@ export function flowAsTypeset(
   profile: StyledRenderOptions['layoutProfile'],
   own?: { has: (name: string) => boolean },
 ): FlowDoc {
-  if (profile !== 'word' || flow.typesetBy !== 'word') return flow;
+  if (flow.typesetBy !== 'word') return flow;
+  if (profile !== 'word') return withSymbolCodesOfFlow(flow);
   const substitute = wordFontSubstitute(
     flow.fontTable,
     (name) => flow.embeddedFonts?.has(name) === true || own?.has(name) === true,
@@ -128,6 +134,31 @@ export function flowAsTypeset(
       ? { endnoteSeparators: withWordDefaultFontOfEach(flow.endnoteSeparators, substitute) }
       : {}),
   };
+}
+
+/**
+ * {@link flowAsTypeset} under a profile other than `'word'`: the symbol font
+ * codes read; `flow` itself when there were none.
+ */
+function withSymbolCodesOfFlow(flow: FlowDoc): FlowDoc {
+  const next: FlowDoc = {
+    ...flow,
+    body: withSymbolCodesRead(flow.body),
+    ...(flow.headersFooters
+      ? { headersFooters: withSymbolCodesReadOfEach(flow.headersFooters) }
+      : {}),
+    ...(flow.footnotes ? { footnotes: withSymbolCodesReadOfEach(flow.footnotes) } : {}),
+    ...(flow.endnotes ? { endnotes: withSymbolCodesReadOfEach(flow.endnotes) } : {}),
+    ...(flow.comments ? { comments: withSymbolCodesReadInComments(flow.comments) } : {}),
+    ...(flow.footnoteSeparators
+      ? { footnoteSeparators: withSymbolCodesReadOfEach(flow.footnoteSeparators) }
+      : {}),
+    ...(flow.endnoteSeparators
+      ? { endnoteSeparators: withSymbolCodesReadOfEach(flow.endnoteSeparators) }
+      : {}),
+  };
+  const keys = Object.keys(next) as Array<keyof FlowDoc>;
+  return keys.some((key) => next[key] !== flow[key]) ? next : flow;
 }
 
 /**
