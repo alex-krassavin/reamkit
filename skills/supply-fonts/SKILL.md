@@ -86,7 +86,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Wingdings, Wingdings 2 and 3 and Webdings are read glyph by glyph as the
    characters Unicode encoded for their pictures (Wingdings `J` is ☺, the
    list arrowhead `Ø` ⮚, Webdings `!` the spider), drawn in Noto Sans
-   Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none.
+   Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none. A
+   `w:sym`, and a `.doc`'s `(` under `sprmCSymbol`, is read through the same
+   tables, its code the font's own (U+F0xx or the byte); one that names an
+   ordinary face is the character it is, set in that face.
    Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats.

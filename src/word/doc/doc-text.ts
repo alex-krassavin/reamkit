@@ -25,6 +25,7 @@
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { isWmf } from '@/core/metafile/wmf';
+import { isSymbolFace, symbolFontChar } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -119,6 +120,7 @@ const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture plac
 const SPRM_C_FBIDI = 0x085a; // the run is right-to-left (w:rtl)
 const SPRM_C_FCOMPLEX_SCRIPTS = 0x0882; // the run is complex script whole (w:cs)
 const SPRM_C_PIC_LOCATION = 0x6a03; // picture data offset into the Data stream
+const SPRM_C_SYMBOL = 0x6a09; // a symbol character: the font (ftc), then its code
 const SPRM_C_ISTD = 0x4a30; // the run's character style
 const SPRM_C_RG_FTC0 = 0x4a4f; // the font of ASCII characters (an index into the font table)
 const SPRM_C_RG_FTC1 = 0x4a50; // the font of East Asian characters
@@ -283,6 +285,12 @@ export interface DocCharProps {
   readonly fSpec?: boolean;
   /** `sprmCPicLocation` — offset into the `Data` stream of the picture's PICF. */
   readonly picOffset?: number;
+  /**
+   * `sprmCSymbol` — the character is one of a symbol font, the docx `w:sym`:
+   * the font it is taken from, by name, and its code there. The text holds a
+   * `(` where it stands.
+   */
+  readonly symbol?: { readonly font?: string; readonly code: number };
   /**
    * The text colour, as an upper-case 6-hex RGB or `'auto'`: `sprmCCv` where
    * the grpprl has it (the exact colour, which Word 2000 on writes), else the
@@ -659,6 +667,8 @@ export interface DocRun {
   readonly footnoteRef?: string;
   readonly endnoteRef?: string;
   readonly customMark?: true;
+  /** The run's text is a symbol font's characters, read as they draw (`sprmCSymbol`). */
+  readonly symbolsRead?: true;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
   readonly noteNumber?: true;
 }
@@ -2402,6 +2412,7 @@ function decodeChpxGrpprl(
   let sizeHalfPts: number | undefined;
   let fSpec: boolean | undefined;
   let picOffset: number | undefined;
+  let symbol: DocCharProps['symbol'];
   let rtl: boolean | undefined;
   let complexScript: boolean | undefined;
   // Word 2000 on writes each language twice, as the sprm of Word 97 and as its
@@ -2462,6 +2473,11 @@ function decodeChpxGrpprl(
       case SPRM_C_RG_FTC0:
         font('fontAscii', u16(d, s.op));
         break;
+      case SPRM_C_SYMBOL: {
+        const name = fonts[u16(d, s.op)];
+        symbol = { ...(name ? { font: name } : {}), code: u16(d, s.op + 2) };
+        break;
+      }
       case SPRM_C_RG_FTC1:
         font('fontEastAsia', u16(d, s.op));
         break;
@@ -2544,6 +2560,7 @@ function decodeChpxGrpprl(
     ...(lidEastAsia !== undefined ? { lidEastAsia } : {}),
     ...(fSpec ? { fSpec } : {}),
     ...(picOffset !== undefined ? { picOffset } : {}),
+    ...(symbol !== undefined ? { symbol } : {}),
     ...(color !== undefined ? { color } : {}),
     ...(highlight !== undefined ? { highlight } : {}),
     ...(shading !== undefined ? { shading } : {}),
@@ -3670,6 +3687,22 @@ function buildParagraphs(
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
       const props = !run.picture && !run.shape ? runProps(chpxOf[i], chars) : run.props;
+      // A symbol character stands in the text as `(`: it is the character its
+      // font draws at its code, as a docx `w:sym` is (see `symbolFontChar`),
+      // and a run of its own, in that font where it is an ordinary one.
+      const sym = props.symbol;
+      if (sym !== undefined && plainText(run)) {
+        const face = sym.font !== undefined && !isSymbolFace(sym.font) ? sym.font : undefined;
+        settled.push({
+          ...run,
+          text: run.text.replaceAll('(', symbolFontChar(sym.font, sym.code)),
+          symbolsRead: true,
+          props: face
+            ? { ...props, fontAscii: face, fontOther: face, fontEastAsia: face, fontBi: face }
+            : props,
+        });
+        return;
+      }
       const prev = settled[settled.length - 1];
       if (prev && plainText(prev) && plainText(run) && sameProps(prev.props, props)) {
         settled[settled.length - 1] = { text: prev.text + run.text, props: prev.props };
@@ -3932,7 +3965,8 @@ function plainText(run: DocRun): boolean {
     !run.field &&
     run.footnoteRef === undefined &&
     run.endnoteRef === undefined &&
-    !run.noteNumber
+    !run.noteNumber &&
+    run.symbolsRead !== true
   );
 }
 

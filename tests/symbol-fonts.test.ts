@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { FetchLike } from '@/core/fonts';
 import { Ream } from '@/core/converter/ream';
@@ -9,6 +10,7 @@ import { clearFontCache } from '@/core/fonts';
 import { buildTrueType } from '@/core/font/ttf-build';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 import { fromSymbolFont, symbolGeometryOf } from '@/core/metafile/symbol-fonts';
+import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 
 // The private-use spelling Word writes a symbol-font code in: the low byte
@@ -197,5 +199,124 @@ describe('the pictures of the symbol faces Office documents name', () => {
     expect(new TextDecoder('latin1').decode(pdf)).toContain('+TestSymbols');
     const text = new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
     expect(text.trim()).toBe(u(0x1f577));
+  });
+});
+
+// A `w:sym` read through the same tables. Its own table of 25 Wingdings bytes
+// read Wingdings 2 and 3 and Webdings as Wingdings, the rest as nothing drawn,
+// and 20 of its 25 as other signs than the face draws (its ☑ was Wingdings'
+// 🗶). Word draws each byte in the face named, and a bare byte (`00E8`) as its
+// private-use spelling (our probe wsym1, 16.12).
+describe("a w:sym's character, as the face it names draws it", () => {
+  const symText = (font: string, chars: ReadonlyArray<string>): string => {
+    const syms = chars.map((c) => `<w:sym w:font="${font}" w:char="${c}"/>`).join('');
+    const { doc } = readDocx(buildDocxFromBody(`<w:p><w:r>${syms}</w:r></w:p>`));
+    return doc.body
+      .flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs.map((r) => r.text) : []))
+      .join('');
+  };
+  const code = (b: number): string => `F0${b.toString(16).toUpperCase().padStart(2, '0')}`;
+
+  it('reads every byte of the five faces through their tables', () => {
+    for (const font of ['Wingdings', 'Wingdings 2', 'Wingdings 3', 'Webdings', 'Symbol']) {
+      const bytes = range(0x20, 0xff);
+      expect(symText(font, bytes.map(code)), font).toBe(
+        bytes.map((b) => fromSymbolFont(pua(b), font)).join(''),
+      );
+    }
+  });
+
+  it("reads Wingdings' ticks and boxes as the face draws them", () => {
+    expect(symText('Wingdings', ['F0FB', 'F0FC', 'F0FD', 'F0FE'])).toBe(
+      u(0x1f5f6, 0x2713, 0x1f5f7, 0x1f5f9),
+    );
+  });
+
+  it('reads a bare byte as its private-use spelling, and a PostScript name as its face', () => {
+    expect(symText('Wingdings', ['00E8'])).toBe(symText('Wingdings', ['F0E8']));
+    expect(symText('SymbolMT', ['F061'])).toBe(u(0x3b1));
+    expect(symText('Wingdings-Regular', ['F06C'])).toBe(u(0x25cf));
+  });
+
+  it('keeps a code in an ordinary face as the character it is', () => {
+    expect(symText('Segoe UI Symbol', ['2714'])).toBe(u(0x2714));
+  });
+
+  it("keeps a symbol after a note's reference as the reference's own mark", () => {
+    // tdf129912.docx: a footnote marked ♣ in Symbol, by w:customMarkFollows.
+    const body =
+      '<w:p><w:r><w:footnoteReference w:customMarkFollows="1" w:id="1"/>' +
+      '<w:sym w:font="Symbol" w:char="F0A7"/></w:r></w:p>';
+    const { doc } = readDocx(buildDocxFromBody(body));
+    const runs = doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []));
+    expect(runs.map((r) => [r.text, r.footnoteRef, r.customMark])).toEqual([
+      [u(0x2663), '1', true],
+    ]);
+  });
+
+  it('sets a code of an ordinary face in that face, a run of its own', () => {
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>' +
+      '<w:t>a</w:t><w:sym w:font="Arial" w:char="2192"/><w:sym w:font="Wingdings" w:char="F0FC"/>' +
+      '<w:t>b</w:t></w:r></w:p>';
+    const { doc } = readDocx(buildDocxFromBody(body));
+    const runs = doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []));
+    expect(runs.map((r) => [r.text, r.properties.fontFamily?.ascii, r.symbolsRead])).toEqual([
+      ['a', 'Calibri', undefined],
+      [u(0x2192), 'Arial', true],
+      [u(0x2713), 'Calibri', true],
+      ['b', 'Calibri', undefined],
+    ]);
+  });
+});
+
+// The .doc form of a w:sym: a `(` in the text, under sprmCSymbol, which names
+// the font and the code. The reader took the sprm for nothing, so every symbol
+// a .doc held was set as `(` in the run's own font. Word keeps the sprm when
+// it names an ordinary face, and draws the code there as the character it is
+// (our probes wsym1 and wsym2, saved by Word as .doc, 16.12).
+describe("a .doc's symbol character, as the face it names draws it", () => {
+  // Times New Roman, Wingdings, Symbol, Arial.
+  const FONTS = ['Times New Roman', 'Wingdings', 'Symbol', 'Arial'];
+  const DOC = buildDoc([{ text: 'a(b((c(d (x)\r', compressed: false }], {
+    fonts: FONTS,
+    formatRuns: [
+      { length: 1 },
+      { length: 1, symbol: { font: 1, code: 0xf0fc } },
+      { length: 1 },
+      { length: 2, symbol: { font: 2, code: 0xf061 } },
+      { length: 1 },
+      { length: 1, symbol: { font: 3, code: 0x2192 } },
+      { length: 7 },
+    ],
+  });
+  const runs = () =>
+    readDoc(DOC).doc.body.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []));
+
+  it('reads each `(` under sprmCSymbol as its face draws the code, and leaves a plain one', () => {
+    expect(
+      runs()
+        .map((r) => r.text)
+        .join(''),
+    ).toBe(`a${u(0x2713)}b${u(0x3b1, 0x3b1)}c${u(0x2192)}d (x)`);
+  });
+
+  it('sets a code of an ordinary face in that face', () => {
+    const fonts = runs().map((r) => [r.text, r.properties.fontFamily?.ascii]);
+    expect(fonts).toContainEqual([u(0x2192), 'Arial']);
+    expect(fonts).not.toContainEqual([u(0x2713), 'Wingdings']);
+  });
+
+  it('marks the symbol runs read, so their own fonts read them no further', () => {
+    expect(
+      runs()
+        .filter((r) => r.symbolsRead === true)
+        .map((r) => r.text),
+    ).toEqual([u(0x2713), u(0x3b1, 0x3b1), u(0x2192)]);
+  });
+
+  it('puts no `(` in their place in Markdown', async () => {
+    const md = new TextDecoder().decode(await Ream.parse(DOC).convert('md'));
+    expect(md).toContain(`a${u(0x2713)}b${u(0x3b1, 0x3b1)}c${u(0x2192)}d (x)`);
   });
 });

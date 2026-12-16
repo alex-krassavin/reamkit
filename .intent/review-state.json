@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "c9e258684a1061460b0101ba94c063327e1617486fb1ab49785a76f48a297cdd",
+      "fingerprint": "cf9118109e1310c6e4ed268818887b84315161229a1d7eb144867219df40da13",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "ce0bc21ad102200598478f23380d41382a84b68fbdad04361ba7a0611b9f6764",
+        "skills/supply-fonts/SKILL.md": "0edd3e4d9bfbebeb8476d846295f550d5a21ec8134b00a54c1ae8f96f2698819",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "d2925c1ab5901f712b2ecf23fe19c7eae0d77cd215fd93f73afc4b3ee08bb5a5",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "cb04ff68000219432f488d63300b721968532de2",
+      "head": "ef13be447848ab62479be712dccfdcf5dc57038e",
       "outcome": "updated",
-      "reason": "The supply-fonts skill says AppleGothic's Latin is set in Arimo widened by 4 % and STSong's in Tinos by 2 %, cut by cut, beside AppleMyungjo.",
+      "reason": "The supply-fonts skill says a w:sym, and a .doc's ( under sprmCSymbol, is read through the symbol fonts' tables, its code the font's own (U+F0xx or the byte), and one naming an ordinary face is that face's character, set in it.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md; src/core/fonts/remote-fonts.ts OWN_WIDTH_SCALES; tests/ea-latin-width.test.ts"
+        "skills/supply-fonts/SKILL.md; src/core/metafile/symbol-fonts.ts symbolFontChar, isSymbolFace; src/word/document-parser.ts symbolChar; src/word/doc/doc-text.ts SPRM_C_SYMBOL; tests/symbol-fonts.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "922d26ab59e0b569d564d9558c34d36fc1e4cc5f08e70be2a3a7fee3d00129ce",
+      "fingerprint": "94180f62fb532fe14206547b07898e8107d484e27265bf9beba38c142dbf4f2a",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "f7e0dd2c1e2e09da76d4f340f839eb2f8da4c15cf46cb8b9ba1c97d2ef1e0e03",
+        "skills/_artifacts/skill_spec.md": "35dfce0673d1beb69b0c8db3c43c2d6e081008cada0d61ce5e7eb78b7e78467b",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "ce0bc21ad102200598478f23380d41382a84b68fbdad04361ba7a0611b9f6764",
+        "skills/supply-fonts/SKILL.md": "0edd3e4d9bfbebeb8476d846295f550d5a21ec8134b00a54c1ae8f96f2698819",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "456f585cd69aaecbc1222f3a048f712095874486bec1bac04ca2788ccbc5f1f7",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -108,9 +108,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "cb04ff68000219432f488d63300b721968532de2",
+      "head": "ef13be447848ab62479be712dccfdcf5dc57038e",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry \"AppleGothic's and STSong's Latin at their own widths\"; the skill tree and domain map are unchanged.",
+      "reason": "skill_spec.md gains the entry \"Symbol characters in .docx and .doc\"; the skill tree and domain map are unchanged.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]

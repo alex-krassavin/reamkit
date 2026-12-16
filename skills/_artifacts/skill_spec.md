@@ -858,6 +858,36 @@ the 500-line limit.
   draws its PDFs through `Ream.convert` and does not reach this path.
 - **Remaining work:** none known for this path.
 
+### Symbol characters in .docx and .doc — 2026-12-16, reamkit 1.37.1 (v1 after 65f6775)
+
+- **Change:** a `w:sym` was read through the reader's own table of 25
+  Wingdings bytes, 20 of them as other signs than the face draws, with
+  Wingdings 2 and 3 and Webdings read as Wingdings: every other byte of the
+  four was a private-use code no font draws, and the character was lost. It
+  now reads through the symbol fonts' tables (`symbolFontChar`), by the
+  family's name or its PostScript one, and a bare byte (`00E8`) as its
+  private-use spelling, as Word draws it (probe wsym1). A `.doc` holds the
+  character as `(` under `sprmCSymbol` (the font, then the code), which the
+  reader did not read: every symbol of a `.doc` was set as `(` (1136 on
+  wsym1 as Word saved it); it is now read the same way. In an ordinary face
+  Word draws the code as the character it is, in that face, and keeps the
+  sprm so in a `.doc` (probe wsym2): such a character is a run of its own in
+  the face. Every `w:sym` is a run of its own, but one after a note's
+  reference stays the reference's own mark (`w:customMarkFollows`).
+- **Skills:** `supply-fonts` says a `w:sym` and `sprmCSymbol` read through
+  the symbol tables.
+- **Checks:** `tests/symbol-fonts.test.ts` (6 of the new checks fail on
+  65f6775). Corpus against 65f6775: 9 documents change under each profile,
+  no page moves; the characters that were lost come back (`160(C` is
+  `160°C` in poi-doc/53379.doc, the check boxes of tdf123705, the custom
+  footnote marks of tdf129912 and tdf121441), 6 report one loss fewer.
+- **Open:** a code above 0xFF in a symbol face, and F0xx in an ordinary
+  one, are drawn by Word as the face's missing glyph (a blank), and by Ream
+  as the character or a box; α in Symbol through `w:sym` is ⟨ in Word (the
+  code page's byte); the empty bytes of Wingdings 2 and 3 are boxes; under
+  the `'ream'` profile, text set in a symbol font (a `w:t` of U+F0A7 in
+  Symbol, tdf129912) is not read through its table.
+
 ### AppleGothic's and STSong's Latin at their own widths — 2026-12-16, reamkit 1.37.1 (v1 after e0b02cc)
 
 - **Change:** Word for Mac sets the Latin of AppleGothic and STSong in the

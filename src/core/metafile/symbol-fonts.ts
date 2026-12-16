@@ -133,8 +133,52 @@ export function fromSymbolFont(text: string, family: string | undefined): string
   return out;
 }
 
+/**
+ * §17.3.3.30 `w:sym` — the Unicode a character of a symbol font stands for:
+ * `code` in the font's own encoding, the private-use code U+F020 to U+F0FF or
+ * the byte itself (Word draws `w:char="00E0"` of Wingdings as it draws F0E0,
+ * our probe wsym1, 16.12). A face of the tables reads through them (see
+ * {@link fromSymbolFont}), by its family name or its PostScript one
+ * (`SymbolMT`, `Wingdings-Regular`); any other code, or a code in any other
+ * face, is the code point it is.
+ *
+ * @param family The font the character is taken from.
+ * @param code   The character's code there.
+ * @returns The character: the private-use code where the face has no glyph at the byte.
+ */
+export function symbolFontChar(family: string | undefined, code: number): string {
+  const face = family === undefined ? undefined : SQUEEZED.get(squeeze(family));
+  const byte =
+    code >= 0xf020 && code <= 0xf0ff
+      ? code - 0xf000
+      : code >= 0x20 && code <= 0xff
+        ? code
+        : undefined;
+  if (face === undefined || byte === undefined) return String.fromCodePoint(code);
+  return fromSymbolFont(String.fromCharCode(0xf000 + byte), face);
+}
+
+/**
+ * Whether a face is one of the symbol fonts' tables (see {@link symbolFontChar}),
+ * by its family name or its PostScript one.
+ *
+ * @param family The face's name.
+ * @returns `true` for Wingdings 1–3, Webdings, Symbol and the Sorts faces.
+ */
+export function isSymbolFace(family: string): boolean {
+  return SQUEEZED.has(squeeze(family));
+}
+
 function normalize(family: string): string {
   return family.trim().toLowerCase();
+}
+
+/** A face's name squeezed to its letters and digits, a PostScript name's style dropped. */
+function squeeze(family: string): string {
+  return family
+    .toLowerCase()
+    .replace(/[^a-z0-9]/gu, '')
+    .replace(/(?:regular|mt)$/u, '');
 }
 
 /**
@@ -319,3 +363,8 @@ const SYMBOL_TABLES: ReadonlyMap<string, ReadonlyMap<number, string>> = new Map(
   ['zapfdingbats', SORTS],
   ['zapf dingbats', SORTS],
 ]);
+
+// The tables' faces by their squeezed names: `Wingdings 2` as `wingdings2`.
+const SQUEEZED: ReadonlyMap<string, string> = new Map(
+  [...SYMBOL_TABLES.keys()].map((name) => [squeeze(name), name] as const),
+);

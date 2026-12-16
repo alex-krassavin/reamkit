@@ -45,6 +45,9 @@ export interface DocFormatRun {
   readonly lid80?: number;
   readonly lidEastAsia?: number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
+  // A symbol character, the docx w:sym: sprmCSymbol, the font (an index into
+  // `fonts`) and its code there; the text holds a `(` where it stands.
+  readonly symbol?: { readonly font: number; readonly code: number };
   // Text colour: sprmCCv (a 6-hex COLORREF, or 'auto') and the older sprmCIco
   // (an index into the 16-colour palette, 0 = auto); Word writes both.
   readonly colorCv?: string;
@@ -1022,6 +1025,10 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
     sprm(0x0855, 0x01); // sprmCFSpec — special character (picture)
     const fc = run.picOffset >>> 0;
     sprm(0x6a03, fc & 0xff, (fc >> 8) & 0xff, (fc >> 16) & 0xff, (fc >> 24) & 0xff); // sprmCPicLocation
+  }
+  if (run.symbol !== undefined) {
+    const { font, code } = run.symbol;
+    sprm(0x6a09, font & 0xff, font >> 8, code & 0xff, code >> 8); // sprmCSymbol
   }
   // A COLORREF: red, green, blue, then 0xFF for auto (cvAuto) or 0.
   const colorRef = (hex: string): Array<number> =>
