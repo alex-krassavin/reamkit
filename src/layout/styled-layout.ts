@@ -2094,7 +2094,7 @@ function betweenRuleItems(
   const depth = frameRuleDepth(rule);
   const x0 = left + sides.left - FRAME_RULE_OUT_PT - (rules.left?.spacePt ?? 0);
   const x1 = right - sides.right + FRAME_RULE_OUT_PT + (rules.right?.spacePt ?? 0);
-  const item = (y: number, size: number, style?: BorderStyle): PageItem => ({
+  const item = (y: number, size: number, color: string, style?: BorderStyle): PageItem => ({
     type: 'border',
     side: 'top',
     x: pt(x0),
@@ -2102,13 +2102,15 @@ function betweenRuleItems(
     width: pt(Math.max(0, x1 - x0)),
     height: pt(0),
     borderSizePt: size,
-    borderColorHex: rule.colorHex ?? '000000',
+    borderColorHex: color,
     ...(style !== undefined && style !== 'single' ? { borderStyle: style } : {}),
     exactEnds: true,
   });
   const top = pageHeight - topYUp;
-  if (!rule.parts) return [item(top + depth / 2, depth, rule.style)];
-  return ruleLines(rule, 'top').map((line) => item(top + line.from + line.width / 2, line.width));
+  if (!rule.parts) return [item(top + depth / 2, depth, rule.colorHex ?? '000000', rule.style)];
+  return ruleLines(rule, 'top').map((line) =>
+    item(top + line.from + line.width / 2, line.width, line.colorHex),
+  );
 }
 
 /**
@@ -4581,9 +4583,9 @@ function shadowRuleItems(
 }
 
 /**
- * A rule's lines from its outer edge in, each where it starts and how wide it
- * is: a compound pattern's (Border.parts), a double's three thirds, or the
- * one line of any other.
+ * A rule's lines from its outer edge in, each where it starts, how wide it is
+ * and its colour: a compound or 3-D pattern's (Border.parts, partColorsHex),
+ * a double's three thirds, or the one line of any other.
  *
  * @param edge The rule.
  * @param side The side it rules, which says which edge is its outer one.
@@ -4592,17 +4594,24 @@ function shadowRuleItems(
 function ruleLines(
   edge: Border,
   side: 'top' | 'bottom' | 'left' | 'right',
-): Array<{ readonly from: number; readonly width: number; readonly solid: boolean }> {
+): Array<{
+  readonly from: number;
+  readonly width: number;
+  readonly solid: boolean;
+  readonly colorHex: string;
+}> {
   const depth = frameRuleDepth(edge);
   const parts =
     edge.parts ?? (edge.style === 'double' ? [depth / 3, depth / 3, depth / 3] : [depth]);
+  const color = edge.colorHex ?? '000000';
+  const tinted = parts.map((w, i) => ({ w, color: edge.partColorsHex?.[i / 2] ?? color }));
   // The parts run from the top or left edge: outside in on the top and left,
   // inside out on the bottom and right.
-  const inward = side === 'top' || side === 'left' ? parts : [...parts].reverse();
-  const lines: Array<{ from: number; width: number; solid: boolean }> = [];
+  const inward = side === 'top' || side === 'left' ? tinted : [...tinted].reverse();
+  const lines: Array<{ from: number; width: number; solid: boolean; colorHex: string }> = [];
   let at = 0;
-  inward.forEach((w, i) => {
-    if (i % 2 === 0) lines.push({ from: at, width: w, solid: parts.length > 1 });
+  inward.forEach(({ w, color: colorHex }, i) => {
+    if (i % 2 === 0) lines.push({ from: at, width: w, solid: parts.length > 1, colorHex });
     at += w;
   });
   return lines;
@@ -4614,7 +4623,9 @@ function ruleLines(
  * rings, the k-th line from the outside of each side running to the outer
  * edges of the k-th lines of the two sides beside it, so that a double's or a
  * thin-thick's lines meet theirs at the corners. A side without a k-th line
- * gives its innermost; a side without a rule, the box's edge.
+ * gives its innermost; a side without a rule, the box's edge. A 3-D pattern's
+ * three lines are rings too, each in its own colour, the top's and bottom's
+ * over the sides' where they cross (sp d3/d4).
  *
  * @param rules The box's rules.
  * @param x0 The box's left: the left rule's outer edge.
@@ -4642,7 +4653,10 @@ function ringRuleItems(
     return of.length === 0 ? 0 : of[Math.min(k, of.length - 1)]!.from;
   };
   const items: Array<PageItem> = [];
-  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+  // The sides' lines before the top's and bottom's, which so take the corners
+  // where their colours differ (sp d3: an emboss's light top line over its
+  // black right one at the top right corner).
+  for (const side of ['left', 'right', 'top', 'bottom'] as const) {
     const edge = rules[side];
     if (!edge) continue;
     lines[side].forEach((line, k) => {
@@ -4666,7 +4680,7 @@ function ringRuleItems(
         width: pt(across ? Math.max(0, to - from) : 0),
         height: pt(across ? 0 : Math.max(0, to - from)),
         borderSizePt: line.width,
-        borderColorHex: edge.colorHex ?? '000000',
+        borderColorHex: line.colorHex,
         ...(!line.solid && edge.style !== 'single' ? { borderStyle: edge.style } : {}),
         exactEnds: true,
       });

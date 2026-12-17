@@ -15,7 +15,7 @@ import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
-import { stBorderParts, stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderPartColors, stBorderParts, stBorderStyle, stBorderWidth } from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -354,6 +354,11 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     const style = compound ? 'single' : drawn;
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
+    const colorHex =
+      color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
+        ? color.toUpperCase()
+        : undefined;
+    const partColors = parts ? stBorderPartColors(val, colorHex) : undefined;
     // §17.3.4 `w:shadow` — an ST_OnOff attribute: on only when it says so.
     const shadow = getAttr(b, 'shadow');
     const width = (): Pt =>
@@ -366,12 +371,11 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
       style,
       ...(sz !== undefined ? { width: width() } : {}),
       ...(parts ? { parts } : {}),
+      ...(partColors ? { partColorsHex: partColors } : {}),
       ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),
-      ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
-        ? { colorHex: color.toUpperCase() }
-        : {}),
+      ...(colorHex ? { colorHex } : {}),
     };
   };
   const out: Mutable<CellBorders> = {};

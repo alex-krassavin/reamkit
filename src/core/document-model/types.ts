@@ -1165,6 +1165,12 @@ export interface Border {
    */
   readonly parts?: ReadonlyArray<Pt>;
   /**
+   * §17.18.2 — the colour of each of `parts`' lines, from the same top or left
+   * edge, where they are not all `colorHex`: a 3-D pattern's light, mid and
+   * dark lines (see stBorderPartColors).
+   */
+  readonly partColorsHex?: ReadonlyArray<string>;
+  /**
    * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
    * Word for Mac draws past a paragraph's right and bottom rules (see
    * shadowRuleItems).

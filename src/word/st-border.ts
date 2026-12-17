@@ -125,7 +125,24 @@ const PARTS: ReadonlyMap<string, (w: number) => ReadonlyArray<number>> = new Map
   ['thinThickLargeGap', (w: number) => [1.5, w, 0.75]],
   ['thickThinLargeGap', (w: number) => [0.75, w, 1.5]],
   ['thinThickThinLargeGap', (w: number) => [0.75, w, 1.5, w, 0.75]],
+  ['threeDEmboss', (w: number) => threeD(w)],
+  ['threeDEngrave', (w: number) => threeD(w)],
 ]);
+
+/**
+ * §17.18.2 `threeDEmboss` and `threeDEngrave` — three lines with no gaps
+ * between them: an outer and an inner one of 0.75 pt, of 1.5 pt from w:sz 24
+ * on, about a middle one of `w` (our probes sp d3/d4 at w:sz 2 to 48: 0.75 +
+ * 0.25 + 0.75 at 2, 0.75 + 2.25 + 0.75 at 18, 1.5 + 3 + 1.5 at 24, 1.5 + 6 +
+ * 1.5 at 48). Between 18 and 24 we have not measured.
+ *
+ * @param w The pattern's `w:sz` in points.
+ * @returns Its lines and their empty gaps.
+ */
+function threeD(w: number): Array<number> {
+  const edge = w >= 3 ? 1.5 : 0.75;
+  return [edge, 0, w, 0, edge];
+}
 
 /**
  * §17.18.2 — the lines and gaps of a compound pattern, alternately, across its
@@ -147,4 +164,28 @@ const PARTS: ReadonlyMap<string, (w: number) => ReadonlyArray<number>> = new Map
 export function stBorderParts(val: string, sz: number): ReadonlyArray<Pt> | undefined {
   const parts = PARTS.get(val);
   return parts ? parts(eighthPtToPt(sz)).map(pt) : undefined;
+}
+
+/**
+ * §17.18.2 — the colours of a 3-D pattern's three lines from its top or left
+ * edge, as Word for Mac draws them in black or an automatic colour (our probes
+ * sp d3/d4, e3): `threeDEmboss` light grey C0C0C0, mid grey 606060, black;
+ * `threeDEngrave` the reverse. So on every side of a box the emboss's light
+ * line is over or left of its dark one: outside on the top and left, inside on
+ * the bottom and right. Word shades any other colour by a rule we have not
+ * found (FF0000 as FF0000, 6B0000, 550000; 1F4E79 as 317BBD, 122E47, 0E2336:
+ * e0–e2), and such a rule is drawn in its colour alone.
+ *
+ * @param val The pattern's name, as `w:val` spells it.
+ * @param colorHex Its `w:color`, or `undefined` for none or `auto`.
+ * @returns The three colours, or `undefined` where its lines are all its colour.
+ */
+export function stBorderPartColors(
+  val: string,
+  colorHex: string | undefined,
+): ReadonlyArray<string> | undefined {
+  if (val !== 'threeDEmboss' && val !== 'threeDEngrave') return undefined;
+  if (colorHex !== undefined && colorHex.toUpperCase() !== '000000') return undefined;
+  const emboss = ['C0C0C0', '606060', '000000'];
+  return val === 'threeDEmboss' ? emboss : [...emboss].reverse();
 }
