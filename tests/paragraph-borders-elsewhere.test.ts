@@ -286,7 +286,7 @@ const textBox = (
     w?: number;
     h?: number;
     ins?: number;
-    anchor?: 't' | 'b';
+    anchor?: 't' | 'b' | 'ctr';
     xf?: string;
     auto?: boolean;
   } = {},
@@ -388,6 +388,23 @@ describe("a text box's text in its preset's text rectangle (§20.1.9.22)", () =>
       inBox(E, { prst: 'roundRect', av: '<a:gd name="adj" fmla="val 40000"/>' }),
     );
     expect(round.originX).toBeCloseTo(108 + at(0.4) + 7.2 + 0.5, 6);
+  });
+
+  it('centres its text between the rectangle and the insets, not in the whole box (uA, uB)', () => {
+    // A triangle's rectangle is the lower half of its box: two lines centred
+    // in it stand 108 pt lower than in the box. The same in a right triangle.
+    const two = p(words('E', 1)) + p(words('F', 1));
+    const inner = (top: number, foot: number): number => {
+      const from = 144 + top + 3.6 + 0.5;
+      return from + (144 + 216 - foot - 3.6 - 0.5 - from - 2 * LINE) / 2;
+    };
+    for (const [prst, top, foot] of [
+      ['triangle', 108, 0],
+      ['rtTriangle', 126, 18],
+    ] as const) {
+      const first = firstLine(inBox(two, { prst, anchor: 'ctr' }));
+      expect(topOf(first), prst).toBeCloseTo(inner(top, foot), 2);
+    }
   });
 
   it('grows a box to its text by its rectangle at the height it states (qA–qG)', () => {

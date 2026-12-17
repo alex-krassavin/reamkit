@@ -6820,7 +6820,14 @@ function emitShapeText(
   if (sh.anchor === 'b') {
     textY = bottomYUp + sh.insetBottomPt + sh.textHeightPt;
   } else if (sh.anchor === 'ctr') {
-    textY = bottomYUp + (sh.heightPt + sh.textHeightPt) / 2;
+    // §20.1.10.59 — centred between the insets, not in the whole box: Word
+    // for Mac centres three lines in a box inset 0 at the top and 72 pt at
+    // the foot 36 pt above its middle, and a triangle's lines in the half
+    // below its apex (fn-pt uA–uD).
+    textY =
+      bottomYUp +
+      sh.insetBottomPt +
+      (sh.heightPt - sh.insetTopPt - sh.insetBottomPt + sh.textHeightPt) / 2;
   } else {
     textY = shapeTop - sh.insetTopPt;
   }
