@@ -134,6 +134,7 @@ import {
   wordFontSubstitute,
   wordHasFont,
   wordMissingGlyphEm,
+  wordPicturesWithoutFace,
   wordSymbolBox,
   wordTextMissingGlyphEm,
 } from '@/core/fonts/word-substitute';
@@ -160,7 +161,7 @@ import {
   wordSymbolFallback,
 } from '@/core/fonts/word-bold';
 import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
-import { wordFaceLacksSymbol } from '@/core/fonts/word-symbol-fallback';
+import { wordFaceLacksSymbol, wordZapfDingbatsFace } from '@/core/fonts/word-symbol-fallback';
 import { wordCellChars, wordCellEm, wordCellPage } from '@/core/fonts/word-cell-widths';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
@@ -8607,6 +8608,14 @@ function runFaces(
         if (emoji?.has(cp) === true) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
+        }
+        // A Zapf Dingbats picture, which Word reads by byte and has no face
+        // of, Word sets as Cambria's text, on the line of the face it draws it
+        // in: ✁ on Segoe UI Symbol's, ● on Times New Roman's, ❶ on Cambria's,
+        // whichever face Ream draws it in (see `wordZapfDingbatsFace`; our
+        // probe zapf2, 17.12).
+        if (symbols && named !== undefined && wordPicturesWithoutFace(named)) {
+          return { ...face, wordFace: wordZapfDingbatsFace(cp) };
         }
         // A character read out of a symbol face is that face's glyph to Word,
         // drawn in it and standing on its line, whichever face Ream draws it

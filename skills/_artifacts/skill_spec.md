@@ -1111,6 +1111,38 @@ the 500-line limit.
   A form checkbox's `w:size` Word draws the box and sets its line at
   (formbox1: 40 half-points 23.04 pt apart, 16 9.36) Ream does not read.
 
+### Zapf Dingbats' pictures on the line of the face Word draws them in — 2026-12-17, reamkit 1.37.1 (v1 after 01e7cbb)
+
+- **Change:** under `layoutProfile: 'word'`, a Zapf Dingbats picture, which
+  Word for Mac reads by byte and has no face of, stands on the line of the
+  face Word draws it in, whichever face Ream draws it in. Word sets the
+  pictures as Cambria's text: in Cambria where Cambria holds the picture
+  (❶ to ➓, ♠, →, ↔), in the face of the symbol fallback table where it does
+  not (✁ in Segoe UI Symbol, ✂ and ♥ in Apple Color Emoji), and the shapes
+  of Windows' WGL4 set Cambria lacks (● ■ ▲ ▼) in Times New Roman, as it
+  draws what Calibri lacks of them in Arial. Probe zapf2 set each of the
+  188 pictures alone, three to a line at 36 pt between Calibri lines, and
+  Word drew every one so: Segoe UI Symbol 137, at 2208 over 521 of 2048,
+  Cambria 25 at 1949 over 453, Apple Color Emoji 22 at 2044 over 644, Times
+  New Roman 4 at 1908 over 446. Ream stood each on the line of the face it
+  drew it in, most on Noto Sans Symbols 2's 2189 over 1290: a ✁ line at
+  36 pt 13.18 pt taller than Word's. Monotype Sorts, which Word has, Word
+  draws in Monotype Sorts, all 188 bytes, as Ream already stands them.
+- **Skills:** `supply-fonts` step 2 says Zapf Dingbats' pictures stand on
+  the line of the face Word draws each in. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/word-face-lines.test.ts` fails on 01e7cbb.
+  zapf2's 36 pt lines, summed step error against Word's PDF, 01e7cbb then now:
+  4878.87 to 59.70 pt (426 steps off by more than 0.3 pt to 4; 527 steps
+  compared now, 483 on 01e7cbb, whose taller lines put more across a page
+  break). Corpus (1156 `.docx` and `.doc`, 91 decks) against 01e7cbb,
+  both profiles: no page changed.
+- **Open:** in a line of its neighbours (zapf2's first part, 16 bytes a
+  line), Word draws ♠, ↔ and ↕ in Apple Color Emoji, as it draws what a
+  face holds in the face its neighbours fall to; Ream keeps each in its
+  own. Zapf Dingbats' U+F0xx codes, which Word draws as U+FFFD, are as they
+  were.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in

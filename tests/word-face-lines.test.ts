@@ -223,6 +223,22 @@ describe('the line Word sets its faces at', () => {
     expect(line('MS Gothic', '', String.fromCodePoint(0x2612))).toEqual(line('MS Gothic'));
   });
 
+  it('is, for a Zapf Dingbats picture, the line of the face Word draws it in', () => {
+    // Word has no face of Zapf Dingbats and sets its pictures as Cambria's
+    // text, each on the line of the face it draws it in (our probe zapf2):
+    // `x`, ❘, which Cambria lacks, in Segoe UI Symbol; `l`, ●, in Times New
+    // Roman; byte AB, ♠, in Cambria, whichever face Ream draws them in.
+    expect(line('Zapf Dingbats', '', 'x')).toEqual({
+      above: expect.closeTo(2210, 0),
+      below: expect.closeTo(514, 0),
+    });
+    expect(line('Zapf Dingbats', '', 'l')).toEqual(line('Times New Roman'));
+    expect(line('Zapf Dingbats', '', String.fromCodePoint(0xab))).toEqual({
+      above: expect.closeTo(1946, 0),
+      below: expect.closeTo(455, 0),
+    });
+  });
+
   it("is, for a form checkbox, the run's face's, as Word draws the box itself", () => {
     // Word draws a FORMCHECKBOX, not a face, on the line of the run's face:
     // a box in Times New Roman as far apart as its x (our probe formbox1),

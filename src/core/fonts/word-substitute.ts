@@ -370,6 +370,18 @@ const READ_BY_BYTE: ReadonlySet<string> = new Set([
 const NO_OWN_CODES: ReadonlySet<string> = new Set(['zapf dingbats', 'zapfdingbats']);
 
 /**
+ * Whether Word reads a face's text by byte and has no face of it, Zapf
+ * Dingbats (see {@link READ_BY_BYTE}): it sets the pictures as Cambria's text
+ * (see `wordZapfDingbatsFace`).
+ *
+ * @param face The family a run names.
+ * @returns Whether it is one.
+ */
+export function wordPicturesWithoutFace(face: string): boolean {
+  return NO_OWN_CODES.has(face.trim().toLowerCase());
+}
+
+/**
  * Whether Word draws `text`, set in `face`, in that face: the pictures of a
  * face Word reads by byte and has (Monotype Sorts, see {@link READ_BY_BYTE}),
  * which the layout draws in a face it falls back to. Word sets Monotype Sorts'

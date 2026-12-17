@@ -208,3 +208,26 @@ export function wordSymbolFallbackOf(cp: number): WordSymbolFallback | undefined
   }
   return undefined;
 }
+
+/**
+ * The face Word for Mac draws a Zapf Dingbats picture in, which it reads by
+ * byte and has no face of (see `wordPicturesWithoutFace`): it sets them as
+ * Cambria's text, in Cambria where Cambria holds the picture (❶ to ➓, ♠, →,
+ * ↔), in the face of {@link FALLBACK_RANGES} where it does not (✁ in Segoe
+ * UI Symbol, ✂ and ♥ in Apple Color Emoji), and the shapes of Windows' WGL4
+ * set it lacks (● ■ ▲ ▼) in Times New Roman, the face of its class, as it
+ * draws what Calibri lacks of them in Arial. Our probe zapf2 (17.12): each of
+ * the 188 pictures alone at 36 pt, every one drawn so.
+ *
+ * @param cp The picture's code point, as the byte reads.
+ * @returns The face's name.
+ */
+export function wordZapfDingbatsFace(cp: number): string {
+  if (wordFaceLacksSymbol('Cambria', cp) !== true) return 'Cambria';
+  const face = wordSymbolFallbackOf(cp);
+  return face === undefined || face === 'Arial'
+    ? 'Times New Roman'
+    : face === 'east-asian'
+      ? 'MS Mincho'
+      : face;
+}

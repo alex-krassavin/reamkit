@@ -121,8 +121,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under
    `'word'` Monotype Sorts' pictures stand on its line, whatever face draws
-   them, and MT Extra and Marlett on the lines Word sets them at (0.8 of an
-   em over 0.5, and Marlett's `hhea` line with nothing below).
+   them; Zapf Dingbats', which Word has no face of, on the line of the face
+   Word draws each in, as Cambria's text: Cambria where it has the picture
+   (❶, ♠), the face a missing symbol falls to where not (✁ Segoe UI
+   Symbol's), Times New Roman for `●` `■` `▲` `▼`; and MT Extra and Marlett
+   on the lines Word sets them at (0.8 of an em over 0.5, and Marlett's
+   `hhea` line with nothing below).
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,

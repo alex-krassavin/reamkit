@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "29fcb51cfa4855ac3f5156f90ada32e958c2ead205544134b408676e253252e4",
+      "fingerprint": "1c34f2697f3313c983f75413bbda7d95cee11c7a0c279ad78329a2d0699ef49a",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "e1e8757232b3bc3374fbbfe34823e0a3c7315469c62ee73d5726f5498be4f387",
+        "skills/supply-fonts/SKILL.md": "71559e7bd8df29ecc962df843e47400dff23a52c531acf5e2da5cf343650b84c",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,13 +65,13 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "90e2aedc271d62f3512bcf739e885a4b726131d653b6e1fd7d829c00dfdcb484",
+        "src/core/fonts/word-substitute.ts": "7225a689da7452d36ff6189b1dd758526b3d0696f52823c3d15b58a9b6f54ff3",
         "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b0c72a61ceb7b8ee9b70667ccc0e773a0ed92984",
+      "head": "d30719f0cb1ae8dc87e40063063a5e7b89b3e49e",
       "outcome": "updated",
-      "reason": "Step 3 now says a symbol the run's face lacks stands, under 'word', on the line of the face Word draws it in (Segoe UI Symbol, Cambria Math, Apple Color Emoji, MS Gothic or MS Mincho), and that a legacy form checkbox stands on the run's face's line.",
+      "reason": "Step 2 now says Zapf Dingbats' pictures, which Word has no face of, stand under 'word' on the line of the face Word draws each in, as Cambria's text: Cambria, the missing-symbol face, or Times New Roman.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
         "src/core/fonts/word-symbol-fallback.ts",
@@ -80,18 +80,18 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7747e2f35845adcfe2949fbcf5861fc898996b4d9bc514bd6938d3e4de893be8",
+      "fingerprint": "8309f6d33b1b9fe7076a8dc905ed603855393f2d0560b115489ac6441344e82d",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "a3e686e290f8d94b78347f3b7344874d7f28e7b4e24273ecbd7138f736a95047",
-        "skills/_artifacts/skill_spec.md": "87214b56a971fd23553fdd4dee3d8f335003369f905bfab87a981e8075c2242e",
+        "skills/_artifacts/skill_spec.md": "70b6a3c8418b7d571926786adc5ac67455efe604143ad4f11734e8819aec14e6",
         "skills/_artifacts/skill_tree.yaml": "2c6f35e4f659539c5122aae1285d182b7b151e4bd881f5825a538e23ca8e9c2b",
         "skills/convert-documents/SKILL.md": "529c7eddaf8bf28c5fb810c05c3e7914649fd82d3b385f5d56eb6cfa19cad753",
         "skills/documents-to-markdown/SKILL.md": "81021c0a200f02f57351f4609b8e6c8a3ede6e1da2a99fc004ff0bac95be853c",
         "skills/pdf-compliance/SKILL.md": "072a75f89933465114cad53fe31b3976c350151574b337f9b24f65f47b2dfa80",
-        "skills/supply-fonts/SKILL.md": "e1e8757232b3bc3374fbbfe34823e0a3c7315469c62ee73d5726f5498be4f387",
+        "skills/supply-fonts/SKILL.md": "71559e7bd8df29ecc962df843e47400dff23a52c531acf5e2da5cf343650b84c",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -101,7 +101,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "90e2aedc271d62f3512bcf739e885a4b726131d653b6e1fd7d829c00dfdcb484",
+        "src/core/fonts/word-substitute.ts": "7225a689da7452d36ff6189b1dd758526b3d0696f52823c3d15b58a9b6f54ff3",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -111,9 +111,9 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b0c72a61ceb7b8ee9b70667ccc0e773a0ed92984",
+      "head": "d30719f0cb1ae8dc87e40063063a5e7b89b3e49e",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry 'The line of the face Word draws a missing symbol in' with the change, the skill touched, checks (probes symfall1, formbox1, cells1, cells2, hint1-6, hintline1, arrowctx1; corpus against afeeb60) and what stays open.",
+      "reason": "skill_spec.md gains the entry 'Zapf Dingbats' pictures on the line of the face Word draws them in': the change, the skill touched, checks (probe zapf2, the new test, corpus against 01e7cbb) and what stays open.",
       "evidence": [
         "skills/_artifacts/skill_spec.md"
       ]
