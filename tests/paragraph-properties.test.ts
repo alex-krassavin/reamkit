@@ -235,18 +235,26 @@ describe('paragraph borders (§17.3.1.24)', () => {
       parseParagraphProperties(
         parsePpr(`<w:pPr><w:pBdr><w:bottom w:val="${val}" w:sz="${sz}"/></w:pBdr></w:pPr>`),
       ).borders?.bottom;
+    // Each keeps its spelling, which a writer puts back.
     expect(bottom('thickThinSmallGap', 24)).toEqual({
       style: 'double',
       width: 4.5,
       parts: [0.75, 0.75, 3],
+      spelled: { val: 'thickThinSmallGap', sz: 24 },
     });
     expect(bottom('doubleWave', 6)).toEqual({
       style: 'single',
       width: 5.25,
       strokes: 'doubleWave',
+      spelled: { val: 'doubleWave', sz: 6 },
     });
     expect(bottom('dotDash', 4)).toEqual({ style: 'dashDot', width: eighthPtToPt(4) });
-    expect(bottom('wave', 6)).toEqual({ style: 'single', width: 3, strokes: 'wave' });
+    expect(bottom('wave', 6)).toEqual({
+      style: 'single',
+      width: 3,
+      strokes: 'wave',
+      spelled: { val: 'wave', sz: 6 },
+    });
     expect(bottom('apples', 6)).toEqual({ style: 'single', width: eighthPtToPt(6) });
   });
 

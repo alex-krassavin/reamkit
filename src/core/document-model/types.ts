@@ -1176,6 +1176,13 @@ export interface Border {
    */
   readonly strokes?: 'wave' | 'doubleWave' | 'dashDotStroked';
   /**
+   * §17.18.2 — the pattern as the document spells it, `w:val` and `w:sz`,
+   * where the model draws it as something else: a compound, 3-D or stroked
+   * pattern, which a writer spelling `style` and `width` would turn into a
+   * solid rule as deep as the whole pattern. Written back as it was read.
+   */
+  readonly spelled?: { readonly val: string; readonly sz?: number };
+  /**
    * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
    * Word for Mac draws past a paragraph's right and bottom rules (see
    * shadowRuleItems).

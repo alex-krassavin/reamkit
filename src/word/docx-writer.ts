@@ -2165,8 +2165,17 @@ function bordersXml(
     if (tag === 'w:pBdr' && key === 'insideV') return '';
     const el = tag === 'w:pBdr' && key === 'insideH' ? 'w:between' : name;
     // §17.4.x — w:sz in eighths of a point, a double's one of its lines, as
-    // the reader takes it (st-border.ts).
-    const sz = b.width !== undefined ? ` w:sz="${stBorderSz(b.style, b.width)}"` : '';
+    // the reader takes it (st-border.ts). A pattern the model draws as
+    // something else, as the document spelled it: a wave read as 3 pt of
+    // strokes came back a solid 3 pt rule.
+    const spelled = b.spelled;
+    const sz = spelled
+      ? spelled.sz !== undefined
+        ? ` w:sz="${String(spelled.sz)}"`
+        : ''
+      : b.width !== undefined
+        ? ` w:sz="${stBorderSz(b.style, b.width)}"`
+        : '';
     // §17.3.4 `w:space` — how far a paragraph's rule stands off its text, in
     // whole points (ST_PointMeasure). Read and not written, a rule set off its
     // text came back hard against it.
@@ -2175,7 +2184,7 @@ function bordersXml(
         ? ` w:space="${Math.min(Math.round(b.spacePt), MOST_BORDER_SPACE_PT)}"`
         : '';
     const color = b.colorHex !== undefined ? ` w:color="${b.colorHex}"` : '';
-    return `<${el} w:val="${stBorderName(b.style)}"${sz}${space}${color}/>`;
+    return `<${el} w:val="${spelled?.val ?? stBorderName(b.style)}"${sz}${space}${color}/>`;
   }).join('');
   return sides ? `<${tag}>${sides}</${tag}>` : '';
 }

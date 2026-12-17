@@ -386,6 +386,9 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
           : {}),
       ...(parts ? { parts } : {}),
       ...(partColors ? { partColorsHex: partColors } : {}),
+      ...(parts || strokes || compound
+        ? { spelled: { val, ...(sz !== undefined ? { sz } : {}) } }
+        : {}),
       ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),

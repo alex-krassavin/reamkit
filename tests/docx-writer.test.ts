@@ -1721,6 +1721,30 @@ describe('a document written for another program to read', () => {
     expect(xml).toContain('<w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr>');
   });
 
+  it('writes a paragraph rule the model draws in parts or strokes as the document spelled it', () => {
+    // A compound, 3-D or stroked pattern is drawn as lines or strokes as deep
+    // as the whole pattern: spelled from its style and width, a wave of w:sz 4
+    // came back a solid rule of 3 pt, an emboss of 4 one of 2, a
+    // thinThickSmallGap a double.
+    const rules: ReadonlyArray<[string, string]> = [
+      ['top', 'wave'],
+      ['left', 'threeDEmboss'],
+      ['bottom', 'thinThickSmallGap'],
+      ['right', 'dashDotStroked'],
+    ];
+    const body =
+      '<w:p><w:pPr><w:pBdr>' +
+      rules
+        .map(([side, val]) => `<w:${side} w:val="${val}" w:sz="4" w:space="4" w:color="FF0000"/>`)
+        .join('') +
+      '</w:pBdr></w:pPr><w:r><w:t>Boxed</w:t></w:r></w:p>';
+    let bytes = buildDocxFromBody(body);
+    for (let i = 0; i < 2; i++) bytes = writeDocx(readDocx(bytes).doc).bytes;
+    const xml = bodyOf(bytes);
+    for (const [side, val] of rules)
+      expect(xml).toContain(`<w:${side} w:val="${val}" w:sz="4" w:space="4" w:color="FF0000"/>`);
+  });
+
   it('reads an outset rule as Word draws it and writes it back as it was read (tdf104354-2)', () => {
     // tdf104354-2.docx boxes its cells in outset rules of w:sz 6. Word for Mac
     // draws outset and inset as one line of the stated width, as single:
