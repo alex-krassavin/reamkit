@@ -14,8 +14,9 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 // table stands half its first cell's left border right of its indent, so the
 // border's outer edge is at the indent, and a cell's text stands its margin in
 // from the middle of each edge's border, or half the border where that is
-// more. Below mode 15 the border stands about the grid line and the text its
-// margin in.
+// more. Below mode 15 the border stands about the grid line, the text its
+// margin or half the border in from it all the same, and a table that stands
+// out stands out by that (border room probes fn-brm, mode 14 and none).
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -105,7 +106,30 @@ describe('a ruled table in a document of Word 2013 and later', () => {
   });
 });
 
+const MODE14 = MODE15.replace('w:val="15"', 'w:val="14"');
+
 describe('a ruled table in a document of Word 2010 and earlier', () => {
+  it('sets its text half a 3pt border in from its middle where it has no margins (b14, bno)', () => {
+    for (const settings of [MODE14, '']) {
+      const laid = lay(ruled(24) + mar0, NORMAL, settings);
+      // No default table style: the table stays, its rule about 72.
+      expect(laid.leftRule.x).toBeCloseTo(72, 2);
+      expect(laid.starts.get('left')).toBeCloseTo(73.5, 2);
+      expect(laid.starts.get('next')).toBeCloseTo(217.5, 2);
+      expect(laid.rightEnd).toBeCloseTo(214.5, 2);
+    }
+  });
+
+  it('stands out by that inset under a default table style (b14-nt, bno-nt)', () => {
+    for (const settings of [MODE14, '']) {
+      const laid = lay(ruled(24) + mar0, NORMAL + NORMAL_TABLE_STYLE, settings);
+      // The rule at 69–72, the text at the page's margin.
+      expect(laid.leftRule.x).toBeCloseTo(70.5, 2);
+      expect(laid.starts.get('left')).toBeCloseTo(72, 2);
+      expect(laid.rightEnd).toBeCloseTo(213, 2);
+    }
+  });
+
   it('stands its border about the grid line and its text its margin in (cF)', () => {
     const laid = lay(ruled(4), NORMAL, '');
     expect(laid.leftRule.x).toBeCloseTo(72, 2);

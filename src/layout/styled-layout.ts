@@ -13132,7 +13132,9 @@ function growRowsForMerges(rows: Array<RowLayout>): void {
  * document of mode 14 and in one that states no mode, and 5.4, 15 and 20pt in
  * at mode 15. A 36pt `w:tblInd` puts the text 36pt in, not 41.4. A centred
  * table does not move. Only a Word document's table moves; a spreadsheet has
- * no such history.
+ * no such history. The text stands its inset in, half its border where that
+ * is more than its margin (borderedCellInset): with no margins and a 3 pt
+ * edge the table stands out 1.5pt, its rule at 69–72 (fn-brm).
  *
  * @param table   The table.
  * @param rows    Its laid-out rows, the first cell's margin resolved.
@@ -13181,13 +13183,16 @@ function tableBorderShift(
 }
 
 /**
- * [MS-DOCX] `compatibilityMode` 15 — how far a cell's text stands in from the
- * middle of its edge's border: its margin, or half the border where that is
- * more, as Word 2013 and later set it. In Word for Mac a 3 pt edge keeps text
- * 1.5 pt in from its middle with margins of 0 and 0.5 pt alike (fn-cm cJ,
- * cK); a 0.5 pt edge keeps text its 0.5 pt margin in (cA), and 0.25 pt with
- * none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt (cB, cE). On both
- * sides. Below mode 15 the margin alone.
+ * How far a cell's text stands in from the middle of its edge's border: its
+ * margin, or half the border where that is more, as Word sets it. In Word for
+ * Mac a 3 pt edge keeps text 1.5 pt in from its middle with margins of 0 and
+ * 0.5 pt alike (fn-cm cJ, cK); a 0.5 pt edge keeps text its 0.5 pt margin in
+ * (cA), and 0.25 pt with none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt
+ * (cB, cE). On both sides, and below mode 15 too, where the rules stand about
+ * the grid lines (see tableBorderShift): with no margins a 3 pt edge keeps
+ * text 1.5 pt in and a 0.75 pt one 0.375 pt, in mode 14 and with no mode
+ * alike (fn-brm), and a table that stands out stands out by that much
+ * (legacyTableOutdent).
  *
  * @param marginPt The cell's margin on that side.
  * @param border   The border on that edge.
@@ -13199,7 +13204,7 @@ function borderedCellInset(
   border: Border | undefined,
   options: StyledRenderOptions,
 ): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return marginPt;
+  if (options.typesetBy !== 'word') return marginPt;
   return Math.max(marginPt, borderWeight(border) / 2);
 }
 
