@@ -300,6 +300,19 @@ describe('the faces of cells', () => {
     }
   });
 
+  it('set what Arial lacks and Word draws in MS Gothic in its cells', () => {
+    // Word for Mac draws ※ and ‥, which its Arial lacks and Arimo has, in
+    // MS Gothic, an em wide (our probe symfall2); Times New Roman holds them
+    // and draws them itself.
+    const arial = 'w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial"';
+    const times =
+      'w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman"';
+    expect(width(0x203b, arial)).toBeCloseTo(12, 6);
+    expect(width(0x2025, arial)).toBeCloseTo(12, 6);
+    expect(tokens('\u203B', arial).find((t) => t.text === '\u203B')?.wordFace).toBe('MS Gothic');
+    expect(width(0x203b, times)).toBeCloseTo(arimo(0x203b), 6);
+  });
+
   it("set MS Gothic's three-per-em space at a sixth, MS PGothic's figure space as a digit", () => {
     expect(wordBlankWidth('MS Gothic', 0x2004, false)).toBeCloseTo(1 / 6, 9);
     expect(wordBlankWidth('MS PGothic', 0x2007, false)).toBeCloseTo(160 / 256, 9);

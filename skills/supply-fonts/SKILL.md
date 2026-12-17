@@ -193,8 +193,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Symbol, Cambria Math, Apple Color Emoji, or MS Gothic after a sans face
    and MS Mincho after another (Arial's `☐` 15.96 pt apart at 12 pt, not
    Arial's 13.80; Arial's `━` on MS Gothic's line, though its stand-in Arimo
-   has it). A legacy form checkbox Word draws itself, not as a glyph, on the
-   line of the run's face.
+   has it). So does punctuation, a currency or letterlike sign or a number
+   form Word's Arial, Calibri or Times New Roman lacks (Arial's `ⁱ` on Cambria
+   Math's line, its `※` on MS Gothic's, though Arimo has both), a few in
+   Tahoma, Microsoft YaHei, Malgun Gothic, Segoe UI or Yu Gothic; and one
+   Word draws in an East Asian face is set in that face's cells (Arial's `※`
+   and `Ⅻ` an em wide). A legacy form checkbox Word draws itself, not as a
+   glyph, on the line of the run's face.
    Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
    Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where

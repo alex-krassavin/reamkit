@@ -1256,6 +1256,78 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### What a Latin face lacks of the punctuation and letterlike blocks stands on the face Word draws it in — 2026-12-17, reamkit 1.38.0 (v1 after a876710)
+
+- **Change:** what Word's Arial, Calibri and Times New Roman lack of
+  U+2000–218F (General Punctuation, Superscripts and Subscripts, Currency
+  Symbols, Letterlike Symbols, Number Forms) Word for Mac draws in one face a
+  character, whatever the run's face, as symfall1 found for U+2300–2BFF:
+  - Cambria Math (90: ⁱ ₀ ℂ ⅕);
+  - Segoe UI Symbol (47: ‣ ⁂ ₕ);
+  - the East Asian face, MS Gothic after Arial and Calibri (42: ※ ‥ Ⅻ);
+  - Apple Color Emoji (⁉ ™ ℹ);
+  - Tahoma (₻ ₼ ₾ ₿ after Arial);
+  - Microsoft YaHei (Ↄ ↅ–ↈ);
+  - Malgun Gothic (⁇ ⁈);
+  - Segoe UI (⃀ ⃁);
+  - Arial (₶ ₷ after Calibri);
+  - Yu Gothic (↉).
+
+  Such a character now stands on that face's line, whichever face Ream draws
+  it in. Whether the run's face lacks it is read from Word's own faces
+  (`LATIN_HOLDS` in `word-symbol-fallback.ts`, Arial 200 of 282, Calibri 165,
+  Times New Roman 2), not from the stand-in. Arimo holds superscripts,
+  subscripts, ※ and fractions that Word's Arial lacks, so their lines stood
+  on Arial's.
+
+  An East Asian face Word falls back to sets the character in its own cells,
+  as a run naming it does: ※ and the Roman numerals an em wide in MS Gothic
+  after Arial (Ream drew ※ at 7.20 pt, Ⅰ at 4.07, Ⅻ at 15.17). Box drawing
+  after Arial (symfall1) gets its cells too.
+
+  Segoe UI, which Word ships and draws in, stands at 2210 over 514 of 2048,
+  as Segoe UI Symbol does, named or as a fallback (probe fallline1: 15.96 pt
+  at 12 pt where Ream had 13.80).
+
+  U+2190–22FF Word draws as Ream already did. Read from Word for Mac's PDFs
+  of our probes symfall2 (655 characters in Arial, Calibri and Times New
+  Roman runs) and fallline1 (17.12).
+- **Skills:** `supply-fonts` says which faces Word draws what a run's face
+  lacks in, and on whose line it stands: it now names the punctuation,
+  currency, letterlike and number-form characters, the faces they fall to
+  and the cells of an East Asian one.
+- **Checks:** two cases of `tests/word-face-lines.test.ts` and
+  `tests/word-hint-cells.test.ts` fail on 0b99453.
+  - symfall2, line steps against Word's: 26 of 84 rows off by more than
+    0.3 pt (74.63 pt summed) → 2 (9.92). The two are R9, whose ⅐ ⅑ ⅒ Word
+    drew in Roboto, and R30, 0.32 pt (Word's grid).
+  - symfall2, MS Gothic fallback advances: 80 off by more than 0.05 pt
+    (276.74 pt summed) → 14 (31.58).
+  - symfall1: line steps as they were (3 rows, 27.89); MS Gothic and MS
+    Mincho fallback advances 9 off → 2.
+  - fallline1: every fallback face's ten-line step within 0.07 pt of Word's
+    but Roboto's.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 0b99453, both
+    profiles; no page count moved:
+    - five `.docx` that name Segoe UI stand on its line in both profiles
+      (fdo73550, fdo77129, fdo83057, lvlPicBulletId, tdf115883);
+    - deck KEY02, whose theme is Segoe UI, under `'word'`;
+    - F13's ⒈ ⒉ ⑴ ⑵ list markers, which Word draws in MS Mincho after Times
+      New Roman, take its em cells under `'word'`, as typed ones already
+      did (symfall1: 12.00 pt in Word, v1 and now).
+- **Open:**
+  - ⅐ ⅑ ⅒ ⅟: Word drew them in a Roboto installed on our Mac, which neither
+    Word nor macOS ships; they stay on the run's line.
+  - ‐ ‑ ‖ ′ ″ ↊ ↋: Word's PDF names no character for them in some faces, so
+    they are not judged.
+  - Calibri Light, Cambria and the other Latin faces are judged by their
+    stand-in, as before.
+  - Some MS Gothic fallbacks outside Shift_JIS are set at Word's width only
+    per glyph (․ ‵ ‶ ‷ at half an em, ↀ ↁ ↂ at an em), so Ream keeps the
+    stand-in's.
+  - Ream's faces have no glyph for ₿ ⃀ ⃁ ⅐ ⅑ ⅒ and draw boxes.
+  - ⁉ and ℹ are drawn plain, not as Apple Color Emoji's pictures.
+
 ### A U+00AD typed in the text is drawn, and written back typed — 2026-12-17, reamkit 1.38.0 (v1 after 10c4544)
 
 - **Change:** the reader reads a U+00AD typed in `w:t` as a run of its own,

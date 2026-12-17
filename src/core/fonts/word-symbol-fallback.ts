@@ -18,12 +18,38 @@
  * U+2B4E–2B5F), what its PDF names no character for (169, U+2B60–2BFF
  * among them), and what each face draws itself.
  *
+ * The same over U+2000–218F (our probe symfall2, 17.12): General
+ * Punctuation, Superscripts and Subscripts, Currency Symbols, Letterlike
+ * Symbols and Number Forms, 282 characters, 200 of them Arial lacks, 165
+ * Calibri and 2 Times New Roman (see {@link LATIN_HOLDS}). Again every one
+ * two or three of the faces lack Word drew in the same face after each:
+ * Cambria Math (90, ⁱ ₀ ℂ ⅕), Segoe UI Symbol (47, ‣ ⁂ ₕ), the East Asian
+ * face (42, ※ ‥ Ⅻ), and a handful in Tahoma (₻ ₼ ₾ ₿ after Arial),
+ * Microsoft YaHei (Ↄ ↅ to ↈ), Apple Color Emoji (⁉ ™ ℹ), Malgun Gothic (⁇
+ * ⁈), Segoe UI (⃀ ⃁), Arial (₶ ₷ after Calibri) and Yu Gothic (↉). Not here:
+ * ⅐ ⅑ ⅒ ⅟, which Word drew in a Roboto installed on our Mac, a face neither
+ * Word nor macOS ships. U+2190–22FF Word draws as Ream did already (Cambria
+ * Math, and the emoji arrows by their stretch; see `wordEmojiArrows`).
+ *
  * Coverage only: by face, `S` Segoe UI Symbol, `M` Cambria Math, `E` Apple
- * Color Emoji, `J` the East Asian face, `A` Arial; each row a face's ranges
- * of code points, in hex, unassigned ones between two of the same face
- * included.
+ * Color Emoji, `J` the East Asian face, `A` Arial, `T` Tahoma, `Y` Microsoft
+ * YaHei, `K` Malgun Gothic, `U` Segoe UI, `G` Yu Gothic; each
+ * row a face's ranges of code points, in hex, unassigned ones between two of
+ * the same face included.
  */
 const FALLBACK_RANGES = `
+M 2045-2046 2057 2071 207a-207e 2080-208e 20bd 2102-2104 2107-2112 2114-2115 2118-211d 2124-212d
+M 212f-2138 213a 213d-214b 2155-215a
+S 2023 2031 2038 203f-2043 204a-2056 2058-205d 2095-209c 2100-2101 2106 211e-2121 2123 213b-213c
+S 214c 214f
+E 2049 2122 2139
+J 2024-2025 2027 2035-2037 203b 2160-2182
+A 20b6-20b7
+T 20bb-20bc 20be-20bf
+Y 2183 2185-2188
+K 2047-2048
+U 20c0-20c1
+G 2189
 S 232b-232f 23d0-23db 23e1-23e8 23f4-23f7 2400-2426 2440-244a 24b6-24c1 24c3-24cf 24f5-24ff
 S 254c-254f 256d-257f 2582-2583 2585-2587 2589-258b 258d-258f 2594-259f 25a2-25a9 25ae-25b1
 S 25b4-25b5 25b7-25b9 25bb 25bd-25bf 25c1-25c3 25c5-25c9 25cd-25ce 25d0-25d7 25da-25e5 25e7-25fa
@@ -52,6 +78,11 @@ export type WordSymbolFallback =
   | 'Cambria Math'
   | 'Apple Color Emoji'
   | 'Arial'
+  | 'Tahoma'
+  | 'Microsoft YaHei'
+  | 'Malgun Gothic'
+  | 'Segoe UI'
+  | 'Yu Gothic'
   | 'east-asian';
 
 const FACES: Readonly<Record<string, WordSymbolFallback>> = {
@@ -60,6 +91,11 @@ const FACES: Readonly<Record<string, WordSymbolFallback>> = {
   E: 'Apple Color Emoji',
   J: 'east-asian',
   A: 'Arial',
+  T: 'Tahoma',
+  Y: 'Microsoft YaHei',
+  K: 'Malgun Gothic',
+  U: 'Segoe UI',
+  G: 'Yu Gothic',
 };
 
 /** The ranges, sorted by their first code point: first, last, face. */
@@ -132,6 +168,66 @@ HGGothicE,HGPGothicE,HGSGothicE,HGMinchoE,HGPMinchoE,HGSMinchoE,HGSoeiKakugothic
 2776-277f 2934-2935 29bf 29fa-29fb
 `;
 
+/**
+ * What Word's Arial, Calibri and Times New Roman draw themselves of
+ * U+2000–218F (`H`) and what they lack (`L`), read from Word for Mac's PDF of
+ * our probe symfall2 (17.12): every assigned character of the blocks there
+ * but the spaces, the format characters and the combining marks, which it
+ * did not set, and those its PDF names no character for (‐ ‑ ‖ ′ ″ ↊ ↋ in
+ * some). Arimo, Ream's Arial, holds superscripts, subscripts and fractions
+ * Word's Arial lacks. Each row a face and its ranges, in hex, running on over
+ * unassigned code points only.
+ */
+const LATIN_HOLDS = `
+Arial|H 2012-2015 2017-2022 2026 2030 2032-2034 2039-203a 203c-203e 2044 205e 2070 2074-2079 207f
+Arial|H 2090-2094 20a0-20ba 2105 2113 2116-2117 212e 214d-214e 2153-2154 215b-215e 2184
+Arial|L 2023-2025 2027 2031 2035-2038 203b 203f-2043 2045-205d 2071 207a-207e 2080-208e 2095-209c
+Arial|L 20bb-20c1 2100-2104 2106-2112 2114-2115 2118-212d 212f-214c 214f-2152 2155-215a 215f-2183
+Arial|L 2185-2189
+Calibri|H 2012-2022 2026 2030 2034 2038-203a 203c-203e 2044 205e 2070-2094 20a0-20b5 20b8-20bf 2105
+Calibri|H 2113 2116-2117 2120 212e 2132 214d-214e 2153-215f 2183-2184
+Calibri|L 2023-2025 2027 2031 2035-2037 203b 203f-2043 2045-205d 2095-209c 20b6-20b7 20c0-20c1
+Calibri|L 2100-2104 2106-2112 2114-2115 2118-211f 2121-212d 212f-2131 2133-214c 214f-2152 2160-2182
+Calibri|L 2185-2189
+Times New Roman|H 2010-2015 2017-2027 2030-205e 2070-20bf 2100-218b
+Times New Roman|L 20c0-20c1
+`;
+
+/** Ranges in hex, `a-b` or `a`, as first and last code points. */
+function hexRanges(text: string): Array<readonly [number, number]> {
+  return text.split(' ').map((range) => {
+    const [first, last] = range.split('-');
+    const a = Number.parseInt(first!, 16);
+    return [a, last === undefined ? a : Number.parseInt(last, 16)] as const;
+  });
+}
+
+/** {@link LATIN_HOLDS} by name, lower case: what each face holds and lacks. */
+const LATIN_HELD: ReadonlyMap<
+  string,
+  { held: Array<readonly [number, number]>; lacks: Array<readonly [number, number]> }
+> = (() => {
+  const out = new Map<
+    string,
+    { held: Array<readonly [number, number]>; lacks: Array<readonly [number, number]> }
+  >();
+  for (const row of LATIN_HOLDS.trim().split('\n')) {
+    // `Times New Roman|H 2010-2015 …`: the name, the tag, the ranges.
+    const bar = row.indexOf('|');
+    const key = row.slice(0, bar).toLowerCase();
+    const entry = out.get(key) ?? { held: [], lacks: [] };
+    const ranges = hexRanges(row.slice(bar + 3));
+    (row[bar + 1] === 'H' ? entry.held : entry.lacks).push(...ranges);
+    out.set(key, entry);
+  }
+  return out;
+})();
+
+/** Whether a code point falls in one of a list of ranges. */
+function inRanges(ranges: ReadonlyArray<readonly [number, number]>, cp: number): boolean {
+  return ranges.some(([a, b]) => cp >= a && cp <= b);
+}
+
 /** {@link OWN_RANGES} by name, lower case. */
 const OWN_SYMBOLS: ReadonlyMap<string, ReadonlySet<number>> = (() => {
   const out = new Map<string, ReadonlySet<number>>();
@@ -183,6 +279,11 @@ export function wordSymbolFaceIsEastAsian(name: string | undefined): boolean {
  * @returns `true` or `false` for a face and block measured, else `undefined`.
  */
 export function wordFaceLacksSymbol(name: string | undefined, cp: number): boolean | undefined {
+  if (cp >= 0x2000 && cp <= 0x218f) {
+    const latin = name === undefined ? undefined : LATIN_HELD.get(name.trim().toLowerCase());
+    if (latin === undefined) return undefined;
+    return inRanges(latin.lacks, cp) ? true : inRanges(latin.held, cp) ? false : undefined;
+  }
   const own = name === undefined ? undefined : OWN_SYMBOLS.get(name.trim().toLowerCase());
   if (own === undefined || cp < 0x2300 || cp > 0x2bff) return undefined;
   return !own.has(cp);

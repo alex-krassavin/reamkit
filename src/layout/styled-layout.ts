@@ -425,6 +425,7 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['stix two math', [1561, 512, 487]], // * the system's, its typo line
     ['segoe ui symbol', [2210, 0, 514]], // *
     ['segoe ui historic', [2210, 0, 514]], // *
+    ['segoe ui', [2210, 0, 514]], // * Word's own (probe fallline1, 17.12)
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -8813,7 +8814,22 @@ function runFaces(
           const lacks =
             wordFaceLacksSymbol(named, cp) ?? (!eastAsian && face.fontKey !== ownOf(cp).fontKey);
           const fallback = lacks ? wordSymbolFallback(cp, named) : undefined;
-          if (fallback !== undefined) return { ...face, wordFace: fallback };
+          if (fallback !== undefined) {
+            // An East Asian face Word falls back to sets the character in its
+            // own cells: ※ and Ⅻ an em wide in MS Gothic after Arial, ‵ half
+            // an em (our probe symfall2, 17.12), drawn as the run's own face
+            // of cells draws them (below).
+            const fallbackPage = wordCellPage(fallback);
+            const fallbackCell = wordCellEm(fallback, cp);
+            if (fallbackPage === undefined || fallbackCell === undefined) {
+              return { ...face, wordFace: fallback };
+            }
+            han ??= chosen(0x65e5);
+            const inCell =
+              fallbackCell === 1 && han.parsed.glyphForCodepoint(cp) !== 0 ? han : face;
+            const widened = resolved.bold ? wordBoldWidening(fallback, cp) : 0;
+            return wordCellsOf({ ...inCell, wordFace: fallback }, fallbackPage, widened);
+          }
         }
         // An emoji arrow the named face draws itself at one width for all
         // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the

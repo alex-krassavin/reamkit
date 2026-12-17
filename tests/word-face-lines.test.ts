@@ -223,6 +223,28 @@ describe('the line Word sets its faces at', () => {
     expect(line('MS Gothic', '', String.fromCodePoint(0x2612))).toEqual(line('MS Gothic'));
   });
 
+  it('is, for punctuation, a letterlike symbol or a number form the face lacks, the line of the face Word draws it in', () => {
+    // Word's Arial lacks the ⁱ and ※ Arimo has: Word draws ⁱ in Cambria
+    // Math, 1946 over 455, and ※ in MS Gothic, 2064 over 592; Times New Roman
+    // holds ※ and stands on its own line (our probe symfall2, 17.12).
+    expect(line('Arial', '', String.fromCodePoint(0x2071))).toEqual({
+      above: expect.closeTo(1946, 0),
+      below: expect.closeTo(455, 0),
+    });
+    expect(line('Arial', '', String.fromCodePoint(0x203b))).toEqual({
+      above: expect.closeTo(2064, 0),
+      below: expect.closeTo(592, 0),
+    });
+    expect(line('Times New Roman', '', String.fromCodePoint(0x203b))).toEqual(
+      line('Times New Roman'),
+    );
+    // A ⃀ none of the three holds Word draws in Segoe UI, and Segoe UI itself
+    // stands at 2210 over 514, as Segoe UI Symbol does (fallline1, 17.12).
+    const segoe = { above: expect.closeTo(2210, 0), below: expect.closeTo(514, 0) };
+    expect(line('Times New Roman', '', String.fromCodePoint(0x20c0))).toEqual(segoe);
+    expect(line('Segoe UI')).toEqual(segoe);
+  });
+
   it('is, for a Zapf Dingbats picture, the line of the face Word draws it in', () => {
     // Word has no face of Zapf Dingbats and sets its pictures as Cambria's
     // text, each on the line of the face it draws it in (our probe zapf2):
