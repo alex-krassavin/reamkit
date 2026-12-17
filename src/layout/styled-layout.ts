@@ -10514,8 +10514,10 @@ function tokenizeParagraph(
   }
 
   // Per-real-position embedding levels via the core/bidi segment facade —
-  // the explicit-formatting protocol (RLE/LRE/PDF wrapping, U+FFFC objects)
-  // lives there, not in the PDF layer (stage 6 / A5).
+  // how a run's w:rtl takes part, and U+FFFC objects, live there, not in the
+  // PDF layer (stage 6 / A5). Under 'word', Word's way: each stretch of runs
+  // that agree in w:rtl resolved on its own, one up against the paragraph
+  // (probe bidi1, 17.12: 32 one-line cases, every one as Word for Mac sets it).
   const realLevels = segmentLevels(
     plans.map((plan) => ({
       text: plan.run.text,
@@ -10523,6 +10525,7 @@ function tokenizeParagraph(
       ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
     })),
     baseDir,
+    options.layoutProfile === 'word' && options.typesetBy === 'word' ? 'word' : 'embedding',
   );
 
   return tokenizePlansBidi(plans, realLevels);

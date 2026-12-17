@@ -1,0 +1,191 @@
+// How a run's stated direction (w:rtl, §17.3.2.30) orders a line. Word for Mac
+// resolves each stretch of runs that agree in w:rtl on its own, at the
+// paragraph's level where it runs the paragraph's way and one level up where it
+// runs against it; read from its PDF of our probe bidi1 (17.12), 32 one-line
+// cases of Hebrew, Latin, digits and neutrals in runs with and without w:rtl,
+// in paragraphs with and without w:bidi. Under 'ream' a run that states nothing
+// is left to UAX #9, as LibreOffice leaves every run.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { LayoutProfile } from '@/layout/styled-layout';
+import type { TextLineItem } from '@/layout/page-doc';
+import { reverseByCodePoint, segmentLevels } from '@/core/bidi';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+import { lineVisualOrder } from '@/layout/line-paint';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ARIMO = FontRegistry.fromBytes({
+  regular: new Uint8Array(readFileSync(resolve(here, 'fixtures/fonts/Arimo-Regular.ttf'))),
+});
+
+describe('segmentLevels: a run that states the paragraph’s right-to-left direction', () => {
+  it('stays at the paragraph’s level, under either model', () => {
+    for (const model of ['embedding', 'word'] as const) {
+      // Wrapped in RLE…PDF, the Hebrew stood at 3 and the Latin after it at 2.
+      expect(segmentLevels([{ text: 'אב ', rtl: true }, { text: 'ab' }], 'rtl', model)).toEqual([
+        1, 1, 1, 2, 2,
+      ]);
+    }
+  });
+});
+
+describe("segmentLevels: Word's model", () => {
+  it('sets a stretch without w:rtl in a right-to-left paragraph as a left-to-right embedding', () => {
+    // bidi1 e: "ab cd " and "אב" without w:rtl — the Latin at 2, the space
+    // after it too, the Hebrew at 3.
+    expect(segmentLevels([{ text: 'ab cd ' }, { text: 'אב' }], 'rtl', 'word')).toEqual([
+      2, 2, 2, 2, 2, 2, 3, 3,
+    ]);
+    // bidi1 K: "12 34" without w:rtl between Hebrew w:rtl runs reads left to right.
+    expect(
+      segmentLevels(
+        [{ text: 'א ', rtl: true }, { text: '12 34' }, { text: ' ב', rtl: true }],
+        'rtl',
+        'word',
+      ),
+    ).toEqual([1, 1, 2, 2, 2, 2, 2, 1, 1]);
+  });
+
+  it('resolves the neutrals of a w:rtl stretch right to left between Latin', () => {
+    // bidi1 O and P: " !? " in a w:rtl run between Latin runs.
+    expect(
+      segmentLevels([{ text: 'ab' }, { text: ' !? ', rtl: true }, { text: 'cd' }], 'rtl', 'word'),
+    ).toEqual([2, 2, 1, 1, 1, 1, 2, 2]);
+    expect(
+      segmentLevels([{ text: 'ab' }, { text: ' !? ', rtl: true }, { text: 'cd' }], 'ltr', 'word'),
+    ).toEqual([0, 0, 1, 1, 1, 1, 0, 0]);
+  });
+
+  it('keeps consecutive runs that agree in w:rtl one stretch, an empty run between them too', () => {
+    // bidi1 b: "ab", " " and "cd", all w:rtl, read "ab cd".
+    expect(
+      segmentLevels(
+        [
+          { text: 'ab', rtl: true },
+          { text: '' },
+          { text: ' ', rtl: true },
+          { text: 'cd', rtl: true },
+        ],
+        'rtl',
+        'word',
+      ),
+    ).toEqual([2, 2, 2, 2, 2]);
+  });
+
+  it('sets a tab, and the blanks that end the paragraph, at the paragraph’s level (L1)', () => {
+    expect(segmentLevels([{ text: 'ab\tcd ' }], 'rtl', 'word')).toEqual([2, 2, 1, 2, 2, 1]);
+  });
+});
+
+/** Each line's glyphs left to right, as drawn, blanks dropped. */
+const drawn = (body: string, profile?: LayoutProfile): Array<string> => {
+  const flow = Ream.parse(buildDocxFromBody(body)).flow;
+  return layoutStyledDocument(flow.body, {
+    registry: ARIMO,
+    ...flowRenderOptions(flow),
+    ...(profile ? { layoutProfile: profile } : {}),
+  })
+    .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+    .map(({ line }) =>
+      lineVisualOrder(line)
+        .map((i) => line.tokens[i]!)
+        .map((tok) =>
+          tok.kind !== 'text'
+            ? ''
+            : tok.bidiLevel % 2 === 1
+              ? reverseByCodePoint(tok.text)
+              : tok.text,
+        )
+        .join('')
+        .replace(/\s/g, ''),
+    );
+};
+
+const RPR = '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr>';
+const RTL = '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:rtl/></w:rPr>';
+/** A paragraph of runs, each `[text, w:rtl]`. */
+const para = (bidi: boolean, ...runs: Array<[string, boolean]>): string =>
+  `<w:p>${bidi ? '<w:pPr><w:bidi/></w:pPr>' : ''}` +
+  runs
+    .map(([x, rtl]) => `<w:r>${rtl ? RTL : RPR}<w:t xml:space="preserve">${x}</w:t></w:r>`)
+    .join('') +
+  '</w:p>';
+
+describe('a line of runs with and without w:rtl', () => {
+  for (const profile of ['word', undefined] as const) {
+    it(`sets Latin after Hebrew w:rtl at a w:bidi line's end, under '${profile ?? 'ream'}'`, () => {
+      // bidi1 A and E, as Word and LibreOffice set them.
+      expect(
+        drawn(para(true, ['אב גד ', true], ['ab cd', false], [' הו זח', true]), profile),
+      ).toEqual(['חזוהabcdדגבא']);
+      expect(drawn(para(true, ['אב ', true], ['ab cd', false]), profile)).toEqual(['abcdבא']);
+    });
+  }
+
+  it("under 'word', sets runs without w:rtl in a w:bidi paragraph as Word does, and under 'ream' by UAX #9", () => {
+    // [case, runs, Word's order, LibreOffice's]
+    const cases: Array<[string, Array<[string, boolean]>, string, string]> = [
+      ['D', [['ab cd$', false]], 'abcd$', '$abcd'],
+      [
+        'K',
+        [
+          ['אב ', true],
+          ['12 34', false],
+          [' גד', true],
+        ],
+        'דג1234בא',
+        'דג3412בא',
+      ],
+      [
+        'L',
+        [
+          ['אב', true],
+          [' !? ', false],
+          ['גד', true],
+        ],
+        'דג!?בא',
+        'דג?!בא',
+      ],
+      [
+        'Z',
+        [
+          ['אב גד', false],
+          ['!?', false],
+        ],
+        'דגבא!?',
+        '?!דגבא',
+      ],
+      [
+        'e',
+        [
+          ['ab cd ', false],
+          ['אב גד', false],
+        ],
+        'abcdדגבא',
+        'דגבאabcd',
+      ],
+    ];
+    for (const [, runs, word, lo] of cases) {
+      expect(drawn(para(true, ...runs), 'word')).toEqual([word]);
+      expect(drawn(para(true, ...runs))).toEqual([lo]);
+    }
+  });
+
+  it("under 'word', sets the neutrals of a w:rtl run between Latin right to left", () => {
+    // bidi1 O and P.
+    expect(drawn(para(true, ['ab', false], [' !? ', true], ['cd', false]), 'word')).toEqual([
+      'cd?!ab',
+    ]);
+    expect(drawn(para(false, ['ab', false], [' !? ', true], ['cd', false]), 'word')).toEqual([
+      'ab?!cd',
+    ]);
+  });
+});

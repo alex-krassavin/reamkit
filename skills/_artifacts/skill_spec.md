@@ -1256,6 +1256,68 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A `w:rtl` run in a right-to-left paragraph stays at its level, and under `'word'` runs are ordered as Word orders them — 2026-12-17, reamkit 1.38.0 (v1 after 5c9539b)
+
+- **Change:** a run that states `w:rtl` was wrapped in RLE…PDF, which in a
+  `w:bidi` paragraph raised it to level 3 while Latin without `w:rtl` stood at
+  2. A line of Hebrew with an English word after it then came out in
+  left-to-right order, the English word beside the line's start; Word for Mac
+  and LibreOffice both set it at the line's end (our probes shy6 B8 and bidi1
+  A and E, 17.12). In every profile such a run now stays at the paragraph's
+  level, its neutral and weak characters still resolved within it as right to
+  left. In a left-to-right paragraph it is an embedding at level 1, as before.
+
+  Under `'word'` the line is ordered as Word orders it. Consecutive runs that
+  agree in `w:rtl` form a stretch, and each stretch is resolved on its own,
+  its ends taking its direction: at the paragraph's level where it runs the
+  paragraph's way, one level up where it runs against it. A stretch without
+  `w:rtl` in a `w:bidi` paragraph is a left-to-right embedding, whatever
+  letters it holds. So "12 34" without `w:rtl` between Hebrew runs reads left
+  to right, a `$` or `!?` that ends Latin without `w:rtl` stays beside it, and
+  " !? " in a `w:rtl` run between Latin runs reads right to left between them.
+  Probe bidi1 is 32 one-line cases of Hebrew, Latin, digits and neutrals in
+  runs with and without `w:rtl`, in paragraphs with and without `w:bidi`. Ream
+  now sets 31 of them in Word's order (19 before); the last differs only by
+  the base direction (see Open).
+
+  Under `'ream'` and `'libreoffice'` a run without `w:rtl` is left to UAX #9,
+  as LibreOffice leaves every run: 26 of the 32 in LibreOffice's order (23
+  before). The six left are runs that state `w:rtl`, which LibreOffice
+  ignores in ordering, and the base direction.
+- **Skills:** none. No skill speaks of right-to-left ordering.
+- **Checks:** eight cases of `tests/bidi-run-direction.test.ts` fail on 5c9539b.
+  - bidi2 and bidi2d: fdo43093b's four paragraphs rebuilt by script, with
+    `w:bidi` from the Normal style and on the paragraph. Word keeps the
+    trailing `$` of "in M$" beside the M; LibreOffice carries it to the line's
+    far side. The comment in `segments.ts` said Word did that too; it now says
+    which does what.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 5c9539b, both
+    profiles; no page count moved, no deck changed. Under `'word'` five
+    documents, each looked at:
+    - fdo43093b: the `$` of "in M$" beside the M, as Word sets bidi2;
+    - tdf118361_RTLfootnoteSeparator: the footnote's number first, at the
+      right, and its two halves in logical order (they stood swapped, the
+      number at the far left);
+    - tdf87533_bidi: "(Reboot)." without `w:rtl` set left to right at the
+      line's end, and the last bullet's "Reboot" after its Arabic;
+    - tdf129659: "…Lemberg." keeps its period;
+    - tdf114734_commentFormating: the comment's "[1]" and final period on
+      their own sides of its Latin text.
+
+    Under `'ream'` two: tdf118361 and tdf87533's last bullet, in the same
+    order as under `'word'`.
+- **Open:**
+  - A paragraph without `w:bidi` whose first strong letter is Hebrew or
+    Arabic is set right to left (`paragraphBaseDirection`, since the first
+    alpha, with a test). Word and LibreOffice set it left to right, flush left
+    (bidi1 S, X, Y, a, c and f); in f the order differs as well.
+  - Word's right-to-left lines stand 2.6 to 5.5 pt left of where Ream and
+    LibreOffice set them, flush right and flush left alike (bidi1, bidi2: 3.1
+    pt in Calibri 11, 5.4 pt for Latin in Arial 12). Not measured further.
+  - Ream mirrors no glyph at an odd level (UAX #9 rule L4): a bracket in
+    right-to-left text is drawn as typed, so tdf87533's "(Reboot.)" in Arabic
+    reads ")Reboot(". This predates the change, in every profile.
+
 ### A word's soft hyphens break it in right-to-left text, and a .doc's optional hyphen is one — 2026-12-17, reamkit 1.38.0 (v1 after f95f797)
 
 - **Change:** a paragraph with Hebrew or Arabic in it, a `w:rtl` run or
