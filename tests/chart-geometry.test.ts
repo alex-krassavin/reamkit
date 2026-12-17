@@ -572,50 +572,60 @@ describe('a series that overrides many of its points', () => {
   it("finds each point's own colour and label in time linear in them", () => {
     // §21.2.2.52 c:dPt, §21.2.2.47 c:dLbl — every point's override was searched
     // for through the whole list: 100 000 of them took four seconds a chart.
-    const n = 100_000;
+    // Timed against the same chart without the overrides, built in turn with
+    // it, so a busy machine slows both alike: found at once, the overrides
+    // cost a few times the chart (bars 2, the pie's labels 7); searched for,
+    // two hundred times at this size.
+    const n = 40_000;
     const values = Array.from({ length: n }, () => 1);
     const pointColors = Array.from({ length: n }, (_, idx) => ({
       idx,
       colorHex: idx % 2 === 1 ? 'FF0000' : '00FF00',
     }));
     const pointLabels = Array.from({ length: n }, (_, idx) => ({ idx, text: `p${String(idx)}` }));
-    const timed = <T>(f: () => T): { result: T; ms: number } => {
-      const start = performance.now();
-      const result = f();
-      return { result, ms: performance.now() - start };
-    };
-    const bars = timed(() =>
+    const bars = (overridden: boolean) =>
       buildBarScene(
         {
           type: 'bar',
           barDir: 'col',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, pointColors }],
+          series: [{ name: 'S', values, ...(overridden ? { pointColors } : {}) }],
         },
         W,
         H,
         measure,
-      ),
-    );
-    expect(bars.ms).toBeLessThan(1000);
-    expect(bars.result.rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
-    const pie = timed(() =>
+      );
+    const pie = (overridden: boolean) =>
       buildPieScene(
         {
           type: 'pie',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, pointLabels }],
+          series: [{ name: 'S', values, ...(overridden ? { pointLabels } : {}) }],
         },
         W,
         H,
         measure,
-      ),
-    );
-    expect(pie.ms).toBeLessThan(1000);
-    expect(pie.result.labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
-  });
+      );
+    // The fastest of five runs each: the least disturbed by anything else running.
+    const cost = (build: (overridden: boolean) => unknown): number => {
+      const fastest = { with: Infinity, without: Infinity };
+      for (let run = 0; run < 5; run++) {
+        let start = performance.now();
+        build(true);
+        fastest.with = Math.min(fastest.with, performance.now() - start);
+        start = performance.now();
+        build(false);
+        fastest.without = Math.min(fastest.without, performance.now() - start);
+      }
+      return fastest.with / fastest.without;
+    };
+    expect(cost(bars)).toBeLessThan(30);
+    expect(cost(pie)).toBeLessThan(30);
+    expect(bars(true).rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
+    expect(pie(true).labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
+  }, 60_000);
 });
 
 describe('buildBarScene', () => {
