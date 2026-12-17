@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CustomGeometry } from '@/core/document-model';
 import type { PathSegment } from '@/pdf/vector-graphics';
-import { customPaths, presetPaths } from '@/core/drawingml/preset-geometry';
+import { customPaths, presetPaths, presetTextRect } from '@/core/drawingml/preset-geometry';
 
 const W = 100;
 const H = 60;
@@ -149,7 +149,7 @@ describe('presetPaths', () => {
 
   it('returns null for an unknown preset (caller falls back to rect)', () => {
     expect(presetPaths('cloudCallout', W, H, new Map())).toBeNull();
-    expect(presetPaths('cube', W, H, new Map())).toBeNull();
+    expect(presetPaths('lightningBolt', W, H, new Map())).toBeNull();
   });
 
   it('a star alternates outer and inner vertices and spans the box', () => {
@@ -308,12 +308,15 @@ describe('the gallery presets that were rectangles', () => {
     expect(corners('heptagon')).toBe(7);
     expect(corners('decagon')).toBe(10);
     expect(corners('dodecagon')).toBe(12);
-    // An even polygon is turned half a step so it rests on an edge: no vertex
-    // sits at the very top, where an odd one's does.
-    const top = (p: string): number =>
-      Math.max(...presetPaths(p, W, H, new Map())![0]!.segments.map((s) => ('y' in s ? s.y : 0)));
-    expect(top('heptagon')).toBeCloseTo(H, 4);
-    expect(top('decagon')).toBeLessThan(H);
+    // An even polygon rests on an edge: two corners at the very top, where an
+    // odd one has its apex alone.
+    const atTop = (p: string): number =>
+      presetPaths(p, W, H, new Map())![0]!.segments.filter(
+        (s) => 'y' in s && Math.abs(s.y - H) < 1e-3,
+      ).length;
+    expect(atTop('heptagon')).toBe(1);
+    expect(atTop('decagon')).toBe(2);
+    expect(atTop('dodecagon')).toBe(2);
   });
 
   it('cuts a hole in the shapes that have one', () => {
@@ -407,5 +410,265 @@ describe('the gallery presets that were rectangles', () => {
     expect(Math.min(...xs(body!))).toBeCloseTo(0, 3);
     // Its cap is an ellipse a sixth of the box wide, not half of it.
     expect(Math.max(...xs(cap!)) - Math.min(...xs(cap!))).toBeCloseTo(W / 3, 3);
+  });
+});
+
+// Word for Mac's outlines of a 288 × 216 pt box (probes fn-pt pD–pN, rB–rI and
+// po oA–oG), y DOWN as Word's PDF has them. Presets it drew as the box (cube,
+// flowChartDecision, flowChartTerminator, wedgeRectCallout) and ones whose
+// slants, corners or shafts were measured against the wrong side.
+describe('the preset outlines Word for Mac draws', () => {
+  const BW = 288;
+  const BH = 216;
+  /** Every corner and curve end of a preset's paths, y down. */
+  const corners = (
+    preset: string,
+    w = BW,
+    h = BH,
+    adjust: ReadonlyMap<string, number> = new Map(),
+  ): Array<[number, number]> =>
+    presetPaths(preset, w, h, adjust)!.flatMap((path) =>
+      path.segments.flatMap(
+        (s): Array<[number, number]> =>
+          s.op === 'move' || s.op === 'line' || s.op === 'cubic' ? [[s.x, h - s.y]] : [],
+      ),
+    );
+  /** Each of Word's corners is one of Ream's, and Ream has no other. */
+  const expectCorners = (
+    actual: ReadonlyArray<readonly [number, number]>,
+    word: ReadonlyArray<readonly [number, number]>,
+    tol = 0.02,
+  ): void => {
+    const near = (p: readonly [number, number], set: ReadonlyArray<readonly [number, number]>) =>
+      set.some((q) => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol);
+    for (const p of word) expect(near(p, actual), `Word's ${p.join(',')}`).toBe(true);
+    for (const p of actual) expect(near(p, word), `Ream's ${p.join(',')}`).toBe(true);
+  };
+  const gd = (...pairs: Array<[string, number]>): Map<string, number> => new Map(pairs);
+
+  it('draws a cube as its front, its side and its top, the depth a quarter of the short side', () => {
+    const faces = presetPaths('cube', BW, BH, new Map())!;
+    expect(faces).toHaveLength(3);
+    expectCorners(corners('cube'), [
+      [0, 54],
+      [54, 0],
+      [288, 0],
+      [288, 162],
+      [234, 216],
+      [0, 216],
+      [234, 54],
+    ]);
+  });
+
+  it('draws a decision as a diamond and a terminator with half-ellipse ends', () => {
+    expectCorners(corners('flowChartDecision'), [
+      [0, 108],
+      [144, 0],
+      [288, 108],
+      [144, 216],
+    ]);
+    const t = corners('flowChartTerminator');
+    const rx = (288 * 3475) / 21600;
+    // The straight sides, and each end's half-ellipse reaching the box's side
+    // at mid-height.
+    for (const p of [
+      [rx, 0],
+      [288 - rx, 0],
+      [288 - rx, 216],
+      [rx, 216],
+      [288, 108],
+      [0, 108],
+    ] as const)
+      expect(
+        t.some((q) => Math.abs(q[0] - p[0]) < 0.01 && Math.abs(q[1] - p[1]) < 0.01),
+        p.join(','),
+      ).toBe(true);
+    expect(Math.min(...t.map((q) => q[0]))).toBeCloseTo(0, 6);
+    expect(Math.max(...t.map((q) => q[0]))).toBeCloseTo(288, 6);
+  });
+
+  it("runs a rectangular callout's tail out of the side facing its point", () => {
+    // The default point is left of centre and below: the tail leaves the
+    // bottom between 2/12 and 5/12 of it.
+    const path = presetPaths('wedgeRectCallout', BW, BH, new Map())!;
+    expect(path).toHaveLength(1);
+    expectCorners(corners('wedgeRectCallout'), [
+      [0, 0],
+      [48, 0],
+      [120, 0],
+      [288, 0],
+      [288, 126],
+      [288, 180],
+      [288, 216],
+      [120, 216],
+      [84, 243],
+      [48, 216],
+      [0, 216],
+      [0, 180],
+      [0, 126],
+    ]);
+    // A point up and right, past the box's diagonal: the tail leaves the top.
+    const up = corners('wedgeRectCallout', BW, BH, gd(['adj1', 30000], ['adj2', -90000]));
+    expect(
+      up.some(
+        ([x, y]) =>
+          Math.abs(x - (144 + 0.3 * 288)) < 1e-6 && Math.abs(y - (108 - 0.9 * 216)) < 1e-6,
+      ),
+    ).toBe(true);
+    expect(up.filter(([, y]) => y < 0)).toHaveLength(1);
+  });
+
+  it('slants a parallelogram, a trapezoid and a hexagon by the short side', () => {
+    expectCorners(corners('parallelogram'), [
+      [0, 216],
+      [54, 0],
+      [288, 0],
+      [234, 216],
+    ]);
+    expectCorners(corners('parallelogram', BW, BH, gd(['adj', 60000])), [
+      [0, 216],
+      [129.6, 0],
+      [288, 0],
+      [158.4, 216],
+    ]);
+    expectCorners(corners('trapezoid'), [
+      [0, 216],
+      [54, 0],
+      [234, 0],
+      [288, 216],
+    ]);
+    expectCorners(corners('hexagon', BW, BH, gd(['adj', 45000], ['vf', 115470])), [
+      [0, 108],
+      [97.2, 0],
+      [190.8, 0],
+      [288, 108],
+      [190.8, 216],
+      [97.2, 216],
+    ]);
+    expectCorners(corners('octagon'), [
+      [0, 63.26],
+      [63.26, 0],
+      [224.74, 0],
+      [288, 63.26],
+      [288, 152.74],
+      [224.74, 216],
+      [63.26, 216],
+      [0, 152.74],
+    ]);
+  });
+
+  it('stretches the named polygons to fill their box', () => {
+    expectCorners(
+      corners('pentagon'),
+      [
+        [0, 82.5],
+        [144, 0],
+        [288, 82.5],
+        [233, 216],
+        [55, 216],
+      ],
+      0.01 + 0.005,
+    );
+    expectCorners(corners('heptagon'), [
+      [0, 138.91],
+      [28.52, 42.78],
+      [144, 0],
+      [259.48, 42.78],
+      [288, 138.91],
+      [208.09, 216],
+      [79.91, 216],
+    ]);
+    expectCorners(corners('decagon'), [
+      [0, 108],
+      [27.5, 41.25],
+      [99.5, 0],
+      [188.5, 0],
+      [260.5, 41.25],
+      [288, 108],
+      [260.5, 174.75],
+      [188.5, 216],
+      [99.5, 216],
+      [27.5, 174.75],
+    ]);
+    expectCorners(corners('dodecagon'), [
+      [0, 79.06],
+      [38.59, 28.94],
+      [105.41, 0],
+      [182.59, 0],
+      [249.41, 28.94],
+      [288, 79.06],
+      [288, 136.94],
+      [249.41, 187.06],
+      [182.59, 216],
+      [105.41, 216],
+      [38.59, 187.06],
+      [0, 136.94],
+    ]);
+  });
+
+  it("sets the named polygons' text between their corners", () => {
+    const rect = (p: string): Array<number> => {
+      const r = presetTextRect(p, BW, BH, new Map())!;
+      return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 100) / 100);
+    };
+    expect(rect('heptagon')).toEqual([28.52, 42.78, 28.52, 42.78]);
+    expect(rect('decagon')).toEqual([27.5, 41.25, 27.5, 41.25]);
+    expect(rect('dodecagon')).toEqual([38.59, 28.94, 38.59, 28.94]);
+  });
+
+  it("makes an arrow's shaft its cross side times the guide, its head the short side's", () => {
+    expectCorners(corners('upArrow'), [
+      [0, 108],
+      [144, 0],
+      [288, 108],
+      [216, 108],
+      [216, 216],
+      [72, 216],
+      [72, 108],
+    ]);
+    expectCorners(corners('downArrow'), [
+      [0, 108],
+      [72, 108],
+      [72, 0],
+      [216, 0],
+      [216, 108],
+      [288, 108],
+      [144, 216],
+    ]);
+    // Taller than wide: the shaft is half the height.
+    expectCorners(corners('rightArrow', 144, 288), [
+      [0, 72],
+      [72, 72],
+      [72, 0],
+      [144, 144],
+      [72, 288],
+      [72, 216],
+      [0, 216],
+    ]);
+    expectCorners(corners('leftRightArrow', 144, 288), [
+      [0, 144],
+      [72, 0],
+      [72, 72],
+      [144, 144],
+      [72, 288],
+      [72, 216],
+    ]);
+    // A head longer than the short side runs on along the arrow, to its length.
+    expectCorners(corners('leftArrow', 288, 144, gd(['adj1', 50000], ['adj2', 150000])), [
+      [0, 72],
+      [216, 0],
+      [216, 36],
+      [288, 36],
+      [288, 108],
+      [216, 108],
+      [216, 144],
+    ]);
+    expectCorners(corners('upArrow', 288, 144, gd(['adj1', 50000], ['adj2', 150000])), [
+      [0, 144],
+      [144, 0],
+      [288, 144],
+      [216, 144],
+      [72, 144],
+    ]);
   });
 });

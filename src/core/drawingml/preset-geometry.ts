@@ -55,7 +55,8 @@ export interface TextRectInsets {
  * a text box's text there, its insets inside it: the ellipse and the rounded
  * rectangle (probes fn-bdr2 yA–yF), and the twenty presets here after them,
  * each at its default guides (fn-pt pA–pP, rA–rD) and five at others (rE–rI:
- * hexagon past half its reach, where its rectangle takes the other branch).
+ * hexagon past half its reach, where its rectangle takes the other branch),
+ * and the heptagon, decagon and dodecagon (po oA–oC).
  * Presets that set their text in their whole box, and those not yet measured,
  * have none.
  *
@@ -126,6 +127,22 @@ export function presetTextRect(
         top,
         right: w / 2 - dx2,
         bottom: h - shd2 + shd2 * Math.sin(degrees(306)),
+      };
+    }
+    case 'heptagon':
+    case 'decagon':
+    case 'dodecagon': {
+      // Between the polygon's corners (galleryPolygon): the heptagon's x2, y1,
+      // x5, b − y1; the decagon's x1, y2, x4, y3; the dodecagon's x1, y1, x4,
+      // y4 (po oA–oC).
+      const c = galleryPolygon(preset, w, h, adjust);
+      const [near, far] =
+        preset === 'heptagon' ? [c[1]!, c[3]!] : [c[1]!, c[preset === 'decagon' ? 6 : 7]!];
+      return {
+        left: near[0],
+        top: near[1],
+        right: w - far[0],
+        bottom: preset === 'heptagon' ? near[1] : h - far[1],
       };
     }
     case 'hexagon': {
@@ -283,6 +300,7 @@ export function presetPaths(
         ]),
       ];
     case 'diamond':
+    case 'flowChartDecision':
       return [
         polygon([
           [w / 2, 0],
@@ -291,8 +309,12 @@ export function presetPaths(
           [0, h / 2],
         ]),
       ];
+    // The slants of these and the hexagon below are the SHORTER side times
+    // their guide, pinned to the width (fn-pt pD, pE, pG, rG, rI), not the width
+    // times it.
     case 'parallelogram': {
-      const s = clamp(frac(adjust, 'adj', 25000) * w, 0, w);
+      const ss = Math.min(w, h);
+      const s = ss > 0 ? ss * clamp(frac(adjust, 'adj', 25000), 0, w / ss) : 0;
       return [
         polygon([
           [0, 0],
@@ -303,7 +325,8 @@ export function presetPaths(
       ];
     }
     case 'trapezoid': {
-      const t = clamp(frac(adjust, 'adj', 25000) * w, 0, w / 2);
+      const ss = Math.min(w, h);
+      const t = ss > 0 ? ss * clamp(frac(adjust, 'adj', 25000), 0, w / 2 / ss) : 0;
       return [
         polygon([
           [0, 0],
@@ -313,19 +336,32 @@ export function presetPaths(
         ]),
       ];
     }
+    // §20.1.10.55 — the polygons the gallery names by their side count. They
+    // are not inscribed in the box's ellipse: each definition stretches its
+    // polygon to fill the box, an odd one standing on a flat edge with its apex
+    // at the top (fn-pt pF, po oA–oC).
     case 'pentagon':
-      return [regularPolygon(w, h, 5)];
-    // §20.1.10.55 — the regular polygons the gallery names by their side count.
-    // An odd one stands on a vertex, an even one on a flat edge, which is the
-    // half-step of rotation between them.
     case 'heptagon':
-      return [regularPolygon(w, h, 7)];
-    case 'octagon':
-      return [regularPolygon(w, h, 8, Math.PI / 8)];
     case 'decagon':
-      return [regularPolygon(w, h, 10, Math.PI / 10)];
     case 'dodecagon':
-      return [regularPolygon(w, h, 12, Math.PI / 12)];
+      return [polygon(galleryPolygon(preset, w, h, adjust).map(([x, y]) => [x, h - y] as const))];
+    case 'octagon': {
+      // Corners cut `ss` times the guide in from each side (fn-pt pH).
+      const ss = Math.min(w, h);
+      const c = ss * clamp(frac(adjust, 'adj', 29289), 0, 0.5);
+      return [
+        polygon([
+          [0, h - c],
+          [c, h],
+          [w - c, h],
+          [w, h - c],
+          [w, c],
+          [w - c, 0],
+          [c, 0],
+          [0, c],
+        ]),
+      ];
+    }
     // A ring and a rectangular frame are each one shape with a HOLE, which is
     // an inner subpath wound the same way and filled even-odd.
     case 'donut': {
@@ -379,6 +415,53 @@ export function presetPaths(
     }
     // A cylinder seen from the side: the body under an ellipse, and the ellipse
     // drawn again on top so its near edge shows.
+    // A box seen from above and to the right: its front face, its right side
+    // and its top, the depth `ss` times the guide. Each face is its own path,
+    // so their outlines draw the inner edges too, as Word strokes them (fn-pt
+    // pK). Word shades the side darker and the top lighter (po oH); here they
+    // keep the shape's fill, as the bevel's faces do.
+    case 'cube': {
+      const ss = Math.min(w, h);
+      const d = ss * clamp(frac(adjust, 'adj', 25000), 0, 1);
+      return [
+        polygon([
+          [0, 0],
+          [w - d, 0],
+          [w - d, h - d],
+          [0, h - d],
+        ]),
+        polygon([
+          [w - d, 0],
+          [w, d],
+          [w, h],
+          [w - d, h - d],
+        ]),
+        polygon([
+          [0, h - d],
+          [w - d, h - d],
+          [w, h],
+          [d, h],
+        ]),
+      ];
+    }
+    // A flowchart's start or end: a bar whose ends are half-ellipses as tall as
+    // the box and w·3475/21600 deep (fn-pt pM).
+    case 'flowChartTerminator': {
+      const rx = (w * 3475) / 21600;
+      const ry = h / 2;
+      return [
+        new PathBuilder()
+          .moveTo(rx, h)
+          .lineTo(w - rx, h)
+          .append(arcToBeziers(w - rx, ry, rx, ry, Math.PI / 2, -Math.PI))
+          .lineTo(rx, 0)
+          .append(arcToBeziers(rx, ry, rx, ry, -Math.PI / 2, -Math.PI))
+          .close()
+          .build(),
+      ];
+    }
+    case 'wedgeRectCallout':
+      return [polygon(wedgeRectCallout(w, h, adjust).map(([x, y]) => [x, h - y] as const))];
     case 'can':
       return cylinder(w, h, (clamp(frac(adjust, 'adj', 25000), 0, 0.5) * h) / 2);
     // Two bars meeting at a mitred corner — the top-left half of a frame. Each
@@ -460,7 +543,8 @@ export function presetPaths(
       return [b.build()];
     }
     case 'hexagon': {
-      const inset = clamp(frac(adjust, 'adj', 25000) * w, 0, w / 2);
+      const ss = Math.min(w, h);
+      const inset = ss > 0 ? ss * clamp(frac(adjust, 'adj', 25000), 0, w / 2 / ss) : 0;
       return [
         polygon([
           [inset, 0],
@@ -520,10 +604,12 @@ export function presetPaths(
     case 'downArrow':
       return [blockArrow(w, h, adjust, 'down')];
     case 'leftRightArrow': {
-      // A shaft with a head at each end, both measured against the short side.
+      // A shaft with a head at each end: the shaft the height times its guide,
+      // each head the short side times its guide, at most half the width
+      // (po oE).
       const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj1', 50000), 0, 1) * ss;
-      const hl = clamp(frac(adjust, 'adj2', 50000), 0, 1) * ss;
+      const t = clamp(frac(adjust, 'adj1', 50000), 0, 1) * h;
+      const hl = ss > 0 ? ss * clamp(frac(adjust, 'adj2', 50000), 0, w / 2 / ss) : 0;
       const [sb, st] = [(h - t) / 2, (h + t) / 2];
       return [
         polygon([
@@ -1183,17 +1269,148 @@ function drum(w: number, h: number, rx: number): Array<VectorPath> {
   return [body, cap];
 }
 
-function regularPolygon(w: number, h: number, n: number, turn = 0): VectorPath {
-  const cx = w / 2;
-  const cy = h / 2;
-  const rx = w / 2;
-  const ry = h / 2;
-  const pts: Array<readonly [number, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const a = Math.PI / 2 + turn + (i * 2 * Math.PI) / n;
-    pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+/**
+ * A rectangular callout's outline as its definition in
+ * presetShapeDefinitions.xml gives it, y DOWN: the rectangle, its tail run out
+ * from whichever side faces the point `adj1`/`adj2` name (fractions of the box
+ * from its centre), between 2/12 and 5/12 of that side or 7/12 and 10/12 of
+ * it, nearer the point (fn-pt pN). The definition keeps a corner on each side
+ * whether or not the tail leaves it; those that repeat the one before are
+ * dropped.
+ *
+ * @param w      Box width in points.
+ * @param h      Box height in points.
+ * @param adjust Raw `a:gd` adjust guides by name.
+ * @returns The corners in path order, y down.
+ */
+function wedgeRectCallout(
+  w: number,
+  h: number,
+  adjust: ReadonlyMap<string, number>,
+): Array<readonly [number, number]> {
+  const dxPos = w * frac(adjust, 'adj1', -20833);
+  const dyPos = h * frac(adjust, 'adj2', 62500);
+  const [xPos, yPos] = [w / 2 + dxPos, h / 2 + dyPos];
+  // Which side the tail leaves: past the box's diagonal, the top or bottom.
+  const dz = Math.abs(dyPos) - Math.abs(w > 0 ? (dxPos * h) / w : 0);
+  const [x1, x2] = dxPos > 0 ? [(w * 7) / 12, (w * 10) / 12] : [(w * 2) / 12, (w * 5) / 12];
+  const [y1, y2] = dyPos > 0 ? [(h * 7) / 12, (h * 10) / 12] : [(h * 2) / 12, (h * 5) / 12];
+  const pick = <T>(c: number, a: T, b: T): T => (c > 0 ? a : b);
+  const xl = pick(dz, 0, pick(dxPos, 0, xPos));
+  const yl = pick(dz, y1, pick(dxPos, y1, yPos));
+  const xt = pick(dz, pick(dyPos, x1, xPos), x1);
+  const yt = pick(dz, pick(dyPos, 0, yPos), 0);
+  const xr = pick(dz, w, pick(dxPos, xPos, w));
+  const yr = pick(dz, y1, pick(dxPos, yPos, y1));
+  const xb = pick(dz, pick(dyPos, xPos, x1), x1);
+  const yb = pick(dz, pick(dyPos, yPos, h), h);
+  const pts: Array<readonly [number, number]> = [
+    [0, 0],
+    [x1, 0],
+    [xt, yt],
+    [x2, 0],
+    [w, 0],
+    [w, y1],
+    [xr, yr],
+    [w, y2],
+    [w, h],
+    [x2, h],
+    [xb, yb],
+    [x1, h],
+    [0, h],
+    [0, y2],
+    [xl, yl],
+    [0, y1],
+  ];
+  return pts.filter(([x, y], i) => i === 0 || x !== pts[i - 1]![0] || y !== pts[i - 1]![1]);
+}
+
+/**
+ * The corners of a pentagon, heptagon, decagon or dodecagon as its definition
+ * in presetShapeDefinitions.xml gives them, y DOWN. The pentagon and heptagon
+ * stretch a regular one by their `hf`/`vf` guides so it fills the box, the
+ * decagon by `vf` alone; the dodecagon is set by fixed fractions of the box.
+ * Word for Mac draws them there (fn-pt pF, po oA–oC).
+ *
+ * @param preset `'pentagon'`, `'heptagon'`, `'decagon'` or `'dodecagon'`.
+ * @param w      Box width in points.
+ * @param h      Box height in points.
+ * @param adjust Raw `a:gd` adjust guides by name.
+ * @returns The corners in path order, y down.
+ */
+function galleryPolygon(
+  preset: string,
+  w: number,
+  h: number,
+  adjust: ReadonlyMap<string, number>,
+): Array<readonly [number, number]> {
+  const hc = w / 2;
+  if (preset === 'dodecagon') {
+    const [x1, x2, x3, x4] = [2894, 7906, 13694, 18706].map((f) => (w * f) / 21600);
+    const [y1, y2, y3, y4] = [2894, 7906, 13694, 18706].map((f) => (h * f) / 21600);
+    return [
+      [0, y2!],
+      [x1!, y1!],
+      [x2!, 0],
+      [x3!, 0],
+      [x4!, y1!],
+      [w, y2!],
+      [w, y3!],
+      [x4!, y4!],
+      [x3!, h],
+      [x2!, h],
+      [x1!, y4!],
+      [0, y3!],
+    ];
   }
-  return polygon(pts);
+  if (preset === 'decagon') {
+    const shd2 = (h / 2) * frac(adjust, 'vf', 105146);
+    const deg = Math.PI / 180;
+    const [dx1, dx2] = [(w / 2) * Math.cos(36 * deg), (w / 2) * Math.cos(72 * deg)];
+    const [dy1, dy2] = [shd2 * Math.sin(72 * deg), shd2 * Math.sin(36 * deg)];
+    const vc = h / 2;
+    return [
+      [0, vc],
+      [hc - dx1, vc - dy2],
+      [hc - dx2, vc - dy1],
+      [hc + dx2, vc - dy1],
+      [hc + dx1, vc - dy2],
+      [w, vc],
+      [hc + dx1, vc + dy2],
+      [hc + dx2, vc + dy1],
+      [hc - dx2, vc + dy1],
+      [hc - dx1, vc + dy2],
+    ];
+  }
+  if (preset === 'heptagon') {
+    const swd2 = (w / 2) * frac(adjust, 'hf', 102572);
+    const shd2 = (h / 2) * frac(adjust, 'vf', 105210);
+    const svc = shd2;
+    const [dx1, dx2, dx3] = [97493, 78183, 43388].map((f) => (swd2 * f) / 100000);
+    const [dy1, dy2, dy3] = [62349, 22252, 90097].map((f) => (shd2 * f) / 100000);
+    return [
+      [hc - dx1!, svc + dy2!],
+      [hc - dx2!, svc - dy1!],
+      [hc, 0],
+      [hc + dx2!, svc - dy1!],
+      [hc + dx1!, svc + dy2!],
+      [hc + dx3!, svc + dy3!],
+      [hc - dx3!, svc + dy3!],
+    ];
+  }
+  const swd2 = (w / 2) * frac(adjust, 'hf', 105146);
+  const shd2 = (h / 2) * frac(adjust, 'vf', 110557);
+  const svc = shd2;
+  const deg = Math.PI / 180;
+  const [dx1, dx2] = [swd2 * Math.cos(18 * deg), swd2 * Math.cos(54 * deg)];
+  const [dy1, dy2] = [shd2 * Math.sin(18 * deg), shd2 * Math.sin(54 * deg)];
+  return [
+    [hc - dx1, svc - dy1],
+    [hc, 0],
+    [hc + dx1, svc - dy1],
+    [hc + dx2, svc + dy2],
+    [hc - dx2, svc + dy2],
+  ];
 }
 
 // Single-headed block arrow. adj1 = body thickness fraction (default 0.5),
@@ -1205,16 +1422,18 @@ function blockArrow(
   dir: 'right' | 'left' | 'up' | 'down',
 ): VectorPath {
   const thick = clamp(frac(adjust, 'adj1', 50000), 0, 1);
-  const head = clamp(frac(adjust, 'adj2', 50000), 0, 1);
-  // §20.1.9.18 measures BOTH the shaft and the head against `ss` — the SHORTER
-  // side of the box — not against the direction the arrow points. A tall thin
-  // `upArrow` 23pt × 156pt therefore has a 12pt head, not a 78pt one:
-  // tdf135828_Shape_Rect.xlsx drew a shaft that petered out into a spike where
-  // the reference draws a compact triangle on a long stem.
+  // The head is measured against `ss`, the SHORTER side of the box, not the
+  // direction the arrow points, and may run the arrow's whole length: a tall
+  // thin `upArrow` 23pt × 156pt has a 12pt head, not a 78pt one
+  // (tdf135828_Shape_Rect.xlsx). The shaft is the CROSS side times its guide:
+  // the width for an arrow up or down, the height for one left or right
+  // (fn-pt rB, rC, po oD–oG).
   const ss = Math.min(w, h);
+  const along = dir === 'right' || dir === 'left' ? w : h;
+  const head = ss > 0 ? clamp(frac(adjust, 'adj2', 50000), 0, along / ss) : 0;
   if (dir === 'right' || dir === 'left') {
-    const sb = (h - ss * thick) / 2;
-    const st = (h + ss * thick) / 2;
+    const sb = (h - h * thick) / 2;
+    const st = (h + h * thick) / 2;
     const hl = head * ss;
     if (dir === 'right') {
       const bx = w - hl;
@@ -1239,8 +1458,8 @@ function blockArrow(
       [w, st],
     ]);
   }
-  const sl = (w - ss * thick) / 2;
-  const sr = (w + ss * thick) / 2;
+  const sl = (w - w * thick) / 2;
+  const sr = (w + w * thick) / 2;
   const hh = head * ss;
   if (dir === 'up') {
     const by = h - hh;
