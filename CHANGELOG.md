@@ -3,6 +3,653 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.38.0
+
+A release about Word documents, old and new, set where Word sets them. The
+`.doc` reader now reads Word 6.0 and Word 95 files, footnotes and endnotes,
+text boxes, autoshapes and metafile pictures, and hands a `.doc`'s lists on
+to `.docx` as Word lists. List numbers come in every format Word prints,
+spelled out in twelve languages. Notes, tables, frames, drop caps, borders
+and shading are laid out as Word lays them out, and Word's fonts are
+followed further: the faces it substitutes, the symbols it reads, the bold
+it makes and the line each face stands on.
+
+Many of these fixes hold under `layoutProfile: 'word'`, the profile that
+sets a Word document as Word sets it; a bullet says so where a fix is
+limited to it. The rest hold in every profile. Each rule was measured in
+Word for Mac on probe documents of our own, read back through AppleScript
+and Word's own PDF.
+
+### Added
+
+- **Word 6.0 and Word 95 `.doc` files are read.** Such a file came out as
+  one empty page, with a loss that read as if it held nothing. It is now
+  read as a Word 97 file is: its text, styles, fonts, sections, headers and
+  footers, and tables with their borders and shading. Its eight-bit text is
+  decoded in each run's own code page, Shift-JIS, GBK, Big5 and Hangul
+  included, and a fast-saved file reads too. Its drawing objects, automatic
+  numbering, footnotes, endnotes and comments are not read yet, and a
+  `degraded` loss names them.
+
+- **A `.doc`'s footnotes and endnotes.** Their references were dropped and
+  the notes went unread. Each note is now read from its story as the body
+  is, with its tables, pictures and lists. A reference takes the number the
+  layout gives it, or prints its own mark where it has one, in the numerals
+  its section names.
+
+- **A `.doc`'s drawings.** Only inline rasters were drawn; the rest was
+  dropped or counted in the loss report. Now:
+  - A floating JPEG or PNG is placed and wrapped as its anchor says.
+  - A text box holds its text, set in by its insets; linked boxes form a
+    chain.
+  - An autoshape is drawn as its preset or its own freeform path, with its
+    fill (solid, shaded or picture), its outline (colour, width, dashes,
+    arrowheads), its rotation and its flips. Where it states nothing it is
+    white with a black 0.75pt line, as in Word.
+  - A group lays its members out in its own coordinates.
+  - A WMF or EMF picture is drawn, inline or floating. One that still can't
+    be read, such as a Mac PICT, is counted in the drawings loss.
+  - A shape Word saves in line (as a `SHAPE` field) stands in line with its
+    height, and keeps its paragraph's page break and keep with next.
+
+  A shape placed against the page stood against the margin; it now stands
+  where Word puts it. A shape with neither a preset nor a path of its own,
+  a freeform built from shape formulas, and a text box whose text is
+  missing are still reported as not read.
+
+- **A `.doc`'s lists reach `.docx` as Word lists.** The `.doc` reader now
+  gives the document its numbering, as a `.docx` has it: each list with its
+  levels (format, template, start, what follows the number, legal
+  numbering, indents, stops and the number's formatting) and each override
+  with its restarts. Written as `.docx`, a `.doc` opens in Word with its
+  lists numbered and indented as the `.doc` reads them; before, its numbers
+  were text. They count as Word counts them: per list across its overrides,
+  a bullet restarting the levels below it, a legal level numbering those
+  above it in digits.
+
+- **List numbers in every format Word prints.** A list or page number is
+  now printed in each of the 60 formats of ECMA-376 §17.18.59 and the nine
+  Word adds (Greek, three zero-padded, Turkish, Bulgarian), as Word for Mac
+  prints them. Where Ream knew a format it often numbered otherwise:
+  - `upperLetter` 28 is BB, not AB;
+  - `chicago` and the Hebrew and Arabic letters run in periods of their
+    own;
+  - `ideographDigital` writes 〇, `koreanCounting` Hangul, and
+    `chineseCountingThousand` fills a gap with one 〇 (一百〇一);
+  - an alphabet's or a Roman numeral's 0 is one space.
+
+  Word's own formats, written as a custom `w:numFmt` in
+  `mc:AlternateContent`, are read and written back, decimal as the
+  fallback. A `.doc`'s format codes are each read as their format; a code
+  of no format prints no number, as in Word.
+
+- **List numbers in words in twelve languages.** `cardinalText`,
+  `ordinalText` and `ordinal` follow the language of the paragraph mark
+  (the document's default, the paragraph style's, the mark's), as Word
+  does. They were spelled in English, Russian and German only, and are now
+  spelled in French, Spanish, Italian, Portuguese, Polish, Ukrainian,
+  Dutch, Turkish and Swedish too, with Word's own forms, regional variants
+  spelled as their language. `ordinal` takes the marks of French, Dutch,
+  Swedish, Spanish, Portuguese, Italian, Polish and Turkish as well. Any
+  other language is spelled in English, as Word spells it. From a
+  million up Word prints nothing, in every language, and so does Ream (it
+  printed "One million" in English and digits in German and Russian). A
+  `.doc`'s runs now carry their language, so its numbers are spelled in it
+  too.
+
+- **Drop caps.** `w:dropCap` and `w:lines` were read nowhere, so a drop cap
+  stood on a line of its own above its paragraph. It now stands as Word
+  sets it: as wide as its letter and as tall as its lines, at the column's
+  edge, the paragraph's lines running beside it `w:hSpace` off, down to the
+  line that starts at its foot. A margin drop cap stands in the margin. The
+  letter is cut below the last line beside it, on a whole point. This
+  holds in headers and footers too, and in a `.doc`, whose frames and drop
+  caps are now read.
+  - `w:position`, raised or lowered text, is read (from a `.doc` too) and
+    written back. The line grows with it, as in Word.
+
+- **Mathematics in Noto Sans Math.** The mathematical characters the Latin
+  substitutes lack (∈ ∀ ⟨ ⨁ ⦃) were boxes, and so were most arrows
+  (↚ ↦ ⇒ ⇄). Word draws them in Cambria Math. Ream now draws them in Noto
+  Sans Math, fetched like the other Noto faces (through `fontFetch` where
+  one is given) when a document holds one. `ScriptKey`
+  gains `'math'`, and a `fontProviders` chain is asked for it. Under
+  `layoutProfile: 'word'` these characters stand on Cambria Math's line,
+  not on Noto Sans Math's taller one, and a bold one is widened as Word
+  widens Cambria Math.
+
+### Changed
+
+- **Under `layoutProfile: 'word'`, a Word document's unnamed font and size,
+  and the fonts Word lacks, are Word's.** This changes which faces are
+  fetched and what a `fontProviders` chain is asked for. Without the
+  profile nothing changes.
+  - Text that no layer names a font for (no `w:rFonts` on the run, in its
+    styles or in `w:docDefaults`) is Times New Roman, in its Latin and its
+    complex-script slots: Tinos is fetched and a chain is asked for Times
+    New Roman. It was Arimo, which still draws what the face lacks, such
+    as ₸.
+  - Text that no layer gives a size is 10pt. It was 11pt.
+  - A font the document does not embed, no provider answers by name and
+    Word for Mac does not have is set in the face Word substitutes, read
+    from the document's font table (a `.doc`'s too), even a name Ream's
+    own tables know, such as Liberation Mono:
+    1. an East Asian character set first: Shift-JIS Yu Gothic, Hangul
+       Batang or Malgun Gothic, GB2312 SimSun or Microsoft YaHei, Big5
+       PMingLiU or Microsoft JhengHei, by family and alternative;
+    2. Word's own reading of a name: Arial Bold is Arial, Verdana-Bold
+       Verdana, Liberation Serif Times New Roman, Helv Arial; a name Word
+       has with Bold, Italic, Regular or the like after it is that name's
+       upright face, and a name it lacks with Bold Italic after it is
+       Arial;
+    3. the entry's alternative name, where Word has it;
+    4. Hebrew, Arabic, Thai and Vietnamese entries by family;
+    5. Cambria for a roman family or a name with no entry, Calibri for any
+       other.
+
+    A name in another script than Latin is Word's only where it names an
+    Office face so (メイリオ, 宋体, 바탕); any other is set in Yu Gothic
+    where it holds Han, Kana or Hangul, and in Cambria otherwise. What Word
+    for Mac has is its own font list and the system's, cut to the names it
+    was found to set in their own face: it lacks Heiti SC and PingFang SC.
+  - A face Word has without Latin letters (Geeza Pro, Al Bayan, Arial
+    Hebrew, the Noto faces of other scripts) lends the letters, digits and
+    punctuation it lacks to Cambria, Calibri or Calibri Light, by Word's
+    list, on that face's line. A chain is asked for the face lent to. They
+    were drawn in Arimo.
+
+- **HTML notes carry their labels as text.** The HTML writer numbered every
+  note 1, 2, 3 and let the browser's `<ol>` print the numbers. Each label is
+  now written at the reference and at the note, as the PDF prints it:
+  footnotes in Arabic and endnotes in lower-case Roman numerals unless the
+  document names others, and a custom mark as its run sets it. The list
+  shows no numbers of its own; anchors and backlinks keep their names.
+  Markdown keeps GFM footnotes, which number themselves.
+
+### Fixed
+
+- **A `.doc` reads what it states.** Much of what a Word 97 file says was
+  dropped on the way in:
+  - Tables: every row took the first row's cell edges, so a total row
+    spanning four of five columns came out as five cells. The grid is now
+    every row's edges, a cell spans what its own cover, and horizontal
+    merges fold into the first cell. A cell of two paragraphs no longer
+    breaks into two cells. Header rows repeat, and rows keep their height
+    and can't-split; cells keep their padding (none stated is none) and
+    vertical alignment, and the table its indent.
+  - Table borders: every table had a black 0.5pt grid. Only the borders the
+    file states are drawn now, in their exact colours, a cell's own taking
+    sides away. Their line patterns (dotted, dashed, thin-thick and the
+    rest) are read; every border was single or double.
+  - Runs: text colour, highlight and shading; strike, capitals, small
+    capitals, superscript and subscript, letter spacing, character scale,
+    and raised or lowered text. Hidden text and double strikethrough are
+    not read yet.
+  - Paragraphs: line spacing (every paragraph came out single-spaced),
+    shading, and borders with their spacing and the rule between
+    paragraphs.
+  - A list item stands where its level indents it, its number in the
+    mark's formatting with the level's over it.
+  - Every paragraph carries its mark's formatting, which sets the line an
+    empty paragraph, a trailing break or a line of tabs leaves. Such a line
+    took the default size.
+  - An empty paragraph holds no character. It held a zero-width space,
+    which a `.docx` written from it kept, and which an underlined mark drew.
+  - Text that states no size is 10pt in every profile, as in Word; it was
+    11pt.
+  - Runs carry their right-to-left and complex-script flags.
+  - A symbol is the character its font draws there; every one was set as
+    `(`.
+  - A framed paragraph keeps its frame: a framed page number stands where
+    it is framed, not in the flow.
+
+- **List numbers count where Word counts them.**
+  - The items of headers and footers count in one count of their own, band
+    after band in Word's order: a section's even header, header, even
+    footer, footer, first-page header and footer, then the next section's.
+    The `.docx` reader numbered each part from 1, and a `.doc` gave a
+    band's items no number, only a generic bullet.
+  - A list counts across all the footnotes in the order the body refers to
+    them, and across all the endnotes apart. Every footnote's list started
+    at 1. A note now numbers a paragraph its style numbers.
+
+- **Notes print the numerals Word prints.** Endnotes print i, ii, iii and
+  footnotes 1, 2, 3 where the document names no format; Ream numbered both
+  1, 2, 3. A format the document names, in `w:footnotePr` and
+  `w:endnotePr` in the settings or a section (or a `.doc`'s section), is
+  printed and written back. A reference with a mark of its own
+  (`w:customMarkFollows`) prints the mark and takes no number; Ream printed
+  a number there and numbered the notes after it one too high.
+
+- **Footnotes and endnotes stand where Word sets them.**
+  - A note referred to from a table cell stands at the foot of its line's
+    page. It followed the body. Each piece of a row broken over pages
+    brings its own notes. A paragraph holding a note reference and a
+    picture no longer loses the reference.
+  - The separator is a paragraph of its own, taken from the notes part
+    when the settings name it, else Word's own single line: its spacing,
+    its line and any text print. The rule is 144pt long and a twentieth of
+    its size thick, from the first line's indent, at the right in a
+    right-to-left paragraph. Ream reserved a guessed 10pt and drew a fixed
+    0.75pt rule.
+  - Where a reference's line fits and its note does not, the line stays
+    and the note goes on to the next page under the continuation
+    separator, split line by line under widow control. Ream moved the line
+    with its note. A carried note that fills the next page takes all of
+    it.
+  - The endnotes open with their separator, flowing on from the body and
+    kept with the first note, and each page they go on to opens with the
+    continuation separator.
+  - In a section of columns, the notes follow the compatibility mode. Up
+    to Word 2010 (mode 14) each column has its band under it. In Word 2013
+    and later (mode 15) one band spans the page's foot, its notes in
+    balanced columns of their own (`w15:footnoteColumns`, now read and
+    written), and on a page the endnotes go on to, the continuation
+    separator takes no room.
+  - A note the page cannot hold whole is cut as Word cuts it in each mode.
+    In mode 15 a line stays on its page only where all its notes begin
+    there.
+  - A table row whose line refers to a note breaks as text does, and widow
+    control keeps a paragraph's lines under a note that goes on, as Word
+    does in each mode.
+
+- **A Word table's rules end and meet as Word draws them.** Rules were
+  stroked with ends projecting half their width: a 6pt top overhung the
+  table by 3pt on each side, and verticals ran through heavy tops and
+  bottoms. In every profile now:
+  - A horizontal reaches, square, over the heaviest vertical at each of its
+    ends. A vertical stands between the foot of the rule above it and the
+    head of the rule below. Inside the table the heavier rule runs
+    through, and a table's side runs through an inside rule of another
+    weight.
+  - The rules along one edge hang from the top of the room the row gives
+    them, not from its middle.
+  - A corner is filled with one rule's colour, chosen as Word chooses it:
+    by weight, then by darkness.
+  - A cell that spans columns is ruled over its top column by column, from
+    the cells above it. It took their heaviest rule across its whole width.
+  - A cell with no borders of its own meets its neighbour with the table's
+    inside border, left out only where both cells say none.
+
+- **Double and outset borders as Word draws them.** A double border is
+  three times its `w:sz`, each line and the gap between them as wide, in a
+  table, a cell, a table style or a paragraph; a 0.5pt double drew as a
+  single hairline. `outset` and `inset` draw one line of the stated
+  width, not a double three times as wide. `dotDash` and `dotDotDash`
+  draw dashed; they drew solid.
+
+- **A Word table broken over pages is edged as Word edges it.**
+  - Each page's part is edged as a table of its own. The last row, or
+    piece of one, on a page closes it with the bottom its cells state,
+    else the table's bottom; the piece that opens the next page draws the
+    top its cells state, else the table's top; never the inside border.
+    A row broken inside itself was left open on both sides. The closing
+    line has room of its own, and a row with no room left for it goes
+    over.
+  - A row carried onto a new page draws only the top it states. The row
+    above's bottom was drawn a second time. Under a repeated header row
+    the edge is the heavier of the header's bottom and the row's top.
+  - At a page's top and foot the verticals stop as at the table's edges.
+  - In mode 15 a row that the page breaks keeps widow control in its
+    cells: no paragraph is left one line on either side, and a cell with
+    none of its lines on the page takes the row over. Mode 14 and earlier
+    break it line by line, as before.
+  - A table that a column break carries into the next column of a section
+    is set at that column's left. It was drawn over the first column.
+
+- **A right-aligned or centred line in a table cell stands between its
+  paragraph's indents**, as in the body. It took its room from the cell's
+  whole width and was set from the left indent, so a right-aligned line ran
+  past the cell's margin, over its rule or off the page, by both indents.
+  In every profile; a spreadsheet cell's indent is kept the same way.
+
+- **The cell margins of a table that names no style.** Such a table now
+  falls under the document's default table style (`w:default="1"`), as in
+  Word. With no default table style at all, as in a package with no styles
+  part, Word sets the text 10 twips from the rule rather than Normal
+  Table's 108, and the table keeps its indent in a document of Word 2010
+  and earlier.
+
+- **A table's borders keep clear of its text in Word 2013 and later.** In a
+  document of compatibility mode 15, a left-aligned table stands with the
+  outer edge of its first cell's left border at its indent, half that
+  border right of where it stood, every vertical edge moving with it. A
+  cell's text stands its margin in from the middle of each border, or half
+  the border where that is more: a 3pt rule no longer runs over the text
+  of a cell with a smaller margin. Below mode 15 nothing changes.
+
+- **Text frames are set as Word sets them** (`w:framePr`).
+  - Text runs on both sides of a frame, `w:hSpace` off each side and
+    `w:vSpace` above and below it. A side is filled only where it is wider
+    than a quarter inch.
+  - A ruled frame's top and bottom rules lie inside its box and take the
+    corners; each side is ruled on its own, at its own width, colour and
+    pattern. The text keeps clear of the rules, and an automatic box grows
+    by them. The frame was one rectangle in the top rule's style, its text
+    at the box's top.
+  - A frame anchored to the text stands where the flow has reached, the
+    lines around it within its room, and goes on to the next page with the
+    text after it rather than cross the foot.
+  - A frame paints its first paragraph's shading once, as its box.
+
+- **A paragraph's borders and shading as Word draws them.**
+  - The rules of `w:pBdr` stand outside the text with their space, the
+    side rules 1.5pt out; the text and the next paragraph keep clear of
+    them, and the shading reaches them. Paragraphs with the same rules and
+    indents make one box, parted by a `w:between` rule. A box broken over
+    a page has its top rule on the first and its bottom rule on the last.
+  - The same box is made in headers, footers, notes, table cells and text
+    boxes, where the rules took no room and the band was drawn round the
+    text alone. A cell cuts the box at its sides.
+  - Shading is painted 1.5pt past the indents on each side, line by line,
+    the spacing before and after left bare; in a cell, up to the cell's
+    edges; on every page and column the paragraph reaches. A hanging first
+    line is inside the band.
+  - A paragraph that states a shading that paints nothing takes away its
+    style's.
+  - A triple border and the nine thin-and-thick patterns are drawn line by
+    line, as Word draws them: each pattern's lines and gaps at their own
+    widths, the thin line outside or inside as the pattern names it, the
+    rings meeting at the corners, the text clear of the whole depth. They
+    were drawn as one rule, so a header's or footer's rule from a template
+    lost its thin line beside its thick one. A double's lines meet at the
+    corners as rings too.
+  - `w:shadow` is drawn: a solid line in the rule's colour, as deep as the
+    rule, right of the box and under it, from the inner edge of the top or
+    left rule to past the far corner. The box keeps that depth again above
+    a shadowed top rule and below a shadowed bottom one, and joined
+    paragraphs share one shadow. It was not read.
+
+- **Text in a Word text box stands half its outline in from the box**, as
+  Word measures insets from the outline's inner edge, and a shaded
+  paragraph's band stops there. In an ellipse or a rounded rectangle that
+  does not grow to its text, the text stands in the shape's text rectangle,
+  not its bounding box.
+
+- **Lines break where Word breaks them.**
+  - After a typed hyphen: a line may break after `-`, U+2010, an en dash or
+    an em dash, before anything but another hyphen or dash. U+2011 never
+    breaks. Only a word too wide for any line broke there, so an address
+    such as `e-mail@example.test` went down whole.
+  - A word, or a run of pieces glued together, that no line can hold (a
+    tab and a row of underscores, a word across two runs, a word and its
+    note marks) goes to a line of its own and fills it, cut between its
+    characters; a note mark is never cut. Its first piece ran past the
+    margin by the width of what it was glued to, and pieces were cut to
+    the widest line rather than the narrowest.
+  - Under `layoutProfile: 'word'`, a word wider than its line is cut after
+    as many characters as fit, one at the least, as Word cuts it. The
+    default profile keeps its six-character floor.
+  - Under `layoutProfile: 'word'`, a justified line of a mode 15 document
+    keeps one more word where squeezing its spaces, by up to a quarter of
+    their width, makes it fit, and only as far as Word keeps it. A `.doc`
+    and a mode 14 document squeeze nothing, as in Word.
+
+- **Tabs are measured while a line is chosen.** A tab's width was settled
+  only after the line was broken, so a line with wide tabs in its middle
+  ran out of its column.
+  - A line counts each tab as it is built and breaks before a tab, never
+    after one. A tab whose stop the line cannot reach goes down to the
+    next line with what follows it.
+  - In a right-to-left paragraph the tabs and the first-line indent count
+    from the right. A tab there is a tab: a box was drawn in its place. A
+    justified line left unstretched starts on the right, and a line that
+    holds a tab keeps room for the space it breaks at.
+  - A paragraph's tab stops join those its style and list level give it,
+    and `w:val="clear"` takes an inherited one away. The style's stops were
+    replaced whole and the level's never arrived.
+  - A `num` tab stop stops the text as a left one does. It was dropped.
+  - A tab's leader is counted as its face draws it, at the face's and the
+    run's scale and with the run's letter spacing.
+
+- **A picture wider than its column keeps its size**, as Word and
+  LibreOffice set it, its right side running into the margin. It was
+  shrunk to the column, height and all. A picture no line can hold gets a
+  line of its own; the lines before it were run together into one.
+
+- **A picture alone in its paragraph keeps the paragraph's page break and
+  keep with next.** Such a picture, or shape, opens the next page where its
+  paragraph says so, and goes there with its caption where the paragraph
+  keeps with the next. It stood under whatever came before it.
+
+- **A section takes each header and footer it does not name from the one
+  before, type by type.** A section naming only its default header lost the
+  first-page header and footer it inherits. The `.docx` writer names a band
+  two sections share on the first only, as Word writes it.
+
+- **A balanced section takes the least height that holds it**, the columns
+  filled in turn, as Word balances them. The odd line went to the last
+  column, and a paragraph widow control keeps whole was pushed whole into
+  the next.
+
+- **A Word document's lines stand as tall as Word stands them.** These
+  follow Word's line model, which Ream uses for a Word document in the
+  default profile and under `layoutProfile: 'word'`.
+  - Each face Word has stands at its own line, and each of its bold and
+    italic cuts at that cut's own. A stand-in's line stood for most faces,
+    and every cut at its regular's.
+  - An East Asian face stands its line at 1.3 times its ascent and descent,
+    the gap left out, split half above and half below: MS Gothic and MS
+    Mincho 1.297 em, Meiryo 1.95, Yu Gothic 1.444. The face that draws the
+    text decides: Han in a face without it stands on MS Mincho's line,
+    Hangul on Malgun Gothic's, whatever face Ream draws it in. At 11pt, a
+    line of Han in MS Gothic stood 1.67pt too tall and one in Meiryo 5.5pt
+    too short.
+  - A line of exact height stands its baseline four fifths of the way
+    down, whatever the faces on it. It hung from the bottom by the faces'
+    descent, so text in exact lines stood low.
+  - A superscript or subscript is drawn at its face's own size and offset,
+    in whole half points (7pt for an 11pt Arial, Calibri, Cambria or
+    Times New Roman run), held inside its line. A line of them alone stands
+    its run's own line.
+  - A blank other than Word's own spaces (the space, the en, em and
+    four-per-em spaces, the ideographic space) stands on the line at its
+    own size, in the face Word draws it in: a 72pt no-break space lifts a
+    line of 12pt text.
+  - Under `layoutProfile: 'word'`, a character read out of a symbol face
+    stands on that face's line whichever face draws it, and MT Extra and
+    Marlett stand on the lines Word sets them at.
+  - Under `layoutProfile: 'word'`, the script of a face Word has without
+    Latin letters (Al Bayan, Geeza Pro, Arial Hebrew and the rest), and
+    the Latin characters it keeps, stand on the line Word sets that face
+    at, whichever face draws them. Arabic in Al Bayan stood on Noto Sans
+    Arabic's line, 76pt apart at 36pt where Word sets 54pt.
+  - Under `layoutProfile: 'word'` too, a right-to-left line keeps the face
+    Word draws each of its characters in, as a left-to-right line does, so
+    its Arabic or Hebrew, a Latin
+    letter lent to Cambria, an emoji arrow or a symbol stands on its own
+    face's line.
+
+- **A theme font is the face its document's languages pick.** Every Office
+  theme leaves its complex-script and East Asian fonts empty and names a
+  face per script instead, which was not read, so Arabic, Hebrew and East
+  Asian text fell to the run's ASCII face. The face is now picked by the
+  document's `w:themeFontLang`, as Word picks it, not by the run's
+  language. A slot pointed at a theme font the languages leave empty states
+  it unnamed, so a lower layer's font no longer shows through, and a theme
+  pointer beats a literal font in the same element. A theme token written
+  as a font name (`+mn-cs`, as LibreOffice saves it) is a font Word lacks,
+  not a pointer. In every profile.
+
+- **Each script goes to the font slot Word sets it in.** A run that is not
+  right-to-left sets its Hebrew, Arabic, Syriac and Thaana in its ASCII
+  font, and Thai and the scripts of India in its high-ANSI font, as Word
+  does; Ream used its complex-script font. A run marked `w:rtl` or `w:cs`
+  sets everything there. `w:cs` is now read, from a `.doc` too, and
+  written. A list marker sets its Hebrew, Arabic, Indic and Thai letters
+  in its complex-script font, as Word does. In every profile.
+
+- **East Asian faces as Word sets them.**
+  - An East Asian face's Latin letters are drawn in a stand-in of their
+    kind: the Mincho, Myeongjo, Ming and Song faces in Tinos, where they
+    came out sans, and the half-width faces (MS Mincho, MS Gothic, SimSun,
+    SimHei, BatangChe, GulimChe and the rest) in Cousine squeezed to half
+    an em.
+  - Where no layer names a run's East Asian font, its Han, Kana and Hangul
+    go where Word's Latin face sends them: Batang and MS Mincho after a
+    roman face, Malgun Gothic and MS Gothic after a sans one, Malgun
+    Gothic and MS Mincho after a monospaced one. A named face without
+    Hangul sends it where Word's own list says, and AppleGothic draws its
+    own. Their lines follow; they all stood on Noto's.
+  - Under `layoutProfile: 'word'`, Hangul is as wide as in the face Word
+    draws it in (an em in Malgun Gothic, where Noto Sans KR has 0.92), the
+    blanks of the Japanese faces are as wide as Word sets them, and what
+    the code page of MS Gothic, MS Mincho, SimSun, NSimSun, SimHei,
+    BatangChe or GulimChe writes in two bytes is an em wide (α → “ ①).
+  - Under `layoutProfile: 'word'`, `w:hint="eastAsia"` sets the characters
+    Western and East Asian text share (¡ ° × α Ж – “ → ①, the private use
+    area) in the run's East Asian face, or in MS Mincho where that slot
+    names a Latin face. The hint is now read and written back.
+
+- **Word's own bold.** Word makes the bold of a face it has no bold cut of
+  itself, each glyph a fiftieth of the face's em wider, the spaces left as
+  they are. Under `layoutProfile: 'word'` such a run (MS PGothic, Gulim, MS
+  Gothic, Century, KaiTi, AppleMyungjo, Arial Unicode MS, Impact and
+  others) is now set so, where the stand-in's own bold was drawn. The Han
+  and Kana Word draws in MS Mincho and the Hangul in Batang are widened
+  too. The widened glyphs come from the face's own embedded program: plain
+  and bold share one subset, whose widths agree with the program, as PDF/A
+  asks.
+
+- **Faces set as wide as they are.** No open face matches some faces Word
+  draws, and their stand-ins ran short or long of Word's lines. Each is
+  now scaled to the face's own widths, cut by cut: Lucida Sans Unicode,
+  Lucida Sans and Lucida Grande (Arimo, about a tenth wider), Lucida
+  Console and Lucida Sans Typewriter, Consolas (Cousine, narrowed to its
+  cell), AppleMyungjo (Tinos, about a sixth wider), AppleGothic and STSong.
+  Under `layoutProfile: 'word'` the blanks of Courier New and Consolas are
+  as wide as Word sets them too.
+
+- **Text in a symbol font reads as the pictures its font draws.**
+  - Wingdings, Wingdings 2 and 3 and Webdings each have a table of their
+    224 bytes, the characters Unicode encodes for their pictures. They were
+    read through 19 bytes shared with Monotype Sorts, most coming out as a
+    Latin letter, a box or the wrong shape. Monotype Sorts and Zapf
+    Dingbats are read through the whole Dingbats table. A `w:sym` reads
+    through the same tables, and so does a `.doc`'s symbol.
+  - A symbol font's own code (U+F020 to U+F0FF) is its glyph in every
+    profile: Symbol's U+F0A7 is ♣. Under `layoutProfile: 'word'` all of
+    its text reads as Word reads it: Symbol's `a` is α, and any other
+    character a Windows code page holds is the glyph at its byte there. A
+    `w:sym` of Symbol outside its bytes is read the same way.
+  - A `w:sym` in a symbol face is set in that face, on its line, in every
+    profile; it was set in the run's own faces.
+  - Under `layoutProfile: 'word'`, a symbol font Word lacks draws in the
+    symbol font its alternative name gives. With none, the characters a
+    Windows code page holds are boxes as wide as Word's, kept in the text
+    layer and reported as undrawn, while other characters and list markers
+    are drawn.
+
+- **A missing glyph is blank, as in Word's PDF.** Where a symbol face has
+  no glyph (Symbol's empty bytes such as `€` or `–`, a byte Wingdings 2 or
+  3 lacks, a `w:sym` a picture face cannot draw), and where a text face
+  meets a symbol font's code (a pasted U+F0B7), Word draws the face's
+  missing glyph, blank. Ream drew a visible box, or the character in
+  another face. A symbol face's missing glyph is now blank in every
+  profile, and under `layoutProfile: 'word'` all of them are, at Word's
+  widths (Symbol 0.6 em, the picture faces half an em, Arial 0.75 em). A
+  U+FFFD is the face's own glyph where it has one, else, under the Word
+  profile, its missing glyph; typed in Symbol it is the brace piece at byte
+  FD. The text layer reads each missing glyph as U+FFFD, as Word's does.
+
+- **Arrows as Word draws them.** The arrows a face lacks (↚ ↦ ⇒ ⇄ and 87
+  more of the block) were boxes in Arial, Calibri or Times New Roman; they
+  are drawn in Noto Sans Math (see Added), as are ↯ and the white arrows
+  ⇫ to ⇰. Under `layoutProfile: 'word'` the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪)
+  go to Apple Color Emoji by the stretch they stand in, where the face
+  lacks one of them or the character after them, an em wide and on that
+  face's line. A face that draws them itself (Menlo, MS Gothic, Arial
+  Unicode MS) sets them at its own width, on its own line.
+
+- **Line numbers.** Each number's digits are embedded in every face the
+  body draws, so a line set in another face than the document's default no
+  longer loses its number. Under `layoutProfile: 'word'` the numbers are
+  set in Word's Line Number style over Normal and the document defaults,
+  not in the face and size of the line they number.
+
+- **A document written as `.docx` keeps what Word needs.** The writer
+  dropped:
+  - an anchored drawing's place: it went into an empty paragraph of its
+    own, one more line in Word. It is now written into the paragraph it is
+    anchored in;
+  - a paragraph's mark formatting (a picture's paragraph too), `w:hideMark`,
+    and a run's East Asian font and language;
+  - a cell's vertical alignment, text direction and `auto` or `nil` width;
+  - automatic spacing before and after, written as a stated 14pt, which
+    moved every page down;
+  - capitals and small capitals;
+  - a text frame: a framed page number fell back into the flow;
+  - the notes' separators and the settings that name them, the notes'
+    numerals and custom marks;
+  - Word's Normal Table as the default table style: without it, Word set a
+    table's text against its rule;
+  - list overrides and legal numbering, and a list in a table, a header or
+    a note.
+
+  A double border's width is no longer tripled at each round trip, and the
+  dash-dot patterns are written by Word's names. A size a Word document
+  states nowhere stays unstated, where the package's defaults stated 11pt,
+  so it reads back as Word's 10pt under `layoutProfile: 'word'`.
+
+- **Icons and masks in metafiles.** A lone monochrome mask (`SRCAND`) was
+  dropped, and an icon's second pass (`SRCINVERT`) skipped. Both are drawn
+  now, as Windows draws them, so the OLE icons of `.docx` and `.pptx` files
+  and a pivot chart's field buttons appear. A WMF bitmap copy reads its rows
+  from the top: an icon stood in a black square.
+
+- **A `.ppt` shape is drawn as its type.** The reader knew a dozen shape
+  types and drew every other one as a rectangle, and took a right arrow for
+  a line. Every type now maps to its preset (arrows, braces, connectors,
+  moons, cans, callouts), turned and mirrored as the shape says. A
+  trapezoid stands on its short side, and a shaded fill is turned with its
+  shape.
+
+- **A zero-width joiner or a direction mark draws nothing.** Arimo and Noto
+  Sans Arabic carry visible glyphs for ZWNJ, LRM and RLM, and Ream drew
+  them: a stroke in every Persian word and before a Hebrew list number. The
+  glyph is now embedded without an outline; the text keeps the character.
+
+- **A PDF whose forms share their resources no longer hangs.** A form with
+  no resources of its own draws with its parent's, which list every form
+  again, and the reader walked a page's fonts once for every chain of its
+  forms: 13 700 times for seven forms, so that some files held the parse
+  for hours. Each resource dictionary is now walked once.
+
+- **A glyph named `diamond` or `heart` is the black suit** (U+2666, U+2665),
+  as the Adobe Glyph List names it. Symbol's ♦ and ♥ in a PDF with no
+  `/ToUnicode` read back hollow.
+
+- **`createConverter().convert(…, { to: 'svg' })` lays out with the
+  caller's options.** A caller's `layoutProfile`, hyphenation or any other
+  layout option never reached the layout, and the layout's losses were not
+  reported. It now lays the document out as `Ream.convert` does.
+
+### Internals
+
+- A PDF's embedded font program is inflated once, not once per walk and per
+  run: a LibreOffice PDF of 1.3 MB parses in 1.4 s instead of 5 s.
+- The `supply-fonts` skill now says what the Word profile sets text in: the
+  default font and size, Word's substitutes, symbol fonts, East Asian faces,
+  Word's own bold, arrows and mathematics. Each change has its review
+  recorded.
+- The `.doc` and `.ppt` readers share one table of shape types and one
+  reader of shape properties and shading.
+- The README and the scope guide list what a `.doc` now yields: footnotes
+  and endnotes, merged cells, floating pictures, autoshapes and text
+  boxes, text colour, and Word 6.0/95 files.
+- The byte gate's hash for a table in a package with no styles part
+  changes: its cells now stand 10 twips in, as Word sets them.
+- `.doc` files Word saved from our probes, with made-up content, join the
+  tests, and new tests hold rules Ream already followed: a paragraph mark
+  does not raise a line that holds text, the step between lines of two
+  faces, and a Word 97 file's justified lines.
+- The model gains, among others, `RunProperties.complexScript`, `raisePt`,
+  `fontHint` and `fontSizeDefault`, `Run.customMark`,
+  `FrameProperties.dropCap` and `lines`, `ParagraphProperties.tabsCleared`,
+  the notes' numerals and `footnoteColumns` on `SectionProperties`, and
+  `FlowDoc.fontTable` and the notes' separators. `NumberingFormat` names
+  every format Word prints.
+
 ## 1.37.1
 
 A patch with nothing new in the library: it moves Ream's XML parser to its
