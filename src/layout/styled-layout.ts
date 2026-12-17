@@ -1987,7 +1987,13 @@ function ruledSides(
 function sameBorderBox(a: ParagraphBlock, b: ParagraphBlock): boolean {
   const ra = ruledSides(a.resolved.borders);
   const rb = ruledSides(b.resolved.borders);
-  if (Object.keys(ra).length === 0) return false;
+  const between = (p: ParagraphBlock): Border | undefined => {
+    const edge = p.resolved.borders?.insideH;
+    return edge && edge.style !== 'none' ? edge : undefined;
+  };
+  // A `w:between` rule alone makes a box too (btw bA: Word draws it between
+  // each two paragraphs of the run).
+  if (Object.keys(ra).length === 0 && !between(a)) return false;
   const same = (x: Border | undefined, y: Border | undefined): boolean =>
     x === y ||
     (x !== undefined &&
@@ -1996,10 +2002,6 @@ function sameBorderBox(a: ParagraphBlock, b: ParagraphBlock): boolean {
       x.width === y.width &&
       x.spacePt === y.spacePt &&
       (x.colorHex ?? '000000') === (y.colorHex ?? '000000'));
-  const between = (p: ParagraphBlock): Border | undefined => {
-    const edge = p.resolved.borders?.insideH;
-    return edge && edge.style !== 'none' ? edge : undefined;
-  };
   return (
     (['top', 'bottom', 'left', 'right'] as const).every((side) => same(ra[side], rb[side])) &&
     same(between(a), between(b)) &&
@@ -2039,13 +2041,16 @@ function borderBoxes(
   return blocks.map((here, i): BorderBox | undefined => {
     if (here?.kind !== 'paragraph') return undefined;
     const rules = ruledSides(here.resolved.borders);
-    if (Object.keys(rules).length === 0) return undefined;
+    const between = here.resolved.borders?.insideH;
+    const ruledBetween = between && between.style !== 'none' ? between : undefined;
+    // A paragraph ruled only `w:between` is one too: the rule stands between
+    // it and the next of the run, its space over and under it, reaching 1.5 pt
+    // past the text at each end (btw bA–bD), as in a box with sides (pQ).
+    if (Object.keys(rules).length === 0 && !ruledBetween) return undefined;
     const above = blocks[i - 1];
     const below = blocks[i + 1];
     const joinsAbove = above?.kind === 'paragraph' && sameBorderBox(above, here);
     const joinsBelow = below?.kind === 'paragraph' && sameBorderBox(here, below);
-    const between = here.resolved.borders?.insideH;
-    const ruledBetween = between && between.style !== 'none' ? between : undefined;
     return {
       topPt: joinsAbove ? (ruledBetween?.spacePt ?? 0) : room(rules.top) + ruleShadow(rules.top),
       bottomPt: joinsBelow ? room(ruledBetween) : room(rules.bottom) + ruleShadow(rules.bottom),

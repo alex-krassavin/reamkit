@@ -215,6 +215,40 @@ describe('a bordered paragraph in the body (§17.3.1.24 w:pBdr)', () => {
     expect(rules(items, 'top').filter((c) => c.borderColorHex !== 'FF0000')).toHaveLength(1);
   });
 
+  it('draws a w:between rule that is the paragraphs’ only rule, between each two of them', () => {
+    // btw bA–bD: with no other side, Word still sets the rule its space under
+    // each paragraph of the run and over the next, 1.5 pt past the text at
+    // each end, the band reaching it; none under the last. It was not drawn,
+    // and the paragraphs stood on together.
+    const between = '<w:pBdr>' + side('between', 12, 4, 'FF0000') + '</w:pBdr>';
+    const items = itemsOf(
+      p(words('S', 3), between + SHD) +
+        p(words('T', 3), between + SHD) +
+        p(words('U', 3), between + SHD) +
+        p(words('B', 2)),
+    );
+    const s = paragraphLines(items, 'S');
+    const tl = paragraphLines(items, 'T');
+    const u = paragraphLines(items, 'U');
+    const b = paragraphLines(items, 'B');
+    const red = items
+      .filter((c) => c.type === 'border' && c.borderColorHex === 'FF0000')
+      .sort((x, y) => x.y - y.y);
+    expect(red).toHaveLength(2);
+    expect(red[0]!.y).toBeCloseTo(footOf(s.at(-1)!) + 4 + 0.75, 6);
+    expect(red[1]!.y).toBeCloseTo(footOf(tl.at(-1)!) + 4 + 0.75, 6);
+    expect(red[0]!.x).toBeCloseTo(72 - 1.5, 6);
+    expect(red[0]!.x + red[0]!.width).toBeCloseTo(540 + 1.5, 6);
+    expect(tl[0]!.baselineY! - footOf(s.at(-1)!)).toBeCloseTo(4 + 1.5 + 4 + ASCENT, 6);
+    expect(u[0]!.baselineY! - footOf(tl.at(-1)!)).toBeCloseTo(4 + 1.5 + 4 + ASCENT, 6);
+    // Nothing under the last: the next paragraph stands on.
+    expect(b[0]!.baselineY! - footOf(u.at(-1)!)).toBeCloseTo(ASCENT, 6);
+    // The band runs from the first's top to the last's foot, to the rules.
+    const band = bands(items).sort((x, y) => x.y - y.y);
+    expect(band[0]!.y + band[0]!.height).toBeCloseTo(red[0]!.y - 0.75, 6);
+    expect(band[1]!.y).toBeCloseTo(red[0]!.y + 0.75, 6);
+  });
+
   it('breaks over a page with its top rule on the first and its bottom rule on the last', () => {
     // pP: the side rules and the band on both pages, no rule at the break.
     const fill = Array.from({ length: 3 }, (_, i) => p(words(`F${String(i)}x`, 40))).join('');
