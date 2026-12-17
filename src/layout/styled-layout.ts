@@ -4276,14 +4276,21 @@ function layoutFrameBlock(
   return build(Math.min(contentWidth, natural));
 }
 
+// Word's 1/300 inch, the grid it sets a drop cap's clip on (see clipDropCapItems).
+const WORD_PDF_GRID_PT = 0.24;
+
 /**
  * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
- * `w:hSpace` wider each side, from its top down to `footYUp`, over every whole
- * point it reaches: from the point its top and left edges fall in to the end
- * of the point its foot and right edge fall in, so a foot on a whole point
- * takes the point below it (see `PageAssembler.clipDropCap`). Word for Mac
- * cuts a W three lines deep in a header or a footer, its lines ending at 96,
- * at 97 (probes fn-hf hC–hF), and its right edge at 115.89 at 117 (fn-dc dA).
+ * `w:hSpace` wider each side, from its top down to `footYUp`, over whole
+ * points: each edge taken to the 1/300 inch nearest it, a tenth of a point
+ * added, and the point it then falls in kept, to its end for the foot and the
+ * right edge, so a foot on a whole point takes the point below it (see
+ * `PageAssembler.clipDropCap`). Word for Mac cuts a W three lines deep in a
+ * header or a footer, its lines ending at 96, at 97 (probes fn-hf hC–hF); its
+ * right edge at 115.89 at 117 and its third line's foot at 109.95 at 111
+ * (fn-dc dA, dJ); a top at 109.95 at 110 and one at 110.95 at 110; a left
+ * edge at 71.90 at 72 and one at 70.90 at 70 (fn-cq, fn-cr, fn-cs: 105 of
+ * 110 clips as Word's, against 70 on whole points alone).
  *
  * @param cap        The items the letter was drawn as (`from`…`to` of
  *                   `items`) and the box it is cut to, y-up.
@@ -4301,13 +4308,15 @@ function clipDropCapItems(
   },
   pageHeight: number,
 ): void {
-  const x = Math.floor(cap.x0);
-  const y = Math.floor(pageHeight - cap.topYUp);
+  const edge = (v: number): number =>
+    Math.floor(Math.round(v / WORD_PDF_GRID_PT) * WORD_PDF_GRID_PT + 0.1);
+  const x = edge(cap.x0);
+  const y = edge(pageHeight - cap.topYUp);
   const clip = {
     x: pt(x),
     y: pt(y),
-    width: pt(Math.floor(cap.x1) + 1 - x),
-    height: pt(Math.floor(pageHeight - cap.footYUp) + 1 - y),
+    width: pt(edge(cap.x1) + 1 - x),
+    height: pt(edge(pageHeight - cap.footYUp) + 1 - y),
   };
   for (let i = cap.from; i < cap.to; i++) {
     const item = cap.items[i];
@@ -14787,8 +14796,8 @@ class PageAssembler {
    * line beside it (or its own, where none is), over every whole point it
    * reaches (see `clipDropCapItems`). A descender below the frame is cut at
    * the next line's top: Word for Mac clips a 4-line W at 123 pt, its fourth
-   * line ending at 122.6. Not yet as Word: "Lqgp" 3 lines deep is cut at 111
-   * pt, its third line ending at 109.95, where this cuts at 110.
+   * line ending at 122.6, and "Lqgp" 3 lines deep at 111 pt, its third line
+   * ending at 109.95 (fn-dc dQ).
    */
   clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
     clipDropCapItems(cap, this.ctx.pageHeight);

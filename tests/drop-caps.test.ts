@@ -199,6 +199,30 @@ describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
     expect(margin!.y + margin!.height).toBe(72 + 60 + 1);
   });
 
+  it("is cut on Word's grid: each edge at the 1/300 inch nearest it, a tenth of a point in", () => {
+    // fn-dc dA and dJ: a W of 46.5 pt, its frame's right edge at 115.89, is
+    // cut at 117; its third line of Arial 11 beside it ends at 109.95 and is
+    // cut at 111. On whole points 116 and 110 (fn-cq, fn-cr, fn-cs: 105 of
+    // 110 clips as Word's, against 70). Our W of 49.5 pt ends at 115.92.
+    const arial = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>';
+    const letter = p(
+      t('W', `${arial}<w:sz w:val="99"/>`),
+      '<w:keepNext/><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>' +
+        exact(506),
+    );
+    const words = Array.from({ length: 40 }, (_, i) => `A${String(i + 1)} lorem ipsum`).join(' ');
+    const beside = p(
+      t(words, `${arial}<w:sz w:val="22"/>`),
+      '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>',
+    );
+    const clip = lineOf(layoutOf(letter + beside), 'W').clip;
+    expect(clip).toBeDefined();
+    expect(clip!.x).toBe(72);
+    expect(clip!.x + clip!.width).toBe(117);
+    expect(clip!.y).toBe(72);
+    expect(clip!.y + clip!.height).toBe(111);
+  });
+
   it('is read and written back', () => {
     const body =
       cap({ hSpace: 288 }) +
