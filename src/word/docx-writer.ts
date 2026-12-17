@@ -1980,15 +1980,22 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
     v !== undefined ? ` ${name}="${Math.round(v * EMU_PER_PT)}"` : '';
   const anchor = text.anchor ? ` anchor="${text.anchor}"` : '';
   const wrap = text.noWrap === true ? ' wrap="none"' : '';
+  // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
+  // mode as 'vert'; §20.1.10.55 upright text; §20.1.10.28 a box that grows to
+  // its text, which went back a box of its stated height.
+  const vert = text.vertical ? ` vert="${text.vertical}"` : '';
+  const upright = text.upright === true ? ' upright="1"' : '';
   return (
     '<wps:bodyPr' +
+    vert +
     wrap +
     ins(text.insetLeft, 'lIns') +
     ins(text.insetTop, 'tIns') +
     ins(text.insetRight, 'rIns') +
     ins(text.insetBottom, 'bIns') +
     anchor +
-    '/>'
+    upright +
+    (text.autoFit === true ? '><a:spAutoFit/></wps:bodyPr>' : '/>')
   );
 }
 

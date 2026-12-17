@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildTinyPng } from './fixtures/build-png';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { ShapeTextBody } from '@/core/document-model';
 import { Ream } from '@/core/converter/ream';
 import { OpcPackage } from '@/core/opc';
 import { buildStroke } from '@/core/drawingml/shape-render';
@@ -790,6 +791,36 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(el.shape.fill).toEqual({ kind: 'solid', colorHex: '4472C4' });
     expect(el.shape.line?.colorHex).toBe('2F5496');
     expect(el.shape.width).toBeCloseTo(72, 1); // 914400 EMU
+  });
+
+  it("keeps a text box's vertical text, upright text and growing to its text (wps:bodyPr)", () => {
+    // Read and never written, a box that grew to its text came back the
+    // height it was stated, its words turned back level.
+    const box = (bodyPr: string): string =>
+      '<w:p><w:r><w:drawing>' +
+      '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="Box"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></wps:spPr>' +
+      '<wps:txbx><w:txbxContent><w:p><w:r><w:t>Inside</w:t></w:r></w:p></w:txbxContent></wps:txbx>' +
+      bodyPr +
+      '</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+    const again = (bodyPr: string): ShapeTextBody => {
+      const { doc } = readDocx(writeDocx(readDocx(buildDocxFromBody(box(bodyPr))).doc).bytes);
+      const el = doc.body.find((b) => b.kind === 'shape');
+      if (el?.kind !== 'shape' || !el.shape.text) throw new Error('expected a shape with text');
+      return el.shape.text;
+    };
+    const grown = again('<wps:bodyPr anchor="t"><a:spAutoFit/></wps:bodyPr>');
+    expect(grown.autoFit).toBe(true);
+    expect(grown.anchor).toBe('t');
+    expect(again('<wps:bodyPr anchor="t"><a:noAutofit/></wps:bodyPr>').autoFit).toBeUndefined();
+    expect(again('<wps:bodyPr vert="vert270"/>').vertical).toBe('vert270');
+    expect(again('<wps:bodyPr vert="eaVert"/>').vertical).toBe('vert');
+    expect(again('<wps:bodyPr rot="5400000" upright="1"/>').upright).toBe(true);
   });
 
   it('round-trips an empty hyperlink (link target survives without visible content)', () => {
