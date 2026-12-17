@@ -1,0 +1,260 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDoc } from './fixtures/build-doc';
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { BodyElement } from '@/core/document-model';
+import type { FlowDoc } from '@/core/ir/flow';
+import { flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
+import { OpcPackage } from '@/core/opc/package';
+import { writeHtml } from '@/html/html-writer';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+import { readDoc } from '@/word/doc/doc-reader';
+import { writeDocx } from '@/word/docx-writer';
+import { readDocx } from '@/word/docx-reader';
+
+// §17.18.2 — a table's, a cell's and a page's rule in one of the special
+// patterns. Word for Mac draws them as it draws a paragraph's (our probes tp:
+// 2x2 tables in each pattern at w:sz 4, 12 and 24, every piece of its PDF's
+// fills measured): a compound or 3-D rule line by line, as deep as its lines
+// and gaps, in boxes — the line nearest each cell boxes it, the outermost
+// rings the table, a middle one is a grid through the rest — and a wave or a
+// hatched rule in strokes. We read a table's compound rules as a double three
+// times its w:sz deep, drew every line of one the length of its cell, crossing
+// the others, a 3-D rule in its colour alone and a wave as a solid rule.
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
+const SECT =
+  '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
+const CM = '\u0007';
+
+const cell = (text: string): string =>
+  `<w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+const tableOf = (val: string, sz: number): Uint8Array => {
+  const side = (s: string): string =>
+    `<w:${s} w:val="${val}" w:sz="${String(sz)}" w:color="auto"/>`;
+  return buildDocxFromBody(
+    '<w:tbl><w:tblPr><w:tblW w:w="5760" w:type="dxa"/><w:tblLayout w:type="fixed"/>' +
+      `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(side).join('')}</w:tblBorders>` +
+      '</w:tblPr><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>' +
+      `<w:tr>${cell('A1')}${cell('B1')}</w:tr><w:tr>${cell('A2')}${cell('B2')}</w:tr></w:tbl>` +
+      '<w:p><w:r><w:t>After</w:t></w:r></w:p>' +
+      SECT,
+  );
+};
+const tableIn = (body: ReadonlyArray<BodyElement>) => body.find((el) => el.kind === 'table')?.table;
+
+interface Rule {
+  readonly across: boolean;
+  readonly at: number;
+  readonly from: number;
+  readonly to: number;
+  readonly width: number;
+  readonly colorHex: string;
+}
+
+/** Every rule a page draws, as a line: across or down, where, from, to. */
+function rulesOf(doc: FlowDoc): Array<Rule> {
+  const commands = layoutStyledDocument(doc.body, {
+    registry: FontRegistry.fromBytes(FONTS),
+    ...flowRenderOptions(doc),
+  }).pages[0]!.commands as unknown as ReadonlyArray<{
+    type: string;
+    side?: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    borderSizePt: number;
+    borderColorHex: string;
+  }>;
+  return commands
+    .filter((c) => c.type === 'border')
+    .map((c) => {
+      const across = c.side === 'top' || c.side === 'bottom';
+      const at =
+        c.side === 'top'
+          ? c.y
+          : c.side === 'bottom'
+            ? c.y + c.height
+            : c.side === 'left'
+              ? c.x
+              : c.x + c.width;
+      return {
+        across,
+        at,
+        from: across ? c.x : c.y,
+        to: across ? c.x + c.width : c.y + c.height,
+        width: c.borderSizePt,
+        colorHex: c.borderColorHex,
+      };
+    });
+}
+
+/** The stretches a line's pieces cover, joined where they touch. */
+function cover(rules: ReadonlyArray<Rule>): Array<readonly [number, number]> {
+  const spans = rules.map((r) => [r.from, r.to] as const).sort((a, b) => a[0] - b[0]);
+  const out: Array<[number, number]> = [];
+  for (const [a, b] of spans) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + 0.01) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.02;
+const lineAt = (rules: ReadonlyArray<Rule>, across: boolean, at: number) =>
+  rules.filter((r) => r.across === across && near(r.at, at));
+
+describe('a table’s rule in a special pattern', () => {
+  it('reads a compound pattern line by line, as deep as its lines and gaps', () => {
+    const top = tableIn(readDocx(tableOf('triple', 4)).doc.body)?.properties.borders?.top;
+    expect(top).toEqual({
+      style: 'double',
+      width: 2.5,
+      parts: [0.5, 0.5, 0.5, 0.5, 0.5],
+      spelled: { val: 'triple', sz: 4 },
+    });
+  });
+
+  it('reads a 3-D pattern in its greys and a wave in strokes', () => {
+    const emboss = tableIn(readDocx(tableOf('threeDEmboss', 24)).doc.body)?.properties.borders;
+    expect(emboss?.insideH?.parts).toEqual([1.5, 0, 3, 0, 1.5]);
+    expect(emboss?.insideH?.partColorsHex).toEqual(['C0C0C0', '606060', '000000']);
+    const wave = tableIn(readDocx(tableOf('wave', 12)).doc.body)?.properties.borders;
+    expect(wave?.insideV).toMatchObject({ style: 'single', strokes: 'wave' });
+  });
+
+  it('writes the pattern back as it was read', () => {
+    const { doc } = readDocx(tableOf('thinThickLargeGap', 12));
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+    );
+    const borders = /<w:tblBorders>.*?<\/w:tblBorders>/.exec(xml)?.[0] ?? '';
+    expect(borders).toContain('<w:top w:val="thinThickLargeGap" w:sz="12"');
+    expect(borders).toContain('<w:insideV w:val="thinThickLargeGap" w:sz="12"');
+  });
+
+  it('reads a .doc cell’s Brc80 in a special pattern as the .docx cell rule', () => {
+    for (const [val, brcType, sz] of [
+      ['triple', 10, 4],
+      ['thickThinLargeGap', 18, 12],
+      ['threeDEmboss', 24, 24],
+      ['wave', 20, 12],
+    ] as const) {
+      const doc = readDoc(
+        buildDoc([{ text: `A${CM}B${CM}`, compressed: false }], {
+          paraRuns: [
+            { length: 2, inTable: true },
+            {
+              length: 2,
+              inTable: true,
+              rowEnd: true,
+              cellEdgesTwips: [0, 2880, 5760],
+              cellTc: [{ borders: { top: { widthEighthPt: sz, brcType, ico: 1 } } }, {}],
+            },
+          ],
+        }),
+      ).doc;
+      const docx = readDocx(
+        buildDocxFromBody(
+          `<w:tbl><w:tblGrid><w:gridCol w:w="2880"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcBorders><w:top w:val="${val}" w:sz="${String(sz)}" w:color="000000"/></w:tcBorders></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>${SECT}`,
+        ),
+      ).doc;
+      const top = tableIn(doc.body)?.rows[0]?.cells[0]?.properties.borders?.top;
+      expect(top).toEqual(tableIn(docx.body)?.rows[0]?.cells[0]?.properties.borders?.top);
+      expect(top?.spelled).toEqual({ val, sz });
+    }
+  });
+
+  it('boxes each cell in a triple’s innermost line, rings the table in its outermost and runs its middle as a grid', () => {
+    // At w:sz 24 a triple is three 3 pt lines 3 pt apart, a 15 pt band.
+    const rules = rulesOf(readDocx(tableOf('triple', 24)).doc);
+    const across = rules.filter((r) => r.across);
+    const down = rules.filter((r) => !r.across);
+    const left = Math.min(...across.map((r) => r.from));
+    const right = Math.max(...across.map((r) => r.to));
+    const top = Math.min(...across.map((r) => r.at)) - 1.5;
+    const foot = Math.max(...across.map((r) => r.at)) + 1.5;
+    expect(right - left).toBeGreaterThan(280);
+    const ys = [top + 1.5, top + 7.5, top + 13.5];
+    for (const y of ys) {
+      expect(lineAt(rules, true, y).every((r) => r.width === 3)).toBe(true);
+    }
+    // The ring, from the outer edge of the left rule to that of the right one.
+    expect(cover(lineAt(rules, true, ys[0]!))).toEqual([[left, right]]);
+    // The grid, to the middle lines of the rules at the table's sides.
+    const grid = cover(lineAt(rules, true, ys[1]!));
+    expect(grid.length).toBe(1);
+    expect(grid[0]![0]).toBeCloseTo(left + 6, 2);
+    expect(grid[0]![1]).toBeCloseTo(right - 6, 2);
+    // The cells' boxes, each closed over the line nearest it of the rule
+    // between them.
+    const inner = [...new Set(down.map((r) => r.at))]
+      .filter((x) => x > left + 20 && x < right - 20)
+      .sort((a, b) => a - b);
+    expect(inner.length).toBe(3);
+    const boxes = cover(lineAt(rules, true, ys[2]!));
+    expect(boxes.length).toBe(2);
+    expect(boxes[0]![0]).toBeCloseTo(left + 12, 2);
+    expect(boxes[0]![1]).toBeCloseTo(inner[0]! + 1.5, 2);
+    expect(boxes[1]![0]).toBeCloseTo(inner[2]! - 1.5, 2);
+    expect(boxes[1]![1]).toBeCloseTo(right - 12, 2);
+    // The ring down the table's left side, top to foot.
+    expect(cover(lineAt(rules, false, left + 1.5))).toEqual([[top, foot]]);
+  });
+
+  it('draws a 3-D rule in its three greys, a wave in strokes', () => {
+    const emboss = rulesOf(readDocx(tableOf('threeDEmboss', 24)).doc);
+    const colours = new Set(emboss.map((r) => r.colorHex));
+    for (const grey of ['C0C0C0', '606060', '000000']) expect(colours).toContain(grey);
+    const wave = readDocx(tableOf('wave', 12)).doc;
+    const commands = layoutStyledDocument(wave.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(wave),
+    }).pages[0]!.commands;
+    expect(commands.filter((c) => c.type === 'shape').length).toBeGreaterThan(0);
+    expect(commands.filter((c) => c.type === 'border').length).toBe(0);
+  });
+});
+
+describe('a page’s rule in a special pattern', () => {
+  it('rings the page in a 3-D pattern’s lines, each in its grey', () => {
+    const side = (s: string): string =>
+      `<w:${s} w:val="threeDEmboss" w:sz="24" w:space="24" w:color="auto"/>`;
+    const { doc } = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:t>Ruled page</w:t></w:r></w:p>' +
+          '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
+          `<w:pgBorders w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side).join('')}</w:pgBorders></w:sectPr>`,
+      ),
+    );
+    const tops = rulesOf(doc)
+      .filter((r) => r.across && r.at < 100)
+      .sort((a, b) => a.at - b.at);
+    expect(tops.map((r) => r.colorHex)).toEqual(['C0C0C0', '606060', '000000']);
+    // Each ring meets the same ring of the sides: the k-th line from the
+    // outside of the top runs from the outer edge of the left's k-th line.
+    const x0 = tops[0]!.from;
+    expect(tops[1]!.from).toBeCloseTo(x0 + 1.5, 2);
+    expect(tops[2]!.from).toBeCloseTo(x0 + 4.5, 2);
+    // The band, 1.5 + 3 + 1.5 pt deep at w:sz 24, astride the edge 24 pt in.
+    expect(tops[0]!.at).toBeCloseTo(24 - 3 + 0.75, 2);
+  });
+});
+
+describe('a special pattern in HTML', () => {
+  it('writes a double wave as a double border, a compound pattern as one', () => {
+    // A double wave is drawn in strokes now, not as a double; a triple is
+    // still a double, line by line.
+    const wave = new TextDecoder().decode(writeHtml(readDocx(tableOf('doubleWave', 4)).doc).bytes);
+    expect(wave).toContain('5.25pt double');
+    const triple = new TextDecoder().decode(writeHtml(readDocx(tableOf('triple', 4)).doc).bytes);
+    expect(triple).toContain('2.5pt double');
+  });
+});

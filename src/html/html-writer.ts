@@ -1514,8 +1514,10 @@ function pieIconSvg(fill: CellIcon['fill'], color: string, empty: string): strin
 function pushBorder(css: Array<string>, side: string, border: Border | undefined): void {
   if (!border || border.style === 'none') return;
   const width = border.width ?? 0.5;
+  // A double wave's two zigzags (Border.strokes) are as near a `double` as
+  // CSS comes.
   const style =
-    border.style === 'double'
+    border.style === 'double' || border.strokes === 'doubleWave'
       ? 'double'
       : border.style === 'dotted'
         ? 'dotted'

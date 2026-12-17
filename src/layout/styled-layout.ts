@@ -86,6 +86,7 @@ import type {
 } from '@/core/drawingml/chart-geometry';
 import type { MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
+  BorderItem,
   FontResource,
   ImageResource,
   ImageToken,
@@ -4791,6 +4792,177 @@ function ringRuleItems(
     });
   }
   return items;
+}
+
+/**
+ * §17.18.2 — a table's, a cell's or a page's rule in a pattern Word for Mac
+ * draws as more than one line or in strokes (Border.parts, Border.strokes),
+ * from the item that would draw it as one line astride its edge: each of its
+ * lines along the band the item spans, from the band's top or left edge, in
+ * its own grey where a 3-D pattern greys them (Border.partColorsHex), or its
+ * strokes across the band (strokedRuleItem). Word draws a table's rules in
+ * these patterns so, every band from its top or left edge alike, inside the
+ * table or round it (our probes tp: 2x2 tables in each pattern at w:sz 4, 12
+ * and 24, 3-D at 24 light, mid grey and black down every band and across).
+ * Where the lines of two bands meet Word boxes each cell in the line nearest
+ * it and rings the table in the outermost one; here they cross, as a
+ * double's do.
+ *
+ * @param item   The rule as one line.
+ * @param border The rule's pattern.
+ * @returns The items that draw it, or `undefined` for a rule of one solid line.
+ */
+function patternedRuleItems(item: BorderItem, border: Border): Array<PageItem> | undefined {
+  if (!border.parts && !border.strokes) return undefined;
+  const depth = item.borderSizePt;
+  const across = item.side === 'top' || item.side === 'bottom';
+  // The line the item draws stands on the edge of its box on its side.
+  const centre =
+    item.side === 'top'
+      ? item.y
+      : item.side === 'bottom'
+        ? item.y + item.height
+        : item.side === 'left'
+          ? item.x
+          : item.x + item.width;
+  const start = centre - depth / 2;
+  if (border.strokes) {
+    const band: RuleBand = across
+      ? { x0: item.x, x1: item.x + item.width, y0: start, y1: start + depth }
+      : { x0: start, x1: start + depth, y0: item.y, y1: item.y + item.height };
+    return [strokedRuleItem(border.strokes, item.side, band, item.borderColorHex)];
+  }
+  const { borderStyle: _style, ...solid } = item;
+  const out: Array<PageItem> = [];
+  let at = start;
+  border.parts!.forEach((w, k) => {
+    if (k % 2 === 0 && w > 0) {
+      const mid = at + w / 2;
+      out.push({
+        ...solid,
+        ...(item.side === 'top'
+          ? { y: pt(mid) }
+          : item.side === 'bottom'
+            ? { y: pt(mid - item.height) }
+            : item.side === 'left'
+              ? { x: pt(mid) }
+              : { x: pt(mid - item.width) }),
+        borderSizePt: w,
+        borderColorHex: border.partColorsHex?.[k / 2] ?? item.borderColorHex,
+      });
+    }
+    at += w;
+  });
+  return out;
+}
+
+/** A rule across another's end: where its band starts, x or y down, and the rule. */
+interface CrossBand {
+  readonly at: number;
+  readonly border: Border;
+}
+
+/**
+ * What a table's rule meets at its ends (nestedRuleItems): at each end the
+ * rule across it beside the region before the rule (over it or left of it)
+ * and beside the one after, and whether that end is the table's side, top or
+ * foot; and whether each region is outside the table.
+ */
+interface RuleNest {
+  readonly startBefore: CrossBand | undefined;
+  readonly startAfter: CrossBand | undefined;
+  readonly endBefore: CrossBand | undefined;
+  readonly endAfter: CrossBand | undefined;
+  readonly startEdge: boolean;
+  readonly endEdge: boolean;
+  readonly outsideBefore: boolean;
+  readonly outsideAfter: boolean;
+}
+
+/**
+ * §17.18.2 — a Word table's rule in a compound or 3-D pattern (Border.parts)
+ * as Word for Mac draws it, in boxes (our probes tp: 2x2 tables in each
+ * pattern at w:sz 4, 12 and 24, every piece of the fills measured). Its band
+ * stands where a rule of one line would, its lines from its top or left edge;
+ * the first belongs to the region before the band and the last to the one
+ * after. A line that belongs to a cell is a side of that cell's box, closed
+ * over the line nearest the cell of the rule across each end (a triple's
+ * innermost lines box each cell); one that belongs to the outside rings the
+ * table, out to the outer edge of the rule across it at the table's side and
+ * through the rules inside it; a line between them, a triple's middle one or
+ * a 3-D pattern's grey, is a grid, through every rule across it inside the
+ * table and to the middle line of the one at its side. Where a crossing has a
+ * rule of one line it is that line's whole depth.
+ *
+ * @param item   The rule as one line.
+ * @param border The rule's pattern.
+ * @param nest   What it meets at its ends.
+ * @returns The items that draw it, or `undefined` for a rule of one solid line.
+ */
+function nestedRuleItems(
+  item: BorderItem,
+  border: Border,
+  nest: RuleNest,
+): Array<PageItem> | undefined {
+  if (!border.parts) return patternedRuleItems(item, border);
+  const across = item.side === 'top' || item.side === 'bottom';
+  const depth = item.borderSizePt;
+  const centre =
+    item.side === 'top'
+      ? item.y
+      : item.side === 'bottom'
+        ? item.y + item.height
+        : item.side === 'left'
+          ? item.x
+          : item.x + item.width;
+  const start = centre - depth / 2;
+  const lines = ruleLines(border, 'top');
+  const crossLines = (c: CrossBand) => ruleLines(c.border, 'top');
+  const crossDepth = (c: CrossBand): number =>
+    c.border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+  type Role = 'box' | 'ring' | 'grid';
+  // Where a line of the role starts against the rule across its start, and
+  // ends against the one across its end.
+  const from = (role: Role, c: CrossBand): number => {
+    const ls = crossLines(c);
+    if (role === 'box') return c.at + ls[ls.length - 1]!.from;
+    if (role === 'ring' && nest.startEdge) return c.at;
+    if (role === 'grid' && nest.startEdge && ls.length >= 3) return c.at + ls[1]!.from;
+    return c.at + crossDepth(c) / 2;
+  };
+  const to = (role: Role, c: CrossBand): number => {
+    const ls = crossLines(c);
+    if (role === 'box') return c.at + ls[0]!.from + ls[0]!.width;
+    if (role === 'ring' && nest.endEdge) return c.at + crossDepth(c);
+    if (role === 'grid' && nest.endEdge && ls.length >= 3) return c.at + ls[1]!.from + ls[1]!.width;
+    return c.at + crossDepth(c) / 2;
+  };
+  const { borderStyle: _style, ...solid } = item;
+  return lines.map((line, k): PageItem => {
+    const first = k === 0;
+    const role: Role =
+      first || k === lines.length - 1
+        ? (first ? nest.outsideBefore : nest.outsideAfter)
+          ? 'ring'
+          : 'box'
+        : 'grid';
+    // A box's side meets the rules beside its own region.
+    const s = first ? (nest.startBefore ?? nest.startAfter) : (nest.startAfter ?? nest.startBefore);
+    const e = first ? (nest.endBefore ?? nest.endAfter) : (nest.endAfter ?? nest.endBefore);
+    const a = s ? from(role, s) : across ? item.x : item.y;
+    const b = e ? to(role, e) : across ? item.x + item.width : item.y + item.height;
+    const mid = start + line.from + line.width / 2;
+    return {
+      ...solid,
+      x: pt(across ? a : mid),
+      y: pt(across ? mid : a),
+      width: pt(across ? Math.max(0, b - a) : 0),
+      height: pt(across ? 0 : Math.max(0, b - a)),
+      borderSizePt: line.width,
+      borderColorHex: line.colorHex,
+      exactEnds: true,
+    };
+  });
 }
 
 // How near a drop cap's foot a line's top stands when it stands at it: the
@@ -16891,7 +17063,65 @@ class PageAssembler {
     const H = this.ctx.pageHeight;
     const W = this.ctx.pageWidth;
     const out: Array<PageItem> = [];
-    for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    // A box with a rule in a compound or 3-D pattern on any side is drawn in
+    // rings, as a paragraph's (ringRuleItems), each rule's band astride its
+    // edge; a side drawn in strokes is drawn in its band on its own.
+    const ruled = (side: 'top' | 'bottom' | 'left' | 'right'): Border | undefined => {
+      const edge = pg.borders[side];
+      return edge && edge.style !== 'none' ? edge : undefined;
+    };
+    const sides = ['top', 'bottom', 'left', 'right'] as const;
+    if (sides.some((side) => ruled(side)?.parts)) {
+      const at = (side: (typeof sides)[number]): number => {
+        const gap = ruled(side)?.spacePt ?? 0;
+        const page = pg.offsetFrom === 'page';
+        return side === 'top'
+          ? page
+            ? gap
+            : this.ctx.marginTop - gap
+          : side === 'bottom'
+            ? page
+              ? H - gap
+              : H - this.ctx.marginBottom + gap
+            : side === 'left'
+              ? page
+                ? gap
+                : this.ctx.marginLeft - gap
+              : page
+                ? W - gap
+                : W - this.ctx.marginLeft + gap;
+      };
+      const half = (side: (typeof sides)[number]): number => {
+        const edge = ruled(side);
+        return edge ? (edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT) / 2 : 0;
+      };
+      const x0 = at('left') - half('left');
+      const x1 = at('right') + half('right');
+      const y0 = at('top') - half('top');
+      const y1 = at('bottom') + half('bottom');
+      const rings: Partial<Record<(typeof sides)[number], Border>> = {};
+      for (const side of sides) {
+        const edge = ruled(side);
+        if (!edge) continue;
+        if (!edge.strokes) {
+          rings[side] = edge;
+          continue;
+        }
+        const d = 2 * half(side);
+        const band: RuleBand =
+          side === 'top'
+            ? { x0, x1, y0, y1: y0 + d }
+            : side === 'bottom'
+              ? { x0, x1, y0: y1 - d, y1 }
+              : side === 'left'
+                ? { x0, x1: x0 + d, y0, y1 }
+                : { x0: x1 - d, x1, y0, y1 };
+        out.push(strokedRuleItem(edge.strokes, side, band, edge.colorHex ?? '000000'));
+      }
+      out.push(...ringRuleItems(rings, x0, x1, y0, y1));
+      return out;
+    }
+    for (const side of sides) {
       const edge = pg.borders[side];
       if (!edge || edge.style === 'none') continue;
       const gap = edge.spacePt ?? 0;
@@ -16901,7 +17131,7 @@ class PageAssembler {
       const x1 = pg.offsetFrom === 'page' ? W - gap : W - this.ctx.marginLeft + gap;
       const yTop = pg.offsetFrom === 'page' ? gap : this.ctx.marginTop - gap;
       const yBottom = pg.offsetFrom === 'page' ? H - gap : H - this.ctx.marginBottom + gap;
-      out.push({
+      const item: BorderItem = {
         type: 'border',
         side,
         x: pt(Math.max(0, x0)),
@@ -16911,7 +17141,8 @@ class PageAssembler {
         borderSizePt: edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
         borderColorHex: edge.colorHex ?? '000000',
         ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
-      });
+      };
+      out.push(...(patternedRuleItems(item, edge) ?? [item]));
     }
     return out;
   };
@@ -19466,6 +19697,46 @@ function emitCellBorders(
   const bottomStops = lighter(left);
   const bottomStopsRight = lighter(right);
   const foot = !bands || bottom === 0 ? 0 : bands.bottomPt;
+  // What a rule in a compound or 3-D pattern meets at its ends, to be drawn
+  // in boxes (nestedRuleItems): a horizontal the verticals at the cell's
+  // edges, above it and below; a vertical the rules over and under the row,
+  // of its own cell and of the one before it.
+  const rowTop = pageHeight - cellY - rowHeight;
+  const rowFoot = rowTop + rowHeight - (bands && lastRow ? bands.bottomPt : 0);
+  const cross = (b: Border | undefined, at: number, centred: boolean): CrossBand | undefined =>
+    b && b.style !== 'none'
+      ? {
+          at: centred ? at - (b.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT) / 2 : at,
+          border: b,
+        }
+      : undefined;
+  const rightX = cellX + cell.widthPt;
+  const nestOf = (side: 'top' | 'right' | 'bottom' | 'left'): RuleNest => {
+    if (side === 'top' || side === 'bottom') {
+      const top = side === 'top';
+      return {
+        startBefore: top ? cross(above(cell.colStart), cellX, true) : undefined,
+        startAfter: cross(cell.borders.left, cellX, true),
+        endBefore: top ? cross(above(end), rightX, true) : undefined,
+        endAfter: cross(right?.borders.left ?? cell.borders.right, rightX, true),
+        startEdge: cell.colStart === 0,
+        endEdge: lastCol,
+        outsideBefore: top && verticalsAbove === undefined,
+        outsideAfter: !top,
+      };
+    }
+    const own = side === 'left' ? undefined : cell;
+    return {
+      startBefore: cross(topBorderAt(own ?? left ?? cell, 'end'), rowTop, false),
+      startAfter: cross(topBorderAt(cell, side === 'left' ? 'start' : 'end'), rowTop, false),
+      endBefore: cross((own ?? left ?? cell).borders.bottom, rowFoot, false),
+      endAfter: cross(cell.borders.bottom, rowFoot, false),
+      startEdge: verticalsAbove === undefined,
+      endEdge: lastRow,
+      outsideBefore: side === 'left' && cell.colStart === 0,
+      outsideAfter: side === 'right',
+    };
+  };
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
     border: CellBorders[keyof CellBorders],
@@ -19504,7 +19775,7 @@ function emitCellBorders(
         : across
           ? reachAt(cell.borders.right, end, across)
           : 0);
-    out.push({
+    const item: BorderItem = {
       type: 'border',
       side,
       // A left rule closes the whole span; the others edge the painted box.
@@ -19526,7 +19797,12 @@ function emitCellBorders(
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
       ...(bands ? { exactEnds: true } : {}),
-    });
+    };
+    out.push(
+      ...((bands && !piece
+        ? nestedRuleItems(item, border, nestOf(side))
+        : patternedRuleItems(item, border)) ?? [item]),
+    );
   };
   // The corner where a vertical stands above and below the row's top: one
   // rule down the room's depth, over the ends of the tops beside it.
@@ -19651,7 +19927,7 @@ function topJunction(
   // Two tops meet a vertical: it starts at the foot of the lighter.
   const meets = lw > 0 && rw > 0 ? Math.min(lw, rw) : Math.max(lw, rw);
   const plain = [leftTop, rightTop, above, below].every(
-    (b) => borderWeight(b) === 0 || b!.style === 'single',
+    (b) => borderWeight(b) === 0 || (b!.style === 'single' && !b!.parts && !b!.strokes),
   );
   if (!plain) {
     const through = meets === 0 || (rowAbove && (bw > meets || (tableSide && bw !== meets)));
@@ -20000,7 +20276,7 @@ function emitRowBottomEdge(
     const cell = row.cells[i]!;
     const border = cell.borders.bottom;
     if (!border || border.style === 'none') continue;
-    out.push({
+    const item: BorderItem = {
       type: 'border',
       side: 'bottom',
       x: pt(marginLeft + (row.columnXOffsets[i] ?? 0)),
@@ -20010,7 +20286,8 @@ function emitRowBottomEdge(
       borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
-    });
+    };
+    out.push(...(patternedRuleItems(item, border) ?? [item]));
   }
 }
 
@@ -20076,7 +20353,7 @@ function emitPageBottomEdge(
       (borderWeight(cell.borders.left) / 2);
     const reachRight =
       (lighter(after, after?.colStart === end) ? -1 : 1) * (borderWeight(cell.borders.right) / 2);
-    out.push({
+    const item: BorderItem = {
       type: 'border',
       side: 'bottom',
       x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) - reach),
@@ -20087,6 +20364,7 @@ function emitPageBottomEdge(
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
       exactEnds: true,
-    });
+    };
+    out.push(...(patternedRuleItems(item, border) ?? [item]));
   }
 }

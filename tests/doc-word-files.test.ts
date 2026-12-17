@@ -28,6 +28,7 @@ import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
+import { stBorderRule } from '@/word/st-border';
 
 const CM = String.fromCharCode(0x07); // table cell mark
 
@@ -486,7 +487,17 @@ describe('legacy .doc structures built byte by byte', () => {
       bottom: line('single'),
       right: line('dotted'),
     });
-    expect(b!.properties.borders).toEqual({ top: line('dashed'), left: line('double', 4.5) });
+    // A thickThinLargeGap at w:sz 12: a 0.75 pt line, a 1.5 pt gap, a 1.5 pt line.
+    expect(b!.properties.borders).toEqual({
+      top: line('dashed'),
+      left: {
+        style: 'double',
+        width: pt(3.75),
+        parts: [0.75, 1.5, 1.5],
+        spelled: { val: 'thickThinLargeGap', sz: 12 },
+        colorHex: '000000',
+      },
+    });
   });
 
   it('reads the header row, cannot-split and the row height', () => {
@@ -1197,38 +1208,39 @@ describe('F21: every line pattern of a .doc’s cell borders', () => {
   // Word's own .doc of a .docx whose table boxes a cell in each of the 25
   // patterns Word draws in a cell, at w:sz 4 (column 2) and 12 (column 4).
   // Word writes each as the brcType of the same pattern, and the .doc reads as
-  // the .docx does: the dash-dot pair as dash-dot rules; a double and the
-  // compound patterns three times w:sz wide, w:sz being one of their lines;
-  // waves, 3-D rules, outset and inset (their true type in sprmTCellBrcType)
-  // as a single line.
+  // the .docx does (stBorderRule): the dash-dot pair as dash-dot rules; a
+  // double three times w:sz wide, w:sz being one of its lines; a compound or
+  // 3-D pattern line by line, as deep as its lines and gaps; a wave, a double
+  // wave and a hatched rule in strokes; outset and inset (their true type in
+  // sprmTCellBrcType) as a single line.
   const F21 = load('F21-word-border-styles.doc');
   const table = tables(F21.doc.body)[0]!;
-  const drawnAs: Record<string, readonly [Border['style'], number]> = {
-    single: ['single', 1],
-    thick: ['thick', 1],
-    double: ['double', 3],
-    dotted: ['dotted', 1],
-    dashed: ['dashed', 1],
-    dotDash: ['dashDot', 1],
-    dotDotDash: ['dashDotDot', 1],
-    triple: ['double', 3],
-    thinThickSmallGap: ['double', 3],
-    thickThinSmallGap: ['double', 3],
-    thinThickThinSmallGap: ['double', 3],
-    thinThickMediumGap: ['double', 3],
-    thickThinMediumGap: ['double', 3],
-    thinThickThinMediumGap: ['double', 3],
-    thinThickLargeGap: ['double', 3],
-    thickThinLargeGap: ['double', 3],
-    thinThickThinLargeGap: ['double', 3],
-    wave: ['single', 1],
-    doubleWave: ['double', 3],
-    dashSmallGap: ['dashSmallGap', 1],
-    dashDotStroked: ['single', 1],
-    threeDEmboss: ['single', 1],
-    threeDEngrave: ['single', 1],
-    outset: ['single', 1],
-    inset: ['single', 1],
+  const drawnAs: Record<string, Border['style']> = {
+    single: 'single',
+    thick: 'thick',
+    double: 'double',
+    dotted: 'dotted',
+    dashed: 'dashed',
+    dotDash: 'dashDot',
+    dotDotDash: 'dashDotDot',
+    triple: 'double',
+    thinThickSmallGap: 'double',
+    thickThinSmallGap: 'double',
+    thinThickThinSmallGap: 'double',
+    thinThickMediumGap: 'double',
+    thickThinMediumGap: 'double',
+    thinThickThinMediumGap: 'double',
+    thinThickLargeGap: 'double',
+    thickThinLargeGap: 'double',
+    thinThickThinLargeGap: 'double',
+    wave: 'single',
+    doubleWave: 'single',
+    dashSmallGap: 'dashSmallGap',
+    dashDotStroked: 'single',
+    threeDEmboss: 'single',
+    threeDEngrave: 'single',
+    outset: 'single',
+    inset: 'single',
   };
   const cellText = (c: Table['rows'][number]['cells'][number]): string =>
     c.content
@@ -1239,12 +1251,13 @@ describe('F21: every line pattern of a .doc’s cell borders', () => {
     const rows = table.rows.filter((r) => cellText(r.cells[0]!) !== '');
     expect(rows.map((r) => cellText(r.cells[0]!))).toEqual(Object.keys(drawnAs));
     for (const r of rows) {
-      const [style, lines] = drawnAs[cellText(r.cells[0]!)]!;
+      const name = cellText(r.cells[0]!);
       for (const [col, sz] of [
         [1, 4],
         [3, 12],
       ] as const) {
-        const box: Border = { style, width: pt((sz * lines) / 8), colorHex: '000000' };
+        const box: Border = { ...stBorderRule(name, sz, '000000'), colorHex: '000000' };
+        expect(box.style).toBe(drawnAs[name]);
         expect(r.cells[col]!.properties.borders, `${cellText(r.cells[0]!)} at sz ${sz}`).toEqual({
           top: box,
           left: box,

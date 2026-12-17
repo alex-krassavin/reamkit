@@ -93,7 +93,7 @@ import {
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
-import { stBorderRule, stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderRule } from '@/word/st-border';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -1040,11 +1040,7 @@ function toParaBorders(p: DocParaProps): CellBorders | undefined {
 
 // One border line → the model's Border.
 function toBorder(db: DocBorder): Border {
-  return {
-    style: stBorderStyle(db.lineType),
-    width: stBorderWidth(db.lineType, db.widthEighths),
-    colorHex: db.colorHex,
-  };
+  return { ...stBorderRule(db.lineType, db.widthEighths, db.colorHex), colorHex: db.colorHex };
 }
 
 // The table's own borders → the model's (only the sides that have a line), or

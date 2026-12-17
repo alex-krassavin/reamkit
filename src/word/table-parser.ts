@@ -35,7 +35,7 @@ import {
   poVal,
 } from '@/core/po-helpers';
 import { shadingFillHex } from '@/word/shading';
-import { stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderRule } from '@/word/st-border';
 import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -522,19 +522,19 @@ function parseBorder(node: PoNode | undefined): Border | undefined {
   if (!node) return undefined;
   const raw = poVal(node);
   if (!raw) return undefined;
-  // §17.18.2 — the pattern as the model draws it (st-border.ts).
-  const val = stBorderStyle(raw);
+  // §17.18.2 — the pattern as the model draws it (st-border.ts): a compound
+  // pattern line by line, a 3-D one in its greys, a wave or a hatched one in
+  // strokes, as a paragraph's rule (stBorderRule; our probes tp).
   const sz = poIntAttr(node, 'sz');
   const color = poAttr(node, 'color');
-  const out: Mutable<Border> = { style: val };
-  if (sz !== undefined) out.width = stBorderWidth(raw, sz);
+  const colorHex =
+    color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(color) ? color.toUpperCase() : undefined;
+  const out: Mutable<Border> = { ...stBorderRule(raw, sz, colorHex) };
   // §17.3.1.24 `w:space` — the gap a paragraph rule keeps from the text, in
   // POINTS (a cell border has no such attribute and leaves it undefined).
   const space = poIntAttr(node, 'space');
   if (space !== undefined) out.spacePt = pt(space);
-  if (color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(color)) {
-    out.colorHex = color.toUpperCase();
-  }
+  if (colorHex !== undefined) out.colorHex = colorHex;
   return out;
 }
 
