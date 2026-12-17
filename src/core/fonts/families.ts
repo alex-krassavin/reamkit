@@ -19,6 +19,8 @@ import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { wordLatinFromFace } from '@/core/fonts/word-bold';
+import { formatCounter } from '@/core/numbering/formats';
 
 const SLOTS: ReadonlyArray<FontSlot> = ['ascii', 'hAnsi', 'eastAsia', 'cs'];
 
@@ -65,20 +67,26 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
     cs: new Map(),
   };
   const used = new Set<FontSlot>(['ascii']);
+  // §17.3.2.26 — whether a run says `w:hint="eastAsia"`, and whether the text
+  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`).
+  const hint = { hinted: false, shared: false };
   const add = (props: RunProperties | undefined): void => {
+    if (props?.fontHint === 'eastAsia') hint.hinted = true;
     for (const slot of SLOTS) {
       const name = props?.fontFamily?.[slot]?.trim();
       if (name === undefined || name === '') continue;
       const key = name.toLowerCase();
       if (!names[slot].has(key)) names[slot].set(key, name);
     }
-    if (props?.rtl === true) used.add('cs');
+    if (props?.rtl === true || props?.complexScript === true) used.add('cs');
   };
-  const read = (text: string): void => {
+  const read = (text: string, marker = false): void => {
     for (const ch of text) {
-      if (used.size === SLOTS.length) return;
+      if (used.size === SLOTS.length && hint.shared) return;
       const cp = ch.codePointAt(0) ?? 0;
-      if (cp > 0x7f) used.add(fontSlotOf(cp));
+      if (cp <= 0x7f) continue;
+      used.add(fontSlotOf(cp, false, marker));
+      if (!marker && fontSlotOf(cp, false, false, 'chinese') === 'eastAsia') hint.shared = true;
     }
   };
 
@@ -94,7 +102,13 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   for (const abstract of flow.numbering?.abstractNums.values() ?? []) {
     // §17.9.6 — a bullet names the symbol face it is drawn in, and that face is
     // a family of the document like any other.
-    for (const level of abstract.levels.values()) add(level.runProperties);
+    // A marker sets its Hebrew, Arabic, Indic or Thai letters in the cs family
+    // (see `fontSlotOf`), those of its w:lvlText and those its format counts in.
+    for (const level of abstract.levels.values()) {
+      add(level.runProperties);
+      read(level.lvlText, true);
+      read(formatCounter(level.format, Math.max(1, level.start)), true);
+    }
   }
 
   const shapeText = (shape: ShapeBlock): void => {
@@ -121,12 +135,27 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   visit(flow.body);
   for (const band of flow.headersFooters?.values() ?? []) visit(band);
   for (const note of flow.footnotes?.values() ?? []) visit(note);
+  for (const separator of flow.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
 
+  // What a hint moves is drawn in the eastAsia face, or in MS Mincho where that
+  // is a Latin face (see `wordHintFace`).
+  if (hint.hinted && hint.shared) {
+    used.add('eastAsia');
+    if (!names.eastAsia.has('ms mincho')) names.eastAsia.set('ms mincho', 'MS Mincho');
+  }
   const out = new Map<string, string>();
   for (const slot of used) {
     for (const [key, name] of names[slot]) if (!out.has(key)) out.set(key, name);
+  }
+  // What a face Word has without Latin letters lacks, Word draws in Cambria,
+  // Calibri or Calibri Light (see `wordLatinFrom`): a run of Geeza Pro asks
+  // for Cambria too.
+  for (const name of [...out.values()]) {
+    const from = wordLatinFromFace(name);
+    if (from !== undefined && !out.has(from.toLowerCase())) out.set(from.toLowerCase(), from);
   }
   return new Set(out.values());
 }

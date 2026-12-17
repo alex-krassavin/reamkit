@@ -8,10 +8,16 @@ import type { BorderStyle } from '@/core/document-model';
 import type { Line } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
-import { GLUE_SHRINK_RATIO } from '@/layout/styled-layout';
 
 /** The slant of a faked italic — tan(12°), the angle a text italic leans at. */
 export const FAUX_ITALIC_SHEAR = 0.2126;
+
+/**
+ * How far a space may be squeezed below its natural width — the shrink the
+ * line breaker offers when it weighs a line, and therefore the shrink the
+ * emitter owes it back when it draws one.
+ */
+export const GLUE_SHRINK_RATIO = 0.3;
 
 /**
  * §18.18.3 — the dash pattern of a rule that is not solid, in points: dashes
@@ -66,12 +72,15 @@ export function computeJustifyExtra(line: Line): number {
   while (last >= 0 && line.tokens[last]!.kind === 'text' && line.tokens[last]!.isSpace) last--;
   let spaces = 0;
   let narrowest = Infinity;
+  let spaceWidthPt = 0;
   let contentWidthPt = 0;
   for (let i = 0; i <= last; i++) {
     const tok = line.tokens[i]!;
     contentWidthPt += tok.widthPt;
     if (!tok.isSpace) continue;
     spaces++;
+    // What a squeezed line may give up is its spaces' share, not a tab's.
+    if (tok.tab !== true) spaceWidthPt += tok.widthPt;
     if (tok.widthPt < narrowest) narrowest = tok.widthPt;
   }
   if (spaces === 0) return 0;
@@ -83,7 +92,15 @@ export function computeJustifyExtra(line: Line): number {
   // lines 1 to 10pt into the margin while the fourth sat short of it, which
   // reads as no justification at all.
   const extra = (line.availableWidthPt - contentWidthPt) / spaces;
-  if (extra < 0) return Math.max(extra, -narrowest * GLUE_SHRINK_RATIO);
+  if (extra < 0) {
+    // A line Word's squeeze broke may give up as much as the breaker counted
+    // on — a share of every space it holds — and the last line of the
+    // paragraph with the rest: Word pulls that one in too.
+    if (line.spaceShrink !== undefined) {
+      return Math.max(extra, -(spaceWidthPt * line.spaceShrink) / spaces);
+    }
+    return Math.max(extra, -narrowest * GLUE_SHRINK_RATIO);
+  }
   return flush ? 0 : extra;
 }
 

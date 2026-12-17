@@ -64,3 +64,30 @@ describe('greedyBreakLines — first-fit (E-PARITY FP3)', () => {
     expect(greedyBreakLines(items, target)).not.toEqual(breakLines(items, target).breaks);
   });
 });
+
+describe('a line its items do not measure (LineMeasure)', () => {
+  // A tab is as wide as the distance to its stop, which depends on where its
+  // line starts: the layout gives the breakers each line's width, and both
+  // break where THAT width overflows, not the sum of the items.
+  const items: Array<Item> = [
+    box(4),
+    glue(1, 3),
+    box(4),
+    glue(1, 3),
+    box(4),
+    glue(0, 1e6),
+    forced(),
+  ];
+  const natural = (start: number, breakAt: number): number =>
+    items.slice(start, breakAt).reduce((w, it) => w + (it.type === 'penalty' ? 0 : it.width), 0);
+  // Item 2 is 6 wider on any line that holds something before it.
+  const measure = (start: number, breakAt: number): number | undefined =>
+    start < 2 && breakAt > 2 ? natural(start, breakAt) + 6 : undefined;
+
+  it('breaks where the measured line overflows', () => {
+    expect(greedyBreakLines(items, 10)).toEqual([3, 6]);
+    expect(greedyBreakLines(items, 10, { measure })).toEqual([1, 6]);
+    expect(breakLines(items, 10).breaks).toEqual([3, 6]);
+    expect(breakLines(items, 10, measure).breaks).toEqual([1, 6]);
+  });
+});

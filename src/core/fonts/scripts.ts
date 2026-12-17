@@ -3,9 +3,9 @@
 //
 // The curated substitutes are Latin families. Greek and Cyrillic ride along in
 // all but Caladea, which borrows them (see `companionsInFlow`); Hebrew in the
-// Croscore three. Han, Kana, Hangul, Arabic, Thai, the scripts of India and the
-// geometric symbols do not, and 2145 characters of the corpus are exactly
-// those — a notdef box every one. A face for them is fetched only when a
+// Croscore three. Han, Kana, Hangul, Arabic, Thai, the scripts of India, the
+// geometric symbols and most of mathematics do not, and 2145 characters of the
+// corpus are exactly those — a notdef box every one. A face for them is fetched only when a
 // document holds such a character (see `fetchScriptFont`), so the question
 // this answers is: which ones.
 
@@ -42,10 +42,25 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   [0x1cd0, 0x1cff, 'devanagari'], // Vedic extensions
   // Both symbol faces are fetched whenever either is called for, so these say
   // only which one is TRIED first — the other answers for what it lacks.
-  [0x2190, 0x21ff, 'symbols1'], // arrows
+  // Arrows. Word for Mac draws those a run's face lacks in Cambria Math, all
+  // 112 of which Noto Sans Math stands in for; Noto Sans Symbols has only ←
+  // to ↙. The white arrows the Wingdings bytes are read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳)
+  // keep the second symbol face's shape, which they had.
+  [0x2190, 0x2199, 'symbols1'],
+  [0x219a, 0x21e5, 'math'],
+  [0x21e6, 0x21ea, 'symbols2'],
+  [0x21eb, 0x21f2, 'math'],
+  [0x21f3, 0x21f3, 'symbols2'],
+  [0x21f4, 0x21ff, 'math'],
+  [0x2200, 0x22ff, 'math'], // mathematical operators
   [0x2300, 0x23ff, 'symbols1'], // technical
+  [0x2400, 0x243f, 'symbols2'], // control pictures
   [0x2460, 0x24ff, 'symbols1'], // enclosed alphanumerics
   [0x2500, 0x27bf, 'symbols2'], // box drawing, geometric shapes, dingbats
+  [0x27c0, 0x27ff, 'math'], // miscellaneous mathematical symbols A, arrows A
+  // Arrows B, mathematical symbols B, supplemental operators: Noto Sans Math
+  // draws all 640 of them, the two symbol faces five.
+  [0x2900, 0x2aff, 'math'],
   [0x2b00, 0x2bff, 'symbols2'],
   [0x3000, 0x303f, 'han'], // CJK punctuation
   [0x3040, 0x30ff, 'jp'], // Hiragana + Katakana
@@ -59,7 +74,20 @@ const RANGES: ReadonlyArray<readonly [number, number, ScriptKey | 'han']> = [
   [0xfb50, 0xfdff, 'arabic'],
   [0xfe70, 0xfeff, 'arabic'],
   [0xff00, 0xffef, 'han'], // halfwidth + fullwidth forms
+  // The pictures of Wingdings and Webdings Unicode encoded (see `fromSymbolFont`),
+  // which Noto's two symbol faces draw, as they do most of these blocks.
+  [0x1f100, 0x1f1ff, 'symbols1'], // enclosed alphanumeric supplement
+  [0x1f300, 0x1f8ff, 'symbols2'], // pictographs, ornaments, shapes, arrows
 ];
+
+// The mathematical operators every Latin substitute draws (Arimo, Tinos,
+// Cousine and Carlito alike: ∂ ∆ ∏ ∑ − ∕ √ ∞ ∟ ∩ ∫ ≈ ≠ ≡ ≤ ≥, and the arrow ↨),
+// which send for no face of their own: a minus sign is in most documents with
+// a number.
+const LATIN_MATH: ReadonlySet<number> = new Set([
+  0x21a8, 0x2202, 0x2206, 0x220f, 0x2211, 0x2212, 0x2215, 0x221a, 0x221e, 0x221f, 0x2229, 0x222b,
+  0x2248, 0x2260, 0x2261, 0x2264, 0x2265,
+]);
 
 /** The three faces unified Han is drawn in: Japanese, Korean, Chinese. */
 export type HanFace = Extract<ScriptKey, 'jp' | 'kr' | 'sc'>;
@@ -133,40 +161,161 @@ export function scriptForCodepoint(cp: number, hanFace: ScriptKey = 'sc'): Scrip
  */
 export type FontSlot = 'ascii' | 'hAnsi' | 'eastAsia' | 'cs';
 
-/** The scripts Word sets in a run's complex-script font, `w:cs`. */
-const COMPLEX_SCRIPTS: ReadonlySet<ScriptKey> = new Set<ScriptKey>([
-  'hebrew',
-  'arabic',
-  'thai',
-  'devanagari',
-  'bengali',
-  'gurmukhi',
-  'gujarati',
-  'oriya',
-  'tamil',
-  'telugu',
-  'kannada',
-  'malayalam',
-]);
+// The blocks Word sets in a run's `ascii` font when the run is not complex
+// script (see `fontSlotOf`): Hebrew, Arabic, Syriac, Arabic Supplement and
+// Thaana, and the Hebrew and Arabic presentation forms. NKo (U+07C0) and what
+// follows it, Arabic Extended-A (U+08A0) and the Latin ligatures before the
+// Hebrew forms (U+FB01) are not among them: Word sets those in `hAnsi`, as it
+// does Thai, Lao, Tibetan, Myanmar, Ethiopic, Khmer, Sinhala and the scripts
+// of India.
+const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x07bf],
+  [0xfb1d, 0xfb4f],
+  [0xfb50, 0xfdff],
+  [0xfe70, 0xfeff],
+];
+
+// The blocks Word sets in `cs` when they stand in a list marker, whatever the
+// marker's run says (see `fontSlotOf`): Hebrew through Arabic Extended-A, the
+// scripts of India, Sinhala, Thai, Lao, Tibetan, Khmer, and the Hebrew and
+// Arabic presentation forms. Cyrillic and Greek in a marker keep the text's
+// slots. (Syriac, Thaana and NKo lie among them; with one face each at hand,
+// as wide as Word's fallback, they could not be told apart.)
+const MARKER_CS_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x08ff],
+  [0x0900, 0x0dff],
+  [0x0e00, 0x0eff],
+  [0x0f00, 0x0fff],
+  [0x1780, 0x17ff],
+  [0xfb1d, 0xfdff],
+  [0xfe70, 0xfeff],
+];
 
 /**
- * §17.3.2.26 — the slot of a run's fonts Word sets a character in: ASCII in
- * `ascii`, East Asian text in `eastAsia`, complex script in `cs`, and the rest
- * above ASCII — Cyrillic, Greek, accented Latin, curly quotes — in `hAnsi`. A
- * `w:rtl` run is complex script whole (§17.3.2.30), its digits and Latin too.
+ * §17.3.2.26 `w:hint="eastAsia"` — how far a run's hint moves characters to its
+ * eastAsia slot: `eastAsia` for the blocks Western and East Asian text share,
+ * `chinese` for those and the Latin letters Chinese writes pinyin in, where the
+ * run's East Asian language is Chinese (see {@link fontSlotOf}).
+ */
+export type SlotHint = 'eastAsia' | 'chinese';
+
+// The characters `w:hint="eastAsia"` moves to the eastAsia slot: the signs of
+// Latin-1 the spec lists (¡ ¤ § ¨ ª, the soft hyphen, ¯ to ´, ¶ to º, ¼ to ¿,
+// × and ÷), the spacing modifier letters, Greek to U+03CF, Cyrillic, and
+// U+2000 to U+27BF — punctuation and its blanks, super- and subscripts,
+// currency, letterlike signs, number forms, arrows, mathematical operators,
+// technical signs, enclosed alphanumerics, box drawing, shapes, symbols and
+// dingbats — the private use area and the Latin ligatures.
+const HINT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0xa1, 0xa1],
+  [0xa4, 0xa4],
+  [0xa7, 0xa8],
+  [0xaa, 0xaa],
+  [0xad, 0xad],
+  [0xaf, 0xb4],
+  [0xb6, 0xba],
+  [0xbc, 0xbf],
+  [0xd7, 0xd7],
+  [0xf7, 0xf7],
+  [0x02b0, 0x02ff],
+  [0x0370, 0x03cf],
+  [0x0400, 0x04ff],
+  [0x2000, 0x27bf],
+  [0xe000, 0xf8ff],
+  [0xfb00, 0xfb1c],
+];
+
+// …and, where the run's East Asian language is Chinese, the letters of pinyin:
+// à á è é ê ì í ò ó ù ú ü, Latin Extended-A and -B, IPA, Latin Extended
+// Additional and Extended-C.
+const CHINESE_HINT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0xe0, 0xe1],
+  [0xe8, 0xea],
+  [0xec, 0xed],
+  [0xf2, 0xf3],
+  [0xf9, 0xfa],
+  [0xfc, 0xfc],
+  [0x0100, 0x02af],
+  [0x1e00, 0x1eff],
+  [0x2c60, 0x2c7f],
+];
+
+/** Whether a code point falls in one of the sorted, disjoint blocks. */
+function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>): boolean {
+  for (const [lo, hi] of blocks) {
+    if (cp < lo) return false;
+    if (cp <= hi) return true;
+  }
+  return false;
+}
+
+/**
+ * §17.3.2.26 — the slot of a run's fonts Word sets a character in. A run that
+ * is complex script — `w:rtl` (§17.3.2.30) or `w:cs` (§17.3.2.7) — is set in
+ * `cs` whole, its digits and Latin too. Any other run sets ASCII in `ascii`,
+ * East Asian text in `eastAsia`, Hebrew and Arabic in `ascii` as well (see
+ * `ASCII_SLOT_BLOCKS`), and the rest above ASCII — Cyrillic, Greek, accented
+ * Latin, curly quotes, Thai, NKo, the scripts of India and South-East Asia — in
+ * `hAnsi`.
  *
- * Measured in Word for Mac on a run whose ascii font is Verdana and whose
- * hAnsi one is Courier New: "split" reports Verdana, "Кириллица" Courier New.
+ * Measured in Word for Mac by where the word after ten letters stood, and
+ * where its line broke, with each slot naming a face of its own width. A run
+ * whose ascii font is Verdana and whose hAnsi one is Courier New sets "split"
+ * in Verdana and "Кириллица" in Courier New. Ten Arabic or Hebrew letters in
+ * a run naming `w:ascii="Courier New" w:hAnsi="Tahoma" w:cs="Arial"` take
+ * Courier New's 120pt at 20pt, and ten Thaana ones Noto Sans Thaana's when it
+ * is the ascii font and Word's fallback's when any other slot names it; Thai,
+ * Devanagari, Bengali, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam,
+ * Sinhala, Lao, Khmer and Tibetan ones take the hAnsi face's width, each
+ * between two faces of its script that differ; under `w:rtl` or `w:cs` every
+ * one of them takes the cs face's. (Gurmukhi, Myanmar, Ethiopic, NKo,
+ * Samaritan and Mandaic have no two faces at hand that differ; Word names the
+ * hAnsi face for them.)
+ * `w:hint="cs"`, `w:hint="eastAsia"`, a `w:lang w:bidi` and a right-to-left
+ * paragraph change none of it.
  *
- * @param cp  The code point.
- * @param rtl Whether the run is right-to-left.
+ * `w:hint="eastAsia"` sets the characters Western and East Asian text share in
+ * `eastAsia` (see `HINT_BLOCKS`): ¡ § ° × ÷, Greek, Cyrillic, curly quotes,
+ * dashes and blanks, arrows, mathematical signs, shapes; and, where the run's
+ * East Asian language is Chinese, the letters of pinyin as well (see
+ * `CHINESE_HINT_BLOCKS`). Measured in Word for Mac by the face its PDF names
+ * for each of some 600 characters, the run naming Arial in `ascii` and `hAnsi`
+ * and MS Gothic, Arial Unicode MS or another face in `eastAsia` (our probes
+ * hint1 to hint6, 16.12): under the hint ¡ α — → ① take the eastAsia face,
+ * ϐ Ԁ ἀ à keep Arial, and à ā ǎ ɑ ḿ go over with `w:lang w:eastAsia` zh-CN or
+ * zh-TW but not ja-JP or ko-KR. ASCII and combining marks never go. Where the
+ * slot is unset or names Times New Roman Word moves nothing: the caller passes
+ * no hint then (see `wordSlotHint` in the layout).
+ *
+ * A list marker (§17.9.6) is set otherwise: its Hebrew, Arabic, Indic, Thai,
+ * Lao, Tibetan and Khmer letters go to `cs` though nothing in the mark or the
+ * level says `w:rtl` (see `MARKER_CS_BLOCKS`). Four letters of each in a
+ * level's `w:lvlText`, its fonts naming one face in `ascii` and `hAnsi` and
+ * another in `cs`, take the cs face's width, and swap when the faces swap;
+ * so do the letters `hebrew1`, `arabicAlpha`, `thaiLetters` and
+ * `hindiConsonants` count in, and literal ones under `decimal` or `bullet`.
+ * The marker's Latin, digits, Cyrillic and Greek keep the text's slots: "1"
+ * and "HHHHH" in `ascii`, "ЖЖЖЖ" and "ΩΩΩΩ" in `hAnsi`, a `hebrew1` level's
+ * Latin too.
+ *
+ * @param cp      The code point.
+ * @param complex Whether the run is complex script: `w:rtl` or `w:cs`.
+ * @param marker  Whether the character is a list marker's.
+ * @param hint    The run's `w:hint="eastAsia"`, where it moves characters.
  * @returns The slot.
  */
-export function fontSlotOf(cp: number, rtl = false): FontSlot {
-  if (rtl) return 'cs';
+export function fontSlotOf(cp: number, complex = false, marker = false, hint?: SlotHint): FontSlot {
+  if (complex) return 'cs';
   if (cp <= 0x7f) return 'ascii';
+  if (marker && inBlocks(cp, MARKER_CS_BLOCKS)) return 'cs';
+  if (
+    hint !== undefined &&
+    (inBlocks(cp, HINT_BLOCKS) || (hint === 'chinese' && inBlocks(cp, CHINESE_HINT_BLOCKS)))
+  ) {
+    return 'eastAsia';
+  }
+  if (inBlocks(cp, ASCII_SLOT_BLOCKS)) return 'ascii';
   const script = scriptForCodepoint(cp);
-  if (script !== undefined && COMPLEX_SCRIPTS.has(script)) return 'cs';
   return script === 'kr' || script === 'jp' || script === 'sc' ? 'eastAsia' : 'hAnsi';
 }
 
@@ -216,6 +365,7 @@ export function scriptsInFlow(flow: FlowDoc): {
         scripts.add('symbols2');
         continue;
       }
+      if (key === 'math' && LATIN_MATH.has(cp)) continue;
       scripts.add(key);
     }
     // The body carries the cascade's final properties (FlowDoc stage 6), so
@@ -270,6 +420,8 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
   visit(flow.body);
   for (const band of flow.headersFooters?.values() ?? []) visit(band);
   for (const note of flow.footnotes?.values() ?? []) visit(note);
+  for (const separator of flow.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
 }

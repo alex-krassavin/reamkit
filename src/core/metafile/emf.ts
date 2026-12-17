@@ -103,8 +103,15 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
   // device space the primitives are stored in. A primitive wholly outside it is
   // dropped: an embedded workbook's preview clips its sheet to the used range,
   // and unclipped we painted the whole empty grid around it.
-  const emit = (prim: PicturePrim): void => {
-    if (!clippedAway(dc, primBounds(prim))) prims.push(prim);
+  // Draws one primitive, and hands back how to put another in its place (the
+  // blitter's mask, which its picture replaces).
+  const emit = (prim: PicturePrim): ((next: PicturePrim) => void) | undefined => {
+    if (clippedAway(dc, primBounds(prim))) return undefined;
+    const at = prims.length;
+    prims.push(prim);
+    return (next) => {
+      prims[at] = next;
+    };
   };
   const blitter = makeBlitter(emit);
   /**

@@ -6,6 +6,7 @@ import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { convertDocxToPdfSync } from '@/core/converter';
 import { createConverter } from '@/core/converter/facade';
+import { Ream } from '@/core/converter/ream';
 import { docxReader, readDocx } from '@/word/docx-reader';
 import { xlsxReader } from '@/excel/xlsx-reader';
 
@@ -82,5 +83,50 @@ describe('svg writer (stage-6 crash test)', () => {
     expect(svg).toContain('fill="#FFCC00"'); // table shading → <rect>
     expect(svg).toContain('data-page="1"');
     expect(svg).toContain('</svg>');
+  });
+});
+
+describe('svg target, laid out as Ream lays it out', () => {
+  // The facade's SVG path laid the document out with the flow's own options
+  // alone: a caller's layoutProfile, hyphenation or any other layout option
+  // never reached it, and under 'word' a Word document came out as under the
+  // default profile, its unsized text in 11 pt where Word sets 10.
+  const docx = buildDocxFromBody(
+    '<w:p><w:r><w:t>A paragraph long enough to run onto a second line of the page, ' +
+      'where the profile decides the size of the text and so where the line breaks.</w:t>' +
+      '</w:r></w:p>',
+  );
+
+  it.each([undefined, 'word', 'libreoffice'] as const)(
+    'draws the SVG Ream.convert draws under the %s profile',
+    async (layoutProfile) => {
+      const options = { fonts: FONTS, ...(layoutProfile ? { layoutProfile } : {}) };
+      const viaFacade = await createConverter().convert(docx, { to: 'svg', ...options });
+      const viaReam = await Ream.parse(docx).convert('svg', options);
+      expect(new TextDecoder().decode(viaFacade.bytes)).toBe(new TextDecoder().decode(viaReam));
+    },
+  );
+
+  it('draws a workbook as Ream.convert draws it, its columns in the face’s digits', async () => {
+    const xlsx = buildXlsx([
+      ['Quarterly revenue by region', 1234567.891],
+      ['North', 42],
+    ]);
+    const viaFacade = await createConverter().convert(xlsx, { to: 'svg', fonts: FONTS });
+    const viaReam = await Ream.parse(xlsx).convert('svg', { fonts: FONTS });
+    expect(new TextDecoder().decode(viaFacade.bytes)).toBe(new TextDecoder().decode(viaReam));
+  });
+
+  it("sets a Word document's unsized text in 10 pt under 'word'", async () => {
+    const size = async (layoutProfile?: 'word'): Promise<string | undefined> => {
+      const r = await createConverter().convert(docx, {
+        to: 'svg',
+        fonts: FONTS,
+        ...(layoutProfile ? { layoutProfile } : {}),
+      });
+      return /font-size="([\d.]+)"/u.exec(new TextDecoder().decode(r.bytes))?.[1];
+    };
+    expect(await size('word')).toBe('10');
+    expect(await size()).not.toBe('10');
   });
 });

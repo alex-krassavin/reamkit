@@ -5,7 +5,13 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { TextLineItem, TextToken } from '@/layout/page-doc';
+import type { FamilyKey } from '@/core/fonts';
 import { convertDocxToPdfSync } from '@/core/converter';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FONTS = {
@@ -105,5 +111,82 @@ describe('BiDi rendering end-to-end', () => {
     expect(text).toMatch(/ Tm\b/);
     expect(text).toContain('BT');
     expect(text).toContain('ET');
+  });
+});
+
+// A tab advances to a stop and draws nothing. The bidi tokenizer grouped it
+// with the spaces around it, and it reached the page as a character no face
+// has a glyph for: FDO74106.docx numbers a list in Hebrew letters, and every
+// marker printed a box where its tab was, with the text against it.
+describe('a tab on the bidi path', () => {
+  const font = (name: string): Uint8Array =>
+    new Uint8Array(readFileSync(resolve(here, `fixtures/fonts/${name}.ttf`)));
+  // Arimo has the Hebrew letters, and no glyph for a tab.
+  const ARIMO = font('Arimo-Regular');
+  const registry = FontRegistry.fromBytes({ regular: ARIMO });
+  const textTokens = (docx: Uint8Array): Array<TextToken> => {
+    const flow = Ream.parse(docx).flow;
+    const laid = layoutStyledDocument(flow.body, { registry, ...flowRenderOptions(flow) });
+    return laid.pages
+      .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+      .flatMap((l) => l.line.tokens)
+      .filter((t): t is TextToken => t.kind === 'text');
+  };
+  const shown = (tokens: ReadonlyArray<TextToken>): Array<string> =>
+    tokens.map((t) => (t.tab ? 'TAB' : t.text));
+
+  it('takes the tab after a Hebrew list marker to the body indent', () => {
+    const tokens = textTokens(
+      buildDocxFromBody(
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+          '<w:r><w:t>Item</w:t></w:r></w:p>',
+        {
+          numberingXml:
+            '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+            '<w:numFmt w:val="hebrew1"/><w:lvlText w:val="%1."/>' +
+            '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>' +
+            '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>',
+        },
+      ),
+    );
+    expect(shown(tokens)).toEqual([ALEF, '.', 'TAB', 'Item']);
+    // The marker hangs 18pt out, and the marker and its tab fill it.
+    const hang = tokens.slice(0, 3).reduce((w, t) => w + t.widthPt, 0);
+    expect(hang).toBeCloseTo(18, 3);
+  });
+
+  it('keeps a tab typed in a right-to-left paragraph a tab', () => {
+    const tokens = textTokens(
+      buildDocxFromBody(
+        '<w:p><w:pPr><w:bidi/></w:pPr>' +
+          `<w:r><w:t>${ALEF}${BET}</w:t></w:r><w:r><w:tab/><w:t>${GIMEL}${GIMEL}</w:t></w:r>` +
+          '</w:p>',
+      ),
+    );
+    expect(shown(tokens)).toEqual([`${ALEF}${BET}`, 'TAB', `${GIMEL}${GIMEL}`]);
+    expect(tokens.some((t) => t.text.includes('\t'))).toBe(false);
+  });
+
+  it('names no font the page lacks for a tab in a face that draws nothing', () => {
+    // The run's own face, Courier New, is set in a Devanagari face that has
+    // neither the Hebrew nor a glyph for a tab; its cs face, Verdana, set in
+    // Arimo, draws every letter. The tab is the run's own face's only token.
+    const families = new Map<FamilyKey, FontRegistry>([
+      ['cousine', FontRegistry.fromBytes({ regular: font('NotoSansDevanagari-shaping') })],
+      ['arimo', registry],
+    ]);
+    const pdf = asLatin1(
+      convertDocxToPdfSync(
+        buildDocxFromBody(
+          '<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr>' +
+            '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Verdana"/><w:rtl/>' +
+            `</w:rPr><w:t>${ALEF}${BET}</w:t><w:tab/><w:t>${GIMEL}${GIMEL}</w:t></w:r></w:p>`,
+        ),
+        { fonts: { regular: ARIMO }, registriesByFamily: families },
+      ),
+    );
+    const named = [...new Set([...pdf.matchAll(/\/(F\d+) [\d.]+ Tf/g)].map((m) => m[1]!))];
+    expect(named.length).toBeGreaterThan(0);
+    for (const name of named) expect(pdf).toMatch(new RegExp(`/${name} \\d+ 0 R`));
   });
 });

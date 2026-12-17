@@ -60,6 +60,7 @@ export type {
   MathRow,
   MathRun,
   MathScript,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   NumberingInstance,

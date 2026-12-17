@@ -322,9 +322,11 @@ hyperlinks — then converts onward to PDF, SVG, HTML, Markdown or DOCX like any
 PowerPoint 97–2003 formats (OLE2/CFB) parse through a shared container reader: a
 `.doc` yields its text with run and paragraph formatting (through its style sheet
 and font table), page, column and line breaks, sections with their own page
-size, margins and headers/footers, page numbers, tables (with cell
-borders, vertical merges and background shading), inline images, fields
-and lists (numbered or bulleted, in their number format);
+size, margins and headers/footers, page numbers, footnotes and endnotes, tables (with cell
+borders, merged cells, background shading and repeated header rows), inline
+and floating pictures, autoshapes, text boxes and groups of them, text colour,
+fields and lists (numbered or bulleted, in their number format) — and a Word
+6.0/95 `.doc`, older than Word 97, reads the same way;
 an `.xls` yields the grid with styling, embedded
 images, charts, drawing shapes, cell hyperlinks, the page-setup print model,
 defined names (named ranges, print area, repeated titles), cell comments, data

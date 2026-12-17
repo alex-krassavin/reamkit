@@ -19,6 +19,7 @@ import type {
   RunProperties,
   ShapeBlock,
   StyleSheet,
+  TabStop,
 } from '@/core/document-model';
 
 import type {
@@ -106,7 +107,26 @@ function computeRunProperties(
     const chain = resolveStyleChain(runDirect.styleId, sheet);
     acc = mergeRun(acc, chain.rPr);
   }
-  return mergeRun(acc, runDirect);
+  return withoutEmptyFontSlots(mergeRun(acc, runDirect));
+}
+
+// §17.3.2.26 — a layer that points a font slot at a theme font the document
+// leaves empty states the slot as '' (see rFontsSlotFont): the merge lets it
+// hide what the layers below name, as Word does, and here the slot leaves the
+// cascade unnamed, the application's to fill (withWordDefaultFont). An eastAsia
+// slot so stated is marked: Word does not set its text as where no layer
+// states the slot (see `eastAsiaEmpty`).
+function withoutEmptyFontSlots(r: ResolvedRunProperties): ResolvedRunProperties {
+  const f = r.fontFamily;
+  if (f.ascii !== '' && f.hAnsi !== '' && f.eastAsia !== '' && f.cs !== '') return r;
+  const named = (name: string | undefined): name is string => name !== undefined && name !== '';
+  const fontFamily: FontFamilyMap = {
+    ...(named(f.ascii) ? { ascii: f.ascii } : {}),
+    ...(named(f.hAnsi) ? { hAnsi: f.hAnsi } : {}),
+    ...(named(f.eastAsia) ? { eastAsia: f.eastAsia } : {}),
+    ...(named(f.cs) ? { cs: f.cs } : {}),
+  };
+  return f.eastAsia === '' ? { ...r, fontFamily, eastAsiaEmpty: true } : { ...r, fontFamily };
 }
 
 // Paragraph-side memo, the symmetric half of runCascadeCache: keyed by the
@@ -170,7 +190,11 @@ function computeParagraphProperties(
     const chain = resolveStyleChain(styleId, sheet);
     acc = mergePar(acc, chain.pPr);
   }
-  const resolved = mergePar(acc, paragraphDirect);
+  const merged = mergePar(acc, paragraphDirect);
+  // §17.3.1.31 — a layer whose shading paints nothing took the style's away;
+  // what it leaves is no shading at all.
+  const resolved: ResolvedParagraphProperties =
+    merged.shading?.colorHex === 'auto' ? withoutShading(merged) : merged;
   // A built-in heading style fixes the level of every paragraph written in it
   // (see `Style.builtInOutlineLevel`): Word reads a Heading 2 paragraph whose
   // own `w:outlineLvl` says body text as level 2 all the same.
@@ -178,6 +202,34 @@ function computeParagraphProperties(
   return fixed !== undefined && resolved.outlineLevel !== fixed
     ? { ...resolved, outlineLevel: fixed }
     : resolved;
+}
+
+/** `p` with no shading (see `ParagraphProperties.shading`). */
+function withoutShading(p: ResolvedParagraphProperties): ResolvedParagraphProperties {
+  const { shading: _none, ...rest } = p;
+  return rest;
+}
+
+/**
+ * §17.6.8 — the run Word prints a section's line numbers as: its built-in
+ * "line number" character style (known by its name, whatever its id) over the
+ * default paragraph style and the document defaults. Measured in Word for Mac:
+ * the numbers of a Courier 24 line, of an Arial 8 line and of a line in a
+ * paragraph style of its own are all set in Normal's 14 pt Georgia; a "line
+ * number" style naming 8 pt Courier New sets them in that; a Normal naming
+ * nothing leaves them to the defaults' 11 pt Verdana.
+ *
+ * @param sheet The document's styles.
+ * @returns The resolved run.
+ */
+export function resolveLineNumberRun(sheet: StyleSheet): ResolvedRunProperties {
+  let styleId: string | undefined;
+  for (const style of sheet.styles.values()) {
+    if (style.type === 'character' && style.name?.trim().toLowerCase() === 'line number') {
+      styleId = style.id;
+    }
+  }
+  return resolveRunProperties(styleId !== undefined ? { styleId } : {}, {}, sheet);
 }
 
 /** The id of the `w:default="1"` paragraph style, cached per sheet. */
@@ -221,6 +273,17 @@ function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult
 function mergeRun(base: ResolvedRunProperties, override: RunProperties): ResolvedRunProperties {
   const lang = override.lang ?? base.lang;
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
+  // §17.3.2.38 — whether the size is the root's goes with it, as with the
+  // automatic colour: a layer that states a size says it is not.
+  const sizeDefault =
+    override.fontSizePt !== undefined ? override.fontSizeDefault : base.fontSizeDefault;
+  const fontFamily = mergeFontFamily(base.fontFamily, override.fontFamily);
+  // §17.3.2.26 — an eastAsia slot stated empty stays so until a layer names it.
+  const eastAsiaEmpty =
+    fontFamily.eastAsia === undefined &&
+    (override.fontFamily?.eastAsia !== undefined
+      ? override.eastAsiaEmpty
+      : (override.eastAsiaEmpty ?? base.eastAsiaEmpty)) === true;
   return {
     bold: override.bold ?? base.bold,
     italic: override.italic ?? base.italic,
@@ -232,15 +295,22 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     caps: override.caps ?? base.caps,
     smallCaps: override.smallCaps ?? base.smallCaps,
     fontSizePt: override.fontSizePt ?? base.fontSizePt,
+    ...(sizeDefault === true ? { fontSizeDefault: true } : {}),
     colorHex: override.colorHex ?? base.colorHex,
     // §17.3.2.6 — whether that colour is the automatic one goes with it: a
     // layer that states a colour states which (see `RunProperties.colorAuto`).
     ...((override.colorHex !== undefined ? override.colorAuto : base.colorAuto) === true
       ? { colorAuto: true }
       : {}),
-    fontFamily: mergeFontFamily(base.fontFamily, override.fontFamily),
+    fontFamily,
+    ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
+    ...((override.fontHint ?? base.fontHint) === 'eastAsia' ? { fontHint: 'eastAsia' } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
+    ...((override.raisePt ?? base.raisePt) !== undefined
+      ? { raisePt: override.raisePt ?? base.raisePt }
+      : {}),
     rtl: override.rtl ?? base.rtl,
+    ...((override.complexScript ?? base.complexScript) === true ? { complexScript: true } : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...((override.shadingColorHex ?? base.shadingColorHex) !== undefined
@@ -267,6 +337,35 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   };
 }
 
+/**
+ * §17.3.1.37 — the stops a layer leaves a paragraph with: its own join the
+ * ones it inherits, one at the same place replacing the inherited one, and a
+ * `clear` stop (§17.18.90) takes an inherited one away. Word writes `clear`
+ * for exactly that: FDO77715.docx's Header style sets a centre stop at 4680
+ * twips and a right one at 9360, and its header paragraphs clear 9360 and set
+ * a right stop at 10440, keeping the centre one. Replaced whole, the centre
+ * stop was lost, and the first of the two tabs between the halves of the
+ * header ran to the right stop and left the second none on the line.
+ *
+ * A paragraph that holds a `w:ptab` keeps its own stops alone: the absolute
+ * tab is carried as a stop of the paragraph's (see `collectPositionTabs`),
+ * and it reaches for the edge or the middle of the column whatever stops the
+ * style sets.
+ */
+function mergeTabs(
+  inherited: ReadonlyArray<TabStop>,
+  own: ReadonlyArray<TabStop> | undefined,
+  cleared: ReadonlyArray<number> | undefined,
+): ReadonlyArray<TabStop> {
+  if (own === undefined && cleared === undefined) return inherited;
+  if (own?.some((t) => t.relativeTo !== undefined) === true) return own;
+  const at = (p: number) => (t: TabStop) => Math.abs(t.positionPt - p) < 0.01;
+  const gone = [...(cleared ?? []), ...(own ?? []).map((t) => t.positionPt)];
+  return [...inherited.filter((t) => !gone.some((p) => at(p)(t))), ...(own ?? [])].sort(
+    (a, b) => a.positionPt - b.positionPt,
+  );
+}
+
 function mergePar(
   base: ResolvedParagraphProperties,
   override: ParagraphProperties,
@@ -291,11 +390,14 @@ function mergePar(
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;
-  // Whether the space before is the automatic one: the layer that decides it
-  // asked for it.
+  // Whether the space before (after) is the automatic one: the layer that
+  // decides it asked for it.
   const beforeAuto =
     override.spacingBeforeAuto ??
     (override.spacingBefore === undefined ? base.spacingBeforeAuto : undefined);
+  const afterAuto =
+    override.spacingAfterAuto ??
+    (override.spacingAfter === undefined ? base.spacingAfterAuto : undefined);
   return {
     alignment: override.alignment ?? base.alignment,
     // §17.3.1.1/§17.3.1.3 — an autospacing flag at this layer beats the length
@@ -312,8 +414,7 @@ function mergePar(
     keepLines: override.keepLines ?? base.keepLines,
     widowControl: override.widowControl ?? base.widowControl,
     contextualSpacing: override.contextualSpacing ?? base.contextualSpacing,
-    // A paragraph's own stops REPLACE the style's — they are not merged.
-    tabs: override.tabs ?? base.tabs,
+    tabs: mergeTabs(base.tabs, override.tabs, override.tabsCleared),
     bidi: override.bidi ?? base.bidi,
     // …and so does a paragraph's own border set (§17.3.1.24).
     ...((override.borders ?? base.borders) ? { borders: override.borders ?? base.borders } : {}),
@@ -327,6 +428,7 @@ function mergePar(
     ...(textDirection !== undefined ? { textDirection } : {}),
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
     ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),
+    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto } : {}),
   };
 }
 
@@ -355,6 +457,16 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
   // that states the first states the second, and its silence on it is "no".
   if (override.colorHex !== undefined && override.colorAuto !== true && out.colorAuto === true) {
     const { colorAuto: _auto, ...rest } = out;
+    out = rest;
+  }
+  // So are a size and whether it is the root's: a list level's `w:sz` over a
+  // resolved mark that states none is a stated size.
+  if (
+    override.fontSizePt !== undefined &&
+    override.fontSizeDefault !== true &&
+    out.fontSizeDefault === true
+  ) {
+    const { fontSizeDefault: _default, ...rest } = out;
     out = rest;
   }
   const fontFamily = mergeFontFamily(base.fontFamily, override.fontFamily);

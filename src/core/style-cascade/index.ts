@@ -3,6 +3,7 @@ export {
   mergeRunPartial,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
+  resolveLineNumberRun,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,
@@ -18,3 +19,15 @@ export {
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
 } from '@/core/style-cascade/auto-text-color';
+export {
+  WORD_DEFAULT_FONT,
+  WORD_DEFAULT_FONT_SIZE_PT,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
+  withWordDefaultFontOfRun,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
+} from '@/core/style-cascade/word-default-font';
+export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';

@@ -69,7 +69,8 @@ export type ScriptKey =
   | 'kannada'
   | 'malayalam'
   | 'symbols1'
-  | 'symbols2';
+  | 'symbols2'
+  | 'math';
 
 /** Either kind of substitute — a Latin family or a per-script face. */
 export type SubstituteKey = FamilyKey | ScriptKey;
@@ -107,6 +108,9 @@ const SCRIPTS: Record<ScriptKey, ScriptFamily> = {
   // first, the other answers for what it lacks.
   symbols1: { pkg: 'noto-sans-symbols', file: 'NotoSansSymbols' },
   symbols2: { pkg: 'noto-sans-symbols-2', file: 'NotoSansSymbols2' },
+  // The mathematical operators, brackets and alphabets the Latin faces lack
+  // (∈ ∀ ⟨ ⟩, 𝑥): Word draws them in Cambria Math, a face of the same kind.
+  math: { pkg: 'noto-sans-math', file: 'NotoSansMath' },
 };
 
 /** Whether a substitute key names a writing system rather than a Latin family. */
@@ -306,6 +310,113 @@ const MONO = new Set([
   'monospace',
 ]);
 
+// How the East Asian faces Word has set their Latin letters, where not as a
+// sans in proportion (the Gothic, Hei and Dotum faces, which the sans default
+// already is): the Mincho, Myeongjo, Ming and Song faces of Japanese, Korean
+// and Chinese in a serif, and the faces that set every letter half an em wide,
+// each named as Word, its PostScript name or its own script writes it. Ream has
+// no face of these scripts in a serif — Han, Kana and Hangul stay on the Noto
+// Sans faces — but their Latin set in the sans default put a roman document's
+// text in a grotesque: LibreOffice writes Liberation Serif with a Shift-JIS
+// character set, which Word sets in Hiragino Mincho ProN.
+//
+// Measured in the PDF Word for Mac saves of a probe setting one Latin line in
+// each face, which embeds each face by its PostScript name. Hiragino Mincho, Yu
+// Mincho, MS PMincho, HGPMinchoE, HGSMinchoE, Batang, PMingLiU, Songti, STSong,
+// STZhongsong, STKaiti, STFangsong and AppleMyungjo set it proportionally in a
+// roman, some as wide as Arial and some as Times New Roman, so in Tinos. MS
+// Mincho, HGMinchoE, BatangChe, GungsuhChe, MingLiU, SimSun, NSimSun and
+// FangSong set every letter half an em wide in a serif (29 at 20 pt in 294.98
+// pt), and MS Gothic, HGGothicE, HGSoeiKakugothicUB, UD Digi Kyokasho N-R,
+// GulimChe, DotumChe, SimHei and KaiTi (whose Latin is SimHei's) in a sans:
+// all in Cousine squeezed to half an em, the one fixed-pitch face Ream has.
+//
+// A name matches a key whole or followed by more words: `Yu Mincho Demibold`,
+// `MingLiU_HKSCS`, `HiraMinProN-W3`. A trailing `Pro` is already read off as a
+// face word, so `Hiragino Mincho` covers Pro and ProN alike.
+const EAST_ASIAN_LATIN: ReadonlyMap<string, 'proportional' | 'half-width'> = new Map([
+  ['hiragino mincho', 'proportional'],
+  ['hiraminpron', 'proportional'],
+  ['hiraminpro', 'proportional'],
+  ['ヒラギノ明朝', 'proportional'],
+  ['yu mincho', 'proportional'],
+  ['yumincho', 'proportional'],
+  ['游明朝', 'proportional'],
+  ['ms pmincho', 'proportional'],
+  ['ｍｓ ｐ明朝', 'proportional'],
+  ['hgpminchoe', 'proportional'],
+  ['hgsminchoe', 'proportional'],
+  ['batang', 'proportional'],
+  ['바탕', 'proportional'],
+  ['pmingliu', 'proportional'],
+  ['新細明體', 'proportional'],
+  ['songti sc', 'proportional'],
+  ['songti tc', 'proportional'],
+  ['stsongti sc', 'proportional'],
+  ['stsongti tc', 'proportional'],
+  ['stsong', 'proportional'],
+  ['stzhongsong', 'proportional'],
+  ['stkaiti', 'proportional'],
+  ['stfangsong', 'proportional'],
+  ['applemyungjo', 'proportional'],
+  ['ms mincho', 'half-width'],
+  ['ｍｓ 明朝', 'half-width'],
+  ['hgminchoe', 'half-width'],
+  ['batangche', 'half-width'],
+  ['바탕체', 'half-width'],
+  ['gungsuhche', 'half-width'],
+  ['궁서체', 'half-width'],
+  ['mingliu', 'half-width'],
+  ['細明體', 'half-width'],
+  ['simsun', 'half-width'],
+  ['宋体', 'half-width'],
+  ['nsimsun', 'half-width'],
+  ['新宋体', 'half-width'],
+  ['fangsong', 'half-width'],
+  ['fangsong gb2312', 'half-width'],
+  ['仿宋', 'half-width'],
+  ['仿宋 gb2312', 'half-width'],
+  ['ms gothic', 'half-width'],
+  ['ｍｓ ゴシック', 'half-width'],
+  ['hggothice', 'half-width'],
+  ['hgsoeikakugothicub', 'half-width'],
+  ['ud digi kyokasho n r', 'half-width'],
+  ['uddigikyokashon r', 'half-width'],
+  ['gulimche', 'half-width'],
+  ['굴림체', 'half-width'],
+  ['dotumche', 'half-width'],
+  ['돋움체', 'half-width'],
+  ['simhei', 'half-width'],
+  ['黑体', 'half-width'],
+  ['kaiti', 'half-width'],
+  ['kaiti gb2312', 'half-width'],
+  ['楷体', 'half-width'],
+  ['楷体 gb2312', 'half-width'],
+]);
+
+// Keys a name matches whole only: Apple's Heiti SC is `黑体-简` and its Kaiti
+// SC `楷体-简` or `Kaiti SC`, proportional faces that share SimHei's and KaiTi's
+// first word.
+const WHOLE_NAME_ONLY: ReadonlySet<string> = new Set([
+  'fangsong',
+  '仿宋',
+  'simhei',
+  '黑体',
+  'kaiti',
+  '楷体',
+]);
+
+/** Cousine's advance (1229 of 2048 units) squeezed to the half em of a half-width face. */
+const HALF_WIDTH_SCALE = 1024 / 1229;
+
+/** How an East Asian face sets its Latin, by a name's family words; `undefined` for any other name. */
+function eastAsianLatinOf(words: ReadonlyArray<string>): 'proportional' | 'half-width' | undefined {
+  const whole = words.join(' ');
+  for (const [key, kind] of EAST_ASIAN_LATIN)
+    if (whole === key || (!WHOLE_NAME_ONLY.has(key) && whole.startsWith(`${key} `))) return kind;
+  return undefined;
+}
+
 // The families a PDF names, which are not the families a document names.
 //
 // A word processor asks for "Times New Roman"; a PDF carries the face it was
@@ -466,10 +577,74 @@ export interface FamilyStyle {
    * also what LibreOffice's Liberation Sans Narrow reproduces.
    */
   readonly widthScale?: number;
+  /**
+   * …or a face of its own width, wider or narrower than the substitute in each
+   * of its four cuts, as the fraction of the substitute cut's advance it sets
+   * at (see {@link OWN_WIDTH_SCALES}). Where set, it is read before
+   * {@link widthScale}, by the cut the substitute draws.
+   */
+  readonly widthScales?: Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>;
 }
 
 /** Arial Narrow's advance widths, as a fraction of Arial's. */
 const NARROW_SCALE = 0.82;
+
+/** The same fraction in every cut. */
+const everyCut = (
+  scale: number,
+): Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>> => ({
+  regular: scale,
+  bold: scale,
+  italic: scale,
+  boldItalic: scale,
+});
+
+// The Lucida faces, which no open face matches: Lucida Sans Unicode, Lucida
+// Sans and Lucida Grande set a line of English 9.8 to 10 % wider than Arimo,
+// their bolds and italics 8.5 to 9.3 % wider, so a table of contents in Lucida
+// Sans Unicode ran short of Word's and its tab stopped at a hanging indent
+// Word's text had passed (fdo69649.docx). Each cut is the width of the face
+// Word draws that style in, over the Arimo cut Ream draws it with, summed over
+// running English (`.git/wip-symtext/lucida2.mts`): Lucida Sans Unicode has one
+// face, which Word draws every style in, so its bold is Arimo Bold squeezed to
+// the regular's width; Lucida Grande's italics are its uprights slanted.
+// Lucida Console and Lucida Sans Typewriter are fixed-pitch, every glyph 1234
+// of 2048 units where Cousine's are 1229. Word for Mac's own files
+// (`DFonts`) and the system's `LucidaGrande.ttc`.
+//
+// Consolas, fixed-pitch at 1126 of 2048 units in every cut where Cousine's
+// are 1229, so a line of code ran 9 % longer than Word's (Word for Mac's
+// `DFonts`: Consola, Consolab, Consolai, Consolaz).
+//
+// AppleMyungjo, whose Latin Word sets in the face itself, proportionally in a
+// roman (see `EAST_ASIAN_LATIN`): 17 % wider than Tinos, its space 819 of 2048
+// units where Tinos has 512, its figures 1309 where Tinos has 1024. Word has
+// no bold of it and sets its italic as the upright slanted, so every cut is
+// the face's own widths over the Tinos cut that draws it, summed over the
+// prose of the guides (`.git/wip-myungjo/ratio2.mts`, 105 000 characters):
+// Word for Mac's PDF of our probe set each cut of two English lines at those
+// widths, and its bold 21 of 1025 units wider a glyph (16.12).
+//
+// AppleGothic and STSong, whose Latin Word sets in the face itself too, by the
+// same measure (`.git/wip-latin-ea/ratio3.mts`, 92 675 characters):
+// AppleGothic 4 % wider than Arimo, its figures wider still, and STSong 2 %
+// wider than Tinos, its figures narrower. Word has no bold or italic of
+// either: our probes agothic2 and stsong2 set the italic at the upright's
+// width and the bold a fiftieth of an em wider a glyph (16.12).
+const OWN_WIDTH_SCALES: ReadonlyMap<
+  string,
+  Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>
+> = new Map([
+  ['lucida sans unicode', { regular: 1.0997, bold: 1.0325, italic: 1.0997, boldItalic: 1.0325 }],
+  ['lucida sans', { regular: 1.0979, bold: 1.0846, italic: 1.0923, boldItalic: 1.0857 }],
+  ['lucida grande', { regular: 1.0997, bold: 1.0932, italic: 1.0997, boldItalic: 1.0932 }],
+  ['lucida console', everyCut(1234 / 1229)],
+  ['lucida sans typewriter', everyCut(1234 / 1229)],
+  ['consolas', everyCut(1126 / 1229)],
+  ['applemyungjo', { regular: 1.1711, bold: 1.1011, italic: 1.1658, boldItalic: 1.1383 }],
+  ['applegothic', { regular: 1.0414, bold: 0.9692, italic: 1.0414, boldItalic: 0.9692 }],
+  ['stsong', { regular: 1.018, bold: 0.9569, italic: 1.0132, boldItalic: 0.9894 }],
+]);
 
 /**
  * Map a document-referenced font family to a curated open substitute: an exact
@@ -486,11 +661,14 @@ const NARROW_SCALE = 0.82;
 export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
   if (!name) return { key: 'arimo' };
   const { words, bold, italic, narrow } = readName(name);
+  const halfWidth = eastAsianLatinOf(words) === 'half-width';
+  const widthScales = OWN_WIDTH_SCALES.get(words.join(' '));
   return {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
     ...(italic ? { italic } : {}),
-    ...(narrow ? { widthScale: NARROW_SCALE } : {}),
+    ...(halfWidth ? { widthScale: HALF_WIDTH_SCALE } : narrow ? { widthScale: NARROW_SCALE } : {}),
+    ...(widthScales ? { widthScales } : {}),
   };
 }
 
@@ -538,6 +716,9 @@ function readName(name: string): {
 /** The substitute a family's words name, or `undefined` where no table knows them. */
 function familyOfWords(words: ReadonlyArray<string>): FamilyKey | undefined {
   if (words.length === 0) return undefined;
+  // Ahead of the tries: `MS Mincho`'s last word must not read it as something else.
+  const eastAsian = eastAsianLatinOf(words);
+  if (eastAsian !== undefined) return eastAsian === 'half-width' ? 'cousine' : 'tinos';
   // The whole name first, then the words a foundry prefix or a modifier may be
   // hiding the family behind: `Adobe Garamond Pro` is a Garamond.
   const whole = words.join(' ');

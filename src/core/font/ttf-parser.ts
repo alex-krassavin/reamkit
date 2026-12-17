@@ -68,6 +68,18 @@ export interface ParsedTtf {
     readonly winDescent: number;
     readonly useTypoMetrics: boolean;
   };
+  /**
+   * OS/2 `ySubscriptYSize`, `ySubscriptYOffset`, `ySuperscriptYSize` and
+   * `ySuperscriptYOffset` (font units): the size the face asks a sub- or
+   * superscript be drawn at, and how far below or above the baseline. Absent
+   * when the face has no OS/2 table.
+   */
+  readonly scripts?: {
+    readonly subSize: number;
+    readonly subOffset: number;
+    readonly superSize: number;
+    readonly superOffset: number;
+  };
   readonly italicAngle: number;
   readonly stemV: number;
   readonly flags: number;
@@ -205,12 +217,27 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
   let winAscent = Math.abs(ascender);
   let winDescent = Math.abs(descender);
   let useTypoMetrics = false;
+  let scripts: ParsedTtf['scripts'];
   const os2 = tables.get('OS/2');
   if (os2) {
     r.seek(os2.offset);
     const os2Version = r.u16();
     r.skip(2);
     usWeightClass = r.u16();
+
+    // ySubscriptYSize (12), ySubscriptYOffset (16), ySuperscriptYSize (20),
+    // ySuperscriptYOffset (24): part of every OS/2 version.
+    if (os2.length >= 26) {
+      r.seek(os2.offset + 12);
+      const subSize = r.i16();
+      r.skip(2);
+      const subOffset = r.i16();
+      r.skip(2);
+      const superSize = r.i16();
+      r.skip(2);
+      const superOffset = r.i16();
+      scripts = { subSize, subOffset, superSize, superOffset };
+    }
 
     r.seek(os2.offset + 62);
     const fsSelection = r.u16();
@@ -264,6 +291,7 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     capHeight,
     xHeight,
     vmetrics: { typoAscent, typoDescent, typoLineGap, winAscent, winDescent, useTypoMetrics },
+    ...(scripts ? { scripts } : {}),
     italicAngle,
     stemV,
     flags,

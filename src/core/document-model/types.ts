@@ -87,6 +87,13 @@ export interface RunProperties {
    */
   readonly smallCaps?: boolean;
   readonly fontSizePt?: Pt;
+  /**
+   * §17.3.2.38 — on a resolved run: no layer of the cascade stated a size, and
+   * `fontSizePt` is the application's own default. Kept apart from a stated
+   * size of the same value because the applications differ: Word sets such
+   * text in 10 pt (see `withWordDefaultFont`).
+   */
+  readonly fontSizeDefault?: boolean;
   readonly colorHex?: string;
   /**
    * §17.3.2.6 — the colour is the AUTOMATIC one (`w:color w:val="auto"`, with
@@ -96,12 +103,36 @@ export interface RunProperties {
    */
   readonly colorAuto?: boolean;
   readonly fontFamily?: FontFamilyMap;
+  /**
+   * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
+   * document leaves empty (see `ResolvedRunProperties.eastAsiaEmpty`).
+   */
+  readonly eastAsiaEmpty?: boolean;
+  /**
+   * §17.3.2.26 `w:rFonts w:hint` — which slot the characters Western and East
+   * Asian text share are set in: `eastAsia` sends them to the eastAsia font
+   * (see `fontSlotOf`), `default` and `cs` leave them where they are.
+   */
+  readonly fontHint?: 'default' | 'eastAsia' | 'cs';
   readonly verticalAlign?: VerticalAlign;
+  /**
+   * §17.3.2.24 `w:position` — how far the run's text is raised off the
+   * baseline (lowered where negative), at the size it has: a drop cap's
+   * letter is set down to the baseline of its last line by it.
+   */
+  readonly raisePt?: Pt;
   /**
    * ECMA-376 §17.3.2.30 — `w:rtl`. Marks the run as right-to-left, which seeds
    * the BiDi algorithm with an R/AL bias even for neutral characters.
    */
   readonly rtl?: boolean;
+  /**
+   * ECMA-376 §17.3.2.7 — `w:cs`. The run is complex script whole: Word sets
+   * every character of it in the run's `cs` font, as it does a `w:rtl` run's,
+   * where a run marked neither sets Arabic and Hebrew in `ascii` and Thai and
+   * the scripts of India in `hAnsi` (see `fontSlotOf`).
+   */
+  readonly complexScript?: boolean;
   /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
@@ -217,6 +248,15 @@ export interface FrameProperties {
   readonly wrap?: 'auto' | 'around' | 'none' | 'notBeside' | 'tight' | 'through';
   readonly hSpacePt?: Pt;
   readonly vSpacePt?: Pt;
+  /**
+   * §17.3.1.11 `w:dropCap` — the frame is a drop cap: the paragraph's letter
+   * stands at the start of the next paragraph (`drop`) or in the margin
+   * before it (`margin`), and that paragraph's first {@link lines} lines run
+   * beside it.
+   */
+  readonly dropCap?: 'drop' | 'margin';
+  /** `w:lines` — the lines of the next paragraph a drop cap stands beside. */
+  readonly lines?: number;
 }
 
 export interface ParagraphProperties {
@@ -272,11 +312,23 @@ export interface ParagraphProperties {
   /** ECMA-376 Part 1 §17.3.1.37 — the paragraph's own `w:tabs` stops. */
   readonly tabs?: ReadonlyArray<TabStop>;
   /**
+   * §17.3.1.37, §17.18.90 ST_TabJc `clear` — where the paragraph (or style)
+   * takes away a stop it would inherit. Its own {@link tabs} join the ones it
+   * inherits; these leave them.
+   */
+  readonly tabsCleared?: ReadonlyArray<Pt>;
+  /**
    * §17.3.1.24 `w:pBdr` — rules drawn around the paragraph. `w:space` is the
    * gap each keeps from the text, carried on the {@link Border} as `spacePt`.
    */
   readonly borders?: CellBorders;
-  /** §17.3.1.31 `w:pPr/w:shd` — the paragraph's own background fill. */
+  /**
+   * §17.3.1.31 `w:pPr/w:shd` — the paragraph's own background fill. A colour
+   * of `'auto'` is a `w:shd` that paints nothing: it takes away the shading
+   * of the style below (Word for Mac: a paragraph in a shaded style stating
+   * `clear` over `auto` is drawn unshaded), and a resolved paragraph never
+   * carries it.
+   */
   readonly shading?: CellShading;
   readonly indentLeft?: Pt;
   readonly indentRight?: Pt;
@@ -542,6 +594,12 @@ export interface MathEqArray {
 }
 
 /**
+ * §17.11.23 / §17.11.1 — which of the two rules a separator paragraph draws:
+ * the band's own, or the one over a note continued from the page before.
+ */
+export type NoteSeparatorKind = 'separator' | 'continuationSeparator';
+
+/**
  * ECMA-376 Part 1 §17.3.2 — a run: a span of `text` (or an inline image / math
  * object) sharing one set of {@link RunProperties}, plus the reference markers
  * (hyperlink, note, comment, page-number field) the layout acts on.
@@ -574,6 +632,12 @@ export interface Run {
   readonly footnoteRef?: string;
   readonly endnoteRef?: string;
   /**
+   * §17.11.14 `w:customMarkFollows` — the note this run refers to has a mark
+   * of its own, the run's text, which it prints instead of a number. Such a
+   * note takes no number: Word numbers the notes around it 1, *, 2.
+   */
+  readonly customMark?: true;
+  /**
    * §17.13.4.1 `w:commentReference` — the run anchors a review comment by id;
    * the comment's content/author live in `FlowDoc.comments`.
    */
@@ -590,6 +654,13 @@ export interface Run {
    */
   readonly noteNumber?: true;
   /**
+   * §17.11.23 `w:separator` / §17.11.1 `w:continuationSeparator` — inside a
+   * notes band's separator paragraph: the rule over the band, short over the
+   * notes a page opens and as wide as the column over a note continued from the
+   * page before. It stands in the run's font like a character of its own.
+   */
+  readonly noteSeparator?: NoteSeparatorKind;
+  /**
    * The run is a list-item marker materialized by `applyNumbering` (`"1."`,
    * `"•"`). Tagged PDF wraps its glyphs in a Lbl structure element (§14.8.4.3.3).
    */
@@ -601,6 +672,30 @@ export interface Run {
    * stretches it in a justified line.
    */
   readonly listMarkerSpace?: true;
+  /**
+   * §17.9.11 — a bullet level's `w:lvlText` as written, on its `listMarker`
+   * run: the codes `text` reads in the fonts the marker names (a symbol face's
+   * private-use code as the character it draws, one no table knows as a dot).
+   * Word reads them in the faces it sets the marker in, which a font it has no
+   * face of changes (see `withWordDefaultFont`).
+   */
+  readonly listMarkerCode?: string;
+  /**
+   * The run's text is already what a symbol face draws, read out of the face's
+   * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it
+   * has, read once (see `withWordDefaultFont`). Read again, the Greek of it
+   * would be taken for a code page's bytes.
+   */
+  readonly symbolsRead?: true;
+  /**
+   * §17.3.3.30 — the symbol face Word draws the run's character in, a `w:sym`
+   * read as the Unicode character it stands for (Wingdings' ●, Symbol's α), in
+   * a run that keeps its own faces: Word sets it in that face, on that face's
+   * line. The faces the run names are what the document says, for any writer
+   * of it; the layout's typesetting sets the run in this one (see
+   * `withWordDefaultFont`).
+   */
+  readonly symbolFont?: string;
   /**
    * §18.8.31 — the run is a blank a spreadsheet number format leaves: what `?`
    * keeps for a digit it has no use for, what `_x` keeps for x, a space the
@@ -715,41 +810,104 @@ export interface Comment {
   readonly done?: boolean;
 }
 
-/** ECMA-376 Part 1 §17.9 — `w:numFmt` list marker format. */
+/**
+ * ECMA-376 Part 1 §17.18.59 `ST_NumberFormat` — a list marker's (or a page
+ * number's) numerals, every one Word prints; `formatCounter` gives the text.
+ * The last nine are Word's own formats beyond the standard, which a .docx
+ * writes as `w:numFmt w:val="custom"` with a `w:format` sample string
+ * (`"001, 002, 003, ..."`) and a legacy .doc as an MSONFC code of its own.
+ */
 export type NumberingFormat =
   | 'decimal'
-  | 'decimalZero'
-  | 'decimalFullWidth'
-  | 'ordinal'
-  | 'lowerLetter'
-  | 'upperLetter'
-  | 'lowerRoman'
   | 'upperRoman'
-  /** §17.18.59 — the ten heavenly stems 甲乙丙…, then plain digits. */
+  | 'lowerRoman'
+  | 'upperLetter'
+  | 'lowerLetter'
+  | 'ordinal'
+  | 'cardinalText'
+  | 'ordinalText'
+  | 'hex'
+  /** The reference marks * † ‡ §, doubled each round. */
+  | 'chicago'
+  /** Digit-by-digit ideographs: 10 is 一〇, not 十. */
+  | 'ideographDigital'
+  | 'japaneseCounting'
+  | 'aiueo'
+  | 'iroha'
+  | 'decimalFullWidth'
+  | 'decimalHalfWidth'
+  | 'japaneseLegal'
+  | 'japaneseDigitalTenThousand'
+  /** ①②③… up to twenty, then plain digits. */
+  | 'decimalEnclosedCircle'
+  | 'decimalFullWidth2'
+  | 'aiueoFullWidth'
+  | 'irohaFullWidth'
+  | 'decimalZero'
+  | 'bullet'
+  | 'ganada'
+  | 'chosung'
+  | 'decimalEnclosedFullstop'
+  | 'decimalEnclosedParen'
+  | 'decimalEnclosedCircleChinese'
+  | 'ideographEnclosedCircle'
+  /** The ten heavenly stems 甲乙丙…, then plain digits. */
   | 'ideographTraditional'
   /** The twelve earthly branches 子丑寅…, then plain digits. */
   | 'ideographZodiac'
+  /** The sixty-year cycle 甲子, 乙丑… */
+  | 'ideographZodiacTraditional'
+  | 'taiwaneseCounting'
   /** The formal (anti-fraud) numerals 壹貳參…, composed with 拾佰仟. */
   | 'ideographLegalTraditional'
-  /** Digit-by-digit ideographs: 10 is 一零, not 十. */
-  | 'ideographDigital'
-  | 'koreanDigital2'
+  | 'taiwaneseCountingThousand'
+  | 'taiwaneseDigital'
   /** Counting ideographs: 10 is 十, 11 is 十一, 21 is 二十一. */
   | 'chineseCounting'
+  | 'chineseLegalSimplified'
   | 'chineseCountingThousand'
-  | 'japaneseCounting'
+  | 'koreanDigital'
   | 'koreanCounting'
-  | 'taiwaneseCounting'
-  | 'taiwaneseCountingThousand'
-  /** §17.18.59 — Hebrew numerals (gematria): א, ב, … ט״ו, ט״ז, י״ז … */
+  | 'koreanLegal'
+  | 'koreanDigital2'
+  | 'vietnameseCounting'
+  | 'russianLower'
+  | 'russianUpper'
+  | 'none'
+  | 'numberInDash'
+  /** Hebrew numerals (gematria): א, ב, … ט״ו, ט״ז, י״ז … */
   | 'hebrew1'
-  /** The Hebrew alphabet as a plain sequence, cycling past ת. */
+  /** The Hebrew alphabet as a sequence, carried on past ת. */
   | 'hebrew2'
-  /** ①②③… up to twenty, then plain digits. */
-  | 'decimalEnclosedCircle'
-  | 'chicago'
-  | 'bullet'
-  | 'none';
+  | 'arabicAlpha'
+  | 'arabicAbjad'
+  | 'hindiVowels'
+  | 'hindiConsonants'
+  | 'hindiNumbers'
+  | 'hindiCounting'
+  | 'thaiLetters'
+  | 'thaiNumbers'
+  | 'thaiCounting'
+  | 'bahtText'
+  | 'dollarText'
+  /** Word's `custom` "001, 002, 003, ...": three digits, zero-padded. */
+  | 'decimalZero3'
+  /** Word's `custom` "0001, 0002, 0003, ...". */
+  | 'decimalZero4'
+  /** Word's `custom` "00001, 00002, 00003, ...". */
+  | 'decimalZero5'
+  /** Word's `custom` "α, β, γ, ...": the Greek alphabetic numerals. */
+  | 'greekLower'
+  /** Word's `custom` "Α, Β, Γ, ...". */
+  | 'greekUpper'
+  /** Word's `custom` "a, ç, ĝ, ...": the Turkish alphabet. */
+  | 'turkishLower'
+  /** Word's `custom` "A, Ç, Ĝ, ...". */
+  | 'turkishUpper'
+  /** Word's `custom` "а, й, к, ...": the Bulgarian alphabet. */
+  | 'bulgarianLower'
+  /** Word's `custom` "А, Й, К, ...". */
+  | 'bulgarianUpper';
 
 /** A paragraph's list reference (`w:numPr`): the numbering instance id + level. */
 export interface NumberingReference {
@@ -961,6 +1119,18 @@ export interface Border {
   readonly colorHex?: string;
   /** §17.3.1.24 `w:space` — how far a paragraph rule stands off its text. */
   readonly spacePt?: Pt;
+  /**
+   * §17.18.2 — a compound pattern's lines and gaps, alternately, across the
+   * rule's depth from its top or left edge, which `width` is the sum of (see
+   * stBorderParts). Absent on a rule of one line and on a `double`.
+   */
+  readonly parts?: ReadonlyArray<Pt>;
+  /**
+   * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
+   * Word for Mac draws past a paragraph's right and bottom rules (see
+   * shadowRuleItems).
+   */
+  readonly shadow?: boolean;
 }
 
 /** §17.4.67 `w:tcBorders` — the per-edge borders of a cell (or, §17.4.39 `w:tblBorders`, a table). */
@@ -1235,6 +1405,12 @@ export interface TableProperties {
   readonly widthType?: 'auto' | 'dxa' | 'pct' | 'nil';
   readonly layout?: 'auto' | 'fixed';
   readonly defaultCellMargins?: CellMargins;
+  /**
+   * `false` where Word lays a table out without its first cell's margin
+   * standing out past the indent even in a document of Word 2010 and earlier:
+   * one whose package has no default table style to fall under.
+   */
+  readonly legacyOutdent?: boolean;
   readonly borders?: CellBorders;
   /**
    * A worksheet's gridlines as its WINDOW draws them (§18.3.1.87), where the
@@ -1620,6 +1796,12 @@ export interface ShapeTextBody {
    * whatever the text needs, whatever the stated box says.
    */
   readonly autoFit?: boolean;
+  /**
+   * The insets stand in from the box's own edge, not from its outline's inner
+   * edge as a Word text box's do: DrawingML text (`a:txBody`, a diagram's
+   * `dsp:txBody`) that the drawing engine sets rather than Word.
+   */
+  readonly insetFromEdge?: boolean;
   /**
    * §14.1.2.22 `v:textpath @fitshape` — the TEXT follows the shape: legacy
    * WordArt is set at whatever size fills the box it was drawn in.
@@ -2196,6 +2378,14 @@ export interface SectionProperties {
    * iii before its body starts again at 1. Absent ⇒ decimal.
    */
   readonly pageNumberFormat?: NumberingFormat;
+  /**
+   * §17.11.17 `w:numFmt` of the section's `w:footnotePr` / `w:endnotePr`
+   * ([MS-DOC] sprmSNfcFtnRef / sprmSNfcEdnRef) — the numerals its notes print
+   * in, where the section states them. Word keeps them per section; the
+   * document prints its notes in the last section's (see FlowDoc).
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
   /** §17.6.8 `w:lnNumType` — line numbers printed in the margin beside the text. */
   readonly lineNumbering?: {
     /** Print every `countBy`-th line (default 1). */
@@ -2206,6 +2396,15 @@ export interface SectionProperties {
     readonly distancePt?: Pt;
     /** §17.18.55 — where the count restarts. */
     readonly restart: 'newPage' | 'newSection' | 'continuous';
+    /**
+     * §17.7.4.17 — the run the numbers are printed as in Word: the built-in
+     * "line number" character style over the default paragraph style and the
+     * document defaults, resolved. The line being numbered has no say in it:
+     * Word sets the numbers of a Courier 24 line and of an Arial 8 line alike
+     * in the default paragraph style's face and size. Absent where the reader
+     * has no styles to resolve it from.
+     */
+    readonly runProperties?: RunProperties;
   };
   /**
    * ECMA-376 §17.15.1.36 — `w:evenAndOddHeaders` toggle in `word/settings.xml`
@@ -2232,6 +2431,12 @@ export interface SectionProperties {
    * distinguished from `nextPage`.)
    */
   readonly sectionStart?: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage';
+  /**
+   * [MS-DOCX] `w15:footnoteColumns` — how many columns the footnotes of a
+   * section of columns are set in, where Word lays them out in one band across
+   * the page (compatibility mode 15). Unset, as many as the section has.
+   */
+  readonly footnoteColumns?: number;
   /**
    * §17.6.20 `w:textDirection` — which way the section's lines run. `tbRl`
    * sets each line top to bottom and the next one to the left of it: the
@@ -2345,6 +2550,17 @@ export interface FloatAnchor {
     readonly leftPt: Pt;
     readonly rightPt: Pt;
   };
+  /**
+   * §17.3.1.11 `w:dropCap` — the float is a drop cap's frame. The text beside
+   * it runs from its edge or from its paragraph's indent, whichever is
+   * further, and a line whose top meets the frame's foot is beside it too.
+   */
+  readonly dropCap?: true;
+  /**
+   * §17.3.1.11 — the float is a text frame (`w:framePr`): text fills each side
+   * of it wider than a quarter inch, where a drawing's side must hold more.
+   */
+  readonly textFrame?: true;
 }
 
 /**

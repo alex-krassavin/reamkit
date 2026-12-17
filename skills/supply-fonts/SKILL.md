@@ -15,10 +15,14 @@ metadata:
     glyphs and failed downloads from the loss report.
   type: core
   library: reamkit
-  library_version: '1.37.1'
+  library_version: '1.38.0'
 sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts
+  - src/core/converter/project.ts
+  - src/core/style-cascade/word-default-font.ts
+  - src/core/fonts/word-substitute.ts
+  - src/core/fonts/word-mac-fonts.ts
   - src/core/fonts/provider.ts
   - src/core/fonts/chain-faces.ts
   - src/core/fonts/remote-fonts.ts
@@ -41,10 +45,148 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
    Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
    other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
+   An East Asian Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Batang,
+   PMingLiU) sets its Latin in Tinos, and one whose Latin is half-width
+   (MS Mincho, SimSun, MingLiU, and the Gothics MS Gothic, SimHei, GulimChe)
+   in Cousine squeezed to half an em; its Han, Kana and Hangul stay in the
+   Noto Sans faces of step 3. Lucida Sans Unicode, Lucida Sans and Lucida
+   Grande are set in Arimo widened to their own width (about a tenth, cut by
+   cut), and Lucida Console and Lucida Sans Typewriter in Cousine widened to
+   their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
+   their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
+   widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
+   widened by 4 %, STSong's in Tinos by 2 %.
+   Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
+   Word document's text that names no font (no `w:rFonts` on the run, in its
+   styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
+   fetched for it, and a `fontProviders` chain is asked for Times New Roman.
+   Arimo still draws what the run's face lacks, such as ₸. A face Word has
+   without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
+   of other scripts) sets the letters it lacks, and the digits and
+   punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
+   Light by its name, as Word does, on the line of the face it lends them
+   to; a `fontProviders` chain is asked for that face beside it. Its own
+   script, and what it keeps, stand on the line Word sets that face at,
+   whichever face draws them: Al Bayan's Arabic, drawn in Noto Sans Arabic,
+   on Al Bayan's line, 54 pt apart at 36 pt, not Noto Sans Arabic's 76. Under
+   `'word'` too, a `.docx` or `.doc` family that the document does not embed, no
+   `fontProviders` chain answers by name and Word for Mac does not have (its
+   own fonts, Office's cloud fonts and the system's, as Word found each name
+   on a probe: not Heiti SC or PingFang SC) is set in the face Word
+   substitutes, even one the tables above know (Liberation Mono, Carlito):
+   by an East Asian character set in the font table, a face of that script
+   (Yu Gothic for Shift-JIS); else Word's own reading of the name
+   (Liberation Sans is Arial; a name Word has with Bold, Italic, Oblique,
+   Regular, Normal or BoldItalic after it, by a space or a comma, that
+   name's upright face, so `Georgia Italic` and `Calibri,Bold` ask for
+   Georgia and Calibri, and `Georgia Light` is a name Word lacks; a name it
+   lacks with Bold Italic after it, by a space, Arial); else the entry's
+   `w:altName` (a `.doc` font's
+   alternate name) where Word has it, Cambria (Caladea) for a `w:family` of
+   roman or a family with no entry, and Calibri (Carlito) for any other.
+   A name in another script is Word's only where it names an Office face so
+   (メイリオ, 宋体, 바탕, ＭＳ 明朝); the system's faces' names in theirs
+   (ヒラギノ角ゴシック, 宋體-簡, بغداد) are names Word lacks. With no entry, one
+   holding Han, Kana, Hangul or full-width letters is set in Yu Gothic, its
+   Han too, and any other in Cambria; 宋体-简 is SimSun's 宋体.
+   A font of the symbol character set (`w:charset` 02) Word lacks is set in
+   the symbol font its `w:altName` names (Symbol, Wingdings); with none, each
+   character a Windows code page holds (Latin, Greek, Cyrillic, Hebrew,
+   Arabic) is drawn as a missing-glyph box, as Word draws it, and reported as
+   a loss; any other (Han, Hangul, arrows) and a list marker are drawn in a
+   face that has them. Pass the font through `fontProviders` to draw it.
+   Text in a symbol font Word has (Symbol, Wingdings, or the one a
+   `w:altName` names) is drawn as the characters its glyphs stand for, as
+   Word reads it: Symbol's `a` is α, and in Symbol every other character a
+   Windows code page holds is the glyph at its byte there (α is ⟨, at byte
+   E1); Wingdings named by the document reads no further than Latin-1.
+   Under `'ream'` only a symbol font's own code (U+F020 to U+F0FF) is read
+   so (Symbol's U+F0A7 is ♣); its other text is drawn as written.
+   Wingdings, Wingdings 2 and 3 and Webdings are read glyph by glyph as the
+   characters Unicode encoded for their pictures (Wingdings `J` is ☺, the
+   list arrowhead `Ø` ⮚, Webdings `!` the spider), drawn in Noto Sans
+   Symbols and Symbols 2; the Windows logo, Wingdings `ÿ`, has none. A
+   `w:sym`, and a `.doc`'s `(` under `sprmCSymbol`, is read through the same
+   tables, its code the font's own (U+F0xx or the byte); one that names an
+   ordinary face is the character it is, set in that face. A `w:sym` of
+   Symbol outside its bytes is read through the code pages as Symbol's text
+   is (`03B1` is ⟨); one a symbol font cannot draw (no code page holds it,
+   or a picture face has no glyph for it) is that font's missing glyph. A
+   `w:sym` of a symbol face is set in that face, on its line, as its text
+   is, under either profile, and that face is what `fontProviders` is asked
+   for. Under `'word'` a character read out of a symbol face stands on that
+   face's line whichever face draws it: Webdings `x`, ⦸, drawn in Noto Sans
+   Math, on Webdings' line, not on Cambria Math's.
+   Monotype Sorts and Zapf Dingbats are read byte by byte through ITC Zapf
+   Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
+   (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under
+   `'word'` Monotype Sorts' pictures stand on its line, whatever face draws
+   them, and MT Extra and Marlett on the lines Word sets them at (0.8 of an
+   em over 0.5, and Marlett's `hhea` line with nothing below).
+   Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
+   page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
+   missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,
+   `ñ` to `ÿ`), or Wingdings or Webdings (byte 7F), half an em; and a symbol
+   font's code (U+F0xx) in an ordinary face, typed or a `w:sym`, is that
+   face's missing glyph (Arial's 0.75 em), looked for nowhere else. Word's
+   PDF draws a missing glyph blank, and so does Ream, at Word's widths under
+   `'word'`; under `'ream'` a symbol font's is blank at its stand-in's width.
+   A U+FFFD in the text is the face's own glyph where Word's face has one
+   (Verdana, Menlo), else, under `'word'`, that face's missing glyph (Arial's
+   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. The text
+   layer reads every missing glyph as U+FFFD, as Word's PDF does.
+   A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
+   Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
+   MS, Impact) is set as Word makes the bold itself: the substitute's
+   regular, stroked, each glyph a fiftieth of the face's em wider (41/2048 em
+   in most faces, 40/2048 in MS Gothic or Gulim), but the spaces, and the en
+   and em spaces of a face that has none, which Word sets in Times New Roman
+   or Arial. So is the Han and Kana Word draws in MS Mincho, which a bold
+   Arial run's are, and the Hangul it draws in Batang, which a bold Times New
+   Roman run's is.
+   The blanks of MS Gothic and MS Mincho are set at Word's widths too: the en,
+   thin and hair spaces at their half-em cell, the em space at one em but
+   half in a bold; those of MS PGothic, MS PMincho and MS UI Gothic at the
+   face's own, the en and em spaces at its dashes' 129 and 171 of 256;
+   those of Consolas at its cell, 1126 of 2048 units. The en and em spaces of
+   Courier New, Lucida Sans Typewriter and PT Mono, which Word draws in
+   Cambria Math, are widened in a bold run as Cambria Math's own bold.
+   Under `'word'` MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe
+   and GulimChe set what their code page (Shift_JIS, GBK, EUC-KR) writes in
+   two bytes an em wide, as Word does: `α → “ ① ★` are drawn at their own
+   width in a cell of one em, in the Noto Sans face of the run's Han where
+   it has them, where the substitute's Cousine has them at half; SimSun's
+   letters of pinyin stay at half an em. A run's `w:hint="eastAsia"` sets
+   `¡ ° × α Ж – “ → ①` and the private use area in its eastAsia face, and the
+   letters of pinyin too where its East Asian language is Chinese: in MS
+   Mincho where that slot names a Latin face, and nowhere else where it names
+   Times New Roman or nothing; a `w:sym` in it stays in its own font. A
+   document with such a run asks `fontProviders` for MS Mincho.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
-   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam) and geometric symbols.
+   Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam), geometric symbols,
+   the pictures of the symbol fonts, and the mathematical operators, brackets
+   and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
+   Cambria Math's line under `'word'`, as are the white arrows `⇦` to `⇰`
+   and `⇳`, whichever Noto face draws them). Word draws the emoji arrows
+   `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in Apple Color Emoji by the stretch they stand in:
+   where the run's face lacks an arrow of it, or the character right after
+   it (Arial's lone `↔` is Arial's, `↔↖` and `↔↚` are emoji). Those are an
+   em wide under `'word'`, on that face's line, in whatever face draws them.
+   Under `'word'` Hangul is set as wide
+   as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
+   Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where
+   no layer names a run's eastAsia slot, its Han, Kana and Hangul stand on
+   the line of the face Word picks by the Latin face's class: Batang and MS
+   Mincho after a roman face (Times New Roman, Helvetica), MS Gothic and
+   Malgun Gothic after a sans one, MS Mincho and Malgun Gothic after a
+   monospaced one. Where the slot names a face Word has with them (Apple SD
+   Gothic Neo, AppleMyungjo), they stand on its line, whatever face draws
+   them; where it names a face without them, they stand on
+   the line of the face Word draws them in, by Word's own list of names:
+   Batang's after Times New Roman, SimSun or Yu Mincho, Malgun Gothic's after
+   MS Mincho or Georgia.
 
 Steps 2 and 3 download `.ttf` files from
 `https://cdn.jsdelivr.net/npm/@expo-google-fonts/…` with the global `fetch` and

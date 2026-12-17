@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
 import { buildTinyPng } from './fixtures/build-png';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -334,7 +334,7 @@ const shapeX = (laid: ReturnType<typeof layoutOf>): number => {
 describe('a drawing anchored inside a table cell (§20.4.2.4)', () => {
   // The table starts at the left margin (72pt) — Word 2013's placement; an
   // older document's table stands out by its cell margin (see
-  // table-compat-outdent.test.ts) — and the cell keeps Word's default 5.4pt
+  // table-compat-outdent.test.ts) — and the cell keeps Normal Table's 5.4pt
   // of padding, so a cell-relative offset lands 77.4pt further right than
   // the same offset read against the page.
   const WORD_2013 =
@@ -351,7 +351,10 @@ describe('a drawing anchored inside a table cell (§20.4.2.4)', () => {
   });
 
   it('measures its position in the CELL, which is what layoutInCell means', () => {
-    const docx = buildDocxFromBody(cellFloat(AT_100), { settingsXml: WORD_2013 });
+    const docx = buildDocxFromBody(cellFloat(AT_100), {
+      settingsXml: WORD_2013,
+      stylesXml: NORMAL_TABLE_STYLE,
+    });
     expect(shapeX(layoutOf(docx))).toBeCloseTo(177.4, 0);
   });
 

@@ -30,6 +30,10 @@ const SETTINGS_TYPE_OVERRIDE =
   '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>';
 const THEME_TYPE_OVERRIDE =
   '<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>';
+const FONT_TABLE_TYPE_OVERRIDE =
+  '<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>';
+const REL_FONT_TABLE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable';
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
 const CHART_CT = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 const chartOverride = (n: number): string =>
@@ -64,6 +68,20 @@ export interface FixtureImage {
   readonly extension: string;
 }
 
+/**
+ * §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
+ * package it saves: the default table style. A package without one sets an
+ * unstyled table's cells 10 twips in, not 108 (see resolveTableStyles), so a
+ * fixture standing for a Word document's table states it.
+ */
+export const NORMAL_TABLE_STYLE =
+  '<w:style w:type="table" w:default="1" w:styleId="TableNormal">' +
+  '<w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>' +
+  '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>' +
+  '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>' +
+  '</w:tblCellMar></w:tblPr></w:style>';
+
 export interface BuildDocxOptions {
   readonly numberingXml?: string;
   /** Inner XML of word/styles.xml (the <w:style>/<w:docDefaults> elements). */
@@ -87,6 +105,9 @@ export interface BuildDocxOptions {
   readonly settingsXml?: string;
   // Full word/theme/theme1.xml content (an <a:theme>…</a:theme> document).
   readonly themeXml?: string;
+  // Inner XML of word/fontTable.xml (its <w:font> elements). Wrapped in
+  // <w:fonts> here.
+  readonly fontTableXml?: string;
   readonly images?: Readonly<Record<string, FixtureImage>>;
   // Images owned by the default header (word/_rels/header1.xml.rels) — for
   // exercising per-part relationship resolution.
@@ -168,6 +189,7 @@ ${bodyInnerXml}
     (options.commentsXml ? COMMENTS_TYPE_OVERRIDE : '') +
     (options.settingsXml ? SETTINGS_TYPE_OVERRIDE : '') +
     (options.themeXml ? THEME_TYPE_OVERRIDE : '') +
+    (options.fontTableXml !== undefined ? FONT_TABLE_TYPE_OVERRIDE : '') +
     headerSlots.map((s) => headerOverride(s.idx)).join('') +
     footerSlots.map((s) => footerOverride(s.idx)).join('') +
     chartSlots.map((s) => chartOverride(s.idx)).join('') +
@@ -232,6 +254,15 @@ ${options.settingsXml}
     );
   }
 
+  if (options.fontTableXml !== undefined) {
+    entries['word/fontTable.xml'] = encoder.encode(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+${options.fontTableXml}
+</w:fonts>`,
+    );
+  }
+
   if (options.themeXml) {
     entries['word/theme/theme1.xml'] = encoder.encode(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${options.themeXml}`,
@@ -267,6 +298,11 @@ ${f.xml}
   }
   for (const f of footerSlots) {
     docRels.push(`<Relationship Id="${f.rId}" Type="${REL_FOOTER}" Target="footer${f.idx}.xml"/>`);
+  }
+  if (options.fontTableXml !== undefined) {
+    docRels.push(
+      `<Relationship Id="rIdFontTable" Type="${REL_FONT_TABLE}" Target="fontTable.xml"/>`,
+    );
   }
   if (options.themeXml) {
     docRels.push(`<Relationship Id="rIdTheme" Type="${REL_THEME}" Target="theme/theme1.xml"/>`);

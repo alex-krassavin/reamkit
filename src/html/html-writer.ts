@@ -46,6 +46,7 @@ import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { NoteLabels } from '@/core/numbering';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
@@ -66,6 +67,7 @@ import { detectImageFormat } from '@/core/images';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
+import { NoteCount, noteFormatsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import {
   EMPTY_STYLE_SHEET,
@@ -159,8 +161,8 @@ export function writeHtml(source: FlowDoc): WriteResult {
   if (sheets) emitSheets(out, flow, ctx);
   else for (const el of flow.body) emitBlock(out, el, ctx);
 
-  emitNotesSection(out, flow.footnotes, ctx.notes.footnotes, 'fn', ctx);
-  emitNotesSection(out, flow.endnotes, ctx.notes.endnotes, 'en', ctx);
+  emitNotesSection(out, flow.footnotes, ctx.notes.footnotes, ctx.notes.labels.footnote, 'fn', ctx);
+  emitNotesSection(out, flow.endnotes, ctx.notes.endnotes, ctx.notes.labels.endnote, 'en', ctx);
   emitCommentsSection(out, flow.comments, ctx.notes.comments, ctx);
 
   out.push('</article>');
@@ -212,6 +214,9 @@ const BASE_CSS = [
   // is one, and it stood over the note's own box.
   '.drawing{z-index:1}',
   '.notes{margin-top:18pt;font-size:smaller}',
+  // Each note prints its own mark (a number in its kind's numerals, or a mark
+  // of its own): the list adds none.
+  '.notes ol{list-style:none;padding:0}',
   '.notes hr{margin:0 0 6pt;border:none;border-top:0.75pt solid #000;width:144pt;margin-left:0}',
   // Comment-range highlight (CM2c) + nested reply indentation (CM4).
   '.comment-range{background:#fff3a3}',
@@ -286,10 +291,12 @@ interface EmitCtx {
   // Bookmark names referenced by at least one internal link — only these get
   // id attributes (unreferenced bookmarks are dead weight).
   readonly referencedAnchors: ReadonlySet<string>;
-  // Note/comment id → sequential number, assigned in reading order of references.
+  // Note/comment id → its place in its count, assigned in reading order of
+  // references, and what each note's reference and own mark print.
   readonly notes: {
     footnotes: ReadonlyMap<string, number>;
     endnotes: ReadonlyMap<string, number>;
+    labels: NoteLabels;
     comments: ReadonlyMap<string, number>;
   };
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
@@ -376,21 +383,23 @@ function collectReferencedAnchors(body: ReadonlyArray<BodyElement>): ReadonlySet
   return out;
 }
 
-// Number the notes by the order their references appear in the body (§17.11:
-// footnotes and endnotes each keep their own counter).
+// Number the notes by the order their references appear in the body, as the
+// PDF layout does (§17.11: footnotes and endnotes each keep their own count;
+// see NoteCount): each note's place, which its anchors are named by, and its
+// label — its number in its kind's numerals (Word's endnotes i, ii, iii), or
+// nothing for a note with a mark of its own.
 function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
-  const footnotes = new Map<string, number>();
-  const endnotes = new Map<string, number>();
+  const count = new NoteCount(noteFormatsOf(flow));
   const comments = new Map<string, number>();
   const visit = (els: ReadonlyArray<BodyElement>): void => {
     for (const el of els) {
       if (el.kind === 'paragraph') {
         for (const r of el.paragraph.runs) {
-          if (r.footnoteRef !== undefined && !footnotes.has(r.footnoteRef)) {
-            footnotes.set(r.footnoteRef, footnotes.size + 1);
+          if (r.footnoteRef !== undefined) {
+            count.take('footnote', r.footnoteRef, r.customMark === true);
           }
-          if (r.endnoteRef !== undefined && !endnotes.has(r.endnoteRef)) {
-            endnotes.set(r.endnoteRef, endnotes.size + 1);
+          if (r.endnoteRef !== undefined) {
+            count.take('endnote', r.endnoteRef, r.customMark === true);
           }
           if (r.commentRef !== undefined && !comments.has(r.commentRef)) {
             comments.set(r.commentRef, comments.size + 1);
@@ -408,14 +417,22 @@ function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
     for (const child of shape.children ?? []) visitShape(child.shape);
   };
   visit(flow.body);
-  return { footnotes, endnotes, comments };
+  return {
+    footnotes: count.places.footnote,
+    endnotes: count.places.endnote,
+    labels: count.labels,
+    comments,
+  };
 }
 
-// The notes block: an <ol> whose items anchor back to their references.
+// The notes block: an <ol> whose items anchor back to their references, each
+// note printing its own label where its own-number placeholder stands (or
+// leading it), as the PDF does.
 function emitNotesSection(
   out: Array<string>,
   content: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
   numbers: ReadonlyMap<string, number>,
+  labels: ReadonlyMap<string, string>,
   prefix: 'fn' | 'en',
   ctx: EmitCtx,
 ): void {
@@ -425,7 +442,9 @@ function emitNotesSection(
   for (const [id, n] of ordered) {
     const body = content.get(id);
     out.push(`<li id="${prefix}-${n}">`);
-    if (body) for (const el of body) emitBlock(out, el, ctx);
+    if (body) {
+      for (const el of substituteNoteNumber(body, labels.get(id) ?? '')) emitBlock(out, el, ctx);
+    }
     out.push(`<a href="#${prefix}ref-${n}">\u21a9</a></li>`);
   }
   out.push('</ol></section>');
@@ -851,12 +870,20 @@ function paragraphCss(r: ResolvedParagraphProperties): string {
 function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   if (run.footnoteRef !== undefined || run.endnoteRef !== undefined) {
     const isFoot = run.footnoteRef !== undefined;
-    const n = isFoot
-      ? ctx.notes.footnotes.get(run.footnoteRef)
-      : ctx.notes.endnotes.get(run.endnoteRef!);
+    const id = isFoot ? run.footnoteRef : run.endnoteRef!;
+    const n = (isFoot ? ctx.notes.footnotes : ctx.notes.endnotes).get(id);
     if (n === undefined) return '';
     const prefix = isFoot ? 'fn' : 'en';
-    return `<sup><a href="#${prefix}-${n}" id="${prefix}ref-${n}">${n}</a></sup>`;
+    const ids = `href="#${prefix}-${n}" id="${prefix}ref-${n}"`;
+    // §17.11.14 — a mark of its own prints as it is, in its run's own style,
+    // and takes no number; a mark with no text leaves the backlink a place to
+    // land and nothing to click.
+    if (run.customMark) {
+      const mark = runHtml({ text: run.text, properties: run.properties }, p, ctx);
+      return mark === '' ? `<a id="${prefix}ref-${n}"></a>` : `<a ${ids}>${mark}</a>`;
+    }
+    const label = (isFoot ? ctx.notes.labels.footnote : ctx.notes.labels.endnote).get(id) ?? '';
+    return `<sup><a ${ids}>${escapeText(label)}</a></sup>`;
   }
   // §17.13.4.1 comment reference: a bracketed superscript marker linking to the
   // comment's entry in the end section. A dangling id (no comments part) → no
@@ -866,9 +893,8 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
     if (n === undefined) return '';
     return `<sup class="comment-ref"><a href="#cm-${n}" id="cmref-${n}">[${n}]</a></sup>`;
   }
-  // Inside note content the w:footnoteRef placeholder marks the note's own
-  // number — the <ol> renders it, so the placeholder is dropped.
-  if (run.noteNumber) return '';
+  // Inside note content the w:footnoteRef placeholder prints the note's own
+  // label, which emitNotesSection has put in its text (substituteNoteNumber).
   if (run.math !== undefined) {
     ctx.losses.push({
       severity: 'dropped',

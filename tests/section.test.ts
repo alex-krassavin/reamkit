@@ -219,6 +219,56 @@ describe('a section that names no band of its own (§17.10.1)', () => {
     expect(last.properties.footers.map((f) => f.relationshipId)).toEqual(['rId13']);
     expect(last.properties.titlePg).toBe(true);
   });
+
+  // §17.10.5 — Word inherits each type of band on its own: a section that
+  // names one band draws the previous section's bands of every other type
+  // (Word for Mac draws the first section's first-page header and footer on
+  // the first page of a section naming only its default header).
+  it('takes each type of band it does not name, and is written naming only its own', () => {
+    const body =
+      '<w:p><w:pPr><w:sectPr>' +
+      '<w:headerReference w:type="default" r:id="rId10"/>' +
+      '<w:headerReference w:type="first" r:id="rId12"/>' +
+      '<w:footerReference w:type="first" r:id="rId13"/>' +
+      '<w:titlePg/></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>two</w:t></w:r></w:p>' +
+      '<w:sectPr><w:headerReference w:type="even" r:id="rId14"/><w:titlePg/></w:sectPr>';
+    const { doc } = readDocx(
+      buildDocxFromBody(body, {
+        headerXml: '<w:p><w:r><w:t>HEADER</w:t></w:r></w:p>',
+        firstHeaderXml: '<w:p><w:r><w:t>FIRST HEADER</w:t></w:r></w:p>',
+        firstFooterXml: '<w:p><w:r><w:t>FIRST FOOTER</w:t></w:r></w:p>',
+        evenHeaderXml: '<w:p><w:r><w:t>EVEN HEADER</w:t></w:r></w:p>',
+      }),
+    );
+    const bands = (i: number): Array<string> => {
+      const p = doc.sections[i]!.properties;
+      return [
+        ...p.headers.map((h) => `header ${h.type} ${h.relationshipId}`),
+        ...p.footers.map((f) => `footer ${f.type} ${f.relationshipId}`),
+      ].sort();
+    };
+    expect(bands(1)).toEqual([
+      'footer first rId13',
+      'header default rId10',
+      'header even rId14',
+      'header first rId12',
+    ]);
+    // Written, the second section names its own band only: named again, a band
+    // the first section has is another band to Word, which counts its list
+    // items on from the first's.
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+    );
+    const sectPrs = [...xml.matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0]);
+    const refs = sectPrs.map((s) =>
+      [...s.matchAll(/<w:(header|footer)Reference w:type="(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`),
+    );
+    expect(refs).toEqual([['header default', 'header first', 'footer first'], ['header even']]);
+    const again = readDocx(writeDocx(doc).bytes).doc;
+    expect(again.sections[1]!.properties.headers).toHaveLength(3);
+    expect(again.sections[1]!.properties.footers).toHaveLength(1);
+  });
 });
 
 describe('Headers and footers in rendered PDF', () => {

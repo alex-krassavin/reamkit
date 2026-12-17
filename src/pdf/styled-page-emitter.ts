@@ -850,6 +850,9 @@ function embedFontResources(
         cidSet,
         ...(res.glyphText ? { glyphText: res.glyphText } : {}),
         ...(res.glyphChars ? { glyphChars: res.glyphChars } : {}),
+        // A face of boxes is Word's drawing of a missing glyph: blank in
+        // Word's PDFs, though Arimo's and SymbolMT's glyph is a box.
+        ...(res.boxes === true ? { blankNotdef: true } : {}),
       }),
     );
   }
@@ -1231,7 +1234,12 @@ function emitPageContent(
     // the spacing unscaled. A run of the scripts of India takes its spacing
     // after each cluster, in its own show operators (see `showTextOf`), and
     // none from `Tc`, which would put it between a consonant and its vowel sign.
-    const tc = tok.font.measure.clustered(tok.text) ? 0 : spacingOf(tok);
+    // …and the widening of a face drawn from another's program, which its
+    // widths do not carry (see `spacingUnits`).
+    const measure = tok.font.measure;
+    const tc = measure.clustered(tok.text)
+      ? 0
+      : spacingOf(tok) + (measure.spacingUnits * tok.fontSizePt) / tok.font.parsed.unitsPerEm;
     if (tc !== lastTc) {
       out.push(`${formatNumber(tc)} Tc`);
       lastTc = tc;
@@ -1275,6 +1283,11 @@ function emitPageContent(
         const [r, g, bl] = hexToRgb01(first.resolvedRun.colorHex);
         out.push('BT');
         out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
+        // The character spacing a run of the page left is not the picture's.
+        if (lastTc !== 0) {
+          out.push('0 Tc');
+          lastTc = 0;
+        }
         out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`);
         out.push(`1 0 0 1 ${formatNumber(ox + t.x)} ${formatNumber(oy + t.y)} Tm`);
         out.push(first.font.measure.showText(first.text));
@@ -1401,6 +1414,11 @@ function emitPageContent(
           out.push(`/${it.font.resourceName} ${formatNumber(it.sizePt)} Tf`);
           lastFont = it.font.resourceName;
           lastSize = it.sizePt;
+        }
+        // An equation's glyphs take no character spacing of the run before.
+        if (lastTc !== 0) {
+          out.push('0 Tc');
+          lastTc = 0;
         }
         if (lastColor !== '000000') {
           out.push('0 0 0 rg');
@@ -1678,6 +1696,13 @@ function emitPageContent(
         t.kind === 'text' &&
         (t.tab === true || t.listMarkerSpace === true || t.gap === true || t.fill !== undefined),
     );
+    // A token with nothing to show (a tab with no leader, the space after a
+    // marker) in a face nothing on the page draws from: such a face is not
+    // embedded (see embedFontResources), so the token names no font. Set with
+    // `Tf` for its empty show, it named one the page does not have —
+    // tdf129659.docx's tabs sit in runs whose Hebrew the cs slot's face draws,
+    // and their own face draws nothing at all.
+    const showsNothing = (tok: TextToken): boolean => tok.text === '' && tok.font.gids.size === 0;
 
     // Encode a token's text, reversing code points for RTL (odd-level) runs
     // so glyphs lay out right-to-left as our cursor advances left-to-right.
@@ -1711,13 +1736,29 @@ function emitPageContent(
     const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
+      // …and so is a word drawn as boxes, whose glyphs name no character.
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
-        t?.kind === 'text' && !t.isSpace && t.tab !== true && t.font.measure.clustered(t.text);
+        t?.kind === 'text' &&
+        !t.isSpace &&
+        t.tab !== true &&
+        (t.font.boxes === true || t.font.measure.clustered(t.text));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;
         let text = '';
-        for (let t = tokens[j]; shaped(t); t = tokens[++j]) text += t.text;
+        // A bullet drawn as a box keeps its code, which names no character
+        // either: it is read as the bullet a private-use code is everywhere.
+        // Any other box with a symbol font's code is no character at all:
+        // U+FFFD, as Word's PDF reads a face's missing glyph, in a text face
+        // and in a symbol face alike (Symbol's at byte 80, where Word reads
+        // `€`; our probe wsym3, 16.12).
+        for (let t = tokens[j]; shaped(t); t = tokens[++j])
+          text +=
+            t.font.boxes !== true
+              ? t.text
+              : t.listMarker === true
+                ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
+                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD');
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;
@@ -1968,9 +2009,10 @@ function emitPageContent(
       const at = actualText(line.tokens);
       line.tokens.forEach((tok, i) => {
         if (tok.kind !== 'text') return;
-        switchFontIfNeeded(tok);
+        const shows = !showsNothing(tok);
+        if (shows) switchFontIfNeeded(tok);
         if (at.open[i]) out.push(at.open[i] ?? '');
-        out.push(showTextOf(tok, tok.text));
+        if (shows) out.push(showTextOf(tok, tok.text));
         if (at.close[i]) out.push('EMC');
       });
     } else if (
@@ -2006,16 +2048,19 @@ function emitPageContent(
           out.push('BT');
           inBT = true;
         }
-        switchFontIfNeeded(tok);
-        // The `c` term leans the glyphs off the baseline: a fifth of the
-        // height per unit of it, which is the slant a text italic carries.
-        const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
-        out.push(
-          `1 0 ${formatNumber(slant)} 1 ` +
-            `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,
-        );
+        const shows = !showsNothing(tok);
+        if (shows) {
+          switchFontIfNeeded(tok);
+          // The `c` term leans the glyphs off the baseline: a fifth of the
+          // height per unit of it, which is the slant a text italic carries.
+          const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+          out.push(
+            `1 0 ${formatNumber(slant)} 1 ` +
+              `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,
+          );
+        }
         if (at.open[oi]) out.push(at.open[oi] ?? '');
-        out.push(showToken(tok));
+        if (shows) out.push(showToken(tok));
         if (at.close[oi]) out.push('EMC');
         const tokenX0 = x;
         x += tok.widthPt;
@@ -2153,7 +2198,7 @@ function emitPageContent(
       const [r, g, b] = hexToRgb01(item.borderColorHex);
       out.push(
         'q',
-        dash === '' ? '2 J' : `${dash} 0 d 0 J`,
+        dash === '' && item.exactEnds !== true ? '2 J' : `${dash || '[]'} 0 d 0 J`,
         `${formatNumber(borderStrokeWidth(item))} w`,
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`,
         ...borderPathOps(item, H),
@@ -2252,18 +2297,21 @@ function emitPageContent(
     out.push('2 J');
     let lastWidth = -1;
     let lastStroke = '';
-    let lastDash = '';
+    let lastStrokeState = '[] 0 d 2 J';
     for (const b of borders) {
       const color = b.borderColorHex;
       // §18.18.3 names line PATTERNS, not just weights, and ISO 32000-1 §8.4.3.6
       // is where they belong. 57423.xlsx rules a whole band `dashed` and we drew
       // twelve continuous edges. The projecting cap set above would lengthen
       // every dash by half a width at each end and close the gaps, so a
-      // patterned rule reverts to the butt cap §8.4.3.3 starts with.
+      // patterned rule reverts to the butt cap §8.4.3.3 starts with, as does a
+      // rule laid out end to end (BorderItem.exactEnds).
       const dash = dashPatternFor(b.borderStyle);
-      if (dash !== lastDash) {
-        out.push(dash === '' ? '[] 0 d 2 J' : `${dash} 0 d 0 J`);
-        lastDash = dash;
+      const strokeState =
+        dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[]'} 0 d 0 J`;
+      if (strokeState !== lastStrokeState) {
+        out.push(strokeState);
+        lastStrokeState = strokeState;
       }
       // Each rule of a `double` takes a third of the declared width.
       const strokeW = borderStrokeWidth(b);

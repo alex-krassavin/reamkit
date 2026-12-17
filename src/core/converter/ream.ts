@@ -27,13 +27,18 @@ import type { SheetDoc } from '@/core/ir/sheet';
 import type { StreamFilters } from '@/pdf-reader/document';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
 import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/facade';
-import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
-import { layoutSheetImages } from '@/core/converter/sheet-images';
-import { FontRegistry, createFontMeasure } from '@/core/font';
+import {
+  flowAsTypeset,
+  flowRenderOptions,
+  withExactFaces,
+  wordSubstitutedNames,
+} from '@/core/converter/project';
+import { layoutSheetImages, workbookDigitWidthPt } from '@/core/converter/sheet-images';
+import { FontRegistry } from '@/core/font';
 import { fetchFontSet, fetchScriptFont, resolveFamilyKey } from '@/core/fonts';
 import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
-import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
+import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
 import { decryptPackage, isEncryptedPackage } from '@/core/crypto/offcrypto';
 import { WrongPasswordError } from '@/core/crypto/password-error';
@@ -48,12 +53,6 @@ import { writeSvg } from '@/svg/svg-writer';
 
 /** The output formats {@link Ream.convert} can produce. */
 export type ReamTarget = 'pdf' | 'svg' | 'html' | 'md' | 'docx' | 'xlsx';
-
-/**
- * The point size Excel's column-width unit is quoted at — its default theme
- * font is 11 pt, and 8.43 of its digits are the documented 64 px column.
- */
-const DEFAULT_WORKBOOK_FONT_PT = 11;
 
 /** Options for {@link Ream.parse}. */
 export interface ReamParseOptions {
@@ -388,10 +387,24 @@ export class Ream {
       return { bytes: xlsx.bytes, losses };
     }
 
+    // The faces are fetched for the text as the layout will set it: under
+    // 'word', a Word document's text that names no font is Times New Roman,
+    // and a font no face is had for is set in Word's substitute — unless a
+    // font provider has one for it.
+    const typeset = flowAsTypeset(
+      flow,
+      options.layoutProfile,
+      options.fontProviders && !options.fonts && !options.fontBytes
+        ? await namesWithOwnFaces(
+            options.fontProviders,
+            wordSubstitutedNames(flow, options.layoutProfile),
+          )
+        : undefined,
+    );
     const { fonts, registriesByFamily, exactFaces } = await this.resolveFonts(
       options,
       losses,
-      flow,
+      typeset,
     );
     const registry = FontRegistry.fromBytes(fonts);
 
@@ -403,10 +416,7 @@ export class Ream {
     const sheetOptions = {
       ...(options.now ? { now: options.now } : {}),
       ...(options.fileName ? { fileName: options.fileName } : {}),
-      digitWidthPt: createFontMeasure(registry.resolveByStyle(false, false).parsed).textWidthPt(
-        '0',
-        DEFAULT_WORKBOOK_FONT_PT,
-      ),
+      digitWidthPt: workbookDigitWidthPt(registry),
       // A PDF's outline names each sheet, as LibreOffice's export does.
       ...(to === 'pdf' && options.outline !== false ? { outlineEntries: true } : {}),
     };
@@ -445,9 +455,9 @@ export class Ream {
             sheetOptions,
             { ...renderOptions, losses },
           )
-        : layoutStyledDocument(flow.body, {
+        : layoutStyledDocument(typeset.body, {
             ...faces,
-            ...withExactFaces(flowRenderOptions(flow), exactFaces),
+            ...withExactFaces(flowRenderOptions(typeset), exactFaces),
             ...renderOptions,
             losses,
           });
@@ -457,7 +467,7 @@ export class Ream {
       return { bytes: svg.bytes, losses };
     }
 
-    const paginated = this.sheet ? projectSheetDoc(this.sheet, sheetOptions) : flow;
+    const paginated = this.sheet ? projectSheetDoc(this.sheet, sheetOptions) : typeset;
 
     // Caller overrides spread over the document's own metadata.
     const info = paginated.info || callerInfo ? { ...paginated.info, ...callerInfo } : undefined;

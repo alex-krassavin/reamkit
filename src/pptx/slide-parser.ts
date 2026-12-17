@@ -658,7 +658,9 @@ export function parseDiagramNodes(
     // boxes and we drew them black.
     const geometry = parseGeometry(spPr);
     const fill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
-    const text = parsed ? withDiagramFontColor(parsed, sp, colors, fill) : undefined;
+    const text = parsed
+      ? { ...withDiagramFontColor(parsed, sp, colors, fill), insetFromEdge: true }
+      : undefined;
     const line = spPr ? parseLine(spPr, colors) : undefined;
     const shadow = spPr ? parseShadow(spPr, colors) : undefined;
     const visibleLine = line !== undefined && line.fill !== 'none';

@@ -37,6 +37,53 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 const frac = (adjust: ReadonlyMap<string, number>, key: string, def: number): number =>
   (adjust.get(key) ?? def) / 100000;
 
+/** How far a shape's text rectangle stands in from each edge of its box, in points. */
+export interface TextRectInsets {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * §20.1.9.22 `a:rect` — the rectangle a preset sets its text in, as its
+ * definition (presetShapeDefinitions.xml) gives it: an ellipse's is the one
+ * inscribed in it, its corners on the curve at 45°, and a rounded rectangle's
+ * stands in 0.29289 of its corners' radius, where they meet the diagonal. Word
+ * for Mac sets a text box's text there, its insets inside it (probes fn-bdr2
+ * yA–yF). Presets that set their text in their whole box, and those not yet
+ * measured, have none.
+ *
+ * @param preset The preset geometry name.
+ * @param w      Box width in points.
+ * @param h      Box height in points.
+ * @param adjust Raw `a:gd` adjust guides by name (thousandths of a percent).
+ * @returns The text rectangle's insets from the box's edges, or `null` where it is the box.
+ */
+export function presetTextRect(
+  preset: string,
+  w: number,
+  h: number,
+  adjust: ReadonlyMap<string, number>,
+): TextRectInsets | null {
+  switch (preset) {
+    case 'ellipse': {
+      // il = hc − wd2·cos 45°, it = vc − hd2·sin 45°.
+      const x = (w / 2) * (1 - Math.SQRT1_2);
+      const y = (h / 2) * (1 - Math.SQRT1_2);
+      return { left: x, top: y, right: x, bottom: y };
+    }
+    case 'roundRect': {
+      // il = x1·29289/100000, x1 = ss·a/100000 with a pinned to 0…50000.
+      const r = clamp(frac(adjust, 'adj', 16667), 0, 0.5) * Math.min(w, h);
+      const i = (r * 29289) / 100000;
+      return { left: i, top: i, right: i, bottom: i };
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * Map a preset shape name (§20.1.10.55) to its vector path(s) in the local y-up
  * frame, sized `w`×`h` points and shaped by the `adjust` guides. Returns `null`

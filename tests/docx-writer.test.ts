@@ -75,6 +75,21 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(r1.verticalAlign).toBe('superscript');
   });
 
+  it('round-trips capitals and small capitals (§17.3.2.5, §17.3.2.33)', () => {
+    // Read and never written: tdf104354's heading, set in capitals, and
+    // FDO77715's small capitals came back in the case they were typed in.
+    const body =
+      '<w:p><w:r><w:rPr><w:caps/></w:rPr><w:t>caps</w:t></w:r>' +
+      '<w:r><w:rPr><w:smallCaps/></w:rPr><w:t>small</w:t></w:r>' +
+      '<w:r><w:t>plain</w:t></w:r></w:p>';
+    const { doc: again } = readDocx(writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes);
+    const para = again.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const props = para.paragraph.runs.map((r) => r.properties as Record<string, unknown>);
+    expect(props.map((p) => p.caps === true)).toEqual([true, false, false]);
+    expect(props.map((p) => p.smallCaps === true)).toEqual([false, true, false]);
+  });
+
   it('writes a line spaced in lines back in 240ths of a line, as it was read (§17.3.1.33)', () => {
     // Word's own Normal sets its lines 1.08 apart (259); written as twelfths
     // of a point it came back 0.65 of a line (155), each line over the last.
@@ -303,6 +318,99 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(t.rows[0]!.cells[0]!.properties.colSpan).toBe(2);
     expect(t.rows[1]!.cells[0]!.properties.merge).toBe('start');
     expect(t.rows[2]!.cells[0]!.properties.merge).toBe('end');
+  });
+
+  it('round-trips w:cs, which puts a run’s every character in its complex-script font', () => {
+    // §17.3.2.7 — dropped, the Thai of a run Word sets in its cs font came back
+    // set in its hAnsi one.
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Tahoma"/><w:cs/></w:rPr>' +
+      '<w:t>กขค</w:t></w:r><w:r><w:t>abc</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const para = again.body.find((el) => el.kind === 'paragraph');
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    expect(para.paragraph.runs.map((r) => [r.text, r.properties.complexScript])).toEqual([
+      ['กขค', true],
+      ['abc', undefined],
+    ]);
+  });
+
+  it('round-trips the mark of a paragraph that is no list item (§17.3.1.29)', () => {
+    // The mark sets the line of an empty paragraph: written for list items
+    // alone, tdf124398_groupshapeChart.docx's empty 12pt lines came back 11pt.
+    const body =
+      '<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="24"/></w:rPr></w:pPr></w:p>' +
+      '<w:p><w:r><w:t>after</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const mark = (doc: FlowDoc) => {
+      const first = doc.body[0];
+      if (first?.kind !== 'paragraph') throw new Error('expected paragraph');
+      return first.paragraph.properties.runProperties;
+    };
+    expect(mark(flow)?.fontSizePt).toBe(12);
+    expect(mark(again)?.fontSizePt).toBe(12);
+    expect(mark(again)?.fontFamily?.ascii).toBe('Arial');
+  });
+
+  it('round-trips a cell that does not count its mark (§17.4.20)', () => {
+    // Its mark now comes back at its own size, and an empty cell is as tall as
+    // that mark unless the flag comes back with it.
+    const body =
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:hideMark/></w:tcPr>' +
+      '<w:p><w:pPr><w:rPr><w:sz w:val="48"/></w:rPr></w:pPr></w:p></w:tc></w:tr></w:tbl><w:p/>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const cell = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      return table.table.rows[0]!.cells[0]!.properties;
+    };
+    expect(cell(flow).hideMark).toBe(true);
+    expect(cell(again).hideMark).toBe(true);
+  });
+
+  it('round-trips where a cell sets its content, and writes it in CT_TcPr order (§17.4.70)', () => {
+    const body =
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr>' +
+      '<w:tcW w:w="0" w:type="auto"/><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/>' +
+      '<w:tcMar><w:left w:w="200" w:type="dxa"/></w:tcMar><w:textDirection w:val="btLr"/>' +
+      '<w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const bytes = writeDocx(flow).bytes;
+    const cell = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      const p = table.table.rows[0]!.cells[0]!.properties;
+      return [p.verticalAlign, p.textDirection, p.widthType, p.shading?.colorHex];
+    };
+    expect(cell(flow)).toEqual(['center', 'vert270', 'auto', 'DDEEFF']);
+    expect(cell(readDocx(bytes).doc)).toEqual(cell(flow));
+    const tcPr =
+      /<w:tcPr>.*?<\/w:tcPr>/u.exec(decode(OpcPackage.open(bytes).getMainDocument().data))?.[0] ??
+      '';
+    const at = ['w:tcW', 'w:shd', 'w:tcMar', 'w:textDirection', 'w:vAlign'].map((tag) =>
+      tcPr.indexOf(`<${tag}`),
+    );
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('round-trips the face and the language of East Asian text (§17.3.2.26, §17.3.2.20)', () => {
+    // Which drawing of a unified Han character a run is in is its East Asian
+    // language; the writer stated the Latin one alone, and no East Asian face.
+    const body =
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="MS Mincho"/>' +
+      '<w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr><w:t>直</w:t></w:r></w:p>';
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const { doc: again } = readDocx(writeDocx(flow).bytes);
+    const para = again.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const r = para.paragraph.runs[0]!.properties;
+    expect(r.fontFamily?.eastAsia).toBe('MS Mincho');
+    expect(r.eastAsianLang).toBe('ja-JP');
+    expect(r.lang).toBe('en-US');
   });
 
   it('round-trips a nested table (table inside a cell)', () => {
@@ -887,6 +995,99 @@ describe('a drawing that states where it goes is placed there (§20.4.2.3)', () 
     expect((xml.match(/<w:p>/gu) ?? []).length).toBe(1);
   });
 
+  it('writes a drawing lifted out of a paragraph back into that paragraph', () => {
+    // Both Word readers set an anchored drawing just ahead of the paragraph it
+    // is anchored in, with no paragraph of its own. Written in a carrier, it
+    // came back with one more empty line: F10-word-images.doc's text beside its
+    // JPEG began a line lower after a trip through .docx.
+    const { doc } = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:t>before</w:t></w:r></w:p><w:p><w:r><w:t>beside</w:t></w:r></w:p>',
+      ),
+    );
+    const [before, beside] = doc.body;
+    const body = [before, { kind: 'shape' as const, shape: floatingShape(72, 144) }, beside];
+    const xml = xmlOf(body);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(2);
+    expect(xml).toMatch(/<w:p><w:r><w:drawing><wp:anchor[^]*?<\/w:r><w:r><w:t[^>]*>beside</u);
+    const again = readDocx(writeDocx(docWith(body)).bytes).doc.body;
+    expect(again.map((b) => b.kind)).toEqual(['paragraph', 'shape', 'paragraph']);
+  });
+
+  const opensPage = (text: string) => {
+    const { doc } = readDocx(buildDocxFromBody(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`));
+    const next = doc.body[0];
+    if (next?.kind !== 'paragraph') throw new Error('expected a paragraph');
+    return {
+      kind: 'paragraph' as const,
+      paragraph: {
+        ...next.paragraph,
+        properties: { ...next.paragraph.properties, pageBreakBefore: true },
+      },
+    };
+  };
+
+  it('keeps the carrier before a paragraph that opens a page, where Word does not set it', () => {
+    // What stands before a page break stands on the page before it: a slide's
+    // shapes follow the paragraph that opens their slide, ahead of the next one.
+    const { typesetBy: _word, ...slides } = docWith([
+      { kind: 'shape' as const, shape: floatingShape(72, 144) },
+      opensPage('next slide'),
+    ]);
+    const xml = decode(OpcPackage.open(writeDocx(slides).bytes).getMainDocument().data);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(2);
+    expect(xml).toMatch(/<w:p><w:r><w:drawing><wp:anchor[^]*?<\/w:p><w:p>/u);
+  });
+
+  it("writes a Word document's drawing back into the paragraph that opens its page", () => {
+    // A Word document's drawing stands before the paragraph it is anchored
+    // in, a page-opening one too: in a carrier, it was anchored on the page
+    // before, and Word drew it there.
+    const xml = xmlOf([
+      { kind: 'shape' as const, shape: floatingShape(72, 144) },
+      opensPage('on its page'),
+    ]);
+    expect((xml.match(/<w:p>/gu) ?? []).length).toBe(1);
+    expect(xml).toMatch(
+      /<w:p><w:pPr><w:pageBreakBefore\/>[^]*?<\/w:pPr><w:r><w:drawing><wp:anchor[^]*?<w:t[^>]*>on its page</u,
+    );
+  });
+
+  it('reads a paragraph with an anchored drawing back as one, in the body and in a cell', () => {
+    const anchor =
+      '<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+      ' distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="2"' +
+      ' behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>' +
+      '<wp:positionH relativeFrom="column"><wp:align>right</wp:align></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+      '<wp:extent cx="914400" cy="457200"/><wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+      '<wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="S"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>' +
+      '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
+    const once = readDocx(
+      buildDocxFromBody(
+        `<w:p>${anchor}<w:r><w:t>beside</w:t></w:r></w:p>` +
+          '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+          `<w:p>${anchor}<w:r><w:t>in a cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`,
+      ),
+    ).doc;
+    const twice = readDocx(writeDocx(once).bytes).doc;
+    const kinds = (doc: FlowDoc) => doc.body.map((b) => b.kind);
+    const cellKinds = (doc: FlowDoc) => {
+      const table = doc.body.find((b) => b.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a table');
+      return table.table.rows[0]!.cells[0]!.content.map((b) => b.kind);
+    };
+    expect(kinds(once)).toEqual(['shape', 'paragraph', 'table', 'paragraph']);
+    expect(cellKinds(once)).toEqual(['shape', 'paragraph']);
+    expect(kinds(twice)).toEqual(kinds(once));
+    expect(cellKinds(twice)).toEqual(cellKinds(once));
+  });
+
   it('reserves the area a turned drawing actually reaches (§20.4.2.3)', () => {
     // `wp:extent` is the shape's own size, unrotated — fdo75722-dml.docx states
     // it there and repeats it in `a:ext` — and the turn's overhang goes in
@@ -1102,12 +1303,15 @@ describe('what a reader can actually draw', () => {
     // `w:jc`, which is exactly the mistake this checks for — on the writer's
     // own output, so no reader is needed to catch it.
     const source =
-      '<w:p><w:pPr><w:pageBreakBefore/><w:pBdr><w:top w:val="single"/></w:pBdr>' +
+      '<w:p><w:pPr><w:pageBreakBefore/>' +
+      '<w:framePr w:w="2880" w:wrap="around" w:hAnchor="page" w:x="5000" w:y="200"/>' +
+      '<w:widowControl w:val="0"/><w:pBdr><w:top w:val="single"/></w:pBdr>' +
       '<w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs>' +
       '<w:spacing w:before="120"/><w:ind w:left="240"/><w:jc w:val="center"/>' +
       '<w:outlineLvl w:val="1"/></w:pPr>' +
-      '<w:r><w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr>' +
-      '<w:t>a line the page set out</w:t></w:r></w:p>' +
+      '<w:r><w:rPr><w:b/><w:caps/><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr>' +
+      '<w:t>a line the page set out</w:t></w:r>' +
+      '<w:r><w:rPr><w:i/><w:smallCaps/><w:strike/></w:rPr><w:t>in small capitals</w:t></w:r></w:p>' +
       '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/><w:tblInd w:w="360" w:type="dxa"/>' +
       '<w:tblLayout w:type="fixed"/>' +
       '<w:tblCellMar><w:left w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
@@ -1129,6 +1333,8 @@ describe('what a reader can actually draw', () => {
         'w:keepNext',
         'w:keepLines',
         'w:pageBreakBefore',
+        'w:framePr',
+        'w:widowControl',
         'w:numPr',
         'w:pBdr',
         'w:shd',
@@ -1149,6 +1355,8 @@ describe('what a reader can actually draw', () => {
         'w:bCs',
         'w:i',
         'w:iCs',
+        'w:caps',
+        'w:smallCaps',
         'w:strike',
         'w:color',
         'w:spacing',
@@ -1159,6 +1367,7 @@ describe('what a reader can actually draw', () => {
         'w:shd',
         'w:vertAlign',
         'w:rtl',
+        'w:cs',
         'w:lang',
       ],
       'w:sectPr': [
@@ -1230,9 +1439,11 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
   it("are stated in a styles part, so a reader does not take its own template's", () => {
     // Without one, Word set every paragraph in its template's Normal: 8pt
     // after each, lines 1.08 apart, and the model's own 11pt runs in 12.
-    const written = writeDocx(
-      readDocx(buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>')).doc,
-    ).bytes;
+    // (A document no Word set: a size its runs state nowhere is that 11pt.)
+    const { typesetBy: _word, ...flow } = readDocx(
+      buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'),
+    ).doc;
+    const written = writeDocx(flow).bytes;
     const pkg = OpcPackage.open(written);
     const styles = decode(pkg.getPart('word/styles.xml')!);
     expect(styles).toContain(
@@ -1245,6 +1456,70 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
     expect(decode(pkg.getPart('word/_rels/document.xml.rels')!)).toContain(
       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"',
     );
+  });
+
+  it("states Word's Normal Table as the default table style, for margins a table leaves out", () => {
+    // A table that states no cell margins is laid out 5.4pt in from its left
+    // and right rules, Normal Table's 108 twips. Written without a default
+    // table style, Word for Mac set its text 0.48pt from the left rule.
+    const source = buildDocxFromBody(
+      '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+        '<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' +
+        '<w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>',
+    );
+    const pkg = OpcPackage.open(writeDocx(readDocx(source).doc).bytes);
+    const styles = decode(pkg.getPart('word/styles.xml')!);
+    const table = /<w:style w:type="table"[^>]*>.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    expect(table).toContain('w:default="1"');
+    // Word knows the style by its name, and takes its margins from that.
+    expect(table).toContain('<w:name w:val="Normal Table"/>');
+    expect(table).toContain(
+      '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+        '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>',
+    );
+    // The table names no style of its own, so the default is the one it takes.
+    expect(decode(pkg.getPart('word/document.xml')!)).not.toContain('w:tblStyle');
+  });
+});
+
+describe('a text frame (§17.3.1.11)', () => {
+  it('keeps the box it takes and where it hangs', () => {
+    // Read and never written: Bug51170's page number, framed at the right of
+    // its foot, came back at the left margin a line above it.
+    const frame =
+      '<w:framePr w:w="1440" w:h="400" w:hRule="exact" w:hSpace="180" w:vSpace="90" ' +
+      'w:wrap="around" w:hAnchor="margin" w:vAnchor="page" w:xAlign="right" w:y="15000"/>';
+    const source = buildDocxFromBody(
+      `<w:p><w:pPr>${frame}</w:pPr><w:r><w:t>2</w:t></w:r></w:p>` +
+        '<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="page" w:x="-200" w:y="-30"/>' +
+        '</w:pPr><w:r><w:t>side</w:t></w:r></w:p>',
+    );
+    const { doc } = readDocx(source);
+    const frames = (d: FlowDoc): Array<unknown> =>
+      d.body.map((el) => (el.kind === 'paragraph' ? el.paragraph.properties.frame : undefined));
+    expect(frames(doc)[0]).toBeDefined();
+    expect(frames(readDocx(writeDocx(doc).bytes).doc)).toEqual(frames(doc));
+  });
+});
+
+describe('a size a Word document states nowhere (§17.3.2.38)', () => {
+  it('is left to the reader, and a size stated 11pt is written on its run', () => {
+    // Word sets a run no layer states a size for in its own 10pt, and so does
+    // the 'word' profile; with the package's 11pt default stated, it came back
+    // a stated 11pt.
+    const source = buildDocxFromBody(
+      '<w:p><w:r><w:t>unsized</w:t></w:r>' +
+        '<w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>eleven</w:t></w:r></w:p>',
+    );
+    const written = writeDocx(readDocx(source).doc).bytes;
+    expect(decode(OpcPackage.open(written).getPart('word/styles.xml')!)).not.toContain('w:sz');
+    const para = readDocx(written).doc.body[0];
+    if (para?.kind !== 'paragraph') throw new Error('expected paragraph');
+    const [unsized, eleven] = para.paragraph.runs.map((r) => r.properties);
+    expect(unsized?.fontSizeDefault).toBe(true);
+    expect(eleven?.fontSizePt).toBe(11);
+    expect(eleven?.fontSizeDefault).toBeUndefined();
   });
 });
 
@@ -1392,6 +1667,53 @@ describe('a document written for another program to read', () => {
     const xml = bodyOf(writeDocx(doc).bytes);
     expect(xml).toContain('<w:between w:val="single" w:sz="6" w:color="EBEBEB"/>');
     expect(xml).not.toContain('w:insideH');
+  });
+
+  it('writes a border as it was read: a double at its w:sz, a dash-dot rule as ST_Border names it', () => {
+    // A double's width is three times its w:sz, each line w:sz wide; written
+    // as its width it came back three times as heavy each time round. The
+    // model names the dash-dot pair as a spreadsheet does, which §17.18.2 does
+    // not: written as `dashDot` it was no ST_Border at all.
+    const body =
+      '<w:tbl><w:tblPr><w:tblBorders><w:top w:val="dotDash" w:sz="4"/>' +
+      '<w:left w:val="dotDotDash" w:sz="4"/><w:bottom w:val="double" w:sz="4"/></w:tblBorders></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+      '<w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr></w:pPr></w:p>';
+    let bytes = buildDocxFromBody(body);
+    for (let i = 0; i < 2; i++) bytes = writeDocx(readDocx(bytes).doc).bytes;
+    const xml = bodyOf(bytes);
+    expect(xml).toContain(
+      '<w:tblBorders><w:top w:val="dotDash" w:sz="4"/><w:left w:val="dotDotDash" w:sz="4"/>' +
+        '<w:bottom w:val="double" w:sz="4"/></w:tblBorders>',
+    );
+    expect(xml).toContain('<w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr>');
+  });
+
+  it('reads an outset rule as Word draws it and writes it back as it was read (tdf104354-2)', () => {
+    // tdf104354-2.docx boxes its cells in outset rules of w:sz 6. Word for Mac
+    // draws outset and inset as one line of the stated width, as single:
+    // 0.72pt at w:sz 6 and 2.88pt at 24 (our probe's PDF). They were read as a
+    // double three times as wide, 2.25pt, and written back as a double of 18.
+    const side = (s: string): string =>
+      `<w:${s} w:val="outset" w:sz="6" w:space="0" w:color="auto"/>`;
+    const body =
+      '<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      `<w:tr><w:tc><w:tcPr><w:tcBorders>${['top', 'left', 'bottom', 'right'].map(side).join('')}</w:tcBorders></w:tcPr>` +
+      '<w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const cellBorders = (bytes: Uint8Array) => {
+      const tbl = readDocx(bytes).doc.body.find((el) => el.kind === 'table');
+      if (tbl?.kind !== 'table') throw new Error('expected table');
+      return tbl.table.rows[0]!.cells[0]!.properties.borders;
+    };
+    const written = writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes;
+    expect(bodyOf(written)).toContain('<w:top w:val="single" w:sz="6"/>');
+    for (const bytes of [buildDocxFromBody(body), written]) {
+      const borders = cellBorders(bytes);
+      for (const s of ['top', 'left', 'bottom', 'right'] as const) {
+        expect(borders?.[s]).toMatchObject({ style: 'single', width: 0.75 });
+      }
+    }
   });
 
   it("writes a paragraph's shading, and how far its rules stand off it (§17.3.1.31)", () => {

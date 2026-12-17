@@ -41,10 +41,12 @@ const HIGHLIGHT_HEX = 'fff3a3';
 
 /** The glyph outlines of a page's faces, each defined once and used by id. */
 export class SvgGlyphs {
-  private readonly sources = new Map<FontResource, OutlineSource | null>();
+  // By the font's bytes: a face drawn from another's program (Word's own bold
+  // of it, its boxes, a squeeze of it) draws the same outlines, defined once.
+  private readonly sources = new Map<Uint8Array, OutlineSource | null>();
   private readonly ids = new Map<string, string | null>();
   private readonly defs: Array<string> = [];
-  private readonly faceIds = new Map<FontResource, number>();
+  private readonly faceIds = new Map<Uint8Array, number>();
 
   /**
    * The id of the path that draws glyph `gid` of `font`, defining it on first
@@ -58,10 +60,10 @@ export class SvgGlyphs {
   use(font: FontResource, gid: number): string | null | undefined {
     const source = this.sourceOf(font);
     if (!source) return undefined;
-    let face = this.faceIds.get(font);
+    let face = this.faceIds.get(font.parsed.raw);
     if (face === undefined) {
       face = this.faceIds.size;
-      this.faceIds.set(font, face);
+      this.faceIds.set(font.parsed.raw, face);
     }
     const key = `g${String(face)}-${String(gid)}`;
     const known = this.ids.get(key);
@@ -82,12 +84,12 @@ export class SvgGlyphs {
   }
 
   private sourceOf(font: FontResource): OutlineSource | undefined {
-    let source = this.sources.get(font);
+    const raw = font.parsed.raw;
+    let source = this.sources.get(raw);
     if (source === undefined) {
-      const raw = font.parsed.raw;
       const cff = font.parsed.tables.has('CFF ') ? openTypeCff(raw) : undefined;
       source = (cff ? cffOutlineSource(cff) : outlineSource(raw)) ?? null;
-      this.sources.set(font, source);
+      this.sources.set(raw, source);
     }
     return source ?? undefined;
   }

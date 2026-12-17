@@ -10,8 +10,10 @@ import type {
   Comment,
   DocumentInfo,
   HeaderFooterReference,
+  NoteSeparatorKind,
   Numbering,
   Section,
+  SectionProperties,
   StyleSheet,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
@@ -19,14 +21,22 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId } from '@/core/ir';
 import type { CoreProperties } from '@/core/opc';
 import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } from '@/word';
+import type { DocumentSettings } from '@/word/settings-parser';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
-import { applyNumbering, applyNumberingToHeadersFooters } from '@/core/numbering';
+import {
+  applyNumbering,
+  applyNumberingToHeadersFooters,
+  applyNumberingToNotes,
+  noteReferenceOrder,
+  wordBandOrder,
+} from '@/core/numbering';
 import {
   EMPTY_STYLE_SHEET,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
+  resolveLineNumberRun,
   resolveTableStyles,
 } from '@/core/style-cascade';
 
@@ -57,6 +67,7 @@ import {
   parseCommentThreads,
   parseDocument,
   parseHeaderFooter,
+  parseNoteSeparators,
   parseNotes,
   parseNumbering,
   parsePeople,
@@ -64,6 +75,8 @@ import {
   parseSettings,
   parseStyles,
 } from '@/word';
+import { themeFontsForLanguages } from '@/word/theme-fonts';
+import { readFontTableEntries, wordTokenFaces } from '@/word/font-table';
 
 const STYLES_PART = 'word/styles.xml';
 const FOOTNOTES_PART = 'word/footnotes.xml';
@@ -107,10 +120,24 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // indexes by `a:lnRef idx` for its outline.
   const themeData = loadTheme(pkg, main.path);
   const themeLineWidths = themeData ? parseThemeLineWidths(themeData) : undefined;
+  const settingsData = pkg.getPart(SETTINGS_PART);
+  const settings = settingsData ? parseSettings(settingsData) : EMPTY_SETTINGS;
   // §20.1.4.1.16 — the two typefaces the theme names. A document points at them
   // by slot (`w:asciiTheme="minorHAnsi"`) far more often than it spells a font
-  // out: 828 of the corpus's docx do, and 414 name a font no other way.
-  const themeFonts = themeData ? parseThemeFonts(themeData) : undefined;
+  // out: 828 of the corpus's docx do, and 414 name a font no other way. Which of
+  // a font's per-script faces it means is up to its languages (§17.15.1.88).
+  // The DrawingML tokens it writes into `w:rFonts` are font names to Word, set
+  // in what its font table substitutes for them (see `rFontsSlotFont`).
+  // §17.8.3 — what the font table says of a font Word lacks decides the face
+  // it sets it in: the reader reads it for those tokens, the layout under
+  // 'word' for every name no face is had for (see `wordSubstituteFont`).
+  const fontTable = readFontTableEntries(pkg);
+  const themeFonts = themeData
+    ? {
+        ...themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang),
+        tokenFaces: wordTokenFaces(pkg, fontTable),
+      }
+    : undefined;
   const themeStyles = themeData
     ? {
         fills: parseThemeFillStyles(themeData),
@@ -127,8 +154,6 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // SA3: a SmartArt with no drawing override). Headers/footers and notes don't
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
-  const settingsData = pkg.getPart(SETTINGS_PART);
-  const settings = settingsData ? parseSettings(settingsData) : EMPTY_SETTINGS;
   const ctx: ParseContext = {
     resolveColor,
     autoSpacingPt: HTML_AUTO_SPACING_PT,
@@ -177,10 +202,39 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const rawFootnotes = footnotesData
     ? parseNotes(footnotesData, 'w:footnotes', 'w:footnote', noteCtx(FOOTNOTES_PART))
     : undefined;
+  // §17.11.11 — what the footnote band opens with: the separators the settings
+  // name, else Word's own, resolved like any note's content.
+  const footnoteSeparators =
+    rawFootnotes && rawFootnotes.size > 0
+      ? transformSeparators(
+          parseNoteSeparators(
+            footnotesData,
+            'w:footnotes',
+            'w:footnote',
+            settings.footnoteSpecialIds,
+            noteCtx(FOOTNOTES_PART),
+          ),
+          styles,
+        )
+      : undefined;
   const endnotesData = pkg.getPart(ENDNOTES_PART);
   const rawEndnotes = endnotesData
     ? parseNotes(endnotesData, 'w:endnotes', 'w:endnote', noteCtx(ENDNOTES_PART))
     : undefined;
+  // …and what the endnotes open with after the body, the same way.
+  const endnoteSeparators =
+    rawEndnotes && rawEndnotes.size > 0
+      ? transformSeparators(
+          parseNoteSeparators(
+            endnotesData,
+            'w:endnotes',
+            'w:endnote',
+            settings.endnoteSpecialIds,
+            noteCtx(ENDNOTES_PART),
+          ),
+          styles,
+        )
+      : undefined;
   const commentsData = pkg.getPart(COMMENTS_PART);
   const commentsExtendedData = pkg.getPart(COMMENTS_EXTENDED_PART);
   const peopleData = pkg.getPart(PEOPLE_PART);
@@ -194,13 +248,18 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
 
   // evenAndOddHeaders lives in settings.xml; replicate the flag onto every
   // section so the renderer sees a per-section view of header bands.
+  // §17.6.8 — and a section that numbers its lines prints them as the "line
+  // number" style has it, which only the styles can say.
   const sections: Array<Section> = withInheritedBands(
     rawSections.length > 0
       ? rawSections.map((s) => ({
           ...s,
-          properties: settings.evenAndOddHeaders
-            ? { ...s.properties, evenAndOddHeaders: true }
-            : s.properties,
+          properties: withLineNumberRun(
+            settings.evenAndOddHeaders
+              ? { ...s.properties, evenAndOddHeaders: true }
+              : s.properties,
+            styles,
+          ),
         }))
       : [
           {
@@ -239,16 +298,37 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     styles,
     numbering,
     ...(rawFootnotes && rawFootnotes.size > 0
-      ? { footnotes: transformNotes(rawFootnotes, styles, numbering) }
+      ? {
+          footnotes: transformNotes(
+            rawFootnotes,
+            styles,
+            numbering,
+            noteReferenceOrder(body, 'footnote'),
+          ),
+        }
       : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
     ...(rawEndnotes && rawEndnotes.size > 0
-      ? { endnotes: transformNotes(rawEndnotes, styles, numbering) }
+      ? {
+          endnotes: transformNotes(
+            rawEndnotes,
+            styles,
+            numbering,
+            noteReferenceOrder(body, 'endnote'),
+          ),
+        }
       : {}),
     ...(rawComments && rawComments.size > 0
       ? { comments: transformComments(rawComments, styles, numbering) }
       : {}),
     headersFooters: resolveHeadersFootersStyles(
-      applyNumberingToHeadersFooters(headersFooters, numbering, styles),
+      applyNumberingToHeadersFooters(
+        headersFooters,
+        numbering,
+        styles,
+        wordBandOrder(sections.map((s) => s.properties)),
+      ),
       styles,
     ),
     charts,
@@ -273,9 +353,26 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(settings.defaultTabStopPt !== undefined
       ? { defaultTabStopPt: settings.defaultTabStopPt }
       : {}),
+    ...noteFormats(sections, settings),
+    fontTable,
     typesetBy: 'word',
   };
   return { doc, losses };
+}
+
+// §17.11.11 — the numerals the notes print in: the last section's, as Word
+// writes them into every section, else the settings', else none (Word's own).
+function noteFormats(
+  sections: ReadonlyArray<Section>,
+  settings: DocumentSettings,
+): Pick<FlowDoc, 'footnoteFormat' | 'endnoteFormat'> {
+  const last = sections[sections.length - 1]?.properties;
+  const footnoteFormat = last?.footnoteFormat ?? settings.footnoteFormat;
+  const endnoteFormat = last?.endnoteFormat ?? settings.endnoteFormat;
+  return {
+    ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
+    ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
+  };
 }
 
 /**
@@ -464,15 +561,33 @@ function makeImageResolver(
 }
 
 // Notes get the same FlowDoc transforms as the body: table styles, list
-// markers, the resolved cascade (each note numbers its own lists, like a
-// header/footer band).
+// markers, the resolved cascade. The footnotes' lists count as one, in the
+// order the body refers to the notes, apart from the body's, and so do the
+// endnotes' (see `applyNumberingToNotes`).
 function transformNotes(
   notes: Map<string, Array<BodyElement>>,
   styles: StyleSheet,
   numbering: Numbering,
+  order: ReadonlyArray<string>,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   for (const content of notes.values()) resolveTableStyles(content, styles);
-  return resolveHeadersFootersStyles(applyNumberingToHeadersFooters(notes, numbering), styles);
+  return resolveHeadersFootersStyles(
+    applyNumberingToNotes(notes, numbering, styles, order),
+    styles,
+  );
+}
+
+// A notes band's separators are resolved like notes, but number no list: a
+// separator is no note and holds none.
+function transformSeparators(
+  separators: Map<NoteSeparatorKind, Array<BodyElement>>,
+  styles: StyleSheet,
+): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+  for (const content of separators.values()) {
+    resolveTableStyles(content, styles);
+    resolveBodyStyles(content, styles);
+  }
+  return separators;
 }
 
 // Comments get the same FlowDoc transforms as notes, applied to each comment's
@@ -483,8 +598,14 @@ function transformComments(
   numbering: Numbering,
 ): ReadonlyMap<string, Comment> {
   const contentById = new Map<string, Array<BodyElement>>();
-  for (const [id, c] of comments) contentById.set(id, [...c.content]);
-  const transformed = transformNotes(contentById, styles, numbering);
+  for (const [id, c] of comments) {
+    const content = [...c.content];
+    resolveTableStyles(content, styles);
+    // Each comment numbers its own lists: how Word counts across them is
+    // not measured.
+    contentById.set(id, applyNumbering(content, numbering));
+  }
+  const transformed = resolveHeadersFootersStyles(contentById, styles);
   const out = new Map<string, Comment>();
   for (const [id, c] of comments) out.set(id, { ...c, content: transformed.get(id) ?? c.content });
   return out;
@@ -567,6 +688,35 @@ function loadTheme(pkg: OpcPackage, mainPart: string): Uint8Array | undefined {
   return pkg.getPart(THEME_PART);
 }
 
+// The bands a section draws: its own of each type, the previous section's of
+// any type it does not name.
+function byType(
+  inherited: ReadonlyArray<HeaderFooterReference>,
+  own: ReadonlyArray<HeaderFooterReference>,
+): ReadonlyArray<HeaderFooterReference> {
+  if (own.length === 0) return inherited;
+  const rest = inherited.filter((r) => !own.some((o) => o.type === r.type));
+  return rest.length === 0 ? own : [...own, ...rest];
+}
+
+/**
+ * The section with the run its line numbers print as resolved from the
+ * document's styles (see {@link resolveLineNumberRun}); the same section when
+ * it numbers none.
+ *
+ * @param properties The section's properties.
+ * @param styles     The document's styles.
+ * @returns The properties, their line numbering carrying its run.
+ */
+function withLineNumberRun(properties: SectionProperties, styles: StyleSheet): SectionProperties {
+  const numbering = properties.lineNumbering;
+  if (!numbering) return properties;
+  return {
+    ...properties,
+    lineNumbering: { ...numbering, runProperties: resolveLineNumberRun(styles) },
+  };
+}
+
 /**
  * §17.10.1 — a section that declares no header (or footer) of a given type
  * takes the one before it. endingSectionProps.docx puts its references on the
@@ -586,11 +736,14 @@ function withInheritedBands(sections: ReadonlyArray<Section>): ReadonlyArray<Sec
   let titlePg = false;
   for (const section of sections) {
     const own = section.properties;
-    // Word inherits per SECTION, not per type: a section that names any band
-    // of its own starts a fresh set.
+    // §17.10.5 — Word inherits each TYPE of band on its own: a section that
+    // names only its default header draws the first-page header and footer of
+    // the section before it on its first page (Word for Mac, on a probe of two
+    // sections; LibreOffice draws the same in inheritFirstHeader.docx). Taken
+    // as a set, a section naming any header of its own lost every other one.
     const inherits = own.headers.length === 0 && own.footers.length === 0;
-    headers = own.headers.length > 0 ? own.headers : headers;
-    footers = own.footers.length > 0 ? own.footers : footers;
+    headers = byType(headers, own.headers);
+    footers = byType(footers, own.footers);
     titlePg = inherits ? titlePg : (own.titlePg ?? false);
     out.push(
       headers === own.headers && footers === own.footers && titlePg === (own.titlePg ?? false)

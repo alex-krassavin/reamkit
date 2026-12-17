@@ -22,8 +22,13 @@ import {
   sfntSpaceAdvance,
 } from './glyf-outline';
 import { standardFace, standardWidth } from './standard-widths';
-import { eachPageFont, embeddedFontName, hasLiftableProgram, programStyle } from './embedded-fonts';
-import { isZapfDingbats, zapfDingbatsChar } from './dingbats';
+import {
+  eachPageFont,
+  embeddedFontName,
+  hasLiftableProgram,
+  programData,
+  programStyle,
+} from './embedded-fonts';
 import {
   baseEncodingTable,
   isStandardLatinFace,
@@ -36,6 +41,7 @@ import type { ContentFont, FaceProgram, GlyphOutline, Matrix, PathSeg, Type3Face
 import type { OutlineSource } from './glyf-outline';
 import type { PdfFile, PdfPage } from './document';
 import type { FaceFamily } from '@/core/ir/flow';
+import { isZapfDingbats, zapfDingbatsChar } from '@/core/fonts/dingbats';
 import { knowsFamily, resolveFamilyStyle } from '@/core/fonts';
 import { PDF_NULL, PdfName, PdfStream } from '@/pdf/objects';
 import { parseTtf } from '@/core/font/ttf-parser';
@@ -525,7 +531,7 @@ function unicodeCids(file: PdfFile, fontDict: PdfDict): Map<number, string> | un
   if (!(program instanceof PdfStream)) return undefined;
   let blank: boolean;
   try {
-    const glyf = outlineSource(file.streamData(program));
+    const glyf = outlineSource(programData(file, program));
     blank = glyf !== undefined && space < glyf.count && glyf.path(space) === undefined;
   } catch {
     return undefined;
@@ -560,7 +566,7 @@ function programCharacters(file: PdfFile, owner: PdfDict): Map<number, string> |
   if (!(program instanceof PdfStream)) return undefined;
   let glyphOf: (cp: number) => number;
   try {
-    glyphOf = parseTtf(file.streamData(program)).glyphForCodepoint;
+    glyphOf = parseTtf(programData(file, program)).glyphForCodepoint;
   } catch {
     return undefined; // A font program we cannot read says nothing we can use.
   }
@@ -603,7 +609,7 @@ function compositeGlyphs(file: PdfFile, fontDict: PdfDict): CompositeGlyphs | un
   let fsType: number | undefined;
   let spaceAdvance: number | undefined;
   try {
-    const bytes = file.streamData(program);
+    const bytes = programData(file, program);
     // §9.9 — `/FontFile3` is a CFF program, either bare or wrapped in an
     // OpenType shell; the shell may carry TrueType outlines instead.
     source = outlineSource(bytes);
@@ -814,7 +820,7 @@ function simpleGlyphs(file: PdfFile, fontDict: PdfDict): SimpleGlyphs | undefine
   const numbering = numberingOf(differences(file, fontDict).values());
   try {
     if (typeOne instanceof PdfStream) {
-      const face = type1Font(file.streamData(typeOne));
+      const face = type1Font(programData(file, typeOne));
       if (!face) return undefined;
       return {
         byName: face.path,
@@ -830,7 +836,7 @@ function simpleGlyphs(file: PdfFile, fontDict: PdfDict): SimpleGlyphs | undefine
     }
     const stream = compact instanceof PdfStream ? compact : truetype;
     if (!(stream instanceof PdfStream)) return undefined;
-    const bytes = file.streamData(stream);
+    const bytes = programData(file, stream);
     // A TrueType program, or the TrueType half of an OpenType shell.
     const glyf = outlineSource(bytes);
     const fsType = sfntFsType(bytes);

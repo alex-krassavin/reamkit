@@ -20,8 +20,6 @@
 import type {
   Alignment,
   BodyElement,
-  CustomGeometry,
-  CustomPathCmd,
   FloatAnchor,
   ImageBlock,
   ParagraphProperties,
@@ -40,7 +38,6 @@ import type {
   PptAutoShape,
   PptBackground,
   PptContent,
-  PptCustomGeometry,
   PptImage,
   PptParagraph,
   PptRect,
@@ -50,6 +47,14 @@ import type {
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { knockOutColor } from '@/core/images';
 import { isCfb, openCfb } from '@/core/ole/cfb';
+import {
+  customGeometryOf,
+  isLineShapeType,
+  isQuarterTurned,
+  presetOfShapeType,
+  shadeAngleInShape,
+  shadeStops,
+} from '@/core/ole/office-art';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
@@ -281,7 +286,7 @@ function backdropFill(bg: PptBackground, resources: ResourceStore): ShapeFill | 
     };
   }
   if (bg.gradient) {
-    const stops = gradientStops(bg.gradient);
+    const stops = shadeStops(bg.gradient);
     return {
       kind: 'gradient',
       gradient: bg.gradient.radial
@@ -346,93 +351,29 @@ function positionedImage(
   return { kind: 'image', image: block };
 }
 
-// MSOSPT (the FSP shape type) → a DrawingML preset name; unknown types fall back
-// to a rectangle. Connectors (13, 20–49) are drawn as a line.
-const SHAPE_PRESETS: ReadonlyMap<number, string> = new Map([
-  [1, 'rect'],
-  [2, 'roundRect'],
-  [3, 'ellipse'],
-  [4, 'diamond'],
-  [5, 'triangle'],
-  [6, 'rtTriangle'],
-  [7, 'parallelogram'],
-  [8, 'trapezoid'],
-  [9, 'hexagon'],
-  [10, 'octagon'],
-  [13, 'line'],
-  [20, 'line'],
-]);
-function isLineShape(shapeType: number): boolean {
-  return shapeType === 13 || (shapeType >= 20 && shapeType <= 49);
-}
-
-// A PptPathCmd → the document-model CustomPathCmd (a rename of the `kind` field
-// tag to `cmd`); the coordinates are already in path-bounds space.
-function toCustomGeometry(g: PptCustomGeometry): CustomGeometry {
-  const commands: Array<CustomPathCmd> = g.commands.map((c) =>
-    c.kind === 'move'
-      ? { cmd: 'move', x: c.x, y: c.y }
-      : c.kind === 'line'
-        ? { cmd: 'line', x: c.x, y: c.y }
-        : c.kind === 'cubic'
-          ? { cmd: 'cubic', x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2, x: c.x, y: c.y }
-          : { cmd: 'close' },
-  );
-  return { pathWidth: g.pathWidth, pathHeight: g.pathHeight, commands };
-}
-
 // A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
 // (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
-/**
- * §2.3.7.6 `fillFocus` — the stops a shaded fill's two colours make.
- *
- * A focus of zero is the plain ramp everyone expects: the first colour at one
- * end, the second at the other. Any other value means the sweep runs OUT from
- * one of them — a focus of 50 puts the first colour halfway along with the
- * second at BOTH ends, which is what 23884's every slide asks for and why its
- * background read as a flat wash into violet where the reference is blue
- * across the middle and dark only at the corners.
- *
- * @param g The gradient as the `.ppt` states it.
- * @returns The stops, in order.
- */
-function gradientStops(g: {
-  readonly fromHex: string;
-  readonly toHex: string;
-  readonly focusPct?: number;
-}): Array<{ offset: number; colorHex: string }> {
-  const focus = g.focusPct ?? 0;
-  if (focus === 0) {
-    return [
-      { offset: 0, colorHex: g.fromHex },
-      { offset: 1, colorHex: g.toHex },
-    ];
-  }
-  // ±100 turns the ramp around rather than folding it.
-  if (Math.abs(focus) >= 100) {
-    return [
-      { offset: 0, colorHex: g.toHex },
-      { offset: 1, colorHex: g.fromHex },
-    ];
-  }
-  // The peak is the FIRST colour for a positive focus and the second for a
-  // negative one; the other colour stands at both ends.
-  const peak = focus > 0 ? g.fromHex : g.toHex;
-  const ends = focus > 0 ? g.toHex : g.fromHex;
-  const at = focus > 0 ? focus / 100 : 1 + focus / 100;
-  return [
-    { offset: 0, colorHex: ends },
-    { offset: at, colorHex: peak },
-    { offset: 1, colorHex: ends },
-  ];
-}
-
 function positionedAutoShape(
-  rect: PptRect,
+  anchor: PptRect,
   auto: PptAutoShape,
   resources: ResourceStore,
 ): BodyElement {
-  const line = isLineShape(auto.shapeType);
+  // [MS-ODRAW] — a shape turned through a quarter is anchored by its turned
+  // box: its own is that one with width and height swapped, about the centre.
+  const rect: PptRect = isQuarterTurned(
+    auto.rotationDeg !== undefined ? Math.round(auto.rotationDeg * 65536) : undefined,
+  )
+    ? {
+        x: anchor.x + (anchor.w - anchor.h) / 2,
+        y: anchor.y + (anchor.h - anchor.w) / 2,
+        w: anchor.h,
+        h: anchor.w,
+      }
+    : anchor;
+  const rot = Math.round((auto.rotationDeg ?? 0) * 60000) % 21600000;
+  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+  // A line, an arc or a connector is a stroke with no area to fill.
+  const line = isLineShapeType(auto.shapeType);
   // MS-ODRAW §2.3.7.1 — a shaded fill is two colours and a direction, which is
   // the same gradient every other reader in here already draws.
   const fill: ShapeFill = line
@@ -448,11 +389,16 @@ function positionedAutoShape(
         ? {
             kind: 'gradient',
             gradient: auto.gradient.radial
-              ? { kind: 'radial', stops: gradientStops(auto.gradient) }
+              ? { kind: 'radial', stops: shadeStops(auto.gradient) }
               : {
                   kind: 'linear',
-                  angle: auto.gradient.angleDeg,
-                  stops: gradientStops(auto.gradient),
+                  angle: shadeAngleInShape(
+                    auto.gradient.angleDeg,
+                    auto.rotationDeg,
+                    auto.flipH,
+                    auto.flipV,
+                  ),
+                  stops: shadeStops(auto.gradient),
                 },
           }
         : auto.fillColorHex
@@ -468,10 +414,19 @@ function positionedAutoShape(
     width: pt(rect.w),
     height: pt(rect.h),
     geometry: auto.geometry
-      ? { kind: 'custom', custom: toCustomGeometry(auto.geometry) }
-      : { kind: 'preset', preset: SHAPE_PRESETS.get(auto.shapeType) ?? 'rect', adjust: new Map() },
+      ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
+      : { kind: 'preset', preset: presetOfShapeType(auto.shapeType) ?? 'rect', adjust: new Map() },
     fill,
     ...(stroke ? { line: stroke } : {}),
+    ...(rotation60k !== 0 || auto.flipH || auto.flipV
+      ? {
+          transform: {
+            ...(rotation60k !== 0 ? { rotation60k } : {}),
+            ...(auto.flipH ? { flipH: true } : {}),
+            ...(auto.flipV ? { flipV: true } : {}),
+          },
+        }
+      : {}),
     paragraphProperties: {},
   };
   return { kind: 'shape', shape };

@@ -20,10 +20,15 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import { ConversionLossError } from '@/core/ir';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { FontRegistry } from '@/core/font';
-import { resolveFacesViaChain } from '@/core/fonts/chain-faces';
+import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { fetchFontSet } from '@/core/fonts';
-import { flowRenderOptions, withExactFaces } from '@/core/converter/project';
-import { layoutSheetImages } from '@/core/converter/sheet-images';
+import {
+  flowAsTypeset,
+  flowRenderOptions,
+  withExactFaces,
+  wordSubstitutedNames,
+} from '@/core/converter/project';
+import { layoutSheetImages, workbookDigitWidthPt } from '@/core/converter/sheet-images';
 import { writeDocx } from '@/word/docx-writer';
 import { writeXlsx } from '@/excel/xlsx-writer';
 import { writeHtml } from '@/html/html-writer';
@@ -235,8 +240,13 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     // as Ream.convert does. Without a chain nothing here runs, and the
     // converters below are called with the caller's options as they stand.
     let faces: ChainFaces = {};
+    let own: Set<string> | undefined;
     if (fontProviders && fontProviders.length > 0 && !rest.fonts && !rest.fontBytes) {
-      const { doc: flow } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
+      const { doc: read } = readToFlow(reader, bytes, rest.now ? { now: rest.now } : undefined);
+      // …for the text as the layout will set it (see flowAsTypeset), a font
+      // the chain has a face of its own for kept as it is.
+      own = await namesWithOwnFaces(fontProviders, wordSubstitutedNames(read, rest.layoutProfile));
+      const flow = flowAsTypeset(read, rest.layoutProfile, own);
       faces = await resolveFacesViaChain(fontProviders, flow, losses);
       // The converters take the per-family registries and the faces answered
       // by name as render options; the caller's own, when given, win, as they
@@ -253,24 +263,50 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       if (!fonts) {
         throw new Error("to: 'svg' requires options.fonts/fontBytes or fontProviders");
       }
-      // A workbook is drawn as images of its sheets, as Ream.convert does.
+      // Laid out as Ream.convert lays it out: a workbook as images of its
+      // sheets, a flow document as the layout will set its text (see
+      // flowAsTypeset), each with the caller's layout options and its losses
+      // recorded. With the flow's options alone, a caller's layoutProfile never
+      // reached the layout: under 'word' a Word document came out as under the
+      // default profile.
       const { doc } = reader.read(bytes);
       const registry = FontRegistry.fromBytes(fonts);
       const registries = {
         registry,
         ...(faces.registriesByFamily ? { registriesByFamily: faces.registriesByFamily } : {}),
       };
-      const laid =
-        doc.kind === 'sheet'
-          ? layoutSheetImages(
-              doc,
-              { ...registries, ...(faces.exactFaces ? { exactFaces: faces.exactFaces } : {}) },
-              rest.now ? { now: rest.now } : {},
-            )
-          : layoutStyledDocument(doc.body, {
-              ...registries,
-              ...withExactFaces(flowRenderOptions(doc), faces.exactFaces),
-            });
+      const {
+        fonts: _fonts,
+        fontBytes: _fontBytes,
+        fontFamily: _fontFamily,
+        fontFetch: _fontFetch,
+        embedSource: _embedSource,
+        signature: _signature,
+        now,
+        fileName,
+        ...renderOptions
+      } = rest;
+      let laid;
+      if (doc.kind === 'sheet') {
+        laid = layoutSheetImages(
+          doc,
+          { ...registries, ...(faces.exactFaces ? { exactFaces: faces.exactFaces } : {}) },
+          {
+            ...(now ? { now } : {}),
+            ...(fileName ? { fileName } : {}),
+            digitWidthPt: workbookDigitWidthPt(registry),
+          },
+          { ...renderOptions, losses },
+        );
+      } else {
+        const typeset = flowAsTypeset(doc, rest.layoutProfile, own);
+        laid = layoutStyledDocument(typeset.body, {
+          ...registries,
+          ...withExactFaces(flowRenderOptions(typeset), faces.exactFaces),
+          ...renderOptions,
+          losses,
+        });
+      }
       const svg = writeSvg(laid);
       losses.push(...svg.losses);
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);

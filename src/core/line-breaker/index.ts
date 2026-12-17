@@ -7,4 +7,5 @@ export type {
   GlueItem,
   PenaltyItem,
   BreakResult,
+  LineMeasure,
 } from '@/core/line-breaker/knuth-plass';

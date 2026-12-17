@@ -1,0 +1,383 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
+import type { BuildDocxOptions } from './fixtures/build-docx';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+// §17.3.1.24 w:pBdr — a bordered paragraph outside the body's pages: in a
+// header, a footer, a note, a table cell and a text box, Word for Mac sets it as
+// in the body (probes fn-bdr2 hG–hK, kA–kG, xA–xF, Arial 11; the body's are
+// paragraph-borders.test.ts). The top rule stands where the paragraph begins
+// and the text the rule's depth and its w:space below it; the bottom rule its
+// w:space under the text and the next paragraph under the rule; the side rules
+// 1.5 pt and their w:space out from the text. Paragraphs with the same rules
+// make one box. In a cell the rules run out past the cell and the band stops at
+// its edges; in a text box both run out past the box. And §20.1.9.22: a text
+// box's text stands in its preset's text rectangle (yA–yF).
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
+
+const sect = (refs = ''): string =>
+  `<w:sectPr>${refs}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+const HEADER_REF = '<w:headerReference w:type="default" r:id="rId10"/>';
+const FOOTER_REF = '<w:footerReference w:type="default" r:id="rId11"/>';
+const NO_SPACE = '<w:spacing w:before="0" w:after="0"/>';
+const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const p = (text: string, pPr = '', extra = ''): string =>
+  `<w:p><w:pPr>${NO_SPACE}${pPr}</w:pPr>${extra}${text ? t(text) : ''}</w:p>`;
+const SHD = '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>';
+const words = (tag: string, n: number): string =>
+  Array.from({ length: n }, (_, i) => `${tag}${String(i + 1)} lorem ipsum dolor`).join(' ');
+const side = (name: string, sz: number, space: number): string =>
+  `<w:${name} w:val="single" w:sz="${String(sz)}" w:space="${String(space)}" w:color="000000"/>`;
+/** Every side ruled 3 pt wide, 10 pt off the text: probe pB's box. */
+const BOX =
+  '<w:pBdr>' +
+  ['top', 'left', 'bottom', 'right'].map((s) => side(s, 24, 10)).join('') +
+  '</w:pBdr>';
+/** Plain A, the bordered S (`n` groups of words), plain B: the probes' paragraphs. */
+const ASB = (n = 6, pPr = BOX + SHD): string =>
+  p(words('A', 2)) + p(words('S', n), pPr) + p(words('B', 2));
+/** Plain A, the bordered S and T, plain B: one box of two paragraphs. */
+const ASTB =
+  p(words('A', 2)) + p(words('S', 3), BOX + SHD) + p(words('T', 3), BOX + SHD) + p(words('B', 2));
+
+interface Item {
+  readonly type: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly side?: string;
+  readonly borderColorHex?: string;
+  readonly fillColorHex?: string;
+  readonly originX?: number;
+  readonly baselineY?: number;
+  readonly line?: { readonly tokens: ReadonlyArray<{ kind: string; text?: string }> };
+}
+
+function itemsOf(body: string, options: BuildDocxOptions = {}): ReadonlyArray<Item> {
+  const flow = Ream.parse(buildDocxFromBody(body, options)).flow;
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes(FONTS),
+    ...flowRenderOptions(flow),
+  });
+  return laid.pages[0]!.commands as unknown as ReadonlyArray<Item>;
+}
+
+const textOf = (c: Item): string =>
+  (c.line?.tokens ?? []).map((tok) => (tok.kind === 'text' ? tok.text : '')).join('');
+/** The lines of the paragraph whose words are tagged `tag`, in order. */
+const paragraphLines = (items: ReadonlyArray<Item>, tag: string): Array<Item> => {
+  const lines = items.filter((c) => c.type === 'line');
+  const first = lines.findIndex((c) => textOf(c).startsWith(`${tag}1 `));
+  const after = lines.findIndex(
+    (c, i) => i > first && !/^[a-z]/u.test(textOf(c)) && !textOf(c).startsWith(tag),
+  );
+  return lines.slice(first, after < 0 ? undefined : after);
+};
+const bands = (items: ReadonlyArray<Item>): Array<Item> =>
+  items.filter((c) => c.type === 'fill' && c.fillColorHex?.toUpperCase() === 'D9D9D9');
+const rules = (items: ReadonlyArray<Item>, which: string): Array<Item> =>
+  items.filter((c) => c.type === 'border' && c.side === which && c.borderColorHex === '000000');
+
+// A line's pitch and where its baseline stands below its top, from the body.
+const plain = paragraphLines(itemsOf(p(words('A', 40)) + sect()), 'A');
+const LINE = plain[1]!.baselineY! - plain[0]!.baselineY!;
+const ASCENT = plain[0]!.baselineY! - 72;
+const topOf = (line: Item): number => line.baselineY! - ASCENT;
+const footOf = (line: Item): number => topOf(line) + LINE;
+
+/**
+ * The side rules on `which` side, one piece for each paragraph of the box: that
+ * they run unbroken from `top` to `foot`.
+ */
+function expectSide(items: ReadonlyArray<Item>, which: string, top: number, foot: number): void {
+  const pieces = rules(items, which).sort((a, b) => a.y - b.y);
+  expect(pieces.length).toBeGreaterThan(0);
+  expect(pieces[0]!.y).toBeCloseTo(top, 6);
+  for (const [i, piece] of pieces.entries()) {
+    if (i > 0) expect(piece.y).toBeCloseTo(pieces[i - 1]!.y + pieces[i - 1]!.height, 6);
+  }
+  expect(pieces.at(-1)!.y + pieces.at(-1)!.height).toBeCloseTo(foot, 6);
+}
+
+/**
+ * What every box of probe pB's rules keeps around paragraph S, plain A over it
+ * and plain B under it: the room, the rules and the band, set from the text's
+ * left and right edges; in a cell running from `cell[0]` to `cell[1]`, its
+ * rules cut at the cell's sides.
+ */
+function expectBox(
+  items: ReadonlyArray<Item>,
+  left: number,
+  right: number,
+  cell: readonly [number, number] = [-Infinity, Infinity],
+): void {
+  const a = paragraphLines(items, 'A').at(-1)!;
+  const s = paragraphLines(items, 'S');
+  const b = paragraphLines(items, 'B')[0]!;
+  // The text starts the top rule's 3 pt and its 10 pt under A…
+  expect(topOf(s[0]!)).toBeCloseTo(footOf(a) + 13, 6);
+  // …and B 10 pt and 3 pt under S's last line.
+  const foot = footOf(s.at(-1)!);
+  expect(topOf(b)).toBeCloseTo(foot + 13, 6);
+  // The top rule over S, the bottom one under it, out to the side rules.
+  const [top] = rules(items, 'top');
+  const [bottom] = rules(items, 'bottom');
+  expect(top!.y).toBeCloseTo(footOf(a) + 1.5, 6);
+  expect(bottom!.y).toBeCloseTo(foot + 10 + 1.5, 6);
+  for (const rule of [top!, bottom!]) {
+    expect(rule.x).toBeCloseTo(Math.max(left - 14.5, cell[0]), 6);
+    expect(rule.x + rule.width).toBeCloseTo(Math.min(right + 14.5, cell[1]), 6);
+  }
+  // The side rules 1.5 pt and 10 pt out from the text, between them, where
+  // they stand inside the cell.
+  const sides = [
+    { rule: rules(items, 'left')[0], at: left - 13 },
+    { rule: rules(items, 'right')[0], at: right + 13 },
+  ];
+  for (const { rule, at } of sides) {
+    if (at + 1.5 <= cell[0] || at - 1.5 >= cell[1]) {
+      expect(rule).toBeUndefined();
+      continue;
+    }
+    expect(rule!.x).toBeCloseTo(at, 6);
+    expect(rule!.y).toBeCloseTo(footOf(a) + 3, 6);
+    expect(rule!.y + rule!.height).toBeCloseTo(foot + 10, 6);
+  }
+}
+
+describe('a bordered paragraph in a header, a footer and a note', () => {
+  it('keeps its box in a header as in the body (hG)', () => {
+    const items = itemsOf(p('Body') + sect(HEADER_REF), { headerXml: ASB(4) });
+    expectBox(items, 72, 540);
+    // The band reaches the rules: 1.5 pt and the right rule's 10 pt past the text.
+    const [band] = bands(items);
+    expect(band!.x).toBeCloseTo(72 - 11.5, 6);
+    expect(band!.x + band!.width).toBeCloseTo(540 + 11.5, 6);
+  });
+
+  it("grows a footer by the box's room, upwards from its foot (hI)", () => {
+    const footer = (pPr: string): ReadonlyArray<Item> =>
+      itemsOf(p('Body') + sect(FOOTER_REF), { footerXml: ASB(4, pPr) });
+    const ruled = footer(BOX + SHD);
+    const bare = footer(SHD);
+    expectBox(ruled, 72, 540);
+    // B stands where it did, at the footer's foot; A 13 pt twice higher.
+    expect(paragraphLines(ruled, 'B')[0]!.baselineY).toBeCloseTo(
+      paragraphLines(bare, 'B')[0]!.baselineY!,
+      6,
+    );
+    expect(paragraphLines(ruled, 'A')[0]!.baselineY).toBeCloseTo(
+      paragraphLines(bare, 'A')[0]!.baselineY! - 26,
+      6,
+    );
+  });
+
+  it('makes one box of two paragraphs with the same rules (hH)', () => {
+    const items = itemsOf(p('Body') + sect(HEADER_REF), { headerXml: ASTB });
+    const a = paragraphLines(items, 'A').at(-1)!;
+    const s = paragraphLines(items, 'S');
+    const tl = paragraphLines(items, 'T');
+    // No room between S and T: T's first line under S's last.
+    expect(topOf(tl[0]!)).toBeCloseTo(footOf(s.at(-1)!), 6);
+    expect(rules(items, 'top')).toHaveLength(1);
+    expect(rules(items, 'bottom')).toHaveLength(1);
+    // The side rules run from the top rule to the bottom one, past both.
+    for (const which of ['left', 'right']) {
+      expectSide(items, which, footOf(a) + 3, footOf(tl.at(-1)!) + 10);
+    }
+  });
+
+  it('keeps its box in a footnote (hK)', () => {
+    const SEPS =
+      '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+      '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>';
+    const items = itemsOf(p('Body', '', '<w:r><w:footnoteReference w:id="1"/></w:r>') + sect(), {
+      // A plain paragraph first, which the note's number opens.
+      footnotesXml: `${SEPS}<w:footnote w:id="1">${p('Note')}${ASB(4)}</w:footnote>`,
+      settingsXml: '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>',
+    });
+    expectBox(items, 72, 540);
+  });
+});
+
+/** A one-cell table 288 pt wide, ruled red, its cell holding `content`, under Word's Normal Table. */
+const cell = (content: string, tcPr = ''): string =>
+  p('Above') +
+  '<w:tbl><w:tblPr><w:tblW w:w="5760" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>' +
+  '<w:tblGrid><w:gridCol w:w="5760"/></w:tblGrid>' +
+  `<w:tr><w:tc><w:tcPr><w:tcW w:w="5760" w:type="dxa"/>${tcPr}</w:tcPr>${content}</w:tc></w:tr></w:tbl>` +
+  p('Below') +
+  sect();
+// Word 2013 on, as the probes: no table stands out into the margin.
+const MODE_15 =
+  '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>';
+const inTable = (content: string, tcPr = ''): ReadonlyArray<Item> =>
+  itemsOf(cell(content, tcPr), { stylesXml: NORMAL_TABLE_STYLE, settingsXml: MODE_15 });
+
+describe('a bordered paragraph in a table cell', () => {
+  it('keeps its box, its rules and band cut at the cell (kA)', () => {
+    const items = inTable(ASB());
+    // The cell runs from 72 pt, 288 pt wide; its text 5.4 pt in on each side,
+    // and its side rules 13 pt out from that, past the cell, cut away.
+    expectBox(items, 72 + 5.4, 360 - 5.4, [72, 360]);
+    expect(rules(items, 'left')).toHaveLength(0);
+    const [band] = bands(items);
+    expect(band!.x).toBeCloseTo(72, 6);
+    expect(band!.x + band!.width).toBeCloseTo(360, 6);
+  });
+
+  it('keeps the side rules of an indented one, inside the cell (kD)', () => {
+    const items = inTable(ASB(6, '<w:ind w:left="360" w:right="720"/>' + BOX + SHD));
+    expectBox(items, 72 + 5.4 + 18, 360 - 5.4 - 36, [72, 360]);
+    expect(rules(items, 'left')).toHaveLength(1);
+    expect(rules(items, 'right')).toHaveLength(1);
+  });
+
+  it('opens a cell with its top rule over its first line (kF)', () => {
+    const items = inTable(p(words('S', 6), BOX + SHD) + p(words('B', 2)));
+    const [top] = rules(items, 'top');
+    const s = paragraphLines(items, 'S');
+    expect(topOf(s[0]!)).toBeCloseTo(top!.y - 1.5 + 13, 6);
+    expect(topOf(paragraphLines(items, 'B')[0]!)).toBeCloseTo(footOf(s.at(-1)!) + 13, 6);
+  });
+
+  it('makes one box of two paragraphs with the same rules (kE)', () => {
+    const items = inTable(ASTB);
+    const s = paragraphLines(items, 'S');
+    const tl = paragraphLines(items, 'T');
+    expect(topOf(tl[0]!)).toBeCloseTo(footOf(s.at(-1)!), 6);
+    expect(rules(items, 'top')).toHaveLength(1);
+    expect(rules(items, 'bottom')).toHaveLength(1);
+    expect(rules(items, 'left')).toHaveLength(0);
+    // The band runs on through both, cut at the cell.
+    const band = bands(items).sort((x, y) => x.y - y.y);
+    for (const [i, piece] of band.entries()) {
+      if (i > 0) expect(piece.y).toBeCloseTo(band[i - 1]!.y + band[i - 1]!.height, 6);
+      expect(piece.x).toBeCloseTo(72, 6);
+    }
+  });
+
+  it('keeps the room in a cell with no margins, its rules cut at it (kG)', () => {
+    const items = inTable(
+      ASB(),
+      '<w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tcMar>',
+    );
+    expectBox(items, 72, 360, [72, 360]);
+  });
+});
+
+const EMU = 12700;
+/** A floating text box at 108, 144 pt on the page, `w`×`h`, ruled 1 pt, holding `content`. */
+const textBox = (
+  content: string,
+  o: { prst?: string; av?: string; w?: number; h?: number; ins?: number } = {},
+): string => {
+  const { prst = 'rect', av = '', w = 288, h = 216 } = o;
+  const ins =
+    o.ins === undefined
+      ? ''
+      : ` lIns="${String(o.ins)}" tIns="${String(o.ins)}" rIns="${String(o.ins)}" bIns="${String(o.ins)}"`;
+  return `<w:p><w:r><w:drawing>
+    <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+        distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1"
+        behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">
+      <wp:simplePos x="0" y="0"/>
+      <wp:positionH relativeFrom="page"><wp:posOffset>${String(108 * EMU)}</wp:posOffset></wp:positionH>
+      <wp:positionV relativeFrom="page"><wp:posOffset>${String(144 * EMU)}</wp:posOffset></wp:positionV>
+      <wp:extent cx="${String(w * EMU)}" cy="${String(h * EMU)}"/>
+      <wp:wrapNone/>
+      <wp:docPr id="1" name="Box"/>
+      <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+          <wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+            <wps:cNvSpPr/>
+            <wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${String(w * EMU)}" cy="${String(h * EMU)}"/></a:xfrm>
+              <a:prstGeom prst="${prst}"><a:avLst>${av}</a:avLst></a:prstGeom><a:noFill/>
+              <a:ln w="${String(EMU)}"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>
+            </wps:spPr>
+            <wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>
+            <wps:bodyPr wrap="square"${ins} anchor="t"><a:noAutofit/></wps:bodyPr>
+          </wps:wsp>
+        </a:graphicData>
+      </a:graphic>
+    </wp:anchor>
+  </w:drawing></w:r></w:p>`;
+};
+const inBox = (content: string, o: Parameters<typeof textBox>[1] = {}): ReadonlyArray<Item> =>
+  itemsOf(p('Body') + textBox(content, o) + sect());
+// The text's left in a box at 108 pt: its 7.2 pt inset and half its 1 pt outline in.
+const BOX_TEXT_LEFT = 108 + 7.2 + 0.5;
+const BOX_TEXT_RIGHT = 108 + 288 - 7.2 - 0.5;
+
+describe('a bordered paragraph in a text box', () => {
+  it('keeps its box, band and rules out past the box (xA)', () => {
+    const items = inBox(ASB());
+    expectBox(items, BOX_TEXT_LEFT, BOX_TEXT_RIGHT);
+    const [band] = bands(items);
+    expect(band!.x).toBeCloseTo(BOX_TEXT_LEFT - 11.5, 6);
+    expect(band!.x + band!.width).toBeCloseTo(BOX_TEXT_RIGHT + 11.5, 6);
+  });
+
+  it('keeps its room over the first line of the box (xE)', () => {
+    const items = inBox(p(words('S', 6), BOX + SHD) + p(words('B', 2)));
+    const s = paragraphLines(items, 'S');
+    // The box's text starts 3.6 pt and half the outline under its top, the
+    // rule there, the line 13 pt under that.
+    const textTop = 144 + 3.6 + 0.5;
+    expect(rules(items, 'top')[0]!.y).toBeCloseTo(textTop + 1.5, 6);
+    expect(topOf(s[0]!)).toBeCloseTo(textTop + 13, 6);
+    expect(topOf(paragraphLines(items, 'B')[0]!)).toBeCloseTo(footOf(s.at(-1)!) + 13, 6);
+  });
+
+  it('makes one box of two paragraphs with the same rules (xD)', () => {
+    const items = inBox(ASTB);
+    expect(topOf(paragraphLines(items, 'T')[0]!)).toBeCloseTo(
+      footOf(paragraphLines(items, 'S').at(-1)!),
+      6,
+    );
+    expect(rules(items, 'top')).toHaveLength(1);
+    expect(rules(items, 'bottom')).toHaveLength(1);
+  });
+});
+
+describe("a text box's text in its preset's text rectangle (§20.1.9.22)", () => {
+  const firstLine = (items: ReadonlyArray<Item>): Item => paragraphLines(items, 'E')[0]!;
+  const E = p(words('E', 14));
+
+  it("sets an ellipse's text in the rectangle inscribed in it (yA, yE, yF)", () => {
+    // 288×216: the rectangle stands 144·(1 − √½) in from the sides and
+    // 108·(1 − √½) from the top.
+    const k = 1 - Math.SQRT1_2;
+    const wide = firstLine(inBox(E, { prst: 'ellipse' }));
+    expect(wide.originX).toBeCloseTo(108 + 144 * k + 7.2 + 0.5, 6);
+    expect(topOf(wide)).toBeCloseTo(144 + 108 * k + 3.6 + 0.5, 6);
+    const bare = firstLine(inBox(E, { prst: 'ellipse', ins: 0 }));
+    expect(bare.originX).toBeCloseTo(108 + 144 * k + 0.5, 6);
+    const tall = firstLine(inBox(E, { prst: 'ellipse', w: 216, h: 288 }));
+    expect(tall.originX).toBeCloseTo(108 + 108 * k + 7.2 + 0.5, 6);
+    expect(topOf(tall)).toBeCloseTo(144 + 144 * k + 3.6 + 0.5, 6);
+  });
+
+  it("sets a rounded rectangle's text where its corners meet the diagonal (yC, yD)", () => {
+    // The corners' radius is adj of the shorter side, 216 pt; the text stands
+    // 0.29289 of it in.
+    const at = (adj: number): number => 0.29289 * adj * 216;
+    const plainCorners = firstLine(inBox(E, { prst: 'roundRect' }));
+    expect(plainCorners.originX).toBeCloseTo(108 + at(0.16667) + 7.2 + 0.5, 6);
+    expect(topOf(plainCorners)).toBeCloseTo(144 + at(0.16667) + 3.6 + 0.5, 6);
+    const round = firstLine(
+      inBox(E, { prst: 'roundRect', av: '<a:gd name="adj" fmla="val 40000"/>' }),
+    );
+    expect(round.originX).toBeCloseTo(108 + at(0.4) + 7.2 + 0.5, 6);
+  });
+});

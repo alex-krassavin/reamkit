@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { TextRun } from '@/pdf-reader/content';
@@ -231,6 +231,16 @@ describe('a font that names its glyphs rather than mapping them (§9.6.6.1)', ()
     expect(textForGlyphName('ccedilla')).toBe('ç');
     expect(textForGlyphName('f_i')).toBe('fi');
     expect(textForGlyphName('ff')).toBe('ﬀ');
+  });
+
+  it('reads the four card suits as the Adobe Glyph List names them: the black ones', () => {
+    // AGL: club 2663, diamond 2666, heart 2665, spade 2660, all four black;
+    // the white suits are named `diamondwhite`, `heartwhite` and so on. Symbol
+    // names its ♦ and ♥ `diamond` and `heart`, and they came back hollow.
+    expect(textForGlyphName('club')).toBe('\u2663');
+    expect(textForGlyphName('diamond')).toBe('\u2666');
+    expect(textForGlyphName('heart')).toBe('\u2665');
+    expect(textForGlyphName('spade')).toBe('\u2660');
   });
 
   it('reads the Greek and the mathematics TeX names its glyphs by', () => {
@@ -660,6 +670,18 @@ describe('the faces a file carries (§9.9)', () => {
     expect([...fonts.keys()]).toEqual(['roboto']);
     // A one-face registry answers every style request with the face it has.
     expect(fonts.get('roboto')!.resolveByStyle(false, false).parsed.numGlyphs).toBeGreaterThan(0);
+  });
+
+  it('inflates the program once, however many walks and runs ask for it', () => {
+    // Every walk of a page builds its fonts afresh and every run asks whether
+    // its face can be lifted, and each asked the file to inflate the program
+    // again: a LibreOffice PDF of 1.3 MB inflated each of its six programs over
+    // seven hundred times, half of all the time its parse took.
+    const file = PdfFile.parse(identityHNoToUnicodePdf('LIVING'));
+    const inflate = vi.spyOn(file, 'streamData');
+    reconstructByLayout(file, 'positional');
+    const program = inflate.mock.calls.filter(([s]) => s.dict.has('Length1'));
+    expect(program).toHaveLength(1);
   });
 
   it('names that face on the run, which is how the layout finds it', () => {

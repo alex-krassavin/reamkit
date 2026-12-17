@@ -55,14 +55,23 @@ const COMPOSITE_WE_HAVE_A_TWO_BY_TWO = 0x0080;
  * Subset a TrueType font to the glyphs in `usedGids` (plus their composite
  * components and GID 0). All tables are kept intact so the CIDFontType2
  * `/CIDToGIDMap /Identity` contract holds; only `glyf`/`loca` are rebuilt, with
- * unused glyphs zero-length.
+ * unused glyphs zero-length. A glyph only Unicode's format controls reach (the
+ * zero-width non-joiner, the direction marks, the word joiner, …) is kept
+ * without its outline: no reader draws those characters.
  *
  * @param parsed   The parsed source font (must have `glyf` + `loca`).
  * @param usedGids The glyph ids actually used.
+ * @param options  `blankNotdef`: keep GID 0, the missing glyph, without its
+ *                 outline, as Word's PDFs draw a missing glyph (a blank as wide
+ *                 as the glyph, where the face draws a box).
  * @returns The subset font bytes.
  * @throws Error when the font has no `glyf`/`loca` (e.g. a CFF/OTF font).
  */
-export function subsetTtf(parsed: ParsedTtf, usedGids: Iterable<number>): Uint8Array {
+export function subsetTtf(
+  parsed: ParsedTtf,
+  usedGids: Iterable<number>,
+  options: { readonly blankNotdef?: boolean } = {},
+): Uint8Array {
   const glyf = parsed.tables.get('glyf');
   const loca = parsed.tables.get('loca');
   if (!glyf || !loca) {
@@ -70,8 +79,58 @@ export function subsetTtf(parsed: ParsedTtf, usedGids: Iterable<number>): Uint8A
   }
 
   const closure = computeGlyphClosure(parsed, glyf, usedGids);
+  for (const gid of formatControlGlyphs(parsed)) closure.delete(gid);
+  if (options.blankNotdef === true) closure.delete(0);
   const { newGlyf, newLoca } = rewriteGlyfLoca(parsed, glyf, closure);
   return assembleSubsetTtf(parsed, newGlyf, newLoca);
+}
+
+// Unicode's format controls a text run may hold and no reader draws: the
+// zero-width space, non-joiner and joiner, the direction marks and embeddings,
+// the word joiner and the invisible operators, the isolates, the Arabic letter
+// mark and the BOM (Default_Ignorable_Code_Point, the soft hyphen aside, which
+// shows where a line breaks at it). Arimo and Noto Sans Arabic carry glyphs that
+// SHOW them — a bar with a sign on top, there for editors that display
+// controls — and drawn, every ZWNJ of a Persian word and every RLM Word puts
+// before a Hebrew list number stood on the page as a stroke Word never draws.
+const FORMAT_CONTROLS: ReadonlyArray<readonly [number, number]> = [
+  [0x061c, 0x061c],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
+];
+
+const formatControlCache = new WeakMap<ParsedTtf, ReadonlySet<number>>();
+
+/**
+ * The glyphs a face draws only format controls with — kept in the subset with
+ * no outline, so the text keeps its character (the PDF's /ToUnicode still names
+ * it) and its width (zero, as the face has it) and the page shows nothing.
+ * A glyph some other character also reaches keeps its outline.
+ */
+function formatControlGlyphs(parsed: ParsedTtf): ReadonlySet<number> {
+  const cached = formatControlCache.get(parsed);
+  if (cached) return cached;
+  const isControl = (cp: number): boolean =>
+    FORMAT_CONTROLS.some(([lo, hi]) => cp >= lo && cp <= hi);
+  const hidden = new Set<number>();
+  for (const [lo, hi] of FORMAT_CONTROLS) {
+    for (let cp = lo; cp <= hi; cp++) {
+      const gid = parsed.glyphForCodepoint(cp);
+      if (gid !== 0) hidden.add(gid);
+    }
+  }
+  if (hidden.size > 0) {
+    for (let cp = 0x0020; cp <= 0xffff && hidden.size > 0; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      if (isControl(cp)) continue;
+      hidden.delete(parsed.glyphForCodepoint(cp));
+    }
+  }
+  formatControlCache.set(parsed, hidden);
+  return hidden;
 }
 
 /**
@@ -171,6 +230,55 @@ function rewriteGlyfLoca(
   return { newGlyf: concatBytes(parts), newLoca: offsets };
 }
 
+/**
+ * §5.2 of the OpenType `hmtx` and `hhea` tables, rewritten for a face whose
+ * advances are not its program's: one drawing the characters of a face of
+ * cells a whole em wide (see `wordCellsOf` in the layout). The PDF's /W gives
+ * the face's advances, and ISO 19005-2 §6.2.11.5 wants the program's to match.
+ * Every glyph gets a long metric — its advance rounded to a unit, its left side
+ * bearing kept.
+ *
+ * @param parsed The face.
+ * @returns The two tables, or `undefined` where the advances are the program's.
+ */
+function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } | undefined {
+  const hheaInfo = parsed.tables.get('hhea');
+  const hmtxInfo = parsed.tables.get('hmtx');
+  if (!hheaInfo || !hmtxInfo || hheaInfo.length < 36) return undefined;
+  const raw = new DataView(parsed.raw.buffer, parsed.raw.byteOffset, parsed.raw.byteLength);
+  const longs = raw.getUint16(hheaInfo.offset + 34, false);
+  if (longs === 0 || hmtxInfo.length < longs * 4) return undefined;
+  const count = parsed.numGlyphs;
+  const advanceOf = (g: number): number =>
+    raw.getUint16(hmtxInfo.offset + Math.min(g, longs - 1) * 4, false);
+  const bearingOf = (g: number): number => {
+    if (g < longs) return raw.getInt16(hmtxInfo.offset + g * 4 + 2, false);
+    const at = hmtxInfo.offset + longs * 4 + (g - longs) * 2;
+    return at + 2 <= hmtxInfo.offset + hmtxInfo.length ? raw.getInt16(at, false) : 0;
+  };
+  let differs = false;
+  for (let g = 0; g < count && !differs; g++) {
+    differs = Math.round(parsed.advanceWidths[g] ?? 0) !== advanceOf(g);
+  }
+  if (!differs) return undefined;
+  const hmtx = new Uint8Array(count * 4);
+  const out = new DataView(hmtx.buffer);
+  let widest = 0;
+  for (let g = 0; g < count; g++) {
+    const advance = Math.min(0xffff, Math.max(0, Math.round(parsed.advanceWidths[g] ?? 0)));
+    widest = Math.max(widest, advance);
+    out.setUint16(g * 4, advance, false);
+    out.setInt16(g * 4 + 2, bearingOf(g), false);
+  }
+  const hhea = new Uint8Array(
+    parsed.raw.subarray(hheaInfo.offset, hheaInfo.offset + hheaInfo.length),
+  );
+  const head = new DataView(hhea.buffer);
+  head.setUint16(10, widest, false);
+  head.setUint16(34, count, false);
+  return { hhea, hmtx };
+}
+
 function assembleSubsetTtf(
   parsed: ParsedTtf,
   newGlyf: Uint8Array,
@@ -194,10 +302,13 @@ function assembleSubsetTtf(
 
   const orderedTags = [...parsed.tables.keys()].filter((t) => EMBEDDABLE_TABLES.has(t));
   const tableData = new Map<string, Uint8Array>();
+  const metrics = ownMetrics(parsed);
   for (const tag of orderedTags) {
     if (tag === 'glyf') tableData.set(tag, newGlyf);
     else if (tag === 'loca') tableData.set(tag, newLocaBytes);
     else if (tag === 'head') tableData.set(tag, newHead);
+    else if (tag === 'hhea' && metrics) tableData.set(tag, metrics.hhea);
+    else if (tag === 'hmtx' && metrics) tableData.set(tag, metrics.hmtx);
     else {
       const info = parsed.tables.get(tag)!;
       tableData.set(tag, parsed.raw.subarray(info.offset, info.offset + info.length));

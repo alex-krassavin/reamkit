@@ -122,12 +122,21 @@ describe('parseRunProperties', () => {
         theme,
       ),
     ).toEqual({ fontFamily: { ascii: 'Calibri', eastAsia: 'Meiryo' } });
+    // The pointer wins over the literal beside it (§17.3.2.26; Word, on the
+    // probe, set the theme's face), and one at a font the theme leaves empty
+    // states the slot as '', which the cascade hands on unnamed.
     expect(
       parseRunProperties(
         parseRpr('<w:rPr><w:rFonts w:ascii="Verdana" w:asciiTheme="minorHAnsi"/></w:rPr>'),
         theme,
       ),
-    ).toEqual({ fontFamily: { ascii: 'Verdana' } });
+    ).toEqual({ fontFamily: { ascii: 'Calibri' } });
+    expect(
+      parseRunProperties(
+        parseRpr('<w:rPr><w:rFonts w:cs="Tahoma" w:cstheme="minorBidi"/></w:rPr>'),
+        theme,
+      ),
+    ).toEqual({ fontFamily: { cs: '' } });
     // …and with no theme part, a slot names nothing rather than itself.
     expect(
       parseRunProperties(parseRpr('<w:rPr><w:rFonts w:asciiTheme="minorHAnsi"/></w:rPr>')),

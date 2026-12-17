@@ -35,7 +35,32 @@ export interface DocFormatRun {
   readonly fontEastAsia?: number;
   readonly fontOther?: number;
   readonly fontBi?: number;
+  // The run is right-to-left (sprmCFBiDi) / complex script whole (sprmCFComplexScripts).
+  readonly rtl?: boolean | number;
+  readonly complexScript?: boolean | number;
+  // The run's language, a LCID: sprmCRgLid0, and sprmCRgLid0_80 (written before
+  // it, as Word 2000 on writes both); the language of its East Asian text,
+  // sprmCRgLid1.
+  readonly lid?: number;
+  readonly lid80?: number;
+  readonly lidEastAsia?: number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
+  // A symbol character, the docx w:sym: sprmCSymbol, the font (an index into
+  // `fonts`) and its code there; the text holds a `(` where it stands.
+  readonly symbol?: { readonly font: number; readonly code: number };
+  // Text colour: sprmCCv (a 6-hex COLORREF, or 'auto') and the older sprmCIco
+  // (an index into the 16-colour palette, 0 = auto); Word writes both.
+  readonly colorCv?: string;
+  readonly colorIco?: number;
+  readonly highlightIco?: number; // sprmCHighlight — palette index, 0 = none
+  readonly shadingFill?: string; // sprmCShd — a solid fill (cvBack), 6-hex
+  readonly strike?: boolean | number; // sprmCFStrike, a toggle as bold is
+  readonly caps?: boolean | number; // sprmCFCaps
+  readonly smallCaps?: boolean | number; // sprmCFSmallCaps
+  readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
+  readonly hpsPos?: number; // sprmCHpsPos — the text raised, in signed half-points
+  readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
+  readonly charScale?: number; // sprmCCharScale — percent of each character's width
 }
 
 // A paragraph's formatting, over its `length` characters (including the CR / cell
@@ -48,6 +73,9 @@ export interface DocParaFormat {
   readonly indentFirstTwips?: number; // signed (negative = hanging)
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  // sprmPDyaLine — an LSPD: 240ths of a line with `multiple`, else twips (at
+  // least, or exactly when negative).
+  readonly lineSpacing?: { readonly dyaLine: number; readonly multiple?: boolean };
   readonly inTable?: boolean; // sprmPFInTable — the paragraph is a table cell
   readonly rowEnd?: boolean; // sprmPFTtp — the row's terminating paragraph
   readonly widowControl?: boolean; // sprmPFWidowControl
@@ -55,6 +83,31 @@ export interface DocParaFormat {
   readonly keepLines?: boolean; // sprmPFKeep
   readonly pageBreakBefore?: boolean; // sprmPFPageBreakBefore
   readonly outlineLevel?: number; // sprmPOutLvl — 0–8 the zero-based level, 9 body text
+  // The paragraph's text frame, each sprm's operand as Word writes it:
+  // sprmPPc (the PositionCodeOperand byte), sprmPDxaAbs/sprmPDyaAbs (XAS/YAS),
+  // sprmPDxaWidth, sprmPWHeightAbs, sprmPWr, sprmPDxaFromText/sprmPDyaFromText
+  // and sprmPDcs.
+  readonly frame?: {
+    readonly pc?: number;
+    readonly xas?: number;
+    readonly yas?: number;
+    readonly widthTwips?: number;
+    readonly heightAbs?: number;
+    readonly wr?: number;
+    readonly hSpaceTwips?: number;
+    readonly vSpaceTwips?: number;
+    readonly dcs?: number;
+  };
+  // The paragraph's shading as Word writes it: `shd80` a Shd80 (icoFore,
+  // icoBack << 5, ipat << 10) for sprmPShd80; `shd` the cvFore and cvBack
+  // COLORREFs (0xFF000000 for auto) and the ipat of a Shd for sprmPShd.
+  readonly shd80?: number;
+  readonly shd?: { readonly fore: number; readonly back: number; readonly ipat: number };
+  // The paragraph's rules as Word writes them: `brc80` a Brc80 per side for
+  // sprmPBrcTop80…sprmPBrcBetween80 (dptSpace in points, `nil` for brcNil),
+  // `brc` a Brc per side for sprmPBrcTop…sprmPBrcBetween (cv a COLORREF).
+  readonly brc80?: { readonly [K in DocParaSide]?: DocParaBrc80Input };
+  readonly brc?: { readonly [K in DocParaSide]?: DocParaBrcInput };
   readonly cellEdgesTwips?: ReadonlyArray<number>; // sprmTDefTable cell boundaries
   // Per-cell TC80 descriptors (DOC-11): borders (each a Brc80) + vertical merge.
   readonly cellTc?: ReadonlyArray<{
@@ -65,7 +118,16 @@ export interface DocParaFormat {
       readonly right?: DocBrcInput;
     };
     readonly vMerge?: 'restart' | 'continue';
+    // Word 97's horizontal merge: the first cell of a run (fFirstMerged) and the
+    // cells merged into it (fMerged).
+    readonly hMerge?: 'first' | 'merged';
   }>;
+  // sprmTCellBrcType — each cell's four border types (top, left, bottom, right),
+  // cell after cell; the cells past the end are left out, as Word does.
+  readonly cellBrcTypes?: ReadonlyArray<readonly [number, number, number, number]>;
+  readonly rowHeader?: boolean; // sprmTTableHeader — the row repeats on each page
+  readonly rowCantSplit?: boolean; // sprmTFCantSplit
+  readonly rowHeightTwips?: number; // sprmTDyaRowHeight — negative = exact
   // Per-cell background fill (sprmTDefTableShd): a 6-hex colour, or undefined for an
   // auto (no-fill) cell. Indexed parallel to cellTc.
   readonly cellShadings?: ReadonlyArray<string | undefined>;
@@ -93,6 +155,59 @@ export interface DocTabsChange {
   readonly cb255?: boolean;
 }
 
+// One level of a fixture list: its LVLF, the paragraph and character sprms its
+// items take (grpprlPapx: the indents, as sprmPDxaLeft80 / sprmPDxaLeft1_80, or
+// with `indent2000` as the Word 2000 sprmPDxaLeft / sprmPDxaLeft1; grpprlChpx:
+// sprmCFBold for its number), and its number text.
+export interface DocListLevel {
+  readonly nfc: number;
+  readonly iStartAt?: number;
+  readonly xst: ReadonlyArray<number>;
+  readonly follow?: number; // LVLF.ixchFollow — 0 tab (the default), 1 space, 2 nothing
+  readonly indentLeftTwips?: number;
+  readonly indentFirstTwips?: number; // signed (negative = hanging)
+  readonly indent2000?: boolean;
+  readonly markerBold?: boolean;
+  readonly legal?: boolean; // LVLF.fLegal
+}
+
+// One LFOLVL of a fixture LFO: `startAt` sets fStartAt with that iStartAt,
+// `lvl` sets fFormatting and the LVL after it. The bits Word leaves set above
+// fFormatting (grfhic and unused) are set too, as 53379.doc's LFO 66 has them.
+export interface DocLfoLevelInput {
+  readonly ilvl: number;
+  readonly startAt?: number;
+  readonly lvl?: DocListLevel;
+}
+
+// A fixture LFO: the lsid of its list, or that and its LFOLVL overrides.
+export type DocLfoInput =
+  | number
+  | { readonly lsid: number; readonly overrides?: ReadonlyArray<DocLfoLevelInput> };
+
+// A paragraph's sides, in the order of their sprms.
+type DocParaSide = 'top' | 'left' | 'bottom' | 'right' | 'between';
+const DOC_PARA_SIDES: ReadonlyArray<DocParaSide> = ['top', 'left', 'bottom', 'right', 'between'];
+
+// One paragraph Brc80: width (⅛ pt), brcType, Ico and dptSpace (points), or
+// brcNil (0xFFFFFFFF).
+type DocParaBrc80Input =
+  | 'nil'
+  | {
+      readonly width: number;
+      readonly brcType: number;
+      readonly ico?: number;
+      readonly space?: number;
+    };
+
+// One paragraph Brc: a COLORREF, width (⅛ pt), brcType and dptSpace (points).
+interface DocParaBrcInput {
+  readonly cv: number;
+  readonly width: number;
+  readonly brcType: number;
+  readonly space?: number;
+}
+
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
 // 3 double), and the Ico colour index.
 interface DocBrcInput {
@@ -101,9 +216,40 @@ interface DocBrcInput {
   readonly ico?: number;
 }
 
-// Where piece text starts in the WordDocument stream — past the FIB fields the
-// reader probes (fcClx/lcbClx sit at 0x1A2/0x1A6).
-const TEXT_BASE = 0x200;
+// A drawn object of the fixture ([MS-ODRAW]), anchored by an FSPA at the 0x08
+// character at `cp` over `rectTwips` (left, top, right, bottom). Its shape is
+// of MSOSPT `type` with the simple FOPT properties `props` (id, value) and the
+// FSP flags `fspFlags` over fHaveAnchor and fHaveSpt; `fspaFlags` are the
+// FSPA's (bx, by, wr …), the page and no wrap unless given. A text box's
+// `text` is its story, each paragraph ending in a CR, and gives it its lTxid.
+// A `group` is a box in its own coordinates and the members laid out in it.
+export interface DocShapeInput {
+  readonly cp: number;
+  readonly rectTwips: readonly [number, number, number, number];
+  readonly type: number;
+  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly fspFlags?: number;
+  readonly fspaFlags?: number;
+  readonly text?: string;
+  readonly group?: {
+    readonly box: readonly [number, number, number, number];
+    readonly members: ReadonlyArray<DocShapeMemberInput>;
+  };
+}
+
+// A group's member: its rectangle in the group's box, and its shape.
+export interface DocShapeMemberInput {
+  readonly anchor: readonly [number, number, number, number];
+  readonly type: number;
+  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly fspFlags?: number;
+  readonly text?: string;
+}
+
+// Where piece text starts in the WordDocument stream — past every FIB field the
+// fixtures write (fibRgFcLcb97 runs to 0x382: the list tables at 0x2E2, the text
+// box stories at 0x25A).
+const TEXT_BASE = 0x400;
 const FKP_SIZE = 512;
 
 export function buildDoc(
@@ -130,6 +276,8 @@ export function buildDoc(
       // sprmSNfcPgn (the MSONFC of its page numbers) and, with restartAt,
       // sprmSFPgnRestart + sprmSPgnStart97 (the number its first page is given).
       readonly pageNumbers?: { readonly nfc?: number; readonly restartAt?: number };
+      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in.
+      readonly noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number };
     }>;
     readonly data?: Uint8Array; // the Data stream (embedded pictures: see buildPicf)
     // The header/footer stories: one set for the first section, or one per section.
@@ -154,17 +302,15 @@ export function buildDoc(
     };
     // The font table (SttbfFfn): each font's name, at its index.
     readonly fonts?: ReadonlyArray<string>;
+    // Floating shapes and text boxes (see DocShapeInput), in CP order; the
+    // main text holds a 0x08 character at each one's CP.
+    readonly shapes?: ReadonlyArray<DocShapeInput>;
     readonly lists?: {
-      readonly lfos: ReadonlyArray<number>;
+      readonly lfos: ReadonlyArray<DocLfoInput>;
       readonly lstfs: ReadonlyArray<{
         readonly lsid: number;
         readonly simple?: boolean;
-        readonly levels: ReadonlyArray<{
-          readonly nfc: number;
-          readonly iStartAt?: number;
-          readonly xst: ReadonlyArray<number>;
-          readonly follow?: number; // LVLF.ixchFollow — 0 tab (the default), 1 space, 2 nothing
-        }>;
+        readonly levels: ReadonlyArray<DocListLevel>;
       }>;
     };
   } = {},
@@ -187,6 +333,7 @@ export function buildDoc(
   // Optional header/footer stories: appended after the main text so they sit at
   // CP ≥ ccpText, with a PlcfHdd dividing them.
   let headerCps: Array<number> | undefined;
+  let headerChars = 0;
   if (opts.headerFooter) {
     const story = buildHeaderStream(
       Array.isArray(opts.headerFooter) ? opts.headerFooter : [opts.headerFooter],
@@ -195,6 +342,16 @@ export function buildDoc(
     if (cursor % 2 !== 0) cursor++;
     const bytes = encodeUtf16(story.text);
     placed.push({ offset: cursor, bytes, chars: story.text.length, compressed: false });
+    headerChars = story.text.length;
+    cursor += bytes.length;
+  }
+  // The text boxes' stories: after the header story, each paragraph ending in
+  // a CR, and one more CR closing the last (the PlcftxbxTxt's dummy entry).
+  const drawings = opts.shapes ? buildDrawings(opts.shapes, mainChars) : undefined;
+  if (drawings && drawings.storyText.length > 0) {
+    if (cursor % 2 !== 0) cursor++;
+    const bytes = encodeUtf16(drawings.storyText);
+    placed.push({ offset: cursor, bytes, chars: drawings.storyText.length, compressed: false });
     cursor += bytes.length;
   }
   const totalChars = placed.reduce((sum, p) => sum + p.chars, 0);
@@ -287,6 +444,17 @@ export function buildDoc(
     const sttbfFfn = buildSttbfFfn(opts.fonts);
     fibFields.push({ fc: 0x112, off: addBinTable(sttbfFfn), lcb: sttbfFfn.length }); // fcSttbfFfn
   }
+  if (drawings) {
+    fibFields.push({ fc: 0x1da, off: addBinTable(drawings.plcSpa), lcb: drawings.plcSpa.length }); // fcPlcSpaMom
+    fibFields.push({ fc: 0x22a, off: addBinTable(drawings.content), lcb: drawings.content.length }); // fcDggInfo
+    if (drawings.plcTxbx) {
+      fibFields.push({
+        fc: 0x25a,
+        off: addBinTable(drawings.plcTxbx),
+        lcb: drawings.plcTxbx.length,
+      }); // fcPlcftxbxTxt
+    }
+  }
   if (opts.lists) {
     const { plfLst, lcbLstfs, plfLfo } = buildListTables(opts.lists);
     fibFields.push({ fc: 0x2e2, off: addBinTable(plfLst), lcb: lcbLstfs }); // fcPlfLst/lcbPlfLst
@@ -310,6 +478,7 @@ export function buildDoc(
         section.marginsTwips,
         section.titlePage,
         section.pageNumbers,
+        section.noteNumbers,
       );
       const sepxBytes = new Uint8Array(2 + grpprl.length); // cb + grpprl
       new DataView(sepxBytes.buffer).setUint16(0, grpprl.length, true);
@@ -343,8 +512,9 @@ export function buildDoc(
   wv.setUint32(0x4c, mainChars, true); // ccpText (the header story sits past it)
   if (headerCps) {
     wv.setUint32(0x50, 0, true); // ccpFtn (no footnotes)
-    wv.setUint32(0x54, totalChars - mainChars, true); // ccpHdd
+    wv.setUint32(0x54, headerChars, true); // ccpHdd
   }
+  if (drawings) wv.setUint32(0x64, drawings.storyText.length, true); // ccpTxbx
   for (const f of fibFields) {
     wv.setUint32(f.fc, f.off, true); // fcPlcfBte{Chpx,Papx}
     wv.setUint32(f.fc + 4, f.lcb, true); // lcbPlcfBte{Chpx,Papx}
@@ -360,6 +530,135 @@ export function buildDoc(
     { name: whichTable, data: table },
     ...(opts.data ? [{ name: 'Data', data: opts.data }] : []),
   ]);
+}
+
+// The drawings of `shapes`: the PlcSpaMom (n+1 CPs, then n 26-byte FSPAs), the
+// OfficeArtContent (an empty drawing group, then drawing 0: a patriarch and
+// each shape, a group as an SpgrContainer of its own shape and its members'),
+// and the text boxes' stories with the PlcftxbxTxt that divides them.
+function buildDrawings(
+  shapes: ReadonlyArray<DocShapeInput>,
+  mainChars: number,
+): { plcSpa: Uint8Array; content: Uint8Array; plcTxbx?: Uint8Array; storyText: string } {
+  const stories: Array<{ text: string; spid: number }> = [];
+  let nextSpid = 1026;
+  const optFor = (
+    spid: number,
+    props: ReadonlyArray<readonly [number, number]> | undefined,
+    text: string | undefined,
+  ): Uint8Array => {
+    const all = [...(props ?? [])];
+    if (text !== undefined) {
+      stories.push({ text, spid });
+      all.unshift([0x0080, stories.length << 16]); // lTxid: the story, counted from 1
+    }
+    const body = new Uint8Array(all.length * 6);
+    const v = new DataView(body.buffer);
+    all.forEach(([id, value], i) => {
+      v.setUint16(i * 6, id, true);
+      v.setUint32(i * 6 + 2, value >>> 0, true);
+    });
+    return artRecord(3, all.length, 0xf00b, body);
+  };
+  const fsp = (type: number, spid: number, flags: number): Uint8Array => {
+    const body = new Uint8Array(8);
+    const v = new DataView(body.buffer);
+    v.setUint32(0, spid, true);
+    v.setUint32(4, flags, true);
+    return artRecord(2, type, 0xf00a, body);
+  };
+  const rect = (type: number, ver: number, r: readonly [number, number, number, number]) => {
+    const body = new Uint8Array(16);
+    const v = new DataView(body.buffer);
+    r.forEach((x, i) => v.setInt32(i * 4, x, true));
+    return artRecord(ver, 0, type, body);
+  };
+  const sp = (...children: Array<Uint8Array>): Uint8Array =>
+    artRecord(0xf, 0, 0xf004, concatParts(children));
+  const spgr = (...children: Array<Uint8Array>): Uint8Array =>
+    artRecord(0xf, 0, 0xf003, concatParts(children));
+
+  const spids: Array<number> = [];
+  const containers: Array<Uint8Array> = [sp(rect(0xf009, 1, [0, 0, 0, 0]), fsp(0, 1024, 0x5))];
+  for (const s of shapes) {
+    const spid = nextSpid++;
+    spids.push(spid);
+    if (s.group) {
+      const head = sp(
+        rect(0xf009, 1, s.group.box),
+        fsp(0, spid, 0x201 | (s.fspFlags ?? 0)),
+        optFor(spid, s.props, undefined),
+      );
+      const members = s.group.members.map((m) => {
+        const mspid = nextSpid++;
+        return sp(
+          fsp(m.type, mspid, 0xa02 | (m.fspFlags ?? 0)),
+          optFor(mspid, m.props, m.text),
+          rect(0xf00f, 0, m.anchor),
+        );
+      });
+      containers.push(spgr(head, ...members));
+    } else {
+      containers.push(
+        sp(fsp(s.type, spid, 0xa00 | (s.fspFlags ?? 0)), optFor(spid, s.props, s.text)),
+      );
+    }
+  }
+  const dg = artRecord(0xf, 0, 0xf002, spgr(...containers));
+  const dgg = artRecord(0xf, 0, 0xf000, new Uint8Array(0));
+  const content = concatParts([dgg, Uint8Array.of(0), dg]);
+
+  const n = shapes.length;
+  const plcSpa = new Uint8Array((n + 1) * 4 + n * 26);
+  const pv = new DataView(plcSpa.buffer);
+  shapes.forEach((s, i) => {
+    pv.setUint32(i * 4, s.cp, true);
+    const at = (n + 1) * 4 + i * 26;
+    pv.setUint32(at, spids[i]!, true);
+    s.rectTwips.forEach((x, k) => pv.setInt32(at + 4 + k * 4, x, true));
+    pv.setUint16(at + 20, s.fspaFlags ?? (1 << 1) | (1 << 3) | (3 << 5), true); // page, page, wr none
+  });
+  pv.setUint32(n * 4, mainChars, true);
+
+  if (stories.length === 0) return { plcSpa, content, storyText: '' };
+  const storyText = stories.map((s) => s.text).join('') + '\r';
+  const m = stories.length + 1; // the stories and the dummy after them
+  const plcTxbx = new Uint8Array((m + 1) * 4 + m * 22);
+  const tv = new DataView(plcTxbx.buffer);
+  let cp = 0;
+  stories.forEach((s, i) => {
+    tv.setUint32(i * 4, cp, true);
+    cp += s.text.length;
+    const at = (m + 1) * 4 + i * 22;
+    tv.setInt32(at, 1, true); // cTxbx: one box shows it
+    tv.setInt32(at + 10, -1, true); // itxbxsDest
+    tv.setUint32(at + 14, s.spid, true); // lid: the box's spid
+  });
+  tv.setUint32(stories.length * 4, cp, true);
+  tv.setUint32(m * 4, cp + 1, true);
+  return { plcSpa, content, plcTxbx, storyText };
+}
+
+// An OfficeArt record: its 8-byte header (version and instance, type, length)
+// and its body.
+function artRecord(ver: number, inst: number, type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  const v = new DataView(out.buffer);
+  v.setUint16(0, (ver & 0xf) | (inst << 4), true);
+  v.setUint16(2, type, true);
+  v.setUint32(4, body.length, true);
+  out.set(body, 8);
+  return out;
+}
+
+function concatParts(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
 
 // A section's margins as its SEP states them, in twips.
@@ -382,6 +681,7 @@ function buildSepGrpprl(
   margins?: DocSepMargins,
   titlePage?: boolean,
   pageNumbers?: { readonly nfc?: number; readonly restartAt?: number },
+  noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number },
 ): Uint8Array {
   const bytes: Array<number> = [];
   const word = (sprm: number, v: number): void => {
@@ -394,6 +694,8 @@ function buildSepGrpprl(
     bytes.push(0x11, 0x30, 1); // sprmSFPgnRestart
     word(0x501c, pageNumbers.restartAt); // sprmSPgnStart97
   }
+  if (noteNumbers?.footnoteNfc !== undefined) word(0x5040, noteNumbers.footnoteNfc); // sprmSNfcFtnRef
+  if (noteNumbers?.endnoteNfc !== undefined) word(0x5042, noteNumbers.endnoteNfc); // sprmSNfcEdnRef
   if (page) {
     word(0xb01f, page.width); // sprmSXaPage
     word(0xb020, page.height); // sprmSYaPage
@@ -408,26 +710,44 @@ function buildSepGrpprl(
   return Uint8Array.from(bytes);
 }
 
-// The list tables (DOC-10): PlfLfo (lfoMac + 16-byte LFOs, lsid @0) and PlfLst
-// (cLst + 28-byte LSTFs, then the appended LVL array — each LVL = a 28-byte LVLF +
-// the xst). lcbPlfLst covers only the LSTFs; the LVLs follow contiguously.
+// The list tables (DOC-10): PlfLfo (lfoMac + 16-byte LFOs, lsid @0 and clfolvl
+// @12, then each LFO's LFOData: a cp and its LFOLVLs) and PlfLst (cLst + 28-byte
+// LSTFs, then the appended LVL array). lcbPlfLst covers only the LSTFs; the LVLs
+// follow contiguously.
 function buildListTables(lists: {
-  readonly lfos: ReadonlyArray<number>;
+  readonly lfos: ReadonlyArray<DocLfoInput>;
   readonly lstfs: ReadonlyArray<{
     readonly lsid: number;
     readonly simple?: boolean;
-    readonly levels: ReadonlyArray<{
-      readonly nfc: number;
-      readonly iStartAt?: number;
-      readonly xst: ReadonlyArray<number>;
-      readonly follow?: number;
-    }>;
+    readonly levels: ReadonlyArray<DocListLevel>;
   }>;
 }): { plfLst: Uint8Array; lcbLstfs: number; plfLfo: Uint8Array } {
-  const plfLfo = new Uint8Array(4 + lists.lfos.length * 16);
-  const fv = new DataView(plfLfo.buffer);
-  fv.setUint32(0, lists.lfos.length, true); // lfoMac
-  lists.lfos.forEach((lsid, i) => fv.setInt32(4 + i * 16, lsid, true)); // LFO.lsid
+  const lfos = lists.lfos.map((l) => (typeof l === 'number' ? { lsid: l } : l));
+  const lfoParts: Array<Uint8Array> = [];
+  const head = new Uint8Array(4 + lfos.length * 16);
+  const fv = new DataView(head.buffer);
+  fv.setUint32(0, lfos.length, true); // lfoMac
+  lfos.forEach((lfo, i) => {
+    fv.setInt32(4 + i * 16, lfo.lsid, true); // LFO.lsid
+    head[4 + i * 16 + 12] = lfo.overrides?.length ?? 0; // LFO.clfolvl
+  });
+  lfoParts.push(head);
+  for (const lfo of lfos) {
+    lfoParts.push(Uint8Array.of(0xff, 0xff, 0xff, 0xff)); // LFOData.cp
+    for (const o of lfo.overrides ?? []) {
+      const lfolvl = new Uint8Array(8);
+      const ov = new DataView(lfolvl.buffer);
+      // iStartAt — without fStartAt, what 53379.doc's LFO 66 leaves there.
+      ov.setInt32(0, o.startAt ?? 31954300, true);
+      let bits = o.ilvl & 0x0f;
+      if (o.startAt !== undefined) bits |= 0x10; // fStartAt
+      if (o.lvl) bits |= 0x20 | 0xffffffc0; // fFormatting, and what Word leaves set
+      ov.setUint32(4, bits >>> 0, true);
+      lfoParts.push(lfolvl);
+      if (o.lvl) lfoParts.push(...lvlBytes(o.lvl));
+    }
+  }
+  const plfLfo = concat(lfoParts);
 
   const cLst = lists.lstfs.length;
   const lcbLstfs = 2 + cLst * 28;
@@ -444,27 +764,45 @@ function buildListTables(lists: {
   for (const lst of lists.lstfs) {
     const count = lst.simple ? 1 : 9;
     for (let l = 0; l < count; l++) {
-      const lvl = lst.levels[l] ?? lst.levels[lst.levels.length - 1] ?? { nfc: 23, xst: [0x2022] };
-      const lvlf = new Uint8Array(28); // cbGrpprlChpx @24 / cbGrpprlPapx @25 = 0
-      new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
-      lvlf[4] = lvl.nfc;
-      lvlf[15] = lvl.follow ?? 0; // ixchFollow
-      const xst = new Uint8Array(2 + lvl.xst.length * 2);
-      const xv = new DataView(xst.buffer);
-      xv.setUint16(0, lvl.xst.length, true);
-      lvl.xst.forEach((cu, j) => xv.setUint16(2 + j * 2, cu, true));
-      parts.push(lvlf, xst);
+      const lvl: DocListLevel = lst.levels[l] ??
+        lst.levels[lst.levels.length - 1] ?? { nfc: 23, xst: [0x2022] };
+      parts.push(...lvlBytes(lvl));
     }
   }
+  return { plfLst: concat(parts), lcbLstfs, plfLfo };
+}
 
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const plfLst = new Uint8Array(total);
+// One LVL: its 28-byte LVLF, grpprlPapx, grpprlChpx and the xst.
+function lvlBytes(lvl: DocListLevel): Array<Uint8Array> {
+  const papx: Array<number> = [];
+  const indent = (op: number, v: number | undefined): void => {
+    if (v !== undefined) papx.push(op & 0xff, op >> 8, v & 0xff, (v >> 8) & 0xff);
+  };
+  indent(lvl.indent2000 ? 0x845e : 0x840f, lvl.indentLeftTwips); // sprmPDxaLeft(80)
+  indent(lvl.indent2000 ? 0x8460 : 0x8411, lvl.indentFirstTwips); // sprmPDxaLeft1(_80)
+  const chpx = lvl.markerBold !== undefined ? [0x35, 0x08, lvl.markerBold ? 1 : 0] : [];
+  const lvlf = new Uint8Array(28);
+  new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
+  lvlf[4] = lvl.nfc;
+  lvlf[5] = lvl.legal ? 0x04 : 0x00; // fLegal
+  lvlf[15] = lvl.follow ?? 0; // ixchFollow
+  lvlf[24] = chpx.length; // cbGrpprlChpx
+  lvlf[25] = papx.length; // cbGrpprlPapx
+  const xst = new Uint8Array(2 + lvl.xst.length * 2);
+  const xv = new DataView(xst.buffer);
+  xv.setUint16(0, lvl.xst.length, true);
+  lvl.xst.forEach((cu, j) => xv.setUint16(2 + j * 2, cu, true));
+  return [lvlf, Uint8Array.from(papx), Uint8Array.from(chpx), xst];
+}
+
+function concat(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let off = 0;
   for (const p of parts) {
-    plfLst.set(p, off);
+    out.set(p, off);
     off += p.length;
   }
-  return { plfLst, lcbLstfs, plfLfo };
+  return out;
 }
 
 // §2.8.26 PlcfHdd — lay the 12 header/footer stories (indices 0–5 are doc-wide
@@ -524,6 +862,22 @@ export function buildPicf(image: Uint8Array, widthTwips: number, heightTwips: nu
   dv.setUint16(0x22, 1000, true); // my — 100%
   out.set(image, cbHeader);
   return out;
+}
+
+// The PICF Word writes after a SHAPE field's anchor: an OfficeArtInlineSpContainer
+// of one msosptPictureFrame shape and no picture, the shape's size its goal.
+export function buildFramePicf(widthTwips: number, heightTwips: number): Uint8Array {
+  const frame = new Uint8Array(24);
+  const dv = new DataView(frame.buffer);
+  dv.setUint16(0, 0x000f, true); // OfficeArtSpContainer
+  dv.setUint16(2, 0xf004, true);
+  dv.setUint32(4, 16, true);
+  dv.setUint16(8, (75 << 4) | 2, true); // OfficeArtFSP of msosptPictureFrame
+  dv.setUint16(10, 0xf00a, true);
+  dv.setUint32(12, 8, true);
+  dv.setUint32(16, 1025, true); // spid
+  dv.setUint32(20, 0x0a00, true); // fHaveAnchor, fHaveSpt
+  return buildPicf(frame, widthTwips, heightTwips);
 }
 
 // §2.9.55 ChpxFkp — (crun+1) FCs, crun word-offsets to each CHPX (0 = none), the
@@ -693,6 +1047,16 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.charStyle !== undefined) sprm(0x4a30, run.charStyle & 0xff, run.charStyle >> 8); // sprmCIstd
   if (run.bold !== undefined) sprm(0x0835, toggle(run.bold)); // sprmCFBold
   if (run.italic !== undefined) sprm(0x0836, toggle(run.italic)); // sprmCFItalic
+  if (run.strike !== undefined) sprm(0x0837, toggle(run.strike)); // sprmCFStrike
+  if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
+  if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps
+  if (run.iss !== undefined) sprm(0x2a48, run.iss & 0xff); // sprmCIss
+  if (run.hpsPos !== undefined) sprm(0x4845, run.hpsPos & 0xff, (run.hpsPos >> 8) & 0xff); // sprmCHpsPos
+  if (run.dxaSpaceTwips !== undefined) {
+    const v = run.dxaSpaceTwips & 0xffff;
+    sprm(0x8840, v & 0xff, v >> 8); // sprmCDxaSpace
+  }
+  if (run.charScale !== undefined) sprm(0x4852, run.charScale & 0xff, run.charScale >> 8); // sprmCCharScale
   if (run.underlineKul) sprm(0x2a3e, run.underlineKul & 0xff); // sprmCKul
   if (run.sizeHalfPts) sprm(0x4a43, run.sizeHalfPts & 0xff, (run.sizeHalfPts >> 8) & 0xff); // sprmCHps
   const ftc = (op: number, v: number | undefined): void => {
@@ -702,10 +1066,31 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   ftc(0x4a50, run.fontEastAsia); // sprmCRgFtc1
   ftc(0x4a51, run.fontOther); // sprmCRgFtc2
   ftc(0x4a5e, run.fontBi); // sprmCFtcBi
+  if (run.rtl !== undefined) sprm(0x085a, toggle(run.rtl)); // sprmCFBiDi
+  if (run.complexScript !== undefined) sprm(0x0882, toggle(run.complexScript)); // sprmCFComplexScripts
+  ftc(0x486d, run.lid80); // sprmCRgLid0_80
+  ftc(0x4873, run.lid); // sprmCRgLid0
+  ftc(0x4874, run.lidEastAsia); // sprmCRgLid1
   if (run.picOffset !== undefined) {
     sprm(0x0855, 0x01); // sprmCFSpec — special character (picture)
     const fc = run.picOffset >>> 0;
     sprm(0x6a03, fc & 0xff, (fc >> 8) & 0xff, (fc >> 16) & 0xff, (fc >> 24) & 0xff); // sprmCPicLocation
+  }
+  if (run.symbol !== undefined) {
+    const { font, code } = run.symbol;
+    sprm(0x6a09, font & 0xff, font >> 8, code & 0xff, code >> 8); // sprmCSymbol
+  }
+  // A COLORREF: red, green, blue, then 0xFF for auto (cvAuto) or 0.
+  const colorRef = (hex: string): Array<number> =>
+    hex === 'auto'
+      ? [0, 0, 0, 0xff]
+      : [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) & 0xff).concat(0);
+  if (run.colorIco !== undefined) sprm(0x2a42, run.colorIco & 0xff); // sprmCIco
+  if (run.colorCv !== undefined) sprm(0x6870, ...colorRef(run.colorCv)); // sprmCCv
+  if (run.highlightIco !== undefined) sprm(0x2a0c, run.highlightIco & 0xff); // sprmCHighlight
+  if (run.shadingFill !== undefined) {
+    // SDHOperand: cb (10), then a Shd — cvFore, cvBack and ipat 0 (clear: the fill is cvBack).
+    sprm(0xca71, 10, ...colorRef('auto'), ...colorRef(run.shadingFill), 0, 0); // sprmCShd
   }
   return Uint8Array.from(parts);
 }
@@ -738,11 +1123,53 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.indentFirstTwips !== undefined) sprm(0x8411, ...i16(run.indentFirstTwips)); // sprmPDxaLeft1
   if (run.spaceBeforeTwips !== undefined) sprm(0xa413, ...i16(run.spaceBeforeTwips)); // sprmPDyaBefore
   if (run.spaceAfterTwips !== undefined) sprm(0xa414, ...i16(run.spaceAfterTwips)); // sprmPDyaAfter
+  if (run.lineSpacing) {
+    const { dyaLine, multiple } = run.lineSpacing;
+    sprm(0x6412, ...i16(dyaLine), ...i16(multiple ? 1 : 0)); // sprmPDyaLine
+  }
   if (run.widowControl !== undefined) sprm(0x2431, run.widowControl ? 1 : 0); // sprmPFWidowControl
   if (run.keepNext !== undefined) sprm(0x2406, run.keepNext ? 1 : 0); // sprmPFKeepFollow
   if (run.keepLines !== undefined) sprm(0x2405, run.keepLines ? 1 : 0); // sprmPFKeep
   if (run.pageBreakBefore !== undefined) sprm(0x2407, run.pageBreakBefore ? 1 : 0); // sprmPFPageBreakBefore
   if (run.outlineLevel !== undefined) sprm(0x2640, run.outlineLevel & 0xff); // sprmPOutLvl
+  const fr = run.frame;
+  if (fr?.pc !== undefined) sprm(0x261b, fr.pc & 0xff); // sprmPPc
+  if (fr?.xas !== undefined) sprm(0x8418, ...i16(fr.xas)); // sprmPDxaAbs
+  if (fr?.yas !== undefined) sprm(0x8419, ...i16(fr.yas)); // sprmPDyaAbs
+  if (fr?.widthTwips !== undefined) sprm(0x841a, ...i16(fr.widthTwips)); // sprmPDxaWidth
+  if (fr?.wr !== undefined) sprm(0x2423, fr.wr & 0xff); // sprmPWr
+  if (fr?.heightAbs !== undefined) sprm(0x442b, ...i16(fr.heightAbs)); // sprmPWHeightAbs
+  if (fr?.dcs !== undefined) sprm(0x442c, ...i16(fr.dcs)); // sprmPDcs
+  if (run.shd80 !== undefined) sprm(0x442d, ...i16(run.shd80)); // sprmPShd80
+  DOC_PARA_SIDES.forEach((side, i) => {
+    const b80 = run.brc80?.[side];
+    if (b80 !== undefined) {
+      // sprmPBrcTop80 (0x6424) … sprmPBrcBetween80 (0x6428).
+      const bytes =
+        b80 === 'nil'
+          ? [0xff, 0xff, 0xff, 0xff]
+          : [b80.width, b80.brcType, b80.ico ?? 0, (b80.space ?? 0) & 0x1f];
+      sprm(0x6424 + i, ...bytes);
+    }
+    const b = run.brc?.[side];
+    if (b !== undefined) {
+      // sprmPBrcTop (0xC64E) … sprmPBrcBetween (0xC652): cb 8, then the Brc.
+      const cv = [b.cv & 0xff, (b.cv >>> 8) & 0xff, (b.cv >>> 16) & 0xff, (b.cv >>> 24) & 0xff];
+      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, (b.space ?? 0) & 0x1f, 0);
+    }
+  });
+  if (run.shd) {
+    // sprmPShd: an SDHOperand — cb (10), then the Shd.
+    const u32 = (v: number): Array<number> => [
+      v & 0xff,
+      (v >>> 8) & 0xff,
+      (v >>> 16) & 0xff,
+      v >>> 24,
+    ];
+    sprm(0xc64d, 10, ...u32(run.shd.fore), ...u32(run.shd.back), ...i16(run.shd.ipat));
+  }
+  if (fr?.vSpaceTwips !== undefined) sprm(0x842e, ...i16(fr.vSpaceTwips)); // sprmPDyaFromText
+  if (fr?.hSpaceTwips !== undefined) sprm(0x842f, ...i16(fr.hSpaceTwips)); // sprmPDxaFromText
   // sprmTDefTable (a long-operand sprm) goes before the table flags so the reader
   // must skip its 2-byte-length operand correctly to still reach sprmPFTtp.
   if (run.cellEdgesTwips) {
@@ -752,7 +1179,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       const brc = (e?: DocBrcInput): Array<number> =>
         e ? [e.widthEighthPt ?? 8, e.brcType ?? 1, e.ico ?? 1, 0] : [0, 0, 0, 0];
       for (const tc of run.cellTc) {
-        const tcgrf = tc.vMerge === 'restart' ? 0x60 : tc.vMerge === 'continue' ? 0x20 : 0;
+        const tcgrf =
+          (tc.vMerge === 'restart' ? 0x60 : tc.vMerge === 'continue' ? 0x20 : 0) |
+          (tc.hMerge === 'first' ? 0x01 : tc.hMerge === 'merged' ? 0x02 : 0);
         content.push(
           ...i16(tcgrf),
           ...i16(0), // wWidth
@@ -779,6 +1208,13 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     }
     sprm(0xd612, shd.length & 0xff, ...shd); // sprmTDefTableShd
   }
+  if (run.cellBrcTypes) {
+    const types = run.cellBrcTypes.flat();
+    sprm(0xd662, types.length & 0xff, ...types); // sprmTCellBrcType
+  }
+  if (run.rowHeader) sprm(0x3404, 0x01); // sprmTTableHeader
+  if (run.rowCantSplit) sprm(0x3403, 0x01); // sprmTFCantSplit
+  if (run.rowHeightTwips !== undefined) sprm(0x9407, ...i16(run.rowHeightTwips)); // sprmTDyaRowHeight
   if (run.listIlvl !== undefined) sprm(0x260a, run.listIlvl & 0xff); // sprmPIlvl
   if (run.listIlfo !== undefined) sprm(0x460b, run.listIlfo & 0xff, (run.listIlfo >> 8) & 0xff); // sprmPIlfo
   if (run.inTable) sprm(0x2416, 0x01); // sprmPFInTable

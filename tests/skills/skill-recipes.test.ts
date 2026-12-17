@@ -224,6 +224,62 @@ describe('skill supply-fonts', () => {
     expect(fontFetch.urls.some((url) => url.includes('/noto-sans-kr/'))).toBe(false);
   });
 
+  it('sets a Word document’s text that names no font in Times New Roman under layoutProfile word', async () => {
+    const fontFetch = mirror({
+      '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
+      '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
+    });
+    const docx = buildDocx(['No font named']);
+    const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
+    expect(fontFetch.urls.some((url) => url.includes('/tinos/'))).toBe(true);
+    expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
+    const plain = await Ream.parse(docx).convert('pdf', { fontFetch });
+    expect(latin1(plain)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
+    expect(latin1(plain)).toMatch(/\/BaseFont \/[A-Z]{6}\+Arimo-Regular/u);
+  });
+
+  it('sets a family neither Ream nor Word has in Word’s substitute under layoutProfile word', async () => {
+    const fontFetch = mirror({
+      '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
+      '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
+      '/caladea/': font('Caladea-subset.ttf'),
+    });
+    // A roman face no one has: Word sets it in Cambria, by its font table.
+    const docx = buildDocxFromBody(
+      run('Plain words', '<w:rFonts w:ascii="Kelvane" w:hAnsi="Kelvane"/>'),
+      {
+        fontTableXml: '<w:font w:name="Kelvane"><w:family w:val="roman"/></w:font>',
+      },
+    );
+    const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
+    expect(fontFetch.urls.some((url) => url.includes('/caladea/'))).toBe(true);
+    expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Caladea-Regular/u);
+    const plain = await Ream.parse(docx).convert('pdf', { fontFetch });
+    expect(latin1(plain)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Caladea-Regular/u);
+    expect(latin1(plain)).toMatch(/\/BaseFont \/[A-Z]{6}\+Arimo-Regular/u);
+  });
+
+  it('sets a family Ream knows and Word lacks in Word’s substitute under layoutProfile word', async () => {
+    const fontFetch = mirror({
+      '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
+      '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
+      '/cousine/': font('Roboto-Bold.ttf'),
+      '/caladea/': font('Caladea-subset.ttf'),
+    });
+    // Ream draws Liberation Mono in its twin Cousine, but Word for Mac has
+    // no such font: with no font table entry it sets it in Cambria.
+    const docx = buildDocxFromBody(
+      run('Plain words', '<w:rFonts w:ascii="Liberation Mono" w:hAnsi="Liberation Mono"/>'),
+      { fontTableXml: '<w:font w:name="Arial"><w:family w:val="swiss"/></w:font>' },
+    );
+    const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
+    expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Caladea-Regular/u);
+    expect(latin1(word)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Bold/u);
+    const plain = await Ream.parse(docx).convert('pdf', { fontFetch });
+    expect(latin1(plain)).toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Bold/u);
+    expect(latin1(plain)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Caladea-Regular/u);
+  });
+
   it('records a script face that does not download as a substituted font loss', async () => {
     const fontFetch = mirror({ '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf') });
     const { losses } = await Ream.parse(buildDocx(['한국어'])).convertWithReport('pdf', {

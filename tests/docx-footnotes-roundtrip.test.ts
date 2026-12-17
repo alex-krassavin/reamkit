@@ -5,8 +5,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import type { BodyElement } from '@/core/document-model';
+import type { BodyElement, NoteSeparatorKind, Paragraph } from '@/core/document-model';
 import { Ream } from '@/core/converter/ream';
+import { OpcPackage } from '@/core/opc';
 
 const BODY =
   '<w:p><w:r><w:t>Body text</w:t></w:r>' +
@@ -39,5 +40,89 @@ describe('docx footnote write-back (WT2)', () => {
     expect(flow.footnotes?.size).toBe(1);
     expect(noteText(flow.footnotes?.get('1'))).toContain('The footnote body.');
     expect(hasFootnoteRef(flow.body, '1')).toBe(true);
+  });
+});
+
+// §17.11.11 — a note part opens with the separator and the continuation
+// separator, which Word sets as paragraphs of their own when the settings name
+// them. Written back as bare stubs and unnamed, a document's spaced, sized or
+// worded separators came back as Word's single line (our probes in Word for
+// Mac: the original and its round trip now draw the same page).
+describe('docx note separators write-back (§17.11.11)', () => {
+  const ENDNOTE_BODY =
+    '<w:p><w:r><w:t>Body text</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>';
+  const ENDNOTES =
+    '<w:endnote w:id="1"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t>The endnote.</w:t></w:r></w:p></w:endnote>';
+  const separators = (tag: 'footnote' | 'endnote'): string =>
+    `<w:${tag} w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr>` +
+    `<w:r><w:rPr><w:sz w:val="48"/></w:rPr><w:separator/></w:r></w:p></w:${tag}>` +
+    `<w:${tag} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p>` +
+    `<w:p><w:r><w:t>Continued</w:t></w:r></w:p></w:${tag}>`;
+  const named = (tag: 'footnote' | 'endnote'): string =>
+    `<w:${tag}Pr><w:${tag} w:id="-1"/><w:${tag} w:id="0"/></w:${tag}Pr>`;
+
+  const separatorOf = (
+    seps: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined,
+    kind: NoteSeparatorKind,
+  ): ReadonlyArray<Paragraph> =>
+    (seps?.get(kind) ?? []).flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
+
+  const roundTrip = async (docx: Uint8Array): Promise<Uint8Array> =>
+    Ream.parse(docx).convert('docx');
+
+  it.each([
+    ['footnote', BODY, { footnotesXml: separators('footnote') + FOOTNOTES }],
+    ['endnote', ENDNOTE_BODY, { endnotesXml: separators('endnote') + ENDNOTES }],
+  ] as const)(
+    "keeps the %s separators' paragraphs and names them in the settings",
+    async (tag, body, parts) => {
+      const docx = buildDocxFromBody(body, { ...parts, settingsXml: named(tag) });
+      const written = await roundTrip(docx);
+      const flow = Ream.parse(written).flow;
+      const seps = tag === 'footnote' ? flow.footnoteSeparators : flow.endnoteSeparators;
+
+      const [separator] = separatorOf(seps, 'separator');
+      expect(separator?.properties.spacingBefore).toBe(12);
+      expect(separator?.properties.spacingAfter).toBe(6);
+      const mark = separator?.runs.find((r) => r.noteSeparator === 'separator');
+      expect(mark?.properties.fontSizePt).toBe(24);
+
+      const continuation = separatorOf(seps, 'continuationSeparator');
+      expect(continuation).toHaveLength(2);
+      expect(continuation[0]?.runs.some((r) => r.noteSeparator === 'continuationSeparator')).toBe(
+        true,
+      );
+      expect(continuation[1]?.runs.map((r) => r.text).join('')).toBe('Continued');
+
+      const settings = new TextDecoder().decode(
+        OpcPackage.open(written).getPart('word/settings.xml'),
+      );
+      expect(settings).toContain(named(tag));
+      // …and the notes themselves are still the document's.
+      const notes = tag === 'footnote' ? flow.footnotes : flow.endnotes;
+      expect(notes?.size).toBe(1);
+    },
+  );
+
+  it('keeps the columns a section sets its footnotes in ([MS-DOCX] w15:footnoteColumns)', async () => {
+    const sectPr =
+      '<w:sectPr><w:cols w:num="2" w:space="720"/><w15:footnoteColumns w:val="1"/></w:sectPr>';
+    const docx = buildDocxFromBody(BODY + sectPr, { footnotesXml: FOOTNOTES });
+    const written = await roundTrip(docx);
+    const [section] = Ream.parse(written).flow.sections;
+    expect(section?.properties.footnoteColumns).toBe(1);
+    const document = new TextDecoder().decode(
+      OpcPackage.open(written).getPart('word/document.xml'),
+    );
+    expect(document).toMatch(/<w:document [^>]*xmlns:w15="[^"]+"[^>]*mc:Ignorable="w15"/);
+  });
+
+  it("writes Word's own separator back where the document named none: its part's spacing is not used", async () => {
+    const docx = buildDocxFromBody(BODY, { footnotesXml: separators('footnote') + FOOTNOTES });
+    const flow = Ream.parse(await roundTrip(docx)).flow;
+    const [separator] = separatorOf(flow.footnoteSeparators, 'separator');
+    expect(separator?.properties.spacingBefore).toBe(0);
+    expect(separator?.properties.spacingAfter).toBe(0);
+    expect(separatorOf(flow.footnoteSeparators, 'continuationSeparator')).toHaveLength(1);
   });
 });

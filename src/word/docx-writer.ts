@@ -38,10 +38,14 @@ import type {
   Comment,
   FloatAnchor,
   FontFamilyMap,
+  FrameProperties,
   ImageBlock,
   ImageCrop,
+  NoteSeparatorKind,
   Numbering,
+  NumberingFormat,
   NumberingLevel,
+  NumberingReference,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -71,9 +75,13 @@ import type { OpcPart, Relationship } from '@/core/opc';
 import { FEATURES } from '@/core/ir';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
+import { effectiveAbstract } from '@/core/numbering/state';
+import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
+import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
+import { stBorderName, stBorderSz } from '@/word/st-border';
 import {
   EMPTY_STYLE_SHEET,
   resolveParagraphProperties,
@@ -150,9 +158,16 @@ function rootNamespaces(inner: string): string {
   const base =
     ' xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
     ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-  return inner.includes('<w14:')
-    ? `${base} xmlns:w14="${W14_NS}" xmlns:mc="${MC_NS}" mc:Ignorable="w14"`
-    : base;
+  // …and Word 2013's `w15` likewise (a section's w15:footnoteColumns).
+  const ignorable = [
+    ...(inner.includes('<w14:') ? ['w14'] : []),
+    ...(inner.includes('<w15:') ? ['w15'] : []),
+  ];
+  if (ignorable.length === 0) return base;
+  const declared = ignorable
+    .map((prefix) => ` xmlns:${prefix}="${prefix === 'w14' ? W14_NS : W15_NS}"`)
+    .join('');
+  return `${base}${declared} xmlns:mc="${MC_NS}" mc:Ignorable="${ignorable.join(' ')}"`;
 }
 const W15_NS = 'http://schemas.microsoft.com/office/word/2012/wordml';
 const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
@@ -273,6 +288,21 @@ interface WriteState {
   // The drawings over a spreadsheet grid already written, each once
   // (TableOverlay) — one lying across two column bands is in both tables.
   readonly overlaid: Set<BodyElement>;
+  // The document carries the numbering definitions its lists are written with:
+  // a list item's marker comes back from them, and is not written itself. A
+  // .doc's lists come with none, and their markers stay text.
+  readonly numbered: boolean;
+  // The numbering definitions themselves, for the level a list item's indents
+  // are written against.
+  readonly numbering?: Numbering;
+  // The document is set as Word sets it (FlowDoc `typesetBy`): its anchored
+  // drawings stand before the paragraph they are anchored in, a page-opening
+  // one included (see `drawingsHungOff`).
+  readonly typesetByWord: boolean;
+  // Some run or paragraph mark of this Word document states its size nowhere
+  // (see `sizeStatedNowhere`): the package's defaults state none either, and
+  // every size a run does state is written on it.
+  readonly sizeStatedNowhere: boolean;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -322,6 +352,10 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     facesUsed: new Set(),
     zRanks: zRanksOf(flow),
     overlaid: new Set(),
+    numbered: flow.numbering !== undefined,
+    ...(flow.numbering ? { numbering: flow.numbering } : {}),
+    typesetByWord: flow.typesetBy === 'word',
+    sizeStatedNowhere: sizeStatedNowhere(flow),
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -342,6 +376,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
         : [];
   const sectPrByClosingIndex = new Map<number, string>();
   let finalSectPr = '';
+  let before: HeaderFooterRefs | undefined;
   sections.forEach((sec, i) => {
     const refs = emitHeadersFooters(
       flow,
@@ -353,7 +388,13 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       hfCache,
       losses,
     );
-    const sp = sectPrXml(sec.properties, refs);
+    const own = ownReferences(
+      refs,
+      before,
+      (sec.properties.titlePg ?? false) === (sections[i - 1]?.properties.titlePg ?? false),
+    );
+    before = refs;
+    const sp = sectPrXml(sec.properties, own);
     if (i === sections.length - 1) finalSectPr = sp;
     else sectPrByClosingIndex.set(sec.endIndex - 1, sp);
   });
@@ -370,10 +411,11 @@ export function writeDocx(flow: FlowDoc): WriteResult {
 
   // §17.9 numbering: re-emit the raw definitions whenever a paragraph carries
   // a list reference (the markers were stripped above — re-read regenerates
-  // them). Lives at the fixed word/numbering.xml path the reader expects.
-  const usesNumbering = flow.body.some(
-    (el) => el.kind === 'paragraph' && el.paragraph.properties.numbering !== undefined,
-  );
+  // them). Lives at the fixed word/numbering.xml path the reader expects. A
+  // list in a table, a band or a note is one too: looked for in the body's
+  // top level alone, a list written in a cell lost its numbers, its markers
+  // stripped and nothing to bring them back.
+  const usesNumbering = flowUsesNumbering(flow);
   const numberingPart =
     usesNumbering && flow.numbering
       ? {
@@ -395,6 +437,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   // whenever the document carries note content.
   emitNotes(
     flow.footnotes,
+    flow.footnoteSeparators,
     {
       noteKind: 'footnote',
       partPath: FOOTNOTES_PART,
@@ -412,6 +455,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   );
   emitNotes(
     flow.endnotes,
+    flow.endnoteSeparators,
     {
       noteKind: 'endnote',
       partPath: ENDNOTES_PART,
@@ -490,7 +534,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   // §17.7.5 — what a property stated nowhere is, stated (see `stylesXml`).
   const stylesPart = {
     path: STYLES_PART,
-    data: encoder.encode(stylesXml()),
+    data: encoder.encode(stylesXml(state.sizeStatedNowhere)),
     contentType: STYLES_CONTENT_TYPE,
   };
   docScope.rels.push({
@@ -571,6 +615,27 @@ function settingsXml(
   if (sections.some((sec) => sec.properties.evenAndOddHeaders === true)) {
     parts.push('<w:evenAndOddHeaders/>');
   }
+  // §17.11.12/§17.11.4 — the numerals the document's notes print in, which
+  // CT_Settings keeps after the drawing grid and before w:compat; and, after
+  // them, the ids of the separators the notes part writes (§17.11.11): Word
+  // takes a separator from the part only where the settings name it.
+  const notePr = (
+    tag: 'footnote' | 'endnote',
+    format: NumberingFormat | undefined,
+    named: boolean,
+  ): void => {
+    if (format === undefined && !named) return;
+    const ids = named ? `<w:${tag} w:id="-1"/><w:${tag} w:id="0"/>` : '';
+    parts.push(
+      `<w:${tag}Pr>${format !== undefined ? noteNumFmtXml(format) : ''}${ids}</w:${tag}Pr>`,
+    );
+  };
+  notePr(
+    'footnote',
+    flow.footnoteFormat,
+    writesSeparators(flow.footnotes, flow.footnoteSeparators),
+  );
+  notePr('endnote', flow.endnoteFormat, writesSeparators(flow.endnotes, flow.endnoteSeparators));
   const compat = [
     ...(flow.doNotExpandShiftReturn === true ? ['<w:doNotExpandShiftReturn/>'] : []),
     ...(flow.compatibilityMode !== undefined
@@ -588,6 +653,36 @@ function settingsXml(
   );
 }
 
+// §17.3.2.38 — whether a document Word sets has a run or paragraph mark whose
+// size no layer states (`fontSizeDefault`, the cascade's root): Word sets it
+// in its own 10pt, and the 'word' profile with it. With the package's 11pt
+// default stated, form_footnotes.docx's every line came back in 11pt under
+// 'word'. Elsewhere such a size is the model's 11pt, which the defaults give.
+function sizeStatedNowhere(flow: FlowDoc): boolean {
+  if (flow.typesetBy !== 'word') return false;
+  const seen = new Set<object>();
+  const visit = (v: unknown): boolean => {
+    if (typeof v !== 'object' || v === null || ArrayBuffer.isView(v) || seen.has(v)) return false;
+    seen.add(v);
+    if ((v as { fontSizeDefault?: unknown }).fontSizeDefault === true) return true;
+    return (v instanceof Map ? [...v.values()] : Object.values(v)).some(visit);
+  };
+  return [flow.body, flow.headersFooters, flow.footnotes, flow.endnotes, flow.comments].some(visit);
+}
+
+// §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
+// package: the margins the layout gives a cell nothing else sets (108 twips
+// left and right, none top and bottom). Word knows the style by its name and
+// takes these values from it whatever the file says, so the name is what
+// counts (see foldTableStyleChain).
+const NORMAL_TABLE_STYLE =
+  '<w:style w:type="table" w:default="1" w:styleId="TableNormal">' +
+  '<w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>' +
+  '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>' +
+  '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>' +
+  '</w:tblCellMar></w:tblPr></w:style>';
+
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
  * values the model resolves an empty sheet to (`DEFAULT_RUN`, `DEFAULT_PARA`
@@ -599,9 +694,21 @@ function settingsXml(
  * apart, runs in 12pt — so every paragraph of a reconstruction stood 8pt
  * further down than its page set it, and a run of the model's own 11pt, which
  * states no size, was set in 12.
+ *
+ * …and the default table style (§17.7.4.17), Word's "Normal Table": a table
+ * whose cell margins nothing states is laid out 108 twips in from each side
+ * and none from the top and bottom, which is that style's, and the writer
+ * names no style on a table. With no default table style in the package,
+ * Word for Mac set such a table's text against its left rule, 0.48pt in from
+ * it where the model and Word's own documents put it 5.4pt in.
  */
-function stylesXml(): string {
+function stylesXml(sizeNowhere: boolean): string {
   const size = Math.round(DEFAULT_RUN.fontSizePt * 2);
+  // …except the size, where the document's own runs state theirs nowhere: Word
+  // sets those in its own 10pt (§17.3.2.38), which a size here states away.
+  const rPrDefault = sizeNowhere
+    ? ''
+    : `<w:rPrDefault><w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:rPrDefault>`;
   const widowControl = DEFAULT_PARA.widowControl
     ? '<w:widowControl/>'
     : '<w:widowControl w:val="0"/>';
@@ -613,10 +720,11 @@ function stylesXml(): string {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:docDefaults>' +
-    `<w:rPrDefault><w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:rPrDefault>` +
+    rPrDefault +
     `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>` +
     '</w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    NORMAL_TABLE_STYLE +
     '</w:styles>'
   );
 }
@@ -705,12 +813,35 @@ interface NoteConfig {
   readonly target: string;
 }
 
+/**
+ * §17.11.11 — whether a notes part writes the document's own separators (and
+ * the settings name them): where it has notes and the document states them.
+ *
+ * @param notes      The notes by id.
+ * @param separators The separator paragraphs by kind.
+ * @returns Whether both kinds are written.
+ */
+function writesSeparators(
+  notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  separators: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined,
+): boolean {
+  return (
+    notes !== undefined &&
+    notes.size > 0 &&
+    separators?.get('separator') !== undefined &&
+    separators.get('continuationSeparator') !== undefined
+  );
+}
+
 // §17.11 — emit a footnotes.xml / endnotes.xml part from the note content by id,
-// prefixed with the separator / continuationSeparator stubs Word expects (the
-// reader skips those on re-read). A note's blocks go through emitBlock with a
-// scope flagged so its number-mark run emits w:footnoteRef / w:endnoteRef.
+// opened with the separator and continuation separator Word expects: the
+// document's own paragraphs where it states them (which the settings then
+// name), else a bare stub of each (the reader skips those on re-read). A note's
+// blocks go through emitBlock with a scope flagged so its number-mark run emits
+// w:footnoteRef / w:endnoteRef.
 function emitNotes(
   notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  separators: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined,
   cfg: NoteConfig,
   state: WriteState,
   losses: Array<Loss>,
@@ -721,12 +852,18 @@ function emitNotes(
   if (!notes || notes.size === 0) return;
   const scope = newScope();
   scope.noteKind = cfg.noteKind;
-  const stub = (type: string, id: number, mark: string): string =>
-    `<${cfg.noteTag} w:type="${type}" w:id="${id}"><w:p><w:r>${mark}</w:r></w:p></${cfg.noteTag}>`;
+  const own = writesSeparators(notes, separators);
+  const special = (type: NoteSeparatorKind, id: number): string => {
+    const inner: Array<string> = [];
+    const content = own ? separators?.get(type) : undefined;
+    if (content) emitBlocks(inner, content, losses, state, scope);
+    const body = inner.join('') || `<w:p><w:r><w:${type}/></w:r></w:p>`;
+    return `<${cfg.noteTag} w:type="${type}" w:id="${id}">${body}</${cfg.noteTag}>`;
+  };
   const noteXmls: Array<string> = [];
   for (const [id, content] of notes) {
     const inner: Array<string> = [];
-    for (const el of content) emitBlock(inner, el, losses, state, scope);
+    emitBlocks(inner, content, losses, state, scope);
     noteXmls.push(
       `<${cfg.noteTag} w:id="${escapeAttr(id)}">${inner.join('') || '<w:p/>'}</${cfg.noteTag}>`,
     );
@@ -735,8 +872,8 @@ function emitNotes(
   const xml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<${cfg.rootTag}${rootNamespaces(notesXml)}>` +
-    stub('separator', -1, '<w:separator/>') +
-    stub('continuationSeparator', 0, '<w:continuationSeparator/>') +
+    special('separator', -1) +
+    special('continuationSeparator', 0) +
     notesXml +
     `</${cfg.rootTag}>`;
   extraParts.push({ path: cfg.partPath, data: encoder.encode(xml), contentType: cfg.contentType });
@@ -885,6 +1022,30 @@ interface HeaderFooterRefs {
   readonly footers: Array<{ type: string; relId: string }>;
 }
 
+// §17.10.5 — a section that names no band of a type takes the one the section
+// before it has, and Word writes a band two sections share so: named on the
+// first only. Named again, the same part is a band of its own to Word, which
+// counts its list items on from the first's: F16's second section printed
+// 8–13 where Word's own file prints its first section's 1, 4, 5, 6, 7 again.
+// A section left naming no band takes the first-page choice of the one before
+// it too (`withInheritedBands` in the reader), so one whose own differs keeps
+// its references.
+function ownReferences(
+  refs: HeaderFooterRefs,
+  before: HeaderFooterRefs | undefined,
+  sameTitlePg: boolean,
+): HeaderFooterRefs {
+  if (!before) return refs;
+  const shared = (
+    ref: { type: string; relId: string },
+    prev: ReadonlyArray<{ type: string; relId: string }>,
+  ): boolean => prev.some((p) => p.type === ref.type && p.relId === ref.relId);
+  const headers = refs.headers.filter((h) => !shared(h, before.headers));
+  const footers = refs.footers.filter((f) => !shared(f, before.footers));
+  if (headers.length === 0 && footers.length === 0 && !sameTitlePg) return refs;
+  return { headers, footers };
+}
+
 // Emit the header/footer parts the section references, returning the sectPr
 // references. Each part is parsed back at the fixed path the reader resolves
 // via the document relationship; images inside it use the part's own scope.
@@ -917,7 +1078,7 @@ function emitHeadersFooters(
     const root = kind === 'header' ? 'w:hdr' : 'w:ftr';
     const scope = newScope();
     const inner: Array<string> = [];
-    for (const el of content) emitBlock(inner, el, losses, state, scope);
+    emitBlocks(inner, content, losses, state, scope);
     const bandXml = inner.join('');
     const xml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -975,7 +1136,8 @@ export const docxWriter: DocumentWriter<FlowDoc> = {
  *
  * A block that closes a section keeps its own paragraph — the section break
  * rides that paragraph's properties, and it must be the last one in the
- * section.
+ * section. Drawings lifted out of the paragraph after them go back into it
+ * (see {@link drawingsHungOff}) and need no carrier.
  */
 function emitBody(
   out: Array<string>,
@@ -985,6 +1147,8 @@ function emitBody(
   scope: PartScope,
   sectPrByClosingIndex: ReadonlyMap<number, string>,
 ): void {
+  const hung = drawingsHungOff(blocks, state.typesetByWord, sectPrByClosingIndex);
+  const lifted = new Set([...hung.values()].flat());
   let carried: Array<string> = [];
   // The paragraph the drawings are anchored in is the first one's own: a mark
   // the page drew where it stands comes with a carrier that takes no room, and
@@ -992,11 +1156,13 @@ function emitBody(
   // the flow for every run of rules and fills an invoice draws.
   let carrier: ParagraphProperties | undefined;
   const flush = (): void => {
-    if (carried.length > 0) out.push(`<w:p>${pPrWithSect(carrier ?? {})}${carried.join('')}</w:p>`);
+    if (carried.length > 0)
+      out.push(`<w:p>${pPrWithSect(carrier ?? {}, state)}${carried.join('')}</w:p>`);
     carried = [];
     carrier = undefined;
   };
   blocks.forEach((el, idx) => {
+    if (lifted.has(idx)) return;
     const closing = sectPrByClosingIndex.get(idx);
     const anchored =
       closing === undefined ? floatingDrawingRun(el, losses, state, scope) : undefined;
@@ -1011,9 +1177,126 @@ function emitBody(
       return;
     }
     flush();
-    emitBlock(out, el, losses, state, scope, closing);
+    emitBlock(
+      out,
+      el,
+      losses,
+      state,
+      scope,
+      closing,
+      hungRuns(blocks, hung.get(idx), losses, state, scope),
+    );
   });
   flush();
+}
+
+/**
+ * A sequence of blocks that is not the body — a cell's, a header's, a note's,
+ * a text box's — each block a paragraph of its own, except the drawings that
+ * go back into the paragraph after them (see {@link drawingsHungOff}).
+ */
+function emitBlocks(
+  out: Array<string>,
+  blocks: ReadonlyArray<BodyElement>,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+): void {
+  const hung = drawingsHungOff(blocks, state.typesetByWord);
+  const lifted = new Set([...hung.values()].flat());
+  blocks.forEach((el, idx) => {
+    if (lifted.has(idx)) return;
+    emitBlock(
+      out,
+      el,
+      losses,
+      state,
+      scope,
+      undefined,
+      hungRuns(blocks, hung.get(idx), losses, state, scope),
+    );
+  });
+}
+
+const NO_SECTION_BREAKS: ReadonlyMap<number, string> = new Map();
+
+/**
+ * §20.4.2.3 — the anchored drawings that go back into the paragraph after
+ * them, by that paragraph's index.
+ *
+ * A Word document anchors a drawing IN a paragraph, and both Word readers lift
+ * it out and set it just ahead of that paragraph, stating no paragraph
+ * properties of its own (the docx reader's `parseBodyElements`, the .doc
+ * reader's paragraph blocks); the layout hangs it off the paragraph it meets
+ * next. Written in a paragraph of its own instead, the drawing brought a line
+ * with it: to Word, and to the reader, that paragraph is one more empty line.
+ * F10-word-images.doc anchors its JPEG in the paragraph that wraps it, and
+ * after a trip through .docx the paragraph began a line under the picture —
+ * one line fewer beside it, and both tables a row lower.
+ *
+ * A drawing that comes with a paragraph of its own keeps it: the PDF
+ * reconstruction states one that takes no room (FLOAT_CARRIER), and that is
+ * where its marks hang. A paragraph that opens a page (§17.3.1.23) takes the
+ * drawings before it only in a document set as Word sets it, whose drawings
+ * all belong to the paragraph after them — the layout carries them to that
+ * paragraph's page. Anywhere else what comes before such a paragraph stands
+ * on the page before: a slide's shapes follow the paragraph that opens their
+ * slide, ahead of the one that opens the next. Written in a carrier of their
+ * own, a Word document's drawings anchored in a paragraph that opens a page
+ * were anchored in a paragraph on the page before, and drawn there.
+ *
+ * @param blocks               The sequence the drawings and paragraphs are in.
+ * @param typesetByWord        Whether the document is set as Word sets it
+ *                             (FlowDoc `typesetBy`).
+ * @param sectPrByClosingIndex The blocks that close a section; such a drawing
+ *                             carries the break and keeps its own paragraph.
+ * @returns Each receiving paragraph's index → its drawings' indices, in order.
+ */
+function drawingsHungOff(
+  blocks: ReadonlyArray<BodyElement>,
+  typesetByWord: boolean,
+  sectPrByClosingIndex: ReadonlyMap<number, string> = NO_SECTION_BREAKS,
+): ReadonlyMap<number, ReadonlyArray<number>> {
+  const hung = new Map<number, ReadonlyArray<number>>();
+  let pending: Array<number> = [];
+  blocks.forEach((el, idx) => {
+    if (!sectPrByClosingIndex.has(idx) && liftedOutOfParagraph(el)) {
+      pending.push(idx);
+      return;
+    }
+    if (
+      pending.length > 0 &&
+      el.kind === 'paragraph' &&
+      (typesetByWord || el.paragraph.properties.pageBreakBefore !== true)
+    ) {
+      hung.set(idx, pending);
+    }
+    pending = [];
+  });
+  return hung;
+}
+
+/** An anchored drawing that states no paragraph of its own. */
+function liftedOutOfParagraph(el: BodyElement): boolean {
+  const own =
+    el.kind === 'image' && el.image.float
+      ? el.image.paragraphProperties
+      : el.kind === 'shape' && el.shape.float
+        ? el.shape.paragraphProperties
+        : undefined;
+  return own !== undefined && Object.values(own).every((v) => v === undefined);
+}
+
+/** The runs of the drawings a paragraph takes back, ahead of its own. */
+function hungRuns(
+  blocks: ReadonlyArray<BodyElement>,
+  drawings: ReadonlyArray<number> | undefined,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+): string | undefined {
+  if (drawings === undefined) return undefined;
+  return drawings.map((i) => floatingDrawingRun(blocks[i]!, losses, state, scope) ?? '').join('');
 }
 
 /**
@@ -1063,9 +1346,12 @@ function emitBlock(
   // §17.6.17 — a mid-document section's sectPr to attach as this block's
   // section break (it closes the section at this body element).
   closingSectPr?: string,
+  // §20.4.2.3 — the runs of the drawings anchored in this paragraph, which
+  // stood ahead of it in the model (see `drawingsHungOff`).
+  anchoredRuns?: string,
 ): void {
   if (el.kind === 'paragraph') {
-    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr));
+    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr, anchoredRuns));
     return;
   }
   if (el.kind === 'table') {
@@ -1096,7 +1382,7 @@ function emitBlock(
       // its pPr (like a text paragraph) rather than a separate carrier — which
       // would otherwise re-read as an extra empty paragraph.
       out.push(
-        `<w:p>${pPrWithSect(el.image.paragraphProperties, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
       );
     } else {
       losses.push({
@@ -1113,7 +1399,7 @@ function emitBlock(
     // back to a ShapeBlock); a closing section break rides its pPr, no carrier.
     const drawing = shapeDrawingXml(el.shape, losses, state, scope);
     out.push(
-      `<w:p>${pPrWithSect(el.shape.paragraphProperties, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
     );
     return;
   }
@@ -1121,7 +1407,7 @@ function emitBlock(
   const chartDrawing = chartBlockXml(el.chart, state, scope, losses);
   if (chartDrawing) {
     out.push(
-      `<w:p>${pPrWithSect(el.chart.paragraphProperties, closingSectPr)}<w:r>${chartDrawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${chartDrawing}</w:r></w:p>`,
     );
   } else if (closingSectPr) {
     out.push(`<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`);
@@ -1684,7 +1970,7 @@ function txbxXml(
   scope: PartScope,
 ): string {
   const inner: Array<string> = [];
-  for (const el of text.content) emitBlock(inner, el, losses, state, scope);
+  emitBlocks(inner, text.content, losses, state, scope);
   return `<wps:txbx><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
@@ -1799,20 +2085,29 @@ function cellXml(
   scope: PartScope,
 ): string {
   const content: Array<string> = [];
-  for (const child of cell.content) emitBlock(content, child, losses, state, scope);
+  emitBlocks(content, cell.content, losses, state, scope);
   // §17.4.66 — a w:tc must contain at least one block, ending in a paragraph.
   if (content.length === 0) content.push('<w:p/>');
   return `<w:tc>${tcPrXml(cell.properties)}${content.join('')}</w:tc>`;
 }
 
+// §17.4.71 — the cell's quarter turn, as `w:textDirection` spells it.
+const CELL_TEXT_DIRECTION = { vert: 'tbRl', vert270: 'btLr' } as const;
+
+// §17.4.70 CT_TcPr is a SEQUENCE: tcW, gridSpan, vMerge, tcBorders, shd,
+// noWrap, tcMar, textDirection, tcFitText, vAlign, hideMark. The shading was
+// written after the margins.
 function tcPrXml(p: CellProperties): string {
   const out: Array<string> = [];
   // §17.4.72 — a percentage width goes back as one (fiftieths of a percent);
-  // re-spelling it in twips would move the cell on the next read.
+  // re-spelling it in twips would move the cell on the next read. A cell that
+  // states its width `auto` or `nil` says so with no width at all.
   if (p.widthFraction !== undefined) {
     out.push(`<w:tcW w:w="${Math.round(p.widthFraction * 5000)}" w:type="pct"/>`);
   } else if (p.width !== undefined) {
     out.push(`<w:tcW w:w="${twips(p.width)}" w:type="dxa"/>`);
+  } else if (p.widthType === 'auto' || p.widthType === 'nil') {
+    out.push(`<w:tcW w:w="0" w:type="${p.widthType}"/>`);
   }
   if (p.colSpan !== undefined && p.colSpan > 1) {
     out.push(`<w:gridSpan w:val="${p.colSpan}"/>`);
@@ -1823,9 +2118,20 @@ function tcPrXml(p: CellProperties): string {
   }
   const borders = bordersXml('w:tcBorders', p.borders);
   if (borders) out.push(borders);
+  if (p.shading) out.push(`<w:shd w:val="clear" w:color="auto" w:fill="${p.shading.colorHex}"/>`);
   const margins = cellMarginsXml('w:tcMar', p.margins);
   if (margins) out.push(margins);
-  if (p.shading) out.push(`<w:shd w:val="clear" w:color="auto" w:fill="${p.shading.colorHex}"/>`);
+  if (p.textDirection) {
+    out.push(`<w:textDirection w:val="${CELL_TEXT_DIRECTION[p.textDirection]}"/>`);
+  }
+  // §17.4.84 — where the content sits in a row taller than itself. Dropped,
+  // tdf118668.xlsx's date and its bottom-aligned figures came back at the top
+  // of their cells through .docx.
+  if (p.verticalAlign !== undefined) out.push(`<w:vAlign w:val="${p.verticalAlign}"/>`);
+  // §17.4.20 — the cell's end-of-cell mark is not counted in the row's height.
+  // It goes with the mark: once an empty cell's mark came back at its own size
+  // and this flag did not, bnc865381.docx's empty cells came back taller.
+  if (p.hideMark === true) out.push('<w:hideMark/>');
   return out.length > 0 ? `<w:tcPr>${out.join('')}</w:tcPr>` : '';
 }
 
@@ -1851,8 +2157,9 @@ function bordersXml(
     // vertical inside edge at all. Written as `w:insideH` Word refuses the file.
     if (tag === 'w:pBdr' && key === 'insideV') return '';
     const el = tag === 'w:pBdr' && key === 'insideH' ? 'w:between' : name;
-    // §17.4.x — w:sz in eighths of a point; the reader divides by 8.
-    const sz = b.width !== undefined ? ` w:sz="${Math.round(b.width * 8)}"` : '';
+    // §17.4.x — w:sz in eighths of a point, a double's one of its lines, as
+    // the reader takes it (st-border.ts).
+    const sz = b.width !== undefined ? ` w:sz="${stBorderSz(b.style, b.width)}"` : '';
     // §17.3.4 `w:space` — how far a paragraph's rule stands off its text, in
     // whole points (ST_PointMeasure). Read and not written, a rule set off its
     // text came back hard against it.
@@ -1861,7 +2168,7 @@ function bordersXml(
         ? ` w:space="${Math.min(Math.round(b.spacePt), MOST_BORDER_SPACE_PT)}"`
         : '';
     const color = b.colorHex !== undefined ? ` w:color="${b.colorHex}"` : '';
-    return `<${el} w:val="${b.style}"${sz}${space}${color}/>`;
+    return `<${el} w:val="${stBorderName(b.style)}"${sz}${space}${color}/>`;
   }).join('');
   return sides ? `<${tag}>${sides}</${tag}>` : '';
 }
@@ -1891,13 +2198,15 @@ function paragraphXml(
   state: WriteState,
   scope: PartScope,
   closingSectPr?: string,
+  // The drawings anchored in the paragraph, as runs ahead of its text.
+  anchoredRuns = '',
 ): string {
   // The runs the reader actually kept: list markers re-materialize from
-  // numbering.xml, math runs are not written yet, and a run is visible if it
-  // has text or an inline image.
+  // numbering.xml (where there is one to write), math runs are not written
+  // yet, and a run is visible if it has text or an inline image.
   const visible = p.runs.filter(
     (run) =>
-      !run.listMarker &&
+      (!run.listMarker || !state.numbered) &&
       (run.math !== undefined ||
         run.text !== '' ||
         run.inlineImage !== undefined ||
@@ -1906,6 +2215,8 @@ function paragraphXml(
         run.footnoteRef !== undefined ||
         run.endnoteRef !== undefined ||
         run.noteNumber === true ||
+        // §17.11.23 — a separator's mark, which draws its rule.
+        run.noteSeparator !== undefined ||
         // §17.13.4.1 — a comment reference (CM3): an empty run that anchors a
         // comment must survive the round-trip.
         run.commentRef !== undefined ||
@@ -1951,10 +2262,29 @@ function paragraphXml(
     .join('');
 
   // §17.6.17 — a mid-document section break: its sectPr is appended inside the
-  // pPr of this (the section's last) paragraph.
-  const pPrInner = pPrBody(p.properties as ResolvedParagraphProperties) + (closingSectPr ?? '');
+  // pPr of this (the section's last) paragraph. A list reference with no
+  // numbering to name is not written: its marker is in the text.
+  //
+  // A list item states every indent its level states, the ones at the default
+  // too: its own are what it stands at, and an indent it leaves out is the
+  // level's.
+  //
+  // §17.3.1.29 — and every paragraph its mark's properties: a list item's
+  // number is set in them, and so is the line of an empty paragraph, of one
+  // that ends in a break, of one that holds nothing but tabs. Written for list
+  // items alone, tdf124398_groupshapeChart.docx's empty 12pt paragraphs came
+  // back at the default 11, and its two pages ran onto one.
+  const { numbering, ...unlisted } = p.properties;
+  const listed = numbering !== undefined && state.numbered;
+  const props = numbering && !state.numbered ? unlisted : p.properties;
+  const levelIndents = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
+  const mark = p.properties.runProperties
+    ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
+    : '';
+  const pPrInner =
+    pPrBody(props as ResolvedParagraphProperties, levelIndents) + mark + (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
-  return `<w:p>${pPr}${bookmarks}${inner.join('')}</w:p>`;
+  return `<w:p>${pPr}${bookmarks}${anchoredRuns}${inner.join('')}</w:p>`;
 }
 
 // w:hyperlink container: @r:id for an external target (allocates a rel),
@@ -1992,15 +2322,24 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
     if (run.text === '' && !run.pageBreak) return '';
   }
   // §17.11 — note references and the in-note number mark (WT2).
+  // §17.11.14 — a custom mark follows its reference, in the same run.
+  const mark = run.customMark
+    ? run.text !== ''
+      ? `<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`
+      : ''
+    : undefined;
+  const follows = mark !== undefined ? ' w:customMarkFollows="1"' : '';
   if (run.footnoteRef !== undefined) {
-    return `<w:r>${rPr}<w:footnoteReference w:id="${escapeAttr(run.footnoteRef)}"/></w:r>`;
+    return `<w:r>${rPr}<w:footnoteReference${follows} w:id="${escapeAttr(run.footnoteRef)}"/>${mark ?? ''}</w:r>`;
   }
   if (run.endnoteRef !== undefined) {
-    return `<w:r>${rPr}<w:endnoteReference w:id="${escapeAttr(run.endnoteRef)}"/></w:r>`;
+    return `<w:r>${rPr}<w:endnoteReference${follows} w:id="${escapeAttr(run.endnoteRef)}"/>${mark ?? ''}</w:r>`;
   }
   if (run.noteNumber) {
     return `<w:r>${rPr}<${scope.noteKind === 'endnote' ? 'w:endnoteRef' : 'w:footnoteRef'}/></w:r>`;
   }
+  // §17.11.23 — a separator's mark, its run's size the rule's weight.
+  if (run.noteSeparator !== undefined) return `<w:r>${rPr}<w:${run.noteSeparator}/></w:r>`;
   // §17.13.4.1 — a review comment reference (CM3).
   if (run.commentRef !== undefined) {
     return `<w:r>${rPr}<w:commentReference w:id="${escapeAttr(run.commentRef)}"/></w:r>`;
@@ -2055,7 +2394,7 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
 // §17.3.2 — run properties as a delta from the resolved defaults.
 function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.28 CT_RPr is a SEQUENCE, and a reader may drop what arrives out of
-  // it: rFonts, b, i, strike, color, kern, sz, u, shd, vertAlign, rtl, lang, and
+  // it: rFonts, b, i, strike, color, kern, sz, u, shd, vertAlign, rtl, cs, lang, and
   // Word 2010's own after them. Written
   // in the old order — `w:u` ahead of `w:rFonts` — LibreOffice ignored the
   // underline outright, so annotation-squiggly.pdf's wavy blue rule was in the
@@ -2068,7 +2407,7 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // of every reconstructed PDF, which is not a colour and not valid markup.
   const states = <TKey extends keyof ResolvedRunProperties>(key: TKey): boolean =>
     r[key] !== undefined && r[key] !== DEFAULT_RUN[key];
-  const fonts = rFontsXml(r.fontFamily, state);
+  const fonts = rFontsXml(r.fontFamily, state, r.fontHint);
   if (fonts) out.push(fonts);
   // §17.3.2.2/§17.3.2.17/§17.3.2.39 — Word sets a complex script (Arabic,
   // Hebrew, Thai) by its OWN weight, slant and size, and the run has one of
@@ -2076,6 +2415,11 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // back at the reader's default ten.
   if (states('bold')) out.push(toggle('w:b', r.bold), toggle('w:bCs', r.bold));
   if (states('italic')) out.push(toggle('w:i', r.italic), toggle('w:iCs', r.italic));
+  // §17.3.2.5/§17.3.2.33 — capitals and small capitals, between the slant and
+  // the strike. Read and never written: tdf104354's heading, set in capitals,
+  // and FDO77715's small capitals came back in the case they were typed in.
+  if (states('caps')) out.push(toggle('w:caps', r.caps));
+  if (states('smallCaps')) out.push(toggle('w:smallCaps', r.smallCaps));
   if (states('strike')) out.push(toggle('w:strike', r.strike));
   // §17.3.2.6 — a stated 000000 is not the automatic colour, which Word sets
   // white over a dark background; equal to the default's hex, it was left out
@@ -2102,7 +2446,16 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (r.kerningMinPt !== undefined && states('kerningMinPt')) {
     out.push(`<w:kern w:val="${Math.round(r.kerningMinPt * 2)}"/>`);
   }
-  if (states('fontSizePt')) {
+  // §17.3.2.24 `w:position` — after the kerning, before the size.
+  if (r.raisePt !== undefined && r.raisePt !== 0) {
+    out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);
+  }
+  // In a package whose defaults state no size, every size a layer stated goes
+  // on the run, 11pt included, and only one stated nowhere is left out. (A
+  // band's runs come with raw properties, where a size nobody stated is absent.)
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  const statedSize = r.fontSizePt !== undefined && r.fontSizeDefault !== true;
+  if (state?.sizeStatedNowhere === true ? statedSize : states('fontSizePt')) {
     // §17.3.2.38 w:sz — half-points.
     const half = Math.round(r.fontSizePt * 2);
     out.push(`<w:sz w:val="${half}"/>`, `<w:szCs w:val="${half}"/>`);
@@ -2118,7 +2471,17 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
     out.push(`<w:vertAlign w:val="${r.verticalAlign}"/>`);
   }
   if (states('rtl')) out.push(toggle('w:rtl', r.rtl));
-  if (r.lang !== undefined) out.push(`<w:lang w:val="${escapeAttr(r.lang)}"/>`);
+  // §17.3.2.7 — after `w:rtl` in CT_RPr. Dropped, a Thai run Word sets in its
+  // `cs` font came back set in `hAnsi`.
+  if (r.complexScript === true) out.push('<w:cs/>');
+  // §17.3.2.20 — the Latin language, and `@w:eastAsia` the East Asian one:
+  // which drawing of a unified Han character the run is in. Left out, a
+  // Japanese document's Han came back in the Chinese drawing.
+  const lang = [
+    ...(r.lang !== undefined ? [`w:val="${escapeAttr(r.lang)}"`] : []),
+    ...(r.eastAsianLang !== undefined ? [`w:eastAsia="${escapeAttr(r.eastAsianLang)}"`] : []),
+  ];
+  if (lang.length > 0) out.push(`<w:lang ${lang.join(' ')}/>`);
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
   // base schema (see `rootNamespaces` for the namespace it is declared in).
   if (r.ligatures !== undefined && states('ligatures')) {
@@ -2153,18 +2516,48 @@ function runShdXml(fill: string): string {
 }
 
 // §17.3.1 — paragraph properties as a delta from the resolved defaults, the
+// §17.3.1.11 `w:framePr` — the box a text frame takes and where it hangs, in
+// the attributes the reader reads, each only where the frame states it. Read
+// and never written: Bug51170's page number left its frame at the right of
+// the foot for the left margin, a line above it.
+function framePrXml(f: FrameProperties): string {
+  const attrs: Array<string> = [];
+  const length = (name: string, v: number | undefined): void => {
+    if (v !== undefined && stated(v)) attrs.push(`w:${name}="${String(twips(v))}"`);
+  };
+  const word = (name: string, v: string | undefined): void => {
+    if (v !== undefined) attrs.push(`w:${name}="${v}"`);
+  };
+  word('dropCap', f.dropCap);
+  word('lines', f.lines === undefined ? undefined : String(f.lines));
+  length('w', f.widthPt);
+  length('h', f.heightPt);
+  word('hRule', f.heightRule);
+  length('hSpace', f.hSpacePt);
+  length('vSpace', f.vSpacePt);
+  word('wrap', f.wrap);
+  word('hAnchor', f.hAnchor);
+  word('vAnchor', f.vAnchor);
+  length('x', f.xPt);
+  word('xAlign', f.xAlign);
+  length('y', f.yPt);
+  word('yAlign', f.yAlign);
+  return attrs.length > 0 ? `<w:framePr ${attrs.join(' ')}/>` : '';
+}
+
 // INNER content of w:pPr (no wrapper, so a section break can be appended).
-function pPrBody(p: ResolvedParagraphProperties): string {
+function pPrBody(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
-  // below is the schema's — keepNext, keepLines, pageBreakBefore, widowControl,
-  // numPr, pBdr, shd, tabs, bidi, spacing, ind, jc, outlineLvl — and it is not
+  // below is the schema's — keepNext, keepLines, pageBreakBefore, framePr,
+  // widowControl, numPr, pBdr, shd, tabs, bidi, spacing, ind, jc, outlineLvl — and it is not
   // the order these were written in until now: `w:pBdr` and `w:tabs` were
   // appended after `w:jc`, which LibreOffice reads anyway and Word does not.
   const out: Array<string> = [];
   if (p.keepNext) out.push('<w:keepNext/>');
   if (p.keepLines) out.push('<w:keepLines/>');
   if (p.pageBreakBefore) out.push('<w:pageBreakBefore/>');
+  if (p.frame) out.push(framePrXml(p.frame));
   // §17.3.1.44 — on is what the styles part states, so only off is said here.
   if (p.widowControl === false) out.push('<w:widowControl w:val="0"/>');
   if (p.numbering) {
@@ -2207,7 +2600,7 @@ function pPrBody(p: ResolvedParagraphProperties): string {
   if (p.bidi !== undefined && p.bidi !== DEFAULT_PARA.bidi) out.push(toggle('w:bidi', p.bidi));
   const spacing = spacingXml(p);
   if (spacing) out.push(spacing);
-  const ind = indXml(p);
+  const ind = indXml(p, levelIndents);
   if (ind) out.push(ind);
   if (JC.has(p.alignment) && p.alignment !== DEFAULT_PARA.alignment) {
     out.push(`<w:jc w:val="${p.alignment}"/>`);
@@ -2224,8 +2617,15 @@ function pPrXml(p: ResolvedParagraphProperties): string {
 // A pPr with an optional mid-document section break (§17.6.17) appended — for
 // block elements that emit as a paragraph (image/shape), so a closing sectPr
 // rides their own pPr instead of a separate carrier paragraph.
-function pPrWithSect(p: ParagraphProperties, closingSectPr?: string): string {
-  const inner = pPrBody(p as ResolvedParagraphProperties) + (closingSectPr ?? '');
+//
+// §17.3.1.29 — the paragraph's mark goes between the two, where CT_PPr puts
+// it: what a spacing of more lines adds to a picture alone on its line is a
+// line of the mark. Left out here when every other paragraph wrote its own, a
+// .doc's 30pt picture at 1.5 lines over a 24pt mark came back 6.34pt closer
+// to the line below it (7.27pt under 'word').
+function pPrWithSect(p: ParagraphProperties, state: WriteState, closingSectPr?: string): string {
+  const mark = p.runProperties ? rPrXml(p.runProperties as ResolvedRunProperties, state) : '';
+  const inner = pPrBody(p as ResolvedParagraphProperties) + mark + (closingSectPr ?? '');
   return inner !== '' ? `<w:pPr>${inner}</w:pPr>` : '';
 }
 
@@ -2247,15 +2647,19 @@ const stated = (pt: number): boolean => Number.isFinite(pt);
 /** §17.18.44 ST_Jc — the tokens the attribute admits, so nothing else is written. */
 const JC: ReadonlySet<string> = new Set(['left', 'right', 'center', 'both', 'distribute']);
 
-function indXml(p: ResolvedParagraphProperties): string {
+function indXml(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
   const attrs: Array<string> = [];
-  if (stated(p.indentLeft) && p.indentLeft !== DEFAULT_PARA.indentLeft) {
+  // An indent at the default is left out — but not where a list level the
+  // paragraph is an item of states one, which it would then stand at.
+  const writes = (key: 'indentLeft' | 'indentRight' | 'indentFirstLine'): boolean =>
+    stated(p[key]) && (p[key] !== DEFAULT_PARA[key] || levelIndents?.[key] !== undefined);
+  if (writes('indentLeft')) {
     attrs.push(`w:left="${twips(p.indentLeft)}"`);
   }
-  if (stated(p.indentRight) && p.indentRight !== DEFAULT_PARA.indentRight) {
+  if (writes('indentRight')) {
     attrs.push(`w:right="${twips(p.indentRight)}"`);
   }
-  if (stated(p.indentFirstLine) && p.indentFirstLine !== DEFAULT_PARA.indentFirstLine) {
+  if (writes('indentFirstLine')) {
     // A negative first-line indent is a hanging indent (§17.3.1.12).
     if (p.indentFirstLine < 0) attrs.push(`w:hanging="${twips(-p.indentFirstLine)}"`);
     else attrs.push(`w:firstLine="${twips(p.indentFirstLine)}"`);
@@ -2271,6 +2675,11 @@ function spacingXml(p: ResolvedParagraphProperties): string {
   if (stated(p.spacingAfter) && p.spacingAfter !== DEFAULT_PARA.spacingAfter) {
     attrs.push(`w:after="${twips(p.spacingAfter)}"`);
   }
+  // §17.3.1.3/§17.3.1.1 — an automatic space goes back as its flag beside the
+  // length, which a reader that honours the flag ignores: the length alone
+  // read as a stated one, and Word gives that to a document's first paragraph.
+  if (p.spacingBeforeAuto === HTML_AUTO_SPACING_PT) attrs.push('w:beforeAutospacing="1"');
+  if (p.spacingAfterAuto === HTML_AUTO_SPACING_PT) attrs.push('w:afterAutospacing="1"');
   if (
     (p.spacingLineRule !== DEFAULT_PARA.spacingLineRule ||
       p.spacingLine !== DEFAULT_PARA.spacingLine) &&
@@ -2289,11 +2698,17 @@ function spacingXml(p: ResolvedParagraphProperties): string {
 // §17.3.2.26 w:rFonts — only the slots that differ from the resolved default,
 // each named by its FAMILY where the source named a face (see FlowDoc
 // `faceFamilies`): a reader looks a font up by the name it was installed under.
-function rFontsXml(fonts: FontFamilyMap | undefined, state?: WriteState): string {
+// And `w:hint="eastAsia"`, which sets ‘ ” — α → in the eastAsia slot's face.
+function rFontsXml(
+  fonts: FontFamilyMap | undefined,
+  state?: WriteState,
+  hint?: RunProperties['fontHint'],
+): string {
+  const hinted = hint === 'eastAsia' ? ' w:hint="eastAsia"' : '';
   // A band's runs come with RAW properties, and a run that names no face has
   // no font map at all: ZapfDingbats.pdf's foot threw here, and the whole
   // package with it.
-  if (fonts === undefined) return '';
+  if (fonts === undefined) return hinted === '' ? '' : `<w:rFonts${hinted}/>`;
   const d = DEFAULT_RUN.fontFamily;
   const family = (name: string): string => {
     const known = state?.faceFamilies?.get(name);
@@ -2313,11 +2728,16 @@ function rFontsXml(fonts: FontFamilyMap | undefined, state?: WriteState): string
     fonts.ascii !== undefined && state?.faceFamilies?.has(fonts.ascii) === true
       ? family(fonts.ascii)
       : undefined;
-  if (face !== undefined && fonts.eastAsia === undefined) {
+  // The face the run's East Asian text is set in. Left out, a document's
+  // SimSun or MS Mincho came back with no East Asian face at all.
+  if (fonts.eastAsia && fonts.eastAsia !== d.eastAsia) {
+    attrs.push(`w:eastAsia="${escapeAttr(family(fonts.eastAsia))}"`);
+  } else if (face !== undefined && fonts.eastAsia === undefined) {
     attrs.push(`w:eastAsia="${escapeAttr(face)}"`);
   }
   if (fonts.cs && fonts.cs !== d.cs) attrs.push(`w:cs="${escapeAttr(family(fonts.cs))}"`);
   else if (face !== undefined) attrs.push(`w:cs="${escapeAttr(face)}"`);
+  if (hinted !== '') attrs.push(hinted.trim());
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
 }
 
@@ -2327,14 +2747,46 @@ function toggle(tag: string, on: boolean): string {
   return on ? `<${tag}/>` : `<${tag} w:val="false"/>`;
 }
 
+// Whether any paragraph the package holds — in the body, its tables and text
+// cells, a header or footer, a note or a comment — names a list.
+function flowUsesNumbering(flow: FlowDoc): boolean {
+  const uses = (els: ReadonlyArray<BodyElement>): boolean =>
+    els.some((el) =>
+      el.kind === 'paragraph'
+        ? el.paragraph.properties.numbering !== undefined
+        : el.kind === 'table' &&
+          el.table.rows.some((row) => row.cells.some((cell) => uses(cell.content))),
+    );
+  const bodies = [
+    flow.body,
+    ...(flow.headersFooters?.values() ?? []),
+    ...(flow.footnotes?.values() ?? []),
+    ...(flow.endnotes?.values() ?? []),
+    ...[...(flow.comments?.values() ?? [])].map((c) => c.content),
+  ];
+  return bodies.some(uses);
+}
+
+// The level a list reference numbers by, in the document's numbering.
+function listLevelOf(
+  state: WriteState,
+  ref: NumberingReference | undefined,
+): NumberingLevel | undefined {
+  const instance = ref ? state.numbering?.numInstances.get(ref.numId) : undefined;
+  if (!state.numbering || !instance || !ref) return undefined;
+  return effectiveAbstract(state.numbering, instance)?.levels.get(ref.ilvl);
+}
+
 // §17.9.1 numbering.xml: every abstractNum (levels with start/numFmt/lvlText
 // and the level's raw pPr/rPr), then the num instances binding numId →
-// abstractNumId. Re-emitted from the FlowDoc's raw `numbering` round-trip
-// material, so re-read regenerates identical markers.
+// abstractNumId, with the levels each one starts again (§17.9.28) or sets
+// in its own way (§17.9.27). Re-emitted from the FlowDoc's raw `numbering`
+// round-trip material, so re-read regenerates identical markers.
 function numberingXml(numbering: Numbering): string {
   const out: Array<string> = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
+      ` xmlns:w14="${W14_NS}" xmlns:mc="${MC_NS}" mc:Ignorable="w14">`,
   ];
   for (const abstractNum of numbering.abstractNums.values()) {
     out.push(`<w:abstractNum w:abstractNumId="${escapeAttr(abstractNum.id)}">`);
@@ -2344,20 +2796,66 @@ function numberingXml(numbering: Numbering): string {
     out.push('</w:abstractNum>');
   }
   for (const inst of numbering.numInstances.values()) {
+    const overridden = new Set([
+      ...(inst.startOverrides?.keys() ?? []),
+      ...(inst.levelOverrides?.keys() ?? []),
+    ]);
+    const overrides = [...overridden]
+      .sort((a, b) => a - b)
+      .map((ilvl) => {
+        const start = inst.startOverrides?.get(ilvl);
+        const level = inst.levelOverrides?.get(ilvl);
+        return (
+          `<w:lvlOverride w:ilvl="${ilvl}">` +
+          (start !== undefined ? `<w:startOverride w:val="${start}"/>` : '') +
+          (level ? levelXml(level) : '') +
+          '</w:lvlOverride>'
+        );
+      })
+      .join('');
     out.push(
       `<w:num w:numId="${escapeAttr(inst.numId)}">` +
-        `<w:abstractNumId w:val="${escapeAttr(inst.abstractNumId)}"/></w:num>`,
+        `<w:abstractNumId w:val="${escapeAttr(inst.abstractNumId)}"/>${overrides}</w:num>`,
     );
   }
   out.push('</w:numbering>');
   return out.join('');
 }
 
+// Word's own number formats beyond §17.18.59, by the `w:format` sample it
+// names each with in a `w:numFmt w:val="custom"` (the reader's CUSTOM_FORMATS).
+const CUSTOM_FORMAT_SAMPLES: ReadonlyMap<NumberingFormat, string> = new Map(
+  [...CUSTOM_FORMATS].map(([sample, format]) => [format, sample]),
+);
+
+/**
+ * §17.9.17 `w:numFmt`. One of Word's own formats goes out as Word writes it: the
+ * `custom` numFmt with its sample as the Choice of an `mc:AlternateContent`
+ * that requires `w14`, and decimal as the Fallback for a reader without it.
+ */
+function numFmtXml(format: NumberingFormat): string {
+  const sample = CUSTOM_FORMAT_SAMPLES.get(format);
+  return sample === undefined
+    ? `<w:numFmt w:val="${format}"/>`
+    : '<mc:AlternateContent><mc:Choice Requires="w14">' +
+        `<w:numFmt w:val="custom" w:format="${escapeAttr(sample)}"/>` +
+        '</mc:Choice><mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback></mc:AlternateContent>';
+}
+
+/**
+ * §17.11.17 `w:numFmt` of a `w:footnotePr` or `w:endnotePr`: plain, because a
+ * note's numerals take no `custom` sample; one of Word's own formats with a
+ * sample is written as decimal, its Fallback.
+ */
+function noteNumFmtXml(format: NumberingFormat): string {
+  return `<w:numFmt w:val="${CUSTOM_FORMAT_SAMPLES.has(format) ? 'decimal' : format}"/>`;
+}
+
 function levelXml(level: NumberingLevel): string {
-  const inner: Array<string> = [
-    `<w:start w:val="${level.start}"/>`,
-    `<w:numFmt w:val="${level.format}"/>`,
-  ];
+  const inner: Array<string> = [`<w:start w:val="${level.start}"/>`, numFmtXml(level.format)];
+  // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
+  // `w:pStyle` not written) in the schema's order.
+  if (level.isLegal === true) inner.push('<w:isLgl/>');
   // §17.9.29 — between `w:numFmt` and `w:lvlText` in the schema's order; left
   // out, the marker re-reads with the default tab after it.
   if (level.suffix !== undefined) inner.push(`<w:suff w:val="${level.suffix}"/>`);
@@ -2393,12 +2891,16 @@ function rawParaPrXml(p: ParagraphProperties): string {
 function rawRunPrXml(r: RunProperties): string {
   // §17.3.2.28 — the schema's own order; see `rPrXml`.
   const out: Array<string> = [];
-  const fonts = r.fontFamily ? rawRFontsXml(r.fontFamily) : '';
+  const fonts =
+    r.fontFamily || r.fontHint === 'eastAsia' ? rawRFontsXml(r.fontFamily ?? {}, r.fontHint) : '';
   if (fonts) out.push(fonts);
   if (r.bold !== undefined) out.push(toggle('w:b', r.bold));
   if (r.italic !== undefined) out.push(toggle('w:i', r.italic));
   if (r.strike !== undefined) out.push(toggle('w:strike', r.strike));
   if (r.colorHex !== undefined) out.push(`<w:color w:val="${r.colorHex}"/>`);
+  if (r.raisePt !== undefined) {
+    out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);
+  }
   if (r.fontSizePt !== undefined) out.push(`<w:sz w:val="${Math.round(r.fontSizePt * 2)}"/>`);
   out.push(...highlightXml(r.highlightColorHex));
   if (r.underline !== undefined) out.push(underlineXml({ ...r, underline: r.underline }));
@@ -2407,11 +2909,12 @@ function rawRunPrXml(r: RunProperties): string {
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
 }
 
-function rawRFontsXml(fonts: FontFamilyMap): string {
+function rawRFontsXml(fonts: FontFamilyMap, hint?: RunProperties['fontHint']): string {
   const attrs: Array<string> = [];
   if (fonts.ascii) attrs.push(`w:ascii="${escapeAttr(fonts.ascii)}"`);
   if (fonts.hAnsi) attrs.push(`w:hAnsi="${escapeAttr(fonts.hAnsi)}"`);
   if (fonts.cs) attrs.push(`w:cs="${escapeAttr(fonts.cs)}"`);
+  if (hint === 'eastAsia') attrs.push('w:hint="eastAsia"');
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
 }
 
@@ -2424,6 +2927,14 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   }
   for (const f of hf.footers) {
     parts.push(`<w:footerReference w:type="${f.type}" r:id="${f.relId}"/>`);
+  }
+  // §17.11.11/§17.11.5 — the numerals the section's notes print in, after
+  // the references.
+  if (s.footnoteFormat !== undefined) {
+    parts.push(`<w:footnotePr>${noteNumFmtXml(s.footnoteFormat)}</w:footnotePr>`);
+  }
+  if (s.endnoteFormat !== undefined) {
+    parts.push(`<w:endnotePr>${noteNumFmtXml(s.endnoteFormat)}</w:endnotePr>`);
   }
   // §17.6.22 — where the section starts, which Word writes between the
   // references and the page size. Left out, a section that asked for the next
@@ -2450,7 +2961,11 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   // front matter numbered i, ii, iii printed 1, 2, 3 and the body went on
   // counting from there instead of starting again at 1.
   if (s.pageNumberFormat !== undefined || s.pageNumberStart !== undefined) {
-    const fmt = s.pageNumberFormat !== undefined ? ` w:fmt="${s.pageNumberFormat}"` : '';
+    // A page number in one of Word's own formats has no §17.18.59 name, and
+    // Word writes it decimal, as the list format's Fallback.
+    const pgFmt = s.pageNumberFormat;
+    const fmt =
+      pgFmt !== undefined ? ` w:fmt="${CUSTOM_FORMAT_SAMPLES.has(pgFmt) ? 'decimal' : pgFmt}"` : '';
     const start = s.pageNumberStart !== undefined ? ` w:start="${String(s.pageNumberStart)}"` : '';
     parts.push(`<w:pgNumType${fmt}${start}/>`);
   }
@@ -2459,6 +2974,10 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   // §17.6.20 — which way the lines run, after the title-page toggle as
   // CT_SectPr orders them.
   if (s.textDirection) parts.push(`<w:textDirection w:val="${s.textDirection}"/>`);
+  // [MS-DOCX] — the columns the footnotes are set in, last, as Word writes it.
+  if (s.footnoteColumns !== undefined) {
+    parts.push(`<w15:footnoteColumns w:val="${String(s.footnoteColumns)}"/>`);
+  }
   if (parts.length === 0) return '';
   return `<w:sectPr>${parts.join('')}</w:sectPr>`;
 }

@@ -133,4 +133,32 @@ describe('Knuth-Plass: breakLines', () => {
     // It actually wrapped (≈ one word per line) instead of one giant line.
     expect(breaks.length).toBeGreaterThanOrEqual(4);
   });
+
+  it('gives a box wider than any line a line of its own and keeps the breaks before it', () => {
+    // Ten 20pt words, a 150pt box (a picture set at its own size) and two more
+    // words, on 100pt lines. Every break overflows once the box is in: the line
+    // that holds it starts at the latest break still in the running, and the
+    // words before it keep their lines. Started from the paragraph's first
+    // item, all ten words and the box were one line 400pt long.
+    const items = paragraph([
+      ...Array.from({ length: 10 }, () => ({ width: 20 })),
+      { width: 150 },
+      { width: 20 },
+      { width: 20 },
+    ]);
+    const { breaks, ratios } = breakLines(items, 100);
+    const boxAt = items.findIndex((it) => it.type === 'box' && it.width === 150);
+    const lines = breaks.map((b, n) => [n === 0 ? 0 : breaks[n - 1]! + 1, b] as const);
+    const boxes = (from: number, to: number): Array<number> =>
+      items.slice(from, to).flatMap((it) => (it.type === 'box' ? [it.width] : []));
+    // The box stands alone on its line.
+    const own = lines.find(([from, to]) => from <= boxAt && boxAt < to)!;
+    expect(boxes(own[0], own[1])).toEqual([150]);
+    // Every other line fits, and the ten words take three or more of them.
+    for (const [n, [from, to]] of lines.entries()) {
+      if (from !== own[0]) expect(ratios[n]!).toBeGreaterThanOrEqual(-1);
+      if (from !== own[0]) expect(boxes(from, to).length * 23 - 3).toBeLessThanOrEqual(100);
+    }
+    expect(lines.filter(([, to]) => to < boxAt).length).toBeGreaterThanOrEqual(3);
+  });
 });

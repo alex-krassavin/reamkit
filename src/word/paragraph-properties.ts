@@ -3,7 +3,6 @@
 import type {
   Alignment,
   Border,
-  BorderStyle,
   CellBorders,
   CellShading,
   FrameProperties,
@@ -16,6 +15,7 @@ import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
+import { stBorderParts, stBorderStyle, stBorderWidth } from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -94,6 +94,13 @@ function parseFramePr(node: unknown): FrameProperties | undefined {
   if (hAnchor) out.hAnchor = hAnchor;
   if (vAnchor) out.vAnchor = vAnchor;
   if (wrap) out.wrap = wrap;
+  const dropCap = getAttr(node, 'dropCap');
+  const lines = parseIntAttr(node, 'lines');
+  if (dropCap === 'drop' || dropCap === 'margin') out.dropCap = dropCap;
+  if (lines !== undefined && lines > 0) out.lines = lines;
+  // A drop cap is a frame that states neither size nor place: its letter
+  // gives both.
+  if (out.dropCap) return out;
   // §17.3.1.11 — a frame is a BOX, and one of zero width and zero height is
   // not a frame at all. fdo70812.docx writes exactly that in its document
   // defaults (`w:w="0" w:h="0" w:hRule="exact"`), which every paragraph then
@@ -186,8 +193,9 @@ export function parseParagraphProperties(
   }
 
   if ('w:tabs' in el) {
-    const stops = parseTabs(el['w:tabs']);
+    const { stops, cleared } = parseTabs(el['w:tabs']);
     if (stops.length > 0) out.tabs = stops;
+    if (cleared.length > 0) out.tabsCleared = cleared;
   }
 
   // §17.3.1.24 `w:pBdr` — rules around the paragraph, spelled exactly as a
@@ -200,11 +208,12 @@ export function parseParagraphProperties(
 
   // §17.3.1.31 — the paragraph's own background: like a run's (§17.3.2.32), a
   // PATTERN in `w:color` over `w:fill`, painted as the two blended, and nothing
-  // at all for `nil`.
+  // at all for `nil` or an automatic fill — which still takes away the style's
+  // (Word for Mac, probe sH: `clear` over `auto` under a shaded style).
   if ('w:shd' in el) {
     const shd = el['w:shd'];
     const hex = shadingFillHex(getVal(shd), getAttr(shd, 'color'), getAttr(shd, 'fill'));
-    if (hex !== undefined) out.shading = { colorHex: hex };
+    out.shading = { colorHex: hex ?? 'auto' };
   }
 
   // §17.3.1.41 `w:textDirection` — the paragraph reads bottom-to-top (`btLr`)
@@ -297,9 +306,14 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // §17.18.90 ST_TabJc. `bar` draws a rule and advances nothing, and `clear`
 // removes an inherited stop; neither places text, so neither becomes a stop.
+// `num`, the stop a list's number tab stood at, Word sets text against as it
+// does a left stop — measured on our own probe: `a<TAB>b` over a num stop at
+// 2880 twips puts b at 144 pt, and two num stops at 72 and 144 pt stop the
+// text at both.
 const TAB_ALIGNMENTS: ReadonlyMap<string, TabStop['alignment']> = new Map([
   ['left', 'left'],
   ['start', 'left'],
+  ['num', 'left'],
   ['center', 'center'],
   ['right', 'right'],
   ['end', 'right'],
@@ -307,34 +321,6 @@ const TAB_ALIGNMENTS: ReadonlyMap<string, TabStop['alignment']> = new Map([
 ]);
 
 const TAB_LEADERS: ReadonlySet<string> = new Set(['dot', 'hyphen', 'underscore', 'middleDot']);
-
-const BORDER_STYLES = new Set<BorderStyle>([
-  'none',
-  'single',
-  'double',
-  'thick',
-  'dotted',
-  'dashed',
-  'dashSmallGap',
-]);
-
-/**
- * §17.18.2 ST_Border — the rule's pattern, of which the standard names some
- * hundred and eighty. The handful we draw pass through; `nil` and `none` are no
- * rule at all; everything else is a rule we cannot draw exactly, and a solid
- * one of the stated width and colour is far closer than none. Rejected
- * outright, SdtContent.docx lost the `thickThinSmallGap` rule under its header.
- *
- * @param val The `w:val` attribute.
- * @returns The style to draw, or `undefined` when there is nothing to draw.
- */
-function borderStyleOf(val: string | undefined): BorderStyle | undefined {
-  if (!val) return undefined;
-  // `nil` and `none` are a rule that is explicitly ABSENT: recorded as such, so
-  // it overrides the one a style would otherwise lend the edge.
-  if (val === 'nil' || val === 'none') return 'none';
-  return BORDER_STYLES.has(val as BorderStyle) ? (val as BorderStyle) : 'single';
-}
 
 /**
  * §17.3.1.24 `w:pBdr` — the rules around a paragraph. Spelled exactly as a
@@ -351,14 +337,36 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     const found = names.map((n) => el[n]).find((v) => v !== undefined);
     const b = asElement(found);
     if (!b) return undefined;
-    const style = borderStyleOf(getVal(b));
-    if (!style) return undefined;
+    // §17.18.2 ST_Border, drawn as a table's border is (st-border.ts). `nil`
+    // and `none` are a rule that is explicitly ABSENT: recorded as such, so it
+    // overrides the one a style would otherwise lend the edge. A pattern we
+    // cannot draw exactly is a solid rule of its width: rejected outright,
+    // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
+    // A compound pattern of thin and thick lines is drawn line by line as
+    // Word draws it, as deep as its lines and gaps together (stBorderParts);
+    // one we have not measured (doubleWave) stays a single rule of its w:sz.
+    const val = getVal(b);
+    if (!val) return undefined;
+    const drawn = stBorderStyle(val);
     const sz = parseIntAttr(b, 'sz');
+    const parts = sz !== undefined ? stBorderParts(val, sz) : undefined;
+    const compound = drawn === 'double' && val !== 'double' && !parts;
+    const style = compound ? 'single' : drawn;
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
+    // §17.3.4 `w:shadow` — an ST_OnOff attribute: on only when it says so.
+    const shadow = getAttr(b, 'shadow');
+    const width = (): Pt =>
+      parts
+        ? pt(parts.reduce((sum, w) => sum + w, 0))
+        : compound
+          ? eighthPtToPt(sz!)
+          : stBorderWidth(val, sz!);
     return {
       style,
-      ...(sz !== undefined ? { width: eighthPtToPt(sz) } : {}),
+      ...(sz !== undefined ? { width: width() } : {}),
+      ...(parts ? { parts } : {}),
+      ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),
       ...(color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
@@ -383,19 +391,26 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
 }
 
 /**
- * §17.3.1.37 `w:tabs` — the paragraph's own stops, in ascending position.
+ * §17.3.1.37 `w:tabs` — the paragraph's own stops, in ascending position, and
+ * the inherited ones it clears (§17.18.90 `clear`).
  *
  * @param node The `w:tabs` element.
- * @returns The stops that place text, sorted; `[]` when it declares none.
+ * @returns The stops that place text, sorted, and the positions cleared.
  */
-function parseTabs(node: unknown): Array<TabStop> {
+function parseTabs(node: unknown): { stops: Array<TabStop>; cleared: Array<Pt> } {
   const out: Array<TabStop> = [];
+  const cleared: Array<Pt> = [];
   for (const raw of asArray(asElement(node)?.['w:tab'])) {
     const el = asElement(raw);
     if (!el) continue;
     const pos = parseIntAttr(el, 'pos');
     if (pos === undefined) continue;
-    const alignment = TAB_ALIGNMENTS.get(getAttr(el, 'val') ?? 'left');
+    const val = getAttr(el, 'val') ?? 'left';
+    if (val === 'clear') {
+      cleared.push(twipsToPt(pos));
+      continue;
+    }
+    const alignment = TAB_ALIGNMENTS.get(val);
     if (!alignment) continue;
     const leader = getAttr(el, 'leader');
     out.push({
@@ -406,5 +421,5 @@ function parseTabs(node: unknown): Array<TabStop> {
         : {}),
     });
   }
-  return out.sort((a, b) => a.positionPt - b.positionPt);
+  return { stops: out.sort((a, b) => a.positionPt - b.positionPt), cleared };
 }

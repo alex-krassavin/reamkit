@@ -13,6 +13,7 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   InlineImage,
+  NoteSeparatorKind,
   NumberingFormat,
   PageMargins,
   PageSize,
@@ -35,6 +36,7 @@ import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawi
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
 import { parseOMath } from '@/word/omml-parser';
+import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
 import {
@@ -59,6 +61,7 @@ import { poElementToFlat } from '@/word/po-to-flat';
 import { parseRunProperties } from '@/word/run-properties';
 import { parseBorders, parseTable } from '@/word/table-parser';
 import { FORMATS } from '@/word/numbering-parser';
+import { noteNumberFormat } from '@/word/settings-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -430,8 +433,11 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let titlePg = false;
   let pageNumberStart: number | undefined;
   let pageNumberFormat: NumberingFormat | undefined;
+  let footnoteFormat: NumberingFormat | undefined;
+  let endnoteFormat: NumberingFormat | undefined;
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
+  let footnoteColumns: number | undefined;
   let sectionStart: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage' | undefined;
   let pageBorders: SectionProperties['pageBorders'];
   let gridLinePitchPt: Pt | undefined;
@@ -504,8 +510,18 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       if (fmt !== undefined && FORMATS.has(fmt as NumberingFormat) && fmt !== 'decimal') {
         pageNumberFormat = fmt as NumberingFormat;
       }
+    } else if (poIs(child, 'w:footnotePr')) {
+      // §17.11.11 — the numerals the section's notes print in.
+      footnoteFormat = noteNumberFormat(child);
+    } else if (poIs(child, 'w:endnotePr')) {
+      endnoteFormat = noteNumberFormat(child);
     } else if (poIs(child, 'w:cols')) {
       columns = parseColumns(child);
+    } else if (poIsLocal(child, 'footnoteColumns')) {
+      // [MS-DOCX] w15:footnoteColumns — the columns the section's footnotes
+      // are set in. tdf124637_sectionMargin.docx asks for one under two.
+      const n = poIntAttr(child, 'val');
+      if (n !== undefined && n >= 1) footnoteColumns = n;
     } else if (poIs(child, 'w:pgBorders')) {
       // §17.6.10 — the rules around the page, spelled exactly as a cell's are.
       // `@w:offsetFrom` defaults to the text margin (§17.18.65 ST_PageBorderOffset).
@@ -549,9 +565,12 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(titlePg ? { titlePg: true } : {}),
     ...(pageNumberStart !== undefined ? { pageNumberStart } : {}),
     ...(pageNumberFormat !== undefined ? { pageNumberFormat } : {}),
+    ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
+    ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
     ...(lineNumbering ? { lineNumbering } : {}),
     ...(columns ? { columns } : {}),
     ...(sectionStart ? { sectionStart } : {}),
+    ...(footnoteColumns !== undefined ? { footnoteColumns } : {}),
     ...(pageBorders ? { pageBorders } : {}),
     ...(gridLinePitchPt !== undefined ? { gridLinePitchPt } : {}),
     ...(textDirection ? { textDirection } : {}),
@@ -753,6 +772,13 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
             acc.vml = rc;
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
+          acc.hasOther = true;
+        } else if (poIs(rc, 'w:footnoteReference') || poIs(rc, 'w:endnoteReference')) {
+          // §17.11.14 — a note's reference is text: it prints its number, and
+          // its note stands where the line does. form_footnotes.docx refers to
+          // its only footnote just before the picture in its first cell, and
+          // collapsed to the picture, the paragraph lost the reference and
+          // the note never printed.
           acc.hasOther = true;
         } else if (
           poIs(rc, 'w:tab') ||
@@ -1341,100 +1367,13 @@ export function sdtRunProperties(sdt: PoNode, themeFonts?: ThemeFonts): RunPrope
   return Object.keys(props).length > 0 ? props : undefined;
 }
 
-// §17.3.3.30 — the Unicode a symbol-font code point stands for. Word writes
-// `@w:char` in the font's own encoding, which for Symbol, Wingdings and their
-// relatives is the private-use block F020…F0FF. The common ones have real
-// Unicode characters; anything else is passed through as the code point it is,
-// so a caller who supplies the actual font still draws it.
-// Wingdings: the code points that carry a Unicode meaning, by low byte.
-const WINGDINGS_TO_UNICODE: ReadonlyMap<number, string> = new Map([
-  [0x6c, '\u25cf'], // ● filled circle
-  [0x6d, '\u274d'], // ❍ shadowed circle
-  [0x6e, '\u25a0'], // ■ filled square
-  [0x71, '\u2751'], // ❑ shadowed square
-  [0x73, '\u25a1'], // □ square
-  [0x74, '\u2752'], // ❒
-  [0x76, '\u2756'], // ❖
-  [0xa7, '\u25aa'], // ▪ small filled square
-  [0xa8, '\u25ab'], // ▫
-  [0xfc, '\u2714'], // ✔ check
-  [0xfd, '\u2716'], // ✖ cross
-  [0xfe, '\u2612'], // ☒ crossed box
-  [0xfb, '\u2611'], // ☑ checked box
-  [0xe0, '\u21e6'], // ⇦
-  [0xe1, '\u21e8'], // ⇨
-  [0xe2, '\u21e7'], // ⇧
-  [0xe3, '\u21e9'], // ⇩
-  [0xe7, '\u2190'], // ← left arrow
-  [0xe8, '\u2192'], // →
-  [0xe9, '\u2191'], // ↑
-  [0xea, '\u2193'], // ↓
-  [0xeb, '\u2196'], // ↖
-  [0xec, '\u2197'], // ↗
-  [0xed, '\u2199'], // ↙
-  [0xee, '\u2198'], // ↘
-]);
-
-// Symbol: the Greek alphabet sits where the Latin one does, plus the operators.
-// 0x2D is SymbolMT's `minus` and 0xD7 its `dotmath`, by the font's glyph names.
-const SYMBOL_TO_UNICODE: ReadonlyMap<number, string> = new Map([
-  [0x22, '\u2200'],
-  [0x24, '\u2203'],
-  [0x2d, '\u2212'],
-  [0x40, '\u2245'],
-  [0x5c, '\u2234'],
-  [0x61, '\u03b1'],
-  [0x62, '\u03b2'],
-  [0x63, '\u03c7'],
-  [0x64, '\u03b4'],
-  [0x65, '\u03b5'],
-  [0x66, '\u03c6'],
-  [0x67, '\u03b3'],
-  [0x68, '\u03b7'],
-  [0x69, '\u03b9'],
-  [0x6b, '\u03ba'],
-  [0x6c, '\u03bb'],
-  [0x6d, '\u03bc'],
-  [0x6e, '\u03bd'],
-  [0x6f, '\u03bf'],
-  [0x70, '\u03c0'],
-  [0x71, '\u03b8'],
-  [0x72, '\u03c1'],
-  [0x73, '\u03c3'],
-  [0x74, '\u03c4'],
-  [0x75, '\u03c5'],
-  [0x77, '\u03c9'],
-  [0x78, '\u03be'],
-  [0x79, '\u03c8'],
-  [0x7a, '\u03b6'],
-  [0xa5, '\u221e'],
-  [0xb1, '\u00b1'],
-  [0xb3, '\u2265'],
-  [0xb4, '\u00d7'],
-  [0xb7, '\u2022'],
-  [0xb8, '\u00f7'],
-  [0xb9, '\u2260'],
-  [0xba, '\u2261'],
-  [0xbb, '\u2248'],
-  [0xd6, '\u221a'],
-  [0xd7, '\u22c5'],
-  [0xe5, '\u2211'],
-]);
-
+// §17.3.3.30 — the Unicode a `w:sym` stands for: `@w:char` is the code in
+// the font's own encoding, read through the symbol fonts' tables (see
+// `symbolFontChar`), so that what the face draws reaches the page in any font.
 function symbolChar(font: string | undefined, char: string | undefined): string {
   const cp = char !== undefined ? Number.parseInt(char, 16) : Number.NaN;
-  if (!Number.isFinite(cp) || cp <= 0) return '';
-  const low = cp & 0xff;
-  const table = /wingdings|webdings|zapf/iu.test(font ?? '')
-    ? WINGDINGS_TO_UNICODE
-    : /symbol/iu.test(font ?? '')
-      ? SYMBOL_TO_UNICODE
-      : undefined;
-  const mapped = table?.get(low);
-  if (mapped !== undefined) return mapped;
-  // Not one we can name: the code point itself, which a caller who supplies
-  // the font draws, and which is already Unicode in an ordinary font.
-  return String.fromCodePoint(cp);
+  if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return '';
+  return symbolFontChar(font, cp);
 }
 
 function parseRun(
@@ -1470,8 +1409,15 @@ function parseRun(
   let checkBox: boolean | undefined;
   let footnoteRef: string | undefined;
   let endnoteRef: string | undefined;
+  let customMark = false;
   let commentRef: string | undefined;
   let noteNumber = false;
+  let noteSeparator: NoteSeparatorKind | undefined;
+  let symbolsRead = false;
+  // The face a `w:sym` of an ordinary face is drawn in: the run is cut around it.
+  let symbolFace: string | undefined;
+  // The symbol face a `w:sym` read as Unicode is drawn in (see `Run.symbolFont`).
+  let symbolFont: string | undefined;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
@@ -1483,18 +1429,34 @@ function parseRun(
       footnoteRef !== undefined ||
       endnoteRef !== undefined ||
       commentRef !== undefined ||
-      noteNumber;
+      noteNumber ||
+      noteSeparator !== undefined;
     if (holds || (last && runs.length === 0)) {
       runs.push({
         text,
-        properties,
+        properties:
+          symbolFace === undefined
+            ? properties
+            : {
+                ...properties,
+                fontFamily: {
+                  ascii: symbolFace,
+                  hAnsi: symbolFace,
+                  eastAsia: symbolFace,
+                  cs: symbolFace,
+                },
+              },
         ...(inlineImage ? { inlineImage } : {}),
         ...(pageBreak ? { pageBreak: true } : {}),
         ...(columnBreak ? { columnBreak: true } : {}),
         ...(footnoteRef !== undefined ? { footnoteRef } : {}),
         ...(endnoteRef !== undefined ? { endnoteRef } : {}),
+        ...(customMark && (footnoteRef ?? endnoteRef) !== undefined ? { customMark: true } : {}),
         ...(commentRef !== undefined ? { commentRef } : {}),
         ...(noteNumber ? { noteNumber: true } : {}),
+        ...(noteSeparator !== undefined ? { noteSeparator } : {}),
+        ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
+        ...(symbolFont !== undefined && text !== '' ? { symbolFont } : {}),
       });
     }
     text = '';
@@ -1503,8 +1465,13 @@ function parseRun(
     inlineImage = undefined;
     footnoteRef = undefined;
     endnoteRef = undefined;
+    customMark = false;
     commentRef = undefined;
     noteNumber = false;
+    noteSeparator = undefined;
+    symbolsRead = false;
+    symbolFace = undefined;
+    symbolFont = undefined;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1520,14 +1487,18 @@ function parseRun(
       instrText = (instrText ?? '') + poText(child);
       continue;
     }
+    // §17.11.14 — a reference whose custom mark follows prints that mark, the
+    // run's text, and not a number.
     if (poIs(child, 'w:footnoteReference')) {
       const id = poAttr(child, 'id');
       if (id !== undefined) footnoteRef = id;
+      customMark = onAttr(poAttr(child, 'customMarkFollows'));
       continue;
     }
     if (poIs(child, 'w:endnoteReference')) {
       const id = poAttr(child, 'id');
       if (id !== undefined) endnoteRef = id;
+      customMark = onAttr(poAttr(child, 'customMarkFollows'));
       continue;
     }
     if (poIs(child, 'w:commentReference')) {
@@ -1537,6 +1508,16 @@ function parseRun(
     }
     if (poIs(child, 'w:footnoteRef') || poIs(child, 'w:endnoteRef')) {
       noteNumber = true;
+      continue;
+    }
+    // §17.11.23 / §17.11.1 — the rule over a notes band, which only a
+    // separator note holds.
+    if (poIs(child, 'w:separator')) {
+      noteSeparator = 'separator';
+      continue;
+    }
+    if (poIs(child, 'w:continuationSeparator')) {
+      noteSeparator = 'continuationSeparator';
       continue;
     }
     if (poIs(child, 'w:t')) {
@@ -1571,7 +1552,25 @@ function parseRun(
       // code point it sits at there (usually in the private-use area). Read
       // nowhere, fdo78384.docx's one arrow left a blank page. What reaches the
       // page is the Unicode character it stands for, which any font may have.
-      text += symbolChar(poAttr(child, 'font'), poAttr(child, 'char'));
+      // Read here in its own font, whatever the run names (see `symbolsRead`),
+      // as a run of its own: the run's text is read in the run's fonts. In an
+      // ordinary face Word draws the code as that face's character, in the
+      // face (our probe wsym2, 16.12), and a symbol face's missing glyph, or
+      // a glyph no character stands for, in that face too. After a note's
+      // reference it is the reference's own mark (`w:customMarkFollows`,
+      // tdf129912), not cut off.
+      const font = poAttr(child, 'font')?.trim();
+      const symbol = symbolChar(font, poAttr(child, 'char'));
+      const mark = footnoteRef !== undefined || endnoteRef !== undefined;
+      if (symbol !== '') {
+        if (!mark) cut(false);
+        text += symbol;
+        symbolsRead = true;
+        if (font !== undefined && font !== '' && (!isSymbolFace(font) || symbolOwnGlyph(symbol)))
+          symbolFace = font;
+        else if (font !== undefined && font !== '') symbolFont = font;
+        if (!mark) cut(false);
+      }
     } else if (poIs(child, 'w:noBreakHyphen')) {
       text += '‑';
     } else if (poIs(child, 'w:softHyphen')) {
@@ -1733,6 +1732,60 @@ export function parseNotes(
     const id = poAttr(note, 'id');
     if (id === undefined) continue;
     out.set(id, parseBodyElements(poChildren(note), ctx));
+  }
+  return out;
+}
+
+// §17.11.11 — Word's own separators, the ones it draws when the settings name
+// none: a paragraph of the document's default font, single-spaced and with no
+// space before or after it, holding the rule. Measured in Word for Mac: over
+// Normal at 1.5 lines and 10 pt after, the band still opened one 12.65 pt line
+// of Arial 11 above its notes.
+const BUILT_IN_SEPARATOR_PPR =
+  '<w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>';
+
+/**
+ * The separator paragraphs of a notes part (§17.11.11): the separator and the
+ * continuation separator, each the content of the special note the settings
+ * name for it (`w:footnotePr/w:footnote`), else Word's own. Word reads a note
+ * typed `separator` only when the settings list its id: measured in Word for
+ * Mac, an empty separator note drew no rule and one of 24 pt stood 27.6 pt
+ * tall, and the same notes with no settings drew the built-in 12.65 pt line.
+ *
+ * @param notesXml   The raw notes-part bytes, when the package has the part.
+ * @param rootTag    The part's root element.
+ * @param noteTag    The per-note element.
+ * @param specialIds The special note ids the settings name.
+ * @param ctx        The parse context of the notes part.
+ * @returns Both separators by kind, as unresolved body content.
+ */
+export function parseNoteSeparators(
+  notesXml: Uint8Array | undefined,
+  rootTag: 'w:footnotes' | 'w:endnotes',
+  noteTag: 'w:footnote' | 'w:endnote',
+  specialIds: ReadonlyArray<string> | undefined,
+  ctx: ParseContext = DEFAULT_PARSE_CONTEXT,
+): Map<NoteSeparatorKind, Array<BodyElement>> {
+  const out = new Map<NoteSeparatorKind, Array<BodyElement>>();
+  const root =
+    notesXml && specialIds && specialIds.length > 0
+      ? poFindByPath(
+          parser.parse(resolveInternalEntities(decoder.decode(notesXml))) as Array<PoNode>,
+          [rootTag],
+        )
+      : undefined;
+  for (const note of root ? poChildren(root) : []) {
+    if (!poIs(note, noteTag)) continue;
+    const type = poAttr(note, 'type');
+    const id = poAttr(note, 'id');
+    if (type !== 'separator' && type !== 'continuationSeparator') continue;
+    if (id === undefined || !specialIds?.includes(id) || out.has(type)) continue;
+    out.set(type, parseBodyElements(poChildren(note), ctx));
+  }
+  for (const kind of ['separator', 'continuationSeparator'] as const) {
+    if (out.has(kind)) continue;
+    const xml = `<w:p>${BUILT_IN_SEPARATOR_PPR}<w:r><w:${kind}/></w:r></w:p>`;
+    out.set(kind, parseBodyElements(parser.parse(xml) as Array<PoNode>, ctx));
   }
   return out;
 }
@@ -1926,4 +1979,9 @@ export function applyAuthorIds(
     out.set(id, userId !== undefined ? { ...c, authorId: userId } : c);
   }
   return out;
+}
+
+// §22.9.2.7 ST_OnOff as an attribute: on when it says so, off when absent.
+function onAttr(val: string | undefined): boolean {
+  return val === '1' || val === 'true' || val === 'on';
 }

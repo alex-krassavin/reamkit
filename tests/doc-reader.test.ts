@@ -6,15 +6,19 @@
 
 import { readFileSync } from 'node:fs';
 
+import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { buildDoc, buildPicf } from './fixtures/build-doc';
+import { buildDoc, buildFramePicf, buildPicf } from './fixtures/build-doc';
 import type { DocSepMargins } from './fixtures/build-doc';
 import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem } from '@/layout/page-doc';
 
 import { docReader, readDoc } from '@/word/doc/doc-reader';
+import { readDocx } from '@/word/docx-reader';
+import { writeDocx } from '@/word/docx-writer';
+import { OpcPackage } from '@/core/opc';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -22,6 +26,70 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const CM = String.fromCharCode(0x07); // table cell mark
 const PIC = String.fromCharCode(0x01); // picture placeholder char
+
+// A bare WMF (MS-WMF §2.3.2.2 META_HEADER, no placeable header): a window
+// extent, one rectangle, the end record.
+function bareWmf(): Uint8Array {
+  const words = [
+    ...[1, 9, 0x0300, 0, 0, 0, 0, 5, 0], // META_HEADER (size patched below)
+    ...[5, 0, 0x020c, 100, 200], // META_SETWINDOWEXT 200 × 100
+    ...[7, 0, 0x041b, 90, 190, 10, 10], // META_RECTANGLE
+    ...[3, 0, 0x0000], // META_EOF
+  ];
+  words[3] = words.length; // FileSize, in words
+  const out = new Uint8Array(words.length * 2);
+  words.forEach((w, i) => new DataView(out.buffer).setUint16(i * 2, w, true));
+  return out;
+}
+
+// [MS-ODRAW] §2.2.25 OfficeArtBlipWMF — one UID, the metafile header, and the
+// metafile deflated.
+function wmfBlip(metafile: Uint8Array): Uint8Array {
+  const packed = zlibSync(metafile);
+  const body = new Uint8Array(16 + 34 + packed.length);
+  const dv = new DataView(body.buffer);
+  dv.setUint32(16, metafile.length, true); // cbSize
+  dv.setUint32(16 + 24, packed.length, true); // cbSave
+  body[16 + 32] = 0x00; // compression: deflate
+  body[16 + 33] = 0xfe; // filter: none
+  body.set(packed, 16 + 34);
+  return artRecord(0x0, 0x216, 0xf01b, body);
+}
+
+// §2.9.165 OfficeArtInlineSpContainer — the shape, then the FBSE whose BLIP it
+// draws, the BLIP inside it.
+function inlineShape(blip: Uint8Array): Uint8Array {
+  const fbse = new Uint8Array(36 + blip.length);
+  fbse[0] = 3; // btWin32: WMF
+  fbse[1] = 4; // btMacOS: PICT
+  new DataView(fbse.buffer).setUint32(20, blip.length, true); // size
+  new DataView(fbse.buffer).setUint32(24, 1, true); // cRef
+  fbse.set(blip, 36);
+  return concatBytes(
+    artRecord(0xf, 0, 0xf004, new Uint8Array(0)), // OfficeArtSpContainer
+    artRecord(0x2, 3, 0xf007, fbse), // OfficeArtFBSE
+  );
+}
+
+function artRecord(ver: number, inst: number, type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint16(0, ver | (inst << 4), true);
+  dv.setUint16(2, type, true);
+  dv.setUint32(4, body.length, true);
+  out.set(body, 8);
+  return out;
+}
+
+function concatBytes(...parts: Array<Uint8Array>): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
 const F13 = String.fromCharCode(0x13); // field begin
 const F14 = String.fromCharCode(0x14); // field separator
 const F15 = String.fromCharCode(0x15); // field end
@@ -146,7 +214,7 @@ describe('doc reader (DOC-1)', () => {
     const result = readDoc(
       buildDoc([{ text: 'secret\r', compressed: false }], { encrypted: true }),
     );
-    expect(paragraphTexts(result.doc)).toEqual(['​']); // one empty paragraph (ZWSP)
+    expect(paragraphTexts(result.doc)).toEqual(['']); // one empty paragraph
     expect(result.losses[0]).toMatchObject({ severity: 'dropped', feature: 'text' });
     expect(result.losses[0]?.detail).toContain('encrypted');
   });
@@ -201,6 +269,40 @@ describe('doc reader (DOC-1)', () => {
     expect(runs[0]?.properties.underline).toBe('single');
   });
 
+  // 52420.doc's form sets «ЗАДАНИЕ» 3pt apart (sprmCDxaSpace 60) and the
+  // caption under a blank «(фамилия, имя, отчество)» as a superscript
+  // (sprmCIss 1). Read past, the heading set solid and the caption full size.
+  it('reads strike, capitals, raised and lowered text, spacing and scale', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'abcdefgh\r', compressed: false }], {
+        formatRuns: [
+          { length: 1, strike: true },
+          { length: 1, caps: true },
+          { length: 1, smallCaps: true },
+          { length: 1, iss: 1 },
+          { length: 1, iss: 2 },
+          { length: 1, dxaSpaceTwips: 60 },
+          { length: 1, dxaSpaceTwips: -10, charScale: 150 },
+          { length: 2, iss: 0, charScale: 100 },
+        ],
+      }),
+    ).doc;
+    const runs = firstParagraphRuns(doc);
+    expect(runs.map((r) => r.text)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const [a, b, c, d, e, f, g, h] = runs.map((r) => r.properties);
+    expect(a?.strike).toBe(true);
+    expect(b?.caps).toBe(true);
+    expect(c?.smallCaps).toBe(true);
+    expect(d?.verticalAlign).toBe('superscript');
+    expect(e?.verticalAlign).toBe('subscript');
+    expect(f?.letterSpacingPt).toBe(3);
+    expect(g?.letterSpacingPt).toBe(-0.5);
+    expect(g?.widthScale).toBe(1.5);
+    expect(h?.verticalAlign ?? 'baseline').toBe('baseline');
+    expect(h?.widthScale ?? 1).toBe(1);
+    expect(h?.strike).toBeFalsy();
+  });
+
   it('reads paragraph alignment from the PAPX', () => {
     const doc = readDoc(
       buildDoc([{ text: 'Centered\r', compressed: false }], {
@@ -229,6 +331,52 @@ describe('doc reader (DOC-1)', () => {
     expect(props?.indentFirstLine).toBe(-18);
     expect(props?.spacingBefore).toBe(12);
     expect(props?.spacingAfter).toBe(6);
+  });
+
+  it('reads line spacing from the PAPX: a multiple, at least, or exactly', () => {
+    // [MS-DOC] sprmPDyaLine's LSPD: 360 with fMultLinespace is one and a half
+    // lines; without it 300 is at least 15pt and −280 exactly 14pt.
+    const doc = readDoc(
+      buildDoc([{ text: 'Half\rLeast\rExact\rNone\r', compressed: false }], {
+        paraRuns: [
+          { length: 5, lineSpacing: { dyaLine: 360, multiple: true } },
+          { length: 6, lineSpacing: { dyaLine: 300 } },
+          { length: 6, lineSpacing: { dyaLine: -280 } },
+          { length: 5 },
+        ],
+      }),
+    ).doc;
+    expect(
+      paragraphs(doc).map(({ paragraph: { properties: p } }) => [p.spacingLine, p.spacingLineRule]),
+    ).toEqual([
+      [18, 'auto'],
+      [15, 'atLeast'],
+      [14, 'exact'],
+      [12, 'auto'], // single, where the PAPX says nothing
+    ]);
+  });
+
+  it('gives a paragraph the line spacing of its style, and sets its lines that far apart', () => {
+    // 53379.doc sets its notes exactly 9.6pt apart in a style; read as single
+    // spacing, they stood 10.3pt apart.
+    const doc = readDoc(
+      buildDoc([{ text: 'one\vtwo\vthree\r', compressed: false }], {
+        styles: [{ istd: 0, kind: 'paragraph', para: { lineSpacing: { dyaLine: -192 } } }],
+        paraRuns: [{ length: 14 }],
+      }),
+    ).doc;
+    const props = paragraphs(doc)[0]?.paragraph.properties;
+    expect([props?.spacingLine, props?.spacingLineRule]).toEqual([9.6, 'exact']);
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(doc),
+    });
+    const ys = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line').map(
+      (l) => l.baselineY,
+    );
+    expect(ys).toHaveLength(3);
+    expect(ys[1]! - ys[0]!).toBeCloseTo(9.6, 1);
+    expect(ys[2]! - ys[1]!).toBeCloseTo(9.6, 1);
   });
 
   it('reads widow control from the PAPX, on where it says nothing', () => {
@@ -414,6 +562,34 @@ describe('doc reader (DOC-1)', () => {
     expect(img!.image.height).toBe(36); // 720 twips / 20
   });
 
+  it('reads an inline metafile from the OfficeArt BLIP its PICF holds', () => {
+    // 53379.doc's crest and flow diagram: PICF mm = MM_SHAPE, an
+    // OfficeArtInlineSpContainer whose FBSE carries a deflated WMF BLIP.
+    const metafile = bareWmf();
+    const doc = readDoc(
+      buildDoc([{ text: `${PIC}\r`, compressed: false }], {
+        formatRuns: [{ length: 1, picOffset: 0 }, { length: 1 }],
+        data: buildPicf(inlineShape(wmfBlip(metafile)), 1440, 720),
+      }),
+    ).doc;
+    const img = doc.body.find((el) => el.kind === 'image');
+    expect(img).toBeDefined();
+    expect(doc.resources.get(img!.image.resource!)).toEqual(metafile);
+  });
+
+  it('counts an inline picture it cannot decode among the drawings not read', () => {
+    const result = readDoc(
+      buildDoc([{ text: `${PIC}Body\r`, compressed: false }], {
+        formatRuns: [{ length: 1, picOffset: 0 }, { length: 5 }],
+        data: buildPicf(new Uint8Array(64).fill(0x5a), 1440, 720),
+      }),
+    );
+    expect(paragraphTexts(result.doc)).toEqual(['Body']);
+    expect(result.losses.map((l) => l.detail).join('\n')).toContain(
+      '1 picture that could not be decoded',
+    );
+  });
+
   it('drops a picture whose Data stream is absent, without failing', () => {
     const doc = readDoc(
       buildDoc([{ text: `${PIC}Body\r`, compressed: false }], {
@@ -594,6 +770,7 @@ describe('doc reader (DOC-1)', () => {
 
   it('ends each marker in what its level puts after it (ixchFollow)', () => {
     // [MS-DOC] §2.9.150 — 0 a tab, 1 a space, 2 nothing; a bullet as a number.
+    // The space is a marker run of its own, as a .docx's `w:suff="space"` is.
     const doc = readDoc(
       buildDoc([{ text: 'A\rB\rC\rD\r', compressed: false }], {
         paraRuns: [
@@ -615,10 +792,12 @@ describe('doc reader (DOC-1)', () => {
     ).doc;
     expect(paragraphs(doc).map((p) => p.paragraph.runs.map((r) => r.text))).toEqual([
       ['1.\t', 'A'],
-      ['1. ', 'B'],
+      ['1.', ' ', 'B'],
       ['1.', 'C'],
-      ['• ', 'D'],
+      ['•', ' ', 'D'],
     ]);
+    const spaced = paragraphs(doc)[1]!.paragraph.runs[1]!;
+    expect([spaced.listMarker, spaced.listMarkerSpace]).toEqual([true, true]);
   });
 
   it('renders a .doc with a table to a valid PDF', async () => {
@@ -739,7 +918,13 @@ describe('doc reader: page and column breaks', () => {
         sections: [{ length: 5 }, { length: 4, bkc: 0 }],
       }),
     ).doc;
-    expect(paragraphTexts(doc)).toEqual(['one', ZWSP, 'two']);
+    expect(paragraphTexts(doc)).toEqual(['one', '', 'two']);
+    // Nothing but its mark: no character, which a .docx would carry to Word.
+    expect(paragraphs(doc)[1]!.paragraph.runs).toEqual([]);
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+    );
+    expect(xml).not.toContain('\u200b');
   });
 
   it('starts a new page at a paragraph marked to break before, unless it is the first', () => {
@@ -943,6 +1128,38 @@ describe('doc reader: sections', () => {
     ]);
   });
 
+  it('prints a section’s page numbers in any MSONFC numerals, and writes them as Word does', () => {
+    // Word writes a section's pgNumType numberInDash to a .doc as sprmSNfcPgn
+    // 57, as it writes a list level's; 60 is its own Greek format, which it
+    // writes back to a .docx section as a decimal pgNumType.
+    const page = `p${F13} PAGE ${F14}9${F15}`;
+    const doc = readDoc(
+      buildDoc([{ text: `one${PB}two${PB}three${PB}four\r`, compressed: false }], {
+        sections: [
+          { length: 8, pageNumbers: { nfc: 57 } },
+          { length: 11, pageNumbers: { nfc: 60, restartAt: 1 } },
+        ],
+        headerFooter: [{ defaultFooter: page }, { defaultFooter: page }],
+      }),
+    ).doc;
+    expect(doc.sections.map((sec) => sec.properties.pageNumberFormat)).toEqual([
+      'numberInDash',
+      'greekLower',
+    ]);
+    expect(pageTexts(doc).map((lines) => lines[lines.length - 1])).toEqual([
+      'p- 1 -',
+      'p- 2 -',
+      'pα',
+      'pβ',
+    ]);
+    const docx = writeDocx(doc).bytes;
+    const xml = new TextDecoder().decode(OpcPackage.open(docx).getPart('word/document.xml'));
+    expect(xml.match(/<w:pgNumType[^>]*>/g)).toEqual([
+      '<w:pgNumType w:fmt="numberInDash"/>',
+      '<w:pgNumType w:fmt="decimal" w:start="1"/>',
+    ]);
+  });
+
   it('keeps the cached result of every other field in a band', () => {
     // SECTIONPAGES, a date, and a PAGE inside another field's code: what Word
     // cached is all the reader has of them.
@@ -1089,7 +1306,18 @@ describe('doc reader: styles', () => {
       }),
     ).doc;
     expect(paragraphs(doc).map((el) => el.paragraph.properties.spacingAfter)).toEqual([12, 12, 12]);
-    expect(runsOf(doc)[1]).toEqual([[ZWSP, 12, false, false]]);
+    // No runs: the line stands in its mark's properties, as a .docx's does.
+    expect(runsOf(doc)[1]).toEqual([]);
+    expect(paragraphs(doc)[1]!.paragraph.properties.runProperties).toMatchObject({
+      fontSizePt: 12,
+      bold: false,
+      italic: false,
+    });
+    // …and so it does through a .docx, with no character in it.
+    const bytes = writeDocx(doc).bytes;
+    const again = paragraphs(readDocx(bytes).doc)[1]!.paragraph;
+    expect(again.runs).toEqual([]);
+    expect(again.properties.runProperties?.fontSizePt).toBe(12);
   });
 
   it('reads a list level past the ninth as the first', () => {
@@ -1101,6 +1329,88 @@ describe('doc reader: styles', () => {
       }),
     ).doc;
     expect(paragraphs(doc)[0]!.paragraph.properties.indentLeft).toBe(18);
+  });
+});
+
+describe('doc reader: languages', () => {
+  // [MS-DOC] sprmCRgLid0 / sprmCRgLid1: a run's language and that of its East
+  // Asian text, as LCIDs, which a .docx names in w:lang @w:val and @w:eastAsia.
+  const langsOf = (doc: FlowDoc) =>
+    paragraphs(doc).flatMap((el) =>
+      el.paragraph.runs.map((r) => [r.text, r.properties.lang, r.properties.eastAsianLang]),
+    );
+
+  it('reads the language of each run and of its East Asian text, and parts runs by them', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'privet hello\r', compressed: false }], {
+        formatRuns: [
+          { length: 7, lid: 0x0419, lidEastAsia: 0x0411 },
+          { length: 6, lid: 0x0409 },
+        ],
+      }),
+    ).doc;
+    expect(langsOf(doc)).toEqual([
+      ['privet ', 'ru-RU', 'ja-JP'],
+      ['hello', 'en-US', undefined],
+    ]);
+  });
+
+  it("takes Word 2000's sprm over Word 97's, and a language's own where its region is not known", () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'a b c d\r', compressed: false }], {
+        formatRuns: [
+          { length: 2, lid80: 0x0407, lid: 0x0419 },
+          { length: 2, lid80: 0x0407 },
+          { length: 2, lid: 0x500a },
+          { length: 2, lid: 0x0400 },
+        ],
+      }),
+    ).doc;
+    // Spanish of Puerto Rico is not listed, so it is Spanish; 0x0400 is Word's
+    // "no proofing", no language.
+    expect(langsOf(doc).map(([t, lang]) => [t, lang])).toEqual([
+      ['a ', 'ru-RU'],
+      ['b ', 'de-DE'],
+      ['c ', 'es'],
+      ['d', undefined],
+    ]);
+  });
+
+  it("spells a list number in words in its mark's language, its style's too", () => {
+    // Word prints 1, 2 and 3 of a cardinalText list over marks in Russian,
+    // German and English as these (tests/fixtures/numbering).
+    const list = {
+      lfos: [5],
+      lstfs: [{ lsid: 5, simple: true, levels: [{ nfc: 6, iStartAt: 1, xst: [0x0000] }] }],
+    };
+    const items = { length: 2, listIlfo: 1, listIlvl: 0 };
+    const marks = readDoc(
+      buildDoc([{ text: 'A\rB\rC\r', compressed: false }], {
+        paraRuns: [items, items, items],
+        formatRuns: [
+          { length: 1 },
+          { length: 1, lid: 0x0419 },
+          { length: 1 },
+          { length: 1, lid80: 0x0407 },
+          { length: 1 },
+          { length: 1, lid: 0x0409 },
+        ],
+        lists: list,
+      }),
+    ).doc;
+    expect(paragraphs(marks).map((el) => el.paragraph.runs[0]?.text)).toEqual([
+      'Один\t',
+      'Zwei\t',
+      'Three\t',
+    ]);
+    const styled = readDoc(
+      buildDoc([{ text: 'A\r', compressed: false }], {
+        styles: [{ istd: 0, kind: 'paragraph', chars: { lid: 0x0419 } }],
+        paraRuns: [items],
+        lists: list,
+      }),
+    ).doc;
+    expect(paragraphs(styled)[0]?.paragraph.runs[0]?.text).toBe('Один\t');
   });
 });
 
@@ -1201,9 +1511,11 @@ describe('doc reader: fonts', () => {
     const defaults = { ascii: 'Georgia', hAnsi: 'Courier New', eastAsia: 'SimSun', cs: 'Arial' };
     expect(fontsOf(doc)).toEqual([
       [['plain', defaults]],
-      [[ZWSP, defaults]],
+      [],
       [['Title', { ...defaults, ascii: 'Arial', hAnsi: 'Arial' }]],
     ]);
+    // The empty line's mark is in them too.
+    expect(paragraphs(doc)[1]!.paragraph.properties.runProperties?.fontFamily).toEqual(defaults);
   });
 
   it('names no font for an index past the end of the table, nor for one with no name', () => {
@@ -1217,5 +1529,437 @@ describe('doc reader: fonts', () => {
       }),
     ).doc;
     expect(fontsOf(doc)).toEqual([[['past nameless', {}]]]);
+  });
+});
+
+describe('doc reader: text boxes and autoshapes', () => {
+  const DRAWN = String.fromCharCode(0x08); // a drawn object's anchor character
+  const shapesOf = (doc: FlowDoc) =>
+    doc.body.flatMap((el) => (el.kind === 'shape' ? [el.shape] : []));
+  // Each paragraph's words; an empty one holds a zero-width space, read as nothing.
+  const textOf = (els: ReadonlyArray<BodyElement> | undefined): Array<string> =>
+    (els ?? []).flatMap((el) =>
+      el.kind === 'paragraph'
+        ? [el.paragraph.runs.map((r) => r.text.split(ZWSP).join('')).join('')]
+        : [],
+    );
+
+  it('draws a text box as Word writes one, with its story inside and the defaults it leaves unsaid', () => {
+    // msosptTextBox with no fill or line of its own: Word draws it white, in a
+    // black three-quarter-point line, its words a tenth of an inch in from the
+    // sides and a twentieth from the top and bottom.
+    const { doc, losses } = readDoc(
+      buildDoc([{ text: `Before ${DRAWN}after\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 7,
+            rectTwips: [1440, 2880, 5760, 4320],
+            type: 202,
+            text: 'In the box\rSecond line\r',
+          },
+        ],
+      }),
+    );
+    const [box] = shapesOf(doc);
+    expect(box).toMatchObject({
+      width: 216,
+      height: 72,
+      geometry: { kind: 'preset', preset: 'rect' },
+      fill: { kind: 'solid', colorHex: 'FFFFFF' },
+      line: { width: 0.75, colorHex: '000000' },
+      float: {
+        wrap: 'none',
+        posH: { relativeFrom: 'page', offsetPt: 72 },
+        posV: { relativeFrom: 'page', offsetPt: 144 },
+      },
+      text: { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 't' },
+    });
+    expect(textOf(box?.text?.content)).toEqual(['In the box', 'Second line']);
+    // The anchor's paragraph keeps its own words, and nothing is reported missing.
+    expect(paragraphs(doc).map((p) => p.paragraph.runs.map((r) => r.text).join(''))).toEqual([
+      'Before after',
+    ]);
+    expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
+  });
+
+  it('draws an autoshape in its own fill and outline: dashes, arrowheads, a shaded fill, none at all', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          // An ellipse in red (a COLORREF is 0x00BBGGRR), outlined 2 pt green.
+          {
+            cp: 0,
+            rectTwips: [0, 0, 1440, 720],
+            type: 3,
+            props: [
+              [0x0181, 0x0000ff],
+              [0x01c0, 0x00ff00],
+              [0x01cb, 25400],
+            ],
+          },
+          // A line, dashed (msolineDashGEL), with an open arrowhead at its end.
+          {
+            cp: 1,
+            rectTwips: [0, 1440, 2880, 1440],
+            type: 20,
+            props: [
+              [0x01ce, 6],
+              [0x01d1, 5],
+              [0x01d4, 2],
+            ],
+          },
+          // A rectangle with its fill and its line turned off.
+          {
+            cp: 2,
+            rectTwips: [0, 2880, 1440, 3600],
+            type: 1,
+            props: [
+              [0x01bf, 0x00100000],
+              [0x01ff, 0x00080000],
+            ],
+          },
+          // A rounded rectangle shaded from blue to white, top to bottom.
+          {
+            cp: 3,
+            rectTwips: [0, 4320, 1440, 5040],
+            type: 2,
+            props: [
+              [0x0180, 4],
+              [0x0181, 0xff0000],
+            ],
+          },
+        ],
+      }),
+    );
+    const [ellipse, line, bare, shaded] = shapesOf(doc);
+    expect(ellipse).toMatchObject({
+      geometry: { preset: 'ellipse' },
+      fill: { kind: 'solid', colorHex: 'FF0000' },
+      line: { width: 2, colorHex: '00FF00' },
+    });
+    expect(line).toMatchObject({
+      geometry: { preset: 'line' },
+      fill: { kind: 'none' },
+      line: { dash: 'dash', tailEnd: { type: 'arrow', width: 'lg', length: 'med' } },
+    });
+    expect(line?.line?.headEnd).toBeUndefined();
+    expect(bare?.fill).toEqual({ kind: 'none' });
+    expect(bare?.line).toBeUndefined();
+    expect(shaded).toMatchObject({
+      geometry: { preset: 'roundRect' },
+      fill: {
+        kind: 'gradient',
+        gradient: {
+          kind: 'linear',
+          angle: 90,
+          stops: [
+            { offset: 0, colorHex: '0000FF' },
+            { offset: 1, colorHex: 'FFFFFF' },
+          ],
+        },
+      },
+    });
+  });
+
+  it("lays a group's members out in the group's own box, scaled to the anchor", () => {
+    // A group 1000 units square drawn over an inch: its members' anchors are
+    // in those units, a text box among them.
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [1440, 1440, 2880, 2880],
+            type: 0,
+            group: {
+              box: [0, 0, 1000, 1000],
+              members: [
+                { anchor: [0, 0, 500, 500], type: 3 },
+                { anchor: [500, 500, 1000, 1000], type: 202, text: 'Label\r' },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const [group] = shapesOf(doc);
+    expect(group).toMatchObject({ width: 72, height: 72, fill: { kind: 'none' } });
+    expect(group?.line).toBeUndefined();
+    expect(group?.children?.map((c) => [c.xPt, c.yPt, c.shape.width, c.shape.height])).toEqual([
+      [0, 0, 36, 36],
+      [36, 36, 36, 36],
+    ]);
+    expect(group?.children?.[0]?.shape.geometry.preset).toBe('ellipse');
+    expect(textOf(group?.children?.[1]?.shape.text?.content)).toEqual(['Label']);
+  });
+
+  it('turns a shape, its box the anchor’s with width and height swapped when it is turned a quarter', () => {
+    // [MS-ODRAW] — a shape turned 45° to 135° is anchored by the box it fills
+    // once turned: a 2-inch-wide anchor of a shape turned 90° holds a shape an
+    // inch wide and two tall, about the same centre.
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [1440, 1440, 4320, 2880],
+            type: 1,
+            props: [[0x0004, 90 * 65536]],
+            fspFlags: 0x40,
+          },
+        ],
+      }),
+    );
+    const [shape] = shapesOf(doc);
+    expect(shape).toMatchObject({
+      width: 72,
+      height: 144,
+      transform: { rotation60k: 5400000, flipH: true },
+      float: { posH: { offsetPt: 108 }, posV: { offsetPt: 36 } },
+    });
+  });
+
+  it('stands a trapezoid on its short side, as Word draws msosptTrapezoid', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], {
+        shapes: [{ cp: 0, rectTwips: [0, 0, 2880, 1440], type: 8 }],
+      }),
+    );
+    const [shape] = shapesOf(doc);
+    expect(shape?.geometry.kind).toBe('custom');
+    expect(shape?.geometry.custom?.commands.slice(0, 4)).toEqual([
+      { cmd: 'move', x: 0, y: 0 },
+      { cmd: 'line', x: 21600, y: 0 },
+      { cmd: 'line', x: 16200, y: 21600 },
+      { cmd: 'line', x: 5400, y: 21600 },
+    ]);
+  });
+
+  it('counts posrelh and posrelv from 0, as Word reads them: 0 the margin, 1 the page', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          {
+            cp: 0,
+            rectTwips: [0, 0, 720, 720],
+            type: 1,
+            props: [
+              [0x0390, 0],
+              [0x0392, 0],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+          {
+            cp: 1,
+            rectTwips: [0, 0, 720, 720],
+            type: 1,
+            props: [
+              [0x0390, 1],
+              [0x0392, 1],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+        ],
+      }),
+    );
+    expect(
+      shapesOf(doc).map((s) => [s.float?.posH?.relativeFrom, s.float?.posV?.relativeFrom]),
+    ).toEqual([
+      ['margin', 'margin'],
+      ['page', 'page'],
+    ]);
+  });
+
+  it('reports a shape it has nothing to draw by, and a text box whose story is not there', () => {
+    // msosptNotPrimitive with no path of its own; a text box naming a second
+    // story the document does not have.
+    const { doc, losses } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          { cp: 0, rectTwips: [0, 0, 720, 720], type: 0 },
+          { cp: 1, rectTwips: [0, 0, 720, 720], type: 202, props: [[0x0080, 2 << 16]] },
+        ],
+      }),
+    );
+    expect(shapesOf(doc)).toHaveLength(1);
+    const dropped = losses.find((l) => l.severity === 'dropped')?.detail;
+    expect(dropped).toContain('1 text box whose words were not found');
+    expect(dropped).toContain('1 shape that could not be drawn');
+  });
+
+  it('sets a shape in line where Word saves an inline one: a SHAPE field round its anchor', () => {
+    // Word for Mac saves an inline wps:wsp as `SHAPE  \* MERGEFORMAT`, its
+    // result the shape's anchor (at the character and the line, wrapped
+    // "none") and a picture frame of its size. Word lays the shape out in
+    // line, 30 pt on its own line; read as a float, it took no room. A shape
+    // anchored outside such a field still floats.
+    const head = `\x13 SHAPE  \\* MERGEFORMAT \x14${DRAWN}`;
+    const text = `Before\r${head}\x01\x15\r${DRAWN}after\r`;
+    const atFrame = text.indexOf('\x01');
+    const { doc, losses } = readDoc(
+      buildDoc([{ text, compressed: false }], {
+        formatRuns: [
+          { length: atFrame },
+          { length: 1, picOffset: 0 },
+          { length: text.length - atFrame - 1 },
+        ],
+        data: buildFramePicf(600, 600),
+        shapes: [
+          {
+            cp: text.indexOf(DRAWN),
+            rectTwips: [0, 0, 600, 600],
+            type: 1,
+            props: [
+              [0x0390, 3],
+              [0x0392, 3],
+            ],
+            fspaFlags: (2 << 1) | (2 << 3) | (3 << 5),
+          },
+          { cp: text.lastIndexOf(DRAWN), rectTwips: [0, 0, 720, 720], type: 1 },
+        ],
+      }),
+    );
+    expect(doc.body.map((el) => el.kind)).toEqual(['paragraph', 'shape', 'shape', 'paragraph']);
+    const [inLine, floating] = shapesOf(doc);
+    expect(inLine).toMatchObject({ width: 30, height: 30 });
+    expect(inLine?.float).toBeUndefined();
+    expect(floating?.float).toMatchObject({ wrap: 'none' });
+    // The picture frame standing in for the shape is not a picture lost.
+    expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
+  });
+
+  it('reads the shapes LibreOffice writes into a .doc, each where Word puts it', () => {
+    // F12: LibreOffice's text box is a rectangle with a text box over it, and
+    // its ellipse a path built from formulas; Word puts every shape against
+    // the page, at 90/150, 320/150 and 260/280.
+    const { doc, losses } = readDoc(
+      new Uint8Array(readFileSync('tests/fixtures/doc/F12-lo-shapes.doc')),
+    );
+    const shapes = shapesOf(doc);
+    expect(
+      shapes.map((s) => [
+        s.geometry.preset,
+        s.float?.posH?.relativeFrom,
+        s.float?.posH?.offsetPt,
+        s.float?.posV?.offsetPt,
+        s.width,
+        s.height,
+      ]),
+    ).toEqual([
+      ['rect', 'page', 320, 150, 150, 80],
+      ['line', 'page', 260, 280, 200, 0.05],
+      ['rect', 'page', 90, 150, 200, 60],
+      ['rect', 'page', 90, 150, 200, 60],
+    ]);
+    expect(shapes[0]).toMatchObject({
+      fill: { kind: 'solid', colorHex: 'FF0000' },
+      line: { colorHex: '0000FF' },
+    });
+    expect(shapes[1]?.line?.colorHex).toBe('0070C0');
+    expect(textOf(shapes[3]?.text?.content)).toEqual(['Box line one', 'Box line two', '']);
+    expect(losses.find((l) => l.severity === 'dropped')?.detail).toContain(
+      '1 shape that could not be drawn',
+    );
+  });
+});
+
+describe('doc reader: the paragraph mark', () => {
+  // [MS-DOC] §2.4.6.1 — the CHPX of a paragraph's CR is its mark's, which the
+  // paragraph carries as a .docx one carries its `w:pPr/w:rPr`, list or not.
+  // The mark makes the line a trailing break leaves (§17.3.3.1): Word for Mac
+  // sets "Hamburg" and a break over a 24pt mark 13.80 + 27.60pt tall, over a
+  // 6pt one 13.80 + 6.90pt, in a .doc it saved itself (Times New Roman,
+  // positions by AppleScript, 2026-12-14), and what a spacing of more lines
+  // adds to a picture alone on its line is the mark's too. The mark counts
+  // for nothing on a line with text.
+  const LB = String.fromCharCode(0x0b);
+  // Word's Courier New line is 2320/2048 of the size.
+  const L = (sizePt: number): number => (sizePt * 2320) / 2048;
+  // "A", then `text` in 12pt over a mark of `markPt`, then "B", in Courier New.
+  const built = (text: string, markPt: number): FlowDoc =>
+    readDoc(
+      buildDoc([{ text: `A\r${text}\rB\r`, compressed: false }], {
+        fonts: ['Courier New'],
+        formatRuns: [
+          { length: 2 + text.length, fontAscii: 0, sizeHalfPts: 24 },
+          { length: 1, fontAscii: 0, sizeHalfPts: markPt * 2 },
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+        ],
+      }),
+    ).doc;
+  // How far the middle paragraph reaches: from "A" above it to "B" below.
+  const height = (doc: FlowDoc, layoutProfile?: 'word'): number => {
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(doc),
+      ...(layoutProfile ? { layoutProfile } : {}),
+    });
+    const lines = laid.pages[0]!.commands.filter((c): c is TextLineItem => c.type === 'line');
+    const at = (text: string): number => {
+      const hit = lines.find((l) =>
+        l.line.tokens.some((t) => t.kind === 'text' && t.text.includes(text)),
+      );
+      if (!hit) throw new Error(`no line holds ${text}`);
+      return hit.baselineY;
+    };
+    return at('B') - at('A') - L(12);
+  };
+
+  // "A", a 72 × 36pt picture alone at 1.5 lines over a mark of `markPt`, then "B".
+  const pictured = (markPt: number): FlowDoc =>
+    readDoc(
+      buildDoc([{ text: `A\r${PIC}\rB\r`, compressed: false }], {
+        fonts: ['Courier New'],
+        formatRuns: [
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+          { length: 1, picOffset: 0 },
+          { length: 1, fontAscii: 0, sizeHalfPts: markPt * 2 },
+          { length: 2, fontAscii: 0, sizeHalfPts: 24 },
+        ],
+        paraRuns: [
+          { length: 2 },
+          { length: 2, lineSpacing: { dyaLine: 360, multiple: true } },
+          { length: 2 },
+        ],
+        data: buildPicf(PNG_1x1, 1440, 720),
+      }),
+    ).doc;
+
+  it('is carried on a paragraph that is no list item', () => {
+    const p = paragraphs(built('P01', 24))[1];
+    expect(p?.kind === 'paragraph' && p.paragraph.properties.runProperties).toMatchObject({
+      fontSizePt: 24,
+      fontFamily: { ascii: 'Courier New' },
+    });
+  });
+
+  it.each([undefined, 'word'] as const)(
+    'sets the line a trailing break leaves in its size (profile %s)',
+    (profile) => {
+      expect(height(built(`P02${LB}`, 24), profile)).toBeCloseTo(L(12) + L(24), 3);
+      expect(height(built(`P03${LB}`, 6), profile)).toBeCloseTo(L(12) + L(6), 3);
+      // …and counts for nothing on a line with text.
+      expect(height(built('P04', 24), profile)).toBeCloseTo(L(12), 3);
+    },
+  );
+
+  it.each([undefined, 'word'] as const)(
+    'gives a picture alone on its line what a spacing of more lines adds (profile %s)',
+    (profile) => {
+      // Word: a 30pt picture at 1.5 lines and a 12pt line stand 57.76pt apart
+      // over a 24pt mark, 48.46 over an 8pt one (57.60 and 48.40 reckoned).
+      expect(height(pictured(24), profile)).toBeCloseTo(36 + L(24) / 2, 3);
+      expect(height(pictured(8), profile)).toBeCloseTo(36 + L(8) / 2, 3);
+    },
+  );
+
+  // §17.3.1.29 — written as a .docx, every mark is the paragraph's `w:pPr/w:rPr`,
+  // a picture's alone on its line as well. Left off the picture's paragraph,
+  // the line a spacing of more lines adds to it came back the package's 11pt.
+  it.each([undefined, 'word'] as const)('stands as tall through .docx (profile %s)', (profile) => {
+    const viaDocx = (doc: FlowDoc): FlowDoc => readDocx(writeDocx(doc).bytes).doc;
+    for (const doc of [built(`P05${LB}`, 24), built(`P06${LB}`, 6), pictured(24), pictured(8)]) {
+      expect(height(viaDocx(doc), profile)).toBeCloseTo(height(doc, profile), 3);
+    }
   });
 });

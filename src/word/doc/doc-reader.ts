@@ -7,177 +7,364 @@
 // CFB container reader (`src/core/ole`) is the keystone both legacy formats reuse.
 //
 // Scope: paragraphs of formatted runs — bold / italic / underline / font size /
-// fonts (CHPX) on each run, alignment / indentation / spacing / tab stops (PAPX) on each paragraph,
-// tables (in-table paragraphs grouped into a row/cell grid, with per-column widths
-// from sprmTDefTable), inline images (the picture char's CHPX → a PICF in the Data
-// stream), fields (resolved to their cached result), the section's headers/footers
-// (the PlcfHdd stories), list items (sprmPIlfo/sprmPIlvl → the LST/LVL number
-// format or bullet — DOC-10) and table cell borders + vertical merges (the row's
-// TC80 array in sprmTDefTable — DOC-11).
+// fonts / colour / highlight / shading (CHPX) on each run, alignment / indentation /
+// spacing / tab stops (PAPX) on each paragraph, tables (in-table paragraphs grouped
+// into a row/cell grid on the union of every row's cell edges from sprmTDefTable,
+// with spans, cells of several paragraphs, header rows and row heights), inline
+// images (the picture char's CHPX → a PICF in the Data stream), floating pictures
+// (an FSPA anchor joined to its OfficeArt shape and BLIP), fields (resolved to their
+// cached result), the section's headers/footers (the PlcfHdd stories), list items
+// (sprmPIlfo/sprmPIlvl → the LST/LVL number format or bullet — DOC-10 — and the
+// document's numbering: each LST an abstract list, each LFO an instance) and table
+// cell borders + merges (the row's TC80 array in sprmTDefTable — DOC-11).
 
 import type {
+  AbstractNumbering,
   Alignment,
   BodyElement,
   Border,
   CellBorders,
+  CellMargins,
   CellMerge,
+  FloatAnchor,
   FontFamilyMap,
+  FrameProperties,
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
+  Numbering,
   NumberingFormat,
+  NumberingInstance,
+  NumberingLevel,
+  NumberingSuffix,
   PageMargins,
   ParagraphProperties,
+  RowProperties,
   Run,
   RunProperties,
   Section,
   SectionProperties,
+  ShapeBlock,
+  ShapeFill,
+  ShapeLine,
+  ShapeTextBody,
   TabStop,
   Table,
   TableCell,
-  TableRow,
   UnderlineStyle,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt } from '@/core/ir';
 import type {
+  DocArrow,
   DocBorder,
+  DocCellEdge,
   DocCharProps,
   DocContent,
+  DocDrawingsNotRead,
+  DocFloat,
   DocListTables,
   DocLvl,
   DocMargins,
+  DocParaEdge,
   DocParaProps,
   DocParagraph,
   DocPicture,
+  DocRun,
   DocSection,
+  DocShape,
+  DocShapeLine,
   DocTab,
+  DocTableBorders,
   DocTc,
 } from '@/word/doc/doc-text';
 
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
+import { formatCounter } from '@/core/numbering';
 import { isCfb, openCfb } from '@/core/ole/cfb';
+import {
+  customGeometryOf,
+  isLineShapeType,
+  presetOfShapeType,
+  shadeAngleInShape,
+  shadeStops,
+} from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
-import { extractDocContent } from '@/word/doc/doc-text';
+import { extractDocContent, listLevel } from '@/word/doc/doc-text';
+import { lcidTag } from '@/word/doc/lcid';
+import { stBorderStyle, stBorderWidth } from '@/word/st-border';
 
 const ZERO_WIDTH_SPACE = '​';
 
 // US Letter (612pt) minus one-inch margins each side — the table's column band.
 const CONTENT_WIDTH_PT = 468;
-// List items render with a generic bullet per level + a quarter-inch indent per
-// level (the exact numbered format is not read from the LST/LVL tables).
+// A list item whose level the list tables don't hold renders with a generic
+// bullet per level + a quarter-inch indent per level.
 const LIST_BULLETS = ['•', '◦', '▪'];
 const LIST_INDENT_PT = 18;
-const TABLE_BORDER: Border = { style: 'single', width: pt(0.5), colorHex: '000000' };
-const TABLE_BORDERS: CellBorders = {
-  top: TABLE_BORDER,
-  right: TABLE_BORDER,
-  bottom: TABLE_BORDER,
-  left: TABLE_BORDER,
-  insideH: TABLE_BORDER,
-  insideV: TABLE_BORDER,
-};
 
 // What each LVLF ixchFollow puts after the number text: 0 a tab, 1 a space,
 // 2 nothing.
-const LVL_FOLLOW: ReadonlyArray<string> = ['\t', ' ', ''];
+const LVL_SUFFIX: ReadonlyArray<NumberingSuffix> = ['tab', 'space', 'nothing'];
+
+// The MSONFC codes ([MS-DOC] MSONFC) a number is set in → the .docx format,
+// by index: what Word for Mac prints for each code and writes for it in a .docx
+// (its own .doc of every format, and its own .doc with each code patched in).
+// 40 is no format Word writes and numbers in digits; 60–68 are Word's formats
+// beyond §17.18.59 (Greek, the zero-padded, Turkish and Bulgarian). Word writes
+// bahtText and dollarText as 0, decimal.
+const NFC_FORMATS: ReadonlyArray<NumberingFormat> = [
+  'decimal', // 0
+  'upperRoman', // 1
+  'lowerRoman', // 2
+  'upperLetter', // 3
+  'lowerLetter', // 4
+  'ordinal', // 5
+  'cardinalText', // 6
+  'ordinalText', // 7
+  'hex', // 8
+  'chicago', // 9
+  'ideographDigital', // 10
+  'japaneseCounting', // 11
+  'aiueo', // 12
+  'iroha', // 13
+  'decimalFullWidth', // 14
+  'decimalHalfWidth', // 15
+  'japaneseLegal', // 16
+  'japaneseDigitalTenThousand', // 17
+  'decimalEnclosedCircle', // 18
+  'decimalFullWidth2', // 19
+  'aiueoFullWidth', // 20
+  'irohaFullWidth', // 21
+  'decimalZero', // 22
+  'bullet', // 23
+  'ganada', // 24
+  'chosung', // 25
+  'decimalEnclosedFullstop', // 26
+  'decimalEnclosedParen', // 27
+  'decimalEnclosedCircleChinese', // 28
+  'ideographEnclosedCircle', // 29
+  'ideographTraditional', // 30
+  'ideographZodiac', // 31
+  'ideographZodiacTraditional', // 32
+  'taiwaneseCounting', // 33
+  'ideographLegalTraditional', // 34
+  'taiwaneseCountingThousand', // 35
+  'taiwaneseDigital', // 36
+  'chineseCounting', // 37
+  'chineseLegalSimplified', // 38
+  'chineseCountingThousand', // 39
+  'decimal', // 40
+  'koreanDigital', // 41
+  'koreanCounting', // 42
+  'koreanLegal', // 43
+  'koreanDigital2', // 44
+  'hebrew1', // 45
+  'arabicAlpha', // 46
+  'hebrew2', // 47
+  'arabicAbjad', // 48
+  'hindiVowels', // 49
+  'hindiConsonants', // 50
+  'hindiNumbers', // 51
+  'hindiCounting', // 52
+  'thaiLetters', // 53
+  'thaiNumbers', // 54
+  'thaiCounting', // 55
+  'vietnameseCounting', // 56
+  'numberInDash', // 57
+  'russianLower', // 58
+  'russianUpper', // 59
+  'greekLower', // 60
+  'greekUpper', // 61
+  'decimalZero3', // 62
+  'decimalZero4', // 63
+  'decimalZero5', // 64
+  'turkishLower', // 65
+  'turkishUpper', // 66
+  'bulgarianLower', // 67
+  'bulgarianUpper', // 68
+];
+const NFC_NONE = 0xff;
+function nfcFormat(nfc: number): NumberingFormat {
+  return NFC_FORMATS[nfc] ?? 'none';
+}
+// A code no format has — 69 and up, but 255 — and Word prints no marker at all,
+// the level's template with it: "(%1)" in nfc 254 is nothing, where nfc 255
+// (msonfcNone) prints the "()". It writes such a level to a .docx as
+// numFmt none with an empty lvlText.
+function blankLevel(lvl: DocLvl): boolean {
+  return lvl.nfc >= NFC_FORMATS.length && lvl.nfc !== NFC_NONE;
+}
+
+// A level's number text is literal — a bullet, or a template that numbers
+// nothing — and is written as it stands, but for the placeholders (code units
+// 0–8) a bullet's may hold, which are no text.
+function literalLevel(lvl: DocLvl): boolean {
+  return lvl.nfc === 23 || !lvl.xst.some((cu) => cu <= 8);
+}
+function literalText(lvl: DocLvl): string {
+  return String.fromCharCode(...lvl.xst.filter((cu) => cu > 8));
+}
+
+/**
+ * A list item's number: the marker text, what parts it from the item's text,
+ * and the level it is numbered at (a simple list's one, whatever the item says).
+ */
+interface ListMarker {
+  readonly text: string;
+  readonly follow: NumberingSuffix;
+  readonly ilvl: number;
+}
 
 // A list marker resolver (DOC-10): maps a list paragraph's (ilfo, ilvl) to its
 // rendered marker text — a real number ("1.", "a)", "iii.") or a bullet glyph,
 // with whatever the level puts after it — keeping per-(lsid, level) running
 // counters across the body. Returns undefined when the list tables can't
 // resolve the level (the caller uses a generic bullet).
+//
+// It counts as the .docx numbering (`NumberingState`) a .doc is written into
+// counts, and as Word numbers that .docx: one count per LIST, whichever of its
+// LFOs an item names (57603.doc has ten LFOs over its list -5) — items of two
+// LFOs over one list, alternating, are 1, 2, 3, 4 in Word, as two `w:num`s over
+// one `w:abstractNum` — every item a level further out starting the deeper
+// levels again, a bullet's too, and an LFO that starts a level again (LFOLVL
+// fStartAt) doing so once, where it is first used, as a `w:startOverride`
+// does: 1, 2, then 5, 6 and on to 7 under the first LFO.
+//
+// A number in words or an ordinal is spelled in the language of the item's
+// mark, as Word spells a .docx's (see `applyNumbering`).
 function createListMarkers(tables: DocListTables | undefined) {
   const counters = new Map<number, Array<number | undefined>>();
-  const resolve = (ilfo: number, ilvl: number): { lsid: number; lvl: DocLvl } | undefined => {
-    if (!tables || ilfo < 1 || ilfo > tables.lfoLsids.length) return undefined;
-    const lsid = tables.lfoLsids[ilfo - 1]!;
-    const list = tables.lists.get(lsid);
-    const lvl = list?.levels[list.simple ? 0 : ilvl];
-    return list && lvl ? { lsid, lvl } : undefined;
-  };
+  const restarted = new Set<string>();
+  const resolve = (ilfo: number, ilvl: number) => listLevel(tables, ilfo, ilvl);
   return {
-    marker(ilfo: number, ilvl: number): string | undefined {
+    marker(ilfo: number, ilvl: number, lang?: string): ListMarker | undefined {
       const r = resolve(ilfo, ilvl);
       if (!r) return undefined;
       const { lsid, lvl } = r;
+      const at = r.ilvl;
       // [MS-DOC] §2.9.150 ixchFollow — what parts the number from the text: a
       // tab, a space, or nothing. The note under 53379.doc's Table 6 asks for
       // the tab, which carries its first line out to the hanging indent its
       // second line hangs at; the space we always wrote stopped it short.
-      const follow = LVL_FOLLOW[lvl.follow] ?? '\t';
-      // A bullet (nfc 23) / none (0xFF) / placeholder-less template renders literally.
-      if (lvl.nfc === 23 || lvl.nfc === 0xff || !lvl.xst.some((cu) => cu <= 8)) {
-        return lvl.xst.map((cu) => String.fromCharCode(cu)).join('') + follow;
-      }
-      // Advance this level's counter; reset the deeper levels (they re-seed later).
+      const follow = LVL_SUFFIX[lvl.follow] ?? 'tab';
+      // Advance this level's counter; the deeper levels start again.
       const col = counters.get(lsid) ?? [];
-      col[ilvl] = (col[ilvl] ?? lvl.iStartAt - 1) + 1;
-      for (let l = ilvl + 1; l < col.length; l++) col[l] = undefined;
+      const startOf = (l: number): number | undefined =>
+        l === at ? (r.startAt ?? lvl.iStartAt) : resolveStart(ilfo, l);
+      const key = `${ilfo}:${at}`;
+      if (r.startAt !== undefined && !restarted.has(key)) {
+        restarted.add(key);
+        col[at] = r.startAt;
+      } else {
+        col[at] = col[at] === undefined ? (startOf(at) ?? 0) : col[at] + 1;
+      }
+      for (let l = at + 1; l < col.length; l++) col[l] = undefined;
       counters.set(lsid, col);
-      // Each placeholder → the number of that level, formatted by that level's nfc.
+      if (blankLevel(lvl)) return { text: '', follow, ilvl: at };
+      // A bullet / placeholder-less template renders literally.
+      if (literalLevel(lvl)) {
+        return { text: literalText(lvl), follow, ilvl: at };
+      }
+      // Each placeholder → the number of that level, formatted by that level's
+      // nfc — in arabic digits, a level above this one, when this level is a
+      // legal one (LVLF.fLegal).
       let out = '';
       for (const cu of lvl.xst) {
         if (cu <= 8) {
-          const other = resolve(ilfo, cu);
-          out += formatListNumber(other?.lvl.nfc ?? 0, col[cu] ?? other?.lvl.iStartAt ?? 1);
+          const other = cu === at ? r : resolve(ilfo, cu);
+          const nfc = other?.ilvl === cu ? other.lvl.nfc : 0;
+          const format = lvl.legal === true && cu !== at ? 'decimal' : nfcFormat(nfc);
+          out += formatCounter(format, col[cu] ?? startOf(cu) ?? 0, lang);
         } else {
           out += String.fromCharCode(cu);
         }
       }
-      return out + follow;
+      return { text: out, follow, ilvl: at };
     },
   };
+  // Where an LFO starts one of its levels: its own override's start, else the
+  // level's. A simple list has no level but its first.
+  function resolveStart(ilfo: number, ilvl: number): number | undefined {
+    const r = listLevel(tables, ilfo, ilvl);
+    return r?.ilvl === ilvl ? (r.startAt ?? r.lvl.iStartAt) : undefined;
+  }
 }
 type ListMarkers = ReturnType<typeof createListMarkers>;
 
-// An MSONFC number format + value → the marker text for one level's number.
-function formatListNumber(nfc: number, n: number): string {
-  switch (nfc) {
-    case 1:
-      return toRoman(n);
-    case 2:
-      return toRoman(n).toLowerCase();
-    case 3:
-      return toLetters(n);
-    case 4:
-      return toLetters(n).toLowerCase();
-    case 22:
-      return n < 10 ? `0${n}` : String(n); // arabicLZ (decimal with leading zero)
-    default:
-      return String(n); // arabic + anything not specially numbered
+/**
+ * The document's lists as a .docx numbering (§17.9): every list (LSTF and its
+ * LVLs) an abstract definition named by its place in the PlfLst, every LFO an
+ * instance of the list it names — numbered by the `sprmPIlfo` that names it —
+ * and the LFO's LFOLVLs that instance's level overrides. A paragraph's list
+ * reference (`numId` = its ilfo) resolves through it to the marker
+ * `createListMarkers` gives it, so a .doc written as a .docx comes back with
+ * the numbers it was read with.
+ *
+ * Each level states its number's format, template, start and what follows it,
+ * and the indents, stops and character properties its items take; the
+ * paragraph's own (style → level → own, already resolved) are written beside
+ * it and win.
+ */
+function toNumbering(tables: DocListTables | undefined): Numbering | undefined {
+  if (!tables || tables.lfos.length === 0) return undefined;
+  const abstractNums = new Map<string, AbstractNumbering>();
+  for (const list of tables.lists.values()) {
+    const levels = new Map<number, NumberingLevel>();
+    list.levels.forEach((lvl, ilvl) => levels.set(ilvl, toNumberingLevel(lvl, ilvl)));
+    abstractNums.set(String(list.index), { id: String(list.index), levels });
   }
+  const numInstances = new Map<string, NumberingInstance>();
+  tables.lfos.forEach((lfo, i) => {
+    const list = tables.lists.get(lfo.lsid);
+    if (!list) return;
+    const numId = String(i + 1);
+    const startOverrides = new Map<number, number>();
+    const levelOverrides = new Map<number, NumberingLevel>();
+    for (const o of lfo.levels ?? []) {
+      if (list.simple && o.ilvl !== 0) continue;
+      if (o.startAt !== undefined) startOverrides.set(o.ilvl, o.startAt);
+      if (o.lvl) levelOverrides.set(o.ilvl, toNumberingLevel(o.lvl, o.ilvl));
+    }
+    numInstances.set(numId, {
+      numId,
+      abstractNumId: String(list.index),
+      ...(startOverrides.size > 0 ? { startOverrides } : {}),
+      ...(levelOverrides.size > 0 ? { levelOverrides } : {}),
+    });
+  });
+  return numInstances.size > 0 ? { abstractNums, numInstances } : undefined;
 }
-function toLetters(n: number): string {
-  let s = '';
-  while (n > 0) {
-    n--;
-    s = String.fromCharCode(65 + (n % 26)) + s;
-    n = Math.floor(n / 26);
-  }
-  return s;
-}
-const ROMAN: ReadonlyArray<readonly [number, string]> = [
-  [1000, 'M'],
-  [900, 'CM'],
-  [500, 'D'],
-  [400, 'CD'],
-  [100, 'C'],
-  [90, 'XC'],
-  [50, 'L'],
-  [40, 'XL'],
-  [10, 'X'],
-  [9, 'IX'],
-  [5, 'V'],
-  [4, 'IV'],
-  [1, 'I'],
-];
-function toRoman(n: number): string {
-  if (n <= 0) return String(n);
-  let out = '';
-  for (const [v, sym] of ROMAN) while (n >= v) ((out += sym), (n -= v));
-  return out;
+
+// One LVL → a .docx level. The xst's placeholders (code units 0–8, the
+// zero-based level whose number goes there) are §17.9.11's %1–%9.
+function toNumberingLevel(lvl: DocLvl, ilvl: number): NumberingLevel {
+  const lvlText = blankLevel(lvl)
+    ? ''
+    : literalLevel(lvl)
+      ? literalText(lvl)
+      : lvl.xst.map((cu) => (cu <= 8 ? `%${cu + 1}` : String.fromCharCode(cu))).join('');
+  const suffix = LVL_SUFFIX[lvl.follow] ?? 'tab';
+  const para = lvl.para;
+  const paragraphProperties: ParagraphProperties = para
+    ? toParaProperties({
+        ...(para.indentLeftTwips !== undefined ? { indentLeftTwips: para.indentLeftTwips } : {}),
+        ...(para.indentRightTwips !== undefined ? { indentRightTwips: para.indentRightTwips } : {}),
+        ...(para.indentFirstTwips !== undefined ? { indentFirstTwips: para.indentFirstTwips } : {}),
+        ...(para.tabs ? { tabs: para.tabs } : {}),
+      })
+    : {};
+  return {
+    ilvl,
+    start: lvl.iStartAt,
+    format: nfcFormat(lvl.nfc),
+    lvlText,
+    ...(lvl.legal ? { isLegal: true } : {}),
+    ...(suffix !== 'tab' ? { suffix } : {}),
+    paragraphProperties,
+    runProperties: lvl.chars ? toRunProperties(lvl.chars) : {},
+  };
 }
 
 // A legacy `.doc` is an OLE2 container with a `WordDocument` stream. The check
@@ -193,13 +380,55 @@ function looksLikeDoc(bytes: Uint8Array): boolean {
 }
 
 // The text + run + paragraph formatting is read; the higher-level structure is
-// not. Reported (degraded, keyed on text) so a caller's loss report is honest.
+// not all read. Reported (degraded, keyed on text) so a caller's loss report is
+// honest.
 const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size), paragraph formatting (alignment/indent/spacing), tables (with column widths, cell borders, vertical merges and cell background shading), inline images, fields, the section's headers/footers and list items (with their number format / bullet) are read; drawing shapes / text boxes and comments are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing/borders/shading), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
 };
+
+// The drawn objects of this document that were not read, named by kind, on a
+// line of their own: what the general line above says may be missing, this one
+// says is.
+function drawingsLoss(n: DocDrawingsNotRead): Loss {
+  const count = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
+  const parts = [
+    ...(n.textBoxes > 0
+      ? [
+          count(
+            n.textBoxes,
+            'text box whose words were not found',
+            'text boxes whose words were not found',
+          ),
+        ]
+      : []),
+    ...(n.shapes > 0
+      ? [
+          count(
+            n.shapes,
+            'shape that could not be drawn (a type with no preset, or a path built from formulas)',
+            'shapes that could not be drawn (types with no preset, or paths built from formulas)',
+          ),
+        ]
+      : []),
+    ...(n.pictures > 0
+      ? [
+          count(
+            n.pictures,
+            'picture that could not be decoded',
+            'pictures that could not be decoded',
+          ),
+        ]
+      : []),
+  ];
+  return {
+    severity: 'dropped',
+    feature: FEATURES.shapes,
+    detail: `legacy .doc: not read — ${parts.join(', ')}`,
+  };
+}
 
 const DOC_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
@@ -207,13 +436,27 @@ const DOC_ENCRYPTED_LOSS: Loss = {
   detail: 'legacy .doc is encrypted/obfuscated — its text cannot be read',
 };
 
+// A Word 6.0/95 file is read as a Word 97 one is, but for what that format
+// keeps its own way: drawing objects of a kind before OfficeArt, and numbering
+// stated as Word 6's autonumbered paragraphs rather than lists.
+const DOC_WORD6_LOSS: Loss = {
+  severity: 'degraded',
+  feature: FEATURES.text,
+  detail:
+    'legacy .doc is a Word 6.0/95 file: the document text, run formatting, paragraph formatting, styles, tables, inline pictures, fields and the sections with their headers/footers are read; drawing objects, automatic paragraph numbering, footnotes, endnotes and comments are not (re-save as .docx for full fidelity)',
+};
+
 /**
- * Read a legacy Word 97–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
+ * Read a legacy Word 6.0–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
- * cell borders, vertical merges, shading), inline images, list items, the first
- * section's page size and the section's headers/footers. The text + formatting is
- * read; drawing shapes / text boxes and comments are not, so a `degraded` (or
- * `dropped`, for an encrypted file) {@link Loss} is reported.
+ * cell borders, horizontal and vertical merges, shading, header rows), inline and
+ * floating pictures, text boxes and autoshapes, list items, the sections' page
+ * setup, headers/footers, footnotes and endnotes. Comments, WordArt and shape
+ * effects are not read, so a `degraded` {@link Loss} is reported — with a
+ * `dropped` one counting the drawn objects left out, if any — or a `dropped`
+ * one for an encrypted file. A Word
+ * 6.0/95 file is read the same way, but for its drawing objects, automatic
+ * numbering and notes, which its own `degraded` loss names.
  *
  * @param bytes The `.doc` (OLE2/CFB) bytes.
  * @returns The projected {@link FlowDoc} and the read loss(es).
@@ -222,12 +465,40 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   const content = extractDocContent(bytes);
   const resources = new ResourceStore();
   const { body, sectionEnds } = buildBody(content, resources);
+  const numbering = toNumbering(content.listTables);
 
   // Header/footer stories → a named-body map + each section's references. A
   // story a section takes from the one before is the same array, and so the
   // same band.
   const headersFooters = new Map<string, ReadonlyArray<BodyElement>>();
   const bandIds = new Map<ReadonlyArray<DocParagraph>, string>();
+  // Word numbers the list items of the headers and footers in one count of
+  // their own, the body's apart, story by story in the order the .doc keeps
+  // them ([MS-DOC] PlcfHdd): each section's even header, header, even
+  // footer, footer, first-page header, first-page footer — 1, 2–3, 4, 5, 6, 7
+  // in Word's own .doc of such a document, and 8 in the next section's own
+  // header. A story a section takes from the one before is counted once, where
+  // it first appears. Mapped without a count, every band's list item stood
+  // behind a generic bullet.
+  const bandMarkers = createListMarkers(content.listTables);
+  const bandBodies = new Map<ReadonlyArray<DocParagraph>, Array<BodyElement>>();
+  for (const hf of content.headerFooters ?? []) {
+    const stories = [
+      hf.evenHeader,
+      hf.defaultHeader,
+      hf.evenFooter,
+      hf.defaultFooter,
+      hf.firstHeader,
+      hf.firstFooter,
+    ];
+    for (const story of stories) {
+      if (!story || bandBodies.has(story)) continue;
+      bandBodies.set(
+        story,
+        story.flatMap((p) => mapParagraph(p, resources, bandMarkers)),
+      );
+    }
+  }
   const bands = (
     index: number,
   ): { headers: Array<HeaderFooterReference>; footers: Array<HeaderFooterReference> } => {
@@ -247,7 +518,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
         headersFooters.set(
           id,
           resolveBodyStyles(
-            story.flatMap((p) => mapParagraph(p, resources)),
+            bandBodies.get(story) ?? story.flatMap((p) => mapParagraph(p, resources, bandMarkers)),
             EMPTY_STYLE_SHEET,
           ),
         );
@@ -275,6 +546,9 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     const sectionStart = sec?.bkc !== undefined ? sectionStartOf(sec.bkc) : undefined;
     const pageNumberFormat =
       sec?.pageNumberNfc !== undefined ? pageNumberFormatOf(sec.pageNumberNfc) : undefined;
+    const footnoteFormat =
+      sec?.footnoteNfc !== undefined ? noteFormatOf(sec.footnoteNfc) : undefined;
+    const endnoteFormat = sec?.endnoteNfc !== undefined ? noteFormatOf(sec.endnoteNfc) : undefined;
     return {
       pageSize: ps
         ? {
@@ -290,6 +564,8 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(sectionStart ? { sectionStart } : {}),
       ...(sec?.pageNumberStart !== undefined ? { pageNumberStart: sec.pageNumberStart } : {}),
       ...(pageNumberFormat ? { pageNumberFormat } : {}),
+      ...(footnoteFormat ? { footnoteFormat } : {}),
+      ...(endnoteFormat ? { endnoteFormat } : {}),
     };
   };
   // §2.8.26 — a document of more than one section is laid out section by
@@ -312,20 +588,63 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       endIndex: body.length,
     });
   }
+  // The notes print in the numerals the last section names, as a .docx's do;
+  // a document of one section has it as its only `section`.
+  const section = sectionProperties(docSections[0], 0);
+  const lastSection = sections[sections.length - 1]?.properties ?? section;
+  const footnotes = noteBodies(content.footnotes, content.listTables, resources);
+  const endnotes = noteBodies(content.endnotes, content.listTables, resources);
   const doc: FlowDoc = {
     kind: 'flow',
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections,
-    section: sectionProperties(docSections[0], 0),
+    section,
     styles: EMPTY_STYLE_SHEET,
+    ...(numbering ? { numbering } : {}),
     resources,
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
+    ...(footnotes ? { footnotes } : {}),
+    ...(endnotes ? { endnotes } : {}),
+    ...(lastSection.footnoteFormat ? { footnoteFormat: lastSection.footnoteFormat } : {}),
+    ...(lastSection.endnoteFormat ? { endnoteFormat: lastSection.endnoteFormat } : {}),
     ...(content.defaultTabTwips !== undefined
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
+    ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
   };
-  return { doc, losses: [content.encrypted ? DOC_ENCRYPTED_LOSS : DOC_TEXT_LOSS] };
+  if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
+  return {
+    doc,
+    losses: [
+      content.word6 ? DOC_WORD6_LOSS : DOC_TEXT_LOSS,
+      ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
+    ],
+  };
+}
+
+/**
+ * A kind of note's stories, by id, as the body is read: paragraphs, tables and
+ * pictures. Word numbers the list items of all the footnotes in one count of
+ * their own, note after note in the order the body refers to them, which is
+ * the order the .doc keeps them in; and the endnotes' in another (see
+ * `applyNumberingToNotes`).
+ */
+function noteBodies(
+  stories: ReadonlyArray<ReadonlyArray<DocParagraph>> | undefined,
+  listTables: DocListTables | undefined,
+  resources: ResourceStore,
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined {
+  if (!stories || stories.length === 0) return undefined;
+  const markers = createListMarkers(listTables);
+  const notes = new Map<string, ReadonlyArray<BodyElement>>();
+  stories.forEach((story, i) => {
+    notes.set(
+      String(i + 1),
+      resolveBodyStyles(groupTables(story, resources, markers, []), EMPTY_STYLE_SHEET),
+    );
+  });
+  return notes;
 }
 
 // Where a section ends in the body: the index past the last element of the
@@ -378,89 +697,247 @@ function groupTables(
   return out;
 }
 
-// Split a run of in-table paragraphs into rows at each TTP (rowEnd); within a row
-// each paragraph is a cell (an empty terminating paragraph is dropped). Column
-// widths + per-cell borders come from the TTP's sprmTDefTable (DOC-7/DOC-11);
-// vertical-merge markers are resolved across rows into CellMerge roles (DOC-11). A
-// default thin border keeps an undescribed grid visible.
+// Split a run of in-table paragraphs into rows at each TTP (rowEnd). Each row
+// is laid on the table's grid by its OWN cell edges: a .doc states them per row
+// (each TTP's sprmTDefTable), and a row with fewer, wider cells — F10's
+// "Итого", two cells over five columns — spans the columns its edges cover.
+// Per-cell borders come from the row's TC80s (DOC-7/DOC-11); vertical-merge
+// markers are resolved down each grid column into CellMerge roles. A default
+// thin border keeps an undescribed grid visible.
 function buildTable(
   group: ReadonlyArray<DocParagraph>,
   resources: ResourceStore,
   markers: ListMarkers,
 ): Table {
-  const edges = group.find((p) => p.props.cellEdgesTwips)?.props.cellEdgesTwips;
-  const rawRows: Array<Array<RawCell>> = [];
+  const rowGroups: Array<Array<DocParagraph>> = [];
   let rowParas: Array<DocParagraph> = [];
   for (const p of group) {
     rowParas.push(p);
     if (p.props.rowEnd) {
-      rawRows.push(buildRawRow(rowParas, resources, edges, markers));
+      rowGroups.push(rowParas);
       rowParas = [];
     }
   }
-  if (rowParas.length > 0) rawRows.push(buildRawRow(rowParas, resources, edges, markers)); // no TTP
-  resolveVerticalMerges(rawRows);
+  if (rowParas.length > 0) rowGroups.push(rowParas); // no TTP
 
-  const rows: Array<TableRow> = rawRows.map((cells) => ({
-    properties: {},
-    cells: cells.map(toTableCell),
-  }));
+  // Each row's cells and the edges they use. A row with no definition of its
+  // own (the last, when the table ends without a TTP) takes the one above's.
+  // A definition that names more cells than the row has keeps the edges of
+  // the cells there are: F11's "Итого" row declares five cells over two cell
+  // marks, a table Word itself opens only by repairing it.
+  let above: ReadonlyArray<number> | undefined;
+  const rows = rowGroups.map((paras) => {
+    const ttp = paras.find((p) => p.props.rowEnd);
+    const own = (ttp?.props.cellEdgesTwips ? ttp : paras.find((p) => p.props.cellEdgesTwips))?.props
+      .cellEdgesTwips;
+    const defined = own ?? above;
+    above = defined;
+    const cells = cellParagraphs(paras);
+    const edges = defined?.slice(0, cells.length + 1);
+    return { paras, ttp, cells, edges: edges && edges.length >= 2 ? edges : undefined };
+  });
+  const grid = tableGrid(rows.map((r) => r.edges));
+  const rawRows = rows.map((r) =>
+    buildRawRow(r.paras, r.ttp, r.cells, r.edges, grid, resources, markers),
+  );
+  resolveVerticalMerges(rawRows);
+  // The table's borders are its first row's: what a .doc states is each row's
+  // own TAP, and Word draws no grid a row does not state (F19's 1×2 table,
+  // Word's own .doc of a .docx table with no borders, prints with none). A row
+  // whose table borders are not the first's takes its own into its cells.
+  const tableBorders = rows.find((r) => r.ttp)?.ttp?.props.tableBorders;
+  const tableKey = JSON.stringify(tableBorders ?? {});
+  rows.forEach((r, i) => {
+    if (!r.ttp || JSON.stringify(r.ttp.props.tableBorders ?? {}) === tableKey) return;
+    stateRowBorders(rawRows[i]!, r.ttp.props.tableBorders ?? {}, i === 0, i === rows.length - 1);
+  });
+  const borders = toTableBorders(tableBorders);
+
+  const cols = Math.max(
+    grid.length - 1,
+    ...rawRows.map((row) => row.cells.reduce((end, c) => Math.max(end, c.gridCol + c.colSpan), 0)),
+  );
+  // The cells' padding, from the first row that states one: Word lets each
+  // row say it, but the table's own is what the docx writer has a place for.
+  // A table whose rows define their cells but state no padding has none
+  // beside its text: dxaGapHalf is 0 in the TAP a row starts from ([MS-DOC]
+  // TAP), not the 5.4pt (108 twips) a .docx assumes. F11 states none, and read
+  // with the .docx's padding its "Кол. 10" broke onto two lines.
+  const padding = rows.find((r) => r.ttp?.props.cellPaddingTwips)?.ttp?.props.cellPaddingTwips;
+  const margins =
+    padding || grid.length >= 2 ? toCellMargins({ left: 0, right: 0, ...padding }) : undefined;
+  // Where the table stands: its first edge is the left side of its first
+  // cell, in twips from the text margin. A table indent counts to the TEXT in
+  // that cell (the layout sets the border its padding further out), so the
+  // padding goes back on. Word 97's table at the margin, edge −108 with a gap
+  // of 108, stands where it did; one indented an inch is no longer flush.
+  const indentTwips = grid.length >= 2 ? grid[0]! + (padding?.left ?? 0) : 0;
   return {
-    properties: { borders: TABLE_BORDERS, layout: 'fixed' },
-    grid: columnWidths(edges, rows),
-    rows,
+    properties: {
+      ...(borders ? { borders } : {}),
+      layout: 'fixed',
+      ...(margins ? { defaultCellMargins: margins } : {}),
+      ...(indentTwips !== 0 ? { indentPt: twipsToPt(indentTwips) } : {}),
+    },
+    grid: columnWidths(grid, Math.max(1, cols)),
+    rows: rawRows.map((row) => ({ properties: row.properties, cells: row.cells.map(toTableCell) })),
   };
 }
 
-// A cell before its vertical-merge role is resolved.
-interface RawCell {
-  readonly content: Array<BodyElement>;
-  readonly width: ReturnType<typeof pt> | undefined;
-  readonly borders: CellBorders | undefined;
-  readonly shading: string | undefined; // background-fill hex from sprmTDefTableShd
-  readonly vMergeRaw: 'restart' | 'continue' | undefined;
-  merge?: CellMerge;
+// The cells' padding in twips → the model's margins (only the sides stated).
+function toCellMargins(p: NonNullable<DocParaProps['cellPaddingTwips']>): CellMargins {
+  return {
+    ...(p.top !== undefined ? { top: twipsToPt(p.top) } : {}),
+    ...(p.right !== undefined ? { right: twipsToPt(p.right) } : {}),
+    ...(p.bottom !== undefined ? { bottom: twipsToPt(p.bottom) } : {}),
+    ...(p.left !== undefined ? { left: twipsToPt(p.left) } : {}),
+  };
 }
 
-// Per-column widths from the cell boundaries (twips → points); without them the
-// columns share the content width evenly.
-function columnWidths(edges: ReadonlyArray<number> | undefined, rows: ReadonlyArray<TableRow>) {
-  if (edges && edges.length >= 2) {
-    const widths = [];
-    for (let i = 0; i + 1 < edges.length; i++)
-      widths.push(twipsToPt(Math.max(0, edges[i + 1]! - edges[i]!)));
-    return widths;
+// Cell edges this close (twips) are one line of the grid: rows that mean the
+// same column boundary may round it a twip or two apart.
+const GRID_SNAP_TWIPS = 4;
+
+// The table's grid: every row's cell edges, in order, the ones within a few
+// twips of the last kept read as that one.
+function tableGrid(rows: ReadonlyArray<ReadonlyArray<number> | undefined>): Array<number> {
+  const all = rows.flatMap((edges) => edges ?? []).sort((a, b) => a - b);
+  const grid: Array<number> = [];
+  for (const x of all)
+    if (grid.length === 0 || x - grid[grid.length - 1]! > GRID_SNAP_TWIPS) grid.push(x);
+  return grid;
+}
+
+// The grid line nearest an edge.
+function gridLine(grid: ReadonlyArray<number>, x: number): number {
+  let best = 0;
+  for (let i = 1; i < grid.length; i++) {
+    if (Math.abs(grid[i]! - x) < Math.abs(grid[best]! - x)) best = i;
   }
-  const cols = Math.max(1, ...rows.map((r) => r.cells.length));
-  const even = pt(CONTENT_WIDTH_PT / cols);
-  return Array.from({ length: cols }, () => even);
+  return best;
+}
+
+// The grid's column widths (twips → points). Columns past the grid — cells a
+// row has beyond the edges it defines — take the grid's mean width, or share
+// the content width evenly in a table that defines none.
+function columnWidths(grid: ReadonlyArray<number>, cols: number) {
+  const widths = [];
+  for (let i = 0; i + 1 < grid.length; i++)
+    widths.push(twipsToPt(Math.max(0, grid[i + 1]! - grid[i]!)));
+  const span = grid.length >= 2 ? grid[grid.length - 1]! - grid[0]! : 0;
+  const fill =
+    widths.length > 0 && span > 0 ? twipsToPt(span / widths.length) : pt(CONTENT_WIDTH_PT / cols);
+  while (widths.length < cols) widths.push(fill);
+  return widths;
+}
+
+// A row's cells, each the paragraphs up to the one a cell mark (0x07) ends: a
+// cell of two paragraphs has a CR between them and the mark after the second
+// (F11, table 2, row 4: "4" and "Строка 04 …" in one cell). The TTP ends the
+// row; holding no text, it is no cell. A row with no cell mark before its TTP
+// is read a cell to each paragraph, as it was before cells held more than one.
+function cellParagraphs(rowParas: ReadonlyArray<DocParagraph>): Array<Array<DocParagraph>> {
+  const marked = rowParas.some((p) => p.cellMark && !p.props.rowEnd);
+  const cells: Array<Array<DocParagraph>> = [];
+  let pending: Array<DocParagraph> = [];
+  for (const p of rowParas) {
+    if (p.props.rowEnd) {
+      if (!isBlank(p)) pending.push(p);
+      if (pending.length > 0) cells.push(pending);
+      pending = [];
+      continue;
+    }
+    pending.push(p);
+    if (!marked || p.cellMark) {
+      cells.push(pending);
+      pending = [];
+    }
+  }
+  if (pending.length > 0) cells.push(pending);
+  return cells;
+}
+
+// A row before its cells' vertical-merge roles are resolved.
+interface RawRow {
+  readonly cells: Array<RawCell>;
+  readonly properties: RowProperties;
+}
+
+// A cell before its vertical-merge role is resolved, at the grid column it
+// starts in and over the columns it spans.
+interface RawCell {
+  readonly content: Array<BodyElement>;
+  width: Pt | undefined;
+  borders: CellBorders | undefined;
+  readonly shading: string | undefined; // background-fill hex from sprmTDefTableShd
+  readonly vMergeRaw: 'restart' | 'continue' | undefined;
+  readonly hMergeRaw: 'first' | 'merged' | undefined;
+  readonly vertAlign: 'center' | 'bottom' | undefined;
+  readonly gridCol: number;
+  colSpan: number;
+  merge?: CellMerge;
 }
 
 function buildRawRow(
   rowParas: ReadonlyArray<DocParagraph>,
-  resources: ResourceStore,
+  ttp: DocParagraph | undefined,
+  cellParas: ReadonlyArray<ReadonlyArray<DocParagraph>>,
   edges: ReadonlyArray<number> | undefined,
+  grid: ReadonlyArray<number>,
+  resources: ResourceStore,
   markers: ListMarkers,
-): Array<RawCell> {
-  // The row's TC80 descriptors (borders + vertical merge) + per-cell shading ride
-  // on its TTP.
+): RawRow {
+  // The row's TC80 descriptors (borders + merges) + per-cell shading ride on
+  // its TTP.
   const descriptors = rowParas.find((p) => p.props.cellDescriptors)?.props.cellDescriptors;
   const shadings = rowParas.find((p) => p.props.cellShadings)?.props.cellShadings;
+  const gridBefore = edges ? gridLine(grid, edges[0]!) : 0;
   const cells: Array<RawCell> = [];
-  let col = 0;
-  for (const p of rowParas) {
-    // The TTP terminates the row; when it carries no text it is not itself a cell.
-    if (p.props.rowEnd && isBlank(p)) continue;
-    const tc = descriptors?.[col];
-    cells.push({
-      content: mapParagraph(p, resources, markers),
-      width: cellWidth(edges, col),
+  let next = gridBefore;
+  cellParas.forEach((paras, i) => {
+    const tc = descriptors?.[i];
+    const left = edges?.[i];
+    const right = edges?.[i + 1];
+    let gridCol = next;
+    let colSpan = 1;
+    let width: Pt | undefined;
+    if (left !== undefined && right !== undefined && right > left) {
+      gridCol = gridLine(grid, left);
+      colSpan = Math.max(1, gridLine(grid, right) - gridCol);
+      width = twipsToPt(right - left);
+    }
+    next = gridCol + colSpan;
+    const cell: RawCell = {
+      content: paras.flatMap((p) => mapParagraph(p, resources, markers)),
+      width,
       borders: tc?.borders ? toCellBorders(tc.borders) : undefined,
-      shading: shadings?.[col],
+      shading: shadings?.[i],
       vMergeRaw: tc?.vMerge,
-    });
-    col++;
-  }
+      hMergeRaw: tc?.hMerge,
+      vertAlign: tc?.vertAlign,
+      gridCol,
+      colSpan,
+    };
+    // Word 97's horizontal merge: a cell marked merged joins the one that
+    // opened the run, which then spans its columns too, takes its right
+    // border and keeps whatever text it held.
+    const opened = cells[cells.length - 1];
+    if (cell.hMergeRaw === 'merged' && opened?.hMergeRaw === 'first') {
+      opened.colSpan = cell.gridCol + cell.colSpan - opened.gridCol;
+      if (opened.width !== undefined && cell.width !== undefined)
+        opened.width = pt(opened.width + cell.width);
+      const rightBorder = cell.borders?.right;
+      const { right: _, ...rest } = opened.borders ?? {};
+      opened.borders = rightBorder
+        ? { ...rest, right: rightBorder }
+        : opened.borders
+          ? rest
+          : undefined;
+      opened.content.push(...cell.content.filter((el) => !isEmptyParagraph(el)));
+      return;
+    }
+    cells.push(cell);
+  });
   if (cells.length === 0) {
     cells.push({
       content: [emptyParagraph()],
@@ -468,59 +945,146 @@ function buildRawRow(
       borders: undefined,
       shading: undefined,
       vMergeRaw: undefined,
+      hMergeRaw: undefined,
+      vertAlign: undefined,
+      gridCol: gridBefore,
+      colSpan: 1,
     });
   }
-  return cells;
+  // The row's own properties ride on its TTP: whether it repeats as a header,
+  // whether it may break across pages, and its height (sprmTDyaRowHeight:
+  // positive at least that, negative exactly its size, 0 as tall as it needs).
+  const h = ttp?.props.rowHeightTwips;
+  const properties: RowProperties = {
+    ...(gridBefore > 0 ? { gridBefore } : {}),
+    ...(ttp?.props.rowHeader ? { isHeader: true } : {}),
+    ...(ttp?.props.rowCantSplit ? { cantSplit: true } : {}),
+    ...(h ? { height: twipsToPt(Math.abs(h)), heightRule: h < 0 ? 'exact' : 'atLeast' } : {}),
+  };
+  return { cells, properties };
 }
 
 // Resolve the per-cell vertical-merge markers (DOC-11) into CellMerge roles: in
-// each column, a `restart` followed by ≥1 `continue` becomes start / middle… / end
-// (the renderer then spans the start cell down). A lone restart stays a normal cell.
-function resolveVerticalMerges(rows: ReadonlyArray<ReadonlyArray<RawCell>>): void {
-  const maxCols = Math.max(0, ...rows.map((r) => r.length));
-  for (let c = 0; c < maxCols; c++) {
-    let span: Array<RawCell> = [];
-    const close = (): void => {
-      if (span.length >= 2) {
-        span[0]!.merge = 'start';
-        span[span.length - 1]!.merge = 'end';
-        for (let k = 1; k < span.length - 1; k++) span[k]!.merge = 'middle';
-      }
-      span = [];
-    };
-    for (const row of rows) {
-      const cell = row[c];
-      if (cell?.vMergeRaw === 'restart') {
-        close();
-        span = [cell];
-      } else if (cell?.vMergeRaw === 'continue' && span.length > 0) {
+// each grid column, a `restart` followed by ≥1 `continue` becomes start /
+// middle… / end (the renderer then spans the start cell down). A lone restart
+// stays a normal cell. A span follows the grid column its cells start in, not
+// their place in the row: rows of different cell counts would pair a cell with
+// one in another column.
+function resolveVerticalMerges(rows: ReadonlyArray<RawRow>): void {
+  const open = new Map<number, Array<RawCell>>();
+  const close = (col: number): void => {
+    const span = open.get(col);
+    if (span && span.length >= 2) {
+      span[0]!.merge = 'start';
+      span[span.length - 1]!.merge = 'end';
+      for (let k = 1; k < span.length - 1; k++) span[k]!.merge = 'middle';
+    }
+    open.delete(col);
+  };
+  for (const row of rows) {
+    const starts = new Set(row.cells.map((c) => c.gridCol));
+    for (const col of [...open.keys()]) if (!starts.has(col)) close(col);
+    for (const cell of row.cells) {
+      const span = open.get(cell.gridCol);
+      if (cell.vMergeRaw === 'restart') {
+        close(cell.gridCol);
+        open.set(cell.gridCol, [cell]);
+      } else if (cell.vMergeRaw === 'continue' && span) {
         span.push(cell);
       } else {
-        close();
+        close(cell.gridCol);
       }
     }
-    close();
   }
+  for (const col of [...open.keys()]) close(col);
 }
 
 function toTableCell(raw: RawCell): TableCell {
   return {
     properties: {
       ...(raw.width ? { width: raw.width } : {}),
+      ...(raw.colSpan > 1 ? { colSpan: raw.colSpan } : {}),
       ...(raw.borders ? { borders: raw.borders } : {}),
       ...(raw.shading ? { shading: { colorHex: raw.shading } } : {}),
       ...(raw.merge ? { merge: raw.merge } : {}),
+      ...(raw.vertAlign ? { verticalAlign: raw.vertAlign } : {}),
     },
     content: raw.content,
   };
 }
 
-// One TC80's borders → the model's CellBorders (only the edges that have a border).
+// One paragraph rule → the model's Border, as a .docx w:pBdr edge is read
+// (paragraph-properties.ts): a compound pattern is a single line of its
+// width, and the rule keeps its w:space; `'none'` takes the style's away.
+function toParaBorder(edge: DocParaEdge): Border {
+  if (edge === 'none') return { style: 'none' };
+  const drawn = stBorderStyle(edge.lineType);
+  const compound = drawn === 'double' && edge.lineType !== 'double';
+  return {
+    style: compound ? 'single' : drawn,
+    width: compound ? pt(edge.widthEighths / 8) : stBorderWidth(edge.lineType, edge.widthEighths),
+    colorHex: edge.colorHex,
+    ...(edge.spacePt !== undefined ? { spacePt: pt(edge.spacePt) } : {}),
+  };
+}
+
+// §17.3.1.24 — the paragraph's rules, by side, or undefined when it states none.
+function toParaBorders(p: DocParaProps): CellBorders | undefined {
+  const out: { -readonly [K in keyof CellBorders]: Border } = {};
+  if (p.brcTop) out.top = toParaBorder(p.brcTop);
+  if (p.brcLeft) out.left = toParaBorder(p.brcLeft);
+  if (p.brcBottom) out.bottom = toParaBorder(p.brcBottom);
+  if (p.brcRight) out.right = toParaBorder(p.brcRight);
+  if (p.brcBetween) out.insideH = toParaBorder(p.brcBetween);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// One border line → the model's Border.
+function toBorder(db: DocBorder): Border {
+  return {
+    style: stBorderStyle(db.lineType),
+    width: stBorderWidth(db.lineType, db.widthEighths),
+    colorHex: db.colorHex,
+  };
+}
+
+// The table's own borders → the model's (only the sides that have a line), or
+// undefined when it has none.
+function toTableBorders(b: DocTableBorders | undefined): CellBorders | undefined {
+  if (!b) return undefined;
+  const out: { -readonly [K in keyof CellBorders]: Border } = {};
+  for (const side of ['top', 'right', 'bottom', 'left', 'insideH', 'insideV'] as const) {
+    const line = b[side];
+    if (line) out[side] = toBorder(line);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// A row whose table borders differ from the table's: Word draws each row by
+// its own TAP, so its cells take, on each side they leave unset, what that TAP
+// gives their place — the outer side at the table's edge, the inside edge
+// within — and none where it gives nothing, which keeps the table's away.
+// 53379.doc's ninth table runs six rows of table borders into seven that
+// state none and draw lines cell by cell.
+function stateRowBorders(row: RawRow, b: DocTableBorders, first: boolean, last: boolean): void {
+  const line = (db: DocBorder | undefined): Border => (db ? toBorder(db) : { style: 'none' });
+  row.cells.forEach((cell, i) => {
+    const own = cell.borders ?? {};
+    cell.borders = {
+      ...own,
+      top: own.top ?? line(first ? b.top : b.insideH),
+      bottom: own.bottom ?? line(last ? b.bottom : b.insideH),
+      left: own.left ?? line(i === 0 ? b.left : b.insideV),
+      right: own.right ?? line(i === row.cells.length - 1 ? b.right : b.insideV),
+    };
+  });
+}
+
+// One TC80's borders → the model's CellBorders: a line, or 'none' for an edge
+// the cell takes the table's border away from; an unset edge is left out.
 function toCellBorders(b: NonNullable<DocTc['borders']>): CellBorders {
-  const edge = (db: DocBorder | undefined): Border | undefined =>
-    db
-      ? { style: db.double ? 'double' : 'single', width: pt(db.widthPt), colorHex: db.colorHex }
-      : undefined;
+  const edge = (db: DocCellEdge | undefined): Border | undefined =>
+    db === undefined ? undefined : db === 'none' ? { style: 'none' } : toBorder(db);
   const top = edge(b.top);
   const left = edge(b.left);
   const bottom = edge(b.bottom);
@@ -533,16 +1097,10 @@ function toCellBorders(b: NonNullable<DocTc['borders']>): CellBorders {
   };
 }
 
-function cellWidth(edges: ReadonlyArray<number> | undefined, col: number) {
-  if (edges && col + 1 < edges.length) {
-    const w = edges[col + 1]! - edges[col]!;
-    if (w > 0) return twipsToPt(w);
-  }
-  return undefined;
-}
-
 function isBlank(p: DocParagraph): boolean {
-  return p.runs.every((r) => r.text.length === 0 && r.picture === undefined);
+  return p.runs.every(
+    (r) => r.text.length === 0 && r.picture === undefined && r.shape === undefined,
+  );
 }
 
 // A paragraph → its text paragraph (if it has text or a break) followed by an
@@ -554,16 +1112,40 @@ function mapParagraph(
   markers?: ListMarkers,
 ): Array<BodyElement> {
   const out: Array<BodyElement> = [];
-  const textRuns = p.runs.filter((r) => r.picture === undefined);
+  const textRuns = p.runs.filter((r) => r.picture === undefined && r.shape === undefined);
   const ilvl = p.props.listIlvl ?? 0;
   const isList = (p.props.listIlfo ?? 0) > 0;
-  if (textRuns.some((r) => r.text.length > 0 || r.pageBreak || r.field) || isList) {
+  // The paragraph mark's properties, which the paragraph carries as a .docx
+  // one carries its `w:pPr/w:rPr`, list or not: the layout sets in them the
+  // line a trailing break leaves and what a spacing of more lines adds to a
+  // line of nothing but a picture. 53379.doc's marks state Verdana 11 pt bold
+  // and 53446.doc's Times New Roman 12 pt, through their styles; dropped,
+  // every mark but a list item's came out the cascade root's.
+  const mark = p.mark ? toRunProperties(p.mark) : undefined;
+  const paraProps = (): ParagraphProperties => ({
+    ...toParaProperties(p.props),
+    ...(mark ? { runProperties: mark } : {}),
+  });
+  const holds = (r: DocRun): boolean =>
+    r.text.length > 0 ||
+    r.pageBreak === true ||
+    r.field !== undefined ||
+    r.footnoteRef !== undefined ||
+    r.endnoteRef !== undefined ||
+    r.noteNumber === true;
+  if (textRuns.some(holds) || isList) {
     const runs: Array<Run> = textRuns.map((r) => ({
       text: r.text,
       properties: toRunProperties(r.props),
       ...(r.pageBreak ? { pageBreak: true } : {}),
       ...(r.columnBreak ? { columnBreak: true } : {}),
       ...(r.field ? { field: r.field } : {}),
+      ...(r.footnoteRef !== undefined ? { footnoteRef: r.footnoteRef } : {}),
+      ...(r.endnoteRef !== undefined ? { endnoteRef: r.endnoteRef } : {}),
+      ...(r.customMark ? { customMark: true } : {}),
+      ...(r.noteNumber ? { noteNumber: true } : {}),
+      ...(r.symbolsRead && r.text !== '' ? { symbolsRead: true as const } : {}),
+      ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
     }));
     // A paragraph that ends in a page or column break has its mark set on a
     // line of its own at the head of the next page or column, in Word's .doc
@@ -574,34 +1156,86 @@ function mapParagraph(
     // here.
     const last = textRuns[textRuns.length - 1];
     if (last?.pageBreak || last?.columnBreak) {
-      runs.push({ text: ZERO_WIDTH_SPACE, properties: p.mark ? toRunProperties(p.mark) : {} });
+      runs.push({ text: ZERO_WIDTH_SPACE, properties: mark ?? {} });
     }
-    let properties = toParaProperties(p.props);
+    let properties = paraProps();
     if (isList) {
       // The LST/LVL number format (DOC-10) → a real "1." / "a)" / bullet marker
-      // and what follows it; an unresolved list falls back to a generic
-      // per-level bullet and a space. + a per-level indent.
-      const marker =
-        markers?.marker(p.props.listIlfo!, ilvl) ?? `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `;
-      runs.unshift({ text: marker, properties: {} });
-      properties = { ...properties, indentLeft: pt((ilvl + 1) * LIST_INDENT_PT) };
+      // and what follows it, set in the paragraph mark's properties with the
+      // level's over them, and the paragraph where its level (or it) indents
+      // it. An unresolved list falls back to a generic per-level bullet and a
+      // space, a quarter inch further in per level.
+      //
+      // The marker is a `listMarker` run, as a .docx list's is: the layout
+      // gives the tab after it its width before it breaks the first line
+      // (counted as nothing, the tab left 53379.doc's note a word it had no
+      // room for, past the margin), and the paragraph names its list and
+      // level, which a markdown list nests by and the document's `Numbering`
+      // (see `toNumbering`) resolves to this marker: the .docx writer writes
+      // the reference, and the marker comes back from it. The space a level
+      // puts after its number is a run of its own, as the .docx reader gives
+      // it (`listMarkerSpace`): Word sets it at a width of its own. The mark's
+      // properties, which Word sets a number in under the level's, the .docx
+      // writer states on a list item's mark.
+      const marker = markers?.marker(p.props.listIlfo!, ilvl, mark?.lang);
+      if (marker !== undefined) {
+        const markerProps = p.markerProps ?? p.mark;
+        const props = markerProps ? toRunProperties(markerProps) : {};
+        runs.unshift(
+          {
+            text: marker.text + (marker.follow === 'tab' ? '\t' : ''),
+            properties: props,
+            listMarker: true,
+          },
+          ...(marker.follow === 'space'
+            ? [
+                {
+                  text: ' ',
+                  properties: props,
+                  listMarker: true as const,
+                  listMarkerSpace: true as const,
+                },
+              ]
+            : []),
+        );
+        properties = {
+          ...properties,
+          numbering: { numId: String(p.props.listIlfo), ilvl: marker.ilvl },
+        };
+      } else {
+        runs.unshift({ text: `${LIST_BULLETS[ilvl % LIST_BULLETS.length]} `, properties: {} });
+        properties = { ...properties, indentLeft: pt((ilvl + 1) * LIST_INDENT_PT) };
+      }
     }
     out.push({
       kind: 'paragraph',
       paragraph: {
         properties,
-        runs: runs.length > 0 ? runs : [{ text: ZERO_WIDTH_SPACE, properties: {} }],
+        runs,
       },
     });
   }
+  // A floating picture or shape comes before the paragraph it is anchored in,
+  // as the docx reader gives one: it places itself against that paragraph, and
+  // the paragraph's lines wrap round it. An inline picture or shape follows the
+  // text, in its paragraph's properties: alone in it, it is that paragraph.
+  const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
-    if (r.picture) out.push(imageBlock(r.picture, resources, toParaProperties(p.props)));
+    if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
+    else if (r.picture) out.push(imageBlock(r.picture, resources, paraProps()));
+    else if (r.shape?.float)
+      floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
+    else if (r.shape) {
+      const shape = shapeBlock(r.shape, resources, markers);
+      out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: paraProps() } });
+    }
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
   // its mark's size, as Word sets it. Without them a run of empty Normal
-  // paragraphs lost the style's space after each.
-  if (out.length === 0) out.push(emptyParagraph(toParaProperties(p.props), p.mark));
-  return out;
+  // paragraphs lost the style's space after each. A paragraph that holds
+  // nothing but a floating picture's anchor is such a line too.
+  if (out.length === 0) out.push(emptyParagraph(paraProps(), p.mark));
+  return [...floats, ...out];
 }
 
 function imageBlock(
@@ -614,10 +1248,260 @@ function imageBlock(
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
     paragraphProperties,
+    ...(pic.float ? { float: toFloatAnchor(pic.float) } : {}),
   };
   return { kind: 'image', image };
 }
 
+// [MS-ODRAW] — a drawn shape as the document model draws it: its preset (or a
+// freeform's own path), its fill and outline, turned and flipped as it says;
+// a text box's story as the text inside it, set in by its insets; a group as a
+// box its members stand in, each at its offset.
+function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers): ShapeBlock {
+  const rot = Math.round((s.rotationDeg ?? 0) * 60000) % 21600000;
+  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+  const transform =
+    rotation60k !== 0 || s.flipH || s.flipV
+      ? {
+          ...(rotation60k !== 0 ? { rotation60k } : {}),
+          ...(s.flipH ? { flipH: true } : {}),
+          ...(s.flipV ? { flipV: true } : {}),
+        }
+      : undefined;
+  const area = !isLineShapeType(s.shapeType);
+  const fill: ShapeFill =
+    s.picture && area
+      ? {
+          kind: 'picture',
+          imageResource: resources.put(s.picture),
+          ...(s.tiled ? { tiled: true } : {}),
+        }
+      : s.gradient && area
+        ? {
+            kind: 'gradient',
+            gradient: s.gradient.radial
+              ? { kind: 'radial', stops: shadeStops(s.gradient) }
+              : {
+                  kind: 'linear',
+                  angle: shadeAngleInShape(s.gradient.angleDeg, s.rotationDeg, s.flipH, s.flipV),
+                  stops: shadeStops(s.gradient),
+                },
+          }
+        : s.fillHex !== undefined && area
+          ? { kind: 'solid', colorHex: s.fillHex }
+          : { kind: 'none' };
+  const text = s.text;
+  const body: ShapeTextBody | undefined = text
+    ? {
+        content: groupTables(
+          text.paragraphs,
+          resources,
+          markers ?? createListMarkers(undefined),
+          [],
+        ),
+        insetLeft: pt(text.insetsEmu.left / EMU_PER_PT),
+        insetTop: pt(text.insetsEmu.top / EMU_PER_PT),
+        insetRight: pt(text.insetsEmu.right / EMU_PER_PT),
+        insetBottom: pt(text.insetsEmu.bottom / EMU_PER_PT),
+        anchor: TEXT_ANCHORS[text.anchor] ?? 't',
+        ...(text.flow === 2
+          ? { vertical: 'vert270' as const }
+          : text.flow === 1 || text.flow === 3 || text.flow === 5
+            ? { vertical: 'vert' as const }
+            : {}),
+        ...(text.noWrap ? { noWrap: true } : {}),
+        ...(text.chain
+          ? {
+              chain: {
+                id: `doc-txbx-${text.chain.header ? 'h' : 'm'}${text.chain.story}`,
+                seq: text.chain.seq,
+              },
+            }
+          : {}),
+      }
+    : undefined;
+  return {
+    ...(s.float ? { float: toFloatAnchor(s.float) } : {}),
+    width: twipsToPt(s.widthTwips),
+    height: twipsToPt(s.heightTwips),
+    ...(s.children
+      ? {
+          children: s.children.map((c) => ({
+            shape: shapeBlock(c.shape, resources, markers),
+            xPt: twipsToPt(c.xTwips),
+            yPt: twipsToPt(c.yTwips),
+          })),
+        }
+      : {}),
+    geometry: s.path
+      ? { kind: 'custom', custom: customGeometryOf(s.path) }
+      : { kind: 'preset', preset: presetOfShapeType(s.shapeType) ?? 'rect', adjust: new Map() },
+    fill,
+    ...(s.line && !s.children ? { line: toShapeLine(s.line) } : {}),
+    ...(transform ? { transform } : {}),
+    ...(body ? { text: body } : {}),
+    paragraphProperties: {},
+  };
+}
+
+// anchorText → where a text box's lines stand: 0, 3, 6 and 8 at the top, 1
+// and 4 in the middle, the rest at the bottom.
+const TEXT_ANCHORS: ReadonlyArray<ShapeTextBody['anchor']> = [
+  't',
+  'ctr',
+  'b',
+  't',
+  'ctr',
+  'b',
+  't',
+  'b',
+  't',
+  'b',
+];
+
+// MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
+// the GEL ones (5–10). DrawingML has no dash-dot-dot preset, nor a system
+// dash-dot: those are drawn as their pattern, in line widths.
+const DASHES: ReadonlyArray<Pick<ShapeLine, 'dash' | 'customDash'>> = [
+  {},
+  { dash: 'sysDash' },
+  { dash: 'sysDot' },
+  { customDash: [3, 1, 1, 1] },
+  { customDash: [3, 1, 1, 1, 1, 1] },
+  { dash: 'dot' },
+  { dash: 'dash' },
+  { dash: 'lgDash' },
+  { dash: 'dashDot' },
+  { dash: 'lgDashDot' },
+  { customDash: [8, 3, 1, 3, 1, 3] },
+];
+// MSOLINEEND 1–5 → the arrowhead; MSOLINEENDWIDTH / MSOLINEENDLENGTH 0–2.
+const ARROWHEADS: ReadonlyArray<NonNullable<ShapeLine['headEnd']>['type'] | undefined> = [
+  undefined,
+  'triangle',
+  'stealth',
+  'diamond',
+  'oval',
+  'arrow',
+];
+const ARROW_SIZES = ['sm', 'med', 'lg'] as const;
+
+function toShapeLine(l: DocShapeLine): ShapeLine {
+  const end = (a: DocArrow | undefined): ShapeLine['headEnd'] => {
+    const type = a ? ARROWHEADS[a.type] : undefined;
+    return type && a
+      ? {
+          type,
+          width: ARROW_SIZES[a.width] ?? 'med',
+          length: ARROW_SIZES[a.length] ?? 'med',
+        }
+      : undefined;
+  };
+  const headEnd = end(l.startArrow);
+  const tailEnd = end(l.endArrow);
+  return {
+    width: pt(l.widthEmu / EMU_PER_PT),
+    colorHex: l.colorHex,
+    fill: 'solid',
+    ...(DASHES[l.dashing] ?? {}),
+    ...(headEnd ? { headEnd } : {}),
+    ...(tailEnd ? { tailEnd } : {}),
+  };
+}
+
+// FSPA wr → how text runs past the picture: 0 is "like 2", the square wrap.
+const WRAP_OF_WR: ReadonlyArray<FloatAnchor['wrap']> = [
+  'square',
+  'topAndBottom',
+  'square',
+  'none',
+  'tight',
+  'through',
+];
+// FSPA wrk → the sides text may stand on.
+const WRAP_SIDE_OF_WRK: ReadonlyArray<NonNullable<FloatAnchor['wrapSide']>> = [
+  'bothSides',
+  'left',
+  'right',
+  'largest',
+];
+type RelH = NonNullable<FloatAnchor['posH']>['relativeFrom'];
+type RelV = NonNullable<FloatAnchor['posV']>['relativeFrom'];
+// FSPA bx / by — what the offsets count from, unless the shape's posrelh /
+// posrelv ([MS-ODRAW]) says otherwise. Those count from 0 as well, as Word
+// reads them: it puts a shape whose posrelh and posrelv are 1 against the page.
+const REL_H_OF_BX: ReadonlyArray<RelH> = ['margin', 'page', 'column'];
+const REL_V_OF_BY: ReadonlyArray<RelV> = ['margin', 'page', 'paragraph'];
+const REL_H_OF_POSRELH: ReadonlyArray<RelH> = ['margin', 'page', 'column', 'character'];
+const REL_V_OF_POSRELV: ReadonlyArray<RelV> = ['margin', 'page', 'paragraph', 'line'];
+// The shape's posh / posv ([MS-ODRAW]): an alignment in place of the
+// offset; 0 is the offset itself.
+const ALIGN_OF_POSH: ReadonlyArray<NonNullable<FloatAnchor['posH']>['align'] | undefined> = [
+  undefined,
+  'left',
+  'center',
+  'right',
+  'inside',
+  'outside',
+];
+const ALIGN_OF_POSV: ReadonlyArray<NonNullable<FloatAnchor['posV']>['align'] | undefined> = [
+  undefined,
+  'top',
+  'center',
+  'bottom',
+  'inside',
+  'outside',
+];
+const EMU_PER_PT = 12700;
+
+// A floating picture's FSPA and shape → the anchor the docx reader reads from
+// `wp:anchor`. F10's JPEG: wr 2 (square, both sides), bx 2 and by 2 (column and
+// paragraph), posh 3 — it stands at the right of the column, whatever its
+// offset says.
+function toFloatAnchor(f: DocFloat): FloatAnchor {
+  const wrap = WRAP_OF_WR[f.wr] ?? 'square';
+  const alignH = f.posh !== undefined ? ALIGN_OF_POSH[f.posh] : undefined;
+  const alignV = f.posv !== undefined ? ALIGN_OF_POSV[f.posv] : undefined;
+  const relH =
+    (f.posrelh !== undefined ? REL_H_OF_POSRELH[f.posrelh] : undefined) ??
+    REL_H_OF_BX[f.bx] ??
+    'column';
+  const relV =
+    (f.posrelv !== undefined ? REL_V_OF_POSRELV[f.posrelv] : undefined) ??
+    REL_V_OF_BY[f.by] ??
+    'paragraph';
+  const d = f.wrapDistEmu;
+  const sideways = wrap === 'square' || wrap === 'tight' || wrap === 'through';
+  return {
+    wrap,
+    ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
+    ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
+    posH: {
+      relativeFrom: relH,
+      ...(alignH ? { align: alignH } : { offsetPt: twipsToPt(f.xTwips) }),
+    },
+    posV: {
+      relativeFrom: relV,
+      ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(f.yTwips) }),
+    },
+    ...(d.left + d.top + d.right + d.bottom > 0
+      ? {
+          wrapDist: {
+            topPt: pt(d.top / EMU_PER_PT),
+            bottomPt: pt(d.bottom / EMU_PER_PT),
+            leftPt: pt(d.left / EMU_PER_PT),
+            rightPt: pt(d.right / EMU_PER_PT),
+          },
+        }
+      : {}),
+  };
+}
+
+// A paragraph of nothing but its mark, as the docx reader gives one: no runs,
+// the mark's properties on the paragraph, which the layout stands its one line
+// in. A zero-width space set in the mark's properties stood the same line, but
+// it is a character: written to a .docx, Word found one in every empty
+// paragraph and section-break paragraph of the document.
 function emptyParagraph(
   properties: ParagraphProperties = {},
   mark: DocCharProps | undefined = undefined,
@@ -625,30 +1509,52 @@ function emptyParagraph(
   return {
     kind: 'paragraph',
     paragraph: {
-      properties,
-      runs: [{ text: ZERO_WIDTH_SPACE, properties: mark ? toRunProperties(mark) : {} }],
+      properties: mark ? { ...properties, runProperties: toRunProperties(mark) } : properties,
+      runs: [],
     },
   };
 }
 
 function isEmptyParagraph(el: BodyElement): boolean {
-  return (
-    el.kind === 'paragraph' &&
-    el.paragraph.runs.length === 1 &&
-    el.paragraph.runs[0]!.text === ZERO_WIDTH_SPACE
-  );
+  return el.kind === 'paragraph' && el.paragraph.runs.length === 0;
 }
 
 function toRunProperties(p: DocCharProps): RunProperties {
   const underline = p.underlineKul ? underlineStyle(p.underlineKul) : undefined;
   const size = p.sizeHalfPts && p.sizeHalfPts > 0 ? pt(p.sizeHalfPts / 2) : undefined;
   const fontFamily = toFontFamily(p);
+  // The automatic colour is the docx reader's `w:color w:val="auto"`: black,
+  // unless the layout turns it white over a dark background.
+  const color =
+    p.color === 'auto'
+      ? { colorHex: '000000', colorAuto: true }
+      : p.color
+        ? { colorHex: p.color }
+        : {};
+  // The languages, as a .docx's w:lang names them: the run's own is the one
+  // Word spells its mark's list number in.
+  const lang = lcidTag(p.lid);
+  const eastAsianLang = lcidTag(p.lidEastAsia);
   return {
     ...(p.bold ? { bold: true } : {}),
     ...(p.italic ? { italic: true } : {}),
     ...(underline ? { underline } : {}),
     ...(size ? { fontSizePt: size } : {}),
     ...(fontFamily ? { fontFamily } : {}),
+    ...(p.rtl ? { rtl: true } : {}),
+    ...(p.complexScript ? { complexScript: true } : {}),
+    ...(lang ? { lang } : {}),
+    ...(eastAsianLang ? { eastAsianLang } : {}),
+    ...color,
+    ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
+    ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),
+    ...(p.strike ? { strike: true } : {}),
+    ...(p.caps ? { caps: true } : {}),
+    ...(p.smallCaps ? { smallCaps: true } : {}),
+    ...(p.vertAlign && p.vertAlign !== 'baseline' ? { verticalAlign: p.vertAlign } : {}),
+    ...(p.raiseHalfPts ? { raisePt: pt(p.raiseHalfPts / 2) } : {}),
+    ...(p.spacingTwips ? { letterSpacingPt: pt(p.spacingTwips / 20) } : {}),
+    ...(p.charScale !== undefined && p.charScale !== 100 ? { widthScale: p.charScale / 100 } : {}),
   };
 }
 
@@ -665,8 +1571,20 @@ function toFontFamily(p: DocCharProps): FontFamilyMap | undefined {
   return Object.keys(fonts).length > 0 ? fonts : undefined;
 }
 
+// [MS-DOC] LSPD → the docx `w:spacing` line it stands for: 240ths of a line
+// are what `w:line` holds under `lineRule="auto"`, and a length is twips under
+// `exact` or `atLeast`.
+function lineSpacingOf(
+  lspd: NonNullable<DocParaProps['lineSpacing']>,
+): Pick<ParagraphProperties, 'spacingLine' | 'spacingLineRule'> {
+  if (lspd.multiple) return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'auto' };
+  if (lspd.dyaLine < 0) return { spacingLine: pt(-lspd.dyaLine / 20), spacingLineRule: 'exact' };
+  return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'atLeast' };
+}
+
 function toParaProperties(p: DocParaProps): ParagraphProperties {
   const alignment = p.jc !== undefined ? alignmentFromJc(p.jc) : undefined;
+  const borders = toParaBorders(p);
   // Twips → points (20 twips per point); indents may be negative (hanging).
   return {
     ...(alignment ? { alignment } : {}),
@@ -675,13 +1593,92 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.indentFirstTwips !== undefined ? { indentFirstLine: pt(p.indentFirstTwips / 20) } : {}),
     ...(p.spaceBeforeTwips !== undefined ? { spacingBefore: pt(p.spaceBeforeTwips / 20) } : {}),
     ...(p.spaceAfterTwips !== undefined ? { spacingAfter: pt(p.spaceAfterTwips / 20) } : {}),
+    ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),
     ...(p.keepNext !== undefined ? { keepNext: p.keepNext } : {}),
     ...(p.keepLines !== undefined ? { keepLines: p.keepLines } : {}),
     ...(p.pageBreakBefore !== undefined ? { pageBreakBefore: p.pageBreakBefore } : {}),
     ...(p.tabs ? { tabs: toTabStops(p.tabs) } : {}),
     ...(p.outlineLevel !== undefined ? { outlineLevel: p.outlineLevel } : {}),
+    // §17.3.1.31 — 'none' takes away what the style paints (see ParagraphProperties.shading).
+    ...(p.shading !== undefined
+      ? { shading: { colorHex: p.shading === 'none' ? 'auto' : p.shading } }
+      : {}),
+    ...(borders ? { borders } : {}),
+    ...withFrame(p),
   };
+}
+
+// [MS-DOC] PositionCodeOperand's pcHorz and pcVert → the anchors of the docx
+// `w:framePr` (§17.3.1.11); 3 is "no change", left to the default.
+const PC_HORZ: ReadonlyArray<FrameProperties['hAnchor']> = ['text', 'margin', 'page'];
+const PC_VERT: ReadonlyArray<FrameProperties['vAnchor']> = ['margin', 'page', 'text'];
+// XAS/YAS: the negative codes that name an alignment, not a place.
+const XAS_ALIGN = new Map<number, NonNullable<FrameProperties['xAlign']>>([
+  [-4, 'center'],
+  [-8, 'right'],
+  [-12, 'inside'],
+  [-16, 'outside'],
+]);
+const YAS_ALIGN = new Map<number, NonNullable<FrameProperties['yAlign']>>([
+  [-4, 'top'],
+  [-8, 'center'],
+  [-12, 'bottom'],
+  [-16, 'inside'],
+  [-20, 'outside'],
+]);
+// sprmPWr → §17.18.104 ST_Wrap.
+const WR: ReadonlyArray<FrameProperties['wrap']> = [
+  'auto',
+  'notBeside',
+  'around',
+  'none',
+  'tight',
+  'through',
+];
+
+/**
+ * The text frame a .doc paragraph stands in, as the docx `w:framePr` Word
+ * saves for it: Word 16 for Mac saving its own frames and drop caps as Word
+ * 97 (2026-12-16) writes `sprmPPc` with the anchors, `sprmPDxaAbs`/
+ * `sprmPDyaAbs` for a place other than 0 (an alignment as a negative code),
+ * `sprmPDxaWidth`, `sprmPWHeightAbs` (bit 15: at least), `sprmPWr`,
+ * `sprmPDxaFromText`/`sprmPDyaFromText` and, for a drop cap, `sprmPDcs`
+ * (fdct 1 drop, 2 margin; then the lines) — and reads it back as the same
+ * frame. A paragraph of a table is not framed by these: Word 97 put them on
+ * the cells of a table that floats.
+ */
+function withFrame(p: DocParaProps): { frame?: FrameProperties } {
+  if (p.inTable) return {};
+  const dcs = p.frameDcs ?? 0;
+  const dropCap = (dcs & 7) === 1 ? 'drop' : (dcs & 7) === 2 ? 'margin' : undefined;
+  const pc = p.framePc;
+  const h = p.frameHeightAbs ?? 0;
+  const heightTwips = h & 0x7fff;
+  const xas = p.frameXas ?? 0;
+  const yas = p.frameYas ?? 0;
+  const xAlign = XAS_ALIGN.get(xas);
+  const yAlign = YAS_ALIGN.get(yas);
+  const frame: FrameProperties = {
+    ...(p.frameWidthTwips ? { widthPt: pt(p.frameWidthTwips / 20) } : {}),
+    ...(heightTwips > 0
+      ? { heightPt: pt(heightTwips / 20), heightRule: h & 0x8000 ? 'atLeast' : 'exact' }
+      : {}),
+    ...(xAlign ? { xAlign } : xas !== 0 ? { xPt: pt(xas / 20) } : {}),
+    ...(yAlign ? { yAlign } : yas !== 0 ? { yPt: pt(yas / 20) } : {}),
+    ...(pc !== undefined && PC_HORZ[(pc >> 6) & 3] ? { hAnchor: PC_HORZ[(pc >> 6) & 3]! } : {}),
+    ...(pc !== undefined && PC_VERT[(pc >> 4) & 3] ? { vAnchor: PC_VERT[(pc >> 4) & 3]! } : {}),
+    ...(p.frameWr !== undefined && WR[p.frameWr] ? { wrap: WR[p.frameWr]! } : {}),
+    ...(p.frameHSpaceTwips ? { hSpacePt: pt(p.frameHSpaceTwips / 20) } : {}),
+    ...(p.frameVSpaceTwips ? { vSpacePt: pt(p.frameVSpaceTwips / 20) } : {}),
+    ...(dropCap ? { dropCap } : {}),
+    ...(dropCap && dcs >> 3 > 0 ? { lines: dcs >> 3 } : {}),
+  };
+  // As the .docx reader takes a `w:framePr`: a drop cap, or a box with a
+  // size, or one placed somewhere other than where it stands.
+  const sized = (p.frameWidthTwips ?? 0) > 0 || heightTwips > 0;
+  const placed = xAlign !== undefined || yAlign !== undefined || xas !== 0 || yas !== 0;
+  return dropCap || sized || placed ? { frame } : {};
 }
 
 // [MS-DOC] TabJC → the stop's alignment. A bar tab (4) draws a rule and places
@@ -770,21 +1767,21 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
   }
 }
 
-// The MSONFC numerals Word offers for page numbers (sprmSNfcPgn) → the model's;
-// any other is left to print arabic.
+// The numerals a section's page numbers print in (sprmSNfcPgn): an MSONFC code
+// like a list level's — Word writes a .docx section's pgNumType numberInDash
+// as 57, hebrew1 as 45, ideographTraditional as 30 — and arabic (0), a code
+// with no format or the none no page number takes left to print arabic.
+// The numerals a section's notes print in (sprmSNfcFtnRef / sprmSNfcEdnRef):
+// any MSONFC that prints a number, decimal included, which is no endnote's
+// default.
+function noteFormatOf(nfc: number): NumberingFormat | undefined {
+  const format = NFC_FORMATS[nfc];
+  return format === 'bullet' || format === 'none' ? undefined : format;
+}
+
 function pageNumberFormatOf(nfc: number): NumberingFormat | undefined {
-  switch (nfc) {
-    case 1:
-      return 'upperRoman';
-    case 2:
-      return 'lowerRoman';
-    case 3:
-      return 'upperLetter';
-    case 4:
-      return 'lowerLetter';
-    default:
-      return undefined;
-  }
+  const format = nfc === 0 ? undefined : NFC_FORMATS[nfc];
+  return format === 'bullet' || format === 'none' ? undefined : format;
 }
 
 // Word's `jc` justification code → the document-model alignment (0 = left default).

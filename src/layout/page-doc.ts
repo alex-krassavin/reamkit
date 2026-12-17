@@ -40,6 +40,14 @@ export interface FontResource {
    * names it (see `sharedGlyphCodes`).
    */
   readonly glyphChars?: ReadonlyMap<number, number>;
+  /**
+   * §17.8.3 — the face draws nothing but its missing glyph, for every
+   * character it is given: Word's drawing of a symbol font it has no face of
+   * (`wordBoxFace`). The glyph names no character, so the text it stands for
+   * is carried beside it (ISO 32000-1 §14.9.4 /ActualText), as Word's PDF
+   * keeps it.
+   */
+  readonly boxes?: true;
 }
 
 /**
@@ -76,6 +84,11 @@ export interface TextToken {
    * reserves the note's block at the bottom of the page it lands on.
    */
   readonly footnoteRef?: string;
+  /**
+   * §17.11.14, §17.11.7 — the token is the number a footnote or endnote
+   * reference draws: one character to the line breaker, never cut inside.
+   */
+  readonly noteMark?: true;
   /**
    * §17.16.22 — internal link target: a bookmark name in this document (not a
    * URL; resolves to a GoTo destination, never through the scheme list).
@@ -148,6 +161,28 @@ export interface TextToken {
    * baseline. The line's height is unchanged; only the glyphs move.
    */
   readonly risePt?: number;
+  /**
+   * §17.3.2.24 `w:position` — the part of {@link risePt} the run's raise asks
+   * for (negative: lowered). Unlike a script's offset it makes the line
+   * taller: Word grows the line's ascent by a raise and its descent by a
+   * lowering, point for point (Arial 11, 2 to 10 pt either way).
+   */
+  readonly raisePt?: number;
+  /**
+   * §17.3.2.42 — the size a super/subscript's LINE is measured at: its run's
+   * own, before the script made it smaller. Word stands a line of 7pt
+   * superscripts of an 11pt Arial run 12.65pt apart, the 11pt line. Set under
+   * Word's line model; elsewhere the line takes the token's own size.
+   */
+  readonly lineSizePt?: number;
+  /**
+   * The face Word draws the token in where its own rule takes it out of the
+   * face the run names, whatever face Ream draws it in: Apple Color Emoji for
+   * an emoji arrow (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪), Cambria or Calibri for what a face
+   * without Latin letters lacks (Geeza Pro's `x`). Under Word's line model it
+   * stands on that face's line. Set under the 'word' profile only.
+   */
+  readonly wordFace?: string;
   readonly widthPt: number;
   /**
    * UAX #9 embedding level of this token's characters (0 for pure-LTR docs).
@@ -258,6 +293,20 @@ export interface Line {
    */
   readonly noJustify?: boolean;
   /**
+   * §17.3.1.11 — a side of a text frame by this line stands blank, as Word
+   * leaves one the next word does not fit: `near`, the side its baseline opens
+   * on, and the line stands on the far one; `far`, the one after it, and the
+   * next line opens a baseline of its own.
+   */
+  readonly blankSide?: 'near' | 'far';
+  /**
+   * The share of their width this line's spaces may give up when it is pulled
+   * in, where the breaker counted on Word's squeeze (see `WORD_SPACE_SHRINK`):
+   * the line is drawn as far in as that, and no further. Absent ⇒ Ream's own
+   * squeeze of `GLUE_SHRINK_RATIO`, reckoned on the narrowest space.
+   */
+  readonly spaceShrink?: number;
+  /**
    * Max ascent/descent contributed by math tokens (0 when none) — they straddle
    * the baseline, so the line height/descent must grow to fit them.
    */
@@ -271,6 +320,11 @@ export interface Line {
    */
   readonly metricHeightPt?: number;
   readonly metricDescentPt?: number;
+  /**
+   * §17.3.1.33 — the line is set by Word's line model, which stands a line of
+   * exact height on a baseline four fifths of the way down it.
+   */
+  readonly exactAtFourFifths?: true;
   /**
    * The line of its TEXT alone (the paragraph mark's, on a line with none):
    * what a spacing of more lines adds per line, where a picture on the line
@@ -498,6 +552,13 @@ export interface BorderItem extends PageItemBase {
    * painted 57423.xlsx's dashed band as twelve continuous rules.
    */
   readonly borderStyle?: BorderStyle;
+  /**
+   * The box spans the rule from end to end, so it is stroked with square ends
+   * that stop there. Otherwise a rule edging a cell projects half its width
+   * past each end, to close the joints between cells. A Word table's rules are
+   * laid out this way (emitCellBorders in styled-layout.ts).
+   */
+  readonly exactEnds?: boolean;
 }
 
 /** A filled rectangle (cell shading); `(x, y)` is its top-left corner. */

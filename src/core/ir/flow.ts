@@ -17,13 +17,16 @@ import type {
   Chart,
   Comment,
   DocumentInfo,
+  NoteSeparatorKind,
   Numbering,
+  NumberingFormat,
   Section,
   SectionProperties,
   ShapeFill,
   StyleSheet,
 } from '@/core/document-model';
 import type { FontRegistry, GlyphSeg } from '@/core/font';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { ResourceStore } from '@/core/ir/resources';
 import type { Pt } from '@/core/ir/units';
 
@@ -121,6 +124,26 @@ export interface FlowDoc {
   /** §17.11 footnotes/endnotes content by id (separator stubs excluded). */
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the footnote band opens with: the separator over
+   * the notes a page starts, and the continuation separator over a note the
+   * page before could not hold. Word sets each as text of its own, so its
+   * formatting is the band's height. Absent, the layout's own: one line of the
+   * default font with a rule in it.
+   */
+  readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the endnotes open with after the body, and the
+   * continuation separator over each page they go on to, the same way.
+   */
+  readonly endnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.17 the numerals the footnotes and the endnotes print in, where the
+   * document states them. Absent, Word's own: footnotes 1, 2, 3 and endnotes
+   * i, ii, iii.
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
   /** §17.13.4 review comments by id, anchored from a run's `commentRef`. */
   readonly comments?: ReadonlyMap<string, Comment>;
   /** Parsed charts keyed by relationship id (ChartBlock.chartRelId). */
@@ -129,6 +152,14 @@ export interface FlowDoc {
   readonly resources: ResourceStore;
   /** Fonts embedded in the source document itself (docx fontTable), by name. */
   readonly embeddedFonts?: ReadonlyMap<string, FontRegistry>;
+  /**
+   * §17.8.3 — what the document's font table says of each font it lists, by
+   * the font's name in lower case: what Word reads to choose a face for a font
+   * it does not have (see `wordSubstituteFont`). Set for a `.docx` and a
+   * `.doc`, empty when it has no font table; absent for a document that keeps
+   * none of its own.
+   */
+  readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /**
    * The family each face a run names belongs to, where the two are not the
    * same name. A PDF names a FACE — `Inter-SemiBold` — where a word processor

@@ -18,7 +18,7 @@
 // comments.pdf's "The α symbol is used…" lost its α, the letter traced as a
 // drawing and left out of the line.
 
-import { dingbatChar } from './dingbats';
+import { dingbatChar } from '@/core/fonts/dingbats';
 
 /** Glyph name → the text it stands for. */
 const GLYPHS: Readonly<Record<string, string>> = {
@@ -268,7 +268,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   ddotaccent: '\u1e0b',
   degree: '\u00b0',
   delta: '\u03b4',
-  diamond: '\u2662',
+  diamond: '\u2666',
   diamondmath: '\u22c4',
   dieresis: '\u00a8',
   divide: '\u00f7',
@@ -343,7 +343,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   hcircumflex: '\u0125',
   hdieresis: '\u1e27',
   hdotaccent: '\u1e23',
-  heart: '\u2661',
+  heart: '\u2665',
   hungarumlaut: '\u02dd',
   hyphen: '\u002d',
   iacute: '\u00ed',

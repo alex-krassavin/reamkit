@@ -43,34 +43,118 @@ const parser = new XMLParser({
   trimValues: false,
 });
 
-/** §17.18.59 ST_NumberFormat — the formats this reader knows by name. */
+/**
+ * §17.18.59 ST_NumberFormat — every format a `w:numFmt` names (but `custom`,
+ * see {@link CUSTOM_FORMATS}).
+ */
 export const FORMATS: ReadonlySet<NumberingFormat> = new Set<NumberingFormat>([
   'decimal',
-  'decimalZero',
-  'decimalFullWidth',
-  'ordinal',
-  'lowerLetter',
-  'upperLetter',
-  'lowerRoman',
   'upperRoman',
+  'lowerRoman',
+  'upperLetter',
+  'lowerLetter',
+  'ordinal',
+  'cardinalText',
+  'ordinalText',
+  'hex',
+  'chicago',
+  'ideographDigital',
+  'japaneseCounting',
+  'aiueo',
+  'iroha',
+  'decimalFullWidth',
+  'decimalHalfWidth',
+  'japaneseLegal',
+  'japaneseDigitalTenThousand',
+  'decimalEnclosedCircle',
+  'decimalFullWidth2',
+  'aiueoFullWidth',
+  'irohaFullWidth',
+  'decimalZero',
+  'bullet',
+  'ganada',
+  'chosung',
+  'decimalEnclosedFullstop',
+  'decimalEnclosedParen',
+  'decimalEnclosedCircleChinese',
+  'ideographEnclosedCircle',
   'ideographTraditional',
   'ideographZodiac',
-  'ideographLegalTraditional',
-  'ideographDigital',
-  'koreanDigital2',
-  'chineseCounting',
-  'chineseCountingThousand',
-  'japaneseCounting',
-  'koreanCounting',
+  'ideographZodiacTraditional',
   'taiwaneseCounting',
+  'ideographLegalTraditional',
   'taiwaneseCountingThousand',
+  'taiwaneseDigital',
+  'chineseCounting',
+  'chineseLegalSimplified',
+  'chineseCountingThousand',
+  'koreanDigital',
+  'koreanCounting',
+  'koreanLegal',
+  'koreanDigital2',
+  'vietnameseCounting',
+  'russianLower',
+  'russianUpper',
+  'none',
+  'numberInDash',
   'hebrew1',
   'hebrew2',
-  'decimalEnclosedCircle',
-  'chicago',
-  'bullet',
-  'none',
+  'arabicAlpha',
+  'arabicAbjad',
+  'hindiVowels',
+  'hindiConsonants',
+  'hindiNumbers',
+  'hindiCounting',
+  'thaiLetters',
+  'thaiNumbers',
+  'thaiCounting',
+  'bahtText',
+  'dollarText',
 ]);
+
+/**
+ * Word's own formats beyond §17.18.59, by the `w:format` sample a
+ * `w:numFmt w:val="custom"` names them with (Word 2010, `w14`). Word writes the
+ * custom one as the `mc:Choice` of an `mc:AlternateContent` with a plain
+ * decimal as its Fallback, and these are the samples it writes.
+ */
+export const CUSTOM_FORMATS: ReadonlyMap<string, NumberingFormat> = new Map<
+  string,
+  NumberingFormat
+>([
+  ['001, 002, 003, ...', 'decimalZero3'],
+  ['0001, 0002, 0003, ...', 'decimalZero4'],
+  ['00001, 00002, 00003, ...', 'decimalZero5'],
+  ['α, β, γ, ...', 'greekLower'],
+  ['Α, Β, Γ, ...', 'greekUpper'],
+  ['a, ç, ĝ, ...', 'turkishLower'],
+  ['A, Ç, Ĝ, ...', 'turkishUpper'],
+  ['а, й, к, ...', 'bulgarianLower'],
+  ['А, Й, К, ...', 'bulgarianUpper'],
+]);
+
+/**
+ * A level's number format: its `w:numFmt`, or the `custom` one an
+ * `mc:AlternateContent` offers as its Choice (Markup Compatibility, ECMA-376
+ * Part 3) when this reader knows the sample. Anything else is the decimal the
+ * Fallback names, as for every reader without the format.
+ */
+function levelFormat(lvlEl: Record<string, unknown>): NumberingFormat {
+  const choices = asArray(lvlEl['mc:AlternateContent']).flatMap((ac) =>
+    asArray(asElement(ac)?.['mc:Choice']),
+  );
+  for (const node of [...choices.map((c) => asElement(c)?.['w:numFmt']), lvlEl['w:numFmt']]) {
+    const numFmt = asElement(node);
+    const val = getValVal(numFmt);
+    if (val === 'custom') {
+      const custom = CUSTOM_FORMATS.get(getAttr(numFmt, 'format') ?? '');
+      if (custom) return custom;
+    } else if (val !== undefined && FORMATS.has(val as NumberingFormat)) {
+      return val as NumberingFormat;
+    }
+  }
+  return 'decimal';
+}
 
 /** The empty {@link Numbering} returned when a document has no `numbering.xml`. */
 export const EMPTY_NUMBERING: Numbering = {
@@ -172,10 +256,7 @@ function parseLevel(
   // FDO74105.docx omits it and LibreOffice numbers its list from 0.
   const startAttr = getValVal(lvlEl['w:start']);
   const start = startAttr !== undefined ? Number(startAttr) : 0;
-  const fmtStr = getValVal(lvlEl['w:numFmt']) ?? 'decimal';
-  const format: NumberingFormat = FORMATS.has(fmtStr as NumberingFormat)
-    ? (fmtStr as NumberingFormat)
-    : 'decimal';
+  const format = levelFormat(lvlEl);
   const lvlText = getValVal(lvlEl['w:lvlText']) ?? '';
   const picId = getValVal(lvlEl['w:lvlPicBulletId']);
   const picBullet = picId !== undefined ? picBullets.get(picId) : undefined;

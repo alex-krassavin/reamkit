@@ -7,7 +7,17 @@
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
-import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
+import { familyNamesInFlow } from '@/core/fonts/families';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import {
+  EMPTY_STYLE_SHEET,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
+} from '@/core/style-cascade';
 
 /** Styled-render options projected from a {@link FlowDoc} (everything but the font `registry`). */
 export type FlowRenderOptions = Omit<StyledRenderOptions, 'registry'>;
@@ -35,11 +45,16 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.section ? { section: flow.section } : {}),
     ...(flow.headersFooters ? { headersFooters: flow.headersFooters } : {}),
     ...(flow.footnotes ? { footnotes: flow.footnotes } : {}),
+    ...(flow.footnoteSeparators ? { footnoteSeparators: flow.footnoteSeparators } : {}),
+    ...(flow.endnoteSeparators ? { endnoteSeparators: flow.endnoteSeparators } : {}),
     ...(flow.endnotes ? { endnotes: flow.endnotes } : {}),
+    ...(flow.footnoteFormat ? { footnoteFormat: flow.footnoteFormat } : {}),
+    ...(flow.endnoteFormat ? { endnoteFormat: flow.endnoteFormat } : {}),
     ...(flow.comments ? { comments: flow.comments } : {}),
     resources: flow.resources,
     ...(flow.charts ? { charts: flow.charts } : {}),
     ...(flow.embeddedFonts ? { embeddedFonts: flow.embeddedFonts } : {}),
+    ...(flow.fontTable ? { fontTable: flow.fontTable } : {}),
     ...(flow.language ? { language: flow.language } : {}),
     ...(flow.doNotExpandShiftReturn ? { doNotExpandShiftReturn: true } : {}),
     ...(flow.pageBackgroundColorHex ? { pageBackgroundColorHex: flow.pageBackgroundColorHex } : {}),
@@ -70,4 +85,103 @@ export function withExactFaces(
   const own = options.embeddedFonts;
   const embeddedFonts = own && own.size > 0 ? new Map([...exactFaces, ...own]) : exactFaces;
   return { ...options, embeddedFonts };
+}
+
+/**
+ * The document as a layout profile sets it, for the steps that run before the
+ * layout and ask what its text is drawn in: the font fetch and the provider
+ * chain. Under `'word'`, a Word document's text in a slot no layer of its
+ * cascade names a font for is Times New Roman (§17.3.2.26), its text that no
+ * layer states a size for is 10 pt (§17.3.2.38, see `withWordDefaultFont`), and
+ * a font that neither it, a font provider nor Word has a face for is set in
+ * the face Word substitutes for it (§17.8.3, see `wordSubstituteFont`), as the
+ * layout itself sets them. Under any other profile a Word document's symbol
+ * font codes are read through its table (see `withSymbolCodesRead`); any other
+ * source is returned as it is.
+ *
+ * @param flow    The parsed document.
+ * @param profile The caller's `layoutProfile`.
+ * @param own     The families a font provider answered with a face of their
+ *                own, by name in lower case ({@link wordSubstitutedNames}).
+ * @returns The document with those slots named, or `flow` itself.
+ */
+export function flowAsTypeset(
+  flow: FlowDoc,
+  profile: StyledRenderOptions['layoutProfile'],
+  own?: { has: (name: string) => boolean },
+): FlowDoc {
+  if (flow.typesetBy !== 'word') return flow;
+  if (profile !== 'word') return withSymbolCodesOfFlow(flow);
+  const substitute = wordFontSubstitute(
+    flow.fontTable,
+    (name) => flow.embeddedFonts?.has(name) === true || own?.has(name) === true,
+  );
+  return {
+    ...flow,
+    body: withWordDefaultFont(flow.body, substitute),
+    ...(flow.headersFooters
+      ? { headersFooters: withWordDefaultFontOfEach(flow.headersFooters, substitute) }
+      : {}),
+    ...(flow.footnotes ? { footnotes: withWordDefaultFontOfEach(flow.footnotes, substitute) } : {}),
+    ...(flow.endnotes ? { endnotes: withWordDefaultFontOfEach(flow.endnotes, substitute) } : {}),
+    ...(flow.comments
+      ? { comments: withWordDefaultFontInComments(flow.comments, substitute) }
+      : {}),
+    ...(flow.footnoteSeparators
+      ? { footnoteSeparators: withWordDefaultFontOfEach(flow.footnoteSeparators, substitute) }
+      : {}),
+    ...(flow.endnoteSeparators
+      ? { endnoteSeparators: withWordDefaultFontOfEach(flow.endnoteSeparators, substitute) }
+      : {}),
+  };
+}
+
+/**
+ * {@link flowAsTypeset} under a profile other than `'word'`: the symbol font
+ * codes read; `flow` itself when there were none.
+ */
+function withSymbolCodesOfFlow(flow: FlowDoc): FlowDoc {
+  const next: FlowDoc = {
+    ...flow,
+    body: withSymbolCodesRead(flow.body),
+    ...(flow.headersFooters
+      ? { headersFooters: withSymbolCodesReadOfEach(flow.headersFooters) }
+      : {}),
+    ...(flow.footnotes ? { footnotes: withSymbolCodesReadOfEach(flow.footnotes) } : {}),
+    ...(flow.endnotes ? { endnotes: withSymbolCodesReadOfEach(flow.endnotes) } : {}),
+    ...(flow.comments ? { comments: withSymbolCodesReadInComments(flow.comments) } : {}),
+    ...(flow.footnoteSeparators
+      ? { footnoteSeparators: withSymbolCodesReadOfEach(flow.footnoteSeparators) }
+      : {}),
+    ...(flow.endnoteSeparators
+      ? { endnoteSeparators: withSymbolCodesReadOfEach(flow.endnoteSeparators) }
+      : {}),
+  };
+  const keys = Object.keys(next) as Array<keyof FlowDoc>;
+  return keys.some((key) => next[key] !== flow[key]) ? next : flow;
+}
+
+/**
+ * The families a document's text is drawn in that, under `'word'`, it would
+ * set as fonts Word lacks for want of a face of its own (§17.8.3): the ones to
+ * ask a font provider for by name before {@link flowAsTypeset} gives them
+ * Word's substitute, so a face installed for one is still drawn.
+ *
+ * @param flow    The parsed document.
+ * @param profile The caller's `layoutProfile`.
+ * @returns The names as the document spells them; none under another profile.
+ */
+export function wordSubstitutedNames(
+  flow: FlowDoc,
+  profile: StyledRenderOptions['layoutProfile'],
+): Array<string> {
+  if (profile !== 'word' || flow.typesetBy !== 'word') return [];
+  const own = (name: string): boolean => flow.embeddedFonts?.has(name) === true;
+  const substitute = wordFontSubstitute(flow.fontTable, own);
+  const boxes = wordBoxFaces(flow.fontTable, own);
+  if (!substitute || !boxes) return [];
+  // …a symbol font Word draws as boxes too (see `wordBoxFace`).
+  return [...familyNamesInFlow(flow)].filter(
+    (name) => substitute(name) !== undefined || boxes(name) !== undefined,
+  );
 }

@@ -3,7 +3,6 @@
 
 import type {
   Border,
-  BorderStyle,
   CellBorders,
   CellMargins,
   CellMerge,
@@ -24,7 +23,7 @@ import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { Pt } from '@/core/ir';
 import type { ParseContext } from '@/word/document-parser';
 import { DEFAULT_PARSE_CONTEXT, parseBodyElements, sdtRunProperties } from '@/word/document-parser';
-import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
+import { pt, twipsToPt } from '@/core/ir';
 import {
   poAttr,
   poChildren,
@@ -36,37 +35,10 @@ import {
   poVal,
 } from '@/core/po-helpers';
 import { shadingFillHex } from '@/word/shading';
+import { stBorderStyle, stBorderWidth } from '@/word/st-border';
 import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-
-const BORDER_STYLES = new Set<BorderStyle>([
-  'none',
-  'single',
-  'double',
-  'thick',
-  'dotted',
-  'dashed',
-  'dashSmallGap',
-]);
-
-// §17.18.2 — the patterns drawn as more than one parallel line. Each becomes a
-// `double`: two rules of the stated total width, which is what they all are.
-const MULTI_LINE_BORDERS = new Set([
-  'triple',
-  'doubleWave',
-  'thinThickSmallGap',
-  'thickThinSmallGap',
-  'thinThickThinSmallGap',
-  'thinThickMediumGap',
-  'thickThinMediumGap',
-  'thinThickThinMediumGap',
-  'thinThickLargeGap',
-  'thickThinLargeGap',
-  'thinThickThinLargeGap',
-  'outset',
-  'inset',
-]);
 
 const WIDTH_TYPES = new Set<'auto' | 'dxa' | 'pct' | 'nil'>(['auto', 'dxa', 'pct', 'nil']);
 const HEIGHT_RULES = new Set<'auto' | 'atLeast' | 'exact'>(['auto', 'atLeast', 'exact']);
@@ -550,29 +522,12 @@ function parseBorder(node: PoNode | undefined): Border | undefined {
   if (!node) return undefined;
   const raw = poVal(node);
   if (!raw) return undefined;
-  // §17.18.2 names some hundred and eighty patterns and we draw six. `nil` and
-  // `none` are a rule that is explicitly ABSENT — recorded, so it overrides the
-  // one a table or style would otherwise lend the edge; all_gaps_word.docx
-  // spells its grid away that way and dropping the edge boxed every cell.
-  // Of the rest, the ones drawn as SEVERAL parallel lines read as a double
-  // rule — fdo76586.docx boxes its table in `thickThinLargeGap` and a single
-  // line is visibly one rule where the reference draws two. Anything else is
-  // far closer to a solid rule of the stated width than to nothing at all.
-  const val =
-    raw === 'nil'
-      ? 'none'
-      : BORDER_STYLES.has(raw as BorderStyle)
-        ? raw
-        : MULTI_LINE_BORDERS.has(raw)
-          ? 'double'
-          : 'single';
+  // §17.18.2 — the pattern as the model draws it (st-border.ts).
+  const val = stBorderStyle(raw);
   const sz = poIntAttr(node, 'sz');
   const color = poAttr(node, 'color');
-  const out: Mutable<Border> = { style: val as BorderStyle };
-  // `w:sz` on a compound pattern is the width of ONE of its lines; the rule as
-  // a whole is that line, a gap and another line. A `double` here is drawn to
-  // the TOTAL, so the three of them are what it is given.
-  if (sz !== undefined) out.width = eighthPtToPt(MULTI_LINE_BORDERS.has(raw) ? sz * 3 : sz);
+  const out: Mutable<Border> = { style: val };
+  if (sz !== undefined) out.width = stBorderWidth(raw, sz);
   // §17.3.1.24 `w:space` — the gap a paragraph rule keeps from the text, in
   // POINTS (a cell border has no such attribute and leaves it undefined).
   const space = poIntAttr(node, 'space');

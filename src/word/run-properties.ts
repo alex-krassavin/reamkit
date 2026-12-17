@@ -18,8 +18,7 @@ import {
   parseHalfPointAttr,
   parseToggle,
 } from '@/word/xml-helpers';
-import { resolveThemeFont } from '@/core/drawingml/theme-parser';
-import { resolveWordThemeFont } from '@/word/theme-fonts';
+import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
 const UNDERLINE_STYLES = new Set<UnderlineStyle>([
@@ -163,6 +162,14 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
   if ('w:rFonts' in el) {
     const ff = parseFontFamily(el['w:rFonts'], themeFonts);
     if (ff) out.fontFamily = ff;
+    const hint = getAttr(el['w:rFonts'], 'hint');
+    if (hint === 'eastAsia' || hint === 'cs' || hint === 'default') out.fontHint = hint;
+  }
+
+  // §17.3.2.24 — half-points, signed.
+  if ('w:position' in el) {
+    const v = Number(getVal(el['w:position']));
+    if (Number.isFinite(v)) out.raisePt = halfPtToPt(v);
   }
 
   if ('w:vertAlign' in el) {
@@ -176,6 +183,12 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
   if ('w:rtl' in el) {
     const v = parseToggle(el['w:rtl']);
     if (v !== undefined) out.rtl = v;
+  }
+
+  // §17.3.2.7 — w:cs: the run is complex script whole, whatever its characters.
+  if ('w:cs' in el) {
+    const v = parseToggle(el['w:cs']);
+    if (v !== undefined) out.complexScript = v;
   }
 
   // §17.3.2.35 — the space added between characters, in twentieths of a point.
@@ -246,22 +259,20 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
 function parseFontFamily(node: unknown, themeFonts?: ThemeFonts): FontFamilyMap | undefined {
   const ff: Mutable<FontFamilyMap> = {};
   // §17.3.2.26 — each slot may be spelled out or pointed at in the theme, and
-  // the literal wins when a document states both (Word writes both for the
-  // benefit of readers that know no theme). A literal that is itself a
-  // DrawingML token counts as the pointer it is: fdo74605.docx writes
-  // `w:cs="+mn-cs"`, and no substitution table knows a name beginning `+`.
+  // the pointer wins when a document states both (see rFontsSlotFont). A
+  // pointer at a theme font the document leaves empty is kept as '': it hides
+  // what the layers below name, and the cascade hands the slot on unnamed.
   const slot = (literal: string, theme: string): string | undefined =>
-    resolveThemeFont(getAttr(node, literal), themeFonts) ??
-    resolveWordThemeFont(getAttr(node, theme), themeFonts);
+    rFontsSlotFont(getAttr(node, literal), getAttr(node, theme), themeFonts);
   const ascii = slot('ascii', 'asciiTheme');
   const hAnsi = slot('hAnsi', 'hAnsiTheme');
   // The bidi slot's attribute is the one Word spells with a small `t`.
   const cs = slot('cs', 'cstheme');
   const eastAsia = slot('eastAsia', 'eastAsiaTheme');
-  if (ascii) ff.ascii = ascii;
-  if (hAnsi) ff.hAnsi = hAnsi;
-  if (cs) ff.cs = cs;
-  if (eastAsia) ff.eastAsia = eastAsia;
+  if (ascii !== undefined) ff.ascii = ascii;
+  if (hAnsi !== undefined) ff.hAnsi = hAnsi;
+  if (cs !== undefined) ff.cs = cs;
+  if (eastAsia !== undefined) ff.eastAsia = eastAsia;
   return Object.keys(ff).length > 0 ? ff : undefined;
 }
 

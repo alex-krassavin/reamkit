@@ -36,12 +36,32 @@ export interface ResolvedRunProperties {
   /** §17.3.2.33 `w:smallCaps` — displayed in capitals, the lower case smaller. */
   readonly smallCaps: boolean;
   readonly fontSizePt: Pt;
+  /** §17.3.2.38 — `fontSizePt` is the root default, which no layer of the cascade stated. */
+  readonly fontSizeDefault?: boolean;
   readonly colorHex: string;
   /** §17.3.2.6 — `colorHex` is the automatic colour, which no layer of the cascade named. */
   readonly colorAuto?: boolean;
   readonly fontFamily: FontFamilyMap;
+  /**
+   * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
+   * document leaves empty, which leaves the cascade unnamed. Word sets such a
+   * run's Hangul in Malgun Gothic and its Han and Kana in MS Mincho, as for a
+   * face without them, not by the class of its Latin face as where no layer
+   * states the slot: Times New Roman's Hangul in Malgun Gothic, not Batang
+   * (Word for Mac's PDF of our probe eaunset1, 16.12).
+   */
+  readonly eastAsiaEmpty?: boolean;
+  /**
+   * §17.3.2.26 — `w:hint="eastAsia"` holds: the characters Western and East
+   * Asian text share are set in the eastAsia font (see `fontSlotOf`).
+   */
+  readonly fontHint?: 'eastAsia';
   readonly verticalAlign: VerticalAlign;
+  /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
+  readonly raisePt?: Pt;
   readonly rtl: boolean;
+  /** §17.3.2.7 `w:cs` — the run is complex script whole; absent when it is not. */
+  readonly complexScript?: boolean;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.
@@ -82,6 +102,11 @@ export interface ResolvedParagraphProperties {
    */
   readonly spacingBeforeAuto?: Pt;
   readonly spacingAfter: Pt;
+  /**
+   * §17.3.1.1 `w:afterAutospacing` — present, and equal to
+   * {@link spacingAfter}, where the space after is the automatic (HTML) one.
+   */
+  readonly spacingAfterAuto?: Pt;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
   readonly indentLeft: Pt;
@@ -150,7 +175,13 @@ export interface ResolvedParagraphProperties {
   readonly defaultTabStopPt?: Pt;
 }
 
-/** Word's empty-document run defaults (used when `docDefaults` is absent). */
+/**
+ * The root of the run cascade: what a run is where no layer, `docDefaults`
+ * included, states a property. Its 11 pt is not what Word sets a run that
+ * states no size in, which is 10 pt: `fontSizeDefault` keeps the root's size
+ * apart from a stated one, for the profile that sets it as Word does (see
+ * `withWordDefaultFont`).
+ */
 export const DEFAULT_RESOLVED_RUN: ResolvedRunProperties = {
   bold: false,
   italic: false,
@@ -159,6 +190,7 @@ export const DEFAULT_RESOLVED_RUN: ResolvedRunProperties = {
   caps: false,
   smallCaps: false,
   fontSizePt: halfPtToPt(22),
+  fontSizeDefault: true,
   colorHex: '000000',
   colorAuto: true,
   fontFamily: {},

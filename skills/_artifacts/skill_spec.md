@@ -273,6 +273,1856 @@ the 500-line limit.
   comes out as a 520-byte PDF with nothing on it; `Ream.convert` draws the
   deck.
 
+### Word's default font under layoutProfile 'word' — 2026-12-14, reamkit 1.37.1 (v1 after 5925b61)
+
+- **Change (PT-1755):** under `layoutProfile: 'word'`, a Word document's
+  text whose ASCII or high-ANSI slot no layer of the cascade names a font for
+  is set in Times New Roman, as Word sets it (measured in Word for Mac on a
+  probe whose styles part names no font). `withWordDefaultFont`
+  (`src/core/style-cascade/word-default-font.ts`) names the slots on a copy.
+  The layout applies it on entry, and `flowAsTypeset`
+  (`src/core/converter/project.ts`) gives the same text to what runs before
+  the layout: `Ream`'s font fetch, and the `fontProviders` chain of `Ream` and
+  of `createConverter`. Tinos is fetched, and the chain is asked for Times New
+  Roman. `createConverter`'s own fetch (`resolveDocxAutoFonts`) adds Tinos
+  under 'word'. Other profiles and sources keep
+  Arimo. The sans default still draws what the run's face lacks (₸), and
+  maths and chart labels. The complex-script slot is left to the layout,
+  which sets it in the run's ASCII face, because every Office theme leaves
+  its complex-script font empty and the reader takes that for no font.
+  Correction (after 4e8d536): that reason assumed Word sets such text in the
+  theme's per-script face (Arial for Arabic). Measured, Word sets a `w:rtl`
+  run whose complex-script slot names no font in Times New Roman, and picks a
+  theme's per-script face only by the document's `w:themeFontLang`. Where the
+  slot is unnamed, the run's ASCII face differs from Word.
+- **Same branch, no skill impact:** PT-1751 (a word wider than its line is
+  cut after as many characters as fit, under 'word') and PT-1753 (justified
+  lines squeeze their spaces by a quarter under 'word' in compatibilityMode
+  15). Both are line breaking; `pdf-compliance` already says the profile
+  changes how text is broken, and no skill states a break rule.
+- **Skills:** `supply-fonts` step 2 states the face of text that names no
+  font, and lists `project.ts` and `word-default-font.ts` among its sources.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: the Markdown, HTML and DOCX paths are untouched. README's edit in
+  5925b61 (.doc text boxes and autoshapes) adds nothing a skill teaches.
+- **Checks:** a new `supply-fonts` case in `tests/skills/skill-recipes.test.ts`
+  converts a `.docx` that names no font through a `fontFetch` mirror. Under
+  'word' it fetches Tinos and draws it; without the profile it draws Arimo.
+  It fails on v1 before the change. `tests/word-default-font.test.ts` covers
+  the slots, the bands, the ₸ fallback and the provider families.
+- **Remaining work:** bump `library_version` at release.
+
+### Word 6.0/95 `.doc` read — 2026-12-14, reamkit 1.37.1 (v1 after 4e8d536)
+
+- **Change:** a Word 6.0 or Word 95 `.doc` (wIdent 0xA5DC, nFib 101/104) is
+  read the way a Word 97 one is, where it was reported as not read:
+  `src/word/doc/doc-word6.ts` rewrites its one-byte sprms as Word 97's and
+  reads its font table; `doc-text.ts` reads its FIB, bin tables, FKPs, STSH,
+  sections and header stories, and each run's eight-bit text in the code
+  page of its font's charset or its language. Its `degraded` loss names what
+  is still not read (drawing objects, automatic numbering, comments). README
+  and scope.md say so.
+- **Skills:** none changes. `convert-documents` names `.doc` among the inputs
+  with no version, and teaches the loss report's shape, not its wording;
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` state nothing
+  of the `.doc` reader.
+- **Checks:** `tests/doc-word6.test.ts` (code pages, formatting, styles,
+  sections, header stories, a table, a fast-saved file, the FIB's FKP
+  pages); the `.doc` corpus before and after changes only 52117.doc and
+  57843.doc.
+### Theme fonts by the document's languages, and the complex-script default under 'word' — 2026-12-14, reamkit 1.37.1 (v1 after 1bdd042)
+
+- **Change (4e8d536):** a `.docx` theme font is the face its document's
+  `w:themeFontLang` (§17.15.1.88, settings.xml) picks: the theme's
+  `a:font script=…` entry for the language's writing system, else `a:cs` /
+  `a:ea` / `a:latin`; an East Asian or complex-script font names nothing where
+  the document states no language for it. Measured in Word for Mac; the run's
+  own `w:lang` plays no part. `themeFontsForLanguages`
+  (`src/word/theme-fonts.ts`) applies it in the reader and in
+  `docx-to-pdf.ts`'s font detection, under every profile.
+- **Change (this entry's commit):** under `layoutProfile: 'word'`,
+  `withWordDefaultFont` now names the complex-script slot too, in Times New
+  Roman, where no layer names it (an rtl run with only `w:ascii`/`w:hAnsi`
+  named, or `w:cstheme` under a document with no bidi language). Word sets
+  those in Times New Roman, measured. This supersedes the PT-1755 entry's
+  "the complex-script slot is left to the layout": that reason (Office
+  themes' empty `a:cs` read as no font) went away with 4e8d536, and the
+  measurement showed Word does not use Arial there.
+- **Skills:** `supply-fonts` step 2 already says that under 'word' a Word
+  document's text that names no font is Times New Roman, Tinos fetched and the
+  chain asked for Times New Roman; that now covers complex-script text as
+  well, and step 3 (a Noto face for a script the Latin faces cannot draw)
+  still draws what Tinos lacks. No skill text changes. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are untouched: no option,
+  target or loss changes.
+- **Checks:** `tests/word-default-font.test.ts`: an rtl run naming only
+  Courier New for ASCII and high ANSI is drawn in Tinos under 'word' and in
+  Cousine otherwise, and a named `w:cs` is kept; the slot test names `cs`.
+  Both fail on v1 before the change. `tests/theme-fonts.test.ts` covers
+  4e8d536. Corpus (1149 documents, before and after this commit): under 'word' two
+  change, tdf87533_bidi (its rtl runs in Tinos, as Word sets them in Times
+  New Roman under `w:val="ru-RU"` alone) and tdf133647_unicode (Arabic lines
+  lose the Noto Sans Arabic height: 18.4 pt at 16 pt against Word's 18.42 on
+  a probe, 33.8 before); none under the default profile.
+- **Remaining work:** an empty theme font still reads as "no font stated", so
+  a lower layer's literal `w:cs` shows through where Word sets Times New Roman;
+  Arabic/Hebrew letters in a run without `w:rtl` (Word sets them in the
+  ASCII/high-ANSI face, Ream in `cs`) are being measured in a separate session.
+
+### An empty theme font states its slot — 2026-12-14, reamkit 1.37.1 (v1 after 8d0b933)
+
+- **Change:** closes the previous entry's first remaining item. A `w:rFonts`
+  slot pointed at a theme font the document's languages leave empty is a
+  statement: it hides what the layers below name, and the cascade hands the
+  slot on unnamed (Times New Roman under 'word' via `withWordDefaultFont`, the
+  sans default otherwise). Where one element writes both a literal font and a
+  theme pointer, the pointer wins (§17.3.2.26), the empty one included; the
+  reader used to take the literal. `rFontsSlotFont` (`src/word/theme-fonts.ts`)
+  reads one slot that way for the run reader and for `docx-to-pdf.ts`'s
+  font detection; the resolver drops the empty slot at its exit. Measured in
+  Word for Mac on our own probe (a character style naming fonts under runs
+  pointing at an empty theme font, and literal + pointer pairs).
+- **Skills:** none changes. `supply-fonts` step 2 says text that names no
+  font is Times New Roman under 'word' and Arimo otherwise; a slot stated by
+  an empty pointer is such text, and the faces fetched follow the flow. The
+  precedence of a theme pointer over a literal is a reading rule no skill
+  states. `word-default-font.ts` changed only in its comment.
+- **Checks:** `tests/theme-fonts.test.ts`: the pointer over a literal (also in
+  the fetch detection), an empty pointer over a lower layer in all four slots
+  (unnamed, then Times New Roman under 'word'; the theme's faces under
+  ja-JP/ar-SA), an empty pointer over the literal beside it, and a pointer that
+  cannot be read leaving the slot to the layers below. The first three fail on
+  v1 before the change. `tests/run-properties.test.ts` pinned the literal over
+  the pointer; it now expects the pointer, and `''` for an empty one. Corpus (1149 documents and the 8 `.doc` fixtures),
+  both profiles: two change, no page counts. header-border.docx sets its
+  `w:asciiTheme="minorBidi"` title (bidi `x-none`) in Tinos under 'word' and
+  Arimo otherwise, where the defaults' Calibri showed through; customxml.docx
+  draws the same pixels.
+- **Remaining work:** Word reads a DrawingML token in `w:rFonts`
+  (`w:cs="+mn-cs"`) as an unknown font name, not as a pointer; Ream keeps
+  reading it as the pointer (fdo74605.docx), since what Word substitutes for an
+  unknown name is not measured.
+
+### Note numerals, custom marks and `.doc` notes — 2026-12-15, reamkit 1.37.1 (v1 after 71cbf29)
+
+- **Change:** notes print as Word prints them: endnotes in lower-case Roman
+  numerals unless the document names others (`w:footnotePr` / `w:endnotePr`
+  in the settings or the last section; in a `.doc`, the section's
+  `sprmSNfcFtnRef` / `sprmSNfcEdnRef`), and a note with a mark of its own
+  (`w:customMarkFollows`, a `.doc` FRD's nAuto 0) prints the mark and takes
+  no number. A Word 97 `.doc`'s footnotes and endnotes are read (README and
+  scope.md say so; its loss text names them). `project.ts` passes the two
+  numeral formats to the layout.
+- **Skills:** none changes. `convert-documents` names `.doc` among the inputs
+  and teaches the loss report's shape, not its wording; `supply-fonts` lists
+  `project.ts` for the font options it passes, which this change leaves as
+  they were; `documents-to-markdown` and `pdf-compliance` state nothing of
+  notes.
+- **Checks:** `tests/footnotes.test.ts` (numerals, custom marks, round trips,
+  F19's layout) and `tests/doc-word-files.test.ts` (F19, Word's own `.doc` of
+  a document with every kind of note; the section's numerals built byte by
+  byte). Corpus before and after: of the `.doc` files only F19 has notes;
+  11 `.docx` change, every one to Word's numerals or a custom mark.
+
+### Note labels in HTML — 2026-12-15, reamkit 1.37.1 (v1 after 2259317)
+
+- **Change:** `convert('html')` labels notes as the PDF does: the layout's
+  counting moves to `src/core/numbering/notes.ts` (`NoteCount`,
+  `noteFormatsOf`, `substituteNoteNumber`), and the HTML writer prints each
+  note's label at its reference and at its own mark (endnotes i, ii by
+  default, the document's numerals otherwise, a custom mark as it is) instead
+  of a browser list's 1, 2, 3.
+- **Markdown, decided:** `[^fnN]` stays as it was. A GFM renderer numbers
+  every footnote itself in one count, so neither Word's numerals nor a custom
+  mark has a way into the syntax; the custom note keeps its mark in its
+  definition's text. `markdown-writer.ts` changes only in a comment saying so.
+- **Skills:** none changes. `documents-to-markdown` says Word's footnotes come
+  through, which still holds; no skill states how HTML or the PDF numbers
+  notes.
+- **Checks:** `tests/html-writer.test.ts` (F19's labels and order, a custom
+  mark's anchors and backlink, Word's endnote numerals, chicago and
+  upperLetter from the settings, a FlowDoc's own formats; all five fail on
+  v1 2259317) and `tests/footnotes.test.ts`.
+
+### A font Word lacks under layoutProfile 'word' — 2026-12-15, reamkit 1.37.1 (v1 after 512f162)
+
+- **Change:** under `layoutProfile: 'word'`, a `.docx` family that the
+  document does not embed, no `fontProviders` chain answers by name, Ream's
+  substitute tables do not know and Word for Mac does not have is set in the
+  face Word substitutes for it, by the document's font table (§17.8.3).
+  Measured in Word for Mac on our own probes: Word's own aliases first (Tms
+  Rmn, CG Times, New York and Thorndale are Times New Roman, Helv and Albany
+  Arial), else the entry's `w:altName` where Word has that face, else
+  Cambria for `w:family` roman or a name with no entry and Calibri for any
+  other family; `w:panose1` and `w:pitch` play no part. What Word has is its
+  own font list (`fontsInfo.plist`, 333 families) and the cloud fonts the
+  probe drew (Algerian, Castellar, Sylfaen, Aptos Display, Agency FB, Gisha).
+  An entry of an East Asian, Hebrew, Arabic, Thai, Vietnamese or symbol
+  character set, a name not in Latin letters and the East Asian slot are left
+  as they are. `wordSubstituteFont` (`src/core/fonts/word-substitute.ts`)
+  decides; `withWordDefaultFont` applies it in the layout, `flowAsTypeset`
+  for `Ream`'s fetch and the chain of `Ream` and `createConverter` (which is
+  first asked for the name itself, `namesWithOwnFaces`), and
+  `detectDocxFamilyKeys` for `resolveDocxAutoFonts`. It replaces e243606's
+  rule for a DrawingML token written as a font name, which closes the last
+  entry's remaining work and corrects it: only roman is Cambria.
+- **Skills:** `supply-fonts` step 2 states the substitute and lists
+  `word-substitute.ts` among its sources. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged: `ream.ts`
+  changes only how the fetch is prepared under 'word'; no option, target or
+  loss changes.
+- **Checks:** a new `supply-fonts` case in `tests/skills/skill-recipes.test.ts`
+  converts a `.docx` whose roman family no one has: under 'word' it fetches
+  Caladea and draws it, otherwise Arimo. It fails on v1 before the change.
+  `tests/word-font-substitute.test.ts` covers the measured table, the faces
+  laid out, the fetch detection and a provider's own face. Corpus (1156
+  `.docx` and `.doc`), both profiles: 18 change under 'word', none under the
+  default, no page counts.
+- **Remaining work:** Office's other cloud fonts (no file of Word's lists
+  them) are set as fonts Word lacks; non-Latin character sets; a `.doc`'s
+  font table is not read for this; names Ream knows and Word lacks
+  (Liberation Mono, DejaVu Serif, Arimo, Tinos) keep Ream's stand-in where
+  Word sets Cambria.
+
+### The footnote band's separator paragraphs and carry-over — 2026-12-15, reamkit 1.37.1 (v1 after 5c90208)
+
+- **Change:** the footnote band opens with the document's separator
+  paragraphs (when the settings' `w:footnotePr` names them; Word's own single
+  line otherwise), and a note with no room under its line goes on to the
+  next page under the continuation separator, where Ream moved the line.
+  `project.ts` passes the separators to the layout and sets them in Word's
+  default font and substitute under 'word', the way it already did the
+  notes; `word-default-font.ts` only generalises its map helper's key type;
+  the font families and scripts a document asks a provider for include the
+  separators'. scope.md says what the band does.
+- **Skills:** none changes. `supply-fonts` lists `project.ts` and
+  `word-default-font.ts` for the font options, the default font and the
+  substitute under 'word', which this change applies to the separators as
+  it did to the notes, without new options or fonts; `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` state nothing of the note
+  band.
+- **Checks:** `tests/footnote-band.test.ts` (separator height, the built-in
+  separator, empty separator and rule weight, carry-over with and without a
+  note on the page, widow control, a table row) and `tests/footnotes.test.ts`
+  (cellfn2's carried row note). Our 34 probes in Word for Mac against Ream:
+  every page's body ends where Word's does, and the rules within 0.3 pt but
+  for two corner cases (a 24 pt paragraph mark under an 11 pt separator, an
+  exact 5 pt separator line). Corpus (31 documents with notes) before and
+  after: only the band changes, no page counts.
+
+### A `.doc`'s font table under layoutProfile 'word' — 2026-12-15, reamkit 1.37.1 (v1 after 9d03470)
+
+- **Change:** the `.doc` reader reads what each FFN of the font table says of
+  its font — the family its `ff` names, its charset and its alternate name —
+  into the flow's `fontTable`, Word 97 and Word 6 alike, so a `.doc` font
+  Word lacks is set under 'word' in the face Word substitutes, as a
+  `.docx`'s is (the previous entry left the `.doc` out). Measured in Word for
+  Mac on our own probe saved as `.doc` by Word, its FFNs patched in place
+  under names Word had not met that session: an alternate name Word has is
+  the face, else ff roman is Cambria and swiss or none Calibri, and an
+  alternate name Word lacks is passed over. Word writes the face it set a
+  font in as that font's alternate name. `ffnFontEntry`
+  (`src/word/doc/doc-word6.ts`) builds the entry; `wordSubstituteFont`
+  decides, unchanged.
+- **Skills:** `supply-fonts` step 2 names the `.doc` and its alternate name
+  beside the `.docx` and `w:altName`. Its sources are unchanged: the rule is
+  still `word-substitute.ts`'s, and the `.doc` reader's FFN layout is no
+  guidance of the skill's. `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` are unchanged: no option, target or loss changes.
+- **Checks:** `tests/doc-word-files.test.ts` reads F22 (Word's own `.doc`
+  of the probe, patched) for its entries and sets each patched row in the
+  face Word set it in; `tests/doc-word6.test.ts` reads a Word 6 FFN's
+  family, charset and alternate name. Both fail on v1 before the change.
+  Corpus (25 `.doc`), both profiles: only F22 changes, under 'word'.
+- **Remaining work:** non-Latin character sets and names Ream knows but Word
+  lacks, as the previous entry says, are being finished in their own branch.
+
+### The endnotes' separator and continuation — 2026-12-15, reamkit 1.37.1 (v1 after 7f9530f)
+
+- **Change:** the endnotes after the body open with the endnotes' own
+  separator paragraph (named in `w:endnotePr`; Word's single line otherwise),
+  kept with the first note, and each page they go on to opens with the
+  continuation separator, where Ream drew a fixed 0.75 pt rule. A
+  separator's rule weighs a twentieth of its size on Word's 1/300 in grid.
+  `project.ts` passes the endnote separators to the layout and sets them in
+  Word's default font and substitute under 'word', as it does the footnote
+  separators; the font families and scripts a document asks a provider for
+  include them. scope.md says what the endnotes do.
+- **Skills:** none changes. `supply-fonts` lists `project.ts` for the font
+  options, the default font and the substitute under 'word', which this
+  change applies to the endnote separators as it does to the notes, without
+  new options or fonts; `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` state nothing of the note band.
+- **Checks:** `tests/endnote-band.test.ts` (separator height, the built-in
+  separator, empty separator and rule weight, separator text and its glyphs,
+  the continuation separator over notes that go on, the separator moving
+  with the note). Our 17 endnote
+  probes in Word for Mac against Ream: every line within 0.5 pt, rules
+  within 0.2 pt. Corpus (43 documents with notes) before and after: the
+  endnotes move under their separator paragraph, footnote rules change
+  weight only, no page counts.
+
+### Word's substitute for East Asian character sets and the names Ream knows — 2026-12-15, reamkit 1.37.1 (v1 after 6950729)
+
+- **Change:** under `layoutProfile: 'word'`, what Word for Mac has is read
+  from its own lists, not from Ream's substitute tables: a family Word or
+  macOS ships, a face it finds by its own name (`Gill Sans Light`), an
+  Office cloud font, and the measured readings Word gives a name it has no
+  font of — a face's name with Bold/Italic/Regular after a family it has
+  (`Arial Bold` → Arial upright), the family before a hyphen
+  (`Verdana-Bold`), a name opening with Arial/Times/Courier/Helvetica/
+  Palatino/Segoe, LibreOffice's Liberation Serif/Sans and DejaVu Sans
+  (Times New Roman, Arial, Verdana), Myriad Pro (Segoe UI), Adobe Garamond
+  Pro (Garamond). So a name Ream has a face for but Word lacks (Liberation
+  Mono, Carlito, Caladea, Arimo, Tinos, DejaVu Serif, Linux Libertine G,
+  OpenSymbol) is set in Word's substitute; a stand-in Ream picks for an
+  alias (Arial → Arimo) is not a name the document writes and is untouched.
+  An entry of an East Asian character set is now read, ahead of any of
+  that: Shift-JIS Yu Gothic, Hangul Batang/Malgun Gothic, GB2312
+  SimSun/Microsoft YaHei, Big5 PMingLiU/Microsoft JhengHei by the family,
+  an East Asian alternative as itself and a Latin one by the face Word pairs
+  with it (Liberation Serif, alternative Times New Roman, Shift-JIS →
+  Hiragino Mincho ProN). Hebrew, Arabic, Thai and Vietnamese entries
+  without a usable alternative get their script's face; the symbol set and
+  two pairings the probes could not identify stay as they are. All measured
+  in Word for Mac on our own probes under names Word had not met that
+  session (it keeps the face it first chose for a name until it quits). A
+  name embedded in the document or answered by a font provider is one Word
+  is taken to have. The lists are generated into
+  `src/core/fonts/word-mac-fonts.ts`; `wordSubstituteFont` decides.
+- **Skills:** `supply-fonts` step 2 states the order (East Asian character
+  set, Word's reading of the name, `w:altName`, family) and that a name the
+  tables know is substituted too; `word-mac-fonts.ts` joins its sources.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** a new `supply-fonts` case in
+  `tests/skills/skill-recipes.test.ts` sets Liberation Mono with no entry in
+  Caladea under 'word' and in Cousine otherwise; it fails on v1 before the
+  change. `tests/word-font-substitute.test.ts` covers the character-set
+  table, the pairings, Word's readings, the "has" lists and a layout of
+  names Ream knows (29 of its cases fail on v1). Corpus (1156 `.docx` and
+  `.doc`) against v1: 20 `.docx` change under 'word', none under the
+  default profile, no page counts, no `.doc`; most of LibreOffice's
+  Liberation names land on the stand-in they had (Tinos, Arimo).
+- **Remaining work:** Ream's stand-in for Hiragino Mincho ProN, Batang,
+  PMingLiU and SimSun is its sans default, so Latin text Word sets in those
+  serif faces is drawn sans (fdo47669, tdf103931); the symbol character set
+  and GB2312 or modern entries with a Latin alternative are not modelled.
+
+### East Asian serif faces set their Latin in a roman — 2026-12-15, reamkit 1.37.1 (v1 after 155fb47)
+
+- **Change:** a Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Yu
+  Mincho, MS PMincho, Batang, PMingLiU, Songti, AppleMyungjo, by their
+  English, PostScript or native names) now resolves to Tinos rather than
+  the sans default, and one that sets Latin half an em wide (MS Mincho,
+  BatangChe, MingLiU, SimSun, NSimSun) to Cousine squeezed to half an em
+  (`widthScale` 1024/1229). Gothic, Hei and Dotum faces stay on Arimo.
+  Measured in Word for Mac's own PDF of our probe, which embeds each face
+  by its PostScript name: every Mincho/Ming/Song face draws serif Latin,
+  every Gothic/Hei one sans; the half-width group sets 29 letters at 20 pt
+  in 294.98 pt. Ream ships no serif face for Han, Kana or Hangul, so those
+  stay on the Noto Sans faces. The class holds under every profile, since
+  the name says it, and `knowsFamily` now knows these names. In the same
+  change, a section numbering its lines reserves the digits in every face
+  the body draws, not only the default font: a line set in another face
+  lost its number (tdf131594, tdf121663, fdo66543).
+- **Skills:** `supply-fonts` step 2 says where an East Asian serif face's
+  Latin goes and that its Han, Kana and Hangul stay in step 3's faces.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** new cases in `tests/font-families.test.ts` (serif, half-width,
+  Gothic) and `tests/word-font-substitute.test.ts` (LibreOffice's Liberation
+  Serif with a Shift-JIS set in Tinos under 'word', MS Mincho at half an em)
+  fail on 0a3972d; `tests/line-numbers.test.ts` fails on 155fb47. Corpus
+  (1156 `.docx` and `.doc`) against 155fb47: under 'word' fdo47669,
+  tdf103931 and fdo69548 go back to serif, tdf131594 is set in Cousine at
+  half an em; nonbmpchar draws its CJK Extension B character as Tinos's
+  blank .notdef instead of Arimo's box (no face Ream ships has it). The
+  line-number fix brings back 4, 117 and 8 missing digits. No page counts.
+- **Remaining work:** Gungsuh draws a heavy slab typewriter Latin, left on
+  Arimo; Word sets line numbers in the Line Number style, Ream in the
+  line's first face.
+
+### Word's font lists cut to what Word was found to set — 2026-12-15, reamkit 1.37.1 (v1 after 3f2aae1)
+
+- **Change:** under `layoutProfile: 'word'`, a name of Word's font lists or
+  the system's families counts as one Word has only where Word set it in a
+  face of that name (or in its Calibri placeholder for a cloud face) on a
+  probe of each of the 1099 names, a Latin line per name with no font table
+  entry. Heiti SC/TC, PingFang, Hiragino Sans GB, Hiragino Kaku Gothic ProN
+  (Word finds only its W3/W6 faces), Athelas, Iowan Old Style, Seravek, the
+  STIX families and about 300 face names (Georgia Italic, Calibri Italic,
+  Garamond Bold, Avenir Next Regular) are names Word lacks. Its 85 readings
+  of a listed name as another face are a measured table (`WORD_READINGS`:
+  Arial Bold → Arial, Futura Bold → Century Gothic, PT Sans Bold → Arial,
+  Courier → Courier New, Times → Times New Roman). A face word after a name
+  is read off only for Office's cloud fonts. A font installed here with no
+  Latin letters stays listed, the probe being unable to say.
+- **Skills:** `supply-fonts` step 2 says Word's lists are as Word found each
+  name, with examples of names it lacks. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** three cases of `tests/word-font-substitute.test.ts` (the
+  readings, the names the lists give that Word lacks, and how those are
+  set) fail on 3f2aae1. Every one of the 1099 probed names comes out of
+  `wordSubstituteFont` as Word drew it. Corpus (1156 `.docx` and `.doc`)
+  against 3f2aae1: no document changes under either profile. Of the names
+  affected the corpus writes only Times, Courier, Arial Bold, Arial Narrow
+  Bold and Times New Roman Bold, which Word reads as the families they
+  already resolved to.
+- **Remaining work:** what Word sets Latin text in for a font it has that
+  carries no Latin letters (Cambria or Calibri by the font's class, by the
+  probe) is not modelled; nor names outside the lists with a face word after
+  a family Word has (taken as names it lacks).
+
+### Line numbers in Word's Line Number style — 2026-12-16, reamkit 1.37.1 (v1 after ac4037e)
+
+- **Change:** under `layoutProfile: 'word'`, a section's line numbers are set
+  in the run Word prints them as: the built-in "line number" character style
+  (found by its name) over the default paragraph style and the document
+  defaults, filled with Word's default font and size where it names none.
+  Measured in Word for Mac's PDFs of our probes: with Normal in 14 pt
+  Georgia every number is Georgia 14, beside Courier 24, Arial 8 and Times
+  28 lines alike; a "line number" style of 8 pt Courier New sets them in
+  that; an empty Normal leaves them to the defaults' 11 pt Verdana. The
+  number stands on the line's baseline, its right edge 18 pt (or
+  `w:distance`) short of the text, as before. The `.docx` reader resolves
+  the run into the section (`lineNumbering.runProperties`); any other
+  profile keeps the face and size of the line's first word.
+- **Skills:** none changed: no option, target or loss changes, and no skill
+  speaks of line numbers.
+- **Checks:** three cases of `tests/line-numbers.test.ts` (Normal's face
+  and size under a Courier 24 line, a "line number" style, the defaults
+  when Normal names nothing) fail on 54a2ffc. Corpus (1156 `.docx` and
+  `.doc`) against 54a2ffc: under 'word' fdo79738 and tdf131594 set their
+  numbers in Normal's Calibri (11 pt beside 20 pt lines, 10.5 pt beside
+  SimSun 14 pt ones); the four other numbered documents and every document
+  under the default profile are unchanged.
+- **Remaining work:** Word's numbering of a line holding only a picture,
+  and of lines in a frame or a text box, is not measured.
+
+### Symbol fonts Word lacks, and East Asian pairings by family — 2026-12-16, reamkit 1.37.1 (v1 after c4095da)
+
+- **Change:** under `layoutProfile: 'word'`, a font Word has no face of
+  whose font table entry gives the symbol character set (`w:charset` 02) is
+  set as Word sets it, by Word for Mac's PDFs of our probes. With a symbol
+  font Word has for its `w:altName` (Symbol, Wingdings, Wingdings 2,
+  Webdings; Wingdings 3 by its kind) it is set in that font. With none, or
+  an alternative Word lacks, every character, spaces too, is drawn as
+  Arial's missing-glyph box (0.75 em); with a text face Word has for its
+  alternative (Georgia, Times New Roman, Courier New, Segoe UI Symbol), as
+  that face's box; the family plays no part (`wordBoxFace`). Ream draws the
+  stand-in's own missing glyph for each character, borrowing from no other
+  face; Arimo's and Tinos's are Arial's and Times New Roman's widths. The
+  words keep their text in the PDF through `/ActualText`, as Word's PDF
+  does, and the characters are reported as undrawn. An East Asian entry
+  with a Latin alternative Word has is now paired by its character set and
+  family alone (`EAST_ASIAN_CHARSETS`): GB2312 swiss is Microsoft YaHei
+  Light, modern entries a half-width face (MS Mincho, BatangChe, SimHei,
+  MingLiU), auto Heiti TC Light, AppleGothic, SimSun or Songti TC Light.
+- **Skills:** `supply-fonts` step 2 says how a symbol font Word lacks is
+  drawn and that a `fontProviders` face avoids the boxes.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option or target changes, and the loss is the existing
+  undrawn-characters one.
+- **Checks:** eight cases of `tests/word-font-substitute.test.ts` (the
+  per-family pairings, the symbol entries, the boxes' face, width and
+  text layer) fail on c4095da. Corpus (1156 `.docx` and `.doc`)
+  against 54a2ffc: no document changes under either profile; its two
+  symbol fonts Word lacks (StarSymbol, ITC Zapf Dingbats) draw no text.
+- **Remaining work:** a symbol entry's text outside Latin and the private
+  use area, and a list marker in such a font, are not measured; Ream's
+  stand-ins for the half-width Gothic faces (SimHei, MS Gothic, GulimChe)
+  are proportional Arimo.
+
+### Half-width East Asian Gothics, and Word's own bold of them — 2026-12-16, reamkit 1.37.1 (v1 after 4ecee48)
+
+- **Change:** the East Asian faces Word for Mac sets with half-width Latin
+  now resolve to Cousine squeezed to half an em under every profile, the
+  Gothics too: MS Gothic, HGGothicE, HGSoeiKakugothicUB, UD Digi Kyokasho
+  N-R, GulimChe, DotumChe, SimHei, KaiTi (whose Latin is SimHei's), and the
+  serif HGMinchoE, GungsuhChe, FangSong, SimSun-ExtB/ExtG and the MingLiU
+  ExtB/HKSCS/MSCS cuts, by English or native names. Their proportional cuts
+  stay proportional (MS PGothic, Gulim, Dotum, Meiryo → Arimo; HGPMinchoE,
+  HGSMinchoE, STKaiti, STFangsong, STZhongsong → Tinos). The Chinese names
+  match only whole, so Apple's 黑体-简 and Kaiti SC keep their class;
+  KaiTi_GB2312 and FangSong_GB2312, which Word lacks, go to its
+  substitute. Under `'word'` a bold run of a half-width face is 40/2048 em
+  wider a glyph (`wordBoldWidthScale`), as Word emboldens a face with no
+  bold: 10.39 pt at 20 pt. Measured in Word for Mac's PDFs of our probes,
+  one line per name, regular and bold, 8 to 40 pt.
+- **Skills:** `supply-fonts` step 2 names the half-width Gothics.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** 20 cases of `tests/font-families.test.ts` (the half-width
+  names, their proportional cuts, the whole-name match) and one of
+  `tests/word-font-substitute.test.ts` (MS Gothic, SimHei and a bold
+  GulimChe against Courier New) fail on 4ecee48; the 3f2aae1 case that kept
+  MS Gothic and SimHei in the sans now names their proportional cuts.
+  Corpus (1156 `.docx` and `.doc`) against 4ecee48: no document sets Latin
+  in these faces, so no page changes under either profile; under 'word'
+  tdf129659's PDF drops two empty text-show operators of the face its
+  Liberation Serif entry names (MS Gothic), nothing drawn moving.
+- **Remaining work:** Word's bold of a proportional face with no bold (MS
+  PGothic, Gulim) is 40/2048 em wider a glyph too, not modelled; the
+  stand-in's Han, Kana and Hangul keep their full width when bold.
+
+### A symbol font Word lacks: text outside its encoding, and list markers — 2026-12-16, reamkit 1.37.1 (v1 after fc76226)
+
+- **Change:** under `layoutProfile: 'word'`, in a font of the symbol
+  character set Word has no face of (see `wordBoxFace`), only a character
+  with a byte in a Windows code page (874, 1250 to 1257: Latin, Greek,
+  Cyrillic, Hebrew, Arabic, Thai, `€`, `№`, `™`) is drawn as a box; any
+  other (`ŵ`, `ơ`, arrows, `≤`, Han, Kana, Hangul, symbols, emoji) is looked
+  for first in the face the boxes are made of and then as for any font
+  that lacks it (`inWindowsCodePage`). A list marker set in such a font is
+  drawn in that face, "1.", "•" and "§" as letters, a private-use bullet as
+  its box, which the PDF's text layer reads as "•". A bullet is read again
+  in the faces Word sets it in (`listMarkerCode`): a Wingdings-alternative
+  U+F0A7 is Wingdings' square ▪, not the dot an unknown private-use code
+  became. Measured in Word for Mac's PDFs of our probes, ten scripts and
+  eight marker kinds in three such fonts.
+- **Skills:** `supply-fonts` step 2 says which characters of such a font
+  are boxes and that list markers are drawn. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged: no option or
+  target changes, and the loss is the existing undrawn-characters one.
+- **Checks:** three cases of `tests/word-font-substitute.test.ts` (ŵ and Han
+  drawn while Greek stays a box, the markers' faces and the boxed bullet's
+  text, the Wingdings square) fail on fc76226. Corpus (1156 `.docx` and
+  `.doc`) against 4ecee48: no page changes under either profile; the
+  corpus's two such fonts (StarSymbol, ITC Zapf Dingbats) set no text and
+  no list item.
+- **Remaining work:** body text in a symbol font Word has (Symbol,
+  Wingdings, or one by `w:altName`) is drawn by Word as that font's glyph
+  at the character's code-page byte (Greek α as Symbol's `a`), and by Ream
+  as the letter; Word looks for a character outside the encoding in its own
+  faces (MS Mincho, Malgun Gothic, Segoe UI Symbol, Cambria Math, Sylfaen,
+  Mangal), Ream in the Noto faces of its fallback chain.
+
+### Text in a symbol font Word has, read as Word reads it — 2026-12-16, reamkit 1.37.1 (v1 after 1f0e4dc)
+
+- **Change:** under `'word'`, a Word document's text in a slot naming a
+  symbol font Word has (Symbol, Wingdings, Wingdings 2 and 3, Webdings, or
+  the one a charset 02 entry's `w:altName` names for a font Word lacks) is
+  laid out as the characters the font's glyphs stand for. A code of the
+  font's own encoding (0x20 to 0xFF, U+F020 to U+F0FF) is its glyph there:
+  Symbol's `a` is α. In Symbol, and in any symbol font standing in for
+  another, every other character a Windows code page holds is the glyph at
+  its byte (code pages 1252, 1250, 1251, 1253 to 1257 and 874, tried in that
+  order): a Greek α is ⟨, at byte E1 of 1253. Wingdings and the others named
+  by the document read no further than Latin-1. Measured in Word for Mac's
+  PDFs of probes; the language of the run and the font table's entry play no
+  part. Symbol's table now covers all 188 glyphs of SymbolMT, read off its
+  glyph names (its suits the black ones), for metafile text and list bullets
+  too: form_footnotes.docx's bullets in Symbol's diamond printed dots. A run read so is
+  marked `symbolsRead`, as is a `w:sym`, so the typeset step and the layout
+  read it once.
+- **Skills:** supply-fonts: the passage on Word's substitutes says how text
+  in a symbol font Word has is drawn.
+- **Checks:** four cases in `tests/word-font-substitute.test.ts` fail on
+  1f0e4dc (the character rule, Symbol's codes and Greek laid out, the text
+  read once through `Ream.convert`, Wingdings named or standing in), and
+  the full table in `tests/symbol-fonts.test.ts`; a `w:sym` in a run naming
+  Symbol keeps its character. Corpus (1156 .docx/.doc, both profiles): four
+  documents change under `'word'`, two under the default, each a Symbol code
+  now read as its glyph; tdf119200's equation ∈ and tdf126723's ∗ have no
+  face among the corpus fonts and are drawn as missing glyphs.
+- **Remaining work:** where Symbol has no glyph at the byte (`€` at 80, the
+  rest of 0x80 to 0xA0), Word draws its missing-glyph box and Ream the
+  character as written; the Wingdings and Webdings tables know only the
+  bullets, boxes and arrows lists and forms use, so their other codes stay as
+  written; text in a symbol font a font provider supplies is still read into
+  Unicode rather than drawn in that face.
+  No fetched face draws the mathematical operators Symbol holds (∈, ∀, ⟨, the
+  bracket pieces); Noto Sans Math would.
+
+### The facade's SVG target with the caller's layout options — 2026-12-16, reamkit 1.37.1 (v1 after de82362)
+
+- **Change:** `createConverter().convert(bytes, { to: 'svg' })` lays the
+  document out as `Ream.convert(… 'svg')` does: a flow document as the
+  layout will set its text (`flowAsTypeset`, so the faces Word substitutes
+  under `'word'`), with the caller's layout options over the document's
+  (`layoutProfile`, hyphenation and the rest) and the layout's losses in the
+  report; a workbook's columns measured in the digit of the face it is drawn
+  in (`workbookDigitWidthPt`, now shared with `Ream.convert`) and its file
+  name passed to the header and footer. Before, the SVG path took the flow's
+  own options alone: under `'word'` a Word document came out as under the
+  default profile (its unsized text 11 pt where Word sets 10), a workbook's
+  columns were measured in a default digit, and undrawn characters went
+  unreported.
+- **Skills:** none changed: no skill says how the facade's SVG target lays a
+  document out, and the option names and targets are unchanged.
+- **Checks:** three cases of `tests/facade.test.ts` (the facade's SVG equals
+  `Ream.convert`'s under `'word'`, a workbook's equals too, unsized Word text
+  is 10 pt under `'word'`) fail on de82362; the same comparison under the
+  default and `'libreoffice'` profiles passes on both. The corpus harness
+  draws its PDFs through `Ream.convert` and does not reach this path.
+- **Remaining work:** none known for this path.
+
+### Faces without Latin letters, MT Extra's and Marlett's lines — 2026-12-16, reamkit 1.37.1 (v1 after 2614172)
+
+- **Change:** under `layoutProfile: 'word'`, a face Word for Mac has that
+  carries no Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, Kailasa, the
+  Noto faces of other scripts) lends what it lacks to Cambria, Calibri or
+  Calibri Light, as Word draws it: its letters always, its digits, space and
+  punctuation where it lacks those too, the run's bold and italic kept
+  (Calibri Light bold in Calibri Bold), on that face's line. Which face, and
+  which of U+0020–007E, U+00A0–024F, U+1E00–1EFF, U+2010–204F, U+20A0–20CF
+  and U+2100–214F the face keeps, is a list by name (`WORD_MAC_LATIN_FROM`,
+  200 names: 105 Cambria, 89 Calibri, 6 Calibri Light), from probes
+  nolatin1 to nolatin4 of every face Word has whose `cmap` lacks `x`. The
+  Latin class decides mostly, roman Cambria and sans Calibri, but not
+  always: a face's typographic name goes to Cambria where its own name
+  goes to Calibri ("Noto Sans Caucasian Albanian" against "Noto Sans
+  CaucAlban"), and a name Word lacks (Noto Sans Armenian, Zawgyi, Al Nile,
+  Damascus) sets all of it in Cambria. No `OS/2` field tells the groups
+  apart. Ream drew all of it in its fallback, Arimo, on Arimo's line. The
+  document's font list now asks for the face lent to (`familyNamesInFlow`),
+  so a font provider is asked for Cambria beside Geeza Pro. MT Extra stands
+  at 0.8 of an em above and 0.5 below, no line of its tables; Marlett at
+  its `hhea` line with nothing below (probe symline2, 9 to 72 pt beside
+  Arial; Webdings, measured alongside, at the table's 1638 over 410).
+- **Skills:** `supply-fonts` step 3 says a face without Latin letters asks
+  for Cambria or Calibri beside it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** `tests/word-latin-from.test.ts`: six of its seven cases (the
+  lookup, the face asked for, Geeza Pro's `xa` in Caladea on Cambria's line
+  with its own `.`, MT Extra's and Marlett's steps) fail on 1dd19ee; the
+  `'ream'` case holds on both. Probes nolatin1 to nolatin4 (795 letters,
+  digits and marks): every one Word draws in Cambria, Calibri or Calibri
+  Light Ream now draws in that face's stand-in, but ẞ, which the stand-ins
+  lack, Arabic's tatweel in three Noto faces and ℏ, which Word draws in
+  Cambria Math. Summed step error against Word's, 1dd19ee then now:
+  nolatin1 88.49 to 10.38 pt, nolatin2 124.11 to 74.97, nolatin3 23.09 to
+  10.10, nolatin4 759.41 to 692.34, lines1 33.60 to 10.34, lines2 87.12 to
+  41.19. Probe symline2: MT Extra's steps off by more than 0.3 pt 116 of
+  116 on 1dd19ee, none now; Marlett's 49 of 116, 2 now. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against 1dd19ee, both profiles: no page
+  changed.
+- **Open:** the line of a face without Latin letters is still its Noto
+  stand-in's, nolatin4's rows 1 to 9 pt off Word's. Its `hhea` line, which
+  `word-face-lines.ts` would read, does not hold for all of them (Arial
+  Hebrew stands about 2580 of 2048 in Word, its `hhea` 2181), and Word draws
+  some of their script in another face (Noto Sans Armenian's in Sylfaen, Al
+  Nile's hamza in Times New Roman): to be measured face by face (since
+  measured, three entries on). Webdings'
+  `x`, which Ream reads as ⦸ and draws in Noto Sans Math, stands on Cambria
+  Math's line; Word draws it in Webdings, on Webdings' line (symline2, 94
+  of 116 steps off, as on 1dd19ee; since set so, two entries on). Word sets the cloud face Aptos's
+  italic names in its Calibri placeholder where the face is not downloaded,
+  a state of the machine, not modelled. Word reads a family it has with
+  Bold, Italic, Oblique, Regular or Normal after it, by a space or a comma,
+  as that family on probes of up to 150 fresh names (namevar1 to namevar4,
+  oldfmt1), not as a name it lacks: the 921-name probe behind
+  `WORD_READINGS` set most such names in Cambria, and set some differently
+  on two days. (Since read, in the next entry.)
+
+### Style words after a name Word has — 2026-12-16, reamkit 1.37.1 (v1 after e1ec1b1)
+
+- **Change:** under `layoutProfile: 'word'`, a name Word for Mac has (a
+  family, a face found by its own name, one of Office's cloud fonts) with
+  Bold, Italic, Oblique, Regular, Normal or BoldItalic after it, by a space
+  or a comma, or Bold Italic, Bold Oblique, Italic Bold or Bold Bold, is
+  that name's upright face, the run setting the style: `Georgia Italic`,
+  `Calibri,Bold`, `Tahoma Oblique`, `Arial Narrow,BoldItalic`, `Avenir Next
+  Medium Italic` and `Avenir Next Demi Bold Bold` are Georgia, Calibri,
+  Tahoma, Arial Narrow, Avenir Next Medium and Avenir Next Demi Bold. Other
+  words are not read past (`Georgia Light`, `Georgia Roman`, `Georgia
+  Kursiv` are names Word lacks, so Cambria). A name Word lacks with Bold
+  Italic, BoldItalic, Bold Oblique or Italic Bold after it, by a space, is
+  Arial whatever its entry's family; the same name with a comma, a hyphen
+  or one style word is set as any name Word lacks. Ream read a style word
+  only after Office's cloud fonts and set every other such name in Cambria,
+  or by `WORD_READINGS` in another family's face (`Futura Bold` in Century
+  Gothic, `PT Sans Bold` and `Helvetica Neue Italic` in Arial, `Skia
+  Regular` in Verdana): those 72 readings, from a probe of 921 names whose
+  results Word did not repeat, are dropped; 13 readings without a style
+  word stay (Courier, Times, Avenir Roman, Skia's widths).
+- **Skills:** `supply-fonts` step 2's example of a name Word lacks (Georgia
+  Italic) becomes the style-word reading. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-font-substitute.test.ts` (style
+  words after a name Word has; a bold and italic style after a name it
+  lacks) fail on e1ec1b1. Probes italname1, italname2, namevar1 to
+  namevar10 and oldfmt1, 499 names Word had not met (each probe opened in a
+  Word that had never set its names, read by the face its PDF embeds):
+  `wordSubstituteFont` gives the face Word drew for 485. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against e1ec1b1, both profiles: no page
+  changed; none of its 1546 font names ends in two style words.
+- **Open:** of the 499, Word set ten bold and italic names of a family it
+  has in Cambria (`Franklin Gothic Heavy Bold Oblique`, `Kohinoor Devanagari
+  Bold Oblique`, `Avenir Next Condensed Heavy Bold Italic`, where `Verdana
+  Bold Italic` and `Skia Bold Italic` are their families), and `Al Nile Bold
+  Oblique` and `Al Nile BoldItalic` in Arial, `Phosphate Bold Oblique` in
+  Phosphate Inline: no rule found. `Hiragino Sans GB Bold Oblique` in
+  Cordia New and `Aptos SemiBold,Italic` in Calibri are the machine's state.
+  The 13 readings left in `WORD_READINGS` were not probed again: the Word
+  that drew them has met the names. (Since probed in a freshly started
+  Word, three entries on.)
+
+### A symbol face's characters on its own line, whatever face draws them — 2026-12-16, reamkit 1.37.1 (v1 after 281627d)
+
+- **Change:** under `layoutProfile: 'word'`, a character read out of a
+  symbol face's encoding (a run in Symbol, Wingdings 1 to 3 or Webdings, or
+  a `w:sym` of one) stands on that face's line, as Word draws it in that
+  face, whichever face Ream draws it in. Ream stood the ones its math face
+  draws on Cambria Math's line, the line of mathematics a text face lacks:
+  Webdings' `x`, ⦸, drawn in Noto Sans Math, stood 14.07 pt at 12 pt where
+  Word sets 12.00, Webdings' 1638 over 410 (probe symline2, 16.12).
+- **Skills:** `supply-fonts` step 3 says a symbol face's character stands
+  on its face's line whichever face draws it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/symbol-line.test.ts` (Webdings' `x` typed
+  and as a `w:sym`, beside a test math face drawing ⦸) fails on 964c633;
+  ⦸ typed in Arial still stands on Cambria Math's line. Probes against
+  Word's PDFs, summed step error, 964c633 then now: symline2 248.82 to
+  30.78 pt (96 steps off by more than 0.3 pt to 2), wsym1 10.17 to 4.95 (6
+  to none); symline1, wsym2, wsym3, hint1 to hint6 and hintline1
+  unchanged. Corpus (1156 `.docx` and `.doc`, 91 decks) against 964c633:
+  one document changes, under `'word'` only, tdf126723, whose footnote
+  mark's Symbol `*`, ∗ in Noto Sans Math, now stands on Symbol's line and
+  the line after it 0.03 pt higher; no page count changes.
+
+### The line of a face without Latin letters — 2026-12-16, reamkit 1.37.1 (v1 after f50477d)
+
+- **Change:** under `layoutProfile: 'word'`, the script of a face Word for
+  Mac has without Latin letters, and the characters below U+0250 it keeps,
+  stand on the line Word sets that face at, whichever face Ream draws them
+  in: one value a name (`NO_LATIN_LINES` in `word-face-lines.ts`, 199
+  names), Al Bayan's 2031 over 1041 of 2048, where Ream stood its Arabic on
+  Noto Sans Arabic's line, 76.03 pt apart at 36 pt against Word's 54.00.
+  Some names' script Word draws in another face, and the value is that
+  face's line: Noto Sans Armenian's in Sylfaen, Al Nile's and Damascus' in
+  Times New Roman, Noto Sans Bamum's in Ebrima, Noto Sans Cham's and the
+  STIX faces' in Cambria. A face's own `!` or full stop stands on the line
+  of its script (Geeza Pro's `.` at 2096 over 689, not Cambria's line, as
+  the earlier entry's test had it). A right-to-left line now keeps, token by
+  token, the face Word draws each character in, as a left-to-right line
+  does: Arabic and Hebrew stood on the line of whatever face drew them,
+  and the Cambria lent to such a run, an emoji arrow or a symbol face's
+  character in a right-to-left paragraph lost its line the same way.
+- **Skills:** `supply-fonts` step 3 says such a face's script stands on its
+  line whichever face draws it. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** three cases of `tests/word-latin-from.test.ts` (Arial
+  Hebrew's Hebrew in Arimo and Devanagari MT's on their lines, Al Tarikh's
+  Arabic beside Cambria's `x`, Geeza Pro's `xa.`) fail on f50477d. Probes
+  nolines1 (each name's script, 36 pt between Aptos and Calibri rows) and
+  nolines2 (a character each keeps), summed step error against Word's PDF,
+  f50477d then now: nolines1 4526.84 to 59.89 pt (476 steps off by more
+  than 0.3 pt to 5), nolines2 2255.80 to 55.47 (192 to 6), nolatin2 74.97
+  to 31.34, nolatin4 692.34 to 35.06 (158 to 6); nolatin1, nolatin3,
+  lines1 to lines6, hint1 to hint6, hintline1, symline1, symline2, wsym1 to
+  wsym3, arrows1, arrowline1 and emojiline1 unchanged. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against f50477d, both profiles: no page
+  changed.
+- **Open:** the entry on faces without Latin letters had Arial Hebrew at
+  about 2580 of 2048: nolines1 sets it at 1499 over 686, its `hhea` 1495
+  over 686. Noto Sans Mongolian's `·`, which `WORD_MAC_LATIN_FROM` has it
+  keep, Word draws in Calibri, and STIXVariants' ℏ in Cambria Math, not
+  lent to Cambria. A line of nothing but STIXNonUnicode's no-break spaces
+  is not measured.
+
+### The readings a freshly started Word makes — 2026-12-16, reamkit 1.37.1 (v1 after 4454661)
+
+- **Change:** under `layoutProfile: 'word'`, `American Typewriter Condensed
+  Bold` is Courier New and `Helvetica Neue UltraLight Italic` Arial, as Word
+  for Mac read them on 15.12 and reads them again freshly started, though
+  each is a style word after a name Word has, which the style-word rule
+  would read as that name (`Helvetica Neue Light Italic` is still Helvetica
+  Neue Light); `Helvetica Neue Condensed Bold`, which `WORD_READINGS` had in
+  Arial, is a face Word finds by its own name, at its `hhea` line, 1968 and
+  57 over 453 of 2048. Probe readfresh1 opened in a Word started a minute
+  before, after one probe of invented names only: the 42 readings the
+  style-word entry dropped against its rule and the 13 it kept. 40 of the
+  42 Word drew as the rule reads them, two as their old reading; 12 of the
+  13 kept it, Helvetica Neue Condensed Bold did not.
+- **Skills:** none; `supply-fonts` describes the rule, not its exceptions.
+- **Checks:** a case of `tests/word-font-substitute.test.ts` fails on
+  4454661. `wordSubstituteFont` now gives the face Word drew for all 55
+  names of readfresh1 (52 on 4454661), and for the same 485 of the 499
+  names of the style-word entry's probes. Corpus (1156 `.docx` and `.doc`,
+  91 decks) against 4454661, both profiles: no page changed.
+- **Open:** why Word does not read past the style word in those two names
+  is not known; `Helvetica Neue UltraLight Italic` is a face of Helvetica
+  Neue's own file, as `Helvetica Neue Light Italic` is.
+
+### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
+
+- **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in
+  Apple Color Emoji by the stretch they stand in: an unbroken stretch of
+  them goes there whole where the run's face lacks an arrow of it, or lacks
+  the character right after it, and stays in the face otherwise. What comes
+  before the stretch, a space, a letter or ← after it change nothing; a lone
+  ↔ in Arial is Arial's, `↔↖`, `↔↚` and `↔∈` in Arial are emoji, Calibri
+  draws `↔↕↖↗↘↙` itself and sends it to Apple Color Emoji before ↚ (probe
+  arrowctx1, 30 cases in Arial, Calibri and Courier New). Ream sent every
+  emoji arrow to Apple Color Emoji where the face had not all eight, so a
+  lone ↔ or ↕ in Arial stood 1.95 pt too tall. Which arrows each cut of
+  Word's faces maps is a table of masks (`WORD_MAC_ARROW_COVER`, coverage
+  only, one value a cut), with a bit for the faces that map the whole block
+  U+2190–21FF, as regular Cambria does: its ↚ counts as the face's, whatever
+  Caladea lacks. The white arrows ⇦ to ⇰ and ⇳, and ↯, which Ream draws in
+  Noto Sans Symbols 2 or Noto Sans Math where the face lacks them, now
+  stand on Cambria Math's line under `'word'`, where Word draws them; they
+  stood on the run face's line, 0.5 to 1.2 pt off in Courier New and Calibri
+  (probes arrows1, arrowline1).
+- **Skills:** supply-fonts step 3 states the stretch rule and the white
+  arrows on Cambria Math's line.
+- **Checks:** `tests/emoji-arrows.test.ts` (Arial's lone ↕ half an em wide
+  on Arial's line, ↕ before ↚ an emoji, ⇳ on Cambria Math's line: each
+  fails on 30fdd86) and `tests/symbol-line.test.ts`. Probe arrows1: summed
+  step error 15.12 pt on 30fdd86, 9.63 now, every row within 0.3 pt of
+  Word's. Probe arrowline1 (⇳ ⇦ ↔ ↩ ↚ ← between x rows, Arial, Courier New
+  and Calibri, regular and bold): every row within 0.3 pt; Arial's lone ↔
+  steps 13.80 (Word 13.76 and 13.84, Ream had 14.54 and 15.00). Probe
+  arrowctx1, 88 steps: summed error 66.51 pt on 30fdd86, 10.21 now. Probe
+  emojiline1 (Arial rows of ↩↩↩, 9 to 26 pt, 180 steps): Apple Color
+  Emoji's line splits 2044 over 644 of 2048, as the table's 2048 over 640.
+  Corpus against 30fdd86, docs and decks under `'word'` and `'ream'`: no
+  page changed.
+- **Open:** ♥ and the other emoji characters outside the eight are not
+  read as the stretch's (arrowctx1's `♥↔` and `↔♥` in Calibri). Word draws
+  Apple Color Emoji and Cambria Math bold 0.35 and 0.18 pt above the
+  baseline at 12 pt in its PDF, the line unmoved; Ream does not. Calibri's
+  line, which seemed to split 1988 over 512 beside an emoji row (arrowctx1
+  rows 30, 34 and 35), splits 1950 over 550 measured on its own (probe
+  calsplit1, Calibri beside Arial at six sizes, Word 1957 over 542): its
+  hhea line, as Ream has it; the three rows were Word's 1/300-inch grid.
+
+### Font names in other scripts than Latin — 2026-12-16, reamkit 1.37.1 (v1 after d17433c)
+
+- **Change:** Word for Mac finds Office's faces by their names in their
+  languages (メイリオ, 宋体, 바탕, ＭＳ 明朝, HG明朝E, 新細明體-ExtB), not the
+  system's faces by theirs: ヒラギノ角ゴシック, 冬青黑體簡體中文, 宋體-簡,
+  Apple SD 산돌고딕 Neo, بغداد and गुरुमुखी एमटी are names it lacks, and so
+  are 微软雅黑 Light and 맑은 고딕 Semilight (probes named1 and nonascii1). It
+  reads 宋体-简 and 宋体-繁 by the name before the hyphen, as SimSun's 宋体. A
+  name it lacks with no font table entry is set in Yu Gothic, Latin and Han
+  alike, where it holds Han, Kana, Hangul or full-width letters
+  (存在しない書体, 없는글꼴, Ｚｚｑｘ, `Zzqx 漢`), and in Cambria where it is in
+  Cyrillic, Greek, Arabic or Thai letters (namedline1, namedline2). With an
+  entry Word goes by its character set, alternative and family, as for any
+  name (namedline3: 未知字体三 of GB2312 SimSun, テスト書体 of Shift-JIS Yu
+  Gothic, Неизвестный of a swiss family Calibri). Ream substituted no name
+  outside ASCII. Its lists of names Word has held every name each face gives,
+  and its East Asian lines put all four of Songti's Chinese names on
+  Songti's line and 微软雅黑 Light on Yu Gothic UI's. Under `'word'` such a
+  name is now substituted as Word does, in the eastAsia slot too, where Word
+  draws the run's Han in the substitute. The names Word lacks are out of the
+  lists, and the names in other scripts Word has are a list of their own
+  (`WORD_MAC_LOCAL_NAMES`).
+- **Skills:** supply-fonts step 2 says which names in other scripts Word has,
+  and that one it lacks is set in Yu Gothic or Cambria.
+- **Checks:** `tests/word-font-substitute.test.ts` and
+  `tests/songti-line.test.ts` (each new case fails on d17433c). Probes
+  namedline1 to 3, 99 rows: every row's line within 0.3 pt of Word's. Probe
+  named1, 596 rows: summed step error 86.3 pt on d17433c, 71.6 now, no row
+  worse; 宋体-简 and 宋体-繁 step 15.61 (Word 15.60, Ream had 18.74 and
+  21.84), 宋體-簡 and 宋體-繁 18.96 and 20.75 (Word 19.20 and 20.64, Ream had
+  22.06).
+  Corpus against d17433c, docs and decks under `'word'` and `'ream'`: no
+  page changed. The only names in other scripts the corpus gives are 宋体
+  and 新細明體-ExtB, which Word has, and ヒラギノ角ゴ Pro W3 (bug65649,
+  fdo69649, style-inheritance), which it lacks but whose documents hold no
+  East Asian text to set in it.
+- **Open:** Word sets Yu Gothic's Latin at its own widths (x 0.489 em); Ream
+  draws it in Arimo (0.5). An ASCII name Word lacks keeps its own eastAsia
+  slot: whether Word sets Han in, say, a Shift-JIS `Liberation Serif` by the
+  entry is not measured. A lower-case full-width name (ｍｓ 明朝) is one Word
+  lacks; Ream reads names regardless of case.
+
+### w:hint="eastAsia" and the faces of cells — 2026-12-16, reamkit 1.37.1 (v1 after 9093707)
+
+- **Change:** Word sets the characters Western and East Asian text share in
+  a run's eastAsia face where the run says `w:hint="eastAsia"`: ¡ § ° × ÷,
+  the spacing modifiers, Greek to U+03CF, Cyrillic, U+2000 to U+27BF
+  (punctuation and its blanks, arrows, mathematical signs, shapes, symbols,
+  dingbats), the private use area and the Latin ligatures. Where the run's
+  East Asian language is Chinese the letters of pinyin go too (à ā ǎ ɑ ḿ);
+  under ja-JP and ko-KR they do not. ASCII, combining marks and the no-break
+  space never go (probes hint1 to hint6, some 600 characters each by the face
+  Word's PDF names). Where the slot names a face Word has with Han, the face
+  is that one (MS Gothic, SimSun, Batang, Arial Unicode MS). Where it names a
+  Latin face (Arial, Georgia, Calibri, Symbol), or points at an empty theme
+  font, the face is MS Mincho. Where it is unset or names Times New Roman,
+  nothing moves. `w:hint="cs"` changes nothing. A `w:sym` in a hinted run
+  stays its own font's character, Wingdings' smiley in Wingdings and Arial's
+  arrow in Arial, on their lines, where the arrow typed beside them goes to
+  MS Mincho (probe hintline1). MS Gothic's line is the same, hint or no hint
+  (15.60 pt at 12 pt). Ream read no hint. It now parses it, carries it
+  through the cascade and the .docx writer, and routes by it (`fontSlotOf`'s
+  hint); a run read from a `w:sym` says `default`.
+  MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe and GulimChe set
+  each character at half an em or a whole one, by their code page. Every
+  character Shift_JIS writes in two bytes that is not Han or Kana is an em
+  wide in MS Gothic (310 of 310 in probe cells2), and every one of EUC-KR's
+  in BatangChe (606 of 606). SimSun sets 565 of GBK's 597 at an em; the
+  letters of pinyin are half an em, and ḿ is drawn in Cambria Math. MS Gothic
+  sets more at an em that Shift_JIS lacks: Ǎ to ǜ, the Roman numerals, the
+  enclosed alphanumerics, the symbols and dingbats it has. Its suits and ☹ to
+  ☼ are half an em. Ream's stand-in, Cousine squeezed to half an em, set
+  α → “ ① at half, or drew them in a symbol face at its own width.
+  Under `'word'` they are now drawn in the Noto Sans face of the run's Han
+  where it has them, at their own width in a cell of Word's. That face is a
+  font of its own whose subset carries the cells as its advances (`hmtx`
+  rewritten). Moved on by the show operators instead, the rest of each cell
+  read as a space to mutool. The double-byte sets come from the platform's
+  WHATWG decoders, with no table in the repo.
+  MS Gothic's three-, four- and six-per-em spaces are a sixth, an eighth and
+  a twelfth of an em, its figure and punctuation spaces half; MS PGothic's
+  are a third, a quarter and a sixth of its dash, a digit and a full stop
+  (probe hint4).
+- **Skills:** supply-fonts says that under `'word'` the faces of cells set
+  their code page's double-byte characters an em wide, that the hint sets
+  the shared characters in the eastAsia face or MS Mincho, and that a
+  document with it asks for MS Mincho.
+- **Checks:** `tests/word-hint-cells.test.ts`; nine of its ten tests fail on
+  0700447 (the tenth checks that nothing moves). Sum of each character's
+  advance error against Word, in ems: hint1 124.9 → 38.2, hint2 18.1 → 5.7,
+  hint4 52.2 → 12.5, hint6 19.3 → 1.2, cells1 1888 → 1086, cells2 428 →
+  27.2; hint5 (slot unset or Times New Roman) unchanged at 34.9.
+  `tests/symbol-line.test.ts`: a hinted run's `w:sym` of Wingdings and of
+  Arial stands on that face's line (fails without the cascade's `default`;
+  probe hintline1 matches Word on every hinted row). Corpus against 68c1579:
+  decks unchanged; three documents change under `'word'`, two under
+  `'ream'`. FDO78292's ☐ in MS Gothic is an em wide, nothing after it on the
+  line. checkbox-control's hinted ☒ moves from Calibri, which lacks it, to MS
+  Gothic, and its line 0.62 pt down, as Word's in hintline1. tdf103651's
+  Wingdings smiley had gone to MS Mincho; with the `w:sym` rule it is back.
+- **Open:** Word centres a narrow glyph in its cell; Ream sets it at the
+  cell's start. Next to a character the face lacks, Word may draw one it has
+  in its fallback (SimSun's ∈ and √ beside ∆ and ∊ go to Cambria Math in
+  cells1, alone they are SimSun's in cells2); not followed. MingLiU fits
+  neither Big5 nor HKSCS. MS PGothic's α and ° are an em in Word, Arial
+  Unicode MS's → 0.716; neither face is in the rule. A list marker's hint is
+  not measured. What Word draws in Segoe UI Symbol or Apple Color Emoji
+  keeps Ream's fallback widths. A majorEastAsia pointer at MS Gothic drew MS
+  Mincho in probe hint6 without settings.xml; not followed. A ☒ an Arial run
+  draws in Segoe UI Symbol stands in Word on 15.84 pt at 12 pt, in Ream on
+  Arimo's 13.80 (hintline1); untouched here.
+
+### An eastAsia slot pointed at an empty theme font — 2026-12-16, reamkit 1.37.1 (v1 after 999ef90)
+
+- **Change:** A run whose eastAsia slot points at a theme font the document
+  leaves empty, as in Word's own Office theme, has Word set its Hangul in
+  Malgun Gothic and its Han and Kana in MS Mincho, as for a face without
+  them. Times New Roman's and Georgia's Hangul stand at Malgun Gothic's line,
+  18.90 and 20.88 apart from the rows above (probe eaunset1, part C), not by
+  the Latin face's class as where no layer states the slot (Batang's 15.6).
+  `wordEastAsianFace` had the rule, but the cascade dropped the empty slot,
+  and the layout read the run as one with the slot unset. The resolved run now
+  carries `eastAsiaEmpty`, kept through each merge until a layer names the
+  slot. The layout reads the slot as `''` for Word's East Asian face: its
+  line, its Hangul width and its bold widening.
+- **Skills:** none; the skills' guidance does not reach a theme's empty East
+  Asian font.
+- **Checks:** `tests/east-asian-unset.test.ts`; its new test fails on
+  999ef90. eaunset1 now matches Word on every row within the grid but two:
+  rows 46 and 58, where bold Batang Hangul gives way to MS Mincho Han, are
+  0.42 pt longer in Word. The same step after Times New Roman is 0.18 pt
+  longer, all within two grid steps. Corpus against 999ef90: none of 1156
+  documents and 91 decks changes, under either profile.
+- **Open:** Hangul in a slot that names Times New Roman goes to Batang, as
+  does STSong's; no class rule explains the two. (Since read by name, in
+  `WORD_MAC_HANGUL_FROM`, from probe named1.)
+
+### The line of the face Word draws East Asian text and pictures in — 2026-12-16, reamkit 1.37.1 (v1 after a511092)
+
+- **Change:** Word draws Hangul in Apple SD Gothic Neo, AppleMyungjo and
+  AppleGothic, and sets the line at that face's: Apple SD Gothic Neo's Hangul
+  stands at 2215 of 2048 above and 980 below (probe lines5). Ream looked East
+  Asian text's face up only among `WORD_EAST_ASIAN_LINES`, so it stood the
+  others at Malgun Gothic's 2638 and 904. Where Ream drew the text in a face
+  it falls back to, it also kept the face-line table from answering. Now the
+  face Word's rule picks stands whatever face Ream draws in. That face is the
+  one for East Asian text, for a blank, or for the pictures of Monotype
+  Sorts, which Word reads by byte and draws in the face itself (its ❘, the
+  `x`, 1648 above and 407 below, where Ream stood it 1290 below).
+  Word draws a bold Microsoft YaHei in its bold face, whose line is the
+  regular's, but sets it at its Light face's line: 2618 to 2624 above and 919
+  below on five rows of lines5 and lines6. The table gains that cut, as
+  measured. The bold cuts of 24 other East Asian names stand at their
+  regular's line, as the table gives.
+- **Skills:** supply-fonts says that under `'word'` Monotype Sorts' pictures,
+  and Hangul in a face Word has with it, stand on that face's line, whatever
+  face draws them.
+- **Checks:** `tests/word-face-lines.test.ts`; its three new tests fail on
+  a511092. Probes hangul1 to hangul4 now match Word step for step within the
+  grid but one: AppleMyungjo to AppleGothic is 0.36 to 0.54 pt short at
+  12 pt, though both faces match at 72 pt and AppleGothic to AppleGothic
+  matches. lines5 matches on all 51 rows. Corpus against a511092: none of
+  1156 documents and 91 decks changes, under either profile.
+- **Open:** the AppleMyungjo-to-AppleGothic step at 12 pt. Zapf Dingbats,
+  whose pictures Word draws in Segoe UI Symbol and other faces at their lines
+  (2215 and 509 for ❘). A cloud font Word has not downloaded ("Microsoft
+  JhengHei Light"), which Word sets in Cambria.
+
+### The line of every face Word has, cut by cut — 2026-12-16, reamkit 1.37.1 (v1 after dffae29)
+
+- **Change:** Word for Mac sets a face at its own line: its hhea line (the
+  typo line where the face sets USE_TYPO_METRICS) or, for an East Asian face,
+  Word's rule for one. It sets each cut at its own face's line: a bold
+  Helvetica Neue stands at its bold face's 2056 of 2048 above the baseline,
+  not the regular's 2007; a bold Calisto MT at 1766, not 1894; a bold italic
+  Didot, which has no such face, at Didot Bold's. A face whose code pages name
+  a Chinese, Japanese or Korean one is East Asian to Word, Brush Script MT's
+  among them, and so is a face with no OS/2 table that has Hangul, Han or
+  kana: AppleMyungjo stands at 2146 above, not its hhea 1780 (probes lines1
+  to lines4: 161 names and the cuts of 16 families, each within Word's
+  1/300-inch grid). Ream knew the line of 70 families. Every other face it
+  drew with a stand-in stood at the stand-in's line (Zapfino 1918/2048 of its
+  size short, Gabriola 915), and every cut at its regular's. A generated table
+  of the 288 names Word finds a face by, read by that rule from Office's faces
+  and the system's, now answers by family and cut (`wordFaceLine`,
+  `wordFaceCutLine`). A character the layout draws in a face it falls back to
+  (a Palatino run's U+1F799 bullet) keeps that face's line.
+- **Skills:** none; a line's height is not part of a skill's guidance.
+- **Checks:** `tests/word-face-lines.test.ts`; its four tests fail on
+  f35572a. The fallback test also fails on the table without the fallback
+  rule. Corpus against f35572a, documents under 'word': 13 change, none by a
+  page. Six take the line of Hiragino Mincho ProN, which Word sets their
+  charset-80 Latin fonts in. The rest take Lucida Sans Typewriter, Segoe
+  Script, Engravers MT, Helvetica Neue, David, Monotype Corsiva or Rockwell
+  Extra Bold. Under 'ream', eight of the same documents change. Decks under
+  'word': 37625.ppt (Palatino, six slides) and 41246-2.ppt (Monotype Corsiva);
+  none under 'ream'.
+- **Open:** faces with no Latin letters (Al Bayan, Kailasa, Noto Sans
+  Armenian), whose Latin text Word sets in Cambria or Calibri. MT Extra and
+  Marlett, whose lines Word splits otherwise than their hhea. "Aptos Italic",
+  "Aptos Bold Italic" and "Aptos Narrow Italic", which `WORD_MAC_FACES` lists
+  and Word set in Calibri on lines3. East Asian text in a family
+  `WORD_EAST_ASIAN_LINES` lacks still takes the East Asian fallback's line.
+
+### The blanks Word stands on a line — 2026-12-16, reamkit 1.37.1 (v1 after 4a6bdb8)
+
+- **Change:** Word for Mac sets a line's height without five blanks: the
+  space, the en, em and four-per-em spaces of its own list, and the
+  ideographic space. Every other blank stands on the line as a character
+  does, at its own size and in the face Word draws it in. A 72 pt no-break
+  space lifts a line of 12 pt Arial to Arial's own 72 pt line, 82.80 pt after
+  a 12 pt line, where a space or an em space leaves 13.92 (probes
+  blankline1, blanks2). Where Word draws a face's en and em spaces in another
+  face, it draws its quads and its thin, hair, figure, punctuation and narrow
+  no-break spaces there too (Franklin Gothic Book's in Arial, Bauhaus 93's in
+  Times New Roman, Courier New's, Lucida Console's and Andale Mono's in
+  Cambria Math), so a thin space in Courier New stands on Cambria Math's line
+  (1949 of 2048 above at 72 pt). The no-break space stays in the face
+  (blanks3). The Ogham space mark is drawn in Segoe UI Historic, whose line is
+  Segoe UI Symbol's, whatever the face. The medium mathematical space is
+  drawn in Cambria Math wherever the face has none: 13 of 24 faces, Arial,
+  Aptos and Georgia among them (blanks4). Ream set every blank as Word's space.
+  It now counts these blanks (`WORD_LINE_BLANKS`, `wordBlankLineFace`), in
+  documents Word typesets only: PowerPoint's lines are not measured.
+- **Skills:** none; a line's height is not part of a skill's guidance.
+- **Checks:** `tests/word-line-blanks.test.ts`; two of its four tests fail on
+  76755f0, the one for Word's spaces holds on both. The probe nbsp1 (10 pt
+  text around a 14 pt no-break space, in the body and in a table cell) steps
+  15.23 and 12.37 against Word's 15.12 and 12.48 (Ream before: 11.50).
+  Corpus against 76755f0: under each profile one document changes,
+  bug65649.docx. Two of its table rows hold that construct ("3,42 %",
+  "метилацетат 75 %"), and each grows 1.9 to 2.3 pt on pages 150 and 157,
+  with no page moves. Decks: no change.
+- **Open:** the line values of Word's faces that Ream's table lacks: Andale
+  Mono, Bauhaus 93, Lucida Sans Typewriter and PT Mono rows still differ on
+  the probes by their own lines, not by their blanks.
+
+### The step between lines of two faces — 2026-12-16, reamkit 1.37.1 (v1 after a47bf51)
+
+- **Finding, no change:** Word for Mac steps from one line to the next by
+  the upper line's part below its baseline and the lower line's part above,
+  each face's own split of its line, the rule Ream already follows. At 72 pt
+  (probes split1, split2) every pair lands within Word's grid of 1/300 inch
+  (seven 2048ths): MS Gothic into Segoe UI Symbol 2806 against 2802, back
+  2574 against 2578; STIX Two Math into Segoe UI Symbol 2697 and back 2587,
+  both exact; Arial into and out of STIX Two Math, Segoe UI Symbol, Apple
+  Symbols, Menlo, Arial Unicode MS, Cambria Math, MS Gothic, Meiryo, Yu
+  Gothic, Calibri and Times New Roman likewise. From 9 to 30 pt (sweep1,
+  sweep2), with MS Gothic regular and in Word's own bold, every step falls
+  within 0.31 pt of the rule; over 55 rows the baselines never drift more
+  than 0.26 pt from it, and the nearest 1/300 inch of the rule's position is
+  Word's in three rows of four. The open item named "STIX Two Math into
+  Segoe UI Symbol, Ream 16.42, Word 16.08" was bold MS Gothic into Segoe UI
+  Symbol (a misread row of emoji1): Word's grid, which sets the same step
+  16.32 in sweep2.
+- **Skills:** none.
+- **Checks:** `tests/line-steps.test.ts` holds the 72 pt pairs and Word's own
+  bold of MS Gothic; it passes on the parent, as a finding with no change
+  should.
+- **Open:** Word's grid itself (each baseline on the nearest 1/300 inch, one
+  step off in a row of four) is not modelled: within 0.12 pt a line, no
+  drift.
+
+### A face's own emoji arrows at the one width it draws them at — 2026-12-16, reamkit 1.37.1 (v1 after a47bf51)
+
+- **Change:** Word for Mac draws every emoji arrow of Menlo at 7.22 pt at 12
+  pt, regular and bold (its cell, 1233 of 2048 units), of Arial Unicode MS
+  at 8.55 (1460, as the face's program has it), of MS Gothic and MS Mincho
+  at half an em, with Word's own bold of those a fiftieth more (probe
+  arrows2). Ream drew them at its stand-ins' widths: Cousine's 0.6 em for
+  two, the math face's 0.75 or Noto Sans Symbols' 1.05 for the rest. Under
+  `'word'` an arrow such a face draws itself is now set at that width
+  (`wordOwnArrowEm`): one value a face.
+- **Not changed:** the faces whose eight arrows differ in width keep the
+  stand-ins' (Word, regular, 12 pt: Cambria and Cambria Math 11.05, 5.62,
+  7.83 ×4, 9.88 ×2; Segoe UI Symbol 10.34, 5.67, 8.79 ×4, 10.35 ×2; Apple
+  Symbols 5.88 to 8.96; Lucida Sans Unicode 6.36 to 14.46; Meiryo and
+  Meiryo UI 5.67 to 12.0; MS PGothic, MS PMincho and MS UI Gothic 4.31 to
+  8.02; STIX Two Math 11.38 but ↕ 6.28). One scale over the stand-ins'
+  widths would make the eight's total Word's but leave single arrows a
+  tenth to a quarter off, and for Lucida Sans Unicode, Meiryo and STIX Two
+  Math it does no better than now. STIXGeneral Word sets in Cambria, as
+  Ream does.
+- **Skills:** none; the arrows' widths are not part of a skill's guidance.
+- **Checks:** `tests/emoji-arrows.test.ts` (the width test fails on 93d2637).
+  Probe arrows2 now gives Menlo 7.22, Arial Unicode MS 8.56, MS Gothic 6.0
+  and bold 6.23. Corpus against v1 (93d2637): nothing changes under either
+  profile, decks included.
+- **Open:** the widths of the faces above whose arrows differ.
+
+### A `w:sym` in a symbol face on that face's line — 2026-12-16, reamkit 1.37.1 (v1 after 3434bb3)
+
+- **Change:** Word for Mac draws a `w:sym` of Wingdings, Webdings or Symbol
+  in that face, on its line: three rows of Wingdings' ● in a Calibri run
+  step 13.20 to 13.44 pt at 12 pt, as rows of the same characters typed in
+  Wingdings do (probe symline1). Ream read the character as Unicode in the
+  run's own faces and stood it on Calibri's line (14.65). The readers
+  (`document-parser.ts`, and `doc-text.ts` for `sprmCSymbol`) keep the run's
+  faces, which the document states and the writers use, and note the face
+  on the run as `Run.symbolFont`; `withWordDefaultFont` sets the run in it
+  under either profile, where it is a symbol face Word has. The table of
+  lines held the right values: typed rows matched already. A symbol face's
+  arrow is the glyph at its byte: Symbol's ↔ at AB is no longer drawn as
+  Apple Color Emoji's.
+- **Skills:** supply-fonts — a `w:sym` of a symbol face is set in that
+  face under either profile, and `fontProviders` is asked for it.
+- **Checks:** `tests/symbol-line.test.ts` (all three fail on the parent:
+  the step, the face noted on the run, and the emoji rule). Corpus against
+  the parent: eight documents under 'word', six under 'ream', every change
+  a `w:sym` now drawn as the same character typed in its face — fdo78384's
+  72 pt arrow 3.9 pt higher on Wingdings' line, Symbol's `1`, `2` and ♣ in
+  its stand-in (tdf129912, tdf121441), Wingdings' □ and space in its
+  stand-in (tdf123705, tdf103664), 🗷 with Word's own bold, which Wingdings
+  has none of (2129393649), a Symbol ° on Symbol's line (53379.doc, 0.2 pt
+  lower on later lines). No page count changes; decks unchanged.
+- **Open:** the widths of Wingdings' and Symbol's own glyphs (a space, □, the
+  digits) are the stand-in's; Word's are per-glyph metrics, not taken.
+
+### U+FFFD read as Word reads it, and a symbol face's box in the text layer — 2026-12-16, reamkit 1.37.1 (v1 after 3434bb3)
+
+- **Change:** Word for Mac draws U+FFFD in the run's face alone: its own
+  glyph where the face has one (Verdana, Tahoma, Lucida Grande, Menlo, Arial
+  Unicode MS, Malgun Gothic, Apple Symbols), else the face's missing glyph,
+  blank (Arial 0.75 em, Calibri, Times New Roman, Courier New, Georgia an em,
+  Cambria 1348 of 2048, Aptos, Helvetica, Segoe UI Symbol); never another
+  face's (probes wsym3, symline1). Ream drew Arimo's visible glyph, 10.08 pt
+  at 12 where Word leaves Arial's 9.0 blank. Under 'word' it is now the
+  face's missing glyph at the width Word gives it (`wordTextMissingGlyphEm`,
+  one width per face). In Symbol, Word reads a typed U+FFFD as byte FD, the
+  brace's middle (`wordSymbolChar`); a `w:sym` read as U+FFFD stays the
+  missing glyph. In the text layer, every box of a symbol face's code is
+  U+FFFD, as Word's PDF reads it, where Ream wrote the character code page
+  1252 has at the byte (” for 94, € for Symbol's 80).
+- **Skills:** supply-fonts — U+FFFD in a text face and in Symbol, and the
+  text layer of every missing glyph (the sentence that said the text layer
+  keeps code page 1252's character is replaced).
+- **Checks:** `tests/word-font-substitute.test.ts` (the U+FFFD widths, Symbol's
+  FD and the two text-layer tests fail on their parents). Corpus: U+FFFD in a
+  text face changes nothing; the text layer changes form_footnotes.docx
+  alone (” → U+FFFD twice), its pixels identical. Decks unchanged.
+- **Open:** none known.
+
+### A face's own emoji arrows on its line — 2026-12-16, reamkit 1.37.1 (v1 after cdf6e61)
+
+- **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) of a
+  face that has all eight in that face, on its line. Ream drew them in Noto
+  Sans Symbols or the math face and stood them on that face's line (Menlo's
+  at 21.2 to 24.6 pt at 12 pt) or on Cambria Math's. An arrow the named face
+  draws itself is no longer set on the math face's line, and Word's table
+  of lines has Menlo (1901 + 483 of 2048), Apple Symbols (1365, 171, 512),
+  STIX Two Math (its typo line, 1561, 512, 487) and Segoe UI Symbol (2210 +
+  514): per-face values read from the faces, not per-glyph metrics.
+- **Not changed:** a face Word lacks is judged in the face Word sets it in,
+  as it was: Ream sets Hiragino Sans GB in Cambria first, whose regular
+  draws them and whose bold does not. Hiragino Sans is a name Word has: on
+  15.12 its run stood in HiraginoSans-W3 (probe has2), which has none of
+  the eight. Today's Word set it in Cambria (emoji1, hira1), but that
+  process met the name first in lowercase (named1, 11:18) and kept that
+  choice; of 600 names only Hiragino Sans and Hiragino Mincho ProN differ
+  between the two days, both first met in lowercase today.
+- **Skills:** none; the faces' lines are not part of a skill's guidance.
+- **Checks:** `tests/emoji-arrows.test.ts` (the line test fails on cdf6e61:
+  14.40 against Menlo's 13.97). Probe emoji1 now steps Menlo 13.97 (Word
+  13.92 to 14.16), Apple Symbols 12.0 (12.0), STIX Two Math 15.0 (14.88 to
+  15.12), Segoe UI Symbol 15.96 (15.84 to 16.08). Corpus against cdf6e61:
+  nothing changes under either profile.
+- **Open:** the arrows' widths (Word draws Menlo's at Menlo's 0.6 em, Ream
+  at its stand-in's 0.75); the step from STIX Two Math's line into Segoe UI
+  Symbol's (Ream 16.42, Word 16.08); whether Word looks up Hiragino Sans
+  and Hiragino Mincho ProN by case, to settle in a fresh Word.
+
+### Songti's line — 2026-12-16, reamkit 1.37.1 (v1 after 959f5ec)
+
+- **Change:** Songti SC and Songti TC, the system's, are East Asian faces
+  Word for Mac sets on its rule for one: 1.3 times their hhea line (1060 +
+  340 of 1000), the gap left out, 21.84 pt at 12 pt. Ream had no line for
+  them and set their Han on MS Mincho's, 15.56 pt. They are in Word's table
+  of East Asian lines now by the names their files give (Songti SC, 宋体-简,
+  宋體-簡, Songti TC, 宋体-繁, 宋體-繁), as AppleGothic is; the line is
+  per face, not per glyph. A Word document stands on these lines under
+  either profile.
+- **Skills:** none; the faces' lines are not part of a skill's guidance.
+- **Checks:** `tests/songti-line.test.ts` (fails on 959f5ec). Word's PDF
+  of our probe named1 steps 20.64 into a row of Songti SC after a row of
+  Malgun Gothic, 21.84 into Songti TC's after it and 22.08 into the Malgun
+  row after that; Ream now steps 20.54, 21.84 and 22.06. Corpus against
+  959f5ec: nothing changes under either profile (no document names Songti).
+- **Open:** Songti SC Black, Songti SC Light and Songti TC Light are face
+  names Word knows, not families it draws Han in; left out.
+
+### A symbol font's own code read under 'ream' too — 2026-12-16, reamkit 1.37.1 (v1 after 9d59f50)
+
+- **Change:** Word draws a symbol font's own code typed into its text
+  (U+F0A7 in Symbol, as tdf129912's footnote holds) as the glyph at its
+  byte, ♣, as it draws a `w:sym` of it. Ream read it so under `'word'`
+  only; under `'ream'` it drew Arimo's missing glyph, a box. A Word
+  document's text is now read for those codes under any profile
+  (`withSymbolCodesRead`), in the body, the bands, the notes and the
+  comments, and in the flow the font fetch reads (`flowAsTypeset`); the
+  rest of its text in a symbol font is drawn as written under `'ream'`, and
+  a code at a byte the font has no glyph at stays its missing glyph.
+- **Skills:** `supply-fonts` says what `'ream'` reads.
+- **Checks:** `tests/word-font-substitute.test.ts` (fails on the commit
+  before). Corpus against 9d59f50: under `'ream'` four documents draw what
+  `'word'` draws where they drew a box, each a dropped character fewer:
+  tdf129912's ♣, tdf171762's ☑ and ☒, tdf126723's note mark (Symbol's
+  space and `*`) and Cool15788_symbolContentControl's Wingdings face.
+  Nothing changes under `'word'`, nor in the decks.
+- **Open:** under `'ream'` a symbol font's text as written (Symbol's `a`)
+  is still drawn as itself, by decision.
+
+### Missing glyphs blank, as Word draws them — 2026-12-16, reamkit 1.37.1 (v1 after f49175d)
+
+- **Change:** Word for Mac's PDFs draw every missing glyph blank, though
+  Arial's and SymbolMT's are boxes in the fonts (our probes symbox1, sym4,
+  wsym1 to wsym3), each as wide as its face's: a symbol font's code
+  (U+F0xx) in an ordinary face, typed or a `w:sym`, is that face's (Arial
+  0.75 em, Calibri 0.507, looked for nowhere else); a byte Wingdings 2 or 3
+  has no glyph at (FA–FF, F1–FF, 7F) and Wingdings' and Webdings' 7F are
+  half an em; a `w:sym` a picture face cannot draw (Wingdings `2192`) is
+  that face's, read as U+FFFD. Ream drew the stand-in's box, or the code in
+  the run's face (an arrow where Word draws nothing). A `w:sym` a picture
+  face cannot draw is now U+FFFD set in that face, in `.docx` and `.doc`
+  (`symbolFontChar`, `symbolFaceLacks`); under `'word'` each of these is a
+  face of boxes at Word's width (`wordSymbolBox`, `wordMissingGlyphEm`),
+  and a face of boxes is embedded with its missing glyph left without an
+  outline (`subsetTtf`'s `blankNotdef`), so Symbol's boxes and the boxes
+  of a charset-02 face Word lacks are blank too. Under `'ream'` a symbol
+  font's missing glyph is blank at its stand-in's width (Arimo's, a box,
+  stood in for Symbol). In the text layer an ordinary face's code reads as
+  U+FFFD. A `w:sym` of Symbol outside its bytes is read through the Windows
+  code pages, as Symbol's text: `03B1` is ⟨ (byte E1 of 1253), `2022` byte
+  95 (Symbol's missing glyph), `2192` in no code page Symbol's missing
+  glyph (wsym2); Ream drew α, • and → as themselves.
+- **Skills:** `supply-fonts` gives the missing glyphs, their widths and
+  the blank, and Symbol's `w:sym` outside its bytes.
+- **Checks:** `tests/symbol-fonts.test.ts`, `tests/ttf-subset.test.ts`,
+  `tests/word-font-substitute.test.ts` (each new check fails on the commit
+  before it). On wsym2 and wsym3 every box is blank and as wide as Word's,
+  Symbol's row draws Α β ⎝, two blanks, ⟨ Α ⎝ • α as Word does, and the
+  line of a `w:sym` Symbol at empty bytes steps 14.59 pt against Word's
+  14.4 (14.65 before). Corpus against fbfe044: form_footnotes.docx alone
+  changes; its seven `w:sym` Symbol F094 (an empty byte) are set in Symbol,
+  0.6 em, on Symbol's line, and the last row of the official-use table moves
+  to page 2 under `'word'`; under `'ream'` they are blank (they were blank
+  only because Tinos's missing glyph is). tdf105035_framePrC's private-use
+  spaces (U+F020 in Times New Roman) are drawn in a face of boxes, pixel for
+  pixel as before. The decks do not change.
+- **Open:** a literal U+FFFD in an ordinary face is its missing glyph in
+  Word (Arial 9.0 pt at 12 pt, blank), where Ream draws Arimo's �; Symbol's
+  literal U+FFFD is the glyph at byte FD in Word; the text layer of a
+  Symbol box reads code page 1252's character (Word's PDF U+FFFD); Georgia's
+  missing glyph is 1 em, Tinos's 0.778; Webdings' and Wingdings' lines in
+  Ream run 0.8 to 1.7 pt taller than Word's.
+
+### Emoji arrows an em wide — 2026-12-16, reamkit 1.37.1 (v1 after 9bf4635)
+
+- **Change:** Word for Mac draws the emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in
+  Apple Color Emoji, an em wide (Word's own bold a fiftieth wider) and on
+  that face's line, 1.3125 of the size, wherever the run's face has not all
+  eight: Arial's, Calibri's and Times New Roman's `↔ ↕` too, and Cambria
+  Bold's (probes arrows1 and emoji1, 15 faces). Regular Cambria, Cambria
+  Math, Menlo, MS Gothic, Segoe UI Symbol, Apple Symbols, STIX and the
+  other faces that map all eight draw them themselves. Ream set them at its
+  stand-ins' widths (Arimo's `↕` half an em) on the run's line. Under
+  `'word'` they now take the em, the glyph on hand scaled to it, and Apple
+  Color Emoji's line (`WORD_EMOJI_FACE`, `wordDrawsEmoji`); the faces that
+  draw them are a list by cut (`WORD_MAC_ARROW_FACES`), read from the cmaps
+  of the faces Word ships and the system's. No new face.
+- **Skills:** `supply-fonts` names the emoji arrows and their em.
+- **Checks:** `tests/emoji-arrows.test.ts` (the width and line checks fail
+  on 9bf4635). On emoji1, every row Word draws in Apple Color Emoji is 12.0
+  pt a glyph (12.24 bold) as in Word, the step 15.75 against Word's 15.6 to
+  15.84. Corpus against 9bf4635: nothing changes under either profile (no
+  document of it holds an emoji arrow).
+- **Open:** a face Word lacks is judged by its name, not by the face Word
+  sets in its place (Hiragino Sans is Cambria in Word, which draws them);
+  the faces that draw them themselves keep Ream's stand-ins and their lines
+  (Menlo's arrows in Noto, 24.6 pt a line where Word's is 13.9).
+
+### White arrows in the math face — 2026-12-16, reamkit 1.37.1 (v1 after 444cfc7)
+
+- **Change:** Word for Mac draws `↯` and the white arrows `⇫` to `⇰`, which
+  no symbol font has a byte of, in Cambria Math; Ream drew them in Noto Sans
+  Symbols 2. They are now the math face's (`scripts.ts`). The white arrows a
+  Wingdings byte is read as (`⇦ ⇧ ⇨ ⇩ ⇪ ⇳`) keep the second symbol face.
+- **Skills:** `supply-fonts` names the white arrows among Cambria Math's.
+- **Checks:** `tests/arrows-face.test.ts` (fails on cca535e); probe arrows1
+  draws them in Noto Sans Math, bold widened as Word widens Cambria Math's.
+  Corpus against cca535e: nothing changes under either profile.
+- **Open:** Noto Sans Math's arrows are wider than Cambria Math's (7.94
+  against 7.32 pt for `⇫`); not matched, by decision (no per-glyph metrics).
+
+### Symbol characters in .docx and .doc — 2026-12-16, reamkit 1.37.1 (v1 after 65f6775)
+
+- **Change:** a `w:sym` was read through the reader's own table of 25
+  Wingdings bytes, 20 of them as other signs than the face draws, with
+  Wingdings 2 and 3 and Webdings read as Wingdings: every other byte of the
+  four was a private-use code no font draws, and the character was lost. It
+  now reads through the symbol fonts' tables (`symbolFontChar`), by the
+  family's name or its PostScript one, and a bare byte (`00E8`) as its
+  private-use spelling, as Word draws it (probe wsym1). A `.doc` holds the
+  character as `(` under `sprmCSymbol` (the font, then the code), which the
+  reader did not read: every symbol of a `.doc` was set as `(` (1136 on
+  wsym1 as Word saved it); it is now read the same way. In an ordinary face
+  Word draws the code as the character it is, in that face, and keeps the
+  sprm so in a `.doc` (probe wsym2): such a character is a run of its own in
+  the face. Every `w:sym` is a run of its own, but one after a note's
+  reference stays the reference's own mark (`w:customMarkFollows`).
+- **Skills:** `supply-fonts` says a `w:sym` and `sprmCSymbol` read through
+  the symbol tables.
+- **Checks:** `tests/symbol-fonts.test.ts` (6 of the new checks fail on
+  65f6775). Corpus against 65f6775: 9 documents change under each profile,
+  no page moves; the characters that were lost come back (`160(C` is
+  `160°C` in poi-doc/53379.doc, the check boxes of tdf123705, the custom
+  footnote marks of tdf129912 and tdf121441), 6 report one loss fewer.
+- **Open:** a code above 0xFF in a symbol face, and F0xx in an ordinary
+  one, are drawn by Word as the face's missing glyph (a blank), and by Ream
+  as the character or a box; α in Symbol through `w:sym` is ⟨ in Word (the
+  code page's byte); the empty bytes of Wingdings 2 and 3 are boxes; under
+  the `'ream'` profile, text set in a symbol font (a `w:t` of U+F0A7 in
+  Symbol, tdf129912) is not read through its table.
+
+### AppleGothic's and STSong's Latin at their own widths — 2026-12-16, reamkit 1.37.1 (v1 after e0b02cc)
+
+- **Change:** Word for Mac sets the Latin of AppleGothic and STSong in the
+  face itself, as it does AppleMyungjo's. Over the prose of the guides
+  (92 675 characters) AppleGothic is 4 % wider than Arimo, which drew it, and
+  STSong 2 % wider than Tinos. Word has no bold or italic of either: its PDF
+  of the probes agothic2 and stsong2 sets the italic at the upright's width
+  and the bold a fiftieth of an em wider a glyph. Each cut of the stand-in is
+  scaled to the face's own widths in `OWN_WIDTH_SCALES` (per-cut factors, no
+  glyph metrics).
+- **Skills:** `supply-fonts` names both beside AppleMyungjo.
+- **Checks:** `tests/ea-latin-width.test.ts` fails on 8401fec. On the
+  probes' prose sentence Ream ran 3.4 % short in AppleGothic and 1.1 % in
+  STSong; now 0.6 % and 0.7 % long. Corpus (1156 .docx/.doc, 91 decks)
+  against e0b02cc: nothing changes under either profile.
+- **Open:** figures differ from the prose: AppleGothic's are wider than its
+  scale says (Ream 5 % short on a line of them), STSong's narrower (3 %
+  long).
+
+### Hangul after a named East Asian face — 2026-12-16, reamkit 1.37.1 (v1 after 8401fec)
+
+- **Change:** where a run's eastAsia slot names a face without Hangul, Word
+  for Mac draws it in Malgun Gothic, but in Batang after Times New Roman and
+  the proportional Mincho, Song and Ming faces (MS PMincho, SimSun,
+  PMingLiU, Yu Mincho, Hiragino Mincho, Songti, STSong), and in Malgun
+  Gothic Semilight after the light Gothics (Hiragino Sans W0 to W3, Yu
+  Gothic Light). Their monospaced siblings (MS Mincho, NSimSun, MingLiU,
+  KaiTi) go to Malgun Gothic, and so do Georgia, Cambria and Garamond. No
+  class of the face says it, so the names are a measured list
+  (`WORD_MAC_HANGUL_FROM`, 59 names; `WORD_MAC_HAN_FROM`: Noto Sans Yi's
+  Han in MS Gothic). The line is the drawing face's too: Hangul in a run that
+  names MS Mincho stands on Malgun Gothic's 20.75 pt at 12 pt, not on MS
+  Mincho's 15.6, which Ream took for every script of a face it has a line
+  for (`wordEastAsianDrawingFace`).
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/east-asian-named.test.ts` fails on 8401fec. On the
+  `named1` probe (614 names, every one Word has), Ream's row steps were
+  within 0.3 pt of Word's in 453 of 579 rows, and now in 538. Corpus (1156
+  .docx/.doc, 91 decks) against 8401fec: nothing changes under either
+  profile.
+- **Open:** system faces that draw their own Han or Hangul have no line here
+  (Songti SC and TC: Word 20.6 and 21.8 pt, Ream 15.6), so they keep the
+  fallback's line.
+
+### Arrows in Word's math face — 2026-12-16, reamkit 1.37.1 (v1 after 30fec8c)
+
+- **Change:** Word for Mac draws the arrows (U+2190–21FF) a run's face lacks
+  in Cambria Math, all 112 of which Noto Sans Math stands in for. Ream sent
+  them to the two symbol faces, which hold ← to ↙ and the white arrows and no
+  more, so ↚ ↦ ⇒ ⇄ and 87 others came out as boxes in an Arial, Calibri or
+  Times New Roman run, and so did the arrows of the Symbol font (↵ ⇐ ⇔). The
+  block is now split by the face that holds each: ← to ↙ to the first symbol
+  face, ↯ and the white arrows the Wingdings bytes are read as (⇦ ⇧ ⇨ ⇩ ⇪ ⇳)
+  to the second, which drew them before, and the rest to the math face, on
+  Cambria Math's line and widened as its own bold under `'word'`. ↨, which
+  every Latin stand-in has, fetches no face.
+- **Skills:** `supply-fonts` step 3 names ⇒ and ↦ among what Word draws in
+  Cambria Math.
+- **Checks:** `tests/arrows-face.test.ts` fails on 30fec8c. On the `arrows1`
+  probe (six faces, plain and bold) no arrow is a box. Rows Word draws only
+  in Cambria Math step 14.1 pt at 12 pt in Ream, as in Word; Ream drew boxes
+  on a 13.8 pt line before. Wingdings and Wingdings 3 bytes keep Noto Sans
+  Symbols 2's shapes, pixel for pixel. Corpus (1156 .docx/.doc, 91 decks)
+  against 30fec8c: nothing changes under either profile.
+- **Open:** Word draws the emoji-property arrows (↔ to ↙, ↩ ↪) in Apple
+  Color Emoji at 1 em, on a line of about 15.6 pt. Noto Sans Math's arrows
+  are about 13 % wider than Cambria Math's. Text ⇦ to ⇰ are drawn in Noto
+  Sans Symbols 2, not the math face. A `w:sym` byte of Wingdings outside the
+  reader's own small table (⇦ at F0EF, for one) is read as its private-use
+  code point and drawn as nothing.
+
+### AppleGothic's own Hangul and Han — 2026-12-16, reamkit 1.37.1 (v1 after fb158d8)
+
+- **Change:** AppleGothic, the system's, has Hangul, Han and Kana of its
+  own, and Word for Mac draws them in it, making its bold itself (each glyph
+  a fiftieth of its 1000-unit em wider). Its family is named only in the Mac
+  platform's records, which kept it out of the faces Word draws Hangul and
+  Han in. A bold AppleGothic run's Hangul fell to Malgun Gothic's own bold,
+  no wider, and stood on Malgun Gothic's 20.75 pt line at 12 pt, where Word
+  sets AppleGothic's 18.96. AppleGothic is now among Word's Hangul and Han
+  faces, with its line in the East Asian line table. STSong's Han and Kana,
+  left out the same way, are now widened as STSong's bold (41/2048 em)
+  rather than as MS Mincho's (40/2048).
+- **Skills:** `supply-fonts` step 2 lists AppleGothic among the faces Word
+  bolds itself, and Batang's Hangul with MS Mincho's Han.
+- **Checks:** `tests/applegothic-bold.test.ts` fails on fb158d8. On the
+  `agothic1` probe, AppleGothic's Hangul, Han and Kana match Word to a unit,
+  plain and bold, and its line step is 18.9 pt, as in Word. Corpus (1156
+  .docx/.doc, 91 decks) against fb158d8: nothing changes under either
+  profile.
+- **Open:** Word draws a named STSong's Hangul in Batang, as it does Times
+  New Roman's; 22 other named Latin faces go to Malgun Gothic. Not modelled.
+  AppleGothic's and STSong's Latin widths differ from their stand-ins'.
+
+### Han and Hangul with no eastAsia face — 2026-12-16, reamkit 1.37.1 (v1 after 85ef786)
+
+- **Change:** where no layer of a run's cascade names the eastAsia slot,
+  Word draws the Han, Kana and Hangul its Latin face lacks by that face's
+  class, from the PANOSE of its regular cut: after a roman face (Times New
+  Roman, Georgia, Helvetica, and any face Word does not have) Batang and MS
+  Mincho; after a sans face Malgun Gothic and MS Gothic; after a monospaced
+  face Malgun Gothic and MS Mincho. A slot that names a face, or points at
+  the empty theme font of Word's own Office theme, keeps Malgun Gothic and
+  MS Mincho, except that Times New Roman's Hangul is Batang's. Under
+  `'word'` Ream set all of these lines on Noto's 17.4 pt at 12 pt; Word sets
+  Batang's and MS Mincho's at 15.6 and Malgun Gothic's at 20.75. Ream also
+  left a bold run's Hangul unwidened where Word's own bold of Batang adds
+  40/2048 em. `WORD_MAC_LATIN_CLASS` holds the class of each face Word has;
+  `wordEastAsianFace` picks the face.
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/east-asian-unset.test.ts` fails on 85ef786. On the
+  `eaunset1` probe (52 Latin faces) every line step matches Word to 0.1 pt
+  and every width to a unit, plain and bold. On `hangul3` the bold Times New
+  Roman row now matches Word's 2088. Corpus (1156 .docx/.doc, 91 decks)
+  against 85ef786: one document changes, with no page moves, and it changes
+  under both profiles because a .doc is typeset by Word.
+  F13-word-number-formats.doc's Korean list markers name Times New Roman in
+  eastAsia, so they now stand on Batang's line; its pages after them pull
+  back by one to three lines, and it is still 12 pages.
+
+### Consolas at its own width — 2026-12-16, reamkit 1.37.1 (v1 after 496fa41)
+
+- **Change:** Consolas is fixed-pitch at 1126 of 2048 units in every cut, and
+  Cousine, which stands in for it, at 1229. So every line of Consolas ran 9 %
+  longer than Word's under both profiles: a listing's long lines wrapped
+  where Word's fit, and its text crossed tab stops Word's did not reach.
+  Cousine is now narrowed to Consolas's cell in every cut
+  (`OWN_WIDTH_SCALES`), as it is widened to Lucida Console's. The source is
+  Word for Mac's own Consola, Consolab, Consolai and Consolaz.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/consolas-width.test.ts` fails on 496fa41. The `enem3`
+  probe's Consolas rows match Word to a unit, letters, dashes and blanks.
+  Corpus (1156 .docx/.doc, 91 decks) against 496fa41: two documents change
+  under both profiles, with no page moves. tdf120344_FontTypes's list text
+  and tdf131841_HighlightColorGroupedShape's "lightGray" and "darkMagenta"
+  labels are narrower, each still centred in its shape with its highlight.
+- **Remaining work:** none known.
+
+### AppleMyungjo's Latin at the face's width — 2026-12-16, reamkit 1.37.1 (v1 after 65a4975)
+
+- **Change:** Word sets AppleMyungjo's Latin in the face itself, proportionally
+  in a roman, and Ream draws it in Tinos. AppleMyungjo's letters are wider:
+  its space is 819 of 2048 units where Tinos has 512, and its figures 1309
+  where Tinos has 1024. So a line of English came out 14 to 16 % short of
+  Word's under both profiles. Word has no bold of the face and slants the
+  upright for its italic. Each Tinos cut is now widened to the face's own
+  widths, summed over the prose of the guides (105 000 characters): regular
+  1.1711, bold 1.1011, italic 1.1658, bold italic 1.1383. This is the
+  table of the Lucida faces, renamed `OWN_WIDTH_SCALES`. Under `'word'` a bold
+  run keeps Word's own widening, 21/1025 em a glyph, on top.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** all of `tests/applemyungjo-width.test.ts` fails on 65a4975.
+  The probe (`myungjo1`, two English lines, every cut, 12 and 16 pt, Word for
+  Mac's PDF) is now within 0.4 % of Word for running text and within 1.5 %
+  for a line of figures. Before, it was 13.6 to 15.5 % short. Corpus (1156
+  .docx/.doc, 91 decks) against 65a4975: no change under either profile,
+  because no document names the face.
+- **Remaining work:** a scale per cut cannot follow AppleMyungjo's wide
+  figures and punctuation, so a line heavy in them stays up to 1.5 % short.
+  Word's italic is the upright slanted, while Ream draws Tinos Italic's
+  shapes at the face's width.
+
+### The blanks of Courier New and Consolas at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after 1dc0218)
+
+- **Change:** Courier New has neither an en nor an em space, and Word draws
+  them in Cambria Math by the rule for a monospaced face without them, though
+  Courier New has a bold of its own: Cambria Math has none, so a bold run's
+  are 41/2048 em wider (2089 and 1065 of 2048), where Ream drew Arimo Bold's,
+  no wider. Lucida Sans Typewriter and PT Mono do the same: they are the only
+  other faces of Word's with a bold, neither blank and PANOSE monospaced
+  (`WORD_MAC_BOLD_FACE_BLANKS_FROM`). Consolas has all four blanks at its
+  cell, 1126 of 2048 units, bold or not, where Ream drew Arimo's whole em,
+  half an em, a fifth and a twelfth (`wordBlankWidth`). Measured in Word for
+  Mac's PDF of probes enem3 and enem4, 12 and 20 pt, plain and bold.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/word-mono-blanks.test.ts` fails on 1dc0218. Corpus (1156
+  .docx/.doc, 91 decks) against 1dc0218: no change under either profile. On
+  the probes the en and em spaces of the three faces and the four blanks of
+  Consolas match Word to a unit.
+- **Remaining work:** Cambria Math's thin and hair spaces (341 and 114 of
+  2048), which Word draws for these faces, stay Arimo's: matching them would
+  store Cambria Math's metrics. Consolas's stand-in is Cousine unscaled, 1229
+  of 2048 units a glyph where Consolas has 1126, so every Consolas line runs
+  9 % long under both profiles.
+
+### The blanks of the Japanese faces at Word's widths — 2026-12-16, reamkit 1.37.1 (v1 after da4acef)
+
+- **Change:** Under `'word'` a blank of MS Gothic or MS Mincho was drawn in
+  whatever face had one: Arimo's thin and hair spaces, a fifth and a twelfth
+  of an em, where Word sets MS Gothic's at its half-em cell; a bold em space a
+  whole em widened, where Word sets it at half an em widened (1064/2048). MS
+  PGothic, MS PMincho and MS UI Gothic: Word sets the en and em spaces at the
+  face's en and em dashes, 129 and 171 of 256 units, not its own 128 and 256,
+  and the thin, hair and ideographic spaces at its own 32, 16 and 170, which
+  Arimo and Noto do not share. Measured in Word for Mac's PDF (probes
+  enem1–4: 8 to 48 pt, plain and bold, with and without Japanese in the
+  document, the Japanese name ＭＳ ゴシック too): no context but the bold
+  changes a width. `wordBlankWidth` gives them; `runFaces` draws each such
+  blank at it whichever face draws it (`atWidth`), and `facesForRun` keeps a
+  run's own face at a width of its own. The hair space joins the blanks Word's
+  own bold leaves unwidened, as the thin space is.
+- **Skills:** `supply-fonts` step 2 says so.
+- **Checks:** `tests/word-blanks.test.ts` fails on da4acef, but the
+  default-profile case. Corpus (1156 .docx/.doc, 91 decks) against da4acef:
+  no change under either profile. On the probes every blank of the five faces
+  matches Word to a unit (the hair space 6 units short in the PDF, its /W
+  rounded under a sixfold squeeze; the layout is exact).
+- **Remaining work:** MS PGothic's dashes and every other glyph are Arimo's,
+  not its own; Word sets them at its proportional widths.
+
+### Hangul at the width of the face Word draws it in — 2026-12-16, reamkit 1.37.1 (v1 after 1bbdd2b)
+
+- **Change:** Noto Sans KR, which stands in for every face of Hangul, sets a
+  syllable and a jamo at 920 of 1000 units. Word sets them at one em in
+  Malgun Gothic, the face it draws Hangul in for a run whose face has none,
+  and in Batang, Gulim, Dotum, Gungsuh and Arial Unicode MS; at 865/1000 in
+  Apple SD Gothic Neo and 1024/1025 in AppleMyungjo, the system's; a
+  halfwidth jamo at half an em (Word for Mac's PDF of our probe, 16 faces
+  plain and bold, and each face's `hmtx`). Under `'word'` the stand-in is
+  drawn at that width (`wordHangulWidth`, `WORD_MAC_HANGUL_EM`), Word's own
+  bold widening from it, and a run is cut where one face is drawn at two
+  widths. The default profile keeps Noto Sans KR's width.
+- **Skills:** `supply-fonts` step 3 says so.
+- **Checks:** `tests/hangul-width.test.ts` (Malgun's em, Gulim's, Apple SD
+  Gothic Neo's, the halfwidth jamo, Gulim's own bold) fails on 1bbdd2b, but
+  the default-profile case. Corpus (1156 .docx/.doc, 91 decks) against
+  1bbdd2b: default and decks unchanged; under `'word'` one document,
+  F13-word-number-formats.doc, its Korean list markers as wide as the Han
+  ones, no page moves. The probe's 32 rows match Word's widths but two.
+- **Remaining work:** Word draws a Times New Roman run's Hangul in Batang,
+  not Malgun Gothic, and with the eastAsia slot unset a serif face's in
+  Batang and a sans face's Han in MS Gothic (our probe): the bold of it is
+  40/2048 em wider and its line Batang's, which Ream does not model.
+  AppleGothic, the system's, has no bold, and Word widens it by 41/2048.
+
+### Monotype Sorts and Zapf Dingbats from the one Dingbats table — 2026-12-16, reamkit 1.37.1 (v1 after 9f3360b)
+
+- **Change:** Monotype Sorts (Word's) and ZapfDingbats are ITC Zapf
+  Dingbats' 201 pictures at the same bytes: Monotype Sorts' glyph names,
+  byte by byte, are the same `aNN` at the same codes. The PDF reader read
+  ZapfDingbats whole; metafiles, list markers and slides read both through
+  nineteen bytes shared with every symbol face, most of them wrong (`o` □
+  for ❏, `s` ▪ for ▲, `ü` ✔ for ➼), and drew `o`, `r`, `s` and `w` as
+  squares and diamonds they are not. The table moved from
+  `src/pdf-reader/dingbats.ts` to `src/core/fonts/dingbats.ts`, which both
+  sides import; core reads every byte through it, and draws as a shape only
+  `l`, `n` and `u`, the outlines that are one. Under `'word'` a run's text is
+  read as Word for Mac reads it (our probe): Monotype Sorts at the byte or at
+  U+F0xx as its glyph; Zapf Dingbats, which Word has no face of, at the byte
+  as the picture drawn in a face that has it, but no U+F0xx code (U+FFFD in
+  Word's PDF), and Word reads the name `ZapfDingbats` as Zapf Dingbats
+  (`WORD_ALIASES`); `ITC Zapf Dingbats` is a name Word does not know, set as
+  letters.
+- **Skills:** `supply-fonts` step 2 says Monotype Sorts and Zapf Dingbats
+  are read through ITC Zapf Dingbats' encoding.
+- **Checks:** `tests/dingbats.test.ts` (every byte in both spellings and three
+  names, the shapes, Word's reading, a document's runs under `'word'`) fails
+  on 9f3360b. Corpus (1156 .docx/.doc, 91 decks, ZapfDingbats.pdf) against
+  9f3360b: no change under either profile; the one corpus file naming such a
+  face names `ITC Zapf Dingbats`. On our probe Ream reads the four names as
+  Word does, but for U+008A.
+- **Remaining work:** Word reads U+0080–009F in these faces too (U+008A is
+  ❲), as Ream reads no face; a font-table entry naming Monotype Sorts as a
+  symbol font's alternative is unmeasured.
+
+### Mathematics in Noto Sans Math, on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 01d1a89)
+
+- **Change:** the mathematical characters the Latin substitutes lack (`∈ ∀ ⟨
+  ⨁ ⦃`) were a box in every one of them. Word for Mac draws them in Cambria
+  Math, at its widths, on its line (1946 over 455 of 2048: an Arial or Times
+  New Roman line holding one grows to it, a Calibri or Verdana one does not)
+  and, in a bold run, as its own bold of Cambria Math, 41/2048 em wider (our
+  probes). The remote provider now fetches Noto Sans Math from the same CDN
+  as the other Noto faces, no new dependency, for the mathematical operators,
+  Miscellaneous Mathematical Symbols A and B, the supplemental arrows and the
+  supplemental operators, but not for the sixteen operators every Latin
+  substitute draws (− ≤ ≥ ≠ ≈ ∑ √ ∞ …). Under `'word'` what it draws stands
+  on Cambria Math's line, not its own 1.49 em, and a bold run widens it as
+  Word does. Mathematical Symbols B moves from Noto Sans Symbols 2, which has
+  3 of its 128 characters, to the math face, Wingdings `t` with it; a
+  mathematical letter (𝑥) is drawn from it too once the document has fetched it.
+- **Skills:** `supply-fonts` step 3 names the mathematical characters among
+  what a writing-system face is fetched for.
+- **Checks:** `tests/math-face.test.ts` (block routing, no fetch for what the
+  Latin faces draw, one fetch of Noto Sans Math, Cambria Math's line under
+  `'word'`, Word's own bold of it) fails on 01d1a89; `tests/symbol-fonts.test.ts`
+  routes Wingdings `t` to the math face. Corpus (1156 .docx/.doc, 91 decks)
+  against 01d1a89: decks unchanged under both profiles; four documents under
+  `'word'`, three under the default, no page moves. tdf126723's `∗` is drawn
+  (a loss less); bug59058 and bug57031 draw `⋯` and `⎷` where boxes stood and
+  set OMML variables (𝑘 𝑃 α) as the math face's italic, read back in the
+  text layer, where they were U+FFFD; `⎷`, a stacking piece, reaches into the
+  line above, as Cambria Math's does.
+- **Remaining work:** Noto Sans Math's advances differ from Cambria Math's by
+  −23 % to +33 % (`⋅ ≤` narrower, `∅ ⦃ ⨁ ∧` wider), so a line of
+  mathematics ends elsewhere than Word's; the arrows U+2190–21FF stay with the
+  symbol faces, which lack 90 of 112; the mathematical alphanumerics (𝑥) are
+  still set as the letters they stand for; ⤴ is Apple Color Emoji in Word.
+
+### Word's own bold by its face's em, the system's faces and the en and em spaces — 2026-12-16, reamkit 1.37.1 (v1 after 8f72257)
+
+- **Change:** Word's own bold of a face it has no bold of was 40/2048 em a
+  glyph in every face. Measured against each face's own advances (47 faces,
+  units per em 256 to 4096, our probes), it is a fiftieth of the face's em,
+  to the nearest unit, half a unit up: 41/2048 in a face of 2048 units
+  (Century, Lucida Console, Symbol, Arial Unicode MS) and of 4096, 40/2048 in
+  one of 256 or 1024 (MS Gothic, Gulim), 20/1000, 21/1025 (AppleMyungjo),
+  18/905 (Chalkduster); a plain run is set at the face's own advances. The
+  faces of the system Word has with no bold get it too (AppleMyungjo, Arial
+  Unicode MS, Impact, Andale Mono, the Noto faces of scripts; not Helvetica
+  Neue nor STIX Two Text, whose bold is a variable font's, nor Hiragino Maru
+  Gothic ProN, which Word does not have). The en and em spaces are widened by
+  the face Word draws them in: a face with neither has them drawn by its
+  PANOSE in Cambria Math (monospaced), Arial (sans) or Times New Roman, and
+  only Cambria Math has no bold (`WORD_MAC_BLANKS_FROM`). The widened face's
+  key names the widening and whether the en and em spaces are left, so two
+  faces Word widens differently can share a substitute.
+- **Skills:** `supply-fonts` step 2 says a fiftieth of the face's em (41/2048
+  in most faces, 40/2048 in MS Gothic or Gulim), names the system's faces,
+  and leaves the en and em spaces Word sets in Times New Roman or Arial.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the widening by units
+  per em, the system's faces, the en and em spaces by the face drawing them,
+  a laid-out em space of Century (left) and Lucida Console (widened), and
+  Symbol's bold box at (1229 + 41)/2048 em fail on 8f72257 (five cases).
+  Corpus (1156 .docx/.doc): the default profile unchanged; under `'word'`
+  nine documents change, no page or loss moves, six only in their streams;
+  a TOC's leaders (fdo69649, style-inheritance) now stop short of two-digit
+  page numbers as they do of one-digit ones, and one line of bug59058 moves
+  0.23 pt.
+- **Remaining work:** MS Gothic and MS Mincho set U+2003 half or whole an em
+  by context, and MS PGothic's at 171/256 em, which no table here explains;
+  a monospaced face with a bold of its own (Courier New, Consolas) may draw
+  its em space in Cambria Math and widen it, unmeasured; Cambria Math's
+  41/2048 is taken at the face's own widening for a monospaced face of 256 or
+  1024 units (1/2048 em short).
+
+### Wingdings and Webdings read glyph by glyph — 2026-12-16, reamkit 1.37.1 (v1 after 1db8bce)
+
+- **Change:** a run in Wingdings, Wingdings 2 or 3 or Webdings, and a list
+  or slide bullet in one, was read through a table of 19 bytes shared by all
+  of them and Monotype Sorts, so most of their pictures came out as the
+  byte's Latin letter or a box, and some as the wrong shape (Wingdings `q`
+  ❒ where it is ❑, `w` ◇ where it is a black diamond, `ü` the heavy check
+  mark Webdings has). Each face now has its own table of all 224 bytes, the
+  characters Unicode encoded for their pictures (as Wikipedia's Wingdings and
+  Webdings articles tabulate them), each checked against the glyph names of
+  Word's own fonts (`Microsoft Word.app/Contents/Resources/DFonts`): all 870
+  agree. The plain circle and squares (Wingdings `l`, `n`, `o`, Webdings `g`,
+  `c`) are read as ●, ■ and □ rather than the published MEDIUM BLACK CIRCLE,
+  BLACK MEDIUM SQUARE and the white and black large squares: a page paints
+  those as emoji, and Noto Sans Symbols 2's line is half as tall again as a
+  Latin face's. Wingdings `ÿ`, the Windows logo, has no character. The shapes
+  drawn as geometry are cut to those whose outlines are the shape (Wingdings
+  `o`, `r`, `s` and Webdings `l` were not). Control pictures, Miscellaneous
+  Mathematical Symbols-B and the planes' pictures from U+1F100 are sent to
+  Noto Sans Symbols and Symbols 2. The `/ToUnicode` map of a subset now
+  names the glyphs only planes 1 to 3 reach, so a picture beyond the BMP
+  (the spider, U+1F577) reads back as itself where it read U+FFFD.
+- **Skills:** `supply-fonts` step 2 says the four faces are read glyph by
+  glyph and drawn in Noto Sans Symbols and Symbols 2, the logo having none;
+  step 3 adds the pictures of the symbol fonts to what the symbol faces
+  serve.
+- **Checks:** `tests/symbol-fonts.test.ts` reads every byte of the four faces
+  in both spellings, spot-checks each face, keeps the plain shapes plain,
+  limits geometry to real shapes, sends the code points to the symbol faces,
+  fetches Noto Sans Symbols 2 for a Webdings `!` under `'word'` and reads
+  U+1F577 back from the page; `tests/numbering.test.ts` reads Word's gallery
+  bullets (⮚ ❖ ✓ ▪ ❑ •). Eight fail on 1db8bce, and the `/ToUnicode` case
+  fails with the new tables alone. Corpus: 1156 .docx/.doc under `'word'`,
+  three change (two notdef boxes become ☺ and ☑/⮽, one ✔ becomes ✓), under
+  the default profile one; the 91 decks and workbooks that name the faces,
+  eight change under both profiles (arrowheads for Ø, triangles for dots, a
+  black diamond for ◇, mailboxes and arrows in a .ppt), no page moves.
+- **Remaining work:** Monotype Sorts and ZapfDingbats keep the old handful
+  (their ITC encoding is in `pdf-reader/dingbats.ts`, which core does not
+  import); a picture is drawn at Noto's advance, not the Wingdings glyph's;
+  six code points (U+203B, U+203D, U+2042, U+2296, U+29B8, U+2E3F) have no
+  glyph in Noto Sans Symbols or Symbols 2 and are left to the other faces.
+
+### Word's own bold from its face's own program — 2026-12-16, reamkit 1.37.1 (v1 after 8a191ec)
+
+- **Change:** Word's own bold of a face (bf3d660) was a font resource of its
+  own: a document with plain and bold text in such a face embedded the face's
+  subset twice, the bold one under a `/W` 40/2048 em wider than the program's
+  `hmtx` (ISO 19005-2 §6.2.11.5 wants them to agree), each width rounded to a
+  thousandth, so a glyph came out +39 or +41. It is now drawn from the face's
+  own resource: its glyphs go into that subset, the PDF declares the face's
+  widths, and the character spacing (`Tc`) adds the widening to each glyph
+  exactly; a blank or a mark, which Word does not widen, is moved back in the
+  `TJ` (`createFontMeasure`'s `drawn` face and `spacingUnits`). An equation's
+  glyphs and a picture's words now clear the character spacing a run left.
+  The SVG writer keys glyph outlines by the font's bytes, so Word's bold and
+  a face of boxes define each glyph once.
+- **Skills:** none change: no option, target or loss changes, and no skill
+  tracks the measure, the layout's resources or the SVG writer.
+- **Checks:** in `tests/word-font-substitute.test.ts`, a PDF with plain and
+  bold Century under `'word'` embeds Arimo Regular once, and a widened face
+  drawn from its own program shows `Tc` plus the blanks moved back (a whole
+  and a fractional widening); both fail on 8a191ec. Bold probes: half the font
+  objects, 45 % smaller, every bold glyph exactly +40/2048 em where it was
+  +39 or +41; in SVG half the glyph definitions, every `<use>` unchanged.
+  Corpus (1156 .docx/.doc), both profiles: the default profile unchanged;
+  under `'word'` ten documents change, all smaller (3 % together), no page
+  or loss moves; glyphs within 0.02 pt, a TOC leader's dots ending up to
+  0.69 pt earlier, where the layout counted them.
+- **Remaining work:** none.
+
+### Symbol's empty bytes as Word's box — 2026-12-16, reamkit 1.37.1 (v1 after 21f7a65)
+
+- **Change:** under `'word'`, a character Word reads into a byte SymbolMT has
+  no glyph at (7F, 80 to A0, F0, FF: `€`, `‚`, `’`, `–`, `™`, `Ÿ` of code
+  page 1252, `Ђ` of 1251, the no-break space, `ð`, `ÿ`, and Symbol's own codes
+  U+F080 to U+F0FF written as they are) is read as Symbol's own code at the
+  byte (`wordSymbolChar`) and drawn as a box (`wordSymbolBox`): the missing
+  glyph of the face Symbol's text is set in, squeezed to SymbolMT's 1229/2048
+  em; a bold one is Word's own bold of it, 40/2048 em wider. Measured in Word
+  for Mac's PDF of a probe, one row per character: every one is SymbolMT's
+  glyph 0, 1229 units, bold 1270; Word's PDF gives it no text. The text layer
+  keeps the character code page 1252 has at the byte (`€` for 80), the
+  document's own in a Western document. Word's own bold now widens a face's
+  missing glyph too: a face without a space counted it among the blanks.
+- **Skills:** supply-fonts: step 2 says how Symbol's empty bytes are drawn.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the box case (`€`, `–`,
+  the no-break space, `ÿ` and U+F0F0 in Symbol are boxes 0.6 em wide, a bold
+  one 40/2048 em wider, none under the default profile) and the reading case
+  (`€` is U+F080) fail on 21f7a65; the text-layer case (a PDF of `a€a–aÿ` in
+  Symbol reads back as `α€α–αÿ`) guards the characters. On the probe Ream's
+  boxes are 1229 units where Word's are 1229, bold 1268 where Word's are 1270;
+  macOS's renderer draws Word's boxes as Ream draws its own (poppler and MuPDF
+  paint no glyph 0). Corpus (1156 .docx/.doc), both profiles: no page changes;
+  under `'word'` ten documents change only in the width of glyph 0 in a
+  widened face's `/W`.
+- **Remaining work:** Symbol's Greek is drawn in the substitute's, Arimo's
+  α 1184 units against SymbolMT's 1290.
+
+### The Lucida faces as wide as they are — 2026-12-16, reamkit 1.37.1 (v1 after bf3d660)
+
+- **Change:** Lucida Sans Unicode, Lucida Sans and Lucida Grande, which no
+  open face matches, are set in Arimo widened to their own width, cut by cut
+  (`LUCIDA_WIDTH_SCALES` in `remote-fonts.ts`, a family style's
+  `widthScales`): over a line of English their regulars are 9.8 to 10 % wider
+  than Arimo, their bolds and italics 8.5 to 9.3 % (Word for Mac's own files
+  and the system's Lucida Grande; Lucida Sans Unicode has one face, which Word
+  draws every style in). Lucida Console and Lucida Sans Typewriter,
+  fixed-pitch at 1234 of 2048 units, scale Cousine's 1229. A tab's dot leader
+  is now counted as its face draws it, at the face's and the run's scale and
+  with the run's letter spacing; counted at the bare width, a stretched
+  face's dots ran on past the page number.
+- **Skills:** supply-fonts: step 2 says how the Lucida faces are set.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/font-families.test.ts`, each Lucida family resolves to
+  its substitute at its cut's scale; in `tests/word-font-substitute.test.ts`,
+  a bold Lucida Sans Unicode TOC entry ("Headin 2:", hanging indent, right dot
+  stop) ends past the indent's stop under `'word'` and the default profile,
+  and its leader fills the way to the stop and no further. Both fail on
+  bf3d660. Corpus (1156 .docx/.doc), both profiles: four documents change, no
+  page count moves; fdo69649.docx and style-inheritance.docx draw the
+  "Headin 2:" leader again, and every TOC line's dots end at its page number;
+  fdo66781.docx's Lucida Grande list and bug59058.docx's Lucida Sans Unicode
+  captions are a tenth wider, one caption wrapping onto a second line.
+- **Remaining work:** none for these faces. Other faces with no metric twin
+  are still drawn at the substitute's width.
+
+### Word's own bold of a face it has no bold of — 2026-12-16, reamkit 1.37.1 (v1 after 184e20d)
+
+- **Change:** under `'word'`, a bold run in a face Word for Mac has no bold
+  cut of (102 families of its own fonts: MS PGothic, Gulim, MS Gothic, SimSun,
+  KaiTi, Century, Lucida Sans Unicode, Franklin Gothic, Stencil, Symbol, the
+  Wingdings…, by every name, `WORD_MAC_NO_BOLD`) is set as Word makes that
+  bold: the substitute's regular, stroked, each glyph 40/2048 em wider, but
+  the space, the no-break space, the thin space and the ideographic space.
+  What counts is the face Word draws a character in: Han and Kana in a face
+  without them fall to MS Mincho, so a bold Arial or Times New Roman run's
+  Han is wider too, and Hangul to Malgun Gothic, which has a bold
+  (`wordBoldWidening`; the faces holding Han and Hangul are read from the
+  fonts' own tables). Measured in Word for Mac's PDFs of probes, one line per
+  face plain and bold, 19 faces, units per em 256 to 2048; Yu Gothic's,
+  Arial's and Calibri's own bolds keep their widths. The widening is a face
+  of its own (`:wordBold`), so the measure, the PDF's widths and the SVG's
+  advances agree. It replaces fc76226's wider squeeze of a half-width face's
+  bold, which widened its spaces too. An embedded or supplied face of such a
+  family is drawn in its regular the same way, and so is exact.
+- **Skills:** supply-fonts: step 2 says how a bold run in such a face is set.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged: no option, target or loss changes.
+- **Checks:** in `tests/word-font-substitute.test.ts`, the bold MS PGothic
+  and Gulim case (their regular, each letter wider, the space not) and the
+  Han case (a half-width Gothic's, a bold Arial run's, not Yu Gothic's) fail
+  on 184e20d's layout, and the half-width Gothic case now states the
+  widening per letter; the rule's own case covers names, Han, Kana, Hangul
+  and the blanks. On the bold probe Ream's PDF now gives each letter of MS
+  Gothic, MS PGothic, Gulim and SimHei +41/2048 em where Word gives +40, the
+  spaces +0, and a bold Arial run's Han +41. Corpus (1156 .docx/.doc): the
+  default profile is unchanged; under `'word'` ten documents change, no page
+  count moves. Bold Lucida Sans Unicode, Franklin Gothic Medium, Monotype
+  Corsiva and bold Symbol or Wingdings bullets and checks are drawn in the
+  regular, stroked and widened.
+- **Remaining work:** the substitute's own width still differs from the face
+  where no metric twin exists, and the bold no longer hides it: Arimo is 9 %
+  narrower than Lucida Sans Unicode, so in fdo69649.docx (and
+  style-inheritance.docx) the TOC line "Headin 2:" now ends at 197.2 pt
+  before a hanging-indent stop at 198 pt and its tab stops there, where
+  Word's face ends it at 201.7 pt and Word draws the dotted leader (Arimo
+  Bold ended it at 198.01 pt); done in the entry above. Over Word's 59 bold-less Latin faces the
+  regular widened is nearer Word than the substitute's bold in 38. Faces
+  the system has with no bold (Hiragino Maru Gothic, AppleMyungjo, Arial
+  Unicode MS) and the em space are unmeasured.
+
 ### Release 1.37.0 — 2026-11-30
 
 - **Change:** `metadata.library_version` of all four skills, and the library
@@ -312,3 +2162,16 @@ the 500-line limit.
   1.37.1, a patch that only moves fast-xml-parser from 5.12.0 to 5.12.1. No
   source a skill lists changes, and no guidance changes.
 - **Checks:** the gate on the release commit, `tests/skills` among it.
+
+### Release 1.38.0 — 2026-12-16
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.37.1 to
+  1.38.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above (`supply-fonts` for the Word profile's
+  fonts, sizes, symbols, arrows, mathematics and lines; the notes' and
+  `.doc` entries with no skill change). `ScriptKey` gains `'math'`, the
+  face `supply-fonts` step 3 already gives the mathematics Word draws in
+  Cambria Math. No further guidance changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.

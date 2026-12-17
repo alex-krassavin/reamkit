@@ -1,0 +1,481 @@
+// ECMA-376 Part 1 §17.3.2.26 — a run's font is named per slot (`w:ascii`,
+// `w:hAnsi`, `w:cs`, `w:eastAsia`), each slot inherited on its own through the
+// document defaults, the style chains and the run's own properties. A slot no
+// layer names is left to the application: "any default font which supports
+// each type of content". Word's is Times New Roman, measured on our own probes
+// in Word for Mac 16 with a styles part that has no `w:rFonts` anywhere:
+// - the words report Times New Roman and break where its widths put them;
+// - each slot falls to it on its own: a run naming only `w:ascii="Courier
+//   New"` sets ten Ж in Times New Roman, the word after them at 179.60 pt as
+//   with `w:hAnsi` named Times New Roman, against 144.00 for Courier New.
+//
+// §17.3.2.38 — a size no layer states (no `w:sz` in the run, its styles, the
+// table style or `w:docDefaults`) is the application's too, and Word's is
+// 10 pt. The same probe's words report 10 pt, and "Mother’s:" fits on one line
+// of a 1080-twip fixed cell, which it overruns at 11 pt. The cascade's root is
+// 11 pt; it marks a size it gave (`fontSizeDefault`) for this step to tell from
+// a stated 11 pt.
+//
+// The documents that rely on it are the ones a program writes, such as a
+// contract generator or an accounting export that states the size and the
+// language in `w:docDefaults` and no font at all (PT-1755), or a package with
+// no styles part at all (form_footnotes.docx). Word itself always writes a
+// font into the defaults or the styles.
+//
+// The complex-script slot falls to it as well: an rtl run naming only
+// `w:ascii` and `w:hAnsi` Courier New sets its ten letters in Times New Roman.
+// So does any slot pointed at a theme font the document's languages leave
+// empty (`w:cstheme="minorBidi"` where `w:themeFontLang` states no `w:bidi`, as
+// in tdf87533_bidi.docx), whatever a lower layer or the literal beside it names:
+// the cascade hands such a slot on unnamed (see `rFontsSlotFont`). Under a
+// stated language the pointer names the theme's face for that script, Arial for
+// Arabic in every Office theme.
+//
+// A FlowDoc transform, on a copy, for laying a Word document out as Word does
+// (layoutProfile 'word'). The ASCII, high-ANSI and complex-script slots are
+// named here; the East Asian one follows the language, and the layout already
+// picks the Han face by the run's language.
+// The sans face the layout falls back to for a character the run's own face
+// lacks stays as it is (₸ is not in Tinos), and so do maths and chart labels,
+// which are not text runs of the cascade.
+
+import type {
+  BodyElement,
+  Comment,
+  FontFamilyMap,
+  Paragraph,
+  ParagraphProperties,
+  Run,
+  RunProperties,
+  ShapeBlock,
+  Table,
+} from '@/core/document-model';
+import type { Pt } from '@/core/ir';
+import { halfPtToPt } from '@/core/ir';
+import { fontSlotOf } from '@/core/fonts/scripts';
+import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
+import { bulletText } from '@/core/numbering/state';
+
+/** The face Word sets a slot in that no layer of the cascade names (§17.3.2.26). */
+export const WORD_DEFAULT_FONT = 'Times New Roman';
+
+/** The size Word sets a run in that no layer of the cascade states one for (§17.3.2.38). */
+export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
+
+/** The slots given {@link WORD_DEFAULT_FONT}; the East Asian one follows the language. */
+const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
+
+/**
+ * The face a slot that names a font no face is had for is set in under
+ * `'word'`: `wordSubstituteFont` bound to the document's font table and the
+ * faces on hand. `undefined` keeps the name the slot gives.
+ */
+export type WordFontSubstitute = (name: string) => string | undefined;
+
+/**
+ * Word's default font made explicit: every run, paragraph mark and list marker
+ * of a resolved Word body whose ASCII, high-ANSI or complex-script slot names no font is given
+ * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
+ * no layer stated (`fontSizeDefault`) is set in {@link WORD_DEFAULT_FONT_SIZE_PT}
+ * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
+ * changed and the same objects where nothing did; the input is not touched.
+ *
+ * Given `substitute`, a slot that names a font Word would not have a face for
+ * either is set in the face Word substitutes for it (§17.8.3), in the same
+ * three slots: the East Asian one names a face Word picks by script, which is
+ * not modelled.
+ *
+ * A bullet (`listMarkerCode`) is read again in the faces its slots are set
+ * in now: Word draws a symbol face's code as that face's character, and the
+ * code itself in a font of the symbol character set it has no face of (given
+ * `boxes`, see `wordBoxFace`), where Arial's missing glyph stands for a
+ * private-use one.
+ *
+ * A run's text in a symbol font Word has is read as that font's glyphs (see
+ * `wordSymbolChar`): Symbol's `a` is α, and a Greek α set in Symbol is the
+ * glyph at its code-page byte, ⟨. A run read so is marked `symbolsRead`, and is
+ * read no more: the same body filled twice draws the same text.
+ *
+ * @param body       The body, its properties already resolved by the reader.
+ * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
+ * @returns The body with those slots named and those sizes stated.
+ */
+export function withWordDefaultFont(
+  body: ReadonlyArray<BodyElement>,
+  substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
+): ReadonlyArray<BodyElement> {
+  return fillerFor(substitute, boxes).body(body);
+}
+
+/**
+ * {@link withWordDefaultFont} over each body of a set: a document's notes, or
+ * its header and footer bands, or its notes band's separators.
+ *
+ * @param bodies     The bodies, by id.
+ * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
+ * @returns The same ids, each body with its unnamed slots named; the map itself
+ *          when no body changed.
+ */
+export function withWordDefaultFontOfEach<TKey extends string>(
+  bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+  substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
+): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
+  let changed = false;
+  const out = new Map<TKey, ReadonlyArray<BodyElement>>();
+  for (const [id, body] of bodies) {
+    const next = withWordDefaultFont(body, substitute, boxes);
+    if (next !== body) changed = true;
+    out.set(id, next);
+  }
+  return changed ? out : bodies;
+}
+
+/**
+ * {@link withWordDefaultFont} for one run the body does not hold: the run a
+ * section prints its line numbers as (§17.6.8).
+ *
+ * @param properties The run, resolved.
+ * @param substitute The face for a name no face is had for, under `'word'`.
+ * @returns The run with its unnamed slots named; the same object when none was.
+ */
+export function withWordDefaultFontOfRun(
+  properties: RunProperties,
+  substitute?: WordFontSubstitute,
+): RunProperties {
+  return fillerFor(substitute).run(properties);
+}
+
+/**
+ * {@link withWordDefaultFont} over a document's review comments, each body of
+ * which is Word text like any other.
+ *
+ * @param comments   The comments, by id.
+ * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param boxes      The face of boxes a name is drawn in, if any.
+ * @returns The same ids, each comment with its unnamed slots named; the map
+ *          itself when no comment changed.
+ */
+export function withWordDefaultFontInComments(
+  comments: ReadonlyMap<string, Comment>,
+  substitute?: WordFontSubstitute,
+  boxes?: WordFontSubstitute,
+): ReadonlyMap<string, Comment> {
+  let changed = false;
+  const out = new Map<string, Comment>();
+  for (const [id, comment] of comments) {
+    const content = withWordDefaultFont(comment.content, substitute, boxes);
+    if (content !== comment.content) changed = true;
+    out.set(id, content === comment.content ? comment : { ...comment, content });
+  }
+  return changed ? out : comments;
+}
+
+/**
+ * Under a profile other than `'word'`, a Word document's text read only where
+ * a symbol font's own code (U+F020 to U+F0FF) stands in a slot set in a symbol
+ * font Word has: the glyph its byte names there, as under `'word'` (see
+ * `wordSymbolChar`), U+F0A7 of Symbol ♣. Text as written stays as it is (a
+ * Symbol `a` is `a`), and no slot is filled.
+ *
+ * @param body The body, its properties already resolved by the reader.
+ * @returns The body with those codes read; `body` itself when none was.
+ */
+export function withSymbolCodesRead(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
+  return CODES.body(body);
+}
+
+/**
+ * {@link withSymbolCodesRead} over each body of a set: a document's notes, its
+ * header and footer bands, or its notes band's separators.
+ *
+ * @param bodies The bodies, by id.
+ * @returns The same ids, each body with its codes read; the map itself when no
+ *          body changed.
+ */
+export function withSymbolCodesReadOfEach<TKey extends string>(
+  bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
+  let changed = false;
+  const out = new Map<TKey, ReadonlyArray<BodyElement>>();
+  for (const [id, body] of bodies) {
+    const next = CODES.body(body);
+    if (next !== body) changed = true;
+    out.set(id, next);
+  }
+  return changed ? out : bodies;
+}
+
+/**
+ * {@link withSymbolCodesRead} over a document's review comments.
+ *
+ * @param comments The comments, by id.
+ * @returns The same ids, each comment with its codes read; the map itself when
+ *          no comment changed.
+ */
+export function withSymbolCodesReadInComments(
+  comments: ReadonlyMap<string, Comment>,
+): ReadonlyMap<string, Comment> {
+  let changed = false;
+  const out = new Map<string, Comment>();
+  for (const [id, comment] of comments) {
+    const content = CODES.body(comment.content);
+    if (content !== comment.content) changed = true;
+    out.set(id, content === comment.content ? comment : { ...comment, content });
+  }
+  return changed ? out : comments;
+}
+
+function named(name: string | undefined): name is string {
+  return name !== undefined && name.trim() !== '';
+}
+
+/** One way of filling a body, with the objects it filled kept per input. */
+interface Filler {
+  readonly body: (body: ReadonlyArray<BodyElement>) => ReadonlyArray<BodyElement>;
+  readonly run: (props: RunProperties) => RunProperties;
+}
+
+// One filled object per distinct input: the reader shares one resolved
+// properties object across every run the cascade gave the same result. The
+// filler with no substitute is shared by every document; one with a
+// substitute lives as long as its substitute does.
+const PLAIN = makeFiller(undefined);
+const CODES = makeFiller(undefined, undefined, true);
+const fillers = new WeakMap<
+  WordFontSubstitute,
+  { readonly boxes: WordFontSubstitute | undefined; readonly filler: Filler }
+>();
+
+function fillerFor(substitute: WordFontSubstitute | undefined, boxes?: WordFontSubstitute): Filler {
+  if (!substitute) return PLAIN;
+  const hit = fillers.get(substitute);
+  if (hit && hit.boxes === boxes) return hit.filler;
+  const filler = makeFiller(substitute, boxes);
+  fillers.set(substitute, { boxes, filler });
+  return filler;
+}
+
+function makeFiller(
+  substitute: WordFontSubstitute | undefined,
+  boxes?: WordFontSubstitute,
+  codesOnly = false,
+): Filler {
+  const filledRuns = new WeakMap<RunProperties, RunProperties>();
+  const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
+
+  const filledFamily = (family: FontFamilyMap | undefined): FontFamilyMap | undefined => {
+    let out: { -readonly [K in keyof FontFamilyMap]: FontFamilyMap[K] } | undefined;
+    for (const slot of FILLED_SLOTS) {
+      const name = family?.[slot];
+      const face = !named(name) ? WORD_DEFAULT_FONT : substitute?.(name);
+      if (face === undefined || face === name) continue;
+      out ??= { ...family };
+      out[slot] = face;
+    }
+    // An eastAsia slot naming a font in another script than Latin that Word
+    // lacks is set in the face Word substitutes, as the other slots are: Han
+    // in 宋體-簡 is Yu Gothic's, in 微软雅黑-粗 Microsoft YaHei's, and Hangul
+    // in 宋体-简 SimSun's Batang (our probes namedline1 and namedline3, 16.12).
+    // A Latin name there keeps its own, which Word's fallbacks are read by
+    // (see `wordEastAsianFace`).
+    const eastAsia = family?.eastAsia;
+    if (named(eastAsia) && !/^[\x20-\x7e]+$/.test(eastAsia)) {
+      const face = substitute?.(eastAsia);
+      if (face !== undefined && face !== eastAsia) {
+        out ??= { ...family };
+        out.eastAsia = face;
+      }
+    }
+    return out;
+  };
+
+  const fillRun = (props: RunProperties): RunProperties => {
+    if (codesOnly) return props;
+    const hit = filledRuns.get(props);
+    if (hit) return hit;
+    const family = filledFamily(props.fontFamily);
+    let out = family ? { ...props, fontFamily: family } : props;
+    if (out.fontSizeDefault === true) {
+      // The size is Word's now, as if stated: the run is set in it, and a
+      // second pass finds nothing left to fill.
+      const { fontSizeDefault: _default, ...stated } = out;
+      out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+    }
+    filledRuns.set(props, out);
+    return out;
+  };
+
+  const fillParagraph = (props: ParagraphProperties): ParagraphProperties => {
+    const hit = filledParagraphs.get(props);
+    if (hit) return hit;
+    // §17.3.1.29 — the mark is a run of the cascade too, and an empty paragraph
+    // stands as tall as its face.
+    const mark = props.runProperties ? fillRun(props.runProperties) : undefined;
+    const out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    filledParagraphs.set(props, out);
+    return out;
+  };
+
+  const body = (elements: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> =>
+    mapShared(elements, visitElement);
+
+  function visitElement(el: BodyElement): BodyElement {
+    switch (el.kind) {
+      case 'paragraph': {
+        const paragraph = visitParagraph(el.paragraph);
+        return paragraph === el.paragraph ? el : { ...el, paragraph };
+      }
+      case 'table': {
+        const table = visitTable(el.table);
+        return table === el.table ? el : { ...el, table };
+      }
+      case 'shape': {
+        const shape = visitShape(el.shape);
+        const paragraphProperties = fillParagraph(shape.paragraphProperties);
+        if (shape === el.shape && paragraphProperties === shape.paragraphProperties) return el;
+        return { ...el, shape: { ...shape, paragraphProperties } };
+      }
+      case 'image': {
+        const paragraphProperties = fillParagraph(el.image.paragraphProperties);
+        return paragraphProperties === el.image.paragraphProperties
+          ? el
+          : { ...el, image: { ...el.image, paragraphProperties } };
+      }
+      case 'chart': {
+        const paragraphProperties = fillParagraph(el.chart.paragraphProperties);
+        return paragraphProperties === el.chart.paragraphProperties
+          ? el
+          : { ...el, chart: { ...el.chart, paragraphProperties } };
+      }
+    }
+  }
+
+  // A bullet read again in the faces Word sets it in: the same text unless a
+  // slot now names a symbol face or a face of boxes.
+  const asCode = (name: string): boolean => boxes?.(name) !== undefined;
+  const bullet = (run: Run, properties: RunProperties): string => {
+    const code = run.listMarkerCode;
+    if (code === undefined || substitute === undefined) return run.text;
+    const before = bulletText(code, run.properties.fontFamily);
+    const after = bulletText(code, properties.fontFamily, asCode);
+    if (after === before || !run.text.startsWith(before)) return run.text;
+    return after + run.text.slice(before.length);
+  };
+
+  // A run's text read in the symbol fonts its slots name now, Word's glyphs of
+  // them (see `wordSymbolChar`); `undefined` where none of it reads otherwise.
+  // A slot standing in for another font reads further than one the document
+  // names itself.
+  const symbols = (run: Run, properties: RunProperties): string | undefined => {
+    const family = properties.fontFamily;
+    if (!family || run.text === '' || run.symbolsRead === true || run.listMarker === true) {
+      return undefined;
+    }
+    const complex = properties.rtl === true || properties.complexScript === true;
+    let out = '';
+    let read = false;
+    for (const ch of run.text) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if (codesOnly && (cp < 0xf020 || cp > 0xf0ff)) {
+        out += ch;
+        continue;
+      }
+      const slot = fontSlotOf(cp, complex);
+      const face = family[slot];
+      const drawn =
+        face === undefined
+          ? undefined
+          : wordSymbolChar(cp, face, run.properties.fontFamily?.[slot] !== face);
+      out += drawn ?? ch;
+      if (drawn !== undefined) read = true;
+    }
+    return read ? out : undefined;
+  };
+
+  // §17.3.3.30 — a `w:sym` read as Unicode in a run that keeps its own faces
+  // is set in the symbol face Word draws it in, on that face's line (our probe
+  // symline1, 16.12): Wingdings' ● stood on the run's Calibri line, 14.65 pt
+  // at 12 pt, where Word stands it on Wingdings', 13.32. Only the symbol
+  // faces Word has: one it lacks would be its boxes.
+  const inSymbolFace = (run: Run): RunProperties => {
+    const face = run.symbolFont;
+    if (face === undefined || wordMissingGlyphEm(face) === undefined) return run.properties;
+    const now = run.properties.fontFamily;
+    if (now?.ascii === face && now.hAnsi === face && now.eastAsia === face && now.cs === face) {
+      return run.properties;
+    }
+    const fontFamily = { ascii: face, hAnsi: face, eastAsia: face, cs: face };
+    return { ...run.properties, fontFamily };
+  };
+
+  // §17.3.3.30 — a `w:sym` is its own font's character whatever the run's
+  // `w:hint` says (our probe hintline1, 16.12): Wingdings' smiley and Arial's
+  // arrow in a run hinted eastAsia stood in Wingdings and Arial, where the
+  // arrow typed beside them went to MS Mincho. Its run says `default`, over
+  // any style's hint.
+  const unhinted = (run: Run, props: RunProperties): RunProperties =>
+    run.symbolsRead === true && props.fontHint !== 'default'
+      ? { ...props, fontHint: 'default' }
+      : props;
+
+  function visitParagraph(p: Paragraph): Paragraph {
+    const runs = mapShared(p.runs, (run) => {
+      const properties = fillRun(unhinted(run, inSymbolFace(run)));
+      const read = symbols(run, properties);
+      if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
+      const text = bullet(run, properties);
+      if (properties === run.properties && text === run.text) return run;
+      return { ...run, properties, text };
+    });
+    const properties = fillParagraph(p.properties);
+    if (runs === p.runs && properties === p.properties) return p;
+    return { ...p, runs, properties };
+  }
+
+  function visitTable(table: Table): Table {
+    const rows = mapShared(table.rows, (row) => {
+      const cells = mapShared(row.cells, (cell) => {
+        const content = body(cell.content);
+        return content === cell.content ? cell : { ...cell, content };
+      });
+      return cells === row.cells ? row : { ...row, cells };
+    });
+    return rows === table.rows ? table : { ...table, rows };
+  }
+
+  function visitShape(shape: ShapeBlock): ShapeBlock {
+    const text = shape.text;
+    const content = text ? body(text.content) : undefined;
+    const children = shape.children
+      ? mapShared(shape.children, (child) => {
+          const next = visitShape(child.shape);
+          return next === child.shape ? child : { ...child, shape: next };
+        })
+      : undefined;
+    const newText = text && content && content !== text.content ? { ...text, content } : undefined;
+    const newChildren = children !== shape.children ? children : undefined;
+    if (!newText && !newChildren) return shape;
+    return {
+      ...shape,
+      ...(newText ? { text: newText } : {}),
+      ...(newChildren ? { children: newChildren } : {}),
+    };
+  }
+
+  return { body, run: fillRun };
+}
+
+/** `items` mapped by `f`, or `items` itself when `f` gave every item back unchanged. */
+function mapShared<T>(items: ReadonlyArray<T>, f: (item: T) => T): ReadonlyArray<T> {
+  let out: Array<T> | undefined;
+  for (const [i, item] of items.entries()) {
+    const next = f(item);
+    if (next !== item) out ??= items.slice(0, i);
+    out?.push(next);
+  }
+  return out ?? items;
+}

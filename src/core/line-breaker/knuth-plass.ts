@@ -39,6 +39,15 @@ export interface PenaltyItem {
 /** One item in the box/glue/penalty stream {@link breakLines} consumes. */
 export type Item = BoxItem | GlueItem | PenaltyItem;
 
+/**
+ * The natural width of the line that runs from item `start` up to a break at
+ * item `breakAt` — the penalty there included, as the breakers count it — for
+ * a line whose items are not simply the sum of their widths. A tab is one: how
+ * far it reaches depends on where its line begins. Undefined leaves the line
+ * to the sum; `Infinity` is a line that cannot be.
+ */
+export type LineMeasure = (start: number, breakAt: number, line: number) => number | undefined;
+
 /** The output of {@link breakLines}: where each line breaks and how it stretches. */
 export interface BreakResult {
   /**
@@ -112,11 +121,13 @@ interface ActiveNode {
  * @param lineWidths Target width: a number (uniform) or an array indexed by line
  *                   (0-based); a shorter array reuses its last entry for trailing
  *                   lines (the common "first line different, rest the same" case).
+ * @param measure    The width of a line its items' sum does not give ({@link LineMeasure}).
  * @returns The break indices and per-line adjustment ratios ({@link BreakResult}).
  */
 export function breakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
+  measure?: LineMeasure,
 ): BreakResult {
   if (items.length === 0) return { breaks: [], ratios: [] };
 
@@ -179,7 +190,7 @@ export function breakLines(
     const shrink = shrinkBeforeItem[b]! - shrinkBeforeItem[startIdx]!;
     const item = items[b]!;
     if (item.type === 'penalty') width += item.width;
-    return { width, stretch, shrink };
+    return { width: measure?.(startIdx, b, a.line) ?? width, stretch, shrink };
   };
 
   const computeRatio = (
@@ -225,6 +236,8 @@ export function breakLines(
     const survivingActive: Array<ActiveNode> = [];
     // Bucket of best new candidate per (line, fitness) pair.
     const candidates = new Map<string, ActiveNode>();
+    // The latest break among the nodes this item puts out of the running.
+    let lastDropped: ActiveNode | null = null;
 
     for (const a of active) {
       const target = widthFor(a.line);
@@ -237,6 +250,13 @@ export function breakLines(
         // Overfull line — adding more content only makes this worse, so the
         // node can never produce a feasible line ending later in the stream.
         // Deactivate (do not push to surviving).
+        if (
+          !lastDropped ||
+          a.itemIndex > lastDropped.itemIndex ||
+          (a.itemIndex === lastDropped.itemIndex && a.totalDemerits < lastDropped.totalDemerits)
+        ) {
+          lastDropped = a;
+        }
         continue;
       }
       // A break within tolerance is feasible. A break that is underfull *beyond*
@@ -291,18 +311,25 @@ export function breakLines(
     for (const c of candidates.values()) active.push(c);
 
     if (active.length === 0) {
-      // Pathological: nothing fits anywhere. Fall back to inserting one
-      // emergency break at the current item.
+      // Nothing fits: a box wider than any line (a picture set at its own
+      // size, say) overflows whichever break the line starts from. As TeX
+      // does, the line that overflows starts at the LATEST break that was still
+      // in the running, so it holds the box and as little else as it can, and
+      // the lines before it keep their breaks. Started from the paragraph's
+      // first item instead, every line before the box ran on as one: a
+      // paragraph of text and then a 600pt picture on a 468pt line came out
+      // as one line of text with the picture after it.
+      const from = lastDropped ?? startNode;
       active = [
         {
           itemIndex: i,
-          line: 1,
+          line: from.line + 1,
           fitness: FIT_TIGHT,
           totalWidth: widthBeforeItem[i + 1]!,
           totalStretch: stretchBeforeItem[i + 1]!,
           totalShrink: shrinkBeforeItem[i + 1]!,
-          totalDemerits: 0,
-          previous: startNode,
+          totalDemerits: from.totalDemerits,
+          previous: from,
         },
       ];
     } else if (active.length > MAX_ACTIVE_NODES) {

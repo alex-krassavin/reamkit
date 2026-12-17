@@ -15,6 +15,7 @@ export {
   parseSections,
   parseHeaderFooter,
   parseNotes,
+  parseNoteSeparators,
   parseComments,
   parseCommentThreads,
   parseCommentsExtended,
@@ -31,4 +32,4 @@ export { parseTable } from '@/word/table-parser';
 export { loadEmbeddedFonts, deobfuscateEmbeddedFont, parseFontTable } from '@/word/font-table';
 export { parseNumbering, EMPTY_NUMBERING } from '@/word/numbering-parser';
 export { parseSettings, EMPTY_SETTINGS } from '@/word/settings-parser';
-export type { DocumentSettings } from '@/word/settings-parser';
+export type { DocumentSettings, ThemeFontLanguages } from '@/word/settings-parser';

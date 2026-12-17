@@ -1,28 +1,55 @@
 import type { BodyElement } from '@/core/document-model';
 import type { FontBytesByVariant } from '@/core/font';
 import type { FamilyKey, FetchLike } from '@/core/fonts';
-import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
+import type { WordThemeFonts } from '@/word/theme-fonts';
 import { FontRegistry } from '@/core/font';
 import { companionOf, fetchFontSet, resolveFamilyKey } from '@/core/fonts';
 import { parseThemeFonts } from '@/core/drawingml/theme-parser';
-import { resolveWordThemeFont } from '@/word/theme-fonts';
+import { rFontsSlotFont, themeFontsForLanguages } from '@/word/theme-fonts';
+import { parseFontTable, readFontTableEntries, wordTokenFaces } from '@/word/font-table';
+import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
+import { parseSettings } from '@/word/settings-parser';
 import { OpcPackage } from '@/core/opc';
-import { firstTagMatch, tagMatches } from '@/core/opc/tag-scan';
+import { tagMatches } from '@/core/opc/tag-scan';
 import { flowRenderOptions } from '@/core/converter/project';
+import { WORD_DEFAULT_FONT } from '@/core/style-cascade';
 import { readDocx } from '@/word/docx-reader';
 import { renderStyledPdf, renderStyledPdfEncrypted, signPdf } from '@/pdf';
 
 const STYLES_PART = 'word/styles.xml';
 const THEME_PART = 'word/theme/theme1.xml';
+const SETTINGS_PART = 'word/settings.xml';
 const MAIN_DOCUMENT_PART = 'word/document.xml';
+const FONT_TABLE_PART = 'word/fontTable.xml';
 
-// A `w:rFonts` naming its ASCII font, outright or by theme slot — sticky, and
-// run through tagMatches: searched for as it is, a part of `<w:rFonts` with no
-// `>` was read to its end from each of them.
-const ASCII_FONT = /<w:rFonts[^>]*?\bw:(ascii|asciiTheme)="([^"]+)"/y;
-// …and its high-ANSI one, which Word sets the letters above ASCII in.
-const HANSI_FONT = /<w:rFonts[^>]*?\bw:(hAnsi|hAnsiTheme)="([^"]+)"/y;
+// A `w:rFonts` start tag up to its `>` — sticky, and run through tagMatches:
+// searched for as it is, a part of `<w:rFonts` with no `>` was read to its end
+// from each of them.
+const RFONTS_TAG = /<w:rFonts\b[^>]*/y;
+// The ASCII slot's two attributes, outright and by theme slot, and the
+// high-ANSI slot's, which Word sets the letters above ASCII in.
+const SLOT_ATTRS = {
+  ascii: [/\bw:ascii="([^"]+)"/, /\bw:asciiTheme="([^"]+)"/],
+  hAnsi: [/\bw:hAnsi="([^"]+)"/, /\bw:hAnsiTheme="([^"]+)"/],
+} as const;
+
+/**
+ * §17.3.2.26 — what a `w:rFonts` tag says of one slot, read as the run reader
+ * reads it ({@link rFontsSlotFont}): `undefined` when the tag writes neither
+ * attribute, else the typeface, or `''` for a theme font left empty.
+ */
+function tagSlotFont(
+  tag: string,
+  slot: keyof typeof SLOT_ATTRS,
+  themeFonts: WordThemeFonts | undefined,
+): string | undefined {
+  const [literal, pointer] = SLOT_ATTRS[slot];
+  const written = literal.exec(tag)?.[1];
+  const pointed = pointer.exec(tag)?.[1];
+  if (written === undefined && pointed === undefined) return undefined;
+  return rFontsSlotFont(written, pointed, themeFonts) ?? '';
+}
 
 /**
  * Options for the `.docx` → PDF converters. Extends the low-level
@@ -126,11 +153,19 @@ function prepareDocxStyledRender(
  * fallback for unstyled runs / math / charts. The async path fetches one
  * substitute set per family so each run renders in the right one.
  *
- * @param docx The `.docx` bytes.
+ * Under `layoutProfile` `'word'`, a font neither the document nor Word has a
+ * face for counts as the face Word substitutes for it, by the document's font
+ * table (§17.8.3, see `wordSubstituteFont`), as the layout sets it.
+ *
+ * @param docx          The `.docx` bytes.
+ * @param layoutProfile The profile the document will be laid out under.
  * @returns The resolved {@link FamilyKey} set; just the default when the package
  *   cannot be opened.
  */
-export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
+export function detectDocxFamilyKeys(
+  docx: Uint8Array,
+  layoutProfile?: StyledRenderOptions['layoutProfile'],
+): Set<FamilyKey> {
   const keys = new Set<FamilyKey>(['arimo']);
   let pkg: OpcPackage;
   try {
@@ -138,29 +173,62 @@ export function detectDocxFamilyKeys(docx: Uint8Array): Set<FamilyKey> {
   } catch {
     return keys;
   }
+  const substitute = layoutProfile === 'word' ? docxWordSubstitute(pkg) : undefined;
+  const boxes = layoutProfile === 'word' ? docxWordSubstitute(pkg, wordBoxFaces) : undefined;
   const decoder = new TextDecoder('utf-8');
   const themeFonts = docxThemeFonts(pkg);
   for (const part of [STYLES_PART, MAIN_DOCUMENT_PART]) {
     const data = pkg.getPart(part);
     if (!data) continue;
     const xml = decoder.decode(data);
-    for (const slot of [ASCII_FONT, HANSI_FONT]) {
-      for (const m of tagMatches(xml, '<w:rFonts', false, slot)) {
-        const literal = m[1] === 'ascii' || m[1] === 'hAnsi';
-        const name = literal ? m[2] : resolveWordThemeFont(m[2], themeFonts);
-        if (name !== undefined) keys.add(resolveFamilyKey(name));
+    for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
+      for (const slot of ['ascii', 'hAnsi'] as const) {
+        const name = tagSlotFont(tag, slot, themeFonts);
+        if (name) keys.add(resolveFamilyKey(boxes?.(name) ?? substitute?.(name) ?? name));
       }
     }
   }
   return keys;
 }
 
-/** §20.1.4.1.16 — the theme's font scheme, for the slots `w:rFonts` points at. */
-function docxThemeFonts(pkg: OpcPackage): ThemeFonts | undefined {
+/**
+ * §17.8.3 — the face Word sets each font name of the package in that neither
+ * it nor Word has a face for ({@link wordFontSubstitute}), or draws its boxes
+ * in ({@link wordBoxFaces}): the font table's entries, and the fonts the
+ * package embeds as its own.
+ */
+function docxWordSubstitute(
+  pkg: OpcPackage,
+  bind: typeof wordFontSubstitute = wordFontSubstitute,
+): ((name: string) => string | undefined) | undefined {
+  try {
+    const table = pkg.getPart(FONT_TABLE_PART);
+    const embedded = new Set(
+      table ? parseFontTable(table).map((entry) => entry.name.trim().toLowerCase()) : [],
+    );
+    return bind(readFontTableEntries(pkg), (name) => embedded.has(name));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * §20.1.4.1.16 — the theme's font scheme, for the slots `w:rFonts` points at,
+ * each typeface picked by the document's languages as the reader picks it
+ * (§17.15.1.88).
+ */
+function docxThemeFonts(pkg: OpcPackage): WordThemeFonts | undefined {
   const data = pkg.getPart(THEME_PART);
   if (!data) return undefined;
   try {
-    return parseThemeFonts(data);
+    const settings = pkg.getPart(SETTINGS_PART);
+    return {
+      ...themeFontsForLanguages(
+        parseThemeFonts(data),
+        settings ? parseSettings(settings).themeFontLang : undefined,
+      ),
+      tokenFaces: wordTokenFaces(pkg),
+    };
   } catch {
     return undefined;
   }
@@ -211,13 +279,18 @@ async function buildUnsignedDocxPdf(
  * {@link Ream} facade — both work from the same source bytes.
  *
  * @param docx    The `.docx` bytes.
- * @param options Optional `fontFamily` override and injectable `fontFetch`.
+ * @param options Optional `fontFamily` override, injectable `fontFetch`, and
+ *   the `layoutProfile` the document will be laid out under.
  * @returns The base font bytes plus, for a multi-family document, a per-family
  *   registry map so each run resolves to its own substitute.
  */
 export async function resolveDocxAutoFonts(
   docx: Uint8Array,
-  options: { readonly fontFamily?: string; readonly fontFetch?: FetchLike } = {},
+  options: {
+    readonly fontFamily?: string;
+    readonly fontFetch?: FetchLike;
+    readonly layoutProfile?: StyledRenderOptions['layoutProfile'];
+  } = {},
 ): Promise<{
   fonts: FontBytesByVariant;
   registriesByFamily?: Map<FamilyKey, FontRegistry>;
@@ -225,7 +298,12 @@ export async function resolveDocxAutoFonts(
   const fetchOpt = options.fontFetch ? { fetch: options.fontFetch } : {};
   const keys = options.fontFamily
     ? new Set<FamilyKey>([resolveFamilyKey(options.fontFamily)])
-    : detectDocxFamilyKeys(docx);
+    : detectDocxFamilyKeys(docx, options.layoutProfile);
+  // Under 'word' the layout sets text that names no font in Word's default
+  // (see withWordDefaultFont), which the raw-XML scan cannot tell apart.
+  if (!options.fontFamily && options.layoutProfile === 'word') {
+    keys.add(resolveFamilyKey(WORD_DEFAULT_FONT));
+  }
 
   const companions = detectDocxCompanions(docx, keys);
 
@@ -313,8 +391,6 @@ export function detectDocxFontFamily(docx: Uint8Array): string | undefined {
   }
   const decoder = new TextDecoder('utf-8');
   const themeFonts = docxThemeFonts(pkg);
-  const named = (attr: string, value: string): string | undefined =>
-    attr === 'ascii' ? value : resolveWordThemeFont(value, themeFonts);
   const styles = pkg.getPart(STYLES_PART);
   if (styles) {
     const xml = decoder.decode(styles);
@@ -322,17 +398,22 @@ export function detectDocxFontFamily(docx: Uint8Array): string | undefined {
     // `/<w:docDefaults>[\s\S]*?<w:rFonts…/` finds it: a later docDefaults
     // could only find one later still.
     const at = xml.indexOf('<w:docDefaults>');
-    const def = at < 0 ? undefined : firstTagMatch(xml, '<w:rFonts', false, ASCII_FONT, at + 15);
-    const from = def ? named(def[1]!, def[2]!) : undefined;
-    if (from !== undefined && from !== '') return from;
+    if (at >= 0) {
+      for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG, at + 15)) {
+        const from = tagSlotFont(tag, 'ascii', themeFonts);
+        if (from === undefined) continue;
+        if (from !== '') return from;
+        break;
+      }
+    }
   }
   const main = pkg.getPart(MAIN_DOCUMENT_PART);
   if (main) {
     const xml = decoder.decode(main);
     const counts = new Map<string, number>();
-    for (const m of tagMatches(xml, '<w:rFonts', false, ASCII_FONT)) {
-      const name = named(m[1]!, m[2]!);
-      if (name === undefined) continue;
+    for (const [tag] of tagMatches(xml, '<w:rFonts', true, RFONTS_TAG)) {
+      const name = tagSlotFont(tag, 'ascii', themeFonts);
+      if (!name) continue;
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     let best: string | undefined;

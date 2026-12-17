@@ -135,18 +135,19 @@ describe('tab stops (§17.3.1.37)', () => {
     ).toEqual([twipsToPt(4680), twipsToPt(9360)]);
   });
 
-  it('keeps only the stops that place text', () => {
+  it('keeps only the stops that place text, and the ones it clears apart', () => {
     // §17.18.90 — `bar` draws a rule and advances nothing; `clear` removes an
-    // inherited stop. Neither positions anything, so neither becomes one.
-    expect(
-      parseParagraphProperties(
-        parsePpr(
-          '<w:pPr><w:tabs><w:tab w:val="bar" w:pos="1440"/>' +
-            '<w:tab w:val="clear" w:pos="2880"/>' +
-            '<w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>',
-        ),
-      ).tabs,
-    ).toEqual([{ positionPt: twipsToPt(720), alignment: 'left' }]);
+    // inherited stop. Neither positions anything, so neither becomes one; a
+    // cleared position is kept for the cascade to take the inherited stop away.
+    const props = parseParagraphProperties(
+      parsePpr(
+        '<w:pPr><w:tabs><w:tab w:val="bar" w:pos="1440"/>' +
+          '<w:tab w:val="clear" w:pos="2880"/>' +
+          '<w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>',
+      ),
+    );
+    expect(props.tabs).toEqual([{ positionPt: twipsToPt(720), alignment: 'left' }]);
+    expect(props.tabsCleared).toEqual([twipsToPt(2880)]);
   });
 
   it('ignores a stop that names no position', () => {
@@ -154,6 +155,21 @@ describe('tab stops (§17.3.1.37)', () => {
       parseParagraphProperties(parsePpr('<w:pPr><w:tabs><w:tab w:val="left"/></w:tabs></w:pPr>'))
         .tabs,
     ).toBeUndefined();
+  });
+
+  it('sets text against a `num` stop as Word does, as against a left one', () => {
+    // Measured in Word: a<TAB>b over a num stop at 2880 twips puts b at 144 pt.
+    expect(
+      parseParagraphProperties(
+        parsePpr(
+          '<w:pPr><w:tabs><w:tab w:val="num" w:pos="2880"/>' +
+            '<w:tab w:val="right" w:pos="5760"/></w:tabs></w:pPr>',
+        ),
+      ).tabs,
+    ).toEqual([
+      { positionPt: twipsToPt(2880), alignment: 'left' },
+      { positionPt: twipsToPt(5760), alignment: 'right' },
+    ]);
   });
 
   it('takes `start` and `end` as the left and right they are', () => {
@@ -187,9 +203,11 @@ describe('paragraph borders (§17.3.1.24)', () => {
       spacePt: 1,
       colorHex: 'DE81E1',
     });
+    // A double's w:sz is each of its two lines, a w:sz apart: Word for Mac
+    // boxes a paragraph in two 0.5 pt lines at w:sz 4 and two of 1.5 pt at 12.
     expect(p.borders?.bottom).toEqual({
       style: 'double',
-      width: eighthPtToPt(8),
+      width: eighthPtToPt(24),
       spacePt: 4,
       colorHex: '90ABF0',
     });
@@ -206,17 +224,24 @@ describe('paragraph borders (§17.3.1.24)', () => {
     expect(p.borders?.right?.style).toBe('single');
   });
 
-  it('draws a pattern it cannot spell as a solid rule', () => {
+  it('draws the dash-dot pair as dash-dot rules, a compound pattern line by line, and a pattern it cannot spell as a solid rule', () => {
     // §17.18.2 names some hundred and eighty patterns. Rejecting the ones we
     // cannot draw exactly lost SdtContent.docx the `thickThinSmallGap` rule
-    // under its header; a solid rule of the stated width is far closer.
-    expect(
+    // under its header: the dash-dot pair is a dash-dot rule, a compound one
+    // its lines and gaps as Word for Mac draws them (stBorderParts), and one
+    // we cannot draw exactly a solid rule of its width.
+    const bottom = (val: string, sz: number) =>
       parseParagraphProperties(
-        parsePpr(
-          '<w:pPr><w:pBdr><w:bottom w:val="thickThinSmallGap" w:sz="24" w:color="622423"/></w:pBdr></w:pPr>',
-        ),
-      ).borders?.bottom,
-    ).toEqual({ style: 'single', width: eighthPtToPt(24), colorHex: '622423' });
+        parsePpr(`<w:pPr><w:pBdr><w:bottom w:val="${val}" w:sz="${sz}"/></w:pBdr></w:pPr>`),
+      ).borders?.bottom;
+    expect(bottom('thickThinSmallGap', 24)).toEqual({
+      style: 'double',
+      width: 4.5,
+      parts: [0.75, 0.75, 3],
+    });
+    expect(bottom('doubleWave', 6)).toEqual({ style: 'single', width: eighthPtToPt(6) });
+    expect(bottom('dotDash', 4)).toEqual({ style: 'dashDot', width: eighthPtToPt(4) });
+    expect(bottom('wave', 6)).toEqual({ style: 'single', width: eighthPtToPt(6) });
   });
 
   it('records nil as a rule that is explicitly absent', () => {
@@ -252,11 +277,13 @@ describe('paragraph shading (§17.3.1.31)', () => {
     ).toEqual({ colorHex: 'F4E7D3' });
   });
 
-  it('leaves an auto fill unshaded, and paints a pattern over white', () => {
+  it('reads an auto fill as no shading, and paints a pattern over white', () => {
+    // No paint, kept as 'auto': it takes away the style's shading (Word for
+    // Mac, probe sH), and the paragraph resolves unshaded.
     expect(
       parseParagraphProperties(parsePpr('<w:pPr><w:shd w:val="clear" w:fill="auto"/></w:pPr>'))
         .shading,
-    ).toBeUndefined();
+    ).toEqual({ colorHex: 'auto' });
     // A pattern with neither colour is black over white, blended: Word paints
     // `pct25` BFBFBF and `pct75` 404040 behind a paragraph, a cell and a run.
     expect(
@@ -269,7 +296,7 @@ describe('paragraph shading (§17.3.1.31)', () => {
       parseParagraphProperties(
         parsePpr('<w:pPr><w:shd w:val="nil" w:color="auto" w:fill="25397D"/></w:pPr>'),
       ).shading,
-    ).toBeUndefined();
+    ).toEqual({ colorHex: 'auto' });
   });
 });
 

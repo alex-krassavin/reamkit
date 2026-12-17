@@ -898,9 +898,8 @@ const FOOT_CLEAR_EM = 2;
 
 /**
  * §17.3.1.33 — where the baseline of an EXACT line stands in its box, from the
- * top. LibreOffice puts it at four fifths of the height; Word at the height
- * less the face's descent, which for the faces documents use is within a tenth
- * of a line of the same place.
+ * top: four fifths of the height, in LibreOffice and in Word alike (Word for
+ * Mac: 24.00 under the top of a 30pt line, whatever the face and size).
  */
 export const BASELINE_AT = 0.8;
 

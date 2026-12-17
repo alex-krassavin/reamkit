@@ -1,0 +1,139 @@
+// §17.6.8 — a section with w:lnNumType numbers its lines in the margin, each
+// number in the face of the line's first word. Its digits may appear nowhere
+// else in the document, so the subset has to carry them in that face: it asked
+// for them only in the document's default font, and a line set in any other
+// face drew its number as glyphs the font object lacks — tdf131594.docx, whose
+// lines are all SimSun, lost every number.
+//
+// Word sets them otherwise (measured in Word for Mac): in the run its "line
+// number" character style gives over the default paragraph style and the
+// document defaults, whatever the line is set in — so under 'word' a Courier
+// 24 line carries its number in Normal's face and size.
+
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { FamilyKey } from '@/core/fonts';
+import { convertDocxToPdfSync } from '@/core/converter';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+const font = (name: string): Uint8Array =>
+  new Uint8Array(readFileSync(`tests/fixtures/fonts/${name}.ttf`));
+
+// A face of its own per family, so a number drawn in the wrong subset shows.
+const REGISTRIES = new Map<FamilyKey, FontRegistry>([
+  ['arimo', FontRegistry.fromBytes({ regular: font('Arimo-Regular') })],
+  ['cousine', FontRegistry.fromBytes({ regular: font('Roboto-Regular') })],
+]);
+
+/** The text of a one-page PDF of a numbered section whose one line is in `face`. */
+async function numberedText(face: string): Promise<string> {
+  const docx = buildDocxFromBody(
+    `<w:p><w:r><w:rPr><w:rFonts w:ascii="${face}" w:hAnsi="${face}"/></w:rPr>` +
+      '<w:t>test</w:t></w:r></w:p>' +
+      '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
+      '<w:lnNumType w:countBy="1" w:restart="newPage"/></w:sectPr>',
+  );
+  const pdf = convertDocxToPdfSync(docx, {
+    fonts: { regular: font('Arimo-Regular') },
+    registriesByFamily: REGISTRIES,
+  });
+  return new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
+}
+
+describe('line numbers', () => {
+  it('carry their digits in the face of the line they number', async () => {
+    expect(await numberedText('Arial')).toBe('1 test\n');
+    expect(await numberedText('Courier New')).toBe('1 test\n');
+  });
+});
+
+const SECTION =
+  '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+  '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
+  '<w:lnNumType w:countBy="1" w:restart="continuous"/></w:sectPr>';
+
+const styles = (defaults: string, normal: string, own = ''): string =>
+  `<w:docDefaults><w:rPrDefault><w:rPr>${defaults}</w:rPr></w:rPrDefault></w:docDefaults>` +
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+  `<w:rPr>${normal}</w:rPr></w:style>` +
+  '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont">' +
+  '<w:name w:val="Default Paragraph Font"/></w:style>' +
+  (own
+    ? '<w:style w:type="character" w:styleId="LnNum"><w:name w:val="line number"/>' +
+      `<w:basedOn w:val="DefaultParagraphFont"/><w:rPr>${own}</w:rPr></w:style>`
+    : '');
+
+const fonts = (face: string): string => `<w:rFonts w:ascii="${face}" w:hAnsi="${face}"/>`;
+
+/** The face and size the number of a section's one line is set in, under `profile`. */
+function numberSetIn(
+  stylesXml: string,
+  lineRPr: string,
+  profile: 'word' | 'ream',
+): { face: string; sizePt: number; rightPt: number } {
+  const docx = buildDocxFromBody(
+    `<w:p><w:r><w:rPr>${lineRPr}</w:rPr><w:t>test</w:t></w:r></w:p>${SECTION}`,
+    { stylesXml },
+  );
+  const flow = Ream.parse(docx).flow;
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes({ regular: font('Arimo-Regular') }),
+    registriesByFamily: REGISTRIES,
+    ...flowRenderOptions(flow),
+    layoutProfile: profile,
+  });
+  for (const c of laid.pages[0]!.commands) {
+    if (c.type !== 'line') continue;
+    const t = c.line.tokens[0];
+    if (t?.kind === 'text' && t.text === '1') {
+      const digits = t;
+      return {
+        face: digits.font.parsed.postScriptName,
+        sizePt: digits.fontSizePt,
+        rightPt: c.originX + digits.widthPt,
+      };
+    }
+  }
+  throw new Error('no line number');
+}
+
+describe("line numbers under 'word'", () => {
+  it('are set in the default paragraph style, not in the line they number', () => {
+    const sheet = styles(
+      `${fonts('Courier New')}<w:sz w:val="22"/>`,
+      `${fonts('Arial')}<w:sz w:val="28"/>`,
+    );
+    const courier24 = `${fonts('Courier New')}<w:sz w:val="48"/>`;
+    expect(numberSetIn(sheet, courier24, 'word')).toEqual({
+      face: 'Arimo-Regular',
+      sizePt: 14,
+      rightPt: 72 - 18,
+    });
+    // …which the other profile still takes the face and size of.
+    const ream = numberSetIn(sheet, courier24, 'ream');
+    expect([ream.face, ream.sizePt]).toEqual(['Roboto-Regular', 24]);
+  });
+
+  it('are set in the "line number" style where the document has one', () => {
+    const sheet = styles(
+      `${fonts('Arial')}<w:sz w:val="22"/>`,
+      `${fonts('Arial')}<w:sz w:val="28"/>`,
+      `${fonts('Courier New')}<w:sz w:val="16"/>`,
+    );
+    const got = numberSetIn(sheet, `${fonts('Arial')}<w:sz w:val="16"/>`, 'word');
+    expect([got.face, got.sizePt]).toEqual(['Roboto-Regular', 8]);
+  });
+
+  it('fall to the document defaults where the default paragraph style names nothing', () => {
+    const sheet = styles(`${fonts('Courier New')}<w:sz w:val="22"/>`, '');
+    const got = numberSetIn(sheet, `${fonts('Arial')}<w:sz w:val="48"/>`, 'word');
+    expect([got.face, got.sizePt]).toEqual(['Roboto-Regular', 11]);
+  });
+});

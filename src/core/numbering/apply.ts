@@ -4,10 +4,12 @@
 // paragraph's marker as a leading run (plus level-inherited indents). Format
 // readers run this while building the FlowDoc, so writers see ready markers;
 // the PDF renderer also accepts a raw body + numbering for direct callers.
-// Each header/footer band numbers independently (its own NumberingState).
+// The header/footer bands share one count of their own, apart from the body's;
+// the footnotes another, and the endnotes a third.
 
 import type {
   BodyElement,
+  HeaderFooterReference,
   Numbering,
   NumberingReference,
   Paragraph,
@@ -17,7 +19,11 @@ import type {
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
 import { NumberingState, effectiveAbstract } from '@/core/numbering/state';
-import { mergeRunPartial, resolveParagraphProperties } from '@/core/style-cascade';
+import {
+  mergeRunPartial,
+  resolveParagraphProperties,
+  resolveRunProperties,
+} from '@/core/style-cascade';
 
 /** The height a picture bullet takes when neither the level nor the paragraph
  * mark states a font size — Word's own default text size. */
@@ -37,15 +43,17 @@ const SOFT_HYPHEN = '­';
  * @param numbering The parsed numbering definitions, or `undefined`.
  * @param styles    The style sheet, for a paragraph whose numbering comes from
  *                  its STYLE (§17.9.24) rather than its own `w:numPr`.
+ * @param state     The counters to number with, when the body goes on from
+ *                  another's count; a fresh count by default.
  * @returns A new body with markers materialized.
  */
 export function applyNumbering(
   body: ReadonlyArray<BodyElement>,
   numbering: Numbering | undefined,
   styles?: StyleSheet,
+  state: NumberingState = new NumberingState(),
 ): Array<BodyElement> {
   if (!numbering || numbering.abstractNums.size === 0) return body.map((b) => b);
-  const state = new NumberingState();
 
   // §17.9.24 — a heading is numbered by its style, not by a `w:numPr` of its
   // own: chtoutline.docx numbers Heading 1 "第 %1 章" that way, and reading the
@@ -77,7 +85,14 @@ export function applyNumbering(
       p.properties.runProperties ?? {},
       level?.runProperties ?? {},
     );
-    const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily);
+    // §17.18.59 — Word spells an ordinal or a number in words in the language
+    // of the PARAGRAPH MARK: the document default, the paragraph style, the
+    // mark's own rPr. A w:lang in the level's rPr or on the text beside it
+    // changes nothing (Word for Mac, ordinalText probes in ru-RU / de-DE).
+    const markLang = styles
+      ? resolveRunProperties(p.properties.runProperties ?? {}, p.properties, styles).lang
+      : p.properties.runProperties?.lang;
+    const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily, markLang);
     if (marker === null) return p;
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the
@@ -124,6 +139,7 @@ export function applyNumbering(
             text: `${marker.replaceAll(SOFT_HYPHEN, '-')}${suffix === 'tab' ? '\t' : ''}`,
             properties: markerProps,
             listMarker: true,
+            ...(level?.format === 'bullet' ? { listMarkerCode: level.lvlText } : {}),
           },
         ];
     // The space is a run of its own: Word sets it at a width of its own too
@@ -184,27 +200,166 @@ function mergeIndentFromLevel(
   if (out.indentFirstLine === undefined && levelProps.indentFirstLine !== undefined) {
     out.indentFirstLine = levelProps.indentFirstLine;
   }
+  // §17.9.6 — the level's stops are the paragraph's too: its `num` stop is
+  // where the tab after the marker goes (§17.18.90). They join the ones the
+  // paragraph inherits (see the cascade's `mergeTabs`), under the paragraph's
+  // own: one of those at the same place, or a `clear` there, wins. Left out,
+  // the marker's tab of 2120112713_OpenBrace.docx's numbered formula — a
+  // `num` stop at 357 twips, a style with a centre and a right stop — ran to
+  // the centre stop, and the formula's own tab went on to the right one. Its
+  // "}" stood at 561pt; LibreOffice centres the formula, the "}" at 304.8.
+  const levelTabs = levelProps.tabs ?? [];
+  if (levelTabs.length > 0 || levelProps.tabsCleared !== undefined) {
+    const own = out.tabs ?? [];
+    const ownAt = [...(out.tabsCleared ?? []), ...own.map((t) => t.positionPt)];
+    const kept = levelTabs.filter((t) => !ownAt.some((p) => Math.abs(p - t.positionPt) < 0.01));
+    out.tabs = [...kept, ...own].sort((a, b) => a.positionPt - b.positionPt);
+    if (levelProps.tabsCleared !== undefined) {
+      out.tabsCleared = [...(out.tabsCleared ?? []), ...levelProps.tabsCleared];
+    }
+  }
   return out;
 }
 
 /**
- * Apply {@link applyNumbering} to each header/footer band independently (each
- * gets its own counter state), keyed as in the input map.
+ * Apply {@link applyNumbering} to the header/footer bands as Word numbers
+ * them: in one count of their own, the body's apart, band after band in
+ * `order` (see {@link wordBandOrder}), then any band no section names.
+ *
+ * Word for Mac numbers a list across a document's bands so: a section's even
+ * header 1, its header 2–3, even footer 4, footer 5, first-page header 6 and
+ * first-page footer 7; the next section's own header goes on with 8, and the
+ * bands it takes from the section before print what they print there. The
+ * body's items count 1, 2, 3 beside them. A .doc keeps its bands in the same
+ * order, and Word numbers its own .doc of that document the same.
  *
  * @param hf        The header/footer bodies by key, or `undefined`.
  * @param numbering The parsed numbering definitions, or `undefined`.
+ * @param styles    The style sheet, for a paragraph numbered by its style.
+ * @param order     The bands' keys in the order Word counts them.
  * @returns A new map with numbering applied (empty when `hf` is empty/absent).
  */
 export function applyNumberingToHeadersFooters(
   hf: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
   numbering: Numbering | undefined,
   styles?: StyleSheet,
+  order: ReadonlyArray<string> = [],
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
-  if (!hf || hf.size === 0) return new Map();
-  if (!numbering || numbering.abstractNums.size === 0) return hf;
-  const out = new Map<string, ReadonlyArray<BodyElement>>();
-  for (const [key, value] of hf) {
-    out.set(key, applyNumbering(value, numbering, styles));
+  return inOneCount(hf, numbering, styles, order);
+}
+
+/**
+ * Apply {@link applyNumbering} to a document's footnotes, or to its endnotes,
+ * as Word numbers them: all the notes of the kind in one count of their own,
+ * the body's and the bands' apart, note after note in the order the body
+ * refers to them (see {@link noteReferenceOrder}), then any note it does not.
+ *
+ * Word for Mac numbers a list across the footnotes so: of three footnotes
+ * the body refers to as 1, 3 and 2, footnote 1's two items are 1 and 2, the
+ * one of footnote 3 is 3, and footnote 2's is 4. The endnotes count 1, 2, 3
+ * on their own, and the body and a header 1 beside them.
+ *
+ * @param notes     The notes' bodies by id, or `undefined`.
+ * @param numbering The parsed numbering definitions, or `undefined`.
+ * @param styles    The style sheet, for a paragraph numbered by its style.
+ * @param order     The notes' ids in the order the body refers to them.
+ * @returns A new map with numbering applied (empty when `notes` is empty/absent).
+ */
+export function applyNumberingToNotes(
+  notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  numbering: Numbering | undefined,
+  styles?: StyleSheet,
+  order: ReadonlyArray<string> = [],
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+  return inOneCount(notes, numbering, styles, order);
+}
+
+// Number every story in one count, those `order` names first, in its order,
+// then the rest; the map comes back in its own order.
+function inOneCount(
+  stories: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  numbering: Numbering | undefined,
+  styles: StyleSheet | undefined,
+  order: ReadonlyArray<string>,
+): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
+  if (!stories || stories.size === 0) return new Map();
+  if (!numbering || numbering.abstractNums.size === 0) return stories;
+  const state = new NumberingState();
+  const numbered = new Map<string, ReadonlyArray<BodyElement>>();
+  for (const key of [...order, ...stories.keys()]) {
+    const value = stories.get(key);
+    if (value && !numbered.has(key)) {
+      numbered.set(key, applyNumbering(value, numbering, styles, state));
+    }
   }
-  return out;
+  return new Map([...stories.keys()].map((key) => [key, numbered.get(key)!]));
+}
+
+/**
+ * The ids of a document's footnotes, or of its endnotes, in the order its
+ * body refers to them: in reading order, through table cells and the text of
+ * shapes, each note where it is first referred to. Word numbers its notes so,
+ * whatever their ids.
+ *
+ * @param body The document's body.
+ * @param kind Which notes.
+ * @returns The notes' ids, each once.
+ */
+export function noteReferenceOrder(
+  body: ReadonlyArray<BodyElement>,
+  kind: 'footnote' | 'endnote',
+): Array<string> {
+  const ids: Array<string> = [];
+  const walk = (els: ReadonlyArray<BodyElement>): void => {
+    for (const el of els) {
+      if (el.kind === 'paragraph') {
+        for (const r of el.paragraph.runs) {
+          const id = kind === 'footnote' ? r.footnoteRef : r.endnoteRef;
+          if (id !== undefined && !ids.includes(id)) ids.push(id);
+        }
+      } else if (el.kind === 'table') {
+        for (const row of el.table.rows) for (const cell of row.cells) walk(cell.content);
+      } else if (el.kind === 'shape' && el.shape.text) {
+        walk(el.shape.text.content);
+      }
+    }
+  };
+  walk(body);
+  return ids;
+}
+
+/** The order Word keeps a section's bands in: a .doc's PlcfHdd order. */
+const BAND_ORDER: ReadonlyArray<readonly ['header' | 'footer', HeaderFooterReference['type']]> = [
+  ['header', 'even'],
+  ['header', 'default'],
+  ['footer', 'even'],
+  ['footer', 'default'],
+  ['header', 'first'],
+  ['footer', 'first'],
+];
+
+/**
+ * The keys of a document's header/footer bands in the order Word counts their
+ * list items: section by section, each section's even header, header, even
+ * footer, footer, first-page header and first-page footer, a band two
+ * sections name counted where it first appears.
+ *
+ * @param sections Each section's band references, in document order.
+ * @returns The bands' keys (relationship ids), each once.
+ */
+export function wordBandOrder(
+  sections: ReadonlyArray<{
+    readonly headers?: ReadonlyArray<HeaderFooterReference>;
+    readonly footers?: ReadonlyArray<HeaderFooterReference>;
+  }>,
+): Array<string> {
+  const keys: Array<string> = [];
+  for (const s of sections) {
+    for (const [kind, type] of BAND_ORDER) {
+      const refs = kind === 'header' ? s.headers : s.footers;
+      const ref = refs?.find((r) => r.type === type);
+      if (ref && !keys.includes(ref.relationshipId)) keys.push(ref.relationshipId);
+    }
+  }
+  return keys;
 }

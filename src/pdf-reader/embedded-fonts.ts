@@ -92,10 +92,21 @@ export function eachPageFont(
   visit: (fontDict: PdfDict) => void,
 ): void {
   const seen = new Set<PdfDict>();
-  const visiting = new Set<PdfStream>();
+  // Each resource dictionary is walked once, at the least depth anything
+  // reaches it. A form with no /Resources of its own draws with its parent's
+  // (§7.8.3), and the parent's /XObject lists every form again: keeping a form
+  // off its own path only, as this did, walked the page's dictionary once for
+  // every ordering of its forms up to the depth limit — 13 700 times for seven
+  // forms, and two LibreOffice PDFs held parse there for hours. The least depth
+  // is kept rather than the first, because a dictionary met first at the limit
+  // has not had its own forms entered. It also ends every cycle.
+  const walked = new Map<PdfDict, number>();
 
   const walk = (resources: PdfDict | undefined, depth: number): void => {
     if (!resources) return;
+    const before = walked.get(resources);
+    if (before !== undefined && before <= depth) return;
+    walked.set(resources, depth);
     const fonts = file.get(resources, 'Font');
     if (fonts instanceof Map) {
       for (const value of fonts.values()) {
@@ -110,13 +121,11 @@ export function eachPageFont(
     if (!(xobjects instanceof Map)) return;
     for (const value of xobjects.values()) {
       const stream = file.resolve(value);
-      if (!(stream instanceof PdfStream) || visiting.has(stream)) continue;
+      if (!(stream instanceof PdfStream)) continue;
       const subtype = file.get(stream.dict, 'Subtype');
       if (!(subtype instanceof PdfName) || subtype.value !== 'Form') continue;
-      visiting.add(stream);
       const own = file.get(stream.dict, 'Resources');
       walk(own instanceof Map ? own : resources, depth + 1);
-      visiting.delete(stream);
     }
   };
 
@@ -206,7 +215,7 @@ function typeOneStyle(
   if (!(descriptor instanceof Map)) return undefined;
   const program = file.resolve(descriptor.get('FontFile') ?? PDF_NULL);
   if (!(program instanceof PdfStream)) return undefined;
-  const bytes = file.streamData(program);
+  const bytes = programData(file, program);
   const clear = new TextDecoder('latin1').decode(bytes.subarray(0, TYPE_ONE_HEAD));
   const weight = /\/Weight\s*\(([^)]*)\)/u.exec(clear)?.[1];
   return weight === undefined
@@ -224,9 +233,33 @@ function fontProgram(file: PdfFile, fontDict: PdfDict): Uint8Array | undefined {
   if (!(descriptor instanceof Map)) return undefined;
   const program = file.resolve(descriptor.get('FontFile2') ?? PDF_NULL);
   if (!(program instanceof PdfStream)) return undefined;
-  const bytes = file.streamData(program);
+  const bytes = programData(file, program);
   return bytes.length > 0 ? bytes : undefined;
 }
+
+/**
+ * A font program's bytes, inflated once per stream.
+ *
+ * Every walk of every page and form builds its fonts afresh, and every run asks
+ * whether its face can be lifted: each asked the file to inflate the program
+ * again. corpus/.lo-cache/54ef61cc914b0bb0.pdf, a LibreOffice PDF of 1.3 MB,
+ * inflated each of its six programs over seven hundred times, which was half of
+ * all the time its parse took. The bytes are only ever read.
+ *
+ * @param file    The owning file.
+ * @param program The `/FontFile`, `/FontFile2` or `/FontFile3` stream.
+ * @returns The decoded program.
+ */
+export function programData(file: PdfFile, program: PdfStream): Uint8Array {
+  let bytes = programs.get(program);
+  if (bytes === undefined) {
+    bytes = file.streamData(program);
+    programs.set(program, bytes);
+  }
+  return bytes;
+}
+
+const programs = new WeakMap<PdfStream, Uint8Array>();
 
 /** §9.7.4 — a `/Type0` font's descendant CIDFont, which owns the descriptor. */
 function descendant(file: PdfFile, fontDict: PdfDict): PdfDict | undefined {

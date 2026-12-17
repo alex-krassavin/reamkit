@@ -129,6 +129,54 @@ describe('parseTable + body ordering', () => {
     expect(cell.properties.colSpan).toBe(2);
   });
 
+  it('draws dotDash and dotDotDash as dash-dot rules, and a compound pattern as a double', () => {
+    // Word for Mac draws `dotDash` as a dash and a dot alternating and
+    // `dotDotDash` as a dash and two dots; a compound pattern is two or three
+    // parallel lines, `w:sz` the width of one of them.
+    const body = parse(`
+      <w:tbl>
+        <w:tblPr>
+          <w:tblBorders>
+            <w:top w:val="dotDash" w:sz="4"/>
+            <w:bottom w:val="dotDotDash" w:sz="12"/>
+            <w:left w:val="thinThickSmallGap" w:sz="4"/>
+            <w:right w:val="wave" w:sz="6"/>
+          </w:tblBorders>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>
+        <w:tr><w:tc><w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr>
+      </w:tbl>`);
+    if (body[0]!.kind !== 'table') throw new Error('expected table');
+    expect(body[0]!.table.properties.borders).toEqual({
+      top: { style: 'dashDot', width: eighthPtToPt(4) },
+      bottom: { style: 'dashDotDot', width: eighthPtToPt(12) },
+      left: { style: 'double', width: eighthPtToPt(12) },
+      right: { style: 'single', width: eighthPtToPt(6) },
+    });
+  });
+
+  it('reads a double’s w:sz as each of its two lines', () => {
+    // Word for Mac draws a w:sz 4 double as two 0.5 pt lines 0.5 pt apart, and
+    // a w:sz 12 one as two of 1.5 pt: three times w:sz in all, a table's
+    // border or its style's.
+    const body = parse(`
+      <w:tbl>
+        <w:tblPr>
+          <w:tblBorders>
+            <w:top w:val="double" w:sz="4"/>
+            <w:bottom w:val="double" w:sz="12"/>
+          </w:tblBorders>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>
+        <w:tr><w:tc><w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr>
+      </w:tbl>`);
+    if (body[0]!.kind !== 'table') throw new Error('expected table');
+    expect(body[0]!.table.properties.borders).toEqual({
+      top: { style: 'double', width: eighthPtToPt(12) },
+      bottom: { style: 'double', width: eighthPtToPt(36) },
+    });
+  });
+
   it('resolves vertical merge markers into start/end roles', () => {
     const body = parse(`
       <w:tbl>

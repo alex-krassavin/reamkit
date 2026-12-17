@@ -37,6 +37,7 @@ import type {
   ImageBlock,
   ImageCrop,
   MathNode,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   Paragraph,
@@ -62,12 +63,17 @@ import type {
 } from '@/core/document-model';
 import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
-import type { FontSlot } from '@/core/fonts/scripts';
+import type { FontSlot, SlotHint } from '@/core/fonts/scripts';
+import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
-import type { Item } from '@/core/line-breaker';
+import type { Item, LineMeasure } from '@/core/line-breaker';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
-import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
+import type {
+  ResolvedParagraphProperties,
+  ResolvedRunProperties,
+  WordFontSubstitute,
+} from '@/core/style-cascade';
 import type { ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
 import type {
   ChartFont,
@@ -104,7 +110,10 @@ import type { MetaPicture } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
+import type { NoteFormats, NoteLabels } from '@/core/numbering';
+import type { CodePage } from '@/core/fonts/word-cell-widths';
 import { pageItemBounds } from '@/layout/page-doc';
+import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
@@ -117,10 +126,45 @@ import {
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
 import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
+import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
+import {
+  SYMBOL_BOX_EM,
+  wordBoxFaces,
+  wordDrawsPictures,
+  wordFontSubstitute,
+  wordHasFont,
+  wordMissingGlyphEm,
+  wordSymbolBox,
+  wordTextMissingGlyphEm,
+} from '@/core/fonts/word-substitute';
+import {
+  WORD_BOLD_UNWIDENED,
+  WORD_EMOJI_FACE,
+  WORD_LINE_BLANKS,
+  isWordEmojiArrow,
+  wordBlankLineFace,
+  wordBlankWidth,
+  wordBoldUnwidened,
+  wordBoldWidening,
+  wordEastAsianDrawingFace,
+  wordEastAsianFace,
+  wordEmojiArrows,
+  wordFaceHasArrow,
+  wordHangulWidth,
+  wordHasNoBold,
+  wordHintFace,
+  wordLatinFrom,
+  wordNoLatinScript,
+  wordOwnArrowEm,
+  wordOwnBoldWidening,
+} from '@/core/fonts/word-bold';
+import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
+import { wordCellChars, wordCellEm, wordCellPage } from '@/core/fonts/word-cell-widths';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { analyzeString, hasBidiCharacters, segmentLevels } from '@/core/bidi';
 import {
   FORCED_BREAK,
@@ -129,7 +173,16 @@ import {
   greedyBreakLines,
   splitCjkSegment,
 } from '@/core/line-breaker';
-import { applyNumbering, applyNumberingToHeadersFooters, formatCounter } from '@/core/numbering';
+import {
+  NoteCount,
+  WORD_NOTE_FORMATS,
+  applyNumbering,
+  applyNumberingToHeadersFooters,
+  formatCounter,
+  noteFormatsOf,
+  substituteNoteNumber,
+  wordBandOrder,
+} from '@/core/numbering';
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
@@ -137,13 +190,20 @@ import {
   resolveAutoTextColorsOfEach,
   resolveParagraphProperties,
   resolveRunProperties,
+  withSymbolCodesRead,
+  withSymbolCodesReadInComments,
+  withSymbolCodesReadOfEach,
+  withWordDefaultFont,
+  withWordDefaultFontInComments,
+  withWordDefaultFontOfEach,
+  withWordDefaultFontOfRun,
 } from '@/core/style-cascade';
 import { PathBuilder, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene, legendSeriesName } from '@/core/drawingml/chart-geometry';
 import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
-import { rectPath } from '@/core/drawingml/preset-geometry';
+import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -234,9 +294,95 @@ interface LineLeading {
    * flat model, which never asks.
    */
   readonly markLinePt: number;
+  /**
+   * Whether a face is a family's OWN — the document's embedded font, or the
+   * installed one a provider answered for it — rather than a stand-in: what
+   * Word draws with too, and so what its line is read from where the family's
+   * line is not known.
+   */
+  readonly ownFace?: (family: string, parsed: ParsedTtf) => boolean;
+  /**
+   * Whether a face is the one the layout draws a family's cut with, its own or
+   * its stand-in, rather than one it fell back to for characters that face
+   * lacks. Word's line of a face (`wordFaceLine`) is that face's: a character
+   * drawn elsewhere (a Palatino run's U+1F799 bullet) keeps the line of the
+   * face that draws it.
+   */
+  readonly drawsFamily?: (
+    family: string,
+    parsed: ParsedTtf,
+    bold: boolean,
+    italic: boolean,
+  ) => boolean;
+  /**
+   * Whether a face is the one that stands in for Cambria Math, in which Word
+   * draws the mathematical characters a run's own face lacks (see
+   * {@link WORD_MATH_FACE}).
+   */
+  readonly mathFace?: (parsed: ParsedTtf) => boolean;
+  /**
+   * Whether the blanks of {@link WORD_LINE_BLANKS} stand on the line, as Word
+   * stands them: in a document Word typesets. PowerPoint's are not measured.
+   */
+  readonly blanksStand?: boolean;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
+
+/**
+ * The rules Word breaks a paragraph's lines by where Ream's own differ — kept
+ * to a Word document (docx or .doc) set under the 'word' profile: a sheet's or
+ * a slide's text there keeps the profile's first-fit and nothing more.
+ */
+interface WordBreaking {
+  /**
+   * A word with no break in it that is wider than the line is cut after as
+   * many characters as fit, one at the least — not only once it overruns by a
+   * tenth and six characters fit (see `splitToWidth`).
+   */
+  readonly cutAnyWord: boolean;
+  /**
+   * [MS-DOCX] `compatibilityMode` 15 — a justified line takes one more word
+   * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
+   */
+  readonly shrinkJustified: boolean;
+}
+
+const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false, shrinkJustified: false };
+
+/**
+ * How far Word 2013 and later squeeze a justified line's spaces to keep one
+ * more word on it: a quarter of each space's width. Measured by AppleScript in
+ * Word for Mac (.git/wip-pt1751/word): a `jc="both"` line ten Times New Roman
+ * spaces of 3pt too long keeps its last word up to 7.50pt over and drops it at
+ * 7.55; five spaces 3.75 and 3.80; at 24pt 7.50 and 7.55; ten Arial spaces of
+ * 3.33pt 8.30 and 8.35. `distribute` the same, and the paragraph's last line
+ * too; a left-aligned line, and every line under `compatibilityMode` 14, give
+ * up nothing. Within the quarter a narrow word stays only where squeezing for
+ * it beats breaking before it (see `squeezeBeatsStretch`).
+ */
+export const WORD_SPACE_SHRINK = 0.25;
+
+/**
+ * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
+ *
+ * A shape's text keeps Ream's floor under a cut word. Word cuts there as well
+ * (a 30pt text box sets "Communityyy" as «Comm / unityy / y»), but the box we
+ * set it in is not always the line Word sets it on: a VML frame's
+ * `layout-flow` is not read, so "Vertical Text" stands across a 57pt frame
+ * Word sets it along; a locked canvas is drawn smaller without its text; a
+ * diagram's boxes laid out from its layout part are not shrunk to fit as
+ * Word's are. Cut to those boxes, the words of tbrl-frame-vml.docx,
+ * fdo76249.docx and fdo79822.docx came apart a letter or two a line.
+ *
+ * @param options The layout options.
+ * @param inShape Whether the paragraph is a shape's text.
+ * @returns The rules.
+ */
+function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
+  return { cutAnyWord: !inShape, shrinkJustified: (options.compatibilityMode ?? 0) >= 15 };
+}
 
 /**
  * The single line Word sets a family at, in 2048ths of the size: the ascent,
@@ -262,6 +408,13 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['calibri light', [1950, 0, 550]], // *
     ['carlito', [1950, 0, 550]],
     ['cambria', [1946, 0, 455]], // *
+    ['cambria math', [1946, 0, 455]], // *
+    ['apple color emoji', [2048, 0, 640]], // *
+    ['menlo', [1901, 0, 483]], // * the system's
+    ['apple symbols', [1365, 171, 512]], // * the system's
+    ['stix two math', [1561, 512, 487]], // * the system's, its typo line
+    ['segoe ui symbol', [2210, 0, 514]], // *
+    ['segoe ui historic', [2210, 0, 514]], // *
     ['arial', arial], // *
     ['helvetica', arial],
     ['liberation sans', arial],
@@ -317,8 +470,252 @@ const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> 
     ['wingdings 2', [1727, 0, 432]],
     ['wingdings 3', [1900, 0, 432]],
     ['webdings', [1638, 0, 410]],
+    // Measured at 9 to 72 pt beside Arial (our probe symline2, 16.12):
+    // MT Extra at 0.8 of an em above and 0.5 below, no line of its tables
+    // (hhea 1839, 168 and 641; typo 1835, 168 and 410); Marlett at its hhea
+    // line, nothing below.
+    ['mt extra', [1638, 0, 1024]], // *
+    ['marlett', [1920, 0, 0]], // *
   ]);
 })();
+
+/**
+ * §17.3.2.42 — the super- and subscript a family asks for, in 2048ths of the
+ * run's size: the `OS/2` ySuperscriptYSize, ySuperscriptYOffset,
+ * ySubscriptYSize and ySubscriptYOffset of the faces Office ships, which Word
+ * reads (see {@link wordScript}). A twin standing in for a family answers for
+ * it, as in {@link WORD_LINE_METRICS}; a family not listed asks the face in
+ * hand.
+ */
+const WORD_SCRIPT_METRICS: ReadonlyMap<string, readonly [number, number, number, number]> = (() => {
+  const arial = [1331, 977, 1331, 283] as const;
+  const times = [1331, 928, 1331, 293] as const;
+  const courier = [1331, 865, 1331, 285] as const;
+  const calibri = [1331, 976, 1331, 286] as const;
+  const cambria = [1331, 503, 1331, 156] as const;
+  const verdana = [1331, 928, 1331, 293] as const;
+  const aptos = [1229, 717, 1229, 154] as const;
+  const century = [1331, 527, 1331, 135] as const;
+  const franklin = [1331, 502, 1331, 136] as const;
+  const lucida = [1065, 790, 1065, 790] as const;
+  const dingbats = [1230, 790, 1230, 790] as const;
+  return new Map<string, readonly [number, number, number, number]>([
+    ['calibri', calibri],
+    ['calibri light', calibri],
+    ['carlito', calibri],
+    ['cambria', cambria],
+    ['cambria math', cambria],
+    ['caladea', cambria],
+    ['arial', arial],
+    ['helvetica', arial],
+    ['liberation sans', arial],
+    ['arimo', arial],
+    ['arial narrow', [1331, 523, 1331, 147]],
+    ['arial black', [1331, 439, 1331, 130]],
+    ['times new roman', times],
+    ['times', times],
+    ['liberation serif', times],
+    ['tinos', times],
+    ['courier new', courier],
+    ['courier', courier],
+    ['liberation mono', courier],
+    ['cousine', courier],
+    ['aptos', aptos],
+    ['aptos narrow', aptos],
+    ['aptos light', aptos],
+    ['aptos semibold', aptos],
+    ['aptos extrabold', aptos],
+    ['aptos black', aptos],
+    ['georgia', [1331, 542, 1331, 155]],
+    ['verdana', verdana],
+    ['tahoma', verdana],
+    ['trebuchet ms', verdana],
+    ['candara', verdana],
+    ['comic sans ms', verdana],
+    ['symbol', verdana],
+    ['consolas', [1331, 977, 1331, 287]],
+    ['constantia', calibri],
+    ['corbel', calibri],
+    ['century gothic', [1331, 530, 1331, 138]],
+    ['century', century],
+    ['century schoolbook', century],
+    ['garamond', [1331, 469, 1331, 189]],
+    ['book antiqua', [1331, 496, 1331, 184]],
+    ['palatino linotype', [1230, 560, 1230, 0]],
+    ['bookman old style', [1331, 488, 1331, 163]],
+    ['rockwell', [1360, 840, 1360, 300]],
+    ['franklin gothic book', franklin],
+    ['franklin gothic medium', franklin],
+    ['franklin gothic demi', franklin],
+    ['gill sans mt', [1331, 424, 1331, 141]],
+    ['tw cen mt', [1331, 495, 1331, 136]],
+    ['lucida sans unicode', [1331, 496, 1331, 163]],
+    ['lucida sans', lucida],
+    ['lucida bright', lucida],
+    ['lucida console', [1331, 469, 1331, 163]],
+    ['impact', [1081, 800, 1081, 0]],
+    ['goudy old style', [1230, 840, 1230, 300]],
+    ['calisto mt', [1228, 870, 1228, 290]],
+    ['perpetua', [1331, 385, 1331, 186]],
+    ['wingdings', dingbats],
+    ['wingdings 2', dingbats],
+    ['wingdings 3', dingbats],
+    ['webdings', dingbats],
+  ]);
+})();
+
+/**
+ * §17.3.1.33 — the single line Word sets an East Asian face at (one whose
+ * `OS/2` code pages name a Japanese, Chinese or Korean one), in 2048ths of the
+ * size: 1.3 times its `hhea` ascent and descent, the line gap left out, the
+ * extra 0.3 set half above the text and half below, each half a whole number
+ * of the face's own units. MS Gothic's lines are all 220 + 36 of 256, a line of
+ * 1.0 em, and Word stands it 1.296875 em apart (51.875 at 40pt, 14.26 at 11pt):
+ * 38 units above, 38 below. Meiryo, 1.5 em by its own lines, stands 1.95; Yu
+ * Gothic stands 1.433, not its 1.602 with the gap; and a 40pt picture over
+ * 20pt text stands on MS Gothic's descent and 38 units more (measured in Word
+ * for Mac at 10.5, 11, 20 and 40pt, in Han and in Latin text, every
+ * compatibility mode alike).
+ *
+ * @param ascender   The face's `hhea` ascender, in its units.
+ * @param descender  Its `hhea` descender, as a magnitude.
+ * @param unitsPerEm Its units per em.
+ * @returns The ascent, gap (none) and descent, in 2048ths of the size.
+ */
+function eastAsianLine(
+  ascender: number,
+  descender: number,
+  unitsPerEm: number,
+): readonly [number, number, number] {
+  const half = Math.round((3 * (ascender + descender)) / 20);
+  const k = 2048 / unitsPerEm;
+  return [(ascender + half) * k, 0, (descender + half) * k];
+}
+
+/**
+ * {@link eastAsianLine} of the East Asian faces Office ships, by every name
+ * their files give (Word finds メイリオ, 游ゴシック Light and ＭＳ 明朝 by those
+ * names as surely as by the English ones), and of the system's AppleGothic and
+ * Songti (Songti SC and TC 1.82 em, 21.84 pt at 12 pt: Word's steps between
+ * their rows of our probe named1 and their neighbours', 16.12). Songti's
+ * Chinese names are not Songti to Word: it sets 宋体-简 and 宋体-繁 in SimSun,
+ * on SimSun's line (15.6 pt at 12 pt), and 宋體-簡 and 宋體-繁 as a name it
+ * does not have, Han in Yu Gothic and Hangul in Malgun Gothic (named1).
+ * Measured in Word for Mac on the families marked `*`; the rest read by the
+ * same rule from the faces Office ships. The layout draws them with a Noto
+ * face whose own line is 1.448 em, so a run's height comes from here, by the
+ * family it names.
+ */
+const WORD_EAST_ASIAN_LINES: ReadonlyMap<string, readonly [number, number, number]> = (() => {
+  const ms = eastAsianLine(220, 36, 256);
+  const yu = eastAsianLine(1802, 455, 2048);
+  const yuUi = eastAsianLine(2210, 514, 2048);
+  const meiryo = eastAsianLine(2171, 901, 2048);
+  const meiryoUi = eastAsianLine(2171, 430, 2048);
+  const yahei = eastAsianLine(2167, 536, 2048);
+  const yaheiUi = eastAsianLine(2080, 521, 2048);
+  const dengxian = eastAsianLine(1659, 475, 2048);
+  const jhenghei = eastAsianLine(2203, 521, 2048);
+  const mingliu = eastAsianLine(820, 204, 1024);
+  const batang = eastAsianLine(879, 145, 1024);
+  const malgun = eastAsianLine(2229, 495, 2048);
+  const appleGothic = eastAsianLine(891, 325, 1000);
+  const songti = eastAsianLine(1060, 340, 1000);
+  const names: ReadonlyArray<readonly [ReadonlyArray<string>, readonly [number, number, number]]> =
+    [
+      [
+        ['MS Gothic', 'ＭＳ ゴシック', 'MS Mincho', 'ＭＳ 明朝', 'MS PGothic', 'ＭＳ Ｐゴシック'],
+        ms,
+      ], // *
+      [['MS PMincho', 'ＭＳ Ｐ明朝', 'MS UI Gothic'], ms],
+      [['SimSun', '宋体', '宋体-简', '宋体-繁', 'SimHei'], ms], // *
+      [['NSimSun', '新宋体', '黑体', 'KaiTi', '楷体', 'FangSong', '仿宋', 'SimSun-ExtB'], ms],
+      [['HGGothicE', 'HGｺﾞｼｯｸE', 'HGPGothicE', 'HGPｺﾞｼｯｸE', 'HGSGothicE', 'HGSｺﾞｼｯｸE'], ms],
+      [['HGMinchoE', 'HG明朝E', 'HGPMinchoE', 'HGP明朝E', 'HGSMinchoE', 'HGS明朝E'], ms],
+      [['HGSoeiKakugothicUB', 'HG創英角ｺﾞｼｯｸUB', 'HGPSoeiKakugothicUB', 'HGP創英角ｺﾞｼｯｸUB'], ms],
+      [['HGSSoeiKakugothicUB', 'HGS創英角ｺﾞｼｯｸUB', 'HGMaruGothicMPRO', 'HG丸ｺﾞｼｯｸM-PRO'], ms],
+      [
+        ['Yu Gothic', '游ゴシック', 'Yu Gothic Light', '游ゴシック Light', 'Yu Mincho', '游明朝'],
+        yu,
+      ], // *
+      [['Yu Gothic Medium', '游ゴシック Medium', 'Yu Mincho Light', '游明朝 Light'], yu],
+      [['Yu Mincho Demibold', '游明朝 Demibold'], yu],
+      [
+        ['Yu Gothic UI', 'Yu Gothic UI Light', 'Yu Gothic UI Semilight', 'Yu Gothic UI Semibold'],
+        yuUi,
+      ],
+      [['Meiryo', 'メイリオ'], meiryo], // *
+      [['Meiryo UI'], meiryoUi], // *
+      [['Microsoft YaHei', '微软雅黑'], yahei], // *
+      [['Microsoft YaHei UI', 'Microsoft YaHei UI Light'], yaheiUi], // *
+      [['Microsoft YaHei Light', '微软雅黑 Light'], yuUi],
+      [['DengXian', '等线', 'DengXian Light', '等线 Light'], dengxian], // *
+      [['Microsoft JhengHei', '微軟正黑體'], jhenghei], // *
+      [['PMingLiU', '新細明體'], mingliu], // *
+      [['MingLiU', '細明體', 'MingLiU_HKSCS', '細明體_HKSCS'], mingliu],
+      [['Batang', '바탕', 'Gulim'], batang], // *
+      [
+        ['BatangChe', '바탕체', 'Gungsuh', '궁서', 'GungsuhChe', '궁서체', '굴림', 'GulimChe'],
+        batang,
+      ],
+      [['굴림체', 'Dotum', '돋움', 'DotumChe', '돋움체'], batang],
+      [['Malgun Gothic', '맑은 고딕'], malgun], // *
+      [['Malgun Gothic Semilight', '맑은 고딕 Semilight'], malgun],
+      [['AppleGothic'], appleGothic], // * the system's
+      [['Songti SC', 'Songti TC'], songti], // * the system's
+      [['Arial Unicode MS'], eastAsianLine(2189, 555, 2048)], // *
+      [['STZhongsong', '华文中宋'], eastAsianLine(1007, 318, 1000)],
+      [['STXinwei', '华文新魏'], eastAsianLine(800, 236, 1000)],
+      [['STLiti', '华文隶书'], eastAsianLine(800, 259, 1000)],
+      [['STHupo', '华文琥珀'], eastAsianLine(800, 233, 1000)],
+      [['STXingkai', '华文行楷'], eastAsianLine(802, 289, 1000)],
+    ];
+  const map = new Map<string, readonly [number, number, number]>();
+  for (const [list, metrics] of names) for (const n of list) map.set(n.toLowerCase(), metrics);
+  return map;
+})();
+
+/**
+ * The East Asian family Word falls back to for a character of the eastAsia
+ * slot the run's own face cannot draw and that is not Han, Kana or Hangul
+ * (whose face `wordEastAsianFace` gives): a face of 256 units like MS Mincho
+ * (14.26 at 11pt, whatever the run's `w:lang`; no other face gives that line).
+ * Measured in Word for Mac.
+ */
+const WORD_EAST_ASIAN_FALLBACK = 'MS Mincho';
+
+/**
+ * OS/2 `ulCodePageRange1` bits 17–21: JIS, Simplified Chinese, Korean
+ * Wansung, Traditional Chinese, Korean Johab.
+ */
+const CJK_CODE_PAGES = 0x1f << 17;
+
+const eastAsianFaces = new WeakMap<ParsedTtf, boolean>();
+
+/**
+ * Whether a face is East Asian by Word's line rule (see
+ * {@link eastAsianLine}): its `OS/2` table names a Japanese, Chinese or Korean
+ * code page. Every such face Office ships does, Arial Unicode MS too (Word
+ * stands it 1.742 em, its own lines 1.340), and none of its Latin ones.
+ *
+ * @param parsed The face.
+ */
+function isEastAsianFace(parsed: ParsedTtf): boolean {
+  const known = eastAsianFaces.get(parsed);
+  if (known !== undefined) return known;
+  const os2 = parsed.tables.get('OS/2');
+  let east = false;
+  if (os2 !== undefined && os2.length >= 86) {
+    const raw = parsed.raw;
+    const at = os2.offset;
+    const version = (raw[at]! << 8) | raw[at + 1]!;
+    const pages =
+      ((raw[at + 78]! << 24) | (raw[at + 79]! << 16) | (raw[at + 80]! << 8) | raw[at + 81]!) >>> 0;
+    east = version >= 1 && (pages & CJK_CODE_PAGES) !== 0;
+  }
+  eastAsianFaces.set(parsed, east);
+  return east;
+}
 
 /**
  * The full option set the layout engine and PDF emitter consume: the resolved
@@ -356,6 +753,13 @@ export interface StyledRenderOptions {
    * the real font — glyph-exact, no substitution. Highest priority.
    */
   readonly embeddedFonts?: ReadonlyMap<string, FontRegistry>;
+  /**
+   * §17.8.3 — the document's font table, by lower-cased font name: under
+   * `layoutProfile` `'word'`, a font neither the document, a font provider nor
+   * Word has a face for is set in the face Word substitutes for it (see
+   * `FlowDoc.fontTable`).
+   */
+  readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
   /** §18.8 / ECMA-376 style table the cascade resolves against. */
   readonly styles: StyleSheet;
   /** §17.9 numbering definitions; applied to list paragraphs before layout. */
@@ -377,6 +781,13 @@ export interface StyledRenderOptions {
    * state it on the section, not here.
    */
   readonly gridLinePitchPt?: Pt;
+  /**
+   * §17.8.3 — under `'word'`, the face whose missing-glyph box Word draws every
+   * character of a font name in, for a symbol font it has no face of (see
+   * `wordBoxFace`). Set by the layout itself, from the font table; callers
+   * leave it.
+   */
+  readonly wordBoxFace?: (name: string) => string | undefined;
   /** Header/footer body content keyed by relationship id. */
   readonly headersFooters?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   /**
@@ -385,6 +796,23 @@ export interface StyledRenderOptions {
    */
   readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
   readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the footnote band opens with, by kind: over the
+   * notes a page starts, and over a note continued from the page before. Absent,
+   * the layout's own: one single-spaced line of the default font.
+   */
+  readonly footnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.11 — the paragraphs the endnotes open with after the body, and over
+   * each page they go on to. Absent, the layout's own, as for the footnotes.
+   */
+  readonly endnoteSeparators?: ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>>;
+  /**
+   * §17.11.17 the numerals the footnotes and the endnotes print in. Absent,
+   * Word's own: footnotes 1, 2, 3 and endnotes i, ii, iii.
+   */
+  readonly footnoteFormat?: NumberingFormat;
+  readonly endnoteFormat?: NumberingFormat;
   /**
    * §17.13.4 review comments by id; rendered as superscript markers in text and
    * a list after the body (after endnotes), each with its author/date.
@@ -527,12 +955,6 @@ const COLUMN_SEPARATOR_PT = 0.5;
 export const A4_WIDTH = 595;
 /** A4 page height in points (the page-geometry fallback). */
 export const A4_HEIGHT = 842;
-/**
- * How far a space may be squeezed below its natural width — the shrink the
- * line breaker offers when it weighs a line, and therefore the shrink the
- * emitter owes it back when it draws one.
- */
-export const GLUE_SHRINK_RATIO = 0.3;
 const TWIP_TO_PT = 1 / 20;
 
 /** §17.6.11 — Word's own distance of a header or footer from its page edge: half an inch. */
@@ -548,6 +970,23 @@ type LaidOutBlock =
   | ImageBlockLaidOut
   | ShapeBlockLaidOut
   | ChartBlockLaidOut;
+
+/**
+ * §17.3.1 — what the paragraph an inline drawing stands for asks of
+ * pagination. A paragraph that holds nothing but one inline drawing is laid out
+ * as the drawing's block, and Word still honours the paragraph's own break and
+ * keep on it: a picture whose paragraph states `w:pageBreakBefore` opens the
+ * next page, and one that keeps with the next goes there with its caption.
+ */
+interface StandsForParagraph {
+  /** §17.3.1.23 — the paragraph starts a new page. */
+  readonly pageBreakBefore?: boolean;
+  /** §17.3.1.15 — the paragraph stays in one column with the start of the next block. */
+  readonly keepNext?: boolean;
+}
+
+/** A drawing laid out as a block of its own: a picture, a shape or a chart. */
+type DrawingBlock = ImageBlockLaidOut | ShapeBlockLaidOut | ChartBlockLaidOut;
 
 // A chart laid out into draw primitives in a LOCAL frame (origin = chart box
 // bottom-left, y-up). Pagination translates these to the page position. Vector
@@ -594,7 +1033,7 @@ interface ChartLayout {
   /** Only a metafile has these: a chart draws no bitmaps of its own. */
   readonly images?: ReadonlyArray<ChartImagePrim>;
 }
-interface ChartBlockLaidOut {
+interface ChartBlockLaidOut extends StandsForParagraph {
   readonly kind: 'chart';
   /**
    * §20.1.8.14 — the picture the chart's frame is filled with, already resolved
@@ -623,7 +1062,7 @@ interface ChartBlockLaidOut {
   readonly altText?: string;
 }
 
-interface ImageBlockLaidOut {
+interface ImageBlockLaidOut extends StandsForParagraph {
   readonly kind: 'image';
   readonly float?: FloatAnchor;
   readonly widthPt: number;
@@ -665,11 +1104,13 @@ interface ImageBlockLaidOut {
 // y-up frame at (widthPt × heightPt); the page-placement transform (rotation
 // about the centre + flips + translate) is finalised at pagination, once the
 // shape's page position is known.
-interface ShapeBlockLaidOut {
+interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly kind: 'shape';
   readonly float?: FloatAnchor;
   readonly widthPt: number;
   readonly heightPt: number;
+  /** A text frame's rules and shading, painted at the box it settled on. */
+  readonly frameChrome?: FrameChrome;
   /**
    * §20.5.2.17 — the members of a drawing group, laid out in the group's own
    * box: each with its own paths and the corner it is drawn at, measured from
@@ -755,6 +1196,14 @@ interface ShapeBlockLaidOut {
    * The box's height counts it; the emitter has to leave it on the page too.
    */
   readonly textLineGaps?: ReadonlyMap<number, number>;
+  /**
+   * §17.3.1.24 — the box its paragraph's rules make (see BorderBox), by the
+   * index of each line of a bordered paragraph. Its room is in the gaps after
+   * the lines, and above the first line in {@link textLeadPt}.
+   */
+  readonly textLineBoxes?: ReadonlyMap<number, BorderBox>;
+  /** The room over the first line: the top rule of a box the text opens with. */
+  readonly textLeadPt?: number;
   readonly textHeightPt: number;
   /**
    * `wps:txbx @id` / `wps:linkedTxbx @seq` — the chain of boxes this one is
@@ -765,6 +1214,11 @@ interface ShapeBlockLaidOut {
   readonly insetRightPt: number;
   readonly insetTopPt: number;
   readonly insetBottomPt: number;
+  /**
+   * How far in from the box's edges its outline's inner edge stands, where
+   * Word measures the insets from it: what is inside the box stops there.
+   */
+  readonly outlineInPt?: number;
   readonly anchor: 't' | 'ctr' | 'b';
   /** §20.1.10.83 — text set along the box's long axis. */
   readonly vertical?: 'vert' | 'vert270';
@@ -778,6 +1232,8 @@ interface ParagraphBlock {
   readonly resolved: ResolvedParagraphProperties;
   readonly lines: ReadonlyArray<Line>;
   readonly heightPt: number;
+  /** §17.3.1.24 — the box its rules make in the body (see {@link boxBorderedParagraphs}). */
+  readonly borderBox?: BorderBox;
   readonly spacingBeforePt: number;
   readonly spacingAfterPt: number;
   // ECMA-376 §17.3.3.1 — the paragraph carries a forced page break (w:br
@@ -810,6 +1266,8 @@ interface ParagraphBlock {
   // The source paragraph — kept so pagination can re-wrap the block with
   // per-line widths when it overlaps a float's exclusion area.
   readonly source?: Paragraph;
+  /** §17.11.23 — the rules its first line draws: a separator's in the text flow. */
+  readonly rules?: ReadonlyArray<ParagraphRule>;
 }
 
 type MergeRole = 'standalone' | 'start' | 'middle' | 'end';
@@ -820,6 +1278,18 @@ interface CellFloat {
   readonly afterLine: number;
 }
 
+/** A piece of a spanning cell's top (CellLayout.topSegments). */
+interface TopSegment {
+  /** Where the piece starts, from the cell's left edge. */
+  readonly offsetPt: number;
+  readonly widthPt: number;
+  /** The grid edges it runs between. */
+  readonly fromEdge: number;
+  readonly toEdge: number;
+  /** The rule, or none where nothing meets the cell there. */
+  readonly border?: Border;
+}
+
 interface CellLayout {
   readonly widthPt: number;
   readonly padTopPt: number;
@@ -827,6 +1297,26 @@ interface CellLayout {
   readonly padBottomPt: number;
   readonly padLeftPt: number;
   readonly borders: CellBorders;
+  /**
+   * §17.4.66 — the top the cell draws where a page break cuts the table above
+   * it: the one it states, or else the table's own top edge, never its
+   * insideH (see rowOnCarriedPage); absent where it has none.
+   */
+  readonly pageTop?: Border;
+  /**
+   * §17.4.66 — the bottom the cell draws where a page break cuts the table
+   * under it: the one it states, or else the table's own bottom edge, never
+   * its insideH (see emitPageBottomEdge); absent where it has none.
+   */
+  readonly pageBottom?: Border;
+  /**
+   * The top of a cell that spans columns under more than one cell, where the
+   * rule they meet it with differs from column to column: one piece for each
+   * run of columns that come to the same rule (see topSegmentsOf). Absent
+   * where one rule runs the cell's whole width; `borders.top` is the heaviest
+   * piece, which is what sizes the row's band.
+   */
+  readonly topSegments?: ReadonlyArray<TopSegment>;
   readonly shadingColorHex?: string;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
@@ -848,6 +1338,20 @@ interface CellLayout {
    * paragraph's `w:after`). Absent for a cell whose paragraphs are all flush.
    */
   readonly lineGaps?: ReadonlyMap<number, number>;
+  /**
+   * §17.3.1.24 — the box its paragraph's rules make (see BorderBox), by the
+   * index of each line of a bordered paragraph. Its room is in the gaps: the
+   * room above a paragraph's first line in that line's, the room under its
+   * last in the next line's, or in {@link afterPt}.
+   */
+  readonly lineBoxes?: ReadonlyMap<number, BorderBox>;
+  /**
+   * §17.3.1.44 — for each line, the paragraph it belongs to when that one is
+   * under widow control (its ordinal in the cell), -1 otherwise: a row broken
+   * at the page's foot leaves no such paragraph a lone line on either side
+   * (see splitRowIntoChunks). Absent when no paragraph of the cell is.
+   */
+  readonly widowParas?: ReadonlyArray<number>;
   /**
    * §17.3.1.33 — the space after the cell's LAST paragraph, which no line
    * claims as its gap: counted in {@link contentHeightPt}, and carried by
@@ -921,9 +1425,20 @@ interface RowLayout {
   /**
    * §17.4.38 — the room the row gives its top border, and (the table's last
    * row) its bottom one, where the document is set as Word sets it (see
-   * {@link withBorderBands}). The borders are drawn down the middle of it.
+   * {@link withBorderBands}). The borders hang from its top, the heaviest
+   * filling it.
    */
   readonly borderBands?: { readonly topPt: number; readonly bottomPt: number };
+  /**
+   * The vertical rule at each grid edge of the row above, undefined where
+   * none stands, for a row with {@link borderBands}: its top rule reaches
+   * over the heavier of the verticals above and below a corner, and where
+   * one stands both above and below, the two meet as Word meets them (see
+   * topJunction). Absent where nothing stands above the row: the table's
+   * first row, and a row at the top of a page it is carried onto, unless a
+   * header row is repeated over it there (withVerticalsOnPage).
+   */
+  readonly verticalsAbove?: ReadonlyArray<Border | undefined>;
   /**
    * Where the row's top stands on its sheet (RowProperties.sheetTopPt), which
    * is what places the drawings over a spreadsheet grid (TableBlock.overlay).
@@ -1054,12 +1569,6 @@ export interface LaidOutPdfDocument extends LaidOutDocument {
   readonly pdf: PdfLayoutAux;
 }
 
-// §17.11 footnote machinery: the separator rule above the notes band and the
-// space it occupies (rule + breathing room), in points.
-const FOOTNOTE_RULE_PT = 0.75;
-const FOOTNOTE_RULE_GAP_ABOVE = 4;
-const FOOTNOTE_SEPARATOR_HEIGHT = 10;
-
 // §17.6.8 — how far a line number stands off the text when the section states
 // no `w:distance`: Word's own quarter inch.
 const LINE_NUMBER_GAP_PT = 18;
@@ -1069,6 +1578,22 @@ const LINE_NUMBER_GAP_PT = 18;
 // (`FloatAnchor.wrapDist`) and nothing more: beside a picture 0, 9 and 18pt
 // off, Word ends a justified line 0.15, 9.35 and 17.7pt short of it.
 const MIN_WRAP_WIDTH = 36;
+
+// §17.3.1.11 — beside a text frame Word fills a side wider than a quarter inch
+// and leaves one of a quarter inch or less blank: probes fZ/fZ1 (Word for Mac,
+// one-letter words beside a frame 0 or 288 tw off the text) filled a side of
+// 361 tw and left one of 360 empty.
+const FRAME_MIN_SIDE_PT = 18;
+
+/**
+ * A paragraph's line widths beside a float, one per line, the last reused.
+ * `sides` names the lines that are the two sides of a text frame on one
+ * baseline — the near one, then the far one — either of which Word may leave
+ * blank (see `greedyBreakLines`).
+ */
+type LineWidths = ReadonlyArray<number> & {
+  readonly sides?: ReadonlyMap<number, 'near' | 'far'>;
+};
 
 // Out-of-flow floats: wrap none renders at its anchor with no text effect;
 // the side-wrapping modes additionally claim an exclusion rectangle the
@@ -1088,26 +1613,40 @@ function assignNoteNumbers(
   // Comment ids whose content is actually rendered (the after-body entries):
   // their markers become clickable jumps; a dangling ref gets a marker only.
   commentIds?: ReadonlySet<string>,
+  formats: NoteFormats = WORD_NOTE_FORMATS,
 ): {
   body: ReadonlyArray<BodyElement>;
+  // Each note's place in its count, by id: the order the notes come in.
   footnotes: ReadonlyMap<string, number>;
   endnotes: ReadonlyMap<string, number>;
+  // What each note's reference and its own mark print: its number in the
+  // numerals its kind is set in.
+  labels: NoteLabels;
   comments: ReadonlyMap<string, number>;
-  // Footnote ids whose references sit OUTSIDE top-level paragraphs (table
-  // cells, shape text): greedy bottom-of-page placement only tracks paragraph
-  // lines, so these notes flow after the body instead (documented v1).
+  // Footnote ids whose references the pages cannot find (shape text, which
+  // is drawn whole, and a custom mark with no text): these notes flow after
+  // the body instead. A reference in a paragraph or a table cell brings its
+  // note to the foot of the page its line lands on.
   deferredFootnotes: ReadonlyArray<string>;
 } {
-  const footnotes = new Map<string, number>();
-  const endnotes = new Map<string, number>();
+  const count = new NoteCount(formats);
+  const { footnote: footnotes, endnote: endnotes } = count.places;
+  const { labels } = count;
   const comments = new Map<string, number>();
   const paragraphFootnotes = new Set<string>();
 
-  const numberRun = (run: Run, n: number): Run => ({
+  const numberRun = (run: Run, label: string): Run => ({
     ...run,
-    text: String(n),
+    text: label,
     properties: { ...run.properties, verticalAlign: 'superscript' },
   });
+  // A reference prints its note's number; one with a mark of its own
+  // (§17.11.14) takes no number and prints the mark, its text, as it is: Word
+  // numbers fn2.docx's footnotes 1, *, 2, 3 (see NoteCount).
+  const referenceRun = (run: Run, kind: 'footnote' | 'endnote', id: string): Run => {
+    const label = count.take(kind, id, run.customMark === true);
+    return run.customMark ? run : numberRun(run, label);
+  };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
   // number, and — when the comment's entry is rendered — becomes a clickable
   // jump to it (an internal GoTo to the `comment-${n}` bookmark, reusing the
@@ -1134,20 +1673,10 @@ function assignNoteNumbers(
       ...paragraph,
       runs: paragraph.runs.map((run) => {
         if (run.footnoteRef !== undefined) {
-          let n = footnotes.get(run.footnoteRef);
-          if (n === undefined) {
-            n = footnotes.size + 1;
-            footnotes.set(run.footnoteRef, n);
-          }
-          return numberRun(run, n);
+          return referenceRun(run, 'footnote', run.footnoteRef);
         }
         if (run.endnoteRef !== undefined) {
-          let n = endnotes.get(run.endnoteRef);
-          if (n === undefined) {
-            n = endnotes.size + 1;
-            endnotes.set(run.endnoteRef, n);
-          }
-          return numberRun(run, n);
+          return referenceRun(run, 'endnote', run.endnoteRef);
         }
         if (run.commentRef !== undefined) {
           let n = comments.get(run.commentRef);
@@ -1162,11 +1691,18 @@ function assignNoteNumbers(
     };
   };
 
-  const mapElement = (el: BodyElement, topLevel: boolean): BodyElement => {
+  // `tracked`: the element's lines are placed one by one on the pages (a
+  // paragraph of the body, or of a table cell, however deep), so a line
+  // brings its notes with it.
+  const mapElement = (el: BodyElement, tracked: boolean): BodyElement => {
     if (el.kind === 'paragraph') {
-      if (topLevel) {
+      if (tracked) {
+        // A custom mark with no text of its own leaves the page nothing to
+        // find its note by: the note follows the body instead.
         for (const r of el.paragraph.runs) {
-          if (r.footnoteRef !== undefined) paragraphFootnotes.add(r.footnoteRef);
+          if (r.footnoteRef !== undefined && !(r.customMark && r.text === '')) {
+            paragraphFootnotes.add(r.footnoteRef);
+          }
         }
       }
       return { kind: 'paragraph', paragraph: mapParagraph(el.paragraph) };
@@ -1180,7 +1716,7 @@ function assignNoteNumbers(
             ...row,
             cells: row.cells.map((cell) => ({
               ...cell,
-              content: cell.content.map((c) => mapElement(c, false)),
+              content: cell.content.map((c) => mapElement(c, tracked)),
             })),
           })),
         },
@@ -1217,61 +1753,12 @@ function assignNoteNumbers(
       return false;
     });
   if (!hasRefs(body)) {
-    return { body, footnotes, endnotes, comments, deferredFootnotes: [] };
+    return { body, footnotes, endnotes, labels, comments, deferredFootnotes: [] };
   }
 
   const mapped = body.map((el) => mapElement(el, true));
   const deferredFootnotes = [...footnotes.keys()].filter((id) => !paragraphFootnotes.has(id));
-  return { body: mapped, footnotes, endnotes, comments, deferredFootnotes };
-}
-
-// Replace the note's own-number placeholder (w:footnoteRef) with the number,
-// or prepend it when the source omitted the placeholder.
-function substituteNoteNumber(
-  content: ReadonlyArray<BodyElement>,
-  n: number,
-): ReadonlyArray<BodyElement> {
-  const hasPlaceholder = content.some(
-    (el) => el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.noteNumber),
-  );
-  const out = content.map((el) => {
-    if (el.kind !== 'paragraph') return el;
-    if (!el.paragraph.runs.some((r) => r.noteNumber)) return el;
-    return {
-      kind: 'paragraph' as const,
-      paragraph: {
-        ...el.paragraph,
-        runs: el.paragraph.runs.map((r) =>
-          r.noteNumber
-            ? {
-                ...r,
-                text: String(n),
-                properties: { ...r.properties, verticalAlign: 'superscript' as const },
-              }
-            : r,
-        ),
-      },
-    };
-  });
-  if (hasPlaceholder || out.length === 0) return out;
-  const first = out[0]!;
-  if (first.kind !== 'paragraph') return out;
-  return [
-    {
-      kind: 'paragraph',
-      paragraph: {
-        ...first.paragraph,
-        runs: [
-          {
-            text: `${n} `,
-            properties: { verticalAlign: 'superscript' as const },
-          },
-          ...first.paragraph.runs,
-        ],
-      },
-    },
-    ...out.slice(1),
-  ];
+  return { body: mapped, footnotes, endnotes, labels, comments, deferredFootnotes };
 }
 
 // Flatten a comment's block content to one plain string (paragraphs joined by
@@ -1409,14 +1896,806 @@ function dropContextualSpacing(blocks: Array<LaidOutBlock>): void {
   }
 }
 
+/**
+ * §17.3.1.24 `w:pBdr` — the box a bordered paragraph's rules make, as Word for
+ * Mac sets it (probes fn-bdr pA–pL, Arial 11): the top rule stands where the
+ * paragraph begins, under its space before, and the text starts the rule's
+ * depth and its `w:space` below it; the bottom rule stands its `w:space` under
+ * the text, and the paragraph after starts under it, past the space after.
+ * Paragraphs with the same rules and the same indents make one box: the top
+ * rule over the first, the bottom one under the last, and between them only
+ * the space the paragraphs keep, under the band and between the side rules
+ * (pI, pM). A `w:between` rule stands in that space its own `w:space` under
+ * the one paragraph and as far over the next (pQ).
+ */
+interface BorderBox {
+  /** The room the top rule and its space take above the text; 0 where the box goes on from above. */
+  readonly topPt: number;
+  /** The room the bottom rule and its space take below the text; 0 where the box goes on below. */
+  readonly bottomPt: number;
+  readonly joinsAbove: boolean;
+  readonly joinsBelow: boolean;
+}
+
+/**
+ * A paragraph's sides that are ruled: those with a border whose style draws.
+ *
+ * @param borders The paragraph's borders.
+ * @returns The ruled sides.
+ */
+function ruledSides(
+  borders: CellBorders | undefined,
+): Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>> {
+  const out: Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>> = {};
+  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    const edge = borders?.[side];
+    if (edge && edge.style !== 'none') out[side] = edge;
+  }
+  return out;
+}
+
+/**
+ * Whether two paragraphs make one box of rules (see {@link BorderBox}).
+ *
+ * @param a The paragraph above.
+ * @param b The paragraph below.
+ * @returns Whether they share their rules and their indents.
+ */
+function sameBorderBox(a: ParagraphBlock, b: ParagraphBlock): boolean {
+  const ra = ruledSides(a.resolved.borders);
+  const rb = ruledSides(b.resolved.borders);
+  if (Object.keys(ra).length === 0) return false;
+  const same = (x: Border | undefined, y: Border | undefined): boolean =>
+    x === y ||
+    (x !== undefined &&
+      y !== undefined &&
+      x.style === y.style &&
+      x.width === y.width &&
+      x.spacePt === y.spacePt &&
+      (x.colorHex ?? '000000') === (y.colorHex ?? '000000'));
+  const between = (p: ParagraphBlock): Border | undefined => {
+    const edge = p.resolved.borders?.insideH;
+    return edge && edge.style !== 'none' ? edge : undefined;
+  };
+  return (
+    (['top', 'bottom', 'left', 'right'] as const).every((side) => same(ra[side], rb[side])) &&
+    same(between(a), between(b)) &&
+    a.resolved.indentLeft === b.resolved.indentLeft &&
+    a.resolved.indentRight === b.resolved.indentRight
+  );
+}
+
+/**
+ * Give each bordered paragraph of a run of blocks the box its rules make (see
+ * {@link BorderBox}), its height grown by the room they take.
+ *
+ * @param blocks The blocks in order, replaced in place.
+ */
+function boxBorderedParagraphs(blocks: Array<LaidOutBlock>): void {
+  for (const [i, box] of borderBoxes(blocks).entries()) {
+    const here = blocks[i]!;
+    if (!box || here.kind !== 'paragraph') continue;
+    blocks[i] = { ...here, heightPt: here.heightPt + box.topPt + box.bottomPt, borderBox: box };
+  }
+}
+
+/**
+ * The box each bordered paragraph of a run of blocks makes (see
+ * {@link BorderBox}): in the body, a header or footer, a note, a table cell or
+ * a text box alike, as Word for Mac sets them all (probes fn-bdr2 kA–kG,
+ * xA–xF, hG–hK).
+ *
+ * @param blocks The blocks in order; `undefined` for what is not laid out as a block but still parts two paragraphs.
+ * @returns Each block's box, `undefined` for one that makes none.
+ */
+function borderBoxes(
+  blocks: ReadonlyArray<LaidOutBlock | undefined>,
+): Array<BorderBox | undefined> {
+  const room = (edge: Border | undefined): number =>
+    edge ? frameRuleDepth(edge) + (edge.spacePt ?? 0) : 0;
+  return blocks.map((here, i): BorderBox | undefined => {
+    if (here?.kind !== 'paragraph') return undefined;
+    const rules = ruledSides(here.resolved.borders);
+    if (Object.keys(rules).length === 0) return undefined;
+    const above = blocks[i - 1];
+    const below = blocks[i + 1];
+    const joinsAbove = above?.kind === 'paragraph' && sameBorderBox(above, here);
+    const joinsBelow = below?.kind === 'paragraph' && sameBorderBox(here, below);
+    const between = here.resolved.borders?.insideH;
+    const ruledBetween = between && between.style !== 'none' ? between : undefined;
+    return {
+      topPt: joinsAbove ? (ruledBetween?.spacePt ?? 0) : room(rules.top) + ruleShadow(rules.top),
+      bottomPt: joinsBelow ? room(ruledBetween) : room(rules.bottom) + ruleShadow(rules.bottom),
+      joinsAbove,
+      joinsBelow,
+    };
+  });
+}
+
+/**
+ * Where a bordered paragraph's box stands in from the room it is set in: its
+ * indents, a hanging first line inside it (fn-bdr pN), one indented further
+ * not (pO).
+ *
+ * @param resolved The paragraph's properties.
+ * @returns How far the box's sides stand in from the room's left and right.
+ */
+function boxSides(resolved: ResolvedParagraphProperties): { left: number; right: number } {
+  const hang = Math.min(0, resolved.indentFirstLine);
+  return {
+    left: resolved.indentLeft + (resolved.bidi === true ? 0 : hang),
+    right: resolved.indentRight + (resolved.bidi === true ? hang : 0),
+  };
+}
+
+/**
+ * A `w:between` rule under a paragraph whose box goes on below, between the
+ * side rules and over the band (fn-bdr pQ), its top at `topYUp`.
+ *
+ * @param resolved The paragraph's properties.
+ * @param rule The between rule.
+ * @param left The left of the room the paragraph is set in.
+ * @param right Its right.
+ * @param topYUp Where the rule's top stands, y-up.
+ * @param pageHeight The page's height.
+ * @returns The rule: one item, or one a line of a compound pattern's.
+ */
+function betweenRuleItems(
+  resolved: ResolvedParagraphProperties,
+  rule: Border,
+  left: number,
+  right: number,
+  topYUp: number,
+  pageHeight: number,
+): Array<PageItem> {
+  const sides = boxSides(resolved);
+  const rules = ruledSides(resolved.borders);
+  const depth = frameRuleDepth(rule);
+  const x0 = left + sides.left - FRAME_RULE_OUT_PT - (rules.left?.spacePt ?? 0);
+  const x1 = right - sides.right + FRAME_RULE_OUT_PT + (rules.right?.spacePt ?? 0);
+  const item = (y: number, size: number, style?: BorderStyle): PageItem => ({
+    type: 'border',
+    side: 'top',
+    x: pt(x0),
+    y: pt(y),
+    width: pt(Math.max(0, x1 - x0)),
+    height: pt(0),
+    borderSizePt: size,
+    borderColorHex: rule.colorHex ?? '000000',
+    ...(style !== undefined && style !== 'single' ? { borderStyle: style } : {}),
+    exactEnds: true,
+  });
+  const top = pageHeight - topYUp;
+  if (!rule.parts) return [item(top + depth / 2, depth, rule.style)];
+  return ruleLines(rule, 'top').map((line) => item(top + line.from + line.width / 2, line.width));
+}
+
+/**
+ * A paragraph box's rules cut at the sides of the cell that holds them, as Word
+ * for Mac cuts them (fn-bdr2 kA: its PDF clips the box to the cell, and side
+ * rules standing 13 pt out from text 5.4 pt in from the cell's edge do not
+ * show): a top or bottom rule shortened to the cell, a side rule outside it
+ * dropped, and a solid one that stands partly in it narrowed to that part.
+ *
+ * @param items The box's items (see {@link boxPartItems}).
+ * @param left The cell's left edge.
+ * @param right Its right edge.
+ * @returns The items as the cell shows them.
+ */
+function cutRulesToCell(
+  items: ReadonlyArray<PageItem>,
+  left: number,
+  right: number,
+): Array<PageItem> {
+  const out: Array<PageItem> = [];
+  for (const item of items) {
+    if (item.type !== 'border') {
+      out.push(item);
+      continue;
+    }
+    if (item.side === 'top' || item.side === 'bottom') {
+      const x0 = Math.max(item.x, left);
+      const x1 = Math.min(item.x + item.width, right);
+      if (x1 > x0) out.push({ ...item, x: pt(x0), width: pt(x1 - x0) });
+      continue;
+    }
+    const half = item.borderSizePt / 2;
+    const x0 = Math.max(item.x - half, left);
+    const x1 = Math.min(item.x + half, right);
+    if (x1 <= x0) continue;
+    if (x1 - x0 >= item.borderSizePt - 1e-9) out.push(item);
+    else if (item.borderStyle === undefined) {
+      out.push({ ...item, x: pt((x0 + x1) / 2), borderSizePt: x1 - x0 });
+    } else out.push(item);
+  }
+  return out;
+}
+
+/**
+ * The band and the rules of one part of a bordered paragraph's box (see
+ * {@link BorderBox}) outside the body's pages: in a header or footer, a note,
+ * a table cell or a text box, which Word for Mac sets as the body (fn-bdr2).
+ * The band reaches the rules and the rules stand outside the text, past the
+ * text box that holds it (xF); a cell cuts both at its sides (kA, kG; see
+ * {@link cutRulesToCell}).
+ *
+ * @param resolved The paragraph's properties.
+ * @param box Its box.
+ * @param part Where the part stands: the room it is set in, from `left` to `right`; its top (y-up), above the top rule's room or where the box went on from; the foot of its last line; and whether it holds the paragraph's first and last lines.
+ * @param part.left The left of the room the paragraph is set in.
+ * @param part.right Its right.
+ * @param part.topY Where the part begins, y-up.
+ * @param part.textFootY The foot of its last line, y-up.
+ * @param part.first Whether it holds the paragraph's first line.
+ * @param part.last Whether it holds its last.
+ * @param pageHeight The page's height.
+ * @param within The band's left and right bounds, where something cuts it.
+ * @returns The items, in paint order, and where the part ends (y-up): under its bottom or between rule, where the next paragraph's spacing starts.
+ */
+function boxPartItems(
+  resolved: ResolvedParagraphProperties,
+  box: BorderBox,
+  part: {
+    readonly left: number;
+    readonly right: number;
+    readonly topY: number;
+    readonly textFootY: number;
+    readonly first: boolean;
+    readonly last: boolean;
+  },
+  pageHeight: number,
+  within?: readonly [number, number],
+): { readonly items: Array<PageItem>; readonly endY: number } {
+  const rules = ruledSides(resolved.borders);
+  const topRule = part.first && !box.joinsAbove ? rules.top : undefined;
+  const bottomRule = part.last && !box.joinsBelow ? rules.bottom : undefined;
+  const insideH = resolved.borders?.insideH;
+  const betweenRule =
+    part.last && box.joinsBelow && insideH && insideH.style !== 'none' ? insideH : undefined;
+  const sides = boxSides(resolved);
+  const items: Array<PageItem> = [];
+  let y = part.textFootY - (bottomRule?.spacePt ?? 0) - (betweenRule?.spacePt ?? 0);
+  const band = paragraphShadingItem(
+    resolved,
+    part.left + sides.left,
+    part.right - sides.right,
+    part.topY - (topRule ? frameRuleDepth(topRule) + ruleShadow(topRule) : 0),
+    y,
+    pageHeight,
+    within,
+    boxShadeReach(resolved.borders),
+  );
+  if (band) items.push(band);
+  if (bottomRule) y -= frameRuleDepth(bottomRule);
+  if (betweenRule) {
+    items.push(...betweenRuleItems(resolved, betweenRule, part.left, part.right, y, pageHeight));
+    y -= frameRuleDepth(betweenRule);
+  }
+  items.push(
+    ...frameChromeItems(
+      {
+        rules: {
+          ...(topRule ? { top: topRule } : {}),
+          ...(bottomRule ? { bottom: bottomRule } : {}),
+          ...(rules.left ? { left: rules.left } : {}),
+          ...(rules.right ? { right: rules.right } : {}),
+        },
+      },
+      part.left + sides.left,
+      y,
+      Math.max(0, part.right - part.left - sides.left - sides.right),
+      part.topY - ruleShadow(topRule) - y,
+      pageHeight,
+      true,
+    ),
+  );
+  return { items, endY: y - ruleShadow(bottomRule) };
+}
+
+/**
+ * How far past the text a bordered paragraph's shading reaches on each side,
+ * as Word for Mac paints it: 1.5 pt and the RIGHT rule's `w:space` on a ruled
+ * side, whichever side that is (fn-bdr pK: ruled 6 pt off on the left and 12
+ * on the right, the band runs 13.5 pt past the text on both, under and past
+ * its left rule), and 1.5 pt on a side with no rule (pE, pF) — as a ruled
+ * frame's (see {@link frameChrome}).
+ *
+ * @param borders The paragraph's borders.
+ * @returns The reach on the left and on the right.
+ */
+function boxShadeReach(borders: CellBorders | undefined): { left: number; right: number } {
+  const { left, right } = ruledSides(borders);
+  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  return {
+    left: left ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
+    right: right ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
+  };
+}
+
+// A footnote on its way to the foot of a page: its id, its place in the
+// count, and its layout at the section's width.
+interface PageNote {
+  readonly id: string;
+  readonly n: number;
+  readonly blocks: ReadonlyArray<LaidOutBlock>;
+  readonly heightPt: number;
+}
+
 // What pagination needs to place footnotes: per-id content, numbers, and a
 // per-section lazily-cached layout of each note at that section's width.
 interface NotePlan {
   readonly numbers: ReadonlyMap<string, number>;
+  /** A note laid out at a column's width: the band stands under each column. */
   readonly layout: (
     ctx: SectionRenderCtx,
     id: string,
+    width: number,
   ) => { blocks: ReadonlyArray<LaidOutBlock>; heightPt: number } | undefined;
+  /** The band's separator of a kind, laid out at a column's width. */
+  readonly separator: (
+    ctx: SectionRenderCtx,
+    kind: NoteSeparatorKind,
+    width: number,
+  ) => SeparatorLayout;
+}
+
+/**
+ * §17.11.11 — a separator as the band sets it: its paragraphs, the height they
+ * take above the notes, and the rule each separator mark draws.
+ */
+interface SeparatorLayout {
+  readonly blocks: ReadonlyArray<LaidOutBlock>;
+  readonly heightPt: number;
+  /** Whether the paragraphs hold anything to draw besides the rules. */
+  readonly drawn: boolean;
+  /**
+   * Each rule: x from the column's left, its top from the band's top (y down),
+   * in points; the block whose first line draws it, and its top from that line's.
+   */
+  readonly rules: ReadonlyArray<
+    ParagraphRule & {
+      readonly top: number;
+      readonly block: number;
+    }
+  >;
+}
+
+/**
+ * §17.11.11 — the notes after the body: the blocks their separator takes from
+ * `start`, the notes' from `first` up to `end`, and the continuation separator
+ * each page they go on to opens with.
+ */
+interface NoteTail {
+  /** The separator's first block. */
+  readonly start: number;
+  /** The first note's first block. */
+  readonly first: number;
+  readonly end: number;
+  readonly lead: SeparatorLayout;
+}
+
+/**
+ * §17.11.23 — a rule a paragraph's first line draws: a separator mark's. Where
+ * the separator flows with the text (the endnotes' after the body), its
+ * paragraph carries the rule.
+ */
+interface ParagraphRule {
+  /** From the column's left, in points. */
+  readonly x: number;
+  /** The rule's top below the top of the line, in points. */
+  readonly dy: number;
+  readonly width: number;
+  readonly thickness: number;
+  readonly colorHex: string;
+}
+
+// §17.11.23 — the separator's rule as Word draws it, in ems of the separator
+// character's size: as thick as the face's strikeout and standing where it
+// does. Measured in Word for Mac, Arial at 8, 11, 20 and 24 pt and Times New
+// Roman at 12: 0.05 em thick (0.48, 0.96 and 1.2 pt on its 1/300 in grid), its
+// middle 0.235 em above the baseline.
+const SEPARATOR_RULE_EM = 0.05;
+const SEPARATOR_RULE_RISE_EM = 0.235;
+/** Word's grid for the rule's weight: 1/300 in, in points. */
+const SEPARATOR_RULE_GRID_PT = 0.24;
+
+/**
+ * §17.11.11 — Word's own separators, for a document that brings none: a
+ * paragraph of the default font, single-spaced and with no space around it,
+ * holding the rule.
+ *
+ * @returns Both kinds, as body content.
+ */
+function builtInNoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+  const one = (kind: NoteSeparatorKind): ReadonlyArray<BodyElement> => [
+    {
+      kind: 'paragraph',
+      paragraph: {
+        properties: {
+          spacingBefore: pt(0),
+          spacingAfter: pt(0),
+          spacingLine: pt(12),
+          spacingLineRule: 'auto',
+        },
+        runs: [{ text: '', properties: {}, noteSeparator: kind }],
+      },
+    },
+  ];
+  return new Map([
+    ['separator', one('separator')],
+    ['continuationSeparator', one('continuationSeparator')],
+  ]);
+}
+
+/**
+ * §17.11.11 — lay a separator out as Word sets it: as paragraphs of their own,
+ * the separator mark a character of its run's font, so the band opens one line
+ * of that font (and whatever space the paragraphs ask for) above the notes.
+ * Measured in Word for Mac, a separator of Arial 11 stands 12.65 pt, one of
+ * 24 pt 27.6 whether the mark's run or the paragraph mark is 24 pt, one with
+ * 12 pt before and 6 after 30.65, one with no mark at all a line with no rule;
+ * the short rule is 144 pt long, the continuation's as wide as the column.
+ *
+ * @param content  The separator's paragraphs.
+ * @param kind     Which separator it is.
+ * @param width    The width of the band.
+ * @param layout   Lays one element out at that width.
+ * @param resolve  Resolves a run's properties in its paragraph.
+ * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @returns The blocks, their height and the rules.
+ */
+function layoutSeparator(
+  content: ReadonlyArray<BodyElement>,
+  kind: NoteSeparatorKind,
+  width: number,
+  layout: (el: BodyElement) => LaidOutBlock,
+  resolve: (run: RunProperties, paragraph: ParagraphProperties) => ResolvedRunProperties,
+  collapse: boolean,
+): SeparatorLayout {
+  let drawn = false;
+  // Each paragraph's separator mark, resolved: its size and colour are the rule's.
+  const marks: Array<ResolvedRunProperties | undefined> = [];
+  // Whether the mark ends a line of text: the rule then starts where the text
+  // does not (Word for Mac: "SEP" before the mark, the rule 144 pt from its
+  // end; "CONT" before the continuation's, the rule from there to the margin).
+  const afterText: Array<boolean> = [];
+  const prepared = content.map((el): BodyElement => {
+    if (el.kind !== 'paragraph') {
+      drawn = true;
+      marks.push(undefined);
+      afterText.push(false);
+      return el;
+    }
+    const { properties, runs } = el.paragraph;
+    const sep = runs.find((r) => r.noteSeparator !== undefined);
+    marks.push(sep ? resolve(sep.properties, properties) : undefined);
+    const at = sep ? runs.indexOf(sep) : -1;
+    afterText.push(
+      at > 0 &&
+        runs.slice(0, at).some((r) => r.text !== '') &&
+        runs.slice(at + 1).every((r) => r.text === '' && !r.inlineImage),
+    );
+    const rest = runs.filter((r) => r.noteSeparator === undefined);
+    if (rest.some((r) => r.text.trim() !== '' || r.inlineImage)) drawn = true;
+    if (!sep || rest.some((r) => r.text !== '' || r.inlineImage)) {
+      return { ...el, paragraph: { ...el.paragraph, runs: rest } };
+    }
+    // A paragraph of the mark alone stands one line of whichever is larger,
+    // the mark's run or the paragraph mark: an empty paragraph of that mark.
+    const markOwn = resolve(properties.runProperties ?? {}, properties);
+    const larger =
+      resolve(sep.properties, properties).fontSizePt > markOwn.fontSizePt
+        ? sep.properties
+        : (properties.runProperties ?? {});
+    return {
+      ...el,
+      paragraph: {
+        ...el.paragraph,
+        properties: { ...properties, runProperties: larger },
+        runs: [],
+      },
+    };
+  });
+  const blocks = prepared.map(layout);
+  const spacing = new SpacingStack(collapse);
+  const rules: Array<SeparatorLayout['rules'][number]> = [];
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== 'paragraph') continue;
+    top += spacing.open(b.spacingBeforePt);
+    const line = b.lines[0];
+    const mark = marks[i];
+    if (mark && line) {
+      const p = b.resolved;
+      const size = mark.fontSizePt;
+      const baseline = top + computeLineHeight(line, p) - lineBaselineOffset(line, p);
+      const thickness = Math.max(
+        SEPARATOR_RULE_GRID_PT,
+        Math.round((size * SEPARATOR_RULE_EM) / SEPARATOR_RULE_GRID_PT) * SEPARATOR_RULE_GRID_PT,
+      );
+      const long = kind === 'continuationSeparator';
+      const shift = afterText[i] && !p.bidi ? line.contentWidthPt : 0;
+      const length = long
+        ? Math.max(0, width - p.indentLeft - p.indentRight - shift)
+        : Math.min(FOOTNOTE_RULE_WIDTH, width);
+      const ruleTop = baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2;
+      rules.push({
+        x:
+          (long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true)) +
+          shift,
+        top: ruleTop,
+        dy: ruleTop - top,
+        block: i,
+        width: length,
+        thickness,
+        colorHex: mark.colorHex,
+      });
+    }
+    top += b.heightPt + b.spacingAfterPt;
+    spacing.close(b.spacingAfterPt);
+  }
+  return { blocks, heightPt: top, drawn, rules };
+}
+
+/**
+ * Where a note may be cut between pages: the height of the part above the cut,
+ * the blocks it holds whole, and the lines it takes of the next. Word carries
+ * what does not fit of a note to the next page, line by line, and keeps a
+ * widow-controlled paragraph's first and last two lines together: measured in
+ * Word for Mac, a note of three lines under widow control stays whole, one of
+ * five breaks three and two, one without breaks after its first line.
+ */
+/**
+ * §17.11 — what one pass of the pagination tells the next where the footnote
+ * band runs across a page of columns (compatibility mode 15). Word lays such a
+ * page out again when a note referred to in a later column needs room the
+ * earlier columns hold; a greedy pass cannot, so it records the band height
+ * it wanted, and the next pass reserves it from the page's top. A note whose
+ * reference then no longer lands on the page is the case Word settles by
+ * starting a page at the line that refers to it, the page before left
+ * without the band (Word for Mac: a note of eight lines referred to on the
+ * 46th line of the second column).
+ */
+interface NoteFit {
+  /** The room to reserve for the band from each page's top, by page index. */
+  readonly floors: Map<number, number>;
+  /** The notes whose referring line begins a page. */
+  readonly breakBefore: Set<string>;
+  /** The notes each page's floor was reserved for. */
+  readonly asked: Map<number, ReadonlyArray<string>>;
+  /** Out: by page index, the band height wanted and the notes that wanted it. */
+  readonly wants: Map<number, { readonly heightPt: number; readonly ids: ReadonlyArray<string> }>;
+  /** Out: the page each note was placed on. */
+  readonly placedOn: Map<string, number>;
+  /** Out: each page's band height. */
+  readonly bands: Map<number, number>;
+}
+
+/**
+ * A continuous section of `body`'s page for the notes after it (see
+ * `notesApart` in {@link layoutStyledDocument}): its page, its bands and its
+ * numbering go on as they are.
+ *
+ * @param body     The body's last section.
+ * @param endIndex One past its last block.
+ * @param columns  Whether it keeps the body's columns.
+ * @returns The section.
+ */
+function notesSection(
+  body: SectionRenderCtx,
+  endIndex: number,
+  columns: boolean,
+): SectionRenderCtx {
+  const {
+    pageNumberStart: _start,
+    lineNumbering: _lines,
+    columns: _columns,
+    ...properties
+  } = body.properties;
+  const { columns: own, ...rest } = body;
+  return {
+    ...rest,
+    endIndex,
+    properties: {
+      ...properties,
+      ...(columns && _columns ? { columns: _columns } : {}),
+      sectionStart: 'continuous',
+    },
+    ...(columns && own ? { columns: own, endsBalanced: true } : {}),
+    continuous: true,
+  };
+}
+
+/** How many times the pagination may run again for the band's room (see {@link NoteFit}). */
+const NOTE_FIT_PASSES = 6;
+
+/**
+ * §17.3.1.11 — text frames anchored to the text, pinned where an earlier pass
+ * of the pagination set them. Such a frame stands where the flow has reached
+ * when its paragraph comes, plus its `w:y`, and takes no room in the flow; and
+ * every line within its `w:vSpace` of it is set around it — beside it, or below
+ * it where nothing may stand beside — the lines set before it included. Word
+ * for Mac, probes fn-fr fL, fn-fr6 gA–gF and fn-fr8 nA–nG (Arial 11): after a
+ * paragraph, a frame 288 tw off the text stands where the paragraph ended, and
+ * that paragraph's lines within 14.4 pt above it run beside it (fL) or go on
+ * below it (gB, notBeside), the frame staying put. Two notBeside frames in a
+ * row stand at the same place (gC, gD, nB), unless the lines they push down
+ * come between them: after an empty paragraph, the second frame stands below
+ * the line the first pushed down, and that line goes on below the second
+ * (nA, tdf105035_framePrB's title and authors). A pass learns which frames
+ * stood where lines already set reach into them (`wants`); the next pins the
+ * first of them there, its room claimed from its page's top, and sets the
+ * rest again.
+ */
+interface FramePins {
+  /** Each pinned frame's page, top (y-up) and the room it claims there. */
+  readonly pinned: Map<LaidOutBlock, FramePin>;
+  /** The frames this pass set where lines set before them reach, in order. */
+  readonly wants: Array<FramePin & { readonly block: LaidOutBlock }>;
+}
+
+/** Where a text frame was pinned (see {@link FramePins}). */
+interface FramePin {
+  readonly page: number;
+  readonly topYUp: number;
+  readonly room: PageAssembler['exclusions'][number];
+}
+
+/**
+ * Whether the float is a text frame anchored to the text (§17.3.1.11
+ * `w:vAnchor="text"`), not a drop cap: one that stands where the flow has
+ * reached (see {@link FramePins}).
+ *
+ * @param f The float.
+ * @returns Whether it is.
+ */
+function textAnchored(f: FloatAnchor): boolean {
+  return f.textFrame === true && !f.dropCap && f.posV?.relativeFrom === 'paragraph';
+}
+
+/** How many frames the pagination may run again to pin (see {@link FramePins}). */
+const FRAME_PIN_PASSES = 8;
+
+/**
+ * Pin the first frame a pass set where lines already set reach (see
+ * {@link FramePins}), and clear what the pass reported.
+ *
+ * @param pins The pins, after a pass.
+ * @returns Whether a frame was pinned: whether another pass is needed.
+ */
+function settleFramePins(pins: FramePins): boolean {
+  const next = pins.wants.find((w) => !pins.pinned.has(w.block));
+  pins.wants.length = 0;
+  if (!next) return false;
+  pins.pinned.set(next.block, { page: next.page, topYUp: next.topYUp, room: next.room });
+  return true;
+}
+
+/**
+ * Learn from a pass what the next must reserve (see {@link NoteFit}), and
+ * clear what the pass reported.
+ *
+ * @param fit The fit, after a pass.
+ * @returns Whether anything changed: whether another pass is needed.
+ */
+function settleNoteFit(fit: NoteFit): boolean {
+  let changed = false;
+  // A page whose band wanted more than its earlier columns left: the next
+  // pass reserves it from the page's top.
+  for (const [page, want] of fit.wants) {
+    if (want.heightPt <= (fit.floors.get(page) ?? 0) + 0.01) continue;
+    fit.floors.set(page, want.heightPt);
+    fit.asked.set(page, want.ids);
+    changed = true;
+  }
+  // A page reserved for a band it no longer holds: the notes it was reserved
+  // for went on to a later page. Word gives the page its room back and starts
+  // the next at the line that refers to the first of them.
+  for (const [page, floor] of fit.floors) {
+    const band = fit.bands.get(page) ?? 0;
+    if (fit.wants.has(page) || floor <= band + 0.01) continue;
+    const gone = (fit.asked.get(page) ?? []).find((id) => fit.placedOn.get(id) !== page);
+    if (gone !== undefined) fit.breakBefore.add(gone);
+    fit.floors.set(page, band);
+    fit.asked.delete(page);
+    changed = true;
+  }
+  fit.wants.clear();
+  fit.placedOn.clear();
+  fit.bands.clear();
+  return changed;
+}
+
+interface NoteCut {
+  readonly heightPt: number;
+  readonly whole: number;
+  readonly lines: number;
+}
+
+/**
+ * Every place `blocks` may be cut, top to bottom, the last the whole note.
+ *
+ * @param blocks   The note's blocks.
+ * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @returns The cuts.
+ */
+function noteCutsOf(
+  blocks: ReadonlyArray<LaidOutBlock>,
+  collapse: boolean,
+): ReadonlyArray<NoteCut> {
+  const cuts: Array<NoteCut> = [];
+  const spacing = new SpacingStack(collapse);
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    // As the note's height counts them: a block other than a paragraph takes
+    // no room in the band.
+    if (b.kind !== 'paragraph') {
+      cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
+      continue;
+    }
+    top += spacing.open(b.spacingBeforePt);
+    const p = b.resolved;
+    const n = b.lines.length;
+    const heights = b.lines.map((line) => computeLineHeight(line, p));
+    // Whatever the block's height holds beyond its lines sits with the last.
+    const extra = b.heightPt - heights.reduce((sum, h) => sum + h, 0);
+    for (let k = 1; k < n; k++) {
+      top += heights[k - 1]!;
+      const allowed = !p.keepLines && (!p.widowControl || (k >= 2 && n - k >= 2));
+      if (allowed) cuts.push({ heightPt: top, whole: i, lines: k });
+    }
+    top += (heights[n - 1] ?? 0) + extra + b.spacingAfterPt;
+    spacing.close(b.spacingAfterPt);
+    cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
+  }
+  return cuts;
+}
+
+/**
+ * The lines `[from, to)` of a paragraph block, as a block of its own: the space
+ * before stays with the first line and the space after with the last.
+ *
+ * @param b    The paragraph block.
+ * @param from The first line taken.
+ * @param to   One past the last.
+ * @returns The block.
+ */
+function paragraphLines(b: ParagraphBlock, from: number, to: number): ParagraphBlock {
+  const lines = b.lines.slice(from, to);
+  const whole = from === 0 && to === b.lines.length;
+  return whole
+    ? b
+    : {
+        ...b,
+        lines,
+        heightPt: lines.reduce((sum, line) => sum + computeLineHeight(line, b.resolved), 0),
+        spacingBeforePt: from === 0 ? b.spacingBeforePt : 0,
+        spacingAfterPt: to === b.lines.length ? b.spacingAfterPt : 0,
+      };
+}
+
+/**
+ * `note` cut at `cut`: the part above, and what is left of it for the next
+ * page, if anything.
+ *
+ * @param note The note.
+ * @param cut  One of its cuts.
+ * @returns The two parts.
+ */
+function splitNote(note: PageNote, cut: NoteCut): readonly [PageNote, PageNote | undefined] {
+  const blocks = note.blocks;
+  const next = blocks[cut.whole];
+  if (cut.lines === 0 && cut.whole >= blocks.length) return [note, undefined];
+  const head = blocks.slice(0, cut.whole);
+  const tail = blocks.slice(cut.whole + (cut.lines > 0 ? 1 : 0));
+  if (cut.lines > 0 && next?.kind === 'paragraph') {
+    head.push(paragraphLines(next, 0, cut.lines));
+    tail.unshift(paragraphLines(next, cut.lines, next.lines.length));
+  }
+  return [
+    { ...note, blocks: head, heightPt: cut.heightPt },
+    { ...note, blocks: tail, heightPt: Math.max(0, note.heightPt - cut.heightPt) },
+  ];
 }
 
 /**
@@ -1435,7 +2714,7 @@ function withAutoTextColors(
   options: StyledRenderOptions,
 ): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
   if (options.typesetBy !== 'word') return { body, options };
-  const each = (bodies: ReadonlyMap<string, ReadonlyArray<BodyElement>>) =>
+  const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
     resolveAutoTextColorsOfEach(bodies, options.styles);
   return {
     body: resolveAutoTextColors(body, options.styles),
@@ -1443,9 +2722,176 @@ function withAutoTextColors(
       ...options,
       ...(options.headersFooters ? { headersFooters: each(options.headersFooters) } : {}),
       ...(options.footnotes ? { footnotes: each(options.footnotes) } : {}),
+      ...(options.footnoteSeparators
+        ? { footnoteSeparators: each(options.footnoteSeparators) }
+        : {}),
       ...(options.endnotes ? { endnotes: each(options.endnotes) } : {}),
+      ...(options.endnoteSeparators ? { endnoteSeparators: each(options.endnoteSeparators) } : {}),
     },
   };
+}
+
+/**
+ * §17.3.2.26 — under layoutProfile 'word', a Word document's text in a slot no
+ * layer of its cascade names a font for is set in Times New Roman, and text no
+ * layer states a size for in 10 pt (§17.3.2.38), as Word sets it (see
+ * `withWordDefaultFont`), in the body, the header and footer bands, the notes
+ * and the comments. PT-1755's contract states its size and no font, and drawn
+ * in the sans default it ran a line longer than Word's. The sans default stays
+ * the face for a character the run's own face lacks. A font neither the
+ * document, a font provider nor Word has a face for is set in the face Word
+ * substitutes for it, by the document's font table (§17.8.3, see
+ * `wordSubstituteFont`): a Latin roman one in Cambria, any other in Calibri,
+ * an East Asian one in a face of its script; and a symbol font is drawn as
+ * boxes (`wordBoxFace`). The run a section prints its line numbers as is
+ * filled the same way.
+ *
+ * @param body    The document body.
+ * @param options The render options, carrying the bands, the notes and the comments.
+ * @returns The body and options to lay out.
+ */
+function withWordDefaultFonts(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
+  if (options.typesetBy !== 'word') return { body, options };
+  if (options.layoutProfile !== 'word') return withSymbolCodes(body, options);
+  const substitute = wordFontSubstitute(
+    options.fontTable,
+    (name) => options.embeddedFonts?.has(name) === true,
+  );
+  const boxFace = wordBoxFaces(
+    options.fontTable,
+    (name) => options.embeddedFonts?.has(name) === true,
+  );
+  return {
+    body: withWordDefaultFont(body, substitute, boxFace),
+    options: {
+      ...options,
+      ...(boxFace ? { wordBoxFace: boxFace } : {}),
+      // §17.6.8 — and the run a section prints its line numbers as.
+      ...(options.section ? { section: withLineNumberFont(options.section, substitute) } : {}),
+      ...(options.sections
+        ? {
+            sections: options.sections.map((sec) => {
+              const properties = withLineNumberFont(sec.properties, substitute);
+              return properties === sec.properties ? sec : { ...sec, properties };
+            }),
+          }
+        : {}),
+      ...(options.headersFooters
+        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute, boxFace) }
+        : {}),
+      ...(options.footnotes
+        ? { footnotes: withWordDefaultFontOfEach(options.footnotes, substitute, boxFace) }
+        : {}),
+      ...(options.endnotes
+        ? { endnotes: withWordDefaultFontOfEach(options.endnotes, substitute, boxFace) }
+        : {}),
+      ...(options.comments
+        ? { comments: withWordDefaultFontInComments(options.comments, substitute, boxFace) }
+        : {}),
+      // Word's own separator, where the document brings none, is Word text too.
+      ...(options.footnotes
+        ? {
+            footnoteSeparators: withWordDefaultFontOfEach(
+              options.footnoteSeparators ?? builtInNoteSeparators(),
+              substitute,
+            ),
+          }
+        : {}),
+      ...(options.endnotes
+        ? {
+            endnoteSeparators: withWordDefaultFontOfEach(
+              options.endnoteSeparators ?? builtInNoteSeparators(),
+              substitute,
+            ),
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Under a profile other than `'word'`, a Word document with a symbol font's
+ * own codes read through its table, where they stand in a symbol font Word
+ * has (see `withSymbolCodesRead`), in the body, the bands, the notes and the
+ * comments: tdf129912's footnote U+F0A7 in Symbol is ♣, as under `'word'` and
+ * as a `w:sym` of it is read.
+ *
+ * @param body    The document body.
+ * @param options The render options, carrying the bands, the notes and the comments.
+ * @returns The body and options to lay out.
+ */
+function withSymbolCodes(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
+  return {
+    body: withSymbolCodesRead(body),
+    options: {
+      ...options,
+      ...(options.headersFooters
+        ? { headersFooters: withSymbolCodesReadOfEach(options.headersFooters) }
+        : {}),
+      ...(options.footnotes ? { footnotes: withSymbolCodesReadOfEach(options.footnotes) } : {}),
+      ...(options.endnotes ? { endnotes: withSymbolCodesReadOfEach(options.endnotes) } : {}),
+      ...(options.comments ? { comments: withSymbolCodesReadInComments(options.comments) } : {}),
+      ...(options.footnoteSeparators
+        ? { footnoteSeparators: withSymbolCodesReadOfEach(options.footnoteSeparators) }
+        : {}),
+      ...(options.endnoteSeparators
+        ? { endnoteSeparators: withSymbolCodesReadOfEach(options.endnoteSeparators) }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The section with the run its line numbers print as given Word's default
+ * font and size where it names none (see `withWordDefaultFontOfRun`).
+ *
+ * @param properties The section's properties.
+ * @param substitute The face for a name no face is had for.
+ * @returns The properties; the same object when nothing changed.
+ */
+function withLineNumberFont(
+  properties: SectionProperties,
+  substitute: WordFontSubstitute | undefined,
+): SectionProperties {
+  const numbering = properties.lineNumbering;
+  const run = numbering?.runProperties;
+  if (!numbering || !run) return properties;
+  const filled = withWordDefaultFontOfRun(run, substitute);
+  return filled === run
+    ? properties
+    : { ...properties, lineNumbering: { ...numbering, runProperties: filled } };
+}
+
+/** The characters a line number is written in. */
+const LINE_NUMBER_DIGITS = '0123456789';
+
+/**
+ * §17.6.8 — the face and run a section's line numbers are printed in under
+ * `'word'`: the run its "line number" style gives (see `resolveLineNumberRun`),
+ * whatever the line it numbers is set in. `undefined` under any other profile,
+ * or for a section whose reader left no such run, where the number takes the
+ * face and size of the line's first word.
+ *
+ * @param options    The render options.
+ * @param properties The section's properties.
+ * @returns The run and the face drawing its digits.
+ */
+function lineNumberFace(
+  options: StyledRenderOptions,
+  properties: SectionProperties | undefined,
+): { readonly run: ResolvedRunProperties; readonly face: KeyedFace } | undefined {
+  const own = properties?.lineNumbering?.runProperties;
+  if (options.layoutProfile !== 'word' || own === undefined) return undefined;
+  const run = resolveRunProperties(own, {}, options.styles);
+  const primary = runFontKeyAndParsed(options, run.fontFamily.ascii, run.bold, run.italic);
+  const face = runFaces(options, run, primary, LINE_NUMBER_DIGITS)(0x30);
+  return { run, face };
 }
 
 /**
@@ -1463,18 +2909,21 @@ export function layoutStyledDocument(
   documentBody: ReadonlyArray<BodyElement>,
   documentOptions: StyledRenderOptions,
 ): LaidOutPdfDocument {
-  const { body, options } = withAutoTextColors(documentBody, documentOptions);
+  const typeset = withWordDefaultFonts(documentBody, documentOptions);
+  const { body, options } = withAutoTextColors(typeset.body, typeset.options);
   const sectionList = resolveSectionList(body, options);
 
   const noteAssigned = assignNoteNumbers(
     applyNumbering(body, options.numbering, options.styles),
     options.comments ? new Set(options.comments.keys()) : undefined,
+    noteFormatsOf(options),
   );
   const numberedBody = noteAssigned.body;
   const numberedHeadersFooters = applyNumberingToHeadersFooters(
     options.headersFooters,
     options.numbering,
     options.styles,
+    wordBandOrder(sectionList.map((s) => s.properties)),
   );
 
   // Tagged PDF (ISO 32000-1 §14.8) — implied by PDF/A-1a. When on, paginate
@@ -1482,7 +2931,6 @@ export function layoutStyledDocument(
   const pdfaProfile = options.pdfA ? parsePdfAProfile(options.pdfA) : undefined;
   const tagged =
     options.tagged === true || options.pdfUA === true || (pdfaProfile?.tagged ?? false);
-  const structBuilder = tagged ? new StructTreeBuilder() : undefined;
   // The images come first: a METAFILE carries words of its own, and the font
   // walk has to ask for their glyphs like any other text's.
   const imageResources = collectImageResources(numberedBody, numberedHeadersFooters, options);
@@ -1538,39 +2986,43 @@ export function layoutStyledDocument(
   // §17.3.1.9 — read nowhere, every item of ComplexNumberedLists.docx stood
   // ten points from the next.
   dropContextualSpacing(blocks);
+  boxBorderedParagraphs(blocks);
 
   flowLinkedTextBoxes(blocks);
 
   // Footnote plan: per-section lazily-cached layout of each note's content at
-  // that section's width (notes referenced only from tables/shape text flow
-  // after the body instead — see assignNoteNumbers).
+  // that section's width (notes referenced only from shape text flow after the
+  // body instead — see assignNoteNumbers).
   const noteBlockCache = new Map<SectionRenderCtx, Map<string, ReturnType<NotePlan['layout']>>>();
+  const separatorCache = new Map<SectionRenderCtx, Map<string, SeparatorLayout>>();
   const notePlan: NotePlan | undefined =
     options.footnotes && noteAssigned.footnotes.size > 0
       ? {
           numbers: noteAssigned.footnotes,
-          layout: (sectionCtx, id) => {
+          layout: (sectionCtx, id, width) => {
             let byId = noteBlockCache.get(sectionCtx);
             if (!byId) {
               byId = new Map();
               noteBlockCache.set(sectionCtx, byId);
             }
-            if (byId.has(id)) return byId.get(id);
+            const key = `${id}@${String(width)}`;
+            if (byId.has(key)) return byId.get(key);
             const content = options.footnotes?.get(id);
-            const n = noteAssigned.footnotes.get(id);
+            const label = noteAssigned.labels.footnote.get(id);
             let laid: ReturnType<NotePlan['layout']> = undefined;
-            if (content && n !== undefined && !noteAssigned.deferredFootnotes.includes(id)) {
-              const noteBlocks = substituteNoteNumber(content, n).map((el) =>
+            if (content && label !== undefined && !noteAssigned.deferredFootnotes.includes(id)) {
+              const noteBlocks = substituteNoteNumber(content, label).map((el) =>
                 layoutBodyElement(
                   el,
                   sectionCtx.options ?? options,
                   fontResources,
                   imageResources,
-                  sectionCtx.contentWidth,
+                  width,
                   sectionCtx.pageContentHeight,
                 ),
               );
               dropContextualSpacing(noteBlocks);
+              boxBorderedParagraphs(noteBlocks);
               const spacing = new SpacingStack(collapsesSpacing(sectionCtx.options ?? options));
               const heightPt = noteBlocks.reduce((sum, b) => {
                 if (b.kind !== 'paragraph') return sum;
@@ -1580,64 +3032,140 @@ export function layoutStyledDocument(
               }, 0);
               laid = { blocks: noteBlocks, heightPt };
             }
-            byId.set(id, laid);
+            byId.set(key, laid);
+            return laid;
+          },
+          separator: (sectionCtx, kind, width) => {
+            let byKind = separatorCache.get(sectionCtx);
+            if (!byKind) {
+              byKind = new Map();
+              separatorCache.set(sectionCtx, byKind);
+            }
+            const key = `${kind}@${String(width)}`;
+            const cached = byKind.get(key);
+            if (cached) return cached;
+            const content =
+              options.footnoteSeparators?.get(kind) ?? builtInNoteSeparators().get(kind) ?? [];
+            const laid = layoutSeparator(
+              content,
+              kind,
+              width,
+              (el) =>
+                layoutBodyElement(
+                  el,
+                  sectionCtx.options ?? options,
+                  fontResources,
+                  imageResources,
+                  width,
+                  sectionCtx.pageContentHeight,
+                ),
+              (run, paragraph) =>
+                resolveRunProperties(run, paragraph, (sectionCtx.options ?? options).styles),
+              collapsesSpacing(sectionCtx.options ?? options),
+            );
+            byKind.set(key, laid);
             return laid;
           },
         }
       : undefined;
 
   // Endnotes (and footnotes whose references the greedy pass cannot track)
-  // flow after the body at the LAST section's width.
+  // flow after the body at the LAST section's width — its first column's,
+  // where it has columns, as the body's blocks are laid out: Word runs them
+  // through the columns like the text.
   const lastCtx = sectionCtxs[sectionCtxs.length - 1];
+  let tail: NoteTail | undefined;
+  // §17.11 — Word 2013 on (mode 15) ends the body's columns where the notes
+  // begin, as a continuous section break would — they are balanced — and sets
+  // the notes under them in columns of their own, balanced too, under one
+  // separator across the page (Word for Mac: 45 lines in two columns stand 23
+  // and 22, twelve one-line notes under them six and six).
+  const notesApart = (options.compatibilityMode ?? 0) >= 15 && lastCtx?.columns !== undefined;
   if (lastCtx) {
-    const tailNotes: Array<{ content: ReadonlyArray<BodyElement>; n: number }> = [];
+    const tailWidth = lastCtx.columns ? lastCtx.columns[0]!.widthPt : lastCtx.contentWidth;
+    const separatorWidth = notesApart ? lastCtx.contentWidth : tailWidth;
+    const tailNotes: Array<{ content: ReadonlyArray<BodyElement>; n: number; label: string }> = [];
     for (const id of noteAssigned.deferredFootnotes) {
       const content = options.footnotes?.get(id);
       const n = noteAssigned.footnotes.get(id);
-      if (content && n !== undefined) tailNotes.push({ content, n });
+      const label = noteAssigned.labels.footnote.get(id);
+      if (content && n !== undefined && label !== undefined) tailNotes.push({ content, n, label });
     }
     for (const [id, n] of noteAssigned.endnotes) {
       const content = options.endnotes?.get(id);
-      if (content) tailNotes.push({ content, n });
+      const label = noteAssigned.labels.endnote.get(id);
+      if (content && label !== undefined) tailNotes.push({ content, n, label });
     }
-    // §17.11.6 — the notes after the body are led by the same short rule the
-    // footnote band draws, which is how a reader tells them from the text
-    // above: endnotes.docx ends with one in both references and we ran the
-    // note straight on from the last paragraph.
+    // §17.11.11 — the notes after the body open with the endnotes' separator,
+    // a paragraph flowing on from the last of the body's and kept with the
+    // first note, and each page they go on to opens with the continuation
+    // separator. Measured in Word for Mac: one line of the separator's font
+    // under the body's last paragraph (its space after kept), a separator
+    // with no room for a note's line under it moved on with the note, the
+    // notes split line by line under a rule the column's width. Footnotes
+    // the tail takes on their own are led by the footnotes' separator.
     if (tailNotes.length > 0) {
-      blocks.push(
-        layoutShapeBlock(
-          {
-            width: pt(FOOTNOTE_RULE_WIDTH),
-            height: pt(FOOTNOTE_RULE_PT),
-            geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-            fill: { kind: 'solid', colorHex: '000000' },
-            paragraphProperties: {
-              spacingBefore: pt(FOOTNOTE_SEPARATOR_HEIGHT),
-              spacingAfter: pt(FOOTNOTE_RULE_GAP_ABOVE),
-            },
-          },
-          options,
-          fontResources,
-          imageResources,
-          lastCtx.contentWidth,
-        ),
-      );
+      const own =
+        noteAssigned.endnotes.size > 0 ? options.endnoteSeparators : options.footnoteSeparators;
+      const ctxOptions = lastCtx.options ?? options;
+      const separatorOf = (kind: NoteSeparatorKind, width = separatorWidth): SeparatorLayout =>
+        layoutSeparator(
+          own?.get(kind) ?? builtInNoteSeparators().get(kind) ?? [],
+          kind,
+          width,
+          (el) =>
+            layoutBodyElement(
+              el,
+              ctxOptions,
+              fontResources,
+              imageResources,
+              width,
+              lastCtx.pageContentHeight,
+            ),
+          (run, paragraph) => resolveRunProperties(run, paragraph, ctxOptions.styles),
+          collapsesSpacing(ctxOptions),
+        );
+      const separator = separatorOf('separator');
+      const start = blocks.length;
+      for (const [i, b] of separator.blocks.entries()) {
+        const rules = separator.rules
+          .filter((r) => r.block === i)
+          .map(({ x, dy, width, thickness, colorHex }) => ({ x, dy, width, thickness, colorHex }));
+        blocks.push(
+          b.kind === 'paragraph'
+            ? {
+                ...b,
+                resolved: { ...b.resolved, keepNext: true },
+                ...(rules.length > 0 ? { rules } : {}),
+              }
+            : b,
+        );
+      }
+      tail = {
+        start,
+        first: blocks.length,
+        end: blocks.length,
+        // The page they go on to opens its first column with it, at the
+        // column's width, across the page or not (Word for Mac, mode 15: a
+        // rule 216 pt long over two columns of 216).
+        lead: separatorOf('continuationSeparator', tailWidth),
+      };
     }
     for (const note of tailNotes.sort((a, b) => a.n - b.n)) {
-      for (const el of substituteNoteNumber(note.content, note.n)) {
+      for (const el of substituteNoteNumber(note.content, note.label)) {
         blocks.push(
           layoutBodyElement(
             el,
             lastCtx.options ?? options,
             fontResources,
             imageResources,
-            lastCtx.contentWidth,
+            tailWidth,
             lastCtx.pageContentHeight,
           ),
         );
       }
     }
+    if (tail) tail = { ...tail, end: blocks.length };
     // Review comments follow the notes (E-COMMENTS CM1): each entry led by its
     // [n] marker and author/date, anchoring the in-text marker. Replies indent
     // by thread depth and note their parent's number (CM4).
@@ -1680,11 +3208,6 @@ export function layoutStyledDocument(
     }
   }
 
-  const bookmarks = new Map<string, BookmarkPosition>();
-  // The outline's items, by what opens each — a body block's index, a cell
-  // line's seed — so that one laid again (a column balanced, a paragraph moved
-  // on) keeps one item, at the place it was laid last.
-  const outlineMarks = options.outline !== false ? new Map<unknown, OutlineMark>() : undefined;
   // CM2b — native /Text annotations for comments (opt-in). The emitter attaches
   // them at the marker, gated to interactive (non-PDF/A, non-tagged) output.
   const commentNotes =
@@ -1694,21 +3217,70 @@ export function layoutStyledDocument(
   // Float text wrapping: pagination re-wraps an overlapped paragraph with
   // per-line widths; the closure re-runs the paragraph layout at the given
   // column width with those widths.
-  const reflowParagraph = (paragraph: Paragraph, width: number, widths?: ReadonlyArray<number>) =>
+  const reflowParagraph = (paragraph: Paragraph, width: number, widths?: LineWidths) =>
     layoutParagraphBlock(paragraph, options, fontResources, imageResources, width, widths, true);
-  const pages = paginateSections(
-    blocks,
-    sectionCtxs,
-    structBuilder,
-    options.language ?? 'en-US',
-    notePlan,
-    bookmarks,
-    reflowParagraph,
-    backgroundImageOf(options, imageResources),
-    collapsesSpacing(options),
-    options.compatibilityMode,
-    outlineMarks,
-  );
+  // The notes set apart from the body's columns (notesApart) are laid out as
+  // two continuous sections of their own after it: the separator across the
+  // page, then the notes in the body's columns.
+  const pageCtxs: ReadonlyArray<SectionRenderCtx> =
+    notesApart && tail
+      ? [
+          ...sectionCtxs,
+          notesSection(lastCtx, tail.first, false),
+          notesSection(lastCtx, blocks.length, true),
+        ]
+      : sectionCtxs;
+  const framePins: FramePins = { pinned: new Map(), wants: [] };
+  const paginate = (noteFit?: NoteFit) => {
+    const structBuilder = tagged ? new StructTreeBuilder() : undefined;
+    const bookmarks = new Map<string, BookmarkPosition>();
+    // The outline's items, by what opens each — a body block's index, a cell
+    // line's seed — so that one laid again (a column balanced, a paragraph
+    // moved on) keeps one item, at the place it was laid last.
+    const outlineMarks = options.outline !== false ? new Map<unknown, OutlineMark>() : undefined;
+    const pages = paginateSections(
+      blocks,
+      pageCtxs,
+      structBuilder,
+      options.language ?? 'en-US',
+      notePlan,
+      bookmarks,
+      reflowParagraph,
+      backgroundImageOf(options, imageResources),
+      collapsesSpacing(options),
+      options.compatibilityMode,
+      outlineMarks,
+      tail,
+      noteFit,
+      framePins,
+    );
+    return { pages, structBuilder, bookmarks, outlineMarks };
+  };
+  // §17.11 — in mode 15 the footnotes of a page of columns stand in one band
+  // under all of them, and a note referred to in a later column wants room the
+  // columns before it hold: the pagination runs again, that room reserved
+  // from the page's top, until no page wants more (NoteFit).
+  const noteFit: NoteFit | undefined =
+    (options.compatibilityMode ?? 0) >= 15 &&
+    notePlan !== undefined &&
+    sectionCtxs.some((ctx) => ctx.columns !== undefined)
+      ? {
+          floors: new Map(),
+          breakBefore: new Set(),
+          asked: new Map(),
+          wants: new Map(),
+          placedOn: new Map(),
+          bands: new Map(),
+        }
+      : undefined;
+  let laid = paginate(noteFit);
+  for (let pass = 0; pass < NOTE_FIT_PASSES + FRAME_PIN_PASSES; pass++) {
+    const notes = noteFit !== undefined && pass < NOTE_FIT_PASSES && settleNoteFit(noteFit);
+    const frames = pass < FRAME_PIN_PASSES && settleFramePins(framePins);
+    if (!notes && !frames) break;
+    laid = paginate(noteFit);
+  }
+  const { pages, structBuilder, bookmarks, outlineMarks } = laid;
   // A document that states its outline (Paragraph.outlineEntries) takes those
   // entries alone: a PDF's own bookmarks and the headings read off its pages
   // would otherwise list every chapter twice.
@@ -1841,12 +3413,28 @@ export interface SectionRenderCtx {
    */
   readonly continuous: boolean;
   /**
+   * §17.6.4 — the section's columns are balanced on its last page though no
+   * continuous break ends it: the notes after the body set apart in columns
+   * (mode 15), which Word evens out as it does a band a continuous break ends.
+   */
+  readonly endsBalanced?: boolean;
+  /**
    * The render options this section's content is laid out with: `options` plus
    * whatever the section itself decides for its text — today only §17.6.5's
    * document grid, which is a property of the SECTION and is needed by every
    * paragraph in it. Absent on a bare context built outside a layout run.
    */
   readonly options?: StyledRenderOptions;
+  /**
+   * §17.6.8 — the run and face the section's line numbers are printed in,
+   * where the layout sets them apart from the line they number (see
+   * `lineNumberFace`). Absent ⇒ each number takes its line's first face.
+   */
+  readonly lineNumbers?: {
+    readonly run: ResolvedRunProperties;
+    readonly font: FontResource;
+    readonly synthetic?: SyntheticFace;
+  };
   /**
    * §17.6.20 — the sheet a section whose lines run DOWN it prints on. Such a
    * section's body is laid out in the frame its text reads in, which the
@@ -1883,6 +3471,18 @@ function buildSectionContext(
 ): SectionRenderCtx {
   const dims = resolvePageDimensions(options, section.properties);
   const contentWidth = dims.pageWidth - dims.marginLeft - dims.marginRight;
+  const ownNumbers = lineNumberFace(options, section.properties);
+  const numberFont = ownNumbers && fontResources.get(ownNumbers.face.fontKey);
+  const lineNumbers =
+    ownNumbers && numberFont
+      ? {
+          lineNumbers: {
+            run: ownNumbers.run,
+            font: numberFont,
+            ...(ownNumbers.face.synthetic ? { synthetic: ownNumbers.face.synthetic } : {}),
+          },
+        }
+      : {};
   // §17.6.5 — the grid belongs to the section, and every paragraph laid out
   // inside it stands on it (bar the ones that say `w:snapToGrid w:val="0"`).
   const secOptions: StyledRenderOptions =
@@ -1994,6 +3594,7 @@ function buildSectionContext(
       evenAndOddHeaders: section.properties.evenAndOddHeaders === true,
       continuous: section.properties.sectionStart === 'continuous',
       options: secOptions,
+      ...lineNumbers,
       sheet,
     };
   }
@@ -2017,6 +3618,7 @@ function buildSectionContext(
     evenAndOddHeaders: section.properties.evenAndOddHeaders === true,
     continuous: section.properties.sectionStart === 'continuous',
     options: secOptions,
+    ...lineNumbers,
   };
 }
 
@@ -2198,6 +3800,15 @@ function layoutBandSet(
           undefined,
           bandFloatFrame(geometry, page),
           collapse,
+          (paragraph, widths) =>
+            layoutParagraphBlock(
+              paragraph,
+              options,
+              fontResources,
+              imageResources,
+              geometry.contentWidth,
+              widths,
+            ),
         ),
       );
     };
@@ -2235,21 +3846,134 @@ function layoutBandSet(
 }
 
 /**
- * §17.6.4 — the height each column of a BALANCED band is given: the band's
- * share, but never more than the page has room for, and never so little that
- * the band could not fit the columns at all.
+ * §17.6.4 — the height each column of a BALANCED band is given: the least at
+ * which its blocks, filling the columns in turn, all fit — each cut only where
+ * a column may end (see {@link bandCutsOf}). Measured in Word for Mac: 45 lines
+ * in two columns stand 23 and 22; in three columns ten stand 4, 4 and 2, seven
+ * 3, 3 and 1; three paragraphs of three lines under widow control 6 and 3, five
+ * of them 9 and 6. An even share left the first column the shorter, the odd
+ * line in the last, and a paragraph that widow control keeps whole pushed
+ * whole into the second: 3 and 6.
  *
- * @param bandHeightPt The band's whole laid-out height.
- * @param colCount     How many columns it has to share.
- * @param roomPt       What the page has left below the band's top.
- * @returns The per-column height, or 0 when the band should just fill.
+ * @param blocks   The band's blocks.
+ * @param colCount How many columns it has to share.
+ * @param roomPt   What the page has left below the band's top.
+ * @param collapse Whether paragraph spacing collapses (Word documents).
+ * @param usedPt   What the first column holds already, on a page the band
+ *                 began on before (it goes on from the page before).
+ * @returns The per-column height, or 0 when the band should just fill: a
+ *          column break says where its columns end (see
+ *          {@link balancedBandHeight}), or it does not fit the page.
  */
-function balancedColumnHeight(bandHeightPt: number, colCount: number, roomPt: number): number {
-  if (bandHeightPt <= 0 || colCount < 2 || roomPt <= 0) return 0;
+function balancedColumnHeight(
+  blocks: ReadonlyArray<LaidOutBlock>,
+  colCount: number,
+  roomPt: number,
+  collapse: boolean,
+  usedPt = 0,
+): number {
+  if (colCount < 2 || roomPt <= 0) return 0;
+  if (balancedBandHeight(blocks, collapse) <= 0) return 0;
   // A band taller than its columns can hold spills whatever we do; filling
   // column after column is what it did before and is no worse.
-  if (bandHeightPt > roomPt * colCount) return 0;
-  return Math.min(roomPt, bandHeightPt / colCount);
+  const height = leastFillHeight(bandCutsOf(blocks, collapse), colCount, roomPt, usedPt);
+  return height === undefined ? 0 : height + 0.005;
+}
+
+/**
+ * §17.6.4 — the least column height at which content that may pass to the
+ * next column only at `cuts` fills `colCount` columns in turn, each column
+ * taking all it holds up to that height.
+ *
+ * @param cuts     Where the content may pass on, as heights from its top,
+ *                 ascending: the first 0, the last its whole height.
+ * @param colCount How many columns it fills.
+ * @param roomPt   The most a column holds.
+ * @param usedPt   What the first column holds already of its own.
+ * @returns The height, or undefined when even `roomPt` does not hold it.
+ */
+function leastFillHeight(
+  cuts: ReadonlyArray<number>,
+  colCount: number,
+  roomPt: number,
+  usedPt = 0,
+): number | undefined {
+  const total = cuts[cuts.length - 1] ?? 0;
+  if (usedPt + total > roomPt * colCount + 1e-6) return undefined;
+  /** The furthest cut at most `limit` down. */
+  const reach = (limit: number): number => {
+    let lo = 0;
+    let hi = cuts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cuts[mid]! <= limit + 1e-6) lo = mid;
+      else hi = mid - 1;
+    }
+    return cuts[lo]!;
+  };
+  const fits = (height: number): boolean => {
+    let at = 0;
+    for (let c = 0; c < colCount; c++) {
+      const end = reach(at + (c === 0 ? height - usedPt : height));
+      if (end >= total - 1e-6) return true;
+      // An empty column cannot hold the next piece at this height — unless it
+      // is the first, which already holds something of its own.
+      if (end <= at && !(c === 0 && usedPt > 0)) return false;
+      at = end;
+    }
+    return false;
+  };
+  if (!fits(roomPt)) return undefined;
+  let lo = (usedPt + total) / colCount;
+  let hi = roomPt;
+  if (fits(lo)) return lo;
+  for (let i = 0; i < 50 && hi - lo > 0.005; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Where a band of blocks may pass to the next column, as heights from its top,
+ * the first 0 and the last its whole height: between blocks, and between the
+ * lines of a paragraph that neither keeps its lines together nor, under widow
+ * control, would leave one line alone (§17.3.1.14, §17.3.1.44). A paragraph
+ * that keeps with the next is not parted from it (§17.3.1.15); a table or a
+ * picture goes whole, and an anchored drawing takes no room.
+ *
+ * @param blocks   The band's blocks.
+ * @param collapse Whether paragraph spacing collapses.
+ * @returns The heights, ascending.
+ */
+function bandCutsOf(blocks: ReadonlyArray<LaidOutBlock>, collapse: boolean): Array<number> {
+  const cuts = [0];
+  const spacing = new SpacingStack(collapse);
+  let top = 0;
+  for (const [i, b] of blocks.entries()) {
+    if (b.kind !== 'paragraph') {
+      if (isOutOfFlowFloat(b.float)) continue;
+      spacing.close(0);
+      top += b.heightPt;
+      cuts.push(top);
+      continue;
+    }
+    top += spacing.open(b.spacingBeforePt);
+    const p = b.resolved;
+    const n = b.lines.length;
+    const heights = b.lines.map((line) => computeLineHeight(line, p));
+    const extra = b.heightPt - heights.reduce((sum, h) => sum + h, 0);
+    for (let k = 1; k < n; k++) {
+      top += heights[k - 1]!;
+      if (!p.keepLines && (!p.widowControl || (k >= 2 && n - k >= 2))) cuts.push(top);
+    }
+    top += (heights[n - 1] ?? 0) + extra + b.spacingAfterPt;
+    spacing.close(sharedAfter(b));
+    if (!p.keepNext || i === blocks.length - 1) cuts.push(top);
+  }
+  if (cuts[cuts.length - 1] !== top) cuts.push(top);
+  return cuts;
 }
 
 /**
@@ -2499,14 +4223,17 @@ function layoutFrameBlock(
 ): LaidOutBlock {
   const frame = paragraphs[0]!.properties.frame!;
   const exact = frame.heightRule === 'exact' && frame.heightPt !== undefined;
-  const raw = (widthPt: number, pin: boolean): LaidOutBlock =>
-    layoutShapeBlock(
+  const chrome = frameChrome(frame, paragraphs[0]!.properties);
+  const raw = (widthPt: number, pin: boolean): LaidOutBlock => {
+    const laid = layoutShapeBlock(
       frameShape(frame, paragraphs, widthPt, pin),
       options,
       fontResources,
       imageResources,
       contentWidth,
     );
+    return chrome ? { ...laid, frameChrome: chrome } : laid;
+  };
   // §17.3.1.11 — a `w:h` that names no `w:hRule` is the height the frame was
   // DRAWN at, and the text only fills it: the box is at least that tall.
   // Dropped for want of a rule, tdf103544.docx's framed note came out at the
@@ -2528,6 +4255,376 @@ function layoutFrameBlock(
       : contentWidth;
   return build(Math.min(contentWidth, natural));
 }
+
+/**
+ * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
+ * `w:hSpace` wider each side, from its top down to `footYUp`, over every whole
+ * point it reaches: from the point its top and left edges fall in to the end
+ * of the point its foot and right edge fall in, so a foot on a whole point
+ * takes the point below it (see `PageAssembler.clipDropCap`). Word for Mac
+ * cuts a W three lines deep in a header or a footer, its lines ending at 96,
+ * at 97 (probes fn-hf hC–hF), and its right edge at 115.89 at 117 (fn-dc dA).
+ *
+ * @param cap        The items the letter was drawn as (`from`…`to` of
+ *                   `items`) and the box it is cut to, y-up.
+ * @param pageHeight The page's height, for the flip to the page frame.
+ */
+function clipDropCapItems(
+  cap: {
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly footYUp: number;
+  },
+  pageHeight: number,
+): void {
+  const x = Math.floor(cap.x0);
+  const y = Math.floor(pageHeight - cap.topYUp);
+  const clip = {
+    x: pt(x),
+    y: pt(y),
+    width: pt(Math.floor(cap.x1) + 1 - x),
+    height: pt(Math.floor(pageHeight - cap.footYUp) + 1 - y),
+  };
+  for (let i = cap.from; i < cap.to; i++) {
+    const item = cap.items[i];
+    if (item?.type === 'line') cap.items[i] = { ...item, clip };
+  }
+}
+
+// §17.3.1.11 — how far past a text frame's sides Word sets its side rules.
+const FRAME_RULE_OUT_PT = 1.5;
+
+/**
+ * §17.3.1.24/31 — the rules and the shading a text frame's first paragraph
+ * paints around the box (see {@link frameChrome}).
+ */
+interface FrameChrome {
+  /** The sides that are ruled, each its own rule. */
+  readonly rules: Readonly<Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>>>;
+  /** The shading, and how far past the frame's sides it reaches. */
+  readonly shade?: {
+    readonly colorHex: string;
+    readonly outLeftPt: number;
+    readonly outRightPt: number;
+  };
+}
+
+/** How deep a frame's rule is drawn: its width, a double's three lines in all. */
+const frameRuleDepth = (edge: Border): number => edge.width ?? 0.75;
+
+/**
+ * §17.3.4 `w:shadow` — how much room a paragraph's top or bottom rule keeps
+ * for its shadow: as much as the rule is deep, as Word for Mac sets it (our
+ * probes sA–sG at w:sz 4, 12 and 24, single and double): under a bottom rule
+ * the shadow is drawn there (see shadowRuleItems), over a top rule the room
+ * stays empty. Nothing for a rule without one.
+ *
+ * @param edge The rule, if any.
+ * @returns The room, in points.
+ */
+const ruleShadow = (edge: Border | undefined): number =>
+  edge?.shadow === true ? frameRuleDepth(edge) : 0;
+
+/**
+ * §17.3.1.24/31 — what a text frame's first paragraph paints around the box,
+ * as Word for Mac paints it (probes fn-fr5 bA–bF and fn-fr7 rA–rP, a frame
+ * 2880 tw wide over Arial 11). Each side that is ruled is ruled on its own,
+ * at its own width, colour and pattern. The top and bottom rules lie INSIDE
+ * the box, at its top and foot, and the text keeps their depth and `w:space`
+ * off them (rA–rI: an auto box grows by them; `exact` and `atLeast` heights
+ * hold them). The side rules stand 1.5 pt and their `w:space` out from the
+ * frame's sides, between the top and bottom rules, which run the whole width
+ * out to the side rules' outer edges, or 1.5 pt past the text on a side with
+ * none, whatever its hSpace (rJ). The shading fills the box between the top
+ * and bottom rules, and its sides reach 1.5 pt past the text where there is a
+ * side rule — and the RIGHT rule's `w:space` more, on both sides: Word for
+ * Mac's shading of a frame ruled 2 pt off on the left and 6 on the right
+ * runs past its left rule (rN), and one ruled 6 and 2 stops short of it
+ * (rO). A side without a rule is shaded as far as an unruled frame's, 1.5 pt
+ * where hSpace leaves it room (fM–fO, fH: 0.5 pt at hSpace 10 tw, none at 0).
+ *
+ * @param frame The frame.
+ * @param lead  Its first paragraph's properties.
+ * @returns What it paints, or undefined where it paints nothing.
+ */
+function frameChrome(
+  frame: FrameProperties,
+  lead: ParagraphProperties | undefined,
+): FrameChrome | undefined {
+  const ruled = (edge: Border | undefined): Border | undefined =>
+    edge && edge.style !== 'none' ? edge : undefined;
+  const top = ruled(lead?.borders?.top);
+  const bottom = ruled(lead?.borders?.bottom);
+  const left = ruled(lead?.borders?.left);
+  const right = ruled(lead?.borders?.right);
+  const rules = {
+    ...(top ? { top } : {}),
+    ...(bottom ? { bottom } : {}),
+    ...(left ? { left } : {}),
+    ...(right ? { right } : {}),
+  };
+  const colorHex = lead?.shading?.colorHex;
+  const shaded = colorHex !== undefined && colorHex !== 'auto';
+  if (!shaded && Object.keys(rules).length === 0) return undefined;
+  const unruled = Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT);
+  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  return {
+    rules,
+    ...(shaded
+      ? {
+          shade: {
+            colorHex,
+            outLeftPt: left ? ruledOut : unruled,
+            outRightPt: right ? ruledOut : unruled,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * A frame's {@link FrameChrome} as page items, for the box of `widthPt` ×
+ * `heightPt` whose text starts at `x` and whose foot is at `bottomYUp`.
+ *
+ * @param shadows Whether to draw the shadows its right and bottom rules cast (a paragraph's box; see shadowRuleItems).
+ * @returns The shading, then the rules, in paint order.
+ */
+function frameChromeItems(
+  chrome: FrameChrome,
+  x: number,
+  bottomYUp: number,
+  widthPt: number,
+  heightPt: number,
+  pageHeight: number,
+  shadows = false,
+): Array<PageItem> {
+  const { top, bottom, left, right } = chrome.rules;
+  const depth = (edge: Border | undefined): number => (edge ? frameRuleDepth(edge) : 0);
+  const out = (edge: Border | undefined): number =>
+    edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : FRAME_RULE_OUT_PT;
+  const topY = pageHeight - (bottomYUp + heightPt); // the box's top, y down
+  const innerTop = topY + depth(top);
+  const innerHeight = Math.max(0, heightPt - depth(top) - depth(bottom));
+  const items: Array<PageItem> = [];
+  if (chrome.shade) {
+    items.push({
+      type: 'fill',
+      x: pt(x - chrome.shade.outLeftPt),
+      y: pt(innerTop),
+      width: pt(widthPt + chrome.shade.outLeftPt + chrome.shade.outRightPt),
+      height: pt(innerHeight),
+      fillColorHex: chrome.shade.colorHex,
+    });
+  }
+  const rule = (
+    side: 'top' | 'bottom' | 'left' | 'right',
+    edge: Border,
+    at: { x: number; y: number; width: number; height: number },
+  ): PageItem => ({
+    type: 'border',
+    side,
+    x: pt(at.x),
+    y: pt(at.y),
+    width: pt(at.width),
+    height: pt(at.height),
+    borderSizePt: frameRuleDepth(edge),
+    borderColorHex: edge.colorHex ?? '000000',
+    ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+    exactEnds: true,
+  });
+  // The top and bottom rules run the whole width and take the corners.
+  const x0 = x - out(left);
+  const x1 = x + widthPt + out(right);
+  if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
+  // A box with a rule of more than one line on any side is drawn in rings,
+  // a double's as a compound pattern's (c00: its lines meet at the corners).
+  if ([top, bottom, left, right].some((edge) => edge?.parts || edge?.style === 'double')) {
+    items.push(...ringRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
+    return items;
+  }
+  if (top)
+    items.push(rule('top', top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }));
+  if (bottom) {
+    const footY = topY + heightPt - depth(bottom) / 2;
+    items.push(rule('bottom', bottom, { x: x0, y: footY, width: x1 - x0, height: 0 }));
+  }
+  if (left) {
+    const at = x - out(left) + depth(left) / 2;
+    items.push(rule('left', left, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  if (right) {
+    const at = x + widthPt + out(right) - depth(right) / 2;
+    items.push(rule('right', right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+  }
+  return items;
+}
+
+/**
+ * §17.3.4 `w:shadow` — the shadows a paragraph's box casts, as Word for Mac
+ * draws them (our probes sA–sG): a solid line as deep as the rule casting it,
+ * in its colour, right of the right rule from the top rule's inner edge down
+ * past the bottom rule by its depth, and under the bottom rule from the left
+ * rule's inner edge right past the right rule by its depth, a double's as one
+ * line as deep as all three of its parts. Neither a top nor a left rule casts
+ * one.
+ *
+ * @param rules The box's rules.
+ * @param x0 The box's left: the left rule's outer edge.
+ * @param x1 Its right: the right rule's outer edge.
+ * @param y0 Its top, y down: the top rule's outer edge.
+ * @param y1 Its foot, y down: the bottom rule's outer edge.
+ * @returns The shadows, under the rules in paint order.
+ */
+function shadowRuleItems(
+  rules: FrameChrome['rules'],
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): Array<PageItem> {
+  const { top, bottom, left, right } = rules;
+  const items: Array<PageItem> = [];
+  if (right?.shadow === true) {
+    const d = frameRuleDepth(right);
+    const from = y0 + (top ? frameRuleDepth(top) : 0);
+    // A part of the box with no bottom rule (one that goes on below) leaves
+    // the shadow to the part that has it.
+    const to = y1 + (bottom ? d : 0);
+    items.push({
+      type: 'border',
+      side: 'right',
+      x: pt(x1 + d / 2),
+      y: pt(from),
+      width: pt(0),
+      height: pt(Math.max(0, to - from)),
+      borderSizePt: d,
+      borderColorHex: right.colorHex ?? '000000',
+      exactEnds: true,
+    });
+  }
+  if (bottom?.shadow === true) {
+    const d = frameRuleDepth(bottom);
+    const from = x0 + (left ? frameRuleDepth(left) : 0);
+    items.push({
+      type: 'border',
+      side: 'bottom',
+      x: pt(from),
+      y: pt(y1 + d / 2),
+      width: pt(Math.max(0, x1 + d - from)),
+      height: pt(0),
+      borderSizePt: d,
+      borderColorHex: bottom.colorHex ?? '000000',
+      exactEnds: true,
+    });
+  }
+  return items;
+}
+
+/**
+ * A rule's lines from its outer edge in, each where it starts and how wide it
+ * is: a compound pattern's (Border.parts), a double's three thirds, or the
+ * one line of any other.
+ *
+ * @param edge The rule.
+ * @param side The side it rules, which says which edge is its outer one.
+ * @returns Its lines, outermost first.
+ */
+function ruleLines(
+  edge: Border,
+  side: 'top' | 'bottom' | 'left' | 'right',
+): Array<{ readonly from: number; readonly width: number; readonly solid: boolean }> {
+  const depth = frameRuleDepth(edge);
+  const parts =
+    edge.parts ?? (edge.style === 'double' ? [depth / 3, depth / 3, depth / 3] : [depth]);
+  // The parts run from the top or left edge: outside in on the top and left,
+  // inside out on the bottom and right.
+  const inward = side === 'top' || side === 'left' ? parts : [...parts].reverse();
+  const lines: Array<{ from: number; width: number; solid: boolean }> = [];
+  let at = 0;
+  inward.forEach((w, i) => {
+    if (i % 2 === 0) lines.push({ from: at, width: w, solid: parts.length > 1 });
+    at += w;
+  });
+  return lines;
+}
+
+/**
+ * §17.18.2 — the rules of a box with a double or a compound pattern on any
+ * side, as Word for Mac draws them (our probes of each at `w:sz` 4, 12 and 24): in
+ * rings, the k-th line from the outside of each side running to the outer
+ * edges of the k-th lines of the two sides beside it, so that a double's or a
+ * thin-thick's lines meet theirs at the corners. A side without a k-th line
+ * gives its innermost; a side without a rule, the box's edge.
+ *
+ * @param rules The box's rules.
+ * @param x0 The box's left: the left rule's outer edge.
+ * @param x1 Its right: the right rule's outer edge.
+ * @param y0 Its top, y down: the top rule's outer edge.
+ * @param y1 Its foot, y down: the bottom rule's outer edge.
+ * @returns The rules, one item a line.
+ */
+function ringRuleItems(
+  rules: FrameChrome['rules'],
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): Array<PageItem> {
+  const lines = {
+    top: rules.top ? ruleLines(rules.top, 'top') : [],
+    bottom: rules.bottom ? ruleLines(rules.bottom, 'bottom') : [],
+    left: rules.left ? ruleLines(rules.left, 'left') : [],
+    right: rules.right ? ruleLines(rules.right, 'right') : [],
+  };
+  // How far in from the box's edge on a side the k-th ring's outer edge is.
+  const ringIn = (side: keyof typeof lines, k: number): number => {
+    const of = lines[side];
+    return of.length === 0 ? 0 : of[Math.min(k, of.length - 1)]!.from;
+  };
+  const items: Array<PageItem> = [];
+  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    const edge = rules[side];
+    if (!edge) continue;
+    lines[side].forEach((line, k) => {
+      const mid = line.from + line.width / 2;
+      const across = side === 'top' || side === 'bottom';
+      const from = across ? x0 + ringIn('left', k) : y0 + ringIn('top', k);
+      const to = across ? x1 - ringIn('right', k) : y1 - ringIn('bottom', k);
+      const at =
+        side === 'top'
+          ? y0 + mid
+          : side === 'bottom'
+            ? y1 - mid
+            : side === 'left'
+              ? x0 + mid
+              : x1 - mid;
+      items.push({
+        type: 'border',
+        side,
+        x: pt(across ? from : at),
+        y: pt(across ? at : from),
+        width: pt(across ? Math.max(0, to - from) : 0),
+        height: pt(across ? 0 : Math.max(0, to - from)),
+        borderSizePt: line.width,
+        borderColorHex: edge.colorHex ?? '000000',
+        ...(!line.solid && edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+        exactEnds: true,
+      });
+    });
+  }
+  return items;
+}
+
+// Half a twip: how far past a drop cap's foot a line's top may stand and still
+// run beside it (see exclusionAt).
+const DROP_CAP_FOOT_PT = 0.025;
+
+// A preset with no adjust guides of its own: every guide at its default.
+const NO_ADJUST: ReadonlyMap<string, number> = new Map();
 
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
@@ -2557,6 +4654,12 @@ function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
   };
 }
 
+/**
+ * The text of the frames {@link frameShape} made: its paragraphs' rules are the
+ * frame's, drawn around it (`frameChrome`), and make no box of their own.
+ */
+const frameTexts = new WeakSet<ShapeTextBody>();
+
 function frameShape(
   frame: FrameProperties,
   paragraphs: ReadonlyArray<Paragraph>,
@@ -2568,44 +4671,55 @@ function frameShape(
   // the direction its lines run. fdo76979.docx's side tab is one paragraph of
   // white-on-black reading bottom-to-top, and we drew it flat and unshaded.
   const lead = paragraphs[0]?.properties;
-  const edge = lead?.borders?.top ?? lead?.borders?.left;
   const vertical =
     lead?.textDirection === 'btLr'
       ? 'vert270'
       : lead?.textDirection === 'tbRl'
         ? 'vert'
         : undefined;
-  const painted = lead?.shading !== undefined || (edge !== undefined && edge.style !== 'none');
+  const chrome = frameChrome(frame, lead);
+  const shade = chrome?.shade;
+  const { top, bottom, left, right } = chrome?.rules ?? {};
+  // The text starts under the top rule and its `w:space` and ends above the
+  // bottom one's: the box Word sizes holds them (probes rA–rI).
+  const inset = (edge: Border | undefined): number =>
+    edge ? frameRuleDepth(edge) + (edge.spacePt ?? 0) : 0;
+  // How far a side rule's outer edge stands past the frame's side, which the
+  // text beside keeps its hSpace off (rM: each side its own rule's).
+  const reach = (edge: Border | undefined): number =>
+    edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : 0;
+  const text: ShapeTextBody = {
+    // The box paints the shading its paragraphs share with the first, once
+    // (Word for Mac, probe sF: one fill, the box's).
+    content: paragraphs.map((paragraph) => ({
+      kind: 'paragraph' as const,
+      paragraph:
+        shade && paragraph.properties.shading?.colorHex === shade.colorHex
+          ? {
+              ...paragraph,
+              properties: { ...paragraph.properties, shading: { colorHex: 'auto' } },
+            }
+          : paragraph,
+    })),
+    // A frame has no inset at its sides: its text starts at its own edge.
+    insetLeft: pt(0),
+    insetRight: pt(0),
+    insetTop: pt(inset(top)),
+    insetBottom: pt(inset(bottom)),
+    ...(vertical ? { vertical } : {}),
+    ...(exact ? {} : { autoFit: true as const }),
+  };
+  frameTexts.add(text);
   return {
     width: pt(widthPt),
     height: pt(exact ? (frame.heightPt ?? 0) : 0),
-    // A frame draws nothing of its own unless its paragraph asks for a fill or
-    // a rule; then the box IS the rectangle they describe.
-    geometry: painted
-      ? { kind: 'preset', preset: 'rect', adjust: new Map() }
-      : { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
-    fill: lead?.shading ? { kind: 'solid', colorHex: lead.shading.colorHex } : { kind: 'none' },
-    ...(edge && edge.style !== 'none'
-      ? {
-          line: {
-            fill: 'solid' as const,
-            colorHex: edge.colorHex ?? '000000',
-            width: edge.width ?? pt(0.75),
-          },
-        }
-      : {}),
-    float: frameFloat(frame),
+    // The box draws nothing itself: its shading and rules are painted at the
+    // size it settles on (`frameChrome`).
+    geometry: { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
+    fill: { kind: 'none' },
+    float: frameFloat(frame, widthPt, { left: reach(left), right: reach(right) }),
     paragraphProperties: {},
-    text: {
-      content: paragraphs.map((paragraph) => ({ kind: 'paragraph' as const, paragraph })),
-      // A frame has no inset: its text starts at its own edge.
-      insetLeft: pt(0),
-      insetRight: pt(0),
-      insetTop: pt(0),
-      insetBottom: pt(0),
-      ...(vertical ? { vertical } : {}),
-      ...(exact ? {} : { autoFit: true as const }),
-    },
+    text,
   };
 }
 
@@ -2645,7 +4759,7 @@ function flowLinkedTextBoxes(blocks: Array<LaidOutBlock>): void {
       const last = n === indices.length - 1;
       const room = box.heightPt - box.insetTopPt - box.insetBottomPt;
       const kept: Array<LineWithExtras> = [];
-      let used = 0;
+      let used = n === 0 ? (box.textLeadPt ?? 0) : 0;
       for (const l of all) {
         const h = computeLineHeight(l.line, l.line.resolved) + l.gapPt;
         if (!last && kept.length > 0 && used + h > room) break;
@@ -2665,12 +4779,14 @@ interface LineWithExtras {
   readonly chart?: ChartBlockLaidOut;
   readonly shape?: ShapeBlockLaidOut;
   readonly table?: TableBlock;
+  readonly box?: BorderBox;
 }
 
 function boxLines(box: ShapeBlockLaidOut): Array<LineWithExtras> {
   return box.textLines.map((line, i) => ({
     line,
     gapPt: box.textLineGaps?.get(i) ?? 0,
+    ...(box.textLineBoxes?.get(i) ? { box: box.textLineBoxes.get(i)! } : {}),
     ...(box.textCharts?.get(i) ? { chart: box.textCharts.get(i)! } : {}),
     ...(box.textShapes?.get(i) ? { shape: box.textShapes.get(i)! } : {}),
     ...(box.textTables?.get(i) ? { table: box.textTables.get(i)! } : {}),
@@ -2685,8 +4801,11 @@ function rebuildBoxLines(
   const shapes = new Map<number, ShapeBlockLaidOut>();
   const tables = new Map<number, TableBlock>();
   const gaps = new Map<number, number>();
-  let height = 0;
+  const boxes = new Map<number, BorderBox>();
+  // The room over the first line stays with the box whose own text opens with it.
+  let height = box.textLeadPt ?? 0;
   lines.forEach((l, i) => {
+    if (l.box) boxes.set(i, l.box);
     if (l.chart) charts.set(i, l.chart);
     if (l.shape) shapes.set(i, l.shape);
     if (l.table) tables.set(i, l.table);
@@ -2695,9 +4814,17 @@ function rebuildBoxLines(
   });
   // The maps are keyed BY LINE INDEX, so a box that keeps a different set of
   // lines needs them rebuilt rather than carried over.
-  const { textCharts: _c, textShapes: _s, textTables: _t, textLineGaps: _g, ...rest } = box;
+  const {
+    textCharts: _c,
+    textShapes: _s,
+    textTables: _t,
+    textLineGaps: _g,
+    textLineBoxes: _b,
+    ...rest
+  } = box;
   return {
     ...rest,
+    ...(boxes.size > 0 ? { textLineBoxes: boxes } : {}),
     textLines: lines.map((l) => l.line),
     ...(charts.size > 0 ? { textCharts: charts } : {}),
     ...(shapes.size > 0 ? { textShapes: shapes } : {}),
@@ -2707,21 +4834,12 @@ function rebuildBoxLines(
   };
 }
 
-/**
- * §17.3.1.11 — whether the frame is placed DOWN THE PAGE by itself, rather than
- * where the flow has reached. `w:vAnchor="text"` measures `w:y` from the
- * paragraph's own position, so such frames stack as paragraphs do — and a
- * float takes no flow space, so lifting them out puts every one of them on
- * the same line: tdf105035_framePrB.docx writes its title and its author line
- * as text-anchored frames and both landed on the cursor, one over the other.
- * Any other frame stands somewhere of its own — one that states no anchor
- * too, which Word measures from the MARGIN (see {@link frameFloat}).
- */
-function framePositioned(frame: FrameProperties): boolean {
-  return frame.yAlign !== undefined || frame.vAnchor !== 'text';
-}
-
-function frameFloat(frame: FrameProperties): FloatAnchor {
+function frameFloat(
+  frame: FrameProperties,
+  widthPt: number,
+  rulePt: { readonly left: number; readonly right: number } = { left: 0, right: 0 },
+): FloatAnchor {
+  if (frame.dropCap) return dropCapFloat(frame, widthPt);
   // §17.18.104 — `notBeside` is a mode of its own: the frame stands where its
   // `w:x`/`w:y` put it, and no text may stand BESIDE it. Read as a top-and-
   // bottom wrap it went back into the flow and lost its x, so two frames
@@ -2729,19 +4847,12 @@ function frameFloat(frame: FrameProperties): FloatAnchor {
   // read as a square wrap it landed right and the text ran up beside it, which
   // is the one thing the mode forbids (tdf104394_lostTextbox.docx then fits on
   // one page where every reader takes two).
-  // …and a frame that states no position at all is not placed anywhere: its
-  // `w:x`/`w:y` default to the paragraph's own corner, which is the flow. Read
-  // as positioned, two such frames both land on the cursor and print over each
-  // other — tdf105035_framePrB.docx writes its title and its author line that
-  // way, one under the other.
+  // One anchored to the text stands where the flow has reached, its `w:y`
+  // below, and takes no room in it: Word for Mac sets two such frames in a row
+  // at the same place (probes gC, gD), and the lines they push down are what
+  // can come between them (FramePins).
   const wrap: FloatAnchor['wrap'] =
-    frame.wrap === 'none'
-      ? 'none'
-      : frame.wrap === 'notBeside'
-        ? framePositioned(frame)
-          ? 'notBeside'
-          : 'topAndBottom'
-        : 'square';
+    frame.wrap === 'none' ? 'none' : frame.wrap === 'notBeside' ? 'notBeside' : 'square';
   const hRel = frame.hAnchor === 'page' ? 'page' : frame.hAnchor === 'margin' ? 'margin' : 'column';
   // §17.3.1.11 `w:vAnchor` — a frame that names none hangs off the MARGIN, as
   // Word places it: one with `w:y="1440"` and no anchor stands 72pt below the
@@ -2762,6 +4873,19 @@ function frameFloat(frame: FrameProperties): FloatAnchor {
   // the page's left edge; Word sets that frame on the right of an odd page.
   const align = frame.xAlign;
   const vAlign = frame.yAlign;
+  // §17.3.1.11 `w:hSpace`/`w:vSpace` — how far the text keeps off the frame:
+  // the one beside it, the other above and below it. Word for Mac (probes
+  // fn-fr, a frame 2880 × 1440 tw over Arial 11) starts the lines beside a
+  // frame at its edge plus hSpace, and runs beside it every line that comes
+  // within vSpace of its top or foot. Text stands on both of its sides where
+  // there is room: a frame in the middle of the column has words left of it
+  // and right of it on the same line. A ruled frame's side rules stand outside
+  // it (`rulePt`, each side its own; see frameChrome), and the text keeps
+  // hSpace off them.
+  const hSpace = frame.hSpacePt ?? 0;
+  const hLeft = hSpace + rulePt.left;
+  const hRight = hSpace + rulePt.right;
+  const v = frame.vSpacePt ?? 0;
   return {
     wrap,
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: frame.xPt ?? pt(0) }) },
@@ -2769,6 +4893,38 @@ function frameFloat(frame: FrameProperties): FloatAnchor {
       relativeFrom: vRel,
       ...(vAlign ? { align: vAlign } : { offsetPt: frame.yPt ?? pt(0) }),
     },
+    ...(wrap === 'square' ? { wrapSide: 'bothSides' as const } : {}),
+    ...(hLeft > 0 || hRight > 0 || v > 0
+      ? { wrapDist: { topPt: pt(v), bottomPt: pt(v), leftPt: pt(hLeft), rightPt: pt(hRight) } }
+      : {}),
+    textFrame: true,
+  };
+}
+
+/**
+ * §17.3.1.11 `w:dropCap` — a drop cap's frame: as wide as its letter and as
+ * tall as its line, standing where its paragraph does, at the start of the
+ * next paragraph's lines, which run beside it `w:hSpace` off. Measured in
+ * Word for Mac (Arial 11 under a W of 46.5 pt): the frame stands at the
+ * column's edge whatever the next paragraph's indent, and above that
+ * paragraph's space before. `w:lines` places nothing: a frame of 3 lines
+ * whose letter's line is 2 lines tall has 3 lines beside it, the line that
+ * starts at its foot included. A `margin` drop cap measured from the page
+ * stands in the margin, its letter `w:hSpace` short of the text, and nothing
+ * runs beside it; measured from the text, Word draws it as `drop`.
+ *
+ * @param frame   The frame, with its `w:dropCap`.
+ * @param widthPt The frame's width: its letter's.
+ */
+function dropCapFloat(frame: FrameProperties, widthPt: number): FloatAnchor {
+  const gap = frame.hSpacePt ?? pt(0);
+  const out = frame.dropCap === 'margin' && frame.hAnchor === 'page';
+  return {
+    wrap: 'square',
+    posH: { relativeFrom: 'column', offsetPt: pt(out ? -(widthPt + gap) : 0) },
+    posV: { relativeFrom: 'paragraph', offsetPt: pt(0) },
+    wrapDist: { topPt: pt(0), bottomPt: pt(0), leftPt: pt(0), rightPt: gap },
+    dropCap: true,
   };
 }
 
@@ -2855,6 +5011,9 @@ function laidOutBlocksFor(
     );
   });
   dropContextualSpacing(blocks);
+  // §17.3.1.24 — a header's or footer's bordered paragraphs make their boxes as
+  // the body's do (fn-bdr2 hG–hJ).
+  boxBorderedParagraphs(blocks);
   return blocks;
 }
 
@@ -2887,38 +5046,73 @@ function layoutBodyElement(
   if (el.kind === 'image') {
     const res = el.image.resource ? imageResources?.get(el.image.resource) : undefined;
     const meta = res?.metafile;
-    return meta
-      ? layoutMetafileBlock(
-          el.image,
-          meta,
-          res.metafileImages,
-          options,
-          fontResources,
-          contentWidth,
-          maxHeight,
-          box,
-        )
-      : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options);
-  }
-  if (el.kind === 'chart') {
-    return layoutChartBlock(
-      el.chart,
+    return standingForParagraph(
+      meta
+        ? layoutMetafileBlock(
+            el.image,
+            meta,
+            res.metafileImages,
+            options,
+            fontResources,
+            contentWidth,
+            maxHeight,
+            box,
+          )
+        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options),
+      el.image,
       options,
-      fontResources,
-      contentWidth,
-      maxHeight,
-      imageResources,
     );
   }
-  return layoutShapeBlock(
+  if (el.kind === 'chart') {
+    return standingForParagraph(
+      layoutChartBlock(el.chart, options, fontResources, contentWidth, maxHeight, imageResources),
+      el.chart,
+      options,
+    );
+  }
+  return standingForParagraph(
+    layoutShapeBlock(
+      el.shape,
+      options,
+      fontResources,
+      imageResources,
+      contentWidth,
+      maxHeight,
+      box,
+    ),
     el.shape,
     options,
-    fontResources,
-    imageResources,
-    contentWidth,
-    maxHeight,
-    box,
   );
+}
+
+/**
+ * §17.3.1.15/23 — an inline drawing laid out as a block, carrying what its
+ * paragraph asks of pagination (see {@link StandsForParagraph}): the
+ * paragraph's own properties cascaded through its style, as a paragraph block
+ * resolves them. In Word for Mac a picture alone in a paragraph that states
+ * `w:pageBreakBefore` opens the next page, by direct formatting or by style,
+ * and an inline shape the same; one that keeps with the next moves to the next
+ * page with the caption below it, alone or as a link of a longer chain. An
+ * anchored drawing is placed by its anchor and stands for no paragraph.
+ *
+ * @param block   The drawing as laid out.
+ * @param drawing The drawing it was laid out from: its paragraph and anchor.
+ * @param options The render options, whose styles the paragraph resolves against.
+ * @returns The block, with the paragraph's break and keep where it states them.
+ */
+function standingForParagraph<T extends DrawingBlock>(
+  block: T,
+  drawing: { readonly paragraphProperties: ParagraphProperties; readonly float?: FloatAnchor },
+  options: StyledRenderOptions,
+): T {
+  if (drawing.float) return block;
+  const pp = resolveParagraphProperties(drawing.paragraphProperties, options.styles);
+  if (!pp.pageBreakBefore && !pp.keepNext) return block;
+  return {
+    ...block,
+    ...(pp.pageBreakBefore ? { pageBreakBefore: true } : {}),
+    ...(pp.keepNext ? { keepNext: true } : {}),
+  };
 }
 
 /**
@@ -2963,15 +5157,14 @@ function layoutImageBlock(
     (image.relativeSize?.widthPct && image.width > 0
       ? image.height * (widthPt / image.width)
       : image.height);
-  // §20.4.2.3 — a picture IN THE FLOW cannot be wider than the column, but an
-  // ANCHORED one is not in the column at all and may hang into the margins:
-  // tdf120760_ZOrderInHeader.docx papers its header with a page-wide picture
-  // and, shrunk to the text width, it covered three quarters of the page.
-  if (widthPt > contentWidth && !image.float) {
-    const scale = contentWidth / widthPt;
-    widthPt = contentWidth;
-    heightPt = heightPt * scale;
-  }
+  // A picture is set at the size it states, in the flow or out of it, even
+  // where that is wider than the column: Word for Mac and LibreOffice set a
+  // 600×200pt inline picture in a 468pt column 200pt tall, its right side in
+  // the margin (.git/wip-widepic). Shrunk to the column, 53379.doc's flow
+  // diagram, 486pt wide in a 432pt column, came out 11% smaller than
+  // LibreOffice draws it. An anchored one never was shrunk:
+  // tdf120760_ZOrderInHeader.docx papers its header with a page-wide picture,
+  // and at the text width it covered three quarters of the page.
   // §20.4.2.6 — the block reserves the picture PLUS the extent its rotation or
   // effects need outside the frame, and the picture is drawn inset by it.
   // effect-extent-inline.docx turns its cover 40° and states 46pt a side.
@@ -2979,28 +5172,9 @@ function layoutImageBlock(
   const eff = image.effectExtent;
   if (eff) {
     const s = image.width > 0 ? widthPt / image.width : 1;
-    let box = {
-      dxPt: eff.leftPt * s,
-      dyTopPt: eff.topPt * s,
-      widthPt,
-      heightPt,
-    };
-    let reservedW = widthPt + (eff.leftPt + eff.rightPt) * s;
-    let reservedH = heightPt + (eff.topPt + eff.bottomPt) * s;
-    if (reservedW > contentWidth) {
-      const k = contentWidth / reservedW;
-      reservedW = contentWidth;
-      reservedH *= k;
-      box = {
-        dxPt: box.dxPt * k,
-        dyTopPt: box.dyTopPt * k,
-        widthPt: box.widthPt * k,
-        heightPt: box.heightPt * k,
-      };
-    }
-    widthPt = reservedW;
-    heightPt = reservedH;
-    drawInset = box;
+    drawInset = { dxPt: eff.leftPt * s, dyTopPt: eff.topPt * s, widthPt, heightPt };
+    widthPt += (eff.leftPt + eff.rightPt) * s;
+    heightPt += (eff.topPt + eff.bottomPt) * s;
   }
   const lineExtraPt = image.float ? 0 : pictureLineExtra(image.paragraphProperties, options);
   const res = image.resource ? imageResources?.get(image.resource) : undefined;
@@ -3107,16 +5281,45 @@ function layoutShapeBlock(
   const pp = shape.paragraphProperties;
 
   const text = shape.text;
-  const insetLeftPt = text?.insetLeft ?? DEFAULT_INSET_LR_PT;
-  const insetRightPt = text?.insetRight ?? DEFAULT_INSET_LR_PT;
-  const insetTopPt = text?.insetTop ?? DEFAULT_INSET_TB_PT;
-  const insetBottomPt = text?.insetBottom ?? DEFAULT_INSET_TB_PT;
+  // Word measures a box's insets from the inner edge of its outline, half the
+  // line's width in from the box's: a 1 pt line sets the text 0.5 pt further in
+  // on every side and a 6 pt one 3 pt, at every anchor and in an ellipse too,
+  // and a line drawn fully transparent counts as much. Text the drawing engine
+  // sets itself (a diagram's labels) keeps its insets from the box's edge.
+  const outlineIn =
+    options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
+  // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
+  // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
+  // Not in a box that grows to its text, whose rectangle would follow it.
+  const textRect =
+    options.typesetBy === 'word' &&
+    text &&
+    text.insetFromEdge !== true &&
+    text.autoFit !== true &&
+    shape.geometry.kind === 'preset'
+      ? presetTextRect(
+          shape.geometry.preset ?? '',
+          widthPt,
+          heightPt,
+          shape.geometry.adjust ?? NO_ADJUST,
+        )
+      : null;
+  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.left ?? 0);
+  const insetRightPt =
+    (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.right ?? 0);
+  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.top ?? 0);
+  const insetBottomPt =
+    (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.bottom ?? 0);
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
   const textTables = new Map<number, TableBlock>();
   // Extra space to leave AFTER the line at each index (paragraph spacing).
   const textLineGaps = new Map<number, number>();
+  // §17.3.1.24 — the box each line's paragraph makes, by line, and the room
+  // over the first line (see BorderBox).
+  const textLineBoxes = new Map<number, BorderBox>();
+  let textLeadPt = 0;
   let textHeightPt = 0;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
@@ -3137,7 +5340,26 @@ function layoutShapeBlock(
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
           : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
-    for (const el of text.content) {
+    // The box's paragraphs laid out first, for the box a bordered one makes to
+    // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
+    // xA–xF). Not in text set on its side or bent, which draws no rules, nor
+    // in a frame, whose rules are its own (frameShape).
+    const paraBlocks = text.content.map((el) =>
+      el.kind === 'paragraph'
+        ? layoutParagraphBlock(
+            el.paragraph,
+            options,
+            fontResources,
+            imageResources,
+            innerWidth,
+            undefined,
+            false,
+            true,
+          )
+        : undefined,
+    );
+    const boxes = vertical || warp || frameTexts.has(text) ? [] : borderBoxes(paraBlocks);
+    for (const [elIdx, el] of text.content.entries()) {
       // What is not a paragraph keeps no space of its own for the next to share.
       if (el.kind !== 'paragraph') spacing.close(0);
       // A picture standing alone in a text box is a paragraph the reader
@@ -3240,13 +5462,8 @@ function layoutShapeBlock(
       }
       // Everything a text box may hold is now placed; what is left is a
       // paragraph.
-      const blk = layoutParagraphBlock(
-        el.paragraph,
-        options,
-        fontResources,
-        imageResources,
-        innerWidth,
-      );
+      const blk = paraBlocks[elIdx]!;
+      const box = boxes[elIdx];
       // §21.1.2.2.3 — a paragraph with no runs is still a LINE (the blank line
       // the author typed); layoutParagraphBlock makes it, so a shape's text no
       // longer closes up over one (shape-macro-ext-ref.xlsx opens its button's
@@ -3255,16 +5472,26 @@ function layoutShapeBlock(
       // above it. Counted in the box's height but never left on the page, the
       // paragraphs of dml-groupshape-capitalization.docx's caption ran together
       // where both references space them out.
+      // §17.3.1.24 — a bordered paragraph's box takes its rules' room above
+      // its first line and under its last, past its spacing; over the box's
+      // first line too, where its spacing before goes (xE).
       const opened = spacing.open(blk.spacingBeforePt);
-      const before = textLines.length > 0 ? opened : 0;
+      const before = (textLines.length > 0 ? opened : 0) + (box?.topPt ?? 0);
       if (before > 0) {
         const last = textLines.length - 1;
-        textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + before);
+        if (last < 0) textLeadPt += before;
+        else textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + before);
         textHeightPt += before;
       }
       for (const line of blk.lines) {
+        if (box) textLineBoxes.set(textLines.length, box);
         textLines.push(line);
         textHeightPt += computeLineHeight(line, blk.resolved);
+      }
+      if (box && box.bottomPt > 0 && textLines.length > 0) {
+        const last = textLines.length - 1;
+        textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + box.bottomPt);
+        textHeightPt += box.bottomPt;
       }
       if (blk.spacingAfterPt > 0) {
         const last = textLines.length - 1;
@@ -3435,12 +5662,15 @@ function layoutShapeBlock(
     ...(textShapes.size > 0 ? { textShapes } : {}),
     ...(textTables.size > 0 ? { textTables } : {}),
     ...(textLineGaps.size > 0 ? { textLineGaps } : {}),
+    ...(textLineBoxes.size > 0 ? { textLineBoxes } : {}),
+    ...(textLeadPt > 0 ? { textLeadPt } : {}),
     textHeightPt,
     ...(text?.chain ? { textChain: text.chain } : {}),
     insetLeftPt,
     insetRightPt,
     insetTopPt,
     insetBottomPt,
+    ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
     anchor: text?.anchor ?? 't',
     ...(upright ? { upright } : {}),
     ...(vertical ? { vertical } : {}),
@@ -4225,6 +6455,9 @@ function collectImageResources(
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
   for (const note of options.endnotes?.values() ?? []) visit(note);
+  // §17.11.11 — and the separators, which print like a note.
+  for (const separator of options.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   for (const comment of options.comments?.values() ?? []) visit(comment.content);
 
   // Only PDF/A-1 forbids transparency; PDF/A-2/3 keep the image soft mask.
@@ -4434,7 +6667,7 @@ function emitShapeText(
           : sh.insetLeftPt;
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
-      const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, innerHeight);
+      const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerHeight);
       // The baseline sits `descent` in from the line's far edge, which a
       // quarter turn puts across the box rather than down it.
       const off = lineBaselineOffset(line, line.resolved);
@@ -4478,14 +6711,29 @@ function emitShapeText(
   } else {
     textY = shapeTop - sh.insetTopPt;
   }
+  textY -= sh.textLeadPt ?? 0;
   // Where the paragraph the current line belongs to began (y-up), for the band
-  // its `w:shd` paints behind it.
+  // its `w:shd` paints behind it: for a bordered one, where its box does.
   let paragraphTop: number | undefined;
+  // §17.3.1.24 — whether the box's part here holds its paragraph's first line,
+  // and where the box above ended when it goes on into this one (BorderBox).
+  let partFirst = false;
+  let boxEnd: number | undefined;
   sh.textLines.forEach((line, i) => {
     const lineTop = textY;
     textY -= computeLineHeight(line, line.resolved);
-    const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, innerWidth);
-    if (line.firstLine || paragraphTop === undefined) paragraphTop = lineTop;
+    const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
+    if (line.firstLine || paragraphTop === undefined) {
+      const box = sh.textLineBoxes?.get(i);
+      partFirst = line.firstLine;
+      paragraphTop =
+        box && line.firstLine
+          ? box.joinsAbove && boxEnd !== undefined
+            ? boxEnd
+            : lineTop + box.topPt
+          : lineTop;
+      boxEnd = undefined;
+    }
     // §17.3.1.31 — the band behind the paragraph, as the page draws it, from
     // its first line's top to its last line's foot between its indents. A text
     // box drew none: issue #136's probe shades a paragraph white inside a dark
@@ -4498,8 +6746,30 @@ function emitShapeText(
         sh.textTables?.has(i) === true ||
         sh.textCharts?.has(i) === true ||
         sh.textShapes?.has(i) === true;
+      // §17.3.1.24 — a bordered one's box as the body's: band and rules run
+      // out past the box's outline (fn-bdr2 xA, xF).
+      const box = turnDeg === 0 && !block ? sh.textLineBoxes?.get(i) : undefined;
+      const part = box
+        ? boxPartItems(
+            line.resolved,
+            box,
+            {
+              left: x + sh.insetLeftPt,
+              right: x + sh.insetLeftPt + innerWidth,
+              topY: paragraphTop,
+              textFootY: textY,
+              first: partFirst,
+              last: line.isLastInParagraph === true,
+            },
+            pageHeight,
+          )
+        : undefined;
+      if (part) {
+        sink.push(...part.items);
+        if (box?.joinsBelow === true && line.isLastInParagraph === true) boxEnd = part.endY;
+      }
       const band =
-        turnDeg === 0 && !block
+        turnDeg === 0 && !block && !part
           ? paragraphShadingItem(
               line.resolved,
               x + sh.insetLeftPt + line.resolved.indentLeft,
@@ -4507,6 +6777,8 @@ function emitShapeText(
               paragraphTop,
               textY,
               pageHeight,
+              // Word's band stops at the outline's inner edge (probes tB, tG, tJ).
+              [x + (sh.outlineInPt ?? 0), x + sh.widthPt - (sh.outlineInPt ?? 0)],
             )
           : undefined;
       if (band) sink.push(band);
@@ -4553,8 +6825,7 @@ function emitShapeText(
     // cell all apply and a text box did not: the bullets of a slide stood in
     // the margin and their text began wherever the dot ended
     // (ArtisticEffectSample's list hangs its text 40pt in).
-    const indentLeft =
-      line.resolved.indentLeft + (line.firstLine ? line.resolved.indentFirstLine : 0);
+    const indentLeft = lineLeftPt(line.resolved, line.firstLine);
     const origin = spinAboutCentre(
       x + sh.insetLeftPt + indentLeft + lineOffset,
       textY + lineBaselineOffset(line, line.resolved),
@@ -4655,7 +6926,7 @@ function emitWarpedText(
     sink.push({
       type: 'line',
       line,
-      originX: pt(boxX + alignmentOffset(line.resolved.alignment, line.contentWidthPt, srcWidth)),
+      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, srcWidth)),
       baselineY: pt(baselines[i]! + shift),
       warp: {
         preset: warp.preset,
@@ -5021,6 +7292,11 @@ function emitShapeParts(
       figId,
     );
   }
+  if (sh.frameChrome) {
+    sink.push(
+      ...frameChromeItems(sh.frameChrome, x, bottomYUp, sh.widthPt, sh.heightPt, pageHeight),
+    );
+  }
   emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
 }
 
@@ -5074,10 +7350,39 @@ function drawBlocksSequentially(
   frame: BandFloatFrame,
   // Whether paragraph spacing stacks as Word stacks it (see SpacingStack).
   collapse = false,
+  // §17.3.1.11 — a paragraph laid out again at per-line widths: given, the
+  // lines beside a drop cap in the band stand beside it, as in the body.
+  reflow?: (paragraph: Paragraph, widths: ReadonlyArray<number>) => ParagraphBlock,
 ): Array<PageItem> {
   const out: Array<PageItem> = [];
   let cursorY = startY;
   const spacing = new SpacingStack(collapse);
+  // §17.3.1.24 — where the box of the paragraph above ended, when it goes on
+  // into the next (see BorderBox).
+  let boxEnd: number | undefined;
+  // §17.3.1.11 — the drop caps in the band: the letter's items, its box (y-up)
+  // and how far down it is cut, as the body keeps them (PageAssembler.dropCaps).
+  const caps: Array<{
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly bottomYUp: number;
+    footYUp: number;
+  }> = [];
+  // The drop cap a line from `yTop` down `h` stands beside, and how far its
+  // start moves for it: to the frame's edge, or the paragraph's indent where
+  // that is further (see PageAssembler.lineGeometryAt).
+  const besideCap = (yTop: number, h: number, indentPt: number) => {
+    for (const cap of caps) {
+      if (cap.x1 <= startX + 1e-6 || cap.x0 >= startX + contentWidth) continue;
+      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      return { cap, shift: Math.max(0, cap.x1 - startX - Math.max(0, indentPt)) };
+    }
+    return undefined;
+  };
   // An anchored drawing hangs off the paragraph the band's cursor has reached,
   // and its band has one column, its own text area. Its left edge and top, on
   // the page; undefined when the block is not anchored and flows instead.
@@ -5204,61 +7509,156 @@ function drawBlocksSequentially(
         anchored?.x ??
         startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
       const top = anchored?.top ?? cursorY;
+      const from = out.length;
       emitShapeItems(block, x, top - block.heightPt, out, pageHeight, structId);
+      if (anchored !== undefined && block.float?.dropCap && reflow) {
+        const gap = block.float.wrapDist?.rightPt ?? 0;
+        const bottomYUp = top - block.heightPt;
+        caps.push({
+          items: out,
+          from,
+          to: out.length,
+          x0: x - gap,
+          x1: x + block.widthPt + gap,
+          topYUp: top,
+          bottomYUp,
+          footYUp: bottomYUp,
+        });
+      }
       if (anchored === undefined) cursorY -= block.heightPt;
       cursorY -= block.spacingAfterPt;
       if (anchored === undefined) spacing.close(block.spacingAfterPt);
       continue;
     }
     cursorY -= spacing.open(block.spacingBeforePt);
+    // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and its
+    // space take their room above the first line; a box that goes on from the
+    // paragraph above runs up to where that one's ended.
+    const box = block.borderBox;
+    const boxTopY = box?.joinsAbove === true && boxEnd !== undefined ? boxEnd : cursorY;
+    boxEnd = undefined;
+    cursorY -= box?.topPt ?? 0;
+    // §17.3.1.11 — beside a drop cap the lines are narrowed to the room it
+    // leaves them, as in the body (PageAssembler.lineWidthsFor): Word for Mac
+    // sets the three lines of a header and of a footer beside a W three lines
+    // deep from the W's edge (probes fn-hf hC–hF).
+    const pb = caps.length > 0 && reflow && block.source ? besideCaps(block, cursorY) : block;
     // §17.3.1.24/31 — a band's paragraphs are framed and shaded like any
     // other. SdtContent.docx keeps its whole page in a header whose one
     // paragraph is ruled off underneath, and we drew the words alone.
     const bandTopY = cursorY;
-    for (const line of block.lines) {
-      const h = computeLineHeight(line, block.resolved);
+    for (const line of pb.lines) {
+      const h = computeLineHeight(line, pb.resolved);
+      const beside = caps.length > 0 ? besideCap(cursorY, h, pb.resolved.indentLeft) : undefined;
+      // The letter is cut no higher than the foot of the last line beside it.
+      if (beside && cursorY - h < beside.cap.footYUp) beside.cap.footYUp = cursorY - h;
       cursorY -= h;
-      const indentLeft =
-        block.resolved.indentLeft + (line.firstLine ? block.resolved.indentFirstLine : 0);
+      const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
       const offset = alignmentOffset(
-        block.resolved.alignment,
+        lineAlignment(line),
         line.contentWidthPt,
         line.availableWidthPt,
       );
       out.push({
         type: 'line',
         line,
-        originX: pt(startX + indentLeft + offset),
-        baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, block.resolved))),
+        originX: pt(startX + indentLeft + offset + (beside?.shift ?? 0)),
+        baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, pb.resolved))),
         ...(structId !== undefined ? { structId } : {}),
       });
     }
-    out.push(
-      ...paragraphDecoration(
-        block.resolved,
-        startX + block.resolved.indentLeft,
-        startX + contentWidth - block.resolved.indentRight,
-        bandTopY,
-        cursorY,
+    if (box) {
+      const part = boxPartItems(
+        pb.resolved,
+        box,
+        {
+          left: startX,
+          right: startX + contentWidth,
+          topY: boxTopY,
+          textFootY: cursorY,
+          first: true,
+          last: true,
+        },
         pageHeight,
-      ),
-    );
-    cursorY -= block.spacingAfterPt;
-    spacing.close(block.spacingAfterPt);
+      );
+      out.push(...part.items);
+      cursorY = part.endY;
+      if (box.joinsBelow) boxEnd = part.endY;
+    } else {
+      out.push(
+        ...paragraphDecoration(
+          pb.resolved,
+          startX + pb.resolved.indentLeft,
+          startX + contentWidth - pb.resolved.indentRight,
+          bandTopY,
+          cursorY,
+          pageHeight,
+        ),
+      );
+    }
+    cursorY -= pb.spacingAfterPt;
+    spacing.close(pb.spacingAfterPt);
   }
+  for (const cap of caps) clipDropCapItems(cap, pageHeight);
   return out;
+
+  /**
+   * The paragraph broken again to the room the drop caps leave its lines, from
+   * `topY` down at its first line's height; itself where none stands beside it.
+   */
+  function besideCaps(block: ParagraphBlock, topY: number): ParagraphBlock {
+    const p = block.resolved;
+    const lead = block.lines[0];
+    const h0 = lead ? computeLineHeight(lead, p) : 0;
+    const lowest = Math.min(...caps.map((c) => c.bottomYUp));
+    if (h0 <= 0 || !block.source || !reflow) return block;
+    const widths: Array<number> = [];
+    let narrowed = false;
+    for (let y = topY; widths.length < 200 && y + DROP_CAP_FOOT_PT > lowest; y -= h0) {
+      const beside = besideCap(y, h0, p.indentLeft);
+      const first = widths.length === 0;
+      if (!beside) {
+        if (narrowed) break;
+        widths.push(
+          Math.max(
+            1,
+            contentWidth - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0),
+          ),
+        );
+        continue;
+      }
+      narrowed = true;
+      const room = contentWidth - beside.shift;
+      widths.push(
+        Math.max(1, room - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0)),
+      );
+    }
+    return narrowed ? reflow(block.source, widths) : block;
+  }
 }
+
+// §17.3.1.31 — how far past its indents Word paints a paragraph's shading
+// where no rules frame it (Word for Mac, probes sA–sM, .doc and .docx alike:
+// 70.56 to 541.44 between 1-inch margins, 106.56 to 469.44 between indents of
+// 36 and 72 pt, on its 0.24 pt grid) — as far as a frame's (see frameShape).
+// In a table cell it reaches as far, but no further than the cell's edges: a
+// cell with no margin is shaded edge to edge, one 14.4 pt in from them is
+// shaded 1.44 pt past its text, and a negative indent stops at the edge.
+const PARAGRAPH_SHADE_OUT_PT = 1.5;
 
 /**
  * §17.3.1.31 `w:shd` — the band behind a paragraph occupying `topY`…`bottomY`
- * (both in the y-up page frame) between `x0` and `x1`.
+ * (both in the y-up page frame) between its indents `x0` and `x1`: past them
+ * by 1.5 pt each way where no rules frame it, as Word paints it, and line by
+ * line, its spacing before and after left bare.
  *
  * @param resolved   The paragraph's resolved properties.
- * @param x0         Left edge of the band.
- * @param x1         Right edge of the band.
+ * @param x0         Left edge of the band: the left indent.
+ * @param x1         Right edge of the band: the right indent.
  * @param topY       Top of the paragraph's first line (y-up).
  * @param bottomY    Foot of its last line (y-up).
  * @param pageHeight The page's height, for the flip to the page frame.
+ * @param within     The edges the band stops at: a table cell's, a text box's.
  * @returns The fill, or `undefined` when the paragraph is not shaded.
  */
 function paragraphShadingItem(
@@ -5268,13 +7668,29 @@ function paragraphShadingItem(
   topY: number,
   bottomY: number,
   pageHeight: number,
+  within?: readonly [number, number],
+  reach?: { readonly left: number; readonly right: number },
 ): FillItem | undefined {
   if (!resolved.shading) return undefined;
+  // Between rules the band stays inside them, as Ream draws them at the text
+  // — but in a body box, as far as Word's reaches (see boxShadeReach).
+  const ruled = Object.values(resolved.borders ?? {}).some(
+    (edge: Border | undefined) => edge !== undefined && edge.style !== 'none',
+  );
+  const out = ruled ? 0 : PARAGRAPH_SHADE_OUT_PT;
+  // A first line hanging out past the indent is inside the band too, on the
+  // right in a right-to-left paragraph — in the body, a cell, a header and a
+  // text box alike, as in a box (where `reach` comes with it counted).
+  const hang = reach ? 0 : Math.min(0, resolved.indentFirstLine);
+  const from = x0 + (resolved.bidi === true ? 0 : hang);
+  const to = x1 - (resolved.bidi === true ? hang : 0);
+  const left = Math.max(from - (reach?.left ?? out), within?.[0] ?? -Infinity);
+  const right = Math.min(to + (reach?.right ?? out), within?.[1] ?? Infinity);
   return {
     type: 'fill',
-    x: pt(x0),
+    x: pt(left),
     y: pt(pageHeight - topY),
-    width: pt(Math.max(0, x1 - x0)),
+    width: pt(Math.max(0, right - left)),
     height: pt(Math.max(0, topY - bottomY)),
     fillColorHex: resolved.shading.colorHex,
   };
@@ -5309,6 +7725,7 @@ function inPassOrder(items: ReadonlyArray<PageItem>): Array<PageItem> {
  * the rules around it, for a paragraph occupying `topY`…`bottomY` (both in the
  * y-up page frame) between `x0` and `x1`.
  *
+ * @param shaded Whether to paint the band too: the body paints it part by part.
  * @returns The fill and border items, in paint order.
  */
 function paragraphDecoration(
@@ -5318,10 +7735,13 @@ function paragraphDecoration(
   topY: number,
   bottomY: number,
   pageHeight: number,
+  shaded = true,
 ): Array<PageItem> {
   const out: Array<PageItem> = [];
   const width = Math.max(0, x1 - x0);
-  const band = paragraphShadingItem(resolved, x0, x1, topY, bottomY, pageHeight);
+  const band = shaded
+    ? paragraphShadingItem(resolved, x0, x1, topY, bottomY, pageHeight)
+    : undefined;
   if (band) out.push(band);
   const borders = resolved.borders;
   if (!borders) return out;
@@ -5353,6 +7773,265 @@ function paragraphDecoration(
 // hanging indent (negative indentFirstLine) places the marker itself
 // to the left of the body indent.
 
+/** The faces of boxes made of each face, so a face has one (see {@link boxesOf}). */
+const boxFaces = new WeakMap<ParsedTtf, ParsedTtf>();
+
+/** The faces {@link boxesOf} made. */
+const isBoxFace = new WeakSet<ParsedTtf>();
+
+/** The face each of Word's own bolds widens (see {@link widenedFace}). */
+const widenedFrom = new WeakMap<ParsedTtf, ParsedTtf>();
+
+/** The face each face of boxes is made of: the one Word draws a list marker in. */
+const boxedFace = new WeakMap<ParsedTtf, ParsedTtf>();
+
+/**
+ * `parsed` with none of its characters: each one it is asked for is its
+ * missing glyph, at that glyph's width, unkerned and never joined — Word's
+ * drawing of a symbol font it has no face of (`wordBoxFace`). Arimo's box is
+ * Arial's 0.75 em and Tinos's Times New Roman's 0.7778.
+ *
+ * @param parsed The face whose box is drawn.
+ * @returns The face of boxes, the same object for the same face.
+ */
+function boxesOf(parsed: ParsedTtf): ParsedTtf {
+  let out = boxFaces.get(parsed);
+  if (!out) {
+    out = {
+      ...parsed,
+      glyphForCodepoint: () => 0,
+      ligatures: new Map(),
+      kerning: new Map(),
+    };
+    boxFaces.set(parsed, out);
+    isBoxFace.add(out);
+    boxedFace.set(out, parsed);
+  }
+  return out;
+}
+
+/**
+ * The face a face of boxes is made of, as its own key: what Word draws a
+ * character of such a font in where the symbol encoding cannot hold it, and a
+ * list marker in, letters and all (see `wordBoxFace`).
+ *
+ * @param face A face of boxes ({@link boxesOf}).
+ * @returns The face it is made of.
+ */
+function unboxed(face: KeyedFace): KeyedFace {
+  return {
+    ...face,
+    fontKey: face.fontKey.replace(/:boxes$/u, ''),
+    parsed: boxedFace.get(face.parsed) ?? face.parsed,
+  };
+}
+
+// Each face widened as Word's own bold widens it, by the widening in font units
+// and the characters it leaves alone.
+const wordBoldFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
+
+/**
+ * `parsed` with each glyph `extra` units wider, as Word's own bold sets a face
+ * it has no bold of (see `wordBoldWidening`): all but the blanks it leaves
+ * alone and the glyphs with no advance, which are marks.
+ *
+ * @param parsed    The face.
+ * @param extra     The widening, in the face's units.
+ * @param unwidened The characters it leaves as wide as they are (see
+ *                  `wordBoldUnwidened`).
+ * @returns The widened face; the same object for the same face, widening and
+ *          characters.
+ */
+function widenedFace(
+  parsed: ParsedTtf,
+  extra: number,
+  unwidened: ReadonlySet<number> = WORD_BOLD_UNWIDENED,
+): ParsedTtf {
+  let byExtra = wordBoldFaces.get(parsed);
+  if (!byExtra) {
+    byExtra = new Map();
+    wordBoldFaces.set(parsed, byExtra);
+  }
+  const at = `${extra}|${[...unwidened].join(',')}`;
+  let out = byExtra.get(at);
+  if (!out) {
+    // The missing glyph is no blank, though a face without a space has it for
+    // one: Word widens the box it draws too.
+    const blanks = new Set([...unwidened].map((cp) => parsed.glyphForCodepoint(cp)));
+    blanks.delete(0);
+    out = {
+      ...parsed,
+      advanceWidths: parsed.advanceWidths.map((w, gid) =>
+        w === 0 || blanks.has(gid) ? w : w + extra,
+      ),
+    };
+    byExtra.set(at, out);
+    widenedFrom.set(out, parsed);
+    // Word's own bold of a face of boxes is a face of boxes too.
+    if (isBoxFace.has(parsed)) {
+      isBoxFace.add(out);
+      boxedFace.set(out, boxedFace.get(parsed) ?? parsed);
+    }
+  }
+  return out;
+}
+
+/** The end of the key of a face as Word's own bold sets it (see {@link wordBoldOf}). */
+const WORD_BOLD_KEY = /:wordBold~[\d.]+(?:~en-em)?$/u;
+
+// Each face as Word sets the characters of a face of cells in it, by the code
+// page, the widening of Word's own bold and the face's squeeze.
+const cellFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
+
+/**
+ * A face drawing the characters of a face of cells as wide as Word sets them
+ * (see `wordCellChars`): each glyph at its own width in a cell of Word's — an
+ * α of Noto Sans JP 0.625 em wide, in a cell of one, where squeezed to the
+ * cell it stood twice as wide as MS Gothic's. A font of its own, whose program
+ * carries the cells as its glyphs' advances (see `subsetTtf`): moved on by the
+ * show operators instead, as Word's own bold is (see {@link widenedFace}), a
+ * reader took the rest of each cell for a space.
+ *
+ * @param face  The face drawing them.
+ * @param page  The code page of the face Word draws them in.
+ * @param extra What Word's own bold adds to each, in ems.
+ * @returns The face, of its own key.
+ */
+function wordCellsOf<TFace extends KeyedFace>(face: TFace, page: CodePage, extra: number): TFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  const at = `${page}~${+(extra * 2048).toFixed(3)}~${+scale.toFixed(6)}`;
+  let byKey = cellFaces.get(face.parsed);
+  if (!byKey) {
+    byKey = new Map();
+    cellFaces.set(face.parsed, byKey);
+  }
+  let parsed = byKey.get(at);
+  if (!parsed) {
+    const units = face.parsed.unitsPerEm / scale;
+    const widths = [...face.parsed.advanceWidths];
+    for (const [cp, em] of wordCellChars(page)) {
+      const glyph = face.parsed.glyphForCodepoint(cp);
+      if (glyph !== 0) widths[glyph] = (em + extra) * units;
+    }
+    parsed = { ...face.parsed, advanceWidths: widths };
+    byKey.set(at, parsed);
+  }
+  return { ...face, fontKey: `${face.fontKey}:wordCells~${at}`, parsed };
+}
+
+/**
+ * A face as Word's own bold sets it: each glyph `em` wider, under the face's
+ * squeeze (see `wordBoldWidening`), as a face of its own key, which names the
+ * widening (in 2048ths of an em) and whether the en and em spaces are left.
+ *
+ * @param face      The face, stroked for the weight it lacks.
+ * @param em        The widening, in ems.
+ * @param unwidened The characters it leaves as wide as they are.
+ * @returns The widened face.
+ */
+function wordBoldOf<TFace extends KeyedFace>(
+  face: TFace,
+  em: number,
+  unwidened: ReadonlySet<number> = WORD_BOLD_UNWIDENED,
+): TFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  const enEm = unwidened.has(0x2003) ? '~en-em' : '';
+  return {
+    ...face,
+    fontKey: `${face.fontKey}:wordBold~${+(em * 2048).toFixed(3)}${enEm}`,
+    parsed: widenedFace(face.parsed, (em * face.parsed.unitsPerEm) / scale, unwidened),
+  };
+}
+
+/**
+ * {@link wordBoldOf} by the face Word makes the bold of: its widening, and the
+ * characters it leaves alone.
+ *
+ * @param face The face, stroked for the weight it lacks.
+ * @param name The face Word draws, as the run names it.
+ * @returns The widened face.
+ */
+function wordBoldOfNamed<TFace extends KeyedFace>(face: TFace, name: string | undefined): TFace {
+  return wordBoldOf(face, wordOwnBoldWidening(name), wordBoldUnwidened(name));
+}
+
+/**
+ * Under 'word', whether a bold run in a face named `name` is set in Word's own
+ * bold of it: Word has no bold of the face (see `wordHasNoBold`), and Ream
+ * draws the face's regular, stroked and widened as Word's, not a bold
+ * substitute's wider letters.
+ *
+ * @param options The render options.
+ * @param name    The face's name.
+ * @param bold    Whether the run is bold.
+ * @returns `true` where Word makes the bold.
+ */
+function wordMakesBold(
+  options: StyledRenderOptions,
+  name: string | undefined,
+  bold: boolean,
+): boolean {
+  return (
+    bold &&
+    options.layoutProfile === 'word' &&
+    options.typesetBy === 'word' &&
+    name !== undefined &&
+    wordHasNoBold(name)
+  );
+}
+
+/**
+ * §17.8.3 — under 'word', the face Symbol's missing-glyph box is drawn in, for
+ * a character Word reads into a byte SymbolMT has no glyph at (see
+ * `wordSymbolBox`): the missing glyph of the face Symbol's text is set in,
+ * squeezed or stretched to SymbolMT's 1229/2048 em, and a bold one is Word's
+ * own bold of it, as Word for Mac's PDFs of our probes draw it.
+ *
+ * @param options The render options.
+ * @param name    The family the character's slot names.
+ * @param bold    Whether the run is bold.
+ * @param italic  Whether the run is italic.
+ * @returns The face, or `undefined` outside Word's typesetting.
+ */
+function symbolBoxFace(
+  options: StyledRenderOptions,
+  name: string,
+  bold: boolean,
+  italic: boolean,
+  em = SYMBOL_BOX_EM,
+): KeyedFace | undefined {
+  if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return undefined;
+  const inner = runFontKeyAndParsed(options, name, false, false);
+  const own = inner.parsed.advanceWidths[0] ?? 0;
+  if (!(own > 0)) return undefined;
+  const face = {
+    fontKey: `${inner.fontKey}:boxes`,
+    parsed: boxesOf(inner.parsed),
+    ...syntheticFace('regular', bold, italic, (em * inner.parsed.unitsPerEm) / own),
+  };
+  return wordMakesBold(options, name, bold) ? wordBoldOfNamed(face, name) : face;
+}
+
+/**
+ * §17.8.3 — the face a missing glyph is drawn in, for a code a face has no
+ * glyph for where Word draws its missing glyph (see `wordSymbolBox`): the
+ * missing glyph of the face the slot is set in, at that glyph's own width
+ * (Arimo's is Arial's 0.75 em, Carlito's Calibri's 0.507), blank, as Word for
+ * Mac's PDFs of our probes wsym2 and wsym3 draw it. Under `'ream'` a symbol
+ * face's is drawn so too, at its stand-in's width: the stand-in's missing
+ * glyph may be a box (Arimo's is, for Symbol), where Word draws nothing.
+ *
+ * @param options The render options.
+ * @param own     The face the slot is set in.
+ * @returns The face, or `undefined` outside Word's typesetting.
+ */
+function missingGlyphFace(options: StyledRenderOptions, own: KeyedFace): KeyedFace | undefined {
+  if (options.typesetBy !== 'word') return undefined;
+  if (isBoxFace.has(own.parsed)) return own;
+  if (!((own.parsed.advanceWidths[0] ?? 0) > 0)) return undefined;
+  return { ...own, fontKey: `${own.fontKey}:boxes`, parsed: boxesOf(own.parsed) };
+}
+
 // Resolve a run's font to a (fontKey, parsed) pair. In multi-family mode
 // (options.registriesByFamily set) the key is `${familyKey}:${variant}` chosen
 // from the run's declared family; otherwise it is just the variant — which keeps
@@ -5368,17 +8047,28 @@ function runFontKeyAndParsed(
   // any substitution. A bold or italic it does not carry is stroked or slanted,
   // as for a substitute: a family installed in its regular face alone drew its
   // bold runs regular.
+  // Under 'word', a bold run in a face Word has no bold of is Word's own bold:
+  // the regular, stroked and widened (see `wordMakesBold`).
+  const wordBold = wordMakesBold(options, ascii, bold);
   if (ascii && options.embeddedFonts) {
     const name = ascii.trim().toLowerCase();
     const emb = options.embeddedFonts.get(name);
     if (emb) {
-      const { variant, parsed } = emb.resolveByStyle(bold, italic);
-      return {
+      const { variant, parsed } = emb.resolveByStyle(bold && !wordBold, italic);
+      const face = {
         fontKey: `embed:${name}:${variant}`,
         parsed,
         ...syntheticFace(variant, bold, italic),
       };
+      return wordBold ? wordBoldOfNamed(face, ascii) : face;
     }
+  }
+  // §17.8.3 — a symbol font Word has no face of is drawn as boxes: every
+  // character the missing glyph of the face Word falls to (see `wordBoxFace`).
+  const boxFace = ascii === undefined ? undefined : options.wordBoxFace?.(ascii);
+  if (boxFace !== undefined) {
+    const inner = runFontKeyAndParsed(options, boxFace, bold, italic);
+    return { ...inner, fontKey: `${inner.fontKey}:boxes`, parsed: boxesOf(inner.parsed) };
   }
   const byFamily = options.registriesByFamily;
   if (byFamily && byFamily.size > 0) {
@@ -5393,19 +8083,30 @@ function runFontKeyAndParsed(
     }
     const wantBold = bold || named.bold === true;
     const wantItalic = italic || named.italic === true;
-    const { variant, parsed } = reg.resolveByStyle(wantBold, wantItalic);
-    return {
+    const { variant, parsed } = reg.resolveByStyle(
+      wantBold && !(wordBold && named.bold !== true),
+      wantItalic,
+    );
+    const face = {
       fontKey: `${key}:${variant}`,
       parsed,
-      ...syntheticFace(variant, wantBold, wantItalic, named.widthScale),
+      ...syntheticFace(
+        variant,
+        wantBold,
+        wantItalic,
+        named.widthScales?.[variant] ?? named.widthScale,
+      ),
     };
+    return wordBold ? wordBoldOfNamed(face, ascii) : face;
   }
-  const { variant, parsed } = options.registry.resolveByStyle(bold, italic);
-  return {
+  const { variant, parsed } = options.registry.resolveByStyle(bold && !wordBold, italic);
+  const named = resolveFamilyStyle(ascii);
+  const face = {
     fontKey: variant,
     parsed,
-    ...syntheticFace(variant, bold, italic, resolveFamilyStyle(ascii).widthScale),
+    ...syntheticFace(variant, bold, italic, named.widthScales?.[variant] ?? named.widthScale),
   };
+  return wordBold ? wordBoldOfNamed(face, ascii) : face;
 }
 
 /**
@@ -5605,7 +8306,10 @@ function splitByFace(plan: RunPlan, text: string): Array<{ text: string; face: R
   let face = first;
   for (const ch of text) {
     const next = faceOf(plan, ch.codePointAt(0)!);
-    if (buf !== '' && next.font !== face.font) {
+    // One face may be drawn at two widths: a halfwidth jamo beside a syllable.
+    const scale = (next.synthetic?.widthScale ?? 1) !== (face.synthetic?.widthScale ?? 1);
+    const ruled = next.wordFace !== face.wordFace;
+    if (buf !== '' && (next.font !== face.font || scale || ruled)) {
       out.push({ text: buf, face });
       buf = '';
     }
@@ -5633,6 +8337,8 @@ function faceOf(plan: RunPlan, cp: number): RunFace {
 interface RunFace {
   readonly font: FontResource;
   readonly synthetic?: SyntheticFace;
+  /** The face Word's own rule draws it in (see {@link TextToken.wordFace}). */
+  readonly wordFace?: string;
 }
 
 // Characters a word of the scripts of India is written with that a Latin face
@@ -5647,6 +8353,8 @@ interface KeyedFace {
   readonly fontKey: string;
   readonly parsed: ParsedTtf;
   readonly synthetic?: SyntheticFace;
+  /** The face Word's own rule draws it in (see {@link TextToken.wordFace}). */
+  readonly wordFace?: string;
 }
 
 /**
@@ -5710,7 +8418,54 @@ function fallbackFace(
   const variant = face.fontKey.split(':')[1];
   const got: FontVariant =
     variant === 'bold' || variant === 'boldItalic' || variant === 'italic' ? variant : 'regular';
-  return { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, widthScale) };
+  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  const named = wordSlotOf(resolved, cp, isComplexScript(resolved)).name;
+  // Under 'word', Hangul is as wide as in the face Word draws it in: Noto Sans
+  // KR sets a syllable at 0.92 em, Malgun Gothic at one (`wordHangulWidth`).
+  const latin = resolved.fontFamily.ascii;
+  const hangul =
+    word && face.fontKey.startsWith('kr:') ? wordHangulWidth(named, cp, latin) : undefined;
+  const drawn = hangul === undefined ? 0 : emOf(face.parsed, cp);
+  const scale = drawn > 0 ? hangul! / drawn : widthScale;
+  const out = { ...face, ...syntheticFace(got, resolved.bold, resolved.italic, scale) };
+  // Under 'word', what Word draws in a face it makes the bold of is widened as
+  // Word widens it: a bold Arial run's Han, which Word draws in MS Mincho.
+  // A mathematical character Word draws in Cambria Math, which has no bold.
+  const em =
+    word && resolved.bold
+      ? drawnInMathFace(face.fontKey)
+        ? wordOwnBoldWidening(WORD_MATH_FACE)
+        : wordBoldWidening(named, cp, latin)
+      : 0;
+  return em > 0 ? wordBoldOf(out, em) : out;
+}
+
+/**
+ * A face drawing `cp` at `em` wide: its squeeze, times what takes the
+ * character's advance there. A face that draws it at no width is left as it is.
+ *
+ * @param face The face.
+ * @param cp   The code point.
+ * @param em   The width, in ems.
+ * @returns The face, squeezed.
+ */
+function atWidth(face: KeyedFace, cp: number, em: number): KeyedFace {
+  const scale = face.synthetic?.widthScale ?? 1;
+  const drawn = emOf(face.parsed, cp) * scale;
+  if (drawn <= 0 || Math.abs(drawn - em) < 1e-9) return face;
+  return { ...face, synthetic: { ...face.synthetic, widthScale: (scale * em) / drawn } };
+}
+
+/**
+ * A character's advance in a face, in ems.
+ *
+ * @param parsed The face.
+ * @param cp     The code point.
+ * @returns The advance, 0 where the face has no glyph for it.
+ */
+function emOf(parsed: ParsedTtf, cp: number): number {
+  const glyph = parsed.glyphForCodepoint(cp);
+  return glyph === 0 ? 0 : (parsed.advanceWidths[glyph] ?? 0) / parsed.unitsPerEm;
 }
 
 /**
@@ -5732,6 +8487,10 @@ function fallbackFace(
  * @param resolved The run's resolved properties (its faces, weight, slant, direction).
  * @param primary  The run's own face, the one its ascii slot names.
  * @param text     The run's text, for the scripts of India (see {@link INDIC_JOINS}).
+ * @param marker   Whether the run is a list marker, whose complex-script letters
+ *                 Word sets in `cs` (see {@link fontSlotOf}).
+ * @param symbols  Whether the run's text was read out of a symbol face's
+ *                 encoding (see {@link Run.symbolsRead}).
  * @returns The face a code point of the run is drawn with.
  */
 function runFaces(
@@ -5739,16 +8498,154 @@ function runFaces(
   resolved: ResolvedRunProperties,
   primary: KeyedFace,
   text: string,
+  marker = false,
+  symbols = false,
 ): (cp: number) => KeyedFace {
   const slots = slotFaces(options, resolved, primary);
-  const drawing = (cp: number): KeyedFace => {
-    const own = slots?.get(fontSlotOf(cp, resolved.rtl)) ?? primary;
+  const complex = isComplexScript(resolved);
+  const missing = new Map<string, KeyedFace | null>();
+  const typesetByWord = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  const latinFaces = new Map<string, KeyedFace | null>();
+  // The face Word draws what the run's `w:hint` moves to its eastAsia slot in:
+  // MS Mincho where the slot names a Latin face (see `wordHintFace`).
+  const hinted =
+    wordSlotHint(resolved, marker) === undefined ? undefined : hintFace(options, resolved);
+  // The face the slot of a character names, or the run's own.
+  const ownOf = (cp: number): KeyedFace => {
+    const { slot, moved } = wordSlotOf(resolved, cp, complex, marker);
+    return (moved ? hinted : undefined) ?? slots?.get(slot) ?? primary;
+  };
+  const chosen = (cp: number): KeyedFace => {
+    const { name: named } = wordSlotOf(resolved, cp, complex, marker);
+    const own = ownOf(cp);
+    // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
+    // at a byte it has no glyph at, as wide as Word's under 'word' and as the
+    // stand-in's under 'ream', and, under 'word', a text face's for a symbol
+    // font's code it has no glyph for, or for U+FFFD where Word's face has
+    // none (the face in hand answers for a face Word does not have), as wide
+    // as Word's where it is known.
+    if (!marker && named !== undefined && wordSymbolBox(cp, named)) {
+      const symbolEm = wordMissingGlyphEm(named);
+      const word = options.layoutProfile === 'word';
+      const lacks = own.parsed.glyphForCodepoint(cp) === 0 || (cp === 0xfffd && wordHasFont(named));
+      if (symbolEm !== undefined || (word && lacks)) {
+        const em = symbolEm ?? wordTextMissingGlyphEm(named, resolved.bold);
+        const key = em === undefined ? own.fontKey : named;
+        let face = missing.get(key);
+        if (face === undefined) {
+          face =
+            (em !== undefined && word
+              ? symbolBoxFace(options, named, resolved.bold, resolved.italic, em)
+              : missingGlyphFace(options, own)) ?? null;
+          missing.set(key, face);
+        }
+        if (face) return face;
+      }
+    }
+    // What a face Word has without Latin letters lacks, Word draws in
+    // Cambria, Calibri or Calibri Light (see `wordLatinFrom`): Geeza Pro's
+    // `x`, which Ream's stand-in for it has. It stands on that face's line.
+    const latin = typesetByWord ? wordLatinFrom(named, cp) : undefined;
+    if (latin !== undefined) {
+      let face = latinFaces.get(latin);
+      if (face === undefined) {
+        face = hasOwnFace(options, latin)
+          ? {
+              ...runFontKeyAndParsed(options, latin, resolved.bold, resolved.italic),
+              wordFace: latin,
+            }
+          : null;
+        latinFaces.set(latin, face);
+      }
+      if (face && face.parsed.glyphForCodepoint(cp) !== 0) return face;
+    }
     if (own.parsed.glyphForCodepoint(cp) !== 0) return own;
+    if (isBoxFace.has(own.parsed)) {
+      // A face of boxes draws what the symbol encoding holds, a box each: Word
+      // looks for none of it elsewhere. What it cannot hold is looked for as
+      // in a font without it, first in the face the boxes are made of; and a
+      // list marker is drawn in that face, its box only where it has none.
+      const face = unboxed(own);
+      const has = face.parsed.glyphForCodepoint(cp) !== 0;
+      if (marker) return has ? face : own;
+      if (inWindowsCodePage(cp)) return own;
+      if (has) return face;
+    }
     if (own !== primary && primary.parsed.glyphForCodepoint(cp) !== 0) return primary;
     // The family the face is a substitute of — `caladea` of `caladea:bold` —
     // for the companion it borrows what it lacks from.
     return fallbackFace(options, cp, resolved, own.fontKey.split(':')[0]) ?? own;
   };
+  // Under 'word', a blank is as wide as Word sets it in the face the run
+  // names, whichever face draws it: MS Gothic's thin space half an em, where
+  // the face Ream draws it in has a fifth (see `wordBlankWidth`).
+  const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
+  // The emoji arrows Word draws in Apple Color Emoji: by the stretch they
+  // stand in and the character after it (see `wordEmojiArrows`), one the face
+  // lacks being one Ream draws in another.
+  const emoji = word
+    ? wordEmojiArrows(
+        text,
+        (cp) => wordSlotOf(resolved, cp, complex, marker).name,
+        resolved.bold,
+        resolved.italic,
+        (cp) => chosen(cp).fontKey !== ownOf(cp).fontKey,
+      )
+    : undefined;
+  // The face drawing the run's Han, which draws a → or a ① an em wide.
+  let han: KeyedFace | undefined;
+  const drawing = !word
+    ? chosen
+    : (cp: number): KeyedFace => {
+        const face = chosen(cp);
+        const named = wordSlotOf(resolved, cp, complex, marker).name;
+        // An emoji arrow Word draws in Apple Color Emoji: an em wide, and its
+        // own bold of it a fiftieth wider. The glyph on hand is set at that
+        // width, and stands on that face's line.
+        if (emoji?.has(cp) === true) {
+          const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
+          return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
+        }
+        // A character read out of a symbol face is that face's glyph to Word,
+        // drawn in it and standing on its line, whichever face Ream draws it
+        // in: Webdings' `x`, ⦸, which Noto Sans Math draws, on Webdings' line,
+        // not Cambria Math's (our probe symline2, 16.12).
+        if (symbols && named !== undefined && face.fontKey !== ownOf(cp).fontKey) {
+          return { ...face, wordFace: named };
+        }
+        // A face Word has without Latin letters sets its own script on one
+        // line, whichever face draws it, Ream's stand-in or a fallback: Al
+        // Bayan's ء at 2031 over 1041, not on Noto Sans Arabic's taller line
+        // (see `wordNoLatinScript`; our probe nolines1, 16.12).
+        if (named !== undefined && face.wordFace === undefined && wordNoLatinScript(named, cp)) {
+          return { ...face, wordFace: named };
+        }
+        // An emoji arrow the named face draws itself at one width for all
+        // eight: Menlo's at its cell, 0.6 em, where Ream's stand-in is the
+        // math face's 0.75.
+        const arrow = wordOwnArrowEm(named, cp, resolved.bold, resolved.italic);
+        if (arrow !== undefined) {
+          const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
+          return atWidth(face, cp, arrow + widened);
+        }
+        const em = wordBlankWidth(named, cp, resolved.bold);
+        if (em !== undefined) {
+          const widened = resolved.bold ? wordBoldWidening(named, cp) : 0;
+          return atWidth(face, cp, em + widened);
+        }
+        // A character MS Gothic or SimSun sets a whole em wide, where Ream's
+        // stand-in has it at half (see `wordCellEm`): drawn in the face of the
+        // run's Han where that has it, whose symbols are an em already, in a
+        // cell of an em. Or one MS Gothic sets at half an em, which Ream
+        // draws in a symbol face.
+        const page = wordCellPage(named);
+        const cell = wordCellEm(named, cp);
+        if (page === undefined || cell === undefined) return face;
+        han ??= chosen(0x65e5);
+        const drawn = cell === 1 && han.parsed.glyphForCodepoint(cp) !== 0 ? han : face;
+        if (drawn.parsed.glyphForCodepoint(cp) === 0) return drawn;
+        return wordCellsOf(drawn, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
+      };
   const marks = markFaces(drawing, text);
   const withMarks = marks ? (cp: number): KeyedFace => marks.get(cp) ?? drawing(cp) : drawing;
   const indic = indicFace(drawing, text);
@@ -5851,12 +8748,16 @@ function facesForRun(
     const cp = ch.codePointAt(0)!;
     if (out?.has(cp) === true) continue;
     const face = faces(cp);
-    if (face.fontKey === primary.fontKey) continue;
+    // The run's own face, but at a width of its own (see `atWidth`), is a face
+    // of its own here.
+    const scale = (face.synthetic?.widthScale ?? 1) === (primary.synthetic?.widthScale ?? 1);
+    if (face.fontKey === primary.fontKey && scale && face.wordFace === undefined) continue;
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {
       font,
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
+      ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
     });
   }
   return out;
@@ -5895,11 +8796,18 @@ function collectFontResources(
   const numerals = [...formats]
     .map((fmt) => Array.from({ length: 200 }, (_, i) => formatCounter(fmt, i + 1)).join(''))
     .join('');
+  // …and a note's reference and its own mark print its number in the
+  // numerals its kind is set in: endnotes, i, ii, iii.
+  const noteFormats = noteFormatsOf(options);
+  const noteNumerals = [...new Set([noteFormats.footnote, noteFormats.endnote])]
+    .map((fmt) => Array.from({ length: 200 }, (_, i) => formatCounter(fmt, i + 1)).join(''))
+    .join('');
   const addRun = (
     run: {
       text: string;
       properties: { bold?: boolean; italic?: boolean; styleId?: string };
       listMarker?: boolean;
+      symbolsRead?: true;
     },
     para: Paragraph,
   ) => {
@@ -5922,7 +8830,14 @@ function collectFontResources(
     // /ToUnicode (PDF/A §6.3.5 / §6.3.8).
     // A ligature nobody can draw is set as its letters (see
     // {@link drawableText}), so it is those letters the subset must reserve.
-    const faces = runFaces(options, resolved, primary, run.text);
+    const faces = runFaces(
+      options,
+      resolved,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     const text = drawableText(faces, run.text);
     // A character another slot names a face for, or this face cannot draw, is
     // drawn by ANOTHER one (see {@link runFaces}), and its glyphs have to be
@@ -6024,7 +8939,10 @@ function collectFontResources(
           // Note references and the note's own-number placeholder render
           // substituted numbers — subset every digit for their fonts too.
           if (run.footnoteRef !== undefined || run.endnoteRef !== undefined || run.noteNumber) {
-            addRun({ text: `${run.text}0123456789 `, properties: run.properties }, el.paragraph);
+            addRun(
+              { text: `${run.text}0123456789${noteNumerals} `, properties: run.properties },
+              el.paragraph,
+            );
             continue;
           }
           addRun(run, el.paragraph);
@@ -6137,19 +9055,33 @@ function collectFontResources(
   };
   visit(body);
   // §17.6.8 — a section numbering its lines draws digits that may appear
-  // nowhere else in the document; the number is set in the line's own font, so
-  // ask for the digits in every font the body uses.
-  if ((options.sections ?? []).some((sec) => sec.properties.lineNumbering)) {
-    visit([
-      {
-        kind: 'paragraph',
-        paragraph: { properties: {}, runs: [{ text: '0123456789', properties: {} }] },
-      },
-    ]);
+  // nowhere else in the document. Under 'word' they are set in the face its
+  // "line number" style gives (see `lineNumberFace`), and go into that face.
+  // Otherwise the number is set in the face of the line's first word (see
+  // `emitLineNumber`), which may be any face the body drew, so the digits go
+  // into each of them. Asking for them in the document's default font alone
+  // lost every number of tdf131594.docx, whose lines are all SimSun.
+  const numbered = [options.section, ...(options.sections ?? []).map((sec) => sec.properties)]
+    .filter((p): p is SectionProperties => p?.lineNumbering !== undefined)
+    .map((p) => lineNumberFace(options, p));
+  if (numbered.includes(undefined)) {
+    for (const bucket of used.values())
+      for (const ch of LINE_NUMBER_DIGITS)
+        bucket.gids.add(bucket.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+  }
+  // A body with no text has no line to number, and the face would be
+  // embedded for nothing (tdf121664.docx).
+  for (const own of numbered) {
+    if (own && used.size > 0) {
+      addRun({ text: LINE_NUMBER_DIGITS, properties: own.run }, { properties: {}, runs: [] });
+    }
   }
   for (const hf of headersFooters.values()) visit(hf);
   for (const note of options.footnotes?.values() ?? []) visit(note);
   for (const note of options.endnotes?.values() ?? []) visit(note);
+  // §17.11.11 — and the separators, which print like a note.
+  for (const separator of options.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   // A comment's content is only half of what gets drawn. `commentTailBlocks`
   // synthesises the rest — the author, the date, the `[n]` marker, the `re [n]`
   // reply cue, the `(resolved)` tag — and none of it lives in `comment.content`,
@@ -6179,19 +9111,65 @@ function collectFontResources(
     used.set(regular.variant, { parsed: regular.parsed, gids: new Set<number>() });
   }
 
+  // Word's own bold of a face is drawn from the face's own program: its glyphs
+  // go into the face's subset, under one width table that matches the
+  // program's (ISO 19005-2 §6.2.11.5), and the show operators move each glyph
+  // on by its widening. As a resource of its own it embedded the program a
+  // second time, its /W wider than the program's widths.
+  const widened = new Map<string, string>();
+  for (const [variant, info] of used) {
+    const from = widenedFrom.get(info.parsed);
+    const suffix = WORD_BOLD_KEY.exec(variant);
+    if (from === undefined || suffix === null) continue;
+    const key = variant.slice(0, suffix.index);
+    let sink = used.get(key);
+    if (!sink) {
+      sink = { parsed: from, gids: new Set<number>() };
+      used.set(key, sink);
+    }
+    if (sink.parsed !== from) continue;
+    for (const g of info.gids) sink.gids.add(g);
+    for (const [g, t] of info.glyphText ?? []) {
+      sink.glyphText ??= new Map();
+      if (!sink.glyphText.has(g)) sink.glyphText.set(g, t);
+    }
+    for (const [g, counts] of info.drawnAs ?? []) {
+      sink.drawnAs ??= new Map();
+      const into = sink.drawnAs.get(g) ?? new Map<number, number>();
+      for (const [cp, n] of counts) into.set(cp, (into.get(cp) ?? 0) + n);
+      sink.drawnAs.set(g, into);
+    }
+    widened.set(variant, key);
+  }
+
   const out = new Map<string, FontResource>();
   let counter = 0;
+  // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
+  const kern = options.layoutProfile !== 'word';
   for (const [variant, info] of used) {
+    if (widened.has(variant)) continue;
     counter++;
     const resourceName = `F${counter}`;
     out.set(variant, {
       resourceName,
       parsed: info.parsed,
-      // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
-      measure: createFontMeasure(info.parsed, options.layoutProfile !== 'word'),
+      measure: createFontMeasure(info.parsed, kern),
       gids: info.gids,
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
+      ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
+    });
+  }
+  for (const [variant, key] of widened) {
+    const parsed = used.get(variant)!.parsed;
+    const own = out.get(key)!;
+    out.set(variant, {
+      resourceName: own.resourceName,
+      parsed,
+      measure: createFontMeasure(parsed, kern, own.parsed),
+      // Drawn from `own`'s program: nothing of its own to embed.
+      gids: new Set<number>(),
+      ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),
     });
   }
   return out;
@@ -6271,6 +9249,7 @@ function emptyLine(
     firstLine: true,
     resolved,
     isLastInParagraph: true,
+    ...(model === 'word' ? { exactAtFourFifths: true as const } : {}),
     ...(metric && metric.ascentPt + metric.descentPt > 0
       ? {
           metricHeightPt: metric.ascentPt + metric.descentPt + metric.lineGapPt,
@@ -6299,7 +9278,106 @@ function markLine(
   const mark = resolveRunProperties(pp.runProperties ?? {}, pp, options.styles);
   const family = mark.fontFamily.ascii;
   const { parsed } = runFontKeyAndParsed(options, family, mark.bold, mark.italic);
-  return fontLeadingPt(parsed, mark.fontSizePt, model, family);
+  const own = family !== undefined && ownFaceOf(options, family, parsed);
+  return fontLeadingPt(parsed, mark.fontSizePt, model, family, own, mark.bold, mark.italic);
+}
+
+/**
+ * Whether a face is one of a family's own on hand — the document's embedded
+ * font or the installed one a provider answered — and not a stand-in.
+ *
+ * @param options The render options (the loaded faces).
+ * @param family  The family's name.
+ * @param parsed  The face.
+ */
+function ownFaceOf(options: StyledRenderOptions, family: string, parsed: ParsedTtf): boolean {
+  const reg = options.embeddedFonts?.get(family.trim().toLowerCase());
+  if (reg === undefined) return false;
+  return [false, true].some((bold) =>
+    [false, true].some((italic) => reg.resolveByStyle(bold, italic).parsed === parsed),
+  );
+}
+
+/**
+ * The face Word draws a mathematical character in when the run's own face has
+ * none: ∈ ∀ ⟨ ⨁ in an Arial, Calibri or Times New Roman run come out of Word's
+ * PDF in Cambria Math, at its widths and on its line, and a bold one as Word's
+ * own bold of it (Word for Mac, our probes). Noto Sans Math stands in for it.
+ */
+const WORD_MATH_FACE = 'Cambria Math';
+
+/**
+ * Whether a token holds an emoji arrow the face its slot names draws itself
+ * (see `wordEmojiArrows`): it stands on that face's line, not on the line of
+ * the face Ream draws it in.
+ */
+function wordOwnArrowToken(t: TextToken): boolean {
+  if (t.wordFace !== undefined) return false;
+  const run = t.resolvedRun;
+  const complex = isComplexScript(run);
+  for (const ch of t.text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (!isWordEmojiArrow(cp)) continue;
+    const named = wordSlotOf(run, cp, complex, t.listMarker === true).name;
+    if (wordFaceHasArrow(named, cp, run.bold, run.italic)) return true;
+  }
+  return false;
+}
+
+/**
+ * The arrows Word draws in Cambria Math where the run's face lacks them that
+ * Ream draws in the second symbol face, to keep the shapes the Wingdings bytes
+ * read as: ↯, ⇦ to ⇰ and ⇳ (see `scripts.ts`).
+ */
+function wordMathArrow(cp: number): boolean {
+  return cp === 0x21af || (cp >= 0x21e6 && cp <= 0x21f0) || cp === 0x21f3;
+}
+
+/**
+ * Whether a token is of {@link wordMathArrow} arrows drawn in a face the run
+ * fell back to, in a run whose face is no symbol face: it stands on Cambria
+ * Math's line, as Word draws them there. A Courier New run's ⇳ stood on
+ * Courier New's line, 0.9 pt deeper, and a Calibri run's on Calibri's (our
+ * probes arrows1 and arrowline1, 16.12).
+ *
+ * @param t       The token.
+ * @param leading What the paragraph's lines are reckoned from.
+ */
+function wordMathArrowToken(t: TextToken, leading: LineLeading): boolean {
+  const run = t.resolvedRun;
+  const complex = isComplexScript(run);
+  let any = false;
+  for (const ch of t.text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (!wordMathArrow(cp)) return false;
+    const named = wordSlotOf(run, cp, complex, t.listMarker === true).name;
+    if (named === undefined || isSymbolFace(named)) return false;
+    if (leading.drawsFamily?.(named, t.font.parsed, run.bold, run.italic) !== false) return false;
+    any = true;
+  }
+  return any;
+}
+
+/**
+ * Whether a character is drawn in the face that stands in for Cambria Math
+ * ({@link WORD_MATH_FACE}): the one fetched for the mathematical blocks.
+ *
+ * @param fontKey The key of the face that draws it.
+ */
+function drawnInMathFace(fontKey: string): boolean {
+  return fontKey.startsWith('math:');
+}
+
+/**
+ * The test {@link LineLeading.mathFace} answers: whether a face is the program
+ * of the one fetched for the mathematical blocks, a bold run's stroked or
+ * widened face included.
+ *
+ * @param options The render options (the loaded faces).
+ */
+function mathFaceOf(options: StyledRenderOptions): ((parsed: ParsedTtf) => boolean) | undefined {
+  const math = options.registriesByFamily?.get('math')?.resolveByStyle(false, false).parsed.raw;
+  return math === undefined ? undefined : (parsed) => parsed.raw === math;
 }
 
 /** What a paragraph's lines are reckoned from, under the layout's model. */
@@ -6307,7 +9385,24 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
   const model = leadingOf(options);
   if (model === 'flat') return FLAT_LEADING;
   const m = markLine(pp, options, model);
-  return { model, markLinePt: m.ascentPt + m.descentPt + m.lineGapPt };
+  const mathFace = mathFaceOf(options);
+  const drawing = new Map<string, ParsedTtf>();
+  return {
+    model,
+    markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
+    ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
+    drawsFamily: (family, parsed, bold, italic) => {
+      const key = `${family}|${bold}|${italic}`;
+      let face = drawing.get(key);
+      if (face === undefined) {
+        face = runFontKeyAndParsed(options, family, bold, italic).parsed;
+        drawing.set(key, face);
+      }
+      return face === parsed;
+    },
+    ...(mathFace ? { mathFace } : {}),
+    ...(model === 'word' && options.typesetBy === 'word' ? { blanksStand: true } : {}),
+  };
 }
 
 function layoutParagraphBlock(
@@ -6317,12 +9412,14 @@ function layoutParagraphBlock(
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
   // Float wrapping: explicit per-line widths (overrides first/other widths).
-  lineWidths?: ReadonlyArray<number>,
+  lineWidths?: LineWidths,
   // §17.3.3.1 — whether the paragraph stands in the body's flow of pages, the
   // one place a page break has a page to break. In a cell, a text box, a band
   // or a note it breaks nothing, and Word sets the words on either side of it
   // on one line: "Latin", a break and "Second" in a cell read "LatinSecond".
   pageFlow = false,
+  // Whether the paragraph is a shape's text (see `wordBreakingOf`).
+  inShape = false,
 ): ParagraphBlock {
   const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so
@@ -6392,10 +9489,11 @@ function layoutParagraphBlock(
     options.typesetBy === 'word'
       ? (width: number): Line => emptyLine(paragraph, options, resolved, Math.max(width, 0))
       : undefined;
+  const breaking = wordBreakingOf(options, inShape);
   const runWrap = (
     part: ReadonlyArray<Token>,
     firstWidth: number,
-    widths: ReadonlyArray<number> | undefined,
+    widths: LineWidths | undefined,
   ): Array<Line> =>
     wrap(
       part,
@@ -6408,6 +9506,7 @@ function layoutParagraphBlock(
       options.doNotExpandShiftReturn === true,
       widths,
       markLine,
+      breaking,
     );
   // §17.3.3.1 — a `w:br w:type="column"` splits the paragraph's own flow: what
   // follows it belongs in the NEXT column. Wrapping the parts one at a time is
@@ -6473,9 +9572,11 @@ function layoutParagraphBlock(
 }
 
 /**
- * Word and Excel both draw a super/subscript at about two thirds of the base
- * size, raised a third of it or dropped a sixth. The base line height does not
- * change: a superscript inside a line of body text must not open the leading.
+ * A super/subscript at about two thirds of the base size, raised a third of it
+ * or dropped a sixth, as Excel draws one, and Ream outside Word's line model.
+ * The base line height does not change: a superscript inside a line of body
+ * text must not open the leading. Word's own sizes and offsets are its faces'
+ * (see {@link wordScript}).
  */
 const SCRIPT_SCALE = 0.66;
 const SCRIPT_OFFSET: Partial<Record<string, number>> = { superscript: 1 / 3, subscript: -1 / 6 };
@@ -6499,8 +9600,12 @@ interface RunPlan {
    */
   readonly charColorsHex?: ReadonlyArray<string>;
   readonly fontSizePt: number;
-  /** How far off the baseline this run draws (super/subscript), in points. */
+  /** How far off the baseline this run draws (super/subscript, raise), in points. */
   readonly risePt?: number;
+  /** §17.3.2.24 — the run's raise, part of {@link risePt} (see {@link TextToken.raisePt}). */
+  readonly raisePt?: number;
+  /** The size a super/subscript's line is measured at (see {@link TextToken.lineSizePt}). */
+  readonly lineSizePt?: number;
   readonly isImage: boolean;
   readonly imageWidthPt: number;
   readonly imageHeightPt: number;
@@ -6804,21 +9909,20 @@ function tokenizeParagraph(
   const plans: Array<RunPlan> = runs.map((run) => {
     if (run.inlineImage) {
       // §20.4.2.6 — the line reserves the picture PLUS its effect extent, and
-      // the picture is drawn inset by it. Both shrink together when the box is
-      // wider than the column.
+      // the picture is drawn inset by it. Neither shrinks to the column (see
+      // `layoutImageBlock`): a picture wider than the line goes on a line of
+      // its own and hangs into the margin, as Word sets it.
       const eff = run.inlineImage.effectExtent;
       const padW = (eff?.leftPt ?? 0) + (eff?.rightPt ?? 0);
       const padH = (eff?.topPt ?? 0) + (eff?.bottomPt ?? 0);
-      const naturalW = run.inlineImage.width + padW;
-      const widthPt = Math.min(naturalW, contentWidth);
-      const scale = naturalW > 0 ? widthPt / naturalW : 1;
-      const heightPt = (run.inlineImage.height + padH) * scale;
+      const widthPt = run.inlineImage.width + padW;
+      const heightPt = run.inlineImage.height + padH;
       const drawBox = eff
         ? {
-            dxPt: eff.leftPt * scale,
-            dyPt: eff.bottomPt * scale,
-            widthPt: run.inlineImage.width * scale,
-            heightPt: run.inlineImage.height * scale,
+            dxPt: eff.leftPt,
+            dyPt: eff.bottomPt,
+            widthPt: run.inlineImage.width,
+            heightPt: run.inlineImage.height,
           }
         : undefined;
       const res = run.inlineImage.resource
@@ -6920,7 +10024,35 @@ function tokenizeParagraph(
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = SCRIPT_OFFSET[resolvedRun.verticalAlign] ?? 0;
     const own = lookupFont(fontResources, fontKey);
-    const faces = runFaces(options, resolvedRun, primary, run.text);
+    const family = resolvedRun.fontFamily.ascii;
+    const placed =
+      script === 0
+        ? undefined
+        : leadingOf(options) === 'word'
+          ? {
+              ...wordScript(
+                script > 0 ? 'superscript' : 'subscript',
+                resolvedRun.fontSizePt,
+                own.parsed,
+                family,
+                family !== undefined && ownFaceOf(options, family, own.parsed),
+                resolvedRun.bold,
+                resolvedRun.italic,
+              ),
+              lineSizePt: resolvedRun.fontSizePt,
+            }
+          : {
+              sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
+              risePt: resolvedRun.fontSizePt * script,
+            };
+    const faces = runFaces(
+      options,
+      resolvedRun,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {
@@ -6929,6 +10061,8 @@ function tokenizeParagraph(
     })();
     const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
+    const raise = resolvedRun.raisePt ?? 0;
+    const rise = (placed?.risePt ?? 0) + raise;
     return {
       run: drawn,
       resolvedRun,
@@ -6936,8 +10070,10 @@ function tokenizeParagraph(
       ...(faceFor ? { faceFor } : {}),
       ...(charColorsHex ? { charColorsHex } : {}),
       ...(synthetic ? { synthetic } : {}),
-      fontSizePt: script === 0 ? resolvedRun.fontSizePt : resolvedRun.fontSizePt * SCRIPT_SCALE,
-      ...(script === 0 ? {} : { risePt: resolvedRun.fontSizePt * script }),
+      fontSizePt: placed?.sizePt ?? resolvedRun.fontSizePt,
+      ...(placed || raise !== 0 ? { risePt: rise } : {}),
+      ...(raise !== 0 ? { raisePt: raise } : {}),
+      ...(placed && 'lineSizePt' in placed ? { lineSizePt: placed.lineSizePt } : {}),
       isImage: false,
       imageWidthPt: 0,
       imageHeightPt: 0,
@@ -7111,6 +10247,10 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(t.tab ? { tab: true as const } : {}),
           ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
           ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+          ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
+          plan.run.customMark !== true
+            ? { noteMark: true as const }
+            : {}),
           ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
           ...(plan.run.listMarker ? { listMarker: true } : {}),
           ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -7118,8 +10258,11 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           resolvedRun: plan.resolvedRun,
           font: piece.face.font,
           ...(piece.face.synthetic ? { synthetic: piece.face.synthetic } : {}),
+          ...(piece.face.wordFace !== undefined ? { wordFace: piece.face.wordFace } : {}),
           fontSizePt: plan.fontSizePt,
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+          ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+          ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
           widthPt: measureRunText(plan, text, piece.face),
           bidiLevel: 0,
         });
@@ -7200,6 +10343,8 @@ function formatPieceToken(plan: RunPlan, bidiLevel: number): TextToken {
     resolvedRun: plan.resolvedRun,
     fontSizePt: plan.fontSizePt,
     ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+    ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+    ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
     bidiLevel,
   };
   if (plan.run.fillChar !== undefined) {
@@ -7340,23 +10485,36 @@ function tokenizePlansBidi(
     }
     // Iterate code points, grouping by (isSpace, level, face) — a character the
     // run's own face cannot draw is drawn by another one, and a token carries
-    // exactly one font.
+    // exactly one font, and the one face Word's rule draws it in (see
+    // {@link TextToken.wordFace}), as on the LTR path.
+    //
+    // A tab is a token of its own, as {@link tokenizeText} makes it on the LTR
+    // path: it advances to a stop, and draws nothing.
+    // Grouped with the spaces around it, it reached the page as a character,
+    // and no face has a glyph for one: FDO74106.docx numbers its list with
+    // Hebrew letters, which sends the paragraph down this path, and every
+    // marker printed a box where its tab was, with the text against it.
     const chars = [...plan.run.text];
     let bufStart = 0;
     let curSpace = false;
     let curLevel = -1;
     let curFace: RunFace = { font: plan.font };
-    const flush = (endExclusive: number) => {
+    const flush = (endExclusive: number, tab = false) => {
       if (endExclusive <= bufStart) return;
-      const raw = chars.slice(bufStart, endExclusive).join('');
+      const raw = tab ? '' : chars.slice(bufStart, endExclusive).join('');
       const text = plan.run.listMarker === true ? markerText(raw, curFace.font.parsed) : raw;
       tokens.push({
         kind: 'text',
         text,
         isSpace: curSpace,
         ...charColoursOf(plan.charColorsHex, plan.resolvedRun.colorHex, bufStart, endExclusive),
+        ...(tab ? { tab: true as const } : {}),
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+        ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
+        plan.run.customMark !== true
+          ? { noteMark: true as const }
+          : {}),
         ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
         ...(plan.run.listMarker ? { listMarker: true } : {}),
         ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -7364,27 +10522,44 @@ function tokenizePlansBidi(
         resolvedRun: plan.resolvedRun,
         font: curFace.font,
         ...(curFace.synthetic ? { synthetic: curFace.synthetic } : {}),
+        ...(curFace.wordFace !== undefined ? { wordFace: curFace.wordFace } : {}),
         fontSizePt: plan.fontSizePt,
         ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+        ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+        ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
         widthPt: measureRunText(plan, text, curFace),
         bidiLevel: curLevel,
       });
     };
     for (let c = 0; c < chars.length; c++) {
       const ch = chars[c]!;
+      const tab = ch === '\t';
       const isSpace = /\s/.test(ch);
       const level = realLevels[realIdx] ?? 0;
-      const face = faceOf(plan, ch.codePointAt(0)!);
-      if (c === 0) {
+      // A tab has no character to draw: it takes the run's own face, the one
+      // {@link splitByFace} gives the LTR path's empty tab text (and a leader
+      // is filled in it).
+      const face = faceOf(plan, tab ? 0 : ch.codePointAt(0)!);
+      if (c === bufStart) {
         curSpace = isSpace;
         curLevel = level;
         curFace = face;
-      } else if (isSpace !== curSpace || level !== curLevel || face.font !== curFace.font) {
+      } else if (
+        tab ||
+        isSpace !== curSpace ||
+        level !== curLevel ||
+        face.font !== curFace.font ||
+        face.wordFace !== curFace.wordFace
+      ) {
         flush(c);
         bufStart = c;
         curSpace = isSpace;
         curLevel = level;
         curFace = face;
+      }
+      if (tab) {
+        flush(c + 1, true);
+        bufStart = c + 1;
       }
       realIdx++;
     }
@@ -7427,9 +10602,113 @@ function paragraphMaxWidth(
   return Math.max(1, contentWidth - indentLeft - indentRight - firstLineExtra);
 }
 
+/**
+ * The indent a paragraph's lines START from, and the one they end at.
+ *
+ * §17.3.1.12 — a `w:bidi` paragraph's lines start on the right. By the time
+ * its lines are laid out, {@link layoutParagraph} has turned its indents into
+ * sides of the page, so the start is `indentRight` there. Tab stops count
+ * from the start, and so do the first-line and hanging indents. Word for Mac
+ * wraps its RTL lines only that way (probes in `.git/wip-bidi-indent/`):
+ * with an end indent of 100pt and a stop at 200pt, the fourth word after
+ * the tab goes down, which a tab measured from the left would have kept.
+ */
+function lineIndents(p: ResolvedParagraphProperties): { startPt: number; endPt: number } {
+  return p.bidi === true
+    ? { startPt: p.indentRight, endPt: p.indentLeft }
+    : { startPt: p.indentLeft, endPt: p.indentRight };
+}
+
+/**
+ * Where a laid-out line's box begins, from the left of its column: the left
+ * indent, plus the first-line (or hanging) indent on the paragraph's first
+ * line when that line starts on the left. A `w:bidi` line starts on the
+ * right, so its first-line indent comes off that end
+ * ({@link lineIndents}), and its box still begins at the left indent.
+ * tdf129659.docx hangs its endnotes 17pt, and the note marks stood 17pt in
+ * from the right margin, where Word and LibreOffice set them at the margin.
+ */
+function lineLeftPt(p: ResolvedParagraphProperties, firstLine: boolean): number {
+  return p.indentLeft + (firstLine && p.bidi !== true ? p.indentFirstLine : 0);
+}
+
 // UAX #14 class BA — the hyphens a line may break just after. The soft hyphen
 // (U+00AD) is not here: it is the hyphenator's own, and shows only when used.
+// The non-breaking one (U+2011) is not either.
 const HYPHENS = new Set([0x2d, 0x2010, 0x2013, 0x2014]);
+
+// What a break after a typed hyphen costs the total-fit breaker: TeX's
+// \exhyphenpenalty, a little dearer than a space. First-fit breaks there as
+// readily as at a space, which is what Word does.
+const EXPLICIT_HYPHEN_PENALTY = 50;
+
+// The break a typed hyphen offers the breaker: no glyph is added at it, the
+// hyphen is already there.
+function explicitHyphenBreak(): StreamEntry {
+  return {
+    item: { type: 'penalty', width: 0, penalty: EXPLICIT_HYPHEN_PENALTY, flagged: true },
+    token: null,
+  };
+}
+
+/**
+ * Whether a line may break between two characters for a hyphen: just after
+ * one, whatever follows it but another hyphen or dash. Word breaks there between
+ * letters ("e-" and "mail"), between digits ("12345-" and "67890"), after an en
+ * or an em dash, after one that opens a word (" -" and "1234567890"), before
+ * a bracket, a quote, a slash or a stop, and leaves one letter on the next line
+ * as readily as five; a run of hyphens breaks after its last, and an em dash
+ * after a hyphen stays with it. U+2011 never breaks. (Courier New probes,
+ * Word 16 for Mac, in .git/wip-hyphen.)
+ */
+function hyphenBreakBetween(before: number, after: number): boolean {
+  return HYPHENS.has(before) && !HYPHENS.has(after) && !/\p{M}/u.test(String.fromCodePoint(after));
+}
+
+// A text token cut after each hyphen a line may break at (see
+// hyphenBreakBetween), each piece mapped to the token it is part of: a word
+// whose pieces all end up on one line is set as the one token it was.
+const HYPHEN_PIECES = new WeakMap<Token, { whole: Token; index: number; count: number }>();
+
+function splitAfterHyphens(tok: TextToken): Array<TextToken> | undefined {
+  if (tok.listMarker || tok.tab || tok.gap || tok.fill !== undefined) return undefined;
+  const cps = [...tok.text];
+  const cuts: Array<number> = [];
+  for (let i = 0; i + 1 < cps.length; i++) {
+    if (hyphenBreakBetween(cps[i]!.codePointAt(0)!, cps[i + 1]!.codePointAt(0)!)) cuts.push(i + 1);
+  }
+  if (cuts.length === 0) return undefined;
+  const pieces: Array<TextToken> = [];
+  let from = 0;
+  for (const to of [...cuts, cps.length]) {
+    const text = cps.slice(from, to).join('');
+    pieces.push(tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt)));
+    from = to;
+  }
+  pieces.forEach((piece, index) =>
+    HYPHEN_PIECES.set(piece, { whole: tok, index, count: pieces.length }),
+  );
+  return pieces;
+}
+
+// The tokens of a line with each word cut at its hyphens set whole again where
+// every piece of it is on the line, in order.
+function rejoinHyphenPieces(tokens: ReadonlyArray<Token>): Array<Token> {
+  const out: Array<Token> = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const at = HYPHEN_PIECES.get(tokens[i]!);
+    let whole = at !== undefined && at.index === 0 && i + at.count <= tokens.length;
+    for (let j = 1; whole && j < at!.count; j++) {
+      const next = HYPHEN_PIECES.get(tokens[i + j]!);
+      whole = next?.whole === at!.whole && next.index === j;
+    }
+    if (whole) {
+      out.push(at!.whole);
+      i += at!.count - 1;
+    } else out.push(tokens[i]!);
+  }
+  return out;
+}
 
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
@@ -7439,7 +10718,7 @@ function tokenizeText(text: string): Array<{ text: string; isSpace: boolean; tab
   if (text.length === 0) return out;
   // §17.3.1.38 — a tab is not whitespace that happens to be wide: it advances
   // to a POSITION, so it gets a token of its own to be measured against the
-  // stops once the line is known.
+  // stops from wherever its line puts it.
   const re = /(\t)|(\s+)|(\S+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
@@ -7481,6 +10760,13 @@ interface StreamEntry {
    * nothing but this break is measured by (see {@link lineFromRange}).
    */
   readonly breakToken?: Token;
+  /**
+   * A break inside a word no line can hold, cut after each character: usable
+   * only on a line that starts at or after this entry, where the word's unit
+   * (it and whatever is glued to it since the last break opportunity) opened
+   * a line. See {@link withUnitBreaks}.
+   */
+  readonly unitStart?: number;
 }
 
 // Tokens → the Knuth–Plass item stream: spaces become glue, images/math are
@@ -7495,9 +10781,11 @@ function lastCodePoint(s: string): number {
 function paragraphItemStream(
   tokens: ReadonlyArray<Token>,
   hyphenator: Hyphenator | undefined,
-  // The widest line this paragraph will be broken to, when there is one. A word
-  // wider than THAT can never be placed, and has to break inside itself.
-  maxLineWidthPt?: number,
+  // The widest line this paragraph will be broken to, when there is one, and
+  // the narrowest. A word wider than the WIDEST can never be placed, and has to
+  // break inside itself — into pieces that fit the NARROWEST, the line they may
+  // come to stand on.
+  lineWidthsPt?: { readonly widest: number; readonly narrowest: number },
   // Whether a line's spaces may be squeezed to make it fit: only a justified
   // paragraph's are, since only its lines are drawn to the measure (see
   // `computeJustifyExtra`). Offered to a ragged line, the squeeze let the
@@ -7505,7 +10793,12 @@ function paragraphItemStream(
   // its natural width, ran past the margin — a Chuvash sentence in Courier New
   // by 13pt where Word broke it a word earlier.
   squeeze = true,
+  // Word's rules where they differ from Ream's (see `WordBreaking`): a word no
+  // line can hold is cut as soon as it is wider than the line, after as many
+  // characters as fit, and a squeezed space gives up a quarter of itself.
+  breaking: WordBreaking = NO_WORD_BREAKING,
 ): Array<StreamEntry> {
+  const cutAnyWord = breaking.cutAnyWord;
   const entries: Array<StreamEntry> = [];
   // Last code point of the previous text box, for CJK wrap-opportunity detection;
   // reset at spaces / images / math (a break is already present or not wanted).
@@ -7513,7 +10806,139 @@ function paragraphItemStream(
   // Whether the previous item was an inline picture (a break opportunity opens
   // between two of them).
   let prevWasImage = false;
+  // One word (or piece of one) of the stream: hyphenated where the hyphenator
+  // allows, cut to fit when it is wider than any line, else one box.
+  const pushWord = (tok: TextToken): void => {
+    // Try hyphenation; if no breaks (or too short), one box covers the whole word.
+    const positions = hyphenator ? hyphenator.hyphenate(tok.text) : [];
+    if (positions.length === 0) {
+      // …unless the word is wider than the line itself, and so can never be
+      // placed: a URL has no spaces and no hyphenation points, and one box for
+      // it is a line that overflows by however long the URL is. The cell then
+      // clips it and everything past the first box width is gone —
+      // no_drawing_patriarch.xlsx keeps a catalogue link in every one of its
+      // 7 465 rows and lost all of them. Excel, Calc and every browser break
+      // such a word between characters; so do we, at the last one that fits.
+      // A tenth of headroom, the same the projection gives its own estimates:
+      // a word that overruns its box by a hair is drawn and clipped, as it
+      // always was. Without it an 11-digit product code in a column measured
+      // for the WORKBOOK's font — narrower than the face we draw with — broke
+      // across two lines on every one of no_drawing_patriarch.xlsx's 7 465
+      // rows.
+      // A word with hyphens in it comes here a piece at a time, cut after
+      // each (see `splitAfterHyphens`): fdo76316.docx's case number
+      // `24F-1422-10/2011`, wider than its cell, breaks after `1422-`, as both
+      // references break it, and only a piece wider still is cut between
+      // characters.
+      // Cut to the widest, the pieces of a 497pt link in fdo81492.docx's
+      // bibliography were 448pt for the 451pt first line its hanging indent
+      // leaves, and wider than every line after it: none could be placed, and
+      // total-fit spilt the whole link past the margin of the first.
+      // Word keeps neither the headroom nor the floor `splitToWidth` holds a
+      // break to: its faces are the ones we measure with, so a word a hair
+      // too wide is too wide, and it cuts after however few characters fit.
+      // In F16-narrow-columns.docx's 1 cm column Word sets "1.10 / .12" and
+      // "комп / л." where both overran the cell whole (PT-1751).
+      // A word glued to the box before it — a tab, a list marker, the end of
+      // a word in another run — does not start its line: what it is glued to
+      // does, and a piece cut to a whole line ran past the margin by however
+      // much that is. 52420.doc's form puts 300 underscores after a tab, and
+      // the first 515pt of them ran off the page at 36pt. Word sets the whole
+      // unit — from the last break opportunity, a space or the break before a
+      // tab — on a line of its own, and breaks it there after as many
+      // characters as fit (Courier New probes, .git/wip-widepic): "ab", a tab
+      // and 200 x's leave "ab" alone and set the tab and 59 x's on the next
+      // line; "yyyyy" and the x's in another run go down together. Only at a
+      // paragraph's start does the unit fill the line it is on. So such a word
+      // may break after any character, but only on a line its unit opened.
+      const widest = lineWidthsPt?.widest ?? 0;
+      const glued = entries.length > 0 && entries[entries.length - 1]!.item.type === 'box';
+      const chunks =
+        widest > 0 && tok.widthPt > (cutAnyWord ? widest + 0.01 : widest * 1.1)
+          ? glued
+            ? splitToCharacters(tok, lineWidthsPt!.narrowest, cutAnyWord)
+            : (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
+              splitToWidth(tok, widest, cutAnyWord))
+          : undefined;
+      if (chunks) {
+        let unitStart = entries.length;
+        while (unitStart > 0 && entries[unitStart - 1]!.item.type === 'box') unitStart--;
+        chunks.forEach((chunk, ci) => {
+          if (ci > 0) {
+            entries.push({
+              item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+              token: null,
+              ...(glued ? { unitStart } : {}),
+            });
+          }
+          entries.push({ item: { type: 'box', width: chunk.widthPt }, token: chunk });
+        });
+        return;
+      }
+      entries.push({ item: { type: 'box', width: tok.widthPt }, token: tok });
+      return;
+    }
+    const hyphenWidth = tok.font.measure.textWidthPt('-', tok.fontSizePt);
+    let prev = 0;
+    for (let pi = 0; pi <= positions.length; pi++) {
+      const end = pi < positions.length ? positions[pi]! : tok.text.length;
+      const fragText = tok.text.substring(prev, end);
+      const fragWidth = tok.font.measure.textWidthPt(fragText, tok.fontSizePt);
+      const fragTok: Token = {
+        kind: 'text',
+        text: fragText,
+        isSpace: false,
+        resolvedRun: tok.resolvedRun,
+        font: tok.font,
+        fontSizePt: tok.fontSizePt,
+        widthPt: fragWidth,
+        bidiLevel: tok.bidiLevel,
+        ...(tok.charColorsHex
+          ? charColoursOf(
+              tok.charColorsHex,
+              tok.resolvedRun.colorHex,
+              [...tok.text.slice(0, prev)].length,
+              [...tok.text.slice(0, end)].length,
+            )
+          : {}),
+      };
+      entries.push({ item: { type: 'box', width: fragWidth }, token: fragTok });
+      if (pi < positions.length) {
+        entries.push({
+          item: {
+            type: 'penalty',
+            width: hyphenWidth,
+            penalty: HYPHENATION_PENALTY,
+            flagged: true,
+          },
+          token: null,
+          hyphenWidthPt: hyphenWidth,
+        });
+      }
+      prev = end;
+    }
+  };
   for (const tok of tokens) {
+    // §17.3.1.37 — a tab is not a space for a line to end in. Word breaks a
+    // line BEFORE a tab, never after it: the tab goes down with what follows
+    // it and reaches for its stop again from the start of the next line. In
+    // Word for Mac, "aa", a tab to a stop at 200pt and a word too long to
+    // follow it there leave "aa" alone on its line and set the word at 200pt on
+    // the next; two tabs in a row part between them. So a tab is a box, as wide
+    // as {@link tabbedLineWidth} finds it on whichever line it lands, with the
+    // break in front of it — though not between a list marker and its tab.
+    if (tok.kind === 'text' && tok.tab === true) {
+      if (entries[entries.length - 1]?.item.type === 'box' && tok.listMarker !== true) {
+        entries.push({
+          item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+          token: null,
+        });
+      }
+      entries.push({ item: { type: 'box', width: 0 }, token: tok });
+      prevBoxEndCp = null;
+      prevWasImage = false;
+      continue;
+    }
     // §17.3.3.1 `<w:br/>` — a soft line break, which the reader carries as a
     // newline inside the run's text. Left to the whitespace path it became
     // glue, and the line builder drew the glue's own characters: a newline has
@@ -7560,7 +10985,13 @@ function paragraphItemStream(
               type: 'glue',
               width: tok.widthPt,
               stretch: tok.widthPt * 0.6,
-              shrink: squeeze ? tok.widthPt * GLUE_SHRINK_RATIO : 0,
+              // A tab is a box, above, so Word squeezes only the spaces
+              // between words.
+              shrink: !squeeze
+                ? 0
+                : breaking.shrinkJustified
+                  ? tok.widthPt * WORD_SPACE_SHRINK
+                  : tok.widthPt * GLUE_SHRINK_RATIO,
             }
           : { type: 'box', width: tok.widthPt },
         token: tok,
@@ -7579,91 +11010,29 @@ function paragraphItemStream(
         item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
         token: null,
       });
+    } else if (prevBoxEndCp !== null && hyphenBreakBetween(prevBoxEndCp, startCp)) {
+      // A hyphen that ends one run and a letter that opens the next are a
+      // break as much as the two inside one word are.
+      entries.push(explicitHyphenBreak());
     }
     prevWasImage = false;
     prevBoxEndCp = lastCodePoint(tok.text);
-    // Try hyphenation; if no breaks (or too short), one box covers the whole word.
-    const positions = hyphenator ? hyphenator.hyphenate(tok.text) : [];
-    if (positions.length === 0) {
-      // …unless the word is wider than the line itself, and so can never be
-      // placed: a URL has no spaces and no hyphenation points, and one box for
-      // it is a line that overflows by however long the URL is. The cell then
-      // clips it and everything past the first box width is gone —
-      // no_drawing_patriarch.xlsx keeps a catalogue link in every one of its
-      // 7 465 rows and lost all of them. Excel, Calc and every browser break
-      // such a word between characters; so do we, at the last one that fits.
-      // A tenth of headroom, the same the projection gives its own estimates:
-      // a word that overruns its box by a hair is drawn and clipped, as it
-      // always was. Without it an 11-digit product code in a column measured
-      // for the WORKBOOK's font — narrower than the face we draw with — broke
-      // across two lines on every one of no_drawing_patriarch.xlsx's 7 465
-      // rows.
-      // UAX #14 (BA) — a hyphen is a break opportunity, and a far better one
-      // than the mid-character split below: a word too wide for its line breaks
-      // after its hyphens first. fdo76316.docx's case number `24F-1422-10/2011`
-      // is wider than the cell it sits in and ran into the one beside it, where
-      // both references break it after `1422-`.
-      const tooWide = maxLineWidthPt !== undefined && maxLineWidthPt > 0;
-      const hyphenated = tooWide && tok.widthPt > maxLineWidthPt ? splitAtHyphens(tok) : undefined;
-      const chunks =
-        hyphenated ??
-        (tooWide && tok.widthPt > maxLineWidthPt * 1.1
-          ? splitToWidth(tok, maxLineWidthPt)
-          : undefined);
-      if (chunks) {
-        chunks.forEach((chunk, ci) => {
-          if (ci > 0) {
-            entries.push({
-              item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
-              token: null,
-            });
-          }
-          entries.push({ item: { type: 'box', width: chunk.widthPt }, token: chunk });
-        });
-        continue;
-      }
-      entries.push({ item: { type: 'box', width: tok.widthPt }, token: tok });
+    // A typed hyphen is a place to break the line (UAX #14 BA), wherever the
+    // word stands: as one box, `e-mail@example.test` went down a line whole in
+    // F10-word-images.doc where Word and LibreOffice set `e-` at the end of
+    // the line above. Each piece is hyphenated, or cut to fit, on its own.
+    const pieces = splitAfterHyphens(tok);
+    if (pieces) {
+      pieces.forEach((piece, pi) => {
+        if (pi > 0) entries.push(explicitHyphenBreak());
+        pushWord(piece);
+      });
       continue;
     }
-    const hyphenWidth = tok.font.measure.textWidthPt('-', tok.fontSizePt);
-    let prev = 0;
-    for (let pi = 0; pi <= positions.length; pi++) {
-      const end = pi < positions.length ? positions[pi]! : tok.text.length;
-      const fragText = tok.text.substring(prev, end);
-      const fragWidth = tok.font.measure.textWidthPt(fragText, tok.fontSizePt);
-      const fragTok: Token = {
-        kind: 'text',
-        text: fragText,
-        isSpace: false,
-        resolvedRun: tok.resolvedRun,
-        font: tok.font,
-        fontSizePt: tok.fontSizePt,
-        widthPt: fragWidth,
-        bidiLevel: tok.bidiLevel,
-        ...(tok.charColorsHex
-          ? charColoursOf(
-              tok.charColorsHex,
-              tok.resolvedRun.colorHex,
-              [...tok.text.slice(0, prev)].length,
-              [...tok.text.slice(0, end)].length,
-            )
-          : {}),
-      };
-      entries.push({ item: { type: 'box', width: fragWidth }, token: fragTok });
-      if (pi < positions.length) {
-        entries.push({
-          item: {
-            type: 'penalty',
-            width: hyphenWidth,
-            penalty: HYPHENATION_PENALTY,
-            flagged: true,
-          },
-          token: null,
-          hyphenWidthPt: hyphenWidth,
-        });
-      }
-      prev = end;
-    }
+    pushWord(tok);
+  }
+  if (lineWidthsPt !== undefined && lineWidthsPt.widest > 0) {
+    entries.splice(0, entries.length, ...withWideUnitsCut(entries, lineWidthsPt, cutAnyWord));
   }
 
   // Final glue + forced penalty — same convention as before.
@@ -7716,8 +11085,7 @@ function resolveTabs(
   isFirst: boolean,
   availableWidthPt: number,
 ): void {
-  const stops = resolved.tabs;
-  let x = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0);
+  let x = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (!tok) continue;
@@ -7732,89 +11100,124 @@ function resolveTabs(
     // .git/wip-br-tabs; LibreOffice counts the trailing ones as well).
     let segment = 0;
     let ink = 0;
-    let decimalAt = 0;
-    let seenDecimal = false;
-    let tabAfter = false;
+    let decimalAt: number | undefined;
     for (let j = i + 1; j < tokens.length; j++) {
       const next = tokens[j]!;
-      if (next.kind === 'text' && next.tab === true) {
-        tabAfter = true;
-        break;
-      }
-      if (!seenDecimal && next.kind === 'text') {
+      if (next.kind === 'text' && next.tab === true) break;
+      if (decimalAt === undefined && next.kind === 'text') {
         const dot = next.text.indexOf('.');
         if (dot >= 0) {
           decimalAt =
             segment + next.font.measure.textWidthPt(next.text.slice(0, dot), next.fontSizePt);
-          seenDecimal = true;
         }
       }
       segment += next.widthPt;
       if (!next.isSpace) ink = segment;
     }
-    const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
-    const stop = stops.find((sp) => stopAt(sp) > x + 0.01);
-    // A hanging indent is itself a tab stop (§17.3.1.12): the first line starts
-    // out at the negative offset and the tab after the marker brings the text
-    // back to the body indent. dont-add-new-styles.docx numbers three levels
-    // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
-    // and sending the tab to the default half-inch grid instead put every
-    // caption 18pt past where Word and LibreOffice place it.
-    const hangingStop =
-      isFirst && resolved.indentFirstLine < 0 && resolved.indentLeft > x + 0.01
-        ? resolved.indentLeft
-        : undefined;
-    const explicitAt = stop ? stopAt(stop) : undefined;
-    // §17.15.1.25 — past every stop of its own, a tab falls to the document's
-    // automatic grid, counted from the text margin, not the indent. Word lays
-    // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
-    // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
-    // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
-    // grid: there both give a tab no width at all.
-    const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-    const gridAt = grid > 0 ? (Math.floor(x / grid) + 1) * grid : x;
-    const position =
-      explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
-        ? explicitAt
-        : (hangingStop ?? gridAt);
-    const alignment = stop?.alignment ?? 'left';
-    // A right/centre/decimal stop with nothing to place before the next tab
-    // still takes the pen to it, and the next tab goes on from there to the
-    // stop after it, as a left stop and the default grid do (each of
-    // fdo79915.docx's six tabs advances one stop of the grid). Issue #146: a
-    // footer's text, two tabs and a PAGE field against a centre stop at 8222
-    // and a right one at 9356 twips — Word and LibreOffice end the number at
-    // the right stop. Handing the centre stop on to the second tab instead
-    // centred the number on it, 57pt short. Measured in Word for every kind:
-    // centre, right or decimal and then right, centre or left, at the line's
-    // start and mid-line, in RTL paragraphs too, and past the last stop the
-    // next tab takes the default grid.
-    //
-    // Only where nothing is left for the next tab on this line does the stop
-    // still pass to it. Word moves that tab down a line and sets what follows
-    // it against the stop from there — "ab" and two tabs against one right
-    // stop at the margin end "XYZ" at the margin on the line below — and this
-    // line is already broken, so the text keeps its place across the page,
-    // one line up, rather than running off the edge.
-    if (
-      ink === 0 &&
-      tabAfter &&
-      alignment !== 'left' &&
-      !tabRoomAfter(resolved, isFirst, availableWidthPt, position)
-    ) {
-      tokens[i] = { ...tok, widthPt: 0, text: '' };
-      continue;
-    }
-    let target = position;
+    const { widthPt, stop } = tabAdvance(resolved, isFirst, availableWidthPt, x, ink, decimalAt);
+    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
+    const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, widthPt);
+    tokens[i] = { ...tok, widthPt, text };
+    x += widthPt;
+  }
+}
+
+/**
+ * How far one tab carries its line: to the first stop past where it stands,
+ * or, for a right, centre or decimal stop, to wherever that puts the text
+ * after it against the stop. {@link resolveTabs} gives a laid-out line's tabs
+ * these widths, and {@link tabbedLineWidth} gives the breaker the same ones
+ * while it is still choosing the line.
+ *
+ * @param resolved         The paragraph's resolved properties: the stops, indents and grid.
+ * @param isFirst          Whether this is the paragraph's first line.
+ * @param availableWidthPt The line's width.
+ * @param x                Where the tab stands, from the margin its line starts at
+ *                         ({@link lineIndents}: the right one in a `w:bidi` paragraph).
+ * @param ink              How wide the text after it is, up to the next tab or
+ *                         the line's end, to the end of its ink: the spaces it
+ *                         ends in hang past the stop.
+ * @param decimalAt        How far into that text its first `.` stands, when it has one.
+ * @returns The tab's width; the stop it reaches for, when it is one of the
+ *          paragraph's own; whether the line reaches it at all — a left stop
+ *          past the end of the column is one it never does; and how far, from
+ *          that same margin, the line may run once the tab is on it.
+ */
+function tabAdvance(
+  resolved: ResolvedParagraphProperties,
+  isFirst: boolean,
+  availableWidthPt: number,
+  x: number,
+  ink: number,
+  decimalAt: number | undefined,
+): { widthPt: number; stop: TabStop | undefined; reaches: boolean; runsToPt: number } {
+  const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
+  const stop = resolved.tabs.find((sp) => stopAt(sp) > x + 0.01);
+  // A hanging indent is itself a tab stop (§17.3.1.12): the first line starts
+  // out at the negative offset and the tab after the marker brings the text
+  // back to the body indent. dont-add-new-styles.docx numbers three levels
+  // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
+  // and sending the tab to the default half-inch grid instead put every
+  // caption 18pt past where Word and LibreOffice place it.
+  const { startPt, endPt } = lineIndents(resolved);
+  const hangingStop =
+    isFirst && resolved.indentFirstLine < 0 && startPt > x + 0.01 ? startPt : undefined;
+  const explicitAt = stop ? stopAt(stop) : undefined;
+  // §17.15.1.25 — past every stop of its own, a tab falls to the document's
+  // automatic grid, counted from the text margin, not the indent. Word lays
+  // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
+  // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
+  // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
+  // grid: there both give a tab no width at all.
+  const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
+  const gridAt = grid > 0 ? (Math.floor(x / grid) + 1) * grid : x;
+  const position =
+    explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
+      ? explicitAt
+      : (hangingStop ?? gridAt);
+  const alignment = stop?.alignment ?? 'left';
+  const lineEnd = startPt + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
+  // Where the column ends: the end indent keeps the line short of it, and a
+  // stop of the paragraph's own may still be set beyond the indent.
+  const columnEnd = lineEnd + Math.max(0, endPt);
+  const own = stop !== undefined && position === explicitAt;
+  // Where a stop lies past the end of the line, as Word for Mac sets it. One
+  // of the paragraph's own that still lies within the column is a position
+  // like any other: tdf156078.docx and n793998.docx set a right stop past a
+  // right indent, and Word puts the text at the stop, and lets the line run on
+  // to the margin after it. Past the margin, a right, centre or decimal stop
+  // ends its text at the line's end — a header's right stop set for a wider
+  // page is common — and a left one is out of reach, as is a stop of the
+  // default grid past the indent: the tab moves down to the next line, and
+  // where it opens a line it advances nothing (Word leaves it alone there and
+  // starts the text on the line after).
+  const within = position <= (own ? columnEnd : lineEnd) + 0.01;
+  const runsToPt = within && position > lineEnd + 0.01 ? columnEnd : lineEnd;
+  if (alignment === 'left') {
+    return { widthPt: within ? Math.max(0, position - x) : 0, stop, reaches: within, runsToPt };
+  }
+  // A right/centre/decimal stop with nothing to place before the next tab
+  // still takes the pen to it, and the next tab goes on from there to the
+  // stop after it, as a left stop and the default grid do (each of
+  // fdo79915.docx's six tabs advances one stop of the grid). Issue #146: a
+  // footer's text, two tabs and a PAGE field against a centre stop at 8222
+  // and a right one at 9356 twips — Word and LibreOffice end the number at
+  // the right stop. Handing the centre stop on to the second tab instead
+  // centred the number on it, 57pt short. Measured in Word for every kind:
+  // centre, right or decimal and then right, centre or left, at the line's
+  // start and mid-line, in RTL paragraphs too, and past the last stop the
+  // next tab takes the default grid. Where the next tab has no stop left on
+  // the line, Word moves it down a line and sets what follows it against
+  // the stop from there — "ab" and two tabs against one right stop at the
+  // margin end "XYZ" at the margin on the line below — and so does the
+  // breaker: that tab does not reach ({@link tabbedLineWidth}).
+  let target = lineEnd - ink;
+  if (within) {
     if (alignment === 'right') target = position - ink;
     else if (alignment === 'center') target = position - ink / 2;
-    else if (alignment === 'decimal') target = position - (seenDecimal ? decimalAt : ink);
-    const width = Math.max(0, target - x);
-    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
-    const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, width);
-    tokens[i] = { ...tok, widthPt: width, text };
-    x += width;
+    else target = position - (decimalAt ?? ink);
   }
+  return { widthPt: Math.max(0, target - x), stop, reaches: true, runsToPt };
 }
 
 /**
@@ -7833,34 +11236,17 @@ function tabStopAt(sp: TabStop, availableWidthPt: number): number {
 }
 
 /**
- * Whether a tab that starts at `fromPt` still has a stop on this line: a stop
- * of the paragraph's own within its column, or a stop of the default grid
- * within its right indent (Word moves a tab bound past those down a line).
- *
- * @param resolved         The paragraph's resolved properties: stops, indents, grid.
- * @param isFirst          Whether this is the paragraph's first line.
- * @param availableWidthPt The line's width, from where it starts.
- * @param fromPt           Where the tab starts, from the text margin.
- * @returns True when the tab reaches a stop before the line ends.
+ * As many leader characters as fit the gap, measured as the tab's own font
+ * draws them: at its squeeze or stretch and the run's, each with the run's
+ * letter spacing. Counted at the face's bare width, a stretched face's dots
+ * (Lucida Sans Unicode's Arimo, a tenth wider) ran on past the page number.
  */
-function tabRoomAfter(
-  resolved: ResolvedParagraphProperties,
-  isFirst: boolean,
-  availableWidthPt: number,
-  fromPt: number,
-): boolean {
-  const lineEnd = resolved.indentLeft + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
-  const columnEnd = lineEnd + Math.max(0, resolved.indentRight);
-  const own = resolved.tabs.find((sp) => tabStopAt(sp, availableWidthPt) > fromPt + 0.01);
-  if (own) return tabStopAt(own, availableWidthPt) <= columnEnd + 0.01;
-  const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-  if (!(grid > 0)) return true;
-  return (Math.floor(fromPt / grid) + 1) * grid <= lineEnd + 0.01;
-}
-
-/** As many leader characters as fit the gap, measured in the tab's own font. */
 function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
-  const unit = tab.font.measure.textWidthPt(leader, tab.fontSizePt);
+  const unit =
+    tab.font.measure.textWidthPt(leader, tab.fontSizePt) *
+      (tab.synthetic?.widthScale ?? 1) *
+      (tab.resolvedRun.widthScale ?? 1) +
+    [...leader].length * (tab.resolvedRun.letterSpacingPt ?? 0);
   if (!(unit > 0)) return '';
   return leader.repeat(Math.max(0, Math.floor(widthPt / unit)));
 }
@@ -7870,43 +11256,24 @@ function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
  * with the token's own font. Each piece keeps the run's formatting, so the line
  * builder reassembles them exactly as it does hyphenation fragments.
  *
- * @param tok     The text token.
- * @param widthPt The line width to fit each piece into.
+ * @param tok      The text token.
+ * @param widthPt  The line width to fit each piece into.
+ * @param anyCount Word's way: a piece is as many characters as fit, one at
+ *                 the least, with no floor of {@link MIN_SPLIT_CHARS}.
  * @returns The pieces in order, or undefined when even one character overruns
  *          (nothing can be gained by splitting then).
  */
-// A word broken just AFTER each of its hyphens, as tokens of its own — the
-// break the line breaker then has between them is UAX #14's BA opportunity.
-// Undefined when the word carries no usable hyphen (a leading or a trailing
-// one is not a break: there would be nothing on one side of it).
-function splitAtHyphens(tok: Token): Array<Token> | undefined {
-  if (tok.kind !== 'text') return undefined;
-  const parts: Array<string> = [];
-  let start = 0;
-  for (let i = 0; i < tok.text.length; i++) {
-    if (!HYPHENS.has(tok.text.codePointAt(i) ?? 0)) continue;
-    if (i === start || i === tok.text.length - 1) continue;
-    parts.push(tok.text.slice(start, i + 1));
-    start = i + 1;
-  }
-  if (parts.length === 0) return undefined;
-  parts.push(tok.text.slice(start));
-  let from = 0;
-  return parts.map((text) => {
-    const piece = tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt));
-    if (tok.charColorsHex) from += [...text].length;
-    return piece;
-  });
-}
-
-function splitToWidth(tok: Token, widthPt: number): Array<Token> | undefined {
+function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Token> | undefined {
   if (tok.kind !== 'text') return undefined;
   const chars = [...tok.text];
   // A break that leaves two or three characters to the line is not a line
   // break, it is shredding — and a box that narrow is usually a width nobody
   // meant (a nested table's cell measured before its own grid is known). Below
-  // that, the word keeps its shape and overflows, as it did before.
+  // that, the word keeps its shape and overflows, as it did before. Word has
+  // no such floor: a cell 17.6pt wide takes "1.10" of "1.10.12", and one
+  // narrower than a character takes a character a line.
   if (
+    !anyCount &&
     tok.font.measure.textWidthPt(chars.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) > widthPt
   ) {
     return undefined;
@@ -7932,8 +11299,204 @@ function splitToWidth(tok: Token, widthPt: number): Array<Token> | undefined {
   return out.length > 1 ? out : undefined;
 }
 
+/**
+ * Cut an unbreakable word into its characters, for a line breaker to break
+ * after any one of them. A mark, a joiner or a variation selector stays with
+ * the character before it.
+ *
+ * @param tok      The text token.
+ * @param widthPt  The narrowest line the word may be set on.
+ * @param anyCount Word's way: no floor of {@link MIN_SPLIT_CHARS} characters.
+ * @returns The pieces in order, or undefined when the word stays whole: a
+ *          single character, or (not Word's way) a line narrower than the
+ *          floor's worth of them.
+ */
+function splitToCharacters(
+  tok: Token,
+  widthPt: number,
+  anyCount: boolean,
+): Array<Token> | undefined {
+  if (tok.kind !== 'text') return undefined;
+  const clusters: Array<string> = [];
+  for (const ch of tok.text) {
+    if (clusters.length > 0 && clingsToPrevious(ch)) {
+      clusters[clusters.length - 1] += ch;
+    } else {
+      clusters.push(ch);
+    }
+  }
+  if (clusters.length < 2) return undefined;
+  if (
+    !anyCount &&
+    tok.font.measure.textWidthPt(clusters.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) >
+      widthPt
+  ) {
+    return undefined;
+  }
+  let from = 0;
+  return clusters.map((text) => {
+    const piece = tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt));
+    from += [...text].length;
+    return piece;
+  });
+}
+
+/**
+ * A unit no line can hold that is made of more than one box: cut it after each
+ * character, and let a line its unit opened break there.
+ *
+ * A unit is everything since the last break opportunity. When one word in it is
+ * too wide, {@link paragraphItemStream} cuts that word; a unit of many narrow
+ * boxes, none too wide alone, stayed whole and ran past the margin. e22's 80
+ * endnote references glued to "30." ran on to x 612 on a page whose text ends
+ * at 540. Word for Mac breaks such a unit the way it breaks one long word: it
+ * goes to a line of its own and fills it, a reference mark a character that is
+ * never cut ("Line" alone, then "30." and the marks to xlvii, then xlviii to
+ * lxxx; 120 footnote marks after "word" as 1–61, 62–113 and 114–120). A unit
+ * that fits a line still goes down whole: "word" and ten marks too wide for
+ * the end of their line leave none behind.
+ *
+ * Too wide is what it is for one word: under Word's rules wider than the line,
+ * under Ream's a tenth wider, and long enough to leave {@link MIN_SPLIT_CHARS}
+ * on each side of a cut (see {@link paragraphItemStream}). A shape's "2Tc" with
+ * its subscript in a run of its own stays whole in a box a hair narrower than
+ * it, as one word of three letters does.
+ *
+ * @param entries      The paragraph's item stream, without its closing pair.
+ * @param lineWidthsPt The widest line the paragraph may be set on, and the
+ *                     narrowest.
+ * @param cutAnyWord   Word's rules: no headroom, and no floor under a cut.
+ * @returns The stream with each such unit cut.
+ */
+function withWideUnitsCut(
+  entries: ReadonlyArray<StreamEntry>,
+  lineWidthsPt: { readonly widest: number; readonly narrowest: number },
+  cutAnyWord: boolean,
+): Array<StreamEntry> {
+  const limit = cutAnyWord ? lineWidthsPt.widest + 0.01 : lineWidthsPt.widest * 1.1;
+  const inUnit = (e: StreamEntry): boolean => e.item.type === 'box' || e.unitStart !== undefined;
+  const out: Array<StreamEntry> = [];
+  for (let i = 0; i < entries.length; ) {
+    let j = i;
+    let width = 0;
+    let boxes = 0;
+    let chars = 0;
+    while (j < entries.length && inUnit(entries[j]!)) {
+      const { item, token } = entries[j]!;
+      if (item.type === 'box') {
+        width += item.width;
+        boxes++;
+        chars += token?.kind === 'text' && token.noteMark !== true ? [...token.text].length : 1;
+      }
+      j++;
+    }
+    if (j === i) {
+      out.push(entries[i]!);
+      i++;
+      continue;
+    }
+    const start = out.length;
+    if (boxes < 2 || width <= limit || (!cutAnyWord && chars < 2 * MIN_SPLIT_CHARS)) {
+      for (let k = i; k < j; k++) {
+        const e = entries[k]!;
+        out.push(e.unitStart === undefined ? e : { ...e, unitStart: start });
+      }
+      i = j;
+      continue;
+    }
+    for (let k = i; k < j; k++) {
+      const e = entries[k]!;
+      if (e.item.type !== 'box') {
+        out.push({ ...e, unitStart: start });
+        continue;
+      }
+      const tok = e.token;
+      const pieces =
+        tok?.kind === 'text' && tok.tab !== true && tok.noteMark !== true
+          ? (splitToCharacters(tok, lineWidthsPt.narrowest, cutAnyWord) ?? [tok])
+          : [tok];
+      for (const piece of pieces) {
+        const before = out[out.length - 1];
+        const cling =
+          piece?.kind === 'text' &&
+          (clingsToPrevious([...piece.text][0] ?? '') ||
+            (piece.tab === true && piece.listMarker === true));
+        if (out.length > start && before?.item.type === 'box' && !cling) {
+          out.push({
+            item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+            token: null,
+            unitStart: start,
+          });
+        }
+        out.push(
+          piece === tok ? e : { item: { type: 'box', width: piece!.widthPt }, token: piece! },
+        );
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
+/** A mark, a zero-width (non-)joiner or a variation selector: no break before it. */
+function clingsToPrevious(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp === 0x200c || cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f) || /\p{M}/u.test(ch);
+}
+
 /** The fewest characters a mid-word break may leave on a line. */
 const MIN_SPLIT_CHARS = 6;
+
+/**
+ * The entries of the break range [start, breakIdx) a line is made of, with its
+ * edges trimmed.
+ *
+ * Leading nulls go, and on a CONTINUATION line the spaces the break left
+ * there. On the first line they are the author's: 45540_classic_Header.xlsx
+ * indents a footnote's continuation by writing four spaces into the cell
+ * (`<t xml:space="preserve">    in September…`), and dropping them put the text
+ * flush against the column edge. A tab that opens a continuation line stays:
+ * the break went in front of it, and it reaches for its stop from there — Word
+ * sets the words after a tab that follows a `w:br` at the first stop.
+ *
+ * Trailing nulls and spaces go — except a space that paints. Whitespace is
+ * dropped at a line end because it is invisible, and an underlined or struck
+ * space is not: Excel and LibreOffice both rule right across the run of them
+ * that a header pads its region with (tdf171828.xlsx underlines its title and
+ * the 130 spaces after it, which is where the rule across the page comes from).
+ *
+ * @param entries          The paragraph's item stream.
+ * @param start            The first entry of the range.
+ * @param breakIdx         The entry the line breaks at, which it does not hold.
+ * @param isFirst          Whether this is the paragraph's first line.
+ * @param keepTrailingTabs Keep a tab at the line's end: it still has to reach its
+ *                         stop on this line, for the breaker to know whether it can.
+ * @returns The trimmed range, `[st, et)`.
+ */
+function lineSpan(
+  entries: ReadonlyArray<StreamEntry>,
+  start: number,
+  breakIdx: number,
+  isFirst: boolean,
+  keepTrailingTabs = false,
+): [number, number] {
+  const isTab = (t: Token | null): boolean => t?.kind === 'text' && t.tab === true;
+  let st = start;
+  let et = breakIdx;
+  while (st < et) {
+    const t = entries[st]!.token;
+    if (!(t === null || (!isFirst && t.isSpace && !isTab(t)))) break;
+    st++;
+  }
+  const paints = (t: Token): boolean =>
+    t.kind === 'text' && (t.resolvedRun.underline !== 'none' || t.resolvedRun.strike);
+  while (et > st) {
+    const t = entries[et - 1]!.token;
+    if (!(t === null || (t.isSpace && !paints(t) && !(keepTrailingTabs && isTab(t))))) break;
+    et--;
+  }
+  return [st, et];
+}
 
 // Rebuild one Line from the chosen break range [start, breakIdx): trim
 // edge spaces/sentinels, fold the hyphen glyph when the break sits on a
@@ -7951,36 +11514,7 @@ function lineFromRange(
   // (Word's way, see below) rather than by a default size.
   emptyByBreak = false,
 ): Line | null {
-  let st = start;
-  let et = breakIdx;
-  // Skip leading nulls, and leading spaces on a CONTINUATION line — where they
-  // are the break's own whitespace. On the first line they are the author's:
-  // 45540_classic_Header.xlsx indents a footnote's continuation by writing four
-  // spaces into the cell (`<t xml:space="preserve">    in September…`), and
-  // dropping them put the text flush against the column edge.
-  while (
-    st < et &&
-    (entries[st]!.token === null || (!isFirst && entries[st]!.token?.isSpace === true))
-  ) {
-    st++;
-  }
-  // Trim trailing nulls / spaces — except a space that paints. Whitespace is
-  // dropped at a line end because it is invisible, and an underlined or struck
-  // space is not: Excel and LibreOffice both rule right across the run of them
-  // that a header pads its region with (tdf171828.xlsx underlines its title and
-  // the 130 spaces after it, which is where the rule across the page comes from).
-  const paints = (t: Token | null | undefined): boolean =>
-    t !== null &&
-    t !== undefined &&
-    t.kind === 'text' &&
-    (t.resolvedRun.underline !== 'none' || t.resolvedRun.strike);
-  while (
-    et > st &&
-    (entries[et - 1]!.token === null ||
-      (entries[et - 1]!.token?.isSpace === true && !paints(entries[et - 1]!.token)))
-  ) {
-    et--;
-  }
+  const [st, et] = lineSpan(entries, start, breakIdx, isFirst);
   // An empty range is a line with nothing on it. In the MIDDLE of a paragraph
   // it is the blank line two `<w:br/>` in a row ask for, and dropping it ran
   // the paragraphs of 60329.docx's table cells together. At the end it is what
@@ -7989,11 +11523,12 @@ function lineFromRange(
   // which `wrap` sets in the mark's size.
   if (st >= et && !allowEmpty) return null;
 
-  const lineTokens: Array<Token> = [];
+  const pieces: Array<Token> = [];
   for (let i = st; i < et; i++) {
     const ft = entries[i]!.token;
-    if (ft) lineTokens.push(ft);
+    if (ft) pieces.push(ft);
   }
+  const lineTokens = rejoinHyphenPieces(pieces);
 
   resolveTabs(lineTokens, resolved, isFirst, availableWidthPt);
 
@@ -8013,7 +11548,7 @@ function lineFromRange(
   }
 
   const tokenLineSize = (t: Token): number =>
-    t.kind === 'text' ? t.fontSizePt : t.kind === 'image' ? t.heightPt : 0;
+    t.kind === 'text' ? (t.lineSizePt ?? t.fontSizePt) : t.kind === 'image' ? t.heightPt : 0;
   let contentWidth = 0;
   let maxSize = 0;
   let mathAscent = 0;
@@ -8021,7 +11556,10 @@ function lineFromRange(
   // §17.3.1.33 — where the model reads the faces, the line stands as tall as
   // the tallest ascent on it (with the gap its face sets above the text) and
   // the deepest descent, each taken on its own: Word sets 11pt Verdana beside
-  // Courier New 14.36pt apart, Verdana's ascent over Courier's descent.
+  // Courier New 14.36pt apart, Verdana's ascent over Courier's descent. The
+  // paragraph mark is not on it: 6pt Times New Roman lines stand 6.90pt apart
+  // in Word under a 6pt mark and a 20pt one alike (only a line with nothing on
+  // it stands on the mark's, see emptyLine).
   const useMetric = leading.model !== 'flat';
   let textAscent = 0;
   let textDescent = 0;
@@ -8046,26 +11584,68 @@ function lineFromRange(
   // 13.45pt tall; and a 24pt break after 12pt text leaves that line 12pt
   // (Courier New, probes in .git/wip-br-tabs). Measured at a default 12pt
   // instead, every such line came out 14.4pt whatever the text around it.
+  //
+  // Word's spaces are the space, the en, em and four-per-em spaces and the
+  // ideographic space. Every other blank stands on its line as a character
+  // does, at its own size: a 72pt no-break space lifts a line of 12pt Arial
+  // to 82.8pt (see WORD_LINE_BLANKS). PowerPoint's lines are not measured.
   const sizer = emptyByBreak && lineTokens.length === 0 ? entries[breakIdx]?.breakToken : undefined;
   const measured = sizer ? [sizer] : lineTokens;
-  const prints = measured.some((t) => !t.isSpace);
+  const blank = (t: Token): boolean =>
+    t.isSpace &&
+    !(
+      leading.blanksStand === true &&
+      [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
+    );
+  const prints = measured.some((t) => !blank(t));
   for (const t of measured) {
     if (t !== sizer) contentWidth += t.widthPt;
-    if (prints && t.isSpace) continue;
+    if (prints && blank(t)) continue;
     const sz = tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
       mathAscent = Math.max(mathAscent, t.ascentPt);
       mathDescent = Math.max(mathDescent, t.descentPt);
     } else if (useMetric && t.kind === 'text') {
-      const m = fontLeadingPt(t.font.parsed, t.fontSizePt, leading.model, wordFamilyOf(t));
-      const above = m.ascentPt + m.lineGapPt;
+      // A character Word draws in Cambria Math stands on Cambria Math's line,
+      // not on the run's family's, nor on its stand-in's, a third taller; an
+      // emoji arrow on Apple Color Emoji's, or, where the run's face draws it
+      // itself, on that face's (Menlo's), whatever face Ream draws it in.
+      const word = leading.model === 'word';
+      const chosen: WordFamily =
+        word && t.wordFace !== undefined
+          ? { family: t.wordFace, ruled: t.wordFace !== WORD_EMOJI_FACE }
+          : word &&
+              ((leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)) ||
+                wordMathArrowToken(t, leading))
+            ? { family: WORD_MATH_FACE, ruled: false }
+            : wordFamilyOf(t, leading.ownFace);
+      const { family } = chosen;
+      const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
+      const { bold, italic } = t.resolvedRun;
+      const m = fontLeadingPt(
+        t.font.parsed,
+        t.lineSizePt ?? t.fontSizePt,
+        leading.model,
+        family,
+        own,
+        bold,
+        italic,
+        family === undefined ||
+          chosen.ruled ||
+          leading.drawsFamily?.(family, t.font.parsed, bold, italic) !== false,
+      );
+      // §17.3.2.24 — raised text reaches that much higher, lowered text
+      // that much lower, and the line with it.
+      const lift = t.raisePt ?? 0;
+      const above = m.ascentPt + m.lineGapPt + Math.max(0, lift);
+      const below = m.descentPt + Math.max(0, -lift);
       if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
-        markerDescent = Math.max(markerDescent, m.descentPt);
+        markerDescent = Math.max(markerDescent, below);
       } else {
         textAscent = Math.max(textAscent, above);
-        textDescent = Math.max(textDescent, m.descentPt);
+        textDescent = Math.max(textDescent, below);
       }
     } else if (useMetric && t.kind === 'image') {
       pictureHeight = Math.max(pictureHeight, t.heightPt);
@@ -8091,6 +11671,7 @@ function lineFromRange(
     isLastInParagraph: false,
     mathAscentPt: mathAscent,
     mathDescentPt: mathDescent,
+    ...(leading.model === 'word' ? { exactAtFourFifths: true as const } : {}),
     ...(hasMetric
       ? {
           metricHeightPt: Math.max(ascent, pictureHeight) + descent,
@@ -8101,32 +11682,144 @@ function lineFromRange(
   };
 }
 
-// The paragraph's LEADING tabs, each carrying the width that takes it to its
-// stop on the first line. Only the leading run: every other tab's stop depends
-// on where its line starts, which is what the breaker is deciding. A list
-// marker belongs to that run — it opens the first line wherever the breaker
-// puts the rest — and so does the tab it ends in.
-function withLeadingTabWidths(
-  tokens: ReadonlyArray<Token>,
+/**
+ * The width the breaker sees for a line that holds tabs ({@link LineMeasure}):
+ * each tab as wide as {@link tabAdvance} makes it from where that line puts it
+ * — the width {@link resolveTabs} gives it once the line is chosen, known while
+ * the line is still being built. Settled only afterwards, a tab was nothing to
+ * the breaker unless it opened the paragraph, and a line whose tabs carried it
+ * far ran out of its column: tdf129659.docx's second endnote — a reference
+ * mark, two tabs, a Hebrew label, a tab and a Latin address — was broken as
+ * 350pt of text, and drawn 420pt wide in a 415pt column. Word for Mac, given
+ * "aa", a tab and nine words that fit the line only if the tab is nothing,
+ * sends the ninth word down.
+ *
+ * A left stop the line cannot reach leaves no room on it for the tab after
+ * anything else: Word moves such a tab to the next line. One of the
+ * paragraph's own stops past its right indent lets the line run on to the
+ * margin.
+ *
+ * @param entries  The paragraph's item stream.
+ * @param resolved The paragraph's resolved properties: the stops and indents.
+ * @param widths   The lines' widths, the last one for every line after.
+ * @returns The measure, or undefined when the paragraph has no tabs.
+ */
+/**
+ * A line measure that refuses a break inside a word no line can hold unless
+ * the line starts where the word's unit does, or later (see
+ * {@link StreamEntry.unitStart}); otherwise `inner`'s answer.
+ *
+ * @param entries The paragraph's item stream.
+ * @param inner   The measure the lines are otherwise taken by, if any.
+ * @returns The measure, or `inner` when no break of the stream is bound so.
+ */
+function withUnitBreaks(
+  entries: ReadonlyArray<StreamEntry>,
+  inner: LineMeasure | undefined,
+): LineMeasure | undefined {
+  if (!entries.some((e) => e.unitStart !== undefined)) return inner;
+  return (start, breakAt, line) => {
+    const unit = entries[breakAt]?.unitStart;
+    if (unit !== undefined && start < unit) return Infinity;
+    return inner?.(start, breakAt, line);
+  };
+}
+
+function tabbedLineWidth(
+  entries: ReadonlyArray<StreamEntry>,
   resolved: ResolvedParagraphProperties,
-  firstLineWidth: number,
-): ReadonlyArray<Token> {
-  const isTab = (t: Token): boolean => t.kind === 'text' && t.tab === true;
-  let end = 0;
-  while (end < tokens.length) {
-    const t = tokens[end]!;
-    if (!(isTab(t) || (t.kind === 'text' && t.listMarker === true))) break;
-    end++;
+  widths: ReadonlyArray<number>,
+): LineMeasure | undefined {
+  // The items' widths summed as the breakers sum them (a tab's box is 0), and
+  // where the tabs are.
+  const before = [0];
+  const tabs: Array<number> = [];
+  for (const [i, { item, token }] of entries.entries()) {
+    before.push(before[i]! + (item.type === 'penalty' ? 0 : item.width));
+    if (token?.kind === 'text' && token.tab === true) tabs.push(i);
   }
-  if (!tokens.slice(0, end).some(isTab)) return tokens;
-  const probe = tokens.map((t) => ({ ...t }));
-  resolveTabs(probe, resolved, true, firstLineWidth);
-  const out = tokens.slice();
-  for (let i = 0; i < end; i++) {
-    const tok = out[i]!;
-    if (isTab(tok)) out[i] = { ...tok, widthPt: probe[i]!.widthPt };
+  if (tabs.length === 0) return undefined;
+  // Before each entry, the last one that inks the line — not a space, a tab
+  // or a break — for where the text after a tab ends: the spaces it ends in
+  // hang past a right or centre stop (see `resolveTabs`).
+  const lastInk = [-1];
+  for (const [i, { token }] of entries.entries()) {
+    lastInk.push(token !== null && !token.isSpace ? i : lastInk[i]!);
   }
-  return out;
+  // For each tab, where the first `.` after it stands, if one does before the
+  // next tab.
+  const dots: Array<{ at: number; offsetPt: number } | undefined> = [];
+  for (const [k, t] of tabs.entries()) {
+    let dot: { at: number; offsetPt: number } | undefined;
+    for (let e = t + 1; e < (tabs[k + 1] ?? entries.length) && dot === undefined; e++) {
+      const tok = entries[e]!.token;
+      const at = tok?.kind === 'text' ? tok.text.indexOf('.') : -1;
+      if (tok?.kind === 'text' && at >= 0) {
+        dot = {
+          at: e,
+          offsetPt: tok.font.measure.textWidthPt(tok.text.slice(0, at), tok.fontSizePt),
+        };
+      }
+    }
+    dots.push(dot);
+  }
+  return (start, breakAt, line) => {
+    const isFirst = line === 0;
+    const [st, et] = lineSpan(entries, start, breakAt, isFirst, true);
+    let k = 0;
+    for (let hi = tabs.length; k < hi; ) {
+      const mid = (k + hi) >> 1;
+      if (tabs[mid]! < st) k = mid + 1;
+      else hi = mid;
+    }
+    if (k === tabs.length || tabs[k]! >= et) return undefined;
+    const width = widths[Math.min(line, widths.length - 1)]!;
+    const x0 = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
+    let advanced = 0;
+    let runsTo = x0 + width;
+    for (; k < tabs.length && tabs[k]! < et; k++) {
+      const t = tabs[k]!;
+      const next = k + 1 < tabs.length && tabs[k + 1]! < et ? tabs[k + 1]! : et;
+      const x = x0 + before[t]! - before[st]! + advanced;
+      const dot = dots[k];
+      const inkEnd = lastInk[next]!;
+      const tab = tabAdvance(
+        resolved,
+        isFirst,
+        width,
+        x,
+        inkEnd > t ? before[inkEnd + 1]! - before[t + 1]! : 0,
+        dot !== undefined && dot.at < next
+          ? before[dot.at]! - before[t + 1]! + dot.offsetPt
+          : undefined,
+      );
+      const tabTok = entries[t]!.token;
+      const marker = tabTok?.kind === 'text' && tabTok.listMarker === true;
+      if (!tab.reaches && x > x0 + 0.01 && !marker) return Infinity;
+      advanced += tab.widthPt;
+      runsTo = Math.max(runsTo, tab.runsToPt);
+    }
+    const item = entries[breakAt]!.item;
+    // A `w:bidi` paragraph's line that holds a tab keeps the spaces it ends
+    // in, and the one it breaks at: they do not hang past its end as they do
+    // on any other line. Word for Mac, given a tab and words that fill the
+    // line exactly, sends the last word down until the line has room for one
+    // more space as well: 3pt in Times New Roman at 12pt, 6pt at 24pt, and
+    // 6pt for 12pt words with 24pt spaces, wherever the tab stands on the
+    // line. The same line without its tab, or left to right, hangs them
+    // (probes in `.git/wip-rle/word/`).
+    const trailing =
+      resolved.bidi === true
+        ? before[breakAt]! -
+          before[et]! +
+          (item.type === 'glue' && entries[breakAt]!.token?.isSpace === true ? item.width : 0)
+        : 0;
+    // Room a tab past the indent opened up to the margin is room the line has:
+    // it is measured that much shorter against its width.
+    const natural =
+      before[et]! - before[st]! + advanced + (item.type === 'penalty' ? item.width : 0) + trailing;
+    return natural - (runsTo - (x0 + width));
+  };
 }
 
 function wrap(
@@ -8141,33 +11834,40 @@ function wrap(
   noExpandShiftReturn: boolean,
   // Float text wrapping: explicit per-line widths (the last reuses for the
   // tail, the Knuth-Plass convention). Overrides first/other when given.
-  lineWidths?: ReadonlyArray<number>,
+  lineWidths?: LineWidths,
   // In a document Word typesets: the line the paragraph mark stands on alone,
   // at a width. Given, a soft break at the paragraph's end leaves that line
   // after it, and a line a soft break leaves empty is measured by its break.
   markLine?: (widthPt: number) => Line,
+  // Word's own breaking rules, where the 'word' profile sets a Word document.
+  breaking: WordBreaking = NO_WORD_BREAKING,
 ): Array<Line> {
   if (tokens.length === 0) return [];
 
   const widths = lineWidths ?? [firstLineWidth, otherWidth];
-  // A tab is measured against its stop only AFTER the line is known, so the
-  // breaker sees it as zero-width glue. For a tab that OPENS the paragraph —
-  // Word's own way of indenting a first line — that is half an inch the first
-  // line does not know it has spent, and FDO76248.docx runs its Malthus
-  // paragraph a tab-stop past the right margin. Those tabs get their width up
-  // front; `resolveTabs` still settles every tab per line afterwards. So does
-  // the tab after a list marker: seen as nothing, it left the first line of
-  // every item some 30pt it did not have: justified bulleted items ran up to
-  // 21pt into the right margin where LibreOffice keeps them in, and the
-  // marker's own width decided the breaks — a dash 2.5pt wider than a dot
-  // moved a word down a line.
-  const measured = withLeadingTabWidths(tokens, resolved, widths[0] ?? firstLineWidth);
   // The WIDEST line the paragraph will be broken to: a word that fits one of
   // them can be placed, and only a word too wide for all of them has to break
   // inside itself.
   const justified = resolved.alignment === 'both' || resolved.alignment === 'distribute';
-  const entries = paragraphItemStream(measured, hyphenator, Math.max(0, ...widths), justified);
+  const widest = Math.max(0, ...widths);
+  const narrowest = Math.min(widest, ...widths.filter((w) => w > 0));
+  const entries = paragraphItemStream(
+    tokens,
+    hyphenator,
+    { widest, narrowest },
+    justified,
+    breaking,
+  );
   const items = entries.map((e) => e.item);
+  // A tab's width depends on where its line starts, which is what the breaker
+  // is deciding, so the breaker asks for it line by line. A tab that OPENS the
+  // paragraph — Word's own way of indenting a first line — is half an inch the
+  // first line has to know it has spent: FDO76248.docx runs its Malthus
+  // paragraph a tab-stop past the right margin if it does not. So is the tab
+  // after a list marker: seen as nothing, it left the first line of every
+  // item some 30pt it did not have, and justified bulleted items ran up to
+  // 21pt into the right margin where LibreOffice keeps them in.
+  const measure = withUnitBreaks(entries, tabbedLineWidth(entries, resolved, widths));
   // E-PARITY FP3: a renderer-compat profile breaks lines greedily (first-fit,
   // like Word/LibreOffice); the default 'ream' keeps Knuth-Plass total-fit —
   // where total-fit can rate the paragraph at all.
@@ -8191,19 +11891,41 @@ function wrap(
   // measure. So an unrated answer is not used: such a paragraph breaks
   // first-fit, as PowerPoint and Word set it and the 'word' profile already
   // does. A paragraph total-fit can rate keeps every break it had.
-  const total = profile === 'ream' ? breakLines(items, widths) : undefined;
+  const total = profile === 'ream' ? breakLines(items, widths, measure) : undefined;
+  // PT-1753 — Word 2013 and later fill a justified line with one more word
+  // when squeezing its spaces makes it fit (see WORD_SPACE_SHRINK). Breaking
+  // at the natural width, F17-justified-text.docx set each of its sixteen
+  // items in four lines where Word sets three, and took two pages for one.
+  const squeezed = breaking.shrinkJustified && justified;
+  // §17.3.1.11 — the sides of a text frame the first-fit pass left blank.
+  const sides = lineWidths?.sides;
+  const skipped = new Set<number>();
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(items, widths);
+      : greedyBreakLines(items, widths, {
+          shrink: squeezed,
+          ...(measure ? { measure } : {}),
+          ...(sides ? { sides: new Set(sides.keys()), skipped } : {}),
+        });
 
-  const buildLines = (at: ReadonlyArray<number>): Array<Line> => {
+  const buildLines = (at: ReadonlyArray<number>, blank: ReadonlySet<number>): Array<Line> => {
     const out: Array<Line> = [];
     let start = 0;
     let isFirst = true;
     let lineIdx = 0;
     for (const [i, breakIdx] of at.entries()) {
+      while (blank.has(lineIdx)) lineIdx++;
       const width = lineIdx < widths.length ? widths[lineIdx]! : widths[widths.length - 1]!;
+      // A frame's side left blank: the line after a blank near side stands on
+      // the far one at the same baseline, and a blank far side ends the
+      // baseline at the line before it.
+      const blankSide =
+        sides?.get(lineIdx) === 'far' && blank.has(lineIdx - 1)
+          ? ('near' as const)
+          : sides?.get(lineIdx) === 'near' && blank.has(lineIdx + 1)
+            ? ('far' as const)
+            : undefined;
       const last = i === at.length - 1;
       let line = lineFromRange(
         entries,
@@ -8234,10 +11956,13 @@ function wrap(
       // ended with Shift+Enter is not the paragraph's last, but it reads like
       // one, and stretching "Lorem ipsum … elit." across the whole measure is
       // what the flag exists to stop.
-      if (line)
+      if (line) {
+        const squeezedLine = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
+        const own = blankSide ? { ...squeezedLine, blankSide } : squeezedLine;
         out.push(
-          noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...line, noJustify: true } : line,
+          noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...own, noJustify: true } : own,
         );
+      }
       start = breakIdx + 1;
       isFirst = false;
       lineIdx++;
@@ -8245,7 +11970,7 @@ function wrap(
     return out;
   };
 
-  let lines = buildLines(breaks);
+  let lines = buildLines(breaks, skipped);
   // One word too wide for the measure must not cost the paragraph every OTHER
   // break. Knuth-Plass scores a line by how badly it fits, and a line that
   // cannot stretch — one word alone in a narrow cell — is infinitely loose,
@@ -8265,7 +11990,10 @@ function wrap(
   // them — are not lines the breaker chose, and do not count.
   const chosen = (ls: ReadonlyArray<Line>): number => ls.filter((l) => l.tokens.length > 0).length;
   if (profile === 'ream' && chosen(lines) === 1 && spill(lines) > 0.01) {
-    const greedy = buildLines(greedyBreakLines(items, widths));
+    const greedy = buildLines(
+      greedyBreakLines(items, widths, measure ? { measure } : {}),
+      new Set(),
+    );
     if (chosen(greedy) > 1 && spill(greedy) < spill(lines) - 0.01) lines = greedy;
   }
 
@@ -8274,39 +12002,266 @@ function wrap(
 }
 
 /**
- * §17.3.2.26 — the family Word sets a token's characters in: East Asian text
- * in the run's `eastAsia` font, complex-script text (and a `w:rtl` run) in its
- * `cs` one, the rest in `ascii` — `hAnsi` above ASCII (see {@link fontSlotOf}).
+ * §17.3.2.26 — the family Word sets a token's characters in: a complex-script
+ * run's (`w:rtl`, `w:cs`) in its `cs` font, East Asian text in its `eastAsia`
+ * one, the rest in `ascii` — `hAnsi` above ASCII, but for Hebrew and Arabic
+ * (see {@link fontSlotOf}); a list marker's complex-script letters in `cs`.
  * The layout draws each character in its slot's face where that face is
  * loaded, and in what it falls back to where not, so the name the run gives for
  * THESE characters is the one Word's line is looked up by: a Chinese sentence
  * in a Calibri run does not stand on Calibri's line.
  *
- * @param t The text token.
- * @returns The family's name, when the run gives one for that slot.
+ * Nor on the line of any face that cannot draw it. Word sets East Asian text
+ * the run's `eastAsia` family has no glyphs for — a Latin family, or one Word
+ * does not have — in a face of its own (see {@link WORD_EAST_ASIAN_FALLBACK}),
+ * and so does its line: Han in a Calibri run, or in a family nobody has, stands
+ * 14.26 apart at 11pt where Calibri stands 13.42.
+ *
+ * @param t   The text token.
+ * @param own Whether the face that draws it is the family's own (see
+ *            {@link LineLeading.ownFace}).
+ * @returns The family's name, when the run gives one for that slot, and
+ *          whether Word's rule chose it (see {@link WordFamily.ruled}).
  */
-function wordFamilyOf(t: TextToken): string | undefined {
+function wordFamilyOf(
+  t: TextToken,
+  own?: (family: string, parsed: ParsedTtf) => boolean,
+): WordFamily {
   const fonts = t.resolvedRun.fontFamily;
-  if (t.resolvedRun.rtl) return fonts.cs;
+  if (isComplexScript(t.resolvedRun)) return { family: fonts.cs, ruled: false };
   let high = false;
   for (const ch of t.text) {
-    const slot = fontSlotOf(ch.codePointAt(0) ?? 0);
-    if (slot === 'cs' || slot === 'eastAsia') return fonts[slot];
+    const cp = ch.codePointAt(0) ?? 0;
+    const marker = t.listMarker === true;
+    const slot = fontSlotOf(cp, false, marker, wordSlotHint(t.resolvedRun, marker));
+    if (slot === 'cs') return { family: fonts.cs, ruled: false };
+    // A blank Word draws in another face stands on that face's line: Courier
+    // New's thin space on Cambria Math's.
+    const blank =
+      slot === 'eastAsia' ? undefined : wordBlankLineFace(fonts.hAnsi ?? fonts.ascii, cp);
+    if (blank !== undefined) return { family: blank, ruled: true };
+    if (slot === 'eastAsia') {
+      const family = wordSlotName(t.resolvedRun, 'eastAsia');
+      if (family !== undefined && own?.(family, t.font.parsed) === true) {
+        return { family, ruled: true };
+      }
+      // Han, Kana and Hangul stand on the line of the face Word draws them
+      // in: the named face where it has the script, else the one Word falls
+      // back to (Malgun Gothic's for MS Mincho's Hangul, Batang's after Times
+      // New Roman). Apple SD Gothic Neo's Hangul stands on its own line,
+      // 18.72pt at 12pt, not on Malgun Gothic's. One with no line of its own
+      // here keeps the fallback's.
+      const script = scriptForCodepoint(cp);
+      if (script === 'kr' || script === 'jp' || script === 'sc') {
+        const drawing = wordEastAsianDrawingFace(family, cp, fonts.ascii);
+        return {
+          family:
+            WORD_EAST_ASIAN_LINES.has(drawing) || wordFaceLine(drawing) !== undefined
+              ? drawing
+              : wordEastAsianFace(family, cp, fonts.ascii),
+          ruled: true,
+        };
+      }
+      if (family === undefined) return { family: undefined, ruled: false };
+      return {
+        family: WORD_EAST_ASIAN_LINES.has(family.trim().toLowerCase())
+          ? family
+          : WORD_EAST_ASIAN_FALLBACK,
+        ruled: true,
+      };
+    }
     if (slot === 'hAnsi') high = true;
   }
-  return high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
+  // Word draws the pictures of a face it reads by byte in that face: Monotype
+  // Sorts' ❘, its `x`, which Ream draws in a symbol face it falls back to.
+  const family = high ? (fonts.hAnsi ?? fonts.ascii) : fonts.ascii;
+  return { family, ruled: family !== undefined && wordDrawsPictures(family, t.text) };
+}
+
+/**
+ * §17.3.2.26 — the name Word reads a run's font slot by, to pick the face it
+ * draws East Asian text in: the slot's family, or `''` for an eastAsia slot
+ * stated by a pointer at an empty theme font, which Word reads as a face
+ * without the script (see {@link ResolvedRunProperties.eastAsiaEmpty}).
+ *
+ * @param resolved The run's resolved properties.
+ * @param slot     The slot.
+ * @returns The name, or `undefined` where no layer states the slot.
+ */
+function wordSlotName(resolved: ResolvedRunProperties, slot: FontSlot): string | undefined {
+  const family = resolved.fontFamily[slot];
+  return family === undefined && slot === 'eastAsia' && resolved.eastAsiaEmpty === true
+    ? ''
+    : family;
+}
+
+/**
+ * §17.3.2.26 — how far a run's `w:hint="eastAsia"` moves characters to its
+ * eastAsia slot (see {@link fontSlotOf}): not at all where the slot is unset or
+ * names Times New Roman, which Word reads as naming no face — ¡ α – → stay in
+ * the run's Arial (Word for Mac's PDF of our probes hint5 and hint6, 16.12) —
+ * nor in a list marker, which no probe has measured; the letters of pinyin as
+ * well where the run's East Asian language is Chinese.
+ *
+ * @param resolved The run's resolved properties.
+ * @param marker   Whether the run is a list marker.
+ * @returns The hint, or `undefined` where it moves nothing.
+ */
+function wordSlotHint(resolved: ResolvedRunProperties, marker = false): SlotHint | undefined {
+  if (marker || resolved.fontHint !== 'eastAsia') return undefined;
+  const name = wordSlotName(resolved, 'eastAsia');
+  if (name === undefined || name.trim().toLowerCase() === 'times new roman') return undefined;
+  return resolved.eastAsianLang?.toLowerCase().startsWith('zh') === true ? 'chinese' : 'eastAsia';
+}
+
+/**
+ * The slot a character of a run is set in, `w:hint` and all (see
+ * {@link wordSlotHint}), and the name of the face Word draws it in by: the
+ * slot's (see {@link wordSlotName}), or, for a character the hint moved to the
+ * eastAsia slot, the face Word draws those in (see `wordHintFace`).
+ *
+ * @param resolved The run's resolved properties.
+ * @param cp       The code point.
+ * @param complex  Whether the run is complex script whole.
+ * @param marker   Whether the run is a list marker.
+ * @returns The slot, the name, and whether the hint moved the character.
+ */
+function wordSlotOf(
+  resolved: ResolvedRunProperties,
+  cp: number,
+  complex: boolean,
+  marker = false,
+): { slot: FontSlot; name: string | undefined; moved: boolean } {
+  const hint = wordSlotHint(resolved, marker);
+  const slot = fontSlotOf(cp, complex, marker, hint);
+  if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, complex, marker) !== slot) {
+    return { slot, name: wordHintFace(wordSlotName(resolved, slot) ?? ''), moved: true };
+  }
+  return { slot, name: wordSlotName(resolved, slot), moved: false };
+}
+
+/**
+ * The face drawing what a run's `w:hint` moves to its eastAsia slot (see
+ * `wordHintFace`), where Ream has one for it.
+ *
+ * @param options  The render options (the loaded faces).
+ * @param resolved The run's resolved properties.
+ * @returns The face, or `undefined` where none is loaded.
+ */
+function hintFace(
+  options: StyledRenderOptions,
+  resolved: ResolvedRunProperties,
+): KeyedFace | undefined {
+  const name = wordHintFace(wordSlotName(resolved, 'eastAsia') ?? '');
+  if (!hasOwnFace(options, name)) return undefined;
+  return runFontKeyAndParsed(options, name, resolved.bold, resolved.italic);
+}
+
+/** The family whose line a token stands on in Word (see {@link wordFamilyOf}). */
+interface WordFamily {
+  /** The family's name, when the run gives one for the token's slot. */
+  readonly family: string | undefined;
+  /**
+   * Whether Word's rule chose it: the face Word draws East Asian text, a
+   * blank or a face's pictures in. Word draws these characters in that face,
+   * so they stand on its line whatever face Ream draws them in: Apple SD
+   * Gothic Neo's Hangul, which Ream draws in a Korean face it falls back to,
+   * and Monotype Sorts' ❘ (see `wordDrawsPictures`).
+   */
+  readonly ruled: boolean;
+}
+
+/**
+ * §17.3.2.30, §17.3.2.7 — whether a run is complex script whole, `w:rtl` or
+ * `w:cs`: Word sets every character of such a run in its `cs` font (see
+ * {@link fontSlotOf}).
+ */
+function isComplexScript(resolved: ResolvedRunProperties): boolean {
+  return resolved.rtl || resolved.complexScript === true;
+}
+
+/**
+ * §17.3.2.42 `vertAlign` — where Word draws a super- or subscript, and at what
+ * size: the face's own `OS/2` script size and offset (see
+ * {@link WORD_SCRIPT_METRICS}), each a whole half-point, the offset held so the
+ * small text stays inside the line its run's own size makes. A superscript's
+ * ascent rises no higher than the line's top, its ascent and the gap above it;
+ * a subscript's descent drops no lower than its bottom.
+ *
+ * Measured in Word for Mac by the glyph origins in its PDF, every half point
+ * from 5 to 30pt and on to 72 in 19 faces: an 11pt Arial superscript is 7pt
+ * (22 × 1331/2048 half-points, rounded), Baskerville Old Face's 4.5 (its
+ * 0.416), Bauhaus 93's 9.5 at 24pt (its 0.400); Cambria's and Georgia's rise
+ * by their own offsets (0.246, 0.265 of the size), Arial's 0.477 is held to
+ * 0.350 by the line's top, Candara's 0.453 is not (its gap leaves room), and
+ * a face that asks for no subscript offset gets none. A line of super- or
+ * subscripts alone stands its run's own line (12.65 for 11pt Arial), not the
+ * small text's. Within half a point of Word throughout, and exact where the
+ * offset holds; where the line caps it, Word's rounding is a half point off
+ * either way at some sizes (11pt Arial rises 4.5, the cap 4.0). Garamond, and
+ * Cambria from 60pt, Word draws smaller than they ask, by a rule not found.
+ *
+ * @param align  Which of the two.
+ * @param sizePt The run's own size.
+ * @param parsed The face the run is drawn with.
+ * @param family The family the run names.
+ * @param own    Whether `parsed` is that family's own face.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @returns The size the small text is drawn at, and how far its baseline moves
+ *   up (negative: down).
+ */
+function wordScript(
+  align: 'superscript' | 'subscript',
+  sizePt: number,
+  parsed: ParsedTtf,
+  family: string | undefined,
+  own: boolean,
+  bold = false,
+  italic = false,
+): { sizePt: number; risePt: number } {
+  const known =
+    family === undefined ? undefined : WORD_SCRIPT_METRICS.get(family.trim().toLowerCase());
+  const k = 2048 / parsed.unitsPerEm;
+  const face = parsed.scripts;
+  const asked =
+    known ??
+    (face !== undefined && face.superSize > 0 && face.subSize > 0
+      ? ([face.superSize * k, face.superOffset * k, face.subSize * k, face.subOffset * k] as const)
+      : WORD_SCRIPT_METRICS.get('arial')!);
+  const halfPoints = (points: number): number => Math.round(points * 2) / 2;
+  const line = fontLeadingPt(parsed, sizePt, 'word', family, own, bold, italic);
+  const [size, offset] = align === 'superscript' ? [asked[0], asked[1]] : [asked[2], asked[3]];
+  const small = halfPoints((sizePt * size) / 2048);
+  if (small <= 0) return { sizePt: sizePt * SCRIPT_SCALE, risePt: 0 };
+  const shrink = 1 - small / sizePt;
+  const room =
+    align === 'superscript' ? line.lineGapPt + line.ascentPt * shrink : line.descentPt * shrink;
+  const shift = Math.max(0, Math.min(halfPoints((sizePt * offset) / 2048), halfPoints(room)));
+  return { sizePt: small, risePt: align === 'superscript' ? shift : -shift };
 }
 
 /**
  * A face's single line at a size: its ascent, its descent, and the gap set
- * above the text. Under `'word'` a family Word's own line is known for (see
- * {@link WORD_LINE_METRICS}) takes that; otherwise the face in hand gives its
- * hhea line, or the OS/2 typo one when it sets USE_TYPO_METRICS.
+ * above the text. Under `'word'` a family Word's own line is known for takes
+ * that: its bold, italic or bold italic face's where Word sets that cut at
+ * another line (`wordFaceCutLine`), else {@link WORD_LINE_METRICS},
+ * {@link WORD_EAST_ASIAN_LINES} or the line of any other face Word has
+ * (`wordFaceLine`); a family's own East Asian face, Word's rule for one
+ * ({@link eastAsianLine}); otherwise the face in hand gives its hhea line, or
+ * the OS/2 typo one when it sets USE_TYPO_METRICS.
  *
  * @param parsed The face the run is drawn with.
  * @param sizePt The run's size.
  * @param model  The line model (never `'flat'`, which asks no face).
  * @param family The family the run names, when it names one.
+ * @param own    Whether `parsed` is that family's own face, not a stand-in.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @param drawn  Whether `parsed` is the face the layout draws that family's
+ *               cut with, not one it fell back to for a character that face
+ *               lacks (see {@link LineLeading.drawsFamily}): only then do
+ *               `wordFaceCutLine` and `wordFaceLine` answer.
  * @returns The three, in points; the descent as a magnitude.
  */
 function fontLeadingPt(
@@ -8314,14 +12269,27 @@ function fontLeadingPt(
   sizePt: number,
   model: Leading,
   family?: string,
+  own = false,
+  bold = false,
+  italic = false,
+  drawn = true,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
+  const key = family?.trim().toLowerCase();
   const known =
-    model === 'word' && family !== undefined
-      ? WORD_LINE_METRICS.get(family.trim().toLowerCase())
+    model === 'word' && key !== undefined
+      ? ((drawn ? wordFaceCutLine(key, bold, italic) : undefined) ??
+        WORD_LINE_METRICS.get(key) ??
+        WORD_EAST_ASIAN_LINES.get(key) ??
+        (drawn ? wordFaceLine(key) : undefined))
       : undefined;
-  if (known) {
+  const line =
+    known ??
+    (model === 'word' && own && isEastAsianFace(parsed)
+      ? eastAsianLine(parsed.ascender, -parsed.descender, parsed.unitsPerEm)
+      : undefined);
+  if (line) {
     const k = sizePt / 2048;
-    return { ascentPt: known[0] * k, lineGapPt: known[1] * k, descentPt: known[2] * k };
+    return { ascentPt: line[0] * k, lineGapPt: line[1] * k, descentPt: line[2] * k };
   }
   const s = sizePt / parsed.unitsPerEm;
   const vm = parsed.vmetrics;
@@ -8387,9 +12355,20 @@ function lineDescent(line: Line): number {
  * §17.3.1.33 — how far the baseline stands above the BOTTOM of the line box,
  * which is what says where the extra height of a spaced-out line goes.
  *
- * A line given a fixed height (`exact`, `atLeast`) hangs from the bottom of its
- * box: the space a taller `w:line` asks for opens ABOVE the text, which is what
+ * A line given a least height (`atLeast`) hangs from the bottom of its box:
+ * the space a taller `w:line` asks for opens ABOVE the text, which is what
  * makes "at least 24pt" push a heading down its own line.
+ *
+ * A line given its height `exact`ly stands its baseline four fifths of the way
+ * down, whatever the faces on it: Word for Mac sets the baseline 24.00 under
+ * the top of a 30pt line in Arial, Courier New, Calibri, Cambria, Georgia,
+ * Verdana and MS Gothic alike, at 6, 11 and 22pt, 9.60 under the top of a 12pt
+ * line holding 22pt text, 48.00 in a 60pt line, in compatibility modes 14, 15
+ * and none. LibreOffice's fixed line takes 80% for its ascent too. Hung from
+ * the bottom by the faces' descent, an exact 30pt line of 11pt Arial stood its
+ * text 3.67pt low. That is Word's line model ({@link Line.exactAtFourFifths});
+ * elsewhere an exact line hangs from the bottom as it did, PowerPoint's and the
+ * PDF reader's lines not being Word's to measure.
  *
  * `auto` — Word's "Multiple", the 1.15 every modern template sets — scales the
  * line instead, and the space it gains falls BELOW: the first line of a spaced
@@ -8410,9 +12389,14 @@ function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number 
   // What this line would stand at spacing 1 — its font's own height, or the
   // math box that outgrows it. Whatever the multiple adds on top of that is
   // the space that falls below the text.
+  const centred = (computeLineHeight(line, p) - natural) / 2;
+  // A math box taller than the line outgrows it, and stands on its descent.
+  if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
+    return natural / 5 + centred;
+  }
   const singled = naturalLineHeight(line, { ...p, spacingLineRule: 'auto', spacingLine: pt(0) });
   const extraBelow = p.spacingLineRule === 'auto' ? Math.max(0, natural - singled) : 0;
-  return descent + extraBelow + (computeLineHeight(line, p) - natural) / 2;
+  return descent + extraBelow + centred;
 }
 
 function alignmentOffset(
@@ -8423,6 +12407,27 @@ function alignmentOffset(
   if (alignment === 'right') return Math.max(0, available - lineWidth);
   if (alignment === 'center') return Math.max(0, (available - lineWidth) / 2);
   return 0;
+}
+
+/**
+ * §17.3.1.13 — the alignment a line is SET by. A justified line its spaces do
+ * not stretch (its paragraph's last, one that ends at a soft break under
+ * `w:doNotExpandShiftReturn`, one with no space in it) stays where its
+ * paragraph's lines start, and a `w:bidi` paragraph's start on the right.
+ * Placed by `both` itself, every such line was set from the left of its box:
+ * tdf129659.docx ended a Hebrew paragraph a third of the way across the page,
+ * and tdf87533_bidi.docx drew a one-line list item from the left margin with
+ * its bullet mid-page. Word sets both flush right (probes in
+ * `.git/wip-bidi-justify/`).
+ *
+ * @param line The laid-out line.
+ * @returns `right` for such a line in a right-to-left paragraph, else its
+ *   paragraph's own alignment.
+ */
+function lineAlignment(line: Line): ResolvedParagraphProperties['alignment'] {
+  const { alignment, bidi } = line.resolved;
+  if (bidi !== true || (alignment !== 'both' && alignment !== 'distribute')) return alignment;
+  return computeJustifyExtra(line) === 0 ? 'right' : alignment;
 }
 
 /**
@@ -8514,10 +12519,14 @@ function layoutTableBlock(
   const rows: Array<RowLayout> = [];
   const colCount = columnWidthsPt.length;
   // Per-column borders of the row above (for a cell's top-border fallback to the
-  // cell above's bottom). Rebuilt after each row.
+  // cell above's bottom). Rebuilt after each row. A cell that states no borders
+  // is there all the same, with the table's inside edge for its bottom: an
+  // empty set, not a missing neighbour (undefined is a column no cell above
+  // covers).
   let aboveBordersByCol: Array<CellBorders | undefined> = [];
+  let verticalsAbove: ReadonlyArray<Border | undefined> | undefined;
   for (let r = 0; r < table.rows.length; r++) {
-    const rl = layoutTableRow(
+    const laidRow = layoutTableRow(
       table.rows[r]!,
       r,
       table.rows.length,
@@ -8530,11 +12539,13 @@ function layoutTableBlock(
       mergeRoles[r] ?? [],
       aboveBordersByCol,
     );
+    const rl = laidRow.borderBands && verticalsAbove ? { ...laidRow, verticalsAbove } : laidRow;
+    verticalsAbove = gridVerticals(laidRow.cells, colCount);
     const nextAbove: Array<CellBorders | undefined> = [];
     let ci = table.rows[r]!.properties.gridBefore ?? 0;
     for (const cell of table.rows[r]!.cells) {
       const span = Math.max(1, cell.properties.colSpan ?? 1);
-      for (let k = 0; k < span; k++) nextAbove[ci + k] = cell.properties.borders;
+      for (let k = 0; k < span; k++) nextAbove[ci + k] = cell.properties.borders ?? {};
       ci += span;
     }
     aboveBordersByCol = nextAbove;
@@ -8558,7 +12569,8 @@ function layoutTableBlock(
   const xOffsetPt =
     (table.properties.indentPt ?? 0) +
     tableXOffset(table.properties.alignment, contentWidth, totalWidthPt) -
-    legacyTableOutdent(table, rows, options);
+    legacyTableOutdent(table, rows, options) +
+    tableBorderShift(table, rows, options);
   const overlay = table.overlay
     ? layoutOverlay(table.overlay, options, fontResources, imageResources, contentWidth)
     : undefined;
@@ -8662,12 +12674,62 @@ function legacyTableOutdent(
   options: StyledRenderOptions,
 ): number {
   if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return 0;
+  if (table.properties.legacyOutdent === false) return 0;
   if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
   const first = rows[0];
   // A row that starts some columns in (§17.4.14 `w:gridBefore`) has no cell
   // at the table's edge to line up.
   if (!first || first.columnXOffsets[0] !== 0) return 0;
   return first.cells[0]?.padLeftPt ?? 0;
+}
+
+/**
+ * [MS-DOCX] `compatibilityMode` 15 — how far right a table stands of its
+ * indent in a document laid out as Word 2013 and later lay it out: by half its
+ * first cell's left border, so that the border's outer edge, not its middle,
+ * stands at the indent. Word for Mac draws a 0.5 pt edge at 72–72.48 and a
+ * 3 pt one at 72–74.88 on a 72 pt margin, every vertical edge of the table
+ * moved with it (fn-cm cA, cJ, cK); in a document of mode 14 or none it draws
+ * them about the grid line (cF, cL).
+ *
+ * @param table   The table.
+ * @param rows    Its laid-out rows, the first cell's borders resolved.
+ * @param options Render options: whose document, and which mode.
+ * @returns The points to move the table right by, 0 where it stays.
+ */
+function tableBorderShift(
+  table: Table,
+  rows: ReadonlyArray<RowLayout>,
+  options: StyledRenderOptions,
+): number {
+  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return 0;
+  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
+  const first = rows[0];
+  if (!first || first.columnXOffsets[0] !== 0) return 0;
+  return borderWeight(first.cells[0]?.borders.left) / 2;
+}
+
+/**
+ * [MS-DOCX] `compatibilityMode` 15 — how far a cell's text stands in from the
+ * middle of its edge's border: its margin, or half the border where that is
+ * more, as Word 2013 and later set it. In Word for Mac a 3 pt edge keeps text
+ * 1.5 pt in from its middle with margins of 0 and 0.5 pt alike (fn-cm cJ,
+ * cK); a 0.5 pt edge keeps text its 0.5 pt margin in (cA), and 0.25 pt with
+ * none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt (cB, cE). On both
+ * sides. Below mode 15 the margin alone.
+ *
+ * @param marginPt The cell's margin on that side.
+ * @param border   The border on that edge.
+ * @param options  Render options: whose document, and which mode.
+ * @returns The inset.
+ */
+function borderedCellInset(
+  marginPt: number,
+  border: Border | undefined,
+  options: StyledRenderOptions,
+): number {
+  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return marginPt;
+  return Math.max(marginPt, borderWeight(border) / 2);
 }
 
 // ECMA-376 §17.4.27 (w:jc) — horizontal placement of a table narrower than the
@@ -8901,7 +12963,14 @@ function paragraphContentWidths(
       resolved.bold,
       resolved.italic,
     );
-    const faces = runFaces(options, resolved, primary, run.text);
+    const faces = runFaces(
+      options,
+      resolved,
+      primary,
+      run.text,
+      run.listMarker === true,
+      run.symbolsRead === true,
+    );
     const measure = (text: string): number => {
       let total = 0;
       for (const span of faceSpans(faces, text)) {
@@ -9147,7 +13216,17 @@ function measureSingleLine(
       resolved.italic,
     );
     // …and each character in the face that draws it (see {@link runFaces}).
-    for (const span of faceSpans(runFaces(options, resolved, primary, run.text), run.text)) {
+    for (const span of faceSpans(
+      runFaces(
+        options,
+        resolved,
+        primary,
+        run.text,
+        run.listMarker === true,
+        run.symbolsRead === true,
+      ),
+      run.text,
+    )) {
       total +=
         lookupFont(fontResources, span.fontKey).measure.textWidthPt(
           span.text,
@@ -9158,6 +13237,28 @@ function measureSingleLine(
     }
   }
   return total;
+}
+
+/**
+ * The vertical rule at each grid edge of a laid-out row, undefined where
+ * none stands: a cell's left at the edge it starts on, its right at the one
+ * it ends on, the heavier where two cells meet.
+ *
+ * @param cells    The row's cells, their borders resolved.
+ * @param colCount The table's grid columns.
+ * @returns One rule, or none, for each of the `colCount + 1` edges.
+ */
+function gridVerticals(
+  cells: ReadonlyArray<CellLayout>,
+  colCount: number,
+): Array<Border | undefined> {
+  const out = new Array<Border | undefined>(colCount + 1).fill(undefined);
+  for (const c of cells) {
+    const end = Math.min(colCount, c.colStart + c.colSpan);
+    out[c.colStart] = heavierBorder(out[c.colStart], c.borders.left);
+    out[end] = heavierBorder(out[end], c.borders.right);
+  }
+  return out;
 }
 
 /**
@@ -9184,6 +13285,82 @@ function aboveOfSpan(
   }
   if (bottom === first?.bottom) return first;
   return { ...first, ...(bottom ? { bottom } : {}) };
+}
+
+/**
+ * The top of a cell spanning columns in a Word table, column by column: the
+ * cell's own top against the bottom of the cell above each column, runs of
+ * columns that come to the same rule made one piece. Undefined where they all
+ * come to one rule.
+ *
+ * Word rules the edge column by column. Measured on our own probe, a cell
+ * spanning three columns under cells that state a 0.5pt red bottom, a 3pt
+ * blue one and none is ruled red, blue and not at all, and a box around the
+ * middle cell above leaves its bottom under that cell alone. With a 1pt green
+ * top of its own the span is ruled green, blue, green; under a table insideH,
+ * black, blue, black. aboveOfSpan drew the heaviest of them across the whole
+ * span: tdf123705 ruled the full width of the page under two boxes.
+ *
+ * @param ownTop       The span's own top, or the table's insideH it takes.
+ * @param aboveByCol   The borders of the cell above each grid column.
+ * @param insideH      The table's insideH, the bottom of a cell above that
+ *                     states none.
+ * @param columnWidths The grid's column widths, in points.
+ * @param colIdx       The span's first column.
+ * @param span         How many columns it spans.
+ * @returns The pieces, left to right, or undefined.
+ */
+function topSegmentsOf(
+  ownTop: Border | undefined,
+  aboveByCol: ReadonlyArray<CellBorders | undefined>,
+  insideH: Border | undefined,
+  columnWidths: ReadonlyArray<number>,
+  colIdx: number,
+  span: number,
+): Array<TopSegment> | undefined {
+  const same = (a: Border | undefined, b: Border | undefined): boolean =>
+    a === b ||
+    (a !== undefined &&
+      b !== undefined &&
+      a.style === b.style &&
+      a.width === b.width &&
+      a.colorHex === b.colorHex);
+  const out: Array<{ -readonly [K in keyof TopSegment]: TopSegment[K] }> = [];
+  let offsetPt = 0;
+  for (let k = 0; k < span && colIdx + k < columnWidths.length; k++) {
+    const above = aboveByCol[colIdx + k];
+    const border = heavierBorder(ownTop, above ? (above.bottom ?? insideH) : undefined);
+    const widthPt = columnWidths[colIdx + k]!;
+    const last = out[out.length - 1];
+    if (last && same(last.border, border)) {
+      last.widthPt += widthPt;
+      last.toEdge = colIdx + k + 1;
+    } else {
+      out.push({
+        offsetPt,
+        widthPt,
+        fromEdge: colIdx + k,
+        toEdge: colIdx + k + 1,
+        ...(border ? { border } : {}),
+      });
+    }
+    offsetPt += widthPt;
+  }
+  return out.length > 1 ? out : undefined;
+}
+
+/**
+ * A cell's top at its left or right end: its first or last piece where it
+ * has them (CellLayout.topSegments).
+ *
+ * @param cell The laid-out cell.
+ * @param end  Which end.
+ * @returns The rule, or undefined where none stands there.
+ */
+function topBorderAt(cell: CellLayout, end: 'start' | 'end'): Border | undefined {
+  const segs = cell.topSegments;
+  if (!segs || segs.length === 0) return cell.borders.top;
+  return (end === 'start' ? segs[0] : segs[segs.length - 1])!.border;
 }
 
 function layoutTableRow(
@@ -9227,7 +13404,10 @@ function layoutTableRow(
     }
     columnXOffsets.push(cursorX);
     const mergeRole = rowMergeRoles[cellIdx] ?? 'standalone';
-    const leftNeighbor = cellIdx > 0 ? row.cells[cellIdx - 1]!.properties.borders : undefined;
+    // The cell to the left, which takes the table's inside edge for its right
+    // when it states no borders of its own.
+    const leftNeighbor =
+      cellIdx > 0 ? (row.cells[cellIdx - 1]!.properties.borders ?? {}) : undefined;
     const cellLayout = layoutTableCell(
       cell,
       tableProps,
@@ -9244,10 +13424,22 @@ function layoutTableRow(
       leftNeighbor,
       aboveOfSpan(aboveBordersByCol, colIdx, span),
     );
+    const topSegments =
+      options.typesetBy === 'word' && rowIdx > 0 && span > 1 && cellLayout.borders.top
+        ? topSegmentsOf(
+            cell.properties.borders?.top ?? tableProps.borders?.insideH,
+            aboveBordersByCol,
+            tableProps.borders?.insideH,
+            columnWidthsPt,
+            colIdx,
+            span,
+          )
+        : undefined;
+    const laidCell = topSegments ? { ...cellLayout, topSegments } : cellLayout;
     cells.push(
       paintWidthPt < widthPt
-        ? { ...cellLayout, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
-        : cellLayout,
+        ? { ...laidCell, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
+        : laidCell,
     );
     cursorX += widthPt;
     colIdx += span;
@@ -9432,8 +13624,31 @@ function layoutTableCell(
   const tableMar = tableProps.defaultCellMargins;
   const padTopPt = cellMar?.top ?? tableMar?.top ?? 0;
   const padBottomPt = cellMar?.bottom ?? tableMar?.bottom ?? 0;
-  const padLeftBase = cellMar?.left ?? tableMar?.left ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
-  const padRightBase = cellMar?.right ?? tableMar?.right ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
+  const colEnd = colStart + colSpan - 1;
+  const { borders, pageTop, pageBottom } = resolveCellBorders(
+    cell.properties.borders,
+    tableProps.borders,
+    rowIdx,
+    colStart,
+    colEnd,
+    rowCount,
+    colCount,
+    mergeRole,
+    leftNeighborBorders,
+    aboveNeighborBorders,
+  );
+  const margin = (side: number | undefined): number =>
+    side ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
+  const padLeftBase = borderedCellInset(
+    margin(cellMar?.left ?? tableMar?.left),
+    borders.left,
+    options,
+  );
+  const padRightBase = borderedCellInset(
+    margin(cellMar?.right ?? tableMar?.right),
+    borders.right,
+    options,
+  );
   // A conditional-format icon (E-SHEET SC1c) reserves a left gutter; the cell's
   // text is inset past it so the glyph and the value never overlap.
   const padLeftPt = padLeftBase + (cell.properties.icon ? CF_ICON_GUTTER_PT : 0);
@@ -9464,15 +13679,29 @@ function layoutTableCell(
   // in each cell of negative-cell-margin-twips.docx ran together and the space
   // they should have been given piled up under the last one.
   const lineGaps = new Map<number, number>();
+  // Word 2013 on (mode 15) only: Word 2010 and before, and a document that
+  // names no mode, break a row line by line, widow or not (Word for Mac).
+  const rowWidows = (options.compatibilityMode ?? 0) >= 15;
+  const widowParas: Array<number> = [];
+  let paraOrdinal = 0;
   let contentHeightPt = 0;
   let clipped = false;
   let pendingGapPt = 0;
+  // §17.3.1.24 — the room the box of the paragraph above takes under its text
+  // (see BorderBox), which stacks with no spacing.
+  let pendingRoomPt = 0;
   let afterPt = 0;
+  // §17.3.1.24 — the box each line's paragraph makes, by line (see BorderBox).
+  const lineBoxes = new Map<number, BorderBox>();
   const collapse = collapsesSpacing(options);
-  const openParagraph = (spacingBeforePt: number): void => {
+  const openParagraph = (spacingBeforePt: number, roomPt = 0): void => {
     // Word's, the larger of the two (see SpacingStack).
-    const gap = collapse ? Math.max(pendingGapPt, spacingBeforePt) : pendingGapPt + spacingBeforePt;
+    const gap =
+      (collapse ? Math.max(pendingGapPt, spacingBeforePt) : pendingGapPt + spacingBeforePt) +
+      pendingRoomPt +
+      roomPt;
     pendingGapPt = 0;
+    pendingRoomPt = 0;
     if (gap <= 0) return;
     lineGaps.set(lines.length, (lineGaps.get(lines.length) ?? 0) + gap);
     contentHeightPt += gap;
@@ -9483,7 +13712,24 @@ function layoutTableCell(
   // the next element.
   let abovePara: ParagraphBlock | undefined;
   if (mergeRole !== 'middle' && mergeRole !== 'end') {
-    for (const el of cell.content) {
+    // A spreadsheet cell that does not ask to wrap never does (see below).
+    const noWrap = cell.properties.noWrap === true;
+    // The cell's paragraphs laid out first, for the box a bordered one makes to
+    // see the paragraph after it: Word sets a cell's as the body's (fn-bdr2
+    // kA–kG).
+    const paraBlocks = cell.content.map((el) =>
+      el.kind === 'paragraph'
+        ? layoutParagraphBlock(
+            el.paragraph,
+            options,
+            fontResources,
+            imageResources,
+            noWrap ? NO_WRAP_MEASURE_WIDTH : measureWidth,
+          )
+        : undefined,
+    );
+    const boxes = borderBoxes(paraBlocks);
+    for (const [elIdx, el] of cell.content.entries()) {
       const above = abovePara;
       abovePara = undefined;
       if (el.kind === 'paragraph') {
@@ -9499,14 +13745,7 @@ function layoutTableCell(
         // out as "Carta" where every other reader shows "Carta geol" — 22pt of
         // white space in a column whose neighbours run full. So measure the
         // whole line, then trim it to the box.
-        const noWrap = cell.properties.noWrap === true;
-        const block = layoutParagraphBlock(
-          el.paragraph,
-          options,
-          fontResources,
-          imageResources,
-          noWrap ? NO_WRAP_MEASURE_WIDTH : measureWidth,
-        );
+        const block = paraBlocks[elIdx]!;
         // Up to the cell's right EDGE, not to its inner box: the right padding
         // keeps wrapped text off the border, but a clip is the border. Excel and
         // LibreOffice both run the text to it — measured against the inner box
@@ -9534,14 +13773,19 @@ function layoutTableCell(
         // each stood 8pt from the next where Word and LibreOffice set none.
         const drop = above ? contextualDrop(above, block) : KEEP_BOTH;
         if (drop.after) pendingGapPt = 0;
-        if (!markOnly) openParagraph(drop.before ? 0 : block.spacingBeforePt);
+        const box = markOnly ? undefined : boxes[elIdx];
+        if (!markOnly) openParagraph(drop.before ? 0 : block.spacingBeforePt, box?.topPt);
         // A heading in a cell opens an outline item as one in the body does:
         // Word gives it its level (a Heading 1 in a cell reads as level 1) and
         // LibreOffice bookmarks it. Its first line carries the item to the
         // page it is printed on.
         const seed = keep.length > 0 ? outlineSeedsOf(block.resolved, el.paragraph)[0] : undefined;
+        const widow = rowWidows && !markOnly && block.resolved.widowControl ? paraOrdinal : -1;
+        paraOrdinal++;
         for (const [i, line] of keep.entries()) {
+          if (box) lineBoxes.set(lines.length, box);
           lines.push(i === 0 && seed ? { ...line, outline: seed } : line);
+          widowParas.push(widow);
           if (!markOnly) contentHeightPt += computeLineHeight(line, block.resolved);
         }
         // The space AFTER is the gap before whatever follows — `openParagraph`
@@ -9551,6 +13795,7 @@ function layoutTableCell(
         // more than the page it fits on, and the row was split where no reader
         // splits it.
         if (!markOnly) pendingGapPt = block.spacingAfterPt;
+        if (box) pendingRoomPt = box.bottomPt;
         abovePara = block;
       } else if (el.kind === 'table') {
         // Nested table (a w:tbl inside this w:tc): lay it out within the cell's
@@ -9583,8 +13828,10 @@ function layoutTableCell(
           innerWidth,
         );
         openParagraph(block.spacingBeforePt);
+        paraOrdinal++;
         for (const line of block.lines) {
           lines.push(line);
+          widowParas.push(-1);
           contentHeightPt += computeLineHeight(line, block.resolved);
         }
         // Its space after is the gap before whatever follows, as a paragraph's
@@ -9629,22 +13876,9 @@ function layoutTableCell(
     }
     // …and the space after the LAST paragraph, which nothing follows to claim
     // it: the cell is that much taller, even though no line stands there.
-    contentHeightPt += pendingGapPt;
-    afterPt = pendingGapPt;
+    contentHeightPt += pendingGapPt + pendingRoomPt;
+    afterPt = pendingGapPt + pendingRoomPt;
   }
-  const colEnd = colStart + colSpan - 1;
-  const borders = resolveCellBorders(
-    cell.properties.borders,
-    tableProps.borders,
-    rowIdx,
-    colStart,
-    colEnd,
-    rowCount,
-    colCount,
-    mergeRole,
-    leftNeighborBorders,
-    aboveNeighborBorders,
-  );
   // A worksheet's gridlines on a screen (TableProperties.gridlines): the edges
   // no border claims, round a cell no fill covers, and none inside a merge.
   // Each edge is ruled once — on the cell below it or to its right, and the
@@ -9677,6 +13911,8 @@ function layoutTableCell(
     padBottomPt,
     padLeftPt,
     borders: ruled ? { ...ruled, ...borders } : borders,
+    ...(pageTop ? { pageTop } : {}),
+    ...(pageBottom ? { pageBottom } : {}),
     ...(cell.properties.shading?.colorHex
       ? { shadingColorHex: cell.properties.shading.colorHex }
       : {}),
@@ -9686,6 +13922,8 @@ function layoutTableCell(
     ...(cell.properties.noteFlag ? { noteFlag: cell.properties.noteFlag } : {}),
     lines,
     ...(lineGaps.size > 0 ? { lineGaps } : {}),
+    ...(lineBoxes.size > 0 ? { lineBoxes } : {}),
+    ...(widowParas.some((w) => w >= 0) ? { widowParas } : {}),
     ...(afterPt > 0 ? { afterPt } : {}),
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
     ...(cellShapes.length > 0 ? { shapes: cellShapes } : {}),
@@ -9753,7 +13991,7 @@ function resolveCellBorders(
   mergeRole: MergeRole,
   leftNeighbor?: CellBorders,
   aboveNeighbor?: CellBorders,
-): CellBorders {
+): { borders: CellBorders; pageTop?: Border; pageBottom?: Border } {
   const isFirstRow = rowIdx === 0;
   const isLastRow = rowIdx === rowCount - 1;
   const isFirstCol = colStart === 0;
@@ -9770,7 +14008,10 @@ function resolveCellBorders(
   // §17.4 border-conflict resolution: an INTERNAL edge is shared by two cells and
   // drawn once (we draw it on the lower/right cell's top/left side). The two
   // facing borders compete — the heavier wins (§17.4.* table border conflict).
-  // The neighbour's facing border also inherits the table's insideH/insideV.
+  // The neighbour's facing border also inherits the table's insideH/insideV,
+  // a neighbour with no borders of its own too: Word draws the inside edge
+  // between a cell whose top says none and the plain cell above it, and
+  // leaves it out only where both say none.
   const aboveBottom = aboveNeighbor ? (aboveNeighbor.bottom ?? tableBorders?.insideH) : undefined;
   const leftRight = leftNeighbor ? (leftNeighbor.right ?? tableBorders?.insideV) : undefined;
   const top = isFirstRow ? ownTop : heavierBorder(ownTop, aboveBottom);
@@ -9783,7 +14024,17 @@ function resolveCellBorders(
   if (bottom && !suppressBottom) out.bottom = bottom;
   if (left) out.left = left;
   if (right) out.right = right;
-  return out;
+  // Where a page break cuts the table, each page's part of it is edged as a
+  // table of its own: the cell keeps, beside the edges it meets its
+  // neighbours on, the top and bottom it would have there (rowOnCarriedPage,
+  // emitPageBottomEdge).
+  const pageTop = cellBorders?.top ?? tableBorders?.top;
+  const pageBottom = cellBorders?.bottom ?? tableBorders?.bottom;
+  return {
+    borders: out,
+    ...(pageTop && !suppressTop ? { pageTop } : {}),
+    ...(pageBottom && !suppressBottom ? { pageBottom } : {}),
+  };
 }
 
 // Map a paragraph's resolved properties to a tagged-PDF structure type
@@ -10125,6 +14376,15 @@ class PageAssembler {
   colHasContent = (): boolean =>
     this.current.length > this.colStartLen || this.cursorY < this.colStartY;
   /**
+   * Whether a line the column cannot hold may go on to the next: the column
+   * holds something, or its band does — a note carried on that fills the page
+   * leaves it to the note, and the text goes on under what is left of it on
+   * the next (Word for Mac: a note of 120 lines carried from the first page
+   * takes the whole of the second, in mode 14 and 15). Each page takes some of
+   * the note, so the text does come.
+   */
+  mayLeaveColumn = (): boolean => this.colHasContent() || this.pageNotes.length > 0;
+  /**
    * Whether this page has ANYTHING on it — including drawings, which is the
    * whole point: a page carrying only floats has an empty `current`, so a page
    * break asked for after it was silently dropped and the next band's drawings
@@ -10132,7 +14392,11 @@ class PageAssembler {
    * all and eleven controls wider than its page.
    */
   pageHasContent = (): boolean =>
-    this.current.length > 0 || this.floatsBehind.length > 0 || this.floatsFront.length > 0;
+    this.current.length > 0 ||
+    this.floatsBehind.length > 0 ||
+    this.floatsFront.length > 0 ||
+    // …and so is a page that holds nothing but notes carried onto it.
+    this.pageNotes.length > 0;
   /**
    * §17.10 — the body's margins on the page being laid out: below the header
    * band that page shows and above its footer band (see `bandMargins`).
@@ -10153,7 +14417,23 @@ class PageAssembler {
   /** Overflow step: next column on this page, or a fresh page after the last. */
   advanceColumn = (): void => {
     if (this.ctx.columns && this.colIdx + 1 < this.ctx.columns.length) {
+      // §17.11 — the column's footnotes stand under it, and the next column's
+      // band opens with what they carried on, as a page's does (Word for Mac);
+      // or they stand across the page, under every column (mode 15).
+      const across = this.notesAcross();
+      if (across) {
+        this.pageColsLowY = Math.min(this.pageColsLowY ?? this.cursorY, this.cursorY);
+        this.markFlowCut();
+        this.flowBase += this.colStartY - this.cursorY;
+      } else {
+        this.current.push(...this.renderNotesBand());
+        this.pageNotes = [];
+        this.noteReserve = 0;
+      }
       this.colIdx++;
+      this.bodyClosed = false;
+      this.leadOverhangPt = 0;
+      this.lastLineFootYUp = undefined;
       this.colStartLen = this.current.length;
       this.bandLowY = Math.min(this.bandLowY ?? this.cursorY, this.cursorY);
       this.cursorY = this.bandTopY;
@@ -10164,6 +14444,10 @@ class PageAssembler {
       const isLast = this.colIdx + 1 >= this.ctx.columns.length;
       this.balanceBottomY =
         this.balanceHeightPt > 0 && !isLast ? this.cursorY - this.balanceHeightPt : undefined;
+      if (!across) {
+        this.openCarriedBand();
+        this.openNoteLead();
+      }
     } else {
       this.flushPage();
     }
@@ -10178,10 +14462,12 @@ class PageAssembler {
   /**
    * §17.6.8 — the margin number for the body line just placed, if the section
    * asks for one at this count. Pushed at the line's own baseline, right-
-   * aligned a quarter inch off the text.
+   * aligned a quarter inch off the text (Word's, measured: the digits end
+   * 18 pt short of the text's left edge, `w:distance` when it is given).
    *
    * @param baselineY The line's baseline, in page (y-down) coordinates.
-   * @param line      The line being numbered — its font draws the digits.
+   * @param line      The line being numbered — its font draws the digits,
+   *                  unless the section sets them in a face of their own.
    */
   emitLineNumber = (baselineY: number, line: Line): void => {
     const ln = this.ctx.properties.lineNumbering;
@@ -10194,16 +14480,22 @@ class PageAssembler {
     const token = line.tokens.find((t): t is TextToken => t.kind === 'text');
     if (!token) return;
     const text = String(n);
-    const sizePt = token.fontSizePt;
-    const widthPt = token.font.measure.textWidthPt(text, sizePt);
-    // A token of the line's own font and size, carrying nothing else it had —
+    // Word's are in the run its "line number" style gives (see
+    // `lineNumberFace`): a Courier 24 line and an Arial 8 one alike carry the
+    // number in the default paragraph style's face and size.
+    const own = this.ctx.lineNumbers;
+    const font = own?.font ?? token.font;
+    const sizePt = own?.run.fontSizePt ?? token.fontSizePt;
+    const widthPt = font.measure.textWidthPt(text, sizePt);
+    // A token of that font and size, carrying nothing else the line's had —
     // no link, no tab, no note reference.
     const digits: TextToken = {
       kind: 'text',
       text,
       isSpace: false,
-      resolvedRun: token.resolvedRun,
-      font: token.font,
+      resolvedRun: own?.run ?? token.resolvedRun,
+      font,
+      ...(own?.synthetic ? { synthetic: own.synthetic } : {}),
       fontSizePt: sizePt,
       widthPt,
       bidiLevel: 0,
@@ -10238,7 +14530,7 @@ class PageAssembler {
    *
    * @param next The section to continue into.
    */
-  startBandSection = (next: SectionRenderCtx, bandHeightPt: number): void => {
+  startBandSection = (next: SectionRenderCtx, band: ReadonlyArray<LaidOutBlock>): void => {
     this.secIdx++;
     this.ctx = next;
     this.restartPageNumbers(next);
@@ -10259,26 +14551,50 @@ class PageAssembler {
     this.bandLowY = undefined;
     this.bandTopY = this.cursorY;
     this.colStartY = this.cursorY;
+    this.flowCuts = [0];
+    this.flowBase = 0;
     // §17.6.4 — balance the band when it has columns to share and its content
     // fits them. A band too tall for the page fills column after column as
     // before; there is nothing to even out when it will spill anyway.
-    this.beginBalancedBand(bandHeightPt);
+    this.beginBalancedBand(band);
   };
 
   /**
-   * §17.6.4 — even the columns of the band that starts at the cursor: each gets
-   * the same share of `bandHeightPt`. A band too tall for the page fills column
+   * §17.6.4 — even the columns of the band that starts at the cursor (see
+   * {@link balancedColumnHeight}). A band too tall for the page fills column
    * after column as before; there is nothing to even out when it will spill
    * anyway.
    *
-   * @param bandHeightPt The height of everything the band holds.
+   * @param band   Everything the band holds, from the cursor on.
+   * @param usedPt What the first column holds of it already, on a page it
+   *               went on to: the columns are evened from the column's top.
    */
-  beginBalancedBand = (bandHeightPt: number): void => {
+  beginBalancedBand = (band: ReadonlyArray<LaidOutBlock>, usedPt = 0): void => {
     const colCount = this.ctx.columns?.length ?? 1;
-    const room = this.cursorY - (this.pageMargins().bottom + this.noteReserve);
-    const share = colCount > 1 ? balancedColumnHeight(bandHeightPt, colCount, room) : 0;
+    const top = usedPt > 0 ? this.colStartY : this.cursorY;
+    const room = top - (this.pageMargins().bottom + this.noteReserve);
+    const share =
+      colCount > 1 ? balancedColumnHeight(band, colCount, room, this.collapseSpacing, usedPt) : 0;
     this.balanceHeightPt = share;
-    this.balanceBottomY = share > 0 ? this.cursorY - share : undefined;
+    this.balanceBottomY = share > 0 ? top - share : undefined;
+  };
+
+  /**
+   * §17.6.4 — whether the page just begun should see whether the rest of a
+   * band that ends at a continuous break fits it, to balance it: Word evens
+   * the band's last page, not only a band that fits the page it starts on
+   * (130 lines in two columns: 51 and 51, then 14 and 14).
+   */
+  balanceCheck = false;
+
+  /**
+   * Whether the page in hand is still to see to its band (see balanceCheck):
+   * asked once, in the first column — the asking settles it.
+   */
+  takeBalanceCheck = (): boolean => {
+    if (this.colIdx !== 0 || !this.balanceCheck) return false;
+    this.balanceCheck = false;
+    return true;
   };
 
   /**
@@ -10329,7 +14645,52 @@ class PageAssembler {
     bottomYUp: number;
     /** §20.4.2.3 `@wrapText` — whether text may stand on BOTH sides of it. */
     wrapBothSides?: boolean;
+    /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
+    dropCap?: boolean;
+    /** A text frame's (see {@link FloatAnchor.textFrame}). */
+    textFrame?: boolean;
   }> = [];
+  /**
+   * §17.3.1.11 — the drop caps on this page, each with the items its letter
+   * was drawn as and the box Word cuts them to (see {@link clipDropCap}).
+   */
+  dropCaps: Array<{
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly bottomYUp: number;
+    footYUp: number;
+  }> = [];
+  /**
+   * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
+   * `w:hSpace` wider each side, from its top down to the foot of the last
+   * line beside it (or its own, where none is), over every whole point it
+   * reaches (see `clipDropCapItems`). A descender below the frame is cut at
+   * the next line's top: Word for Mac clips a 4-line W at 123 pt, its fourth
+   * line ending at 122.6. Not yet as Word: "Lqgp" 3 lines deep is cut at 111
+   * pt, its third line ending at 109.95, where this cuts at 110.
+   */
+  clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
+    clipDropCapItems(cap, this.ctx.pageHeight);
+  };
+  /**
+   * A body line has been placed from `yTop` down `h`: the drop caps it stands
+   * beside (as {@link exclusionAt} finds them) are cut no higher than its foot.
+   */
+  besideDropCaps = (yTop: number, h: number): void => {
+    const cl = this.colLeft();
+    for (const cap of this.dropCaps) {
+      // One standing in the margin has no line beside it.
+      if (cap.x1 <= cl + 1e-6 || cap.x0 >= cl + this.colWidth()) continue;
+      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      if (yTop - h >= cap.footYUp) continue;
+      cap.footYUp = yTop - h;
+      this.clipDropCap(cap);
+    }
+  };
   /**
    * Claim the area a side-wrapping float keeps to itself: its own box grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
@@ -10345,6 +14706,8 @@ class PageAssembler {
       topYUp: topYUp + (d?.topPt ?? 0),
       bottomYUp: topYUp - h - (d?.bottomPt ?? 0),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
+      ...(f.dropCap ? { dropCap: true } : {}),
+      ...(f.textFrame ? { textFrame: true } : {}),
     });
   };
   /**
@@ -10394,19 +14757,255 @@ class PageAssembler {
    * line and its note land together). `placedNotes` is global: a note renders
    * once, on its first reference's page.
    */
-  pageNotes: Array<{ n: number; blocks: ReadonlyArray<LaidOutBlock>; heightPt: number }> = [];
+  pageNotes: Array<PageNote> = [];
   noteReserve = 0;
   readonly placedNotes = new Set<string>();
-  /** The page's usable bottom: the margin plus whatever the notes band has claimed so far. */
+  /**
+   * §17.11 — the notes, or the parts of them, this page's band could not hold,
+   * in order: the next page's band opens with them, under the continuation
+   * separator. Word keeps a reference's line where it fits and carries its note
+   * on rather than move the line, once the page has a note of its own.
+   */
+  carriedNotes: Array<PageNote> = [];
+  /** Whether this page's band opens with a note continued from the page before. */
+  bandContinues = false;
+  /**
+   * §17.11 — where the footnotes of a page of columns stand. Word 2010 and
+   * before (compatibility mode 14 and under) give each column a band of its
+   * own, under it and at its width; Word 2013 on (mode 15) sets them in ONE
+   * band across the foot of the page, under every column, its separator the
+   * page's width and its notes in columns of their own — as many as the
+   * section's, or `w15:footnoteColumns` — balanced. Measured in Word for Mac:
+   * a note referred to in the second of two columns stands under the second
+   * column in mode 14 and the first column is not shortened; in mode 15 it
+   * stands at the left, both columns shortened by the band, four one-line
+   * notes two and two.
+   */
+  wideNoteBand = false;
+  /**
+   * §17.11 — mode 15: the room the band takes from every column of a page, by
+   * the page's index, from the pass before. A note referred to in a later
+   * column takes room from the columns before it too, which a greedy pass has
+   * already filled; the pass after reserves it from the page's top (see
+   * {@link NoteFit}).
+   */
+  noteFit: NoteFit | undefined = undefined;
+  /** §17.3.1.11 — the text frames pinned by the passes before (see {@link FramePins}). */
+  framePins: FramePins | undefined = undefined;
+  /** The foot (y-up) of the last body line set in this column of this page. */
+  lastLineFootYUp: number | undefined = undefined;
+  /** Claim the room of the frames pinned to this page, from its top (see {@link FramePins}). */
+  claimPinnedFrames = (): void => {
+    for (const pin of this.framePins?.pinned.values() ?? []) {
+      if (pin.page === this.pages.length) this.exclusions.push({ ...pin.room });
+    }
+  };
+  /** The room reserved for the band from the top of this page (see {@link noteFit}). */
+  noteFloor = 0;
+  /**
+   * The lowest an earlier column of this page reached, y-up: the band may not
+   * rise above it.
+   */
+  pageColsLowY: number | undefined = undefined;
+
+  /**
+   * §17.11.11 — Word 2013 on (compatibility mode 15) opens the band of a page a
+   * footnote goes on to with the footnotes' separator, not their continuation
+   * separator; Word 2010 and before with the continuation separator. Measured
+   * in Word for Mac with separators of their own text: in mode 15 the page a
+   * note goes on to shows the separator's, in one column or in two, in mode
+   * 14 the continuation separator's. Endnotes go on under the continuation
+   * separator in either.
+   */
+  carriesUnderSeparator = false;
+
+  /** The separator this page's (or column's) band opens with. */
+  bandSeparatorKind = (): NoteSeparatorKind =>
+    this.bandContinues && !this.carriesUnderSeparator ? 'continuationSeparator' : 'separator';
+
+  /**
+   * §17.11 — where the body of this page may pass from one of its columns to
+   * the next, as heights through the columns from the band's top, the first
+   * 0: the foot of each line a column may end under, and each column's end.
+   * Kept where the notes stand across the page (see {@link leastBodyHeight}).
+   */
+  flowCuts: Array<number> = [0];
+  /** The height of the columns before this one, through the page (see {@link flowCuts}). */
+  flowBase = 0;
+
+  /** Note that a column may end under the line just placed (see {@link flowCuts}). */
+  markFlowCut = (): void => {
+    if (!this.noteFit || !this.notesAcross()) return;
+    const at = this.flowBase + this.colStartY - this.cursorY;
+    if (at > (this.flowCuts[this.flowCuts.length - 1] ?? 0) + 1e-6) this.flowCuts.push(at);
+  };
+
+  /**
+   * §17.11 — the least height of this page's columns at which a line, its foot
+   * `lineBottomY` (y-up) in the current column, still stands on the page: the
+   * body through it set in the columns in turn (see {@link flowCuts}). Word
+   * gives a note it cannot hold whole the rest of the page (mode 15; see
+   * placeNotes).
+   *
+   * @param lineBottomY The foot of the line, y-up.
+   * @returns The height, or undefined when the columns cannot hold it at all.
+   */
+  leastBodyHeight = (lineBottomY: number): number | undefined => {
+    const count = this.ctx.columns?.length ?? 1;
+    const through = this.flowBase + this.colStartY - lineBottomY;
+    const cuts = [...this.flowCuts.filter((c) => c < through - 1e-6), through];
+    return leastFillHeight(cuts, count, this.bandTopY - this.pageMargins().bottom);
+  };
+
+  /** Whether this page's notes stand in one band across it (see {@link wideNoteBand}). */
+  notesAcross = (): boolean => this.wideNoteBand && this.ctx.columns !== undefined;
+
+  /** The columns the band's notes are set in, x from the left margin. */
+  noteColumns = (): ReadonlyArray<{ readonly xOffsetPt: number; readonly widthPt: number }> => {
+    if (!this.notesAcross()) {
+      return [{ xOffsetPt: this.colLeft() - this.ctx.marginLeft, widthPt: this.colWidth() }];
+    }
+    const cols = this.ctx.properties.columns;
+    const count = this.ctx.properties.footnoteColumns ?? cols?.count ?? 1;
+    if (count === this.ctx.columns!.length) return this.ctx.columns!;
+    const across =
+      count > 1 && cols
+        ? buildColumnGeometry(
+            { count, spacePt: cols.explicit?.[0]?.spacePt ?? cols.spacePt },
+            this.ctx.contentWidth,
+          )
+        : undefined;
+    return across ?? [{ xOffsetPt: 0, widthPt: this.ctx.contentWidth }];
+  };
+
+  /** The width the band's notes are laid out at. */
+  noteWidth = (): number => this.noteColumns()[0]!.widthPt;
+
+  /**
+   * The width the band's separators are laid out at: the column's, or the
+   * page's where the band runs across it (Word for Mac, mode 15: its rule is
+   * 144 pt long under three columns of 132).
+   */
+  separatorWidth = (): number => (this.notesAcross() ? this.ctx.contentWidth : this.colWidth());
+
+  /**
+   * §17.11 — `pieces` set in the band's columns as Word sets them: the least
+   * height at which they fill the columns in turn, each cut only where it may
+   * be. Measured in Word for Mac (mode 15, two columns): four one-line notes
+   * stand two and two, three two and one; a note of three lines and two of
+   * one, three and two; one of eight lines, four and four; one of one line
+   * and one of three that widow control keeps whole, one and three.
+   *
+   * @param pieces The band's notes, in order.
+   * @returns The height of the tallest column and what each column holds.
+   */
+  balancedNotes = (
+    pieces: ReadonlyArray<PageNote>,
+  ): { readonly heightPt: number; readonly columns: ReadonlyArray<ReadonlyArray<PageNote>> } => {
+    const count = this.notesAcross() ? this.noteColumns().length : 1;
+    const total = pieces.reduce((sum, x) => sum + x.heightPt, 0);
+    if (count <= 1 || pieces.length === 0) return { heightPt: total, columns: [pieces] };
+    const fill = (limit: number): Array<Array<PageNote>> | undefined => {
+      const columns: Array<Array<PageNote>> = [[]];
+      let used = 0;
+      const queue = [...pieces];
+      while (queue.length > 0) {
+        const x = queue.shift()!;
+        const column = columns[columns.length - 1]!;
+        if (used + x.heightPt <= limit + 1e-6) {
+          column.push(x);
+          used += x.heightPt;
+          continue;
+        }
+        let cut: NoteCut | undefined;
+        for (const c of this.noteCuts(x)) {
+          if (used + c.heightPt > limit + 1e-6) break;
+          cut = c;
+        }
+        const [head, tail] = cut && cut.heightPt > 0 ? splitNote(x, cut) : [undefined, x];
+        if (head) column.push(head);
+        if (tail) queue.unshift(tail);
+        if (!head && column.length === 0) return undefined;
+        if (columns.length === count) return undefined;
+        columns.push([]);
+        used = 0;
+      }
+      return columns;
+    };
+    // The least height that holds them, to a hundredth of a point: what fits
+    // at one height fits at any greater.
+    let lo = total / count;
+    let hi = total;
+    let best = fill(hi) ?? [[...pieces]];
+    for (let i = 0; i < 40 && hi - lo > 0.01; i++) {
+      const mid = (lo + hi) / 2;
+      const columns = fill(mid);
+      if (columns) {
+        hi = mid;
+        best = columns;
+      } else {
+        lo = mid;
+      }
+    }
+    const heightPt = Math.max(...best.map((c) => c.reduce((sum, x) => sum + x.heightPt, 0)));
+    return { heightPt, columns: best };
+  };
+
+  /** The height of a band holding `pieces`: its separator and its notes. */
+  bandHeightOf = (pieces: ReadonlyArray<PageNote>): number =>
+    pieces.length === 0 ? 0 : this.separatorHeight() + this.balancedNotes(pieces).heightPt;
+
+  /**
+   * The room an earlier column of the page leaves the band to grow by: none
+   * past the lowest line it holds.
+   */
+  earlyRoom = (): number =>
+    this.notesAcross() && this.pageColsLowY !== undefined
+      ? this.pageColsLowY - (this.pageMargins().bottom + this.noteReserve)
+      : Number.POSITIVE_INFINITY;
+
+  /** Whether one of `notes` is referred to by a line that has to begin a page (see {@link NoteFit}). */
+  breaksBefore = (notes: ReadonlyArray<PageNote>): boolean =>
+    this.noteFit !== undefined && notes.some((x) => this.noteFit!.breakBefore.has(x.id));
+  /**
+   * §17.11.11 — what a page opens with while the notes after the body go on
+   * to it: their continuation separator. Set from their first block to their
+   * last.
+   */
+  noteLead: SeparatorLayout | undefined = undefined;
+  /**
+   * §17.11 — whether the column ended with the line whose note went on to the
+   * next page. Measured in Word for Mac: the 2.85 pt left under such a line
+   * takes no more of the body, not even 1 pt lines; they start the next page.
+   */
+  bodyClosed = false;
   /**
    * §17.6.4 — where the current column must stop. Normally the page's bottom
    * margin (plus any footnote reserve); inside a BALANCED band it is the line
    * the band's share of the height reaches, so the columns come out even.
    */
+  /**
+   * The lowest a line may reach that brings notes needing `need` onto the page
+   * (see notesNeed), over a band already `reserve` taller than the page's: under
+   * the band and the room their first piece takes. Across the page, the room
+   * the pass before reserved from the top (NoteFit) is the band's own: the
+   * piece stands in it, as it was reserved for.
+   *
+   * @param need    The room the notes' first piece needs.
+   * @param reserve What the band has grown by already, beyond `noteReserve`.
+   */
+  lineLimit = (need: number, reserve = 0): number => {
+    const limit = this.bottomLimit() + reserve;
+    if (need === 0) return limit;
+    if (!this.notesAcross()) return limit + need;
+    return Math.max(limit, this.pageMargins().bottom + this.noteReserve + reserve + need);
+  };
+
   bottomLimit = (): number =>
     Math.max(
-      this.pageMargins().bottom + this.noteReserve,
+      this.pageMargins().bottom + Math.max(this.noteReserve, this.noteFloor) - this.leadOverhangPt,
       this.balanceBottomY ?? Number.NEGATIVE_INFINITY,
+      this.bodyClosed ? this.cursorY : Number.NEGATIVE_INFINITY,
     );
 
   /**
@@ -10427,12 +15026,24 @@ class PageAssembler {
     yTop: number,
     h: number,
   ):
-    | { x0: number; x1: number; topYUp: number; bottomYUp: number; wrapBothSides?: boolean }
+    | {
+        x0: number;
+        x1: number;
+        topYUp: number;
+        bottomYUp: number;
+        wrapBothSides?: boolean;
+        dropCap?: boolean;
+        textFrame?: boolean;
+      }
     | undefined => {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
     for (const e of this.exclusions) {
-      if (yTop - h >= e.topYUp || yTop <= e.bottomYUp) continue; // no y overlap
+      // A drop cap keeps beside it the line that starts at its foot: in
+      // twips, Word runs a line whose top is 759 beside a frame 759 tall, and
+      // not one whose top is 552 beside one of 551.
+      const foot = e.dropCap === true ? e.bottomYUp - DROP_CAP_FOOT_PT : e.bottomYUp;
+      if (yTop - h >= e.topYUp || yTop <= foot) continue; // no y overlap
       if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
       return e;
     }
@@ -10446,6 +15057,7 @@ class PageAssembler {
   lineGeometryAt = (
     yTop: number,
     h: number,
+    indentPt = 0,
   ): {
     width: number;
     xOffset: number;
@@ -10455,26 +15067,48 @@ class PageAssembler {
      * the same baseline once this one is full.
      */
     pair?: { width: number; xOffset: number };
+    /** The two sides are a text frame's: either may stand blank. */
+    frameSides?: true;
   } => {
     const full = this.colWidth();
     const e = this.exclusionAt(yTop, h);
     if (!e) return { width: full, xOffset: 0 };
     const cl = this.colLeft();
     const leftRoom = e.x0 - cl;
-    const rightRoom = cl + full - e.x1;
+    // Right of a text frame that stands in from the column's left edge, Word
+    // starts the text a twip early: at 215.95 beside a frame whose stand-off
+    // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
+    // the margin (fB, fD).
+    const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
+    // A side text may fill: a drawing's of 36 pt or more, a frame's of more
+    // than a quarter inch.
+    const fills = (room: number): boolean =>
+      e.textFrame === true ? room > FRAME_MIN_SIDE_PT + 1e-6 : room >= MIN_WRAP_WIDTH;
     // A float as wide as the column leaves no side to flow down: the line
     // belongs BELOW it, not squeezed into a 36pt gutter that would print on
     // top of the drawing. effect-extent-line-width.docx anchors a text box
     // spanning the whole measure and carries the paragraph's tail underneath.
-    if (Math.max(leftRoom, rightRoom) < MIN_WRAP_WIDTH) {
+    if (!fills(Math.max(leftRoom, rightRoom))) {
       return { width: full, xOffset: 0, blockedUntilYUp: e.bottomYUp };
     }
     // Room on BOTH sides: the text fills the left gap and carries on in the
     // right one at the same baseline, which is what `bothSides` asks for and
     // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
     // the wider side alone left the narrow one blank.
-    if (leftRoom >= MIN_WRAP_WIDTH && rightRoom >= MIN_WRAP_WIDTH && e.wrapBothSides) {
-      return { width: leftRoom, xOffset: 0, pair: { width: rightRoom, xOffset: full - rightRoom } };
+    if (fills(leftRoom) && fills(rightRoom) && e.wrapBothSides) {
+      return {
+        width: leftRoom,
+        xOffset: 0,
+        pair: { width: rightRoom, xOffset: full - rightRoom },
+        ...(e.textFrame === true ? { frameSides: true as const } : {}),
+      };
+    }
+    // Beside a drop cap the paragraph's indent counts from the column's edge,
+    // and the frame only moves the line's start out to its own: under an
+    // indent of 36 pt the lines beside a W 43.9 pt wide start at 43.9.
+    if (e.dropCap === true && rightRoom >= leftRoom) {
+      const shift = Math.max(0, full - rightRoom - Math.max(0, indentPt));
+      return { width: full - shift, xOffset: shift };
     }
     if (rightRoom >= leftRoom) return { width: rightRoom, xOffset: full - rightRoom };
     return { width: leftRoom, xOffset: 0 };
@@ -10489,7 +15123,7 @@ class PageAssembler {
   lineWidthsFor = (
     block: { readonly lines: ReadonlyArray<Line>; readonly resolved: ResolvedParagraphProperties },
     startY: number,
-  ): ReadonlyArray<number> | undefined => {
+  ): LineWidths | undefined => {
     if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
     const h0 = computeLineHeight(block.lines[0]!, block.resolved);
     if (h0 <= 0) return undefined;
@@ -10509,10 +15143,12 @@ class PageAssembler {
           (first ? p.indentFirstLine : 0),
       );
     const widths: Array<number> = [];
+    // A text frame's sides, by line: the near one of a baseline, and the far.
+    const sides = new Map<number, 'near' | 'far'>();
     let narrowed = false;
     let y = startY;
     for (let i = 0; i < 200; i++) {
-      const g = this.lineGeometryAt(y, h0);
+      const g = this.lineGeometryAt(y, h0, p.indentLeft);
       // A blocked line is not narrowed — it moves below the float whole, and
       // the placement loop is what moves it.
       if (g.blockedUntilYUp !== undefined) {
@@ -10521,9 +15157,13 @@ class PageAssembler {
         if (y < this.bottomLimit()) break;
         continue;
       }
+      if (g.frameSides) sides.set(widths.length, 'near');
       widths.push(hold(g.width, g.xOffset, widths.length === 0));
       // The pair is the same baseline's other half: both widths, one step down.
-      if (g.pair) widths.push(hold(g.pair.width, g.pair.xOffset, false));
+      if (g.pair) {
+        if (g.frameSides) sides.set(widths.length, 'far');
+        widths.push(hold(g.pair.width, g.pair.xOffset, false));
+      }
       if (g.width < this.colWidth()) narrowed = true;
       // The scan stops at the first full-width line PAST the float — stopping
       // at any full-width line gave up before ever reaching one anchored part
@@ -10533,7 +15173,7 @@ class PageAssembler {
       y -= h0;
       if (y < this.bottomLimit()) break;
     }
-    return narrowed ? widths : undefined;
+    return narrowed ? (sides.size > 0 ? Object.assign(widths, { sides }) : widths) : undefined;
   };
 
   /**
@@ -10554,12 +15194,379 @@ class PageAssembler {
       if (tok.kind !== 'text' || tok.footnoteRef === undefined) continue;
       const id = tok.footnoteRef;
       if (this.placedNotes.has(id) || out.some((o) => o.id === id)) continue;
-      const laid = this.notes.layout(this.ctx, id);
+      const laid = this.notes.layout(this.ctx, id, this.noteWidth());
       const n = this.notes.numbers.get(id);
       if (!laid || n === undefined) continue;
       out.push({ id, n, blocks: laid.blocks, heightPt: laid.heightPt });
     }
     return out;
+  };
+
+  /**
+   * §17.11 — the new footnotes a row (or the piece of it a page takes) refers
+   * to: its cells' lines and the tables nested in them, in order.
+   */
+  rowFootnotes = (row: RowLayout): Array<PageNote> => {
+    const out: Array<PageNote> = [];
+    const visit = (r: RowLayout): void => {
+      for (const cell of r.cells) {
+        for (const line of cell.lines) {
+          for (const x of this.lineFootnotes(line))
+            if (!out.some((o) => o.id === x.id)) out.push(x);
+        }
+        for (const nested of cell.nestedTables ?? []) for (const nr of nested.block.rows) visit(nr);
+      }
+    };
+    if (this.notes) visit(row);
+    return out;
+  };
+
+  /** The height of the separator this column's (or page's) band opens with. */
+  separatorHeight = (): number =>
+    this.notes?.separator(this.ctx, this.bandSeparatorKind(), this.separatorWidth()).heightPt ?? 0;
+
+  private readonly noteCutCache = new WeakMap<
+    ReadonlyArray<LaidOutBlock>,
+    ReadonlyArray<NoteCut>
+  >();
+
+  /** Where `note` may be cut between pages (see {@link noteCutsOf}). */
+  noteCuts = (note: PageNote): ReadonlyArray<NoteCut> => {
+    let cuts = this.noteCutCache.get(note.blocks);
+    if (!cuts) {
+      cuts = noteCutsOf(note.blocks, this.collapseSpacing);
+      this.noteCutCache.set(note.blocks, cuts);
+    }
+    return cuts;
+  };
+
+  /**
+   * §17.11 — the room under a line that the notes it brings need for the line
+   * to stay on the page. On a page whose band is already open, none: a note
+   * that cannot begin there goes on to the next page and the line stays. On a
+   * page with no note yet, the separator and the first piece of the first note
+   * (its first line, or more where widow control keeps more together). Measured
+   * in Word for Mac: with 2.85 pt left under it a line moves on with its note;
+   * under a note of its own page's, the same line stays and the note goes on.
+   *
+   * In compatibility mode 15 every note the line brings must begin on the
+   * page, after what the band holds already, its own page's notes and those
+   * carried onto it: all but the last whole, and the first piece of the last.
+   * A line that cannot have them goes on, unless the page holds nothing yet.
+   * Across the page, the room is what the balanced band grows by. Measured in
+   * Word for Mac, one-line notes: "word" referring to 61 of them on the third
+   * line of a page goes on to the next, where 49 stand and twelve go on; the
+   * line after it, with 52 more, goes on past the page that holds those
+   * twelve; a line with 40 under one with 40 goes on to the next page, widow
+   * control or none. In two columns, lines of 15 each: the sixth goes on to
+   * the second column and the band holds 90, the seventh to the next page.
+   *
+   * @param notes The new notes a line, or a piece of a row, refers to.
+   * @returns The room they ask for, in points.
+   */
+  notesNeed = (notes: ReadonlyArray<PageNote>): number => {
+    const first = notes[0];
+    if (!first || this.carriedNotes.length > 0) return 0;
+    const open = this.pageNotes.length > 0;
+    if (this.wideNoteBand) {
+      const last = notes[notes.length - 1]!;
+      const cut = this.noteCuts(last)[0];
+      const begun = [...notes.slice(0, -1), cut ? splitNote(last, cut)[0] : last];
+      if (this.notesAcross()) {
+        const held = this.pageNotes;
+        return Math.max(0, this.bandHeightOf([...held, ...begun]) - this.bandHeightOf(held));
+      }
+      return begun.reduce((sum, x) => sum + x.heightPt, open ? 0 : this.separatorHeight());
+    }
+    if (open) return 0;
+    return this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt);
+  };
+
+  /**
+   * What placing `notes` under a line does: each in turn takes as much as the
+   * room left holds, cut where it may be, and once one is carried on every
+   * note after it is too, so that the notes keep their order.
+   *
+   * @param notes    The notes, in order.
+   * @param room     The room between the line and the band, in points.
+   * @param open     Whether the band is open already (has its separator).
+   * @param carrying Whether a note is already being carried on.
+   * @param pieces   Where the band runs across the page: what it holds
+   *                 already, which the new notes are balanced with.
+   * @returns Each note's cut (undefined: carried whole), the height the band
+   *          grows by, and the state after.
+   */
+  planNotes = (
+    notes: ReadonlyArray<PageNote>,
+    room: number,
+    open: boolean,
+    carrying: boolean,
+    pieces: ReadonlyArray<PageNote> = open ? this.pageNotes : [],
+  ): {
+    readonly cuts: ReadonlyArray<NoteCut | undefined>;
+    readonly grow: number;
+    readonly open: boolean;
+    readonly carrying: boolean;
+    readonly pieces: ReadonlyArray<PageNote>;
+  } => {
+    if (this.notesAcross()) return this.planAcross(notes, room, carrying, pieces);
+    const cuts: Array<NoteCut | undefined> = [];
+    let grow = 0;
+    for (const x of notes) {
+      if (carrying) {
+        cuts.push(undefined);
+        continue;
+      }
+      const sep = open ? 0 : this.separatorHeight();
+      let cut: NoteCut | undefined;
+      for (const c of this.noteCuts(x)) {
+        if (c.heightPt > room - grow - sep + 1e-6) break;
+        cut = c;
+      }
+      cuts.push(cut);
+      if (!cut) {
+        carrying = true;
+        continue;
+      }
+      grow += sep + cut.heightPt;
+      open = true;
+      if (splitNote(x, cut)[1]) carrying = true;
+    }
+    return { cuts, grow, open, carrying, pieces };
+  };
+
+  /**
+   * {@link planNotes} for a band across the page: a note takes as much as the
+   * room holds of the height the BALANCED band grows by — a note in the
+   * second band column grows it by nothing at all.
+   */
+  planAcross = (
+    notes: ReadonlyArray<PageNote>,
+    room: number,
+    carrying: boolean,
+    pieces: ReadonlyArray<PageNote>,
+  ): {
+    readonly cuts: ReadonlyArray<NoteCut | undefined>;
+    readonly grow: number;
+    readonly open: boolean;
+    readonly carrying: boolean;
+    readonly pieces: ReadonlyArray<PageNote>;
+  } => {
+    if (notes.length === 0) {
+      return { cuts: [], grow: 0, open: pieces.length > 0, carrying, pieces };
+    }
+    const base = this.bandHeightOf(pieces);
+    const held = [...pieces];
+    const cuts: Array<NoteCut | undefined> = [];
+    const count = this.noteColumns().length;
+    for (const x of notes) {
+      if (carrying) {
+        cuts.push(undefined);
+        continue;
+      }
+      // The furthest cut that fits — not the last before the first that does
+      // not: set in columns, a piece widow control keeps whole may stand
+      // taller than a longer one it lets be cut (three lines three and none,
+      // four two and two).
+      // Past a piece that no balancing could fit, none longer fits either.
+      let cut: NoteCut | undefined;
+      const heldPt = held.reduce((sum, h) => sum + h.heightPt, 0);
+      const least = (c: NoteCut): number =>
+        this.separatorHeight() + (heldPt + c.heightPt) / count - base;
+      for (const c of this.noteCuts(x)) {
+        if (least(c) > room + 1e-6) break;
+        if (this.bandHeightOf([...held, splitNote(x, c)[0]]) - base > room + 1e-6) continue;
+        cut = c;
+      }
+      cuts.push(cut);
+      if (!cut) {
+        carrying = true;
+        continue;
+      }
+      const [head, tail] = splitNote(x, cut);
+      held.push(head);
+      if (tail) carrying = true;
+    }
+    return {
+      cuts,
+      grow: this.bandHeightOf(held) - base,
+      open: held.length > 0,
+      carrying,
+      pieces: held,
+    };
+  };
+
+  /**
+   * Put `notes` at the foot of the page in hand, as much of them as the room
+   * under the line holds; the rest goes on to the next page.
+   *
+   * @param notes The notes, in order.
+   * @param room  The room between the line and the band; by default, from the cursor.
+   */
+  placeNotes = (
+    notes: ReadonlyArray<PageNote>,
+    room = this.cursorY - (this.pageMargins().bottom + this.noteReserve),
+  ): void => {
+    if (notes.length === 0) return;
+    const open = this.pageNotes.length > 0;
+    const carrying = this.carriedNotes.length > 0;
+    // Across the page, the band may not rise past what an earlier column holds
+    // either. What it would have taken but for them, the next pass reserves
+    // from the page's top (see NoteFit) — and the notes whole, where a later
+    // column could take the line: Word lays the page out again with the band
+    // that holds them, and the line moves on to the next column (Word for Mac,
+    // mode 15: a note of 24 lines referred to on the 40th line of the first
+    // column stands whole, twelve and twelve, the line in the second column).
+    //
+    // A note the page cannot hold whole beside the line is cut where the line
+    // still stands on it with the least body the columns take: Word gives the
+    // rest of the page to the note (Word for Mac, mode 15, two columns: a note
+    // of 70 lines referred to on the 40th line leaves 20 and 20 lines above a
+    // band of 30 and 30; one of 50 on the 70th, 35 and 35 above 15 and 15).
+    // Where not even its first piece fits so, the line goes on to the next
+    // page (NoteFit).
+    const early = this.earlyRoom();
+    const plan = this.planNotes(notes, Math.min(room, early), open, carrying);
+    const later = this.ctx.columns !== undefined && this.colIdx + 1 < this.ctx.columns.length;
+    if (this.noteFit && this.notesAcross()) {
+      const whole = this.planNotes(notes, Number.POSITIVE_INFINITY, open, carrying);
+      const pageRoom = this.bandTopY - (this.pageMargins().bottom + this.noteReserve);
+      const body = this.leastBodyHeight(this.pageMargins().bottom + this.noteReserve + room);
+      const most =
+        body === undefined
+          ? undefined
+          : this.bandTopY - this.pageMargins().bottom - body - this.noteReserve - 0.01;
+      let free: typeof plan;
+      if (most === undefined) {
+        free =
+          later && whole.grow < pageRoom / 2 ? whole : this.planNotes(notes, room, open, carrying);
+      } else if (whole.grow <= most + 1e-6) {
+        free = whole;
+      } else {
+        const split = this.planNotes(notes, most, open, carrying);
+        free = split.grow > 0 ? split : whole;
+      }
+      if (free.grow > plan.grow + 1e-6) {
+        const page = this.pages.length;
+        const want = this.noteReserve + free.grow;
+        const had = this.noteFit.wants.get(page);
+        this.noteFit.wants.set(page, {
+          heightPt: Math.max(had?.heightPt ?? 0, want),
+          ids: [...(had?.ids ?? []), ...notes.map((x) => x.id)],
+        });
+      }
+    }
+    if (!open && plan.open) this.noteReserve += this.separatorHeight();
+    for (const [i, x] of notes.entries()) {
+      this.placedNotes.add(x.id);
+      this.takeNote(x, plan.cuts[i]);
+    }
+    if (this.notesAcross()) this.noteReserve = this.bandHeightOf(this.pageNotes);
+    // The page's body ends with the line whose note goes on (Word for Mac) —
+    // in one column. Across the page the columns run on to the band: the line
+    // after it stands under it (mode 15: a note of eight lines referred to on
+    // the 93rd line, the 94th the last of the second column above the band).
+    if (this.carriedNotes.length > 0 && !this.notesAcross()) this.bodyClosed = true;
+  };
+
+  /**
+   * Stand the part of `note` above `cut` in this page's band and carry the
+   * rest on; the whole note when there is no cut.
+   *
+   * @param note The note.
+   * @param cut  Where it is cut, if any of it stays.
+   */
+  takeNote = (note: PageNote, cut: NoteCut | undefined): void => {
+    if (!cut || this.carriedNotes.length > 0) {
+      this.carriedNotes.push(note);
+      return;
+    }
+    const [head, tail] = splitNote(note, cut);
+    this.pageNotes.push(head);
+    this.noteReserve += head.heightPt;
+    if (tail) this.carriedNotes.push(tail);
+  };
+
+  /**
+   * Open the band of the page just started with the notes the page before
+   * carried on, under the continuation separator: as much of them as the page
+   * holds, and at least the first piece of the first, so that a note taller
+   * than a page still moves on.
+   */
+  openCarriedBand = (): void => {
+    const carried = this.carriedNotes;
+    this.carriedNotes = [];
+    this.bandContinues = carried.length > 0;
+    if (carried.length === 0) return;
+    const sep = this.separatorHeight();
+    const room = this.cursorY - this.pageMargins().bottom;
+    const plan = this.planNotes(carried, room, false, false);
+    this.noteReserve += sep;
+    for (const [i, x] of carried.entries()) {
+      this.takeNote(x, plan.cuts[i] ?? (i === 0 ? this.noteCuts(x)[0] : undefined));
+    }
+    if (this.notesAcross()) this.noteReserve = this.bandHeightOf(this.pageNotes);
+  };
+
+  /**
+   * §17.3.1.44, §17.11 — how many of a paragraph's lines a column keeps when
+   * the note of its line `i` goes on to the next page: the column's body ends
+   * with that line, as {@link bodyClosed} says, but not where widow control
+   * forbids it. A first line does not stand alone, and the line after it
+   * stays too; nor does a last line go on alone, and it stays with the rest.
+   * The band gives up the room they take.
+   *
+   * Measured in Word for Mac, 120 notes of a line each referred to by "word"
+   * on the third line of a page, the marks running on over three lines: in
+   * compatibility mode 14 the three stand on the first page above 45 notes
+   * (47 under the first line alone, widow control off); with four lines of
+   * text after them in the paragraph, the first two stand there. In mode 15
+   * the paragraph goes on to the next page instead, and the same holds where
+   * it opens a page: three lines and two. Measured in one column only.
+   *
+   * @param pb      The paragraph.
+   * @param i       The line whose note goes on.
+   * @param opening Whether the paragraph's first line on this column opened it.
+   * @returns The line the column ends before: `i + 1` where nothing is held.
+   */
+  heldLinesEnd = (pb: ParagraphBlock, i: number, opening: boolean): number => {
+    const n = pb.lines.length;
+    const { widowControl, keepLines } = pb.resolved;
+    if (!widowControl || keepLines || this.notesAcross()) return i + 1;
+    if (this.wideNoteBand && !opening) return i + 1;
+    let end = i === 0 ? Math.min(n, 2) : i + 1;
+    if (n - end === 1) end = n;
+    return end;
+  };
+
+  /**
+   * Whether the column can hold a paragraph's lines `i + 1` to `end` under
+   * line `i` and still open its band under them: the room the lines take
+   * comes out of the band's, which must keep the separator and the first
+   * piece of the first note where it has none yet.
+   *
+   * @param pb     The paragraph.
+   * @param i      The line whose note goes on.
+   * @param end    The line the column ends before (see {@link heldLinesEnd}).
+   * @param notes  The new notes line `i` brings.
+   * @param room   The room under line `i` above the band.
+   * @param open   Whether the band is open already.
+   * @param pieces What the band holds already.
+   */
+  holdsLines = (
+    pb: ParagraphBlock,
+    i: number,
+    end: number,
+    notes: ReadonlyArray<PageNote>,
+    room: number,
+    open: boolean,
+    pieces: ReadonlyArray<PageNote>,
+  ): boolean => {
+    let rest = 0;
+    for (let k = i + 1; k < end; k++) rest += computeLineHeight(pb.lines[k]!, pb.resolved);
+    if (open) return room - rest >= 0;
+    const plan = this.planNotes(notes, room - rest, open, false, pieces);
+    return plan.open;
   };
 
   /**
@@ -10573,23 +15580,37 @@ class PageAssembler {
    * @returns The index of the first line that does not stay in this column;
    *          `pb.lines.length` when every one does.
    */
-  firstLineOverflowing = (pb: ParagraphBlock, from: number): number => {
-    let y = this.cursorY;
+  firstLineOverflowing = (pb: ParagraphBlock, from: number, startYUp = this.cursorY): number => {
+    const opening = !this.mayLeaveColumn();
+    let y = startYUp;
     let reserve = 0;
-    let notesOnPage = this.pageNotes.length > 0;
+    let open = this.pageNotes.length > 0;
+    let carrying = this.carriedNotes.length > 0;
+    let pieces: ReadonlyArray<PageNote> = this.pageNotes;
     const counted = new Set<string>();
     for (let i = from; i < pb.lines.length; i++) {
       if (i > from && (pb.columnBreakLines?.has(i) || pb.pageBreakLines?.has(i))) return i;
       const line = pb.lines[i]!;
       const h = computeLineHeight(line, pb.resolved);
       const notes = this.lineFootnotes(line).filter((x) => !counted.has(x.id));
-      const added =
-        notes.reduce((sum, x) => sum + x.heightPt, 0) +
-        (!notesOnPage && notes.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
-      if (y - h < this.bottomLimit() + reserve + added) return i;
+      const first = notes[0];
+      const need =
+        first && !open && !carrying
+          ? this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt)
+          : 0;
+      if (y - h < this.lineLimit(need, reserve)) return i;
       y -= h;
-      reserve += added;
-      if (notes.length > 0) notesOnPage = true;
+      const room = y - (this.pageMargins().bottom + this.noteReserve + reserve);
+      const plan = this.planNotes(notes, room, open, carrying, pieces);
+      // The column ends with this line, keeping those widow control holds.
+      if (!carrying && plan.carrying) {
+        const end = this.heldLinesEnd(pb, i, opening);
+        if (end > i + 1 && this.holdsLines(pb, i, end, notes, room, open, pieces)) return end;
+      }
+      reserve += plan.grow;
+      open = plan.open;
+      carrying = plan.carrying;
+      pieces = plan.pieces;
       for (const x of notes) counted.add(x.id);
     }
     return pb.lines.length;
@@ -10603,34 +15624,68 @@ class PageAssembler {
     if (this.pageNotes.length === 0) return [];
     const out: Array<PageItem> = [];
     const top = this.pageMargins().bottom + this.noteReserve; // y-up top of the reserve
-    out.push({
-      type: 'fill',
-      x: pt(this.ctx.marginLeft),
-      y: pt(this.ctx.pageHeight - (top - FOOTNOTE_RULE_GAP_ABOVE)),
-      width: pt(FOOTNOTE_RULE_WIDTH),
-      height: pt(FOOTNOTE_RULE_PT),
-      fillColorHex: '000000',
-    });
-    let cursor = top - FOOTNOTE_SEPARATOR_HEIGHT;
-    for (const note of this.pageNotes.sort((a, b) => a.n - b.n)) {
-      let structId: number | undefined;
-      if (this.builder) {
-        const noteNode = this.builder.create('Note', this.builder.root);
-        structId = this.builder.create('P', noteNode).id;
+    // §17.11.11 — the band opens with its separator paragraphs: the continuation
+    // separator over a note the page before carried on, the separator else.
+    // §17.6.4 — under the column it belongs to, at that column's width: Word
+    // gives each column a band of its own; or across the page, the notes in
+    // columns of their own (see wideNoteBand).
+    const across = this.notesAcross();
+    const left = across ? this.ctx.marginLeft : this.colLeft();
+    const width = this.separatorWidth();
+    const sep = this.notes?.separator(this.ctx, this.bandSeparatorKind(), width);
+    if (sep) {
+      if (sep.drawn) {
+        out.push(
+          ...drawBlocksSequentially(
+            sep.blocks,
+            left,
+            top,
+            this.ctx.pageHeight,
+            width,
+            undefined,
+            this.floatFrame(),
+            this.collapseSpacing,
+          ),
+        );
       }
-      out.push(
-        ...drawBlocksSequentially(
-          note.blocks,
-          this.ctx.marginLeft,
-          cursor,
-          this.ctx.pageHeight,
-          this.ctx.contentWidth,
-          structId,
-          this.floatFrame(),
-          this.collapseSpacing,
-        ),
-      );
-      cursor -= note.heightPt;
+      for (const rule of sep.rules) {
+        out.push({
+          type: 'fill',
+          x: pt(left + rule.x),
+          y: pt(this.ctx.pageHeight - (top - rule.top)),
+          width: pt(rule.width),
+          height: pt(rule.thickness),
+          fillColorHex: rule.colorHex,
+        });
+      }
+    }
+    const notesTop = top - (sep?.heightPt ?? 0);
+    const columns = this.noteColumns();
+    const { columns: held } = this.balancedNotes(this.pageNotes.sort((a, b) => a.n - b.n));
+    for (const [c, column] of held.entries()) {
+      const geometry = columns[c] ?? columns[0]!;
+      const x = this.ctx.marginLeft + geometry.xOffsetPt;
+      let cursor = notesTop;
+      for (const note of column) {
+        let structId: number | undefined;
+        if (this.builder) {
+          const noteNode = this.builder.create('Note', this.builder.root);
+          structId = this.builder.create('P', noteNode).id;
+        }
+        out.push(
+          ...drawBlocksSequentially(
+            note.blocks,
+            x,
+            cursor,
+            this.ctx.pageHeight,
+            geometry.widthPt,
+            structId,
+            this.floatFrame(),
+            this.collapseSpacing,
+          ),
+        );
+        cursor -= note.heightPt;
+      }
     }
     return out;
   };
@@ -10727,12 +15782,27 @@ class PageAssembler {
       width: pt(sheet?.width ?? this.ctx.pageWidth),
       height: pt(sheet?.height ?? this.ctx.pageHeight),
     });
+    if (this.noteFit) {
+      const page = this.pages.length - 1;
+      this.noteFit.bands.set(page, this.noteReserve);
+      for (const x of this.pageNotes) {
+        if (!this.noteFit.placedOn.has(x.id)) this.noteFit.placedOn.set(x.id, page);
+      }
+    }
     this.current = [];
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.claimPinnedFrames();
+    this.lastLineFootYUp = undefined;
+    this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
+    this.noteFloor = this.noteFit?.floors.get(this.pages.length) ?? 0;
+    this.pageColsLowY = undefined;
+    this.flowCuts = [0];
+    this.flowBase = 0;
+    this.leadOverhangPt = 0;
     this.colIdx = 0;
     this.colStartLen = 0;
     this.pageInSection++;
@@ -10749,8 +15819,72 @@ class PageAssembler {
     this.bandLowY = undefined;
     this.balanceBottomY = undefined;
     this.balanceHeightPt = 0;
+    this.balanceCheck = true;
     this.pageStartCtx = this.ctx;
+    this.bodyClosed = false;
+    this.openCarriedBand();
+    this.openNoteLead();
   };
+
+  /**
+   * Open the page just started with the continuation separator of the notes
+   * after the body, when they go on to it: its paragraphs where they hold
+   * anything to draw, its rules, and the room they take.
+   */
+  openNoteLead = (): void => {
+    const lead = this.noteLead;
+    if (!lead) return;
+    // Word 2013 on (mode 15) drops its space before at the top of the page,
+    // and the column it opens takes as much more below as it stands tall
+    // (see leadTakesNoRoom).
+    const first = lead.blocks[0];
+    const drop = this.leadTakesNoRoom && first?.kind === 'paragraph' ? first.spacingBeforePt : 0;
+    const top = this.cursorY + drop;
+    // In the column it opens, at that column's width: where the notes stand
+    // apart across the page (mode 15) the next column starts at the page's top.
+    const left = this.colLeft();
+    if (lead.drawn) {
+      this.current.push(
+        ...drawBlocksSequentially(
+          lead.blocks,
+          left,
+          top,
+          this.ctx.pageHeight,
+          this.colWidth(),
+          undefined,
+          this.floatFrame(),
+          this.collapseSpacing,
+        ),
+      );
+    }
+    for (const rule of lead.rules) {
+      this.current.push({
+        type: 'fill',
+        x: pt(left + rule.x),
+        y: pt(this.ctx.pageHeight - (top - rule.top)),
+        width: pt(rule.width),
+        height: pt(rule.thickness),
+        fillColorHex: rule.colorHex,
+      });
+    }
+    this.cursorY -= lead.heightPt - drop;
+    this.colStartY = this.cursorY;
+    if (this.leadTakesNoRoom) this.leadOverhangPt = lead.heightPt - drop;
+  };
+
+  /**
+   * §17.11.11 — Word 2013 on (compatibility mode 15) gives the continuation
+   * separator over the notes after the body no room of the page: the column
+   * it opens holds as many lines under it as it would without it, and runs
+   * below the margin by its height; its space before is dropped at the top of
+   * the page. Word 2010 and before (mode 14) count it, space before and all.
+   * Measured in Word for Mac: a page of notes under it holds 51 lines of
+   * 12.65 pt in mode 15, the last 9.8 pt under the margin, and 51 under a
+   * separator 30 pt tall, 50 and 48 in mode 14.
+   */
+  leadTakesNoRoom = false;
+  /** How far the column in hand may run below the margin (see leadTakesNoRoom). */
+  leadOverhangPt = 0;
 
   /**
    * §17.6.4 `w:cols w:sep` — the rule down the middle of every gutter, run the
@@ -10957,8 +16091,13 @@ class PageAssembler {
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
+    this.claimPinnedFrames();
+    this.lastLineFootYUp = undefined;
+    this.dropCaps = [];
     this.pageNotes = [];
     this.noteReserve = 0;
+    this.bandContinues = false;
+    this.bodyClosed = false;
     this.colIdx = 0;
     this.colStartLen = 0;
     this.cursorY = this.pageTopY();
@@ -11101,6 +16240,46 @@ const seenThrough = (target: Array<PageItem>, window: PageWindow): Array<PageIte
   }) as unknown as Array<PageItem>;
 
 /**
+ * What a block asks of pagination as a paragraph: a paragraph's own keeps and
+ * breaks, or those of the paragraph an inline drawing stands for (see
+ * {@link StandsForParagraph}); undefined for a table or an anchored drawing,
+ * which stand for no paragraph.
+ *
+ * @param block The block, if any.
+ * @returns Its keeps and breaks, and the space it leaves below.
+ */
+function asKeptParagraph(block: LaidOutBlock | undefined):
+  | {
+      readonly keepNext: boolean;
+      readonly keepLines: boolean;
+      /** §17.3.1.23, or §17.3.3.1 a page break before its first word. */
+      readonly breaksBefore: boolean;
+      readonly pageBreakAfter: boolean;
+      readonly spacingAfterPt: number;
+    }
+  | undefined {
+  if (block === undefined || block.kind === 'table') return undefined;
+  if (block.kind === 'paragraph') {
+    return {
+      keepNext: block.resolved.keepNext,
+      keepLines: block.resolved.keepLines,
+      breaksBefore: block.resolved.pageBreakBefore || block.pageBreakBefore === true,
+      pageBreakAfter: block.pageBreakAfter === true,
+      spacingAfterPt: block.spacingAfterPt,
+    };
+  }
+  if (block.float) return undefined;
+  return {
+    keepNext: block.keepNext === true,
+    // One line, the drawing's own: there is nothing to keep together.
+    keepLines: false,
+    breaksBefore: block.pageBreakBefore === true,
+    pageBreakAfter: false,
+    spacingAfterPt: block.spacingAfterPt,
+  };
+}
+
+/**
  * §17.3.1.14/15 — the height a paragraph needs in one column: all of its lines
  * where it keeps them together, and where it keeps with the next, the whole of
  * every paragraph in the chain it heads and as much of the block after as has
@@ -11109,7 +16288,8 @@ const seenThrough = (target: Array<PageItem>, window: PageWindow): Array<PageIte
  * first row; a picture. The space between them counts, the chain's own space
  * before does not. A chain is decided at its head: one that follows a
  * paragraph kept with it moved with that paragraph or not at all, and asks
- * only whether its own lines stay together.
+ * only whether its own lines stay together. An inline drawing standing for its
+ * paragraph heads a chain and links one as that paragraph would.
  *
  * @param blocks The section's blocks.
  * @param from   The paragraph asked about.
@@ -11124,19 +16304,16 @@ function keptTogetherHeight(
   collapse = false,
 ): number | undefined {
   const first = blocks[from];
-  if (first?.kind !== 'paragraph') return undefined;
-  const before = blocks[from - 1];
+  const own = asKeptParagraph(first);
+  if (first === undefined || own === undefined) return undefined;
+  const before = asKeptParagraph(blocks[from - 1]);
   const inChain =
-    before?.kind === 'paragraph' &&
-    before.resolved.keepNext &&
-    !before.pageBreakAfter &&
-    !first.resolved.pageBreakBefore &&
-    !first.pageBreakBefore;
-  const keepsNext = first.resolved.keepNext && !inChain;
-  if (!keepsNext && !first.resolved.keepLines) return undefined;
+    before !== undefined && before.keepNext && !before.pageBreakAfter && !own.breaksBefore;
+  const keepsNext = own.keepNext && !inChain;
+  if (!keepsNext && !own.keepLines) return undefined;
   let height = first.heightPt;
-  let current: ParagraphBlock = first;
-  for (let i = from + 1; keepsNext && current.resolved.keepNext && !current.pageBreakAfter; i++) {
+  let current = own;
+  for (let i = from + 1; keepsNext && current.keepNext && !current.pageBreakAfter; i++) {
     const next = i < end ? blocks[i] : undefined;
     if (next?.kind === 'paragraph') {
       if (next.resolved.pageBreakBefore || next.pageBreakBefore) break;
@@ -11145,7 +16322,7 @@ function keptTogetherHeight(
         : current.spacingAfterPt + next.spacingBeforePt;
       if (next.resolved.keepNext) {
         height += next.heightPt;
-        current = next;
+        current = asKeptParagraph(next)!;
         continue;
       }
       const count = next.lines.length;
@@ -11161,8 +16338,13 @@ function keptTogetherHeight(
       }
     } else if (next?.kind === 'table' && !next.float) {
       height += current.spacingAfterPt + (next.rows[0]?.heightPt ?? 0);
-    } else if (next?.kind === 'image' && !next.float) {
+    } else if (next !== undefined && next.kind !== 'table' && !next.float) {
+      if (next.pageBreakBefore) break;
       height += current.spacingAfterPt + next.heightPt;
+      if (next.keepNext) {
+        current = asKeptParagraph(next)!;
+        continue;
+      }
     }
     break;
   }
@@ -11197,33 +16379,89 @@ function paginateSections(
   // Out-param: the document outline's items, by what opens each (see
   // PdfLayoutAux.outline).
   outlineMarks?: Map<unknown, OutlineMark>,
+  // §17.11.11 — the blocks the notes after the body take, and what opens each
+  // page they go on to.
+  tail?: NoteTail,
+  // §17.11 — mode 15: what the pass before learnt of the band's room (NoteFit).
+  noteFit?: NoteFit,
+  // §17.3.1.11 — the text frames the passes before pinned (FramePins).
+  framePins?: FramePins,
 ): Array<LaidOutPage> {
   if (sectionCtxs.length === 0) return [];
   const asm = new PageAssembler(sectionCtxs, builder, notes, bookmarkPositions, backgroundImage);
+  asm.framePins = framePins;
+  asm.claimPinnedFrames();
   asm.outlineMarks = outlineMarks;
   asm.collapseSpacing = typesetByWord;
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
+  asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
+  asm.carriesUnderSeparator = (compatibilityMode ?? 0) >= 15;
+  asm.leadTakesNoRoom = (compatibilityMode ?? 0) >= 15;
+  asm.noteFit = noteFit;
+  asm.noteFloor = noteFit?.floors.get(0) ?? 0;
 
   // §17.6.4 — a multi-column section that ENDS at a continuous break has its
   // columns evened out: the break says "carry on down this page", so the
   // section's content is a band with a bottom. default-sect-break-cols.docx
   // sets two words in two columns that way, one beside the other, and we
   // stacked both in the first column.
-  const balanceIfEndsContinuous = (fromBlock: number): void => {
+  // What the blocks from each on hold at the least (their own heights, no
+  // spacing): whether the rest of a band may fit a page, at a glance.
+  const heightsFrom: Array<number> = new Array<number>(blocks.length + 1).fill(0);
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!;
+    const own = b.kind !== 'paragraph' && isOutOfFlowFloat(b.float) ? 0 : b.heightPt;
+    heightsFrom[i] = heightsFrom[i + 1]! + own;
+  }
+  /**
+   * §17.6.4 — balance the band from `fromBlock` on, if a continuous break ends
+   * it and it fits the page in hand.
+   *
+   * @param fromBlock The first block of the band still to place.
+   * @param usedPt    What the first column holds of it already.
+   * @param head      The lines of the paragraph in hand still to place, when
+   *                  the page begins inside it: Word evens them too (Word for
+   *                  Mac: the last 28 lines of a note of 200 in two columns
+   *                  stand 14 and 14).
+   */
+  const balanceIfEndsContinuous = (fromBlock: number, usedPt = 0, head?: LaidOutBlock): void => {
     const here = asm.ctx;
     const next = sectionCtxs[asm.secIdx + 1];
-    if ((here.columns?.length ?? 1) < 2) return;
-    if (!next?.continuous) return;
-    if (next.pageWidth !== here.pageWidth || next.pageHeight !== here.pageHeight) return;
-    if ((next.sheet === undefined) !== (here.sheet === undefined)) return;
+    const colCount = here.columns?.length ?? 1;
+    if (colCount < 2) return;
+    if (next) {
+      if (!next.continuous && !here.endsBalanced) return;
+      if (next.pageWidth !== here.pageWidth || next.pageHeight !== here.pageHeight) return;
+      if ((next.sheet === undefined) !== (here.sheet === undefined)) return;
+    } else if (!here.endsBalanced) {
+      return;
+    }
     const end = Math.min(here.endIndex, blocks.length);
-    asm.beginBalancedBand(balancedBandHeight(blocks.slice(fromBlock, end), typesetByWord));
+    const room = asm.colStartY - (asm.pageMargins().bottom + asm.noteReserve);
+    const own = head?.heightPt ?? 0;
+    if (usedPt + own + heightsFrom[fromBlock]! - heightsFrom[end]! > room * colCount) return;
+    const rest = blocks.slice(fromBlock, end);
+    asm.beginBalancedBand(head ? [head, ...rest] : rest, usedPt);
   };
   balanceIfEndsContinuous(0);
+  asm.balanceCheck = false;
 
   // The paragraph whose own page break its anchored drawings already took.
   let brokenFor: number | undefined;
+  // §17.3.1.24 — where the last paragraph of a box that goes on below ended,
+  // so that the next one's band and side rules run up to it over the space
+  // between them (fn-bdr pM, pT, pU).
+  let boxGoesOn:
+    | { readonly page: number; readonly colLeft: number; readonly yUp: number }
+    | undefined;
+  // Where a keep may reach from a block: the section's end, or for the notes
+  // after the body, which lie past the last section's, the notes' own end —
+  // their separator keeps with the first note.
+  const keepEnd = (blockIdx: number): number =>
+    tail && blockIdx >= tail.start && blockIdx < tail.end ? tail.end : asm.ctx.endIndex;
   for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
+    if (tail && blockIdx === tail.first) asm.noteLead = tail.lead;
+    if (tail && blockIdx === tail.end) asm.noteLead = undefined;
     // Advance to the section that owns this block. A section boundary forces
     // a page break before the next section's first block.
     while (asm.secIdx < sectionCtxs.length - 1 && blockIdx >= asm.ctx.endIndex) {
@@ -11244,7 +16482,8 @@ function paginateSections(
         // §17.6.4 — the band's whole height, so a multi-column one can be
         // balanced: every block from here to the section's end.
         const end = Math.min(next.endIndex, blocks.length);
-        asm.startBandSection(next, balancedBandHeight(blocks.slice(blockIdx, end), typesetByWord));
+        asm.startBandSection(next, blocks.slice(blockIdx, end));
+        asm.balanceCheck = false;
         continue;
       }
       // Forced: a section owns a page even when the body it holds draws
@@ -11279,6 +16518,12 @@ function paginateSections(
       asm.cursorY = asm.pageTopY();
       asm.sectionStart = true;
       balanceIfEndsContinuous(blockIdx);
+      asm.balanceCheck = false;
+    }
+    // §17.6.4 — a band that ends at a continuous break, gone on to a page of
+    // its own, is evened there if the rest of it fits (see balanceCheck).
+    if (asm.takeBalanceCheck() && asm.balanceHeightPt === 0) {
+      balanceIfEndsContinuous(blockIdx, asm.colStartY - asm.cursorY);
     }
 
     const block = blocks[blockIdx]!;
@@ -11297,7 +16542,7 @@ function paginateSections(
       // pair into one.
       asm.flushPage(true);
     }
-    // §17.3.1.21 — a drawing anchored off a paragraph that breaks to a new page
+    // §17.3.1.23 — a drawing anchored off a paragraph that breaks to a new page
     // goes to that page with it. A Word document's reader puts the anchored
     // drawings before their paragraph among the blocks, so placed first they
     // stayed on the page the break ends: Word stands such a picture on the
@@ -11318,6 +16563,34 @@ function paginateSections(
     }
     // A non-list-item block ends any open list run (tagged PDF).
     if (builder && !(block.kind === 'paragraph' && block.list)) asm.listStack.length = 0;
+    // §17.3.1.15/23 — an inline drawing standing for its paragraph (see
+    // standingForParagraph) breaks to the next page as that paragraph would,
+    // and goes on to the next column where what it keeps with does not fit
+    // beside it. Word for Mac opens the page with such a picture or shape;
+    // placed where the last block ended, it stood under the page before.
+    const drawingBreak =
+      block.kind !== 'paragraph' &&
+      block.kind !== 'table' &&
+      block.pageBreakBefore === true &&
+      asm.pageHasContent();
+    if (drawingBreak) asm.flushPage();
+    const openDrawing = (drawing: DrawingBlock): void => {
+      const columnInUse = asm.colHasContent();
+      asm.cursorY -= asm.openBefore(drawing.spacingBeforePt, opensSection, drawingBreak);
+      const kept = drawing.keepNext
+        ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord)
+        : undefined;
+      if (
+        kept !== undefined &&
+        columnInUse &&
+        asm.exclusions.length === 0 &&
+        kept > asm.cursorY - asm.bottomLimit()
+      ) {
+        asm.advanceColumn();
+      } else if (asm.cursorY - drawing.heightPt < asm.bottomLimit() && asm.colHasContent()) {
+        asm.advanceColumn();
+      }
+    };
     if (block.kind === 'paragraph') {
       // Its drawings may have taken the break already (see above).
       const brokeAhead = brokenFor === blockIdx;
@@ -11339,7 +16612,11 @@ function paginateSections(
         asm.collapseSpacing && opensDocument && block.resolved.spacingBeforeAuto !== undefined
           ? 0
           : block.spacingBeforePt;
-      asm.cursorY -= asm.openBefore(beforePt, opensSection, ownBreak);
+      // §17.11.11 — the endnotes' separator keeps its space before at the top
+      // of the page it moves to with the first note, as a section's first
+      // paragraph does (Word for Mac).
+      const opensNotes = tail !== undefined && blockIdx === tail.start;
+      asm.cursorY -= asm.openBefore(beforePt, opensSection || opensNotes, ownBreak);
       // §17.3.1.14/15 — a paragraph that keeps its lines together, or keeps with
       // the start of the next, goes whole to the next column where this one
       // cannot hold what it keeps: a heading is not left at the foot of a page
@@ -11347,7 +16624,7 @@ function paginateSections(
       // page would hold it all, and break it there. It moves the way a first
       // line that runs past the foot does, its space before spent here. Not
       // beside a float, whose exclusions shape lines the count cannot foresee.
-      const kept = keptTogetherHeight(blocks, blockIdx, asm.ctx.endIndex, typesetByWord);
+      const kept = keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord);
       if (
         kept !== undefined &&
         columnInUse &&
@@ -11355,6 +16632,7 @@ function paginateSections(
         kept > asm.cursorY - asm.bottomLimit()
       ) {
         asm.advanceColumn();
+        if (opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
       }
       // Float text wrapping: when the paragraph overlaps an exclusion, re-wrap
       // it with per-line widths (the source paragraph re-lays at the column
@@ -11381,6 +16659,105 @@ function paginateSections(
       // moved with it when its first line goes to the next column.
       let borderTopY = asm.cursorY;
       let borderPage = asm.pages.length;
+      // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and
+      // its space take their room above the first line, wherever that goes.
+      const box = block.borderBox;
+      const boxRules = box ? ruledSides(pb.resolved.borders) : {};
+      const topRule = box && !box.joinsAbove ? boxRules.top : undefined;
+      const topDepth = topRule ? frameRuleDepth(topRule) + ruleShadow(topRule) : 0;
+      const topRoom = box?.topPt ?? 0;
+      const insideH = pb.resolved.borders?.insideH;
+      const betweenRule =
+        box?.joinsBelow === true && insideH && insideH.style !== 'none' ? insideH : undefined;
+      // The box's sides, from the left of the column: a hanging first line
+      // stands in it (pN), one indented further does not (pO).
+      const { left: boxLeft, right: boxRight } = boxSides(pb.resolved);
+      const ownBox = boxGoesOn;
+      boxGoesOn = undefined;
+      // The top of the part of the box in this column, and whether a line of
+      // the paragraph stands anywhere yet.
+      let partTopY = asm.cursorY;
+      let firstPart = true;
+      let linePlaced = false;
+      if (
+        box?.joinsAbove === true &&
+        ownBox?.page === asm.pages.length &&
+        ownBox.colLeft === asm.colLeft()
+      ) {
+        partTopY = ownBox.yUp;
+      }
+      asm.cursorY -= topRoom;
+      // §17.3.1.31 — the shading of the part of the paragraph in each column
+      // it runs through, painted as the part ends there: Word shades a
+      // paragraph broken over pages on every page it reaches (probes sJ, sK).
+      let shadeTopY = partTopY - topDepth;
+      const shadeBand = (): void => {
+        if (!linePlaced || !pb.resolved.shading || asm.cursorY >= shadeTopY - 0.01) return;
+        const band = box
+          ? paragraphShadingItem(
+              pb.resolved,
+              asm.colLeft() + boxLeft,
+              asm.colLeft() + asm.colWidth() - boxRight,
+              shadeTopY,
+              asm.cursorY,
+              asm.ctx.pageHeight,
+              undefined,
+              boxShadeReach(pb.resolved.borders),
+            )
+          : paragraphShadingItem(
+              pb.resolved,
+              asm.colLeft() + pb.resolved.indentLeft,
+              asm.colLeft() + asm.colWidth() - pb.resolved.indentRight,
+              shadeTopY,
+              asm.cursorY,
+              asm.ctx.pageHeight,
+            );
+        if (band) asm.current.push(band);
+      };
+      // §17.3.1.24 — the rules of the part of the box in this column: its side
+      // rules all the way, the top rule over its first part and the bottom one
+      // under its last, none where it breaks (pP).
+      const rulePart = (last: boolean): void => {
+        if (!box || !linePlaced || asm.cursorY >= partTopY - 0.01) return;
+        const bottomRule = last && !box.joinsBelow ? boxRules.bottom : undefined;
+        const top = firstPart ? topRule : undefined;
+        const x = asm.colLeft() + boxLeft;
+        const width = Math.max(0, asm.colWidth() - boxLeft - boxRight);
+        asm.current.push(
+          ...frameChromeItems(
+            {
+              rules: {
+                ...(top ? { top } : {}),
+                ...(bottomRule ? { bottom: bottomRule } : {}),
+                ...(boxRules.left ? { left: boxRules.left } : {}),
+                ...(boxRules.right ? { right: boxRules.right } : {}),
+              },
+            },
+            x,
+            asm.cursorY,
+            width,
+            partTopY - ruleShadow(top) - asm.cursorY,
+            asm.ctx.pageHeight,
+            true,
+          ),
+        );
+        firstPart = false;
+      };
+      const shadePart = (): void => {
+        shadeBand();
+        rulePart(false);
+      };
+      // A new part of the paragraph, in the column the cursor stands in now:
+      // the box's top moves with a first line not placed yet.
+      const openPart = (): void => {
+        partTopY = asm.cursorY;
+        if (!linePlaced) {
+          borderTopY = asm.cursorY;
+          borderPage = asm.pages.length;
+          asm.cursorY -= topRoom;
+        }
+        shadeTopY = linePlaced ? asm.cursorY : partTopY - topDepth;
+      };
       // §17.3.1.44 — where the current column has to end for the paragraph's
       // lines from `from` on, so that neither its first line stands alone at
       // the foot of a column nor its last alone at the head of the next;
@@ -11389,8 +16766,21 @@ function paginateSections(
       // foresee.
       const keptColumnEnd = (from: number): number | undefined => {
         const n = pb.lines.length;
-        if (!pb.resolved.widowControl || n < 2 || asm.exclusions.length > 0) return undefined;
-        let end = asm.firstLineOverflowing(pb, from);
+        // Where the line will stand: under the floats that leave it no room,
+        // as the walk below puts it…
+        let start = asm.cursorY;
+        const first = pb.lines[from];
+        for (let guard = 0; first && guard < 8 && asm.exclusions.length > 0; guard++) {
+          const h = computeLineHeight(first, pb.resolved);
+          const blocked = asm.lineGeometryAt(start, h).blockedUntilYUp;
+          if (blocked === undefined || blocked >= start) break;
+          start = blocked;
+        }
+        // …and a float that stands wholly above it sets none of the lines left:
+        // Word holds an orphan under a frame as under text (fn-fr9 nM).
+        const beside = asm.exclusions.some((e) => e.bottomYUp < start - 0.01);
+        if (!pb.resolved.widowControl || n < 2 || beside) return undefined;
+        let end = asm.firstLineOverflowing(pb, from, start);
         if (end >= n) return undefined;
         // A break the author put there ends the column, and leaves nothing
         // alone that the column could keep: Word moves none of the lines
@@ -11400,18 +16790,23 @@ function paginateSections(
         if (from === 0 && end === 1) end = 0;
         // A column that holds nothing yet takes a line however the rest falls,
         // or nothing would ever be placed.
-        if (end <= from) return asm.colHasContent() ? from : from + 1;
+        if (end <= from) return asm.mayLeaveColumn() ? from : from + 1;
         return end;
       };
       // The next column, for a line not placed yet: the paragraph's rules move
       // with its first line.
       const advanceBefore = (lineIdx: number): void => {
+        openedHere = undefined;
+        shadePart();
         asm.advanceColumn();
-        if (lineIdx === 0) {
-          borderTopY = asm.cursorY;
-          borderPage = asm.pages.length;
-        }
+        if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
+        openPart();
       };
+      // Whether the paragraph's first line in this column opened it, and the
+      // line before which the lines widow control holds under one whose note
+      // went on end (see heldLinesEnd).
+      let openedHere: boolean | undefined;
+      let heldUntil = -1;
       let columnEnd = keptColumnEnd(0);
       let structId: number | undefined;
       let markerLblId: number | undefined;
@@ -11450,7 +16845,10 @@ function paginateSections(
         // §17.3.3.1 — the line after a page break starts the next page, from
         // whichever column of this one the break stands in…
         if (pb.pageBreakLines?.has(lineIdx) && asm.pageHasContent()) {
+          shadePart();
           asm.flushPage();
+          openPart();
+          openedHere = undefined;
           columnEnd = keptColumnEnd(lineIdx);
         }
         // …and the line after a column break the next column, even when this
@@ -11461,29 +16859,70 @@ function paginateSections(
         }
         // §17.3.1.44 — …and so does the line the column has to end before, so
         // that the paragraph's first or last line does not stand alone.
-        if (lineIdx === columnEnd && asm.colHasContent()) {
+        if (lineIdx === columnEnd && asm.mayLeaveColumn()) {
           advanceBefore(lineIdx);
           columnEnd = keptColumnEnd(lineIdx);
         }
         const h = computeLineHeight(line, pb.resolved);
         let newNotes = asm.lineFootnotes(line);
-        const addedReserve = (sub: typeof newNotes) =>
-          sub.reduce((sum, x) => sum + x.heightPt, 0) +
-          (asm.pageNotes.length === 0 && sub.length > 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0);
-        if (asm.cursorY - h < asm.bottomLimit() + addedReserve(newNotes) && asm.colHasContent()) {
+        // §17.11 — the line whose note the page could not make room for, once
+        // the columns before it gave theirs, begins the next page (NoteFit).
+        if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
+          shadePart();
+          asm.flushPage();
+          openPart();
+          openedHere = undefined;
+          newNotes = asm.lineFootnotes(line);
+          columnEnd = keptColumnEnd(lineIdx);
+        }
+        // On until a column holds it: a note carried on that fills the page it
+        // goes on to leaves no room on that one either (see mayLeaveColumn).
+        // Each page takes some of the note, and one it does not open holds
+        // the line as before.
+        let moved = false;
+        const held = lineIdx < heldUntil;
+        while (
+          !held &&
+          asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
+          (moved ? asm.pageNotes.length > 0 : asm.mayLeaveColumn())
+        ) {
           advanceBefore(lineIdx);
+          moved = true;
           newNotes = asm.lineFootnotes(line); // reserve restarts on the fresh page
           columnEnd = keptColumnEnd(lineIdx);
         }
-        if (newNotes.length > 0) {
-          asm.noteReserve += addedReserve(newNotes);
-          for (const x of newNotes) {
-            asm.placedNotes.add(x.id);
-            asm.pageNotes.push({ n: x.n, blocks: x.blocks, heightPt: x.heightPt });
+        // §17.6.4 — a page the paragraph goes on to evens the rest of a band
+        // a continuous break ends (see balanceCheck).
+        if (lineIdx > 0 && asm.takeBalanceCheck() && asm.balanceHeightPt === 0) {
+          const rest = paragraphLines(pb, lineIdx, pb.lines.length);
+          balanceIfEndsContinuous(blockIdx + 1, asm.colStartY - asm.cursorY, rest);
+        }
+        openedHere ??= !asm.mayLeaveColumn();
+        let noteRoom = asm.cursorY - h - (asm.pageMargins().bottom + asm.noteReserve);
+        // §17.3.1.44 — a note this line sends on ends the column with it,
+        // unless widow control keeps more of the paragraph here: the band
+        // leaves them their room, and their notes go on too.
+        if (!held && newNotes.length > 0 && asm.carriedNotes.length === 0) {
+          const open = asm.pageNotes.length > 0;
+          const room = Math.min(noteRoom, asm.earlyRoom());
+          if (asm.planNotes(newNotes, room, open, false).carrying) {
+            const end = asm.heldLinesEnd(pb, lineIdx, openedHere);
+            const pieces = open ? asm.pageNotes : [];
+            if (
+              end > lineIdx + 1 &&
+              asm.holdsLines(pb, lineIdx, end, newNotes, room, open, pieces)
+            ) {
+              heldUntil = end;
+              for (let k = lineIdx + 1; k < end; k++) {
+                noteRoom -= computeLineHeight(pb.lines[k]!, pb.resolved);
+              }
+            }
           }
         }
+        asm.placeNotes(newNotes, noteRoom);
         if (firstLineOfBlock) {
           firstLineOfBlock = false;
+          linePlaced = true;
           // ISO 32000-1 §12.3.3 — a heading opens an outline item, jumping to
           // the top of its first line. The column's left edge rather than the
           // text's: a viewer that honours /XYZ's left puts it at the window's
@@ -11512,6 +16951,9 @@ function paginateSections(
         // stands at that same baseline rather than a line below it.
         const pairedNow = pairPending;
         pairPending = undefined;
+        // A frame's near side left blank: this line opens the baseline, and
+        // stands on its far side.
+        const farOnly = line.blankSide === 'near';
         if (pairedNow === undefined) {
           // A float that leaves no room beside it pushes the line under itself.
           // Two of them stacked push twice, so the walk repeats — bounded, since
@@ -11522,11 +16964,17 @@ function paginateSections(
             asm.cursorY = blocked;
           }
           asm.cursorY -= h;
+          // §17.11 — a column may end under this line, as widow control and
+          // keeping the lines together let it (see flowCuts).
+          const left = pb.lines.length - lineIdx - 1;
+          const { keepLines, widowControl } = pb.resolved;
+          if (left === 0 || (!keepLines && (!widowControl || (lineIdx >= 1 && left >= 2)))) {
+            asm.markFlowCut();
+          }
         }
-        const indentLeft =
-          pb.resolved.indentLeft + (line.firstLine ? pb.resolved.indentFirstLine : 0);
+        const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
         const offset = alignmentOffset(
-          pb.resolved.alignment,
+          lineAlignment(line),
           line.contentWidthPt,
           line.availableWidthPt,
         );
@@ -11534,12 +16982,19 @@ function paginateSections(
           asm.ctx.pageHeight - (asm.cursorY + lineBaselineOffset(line, pb.resolved)),
         );
         const geometry =
-          asm.exclusions.length > 0 ? asm.lineGeometryAt(asm.cursorY + h, h) : undefined;
-        const exclusionShift = pairedNow ?? geometry?.xOffset ?? 0;
+          asm.exclusions.length > 0
+            ? asm.lineGeometryAt(asm.cursorY + h, h, pb.resolved.indentLeft)
+            : undefined;
+        if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
+        asm.lastLineFootYUp = asm.cursorY;
+        const exclusionShift =
+          pairedNow ?? (farOnly ? geometry?.pair?.xOffset : undefined) ?? geometry?.xOffset ?? 0;
         // …and if the float here leaves room on both sides, the NEXT line fills
-        // the other one at this same baseline.
+        // the other one at this same baseline — unless that side stands blank.
         if (
           pairedNow === undefined &&
+          !farOnly &&
+          line.blankSide !== 'far' &&
           geometry?.pair &&
           Math.abs(line.availableWidthPt - geometry.width) < 1
         ) {
@@ -11582,16 +17037,56 @@ function paginateSections(
           });
         }
         asm.emitLineNumber(baselineY, line);
+        // §17.11.23 — a separator mark's rule, on its own line.
+        if (lineIdx === 0 && pb.rules) {
+          const lineTop = asm.ctx.pageHeight - (asm.cursorY + h);
+          for (const rule of pb.rules) {
+            asm.current.push({
+              type: 'fill',
+              x: pt(asm.colLeft() + rule.x),
+              y: pt(lineTop + rule.dy),
+              width: pt(rule.width),
+              height: pt(rule.thickness),
+              fillColorHex: rule.colorHex,
+            });
+          }
+        }
       }
-      // §17.3.1.24 `w:pBdr` — the rules around the paragraph, each standing
-      // `w:space` points off the text it frames. Drawn only when the paragraph
-      // stayed on one page: a rule around a fragment is a rule in the wrong
-      // place, and one drawn nowhere is what a bordered paragraph got before.
-      // §17.3.1.31 / §17.3.1.24 — the band behind the paragraph and the rules
-      // around it. Drawn only when the paragraph stayed on one page: a rule
-      // around a fragment is a rule in the wrong place, and nothing drawn is
-      // what a bordered paragraph got before either existed.
-      if (asm.pages.length === borderPage) {
+      // §17.3.1.24 — the bottom rule stands its space under the last line,
+      // and the band reaches it; a box that goes on below runs on from here.
+      const bottomRule = box && !box.joinsBelow ? boxRules.bottom : undefined;
+      if (bottomRule) asm.cursorY -= bottomRule.spacePt ?? 0;
+      if (betweenRule) asm.cursorY -= betweenRule.spacePt ?? 0;
+      // §17.3.1.31 — the shading of the paragraph's last part.
+      shadeBand();
+      if (bottomRule) asm.cursorY -= frameRuleDepth(bottomRule);
+      if (betweenRule && linePlaced) {
+        asm.current.push(
+          ...betweenRuleItems(
+            pb.resolved,
+            betweenRule,
+            asm.colLeft(),
+            asm.colLeft() + asm.colWidth(),
+            asm.cursorY,
+            asm.ctx.pageHeight,
+          ),
+        );
+        asm.cursorY -= frameRuleDepth(betweenRule);
+      }
+      if (box) {
+        rulePart(true);
+        // §17.3.4 — and its shadow under it.
+        asm.cursorY -= ruleShadow(bottomRule);
+        if (box.joinsBelow) {
+          boxGoesOn = { page: asm.pages.length, colLeft: asm.colLeft(), yUp: asm.cursorY };
+        }
+      }
+      // §17.3.1.24 `w:pBdr` — the rules around a paragraph outside a box, each
+      // standing `w:space` points off the text it frames. Drawn only when the
+      // paragraph stayed on one page: a rule around a fragment is a rule in
+      // the wrong place, and one drawn nowhere is what such a paragraph got
+      // before.
+      if (!box && asm.pages.length === borderPage) {
         asm.current.push(
           ...paragraphDecoration(
             pb.resolved,
@@ -11600,6 +17095,7 @@ function paginateSections(
             borderTopY,
             asm.cursorY,
             asm.ctx.pageHeight,
+            false,
           ),
         );
       }
@@ -11655,9 +17151,7 @@ function paginateSections(
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         // §17.3.1.13 — a picture standing on its own line is placed by its
         // paragraph's alignment, exactly as a shape below is.
@@ -11674,23 +17168,69 @@ function paginateSections(
       const emitShapeAt = (x: number, bottomYUp: number, sink: Array<PageItem>) =>
         emitShapeItems(block, x, bottomYUp, sink, asm.ctx.pageHeight, figId);
       if (isOutOfFlowFloat(block.float)) {
+        // A text frame an earlier pass pinned stands there (see FramePins),
+        // its room claimed from the page's top.
+        const pin = asm.framePins?.pinned.get(block);
+        const pinned = pin !== undefined && pin.page === asm.pages.length ? pin : undefined;
+        // One anchored to the text that would cross the foot of the page goes
+        // on to the next, and the text after it with it: Word for Mac moves a
+        // frame 72 pt tall with 53.5 pt left to the next page's top, whether
+        // text may stand beside it or not (probes fn-fr9 nK, nL), and keeps
+        // one 24 pt tall (nM).
+        if (
+          !pinned &&
+          textAnchored(block.float) &&
+          asm.mayLeaveColumn() &&
+          asm.floatTopYUp(block.float, block.heightPt) - block.heightPt < asm.lineLimit(0) - 0.01
+        ) {
+          asm.advanceColumn();
+        }
         const fx = asm.floatX(block.float, block.widthPt);
-        const fy = asm.floatTopYUp(block.float, block.heightPt);
-        emitShapeAt(
-          fx,
-          fy - block.heightPt,
-          PageAssembler.zSink(
-            block.float.behind ? asm.floatsBehind : asm.floatsFront,
-            block.float.zOrder,
-          ),
+        const fy = pinned ? pinned.topYUp : asm.floatTopYUp(block.float, block.heightPt);
+        const sink = PageAssembler.zSink(
+          block.float.behind ? asm.floatsBehind : asm.floatsFront,
+          block.float.zOrder,
         );
-        if (block.float.wrap !== 'none') {
+        const from = sink.length;
+        emitShapeAt(fx, fy - block.heightPt, sink);
+        if (block.float.dropCap && sink === asm.floatsFront) {
+          const gap = block.float.wrapDist?.rightPt ?? 0;
+          const bottomYUp = fy - block.heightPt;
+          const cap = {
+            items: sink,
+            from,
+            to: sink.length,
+            x0: fx - gap,
+            x1: fx + block.widthPt + gap,
+            topYUp: fy,
+            bottomYUp,
+            footYUp: bottomYUp,
+          };
+          asm.dropCaps.push(cap);
+          asm.clipDropCap(cap);
+        }
+        if (block.float.wrap !== 'none' && !pinned) {
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
+          // A frame anchored to the text whose room lines already set reach
+          // into: the next pass sets them around it (see FramePins).
+          const foot = asm.lastLineFootYUp;
+          const reach = fy + (block.float.wrapDist?.topPt ?? 0);
+          if (
+            asm.framePins &&
+            textAnchored(block.float) &&
+            foot !== undefined &&
+            foot < reach - 0.01
+          ) {
+            asm.framePins.wants.push({
+              block,
+              page: asm.pages.length,
+              topYUp: fy,
+              room: { ...asm.exclusions[asm.exclusions.length - 1]! },
+            });
+          }
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, asm.colWidth());
         emitShapeAt(asm.colLeft() + offset, asm.cursorY, asm.current);
@@ -11723,9 +17263,7 @@ function paginateSections(
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
         }
       } else {
-        asm.cursorY -= asm.openBefore(block.spacingBeforePt, opensSection);
-        if (asm.cursorY - block.heightPt < asm.bottomLimit() && asm.colHasContent())
-          asm.advanceColumn();
+        openDrawing(block);
         asm.cursorY -= block.heightPt;
         const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, asm.colWidth());
         emitChartAt(asm.colLeft() + offset, asm.cursorY, asm.current);
@@ -11774,6 +17312,8 @@ function paginateSections(
             cellAnchorCtx(asm),
           );
           rowY -= row.heightPt;
+          // Its notes stand at the foot of the page it is anchored on.
+          asm.placeNotes(asm.rowFootnotes(row));
         }
         if (block.float.wrap !== 'none') {
           asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt);
@@ -11797,10 +17337,16 @@ function paginateSections(
       // reused across row chunks (page splits), so its MCRs accumulate like a
       // split paragraph.
       const tableNode = builder ? builder.create('Table', builder.root) : undefined;
-      const tableX = asm.colLeft() + block.xOffsetPt;
+      // §17.6.4 — in the column it stands in: a table that runs on to the
+      // next column of a section goes on at that column's left, not over the
+      // first's (Word for Mac: rows 52 on at x 324 in two columns of 216).
+      let tableX = asm.colLeft() + block.xOffsetPt;
       // §20.5 — the drawings over a spreadsheet grid go down the pages with
       // it (TableBlock.overlay), each page showing what lies over its rows.
       const sheetView = block.overlay ? new SheetView(block.overlay, tableX, builder) : undefined;
+      // The table's row, or piece of one, set last, which closes the page
+      // when a break comes before the next (emitPageBottomEdge).
+      let lastPiece: RowLayout | undefined;
       for (let ri = 0; ri < block.rows.length; ri++) {
         const row = block.rows[ri]!;
         const isLeadingHeader = ri < headerRows.length;
@@ -11831,21 +17377,90 @@ function paginateSections(
         // first piece takes the room left here and the rest a page apiece, so
         // table-row-data-displayed-twice.docx's one 713pt row now ends where
         // the page does instead of printing over what follows.
-        const room = asm.cursorY - asm.bottomLimit();
-        const page = asm.ctx.pageContentHeight;
-        const chunks =
-          !rowMovesWhole(row, room) && row.heightPt > room && asm.colHasContent() && room > 0
-            ? splitRowIntoChunks(row, room, page)
-            : row.heightPt > page
+        // §17.4.66 — a Word row keeps room under it for the bottom it draws
+        // where the page ends after it (emitPageBottomEdge), and a piece of it
+        // carried onto a page for the top it draws there (rowOnCarriedPage).
+        const closePt = typesetByWord ? pageBottomRoom(row) : 0;
+        const room = asm.cursorY - asm.bottomLimit() - closePt;
+        const fullPage = asm.ctx.pageContentHeight;
+        const page = fullPage - closePt;
+        const restPage = typesetByWord ? page - pageTopRoom(row) : page;
+        const chunksFor = (roomPt: number): Array<RowLayout> =>
+          !rowMovesWhole(row, roomPt) && row.heightPt > roomPt && asm.colHasContent() && roomPt > 0
+            ? splitRowIntoChunks(row, roomPt, restPage)
+            : row.heightPt > fullPage
               ? row.exactHeight
                 ? // A pinned row taller than the page: Word gives it a page of
                   // its own and carries nothing of it over — an 800pt row on a
                   // 728.5pt page, and the next row at the top of the next one.
-                  [clipRowToHeight(row, page)]
+                  [clipRowToHeight(row, fullPage)]
                 : // Taller than any page: chunked whatever the row says, because
                   // the alternative is losing everything past the first page.
-                  splitRowIntoChunks(row, page)
+                  splitRowIntoChunks(row, page, restPage)
               : [row];
+        let chunks = chunksFor(room);
+        // §17.11 — a footnote stands at the foot of the page its reference
+        // does, a reference in a cell as one in the text: the piece of the
+        // row this page takes leaves room for the notes its lines bring. Word
+        // breaks a row of twenty lines with notes in its 3rd and 18th after
+        // the 10th, the first note under it and the second on the next page.
+        // Held back for the notes of lines the piece then leaves to the next
+        // page, the room goes back to the row: the piece is the most lines
+        // that fit together with their own notes.
+        const fitsWithNotes = (piece: RowLayout): boolean =>
+          piece.heightPt + asm.notesNeed(asm.rowFootnotes(piece)) <= room;
+        /**
+         * How far down `piece` the line ends whose note will not fit whole in
+         * the band under it — the first that goes on, as placeNotes takes
+         * them in order — or undefined when they all fit.
+         */
+        const cutUnderCarriedNote = (piece: RowLayout): number | undefined => {
+          const refs = asm.rowFootnotes(piece);
+          if (refs.length === 0) return undefined;
+          let left = asm.cursorY - piece.heightPt - (asm.pageMargins().bottom + asm.noteReserve);
+          if (asm.pageNotes.length === 0) left -= asm.separatorHeight();
+          const goesOn = refs.find((x) => (left -= x.heightPt) < -1e-6);
+          if (!goesOn) return undefined;
+          let at: number | undefined;
+          for (const cell of piece.cells) {
+            let y = cell.padTopPt;
+            for (const [i, line] of cell.lines.entries()) {
+              y += (cell.lineGaps?.get(i) ?? 0) + computeLineHeight(line, line.resolved);
+              if (asm.lineFootnotes(line).some((x) => x.id === goesOn.id)) {
+                at = Math.min(at ?? y, y);
+                break;
+              }
+            }
+          }
+          return at !== undefined && at < piece.heightPt - 1e-6 ? at : undefined;
+        };
+        let reserve = 0;
+        for (let k = 0; k < 6; k++) {
+          const need = asm.notesNeed(asm.rowFootnotes(chunks[0]!));
+          if (chunks[0]!.heightPt + need <= room) {
+            if (need >= reserve) break;
+            const wider = chunksFor(room - need);
+            if (!fitsWithNotes(wider[0]!)) break;
+            chunks = wider;
+            reserve = need;
+            continue;
+          }
+          if (need <= reserve) break;
+          reserve = need;
+          chunks = chunksFor(room - reserve);
+        }
+        // §17.11 — the page's body ends with the line whose note goes on, in a
+        // cell as in the text: the row breaks under it where a note it refers
+        // to does not fit whole beside it (Word for Mac, one column, modes 14
+        // and 15: a four-line row with a note of 60 lines on its second line
+        // breaks after that line). Across the page (mode 15) the columns run on.
+        if (asm.notes && !asm.notesAcross()) {
+          const cut = cutUnderCarriedNote(chunks[0]!);
+          if (cut !== undefined) {
+            const recut = chunksFor(cut + 0.01);
+            if (recut.length > 1) chunks = recut;
+          }
+        }
 
         // How far down the row the chunk in hand starts, for the drawings.
         let chunkOffsetPt = 0;
@@ -11865,11 +17480,32 @@ function paginateSections(
           // under the one before it, mid-page.
           const forcedBreak =
             ci === 0 && row.breakBefore && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
-          const overflow = asm.cursorY - chunk.heightPt < asm.bottomLimit() && asm.colHasContent();
+          // The notes its lines refer to come onto the page with it.
+          const chunkNotes = asm.rowFootnotes(chunk);
+          const overflows = (): boolean =>
+            asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
+            asm.lineLimit(asm.notesNeed(chunkNotes));
+          const overflow = overflows() && asm.mayLeaveColumn();
+          // Whether the row opens the page it goes on, and the header row
+          // repeated over it there, if one is.
+          let opensPage = false;
+          let underHeader: RowLayout | undefined;
           if (forcedBreak || overflow) {
+            opensPage = true;
+            // The row, or piece, it follows closes the page it leaves.
+            if (typesetByWord && lastPiece) {
+              emitPageBottomEdge(asm.current, lastPiece, tableX, asm.cursorY, asm.ctx.pageHeight);
+            }
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
             else asm.advanceColumn();
+            // On past a column a note carried on fills, as a line goes (see
+            // mayLeaveColumn): Word, mode 14, two columns, sets the rest of a
+            // row broken under a note of 70 lines atop the next page.
+            while (asm.pageNotes.length > 0 && !asm.colHasContent() && overflows()) {
+              asm.advanceColumn();
+            }
+            tableX = asm.colLeft() + block.xOffsetPt;
             // Re-emit the header rows on the fresh page (visual repetition →
             // artifacts, no structIds), but only when the breaking row is not
             // itself a header and the row still fits beneath the repeated band.
@@ -11878,6 +17514,7 @@ function paginateSections(
               headerRows.length > 0 &&
               asm.cursorY - headerHeightPt - chunk.heightPt >= asm.bottomLimit()
             ) {
+              underHeader = headerRows[headerRows.length - 1];
               for (const hr of headerRows) {
                 emitRowChunk(
                   asm.current,
@@ -11893,6 +17530,14 @@ function paginateSections(
               }
             }
           }
+          // §17.4.66 — over a page a Word table is carried onto, a row meets
+          // the header repeated there, or nothing, and not the row it followed;
+          // its rules end against what stands over it on this page (see
+          // emitCellBorders).
+          const piece =
+            typesetByWord && opensPage
+              ? withVerticalsOnPage(rowOnCarriedPage(chunk, underHeader), underHeader, colCount)
+              : chunk;
           // A vertical merge's box for vertical alignment: measured only for a
           // row the page takes whole, and only against the room left on the
           // page, so a merge that a break cuts aligns inside the part that is
@@ -11907,7 +17552,7 @@ function paginateSections(
               : undefined;
           emitRowChunk(
             asm.current,
-            chunk,
+            piece,
             tableX,
             asm.cursorY,
             asm.ctx.pageHeight,
@@ -11920,26 +17565,36 @@ function paginateSections(
           sheetView?.lay(
             row.sheetTopPt !== undefined ? row.sheetTopPt + chunkOffsetPt : undefined,
             asm.cursorY,
-            chunk.heightPt,
+            piece.heightPt,
           );
-          chunkOffsetPt += chunk.heightPt;
-          asm.cursorY -= chunk.heightPt;
+          chunkOffsetPt += piece.heightPt;
+          asm.cursorY -= piece.heightPt;
+          asm.placeNotes(chunkNotes);
+          // A column may end under any row, or piece of one, the table sets:
+          // Word gives the columns over a note it cuts the least height that
+          // holds the reference's row, rows whole (mode 15, two columns of
+          // four-line rows: 20 and 20 lines over the band, the reference on
+          // the 38th).
+          asm.markFlowCut();
+          lastPiece = piece;
           // Only the table's last row paints its bottom edge — every other
           // horizontal rule is the next row's top (see emitCellBorders). That
           // convention has no notion of a page: when the next row starts a new
           // page, the edge it owed this one is drawn up there, and the table is
           // left hanging open at the bottom of the page it just left. Look
           // ahead and close it. tdf58243.xlsx shows the seam plainly — the
-          // vertical rules run past the last row into white space.
-          if (ci === chunks.length - 1 && ri < block.rows.length - 1) {
+          // vertical rules run past the last row into white space. (A Word
+          // table is closed where the break comes, by the piece before it.)
+          if (!typesetByWord && ci === chunks.length - 1 && ri < block.rows.length - 1) {
             const next = block.rows[ri + 1]!;
             const nextHeight = Math.min(next.heightPt, asm.ctx.pageContentHeight);
             const nextForced =
               next.breakBefore && ri + 1 >= headerRows.length && asm.current.length > 0;
             const nextOverflow =
-              asm.cursorY - nextHeight < asm.bottomLimit() && asm.colHasContent();
+              asm.cursorY - nextHeight < asm.lineLimit(asm.notesNeed(asm.rowFootnotes(next))) &&
+              asm.colHasContent();
             if (nextForced || nextOverflow) {
-              emitRowBottomEdge(asm.current, chunk, tableX, asm.cursorY, asm.ctx.pageHeight);
+              emitRowBottomEdge(asm.current, piece, tableX, asm.cursorY, asm.ctx.pageHeight);
             }
           }
         }
@@ -11948,8 +17603,21 @@ function paginateSections(
     }
   }
 
+  asm.noteLead = undefined;
+  // §17.11 — the notes the last column carried on go to the next column of
+  // the page while it has one…
+  while (
+    asm.carriedNotes.length > 0 &&
+    !asm.notesAcross() &&
+    asm.ctx.columns &&
+    asm.colIdx + 1 < asm.ctx.columns.length
+  ) {
+    asm.advanceColumn();
+  }
   // Trailing content on the last in-progress page.
   asm.flushPage();
+  // §17.11 — and the notes the last pages carried on, on pages of their own.
+  while (asm.pageNotes.length > 0 || asm.carriedNotes.length > 0) asm.flushPage(true);
   // A body that produced no flushable content (e.g. text lives only in the
   // header/footer bands — a header/footer-only document) must still emit one
   // page so those bands render, instead of falling back to a blank page.
@@ -12288,6 +17956,9 @@ function emitRowChunk(
       row.rowCount,
       colCount,
       row.borderBands,
+      row.verticalsAbove,
+      i > 0 ? row.cells[i - 1] : undefined,
+      row.cells[i + 1],
     );
     // Diagonal cell strokes (Excel diagonal borders): a line across the cell box,
     // drawn in the shapes pass like the icon / dropdown glyphs. diagonalDown runs
@@ -12408,7 +18079,7 @@ function emitRowChunk(
       for (const line of cell.lines) {
         const lineId = lineStructIds?.get(line) ?? structId;
         const h = computeLineHeight(line, line.resolved);
-        const lineOffset = alignmentOffset(line.resolved.alignment, line.contentWidthPt, along);
+        const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, along);
         const off = lineBaselineOffset(line, line.resolved);
         const baselineAcross = up ? across + h - off : across + off;
         out.push({
@@ -12429,13 +18100,28 @@ function emitRowChunk(
       drawNestedBefore(cell.lines.length);
       continue;
     }
-    // Where the paragraph the current line belongs to began (y-up).
+    // Where the paragraph the current line belongs to began (y-up): for a
+    // bordered one, where the part of its box in this piece of the row does.
     let paragraphTop: number | undefined;
+    // §17.3.1.24 — whether that part holds the paragraph's first line, and
+    // where the box above ended when it goes on into this one (see BorderBox).
+    let partFirst = false;
+    let boxEnd: number | undefined;
     for (const [lineIdx, line] of cell.lines.entries()) {
       const lineId = lineStructIds?.get(line) ?? structId;
       drawNestedBefore(lineIdx);
       textY -= cell.lineGaps?.get(lineIdx) ?? 0;
-      if (line.firstLine || paragraphTop === undefined) paragraphTop = textY;
+      if (line.firstLine || paragraphTop === undefined) {
+        const box = cell.lineBoxes?.get(lineIdx);
+        partFirst = line.firstLine;
+        paragraphTop =
+          box && line.firstLine
+            ? box.joinsAbove && boxEnd !== undefined
+              ? boxEnd
+              : textY + box.topPt
+            : textY;
+        boxEnd = undefined;
+      }
       if (line.outline) anchored?.outline?.(line.outline, cellX, textY, lineId);
       const h = computeLineHeight(line, line.resolved);
       textY -= h;
@@ -12444,31 +18130,63 @@ function emitRowChunk(
       // issue #137's probe shades a paragraph white in a dark-blue cell, and
       // Word paints the white band — and its text black on it.
       if (line.isLastInParagraph || lineIdx === cell.lines.length - 1) {
-        const band = paragraphShadingItem(
-          line.resolved,
-          cellX + cell.padLeftPt + line.resolved.indentLeft,
-          cellX + cell.widthPt - cell.padRightPt - line.resolved.indentRight,
-          paragraphTop,
-          textY,
-          pageHeight,
-        );
-        if (band) out.push(band);
+        // §17.3.1.24 — a bordered one's box as the body's, its rules out past
+        // the cell and its band cut at the cell's edges (fn-bdr2 kA–kG).
+        const box = cell.lineBoxes?.get(lineIdx);
+        if (box) {
+          const part = boxPartItems(
+            line.resolved,
+            box,
+            {
+              left: cellX + cell.padLeftPt,
+              right: cellX + cell.widthPt - cell.padRightPt,
+              topY: paragraphTop,
+              textFootY: textY,
+              first: partFirst,
+              last: line.isLastInParagraph === true,
+            },
+            pageHeight,
+            [cellX, cellX + cell.widthPt],
+          );
+          out.push(...cutRulesToCell(part.items, cellX, cellX + cell.widthPt));
+          if (box.joinsBelow && line.isLastInParagraph === true) boxEnd = part.endY;
+        } else {
+          const band = paragraphShadingItem(
+            line.resolved,
+            cellX + cell.padLeftPt + line.resolved.indentLeft,
+            cellX + cell.widthPt - cell.padRightPt - line.resolved.indentRight,
+            paragraphTop,
+            textY,
+            pageHeight,
+            [cellX, cellX + cell.widthPt],
+          );
+          if (band) out.push(band);
+        }
         paragraphTop = undefined;
       }
       // A clipped cell's line may be wider than its box, and it is set the way
       // its alignment says all the same — centred over the box, or ending at
-      // its right — for the box to cut it on the side Excel cuts it.
+      // its right — for the box to cut it on the side Excel cuts it. The slack
+      // is the room between the paragraph's indents, as in the body: taken
+      // across the whole cell, a right-aligned line in a paragraph indented
+      // 4.25 pt each side ran 8.5 pt past its right indent and a centred one
+      // 4.25 pt (the fit probe fA: Word ends "31 192,22" at 120.99 where we
+      // ended it at 129.50), and an Excel cell's right indent (§18.8.1
+      // `indent`, which the print model makes the paragraph's) was ignored.
       const offset = (cell.clipped === true ? overrunOffset : alignmentOffset)(
-        line.resolved.alignment,
+        lineAlignment(line),
         line.contentWidthPt,
-        cell.widthPt - cell.padLeftPt - cell.padRightPt,
+        paragraphMaxWidth(
+          line.resolved,
+          cell.widthPt - cell.padLeftPt - cell.padRightPt,
+          line.firstLine,
+        ),
       );
       // A paragraph's own left indent counts inside a cell too. The body path
       // has always added it; this one did not, so §18.8.1's `indent` reached the
       // model and stopped there — 45544.xlsx indents five rows under "Not
       // Seeking Employment" and we drew them flush with it.
-      const indentLeft =
-        line.resolved.indentLeft + (line.firstLine ? line.resolved.indentFirstLine : 0);
+      const indentLeft = lineLeftPt(line.resolved, line.firstLine);
       out.push({
         type: 'line',
         line,
@@ -12500,9 +18218,11 @@ function emitRowChunk(
 // Slice an oversized row into vertical chunks, each ≤ capacity. Each chunk is
 // shaped like a normal RowLayout so the emit code doesn't have to special-case
 // it. Convention:
-//   - first chunk keeps padTop and the top border
-//   - last chunk keeps padBottom and the bottom border
-//   - middle chunks have no top/bottom padding or borders
+//   - first chunk keeps padTop and the top border, and the top's band
+//   - last chunk keeps padBottom and the bottom border, and the bottom's band
+//   - middle chunks have no top/bottom padding or borders (a Word table gives
+//     them the edges of the pages they are on: rowOnCarriedPage,
+//     emitPageBottomEdge)
 // Left/right borders and shading are kept on every chunk.
 function splitRowIntoChunks(
   row: RowLayout,
@@ -12512,9 +18232,18 @@ function splitRowIntoChunks(
   // A cell containing a nested table is not split across pages — the nested
   // layout would be duplicated into every chunk. Keep such a row whole.
   if (row.cells.some((c) => c.nestedTables && c.nestedTables.length > 0)) return [row];
-  type Queue = { remaining: Array<{ line: Line; gapPt: number }>; template: CellLayout };
+  type QueuedLine = { line: Line; gapPt: number; para: number; box?: BorderBox };
+  type Queue = { remaining: Array<QueuedLine>; template: CellLayout };
   const queues: Array<Queue> = row.cells.map((c) => ({
-    remaining: c.lines.map((line, i) => ({ line, gapPt: c.lineGaps?.get(i) ?? 0 })),
+    remaining: c.lines.map((line, i) => {
+      const box = c.lineBoxes?.get(i);
+      return {
+        line,
+        gapPt: c.lineGaps?.get(i) ?? 0,
+        para: c.widowParas?.[i] ?? -1,
+        ...(box ? { box } : {}),
+      };
+    }),
     template: c,
   }));
 
@@ -12532,6 +18261,8 @@ function splitRowIntoChunks(
   while (anyHasLines() && safety-- > 0) {
     const chunkCells: Array<CellLayout> = [];
     let chunkHeight = 0;
+    // A cell the break cuts that keeps none of its lines here (see below).
+    let cutBare = false;
 
     for (let i = 0; i < queues.length; i++) {
       const q = queues[i]!;
@@ -12542,7 +18273,9 @@ function splitRowIntoChunks(
       }
       const padTop = isFirst ? tpl.padTopPt : 0;
       const capacityForLines = Math.max(0, (isFirst ? capacity : restCapacity) - padTop);
-      const taken: Array<{ line: Line; gapPt: number }> = [];
+      const taken: Array<{ line: Line; gapPt: number; box?: BorderBox }> = [];
+      // What each taken line came off the queue as, and the height it took.
+      const took: Array<{ item: QueuedLine; heightPt: number }> = [];
       let takenHeight = 0;
       while (q.remaining.length > 0) {
         const next = q.remaining[0]!;
@@ -12554,14 +18287,47 @@ function splitRowIntoChunks(
         // goes, as it does above a paragraph a page break carries over: Word
         // sets the third line of a three-paragraph row broken after its
         // second at the top margin, 57.75pt down, where every row starts.
-        const gapPt = !isFirst && taken.length === 0 ? 0 : next.gapPt;
+        // §17.3.1.24 — but not the room a box's top rule takes over the line,
+        // which goes with it as in the body (see BorderBox).
+        const gapPt =
+          !isFirst && taken.length === 0
+            ? next.line.firstLine
+              ? (next.box?.topPt ?? 0)
+              : 0
+            : next.gapPt;
         const lh = computeLineHeight(next.line, next.line.resolved) + gapPt;
         // Always take at least one line per chunk to guarantee forward progress
         // even when a single line is taller than capacity.
         if (taken.length > 0 && takenHeight + lh > capacityForLines) break;
-        taken.push({ line: next.line, gapPt });
+        taken.push({ line: next.line, gapPt, ...(next.box ? { box: next.box } : {}) });
+        took.push({ item: next, heightPt: lh });
         takenHeight += lh;
         q.remaining.shift();
+      }
+      // §17.3.1.44 — a paragraph under widow control that the break cuts
+      // leaves neither its first line alone at the foot nor its last at the
+      // top: a line goes back to the next piece where two stay, the whole
+      // paragraph where they do not (Word for Mac, mode 15: four-line rows
+      // with room for three break two and two, with room for one move whole;
+      // see layoutTableCell for the modes before). Not where the piece would
+      // be left empty past the first, so the row still moves on.
+      const cutPara = q.remaining[0]?.para ?? -1;
+      if (cutPara >= 0 && took.length > 0 && took[took.length - 1]!.item.para === cutPara) {
+        let before = 0;
+        while (before < took.length && took[took.length - 1 - before]!.item.para === cutPara)
+          before++;
+        let after = 0;
+        while (after < q.remaining.length && q.remaining[after]!.para === cutPara) after++;
+        const back = before < 2 ? before : after < 2 ? (before >= 3 ? 1 : before) : 0;
+        if (back > 0 && (isFirst || back < took.length)) {
+          for (let k = 0; k < back; k++) {
+            const t = took.pop()!;
+            taken.pop();
+            takenHeight -= t.heightPt;
+            q.remaining.unshift(t.item);
+          }
+          if (taken.length === 0) cutBare = true;
+        }
       }
       // §17.3.1.33 — the space after the cell's last paragraph goes where that
       // paragraph ends. Measured from its lines alone, the piece came out short
@@ -12572,17 +18338,36 @@ function splitRowIntoChunks(
       if (taken.length > 0 && q.remaining.length === 0 && tpl.afterPt) {
         takenHeight += Math.min(tpl.afterPt, Math.max(0, capacityForLines - takenHeight));
       }
+      // §17.3.1.24 — and the room under a box that ends in the piece, which the
+      // next line's gap held and the next piece does not open with.
+      const lastTaken = taken[taken.length - 1];
+      if (q.remaining.length > 0 && lastTaken?.box && lastTaken.line.isLastInParagraph === true) {
+        takenHeight += Math.min(
+          lastTaken.box.bottomPt,
+          Math.max(0, capacityForLines - takenHeight),
+        );
+      }
       const cellHeight = padTop + takenHeight;
       const gaps = new Map<number, number>();
+      const boxes = new Map<number, BorderBox>();
       taken.forEach((t, li) => {
         if (t.gapPt > 0) gaps.set(li, t.gapPt);
+        if (t.box) boxes.set(li, t.box);
       });
       // The gaps are keyed BY LINE INDEX, so a chunk that keeps some of the
       // lines needs its own map; a drawing beside them belongs to the chunk
       // that holds the line it stands after, which is the first.
-      const { lineGaps: _g, shapes: _s, floats: _f, ...restOfCell } = tpl;
+      const {
+        lineGaps: _g,
+        lineBoxes: _b,
+        widowParas: _w,
+        shapes: _s,
+        floats: _f,
+        ...restOfCell
+      } = tpl;
       const chunkCell: CellLayout = {
         ...restOfCell,
+        ...(boxes.size > 0 ? { lineBoxes: boxes } : {}),
         ...(isFirst && tpl.shapes ? { shapes: tpl.shapes } : {}),
         ...(isFirst && tpl.floats ? { floats: tpl.floats } : {}),
         ...(gaps.size > 0 ? { lineGaps: gaps } : {}),
@@ -12621,6 +18406,13 @@ function splitRowIntoChunks(
       }
     }
 
+    // A cell that widow control leaves without a line on the page takes the
+    // row with it: the row moves whole, as one that cannot split does. Each
+    // other cell breaks where it may on its own (Word for Mac, mode 15: beside
+    // a cell whose two-line paragraph has room for one, a one-line cell goes
+    // on too; beside one with room for two of four, a three-line cell stays).
+    if (isFirst && cutBare) return [row];
+
     // Borders: keep top only on first chunk, bottom only on last; left/right always.
     for (let i = 0; i < chunkCells.length; i++) {
       const cell = chunkCells[i]!;
@@ -12631,9 +18423,16 @@ function splitRowIntoChunks(
         ...(src.left ? { left: src.left } : {}),
         ...(src.right ? { right: src.right } : {}),
       };
-      chunkCells[i] = { ...cell, borders };
+      chunkCells[i] = { ...(isFirst ? cell : withoutTopSegments(cell)), borders };
     }
 
+    // §17.4.38 — the room a Word row gives its top and bottom rules goes
+    // with the padding it is in: the first piece's top, the last piece's
+    // bottom (withBorderBands), and their rules stand in it there. Word, a
+    // row of sixty lines broken across a page under a 1.5pt rule: the rule
+    // from 123.12pt to 124.56, the band's middle, not astride its top.
+    const topPt = isFirst ? (row.borderBands?.topPt ?? 0) : 0;
+    const bottomPt = isLast ? (row.borderBands?.bottomPt ?? 0) : 0;
     out.push({
       heightPt: chunkHeight,
       cells: chunkCells,
@@ -12641,6 +18440,9 @@ function splitRowIntoChunks(
       rowIdx: row.rowIdx,
       rowCount: row.rowCount,
       ...(row.isHeader ? { isHeader: true } : {}),
+      ...(topPt > 0 || bottomPt > 0 ? { borderBands: { topPt, bottomPt } } : {}),
+      // …and the first piece meets what stands above the row, as it does.
+      ...(isFirst && row.verticalsAbove ? { verticalsAbove: row.verticalsAbove } : {}),
     });
     isFirst = false;
   }
@@ -12725,7 +18527,28 @@ const FILL_SEAM_PT = 0.07;
 // render it exactly once. Convention: every cell paints its top + left; the
 // last row paints its bottom and the last spanned column paints its right.
 // A row that gives its horizontal borders room (RowLayout.borderBands) has
-// them drawn down the middle of it rather than astride its edge.
+// them hang from the top of it rather than astride its edge, and, being a
+// Word table's, each rule ending where Word ends it. Measured on our own probe
+// (Word for Mac's PDF fills, each side its own colour): a horizontal rule runs
+// from the outer edge of the vertical at the table's side to that of the one
+// at the other, square, whether it is the heavier or not, and stops at the
+// table's edge where no vertical stands. Each cell's part of it reaches over
+// the verticals at its ends, so a corner closes inside the table too, where a
+// box around one cell otherwise lost its corners. A vertical runs from the
+// foot of the rule above it to the head of the rule below, and only inside
+// the table through the rule it crosses: an inside vertical where it is the
+// heavier of the two, the table's side wherever their weights differ (a
+// 0.5 pt side runs through a 3 pt insideH, which a 0.5 pt insideV does not;
+// at equal weights the darker closes the corner). Where a vertical stands
+// both above and below a row's top, the corner is one rule down the room's
+// depth (topJunction); where one stands only below it, as at the table's top,
+// the lighter of the two tops closes the corner and the heavier stops beside
+// the vertical, and so do the table's bottoms over the verticals above them.
+// The top and foot of a page the table breaks over are its edges too (a 6 pt
+// insideV starts under the 0.5 pt rule over the second page, as under the
+// table's top); see emitRowBottomEdge for the foot.
+// Stroked with ends projecting half a width, a 6 pt top overhung a table by
+// 3 pt each side and every vertical ran down through a 6 pt bottom.
 function emitCellBorders(
   out: Array<PageItem>,
   cell: CellLayout,
@@ -12737,38 +18560,298 @@ function emitCellBorders(
   rowCount: number,
   colCount: number,
   bands?: RowLayout['borderBands'],
+  // The verticals of the row above at each grid edge (RowLayout.verticalsAbove),
+  // and the cells before and after this one in its row.
+  verticalsAbove?: ReadonlyArray<Border | undefined>,
+  before?: CellLayout,
+  after?: CellLayout,
 ): void {
+  const lastCol = cell.colStart + cell.colSpan - 1 === colCount - 1;
+  const lastRow = rowIdx === rowCount - 1;
+  // How far a Word table's horizontal rule reaches past the cell, square, to
+  // the far edge of the heaviest vertical at each end (a top rule's corner
+  // has one above it as well); how far a vertical stands off the row's top and
+  // bottom, at the foot of the rules above it and the head of the rule below.
+  // The rules along an edge hang from the top of the room the row gives them:
+  // a 0.5pt rule beside a 3pt one starts where it does, not a point and a
+  // quarter lower in the middle of that room (our probe: 0.5, 3 and 1pt tops
+  // of one row, and of the table's last row's bottoms, all start at one y).
+  const bottom = lastRow ? borderWeight(cell.borders.bottom) : 0;
+  const end = Math.min(colCount, cell.colStart + cell.colSpan);
+  const above = (edge: number): Border | undefined => verticalsAbove?.[edge];
+  const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
+    bands ? Math.max(borderWeight(own), side === 'top' ? borderWeight(above(edge)) : 0) / 2 : 0;
+  // The cells beside this one, where they meet it.
+  const left = before && before.colStart + before.colSpan === cell.colStart ? before : undefined;
+  const right = after && after.colStart === end ? after : undefined;
+  // The corners of the row's top at the cell's left edge and, the table's
+  // last column, at its right (see topJunction).
+  const atStart = bands
+    ? topJunction(
+        left ? topBorderAt(left, 'end') : undefined,
+        topBorderAt(cell, 'start'),
+        above(cell.colStart),
+        cell.borders.left,
+        verticalsAbove !== undefined,
+        cell.colStart === 0,
+        bands.topPt,
+      )
+    : undefined;
+  const atEnd =
+    bands && lastCol
+      ? topJunction(
+          topBorderAt(cell, 'end'),
+          undefined,
+          above(end),
+          cell.borders.right,
+          verticalsAbove !== undefined,
+          true,
+          bands.topPt,
+        )
+      : undefined;
+  // Along the table's bottom the lighter of two rules closes the corner over
+  // the vertical between them, and the heavier stops beside it, the rest of
+  // the corner left empty (Word: a 0.5pt bottom beside a 3pt one closes it,
+  // and the 3pt starts at the vertical's far edge; a 1pt one to the right of
+  // a 3pt one, and the 3pt ends at the vertical's near edge).
+  const lighter = (other: CellLayout | undefined): boolean =>
+    bands !== undefined &&
+    lastRow &&
+    other !== undefined &&
+    borderWeight(other.borders.bottom) > 0 &&
+    borderWeight(other.borders.bottom) < bottom;
+  const bottomStops = lighter(left);
+  const bottomStopsRight = lighter(right);
+  const foot = !bands || bottom === 0 ? 0 : bands.bottomPt;
   const pushSide = (
     side: 'top' | 'right' | 'bottom' | 'left',
     border: CellBorders[keyof CellBorders],
+    // A piece of a spanning cell's top (CellLayout.topSegments), and how far
+    // it reaches past its ends.
+    piece?: { offsetPt: number; widthPt: number; reach: number; reachRight: number },
   ) => {
     if (!border || border.style === 'none') return;
     const sz = border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+    const vertical = side === 'left' || side === 'right';
     // The box the side is the edge of: a top rule lowered, a bottom one raised,
-    // to the middle of the room the row gives it.
-    const lowered = side === 'top' ? (bands?.topPt ?? 0) / 2 : 0;
-    const raised = side === 'bottom' ? (bands?.bottomPt ?? 0) / 2 : 0;
+    // to hang from the top of the room the row gives it; a vertical between.
+    const lowered =
+      side === 'top'
+        ? bands
+          ? sz / 2
+          : 0
+        : vertical
+          ? ((side === 'left' ? atStart : atEnd)?.headPt ?? 0)
+          : 0;
+    const raised = side === 'bottom' ? (bands ? bands.bottomPt - sz / 2 : 0) : vertical ? foot : 0;
+    const across = side === 'top' || side === 'bottom' ? side : undefined;
+    const reach =
+      piece?.reach ??
+      (side === 'top' && atStart?.rightStops
+        ? -atStart.rightStops / 2
+        : side === 'bottom' && bottomStops
+          ? -borderWeight(cell.borders.left) / 2
+          : across
+            ? reachAt(cell.borders.left, cell.colStart, across)
+            : 0);
+    const reachRight =
+      piece?.reachRight ??
+      (side === 'bottom' && bottomStopsRight
+        ? -borderWeight(cell.borders.right) / 2
+        : across
+          ? reachAt(cell.borders.right, end, across)
+          : 0);
     out.push({
       type: 'border',
       side,
       // A left rule closes the whole span; the others edge the painted box.
-      x: pt(side === 'left' ? cellX : cellX + (cell.paintOffsetPt ?? 0)),
+      x: pt(
+        (piece
+          ? cellX + piece.offsetPt
+          : side === 'left'
+            ? cellX
+            : cellX + (cell.paintOffsetPt ?? 0)) - reach,
+      ),
       y: pt(pageHeight - cellY - rowHeight + lowered),
       // A rule belongs to the CELL, not to the run of empty neighbours its text
       // borrowed. The fill beside it already knows that; the border did not, so
       // 53734.xlsx framed one bold cell in a box twice its width, running out
       // past its own green fill and past where both references close it.
-      width: pt(cell.paintWidthPt ?? cell.widthPt),
+      width: pt((piece?.widthPt ?? cell.paintWidthPt ?? cell.widthPt) + reach + reachRight),
       height: pt(rowHeight - lowered - raised),
       borderSizePt: sz,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+      ...(bands ? { exactEnds: true } : {}),
     });
   };
-  pushSide('top', cell.borders.top);
+  // The corner where a vertical stands above and below the row's top: one
+  // rule down the room's depth, over the ends of the tops beside it.
+  const pushCorner = (at: TopJunction | undefined, x: number): void => {
+    if (!bands || !at?.fill) return;
+    out.push({
+      type: 'border',
+      side: 'left',
+      x: pt(x),
+      y: pt(pageHeight - cellY - rowHeight),
+      width: pt(0),
+      height: pt(bands.topPt),
+      borderSizePt: at.widthPt,
+      borderColorHex: at.fill.colorHex ?? '000000',
+      exactEnds: true,
+    });
+  };
+  if (cell.topSegments) {
+    // Each piece reaches over the verticals at its ends: the cell's own at
+    // the cell's, the ones above it between (a box's bottom closes its
+    // corners over the span).
+    const over = (edge: number): number => (bands ? borderWeight(above(edge)) / 2 : 0);
+    for (const seg of cell.topSegments) {
+      pushSide('top', seg.border, {
+        offsetPt: seg.offsetPt,
+        widthPt: seg.widthPt,
+        reach:
+          seg.fromEdge === cell.colStart
+            ? atStart?.rightStops
+              ? -atStart.rightStops / 2
+              : reachAt(cell.borders.left, cell.colStart, 'top')
+            : over(seg.fromEdge),
+        reachRight: seg.toEdge === end ? reachAt(cell.borders.right, end, 'top') : over(seg.toEdge),
+      });
+    }
+  } else {
+    pushSide('top', cell.borders.top);
+  }
+  pushCorner(atStart, cellX);
   pushSide('left', cell.borders.left);
-  if (rowIdx === rowCount - 1) pushSide('bottom', cell.borders.bottom);
-  if (cell.colStart + cell.colSpan - 1 === colCount - 1) pushSide('right', cell.borders.right);
+  if (lastRow) pushSide('bottom', cell.borders.bottom);
+  if (lastCol) pushSide('right', cell.borders.right);
+  pushCorner(atEnd, cellX + cell.widthPt);
+}
+
+/**
+ * Where a Word table row's top meets a vertical at a grid edge (see
+ * topJunction).
+ */
+interface TopJunction {
+  /** Where the vertical under the corner starts, down from the row's top. */
+  readonly headPt: number;
+  /**
+   * The rule the corner is filled with down the depth of the room the row
+   * gives its tops, over the ends of the tops beside it; absent where they
+   * close it themselves.
+   */
+  readonly fill?: Border;
+  /** How wide that fill is: the heavier of the verticals above and below. */
+  readonly widthPt: number;
+  /**
+   * The width of the vertical the top to the right of the corner stops
+   * beside, where the lighter top to its left closes the corner; 0 where it
+   * reaches over it.
+   */
+  readonly rightStops: number;
+}
+
+/**
+ * How a Word table's row top meets a vertical at one grid edge: the top to
+ * the left of it and the one to the right, the vertical of the row above and
+ * the row's own. Measured in Word for Mac's PDF fills on our own probes, each
+ * rule its own colour:
+ * - Where a vertical stands both above and below, the corner is one rule down
+ *   the depth of the room the row gives its tops, the vertical below starting
+ *   under it, and the vertical is the heavier of the two, the one above where
+ *   they weigh the same. Where the tops weigh the same on both sides, the top
+ *   to the right closes the corner if it is at least as heavy as the vertical
+ *   (a 0.5pt orange over a 0.5pt black vertical; a 1.5pt teal with a 1.5pt
+ *   blue to its left), down its own depth where it is the heavier, the
+ *   vertical below starting at its foot, and the vertical runs through where
+ *   it is the heavier (6pt through 3pt). Where they differ, or one side has
+ *   none, the corner goes to the vertical unless a top weighs what the
+ *   vertical does; then the darker of the two, by R + B + 2G (dark red over a
+ *   green vertical beside a 3pt blue top, a green vertical over a 0.5pt
+ *   orange, black over orange; a 3pt blue top over a 3pt purple vertical
+ *   below it beside a 1.5pt teal). A 0.5pt vertical between a 3pt and a 1pt
+ *   top runs through in the colour above.
+ * - Where a vertical stands only below, as at the table's top, the lighter
+ *   top closes the corner down its own depth, the heavier stopping at the
+ *   vertical's far edge, and the vertical starts at its foot (a 0.5pt red
+ *   beside a 3pt blue, the 3pt blue starting past the vertical).
+ * - Where one stands only above, the top to the right closes it (a 3pt blue
+ *   beside a 1pt teal).
+ * The corner goes to the rules as they were measured only where every rule
+ * at it is single; any other meets as before, a vertical running through
+ * where it is the heavier and, at the table's side, wherever the weights
+ * differ.
+ *
+ * @param leftTop   The top to the left of the edge, if any.
+ * @param rightTop  The top to the right of it, if any.
+ * @param above     The vertical of the row above at the edge, if any.
+ * @param below     The row's own vertical there, if any.
+ * @param rowAbove  Whether a row stands above this one on the page.
+ * @param tableSide Whether the edge is the table's left or right side.
+ * @param bandPt    The room the row gives its tops.
+ * @returns How the corner is drawn.
+ */
+function topJunction(
+  leftTop: Border | undefined,
+  rightTop: Border | undefined,
+  above: Border | undefined,
+  below: Border | undefined,
+  rowAbove: boolean,
+  tableSide: boolean,
+  bandPt: number,
+): TopJunction {
+  const lw = borderWeight(leftTop);
+  const rw = borderWeight(rightTop);
+  const aw = borderWeight(above);
+  const bw = borderWeight(below);
+  // Two tops meet a vertical: it starts at the foot of the lighter.
+  const meets = lw > 0 && rw > 0 ? Math.min(lw, rw) : Math.max(lw, rw);
+  const plain = [leftTop, rightTop, above, below].every(
+    (b) => borderWeight(b) === 0 || b!.style === 'single',
+  );
+  if (!plain) {
+    const through = meets === 0 || (rowAbove && (bw > meets || (tableSide && bw !== meets)));
+    return { headPt: through ? 0 : meets, widthPt: 0, rightStops: 0 };
+  }
+  if (bw === 0) return { headPt: 0, widthPt: 0, rightStops: 0 };
+  if (aw === 0) {
+    return { headPt: meets, widthPt: 0, rightStops: lw > 0 && lw < rw ? bw : 0 };
+  }
+  const vertical = bw > aw ? below! : above!;
+  const vw = Math.max(aw, bw);
+  // The corner is drawn of its own only where the rules beside it leave it
+  // otherwise: the vertical below runs through where it is the one that
+  // closes it, and a top that fills the room closes it where it is the last
+  // to reach over it (the one to the right of it, or the only one).
+  const corner = (fill: Border): TopJunction => {
+    const same = (a: Border | undefined): boolean =>
+      a !== undefined &&
+      borderWeight(a) === vw &&
+      (a.colorHex ?? '000000').toLowerCase() === (fill.colorHex ?? '000000').toLowerCase();
+    if (fill === vertical && same(below)) return { headPt: 0, widthPt: 0, rightStops: 0 };
+    const last = rw > 0 ? rightTop : leftTop;
+    if (fill === last && borderWeight(fill) >= bandPt) {
+      return { headPt: bandPt, widthPt: 0, rightStops: 0 };
+    }
+    return { headPt: bandPt, ...(bandPt > 0 ? { fill } : {}), widthPt: vw, rightStops: 0 };
+  };
+  if (lw > 0 && lw === rw) {
+    if (vw < lw) return { headPt: lw, widthPt: 0, rightStops: 0 };
+    return corner(vw === lw ? rightTop! : vertical);
+  }
+  const tie = lw === vw ? leftTop : rw === vw ? rightTop : undefined;
+  return corner(tie && brightness(tie) <= brightness(vertical) ? tie : vertical);
+}
+
+/**
+ * How bright a rule's colour is, as Word weighs two rules of one weight that
+ * meet: R + B + 2G, the darker the less; an automatic colour is black.
+ */
+function brightness(b: Border): number {
+  const hex = /^[0-9a-f]{6}$/i.test(b.colorHex ?? '') ? b.colorHex! : '000000';
+  const [r, g, bl] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r! + bl! + 2 * g!;
 }
 
 // Wide enough that the line breaker never breaks: a non-wrapping cell is laid
@@ -12919,9 +19002,146 @@ function hashFill(line: Line, widthPt: number): Line {
 }
 
 /**
+ * A row, or a piece of one, as it stands at the top of a page a Word table is
+ * carried onto (§17.4.66). The table's part on that page is edged as a table
+ * of its own: the row draws the top it states, or else the table's own top
+ * edge, and not the insideH it would meet the row above with, which is on the
+ * page before, where it drew its own bottom (emitPageBottomEdge). Under a
+ * header row repeated over it the row meets the header instead, its top the
+ * heavier of the header's bottom and that one. The room its band gives that
+ * top (§17.4.38, withBorderBands) is the room of the line it draws.
+ *
+ * Measured in Word for Mac:
+ * - on tables of cantSplit rows broken between two, no header: an edge only
+ *   the upper row's bottom states is drawn under it on the first page and not
+ *   again over the second, whose text stands 0.48pt higher for it, the room
+ *   of the half-point line; an edge only the lower row's top states is drawn
+ *   over the second page alone; under a table's black 0.5pt top, purple 2.25pt
+ *   bottom and red 1.5pt insideH the second page opens with the black line,
+ *   and with no top on the table, with none;
+ * - on a row of sixty lines broken inside itself, the same: the row's own
+ *   0.5pt green top over its part on the second page, nothing where it states
+ *   none, the table's black top where only the table states one;
+ * - under a repeated header: a 3pt red header bottom is drawn over the row
+ *   whether the row states no top or a 0.5pt green one, the row's own 3pt
+ *   green top beats a 0.5pt red header bottom, and under a header with no
+ *   bottom the row has no line over it, the 1pt blue bottom of the row it
+ *   followed nowhere, and its text 3.12pt higher than under the 3pt line.
+ *
+ * @param piece  The row, or the piece of it a page break cuts that opens the
+ *               page.
+ * @param header The last header row repeated over it on the page, if one is.
+ * @returns The piece with the tops it draws there, and their room.
+ */
+function rowOnCarriedPage(piece: RowLayout, header?: RowLayout): RowLayout {
+  const tops = piece.cells.map((c) =>
+    header ? heavierBorder(c.pageTop, headerBottomOver(header, c)) : c.pageTop,
+  );
+  if (piece.cells.every((c, i) => c.borders.top === tops[i])) return piece;
+  const cells = piece.cells.map((c, i): CellLayout => {
+    const { top: _top, ...rest } = c.borders;
+    const top = tops[i];
+    return { ...c, borders: top ? { ...rest, top } : rest };
+  });
+  // Every row of a Word table gives its top border room (layoutTableRow),
+  // which a piece a break carries on from the row's first has none of.
+  const bandTopPt = piece.borderBands?.topPt ?? 0;
+  const topPt = Math.max(0, ...tops.map(borderWeight));
+  const morePt = topPt - bandTopPt;
+  if (morePt === 0) return { ...piece, cells };
+  const bottomPt = piece.borderBands?.bottomPt ?? 0;
+  return {
+    ...piece,
+    // A pinned row keeps its height: the rule above it is inside it.
+    heightPt: piece.exactHeight ? piece.heightPt : piece.heightPt + morePt,
+    ...(piece.minHeightPt !== undefined ? { minHeightPt: piece.minHeightPt + morePt } : {}),
+    cells: cells.map((c) => ({
+      ...c,
+      padTopPt: c.padTopPt + morePt,
+      totalHeightPt: c.totalHeightPt + morePt,
+    })),
+    ...(topPt > 0 || bottomPt > 0 ? { borderBands: { topPt, bottomPt } } : {}),
+  };
+}
+
+/**
+ * The room a Word row's top takes where it opens a page (rowOnCarriedPage),
+ * at most: its cells' widest top there.
+ */
+function pageTopRoom(row: RowLayout): number {
+  return Math.max(0, ...row.cells.map((c) => borderWeight(c.pageTop)));
+}
+
+/**
+ * The room a Word row, or a piece of one, needs under it to close a page
+ * (emitPageBottomEdge): its cells' widest bottom there, less what its band
+ * already gives the table's bottom edge.
+ */
+function pageBottomRoom(row: RowLayout): number {
+  const widest = Math.max(0, ...row.cells.map((c) => borderWeight(c.pageBottom)));
+  return Math.max(0, widest - (row.borderBands?.bottomPt ?? 0));
+}
+
+/**
+ * The bottom a header row gives the cell under it: the heaviest of its cells'
+ * bottoms over the columns the cell spans (as aboveOfSpan takes the row above).
+ */
+function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefined {
+  const from = cell.colStart;
+  const to = cell.colStart + cell.colSpan;
+  let bottom: Border | undefined;
+  for (const h of header.cells) {
+    if (h.colStart >= to || h.colStart + h.colSpan <= from) continue;
+    const b = h.borders.bottom;
+    if (heavierBorder(bottom, b) === b) bottom = b;
+  }
+  return bottom;
+}
+
+/**
+ * A row at the top of a page, with the verticals that stand over it there:
+ * those of the header row repeated over it, or none. A spanning cell's top
+ * is the one rowOnCarriedPage gives it, whole: its pieces were cut against
+ * the row it followed, on the page before (CellLayout.topSegments).
+ *
+ * @param row      The row laid out.
+ * @param header   The last header row repeated over it on the page, if one is.
+ * @param colCount The table's grid columns.
+ * @returns The row with its {@link RowLayout.verticalsAbove} on the page.
+ */
+function withVerticalsOnPage(
+  row: RowLayout,
+  header: RowLayout | undefined,
+  colCount: number,
+): RowLayout {
+  const whole = row.cells.some((c) => c.topSegments)
+    ? { ...row, cells: row.cells.map(withoutTopSegments) }
+    : row;
+  if (header && whole.borderBands) {
+    return { ...whole, verticalsAbove: gridVerticals(header.cells, colCount) };
+  }
+  if (whole.verticalsAbove === undefined) return whole;
+  const { verticalsAbove: _above, ...rest } = whole;
+  return rest;
+}
+
+/**
+ * A cell whose top is one rule again (see CellLayout.topSegments).
+ *
+ * @param cell The laid-out cell.
+ * @returns The cell without its top's pieces.
+ */
+function withoutTopSegments(cell: CellLayout): CellLayout {
+  if (!cell.topSegments) return cell;
+  const { topSegments: _pieces, ...rest } = cell;
+  return rest;
+}
+
+/**
  * The bottom edge of a row that ends a page — the rule the row below it owed it
  * and drew on the next page instead. See the call site: a table that spills over
- * a break is closed on both sides of it, the way Excel and Word print one.
+ * a break is closed on both sides of it, the way Excel prints one. (A Word
+ * table is closed by emitPageBottomEdge.)
  *
  * A cell whose bottom is suppressed (a vertical merge continuing past the break)
  * stays open; inventing an edge there would cut the merge in half.
@@ -12947,6 +19167,83 @@ function emitRowBottomEdge(
       borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
       borderColorHex: border.colorHex ?? '000000',
       ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+    });
+  }
+}
+
+/**
+ * §17.4.66 — the bottom a Word row, or the piece of one a page break cuts,
+ * draws where it is the last of its table on a page: the table's part on that
+ * page is edged as a table of its own, so each cell draws the bottom it
+ * states, or else the table's own bottom edge, and not the insideH it would
+ * meet the row below with, which is on the next page (rowOnCarriedPage). The
+ * line stands in room of its own under the row (§17.4.38), which the page
+ * kept for it (pageBottomRoom).
+ *
+ * Measured in Word for Mac: under a table's black 0.5pt top, purple 2.25pt
+ * bottom and red 1.5pt insideH, the first page closes on the purple line,
+ * whether the table breaks between two rows or inside a row of sixty lines;
+ * under a 0.5pt green bottom and the same insideH, on the green one; a cell's
+ * own 1pt blue bottom closes it where the cell states one, and nothing where
+ * neither the cell nor the table states one. The line stands under the row's
+ * last line, a 6pt one from 709.44pt to 715.44 under text ending at 709.38,
+ * and a row the room for it does not fit goes to the next page: a row of 6pt
+ * bottoms that would end at 715.9pt, short of the 720pt margin, starts page 2,
+ * and a row of sixty lines with a 2.25pt bottom leaves the line that would end
+ * at 718.98pt to it. It ends as the table's bottom does: a 0.5pt line under
+ * the first page's last row lies in the room under the row (687.12 to
+ * 687.60), the verticals stop at its head, a 6pt insideV among them, and it
+ * passes over them, square.
+ *
+ * A cell whose bottom is suppressed (a vertical merge continuing past the
+ * break) stays open.
+ */
+function emitPageBottomEdge(
+  out: Array<PageItem>,
+  row: RowLayout,
+  marginLeft: number,
+  rowBottom: number,
+  pageHeight: number,
+): void {
+  // Hung from the top of the room the line has under the row's text: the
+  // band the table's last row already has (withBorderBands), and what the
+  // page kept under it past that (pageBottomRoom), as emitCellBorders hangs
+  // a rule in its band (in Word, 0.5, 3 and 1pt bottoms of a table's last
+  // row start at one y, the lighter not centred in the room the 3pt takes).
+  const bandPt = row.borderBands?.bottomPt ?? 0;
+  for (let i = 0; i < row.cells.length; i++) {
+    const cell = row.cells[i]!;
+    const border = cell.pageBottom;
+    if (!border || border.style === 'none') continue;
+    // Square over the verticals at its ends (as emitCellBorders draws a Word
+    // table's bottom), but for a vertical a lighter line beside it closes:
+    // there it stops at the vertical's edge.
+    const lighter = (other: CellLayout | undefined, meets: boolean): boolean =>
+      other !== undefined &&
+      meets &&
+      borderWeight(other.pageBottom) > 0 &&
+      borderWeight(other.pageBottom) < borderWeight(border);
+    const before = row.cells[i - 1];
+    const after = row.cells[i + 1];
+    const end = cell.colStart + cell.colSpan;
+    const reach =
+      (lighter(before, before !== undefined && before.colStart + before.colSpan === cell.colStart)
+        ? -1
+        : 1) *
+      (borderWeight(cell.borders.left) / 2);
+    const reachRight =
+      (lighter(after, after?.colStart === end) ? -1 : 1) * (borderWeight(cell.borders.right) / 2);
+    out.push({
+      type: 'border',
+      side: 'bottom',
+      x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) - reach),
+      y: pt(pageHeight - rowBottom - row.heightPt),
+      width: pt(cell.widthPt + reach + reachRight),
+      height: pt(row.heightPt - bandPt + borderWeight(border) / 2),
+      borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+      borderColorHex: border.colorHex ?? '000000',
+      ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+      exactEnds: true,
     });
   }
 }

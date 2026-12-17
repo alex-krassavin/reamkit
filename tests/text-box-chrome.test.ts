@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
 import type { FillItem, PageItem } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -65,8 +65,10 @@ const TABLE =
   '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>plain</w:t></w:r></w:p></w:tc>' +
   '</w:tr></w:tbl><w:p/>';
 
-function commandsOf(body: string): ReadonlyArray<PageItem> {
-  const flow = Ream.parse(buildDocxFromBody(body)).flow;
+function commandsOf(body: string, stylesXml?: string): ReadonlyArray<PageItem> {
+  const flow = Ream.parse(
+    buildDocxFromBody(body, stylesXml === undefined ? {} : { stylesXml }),
+  ).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
@@ -177,13 +179,22 @@ describe('a shaded paragraph (§17.3.1.31)', () => {
       '<w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>' +
       `<w:tr><w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/>${SHD('25397D')}</w:tcPr>` +
       `<w:p><w:pPr>${SHD('FFFFFF')}</w:pPr><w:r><w:t>on white</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
-    const fills = paintPlan(commandsOf(cellTable + '<w:p/>')).fills;
+    const fills = paintPlan(commandsOf(cellTable + '<w:p/>', NORMAL_TABLE_STYLE)).fills;
     const cell = fills.findIndex(isFill('25397D'));
     const band = fills.findIndex(isFill('FFFFFF'));
     expect(cell).toBeGreaterThanOrEqual(0);
     expect(band).toBeGreaterThan(cell);
-    // Inside the cell's margins (108 twips a side), as the body's band is.
-    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * 5.4, 1);
+    // 1.5 pt past the text each side, inside the cell's margins (Normal
+    // Table's 108 twips a side), as the body's band reaches past its indents
+    // (Word for Mac, sM).
+    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * (5.4 - 1.5), 1);
+    // With no default table style the cell's margins are 10 twips, and the
+    // band stops at the cell's edges (sM's first cell: 72.00..144.00).
+    const bare = paintPlan(commandsOf(cellTable + '<w:p/>')).fills;
+    const bareBand = bare.find(isFill('FFFFFF'))!;
+    const bareCell = bare.find(isFill('25397D'))!;
+    expect(bareBand.x).toBeCloseTo(bareCell.x, 2);
+    expect(bareBand.width).toBeCloseTo(bareCell.width, 2);
   });
 });
 

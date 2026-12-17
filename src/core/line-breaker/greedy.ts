@@ -11,7 +11,7 @@
 // each line ends, the last being the paragraph-final forced-break sentinel —
 // so the layout consumer (wrap) is identical for both breakers.
 
-import type { Item } from '@/core/line-breaker/knuth-plass';
+import type { Item, LineMeasure } from '@/core/line-breaker/knuth-plass';
 import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
 
 /**
@@ -25,12 +25,29 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  *                   and feasibility convention of {@link breakLines}.
  * @param lineWidths Target width: a single number (uniform) or a per-line array
  *                   (0-based), reusing the last entry for trailing lines.
+ * @param options    `shrink`: a line fits when its natural width, less what
+ *                   its glue may shrink, is within the target, and squeezing
+ *                   it is the better fit than stretching the line one break
+ *                   shorter — how Word 2013 and later fill a justified line
+ *                   (see `WORD_SPACE_SHRINK` and {@link squeezeBeatsStretch}).
+ *                   Off, the glue's shrink is not looked at. `measure`: the
+ *                   natural width of a line its items' sum does not give
+ *                   ({@link LineMeasure}). `sides`: the lines that may hold
+ *                   nothing — a side of a text frame Word leaves blank when
+ *                   the next word does not fit it; each one left so is added
+ *                   to `skipped`, and has no break of its own.
  * @returns Indices into `items` where each line ends — the same shape
  *          {@link breakLines} returns, so the layout consumer is identical.
  */
 export function greedyBreakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
+  options: {
+    readonly shrink?: boolean;
+    readonly measure?: LineMeasure;
+    readonly sides?: ReadonlySet<number>;
+    readonly skipped?: Set<number>;
+  } = {},
 ): ReadonlyArray<number> {
   if (items.length === 0) return [];
 
@@ -42,20 +59,42 @@ export function greedyBreakLines(
   // Cumulative natural width before each item (a penalty contributes 0; it only
   // adds its own width when the break is actually taken there).
   const widthBefore = new Array<number>(items.length + 1);
+  // …and, where the line may shrink, the shrink of the glue before each item.
+  const shrinkBefore = new Array<number>(items.length + 1);
   widthBefore[0] = 0;
+  shrinkBefore[0] = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
     widthBefore[i + 1] = widthBefore[i]! + (it.type === 'penalty' ? 0 : it.width);
+    shrinkBefore[i + 1] =
+      shrinkBefore[i]! + (options.shrink === true && it.type === 'glue' ? it.shrink : 0);
   }
 
-  // Natural width of the line [start, b): a penalty at b adds its own width (the
-  // hyphen char); a glue at b is the breakpoint and is dropped (widthBefore[b]
-  // already excludes item b).
-  const lineWidth = (start: number, b: number): number => {
+  // Natural width of the line [start, b): a penalty at b adds its own width
+  // (the hyphen char); a glue at b is the breakpoint and is dropped
+  // (widthBefore[b] already excludes item b), its shrink with it. The measure,
+  // where it knows the line, gives it.
+  const naturalWidth = (start: number, b: number, line: number): number => {
     let w = widthBefore[b]! - widthBefore[start]!;
     const item = items[b]!;
     if (item.type === 'penalty') w += item.width;
-    return w;
+    return options.measure?.(start, b, line) ?? w;
+  };
+  // How much the glue of the line [start, b) may shrink.
+  const shrinkOf = (start: number, b: number): number => shrinkBefore[b]! - shrinkBefore[start]!;
+  // Whether the line [start, b) fits the target, as tight as it may be set; one
+  // that fits only squeezed must also beat the line ending at the last break
+  // that fit, stretched. A break no wider than that one (the paragraph's end
+  // after its last glue) sets the same words, and fits as it did.
+  const fitsAt = (start: number, b: number, line: number, before: number): boolean => {
+    const target = widthFor(line);
+    const natural = naturalWidth(start, b, line);
+    const shrink = shrinkOf(start, b);
+    if (natural - shrink > target) return false;
+    if (natural <= target || before < 0) return true;
+    const shorter = naturalWidth(start, before, line);
+    if (shorter >= natural) return true;
+    return squeezeBeatsStretch(natural - target, shrink, target - shorter, shrinkOf(start, before));
   };
 
   // Same feasibility convention as Knuth-Plass: a non-forbidden penalty, or a
@@ -83,7 +122,15 @@ export function greedyBreakLines(
     }
     const item = items[i]!;
     const forced = item.type === 'penalty' && item.penalty <= FORCED_BREAK;
-    const fits = lineWidth(lineStart, i) <= widthFor(lineNo);
+    const fits = fitsAt(lineStart, i, lineNo, lastGood);
+
+    // A side of a frame that cannot hold even the first word stays blank, and
+    // the word goes on to the next line's width (see `sides`).
+    if (!fits && lastGood < 0 && options.sides?.has(lineNo) === true) {
+      options.skipped?.add(lineNo);
+      lineNo++;
+      continue; // re-process i against the next line (no i++)
+    }
 
     // The content up to here overflows but an earlier break fit — close the line
     // at that break and re-examine i on the fresh line (also rescues an
@@ -119,4 +166,31 @@ export function greedyBreakLines(
     i++;
   }
   return breaks;
+}
+
+/**
+ * Whether Word 2013 and later keep the next word on a justified line by
+ * squeezing its spaces, rather than break before it and stretch the shorter
+ * line: when twice the squeeze each space takes is no more than the stretch
+ * each space of the shorter line would need. Within the quarter of their width
+ * the spaces may give at most (`WORD_SPACE_SHRINK`), the kept word's width W,
+ * its space SP and the n spaces of the line give the limit
+ * min(n·SP/4, n·(W + SP)/(3n − 2)): Word for Mac, Arial at 8, 11 and 22 pt, 5,
+ * 11 and 20 spaces, words of 1.8 to 37 pt, each to a twip
+ * (.git/wip-fn-band/probe-squeeze*.mts, ~/Pictures/ream-probe/fn-sq qA, qC).
+ * The spaces are weighed by width, which their shrink is a fixed share of.
+ *
+ * @param over       How far the longer line's natural width is past the target.
+ * @param shrink     How much the longer line's spaces may shrink.
+ * @param room       How far the shorter line's natural width is short of it.
+ * @param shortShrink How much the shorter line's spaces may shrink.
+ * @returns True to keep the word on the line, squeezed.
+ */
+function squeezeBeatsStretch(
+  over: number,
+  shrink: number,
+  room: number,
+  shortShrink: number,
+): boolean {
+  return 2 * over * shortShrink <= room * shrink;
 }

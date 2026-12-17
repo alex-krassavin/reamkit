@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
 import type { Table, TableCell } from '@/core/document-model';
 import type { TextLineItem } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
@@ -484,7 +484,9 @@ describe('Word table columns through the layout', () => {
   function startOfB(p: Probe, mode: number | 'none' = 15): number {
     const settingsXml =
       mode === 'none' ? '' : MODE15.replace('w:val="15"', `w:val="${String(mode)}"`);
-    const flow = Ream.parse(buildDocxFromBody(xml(p) + SECT, { settingsXml })).flow;
+    const flow = Ream.parse(
+      buildDocxFromBody(xml(p) + SECT, { settingsXml, stylesXml: NORMAL_TABLE_STYLE }),
+    ).flow;
     const laid = layoutStyledDocument(flow.body, {
       registry: FontRegistry.fromBytes(FONTS),
       ...flowRenderOptions(flow),

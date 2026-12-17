@@ -201,7 +201,8 @@ Markdown), `convert('docx')` (write WordprocessingML back out) and
 `convert('xlsx')` (write SpreadsheetML back out — spreadsheet input only). The writers are for normalization, sanitization,
 in-browser editing, and round-tripping. The docx round-trip is semantic, not
 byte-exact, but complete — text, tables, images, lists, links, headers/footers,
-multi-section geometry, footnotes/endnotes, charts and OfficeMath all write
+multi-section geometry, footnotes/endnotes (with the separator paragraphs
+their band opens with, §17.11.11), charts and OfficeMath all write
 back, and so do a paragraph's tab stops (§17.3.1.38) and its own rules
 (§17.3.1.24 `w:pBdr`), and the page-number fields a running foot is written with
 (§17.16.19 `w:fldSimple` — `PAGE` and `NUMPAGES`, so the second sheet does not
@@ -336,6 +337,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
+  In compatibility mode 15 a row the page breaks leaves no paragraph under
+  widow control a lone line on either side, moving whole where it must; up
+  to mode 14 it breaks line by line, as Word does. A table in a section of
+  columns runs on into the next column at that column's left.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
   Rec. 601 luma below 59.77 of 255.
@@ -362,7 +367,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   stands as tall as Word sets its faces: the face's hhea line, or its typo line
   where it asks for that, the tallest ascent and the deepest descent on the line
   taken apart, a list marker adding its ascent, a picture standing on the
-  baseline. Two paragraphs stand the larger of their spacings apart, not the
+  baseline. A line of exact height stands its baseline four fifths of the way
+  down, whatever its faces. Two paragraphs stand the larger of their spacings apart, not the
   sum, and a space before is dropped at the head of a page or column where Word
   drops it; automatic spacing is 14pt in every compatibility mode. A paragraph's
   first and last lines never stand alone (§17.3.1.44 widow control), a heading
@@ -373,8 +379,25 @@ yourself, or `{ images: 'drop' }` to omit them.
   cell's. Each page sets its body below the header and
   above the footer it shows, and a page break typed on a line of its own stays
   on the page it ends.
-- **Footnotes and endnotes** — notes at the bottom of the referencing page behind
-  Word's separator rule; endnotes after the body.
+- **Footnotes and endnotes** — notes at the bottom of the page their reference
+  stands on, in the text or a table cell (a row a page breaks takes its notes
+  with each piece), behind the document's own separator paragraphs (Word's
+  rule when the settings name none). A note with no room left under its line
+  goes on to the next page, under the continuation separator, as Word carries
+  it — under the separator itself in compatibility mode 15, as Word 2013 on
+  does; endnotes after the body, behind the endnotes' own separator paragraph
+  (kept with the first note) and the continuation separator on each page
+  they go on to — over the first column only, and in mode 15 taking none of
+  the page's room, so the notes run below the margin by its height. A note
+  carried on that fills a page leaves the text none of it, and the line whose
+  note goes on ends the body there, in a table cell too, where the row breaks
+  under it. In a section of columns the notes stand as the document's
+  Word sets them: under each column, at its width, up to compatibility mode
+  14; in one band across the foot of the page, under every column, set in
+  columns of their own (`w15:footnoteColumns`) and balanced, in mode 15,
+  where a note the page cannot hold whole takes the rest of it below the
+  least body that keeps its line, and the endnotes stand apart under the
+  body's balanced columns.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from
@@ -410,21 +433,24 @@ yourself, or `{ images: 'drop' }` to omit them.
   own device context — pen, brush, font, current point, window/viewport and
   world transform — and drawn as paths and text: lines, polygons, polylines,
   Béziers, rectangles, ellipses, path brackets, brush blits and both text
-  records. In the flow, floating, in a header, inside a cell, or inline in a
-  line of text.
+  records, and the bitmaps blitted into them — a mask alone as its AND leaves it,
+  and the mask-then-picture pairs (AND with OR, or AND with XOR as an icon is
+  drawn) as one picture with the mask's transparency. In the flow, floating, in
+  a header, inside a cell, or inline in a line of text.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
   in the next of its chain.
 - Tracked changes (`w:ins` / `w:del`).
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.
-- **Legacy `.doc`** (Word 97–2003) — the binary `WordDocument` stream inside the
+- **Legacy `.doc`** (Word 97–2003, and Word 6.0/95) — the binary `WordDocument` stream inside the
   OLE2/CFB container is read for its **text and formatting**: the FIB locates the
   piece table (the CLX), whose pieces — 16-bit Unicode or 8-bit Windows-1252
   ("compressed") — are stitched back into the document text and split into
   paragraphs, while the CHPX and PAPX runs (located through the `PlcfBteChpx` /
   `PlcfBtePapx` bin tables and decoded from their sprms) carry **bold / italic /
-  underline / font size / font** onto each run and **alignment / indentation /
-  spacing / keeps / tab stops** onto each paragraph, over what their **styles** give them (the
+  underline / font size / font / colour / highlight / shading** onto each run and **alignment / indentation /
+  spacing before and after / line spacing (a multiple of a line, at least or exactly a height) /
+  keeps / tab stops** onto each paragraph, over what their **styles** give them (the
   STSH: paragraph and character styles along their bases, down to the default
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).
   **Page, column and line breaks** and a paragraph set to start a page break where
@@ -432,25 +458,53 @@ yourself, or `{ images: 'drop' }` to omit them.
   — a new page, an odd or even one, or the page in hand — on its own paper size,
   inside its own margins and gutter. **Tables** are reconstructed too — the in-table paragraphs
   (marked by the `fInTable` / `fTtp` PAPX flags, cells delimited by the `0x07`
-  cell mark) become a row-and-cell grid, with per-column widths, **per-cell borders
-  and vertical merges** (the table definition's `TC80` array) and **per-cell
-  background shading** (`sprmTDefTableShd`'s `cvBack` fill) — and **inline images**
+  cell mark, a cell holding as many paragraphs as come before its mark) become a
+  row-and-cell grid laid on the cell edges of every row, so a cell that spans
+  columns in one row only keeps its span, with **per-cell borders, horizontal and
+  vertical merges and vertical alignment** (the table definition's `TC80` array),
+  **per-cell background shading** (`sprmTDefTableShd`'s `cvBack` fill), **repeated
+  header rows**, rows that may not break and **row heights**, the cell padding and
+  the table's indent — and **inline images**
   are extracted (the
-  picture character's CHPX points at a PICF in the `Data` stream; the raster blip
-  is pulled out and sized from the PICF). **Fields** resolve to their cached
+  picture character's CHPX points at a PICF in the `Data` stream; its BLIP — a
+  raster, or an EMF/WMF metafile unpacked from its deflated header — is pulled out
+  and sized from the PICF), as are **floating pictures** (the `PlcfSpa` anchors
+  joined to the OfficeArt drawing: a raster or a metafile placed and wrapped as
+  the anchor says), **autoshapes** (their shape type drawn as its DrawingML
+  preset, or a freeform's own path; a solid, shaded or picture fill, the outline
+  with its dashes and arrowheads, turned and mirrored, white and a black
+  three-quarter-point line where the shape leaves them unsaid) and **text boxes**
+  (the story their `lTxid` names among the text boxes' text, set in by the box's
+  insets, a chain of linked boxes running one into the next), with **groups**
+  laying their members out in the group's own coordinates. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
   pages, restarting and in the numerals each section asks for. Each section's
   **headers and footers** are lifted from the `PlcfHdd` stories — a first page's
   own, even pages' own, and "same as previous" taken from the section before.
+  **Footnotes and endnotes** come from their stories (`PlcffndRef` / `PlcffndTxt`,
+  `PlcfendRef` / `PlcfendTxt`): each reference where the text makes it, a note
+  with a mark of its own printing the mark and taking no number, as Word numbers
+  them, in the numerals the section names (`sprmSNfcFtnRef` / `sprmSNfcEdnRef`;
+  else 1, 2, 3 and i, ii, iii).
   **List items** (`sprmPIlfo` / `sprmPIlvl`) render with their resolved **number
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
-  `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for.
+  `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for,
+  set in the paragraph mark's font with the level's own over it, and indented
+  where the level puts them (its indents over the style's, the paragraph's own
+  over both); a markdown list nests by their levels.
   So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Legacy drawing shapes / text
-  boxes and comments are not read (re-save as `.docx` for full fidelity); an
+  renders to PDF/SVG/HTML and re-writes to `.docx`. Comments, WordArt, a
+  shape's adjust handles, shadow and 3-D, a path built from shape formulas and
+  Mac PICT pictures are not read (re-save as `.docx` for full fidelity) — the
+  drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
-  older RC4 scheme, which is not the OOXML one above.
+  older RC4 scheme, which is not the OOXML one above. A **Word 6.0 / Word 95**
+  `.doc`, the binary format before Word 97, is read the same way — its one-byte
+  sprms, eight-bit text in the code page of each run's font (a Cyrillic word in
+  Windows-1251 beside a Latin one), styles, tables, inline pictures, sections and
+  headers — but for its drawing objects, its automatic paragraph numbering and
+  its footnotes and endnotes, which the loss report names.
   The shared CFB reader
   (`src/core/ole`) is the same keystone `.xls` uses.
 
@@ -709,7 +763,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   group resolves, which is what makes a `.ppt` table — a group of cell rectangles —
   read as one. Each carries its fill: a literal or scheme colour, a shade, or a
   **picture, stretched or tiled**, including a picture stored inline on the shape
-  rather than in the deck's picture stream. A freeform carries its **exact custom
+  rather than in the deck's picture stream. An autoshape is drawn as the DrawingML
+  preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
+  callouts — **turned and mirrored** as its anchor and flags say, a shade still
+  running across the slide the way the file states it; the binary trapezoid
+  stands on its short side, as PowerPoint draws it. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
   A picture shows the part of itself the shape **crops** to, and drops the colour
@@ -749,6 +807,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Knuth–Plass line breaking, Liang hyphenation (en / ru). A paragraph whose every
   breaking leaves a line with nothing to stretch breaks first-fit, as PowerPoint and
   Word set it. That covers CJK text in a narrow box, or a long word alone in a cell.
+  A run of text no line can hold, whether one word or many pieces glued together (a
+  word and the note references after it), goes to a line of its own and breaks
+  between characters, a reference mark counting as one.
 - OpenType ligatures and kerning (GSUB/GPOS), mark positioning.
 - BiDi (UAX #9), Arabic cursive joining.
 - **The scripts of India, shaped.** Devanagari, Bengali, Gurmukhi, Gujarati, Odia,
