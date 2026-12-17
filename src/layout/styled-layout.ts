@@ -163,7 +163,12 @@ import {
 } from '@/core/fonts/word-bold';
 import { wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
 import { wordFaceLacksSymbol, wordZapfDingbatsFace } from '@/core/fonts/word-symbol-fallback';
-import { wordCellChars, wordCellEm, wordCellPage } from '@/core/fonts/word-cell-widths';
+import {
+  wordCellChars,
+  wordCellEm,
+  wordCellPage,
+  wordCellStart,
+} from '@/core/fonts/word-cell-widths';
 import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
@@ -7942,12 +7947,18 @@ const cellFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
 
 /**
  * A face drawing the characters of a face of cells as wide as Word sets them
- * (see `wordCellChars`): each glyph at its own width in a cell of Word's — an
- * α of Noto Sans JP 0.625 em wide, in a cell of one, where squeezed to the
- * cell it stood twice as wide as MS Gothic's. A font of its own, whose program
- * carries the cells as its glyphs' advances (see `subsetTtf`): moved on by the
- * show operators instead, as Word's own bold is (see {@link widenedFace}), a
- * reader took the rest of each cell for a space.
+ * (see `wordCellChars`): each glyph at its own width in the middle of a cell
+ * of Word's — an α of Noto Sans JP 0.625 em wide, in a cell of one, where
+ * squeezed to the cell it stood twice as wide as MS Gothic's. Word's glyphs
+ * stand in the middle of their cells: MS Gothic's θ ι κ λ μ ν ξ ο π ρ σ leave
+ * 0.17 to 0.39 em of the cell left of their ink and as much right (our probe
+ * cells2, 16.12, read from its render), where Ream's, set at the cell's start,
+ * left none and half an em. The degree, the primes and the raised and lowered
+ * figures stay at the start (see `wordCellStart`). A font of its own, whose program carries the
+ * cells as its glyphs' advances and the outlines moved to the middle (see
+ * `subsetTtf` and `ParsedTtf.glyphShifts`): moved on by the show operators
+ * instead, as Word's own bold is (see {@link widenedFace}), a reader took the
+ * rest of each cell for a space.
  *
  * @param face  The face drawing them.
  * @param page  The code page of the face Word draws them in.
@@ -7966,11 +7977,17 @@ function wordCellsOf<TFace extends KeyedFace>(face: TFace, page: CellSet, extra:
   if (!parsed) {
     const units = face.parsed.unitsPerEm / scale;
     const widths = [...face.parsed.advanceWidths];
+    const shifts = new Map(face.parsed.glyphShifts);
     for (const [cp, em] of wordCellChars(page)) {
       const glyph = face.parsed.glyphForCodepoint(cp);
-      if (glyph !== 0) widths[glyph] = (em + extra) * units;
+      if (glyph === 0) continue;
+      widths[glyph] = (em + extra) * units;
+      // In the middle of the cell, or at its start; what Word's own bold
+      // adds, after it.
+      const gap = em * units - (face.parsed.advanceWidths[glyph] ?? 0);
+      if (!wordCellStart(cp) && Math.round(gap / 2) !== 0) shifts.set(glyph, gap / 2);
     }
-    parsed = { ...face.parsed, advanceWidths: widths };
+    parsed = { ...face.parsed, advanceWidths: widths, glyphShifts: shifts };
     byKey.set(at, parsed);
   }
   return { ...face, fontKey: `${face.fontKey}:wordCells~${at}`, parsed };

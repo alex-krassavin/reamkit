@@ -161,8 +161,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Under `'word'` MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe
    and GulimChe set what their code page (Shift_JIS, GBK, EUC-KR) writes in
    two bytes an em wide, as Word does: `α → “ ① ★` are drawn at their own
-   width in a cell of one em, in the Noto Sans face of the run's Han where
-   it has them, where the substitute's Cousine has them at half; SimSun's
+   width in the middle of a cell of one em (`° ′ ″` and the raised and
+   lowered figures at its start), in the Noto Sans face of the run's Han
+   where it has them, where the substitute's Cousine has them at half; SimSun's
    letters of pinyin stay at half an em. MS PGothic, MS PMincho and MS UI
    Gothic, whose Latin is proportional, set them as MS Gothic does, but
    `¨ ´ ¶ ‐ ‘ ’ “ ” † ‡` at half an em, and the suits, `☹ ☺ ☻` and

@@ -9,7 +9,10 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { FontResource } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
+import { parseTtf } from '@/core/font/ttf-parser';
+import { SvgGlyphs } from '@/svg/svg-text';
 
 const fontsDir = resolve(__dirname, 'fixtures/fonts');
 const FONTS = {
@@ -45,6 +48,32 @@ describe('svg text (glyph outlines)', () => {
     expect(svg).toMatch(
       /<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" fill="#C00000"\/>/u,
     );
+  });
+});
+
+describe('svg glyphs a face draws off their place (ParsedTtf.glyphShifts)', () => {
+  it('defines a moved glyph apart from the same glyph unmoved, its outline moved', () => {
+    const parsed = parseTtf(FONTS.regular);
+    const a = parsed.glyphForCodepoint(0x61);
+    const glyphs = new SvgGlyphs();
+    const plain = glyphs.use({ parsed } as unknown as FontResource, a);
+    const shifts = new Map([[a, parsed.unitsPerEm / 4]]);
+    const moved = glyphs.use(
+      { parsed: { ...parsed, glyphShifts: shifts } } as unknown as FontResource,
+      a,
+    );
+    expect(plain).toBeTruthy();
+    expect(moved).toBeTruthy();
+    expect(moved).not.toBe(plain);
+    // Every other number of a path's data is an x: a quarter of the em on.
+    const xs = (id: string | null | undefined): Array<number> => {
+      const d = new RegExp(`<path id="${id!}" d="([^"]*)"`, 'u').exec(glyphs.defsXml())![1]!;
+      return (d.match(/-?\d*\.?\d+(?:e-?\d+)?/gu) ?? []).map(Number).filter((_, i) => i % 2 === 0);
+    };
+    const before = xs(plain);
+    const after = xs(moved);
+    expect(after.length).toBe(before.length);
+    after.forEach((x, i) => expect(x).toBeCloseTo(before[i]! + 0.25, 3));
   });
 });
 

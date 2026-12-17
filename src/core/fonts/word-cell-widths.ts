@@ -253,6 +253,30 @@ export function wordCellPage(name: string | undefined): CellSet | undefined {
   return name === undefined ? undefined : CELL_FACES.get(name.trim().toLowerCase());
 }
 
+// What follows the figure it belongs to — the degree, the primes, the raised
+// and lowered figures — a face of cells draws at the start of its cell, where
+// the rest stand in the middle: MS Gothic's, SimSun's and BatangChe's ° ′ ″
+// and BatangChe's ¹ ² ³ ⁴ ₁ ₂ ₃ ₄ leave 0.1 to 0.3 em of the cell before
+// their ink (cells2).
+const CELL_START: ReadonlyArray<readonly [number, number]> = [
+  [0x00b0, 0x00b0],
+  [0x00b2, 0x00b3],
+  [0x00b9, 0x00b9],
+  [0x2032, 0x2033],
+  [0x2070, 0x209f],
+];
+
+/**
+ * Whether a face of cells draws a character at the start of its cell rather
+ * than in the middle (see {@link wordCellChars}).
+ *
+ * @param cp The code point.
+ * @returns `true` for the degree, the primes and the raised and lowered figures.
+ */
+export function wordCellStart(cp: number): boolean {
+  return inBlocks(cp, CELL_START);
+}
+
 /**
  * The width, in ems, Word sets a character at in a face of cells, where Ream's
  * stand-in sets it at another (see {@link wordCellChars}).

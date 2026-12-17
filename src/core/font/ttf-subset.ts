@@ -46,10 +46,17 @@ const EMBEDDABLE_TABLES = new Set([
 ]);
 
 const COMPOSITE_ARG_1_AND_2_ARE_WORDS = 0x0001;
+const COMPOSITE_ARGS_ARE_XY_VALUES = 0x0002;
 const COMPOSITE_WE_HAVE_A_SCALE = 0x0008;
 const COMPOSITE_MORE_COMPONENTS = 0x0020;
 const COMPOSITE_WE_HAVE_AN_X_AND_Y_SCALE = 0x0040;
 const COMPOSITE_WE_HAVE_A_TWO_BY_TWO = 0x0080;
+
+const POINT_X_SHORT = 0x02;
+const POINT_Y_SHORT = 0x04;
+const POINT_REPEAT = 0x08;
+const POINT_X_SAME_OR_POSITIVE = 0x10;
+const POINT_Y_SAME_OR_POSITIVE = 0x20;
 
 /**
  * Subset a TrueType font to the glyphs in `usedGids` (plus their composite
@@ -201,6 +208,168 @@ function parseCompositeRefs(data: Uint8Array): Array<number> {
   return refs;
 }
 
+/**
+ * A glyph's data with its outline moved `dx` font units right (see
+ * `ParsedTtf.glyphShifts`): a simple glyph's first point, from which the rest
+ * are counted, and a composite's components, less what each component's own
+ * outline is moved already, so that each glyph stands moved by its own shift
+ * alone. A component placed by matching points follows its parent unmoved.
+ *
+ * @param data   The glyph's `glyf` data.
+ * @param dx     How far its outline moves, in font units.
+ * @param shifts Every glyph's shift, for a composite's components.
+ * @returns The data, the same where nothing moves.
+ */
+function shiftedGlyph(
+  data: Uint8Array,
+  dx: number,
+  shifts: ReadonlyMap<number, number>,
+): Uint8Array {
+  if (data.length < 10) return data;
+  const contours = signedI16(data, 0);
+  const move = Math.round(dx);
+  if (contours >= 0) return move === 0 ? data : shiftedSimpleGlyph(data, contours, move);
+  return shiftedCompositeGlyph(data, move, shifts);
+}
+
+/** A simple glyph moved `dx` units right: its bounding box and its first point. */
+function shiftedSimpleGlyph(data: Uint8Array, contours: number, dx: number): Uint8Array {
+  if (contours === 0) return withBox(data.slice(), dx);
+  const u16 = (at: number): number => (data[at]! << 8) | data[at + 1]!;
+  const points = u16(10 + (contours - 1) * 2) + 1;
+  const instructionsAt = 10 + contours * 2;
+  let at = instructionsAt + 2 + u16(instructionsAt);
+  const flags: Array<number> = [];
+  while (flags.length < points && at < data.length) {
+    const flag = data[at++]!;
+    flags.push(flag & ~POINT_REPEAT);
+    if (flag & POINT_REPEAT) {
+      const times = data[at++] ?? 0;
+      for (let i = 0; i < times; i++) flags.push(flag & ~POINT_REPEAT);
+    }
+  }
+  if (flags.length < points) return data;
+  const xs: Array<number> = [];
+  for (const flag of flags) {
+    if (flag & POINT_X_SHORT) {
+      const v = data[at++]!;
+      xs.push(flag & POINT_X_SAME_OR_POSITIVE ? v : -v);
+    } else if (flag & POINT_X_SAME_OR_POSITIVE) {
+      xs.push(0);
+    } else {
+      xs.push(signedI16(data, at));
+      at += 2;
+    }
+  }
+  let yEnd = at;
+  for (const flag of flags) {
+    if (flag & POINT_Y_SHORT) yEnd += 1;
+    else if (!(flag & POINT_Y_SAME_OR_POSITIVE)) yEnd += 2;
+  }
+  if (yEnd > data.length) return data;
+  xs[0]! += dx;
+  // The x of each point as its flag now says it: the same, one byte, or two.
+  const outFlags: Array<number> = [];
+  const xBytes: Array<number> = [];
+  for (let i = 0; i < points; i++) {
+    const x = xs[i]!;
+    let flag = flags[i]! & ~(POINT_X_SHORT | POINT_X_SAME_OR_POSITIVE);
+    if (x === 0) flag |= POINT_X_SAME_OR_POSITIVE;
+    else if (Math.abs(x) <= 0xff) {
+      flag |= POINT_X_SHORT | (x > 0 ? POINT_X_SAME_OR_POSITIVE : 0);
+      xBytes.push(Math.abs(x));
+    } else {
+      xBytes.push((x >> 8) & 0xff, x & 0xff);
+    }
+    outFlags.push(flag);
+  }
+  const flagBytes: Array<number> = [];
+  for (let i = 0; i < outFlags.length; ) {
+    let run = 1;
+    while (i + run < outFlags.length && outFlags[i + run] === outFlags[i] && run < 256) run++;
+    if (run > 1) flagBytes.push(outFlags[i]! | POINT_REPEAT, run - 1);
+    else flagBytes.push(outFlags[i]!);
+    i += run;
+  }
+  const head = data.subarray(0, instructionsAt + 2 + u16(instructionsAt));
+  const out = concatBytes([
+    head,
+    Uint8Array.from(flagBytes),
+    Uint8Array.from(xBytes),
+    data.subarray(at, yEnd),
+  ]);
+  return withBox(out, dx);
+}
+
+/**
+ * A composite glyph moved `dx` units right: each component placed by an
+ * offset moved by `dx` less the component's own shift (scaled as the
+ * component is), in two bytes where one no longer holds it.
+ */
+function shiftedCompositeGlyph(
+  data: Uint8Array,
+  dx: number,
+  shifts: ReadonlyMap<number, number>,
+): Uint8Array {
+  const parts: Array<Uint8Array> = [data.slice(0, 10)];
+  let off = 10;
+  let flags = 0;
+  let moved = dx !== 0;
+  do {
+    if (off + 4 > data.length) return data;
+    flags = (data[off]! << 8) | data[off + 1]!;
+    const glyphIndex = (data[off + 2]! << 8) | data[off + 3]!;
+    const words = (flags & COMPOSITE_ARG_1_AND_2_ARE_WORDS) !== 0;
+    const argsAt = off + 4;
+    const scaleAt = argsAt + (words ? 4 : 2);
+    const scaleLength =
+      flags & COMPOSITE_WE_HAVE_A_SCALE
+        ? 2
+        : flags & COMPOSITE_WE_HAVE_AN_X_AND_Y_SCALE
+          ? 4
+          : flags & COMPOSITE_WE_HAVE_A_TWO_BY_TWO
+            ? 8
+            : 0;
+    if (scaleAt + scaleLength > data.length) return data;
+    const scaleX = scaleLength > 0 ? signedI16(data, scaleAt) / 0x4000 : 1;
+    const by = Math.round(dx - scaleX * (shifts.get(glyphIndex) ?? 0));
+    if (by === 0 || !(flags & COMPOSITE_ARGS_ARE_XY_VALUES)) {
+      parts.push(data.slice(off, scaleAt + scaleLength));
+    } else {
+      moved = true;
+      const arg1 = words ? signedI16(data, argsAt) : (data[argsAt]! << 24) >> 24;
+      const arg2 = words ? signedI16(data, argsAt + 2) : (data[argsAt + 1]! << 24) >> 24;
+      const x = arg1 + by;
+      const wide = words || x < -128 || x > 127;
+      const head = new Uint8Array(4 + (wide ? 4 : 2));
+      const view = new DataView(head.buffer);
+      view.setUint16(0, wide ? flags | COMPOSITE_ARG_1_AND_2_ARE_WORDS : flags, false);
+      view.setUint16(2, glyphIndex, false);
+      if (wide) {
+        view.setInt16(4, x, false);
+        view.setInt16(6, arg2, false);
+      } else {
+        view.setInt8(4, x);
+        view.setInt8(5, arg2);
+      }
+      parts.push(head, data.slice(scaleAt, scaleAt + scaleLength));
+    }
+    off = scaleAt + scaleLength;
+  } while (flags & COMPOSITE_MORE_COMPONENTS);
+  if (!moved) return data;
+  parts.push(data.slice(off));
+  return withBox(concatBytes(parts), dx);
+}
+
+/** The glyph data with its bounding box's xMin and xMax moved `dx`, in place. */
+function withBox(data: Uint8Array, dx: number): Uint8Array {
+  if (dx === 0) return data;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  view.setInt16(2, view.getInt16(2, false) + dx, false);
+  view.setInt16(6, view.getInt16(6, false) + dx, false);
+  return data;
+}
+
 interface RewrittenGlyfLoca {
   readonly newGlyf: Uint8Array;
   readonly newLoca: ReadonlyArray<number>;
@@ -214,11 +383,13 @@ function rewriteGlyfLoca(
   const parts: Array<Uint8Array> = [];
   const offsets: Array<number> = new Array(parsed.numGlyphs + 1);
   let cursor = 0;
+  const shifts = parsed.glyphShifts;
   for (let gid = 0; gid < parsed.numGlyphs; gid++) {
     offsets[gid] = cursor;
     if (!closure.has(gid)) continue;
-    const data = readGlyphRaw(parsed, glyf, gid);
-    if (!data) continue;
+    const raw = readGlyphRaw(parsed, glyf, gid);
+    if (!raw) continue;
+    const data = shifts && shifts.size > 0 ? shiftedGlyph(raw, shifts.get(gid) ?? 0, shifts) : raw;
     parts.push(data);
     cursor += data.length;
     if (cursor & 1) {
@@ -236,10 +407,11 @@ function rewriteGlyfLoca(
  * cells a whole em wide (see `wordCellsOf` in the layout). The PDF's /W gives
  * the face's advances, and ISO 19005-2 §6.2.11.5 wants the program's to match.
  * Every glyph gets a long metric — its advance rounded to a unit, its left side
- * bearing kept.
+ * bearing kept, or moved with its outline (see `ParsedTtf.glyphShifts`).
  *
  * @param parsed The face.
- * @returns The two tables, or `undefined` where the advances are the program's.
+ * @returns The two tables, or `undefined` where the advances and bearings are
+ *          the program's.
  */
 function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } | undefined {
   const hheaInfo = parsed.tables.get('hhea');
@@ -256,7 +428,7 @@ function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } |
     const at = hmtxInfo.offset + longs * 4 + (g - longs) * 2;
     return at + 2 <= hmtxInfo.offset + hmtxInfo.length ? raw.getInt16(at, false) : 0;
   };
-  let differs = false;
+  let differs = (parsed.glyphShifts?.size ?? 0) > 0;
   for (let g = 0; g < count && !differs; g++) {
     differs = Math.round(parsed.advanceWidths[g] ?? 0) !== advanceOf(g);
   }
@@ -268,7 +440,7 @@ function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } |
     const advance = Math.min(0xffff, Math.max(0, Math.round(parsed.advanceWidths[g] ?? 0)));
     widest = Math.max(widest, advance);
     out.setUint16(g * 4, advance, false);
-    out.setInt16(g * 4 + 2, bearingOf(g), false);
+    out.setInt16(g * 4 + 2, bearingOf(g) + Math.round(parsed.glyphShifts?.get(g) ?? 0), false);
   }
   const hhea = new Uint8Array(
     parsed.raw.subarray(hheaInfo.offset, hheaInfo.offset + hheaInfo.length),

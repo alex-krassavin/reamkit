@@ -87,6 +87,13 @@ export interface ParsedTtf {
   readonly indexToLocFormat: 0 | 1;
   readonly glyphOffsets: ReadonlyArray<number>;
   readonly advanceWidths: ReadonlyArray<number>;
+  /**
+   * How far right glyphs' outlines stand from where the program draws them, in
+   * font units, for a face whose advances are not the program's: one drawing a
+   * narrow glyph in the middle of a cell of Word's (see `wordCellsOf` in the
+   * layout). The programs a writer embeds or draws carry the outlines moved.
+   */
+  readonly glyphShifts?: ReadonlyMap<number, number>;
   readonly glyphForCodepoint: (cp: number) => number;
   /** OpenType ligature substitutions: input GID sequence `"gid1,gid2[,gid3…]"` → output GID. */
   readonly ligatures: LigatureMap;

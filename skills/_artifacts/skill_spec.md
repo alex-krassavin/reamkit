@@ -1256,6 +1256,54 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A face of cells draws its glyphs in the middle of the cell — 2026-12-17, reamkit 1.38.0 (v1 after aba5a5a)
+
+- **Change:** under `layoutProfile: 'word'`, a face of cells (MS Gothic,
+  MS Mincho, SimSun, NSimSun, SimHei, BatangChe, GulimChe, MS PGothic,
+  MS PMincho, MS UI Gothic) draws each glyph its stand-in has narrower than
+  the cell in the middle of the cell, as those faces draw theirs, where Ream
+  had drawn it at the cell's start with the rest of the cell blank after it.
+  The degree, the primes and the raised and lowered figures (`° ′ ″ ¹ ² ³ ⁴
+  ⁿ ₁ ₂ ₃ ₄`), which those faces draw at the start of the cell, after the
+  figure they belong to, stay at the start. The face's program carries the
+  outlines moved (`ParsedTtf.glyphShifts`): `subsetTtf` moves a simple
+  glyph's first point, a composite's offsets less what its components move
+  already, the bounding box and the left side bearing, so the PDF's `/W` and
+  the program still agree (ISO 19005-2 §6.2.11.5); the SVG writer moves the
+  path it defines, apart from the same glyph unmoved. Read from Word for
+  Mac's PDFs of our probes cells1, cells2 and pcells1 (16.–17.12): where
+  the ink of each character stands in its cell.
+- **Skills:** `supply-fonts` step 2 says the glyphs stand in the middle of
+  their cells, `° ′ ″` and the raised and lowered figures at the start.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged.
+- **Checks:** two cases of `tests/ttf-subset.test.ts` and one each of
+  `tests/word-hint-cells.test.ts` and `tests/svg-writer.test.ts` fail on
+  aba5a5a. The middle of each character's ink against Word's, summed over
+  the characters whose cells agree, aba5a5a then now: cells2 MS Gothic
+  51.08 to 13.24 em (278 off by more than 0.05 em to 24), SimSun 36.02 to
+  16.22 (184 to 66), BatangChe 32.86 to 11.07 (151 to 30); cells1 MS Gothic
+  37.65 to 8.25 (196 to 21), MS Mincho 36.12 to 8.52 (193 to 20), SimSun
+  28.55 to 8.78 (147 to 37), NSimSun 30.01 to 10.26 (147 to 37), SimHei
+  29.50 to 8.83 (143 to 27), BatangChe 29.42 to 7.18 (151 to 22), GulimChe
+  30.16 to 6.53 (141 to 9), MingLiU and HGGothicE as they were; pcells1
+  MS PGothic 51.27 to 13.35 (283 to 27), MS PMincho 49.27 to 12.68 (277 to
+  22), MS UI Gothic 50.12 to 12.74 (281 to 27). In cells2, 496 characters
+  come within 0.05 em of Word and three go out of it (MS Gothic's `✆ ✌ ❏`,
+  by 0.05 to 0.19 em); a form checkbox's `☐` and `☒` in MS Gothic or
+  MS Mincho, whose ink Word centres at 0.49 to 0.51 em, stood at 0.38 to
+  0.41 and stand at 0.48 to 0.50. Corpus
+  (1156 `.docx` and `.doc`, 91 decks) against aba5a5a, both profiles: under
+  'word' two pages changed, FDO78292 and checkbox-control of LibreOffice's
+  export tests, whose form checkboxes in MS Gothic now stand in the middle
+  of their cells; nothing else changed, and no page count.
+- **Open:** what is left is each face's own drawing, per glyph, which Ream
+  does not keep: MS Gothic's and SimSun's box-drawing lines off the middle,
+  their quotation marks to one side, SimSun's vertical forms, BatangChe's
+  `°` (Noto Sans draws it an em wide, its ink in the middle). A U+00AD in a
+  BatangChe run's `w:t` Word draws as a visible mark a cell wide, and Ream
+  as a soft hyphen; found by the reader of cells2, not examined.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in

@@ -26,6 +26,7 @@ import type {
 } from '@/layout/page-doc';
 import type { ImageCrop } from '@/core/document-model';
 import type { VectorShape } from '@/core/vector';
+import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import { reverseByCodePoint } from '@/core/bidi';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
@@ -65,14 +66,19 @@ export class SvgGlyphs {
       face = this.faceIds.size;
       this.faceIds.set(font.parsed.raw, face);
     }
-    const key = `g${String(face)}-${String(gid)}`;
+    // A glyph a face draws off its program's place, in the middle of a cell
+    // (see `ParsedTtf.glyphShifts`), is a path of its own, moved as the PDF's
+    // embedded program moves it.
+    const shift = (font.parsed.glyphShifts?.get(gid) ?? 0) / font.parsed.unitsPerEm;
+    const key = `g${String(face)}-${String(gid)}${shift === 0 ? '' : `s${fmtEm(shift)}`}`;
     const known = this.ids.get(key);
     if (known !== undefined) return known;
-    const path = source.path(gid);
-    if (!path || path.length === 0) {
+    const outline = source.path(gid);
+    if (!outline || outline.length === 0) {
       this.ids.set(key, null);
       return null;
     }
+    const path = shift === 0 ? outline : outline.map((seg) => movedSegment(seg, shift));
     this.defs.push(`<path id="${key}" d="${svgPathData(path, fmtEm)}"/>`);
     this.ids.set(key, key);
     return key;
@@ -562,6 +568,19 @@ function escapeXml(s: string): string {
 function fmt(n: number): string {
   const r = Math.round(n * 100) / 100;
   return Object.is(r, -0) ? '0' : String(r);
+}
+
+/** A path segment moved `dx` right. */
+function movedSegment(seg: PathSeg, dx: number): PathSeg {
+  switch (seg.op) {
+    case 'move':
+    case 'line':
+      return { ...seg, x: seg.x + dx };
+    case 'cubic':
+      return { ...seg, x1: seg.x1 + dx, x2: seg.x2 + dx, x: seg.x + dx };
+    case 'close':
+      return seg;
+  }
 }
 
 /** A coordinate in a one-unit em, to a ten-thousandth of it. */

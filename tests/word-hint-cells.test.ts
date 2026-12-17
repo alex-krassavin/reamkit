@@ -40,8 +40,8 @@ const registries = new Map<SubstituteKey, FontRegistry>([
 ]);
 const SQUEEZE = 1024 / 1229;
 
-/** The width of one 12 pt paragraph of `text` whose run's `w:rFonts` has `fonts` and whose `w:rPr` `rPr`. */
-const paragraph = (text: string, fonts: string, rPr: string): number => {
+/** The text tokens of one 12 pt paragraph of `text` whose run's `w:rFonts` has `fonts` and whose `w:rPr` `rPr`, under 'word'. */
+const tokens = (text: string, fonts: string, rPr = ''): Array<TextToken> => {
   const body =
     `<w:p><w:r><w:rPr><w:rFonts ${fonts}/>${rPr}<w:sz w:val="24"/></w:rPr>` +
     `<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
@@ -53,9 +53,12 @@ const paragraph = (text: string, fonts: string, rPr: string): number => {
     layoutProfile: 'word',
   })
     .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
-    .flatMap((l) => l.line.tokens.filter((t): t is TextToken => t.kind === 'text'))
-    .reduce((w, t) => w + t.widthPt, 0);
+    .flatMap((l) => l.line.tokens.filter((t): t is TextToken => t.kind === 'text'));
 };
+
+/** The width of such a paragraph. */
+const paragraph = (text: string, fonts: string, rPr: string): number =>
+  tokens(text, fonts, rPr).reduce((w, t) => w + t.widthPt, 0);
 
 /** The width of `cp` between two x's in such a paragraph, under 'word'. */
 const width = (cp: number, fonts: string, rPr = ''): number =>
@@ -270,6 +273,31 @@ describe('the faces of cells', () => {
     expect(width(ALPHA, pgothic)).toBeCloseTo(12, 6);
     expect(width(0x2018, pgothic)).toBeCloseTo(6, 6);
     expect(width(0x2660, pgothic)).toBeCloseTo(arimo(0x2660), 6);
+  });
+
+  // Our probe cells2 (16.12), read from its render: MS Gothic's θ ι κ … σ
+  // leave as much of their cell before their ink as after it, its ° ′ ″ leave
+  // 0.17 to 0.29 em before and the rest after.
+  it("draw MS Gothic's α in the middle of its cell, its degree at the start", () => {
+    const gothic = 'w:ascii="MS Gothic" w:hAnsi="MS Gothic" w:eastAsia="MS Gothic"';
+    for (const [cp, middle] of [
+      [ALPHA, true],
+      [0xd7, true],
+      [0xb0, false],
+      [0x2032, false],
+    ] as const) {
+      const token = tokens(String.fromCodePoint(cp), gothic).find(
+        (t) => t.text === String.fromCodePoint(cp),
+      )!;
+      const { parsed } = token.font;
+      const glyph = parsed.glyphForCodepoint(cp);
+      const own = parseTtf(ARIMO_BYTES).advanceWidths[glyph]!;
+      const shift = parsed.glyphShifts?.get(glyph) ?? 0;
+      expect(shift, cp.toString(16)).toBeCloseTo(
+        middle ? (parsed.advanceWidths[glyph]! - own) / 2 : 0,
+        6,
+      );
+    }
   });
 
   it("set MS Gothic's three-per-em space at a sixth, MS PGothic's figure space as a digit", () => {
