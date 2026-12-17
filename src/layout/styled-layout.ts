@@ -4634,9 +4634,49 @@ function ringRuleItems(
   return items;
 }
 
-// Half a twip: how far past a drop cap's foot a line's top may stand and still
-// run beside it (see exclusionAt).
-const DROP_CAP_FOOT_PT = 0.025;
+// How near a drop cap's foot a line's top stands when it stands at it: the
+// noise of the arithmetic (see startsAboveDropCapFoot).
+const DROP_CAP_FOOT_PT = 1e-6;
+
+/**
+ * §17.3.1.11 — whether a line from `yTop` down `h` starts above a drop cap's
+ * foot, and so may run beside it, as Word for Mac decides it: a line that
+ * starts below the foot does not, nor one that starts at it (our probe fn-cg
+ * gA–gF: a fourth line of 20 pt under a frame of three stands at the
+ * margin), unless Word's own sum says otherwise. Word adds the lines' heights
+ * from the frame's top in points, one by one, and keeps beside it a line
+ * whose sum falls short of the frame's height by no more than that sum's
+ * rounding: under a frame of 3 × 414 twips its fourth line of 414 runs beside
+ * it, 20.7 + 20.7 + 20.7 coming to less than 62.1, and so for every line
+ * height of 3 or 4 twips over a quarter point (probes fn-cq cq00–cq19, all
+ * twenty as Word).
+ *
+ * @param yTop The line's top, y-up.
+ * @param h    Its height, the lines above it beside the frame taken as tall.
+ * @param cap  The frame's top, y-up, and its height in points as its line gives it.
+ * @returns Whether the line starts above the frame's foot.
+ */
+function startsAboveDropCapFoot(
+  yTop: number,
+  h: number,
+  cap: { readonly topYUp: number; readonly heightPt: number },
+): boolean {
+  const depth = cap.topYUp - yTop;
+  if (Math.abs(depth - cap.heightPt) > DROP_CAP_FOOT_PT) return depth < cap.heightPt;
+  // Word's sum is of heights as their twips give them, 414 / 20, where ours
+  // may have come to 20.700000000000003 another way.
+  const line = asTwips(h);
+  const n = line > 0 ? Math.round(depth / line) : 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += line;
+  return n > 0 && Math.abs(sum - depth) <= DROP_CAP_FOOT_PT && sum < asTwips(cap.heightPt);
+}
+
+/** A length that is a whole number of twips, as that number over 20; any other as it is. */
+function asTwips(v: number): number {
+  const tw = Math.round(v * 20);
+  return Math.abs(tw - v * 20) < 1e-6 ? tw / 20 : v;
+}
 
 // A preset with no adjust guides of its own: every guide at its default.
 const NO_ADJUST: ReadonlyMap<string, number> = new Map();
@@ -7385,6 +7425,7 @@ function drawBlocksSequentially(
     readonly x1: number;
     readonly topYUp: number;
     readonly bottomYUp: number;
+    readonly heightPt: number;
     footYUp: number;
   }> = [];
   // The drop cap a line from `yTop` down `h` stands beside, and how far its
@@ -7393,7 +7434,7 @@ function drawBlocksSequentially(
   const besideCap = (yTop: number, h: number, indentPt: number) => {
     for (const cap of caps) {
       if (cap.x1 <= startX + 1e-6 || cap.x0 >= startX + contentWidth) continue;
-      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      if (yTop - h >= cap.topYUp || !startsAboveDropCapFoot(yTop, h, cap)) continue;
       return { cap, shift: Math.max(0, cap.x1 - startX - Math.max(0, indentPt)) };
     }
     return undefined;
@@ -7537,6 +7578,7 @@ function drawBlocksSequentially(
           x1: x + block.widthPt + gap,
           topYUp: top,
           bottomYUp,
+          heightPt: block.heightPt,
           footYUp: bottomYUp,
         });
       }
@@ -14702,6 +14744,8 @@ class PageAssembler {
     wrapBothSides?: boolean;
     /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
     dropCap?: boolean;
+    /** A drop cap's frame's height, as its line gives it (see startsAboveDropCapFoot). */
+    capHeightPt?: number;
     /** A text frame's (see {@link FloatAnchor.textFrame}). */
     textFrame?: boolean;
   }> = [];
@@ -14717,6 +14761,7 @@ class PageAssembler {
     readonly x1: number;
     readonly topYUp: number;
     readonly bottomYUp: number;
+    readonly heightPt: number;
     footYUp: number;
   }> = [];
   /**
@@ -14740,7 +14785,7 @@ class PageAssembler {
     for (const cap of this.dropCaps) {
       // One standing in the margin has no line beside it.
       if (cap.x1 <= cl + 1e-6 || cap.x0 >= cl + this.colWidth()) continue;
-      if (yTop - h >= cap.topYUp || yTop <= cap.bottomYUp - DROP_CAP_FOOT_PT) continue;
+      if (yTop - h >= cap.topYUp || !startsAboveDropCapFoot(yTop, h, cap)) continue;
       if (yTop - h >= cap.footYUp) continue;
       cap.footYUp = yTop - h;
       this.clipDropCap(cap);
@@ -14761,7 +14806,7 @@ class PageAssembler {
       topYUp: topYUp + (d?.topPt ?? 0),
       bottomYUp: topYUp - h - (d?.bottomPt ?? 0),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
-      ...(f.dropCap ? { dropCap: true } : {}),
+      ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
       ...(f.textFrame ? { textFrame: true } : {}),
     });
   };
@@ -15094,11 +15139,15 @@ class PageAssembler {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
     for (const e of this.exclusions) {
-      // A drop cap keeps beside it the line that starts at its foot: in
-      // twips, Word runs a line whose top is 759 beside a frame 759 tall, and
-      // not one whose top is 552 beside one of 551.
-      const foot = e.dropCap === true ? e.bottomYUp - DROP_CAP_FOOT_PT : e.bottomYUp;
-      if (yTop - h >= e.topYUp || yTop <= foot) continue; // no y overlap
+      // A drop cap keeps beside it only the lines that start above its foot,
+      // as Word's sum finds them (see startsAboveDropCapFoot). Arial 11's
+      // lines beside a frame of 759 twips run four deep because they are
+      // 252.98 twips each, the fourth starting at 758.93 (fn-dc dA).
+      const below =
+        e.dropCap === true && e.capHeightPt !== undefined
+          ? !startsAboveDropCapFoot(yTop, h, { topYUp: e.topYUp, heightPt: e.capHeightPt })
+          : yTop <= e.bottomYUp;
+      if (yTop - h >= e.topYUp || below) continue; // no y overlap
       if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
       return e;
     }
@@ -17259,6 +17308,7 @@ function paginateSections(
             x1: fx + block.widthPt + gap,
             topYUp: fy,
             bottomYUp,
+            heightPt: block.heightPt,
             footYUp: bottomYUp,
           };
           asm.dropCaps.push(cap);

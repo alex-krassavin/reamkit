@@ -104,18 +104,40 @@ function letterWidth(): number {
 
 describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
   it('stands at the start of the next paragraph, its lines beside it down to its foot', () => {
-    // Word: a frame 3 lines tall keeps the line that starts at its foot beside
-    // it too — 4 lines; 1 twip shorter, 3.
+    // Word: a frame 3 lines tall keeps beside it the lines that start above
+    // its foot, and sets the one that starts at it at the margin, of the same
+    // paragraph or the next (fn-cg gA–gF); a twip deeper, that one too.
     const laid = layoutOf(cap() + anchor());
     const w = letterWidth();
     expect(w).toBeGreaterThan(20);
     expect(lineOf(laid, 'W').x).toBeCloseTo(72, 1);
-    for (const word of ['One', 'Two', 'Three', 'Four'])
-      expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
-    expect(lineOf(laid, 'Five').x).toBeCloseTo(72, 1);
-    const shorter = layoutOf(cap({ line: 1199 }) + anchor());
-    expect(lineOf(shorter, 'Three').x).toBeCloseTo(72 + w, 1);
-    expect(lineOf(shorter, 'Four').x).toBeCloseTo(72, 1);
+    for (const word of ['One', 'Two', 'Three']) expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
+    for (const word of ['Four', 'Five']) expect(lineOf(laid, word).x).toBeCloseTo(72, 1);
+    const deeper = layoutOf(cap({ line: 1201 }) + anchor());
+    expect(lineOf(deeper, 'Four').x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(deeper, 'Five').x).toBeCloseTo(72, 1);
+    const next = layoutOf(
+      cap() + p(['Alpha', 'Beta', 'Gamma'].map((x) => t(x)).join(br)) + anchor(),
+    );
+    expect(lineOf(next, 'Gamma').x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(next, 'One').x).toBeCloseTo(72, 1);
+  });
+
+  it("keeps the line at its foot beside it where Word's sum of the lines falls short of the foot", () => {
+    // Word adds the lines' heights from the frame's top, one by one, in
+    // points: three of 20.7 come to less than 62.1, three of 20.35 to 61.05
+    // (fn-cq cq02, cq01: a frame of 3 × 414 twips keeps its fourth line of
+    // 414 beside it, one of 3 × 407 sets its fourth of 407 at the margin).
+    const w = letterWidth();
+    const lines = (tw: number): string =>
+      cap({ line: 3 * tw }) +
+      p(['One', 'Two', 'Three', 'Four', 'Five'].map((x) => t(x)).join(br), exact(tw));
+    const short = layoutOf(lines(414));
+    expect(lineOf(short, 'Four').x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(short, 'Five').x).toBeCloseTo(72, 1);
+    const even = layoutOf(lines(407));
+    expect(lineOf(even, 'Three').x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(even, 'Four').x).toBeCloseTo(72, 1);
   });
 
   it('keeps its hSpace from the text', () => {
@@ -164,14 +186,15 @@ describe('a drop cap (§17.3.1.11 w:dropCap)', () => {
   it('is cut down to the foot of the last line beside it, or to its own', () => {
     // Word clips the letter over every whole point it reaches: a descender
     // below the frame stops at the next line, and a foot on a whole point
-    // takes the point below it (fn-cf cA: lines ending at 132, cut at 133).
+    // takes the point below it (fn-cf cA: lines ending at 132, cut at 133;
+    // fn-cg gA: the same with a fourth line at the foot, set at the margin).
     const w = letterWidth();
     const clip = lineOf(layoutOf(cap({ hSpace: 288 }) + anchor()), 'W').clip;
     expect(clip).toBeDefined();
     expect(clip!.x).toBe(Math.floor(72 - 14.4));
     expect(clip!.x + clip!.width).toBe(Math.floor(72 + w + 14.4) + 1);
     expect(clip!.y).toBe(72);
-    expect(clip!.y + clip!.height).toBe(72 + 80 + 1);
+    expect(clip!.y + clip!.height).toBe(72 + 60 + 1);
     const margin = lineOf(layoutOf(cap({ kind: 'margin', hAnchor: 'page' }) + anchor()), 'W').clip;
     expect(margin!.y + margin!.height).toBe(72 + 60 + 1);
   });
@@ -210,24 +233,23 @@ describe('a drop cap in a header or a footer', () => {
     const w = letterWidth();
     const laid = band('header');
     expect(lineOf(laid, 'W').x).toBeCloseTo(72, 1);
-    for (const word of ['One', 'Two', 'Three', 'Four'])
-      expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
-    expect(lineOf(laid, 'Five').x).toBeCloseTo(72, 1);
+    for (const word of ['One', 'Two', 'Three']) expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(laid, 'Four').x).toBeCloseTo(72, 1);
     const clip = lineOf(laid, 'W').clip;
     expect(clip).toBeDefined();
     expect(clip!.y).toBe(36);
-    expect(clip!.y + clip!.height).toBe(36 + 80 + 1);
+    expect(clip!.y + clip!.height).toBe(36 + 60 + 1);
   });
 
   it('in a footer the same, the band standing up from its foot', () => {
     const w = letterWidth();
     const laid = band('footer');
-    for (const word of ['One', 'Four']) expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
-    expect(lineOf(laid, 'Five').x).toBeCloseTo(72, 1);
+    for (const word of ['One', 'Three']) expect(lineOf(laid, word).x).toBeCloseTo(72 + w, 1);
+    expect(lineOf(laid, 'Four').x).toBeCloseTo(72, 1);
     const top = 792 - 36 - 100;
     const clip = lineOf(laid, 'W').clip;
     expect(clip!.y).toBe(top);
-    expect(clip!.y + clip!.height).toBe(top + 80 + 1);
+    expect(clip!.y + clip!.height).toBe(top + 60 + 1);
   });
 });
 
@@ -291,9 +313,10 @@ describe('a .doc frame ([MS-DOC] §2.6.2 sprmPPc, sprmPDxaAbs … sprmPDcs)', ()
     const docx = layoutOf(cap() + anchor());
     for (const line of ['One', 'Three', 'Four', 'Five'])
       expect(lineOf(doc, line).x, line).toBeCloseTo(lineOf(docx, line).x, 2);
-    // Four's top is the letter's foot (3 × 20 pt): beside it, as in Word.
-    expect(lineOf(doc, 'Four').x).toBeGreaterThan(72 + 20);
-    expect(lineOf(doc, 'Five').x).toBeCloseTo(72, 2);
+    // Four's top is the letter's foot (3 × 20 pt): at the margin, as Word sets
+    // the .docx (fn-cg gA); Three's beside it.
+    expect(lineOf(doc, 'Three').x).toBeGreaterThan(72 + 20);
+    expect(lineOf(doc, 'Four').x).toBeCloseTo(72, 2);
   });
 
   it('reads a margin drop cap, and its distance from the text', () => {
