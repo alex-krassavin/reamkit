@@ -5,7 +5,7 @@
 // the two pages cannot draw the same layout two ways.
 
 import type { BorderStyle } from '@/core/document-model';
-import type { Line } from '@/layout/page-doc';
+import type { BorderItem, Line } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
 
@@ -34,6 +34,60 @@ export const BORDER_DASHES: ReadonlyMap<BorderStyle, ReadonlyArray<number>> = ne
   ['dashDot', [8, 2.5, 2.5, 2.5]],
   ['dashDotDot', [8, 2.5, 2.5, 2.5, 2.5, 2.5]],
 ]);
+
+/**
+ * §17.18.2 — the dashes of a PARAGRAPH's rule as Word for Mac draws them, in
+ * widths of the rule, from a dash: unlike a table's or a page's (BORDER_DASHES)
+ * they grow with the rule. Our probe dash f0–f4 boxes a paragraph in each
+ * pattern at `w:sz` 2 to 48, and at every size a dashed rule is four widths on
+ * and four off (24 and 24 at 6 pt), a dotted one a width and a width, a
+ * dashSmallGap four and one; a dotDash a dash of seven and a dot of three with
+ * gaps of three, a dotDotDash a dash of six and two dots of two with gaps of
+ * two.
+ */
+const PARAGRAPH_RULE_DASHES: ReadonlyMap<BorderStyle, ReadonlyArray<number>> = new Map([
+  ['dashed', [4, 4]],
+  ['dotted', [1, 1]],
+  ['dashSmallGap', [4, 1]],
+  ['dashDot', [7, 3, 3, 3]],
+  ['dashDotDot', [6, 2, 2, 2, 2, 2]],
+]);
+
+/**
+ * A paragraph rule's pattern scaled to its width (PARAGRAPH_RULE_DASHES), and
+ * the white Word paints its gaps in: over a cell shaded yellow the gaps of a
+ * box's dashed and dotted rules are white (dash g0, g1). Spread into the rule's
+ * BorderItem; nothing for a solid rule.
+ *
+ * @param style The rule's pattern.
+ * @param widthPt How wide the rule is.
+ * @returns The item's `dashPt` and `gapColorHex`, or nothing.
+ */
+export function paragraphRuleDash(
+  style: BorderStyle | undefined,
+  widthPt: number,
+): { readonly dashPt?: ReadonlyArray<number>; readonly gapColorHex?: string } {
+  const units = style !== undefined ? PARAGRAPH_RULE_DASHES.get(style) : undefined;
+  if (!units || !(widthPt > 0)) return {};
+  return { dashPt: units.map((u) => u * widthPt), gapColorHex: 'FFFFFF' };
+}
+
+/**
+ * How far into its pattern (BorderItem.dashPt) a rule starts. Word counts a
+ * paragraph rule's dashes from the page's left edge across and from its top
+ * down: in dash f0–f4 a dash of every rule starts a whole number of periods
+ * from there, across and down alike. A rule across is stroked from its left
+ * end, one down from its top.
+ *
+ * @param b The rule.
+ * @returns The offset into the pattern at its start, in points.
+ */
+export function ruleDashPhase(b: BorderItem): number {
+  const period = (b.dashPt ?? []).reduce((sum, len) => sum + len, 0);
+  if (!(period > 0)) return 0;
+  const from = b.side === 'top' || b.side === 'bottom' ? b.x : b.y;
+  return ((from % period) + period) % period;
+}
 
 /**
  * UAX #9 rule L2 over a line's tokens: the token indices in visual order. Each

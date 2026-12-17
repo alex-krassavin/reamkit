@@ -42,6 +42,7 @@ import {
   FAUX_ITALIC_SHEAR,
   computeJustifyExtra,
   lineVisualOrder,
+  ruleDashPhase,
   settableInOneMatrix,
   washVeil,
 } from '@/layout/line-paint';
@@ -985,18 +986,33 @@ interface LinkRegion {
 }
 
 /**
- * The dash array for a §18.18.3 / §17.18.2 border style, in points.
+ * The PDF dash array and phase a border is stroked with (ISO 32000-1 §8.4.3.6),
+ * for a §18.18.3 / §17.18.2 pattern; an empty string means a solid rule.
  *
- * A pattern is a pattern, not a weight: Word and Excel both draw the same
- * dashes on a hairline and on a 3pt rule, and both references agree on the
- * lengths — a `dashed` page border strokes `8 2.5` whether its `w:sz` is 4 or
- * 24. Scaling them by the width instead drew page-borders-export-case-2.docx's
- * half-point frame as a row of specks a quarter the length it should be.
+ * A table's or a page's pattern is a pattern, not a weight: Word and Excel both
+ * draw the same dashes on a hairline and on a 3pt rule, and both references
+ * agree on the lengths — a `dashed` page border strokes `8 2.5` whether its
+ * `w:sz` is 4 or 24. Scaling them by the width instead drew
+ * page-borders-export-case-2.docx's half-point frame as a row of specks a
+ * quarter the length it should be. A paragraph's rule is the exception, and
+ * comes with its dashes laid out (BorderItem.dashPt).
  */
-/** The PDF dash array for a border style; an empty string means a solid rule. */
-function dashPatternFor(style: BorderStyle | undefined): string {
-  const pattern = style !== undefined ? BORDER_DASHES.get(style) : undefined;
-  return pattern ? `[${pattern.map(formatNumber).join(' ')}]` : '';
+function dashPatternFor(b: BorderItem): string {
+  if (b.dashPt)
+    return `[${b.dashPt.map(formatNumber).join(' ')}] ${formatNumber(ruleDashPhase(b))}`;
+  const pattern = b.borderStyle !== undefined ? BORDER_DASHES.get(b.borderStyle) : undefined;
+  return pattern ? `[${pattern.map(formatNumber).join(' ')}] 0` : '';
+}
+
+/**
+ * The stroke state a border is drawn in: a solid rule's projecting cap closes
+ * the joints between cells, a patterned one or one laid out end to end
+ * (BorderItem.exactEnds) takes the butt cap, which keeps its dashes and its ends
+ * where they are.
+ */
+function borderStrokeState(b: BorderItem): string {
+  const dash = dashPatternFor(b);
+  return dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[] 0'} d 0 J`;
 }
 
 /**
@@ -1027,14 +1043,21 @@ function borderPathOps(b: BorderItem, H: number): Array<string> {
   // The edge as a segment plus the direction to offset it in: a `double` rule
   // is TWO lines straddling the edge, and every other style is the one line
   // down the middle of it.
+  // A rule down with a pattern of its own is stroked from its top, where its
+  // phase is counted from (ruleDashPhase).
+  const down = b.dashPt !== undefined;
   const [x1, y1, x2, y2, nx, ny]: readonly [number, number, number, number, number, number] =
     b.side === 'top'
       ? [x, y + h, x + w, y + h, 0, 1]
       : b.side === 'bottom'
         ? [x, y, x + w, y, 0, 1]
         : b.side === 'left'
-          ? [x, y, x, y + h, 1, 0]
-          : [x + w, y, x + w, y + h, 1, 0];
+          ? down
+            ? [x, y + h, x, y, 1, 0]
+            : [x, y, x, y + h, 1, 0]
+          : down
+            ? [x + w, y + h, x + w, y, 1, 0]
+            : [x + w, y, x + w, y + h, 1, 0];
   // §18.18.3 `double` is a pair of rules with a gap between them, not a
   // heavier single one — 59264.xlsx labels its sampler cell DOUBLE and both
   // references draw two lines where we drew one. Each line takes a third of
@@ -2194,12 +2217,24 @@ function emitPageContent(
       // picture puts it, in a state of its own: the cap and dash the border
       // pass sets for its whole batch are not in force here. Dropped, the
       // table in issue #136's text box lost its grid.
-      const dash = dashPatternFor(item.borderStyle);
       const [r, g, b] = hexToRgb01(item.borderColorHex);
+      const width = `${formatNumber(borderStrokeWidth(item))} w`;
+      const state = borderStrokeState(item);
+      out.push('q');
+      if (item.gapColorHex !== undefined) {
+        const [gr, gg, gb] = hexToRgb01(item.gapColorHex);
+        out.push(
+          '[] 0 d 0 J',
+          width,
+          `${formatNumber(gr)} ${formatNumber(gg)} ${formatNumber(gb)} RG`,
+          ...borderPathOps(item, H),
+          'S',
+        );
+      }
+      // A fresh state starts solid, so a solid rule only needs its cap.
       out.push(
-        'q',
-        dash === '' && item.exactEnds !== true ? '2 J' : `${dash || '[]'} 0 d 0 J`,
-        `${formatNumber(borderStrokeWidth(item))} w`,
+        state === '[] 0 d 2 J' ? '2 J' : state,
+        width,
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`,
         ...borderPathOps(item, H),
         'S',
@@ -2298,32 +2333,42 @@ function emitPageContent(
     let lastWidth = -1;
     let lastStroke = '';
     let lastStrokeState = '[] 0 d 2 J';
+    const setState = (state: string): void => {
+      if (state === lastStrokeState) return;
+      out.push(state);
+      lastStrokeState = state;
+    };
+    const setColor = (color: string): void => {
+      if (color === lastStroke) return;
+      const [r, g, bl] = hexToRgb01(color);
+      out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} RG`);
+      lastStroke = color;
+    };
+    // Each rule of a `double` takes a third of the declared width.
+    const setWidth = (b: BorderItem): void => {
+      const strokeW = borderStrokeWidth(b);
+      if (strokeW === lastWidth) return;
+      out.push(`${formatNumber(strokeW)} w`);
+      lastWidth = strokeW;
+    };
     for (const b of borders) {
-      const color = b.borderColorHex;
+      // A paragraph's patterned rule has its gaps painted first, white, as
+      // Word paints them (BorderItem.gapColorHex).
+      if (b.gapColorHex !== undefined) {
+        setState('[] 0 d 0 J');
+        setWidth(b);
+        setColor(b.gapColorHex);
+        out.push(...borderPathOps(b, H), 'S');
+      }
       // §18.18.3 names line PATTERNS, not just weights, and ISO 32000-1 §8.4.3.6
       // is where they belong. 57423.xlsx rules a whole band `dashed` and we drew
       // twelve continuous edges. The projecting cap set above would lengthen
       // every dash by half a width at each end and close the gaps, so a
       // patterned rule reverts to the butt cap §8.4.3.3 starts with, as does a
       // rule laid out end to end (BorderItem.exactEnds).
-      const dash = dashPatternFor(b.borderStyle);
-      const strokeState =
-        dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[]'} 0 d 0 J`;
-      if (strokeState !== lastStrokeState) {
-        out.push(strokeState);
-        lastStrokeState = strokeState;
-      }
-      // Each rule of a `double` takes a third of the declared width.
-      const strokeW = borderStrokeWidth(b);
-      if (strokeW !== lastWidth) {
-        out.push(`${formatNumber(strokeW)} w`);
-        lastWidth = strokeW;
-      }
-      if (color !== lastStroke) {
-        const [r, g, bl] = hexToRgb01(color);
-        out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} RG`);
-        lastStroke = color;
-      }
+      setState(borderStrokeState(b));
+      setWidth(b);
+      setColor(b.borderColorHex);
       out.push(...borderPathOps(b, H));
       out.push('S');
     }

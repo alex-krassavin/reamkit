@@ -8,6 +8,8 @@ import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { ruleDashPhase } from '@/layout/line-paint';
+import { PdfFile } from '@/pdf-reader/document';
 import {
   stBorderPartColors,
   stBorderParts,
@@ -303,5 +305,63 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
     }).pages[0]!.commands;
     expect(shapes(items)).toHaveLength(1);
     expect(items.filter((c) => c.type === 'border')).toHaveLength(1);
+  });
+});
+
+// §17.18.2 dashed, dotted, dashSmallGap, dotDash and dotDotDash, as Word for Mac
+// draws them round a paragraph (our probe dash f0–f4, each at w:sz 2 to 48):
+// dashes and gaps in widths of the rule, counted from the page's left edge
+// across and its top down, the gaps painted white (g0, g1: white over a cell's
+// yellow), and the top corners left to the side rules.
+describe('a paragraph boxed in a dashed pattern', () => {
+  const side = (items: ReadonlyArray<PageItem>, s: BorderItem['side']): BorderItem =>
+    rules(items, s)[0]!;
+
+  it('grows its dashes with the rule, on every side', () => {
+    const cases: ReadonlyArray<[string, number, ReadonlyArray<number>]> = [
+      ['dashed', 48, [24, 24]],
+      ['dashed', 4, [2, 2]],
+      ['dotted', 48, [6, 6]],
+      ['dashSmallGap', 48, [24, 6]],
+      ['dotDash', 16, [14, 6, 6, 6]],
+      ['dotDotDash', 16, [12, 4, 4, 4, 4, 4]],
+    ];
+    for (const [val, sz, dash] of cases) {
+      const items = lay(val, sz);
+      for (const s of ['top', 'left', 'bottom', 'right'] as const) {
+        const r = side(items, s);
+        expect(r.dashPt, `${val} ${String(sz)} ${s}`).toEqual(dash);
+        expect(r.gapColorHex).toBe('FFFFFF');
+      }
+    }
+  });
+
+  it('counts them from the edges of the page, and leaves the top corners to the sides', () => {
+    const items = lay('dashed', 48);
+    const [top, left, bottom, right] = (['top', 'left', 'bottom', 'right'] as const).map((s) =>
+      side(items, s),
+    );
+    // Each rule is drawn along its middle: 3 pt in from its outer edge.
+    expect(top!.x).toBeCloseTo(left!.x + 3, 6);
+    expect(top!.x + top!.width).toBeCloseTo(right!.x - 3, 6);
+    expect(left!.y).toBeCloseTo(top!.y - 3, 6);
+    expect(right!.y).toBeCloseTo(top!.y - 3, 6);
+    expect(left!.y + left!.height).toBeCloseTo(bottom!.y - 3, 6);
+    expect(bottom!.x).toBeCloseTo(left!.x - 3, 6);
+    expect(bottom!.x + bottom!.width).toBeCloseTo(right!.x + 3, 6);
+    expect(ruleDashPhase(top!)).toBeCloseTo(top!.x % 48, 6);
+    expect(ruleDashPhase(left!)).toBeCloseTo(left!.y % 48, 6);
+  });
+
+  it('strokes them so in the PDF and the SVG, over their gaps in white', async () => {
+    const docx = buildDocxFromBody(p('Above') + p('Boxed', box('dashed', 48)) + SECT);
+    const pdf = await Ream.parse(docx).convert('pdf', { fonts: FONTS });
+    const file = PdfFile.parse(pdf);
+    const content = new TextDecoder('latin1').decode(file.pageContent(file.pages()[0]!));
+    expect(content).toMatch(/\[24 24\] [\d.]+ d 0 J/);
+    expect(content).toContain('1 1 1 RG');
+    const svg = new TextDecoder().decode(await Ream.parse(docx).convert('svg', { fonts: FONTS }));
+    expect(svg).toContain('stroke="#FFFFFF"');
+    expect(svg).toMatch(/stroke-dasharray="24 24" stroke-dashoffset="[\d.]+"/);
   });
 });

@@ -116,7 +116,7 @@ import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand } from '@/layout/stroked-rules';
 import { strokedRuleItem } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
-import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
+import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
@@ -2105,7 +2105,9 @@ function betweenRuleItems(
     height: pt(0),
     borderSizePt: size,
     borderColorHex: color,
-    ...(style !== undefined && style !== 'single' ? { borderStyle: style } : {}),
+    ...(style !== undefined && style !== 'single'
+      ? { borderStyle: style, ...paragraphRuleDash(style, size) }
+      : {}),
     exactEnds: true,
   });
   const top = pageHeight - topYUp;
@@ -4497,10 +4499,13 @@ function frameChromeItems(
     height: pt(at.height),
     borderSizePt: frameRuleDepth(edge),
     borderColorHex: edge.colorHex ?? '000000',
-    ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+    ...(edge.style !== 'single'
+      ? { borderStyle: edge.style, ...paragraphRuleDash(edge.style, frameRuleDepth(edge)) }
+      : {}),
     exactEnds: true,
   });
-  // The top and bottom rules run the whole width and take the corners.
+  // The top and bottom rules run the whole width and take the corners, a
+  // patterned top rule aside (below).
   const x0 = x - out(left);
   const x1 = x + widthPt + out(right);
   const footY = topY + heightPt;
@@ -4528,21 +4533,37 @@ function frameChromeItems(
     items.push(...ringRuleItems(drawn, x0, x1, topY, footY), ...strokes);
     return items;
   }
-  if (drawn.top)
-    items.push(
-      rule('top', drawn.top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }),
-    );
+  // A patterned top rule leaves its corners to the side rules, which run on
+  // through them: in dash f0–f4 Word's tile at each top corner of a box holds
+  // the side's dashes and gaps, and the top's stop at the sides' inner edges.
+  // The bottom rule keeps its corners, as it does in every pattern (the bottom
+  // corners' tiles hold its dashes).
+  const topOpen =
+    drawn.top !== undefined &&
+    paragraphRuleDash(drawn.top.style, frameRuleDepth(drawn.top)).dashPt !== undefined;
+  const sideFrom = topOpen ? topY : innerTop;
+  const sideTo = innerTop + innerHeight;
+  if (drawn.top) {
+    const from = topOpen && drawn.left ? x0 + depth(left) : x0;
+    const to = topOpen && drawn.right ? x1 - depth(right) : x1;
+    const at = topY + depth(top) / 2;
+    items.push(rule('top', drawn.top, { x: from, y: at, width: to - from, height: 0 }));
+  }
   if (drawn.bottom) {
     const at = footY - depth(bottom) / 2;
     items.push(rule('bottom', drawn.bottom, { x: x0, y: at, width: x1 - x0, height: 0 }));
   }
   if (drawn.left) {
     const at = x - out(left) + depth(left) / 2;
-    items.push(rule('left', drawn.left, { x: at, y: innerTop, width: 0, height: innerHeight }));
+    items.push(
+      rule('left', drawn.left, { x: at, y: sideFrom, width: 0, height: sideTo - sideFrom }),
+    );
   }
   if (drawn.right) {
     const at = x + widthPt + out(right) - depth(right) / 2;
-    items.push(rule('right', drawn.right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+    items.push(
+      rule('right', drawn.right, { x: at, y: sideFrom, width: 0, height: sideTo - sideFrom }),
+    );
   }
   items.push(...strokes);
   return items;
@@ -4708,7 +4729,9 @@ function ringRuleItems(
         height: pt(across ? 0 : Math.max(0, to - from)),
         borderSizePt: line.width,
         borderColorHex: line.colorHex,
-        ...(!line.solid && edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+        ...(!line.solid && edge.style !== 'single'
+          ? { borderStyle: edge.style, ...paragraphRuleDash(edge.style, line.width) }
+          : {}),
         exactEnds: true,
       });
     });
@@ -7935,6 +7958,7 @@ function paragraphDecoration(
     const gap = edge.spacePt ?? 0;
     const top = topY + gap;
     const bottom = bottomY - gap;
+    const size = edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
     out.push({
       type: 'border',
       side,
@@ -7942,9 +7966,11 @@ function paragraphDecoration(
       y: pt(pageHeight - top),
       width: pt(width),
       height: pt(Math.max(0, top - bottom)),
-      borderSizePt: edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+      borderSizePt: size,
       borderColorHex: edge.colorHex ?? '000000',
-      ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+      ...(edge.style !== 'single'
+        ? { borderStyle: edge.style, ...paragraphRuleDash(edge.style, size) }
+        : {}),
     });
   }
   return out;

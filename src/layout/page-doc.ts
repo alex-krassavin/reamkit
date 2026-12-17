@@ -559,6 +559,15 @@ export interface BorderItem extends PageItemBase {
    * laid out this way (emitCellBorders in styled-layout.ts).
    */
   readonly exactEnds?: boolean;
+  /**
+   * A pattern laid out for this rule rather than looked up by its style: its
+   * dashes and gaps in points, from a dash, counted from the page's left edge
+   * across and its top down (ruleDashPhase). A paragraph's rules grow their
+   * dashes with their width (paragraphRuleDash in line-paint.ts).
+   */
+  readonly dashPt?: ReadonlyArray<number>;
+  /** The colour a patterned rule's gaps are painted in under its dashes. */
+  readonly gapColorHex?: string;
 }
 
 /** A filled rectangle (cell shading); `(x, y)` is its top-left corner. */
