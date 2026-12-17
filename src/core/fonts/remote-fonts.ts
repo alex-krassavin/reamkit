@@ -247,6 +247,54 @@ export function companionScale(
   return undefined;
 }
 
+// The Hebrew of Times New Roman and Arial, which Word draws in the face the
+// run names, at that face's widths (Word for Mac's own `DFonts`): its drawn
+// lines in our probe shy6 stand within 0.02 pt of those faces' advances, where
+// Tinos and Arimo, whose Latin is metric-compatible, set their Hebrew 13 % and
+// 8 % wider (17.12). Each cut is the width of Word's face over the twin's,
+// summed over running Hebrew (the strings of the system's and Word's Hebrew
+// localisations, 559 715 letters; each half of it within 0.2 % of the whole,
+// `.git/wip-wsym/ratio-he.mts`), kept to the tenth of a percent the PDF
+// writer scales by. Arial's italics draw the upright Hebrew, as Arimo's do;
+// Courier New's Hebrew is Cousine's, 1229 of 2048 units a letter.
+const HEBREW_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x05ff],
+  [0xfb1d, 0xfb4f],
+];
+const hebrewAt = (
+  scale: Readonly<Record<FontVariant, number>>,
+): ReadonlyArray<readonly [number, number, Readonly<Record<FontVariant, number>>]> =>
+  HEBREW_BLOCKS.map(([lo, hi]) => [lo, hi, scale] as const);
+const SCRIPT_WIDTH_SCALES: ReadonlyMap<
+  string,
+  ReadonlyArray<readonly [number, number, Readonly<Record<FontVariant, number>>]>
+> = new Map([
+  ['times new roman', hebrewAt({ regular: 0.883, bold: 0.939, italic: 0.851, boldItalic: 0.923 })],
+  ['arial', hebrewAt({ regular: 0.918, bold: 0.895, italic: 0.918, boldItalic: 0.895 })],
+]);
+
+/**
+ * How much a face's metric twin is squeezed in one writing system, where its
+ * letters are not as wide as the face's: the Hebrew of Times New Roman, which
+ * Tinos draws 13 % wider.
+ *
+ * @param name    The family the run names for the character (its slot's).
+ * @param cp      The code point.
+ * @param variant The cut the twin draws it in.
+ * @returns The factor, or `undefined` when the twin draws it at the face's width.
+ */
+export function scriptWidthScale(
+  name: string | undefined,
+  cp: number,
+  variant: FontVariant,
+): number | undefined {
+  const ranges =
+    name === undefined ? undefined : SCRIPT_WIDTH_SCALES.get(name.trim().toLowerCase());
+  if (!ranges) return undefined;
+  for (const [lo, hi, scale] of ranges) if (cp >= lo && cp <= hi) return scale[variant];
+  return undefined;
+}
+
 // Metric-compatible twins: an open font engineered to reproduce the named
 // proprietary font's advance widths 1:1. Matched before the class fallback so
 // e.g. Cambria resolves to its exact twin Caladea, not the generic serif Tinos.

@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d5bc42f57f0802f0b77b595546cf5a45285a0b9bed7d4849050afc5585fd29d0",
+      "fingerprint": "3f52b0f2c6b42525bfe65caf92f857e5ac01648871980d748080ddb2db4586d7",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "376507537f6a900424d096c838dce1adc17d16f7bc06935bae2e29c7ddee56a9",
+        "skills/supply-fonts/SKILL.md": "39d2069dde1149361da7d20883872bad1bd879635cf6a854cba518479eb5a099",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "a14c456c7fb54818a7630584957266aff63896545a1980aa760c8763ddd0585d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
+        "src/core/fonts/remote-fonts.ts": "48157a0348ddaa624f0ea598746ac2a02fba170353bb3d545b248603f9a3a52b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/style-cascade/word-default-font.ts": "4a4b7d695e98abd1402d87766cadf9afb2bddc15dffe823b15dcb685f32c3d9b",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "cda58789ff8cdb99ba29f4c67b4b6052e609a457",
+      "head": "c0715f5cbb0a452e8edaf37cc65bc8621415e86c",
       "outcome": "updated",
-      "reason": "The skill's paragraph on the faces Word draws what a run's face lacks in now names the punctuation, currency, letterlike and number-form characters Word's Arial, Calibri and Times New Roman lack, the faces they fall to, and the cells of an East Asian one.",
+      "reason": "Times New Roman's and Arial's Hebrew is now set at those faces' widths, so the skill's list of stand-ins set at their faces' own widths names it.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 3: 'So does punctuation, a currency or letterlike sign or a number form Word's Arial, Calibri or Times New Roman lacks ...'; src/core/fonts/word-symbol-fallback.ts LATIN_HOLDS and FALLBACK_RANGES; src/layout/styled-layout.ts fallback cells and the 'segoe ui' line."
+        "src/core/fonts/remote-fonts.ts scriptWidthScale and SCRIPT_WIDTH_SCALES; tests/hebrew-width-scale.test.ts; Word for Mac's PDF of probes shy6-shy8 (17.12)."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b485176fa9ce1f0d832c00ffc3a4b198b56e21c29359b448246161659e951202",
+      "fingerprint": "bff3062a230ed5f57dafa213920d67584bdc1e9dcb30a1f9505cce31a2b9a5ee",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "d2a07f583e7fad747ca686d667f0345f8ec9ad3cd127915ad4b0a64962901722",
+        "skills/_artifacts/skill_spec.md": "e30ec6ad94b23fc18a09d060bf30f35ae98b408d27265d6e03d3fc60f4775766",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "376507537f6a900424d096c838dce1adc17d16f7bc06935bae2e29c7ddee56a9",
+        "skills/supply-fonts/SKILL.md": "39d2069dde1149361da7d20883872bad1bd879635cf6a854cba518479eb5a099",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "a14c456c7fb54818a7630584957266aff63896545a1980aa760c8763ddd0585d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
+        "src/core/fonts/remote-fonts.ts": "48157a0348ddaa624f0ea598746ac2a02fba170353bb3d545b248603f9a3a52b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "10fd038a5d62ab07daa77f78ae7ac1c93ccddc3c",
+      "head": "c0715f5cbb0a452e8edaf37cc65bc8621415e86c",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry for right-to-left run levels (w:rtl runs at the paragraph's level, Word's stretch model under 'word'); no SKILL.md speaks of right-to-left ordering, so none changes",
+      "reason": "skill_spec.md records the Hebrew width scale (change, skills, checks, open) and corrects the soft-hyphen entry's open items.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md: '### A `w:rtl` run in a right-to-left paragraph stays at its level'; tests/bidi-run-direction.test.ts (8 of 9 fail on 5c9539b); Word for Mac probes bidi1 (32 cases) and bidi2/bidi2d, 17.12; corpus vs 5c9539b: 5 docs under 'word', 2 under 'ream', no page counts"
+        "skills/_artifacts/skill_spec.md entry 'A Times New Roman or Arial run's Hebrew at that face's widths'; gate hebw2 PASS."
       ]
     }
   }

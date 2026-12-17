@@ -55,7 +55,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
    their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
    widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
-   widened by 4 %, STSong's in Tinos by 2 %.
+   widened by 4 %, STSong's in Tinos by 2 %. Times New Roman's and Arial's
+   Hebrew is set in Tinos and Arimo narrowed to those faces' widths, by about
+   12 % and 8 %, cut by cut, in every profile.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

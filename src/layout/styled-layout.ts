@@ -128,7 +128,7 @@ import {
   substituteLetters,
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
-import { companionOf, companionScale, resolveFamilyStyle } from '@/core/fonts';
+import { companionOf, companionScale, resolveFamilyStyle, scriptWidthScale } from '@/core/fonts';
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import {
   SYMBOL_BOX_EM,
@@ -8848,7 +8848,7 @@ function runFaces(
     : undefined;
   // The face drawing the run's Han, which draws a → or a ① an em wide.
   let han: KeyedFace | undefined;
-  const drawing = !word
+  const drawn = !word
     ? chosen
     : (cp: number): KeyedFace => {
         const face = chosen(cp);
@@ -8946,6 +8946,21 @@ function runFaces(
         if (drawn.parsed.glyphForCodepoint(cp) === 0) return drawn;
         return wordCellsOf(drawn, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
       };
+  // The Hebrew of a face Word has, which its metric twin draws wider: at the
+  // face's widths, in every profile (see `scriptWidthScale`).
+  const drawing = (cp: number): KeyedFace => {
+    const face = drawn(cp);
+    const parts = face.fontKey.split(':');
+    if (parts.length !== 2 || face.wordFace !== undefined) return face;
+    const named = wordSlotOf(resolved, cp, complex, marker).name;
+    if (named === undefined || resolveFamilyStyle(named).key !== parts[0]) return face;
+    const scale = scriptWidthScale(named, cp, parts[1] as FontVariant);
+    if (scale === undefined) return face;
+    return {
+      ...face,
+      synthetic: { ...face.synthetic, widthScale: (face.synthetic?.widthScale ?? 1) * scale },
+    };
+  };
   const marks = markFaces(drawing, text);
   const withMarks = marks ? (cp: number): KeyedFace => marks.get(cp) ?? drawing(cp) : drawing;
   const indic = indicFace(drawing, text);

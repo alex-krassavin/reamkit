@@ -1256,6 +1256,61 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A Times New Roman or Arial run's Hebrew at that face's widths — 2026-12-17, reamkit 1.38.0 (v1 after 19513d3)
+
+- **Change:** Word draws a run's Hebrew in the face the run names, at that
+  face's widths. Its lines of Times New Roman and Arial Hebrew in our probe
+  shy6 stand within 0.02 pt of those faces' advances (Word for Mac's own
+  `DFonts`, 17.12). Tinos and Arimo, metric-compatible with them in Latin,
+  set their Hebrew 13 % and 8 % wider, so a line of Hebrew held fewer words
+  than Word's, in every profile. Where a run's slot names Times New Roman or
+  Arial and Ream draws the character in that face's twin, the Hebrew blocks
+  (U+0590–05FF, U+FB1D–FB4F) are now squeezed by one factor per cut
+  (`scriptWidthScale` in `remote-fonts.ts`). It applies in every profile, as
+  the existing per-face width scales do.
+
+  Each factor is Word's face over the twin, summed over running Hebrew: the
+  strings of the system's and Word's Hebrew localisations, 559 715 letters,
+  each half within 0.2 % of the whole (`.git/wip-wsym/ratio-he.mts`). Kept to
+  the tenth of a percent the PDF writer scales by: Times New Roman 0.883,
+  0.939, 0.851, 0.923; Arial 0.918 upright and 0.895 bold, its italics the
+  uprights' Hebrew as in Arimo. Courier New's Hebrew is Cousine's, 1229 of
+  2048 units a letter, so it has none. No per-glyph table.
+
+  Under `'word'` a face Word lacks is read as Word's substitute for it, so a
+  Liberation Sans run's Hebrew is set at Arial's width there and nowhere
+  else.
+- **Skills:** `supply-fonts`: its list of stand-ins set at their faces' own
+  widths now names Times New Roman's and Arial's Hebrew.
+- **Checks:** five of the seven cases of `tests/hebrew-width-scale.test.ts`
+  fail on 19513d3.
+  - `tests/soft-hyphen.test.ts`: an Arial Hebrew word too long for its line,
+    with U+00AD typed in it, was checked to end no line in "-". That held
+    only at Arimo's widths; at Arial's the cut of the over-long word falls
+    just after one. It now says what was meant: the word is cut where the
+    same word with non-breaking hyphens, as wide, is cut.
+  - shy6, shy7 and shy8 (Hebrew in Times New Roman and Arial, with and
+    without `w:rtl`, in `w:bidi` paragraphs and not, Latin beside it): Ream's
+    lines break where Word's do in 108 of the 115 Hebrew rows, 31 before. The
+    seven left are within 1 % of a line: the probe's filler is not the
+    average mix of letters, which one factor per face cannot follow.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 19513d3,
+    both profiles; no page count moved, no deck changed. Three documents
+    changed, the same way under `'word'` and `'ream'`, each looked at:
+    - FDO74106: the Hebrew list numbers א. ב. ג. narrower, the item text
+      still at its tab;
+    - tdf129659: the Times New Roman Hebrew narrower, so "רחוב-" now fits
+      on the first line, which breaks after its hyphen;
+    - F13-word-number-formats.doc, page 9: the Hebrew list numbers in
+      Times New Roman narrower, "תתנ" no longer touching its item.
+- **Open:**
+  - Arabic in a Times New Roman or Arial run is drawn in Noto Sans Arabic,
+    which neither twin has, and every letter in its isolated form: Noto Sans
+    Arabic builds its joined forms with GSUB multiple substitutions and
+    contextual lookups, and the shaper reads only single ones (0 of the 42
+    base letters joined). Reported as its own item. Its width against Word's
+    faces can only be measured once its letters join.
+
 ### A `w:rtl` run in a right-to-left paragraph stays at its level, and under `'word'` runs are ordered as Word orders them — 2026-12-17, reamkit 1.38.0 (v1 after 5c9539b)
 
 - **Change:** a run that states `w:rtl` was wrapped in RLE…PDF, which in a
@@ -1368,14 +1423,20 @@ the 500-line limit.
     the lines unchanged. No document in the corpus has a soft hyphen in
     right-to-left text.
 - **Open:**
-  - LibreOffice breaks at these soft hyphens but draws no hyphen in a `w:bidi`
-    paragraph or a `w:rtl` run; `'ream'` and `'libreoffice'` draw one.
-  - In a `w:bidi` paragraph a `w:rtl` run stands at embedding level 3 (it is
-    wrapped in RLE) and Latin without `w:rtl` at 2. A Latin word after Hebrew
-    on a line is then set beside the line's start, where Word sets it at the
-    line's end (shy6 B8). This predates the change.
-  - Word sets the words of Hebrew without `w:rtl` in a `w:bidi` paragraph
-    left to right (shy8 f); Ream orders them by UAX #9.
+  - Corrected after the fact (17.12): LibreOffice does draw the hyphen in a
+    `w:bidi` paragraph and in a `w:rtl` run. Its PDF's text layer gives the
+    drawn hyphen as U+00AD, which a reader counting `-` missed; the images of
+    shy6 and loshy1 show it. `'libreoffice'` is left as it is. Two differences
+    from LibreOffice are kept by decision: it draws the hyphen of Latin
+    without `w:rtl` in a `w:bidi` paragraph at the word's left
+    ("-Donaudampfschifffahrts"), and it breaks a Hebrew word longer than the
+    line between letters, past its soft hyphens. LibreOffice 25 also hangs
+    converting a Hebrew `w:rtl` run with a long soft-hyphenated word in a
+    left-to-right paragraph (loshy1 LHr), not something to follow.
+  - The `w:rtl` run at level 3 is fixed (see the entry on `w:rtl` runs).
+  - Corrected after the fact: shy8 f was misread. Its Hebrew words run right
+    to left in Word; only the row's Latin label joins the left-to-right
+    embedding, which the `'word'` model of the `w:rtl` entry sets.
   - Ream's PDF gives a non-breaking hyphen's text as U+2011, Word's as `-`.
 
 ### What a Latin face lacks of the punctuation and letterlike blocks stands on the face Word draws it in — 2026-12-17, reamkit 1.38.0 (v1 after a876710)

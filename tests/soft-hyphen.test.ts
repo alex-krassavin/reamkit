@@ -178,9 +178,15 @@ describe('a U+00AD typed in the text (§17.3.3.29)', () => {
     ).join('\u00AD');
     const rtl =
       '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:rtl/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>';
-    const laid = lines(`<w:p><w:pPr><w:bidi/></w:pPr><w:r>${rtl}${t(word)}</w:r></w:p>`, 'word');
+    const para = (text: string): string =>
+      `<w:p><w:pPr><w:bidi/></w:pPr><w:r>${rtl}${t(text)}</w:r></w:p>`;
+    const laid = lines(para(word), 'word');
     expect(laid.length).toBeGreaterThan(1);
-    for (const line of laid) expect([line[0], line[line.length - 1]]).not.toContain('-');
+    // Cut between letters where the line is full, as the same word is whose
+    // hyphens are non-breaking, as wide as these: a cut may fall after one, at
+    // whatever width the letters set it, but never for the hyphen's sake.
+    const nonBreaking = lines(para(word.replaceAll('\u00AD', '\u2011')), 'word');
+    expect(laid).toEqual(nonBreaking.map((line) => line.replaceAll('\u2011', '-')));
     expect([...laid.join('')].filter((c) => c === '-')).toHaveLength(19);
   });
 
