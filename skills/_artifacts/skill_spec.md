@@ -2259,3 +2259,16 @@ the 500-line limit.
   1.37.1, a patch that only moves fast-xml-parser from 5.12.0 to 5.12.1. No
   source a skill lists changes, and no guidance changes.
 - **Checks:** the gate on the release commit, `tests/skills` among it.
+
+### Release 1.38.0 — 2026-12-16
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.37.1 to
+  1.38.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above (`supply-fonts` for the Word profile's
+  fonts, sizes, symbols, arrows, mathematics and lines; the notes' and
+  `.doc` entries with no skill change). `ScriptKey` gains `'math'`, the
+  face `supply-fonts` step 3 already gives the mathematics Word draws in
+  Cambria Math. No further guidance changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.
