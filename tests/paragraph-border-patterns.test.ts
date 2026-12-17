@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import type { BorderItem, PageItem, TextLineItem } from '@/layout/page-doc';
+import type { BorderItem, PageItem, ShapeItem, TextLineItem } from '@/layout/page-doc';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
-import { stBorderPartColors, stBorderParts } from '@/word/st-border';
+import {
+  stBorderPartColors,
+  stBorderParts,
+  stBorderStrokes,
+  stBorderStrokesDepth,
+} from '@/word/st-border';
 
 // §17.18.2 — a paragraph boxed in a compound pattern, as Word for Mac draws it
 // (our probes of each pattern at w:sz 4, 12 and 24, space 4, every side of the
@@ -204,5 +209,99 @@ describe('a paragraph boxed in a 3-D pattern', () => {
     // w:sz 4: 2 pt deep where a single rule of w:sz 4 is 0.5; w:sz 24: 6 pt where it is 3.
     expect(baseline(lay('threeDEmboss', 4)) - baseline(lay('single', 4))).toBeCloseTo(1.5, 6);
     expect(baseline(lay('threeDEngrave', 24)) - baseline(lay('single', 24))).toBeCloseTo(3, 6);
+  });
+});
+
+// §17.18.2 wave, doubleWave and dashDotStroked, as Word for Mac draws them
+// (our probes sp d0–d2 at w:sz 2 to 48): in hairline strokes of 0.24 pt
+// against the rule's inner edge, as deep as Word keeps them whatever their
+// w:sz — 3, 5.25 and 3 pt, a wave of w:sz 12 3.75.
+describe('a paragraph boxed in a pattern drawn in strokes', () => {
+  const shapes = (items: ReadonlyArray<PageItem>): Array<ShapeItem> =>
+    items.filter((c): c is ShapeItem => c.type === 'shape');
+  /** Every point of a shape's path, y down. */
+  const points = (sh: ShapeItem): Array<[number, number]> =>
+    sh.shape.paths.flatMap((path) =>
+      path.segments.flatMap((sg) =>
+        sg.op === 'move' || sg.op === 'line' ? [[sg.x, sg.y] as [number, number]] : [],
+      ),
+    );
+  const baseline = (items: ReadonlyArray<PageItem>): number =>
+    items.find(
+      (c): c is TextLineItem =>
+        c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && t.text === 'Boxed'),
+    )!.baselineY;
+
+  it('knows the patterns and keeps their depth whatever their w:sz', () => {
+    expect(stBorderStrokes('wave')).toBe('wave');
+    expect(stBorderStrokes('dashDotStroked')).toBe('dashDotStroked');
+    expect(stBorderStrokes('double')).toBeUndefined();
+    expect([2, 4, 24, 48].map((sz) => stBorderStrokesDepth('wave', sz))).toEqual([3, 3, 3, 3]);
+    expect(stBorderStrokesDepth('wave', 12)).toBe(3.75);
+    expect(stBorderStrokesDepth('doubleWave', 4)).toBe(5.25);
+    expect(stBorderStrokesDepth('dashDotStroked', 48)).toBe(3);
+    // A wave of w:sz 4 keeps the text as far down as a 3 pt single rule, a
+    // doubleWave 2.25 pt further.
+    expect(baseline(lay('wave', 4)) - baseline(lay('single', 24))).toBeCloseTo(0, 6);
+    expect(baseline(lay('doubleWave', 48)) - baseline(lay('single', 24))).toBeCloseTo(2.25, 6);
+  });
+
+  it('draws a wave as a zigzag 2.64 pt high against the inner edge, on every side', () => {
+    const items = lay('wave', 4);
+    expect(items.some((c) => c.type === 'border')).toBe(false);
+    const drawn = shapes(items);
+    expect(drawn).toHaveLength(4);
+    for (const sh of drawn)
+      expect(sh.shape.stroke).toMatchObject({ widthPt: 0.24, colorHex: '000000' });
+    // The top rule: its zigzag stands from 3 pt above the text's band's top
+    // to it, less the sliver Word leaves outside.
+    const top = drawn.reduce((a, b) =>
+      Math.min(...points(b).map((q) => q[1])) < Math.min(...points(a).map((q) => q[1])) ? b : a,
+    );
+    const ys = points(top).map((q) => q[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2.64, 6);
+    // Its flanks are 45°, its flats a dot: a crest every 5.76 pt.
+    const crest = Math.min(...ys);
+    const crests = points(top)
+      .filter((q) => Math.abs(q[1] - crest) < 1e-9)
+      .map((q) => q[0]);
+    expect(crests[2]! - crests[0]!).toBeCloseTo(5.76, 6);
+    expect(crests[1]! - crests[0]!).toBeCloseTo(0.24, 6);
+  });
+
+  it('draws a doubleWave as two zigzags 2.4 pt apart, and dashDotStroked as hatching rising to the right', () => {
+    const wave = shapes(lay('doubleWave', 4))[0]!;
+    const ys = points(wave).map((q) => q[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2.16 + 2.4, 6);
+    const hatched = shapes(lay('dashDotStroked', 4));
+    expect(hatched).toHaveLength(4);
+    for (const sh of hatched)
+      for (const path of sh.shape.paths) {
+        const seg = path.segments;
+        for (let i = 0; i + 1 < seg.length; i += 2) {
+          const a = seg[i]!;
+          const b = seg[i + 1]!;
+          if (a.op !== 'move' || b.op !== 'line') continue;
+          // x + y the same at both ends: a 45° stroke rising to the right.
+          expect(a.x + a.y).toBeCloseTo(b.x + b.y, 6);
+          expect(b.x).toBeGreaterThan(a.x);
+        }
+      }
+  });
+
+  it('draws a rule between paragraphs in strokes too', () => {
+    // Under a single top rule, which makes the two paragraphs a box.
+    const between = (val: string): string =>
+      '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="000000"/>' +
+      `<w:between w:val="${val}" w:sz="4" w:space="1" w:color="000000"/></w:pBdr>`;
+    const flow = Ream.parse(
+      buildDocxFromBody(p('One', between('wave')) + p('Two', between('wave')) + SECT),
+    ).flow;
+    const items = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    }).pages[0]!.commands;
+    expect(shapes(items)).toHaveLength(1);
+    expect(items.filter((c) => c.type === 'border')).toHaveLength(1);
   });
 });

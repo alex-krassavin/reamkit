@@ -113,6 +113,8 @@ import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
+import type { RuleBand } from '@/layout/stroked-rules';
+import { strokedRuleItem } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -2107,6 +2109,10 @@ function betweenRuleItems(
     exactEnds: true,
   });
   const top = pageHeight - topYUp;
+  if (rule.strokes) {
+    const band = { x0, y0: top, x1: Math.max(x0, x1), y1: top + depth };
+    return [strokedRuleItem(rule.strokes, 'top', band, rule.colorHex ?? '000000')];
+  }
   if (!rule.parts) return [item(top + depth / 2, depth, rule.colorHex ?? '000000', rule.style)];
   return ruleLines(rule, 'top').map((line) =>
     item(top + line.from + line.width / 2, line.width, line.colorHex),
@@ -4497,27 +4503,48 @@ function frameChromeItems(
   // The top and bottom rules run the whole width and take the corners.
   const x0 = x - out(left);
   const x1 = x + widthPt + out(right);
-  if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
+  const footY = topY + heightPt;
+  if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, footY));
+  // A rule drawn in strokes is a shape in its band, the top's and bottom's the
+  // whole width, the sides' between them (stroked-rules.ts).
+  const strokes: Array<PageItem> = [];
+  const lined = (side: 'top' | 'bottom' | 'left' | 'right', band: RuleBand): boolean => {
+    const edge = chrome.rules[side];
+    if (!edge?.strokes) return edge !== undefined;
+    strokes.push(strokedRuleItem(edge.strokes, side, band, edge.colorHex ?? '000000'));
+    return false;
+  };
+  const sideTop = innerTop;
+  const sideFoot = innerTop + innerHeight;
+  const drawn = {
+    ...(lined('top', { x0, y0: topY, x1, y1: topY + depth(top) }) ? { top } : {}),
+    ...(lined('bottom', { x0, y0: footY - depth(bottom), x1, y1: footY }) ? { bottom } : {}),
+    ...(lined('left', { x0, y0: sideTop, x1: x0 + depth(left), y1: sideFoot }) ? { left } : {}),
+    ...(lined('right', { x0: x1 - depth(right), y0: sideTop, x1, y1: sideFoot }) ? { right } : {}),
+  };
   // A box with a rule of more than one line on any side is drawn in rings,
   // a double's as a compound pattern's (c00: its lines meet at the corners).
-  if ([top, bottom, left, right].some((edge) => edge?.parts || edge?.style === 'double')) {
-    items.push(...ringRuleItems(chrome.rules, x0, x1, topY, topY + heightPt));
+  if (Object.values(drawn).some((edge) => edge.parts || edge.style === 'double')) {
+    items.push(...ringRuleItems(drawn, x0, x1, topY, footY), ...strokes);
     return items;
   }
-  if (top)
-    items.push(rule('top', top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }));
-  if (bottom) {
-    const footY = topY + heightPt - depth(bottom) / 2;
-    items.push(rule('bottom', bottom, { x: x0, y: footY, width: x1 - x0, height: 0 }));
+  if (drawn.top)
+    items.push(
+      rule('top', drawn.top, { x: x0, y: topY + depth(top) / 2, width: x1 - x0, height: 0 }),
+    );
+  if (drawn.bottom) {
+    const at = footY - depth(bottom) / 2;
+    items.push(rule('bottom', drawn.bottom, { x: x0, y: at, width: x1 - x0, height: 0 }));
   }
-  if (left) {
+  if (drawn.left) {
     const at = x - out(left) + depth(left) / 2;
-    items.push(rule('left', left, { x: at, y: innerTop, width: 0, height: innerHeight }));
+    items.push(rule('left', drawn.left, { x: at, y: innerTop, width: 0, height: innerHeight }));
   }
-  if (right) {
+  if (drawn.right) {
     const at = x + widthPt + out(right) - depth(right) / 2;
-    items.push(rule('right', right, { x: at, y: innerTop, width: 0, height: innerHeight }));
+    items.push(rule('right', drawn.right, { x: at, y: innerTop, width: 0, height: innerHeight }));
   }
+  items.push(...strokes);
   return items;
 }
 

@@ -167,6 +167,37 @@ export function stBorderParts(val: string, sz: number): ReadonlyArray<Pt> | unde
 }
 
 /**
+ * §17.18.2 — whether Word for Mac draws a pattern in hairline strokes rather
+ * than in lines: `wave` and `doubleWave` as zigzags, `dashDotStroked` as
+ * hatching (our probes sp d0–d2; see strokedRuleItem).
+ *
+ * @param val The pattern's name, as `w:val` spells it.
+ * @returns The pattern, or `undefined` for one drawn in lines.
+ */
+export function stBorderStrokes(val: string): 'wave' | 'doubleWave' | 'dashDotStroked' | undefined {
+  return val === 'wave' || val === 'doubleWave' || val === 'dashDotStroked' ? val : undefined;
+}
+
+/**
+ * §17.18.2 — how deep a pattern drawn in strokes is, as a paragraph keeps room
+ * for it in Word for Mac (our probes sp d0–d2 at w:sz 2, 4, 6, 8, 12, 16, 18,
+ * 24, 36 and 48): whatever its w:sz, a `wave` 3 pt, a `doubleWave` 5.25 and a
+ * `dashDotStroked` 3. Only a wave of w:sz 12 is deeper, 3.75 pt, and drawn
+ * larger.
+ *
+ * @param strokes The pattern.
+ * @param sz Its `w:sz`, in eighths of a point, if it states one.
+ * @returns Its depth.
+ */
+export function stBorderStrokesDepth(
+  strokes: 'wave' | 'doubleWave' | 'dashDotStroked',
+  sz: number | undefined,
+): Pt {
+  if (strokes === 'doubleWave') return pt(5.25);
+  return pt(strokes === 'wave' && sz === 12 ? 3.75 : 3);
+}
+
+/**
  * §17.18.2 — the colours of a 3-D pattern's three lines from its top or left
  * edge, as Word for Mac draws them in black or an automatic colour (our probes
  * sp d3/d4, e3): `threeDEmboss` light grey C0C0C0, mid grey 606060, black;

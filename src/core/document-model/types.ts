@@ -1171,6 +1171,11 @@ export interface Border {
    */
   readonly partColorsHex?: ReadonlyArray<string>;
   /**
+   * §17.18.2 — a pattern drawn in hairline strokes rather than in lines, as
+   * deep as `width` (see stBorderStrokes and strokedRuleItem).
+   */
+  readonly strokes?: 'wave' | 'doubleWave' | 'dashDotStroked';
+  /**
    * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
    * Word for Mac draws past a paragraph's right and bottom rules (see
    * shadowRuleItems).

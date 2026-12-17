@@ -15,7 +15,14 @@ import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
-import { stBorderPartColors, stBorderParts, stBorderStyle, stBorderWidth } from '@/word/st-border';
+import {
+  stBorderPartColors,
+  stBorderParts,
+  stBorderStrokes,
+  stBorderStrokesDepth,
+  stBorderStyle,
+  stBorderWidth,
+} from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -343,11 +350,14 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     // cannot draw exactly is a solid rule of its width: rejected outright,
     // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
     // A compound pattern of thin and thick lines is drawn line by line as
-    // Word draws it, as deep as its lines and gaps together (stBorderParts);
-    // one we have not measured (doubleWave) stays a single rule of its w:sz.
+    // Word draws it, as deep as its lines and gaps together (stBorderParts),
+    // a 3-D one in its three greys (stBorderPartColors); a wave or a hatched
+    // rule in strokes, as deep as Word keeps it whatever its w:sz
+    // (stBorderStrokesDepth).
     const val = getVal(b);
     if (!val) return undefined;
-    const drawn = stBorderStyle(val);
+    const strokes = stBorderStrokes(val);
+    const drawn = strokes ? 'single' : stBorderStyle(val);
     const sz = parseIntAttr(b, 'sz');
     const parts = sz !== undefined ? stBorderParts(val, sz) : undefined;
     const compound = drawn === 'double' && val !== 'double' && !parts;
@@ -369,7 +379,11 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
           : stBorderWidth(val, sz!);
     return {
       style,
-      ...(sz !== undefined ? { width: width() } : {}),
+      ...(strokes
+        ? { width: stBorderStrokesDepth(strokes, sz), strokes }
+        : sz !== undefined
+          ? { width: width() }
+          : {}),
       ...(parts ? { parts } : {}),
       ...(partColors ? { partColorsHex: partColors } : {}),
       ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
