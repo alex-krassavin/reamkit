@@ -2305,6 +2305,9 @@ function hyperlinkXml(run: Run, inner: string, _state: WriteState, scope: PartSc
   return `<w:hyperlink w:anchor="${escapeAttr(run.anchor!)}">${inner}</w:hyperlink>`;
 }
 
+// §17.3.3.29 — the character the reader reads a `w:softHyphen` as.
+const SOFT_HYPHEN = '\u00AD';
+
 function runXml(run: Run, state: WriteState, scope: PartScope): string {
   // §22 — a math run is an <m:oMath> (the m: namespace declared here), not a
   // w:r; its run properties do not apply (WT3).
@@ -2386,12 +2389,20 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   // together. A run the reader marked as a column break breaks to the next
   // column there instead.
   const lineBreak = run.columnBreak ? '<w:br w:type="column"/>' : '<w:br/>';
+  // §17.3.3.29 — and so is an optional hyphen: the reader reads `w:softHyphen`
+  // as U+00AD, and written back inside `w:t` that is a hyphen Word draws
+  // wherever it stands. Only one the text had typed is written there again
+  // (`Run.literalSoftHyphen`).
+  const texts = (line: string): string =>
+    (run.literalSoftHyphen === true ? [line] : line.split(SOFT_HYPHEN))
+      .map((part) => (part === '' ? '' : `<w:t xml:space="preserve">${escapeXml(part)}</w:t>`))
+      .join('<w:softHyphen/>');
   const body = run.text
     .split('\t')
     .map((piece) =>
       piece
         .split('\n')
-        .map((line) => (line === '' ? '' : `<w:t xml:space="preserve">${escapeXml(line)}</w:t>`))
+        .map((line) => (line === '' ? '' : texts(line)))
         .join(lineBreak),
     )
     .join('<w:tab/>');

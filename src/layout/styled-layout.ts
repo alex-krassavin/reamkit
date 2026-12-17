@@ -132,6 +132,7 @@ import {
   SYMBOL_BOX_EM,
   wordBoxFaces,
   wordDrawsPictures,
+  wordEastAsianName,
   wordFontSubstitute,
   wordHasFont,
   wordMissingGlyphEm,
@@ -9377,7 +9378,10 @@ function collectFontResources(
 
 /**
  * Count, for each glyph of `text` that several characters share in the face's
- * `cmap`, which of them drew it (see `sharedGlyphCodes`).
+ * `cmap`, which of them drew it (see `sharedGlyphCodes`). A U+00AD is not
+ * counted: an East Asian face's drawn one (see `typedSoftHyphen`) shares its
+ * stand-in's hyphen with the Latin faces' `-`, which the page's text says
+ * U+002D, and named after it every hyphen of the face would read U+00AD.
  *
  * @param sink   The face's collected glyphs, which the counts are kept with.
  * @param parsed The face.
@@ -9390,7 +9394,7 @@ function countSharedGlyphs(
 ): void {
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
-    if (cp < 0x80) continue;
+    if (cp < 0x80 || cp === 0xad) continue;
     const gid = parsed.glyphForCodepoint(cp);
     if (gid === 0 || sharedGlyphCodes(parsed, gid) === undefined) continue;
     sink.drawnAs ??= new Map();
@@ -9878,11 +9882,20 @@ function displayCapsRuns(
 ): ReadonlyArray<LaidRun> {
   let any = false;
   const out: Array<LaidRun> = [];
+  const word = options.layoutProfile === 'word';
   const shown =
-    options.layoutProfile === 'word' && paragraph.runs.some((r) => r.text.includes(SOFT_HYPHEN))
+    word && paragraph.runs.some((r) => r.text.includes(SOFT_HYPHEN))
       ? capsShownSoftHyphens(paragraph, options)
       : undefined;
   for (const [index, raw] of paragraph.runs.entries()) {
+    // A U+00AD typed in the text, which Word draws (see `typedSoftHyphen`).
+    if (word && raw.literalSoftHyphen === true) {
+      const typed = typedSoftHyphen(raw, paragraph, options);
+      const caps = resolveRunProperties(typed.properties, paragraph.properties, options.styles);
+      any = true;
+      out.push(caps.caps || caps.smallCaps ? { ...typed, text: typed.text.toUpperCase() } : typed);
+      continue;
+    }
     // §17.3.3.29 `w:softHyphen` — an OPTIONAL hyphen. It marks a place a word
     // may break and prints only if the break is taken there. Kept in the model
     // (the text is what the document holds) and dropped here, where the page
@@ -9989,6 +10002,35 @@ function capsShownSoftHyphens(
 }
 
 /**
+ * §17.3.3.29 — a U+00AD typed in the text (`Run.literalSoftHyphen`), as Word
+ * for Mac draws it: the hyphen of a Latin face, whose page's text says U+002D;
+ * an East Asian face's own glyph, as wide as the face sets it (half an em in
+ * MS Gothic, MS Mincho and SimSun, an em in BatangChe), whose page's text
+ * says U+00AD; and in the eastAsia face where the run's `w:hint` moves it
+ * there. A line never breaks at it: a word of them is cut between its letters
+ * (our probe shy1, 17.12).
+ *
+ * @param raw       The run, all of it the character.
+ * @param paragraph The paragraph.
+ * @param options   The render options (for the style cascade).
+ * @returns The run to lay out.
+ */
+function typedSoftHyphen(
+  raw: Paragraph['runs'][number],
+  paragraph: Paragraph,
+  options: StyledRenderOptions,
+): LaidRun {
+  const resolved = resolveRunProperties(raw.properties, paragraph.properties, options.styles);
+  const { name } = wordSlotOf(resolved, 0xad, isComplexScript(resolved));
+  const own = name !== undefined && wordEastAsianName(name);
+  return {
+    ...raw,
+    ...(own ? {} : { text: raw.text.replaceAll(SOFT_HYPHEN, '-') }),
+    heldHyphen: true,
+  };
+}
+
+/**
  * A run's text without its optional hyphens (§17.3.3.29), and where each stood:
  * the offset, in the text without them, of what came after it. Two in a row
  * are one place.
@@ -10044,6 +10086,8 @@ type LaidRun = Paragraph['runs'][number] & {
    * there, and a hyphen is drawn where it does (see {@link softHyphenBreak}).
    */
   readonly softHyphens?: ReadonlyArray<number>;
+  /** The run is a U+00AD typed in the text, drawn: no line breaks after it (see {@link typedSoftHyphen}). */
+  readonly heldHyphen?: true;
 };
 
 /** Per code point of a run's text, the properties of the run each character was typed in. */
@@ -10579,6 +10623,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           shyBefore = false;
           continue;
         }
+        if (plan.run.heldHyphen === true) HELD_HYPHENS.add(token);
         // The soft hyphens inside the word, by code point, and one just before it.
         const inside = shy
           .filter((s) => s > start && s < offset)
@@ -10852,6 +10897,7 @@ function tokenizePlansBidi(
         widthPt: measureRunText(plan, text, curFace),
         bidiLevel: curLevel,
       });
+      if (plan.run.heldHyphen === true && !curSpace) HELD_HYPHENS.add(tokens[tokens.length - 1]!);
     };
     for (let c = 0; c < chars.length; c++) {
       const ch = chars[c]!;
@@ -10994,6 +11040,10 @@ const HYPHEN_PIECES = new WeakMap<Token, { whole: Token; index: number; count: n
 
 // §17.3.3.29 — where a word's optional hyphens stood (see `LaidRun.softHyphens`):
 // before which of its code points, and whether one stood just before it.
+// A hyphen Word draws for a U+00AD typed in the text (see `typedSoftHyphen`):
+// no line breaks after it.
+const HELD_HYPHENS = new WeakSet<Token>();
+
 const SOFT_HYPHENS = new WeakMap<
   TextToken,
   { readonly inside: ReadonlyArray<number>; readonly before: boolean }
@@ -11271,12 +11321,12 @@ function paragraphItemStream(
       entries.push({ item: { type: 'box', width: tok.widthPt }, token: tok });
       return;
     }
-    const hyphenWidth = tok.font.measure.textWidthPt('-', tok.fontSizePt);
+    const hyphenWidth = tokenTextWidth(tok, '-');
     let prev = 0;
     for (let pi = 0; pi <= positions.length; pi++) {
       const end = pi < positions.length ? positions[pi]! : tok.text.length;
       const fragText = tok.text.substring(prev, end);
-      const fragWidth = tok.font.measure.textWidthPt(fragText, tok.fontSizePt);
+      const fragWidth = tokenTextWidth(tok, fragText);
       const fragTok: Token = {
         kind: 'text',
         text: fragText,
@@ -11415,7 +11465,8 @@ function paragraphItemStream(
       }
     }
     prevWasImage = false;
-    prevBoxEndCp = lastCodePoint(tok.text);
+    // A drawn U+00AD typed in the text holds the line as U+2011 does.
+    prevBoxEndCp = HELD_HYPHENS.has(tok) ? 0x2011 : lastCodePoint(tok.text);
     // A typed hyphen is a place to break the line (UAX #14 BA), wherever the
     // word stands: as one box, `e-mail@example.test` went down a line whole in
     // F10-word-images.doc where Word and LibreOffice set `e-` at the end of
@@ -11672,10 +11723,7 @@ function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Toke
   // that, the word keeps its shape and overflows, as it did before. Word has
   // no such floor: a cell 17.6pt wide takes "1.10" of "1.10.12", and one
   // narrower than a character takes a character a line.
-  if (
-    !anyCount &&
-    tok.font.measure.textWidthPt(chars.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) > widthPt
-  ) {
+  if (!anyCount && tokenTextWidth(tok, chars.slice(0, MIN_SPLIT_CHARS).join('')) > widthPt) {
     return undefined;
   }
   const out: Array<Token> = [];
@@ -11683,11 +11731,11 @@ function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Toke
   while (start < chars.length) {
     let end = start + 1;
     let text = chars[start]!;
-    let width = tok.font.measure.textWidthPt(text, tok.fontSizePt);
+    let width = tokenTextWidth(tok, text);
     if (width > widthPt && start === 0 && chars.length === 1) return undefined;
     while (end < chars.length) {
       const next = text + chars[end]!;
-      const nextWidth = tok.font.measure.textWidthPt(next, tok.fontSizePt);
+      const nextWidth = tokenTextWidth(tok, next);
       if (nextWidth > widthPt) break;
       text = next;
       width = nextWidth;
@@ -11726,16 +11774,12 @@ function splitToCharacters(
     }
   }
   if (clusters.length < 2) return undefined;
-  if (
-    !anyCount &&
-    tok.font.measure.textWidthPt(clusters.slice(0, MIN_SPLIT_CHARS).join(''), tok.fontSizePt) >
-      widthPt
-  ) {
+  if (!anyCount && tokenTextWidth(tok, clusters.slice(0, MIN_SPLIT_CHARS).join('')) > widthPt) {
     return undefined;
   }
   let from = 0;
   return clusters.map((text) => {
-    const piece = tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt));
+    const piece = tokenPiece(tok, text, from, tokenTextWidth(tok, text));
     from += [...text].length;
     return piece;
   });

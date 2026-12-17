@@ -324,6 +324,19 @@ const EAST_ASIAN_FACES: ReadonlySet<string> = new Set([
   'songti tc',
 ]);
 
+/**
+ * Whether Word knows a face as an East Asian one (see `EAST_ASIAN_FACES`):
+ * where it draws a U+00AD typed in the text with the face's own glyph, as
+ * MS Gothic, MS Mincho, SimSun, BatangChe, MS PGothic and Malgun Gothic draw
+ * theirs, where a Latin face draws its hyphen (our probe shy1, 17.12).
+ *
+ * @param name The face's name.
+ * @returns Whether it is one.
+ */
+export function wordEastAsianName(name: string): boolean {
+  return EAST_ASIAN_FACES.has(name.trim().toLowerCase());
+}
+
 /** The other character sets Word sets an entry of in a face of their script, by family. */
 const SCRIPT_CHARSETS: ReadonlyMap<
   string,

@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "df0bc3898dff2fbfa8a37208d2eb01c2b2e100caee9fb920ff0c7de9b5c7f941",
+      "fingerprint": "9428d6bf00afbc39c2532fcbb14a8a6eb3b2fd82e0c30315fc6de39e81d5d4be",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "ac68145501a99cfb27199173867b6d7fc6ea639e2c5790ed31b389ed81c82ae2",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
@@ -65,25 +65,25 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "7225a689da7452d36ff6189b1dd758526b3d0696f52823c3d15b58a9b6f54ff3",
+        "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/style-cascade/word-default-font.ts": "4a4b7d695e98abd1402d87766cadf9afb2bddc15dffe823b15dcb685f32c3d9b",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "4b84ba5c631773615a2b1968b83de90e034801cf",
-      "outcome": "updated",
-      "reason": "A face of cells now draws each glyph in the middle of its cell, and the degree, the primes and the raised and lowered figures at its start; step 2 says so beside the cells it already describes.",
+      "head": "1c31264903b960369e5226ba3304bd291fc7a948",
+      "outcome": "no-change",
+      "reason": "word-substitute.ts only exports wordEastAsianName, a lookup in its existing list of East Asian faces, used by the layout to choose how a typed U+00AD is drawn; which fonts a caller supplies, and how they are chosen or fetched, is unchanged.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md step 2; src/layout/styled-layout.ts wordCellsOf; src/core/fonts/word-cell-widths.ts wordCellStart; src/core/font/ttf-subset.ts shiftedGlyph; src/svg/svg-text.ts SvgGlyphs.use; tests/word-hint-cells.test.ts, tests/ttf-subset.test.ts, tests/svg-writer.test.ts; probes cells1, cells2, pcells1."
+        "git diff 10c4544 -- src/core/fonts/word-substitute.ts: one exported function over EAST_ASIAN_FACES; skills/supply-fonts/SKILL.md names no hyphen or East Asian face list."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1c073822e25b15c9939f899095c55b758db109e0e66151f85c6a55af3ca7edaa",
+      "fingerprint": "b6f64a49a58a32e864ec0a55da9e2bdaf819da08c7b87a285713abf660be75d8",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "8a426e6a818a4cec8f362f116daa34d5403ec0b758f26eaefb39204703c4ee62",
+        "skills/_artifacts/skill_spec.md": "79a03549787f540c11cc7adf41f13fb7a2aa6fed4be3a40016ba7d92be9fbd61",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -98,7 +98,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "7225a689da7452d36ff6189b1dd758526b3d0696f52823c3d15b58a9b6f54ff3",
+        "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "4a4b7d695e98abd1402d87766cadf9afb2bddc15dffe823b15dcb685f32c3d9b",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -108,13 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "03c73dc30b15d856e2d786bc297b7b9831967c4c",
+      "head": "1c31264903b960369e5226ba3304bd291fc7a948",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry 'A line breaks at a soft hyphen and draws a hyphen there': w:softHyphen is a flagged break with a drawn hyphen in both profiles, caps under 'word' draws them; no skill text speaks of line breaking, so the four SKILL.md files stay as they are.",
+      "reason": "skill_spec.md gains the entry for a U+00AD typed in w:t: read apart from w:softHyphen, drawn under 'word' as Word for Mac draws it, written back typed, and a word cut between letters measured as drawn.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md",
-        "src/layout/styled-layout.ts",
-        "tests/soft-hyphen.test.ts"
+        "skills/_artifacts/skill_spec.md, entry 'A U+00AD typed in the text is drawn, and written back typed — 2026-12-17'; tests/soft-hyphen.test.ts (six cases fail on 10c4544); gate typedshy PASS (278 files, 4156 tests); corpus 1156 docs and 91 decks unchanged in both profiles."
       ]
     }
   }

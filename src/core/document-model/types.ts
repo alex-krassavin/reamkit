@@ -700,6 +700,14 @@ export interface Run {
    */
   readonly symbolsRead?: true;
   /**
+   * §17.3.3.29 — the run is a U+00AD typed in the text (`w:t`), where a
+   * `w:softHyphen` reads as the same character. Word draws it, the hyphen of a
+   * Latin face and an East Asian face's own glyph, and never breaks a line at
+   * it; a `w:softHyphen` it draws only where the line breaks. The .docx writer
+   * writes it back in `w:t`, any other U+00AD as `w:softHyphen`.
+   */
+  readonly literalSoftHyphen?: true;
+  /**
    * §17.3.3.30 — the symbol face Word draws the run's character in, a `w:sym`
    * read as the Unicode character it stands for (Wingdings' ●, Symbol's α), in
    * a run that keeps its own faces: Word sets it in that face, on that face's

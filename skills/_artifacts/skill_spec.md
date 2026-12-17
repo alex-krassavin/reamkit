@@ -1256,6 +1256,51 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A U+00AD typed in the text is drawn, and written back typed — 2026-12-17, reamkit 1.38.0 (v1 after 10c4544)
+
+- **Change:** the reader reads a U+00AD typed in `w:t` as a run of its own,
+  marked `Run.literalSoftHyphen`, where a `w:softHyphen` reads as the same
+  character in the run it stands in. Under 'word' Ream draws the typed one as
+  Word for Mac does, wherever it stands: a Latin face's hyphen, which the
+  page's text says U+002D, or, where the face Word sets it in is an East
+  Asian one, that face's own U+00AD at the width the face sets it (half an em
+  in MS Gothic, MS Mincho and SimSun, an em in BatangChe); `w:hint="eastAsia"`
+  moves it to the eastAsia face. A line never breaks after it: a word of them
+  wider than the line is cut between its letters. Under 'ream' and
+  'libreoffice' it is a soft hyphen (see the entry before). The .docx writer
+  writes the typed one back in `w:t` and every other U+00AD as
+  `w:softHyphen`; it had written both in `w:t`, so a document read and
+  written again had every optional hyphen drawn by Word. A word cut between
+  its letters is cut at the widths its face is drawn at, its face's width
+  scale (a face of cells' stand-in), `w:w` and character spacing included,
+  as its hyphenation fragments are. A U+00AD an East Asian face draws shares
+  its stand-in's hyphen with the Latin faces' `-`; it is left out of the
+  count that names a shared glyph in `/ToUnicode`, so that hyphen still
+  reads U+002D. Read from Word for Mac's PDF of our probe shy1 (17.12).
+- **Skills:** none says how a hyphen is read or drawn; `convert-documents`,
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` are unchanged.
+- **Checks:** six cases of `tests/soft-hyphen.test.ts` fail on 10c4544, a right-to-left paragraph's among them.
+  shy1 under 'word', 10c4544 then now: the three paragraphs of twenty
+  `abcdefgh` joined by typed U+00AD broke at each as at a soft hyphen (81
+  characters and a hyphen) and are cut between letters as Word cuts them,
+  Arial 88 and 90, MS Gothic 88 and 90 (it was cut at 74 with the stand-in's
+  own width), BatangChe 80 and 81; the typed one in `x U+00AD x`, invisible in every
+  face, is drawn in each, as wide as Word's in Arial, Times New Roman,
+  Calibri, Courier New, MS Gothic, MS Mincho, SimSun and BatangChe and under
+  the hint. shy1 read and written by Ream, opened in Word and saved as PDF,
+  sets every row and paragraph as the probe itself does; 10c4544 wrote its
+  69 `w:softHyphen` as typed U+00AD. Corpus (1156 `.docx` and `.doc`, 91
+  decks) against 10c4544, both profiles: nothing changed; no `.docx` of
+  it types a U+00AD, and no word in it is cut in a face Ream scales.
+- **Open:** MS PGothic's and Malgun Gothic's U+00AD are their stand-in
+  Arimo's hyphen, 4.00 pt at 12 pt, where Word's are 6.05 and 4.92 (their
+  letters are the stand-in's too). MS Gothic draws its U+00AD as a dash as
+  wide as its half em and SimSun at the start of its cell, where Ream draws
+  the stand-in's hyphen in the middle. The `.doc` reader has no case for Word's
+  optional hyphen (character 31) and reads a U+00AD as a soft hyphen, typed
+  or not; a field's result keeps a typed one in its run, unmarked. A `w:softHyphen` in a right-to-left paragraph is still dropped
+  without a break.
+
 ### A line breaks at a soft hyphen and draws a hyphen there — 2026-12-17, reamkit 1.38.0 (v1 after d980676)
 
 - **Change:** a `w:softHyphen` (§17.3.3.29) is a place a line may break. The

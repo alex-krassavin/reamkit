@@ -1382,6 +1382,9 @@ function symbolChar(font: string | undefined, char: string | undefined): string 
   return symbolFontChar(font, cp);
 }
 
+// §17.3.3.29 — the character a `w:softHyphen` reads as, and one typed in `w:t` is.
+const SOFT_HYPHEN = '\u00AD';
+
 function parseRun(
   r: PoNode,
   ctx: ParseContext,
@@ -1420,6 +1423,8 @@ function parseRun(
   let noteNumber = false;
   let noteSeparator: NoteSeparatorKind | undefined;
   let symbolsRead = false;
+  // A U+00AD typed in `w:t` (see `Run.literalSoftHyphen`): the run is cut around it.
+  let literalSoftHyphen = false;
   // The face a `w:sym` of an ordinary face is drawn in: the run is cut around it.
   let symbolFace: string | undefined;
   // The symbol face a `w:sym` read as Unicode is drawn in (see `Run.symbolFont`).
@@ -1463,6 +1468,7 @@ function parseRun(
         ...(noteSeparator !== undefined ? { noteSeparator } : {}),
         ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
         ...(symbolFont !== undefined && text !== '' ? { symbolFont } : {}),
+        ...(literalSoftHyphen && text !== '' ? { literalSoftHyphen: true } : {}),
       });
     }
     text = '';
@@ -1476,6 +1482,7 @@ function parseRun(
     noteNumber = false;
     noteSeparator = undefined;
     symbolsRead = false;
+    literalSoftHyphen = false;
     symbolFace = undefined;
     symbolFont = undefined;
   };
@@ -1527,7 +1534,22 @@ function parseRun(
       continue;
     }
     if (poIs(child, 'w:t')) {
-      text += poText(child);
+      // §17.3.3.29 — a U+00AD typed in the text is not the optional hyphen a
+      // `w:softHyphen` is, though it reads as the same character: Word draws it
+      // and never breaks at it (our probe shy1, 17.12). A run of its own,
+      // marked (`Run.literalSoftHyphen`); a field's run is read whole.
+      const read = poText(child);
+      if (cuts && read.includes(SOFT_HYPHEN)) {
+        read.split(SOFT_HYPHEN).forEach((part, i) => {
+          if (i > 0) {
+            cut(false);
+            text = SOFT_HYPHEN;
+            literalSoftHyphen = true;
+            cut(false);
+          }
+          text += part;
+        });
+      } else text += read;
     } else if (poIs(child, 'w:tab')) {
       text += '\t';
     } else if (poIs(child, 'w:ptab')) {
@@ -1580,7 +1602,7 @@ function parseRun(
     } else if (poIs(child, 'w:noBreakHyphen')) {
       text += '‑';
     } else if (poIs(child, 'w:softHyphen')) {
-      text += '­';
+      text += SOFT_HYPHEN;
     } else if (poIs(child, 'w:drawing')) {
       // Only pictures render inline in M5; a wps shape in a mixed run is
       // dropped (its text is preserved). Colour is irrelevant for pictures,
