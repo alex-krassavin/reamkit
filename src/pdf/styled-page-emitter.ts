@@ -1493,6 +1493,20 @@ function emitPageContent(
     }
   };
 
+  // ISO 32000-1 §9.3.1 — the text state (`Tr`, `Tz`, `Tc`) is part of the
+  // graphics state: `q` carries it into a clipped line, unchanged, and `Q`
+  // brings back what stood before the `q`. So the line starts from what the
+  // caches already hold, and after it they hold again what they held before
+  // it. Taken for the default at both, a regular line clipped after a faked
+  // bold one wrote no `0 Tr` and was stroked as though bold, the `2 Tr` before
+  // the `q` still standing (checkboxes.docx's framed line, drawn heavier). The
+  // font, size and colours are forgotten instead, and stated again.
+  const forgetFontAndColour = (): void => {
+    lastFont = '';
+    lastStroke = undefined;
+    lastSize = -1;
+    lastColor = '';
+  };
   // Emit one line command's glyphs/images/math. Manages BT/ET through the
   // shared `inBT` state; produces operator-for-operator the same output as
   // before tagging existed, so the non-tagged path stays byte-identical.
@@ -1510,13 +1524,8 @@ function emitPageContent(
     out.push(
       `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`,
     );
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    forgetFontAndColour();
     out.push('BT');
     inBT = true;
     body(cmd);
@@ -1526,13 +1535,10 @@ function emitPageContent(
       inBT = false;
     }
     out.push('Q');
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    forgetFontAndColour();
+    lastFauxWidth = before.faux;
+    lastTz = before.tz;
+    lastTc = before.tc;
   };
   // A TURNED line whose glyphs one text matrix cannot set is set flat, token
   // by token, inside a CTM that turns it about its own origin — so its tabs,

@@ -4366,6 +4366,49 @@ function clipDropCapItems(
   }
 }
 
+/**
+ * §17.3.1.11 — a text frame's words as Word draws them: cut to the frame,
+ * as far out each side as text keeps off it (`w:hSpace` and any side rule),
+ * from its top to its foot, over whole points as a drop cap's letter is (see
+ * clipDropCapItems). Word for Mac clips every frame so, in the body and in a
+ * header or footer: a frame exactly 18 pt tall over three lines shows its
+ * first, the top of its second and nothing of its third, which we drew over
+ * the text below it (probe fc cA, cut at 396–541 × 84–103), and a footer's
+ * 10 pt frame shows the top of an 18 pt page number (cC, 743–754); a frame
+ * 144 pt wide at 72 with an hSpace of 14.4 is cut at 57–231 (fn-fr fB), the
+ * hSpace kept beside it and not above or below (fF). One its words fit is cut
+ * where nothing shows (fn-bdr2 bM, fn-hf hA).
+ *
+ * @param items      What the frame was drawn into; its items `from`…`to` are its own.
+ * @param from       The first of the frame's items.
+ * @param x          The frame's left edge.
+ * @param topYUp     The frame's top, y-up.
+ * @param block      The frame: its size and the float that keeps text off it.
+ * @param pageHeight The page's height, for the flip to the page frame.
+ */
+function clipTextFrameItems(
+  items: Array<PageItem>,
+  from: number,
+  x: number,
+  topYUp: number,
+  block: { readonly widthPt: number; readonly heightPt: number; readonly float?: FloatAnchor },
+  pageHeight: number,
+): void {
+  const off = block.float?.wrapDist;
+  clipDropCapItems(
+    {
+      items,
+      from,
+      to: items.length,
+      x0: x - (off?.leftPt ?? 0),
+      x1: x + block.widthPt + (off?.rightPt ?? 0),
+      topYUp,
+      footYUp: topYUp - block.heightPt,
+    },
+    pageHeight,
+  );
+}
+
 // §17.3.1.11 — how far past a text frame's sides Word sets its side rules.
 const FRAME_RULE_OUT_PT = 1.5;
 
@@ -7750,6 +7793,8 @@ function drawBlocksSequentially(
           heightPt: block.heightPt,
           footYUp: bottomYUp,
         });
+      } else if (block.float?.textFrame === true && !block.float.dropCap) {
+        clipTextFrameItems(out, from, x, top, block, pageHeight);
       }
       if (anchored === undefined) cursorY -= block.heightPt;
       cursorY -= block.spacingAfterPt;
@@ -17929,6 +17974,8 @@ function paginateSections(
           };
           asm.dropCaps.push(cap);
           asm.clipDropCap(cap);
+        } else if (block.float.textFrame === true && !block.float.dropCap) {
+          clipTextFrameItems(sink, from, fx, fy, block, asm.ctx.pageHeight);
         }
         if (block.float.wrap !== 'none' && !pinned) {
           asm.excludeFloat(block.float, fx, fy, block.widthPt, block.heightPt);
