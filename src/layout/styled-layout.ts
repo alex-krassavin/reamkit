@@ -13238,11 +13238,17 @@ function computeColumnWidths(
   // grid standing only where it is what the cells declare (see
   // word-table-columns).
   if (options.typesetBy === 'word') {
-    const availablePt = contentWidth + legacyCellReach(table, options);
+    const reach = legacyCellReach(table, options);
+    const availablePt = contentWidth + reach.left + reach.right;
     return (
       wordColumnWidths(table, {
         colCount,
         availablePt,
+        // A table that does not stand out by its first cell's margin (no
+        // default table style) reaches past the column by the last's alone.
+        ...(table.properties.legacyOutdent === false && reach.left > 0
+          ? { limitPt: availablePt - reach.left }
+          : {}),
         padding: (cell) => cellPadding(table, cell),
         content: (cell) => cellContentWidths(cell, options, fontResources, contentWidth),
       }) ?? gridWidthsScaled(table, availablePt, colCount)
@@ -13314,22 +13320,31 @@ function computeColumnWidths(
  * 50% one 267.05pt; with 20pt and 40pt margins at the two ends 583.3pt and
  * 291.65pt; an autofit table of 5in+5in stopped at 534.1pt. A table stated in
  * points did not change. At mode 15 every one of them measured the column
- * alone.
+ * alone. With no default table style, where the table does not stand out
+ * (see legacyTableOutdent), a percentage still measures both margins past
+ * the column, but an autofit table stops where it would have: its right edge
+ * the column's plus the last margin (fn-reach: 100% of a 468pt column with
+ * 20pt and 40pt margins drew 528pt at 72–600 with no style and at 52–580
+ * under Normal Table; an autofit one 508pt at 72–580 and 528pt at 52–580).
  *
  * @param table   The table.
  * @param options Render options: whose document, and which mode.
  * @returns The points a percentage and the page's limit measure past the
- *          column, 0 where the table stands at it.
+ *          column on each side, 0 where the table stands at it.
  */
-function legacyCellReach(table: Table, options: StyledRenderOptions): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return 0;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
+function legacyCellReach(
+  table: Table,
+  options: StyledRenderOptions,
+): { readonly left: number; readonly right: number } {
+  const none = { left: 0, right: 0 };
+  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return none;
+  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return none;
   const first = table.rows[0];
-  if (!first || (first.properties.gridBefore ?? 0) > 0) return 0;
+  if (!first || (first.properties.gridBefore ?? 0) > 0) return none;
   const head = first.cells[0];
   const tail = first.cells[first.cells.length - 1];
-  if (!head || !tail) return 0;
-  return cellPadding(table, head).left + cellPadding(table, tail).right;
+  if (!head || !tail) return none;
+  return { left: cellPadding(table, head).left, right: cellPadding(table, tail).right };
 }
 
 /** A cell's left and right margins: its own, else the table's, else Word's 0.08in. */

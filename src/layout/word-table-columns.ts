@@ -38,6 +38,13 @@ export interface WordColumnsContext {
    * no stated width may take: the text column the table stands in.
    */
   readonly availablePt: number;
+  /**
+   * The most an autofit table may take, where that is not `availablePt`:
+   * before Word 2013 its right edge stops at the column's plus its last
+   * cell's right margin, and it reaches the first cell's left margin past the
+   * column only where it stands out by it (see legacyCellReach).
+   */
+  readonly limitPt?: number;
   /** A cell's left and right margins, resolved. */
   padding: (cell: TableCell) => { readonly left: number; readonly right: number };
   /** A cell's content widths. Asked only of an autofit table. */
@@ -291,13 +298,13 @@ export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<n
     for (let i = 0; i < live; i++) {
       if (isPct(i)) tableW = Math.max(tableW, cols[i]!.min / cols[i]!.pct);
     }
-    if (!fixed) tableW = Math.min(tableW, ctx.availablePt);
+    if (!fixed) tableW = Math.min(tableW, ctx.limitPt ?? ctx.availablePt);
   }
   // No column goes under its minimum, whatever the table asked for: two 12 M
   // words in a 2in autofit table made it 234.9pt. Except past the text column
   // in autofit: there the words break (two 400pt words in a table of no width
   // and in a 6in one drew 261.4pt each).
-  const limit = fixed ? Infinity : Math.max(ctx.availablePt, stated ?? 0);
+  const limit = fixed ? Infinity : Math.max(ctx.limitPt ?? ctx.availablePt, stated ?? 0);
   tableW = Math.max(tableW, Math.min(sumMin, limit));
 
   const out = new Array<number>(n).fill(0);

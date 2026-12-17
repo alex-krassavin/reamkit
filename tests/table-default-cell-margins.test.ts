@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
-import type { TextLineItem } from '@/layout/page-doc';
+import type { BorderItem, TextLineItem } from '@/layout/page-doc';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -86,5 +86,57 @@ describe('a table in a document of Word 2010 and earlier', () => {
   it('stands out by its first cell’s margin under any default style (cX, cU)', () => {
     expect(firstCellX(table(mar(300)), NORMAL + plainGrid(), '')).toBeCloseTo(72, 2);
     expect(firstCellX(table(), NORMAL + plainGrid(mar(200)), '')).toBeCloseTo(72, 2);
+  });
+});
+
+describe('how far past the column a table of Word 2010 and earlier reaches (fn-reach)', () => {
+  // Two cells under rules, margins 20pt at the left end and 40pt at the right,
+  // on a 468pt column from 72pt; in a document of mode 14.
+  const MODE14 = MODE15.replace('w:val="15"', 'w:val="14"');
+  const words = (tag: string): string =>
+    Array.from({ length: 30 }, (_, i) => `${tag}${String(i + 1)}`).join(' ');
+  const rule = (side: string): string =>
+    `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="FF0000"/>`;
+  const ruled = (width: string, texts: readonly [string, string]): string =>
+    `<w:tbl><w:tblPr><w:tblW ${width}/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideV'].map(rule).join('')}</w:tblBorders>` +
+    '<w:tblCellMar><w:left w:w="400" w:type="dxa"/><w:right w:w="800" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+    '<w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid><w:tr>' +
+    texts
+      .map((text) => `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${p(text)}</w:tc>`)
+      .join('') +
+    '</w:tr></w:tbl>';
+  /** The x of the table's leftmost and rightmost rule. */
+  function edges(tbl: string, stylesXml: string): readonly [number, number] {
+    const flow = Ream.parse(
+      buildDocxFromBody(p('Above') + tbl + p('Below') + SECT, { stylesXml, settingsXml: MODE14 }),
+    ).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    });
+    const xs = laid.pages[0]!.commands.filter(
+      (c): c is BorderItem => c.type === 'border' && (c.side === 'left' || c.side === 'right'),
+    ).map((c) => (c.side === 'left' ? c.x : c.x + c.width));
+    return [Math.min(...xs), Math.max(...xs)];
+  }
+  const AUTO = 'w:w="0" w:type="auto"';
+  const LONG = [words('A'), words('B')] as const;
+
+  it('stops an autofit table at the column plus its last margin, standing out or not (eD, eE)', () => {
+    const [left, right] = edges(ruled(AUTO, LONG), NORMAL);
+    expect(left).toBeCloseTo(72, 2);
+    expect(right).toBeCloseTo(540 + 40, 2);
+    const [outLeft, outRight] = edges(ruled(AUTO, LONG), NORMAL + NORMAL_TABLE_STYLE);
+    expect(outLeft).toBeCloseTo(72 - 20, 2);
+    expect(outRight).toBeCloseTo(540 + 40, 2);
+  });
+
+  it('still measures a percentage past both margins where it does not stand out (eB, eA)', () => {
+    const PCT100 = 'w:w="5000" w:type="pct"';
+    const [left, right] = edges(ruled(PCT100, ['Lx', 'Ly']), NORMAL);
+    expect(right - left).toBeCloseTo(468 + 20 + 40, 2);
+    expect(left).toBeCloseTo(72, 2);
+    const [outLeft, outRight] = edges(ruled(PCT100, ['Lx', 'Ly']), NORMAL + NORMAL_TABLE_STYLE);
+    expect(outRight - outLeft).toBeCloseTo(468 + 20 + 40, 2);
   });
 });
