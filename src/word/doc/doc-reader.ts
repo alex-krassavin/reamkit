@@ -93,7 +93,7 @@ import {
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
-import { stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderRule, stBorderStyle, stBorderWidth } from '@/word/st-border';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -1014,17 +1014,16 @@ function toTableCell(raw: RawCell): TableCell {
 }
 
 // One paragraph rule → the model's Border, as a .docx w:pBdr edge is read
-// (paragraph-properties.ts): a compound pattern is a single line of its
-// width, and the rule keeps its w:space; `'none'` takes the style's away.
+// (paragraph-properties.ts, stBorderRule): a compound pattern line by line, a
+// 3-D one in its greys, a wave or a hatched one in strokes, with its shadow
+// and its w:space; `'none'` takes the style's away.
 function toParaBorder(edge: DocParaEdge): Border {
   if (edge === 'none') return { style: 'none' };
-  const drawn = stBorderStyle(edge.lineType);
-  const compound = drawn === 'double' && edge.lineType !== 'double';
   return {
-    style: compound ? 'single' : drawn,
-    width: compound ? pt(edge.widthEighths / 8) : stBorderWidth(edge.lineType, edge.widthEighths),
+    ...stBorderRule(edge.lineType, edge.widthEighths, edge.colorHex),
     colorHex: edge.colorHex,
     ...(edge.spacePt !== undefined ? { spacePt: pt(edge.spacePt) } : {}),
+    ...(edge.shadow === true ? { shadow: true } : {}),
   };
 }
 

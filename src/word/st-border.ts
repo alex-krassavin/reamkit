@@ -4,7 +4,7 @@
 // brcType by the same patterns, and the .docx writer, so that no two of them
 // can draw or write the same border two ways.
 
-import type { BorderStyle } from '@/core/document-model';
+import type { Border, BorderStyle } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
 import { eighthPtToPt, pt } from '@/core/ir';
 
@@ -219,4 +219,52 @@ export function stBorderPartColors(
   if (colorHex !== undefined && colorHex.toUpperCase() !== '000000') return undefined;
   const emboss = ['C0C0C0', '606060', '000000'];
   return val === 'threeDEmboss' ? emboss : [...emboss].reverse();
+}
+
+/**
+ * §17.18.2 — a rule in an ST_Border pattern as the model draws it, from the
+ * pattern's name, `w:sz` and colour, whichever reader read them: a .docx
+ * paragraph's `w:pBdr` side or a .doc paragraph's Brc, which names its
+ * brcType by the same patterns and gives its dptLineWidth as `w:sz` (Word for
+ * Mac saves the one as the other, our probes dpat). A compound pattern is
+ * drawn line by line, as deep as its lines and gaps together
+ * (stBorderParts), a 3-D one in its three greys (stBorderPartColors), a wave
+ * or a hatched rule in strokes, as deep as Word keeps it whatever its `w:sz`
+ * (stBorderStrokesDepth); each keeps the pattern as spelled, to be written
+ * back as it was read.
+ *
+ * @param val The pattern's name, as `w:val` spells it.
+ * @param sz Its `w:sz`, in eighths of a point, if it states one.
+ * @param colorHex Its colour, or `undefined` for none or `auto`.
+ * @returns Its style, width, parts, part colours, strokes and spelling.
+ */
+export function stBorderRule(
+  val: string,
+  sz: number | undefined,
+  colorHex: string | undefined,
+): Pick<Border, 'style' | 'width' | 'parts' | 'partColorsHex' | 'strokes' | 'spelled'> {
+  const strokes = stBorderStrokes(val);
+  const drawn = strokes ? 'single' : stBorderStyle(val);
+  const parts = sz !== undefined ? stBorderParts(val, sz) : undefined;
+  const compound = drawn === 'double' && val !== 'double' && !parts;
+  const partColors = parts ? stBorderPartColors(val, colorHex) : undefined;
+  const width = (size: number): Pt =>
+    parts
+      ? pt(parts.reduce((sum, w) => sum + w, 0))
+      : compound
+        ? eighthPtToPt(size)
+        : stBorderWidth(val, size);
+  return {
+    style: compound ? 'single' : drawn,
+    ...(strokes
+      ? { width: stBorderStrokesDepth(strokes, sz), strokes }
+      : sz !== undefined
+        ? { width: width(sz) }
+        : {}),
+    ...(parts ? { parts } : {}),
+    ...(partColors ? { partColorsHex: partColors } : {}),
+    ...(parts || strokes || compound
+      ? { spelled: { val, ...(sz !== undefined ? { sz } : {}) } }
+      : {}),
+  };
 }

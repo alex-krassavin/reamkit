@@ -11,18 +11,11 @@ import type {
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
-import { eighthPtToPt, pt, twipsToPt } from '@/core/ir';
+import { pt, twipsToPt } from '@/core/ir';
 
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
-import {
-  stBorderPartColors,
-  stBorderParts,
-  stBorderStrokes,
-  stBorderStrokesDepth,
-  stBorderStyle,
-  stBorderWidth,
-} from '@/word/st-border';
+import { stBorderRule } from '@/word/st-border';
 import {
   asArray,
   asElement,
@@ -356,39 +349,17 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     // (stBorderStrokesDepth).
     const val = getVal(b);
     if (!val) return undefined;
-    const strokes = stBorderStrokes(val);
-    const drawn = strokes ? 'single' : stBorderStyle(val);
     const sz = parseIntAttr(b, 'sz');
-    const parts = sz !== undefined ? stBorderParts(val, sz) : undefined;
-    const compound = drawn === 'double' && val !== 'double' && !parts;
-    const style = compound ? 'single' : drawn;
     const space = parseIntAttr(b, 'space');
     const color = getAttr(b, 'color');
     const colorHex =
       color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/u.test(color)
         ? color.toUpperCase()
         : undefined;
-    const partColors = parts ? stBorderPartColors(val, colorHex) : undefined;
     // §17.3.4 `w:shadow` — an ST_OnOff attribute: on only when it says so.
     const shadow = getAttr(b, 'shadow');
-    const width = (): Pt =>
-      parts
-        ? pt(parts.reduce((sum, w) => sum + w, 0))
-        : compound
-          ? eighthPtToPt(sz!)
-          : stBorderWidth(val, sz!);
     return {
-      style,
-      ...(strokes
-        ? { width: stBorderStrokesDepth(strokes, sz), strokes }
-        : sz !== undefined
-          ? { width: width() }
-          : {}),
-      ...(parts ? { parts } : {}),
-      ...(partColors ? { partColorsHex: partColors } : {}),
-      ...(parts || strokes || compound
-        ? { spelled: { val, ...(sz !== undefined ? { sz } : {}) } }
-        : {}),
+      ...stBorderRule(val, sz, colorHex),
       ...(shadow === '1' || shadow === 'true' || shadow === 'on' ? { shadow: true } : {}),
       // §17.3.1.24 — `w:space` is in POINTS, not twips or eighths.
       ...(space !== undefined ? { spacePt: pt(space) } : {}),

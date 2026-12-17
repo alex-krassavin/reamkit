@@ -523,6 +523,8 @@ export interface DocBorder {
   readonly colorHex: string;
   /** `dptSpace`: how far the line stands off the text it frames, in points. */
   readonly spacePt?: number;
+  /** `fShadow`: the line casts a shadow (§17.3.4 `w:shadow`). */
+  readonly shadow?: boolean;
 }
 
 /**
@@ -2030,7 +2032,13 @@ function tcEdge(d: Uint8Array, off: number): DocCellEdge | undefined {
 // border has a real line style; nil (0x00 / 0xFF) or zero width → no border.
 function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 4 > d.length) return undefined;
-  return borderLine(d[off]!, d[off + 1]!, ICO_RGB[d[off + 2]!] ?? '000000', d[off + 3]! & 0x1f);
+  return borderLine(
+    d[off]!,
+    d[off + 1]!,
+    ICO_RGB[d[off + 2]!] ?? '000000',
+    d[off + 3]! & 0x1f,
+    (d[off + 3]! & 0x20) !== 0,
+  );
 }
 
 // One Brc (§2.9.16): cv (a COLORREF), dptLineWidth (u8, ⅛ pt), brcType (u8),
@@ -2038,7 +2046,13 @@ function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
 function parseBrc(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 8 > d.length) return undefined;
   const cv = colorRefHex(d, off);
-  return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv, d[off + 6]! & 0x1f);
+  return borderLine(
+    d[off + 4]!,
+    d[off + 5]!,
+    cv === 'auto' ? '000000' : cv,
+    d[off + 6]! & 0x1f,
+    (d[off + 6]! & 0x20) !== 0,
+  );
 }
 
 // [MS-DOC] §2.9.16 brcType → the ST_Border name of the same pattern. Word for
@@ -2087,6 +2101,7 @@ function borderLine(
   brcType: number,
   hex: string,
   spacePt = 0,
+  shadow = false,
 ): DocBorder | undefined {
   if (brcType === 0x00 || brcType === 0xff || width === 0) return undefined;
   return {
@@ -2094,6 +2109,7 @@ function borderLine(
     widthEighths: Math.max(2, width),
     colorHex: hex,
     ...(spacePt > 0 ? { spacePt } : {}),
+    ...(shadow ? { shadow } : {}),
   };
 }
 

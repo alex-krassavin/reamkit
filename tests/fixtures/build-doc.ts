@@ -198,6 +198,7 @@ type DocParaBrc80Input =
       readonly brcType: number;
       readonly ico?: number;
       readonly space?: number;
+      readonly shadow?: boolean;
     };
 
 // One paragraph Brc: a COLORREF, width (⅛ pt), brcType and dptSpace (points).
@@ -206,6 +207,7 @@ interface DocParaBrcInput {
   readonly width: number;
   readonly brcType: number;
   readonly space?: number;
+  readonly shadow?: boolean;
 }
 
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
@@ -1148,14 +1150,20 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       const bytes =
         b80 === 'nil'
           ? [0xff, 0xff, 0xff, 0xff]
-          : [b80.width, b80.brcType, b80.ico ?? 0, (b80.space ?? 0) & 0x1f];
+          : [
+              b80.width,
+              b80.brcType,
+              b80.ico ?? 0,
+              ((b80.space ?? 0) & 0x1f) | (b80.shadow === true ? 0x20 : 0),
+            ];
       sprm(0x6424 + i, ...bytes);
     }
     const b = run.brc?.[side];
     if (b !== undefined) {
       // sprmPBrcTop (0xC64E) … sprmPBrcBetween (0xC652): cb 8, then the Brc.
       const cv = [b.cv & 0xff, (b.cv >>> 8) & 0xff, (b.cv >>> 16) & 0xff, (b.cv >>> 24) & 0xff];
-      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, (b.space ?? 0) & 0x1f, 0);
+      const flags = ((b.space ?? 0) & 0x1f) | (b.shadow === true ? 0x20 : 0);
+      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, flags, 0);
     }
   });
   if (run.shd) {
