@@ -67,7 +67,12 @@ export interface DocFormatRun {
 // mark that terminates it).
 export interface DocParaFormat {
   readonly length: number;
-  readonly jc?: number; // 0 left, 1 center, 2 right, 3 both, 4 distribute
+  // sprmPJc80: 0 left, 1 center, 2 right, 3 both, 4 distribute — the side of the
+  // page, left and right swapped in a right-to-left paragraph.
+  readonly jc?: number;
+  // sprmPJc: the same codes, left and right the start and the end of the line.
+  readonly jcLogical?: number;
+  readonly bidi?: boolean; // sprmPFBiDi — the paragraph runs right to left
   readonly indentLeftTwips?: number;
   readonly indentRightTwips?: number;
   readonly indentFirstTwips?: number; // signed (negative = hanging)
@@ -1119,7 +1124,7 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     const cb = run.tabs.cb255 ? 255 : operand.length;
     sprm(close ? 0xc615 : 0xc60d, cb, ...operand); // sprmPChgTabs / sprmPChgTabsPapx
   }
-  if (run.jc !== undefined) sprm(0x2403, run.jc & 0xff); // sprmPJc
+  if (run.jc !== undefined) sprm(0x2403, run.jc & 0xff); // sprmPJc80
   if (run.indentLeftTwips !== undefined) sprm(0x840f, ...i16(run.indentLeftTwips)); // sprmPDxaLeft
   if (run.indentRightTwips !== undefined) sprm(0x840e, ...i16(run.indentRightTwips)); // sprmPDxaRight
   if (run.indentFirstTwips !== undefined) sprm(0x8411, ...i16(run.indentFirstTwips)); // sprmPDxaLeft1
@@ -1133,6 +1138,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.keepNext !== undefined) sprm(0x2406, run.keepNext ? 1 : 0); // sprmPFKeepFollow
   if (run.keepLines !== undefined) sprm(0x2405, run.keepLines ? 1 : 0); // sprmPFKeep
   if (run.pageBreakBefore !== undefined) sprm(0x2407, run.pageBreakBefore ? 1 : 0); // sprmPFPageBreakBefore
+  // After the rest, as Word writes them (probe dirdoc1).
+  if (run.bidi !== undefined) sprm(0x2441, run.bidi ? 1 : 0); // sprmPFBiDi
+  if (run.jcLogical !== undefined) sprm(0x2461, run.jcLogical & 0xff); // sprmPJc
   if (run.outlineLevel !== undefined) sprm(0x2640, run.outlineLevel & 0xff); // sprmPOutLvl
   const fr = run.frame;
   if (fr?.pc !== undefined) sprm(0x261b, fr.pc & 0xff); // sprmPPc

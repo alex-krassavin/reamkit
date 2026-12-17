@@ -224,6 +224,15 @@ export interface FlowDoc {
    */
   readonly typesetBy?: 'word';
   /**
+   * Every paragraph states its direction, and one that states none runs left
+   * to right: WordprocessingML's `w:bidi` (ECMA-376 §17.3.1.6) and the .doc
+   * sprmPFBiDi ([MS-DOC] 2.6.2) are off unless set, and Word and LibreOffice
+   * set a Hebrew paragraph without them at the left margin. Absent, a
+   * paragraph that states no direction takes its first strong character's
+   * (UAX #9 P2, P3).
+   */
+  readonly directionStated?: true;
+  /**
    * The document's front floats cover the text under them, as a spreadsheet's
    * drawings cover its cells: a note's box hides the value beside its cell,
    * and a chart the figures it sits on. Absent, the text is painted over them.

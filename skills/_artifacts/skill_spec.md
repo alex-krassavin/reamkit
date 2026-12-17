@@ -1256,6 +1256,85 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A .docx or .doc paragraph that does not say it runs right to left runs left to right — 2026-12-17, reamkit 1.38.0 (v1 after a7e44f2)
+
+- **Change:** Ream took a paragraph without `w:bidi` for right to left when
+  its first strong letter was Hebrew or Arabic, in every format and profile:
+  such a paragraph stood at the right margin, its Latin words ordered as a
+  right-to-left paragraph's. WordprocessingML states a paragraph's direction,
+  `w:bidi` being off unless set (§17.3.1.6), and Word sets such a paragraph at
+  the left margin, its right-to-left words an embedding in it (probes bidi1,
+  dirdoc1); LibreOffice too. A `FlowDoc` now says whether its paragraphs
+  state their direction (`directionStated`). The .docx and .doc readers say
+  so, and there a paragraph without `bidi` runs left to right, flush left, in
+  every profile. A flow that does not (a sheet's, a PDF's read back, one built
+  by hand) keeps the guess, UAX #9 P2 and P3. Ream reads no plain-text,
+  Markdown, CSV or HTML documents, so those formats take no part.
+
+  The .doc reader read neither sprmPFBiDi nor sprmPJc: a right-to-left .doc
+  paragraph was right to left only by the guess, its alignment from
+  sprmPJc80 alone. Word for Mac, saving dirdoc1 as .doc, writes sprmPJc80,
+  the side of the page, for every alignment it sets, and sprmPJc, the start
+  or the end of the line as the docx `w:jc`, for every one but the start: a
+  right-to-left paragraph's start is sprmPJc80 2, its end sprmPJc80 0 and
+  sprmPJc 2. Both are read now: sprmPJc where it stands, else sprmPJc80 with
+  left and right swapped in a paragraph whose own properties set sprmPFBiDi.
+
+  Bidi classes: U+200F RLM was L, U+FEFF (the byte order mark) AL, and
+  U+2060–2064 (the word joiner and the invisible operators) L. They are R,
+  BN and BN now, as UnicodeData gives them, and an RLM opens the bidi path
+  (`hasBidiCharacters`), so it sets a paragraph that states no direction
+  right to left. U+200E LRM is listed L, which it was by default.
+
+  A right-to-left token took the width scale of its first character's face
+  (3d12405): the bidi path's tokenizer cut a token where the font changed but
+  not where one font's width did, as `splitByFace` does on the left-to-right
+  path. A Hebrew word led by a quotation mark in a `w:bidi` paragraph, or by
+  an RLM, was set at Tinos's width, 13 % too wide. F13's hebrew2 list markers
+  showed it once RLM was R. It cuts there now.
+- **Skills:** none. No skill describes a paragraph's direction (supply-fonts,
+  convert-documents, documents-to-markdown, pdf-compliance read), nor do the
+  docs' scope pages.
+- **Checks:** `tests/paragraph-direction.test.ts`, 12 cases, all failing on
+  b14b89f: a .docx paragraph without `w:bidi` flush left (Hebrew-first and
+  mixed) and one with it at the right, in each profile; the same for .doc,
+  with Word's own sprmPFBiDi/sprmPJc80/sprmPJc bytes (start, end, centre);
+  `bidi` read from sprmPFBiDi; a flow that states no direction taking its
+  first strong character's (Hebrew, Latin before Hebrew, RLM, BOM, word
+  joiner) in each profile; the classes. The alpha-era case in
+  `tests/bidi-render.test.ts` ("auto-detects RTL base for an untagged
+  Hebrew-first paragraph") is restated: flush left. In
+  `tests/hebrew-width-scale.test.ts`, a Hebrew word led by an RLM or a quote
+  keeps the scale in each profile (failing in each profile before the
+  tokenizer cut, and the quote case on b14b89f under `'ream'` and
+  `'libreoffice'`).
+  - Probe dirdoc1 (nine Hebrew paragraphs, with and without `w:bidi`, at each
+    `w:jc`), through Word for Mac as a PDF and as a .doc: Ream puts each line
+    on Word's side, from the .docx and from Word's .doc, under `'word'` and
+    `'ream'`. Word's right-to-left line ending at the left margin starts 5.4 pt
+    left of it, as in bidi1: item 4.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against b14b89f, both profiles:
+    four documents change, alike in both profiles; no page count moves and no
+    deck changes. tdf133647_unicode: its Arabic paragraph under the table,
+    without `w:bidi`, stands at the left margin, as Word and LibreOffice set
+    it. tdf129659: the comma after a Hebrew word is drawn at its own width
+    (0.4 pt), its line otherwise as before. tdf118361 and F13: pixels
+    identical, only the order of the invisible RLM and LRM in the text layer
+    moved. F17-word-complex-script.doc (not in the list): its Arabic and
+    Hebrew paragraphs, no sprmPFBiDi, stand at the left margin.
+- **Open:**
+  - Within one .doc paragraph a sprmPJc80 without sprmPJc is swapped only
+    when its own properties set sprmPFBiDi: a paragraph right to left by its
+    style, with a start alignment of its own, would stand at the left.
+  - RLE, RLO and RLI (U+202B, 202E, 2067) do not open the bidi path: a
+    paragraph of Latin under an RLO is drawn as typed.
+  - .pptx and .ppt state a paragraph's direction too (`a:pPr@rtl`), and keep
+    the guess: PowerPoint is not measured.
+  - A sheet cell whose reading order is stated left to right (`readingOrder`
+    1) but which starts with Hebrew is still guessed right to left.
+  - Word sets a left-to-right right-aligned Hebrew line 3 pt past the right
+    margin (dirdoc1 h, 528.2–579.0): with item 4.
+
 ### Arabic letters join, and a right-to-left word is drawn as it is shaped — 2026-12-17, reamkit 1.38.0 (v1 after c1007c8)
 
 - **Change:** every Arabic letter was drawn isolated in Noto Sans Arabic, the

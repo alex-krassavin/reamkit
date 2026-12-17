@@ -49,16 +49,18 @@ export function analyzeString(text: string, dir: Direction = 'auto'): StringBidi
  *
  * @param text The string to scan.
  * @returns `true` if any code point falls in the Hebrew/Arabic/Syriac/Thaana/NKo
- *          or Arabic presentation-form ranges.
+ *          or Arabic presentation-form ranges, or is the right-to-left mark.
  */
 export function hasBidiCharacters(text: string): boolean {
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
-    // Hebrew, Arabic, Syriac, Thaana, NKo, Arabic presentation forms.
+    // Hebrew, Arabic, Syriac, Thaana, NKo, Arabic presentation forms, and the
+    // right-to-left mark, which is a right-to-left letter to the algorithm.
     if (
       (cp >= 0x0590 && cp <= 0x08ff) ||
       (cp >= 0xfb1d && cp <= 0xfdff) ||
-      (cp >= 0xfe70 && cp <= 0xfeff)
+      (cp >= 0xfe70 && cp <= 0xfeff) ||
+      cp === 0x200f
     ) {
       return true;
     }

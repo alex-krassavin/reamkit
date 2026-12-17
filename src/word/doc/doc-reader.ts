@@ -612,6 +612,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       : {}),
     ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
+    directionStated: true,
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
   return {
@@ -1584,6 +1585,7 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
   // Twips → points (20 twips per point); indents may be negative (hanging).
   return {
     ...(alignment ? { alignment } : {}),
+    ...(p.bidi !== undefined ? { bidi: p.bidi } : {}),
     ...(p.indentLeftTwips !== undefined ? { indentLeft: pt(p.indentLeftTwips / 20) } : {}),
     ...(p.indentRightTwips !== undefined ? { indentRight: pt(p.indentRightTwips / 20) } : {}),
     ...(p.indentFirstTwips !== undefined ? { indentFirstLine: pt(p.indentFirstTwips / 20) } : {}),

@@ -770,6 +770,12 @@ export interface StyledRenderOptions {
   /** The application whose rules the document is set by (see {@link TypesetBy}). */
   readonly typesetBy?: TypesetBy;
   /**
+   * Every paragraph states its direction: one without `bidi` runs left to
+   * right (see `FlowDoc.directionStated`). Absent, it takes its first strong
+   * character's.
+   */
+  readonly directionStated?: boolean;
+  /**
    * The document's front floats COVER the text under them. A spreadsheet's
    * drawings float over its cells — a note's box hides the value beside its
    * cell, a chart the data it sits on — where the passes a page is painted in
@@ -10078,7 +10084,7 @@ function layoutParagraphBlock(
       spacingAfterPt: 0,
     };
   }
-  const baseDir = paragraphBaseDirection(paragraph, baseResolved);
+  const baseDir = paragraphBaseDirection(paragraph, baseResolved, options.directionStated === true);
   // §17.3.1.13 / §17.3.1.12 — in a `w:bidi` paragraph "left" and "right" are
   // the START and END of the line, not sides of the page, so both the
   // alignment and the indents swap. fdo43093.docx names its paragraphs after
@@ -11373,6 +11379,9 @@ function tokenizePlansBidi(
         isSpace !== curSpace ||
         level !== curLevel ||
         face.font !== curFace.font ||
+        // One face at two widths, as in {@link splitByFace}: a Hebrew word led
+        // by an RLM or a quote took their width, not its letters' own.
+        (face.synthetic?.widthScale ?? 1) !== (curFace.synthetic?.widthScale ?? 1) ||
         face.wordFace !== curFace.wordFace
       ) {
         flush(c);
@@ -11395,15 +11404,25 @@ function tokenizePlansBidi(
   return tokens;
 }
 
-// Resolve the paragraph's BiDi base direction. An explicit w:bidi sets RTL;
-// otherwise we auto-detect from the first strong character so that an
-// untagged Hebrew/Arabic paragraph still gets an RTL base (matching how
-// viewers render such content).
+/**
+ * The paragraph's base direction (UAX #9 P2, P3). Right to left if it says so.
+ * Where every paragraph states its direction, one that does not say so runs
+ * left to right: Word sets a .docx paragraph without `w:bidi`, or a .doc one
+ * without sprmPFBiDi, at the left margin whatever letters it starts with
+ * (probes bidi1, dirdoc1). Where none does, its first strong character sets it.
+ *
+ * @param paragraph The paragraph.
+ * @param resolved  Its resolved properties.
+ * @param stated    Whether every paragraph states its direction.
+ * @returns Its base direction.
+ */
 function paragraphBaseDirection(
   paragraph: Paragraph,
   resolved: ResolvedParagraphProperties,
+  stated: boolean,
 ): 'ltr' | 'rtl' {
   if (resolved.bidi) return 'rtl';
+  if (stated) return 'ltr';
   let text = '';
   for (const run of paragraph.runs) {
     // The list marker is synthesised from the numbering definition, not typed

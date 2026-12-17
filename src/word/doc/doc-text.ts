@@ -140,7 +140,13 @@ const SPRM_C_SHD80 = 0x4866; // the run's shading as Word 97 states it, a Shd80
 const PIC_CHAR = 0x01; // the special character a picture occupies in the text
 const NOTE_MARK = 0x02; // an automatically numbered note's reference, and its number in the note
 const DRAWN_OBJECT = 0x08; // the special character a drawn object (FSPA) is anchored at
-const SPRM_P_JC = 0x2403; // paragraph justification
+// The paragraph's justification: sprmPJc80 names the side of the page, left
+// and right swapped in a right-to-left paragraph; sprmPJc the start or the end
+// of its lines, as the docx w:jc does. Word for Mac writes sprmPJc80 for every
+// alignment it sets and sprmPJc for every one but the start (dirdoc1-w.doc).
+const SPRM_P_JC80 = 0x2403;
+const SPRM_P_JC = 0x2461;
+const SPRM_P_F_BIDI = 0x2441; // the paragraph runs right to left (w:bidi)
 const SPRM_P_DXA_RIGHT = 0x840e; // right indent (twips)
 const SPRM_P_DXA_LEFT = 0x840f; // left indent (twips)
 const SPRM_P_DXA_LEFT1 = 0x8411; // first-line indent (twips, signed)
@@ -595,8 +601,14 @@ export interface DocTab {
 
 /** Paragraph formatting decoded from a PAPX grpprl. */
 export interface DocParaProps {
-  /** Word justification (0 left, 1 center, 2 right, 3 both, 4 distribute). */
+  /**
+   * Word justification (0 left, 1 center, 2 right, 3 both, 4 distribute), left
+   * and right the start and the end of the paragraph's lines, as the docx
+   * `w:jc`.
+   */
   readonly jc?: number;
+  /** The paragraph runs right to left: sprmPFBiDi, the docx `w:bidi`. */
+  readonly bidi?: boolean;
   readonly indentLeftTwips?: number;
   readonly indentRightTwips?: number;
   /** First-line indent, signed (negative = hanging). */
@@ -2671,6 +2683,8 @@ function decodeChpxGrpprl(
 // after spacing (twips).
 function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let jc: number | undefined;
+  let jc80: number | undefined;
+  let bidi: boolean | undefined;
   let indentLeftTwips: number | undefined;
   let indentRightTwips: number | undefined;
   let indentFirstTwips: number | undefined;
@@ -2746,8 +2760,14 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         if (grfbrc & 0x8) padding.right = w;
         break;
       }
+      case SPRM_P_JC80:
+        jc80 = d[s.op]!;
+        break;
       case SPRM_P_JC:
         jc = d[s.op]!;
+        break;
+      case SPRM_P_F_BIDI:
+        bidi = d[s.op] !== 0;
         break;
       case SPRM_P_DXA_LEFT:
       case SPRM_P_DXA_LEFT_2000:
@@ -2936,8 +2956,13 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   const brcBottom = edge('bottom');
   const brcRight = edge('right');
   const brcBetween = edge('between');
+  // sprmPJc where Word wrote it; else sprmPJc80's side of the page, which in a
+  // right-to-left paragraph is the other end of its lines.
+  const logicalJc =
+    jc ?? (jc80 !== undefined && bidi === true && (jc80 === 0 || jc80 === 2) ? 2 - jc80 : jc80);
   return {
-    ...(jc !== undefined ? { jc } : {}),
+    ...(logicalJc !== undefined ? { jc: logicalJc } : {}),
+    ...(bidi !== undefined ? { bidi } : {}),
     ...(indentLeftTwips !== undefined ? { indentLeftTwips } : {}),
     ...(indentRightTwips !== undefined ? { indentRightTwips } : {}),
     ...(indentFirstTwips !== undefined ? { indentFirstTwips } : {}),

@@ -76,6 +76,9 @@ const SINGLE: ReadonlyMap<number, BidiClass> = new Map<number, BidiClass>([
   [0x061c, 'AL'], // ALM behaves as AL for our purposes
   [0x2028, 'WS'], // LINE SEPARATOR
   [0x2029, 'B'], // PARAGRAPH SEPARATOR
+  [0x200e, 'L'], // LEFT-TO-RIGHT MARK
+  [0x200f, 'R'], // RIGHT-TO-LEFT MARK
+  [0xfeff, 'BN'], // ZERO WIDTH NO-BREAK SPACE, the byte order mark
 ]);
 
 // Ordered, non-overlapping ranges. First match wins.
@@ -174,6 +177,8 @@ const RANGES: ReadonlyArray<Range> = [
   // General punctuation neutrals.
   { lo: 0x2010, hi: 0x2027, cls: 'ON' },
   { lo: 0x2030, hi: 0x205e, cls: 'ON' },
+  // The word joiner and the invisible operators.
+  { lo: 0x2060, hi: 0x2064, cls: 'BN' },
 ];
 
 /**

@@ -356,6 +356,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...noteFormats(sections, settings),
     fontTable,
     typesetBy: 'word',
+    directionStated: true,
   };
   return { doc, losses };
 }

@@ -42,10 +42,10 @@ const own = (text: string): number =>
     0,
   );
 
-/** The width of `text` in one 12 pt paragraph of `font`. */
-const width = (font: string, text: string, profile?: LayoutProfile): number => {
+/** The width of `text` in one 12 pt paragraph of `font`, right to left if `bidi`. */
+const width = (font: string, text: string, profile?: LayoutProfile, bidi = false): number => {
   const body =
-    `<w:p><w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
+    `<w:p>${bidi ? '<w:pPr><w:bidi/></w:pPr>' : ''}<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
     `<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>` +
     `<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
   const flow = Ream.parse(buildDocxFromBody(body)).flow;
@@ -87,6 +87,21 @@ describe("a run's Hebrew at the width of the face it names", () => {
       // Sans, which Word draws as Arial, so at Arial's width under 'word' alone.
       expect(width('Liberation Sans', HEBREW, profile)).toBeCloseTo(
         own(HEBREW) * (profile === 'word' ? 0.918 : 1),
+        2,
+      );
+    });
+
+    it(`keeps the scale on a Hebrew word led by a mark or a quote, under '${profile ?? 'ream'}'`, () => {
+      // A right-to-left word took the width of its first character's face:
+      // led by an RLM (F13's hebrew2 list markers) or a quotation mark, its
+      // letters were set at Tinos's width.
+      const RLM = '\u200f';
+      expect(width('Times New Roman', `${RLM}${HEBREW}`, profile)).toBeCloseTo(
+        own(RLM) + own(HEBREW) * 0.883,
+        2,
+      );
+      expect(width('Times New Roman', `"${HEBREW}"`, profile, true)).toBeCloseTo(
+        own('""') + own(HEBREW) * 0.883,
         2,
       );
     });
