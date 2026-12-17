@@ -280,7 +280,15 @@ const EMU = 12700;
 /** A floating text box at 108, 144 pt on the page, `w`×`h`, ruled 1 pt, holding `content`. */
 const textBox = (
   content: string,
-  o: { prst?: string; av?: string; w?: number; h?: number; ins?: number; anchor?: 't' | 'b' } = {},
+  o: {
+    prst?: string;
+    av?: string;
+    w?: number;
+    h?: number;
+    ins?: number;
+    anchor?: 't' | 'b';
+    xf?: string;
+  } = {},
 ): string => {
   const { prst = 'rect', av = '', w = 288, h = 216, anchor = 't' } = o;
   const ins =
@@ -301,7 +309,7 @@ const textBox = (
         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
           <wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
             <wps:cNvSpPr/>
-            <wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${String(w * EMU)}" cy="${String(h * EMU)}"/></a:xfrm>
+            <wps:spPr><a:xfrm${o.xf ?? ''}><a:off x="0" y="0"/><a:ext cx="${String(w * EMU)}" cy="${String(h * EMU)}"/></a:xfrm>
               <a:prstGeom prst="${prst}"><a:avLst>${av}</a:avLst></a:prstGeom><a:noFill/>
               <a:ln w="${String(EMU)}"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>
             </wps:spPr>
@@ -379,6 +387,20 @@ describe("a text box's text in its preset's text rectangle (§20.1.9.22)", () =>
       inBox(E, { prst: 'roundRect', av: '<a:gd name="adj" fmla="val 40000"/>' }),
     );
     expect(round.originX).toBeCloseTo(108 + at(0.4) + 7.2 + 0.5, 6);
+  });
+
+  it('mirrors the rectangle with a flipped box, before it turns the words (sA, sC)', () => {
+    // A right triangle's rectangle stands 24 pt in at the left, 120 at the
+    // right, 126 at the top and 18 at the foot. Flipped side to side, Word
+    // sets the text 120 in at the left; turned a half and flipped top to
+    // bottom, which leaves the words level, 18 in at the top.
+    const one = p(words('E', 1));
+    const sideways = firstLine(inBox(one, { prst: 'rtTriangle', xf: ' flipH="1"' }));
+    expect(sideways.originX).toBeCloseTo(BOX_TEXT_LEFT + 120, 2);
+    expect(topOf(sideways)).toBeCloseTo(144 + 126 + 3.6 + 0.5, 2);
+    const back = firstLine(inBox(one, { prst: 'rtTriangle', xf: ' rot="10800000" flipV="1"' }));
+    expect(back.originX).toBeCloseTo(BOX_TEXT_LEFT + 24, 2);
+    expect(topOf(back)).toBeCloseTo(144 + 18 + 3.6 + 0.5, 2);
   });
 
   it("sets every other preset's text in its rectangle too, at its guides (pA–pP, rA–rI)", () => {

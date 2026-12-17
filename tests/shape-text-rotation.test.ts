@@ -89,13 +89,17 @@ describe('a shape’s text turns with the shape (§20.1.7.6)', () => {
     expect(level.baselineY).toBeCloseTo(wordLine('').baselineY, 5);
   });
 
-  it('leaves the words level when the box is mirrored', () => {
+  it('turns the words half a turn more when the box is flipped top to bottom', () => {
     // §20.1.7.6 — a flip mirrors the OUTLINE, and mirrored words are not what
-    // any reader draws: rot180-flipv.docx and rot270-flipv.docx turn a triangle
-    // and flip it back, and the reference sets its label flat across both.
+    // any reader draws. Word for Mac turns them half a turn for a flip top to
+    // bottom and not at all for one side to side (fn-pt sA–sI): turned a half
+    // and flipped so, as rot180-flipv.docx is, they read level; turned three
+    // quarters and flipped so, a quarter turn clockwise.
     expect(wordLine(' rot="10800000" flipV="1"').rotationDeg).toBeUndefined();
-    expect(wordLine(' rot="16200000" flipV="1"').rotationDeg).toBeUndefined();
+    expect(wordLine(' rot="16200000" flipV="1"').rotationDeg).toBeCloseTo(-90, 5);
+    expect(wordLine(' flipV="1"').rotationDeg).toBeCloseTo(-180, 5);
     expect(wordLine(' flipH="1"').rotationDeg).toBeUndefined();
+    expect(wordLine(' flipH="1" flipV="1"').rotationDeg).toBeCloseTo(-180, 5);
   });
 
   it('spins the line about the box’s own centre, not about its corner', () => {

@@ -1240,6 +1240,12 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
   readonly upright?: boolean;
+  /**
+   * §20.1.7.6 — the words turn as Word turns them in a flipped box: half a
+   * turn more where it is flipped top to bottom, none for a flip side to
+   * side; where unset, a flipped box keeps them level.
+   */
+  readonly flipVTurnsText?: boolean;
   readonly altText?: string;
 }
 
@@ -5360,7 +5366,7 @@ function layoutShapeBlock(
   // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
   // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
   // Not in a box that grows to its text, whose rectangle would follow it.
-  const textRect =
+  const presetRect =
     options.typesetBy === 'word' &&
     text &&
     text.insetFromEdge !== true &&
@@ -5373,6 +5379,19 @@ function layoutShapeBlock(
           shape.geometry.adjust ?? NO_ADJUST,
         )
       : null;
+  // §20.1.7.6 — a flipped box mirrors the rectangle with its outline: Word for
+  // Mac sets a right triangle's text at its right where it is flipped side to
+  // side, and at its top where it is flipped top to bottom, before it turns
+  // the words (fn-pt sA–sI; see emitShapeText).
+  const textRect =
+    presetRect && (t?.flipH === true || t?.flipV === true)
+      ? {
+          left: t.flipH === true ? presetRect.right : presetRect.left,
+          right: t.flipH === true ? presetRect.left : presetRect.right,
+          top: t.flipV === true ? presetRect.bottom : presetRect.top,
+          bottom: t.flipV === true ? presetRect.top : presetRect.bottom,
+        }
+      : presetRect;
   const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.left ?? 0);
   const insetRightPt =
     (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.right ?? 0);
@@ -5742,6 +5761,7 @@ function layoutShapeBlock(
     ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
     anchor: text?.anchor ?? 't',
     ...(upright ? { upright } : {}),
+    ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
     ...(shape.float ? { float: shape.float } : {}),
@@ -6710,12 +6730,17 @@ function emitShapeText(
   // stops at the outline: bnc762542.xlsx sets three legend labels on their side
   // and every reader draws the words flat.
   //
-  // A MIRRORED box keeps its words level too. §20.1.7.6's flips mirror the
-  // outline, and mirrored words are not what any reader draws: rot180-flipv.docx
-  // and rot270-flipv.docx turn a triangle and flip it back, and the reference
-  // sets "Flip Vertical" flat across both.
-  const level = sh.upright === true || sh.flipH || sh.flipV;
-  const turnDeg = level ? 0 : -(sh.rotation60k || 0) / 60000;
+  // A MIRRORED box does not mirror its words: §20.1.7.6's flips mirror the
+  // outline, and mirrored words are not what any reader draws. Word for Mac
+  // turns them half a turn more where the box is flipped top to bottom, and
+  // not at all for a flip side to side (fn-pt sA–sI: a right triangle flipped
+  // top to bottom reads upside down; turned a half and flipped so, level, as
+  // rot180-flipv.docx sets "Flip Vertical"; turned three quarters and flipped
+  // so, on its side). Elsewhere a flipped box keeps its words level.
+  const wordFlips = sh.flipVTurnsText === true;
+  const level = sh.upright === true || (!wordFlips && (sh.flipH || sh.flipV));
+  const turn = (sh.rotation60k || 0) / 60000 + (wordFlips && sh.flipV ? 180 : 0);
+  const turnDeg = level ? 0 : -(turn >= 360 ? turn - 360 : turn);
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
   // §20.1.10.83 — vertical text runs along the box's height and its lines
