@@ -254,6 +254,12 @@ const TAB = 0x09; // a tab character
 const FIELD_BEGIN = 0x13; // a field begins; its code (read, never shown) follows
 const FIELD_SEPARATOR = 0x14; // the code ends; the cached result (shown) follows
 const FIELD_END = 0x15; // the field ends
+// The two hyphens Word writes as control characters: a w:noBreakHyphen and a
+// w:softHyphen (our probe shydoc1, 17.12: Word for Mac saves them so, and a
+// U+00AD typed in the text as 0xAD).
+const NON_BREAKING_HYPHEN = 0x1e;
+const OPTIONAL_HYPHEN = 0x1f;
+const SOFT_HYPHEN_CODE = 0xad; // U+00AD typed in the text
 const MAX_FIELD_INSTR = 64; // how much of a field's code is read for its keyword
 
 const MAX_TEXT = 1 << 24; // 16M-char guard against a crafted piece table
@@ -736,6 +742,8 @@ export interface DocRun {
   readonly symbolFont?: string;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
   readonly noteNumber?: true;
+  /** The run is a U+00AD typed in the text, alone in a run (see `Run.literalSoftHyphen`). */
+  readonly literalSoftHyphen?: true;
 }
 
 /** One paragraph: its runs plus the decoded paragraph properties. */
@@ -4079,18 +4087,37 @@ function buildParagraphs(
         );
         continue;
       }
+      // §17.3.3.29 — a U+00AD typed in the text is not the optional hyphen
+      // 0x1F is, though it reads as the same character: Word draws it and
+      // never breaks at it, in a .doc as in a .docx (our probe shydoc1, 17.12,
+      // Word's own .doc of one). A run of its own, marked as the .docx reader
+      // marks it.
+      if (code === SOFT_HYPHEN_CODE) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        push({ text: '\u00AD', props: from?.props ?? {}, literalSoftHyphen: true }, from);
+        continue;
+      }
       // A line break ends its line and goes on in the paragraph, as `\n` does in a
       // docx run: read as a space, "Latin", a break and "Second" set one line.
       // A tab is a tab, as `\t` is in a docx run: read as a space, the text
       // after it fell wherever the space before it ended, not on a stop.
+      // An optional hyphen is the U+00AD a docx `w:softHyphen` is read as, and a
+      // non-breaking hyphen the U+2011 of its `w:noBreakHyphen`: dropped with
+      // the other control characters, "Donau" 0x1F "dampf" set as one word Word
+      // breaks with a hyphen, and "Donau" 0x1E "dampf" lost its hyphen.
       const ch =
         code === LINE_BREAK
           ? '\n'
           : code === TAB
             ? '\t'
-            : code < 0x20
-              ? ''
-              : String.fromCharCode(code);
+            : code === OPTIONAL_HYPHEN
+              ? '\u00AD'
+              : code === NON_BREAKING_HYPHEN
+                ? '\u2011'
+                : code < 0x20
+                  ? ''
+                  : String.fromCharCode(code);
       if (ch.length === 0) continue; // drop the other control characters
       const from = lookupRun(chpx, fc);
       if (cur.length === 0) curChpx = from;
@@ -4140,7 +4167,8 @@ function plainText(run: DocRun): boolean {
     run.footnoteRef === undefined &&
     run.endnoteRef === undefined &&
     !run.noteNumber &&
-    run.symbolsRead !== true
+    run.symbolsRead !== true &&
+    run.literalSoftHyphen !== true
   );
 }
 

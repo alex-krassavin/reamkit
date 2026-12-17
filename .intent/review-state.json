@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b6ed5bc1e723f6ce7bf72470abd531ea167a9d29b91a4a374abef125b8283106",
+      "fingerprint": "dac10defbd3248ddf0113a63b136d194a512bb1ae2c172ca6950a391ff5efdce",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "4438cd23a7e678fa0a2198f31126d66f5f12b841e37fdf3da8f1fdb507ed36b3",
+        "skills/_artifacts/skill_spec.md": "9951326ed8ffa965699c4debd1acd20fa6e8c06e7de46921decb5abc1f9dc7af",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "cda58789ff8cdb99ba29f4c67b4b6052e609a457",
+      "head": "63d804e758be236d6b36cdc2f987176aad495d51",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry for what Word's Arial, Calibri and Times New Roman lack of U+2000-218F: the face Word draws it in and its line, an East Asian fallback's cells, and Segoe UI's line.",
+      "reason": "skill_spec.md gains the entry for the right-to-left soft-hyphen break and the .doc's 0x1F/0x1E/0xAD; no SKILL.md speaks of soft hyphens, right-to-left breaking or a .doc's control characters, so none changes",
       "evidence": [
-        "skills/_artifacts/skill_spec.md, entry 'What a Latin face lacks of the punctuation and letterlike blocks stands on the face Word draws it in — 2026-12-17'; probes symfall2 and fallline1; tests/word-face-lines.test.ts and tests/word-hint-cells.test.ts (two cases fail on 0b99453); gate fallback2 PASS (4163 tests)."
+        "skills/_artifacts/skill_spec.md: '### A word's soft hyphens break it in right-to-left text, and a .doc's optional hyphen is one'; tests/soft-hyphen.test.ts (7 new cases fail on bd116b9); Word for Mac probes shy6-shy12 and shydoc1, 17.12; corpus vs f95f797: only 53379.doc moved"
       ]
     }
   }

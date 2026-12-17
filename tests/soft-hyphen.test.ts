@@ -6,11 +6,15 @@
 // in capitals among letters the capitals change, it draws every one of them.
 // A U+00AD typed in `w:t` it draws wherever it stands, the hyphen of a Latin
 // face and an East Asian face's own, and never breaks at.
+// In right-to-left text it breaks there too (shy6–shy12); a word against its
+// paragraph's direction it breaks with no room for the hyphen, which it draws
+// only where it fits. A .doc's optional hyphen is 0x1F (shydoc1).
 
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { SubstituteKey } from '@/core/fonts';
 import type { LayoutProfile } from '@/layout/styled-layout';
@@ -21,6 +25,7 @@ import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { PdfFile } from '@/pdf-reader/document';
 import { extractPageText } from '@/pdf-reader/text';
+import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
 
@@ -229,5 +234,106 @@ describe('a word cut between its letters', () => {
     const cut = tokensOf(word(200));
     expect(cut.length).toBeGreaterThan(1);
     for (const piece of cut) expect(piece.widthPt).toBeCloseTo(piece.text.length * perX, 6);
+  });
+});
+
+describe('a soft hyphen in right-to-left text (§17.3.3.29)', () => {
+  const HE_RPR =
+    '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:rtl/>' +
+    '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>';
+  const HE_PART = 'אבגדהוזח';
+
+  for (const profile of ['word', undefined] as const) {
+    it(`breaks a Hebrew word in a w:bidi paragraph at its soft hyphens, under '${profile ?? 'ream'}'`, () => {
+      // Word breaks it at the last that fits and draws the hyphen at the
+      // word's end, on its left (our probes shy6 and shy9, 17.12).
+      const parts = Array.from({ length: 20 }, () => t(HE_PART)).join(SH);
+      const laid = lines(
+        `<w:p><w:pPr><w:bidi/></w:pPr><w:r>${HE_RPR}${parts}</w:r></w:p>`,
+        profile,
+      );
+      expect(laid.length).toBeGreaterThan(1);
+      for (const line of laid.slice(0, -1))
+        expect(line).toMatch(new RegExp(`^(${HE_PART})+-$`, 'u'));
+      expect(laid[laid.length - 1]).toMatch(new RegExp(`^(${HE_PART})+$`, 'u'));
+    });
+  }
+
+  it("under 'word', breaks a word against its paragraph's direction with no room for the hyphen, and draws it only where it fits", () => {
+    // A Latin w:rtl word in a left-to-right paragraph: Word keeps a part on the
+    // line for the hyphen's width longer than it does without w:rtl, and draws
+    // no hyphen there (our probe shy12, 17.12, the measure narrowed by half a
+    // point at a time).
+    const FILL = 'Wir fahren heute mit dem alten Schiff auf der Donau und ';
+    const RTL =
+      '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:rtl/>' +
+      '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>';
+    const PARTS = ['Donau', 'dampf', 'schiff', 'fahrts', 'gesellschaft'];
+    const first = (rPr: string, right: number): string =>
+      lines(
+        `<w:p><w:pPr><w:ind w:right="${right}"/></w:pPr><w:r>${RPR}${t(FILL)}</w:r>` +
+          `<w:r>${rPr}${PARTS.map(t).join(SH)}</w:r></w:p>`,
+        'word',
+      )[0]!;
+    let kept = 0;
+    for (let right = 0; right <= 2400; right += 10) {
+      const ltr = first(RPR, right);
+      const rtl = first(RTL, right);
+      if (rtl === ltr) continue;
+      expect(rtl.endsWith('-')).toBe(false);
+      expect(rtl.length).toBeGreaterThan(ltr.replace(/-$/, '').length);
+      kept++;
+    }
+    expect(kept).toBeGreaterThan(0);
+  });
+
+  it("under 'word', draws no hyphen in Latin without w:rtl in a w:bidi paragraph, and under 'ream' does", () => {
+    // Word broke such a word at its soft hyphens with 55pt to spare and drew
+    // none (our probes shy7 and shy10, 17.12).
+    const body = `<w:p><w:pPr><w:bidi/></w:pPr><w:r>${RPR}${Array.from({ length: 20 }, () => t('abcdefgh')).join(SH)}</w:r></w:p>`;
+    const word = lines(body, 'word');
+    expect(word.length).toBeGreaterThan(1);
+    for (const line of word) expect(line).toMatch(/^(abcdefgh)+$/);
+    for (const line of lines(body).slice(0, -1)) expect(line).toMatch(/^(abcdefgh)+-$/);
+  });
+});
+
+describe("a .doc's hyphens", () => {
+  // Word for Mac saves a w:softHyphen as 0x1F, a w:noBreakHyphen as 0x1E and a
+  // U+00AD typed in the text as itself, and sets the .doc as it sets the .docx
+  // (our probe shydoc1, 17.12).
+  for (const compressed of [true, false]) {
+    it(`reads 0x1F as a soft hyphen, 0x1E as U+2011 and a typed U+00AD as one typed (${compressed ? 'cp1252' : 'UTF-16'})`, () => {
+      const doc = readDoc(
+        buildDoc([{ text: 'Donau\x1fdampf\x1eschiff\u00ADfahrts\r', compressed }]),
+      ).doc;
+      const p = doc.body[0];
+      const runs = p?.kind === 'paragraph' ? p.paragraph.runs : [];
+      expect(runs.map((r) => [r.text, r.literalSoftHyphen === true])).toEqual([
+        ['Donau\u00ADdampf\u2011schiff', false],
+        ['\u00AD', true],
+        ['fahrts', false],
+      ]);
+    });
+  }
+
+  it("breaks a .doc's word at its optional hyphens and draws a hyphen there", () => {
+    const text = Array.from({ length: 20 }, () => 'abcdefgh').join('\x1f');
+    const doc = readDoc(buildDoc([{ text: `${text}\r`, compressed: true }])).doc;
+    const laid = layoutStyledDocument(doc.body, {
+      registry: ARIMO,
+      registriesByFamily,
+      ...flowRenderOptions(doc),
+      layoutProfile: 'word',
+    })
+      .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+      .map((l) =>
+        l.line.tokens
+          .filter((tok): tok is TextToken => tok.kind === 'text')
+          .map((tok) => tok.text)
+          .join(''),
+      );
+    expect(laid.length).toBeGreaterThan(1);
+    for (const line of laid.slice(0, -1)) expect(line).toMatch(/^(abcdefgh)+-$/);
   });
 });

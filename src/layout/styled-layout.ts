@@ -356,9 +356,22 @@ interface WordBreaking {
    * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
    */
   readonly shrinkJustified: boolean;
+  /**
+   * §17.3.3.29 — a soft hyphen in a word that runs against its paragraph (a
+   * `w:rtl` run in a left-to-right one, a run without it in a `w:bidi` one,
+   * Latin letters in a `w:rtl` run) gives the line no room for its hyphen: the
+   * line breaks at the last one whose part fits, and the hyphen is drawn where
+   * the line still has room for it, at a Latin run without `w:rtl` in a
+   * `w:bidi` paragraph never (see `wordSoftHyphenBreak`).
+   */
+  readonly softHyphenByDirection: boolean;
 }
 
-const NO_WORD_BREAKING: WordBreaking = { cutAnyWord: false, shrinkJustified: false };
+const NO_WORD_BREAKING: WordBreaking = {
+  cutAnyWord: false,
+  shrinkJustified: false,
+  softHyphenByDirection: false,
+};
 
 /**
  * How far Word 2013 and later squeeze a justified line's spaces to keep one
@@ -391,7 +404,11 @@ export const WORD_SPACE_SHRINK = 0.25;
  */
 function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
-  return { cutAnyWord: !inShape, shrinkJustified: (options.compatibilityMode ?? 0) >= 15 };
+  return {
+    cutAnyWord: !inShape,
+    shrinkJustified: (options.compatibilityMode ?? 0) >= 15,
+    softHyphenByDirection: true,
+  };
 }
 
 /**
@@ -10822,6 +10839,9 @@ function tokenizePlansBidi(
 ): Array<Token> {
   const tokens: Array<Token> = [];
   let realIdx = 0;
+  // A soft hyphen that ended the run before, as on the LTR path (see
+  // {@link tokenizePlansLtr}).
+  let shyBefore = false;
   for (let r = 0; r < plans.length; r++) {
     const plan = plans[r]!;
     if (plan.isImage) {
@@ -10880,6 +10900,16 @@ function tokenizePlansBidi(
     // Hebrew letters, which sends the paragraph down this path, and every
     // marker printed a box where its tab was, with the text against it.
     const chars = [...plan.run.text];
+    // §17.3.3.29 — where the run's soft hyphens stood, in UTF-16 units of its
+    // text (see `LaidRun.softHyphens`), and where each code point starts in
+    // it: a Hebrew word's soft hyphens are places to break it as a Latin
+    // word's are. Word breaks `אבגדה|וזחטי|…` at the last one that fits in a
+    // `w:bidi` paragraph and in a left-to-right one (our probes shy6–shy8,
+    // 17.12), and so does LibreOffice; on this path none was offered, and the
+    // whole word went down a line.
+    const shy = plan.run.listMarker === true ? [] : (plan.run.softHyphens ?? []);
+    const unitAt: Array<number> = [0];
+    for (const ch of chars) unitAt.push(unitAt[unitAt.length - 1]! + ch.length);
     let bufStart = 0;
     let curSpace = false;
     let curLevel = -1;
@@ -10888,7 +10918,7 @@ function tokenizePlansBidi(
       if (endExclusive <= bufStart) return;
       const raw = tab ? '' : chars.slice(bufStart, endExclusive).join('');
       const text = plan.run.listMarker === true ? markerText(raw, curFace.font.parsed) : raw;
-      tokens.push({
+      const token: TextToken = {
         kind: 'text',
         text,
         isSpace: curSpace,
@@ -10914,8 +10944,22 @@ function tokenizePlansBidi(
         ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
         widthPt: measureRunText(plan, text, curFace),
         bidiLevel: curLevel,
-      });
-      if (plan.run.heldHyphen === true && !curSpace) HELD_HYPHENS.add(tokens[tokens.length - 1]!);
+      };
+      tokens.push(token);
+      if (curSpace) {
+        shyBefore = false;
+        return;
+      }
+      if (plan.run.heldHyphen === true) HELD_HYPHENS.add(token);
+      // The soft hyphens inside the word, by code point, and one just before it.
+      const start = unitAt[bufStart]!;
+      const end = unitAt[endExclusive]!;
+      const inside = shy
+        .filter((at) => at > start && at < end)
+        .map((at) => unitAt.indexOf(at, bufStart) - bufStart);
+      const before = shyBefore || shy.includes(start);
+      if (inside.length > 0 || before) SOFT_HYPHENS.set(token, { inside, before });
+      shyBefore = false;
     };
     for (let c = 0; c < chars.length; c++) {
       const ch = chars[c]!;
@@ -10950,6 +10994,8 @@ function tokenizePlansBidi(
       realIdx++;
     }
     flush(chars.length);
+    // …a run that is a soft hyphen and nothing else is one.
+    if (shy.includes(plan.run.text.length)) shyBefore = true;
     if (plan.run.pageBreak) tokens.push(pageBreakToken(plan));
   }
   return tokens;
@@ -11089,6 +11135,36 @@ function softHyphenBreak(word: TextToken): StreamEntry {
 }
 
 /**
+ * §17.3.3.29 — the break a soft hyphen offers under Word's rules
+ * ({@link WordBreaking.softHyphenByDirection}). Word leaves the line room for
+ * the hyphen only in a word that runs its paragraph's way: Latin without
+ * `w:rtl` in a left-to-right paragraph, Hebrew with it in a `w:bidi` one. In
+ * any other the line breaks at the last soft hyphen whose part fits without
+ * one, and the hyphen is drawn only where it still fits; at Latin without
+ * `w:rtl` in a `w:bidi` paragraph it never is. Our probes shy9–shy11 (17.12),
+ * Times New Roman 12pt, the measure narrowed by half a point at a time: Latin
+ * and `w:bidi` Hebrew in their paragraphs' direction break a part sooner as
+ * soon as part and hyphen no longer fit; Hebrew with `w:rtl` in a
+ * left-to-right paragraph, Latin with it and Hebrew without it in a `w:bidi`
+ * one keep the part for 4pt more, the hyphen's width, and draw none; Latin
+ * without `w:rtl` in a `w:bidi` paragraph broke there with 55pt to spare and
+ * drew none (shy7). Whatever the run's language, and whether the word is a
+ * run of its own or not.
+ *
+ * @param word         The word the hyphen would end.
+ * @param paragraphRtl Whether the paragraph is `w:bidi`.
+ * @returns The penalty.
+ */
+function wordSoftHyphenBreak(word: TextToken, paragraphRtl: boolean): StreamEntry {
+  const odd = word.bidiLevel % 2 === 1;
+  const rtlRun = word.resolvedRun.rtl === true;
+  if (odd === paragraphRtl && rtlRun === paragraphRtl) return softHyphenBreak(word);
+  const item: Item = { type: 'penalty', width: 0, penalty: HYPHENATION_PENALTY, flagged: true };
+  if (paragraphRtl && !rtlRun && !odd) return { item, token: null };
+  return { item, token: null, hyphenWidthPt: tokenTextWidth(word, '-'), hyphenIfRoom: true };
+}
+
+/**
  * Text measured as a token's own is (see `measureRunText`): in its face, at the
  * face's squeeze and the run's `w:w`, with the run's character spacing.
  *
@@ -11214,6 +11290,11 @@ interface StreamEntry {
   readonly item: Item;
   readonly token: Token | null;
   readonly hyphenWidthPt?: number;
+  /**
+   * The hyphen is drawn only where the line has room for it: the break left
+   * it none (see `wordSoftHyphenBreak`).
+   */
+  readonly hyphenIfRoom?: true;
   /** The forced break here is a soft line break (`w:br`), not the paragraph's end. */
   readonly softBreak?: boolean;
   /**
@@ -11258,8 +11339,15 @@ function paragraphItemStream(
   // line can hold is cut as soon as it is wider than the line, after as many
   // characters as fit, and a squeezed space gives up a quarter of itself.
   breaking: WordBreaking = NO_WORD_BREAKING,
+  // Whether the paragraph is `w:bidi`: what Word's soft hyphens go by (see
+  // `wordSoftHyphenBreak`).
+  paragraphRtl = false,
 ): Array<StreamEntry> {
   const cutAnyWord = breaking.cutAnyWord;
+  const softBreak = (word: TextToken): StreamEntry =>
+    breaking.softHyphenByDirection
+      ? wordSoftHyphenBreak(word, paragraphRtl)
+      : softHyphenBreak(word);
   const entries: Array<StreamEntry> = [];
   // Last code point of the previous text box, for CJK wrap-opportunity detection;
   // reset at spaces / images / math (a break is already present or not wanted).
@@ -11479,7 +11567,7 @@ function paragraphItemStream(
       // …and so is a soft hyphen between them.
       const last = entries[entries.length - 1];
       if (last?.item.type === 'box' && last.token?.kind === 'text') {
-        entries.push(softHyphenBreak(last.token));
+        entries.push(softBreak(last.token));
       }
     }
     prevWasImage = false;
@@ -11492,8 +11580,7 @@ function paragraphItemStream(
     const pieces = splitAfterHyphens(tok);
     if (pieces) {
       pieces.forEach(({ piece, soft }, pi) => {
-        if (pi > 0)
-          entries.push(soft ? softHyphenBreak(pieces[pi - 1]!.piece) : explicitHyphenBreak());
+        if (pi > 0) entries.push(soft ? softBreak(pieces[pi - 1]!.piece) : explicitHyphenBreak());
         pushWord(piece);
       });
       continue;
@@ -11995,9 +12082,15 @@ function lineFromRange(
   resolveTabs(lineTokens, resolved, isFirst, availableWidthPt);
 
   // If the chosen break is at a hyphenation penalty, fold the hyphen glyph
-  // onto the last text token of the line.
-  const hyphenWidth = entries[breakIdx]?.hyphenWidthPt;
-  if (hyphenWidth !== undefined) {
+  // onto the last text token of the line — where the break left it no room,
+  // only if the line has some.
+  const hyphenAt = entries[breakIdx];
+  const hyphenWidth = hyphenAt?.hyphenWidthPt;
+  if (
+    hyphenWidth !== undefined &&
+    (hyphenAt?.hyphenIfRoom !== true ||
+      lineTokens.reduce((w, t) => w + t.widthPt, 0) + hyphenWidth <= availableWidthPt + 1e-6)
+  ) {
     const lastIdx = lineTokens.length - 1;
     const last = lineTokens[lastIdx];
     if (last && last.kind === 'text') {
@@ -12319,6 +12412,7 @@ function wrap(
     { widest, narrowest },
     justified,
     breaking,
+    resolved.bidi === true,
   );
   const items = entries.map((e) => e.item);
   // A tab's width depends on where its line starts, which is what the breaker

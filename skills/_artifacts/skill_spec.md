@@ -1256,6 +1256,66 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A word's soft hyphens break it in right-to-left text, and a .doc's optional hyphen is one — 2026-12-17, reamkit 1.38.0 (v1 after f95f797)
+
+- **Change:** a paragraph with Hebrew or Arabic in it, a `w:rtl` run or
+  `w:bidi` is tokenized on the bidi path, which never recorded where a word's
+  soft hyphens stood. A Hebrew word with them went down a line whole, and one
+  wider than the line was cut between its letters. It now breaks there as a
+  Latin word does, at the last that fits, in every profile, with the hyphen at
+  the word's end (on its left in Hebrew and Arabic). Word for Mac and
+  LibreOffice break there too (our probes shy6–shy8, 17.12).
+
+  Under `'word'` the hyphen follows Word's rule. Word leaves the line room for
+  it only in a word that runs its paragraph's way: Latin without `w:rtl` in a
+  left-to-right paragraph, Hebrew with it in a `w:bidi` one. A word against
+  its paragraph (Hebrew with `w:rtl` in a left-to-right one; Latin with
+  `w:rtl` or Hebrew without it in a `w:bidi` one) breaks at the last soft
+  hyphen whose part fits without the hyphen. The hyphen is then drawn only
+  where the line still has room for it. Latin without `w:rtl` in a `w:bidi`
+  paragraph gets none, even with 55 pt to spare. Neither the run's language
+  nor whether the word is a run of its own changes this (probes shy9–shy12:
+  the measure narrowed half a point at a time, one property changed at a
+  time).
+
+  The .doc reader dropped 0x1F (optional hyphen) and 0x1E (non-breaking
+  hyphen) with the other control characters. 0x1F is now read as the soft
+  hyphen a `w:softHyphen` is, and 0x1E as the U+2011 of a `w:noBreakHyphen`.
+  A U+00AD typed in a .doc's text is read as typed (`Run.literalSoftHyphen`),
+  as in a .docx. Word for Mac writes the three so, and sets its own .doc of
+  probe shydoc1 line for line as the .docx.
+- **Skills:** none. No skill speaks of soft hyphens, right-to-left line
+  breaking or a .doc's control characters.
+- **Checks:** seven cases of `tests/soft-hyphen.test.ts` fail on bd116b9 (v1
+  then moved to f95f797 with table changes only).
+  - shy12, Latin `w:rtl` words in both directions (58 rows; Tinos is Times
+    New Roman's width): every row as Word sets it, including the eight per
+    case where Word keeps a part and drops its hyphen.
+  - shy7 a, shy8 g and shy10 L1s, Aj and As (107 Latin rows): every row as
+    Word sets it.
+  - shydoc1, Word's own .doc: all 15 rows as Word sets them under `'word'`.
+    Under `'ream'` the typed U+00AD breaks as a soft hyphen, as LibreOffice's
+    does.
+  - Hebrew rows cannot be compared line for line: Tinos's Hebrew is wider
+    than Times New Roman's (א 7.20 pt at 12 pt against 5.77), and Arimo's
+    than Arial's. Where the lines agree (shy6 B6), break, hyphen and its
+    place match Word's.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against f95f797, both
+    profiles: one file moved, no page count. 53379.doc's two 0x1E print
+    "¹³C-NMR" where v1 printed "¹³CNMR", beside the "¹H-NMR" it always had,
+    the lines unchanged. No document in the corpus has a soft hyphen in
+    right-to-left text.
+- **Open:**
+  - LibreOffice breaks at these soft hyphens but draws no hyphen in a `w:bidi`
+    paragraph or a `w:rtl` run; `'ream'` and `'libreoffice'` draw one.
+  - In a `w:bidi` paragraph a `w:rtl` run stands at embedding level 3 (it is
+    wrapped in RLE) and Latin without `w:rtl` at 2. A Latin word after Hebrew
+    on a line is then set beside the line's start, where Word sets it at the
+    line's end (shy6 B8). This predates the change.
+  - Word sets the words of Hebrew without `w:rtl` in a `w:bidi` paragraph
+    left to right (shy8 f); Ream orders them by UAX #9.
+  - Ream's PDF gives a non-breaking hyphen's text as U+2011, Word's as `-`.
+
 ### What a Latin face lacks of the punctuation and letterlike blocks stands on the face Word draws it in — 2026-12-17, reamkit 1.38.0 (v1 after a876710)
 
 - **Change:** what Word's Arial, Calibri and Times New Roman lack of
