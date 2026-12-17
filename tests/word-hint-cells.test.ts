@@ -1,5 +1,5 @@
 // §17.3.2.26 `w:hint="eastAsia"` and the faces of cells, measured in Word for
-// Mac's PDFs of our probes hint1 to hint6, cells1 and cells2 (16.12).
+// Mac's PDFs of our probes hint1 to hint6, cells1 and cells2 (16.12), and pcells1 (17.12).
 //
 // Under the hint Word sets ¡ α – → ① in the run's eastAsia face — the face
 // the slot names where Word has it with Han, MS Mincho where it names Arial —
@@ -159,6 +159,25 @@ describe('the faces of cells', () => {
     expect(width(ALPHA, gothic)).toBeCloseTo(12, 6);
     // Word's own bold: 40/2048 em wider.
     expect(width(ALPHA, gothic, '<w:b/>')).toBeCloseTo((12 * (2048 + 40)) / 2048, 6);
+  });
+
+  // Our probe pcells1 (17.12): cells2's Shift_JIS characters in each face.
+  it("set MS PGothic's, MS PMincho's and MS UI Gothic's as MS Gothic's, ten at half an em, the suits their own", () => {
+    for (const face of ['MS PGothic', 'MS PMincho', 'MS UI Gothic', 'ＭＳ Ｐゴシック']) {
+      for (const cp of [ALPHA, ARROW, 0xb0, 0xd7, 0x2702, 0x2460]) {
+        expect(wordCellEm(face, cp), `${face} ${cp.toString(16)}`).toBe(1);
+      }
+      for (const cp of [0xa8, 0xb4, 0xb6, 0x2010, 0x2018, 0x201d, 0x2020, 0x2021, 0x263c]) {
+        expect(wordCellEm(face, cp), `${face} ${cp.toString(16)}`).toBe(0.5);
+      }
+      for (const cp of [0x263a, 0x2660, 0x2669, 0x266e, 0xe9]) {
+        expect(wordCellEm(face, cp), `${face} ${cp.toString(16)}`).toBeUndefined();
+      }
+    }
+    const pgothic = 'w:ascii="MS PGothic" w:hAnsi="MS PGothic" w:eastAsia="MS PGothic"';
+    expect(width(ALPHA, pgothic)).toBeCloseTo(12, 6);
+    expect(width(0x2018, pgothic)).toBeCloseTo(6, 6);
+    expect(width(0x2660, pgothic)).toBeCloseTo(arimo(0x2660), 6);
   });
 
   it("set MS Gothic's three-per-em space at a sixth, MS PGothic's figure space as a digit", () => {

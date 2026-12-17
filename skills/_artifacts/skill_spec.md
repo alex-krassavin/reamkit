@@ -1143,6 +1143,38 @@ the 500-line limit.
   own. Zapf Dingbats' U+F0xx codes, which Word draws as U+FFFD, are as they
   were.
 
+### MS PGothic, MS PMincho and MS UI Gothic in MS Gothic's cells — 2026-12-17, reamkit 1.38.0 (v1 after d404b82)
+
+- **Change:** under `layoutProfile: 'word'`, MS PGothic, MS PMincho and MS
+  UI Gothic, whose Latin and Kana are proportional, set the rest of what
+  Shift_JIS writes in two bytes as MS Gothic does: `α`, `°`, `×`, `→`, `①`
+  and `★` an em wide, in a cell of one, drawn in the Noto Sans face of the
+  run's Han. Ten of them they set at half an em, where MS Gothic has an em
+  (`¨ ´ ¶ ‐ ‘ ’ “ ” † ‡`), and fifteen of MS Gothic's half-em symbols
+  (`☹ ☺ ☻`, the suits, `♩ ♫ ♬ ♮`) they draw at their own widths, left to
+  the stand-in, as no width table of theirs is kept. Probe pcells1 set
+  cells2's 921 characters in each of the three faces at 10 pt; the three
+  set them alike, and all but those 25 as MS Gothic in cells2. Ream's
+  stand-in, Arimo, had set an α 0.58 em wide and a ° 0.40.
+- **Skills:** `supply-fonts` step 2 says the three faces set what Shift_JIS
+  writes in two bytes as MS Gothic does, with the ten at half an em and the
+  suits at their own widths. `convert-documents`, `documents-to-markdown`
+  and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/word-hint-cells.test.ts` fails on 92bffed.
+  pcells1's advances, summed error against Word's PDF, 92bffed then now:
+  MS PGothic and MS UI Gothic 149.17 to 27.51 em (622 characters off by
+  more than 0.02 em to 187), MS PMincho 151.95 to 27.18 (619 to 187); no
+  character worse. Of the 187, 175 Word draws in Segoe UI Symbol or Apple
+  Color Emoji, at widths Ream does not keep, and 12 are the proportional
+  suits and faces. The 74 probes with marker rows: every line step as it
+  was. Corpus (1156 `.docx` and `.doc`, 91 decks) against 92bffed, both
+  profiles: no page changed.
+- **Open:** what Word draws in Segoe UI Symbol or Apple Color Emoji keeps
+  the widths of the face Ream draws it in (Word's Apple Color Emoji
+  pictures are an em wide; the harness supplies no emoji face, so ✅ there
+  is Arimo's missing glyph); the suits and faces at Word's own widths; Arial
+  Unicode MS's `→` at 0.716 em, outside any face of cells.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in

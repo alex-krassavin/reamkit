@@ -160,7 +160,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    two bytes an em wide, as Word does: `α → “ ① ★` are drawn at their own
    width in a cell of one em, in the Noto Sans face of the run's Han where
    it has them, where the substitute's Cousine has them at half; SimSun's
-   letters of pinyin stay at half an em. A run's `w:hint="eastAsia"` sets
+   letters of pinyin stay at half an em. MS PGothic, MS PMincho and MS UI
+   Gothic, whose Latin is proportional, set them as MS Gothic does, but
+   `¨ ´ ¶ ‐ ‘ ’ “ ” † ‡` at half an em, and the suits, `☹ ☺ ☻` and
+   `♩ ♫ ♬ ♮` at their own widths. A run's `w:hint="eastAsia"` sets
    `¡ ° × α Ж – “ → ①` and the private use area in its eastAsia face, and the
    letters of pinyin too where its East Asian language is Chinese: in MS
    Mincho where that slot names a Latin face, and nowhere else where it names

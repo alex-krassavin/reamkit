@@ -111,7 +111,7 @@ import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels } from '@/core/numbering';
-import type { CodePage } from '@/core/fonts/word-cell-widths';
+import type { CellSet } from '@/core/fonts/word-cell-widths';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -7900,7 +7900,7 @@ const cellFaces = new WeakMap<ParsedTtf, Map<string, ParsedTtf>>();
  * @param extra What Word's own bold adds to each, in ems.
  * @returns The face, of its own key.
  */
-function wordCellsOf<TFace extends KeyedFace>(face: TFace, page: CodePage, extra: number): TFace {
+function wordCellsOf<TFace extends KeyedFace>(face: TFace, page: CellSet, extra: number): TFace {
   const scale = face.synthetic?.widthScale ?? 1;
   const at = `${page}~${+(extra * 2048).toFixed(3)}~${+scale.toFixed(6)}`;
   let byKey = cellFaces.get(face.parsed);

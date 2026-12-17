@@ -26,14 +26,27 @@
 // Ream's stand-ins for these faces draw their Latin in Cousine, squeezed to
 // half an em (see `EAST_ASIAN_LATIN` in ./remote-fonts), and an α or a → in it
 // stood half as wide as Word's.
+//
+// MS PGothic, MS PMincho and MS UI Gothic, whose Latin and Kana are
+// proportional, set the rest as MS Gothic does, but for ten it sets at half an
+// em (¨ ´ ¶ ‐ ‘ ’ “ ” † ‡) and fifteen of its half-em symbols they draw at
+// their own widths (☹ ☺ ☻, the suits, ♩ ♫ ♬ ♮), left to the stand-in here:
+// our probe pcells1 (17.12), cells2's 921 characters in each face, the three
+// alike. Ream's stand-in, Arimo, set their α 0.58 em wide and their ° 0.40.
 
 import { scriptForCodepoint } from '@/core/fonts/scripts';
 
 /** A code page the WHATWG Encoding Standard decodes. */
 export type CodePage = 'shift_jis' | 'gbk' | 'euc-kr';
 
+/**
+ * The cells of a face: its code page's, or `shift_jis proportional`, those of
+ * MS PGothic, MS PMincho and MS UI Gothic (see the notes above).
+ */
+export type CellSet = CodePage | 'shift_jis proportional';
+
 // The faces, by every name Word knows them by, lower-cased.
-const CELL_FACES: ReadonlyMap<string, CodePage> = new Map([
+const CELL_FACES: ReadonlyMap<string, CellSet> = new Map([
   ['ms gothic', 'shift_jis'],
   ['ｍｓ ゴシック', 'shift_jis'],
   ['ms mincho', 'shift_jis'],
@@ -48,6 +61,11 @@ const CELL_FACES: ReadonlyMap<string, CodePage> = new Map([
   ['바탕체', 'euc-kr'],
   ['gulimche', 'euc-kr'],
   ['굴림체', 'euc-kr'],
+  ['ms pgothic', 'shift_jis proportional'],
+  ['ｍｓ ｐゴシック', 'shift_jis proportional'],
+  ['ms pmincho', 'shift_jis proportional'],
+  ['ｍｓ ｐ明朝', 'shift_jis proportional'],
+  ['ms ui gothic', 'shift_jis proportional'],
 ]);
 
 // The bytes a lead byte of each code page is followed by in a character of
@@ -122,6 +140,21 @@ const GBK_HALF_LETTERS: ReadonlyArray<readonly [number, number]> = [
   [0x1e00, 0x1eff],
 ];
 
+// What MS PGothic, MS PMincho and MS UI Gothic set at half an em where MS
+// Gothic sets an em (pcells1).
+const PROPORTIONAL_HALF: ReadonlyArray<number> = [
+  0x00a8, 0x00b4, 0x00b6, 0x2010, 0x2018, 0x2019, 0x201c, 0x201d, 0x2020, 0x2021,
+];
+
+// …and the half-em symbols of MS Gothic they draw at their own widths (pcells1).
+const PROPORTIONAL_OWN: ReadonlyArray<readonly [number, number]> = [
+  [0x2639, 0x263b],
+  [0x2660, 0x2667],
+  [0x2669, 0x2669],
+  [0x266b, 0x266c],
+  [0x266e, 0x266e],
+];
+
 /** Whether a code point falls in one of the blocks. */
 function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>): boolean {
   return blocks.some(([a, b]) => cp >= a && cp <= b);
@@ -164,7 +197,7 @@ function doubleByte(page: CodePage): ReadonlySet<number> {
   return out;
 }
 
-const cellChars = new Map<CodePage, ReadonlyMap<number, 1 | 0.5>>();
+const cellChars = new Map<CellSet, ReadonlyMap<number, 1 | 0.5>>();
 
 /**
  * The characters a face of cells sets at a width Ream's stand-in does not,
@@ -173,12 +206,19 @@ const cellChars = new Map<CodePage, ReadonlyMap<number, 1 | 0.5>>();
  * an em (see the notes above). Han, Kana and Hangul are left to the faces that
  * draw them, and the Latin Ream's Cousine already sets at half an em.
  *
- * @param page The face's code page (see {@link wordCellPage}).
+ * @param page The face's cells (see {@link wordCellPage}).
  * @returns The width of each character, in ems.
  */
-export function wordCellChars(page: CodePage): ReadonlyMap<number, 1 | 0.5> {
+export function wordCellChars(page: CellSet): ReadonlyMap<number, 1 | 0.5> {
   const known = cellChars.get(page);
   if (known !== undefined) return known;
+  if (page === 'shift_jis proportional') {
+    const out = new Map(wordCellChars('shift_jis'));
+    for (const cp of PROPORTIONAL_HALF) out.set(cp, 0.5);
+    for (const [a, b] of PROPORTIONAL_OWN) for (let cp = a; cp <= b; cp++) out.delete(cp);
+    cellChars.set(page, out);
+    return out;
+  }
   const out = new Map<number, 1 | 0.5>();
   for (const cp of doubleByte(page)) {
     if (cp < 0xa0) continue;
@@ -203,13 +243,13 @@ export function wordCellChars(page: CodePage): ReadonlyMap<number, 1 | 0.5> {
 }
 
 /**
- * The code page a face of cells was made for, where Word sets its characters
- * by it (see the notes above).
+ * The cells of a face, by the code page it was made for, where Word sets its
+ * characters by it (see the notes above).
  *
  * @param name The face's name.
- * @returns The code page, or `undefined` for any other face.
+ * @returns The cells, or `undefined` for any other face.
  */
-export function wordCellPage(name: string | undefined): CodePage | undefined {
+export function wordCellPage(name: string | undefined): CellSet | undefined {
   return name === undefined ? undefined : CELL_FACES.get(name.trim().toLowerCase());
 }
 
