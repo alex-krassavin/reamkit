@@ -15,6 +15,7 @@ import type {
   Paragraph,
   ParagraphProperties,
   Run,
+  RunProperties,
   StyleSheet,
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
@@ -81,10 +82,16 @@ export function applyNumbering(
     // text under an 11pt list style, and an 11pt bullet made every one of its
     // lines 4pt taller — 41 pages against 23. A bullet stored in a symbol
     // face's code is read in these fonts too.
-    const markerProps = mergeRunPartial(
-      p.properties.runProperties ?? {},
-      level?.runProperties ?? {},
-    );
+    // §17.3.2.26 — but its `w:hint` is the level's own: Word moves no marker
+    // character under a hint the paragraph mark carries, though the marker
+    // takes the mark's faces (Word for Mac's PDF of our probe mhint1, 17.12).
+    // Stated `default` where the level has none, so that no layer under the
+    // mark lends one either: a hint in the paragraph's style or the document's
+    // defaults no probe has measured on a marker.
+    const markerProps: RunProperties = {
+      ...mergeRunPartial(p.properties.runProperties ?? {}, level?.runProperties ?? {}),
+      fontHint: level?.runProperties.fontHint ?? 'default',
+    };
     // §17.18.59 — Word spells an ordinal or a number in words in the language
     // of the PARAGRAPH MARK: the document default, the paragraph style, the
     // mark's own rPr. A w:lang in the level's rPr or on the text beside it

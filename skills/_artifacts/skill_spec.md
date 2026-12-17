@@ -1212,6 +1212,50 @@ the 500-line limit.
   is Arimo's missing glyph); the suits and faces at Word's own widths; Arial
   Unicode MS's `→` at 0.716 em, outside any face of cells.
 
+### A list marker's w:hint, its level's own — 2026-12-17, reamkit 1.38.0 (v1 after 78c76d1)
+
+- **Change:** under `layoutProfile: 'word'`, a list marker's
+  `w:hint="eastAsia"` is its level's own: what it moves (`● ■ ◆ ★ → • ○ □ ※
+  α ° – “ ① ¡ ◎ §`, every character our probes set, not ASCII) is drawn in
+  the eastAsia face, at that face's widths and on its line, and in MS Mincho
+  where the slot names a Latin face, Times New Roman or nothing. A run with
+  the slot unset or naming Times New Roman moves nothing (hint5, hint6); a
+  marker moves. A hint on the paragraph mark's run, in the paragraph's style
+  or in the document's defaults moves nothing in the marker, though the
+  marker takes the mark's faces, so `applyNumbering` states the marker's
+  hint `default` where the level has none. Ream had moved no marker
+  character under any hint, and a document whose only shared characters are
+  hinted markers now asks `fontProviders` for MS Mincho too. Word for Mac's
+  PDFs of our probes (17.12), each marker at 12 pt with nothing after it:
+  mhint1, 16 bullets under seven setups of the level's run and the mark's
+  (each hinted one in MS Gothic or MS Mincho, an em wide, `•` `–` `¡` half,
+  on a 13.80 pt line); mhint2b, the slot naming Times New Roman (MS Mincho);
+  mhint3b and mhint2c, the hint in the defaults or a paragraph style (no
+  move); mhint4, numbered levels (`1.` `(1)` `a)` `I.` stay Arial's, `①` `–`
+  `§` `．` `第` MS Gothic's).
+- **Skills:** `supply-fonts` step 2 says a list marker takes its level's
+  hint, not its paragraph mark's, and moves where the slot is unset or names
+  Times New Roman too. `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-hint-cells.test.ts` fail on b5507a8;
+  its guards for a hint in the defaults or a style fail where the marker
+  takes the mark's hint. Summed error against Word's PDF, b5507a8 then now:
+  mhint1 marker widths 280.78 to 24.18 pt (79 rows off by more than 0.05 pt
+  to 10) and line steps 65.48 to 11.60 pt (79 off by more than 0.3 pt to 2);
+  mhint2b 63.68 to 12.09 pt (19 to 5) and 13.64 to 3.19 pt (16 to 1); mhint4
+  8.45 to 2.45 pt (3 to 1) and 3.17 to 1.02 pt (3 to 0); mhint3b and mhint2c
+  as they were, as Word. What is left in all of them is unhinted markers
+  Word draws in Segoe UI Symbol or Cambria Math, at widths Ream does not
+  keep, and `※`, which Arial lacks and Word draws in MS Gothic unhinted. The
+  75 probes with marker rows: every line step as it was. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against b5507a8, both profiles: no page
+  changed.
+- **Open:** probes mhint2 and mhint3, which held these cases beside plain
+  runs and `w:hint="default"` levels, opened in Word as windows its
+  scripting could not reach, and the user quit Word to clear them; what in
+  them did so is not known: a hinted style or hinted defaults alone, in
+  mhint1's build, did not.
+
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
 - **Change:** Word for Mac draws the emoji arrows (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) in

@@ -170,8 +170,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    `¡ ° × α Ж – “ → ①` and the private use area in its eastAsia face, and the
    letters of pinyin too where its East Asian language is Chinese: in MS
    Mincho where that slot names a Latin face, and nowhere else where it names
-   Times New Roman or nothing; a `w:sym` in it stays in its own font. A
-   document with such a run asks `fontProviders` for MS Mincho.
+   Times New Roman or nothing; a `w:sym` in it stays in its own font. A list
+   marker takes the hint of its level's run, not its paragraph mark's, and
+   moves where the slot is unset or names Times New Roman too, to MS Mincho.
+   A document with such a
+   run or marker asks `fontProviders` for MS Mincho.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,

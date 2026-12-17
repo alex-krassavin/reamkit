@@ -69,6 +69,57 @@ const arimo = (cp: number): number => {
 
 const ARIAL_GOTHIC = 'w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="MS Gothic"';
 
+// A hint in the document's defaults, and a paragraph style `Hinted` that
+// carries one.
+const HINTED_STYLES =
+  '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" ' +
+  'w:hAnsi="Times New Roman" w:hint="eastAsia"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+  '<w:style w:type="paragraph" w:styleId="Hinted"><w:name w:val="Hinted"/><w:basedOn w:val="Normal"/>' +
+  '<w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr></w:style>';
+
+/**
+ * A 12 pt bullet `cp` of a level that puts nothing after it, whose `w:rPr` has
+ * `lvl` and whose paragraph mark's `mark`, under 'word', the paragraphs in
+ * style `Hinted` where `styled` (see `HINTED_STYLES`): the marker's width,
+ * and the step to its baseline from the paragraph's before it (a marker's
+ * ascent stands on the line, its descent not).
+ */
+const bullet = (
+  cp: number,
+  lvl: string,
+  mark = '',
+  stylesXml?: string,
+  styled = false,
+): { width: number; step: number } => {
+  const numberingXml =
+    '<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+    `<w:numFmt w:val="bullet"/><w:suff w:val="nothing"/><w:lvlText w:val="${String.fromCodePoint(cp)}"/>` +
+    '<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="0" w:hanging="0"/></w:pPr>' +
+    `<w:rPr>${lvl}<w:sz w:val="24"/></w:rPr></w:lvl></w:abstractNum>` +
+    '<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>';
+  const small =
+    '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="16"/></w:rPr><w:t>x</w:t></w:r>';
+  const body =
+    `<w:p>${small}</w:p>` +
+    `<w:p><w:pPr>${styled ? '<w:pStyle w:val="Hinted"/>' : ''}` +
+    '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' +
+    `<w:rPr>${mark}</w:rPr></w:pPr>${small}</w:p>`;
+  const flow = Ream.parse(
+    buildDocxFromBody(body, { numberingXml, ...(stylesXml ? { stylesXml } : {}) }),
+  ).flow;
+  const lines = layoutStyledDocument(flow.body, {
+    registry: registries.get('arimo')!,
+    registriesByFamily: registries,
+    ...flowRenderOptions(flow),
+    layoutProfile: 'word',
+  }).pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'));
+  const marker = lines[1]!.line.tokens
+    .filter((t): t is TextToken => t.kind === 'text' && t.listMarker === true)
+    .reduce((w, t) => w + t.widthPt, 0);
+  return { width: marker, step: lines[1]!.baselineY - lines[0]!.baselineY };
+};
+
 describe('w:hint="eastAsia"', () => {
   it('moves what Western and East Asian text share to the eastAsia slot', () => {
     for (const cp of [0xa1, 0xb0, 0xd7, ALPHA, 0x416, 0x2014, 0x201c, ARROW, 0x2460, 0xe000]) {
@@ -118,6 +169,47 @@ describe('w:hint="eastAsia"', () => {
       arimo(0xe0),
       6,
     );
+  });
+
+  // Our probe mhint1 (17.12): 16 bullets under seven setups of the level's
+  // run and the paragraph mark's.
+  it("moves a list marker's characters under its level's own hint, not its paragraph mark's", () => {
+    const hinted = `<w:rFonts ${ARIAL_GOTHIC} w:hint="eastAsia"/>`;
+    // Word: ● and → MS Gothic's em, • its half (here the stand-in's); Arial's
+    // 0.604 em without.
+    expect(bullet(0x25cf, hinted).width).toBeCloseTo(12, 6);
+    expect(bullet(ARROW, hinted).width).toBeCloseTo(12, 6);
+    expect(bullet(0x2022, hinted).width).toBeCloseTo(arimo(0x2022) * SQUEEZE, 6);
+    expect(bullet(0x25cf, `<w:rFonts ${ARIAL_GOTHIC}/>`).width).toBeCloseTo(arimo(0x25cf), 6);
+    // The mark's hint moves nothing, though its faces are the marker's.
+    expect(bullet(0x25cf, '', hinted).width).toBeCloseTo(arimo(0x25cf), 6);
+    expect(
+      bullet(0x25cf, '<w:rFonts w:hint="eastAsia"/>', `<w:rFonts ${ARIAL_GOTHIC}/>`).width,
+    ).toBeCloseTo(12, 6);
+    // Nor does one in the document's defaults or the paragraph's style (our
+    // probes mhint3b and mhint2c, 17.12).
+    const unhinted = `<w:rFonts ${ARIAL_GOTHIC}/>`;
+    expect(bullet(0x25cf, unhinted, '', HINTED_STYLES).width).toBeCloseTo(arimo(0x25cf), 6);
+    expect(bullet(0x25cf, unhinted, '', HINTED_STYLES, true).width).toBeCloseTo(arimo(0x25cf), 6);
+  });
+
+  // Our probe mhint2b (17.12): mhint1's bullets, the slot naming Times New Roman.
+  it("moves a marker's characters to MS Mincho where the slot is unset or names Times New Roman", () => {
+    // Word: ● MS Mincho's em, its line 13.80 at 12 pt as where the slot names Arial.
+    const unset = bullet(0x25cf, '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:hint="eastAsia"/>');
+    const tnr = bullet(
+      0x25cf,
+      '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Times New Roman" w:hint="eastAsia"/>',
+    );
+    const arial = bullet(
+      0x25cf,
+      '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:hint="eastAsia"/>',
+    );
+    expect(unset.width).toBeCloseTo(12, 6);
+    expect(unset.step).toBeCloseTo(arial.step, 6);
+    expect(tnr.width).toBeCloseTo(12, 6);
+    expect(tnr.step).toBeCloseTo(arial.step, 6);
+    expect(unset.step).not.toBeCloseTo(bullet(0x25cf, `<w:rFonts ${ARIAL_GOTHIC}/>`).step, 1);
   });
 
   it('comes back from a .docx Ream writes', () => {

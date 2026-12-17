@@ -12079,7 +12079,8 @@ function wordFamilyOf(
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
     const marker = t.listMarker === true;
-    const slot = fontSlotOf(cp, false, marker, wordSlotHint(t.resolvedRun, marker));
+    const hint = wordSlotHint(t.resolvedRun, marker);
+    const slot = fontSlotOf(cp, false, marker, hint);
     if (slot === 'cs') return { family: fonts.cs, ruled: false };
     // A blank Word draws in another face stands on that face's line: Courier
     // New's thin space on Cambria Math's.
@@ -12087,7 +12088,11 @@ function wordFamilyOf(
       slot === 'eastAsia' ? undefined : wordBlankLineFace(fonts.hAnsi ?? fonts.ascii, cp);
     if (blank !== undefined) return { family: blank, ruled: true };
     if (slot === 'eastAsia') {
-      const family = wordSlotName(t.resolvedRun, 'eastAsia');
+      // What a list marker's hint moves where the slot is unset, Word draws in
+      // MS Mincho (see `wordSlotHint`), and stands on its line.
+      const moved = hint !== undefined && fontSlotOf(cp, false, marker) !== slot;
+      const family =
+        wordSlotName(t.resolvedRun, 'eastAsia') ?? (moved ? wordHintFace('') : undefined);
       if (family !== undefined && own?.(family, t.font.parsed) === true) {
         return { family, ruled: true };
       }
@@ -12145,18 +12150,22 @@ function wordSlotName(resolved: ResolvedRunProperties, slot: FontSlot): string |
  * §17.3.2.26 — how far a run's `w:hint="eastAsia"` moves characters to its
  * eastAsia slot (see {@link fontSlotOf}): not at all where the slot is unset or
  * names Times New Roman, which Word reads as naming no face — ¡ α – → stay in
- * the run's Arial (Word for Mac's PDF of our probes hint5 and hint6, 16.12) —
- * nor in a list marker, which no probe has measured; the letters of pinyin as
- * well where the run's East Asian language is Chinese.
+ * the run's Arial (Word for Mac's PDF of our probes hint5 and hint6, 16.12);
+ * the letters of pinyin as well where the run's East Asian language is
+ * Chinese. A list marker's hint, its level's own (see `applyNumbering`), moves
+ * its ● ★ → • α ° – “ ① ¡ ※ where the slot is unset or names Times New Roman
+ * too, to MS Mincho (our probes mhint1 and mhint2b, 17.12).
  *
  * @param resolved The run's resolved properties.
  * @param marker   Whether the run is a list marker.
  * @returns The hint, or `undefined` where it moves nothing.
  */
 function wordSlotHint(resolved: ResolvedRunProperties, marker = false): SlotHint | undefined {
-  if (marker || resolved.fontHint !== 'eastAsia') return undefined;
+  if (resolved.fontHint !== 'eastAsia') return undefined;
   const name = wordSlotName(resolved, 'eastAsia');
-  if (name === undefined || name.trim().toLowerCase() === 'times new roman') return undefined;
+  if (!marker && (name === undefined || name.trim().toLowerCase() === 'times new roman')) {
+    return undefined;
+  }
   return resolved.eastAsianLang?.toLowerCase().startsWith('zh') === true ? 'chinese' : 'eastAsia';
 }
 

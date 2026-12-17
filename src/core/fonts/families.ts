@@ -68,7 +68,8 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   };
   const used = new Set<FontSlot>(['ascii']);
   // §17.3.2.26 — whether a run says `w:hint="eastAsia"`, and whether the text
-  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`).
+  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`):
+  // a list marker's too, which its level's hint moves (probe mhint1, 17.12).
   const hint = { hinted: false, shared: false };
   const add = (props: RunProperties | undefined): void => {
     if (props?.fontHint === 'eastAsia') hint.hinted = true;
@@ -86,7 +87,7 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp <= 0x7f) continue;
       used.add(fontSlotOf(cp, false, marker));
-      if (!marker && fontSlotOf(cp, false, false, 'chinese') === 'eastAsia') hint.shared = true;
+      if (fontSlotOf(cp, false, marker, 'chinese') === 'eastAsia') hint.shared = true;
     }
   };
 
