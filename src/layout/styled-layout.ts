@@ -18166,11 +18166,21 @@ function emitRowChunk(
       }
       // A clipped cell's line may be wider than its box, and it is set the way
       // its alignment says all the same — centred over the box, or ending at
-      // its right — for the box to cut it on the side Excel cuts it.
+      // its right — for the box to cut it on the side Excel cuts it. The slack
+      // is the room between the paragraph's indents, as in the body: taken
+      // across the whole cell, a right-aligned line in a paragraph indented
+      // 4.25 pt each side ran 8.5 pt past its right indent and a centred one
+      // 4.25 pt (the fit probe fA: Word ends "31 192,22" at 120.99 where we
+      // ended it at 129.50), and an Excel cell's right indent (§18.8.1
+      // `indent`, which the print model makes the paragraph's) was ignored.
       const offset = (cell.clipped === true ? overrunOffset : alignmentOffset)(
         lineAlignment(line),
         line.contentWidthPt,
-        cell.widthPt - cell.padLeftPt - cell.padRightPt,
+        paragraphMaxWidth(
+          line.resolved,
+          cell.widthPt - cell.padLeftPt - cell.padRightPt,
+          line.firstLine,
+        ),
       );
       // A paragraph's own left indent counts inside a cell too. The body path
       // has always added it; this one did not, so §18.8.1's `indent` reached the
