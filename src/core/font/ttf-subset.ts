@@ -117,7 +117,7 @@ const formatControlCache = new WeakMap<ParsedTtf, ReadonlySet<number>>();
  * it) and its width (zero, as the face has it) and the page shows nothing.
  * A glyph some other character also reaches keeps its outline.
  */
-function formatControlGlyphs(parsed: ParsedTtf): ReadonlySet<number> {
+export function formatControlGlyphs(parsed: ParsedTtf): ReadonlySet<number> {
   const cached = formatControlCache.get(parsed);
   if (cached) return cached;
   const isControl = (cp: number): boolean =>

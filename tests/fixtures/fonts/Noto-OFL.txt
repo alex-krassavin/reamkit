@@ -8,6 +8,7 @@ Copyright 2022 The Noto Project Authors (https://github.com/notofonts/telugu)
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/kannada)
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/malayalam)
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/newa)
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 

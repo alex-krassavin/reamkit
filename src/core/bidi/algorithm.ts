@@ -200,6 +200,24 @@ export function computeBidi(codePoints: ReadonlyArray<number>, dir: Direction): 
     resolveImplicitLevels(types, levels, seq);
   }
 
+  // A boundary neutral (a zero-width joiner or non-joiner, say) is shown with
+  // the character before it (§5.2, retaining BNs): kept at the level it was
+  // embedded at, a ZWJ after an Arabic letter in a left-to-right stretch, or
+  // inside a Latin word in a right-to-left paragraph, cut the text it joins
+  // in two, and the letter before it stood isolated.
+  for (let i = 0; i < n; i++) {
+    if (origTypes[i] !== 'BN') continue;
+    let j = i - 1;
+    while (j >= 0 && isRemoved(types[j]!)) j--;
+    if (j >= 0) {
+      levels[i] = levels[j]!;
+      continue;
+    }
+    j = i + 1;
+    while (j < n && isRemoved(types[j]!)) j++;
+    if (j < n) levels[i] = levels[j]!;
+  }
+
   // ---- L1: reset whitespace / separators at line/paragraph ends ----
   applyL1(origTypes, types, levels, paragraphLevel);
 

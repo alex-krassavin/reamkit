@@ -1256,6 +1256,128 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Arabic letters join, and a right-to-left word is drawn as it is shaped — 2026-12-17, reamkit 1.38.0 (v1 after c1007c8)
+
+- **Change:** every Arabic letter was drawn isolated in Noto Sans Arabic, the
+  face Ream draws Arabic in when a run's face has none. Its joined forms are
+  GSUB multiple substitutions (a dotless skeleton and its dots, placed by
+  GPOS), and the shaper read only single ones: 0 of the 42 base letters
+  joined. `shapeText` now gives each letter the form its neighbours give it,
+  by ArabicShaping (marks transparent, tatweel and ZWJ join-causing, ZWNJ and
+  the hamza non-joining). The form comes from the face's own single
+  substitutions (`init`, `medi`, `fina`, and now `isol`). Where those give
+  none, it comes from the presentation form the face's `cmap` reaches:
+  Forms-B (U+FE70–FEFC), and Forms-A (U+FB50–FDFF) for the Persian and Urdu
+  letters past U+064A. A lam and the next letter that joins, if it is an alef
+  (ا أ إ آ), are one ligature before either takes a form: the face's own where
+  its `liga` or `clig` makes one, else Forms-B's U+FEF5–FEFC. A vowel mark
+  between them rides on the ligature. Over the 1000 commonest words of the
+  Arabic localisation strings (`.git/wip-wsym/ar-vs-hb.mts`), the shaped
+  widths are within 0.08 % of `hb-shape` 15.0.0's on the same face, most
+  words exactly.
+
+  The PDF and SVG writers shaped a right-to-left word from its end, its text
+  reversed. Joining would have run backwards (the first letter final, the
+  lam-alef never met), and the word drawn was not the one measured. A
+  right-to-left token is now shaped as written and its glyphs shown from the
+  last, each pair's kerning on the glyph to its left (`showTextRtl`,
+  `glyphRunRtl`). Text the Indic shaper sets keeps its path.
+
+  ZWSP, ZWNJ and ZWJ were classed L. In a right-to-left paragraph a ZWJ after
+  a letter stood at level 2 and cut the word in two. They are BN now, shown
+  at the level of the character before them (UAX #9 §5.2, retaining BNs), and
+  a ZWNJ or ZWJ among Arabic letters is drawn by those letters' face.
+
+  The text layer: a presentation-form glyph is named after its letters in
+  /ToUnicode (U+FE97 ت, the lam-alef لا). A glyph two letters share in their
+  joined forms (Noto's medial yeh is ي's U+FEF4 and ی's U+FBFF) is named after
+  the letter the document draws it for most, counted by the form each letter
+  takes, as other shared glyphs are; the upward scan had named it ی. Ream's
+  PDF reader, reversing a right-to-left show, keeps the letters of one glyph
+  in order (لا read ال).
+
+  The SVG writer drew a face's glyph for a format control (Noto's ZWNJ is a
+  bar, its ZWJ a crossed one), which the PDF's subset leaves blank. It draws
+  nothing for it now. A word too long for its line is cut into its letters,
+  each shaped alone: the subset reserves every form each joining letter can
+  take, so none of them is drawn blank.
+- **Skills:** `supply-fonts`: a new mistake, "Supplying an Arabic face Ream
+  cannot join": what a face needs for its letters to join, and that marks are
+  not moved by GPOS anchors.
+- **Checks:** the 13 cases of `tests/arabic-shaping.test.ts` all fail on
+  3d12405. They set text in Noto Sans Arabic itself, cut with `hb-subset`
+  (`tests/fixtures/fonts/NOTICE.md`): forms, lam-alef, Persian Forms-A,
+  tatweel, ZWJ and ZWNJ, widths equal to `hb-shape`'s, the face's own
+  substitutions first (synthetic), the BN levels, the PDF's drawn order and
+  /ToUnicode, the shared yeh, the read-back, the SVG, and the cut word's
+  glyphs in the subset. That last one fails on 3d12405 because only the six
+  isolated letters are drawn, and failed on this change before the subset
+  reserved every form, four glyphs missing: tdf87533's cut bullet had shown
+  gaps. In `tests/arabic-joining.test.ts` the no-op case is
+  restated: its `cmap` reached every code, presentation forms included.
+  - Probe arjoin (Ream only, never through Word): harakat, tatweel, ZWNJ,
+    ZWJ, Persian, Urdu, every lam-alef, a fatha inside one, the hamza, Latin
+    inside, punctuation. Drawn joined in the PDF and the SVG, each looked at.
+    Copy-paste: Apple's PDFKit (macOS 27.3) gives all 11 rows as typed.
+    Poppler 26.10 and MuPDF 1.28.5 give all but the lam-alef, which they read
+    back to front (ال), as they do in LibreOffice's PDF of the same document.
+    Ream's reader gives each word as typed. /ActualText around Arabic words
+    was tried and dropped: poppler and MuPDF read it reversed, and PDFKit does
+    not read it.
+  - Probe armix1 through Word (16 lines of Arabic with Latin words and
+    numbers, in right-to-left and left-to-right paragraphs, Arial 14 pt): Ream
+    draws 15 in Word's order and joins every word as Word does, in the PDF and
+    in the SVG alike (each looked at; the SVG's text gives every word as
+    typed). The 16th is a date (armix2 below). Word draws its Arabic in its
+    Arial, smaller than Noto: item 5. PDFKit copies 14 of Ream's 16 lines as
+    typed and none of Word's. The two others are left-to-right lines ending
+    in an Arabic number, whose drawn order has more than one reading.
+  - Probe armix2 (16 numbers with separators): inside a `w:rtl` run Word
+    splits a number at `/`, as at a neutral: 17/12/2026 is drawn 2026/12/17,
+    after Arabic or Hebrew, with Arabic-Indic digits, and alone. `:`, `.` and
+    `,` keep it whole, `-`, `+` and `#` split it, as in Ream. Outside a
+    `w:rtl` run Word keeps it whole. Ream keeps it whole everywhere, by
+    UAX #9 (`/` is CS): see Open.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 3d12405, both
+    profiles: no page count moved, no deck changed. Five documents changed,
+    the same under `'word'` and `'ream'`, each page looked at:
+    - tdf118361_RTLfootnoteSeparator, tdf119143, tdf133647_unicode: their
+      Arabic was drawn letter by letter from the word's end (امدنع for
+      عندما); it reads as written now, joined. tdf133647's autofit table has
+      a narrower first column, its Arabic being narrower.
+    - tdf87533_bidi: every line reads as written. The bullet whose letters
+      run on without a space for longer than the line is cut into letters and
+      drawn isolated, as every word of it was before; the first cut of this
+      change showed gaps there (glyphs missing from the subset), hence the
+      reservation.
+    - F13-word-number-formats.doc: a ZWNJ is drawn by its Arabic face rather
+      than the Latin one, blank either way; every page is pixel-identical.
+- **Open:**
+  - Marks are not placed by GPOS: a fatha on a shadda overlaps it rather than
+    standing over it, and a mark sits at the face's default offset, not
+    centred over a narrow letter (the harakat row against `hb-view`).
+  - Noto's `rlig` chain draws a heh after a letter that does not join (هذه,
+    اه) in a round form 405 units wide; Ream keeps the default heh, 672.
+  - Kerning Noto sets on its dotless skeletons is lost on the precomposed
+    forms: 30 units on some words (عربي).
+  - A vowel mark between lam and alef reads after the pair (لاَ), the
+    ligature being one glyph.
+  - A word too long for its line is cut into its letters, each drawn
+    isolated, as before. Joined, its pieces would have to be measured within
+    their word.
+  - A word whose letters are split across runs (one coloured or bold apart)
+    breaks its joining at the run boundary. WordArt's warp draws letter by
+    letter, unjoined.
+  - Ream's PDF reader gives the words of a right-to-left line in visual
+    order (before this change too).
+  - U+200F RLM is classed L, U+FEFF AL, U+2060–2064 L: for the
+    Hebrew-first paragraph item.
+  - Under `'word'`, `/` inside a `w:rtl` run should split a number as Word
+    splits it (armix2): with the bidi items.
+  - Noto draws ١ and ۱ (and ٠ and ۰) with one glyph. A document with both
+    reads back the digit it has more of.
+  - Arabic widths against Word's Arial and Times New Roman: item 5.
+
 ### A Times New Roman or Arial run's Hebrew at that face's widths — 2026-12-17, reamkit 1.38.0 (v1 after 19513d3)
 
 - **Change:** Word draws a run's Hebrew in the face the run names, at that
@@ -1309,7 +1431,8 @@ the 500-line limit.
     Arabic builds its joined forms with GSUB multiple substitutions and
     contextual lookups, and the shaper reads only single ones (0 of the 42
     base letters joined). Reported as its own item. Its width against Word's
-    faces can only be measured once its letters join.
+    faces can only be measured once its letters join. (Joined since: see the
+    Arabic joining entry above.)
 
 ### A `w:rtl` run in a right-to-left paragraph stays at its level, and under `'word'` runs are ordered as Word orders them — 2026-12-17, reamkit 1.38.0 (v1 after 5c9539b)
 

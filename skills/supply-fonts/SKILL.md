@@ -396,6 +396,18 @@ does not download records a `substituted` `font` loss and leaves its text in
 boxes. Read the losses, or use `strict: true` to turn them into a
 `ConversionLossError`.
 
+### MEDIUM: Supplying an Arabic face Ream cannot join
+
+Ream joins Arabic letters from the face's own single substitutions
+(`init`, `medi`, `fina`, `isol`) and, where those give none, from the
+presentation forms its `cmap` reaches (U+FE70–FEFC, and U+FB50–FDFF for
+Persian and Urdu letters), lam and alef as one ligature. A face that builds
+its forms only by multiple or contextual substitutions and maps no
+presentation forms has its letters drawn isolated. The automatic Noto Sans
+Arabic maps them. Vowel marks are not moved by GPOS anchors: they sit where
+the face draws them by default. Source: `shapeText` in
+`src/core/font/opentype-layout.ts`, `src/core/font/arabic-joining.ts`.
+
 ## Completion
 
 - Run the conversion with the network disabled (or a `fontFetch` that throws on

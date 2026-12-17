@@ -1741,7 +1741,12 @@ function emitPageContent(
 
     const showToken = (tok: TextToken): string => {
       if (tok.bidiLevel % 2 === 0) return showTextOf(tok, tok.text);
-      return showTextOf(tok, reverseByCodePoint(tok.text), tok.charColorsHex?.slice().reverse());
+      // A right-to-left word is shaped as written and drawn from its end (see
+      // `showTextRtl`): an Arabic word's letters take their forms in the order
+      // they are written.
+      const reversed = reverseByCodePoint(tok.text);
+      if (!tok.font.measure.clustered(reversed)) return tok.font.measure.showTextRtl(tok.text);
+      return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());
     };
     // ISO 32000-1 §14.9.4 — text the Indic shaper set is drawn in an order of
     // its own (the short i of हि before the ha), and a glyph it formed may

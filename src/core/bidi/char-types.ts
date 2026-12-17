@@ -169,6 +169,8 @@ const RANGES: ReadonlyArray<Range> = [
   { lo: 0xfb50, hi: 0xfdcf, cls: 'AL' }, // Arabic presentation forms-A
   { lo: 0xfdf0, hi: 0xfdff, cls: 'AL' },
   { lo: 0xfe70, hi: 0xfeff, cls: 'AL' }, // Arabic presentation forms-B
+  // The zero-width space, non-joiner and joiner are boundary neutrals.
+  { lo: 0x200b, hi: 0x200d, cls: 'BN' },
   // General punctuation neutrals.
   { lo: 0x2010, hi: 0x2027, cls: 'ON' },
   { lo: 0x2030, hi: 0x205e, cls: 'ON' },

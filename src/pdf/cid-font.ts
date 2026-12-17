@@ -10,7 +10,13 @@
 import type { FontMeasure, ParsedTtf } from '@/core/font';
 import type { PdfRef } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
-import { createFontMeasure, glyphClosure, lettersForLigature, subsetTtf } from '@/core/font';
+import {
+  createFontMeasure,
+  glyphClosure,
+  lettersForLigature,
+  presentationLetters,
+  subsetTtf,
+} from '@/core/font';
 import { deflatedStream, dict, name, ref } from '@/pdf/objects';
 
 const encoder = new TextEncoder();
@@ -307,9 +313,12 @@ function buildToUnicodeCMap(
     }
   }
   // A ligature the font gives a code point of its own is still those letters:
-  // "ﬂ" is a shape, and a search for "flavor" does not find "ﬂavor".
+  // "ﬂ" is a shape, and a search for "flavor" does not find "ﬂavor". So is an
+  // Arabic letter's joined form, which the shaper draws where the face's own
+  // substitutions give none: U+FE97 is ت, and the lam-alef U+FEFB is لا.
   for (const [gid, cps] of gidToCps) {
-    const letters = cps.length === 1 ? lettersForLigature(cps[0]!) : undefined;
+    const letters =
+      cps.length === 1 ? (lettersForLigature(cps[0]!) ?? presentationLetters(cps[0]!)) : undefined;
     if (letters !== undefined)
       gidToCps.set(
         gid,

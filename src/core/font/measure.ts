@@ -51,6 +51,15 @@ export interface FontMeasure {
     before?: ReadonlyMap<number, string>,
   ) => string;
   /**
+   * {@link showText} for a right-to-left word, given as written: shaped in
+   * that order — an Arabic letter takes its form from the letters before and
+   * after it as they are written, and a lam and its alef join that way — and
+   * shown from its last glyph to its first, each kerned against the glyph
+   * that stands to its left on the page. Text the Indic shaper or the mark
+   * shaper sets is shown reversed, as before.
+   */
+  readonly showTextRtl: (text: string) => string;
+  /**
    * The font units {@link showText} expects the text state's character
    * spacing (`Tc`, ISO 32000-1 §9.3.2) to add after each glyph, on top of the
    * run's own: the widening of a face drawn from another's program (Word's
@@ -74,6 +83,8 @@ export interface FontMeasure {
     readonly yOffsets?: ReadonlyArray<number>;
     readonly clusterEnds?: ReadonlyArray<boolean>;
   };
+  /** {@link glyphRun} for a right-to-left word, given as written (see {@link showTextRtl}). */
+  readonly glyphRunRtl: FontMeasure['glyphRun'];
   /**
    * Whether `text` is set by the Indic shaper in this face: its glyphs are not
    * in the order of its characters, and a cluster of them is one letter that
@@ -443,6 +454,37 @@ export function createFontMeasure(
   ): string => {
     const shaped = shape(text);
     if (shaped.indic) return showPlaced(shaped.indic, fontSizePt, clusterSpacingPt ?? 0, before);
+    return showShaped(shaped);
+  };
+  // A right-to-left word, shaped as written and drawn from its end. Shaped
+  // from its end instead — the way it was drawn — an Arabic word took its
+  // letters' forms backwards, its first letter final and its last initial, a
+  // lam and its alef met the wrong way round and made no ligature, and the
+  // word drawn was not the one measured.
+  const shapeRtl = (text: string): Shaped => {
+    const shaped = shape(text);
+    if (shaped.indic) return shape([...text].reverse().join(''));
+    const n = shaped.gids.length;
+    const gids: Array<number> = new Array(n);
+    const advances: Array<number> = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const gid = shaped.gids[i]!;
+      // A pair's kerning, which shaping put on the advance of its first glyph
+      // as written, goes on the second: the one that stands to its left.
+      const prev = shaped.gids[i - 1];
+      const kerned =
+        prev === undefined ? 0 : shaped.advances[i - 1]! - (parsed.advanceWidths[prev] ?? 0);
+      gids[n - 1 - i] = gid;
+      advances[n - 1 - i] = (parsed.advanceWidths[gid] ?? 0) + kerned;
+    }
+    return { gids, advances };
+  };
+  const showTextRtl = (text: string): string => {
+    const shaped = shapeRtl(text);
+    if (shaped.indic) return showPlaced(shaped.indic, undefined, 0, undefined);
+    return showShaped(shaped);
+  };
+  const showShaped = (shaped: Shaped): string => {
     const parts: Array<string> = [];
     let hex = '';
     let kerned = false;
@@ -557,6 +599,12 @@ export function createFontMeasure(
       clusterEnds: run.clusters.map((c, i) => run.clusters[i + 1] !== c),
     };
   };
+  const glyphRunRtl = (
+    text: string,
+  ): { gids: ReadonlyArray<number>; advances: ReadonlyArray<number> } => {
+    const shaped = shapeRtl(text);
+    return { gids: shaped.gids, advances: shaped.advances };
+  };
   const clustered = (text: string): boolean => shape(text).indic !== undefined;
   const glyphSources = (text: string): ReadonlyArray<number> | undefined => {
     const run = shape(text).indic;
@@ -613,8 +661,10 @@ export function createFontMeasure(
     textInkPt,
     encodeTextAsCidHex,
     showText,
+    showTextRtl,
     spacingUnits,
     glyphRun,
+    glyphRunRtl,
     clustered,
     glyphSources,
     spacingSlots,

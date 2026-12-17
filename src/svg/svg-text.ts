@@ -29,6 +29,7 @@ import type { VectorShape } from '@/core/vector';
 import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import { reverseByCodePoint } from '@/core/bidi';
+import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
@@ -73,7 +74,9 @@ export class SvgGlyphs {
     const key = `g${String(face)}-${String(gid)}${shift === 0 ? '' : `s${fmtEm(shift)}`}`;
     const known = this.ids.get(key);
     if (known !== undefined) return known;
-    const outline = source.path(gid);
+    // A glyph the face keeps only to show a format control (a ZWNJ's bar, a
+    // ZWJ's crossed one) draws nothing, as the PDF's subset leaves it.
+    const outline = formatControlGlyphs(font.parsed).has(gid) ? undefined : source.path(gid);
     if (!outline || outline.length === 0) {
       this.ids.set(key, null);
       return null;
@@ -251,7 +254,12 @@ function emitTextToken(
   const rise = tok.risePt ?? 0;
   const reversed = tok.bidiLevel % 2 === 1;
   const text = reversed ? reverseByCodePoint(tok.text) : tok.text;
-  const run = tok.font.measure.glyphRun(text);
+  // A right-to-left word is shaped as written and drawn from its end, as the
+  // PDF draws it (see `showTextRtl`).
+  const run =
+    reversed && !tok.font.measure.clustered(text)
+      ? tok.font.measure.glyphRunRtl(tok.text)
+      : tok.font.measure.glyphRun(text);
   const upem = tok.font.parsed.unitsPerEm;
   const spacingEm = (tok.resolvedRun.letterSpacingPt ?? 0) / (size * scale);
   // ISO 32000-1 §9.3.6 — the faked bold (a stroke a thirtieth of the em wide,

@@ -128,6 +128,12 @@ import {
   substituteLetters,
 } from '@/core/font';
 import { hasIndic, syllableStarts } from '@/core/font/indic-shaper';
+import {
+  arabicJoiningType,
+  assignArabicForms,
+  hasJoiningLetter,
+  presentationForm,
+} from '@/core/font/arabic-joining';
 import { companionOf, companionScale, resolveFamilyStyle, scriptWidthScale } from '@/core/fonts';
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import {
@@ -9001,9 +9007,9 @@ function runFaces(
         const cell = wordCellEm(named, cp);
         if (page === undefined || cell === undefined) return face;
         han ??= chosen(0x65e5);
-        const drawn = cell === 1 && han.parsed.glyphForCodepoint(cp) !== 0 ? han : face;
-        if (drawn.parsed.glyphForCodepoint(cp) === 0) return drawn;
-        return wordCellsOf(drawn, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
+        const inCell = cell === 1 && han.parsed.glyphForCodepoint(cp) !== 0 ? han : face;
+        if (inCell.parsed.glyphForCodepoint(cp) === 0) return inCell;
+        return wordCellsOf(inCell, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
       };
   // The Hebrew of a face Word has, which its metric twin draws wider: at the
   // face's widths, in every profile (see `scriptWidthScale`).
@@ -9022,10 +9028,36 @@ function runFaces(
   };
   const marks = markFaces(drawing, text);
   const withMarks = marks ? (cp: number): KeyedFace => marks.get(cp) ?? drawing(cp) : drawing;
+  // A join control between Arabic letters belongs to the face that draws
+  // them: drawn by the Latin one, which carries it too, it cut the word in
+  // two, and a beh before a ZWJ stood isolated where it is initial.
+  const arabic = arabicFace(drawing, text);
+  const withJoins = arabic
+    ? (cp: number): KeyedFace =>
+        (cp === 0x200c || cp === 0x200d) && arabic.parsed.glyphForCodepoint(cp) !== 0
+          ? arabic
+          : withMarks(cp)
+    : withMarks;
   const indic = indicFace(drawing, text);
-  if (!indic) return withMarks;
+  if (!indic) return withJoins;
   return (cp) =>
-    INDIC_JOINS.has(cp) && indic.parsed.glyphForCodepoint(cp) !== 0 ? indic : withMarks(cp);
+    INDIC_JOINS.has(cp) && indic.parsed.glyphForCodepoint(cp) !== 0 ? indic : withJoins(cp);
+}
+
+/**
+ * The face that draws the first Arabic letter of `text` that joins, if any.
+ *
+ * @param drawing The face each character is drawn in, letter by letter.
+ * @param text    The run's text.
+ */
+function arabicFace(drawing: (cp: number) => KeyedFace, text: string): KeyedFace | undefined {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x0620 || cp > 0x06ff) continue;
+    const type = arabicJoiningType(cp);
+    if (type === 'D' || type === 'R') return drawing(cp);
+  }
+  return undefined;
 }
 
 /**
@@ -9232,6 +9264,11 @@ function collectFontResources(
       const shown = run.listMarker === true ? markerText(span.text, span.parsed) : span.text;
       const shaped = shapeGlyphs(span.parsed, shown);
       for (const g of shaped.gids) sink.gids.add(g);
+      // A word too long for its line is cut (see `splitToCharacters`) and each
+      // piece shaped alone, so a letter at a cut takes a form the whole word
+      // never gave it: left out of the subset, it drew nothing. Every form of
+      // each joining letter is reserved.
+      for (const g of joiningLetterForms(span.parsed, shown)) sink.gids.add(g);
       // A conjunct or a vowel sign's contextual form is reached by no
       // character, and the text layer has to be told what it stands for.
       for (const [g, t] of shaped.glyphText ?? []) {
@@ -9573,16 +9610,52 @@ function countSharedGlyphs(
   parsed: ParsedTtf,
   text: string,
 ): void {
-  for (const ch of text) {
-    const cp = ch.codePointAt(0)!;
-    if (cp < 0x80 || cp === 0xad) continue;
+  const count = (cp: number): void => {
     const gid = parsed.glyphForCodepoint(cp);
-    if (gid === 0 || sharedGlyphCodes(parsed, gid) === undefined) continue;
+    if (gid === 0 || sharedGlyphCodes(parsed, gid) === undefined) return;
     sink.drawnAs ??= new Map();
     let counts = sink.drawnAs.get(gid);
     if (!counts) sink.drawnAs.set(gid, (counts = new Map()));
     counts.set(cp, (counts.get(cp) ?? 0) + 1);
+  };
+  const cps = [...text].map((ch) => ch.codePointAt(0)!);
+  // An Arabic letter is drawn in the form its neighbours give it, and a face
+  // may draw two letters' alike: Noto Sans Arabic's medial yeh is ي's
+  // (U+FEF4) and ی's (U+FBFF), the scan named it after the Persian letter,
+  // and every Arabic word with a yeh inside it read back with ی.
+  const forms = hasJoiningLetter(cps) ? assignArabicForms(cps) : undefined;
+  cps.forEach((cp, i) => {
+    if (cp < 0x80 || cp === 0xad) return;
+    count(cp);
+    const form = forms?.[i];
+    if (form === undefined || form === 'isol') return;
+    const code = presentationForm(cp, form);
+    if (code !== undefined) count(code);
+  });
+}
+
+/**
+ * The glyphs each Arabic letter of `text` that joins is drawn as, in every
+ * form it can take: alone, and joined on either side or both (a ZWJ, which
+ * causes joining, standing for the letter beside it).
+ *
+ * @param parsed The face.
+ * @param text   The text the face draws.
+ */
+function joiningLetterForms(parsed: ParsedTtf, text: string): Array<number> {
+  const out: Array<number> = [];
+  const seen = new Set<number>();
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x0620 || cp > 0x06ff || seen.has(cp)) continue;
+    seen.add(cp);
+    const type = arabicJoiningType(cp);
+    if (type !== 'D' && type !== 'R') continue;
+    for (const form of [ch, `${ch}\u200d`, `\u200d${ch}`, `\u200d${ch}\u200d`]) {
+      out.push(...shapeGlyphs(parsed, form).gids);
+    }
   }
+  return out;
 }
 
 /**
