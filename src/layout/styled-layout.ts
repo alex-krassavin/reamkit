@@ -5365,12 +5365,12 @@ function layoutShapeBlock(
     options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
   // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
   // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
-  // Not in a box that grows to its text, whose rectangle would follow it.
+  // A box that grows to its text takes its rectangle at the height it states
+  // to find how far to grow (see the autofit below).
   const presetRect =
     options.typesetBy === 'word' &&
     text &&
     text.insetFromEdge !== true &&
-    text.autoFit !== true &&
     shape.geometry.kind === 'preset'
       ? presetTextRect(
           shape.geometry.preset ?? '',
@@ -5596,6 +5596,25 @@ function layoutShapeBlock(
   // geometry is built after, so the outline follows the height it settles on.
   if (text?.autoFit && !vertical && textLines.length > 0) {
     heightPt = textHeightPt + insetTopPt + insetBottomPt;
+    // §20.1.9.22 — in a preset with a text rectangle Word for Mac grows the box
+    // by the rectangle's insets at the height it states, and then sets the
+    // text in the rectangle of the box it grew: a diamond stated 216 pt tall
+    // grows to its three lines and 108 pt more, 154.15 pt, and sets them a
+    // quarter of that down; stated 154.15 pt, it grows to 123.22; stated
+    // 92.3, it keeps that (fn-pt qA–qG).
+    if (presetRect && fitPass < MAX_FIT_PASSES) {
+      const { relativeSize: _stated, ...fixed } = shape;
+      return layoutShapeBlock(
+        { ...fixed, width: pt(widthPt), height: pt(heightPt), text: { ...text, autoFit: false } },
+        options,
+        fontResources,
+        imageResources,
+        contentWidth,
+        maxHeight,
+        box,
+        fitPass + 1,
+      );
+    }
   }
   // §20.1.10.42 `a:normAutofit` — the text shrinks until it fits, and only
   // shrinks. Unlike `@fitshape` this text WRAPS, so the width to beat is the

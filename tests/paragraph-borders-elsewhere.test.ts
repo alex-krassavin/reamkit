@@ -288,6 +288,7 @@ const textBox = (
     ins?: number;
     anchor?: 't' | 'b';
     xf?: string;
+    auto?: boolean;
   } = {},
 ): string => {
   const { prst = 'rect', av = '', w = 288, h = 216, anchor = 't' } = o;
@@ -314,7 +315,7 @@ const textBox = (
               <a:ln w="${String(EMU)}"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>
             </wps:spPr>
             <wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>
-            <wps:bodyPr wrap="square"${ins} anchor="${anchor}"><a:noAutofit/></wps:bodyPr>
+            <wps:bodyPr wrap="square"${ins} anchor="${anchor}">${o.auto === true ? '<a:spAutoFit/>' : '<a:noAutofit/>'}</wps:bodyPr>
           </wps:wsp>
         </a:graphicData>
       </a:graphic>
@@ -387,6 +388,24 @@ describe("a text box's text in its preset's text rectangle (§20.1.9.22)", () =>
       inBox(E, { prst: 'roundRect', av: '<a:gd name="adj" fmla="val 40000"/>' }),
     );
     expect(round.originX).toBeCloseTo(108 + at(0.4) + 7.2 + 0.5, 6);
+  });
+
+  it('grows a box to its text by its rectangle at the height it states (qA–qG)', () => {
+    // Three lines in a box stated 216 pt tall that grows to them: Word adds
+    // the rectangle's insets at 216 pt, 108 for a diamond and for a triangle,
+    // to the lines and the box's own insets, and then sets the lines in the
+    // rectangle of the box it grew, a quarter of it down in a diamond and
+    // half in a triangle.
+    const three = p(words('G', 1)) + p(words('H', 1)) + p(words('K', 1));
+    const grown = 3 * LINE + 2 * (3.6 + 0.5) + 108;
+    const diamond = paragraphLines(inBox(three, { prst: 'diamond', auto: true }), 'G')[0]!;
+    expect(topOf(diamond)).toBeCloseTo(144 + grown / 4 + 3.6 + 0.5, 2);
+    expect(diamond.originX).toBeCloseTo(BOX_TEXT_LEFT + 72, 2);
+    const triangle = paragraphLines(inBox(three, { prst: 'triangle', auto: true }), 'G')[0]!;
+    expect(topOf(triangle)).toBeCloseTo(144 + grown / 2 + 3.6 + 0.5, 2);
+    // A plain box has no rectangle to add: it grows to the lines alone.
+    const plainBox = paragraphLines(inBox(three, { auto: true }), 'G')[0]!;
+    expect(topOf(plainBox)).toBeCloseTo(144 + 3.6 + 0.5, 2);
   });
 
   it('mirrors the rectangle with a flipped box, before it turns the words (sA, sC)', () => {
