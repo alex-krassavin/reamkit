@@ -280,9 +280,9 @@ const EMU = 12700;
 /** A floating text box at 108, 144 pt on the page, `w`×`h`, ruled 1 pt, holding `content`. */
 const textBox = (
   content: string,
-  o: { prst?: string; av?: string; w?: number; h?: number; ins?: number } = {},
+  o: { prst?: string; av?: string; w?: number; h?: number; ins?: number; anchor?: 't' | 'b' } = {},
 ): string => {
-  const { prst = 'rect', av = '', w = 288, h = 216 } = o;
+  const { prst = 'rect', av = '', w = 288, h = 216, anchor = 't' } = o;
   const ins =
     o.ins === undefined
       ? ''
@@ -306,7 +306,7 @@ const textBox = (
               <a:ln w="${String(EMU)}"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>
             </wps:spPr>
             <wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>
-            <wps:bodyPr wrap="square"${ins} anchor="t"><a:noAutofit/></wps:bodyPr>
+            <wps:bodyPr wrap="square"${ins} anchor="${anchor}"><a:noAutofit/></wps:bodyPr>
           </wps:wsp>
         </a:graphicData>
       </a:graphic>
@@ -379,5 +379,61 @@ describe("a text box's text in its preset's text rectangle (§20.1.9.22)", () =>
       inBox(E, { prst: 'roundRect', av: '<a:gd name="adj" fmla="val 40000"/>' }),
     );
     expect(round.originX).toBeCloseTo(108 + at(0.4) + 7.2 + 0.5, 6);
+  });
+
+  it("sets every other preset's text in its rectangle too, at its guides (pA–pP, rA–rI)", () => {
+    // Word's text in a 288×216 box of each preset, at its default guides and
+    // at others: the rectangle's left, top, right and bottom in from the box's,
+    // as its guides give them. Word for Mac within 0.15 pt (its 1/300 inch).
+    const gd = (av: string): string =>
+      av
+        .split(' ')
+        .filter(Boolean)
+        .map((g) => g.split('='))
+        .map(([n, v]) => `<a:gd name="${n!}" fmla="val ${v!}"/>`)
+        .join('');
+    const cases: ReadonlyArray<[string, string, number, number, number, number]> = [
+      ['triangle', '', 72, 108, 72, 0],
+      ['rtTriangle', '', 24, 126, 120, 18],
+      ['diamond', '', 72, 54, 72, 54],
+      ['flowChartDecision', '', 72, 54, 72, 54],
+      ['parallelogram', '', 46.5, 34.875, 46.5, 34.875],
+      ['trapezoid', '', 36, 27, 36, 0],
+      ['pentagon', '', 55.003, 50.991, 55.003, 0],
+      ['hexagon', '', 42, 31.5, 42, 31.5],
+      ['octagon', '', 31.632, 31.632, 31.632, 31.632],
+      ['plaque', '', 25.456, 25.456, 25.456, 25.456],
+      ['can', '', 0, 54, 0, 27],
+      ['cube', '', 0, 54, 54, 0],
+      ['flowChartTerminator', '', 13.573, 31.63, 13.573, 31.63],
+      ['rightArrow', '', 0, 54, 54, 54],
+      ['leftArrow', '', 54, 54, 0, 54],
+      ['upArrow', '', 72, 54, 72, 0],
+      ['downArrow', '', 72, 0, 72, 54],
+      ['leftRightArrow', '', 54, 54, 54, 54],
+      ['star5', '', 88.998, 82.505, 88.998, 50.992],
+      ['triangle', 'adj=20000', 28.8, 108, 115.2, 0],
+      ['rightArrow', 'adj1=30000 adj2=70000', 0, 75.6, 45.36, 75.6],
+      // Past half its reach, the hexagon's rectangle takes its other branch.
+      ['hexagon', 'adj=45000', 60.6, 45.45, 60.6, 45.45],
+      ['can', 'adj=40000', 0, 86.4, 0, 43.2],
+      ['parallelogram', 'adj=60000', 78, 58.5, 78, 58.5],
+    ];
+    // Two short paragraphs, so that even a star's narrow rectangle holds them.
+    const E2 = p(words('E', 1));
+    const R = p(words('R', 1), '<w:jc w:val="right"/>');
+    for (const [prst, av, inL, inT, inR, inB] of cases) {
+      const at = `${prst} ${av}`;
+      const top = inBox(E2 + R, { prst, av: gd(av) });
+      const first = firstLine(top);
+      expect(first.originX, at).toBeCloseTo(BOX_TEXT_LEFT + inL, 2);
+      expect(topOf(first), at).toBeCloseTo(144 + inT + 3.6 + 0.5, 2);
+      const right = paragraphLines(top, 'R')[0]!;
+      const rightEnd =
+        right.originX! + (right.line as unknown as { contentWidthPt: number }).contentWidthPt;
+      expect(rightEnd, at).toBeCloseTo(BOX_TEXT_RIGHT - inR, 2);
+      const foot = paragraphLines(inBox(E2, { prst, av: gd(av), anchor: 'b' }), 'E').at(-1)!;
+      expect(footOf(foot), at).toBeCloseTo(144 + 216 - inB - 3.6 - 0.5, 2);
+    }
   });
 });

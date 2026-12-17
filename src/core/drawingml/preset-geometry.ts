@@ -47,12 +47,17 @@ export interface TextRectInsets {
 
 /**
  * §20.1.9.22 `a:rect` — the rectangle a preset sets its text in, as its
- * definition (presetShapeDefinitions.xml) gives it: an ellipse's is the one
- * inscribed in it, its corners on the curve at 45°, and a rounded rectangle's
- * stands in 0.29289 of its corners' radius, where they meet the diagonal. Word
- * for Mac sets a text box's text there, its insets inside it (probes fn-bdr2
- * yA–yF). Presets that set their text in their whole box, and those not yet
- * measured, have none.
+ * definition (presetShapeDefinitions.xml) gives it from its guides: an
+ * ellipse's is the one inscribed in it, its corners on the curve at 45°, a
+ * rounded rectangle's stands in 0.29289 of its corners' radius, a triangle's
+ * is the lower half of the box between its sides' midpoints, an arrow's is its
+ * shaft out to where the head's slant meets the shaft's edge. Word for Mac sets
+ * a text box's text there, its insets inside it: the ellipse and the rounded
+ * rectangle (probes fn-bdr2 yA–yF), and the twenty presets here after them,
+ * each at its default guides (fn-pt pA–pP, rA–rD) and five at others (rE–rI:
+ * hexagon past half its reach, where its rectangle takes the other branch).
+ * Presets that set their text in their whole box, and those not yet measured,
+ * have none.
  *
  * @param preset The preset geometry name.
  * @param w      Box width in points.
@@ -79,10 +84,156 @@ export function presetTextRect(
       const i = (r * 29289) / 100000;
       return { left: i, top: i, right: i, bottom: i };
     }
+    case 'triangle': {
+      // x1 = w·a/200000, x3 = x1 + wd2; the rect x1, vc, x3, b.
+      const x1 = (w * clamp(frac(adjust, 'adj', 50000), 0, 1)) / 2;
+      return { left: x1, top: h / 2, right: w / 2 - x1, bottom: 0 };
+    }
+    case 'rtTriangle':
+      // The rect wd12, 7h/12, 7w/12, 11h/12.
+      return { left: w / 12, top: (h * 7) / 12, right: (w * 5) / 12, bottom: h / 12 };
+    case 'diamond':
+    case 'flowChartDecision':
+      // The rect wd4, hd4, 3w/4, 3h/4.
+      return { left: w / 4, top: h / 4, right: w / 4, bottom: h / 4 };
+    case 'parallelogram': {
+      // q2 = (1 + 5·a/maxAdj) / 12, maxAdj = 100000·w/ss; il = q2·w, it = q2·h.
+      const ss = Math.min(w, h);
+      if (!(ss > 0)) return null;
+      const maxAdj = w / ss;
+      const q2 = (1 + (5 * clamp(frac(adjust, 'adj', 25000), 0, maxAdj)) / maxAdj) / 12;
+      return { left: q2 * w, top: q2 * h, right: q2 * w, bottom: q2 * h };
+    }
+    case 'trapezoid': {
+      // il = wd3·a/maxAdj, it = hd3·a/maxAdj, maxAdj = 50000·w/ss; the rect il, it, ir, b.
+      const ss = Math.min(w, h);
+      if (!(ss > 0)) return null;
+      const maxAdj = (0.5 * w) / ss;
+      const k = clamp(frac(adjust, 'adj', 25000), 0, maxAdj) / maxAdj;
+      return { left: (w / 3) * k, top: (h / 3) * k, right: (w / 3) * k, bottom: 0 };
+    }
+    case 'pentagon': {
+      // swd2 = wd2·hf, shd2 = hd2·vf, svc = vc·vf; dx1 = swd2·cos 18°, dx2 =
+      // swd2·cos 306°, dy1 = shd2·sin 18°, dy2 = shd2·sin 306°; the rect
+      // hc − dx2, (svc − dy1)·dx2/dx1, hc + dx2, svc − dy2.
+      const swd2 = (w / 2) * frac(adjust, 'hf', 105146);
+      const shd2 = (h / 2) * frac(adjust, 'vf', 110557);
+      const dx1 = swd2 * Math.cos(degrees(18));
+      const dx2 = swd2 * Math.cos(degrees(306));
+      const top = dx1 !== 0 ? ((shd2 - shd2 * Math.sin(degrees(18))) * dx2) / dx1 : 0;
+      return {
+        left: w / 2 - dx2,
+        top,
+        right: w / 2 - dx2,
+        bottom: h - shd2 + shd2 * Math.sin(degrees(306)),
+      };
+    }
+    case 'hexagon': {
+      // maxAdj = 50000·w/ss, q1 = −maxAdj/2, q2 = a + q1; q3, q4, q5 = 4, 3,
+      // q1 where q2 > 0, else 2, 2, 0; q8 = q3 − q4·(a + q5)/q1; il = w·q8/24,
+      // it = h·q8/24.
+      const ss = Math.min(w, h);
+      if (!(ss > 0 && w > 0)) return null;
+      const maxAdj = (0.5 * w) / ss;
+      const a = clamp(frac(adjust, 'adj', 25000), 0, maxAdj);
+      const q1 = -maxAdj / 2;
+      const far = a + q1 > 0;
+      const q8 = (far ? 4 : 2) - ((far ? 3 : 2) * (a + (far ? q1 : 0))) / q1;
+      return {
+        left: (w * q8) / 24,
+        top: (h * q8) / 24,
+        right: (w * q8) / 24,
+        bottom: (h * q8) / 24,
+      };
+    }
+    case 'octagon': {
+      // il = x1/2, x1 = ss·a/100000 with a pinned to 0…50000.
+      const i = (Math.min(w, h) * clamp(frac(adjust, 'adj', 29289), 0, 0.5)) / 2;
+      return { left: i, top: i, right: i, bottom: i };
+    }
+    case 'plaque': {
+      // il = x1·70711/100000, x1 = ss·a/100000 with a pinned to 0…50000.
+      const i = (Math.min(w, h) * clamp(frac(adjust, 'adj', 16667), 0, 0.5) * 70711) / 100000;
+      return { left: i, top: i, right: i, bottom: i };
+    }
+    case 'can': {
+      // y1 = ss·a/200000, a pinned to 0…50000·h/ss; the rect l, 2·y1, r, b − y1.
+      const ss = Math.min(w, h);
+      if (!(ss > 0)) return null;
+      const y1 = (ss * clamp(frac(adjust, 'adj', 25000), 0, (0.5 * h) / ss)) / 2;
+      return { left: 0, top: 2 * y1, right: 0, bottom: y1 };
+    }
+    case 'cube': {
+      // y1 = ss·a/100000; the rect l, y1, r − y1, b.
+      const y1 = Math.min(w, h) * clamp(frac(adjust, 'adj', 25000), 0, 1);
+      return { left: 0, top: y1, right: y1, bottom: 0 };
+    }
+    case 'flowChartTerminator':
+      // The rect w·1018/21600, h·3163/21600, w·20582/21600, h·18437/21600.
+      return {
+        left: (w * 1018) / 21600,
+        top: (h * 3163) / 21600,
+        right: (w * 1018) / 21600,
+        bottom: (h * 3163) / 21600,
+      };
+    case 'rightArrow':
+    case 'leftArrow':
+    case 'leftRightArrow': {
+      // The shaft, dy1 = h·a1/200000 either side of vc, out to where the head's
+      // slant meets its edge: dx2 = y1·dx1/hd2 in from the head's base, its
+      // length dx1 = ss·a2/100000 (a2 pinned to 0…100000·w/ss, half that for
+      // two heads).
+      const ss = Math.min(w, h);
+      if (!(ss > 0 && h > 0)) return null;
+      const both = preset === 'leftRightArrow';
+      const y1 = (h - h * clamp(frac(adjust, 'adj1', 50000), 0, 1)) / 2;
+      const dx1 = ss * clamp(frac(adjust, 'adj2', 50000), 0, ((both ? 0.5 : 1) * w) / ss);
+      const head = dx1 - (y1 * dx1) / (h / 2);
+      return {
+        left: preset === 'rightArrow' ? 0 : head,
+        top: y1,
+        right: preset === 'leftArrow' ? 0 : head,
+        bottom: y1,
+      };
+    }
+    case 'upArrow':
+    case 'downArrow': {
+      // The same turned upright: dx1 = w·a1/200000 either side of hc, the head
+      // dy2 = ss·a2/100000 long (a2 pinned to 0…100000·h/ss).
+      const ss = Math.min(w, h);
+      if (!(ss > 0 && w > 0)) return null;
+      const x1 = (w - w * clamp(frac(adjust, 'adj1', 50000), 0, 1)) / 2;
+      const dy2 = ss * clamp(frac(adjust, 'adj2', 50000), 0, h / ss);
+      const head = dy2 - (x1 * dy2) / (w / 2);
+      return {
+        left: x1,
+        top: preset === 'upArrow' ? head : 0,
+        right: x1,
+        bottom: preset === 'downArrow' ? head : 0,
+      };
+    }
+    case 'star5': {
+      // iwd2 = swd2·a/50000, ihd2 = shd2·a/50000 (a pinned to 0…50000); the
+      // rect hc − iwd2·cos 342°, svc − ihd2·sin 54°, hc + iwd2·cos 342°, svc + ihd2.
+      const a = clamp(frac(adjust, 'adj', 19098), 0, 0.5);
+      const iwd2 = (w / 2) * frac(adjust, 'hf', 105146) * 2 * a;
+      const shd2 = (h / 2) * frac(adjust, 'vf', 110557);
+      const ihd2 = shd2 * 2 * a;
+      const sdx1 = iwd2 * Math.cos(degrees(342));
+      return {
+        left: w / 2 - sdx1,
+        top: shd2 - ihd2 * Math.sin(degrees(54)),
+        right: w / 2 - sdx1,
+        bottom: h - shd2 - ihd2,
+      };
+    }
     default:
       return null;
   }
 }
+
+// Degrees as radians, for a guide's angle (§20.1.9.11: 60000ths of a degree).
+const degrees = (d: number): number => (d * Math.PI) / 180;
 
 /**
  * Map a preset shape name (§20.1.10.55) to its vector path(s) in the local y-up
