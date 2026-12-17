@@ -6870,11 +6870,15 @@ function emitShapeText(
           : sh.insetLeftPt;
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
-      const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerHeight);
+      const lineOffset = turnedLineStart(line, innerHeight);
       // The baseline sits `descent` in from the line's far edge, which a
-      // quarter turn puts across the box rather than down it.
+      // quarter turn puts across the box rather than down it. Either turn
+      // faces the glyphs' heads toward the side the stack begins on, the left
+      // for `vert270` and the right for `vert`, so that edge is the line's top
+      // (probe al aC: Word stands a `vert` box's first line its ascent in from
+      // the right, where we stood it its descent in, its heads out of the box).
       const off = lineBaselineOffset(line, line.resolved);
-      const baselineAcross = up ? across + h - off : across + off;
+      const baselineAcross = across + h - off;
       const origin = spinAboutCentre(
         up ? x + baselineAcross : x + sh.widthPt - baselineAcross,
         up
@@ -6932,7 +6936,17 @@ function emitShapeText(
   sh.textLines.forEach((line, i) => {
     const lineTop = textY;
     textY -= computeLineHeight(line, line.resolved);
-    const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
+    // A line takes its slack between its paragraph's indents, as in the body
+    // and a cell (probe al aA: Word ends a right-aligned line indented 36 and
+    // 18 pt at its right indent, where we ended it 54 pt past it). What the
+    // line holds instead of words — a chart, a drawing, a table — is set as
+    // the body sets such a block, across the whole box.
+    const lineOffset = alignmentOffset(
+      lineAlignment(line),
+      line.contentWidthPt,
+      paragraphMaxWidth(line.resolved, innerWidth, line.firstLine),
+    );
+    const blockOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
     if (line.firstLine || paragraphTop === undefined) {
       const box = sh.textLineBoxes?.get(i);
       partFirst = line.firstLine;
@@ -6997,13 +7011,13 @@ function emitShapeText(
     const nested = sh.textCharts?.get(i);
     if (nested) {
       sink.push(
-        ...chartPageItems(nested, x + sh.insetLeftPt + lineOffset, textY, pageHeight, figId),
+        ...chartPageItems(nested, x + sh.insetLeftPt + blockOffset, textY, pageHeight, figId),
       );
       return;
     }
     const drawing = sh.textShapes?.get(i);
     if (drawing) {
-      emitShapeItems(drawing, x + sh.insetLeftPt + lineOffset, textY, sink, pageHeight, figId);
+      emitShapeItems(drawing, x + sh.insetLeftPt + blockOffset, textY, sink, pageHeight, figId);
       return;
     }
     const table = sh.textTables?.get(i);
@@ -7016,7 +7030,7 @@ function emitShapeText(
         emitRowChunk(
           drawn,
           row,
-          x + sh.insetLeftPt + lineOffset + table.xOffsetPt,
+          x + sh.insetLeftPt + blockOffset + table.xOffsetPt,
           rowY,
           pageHeight,
           table.colCount,
@@ -11152,6 +11166,30 @@ function lineIndents(p: ResolvedParagraphProperties): { startPt: number; endPt: 
  */
 function lineLeftPt(p: ResolvedParagraphProperties, firstLine: boolean): number {
   return p.indentLeft + (firstLine && p.bidi !== true ? p.indentFirstLine : 0);
+}
+
+/**
+ * How far along a turned line begins from the edge its reading starts at, in
+ * a text box turned `vert` or `vert270` or a table cell turned `tbRl` or
+ * `btLr`: its paragraph's start indent, then its share of the slack between
+ * the indents, as a level line's. Word for Mac counts both (probes al aB, aC,
+ * tA, tB: a right-aligned line indented 36 and 18 pt ends 18 pt short of the
+ * far edge, a left one starts 36 pt in), where the indents were dropped and
+ * the slack taken along the whole length.
+ *
+ * @param line   The laid-out line.
+ * @param length The length its lines run along, insets or margins taken off.
+ * @returns The distance from the start edge to where the line's text begins.
+ */
+function turnedLineStart(line: Line, length: number): number {
+  return (
+    lineLeftPt(line.resolved, line.firstLine) +
+    alignmentOffset(
+      lineAlignment(line),
+      line.contentWidthPt,
+      paragraphMaxWidth(line.resolved, length, line.firstLine),
+    )
+  );
 }
 
 // UAX #14 class BA — the hyphens a line may break just after. The soft hyphen
@@ -18762,9 +18800,11 @@ function emitRowChunk(
       for (const line of cell.lines) {
         const lineId = lineStructIds?.get(line) ?? structId;
         const h = computeLineHeight(line, line.resolved);
-        const lineOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, along);
+        const lineOffset = turnedLineStart(line, along);
+        // The line's top faces the side the stack begins on (see the turned
+        // text box): the left for `btLr`, the right for `tbRl` (al tB).
         const off = lineBaselineOffset(line, line.resolved);
-        const baselineAcross = up ? across + h - off : across + off;
+        const baselineAcross = across + h - off;
         out.push({
           type: 'line',
           line,
