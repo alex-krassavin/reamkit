@@ -30,4 +30,7 @@ export {
   withSymbolCodesReadInComments,
   withSymbolCodesReadOfEach,
 } from '@/core/style-cascade/word-default-font';
-export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';
+export type {
+  WordFontSubstitute,
+  WordTemplateDefaults,
+} from '@/core/style-cascade/word-default-font';

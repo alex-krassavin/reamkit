@@ -252,13 +252,16 @@ describe("under 'word', a Word document's text that states no size is 10 pt", ()
     ]);
   });
 
-  it('sets so a package that has no styles part at all', () => {
+  // …where the package writes its run defaults: a package with no styles part
+  // at all is set in Word's own template's 12 pt (our probe dnA, 16.12; see
+  // tests/word-template-defaults.test.ts).
+  it('sets a package that has no styles part at all in its template’s 12 pt instead', () => {
     const flow = Ream.parse(
       buildDocxFromBody('<w:p><w:r><w:t xml:space="preserve">No styles</w:t></w:r></w:p>'),
     ).flow;
     expect(sizes(flow, 'word')).toEqual([
-      ['No', 10],
-      ['styles', 10],
+      ['No', 12],
+      ['styles', 12],
     ]);
   });
 

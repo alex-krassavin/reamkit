@@ -73,6 +73,7 @@ import type {
   ResolvedParagraphProperties,
   ResolvedRunProperties,
   WordFontSubstitute,
+  WordTemplateDefaults,
 } from '@/core/style-cascade';
 import type { ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
 import type {
@@ -763,6 +764,13 @@ export interface StyledRenderOptions {
    * `FlowDoc.fontTable`).
    */
   readonly fontTable?: ReadonlyMap<string, WordFontEntry>;
+  /**
+   * §17.7.5 — Word's own template's defaults for the halves of `w:docDefaults`
+   * the document leaves out (see `StyleSheet.wordTemplate`): under
+   * `layoutProfile` `'word'`, the faces, size and paragraph spacing no layer of
+   * its cascade states are these.
+   */
+  readonly wordTemplate?: WordTemplateDefaults;
   /** §18.8 / ECMA-376 style table the cascade resolves against. */
   readonly styles: StyleSheet;
   /** §17.9 numbering definitions; applied to list paragraphs before layout. */
@@ -2747,7 +2755,10 @@ function withAutoTextColors(
  * `wordSubstituteFont`): a Latin roman one in Cambria, any other in Calibri,
  * an East Asian one in a face of its script; and a symbol font is drawn as
  * boxes (`wordBoxFace`). The run a section prints its line numbers as is
- * filled the same way.
+ * filled the same way. A package that leaves a half of `w:docDefaults` out is
+ * set in Word's template's defaults for it instead (§17.7.5, see
+ * `StyleSheet.wordTemplate`): 12 pt in the theme's minor font, 8 pt after its
+ * paragraphs and lines of 278/240.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands, the notes and the comments.
@@ -2767,50 +2778,49 @@ function withWordDefaultFonts(
     options.fontTable,
     (name) => options.embeddedFonts?.has(name) === true,
   );
+  const template = options.wordTemplate;
+  const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
+    withWordDefaultFontOfEach(bodies, substitute, boxFace, template);
+  // Word's own separator, where the document brings none, is Word text too,
+  // in its own spacing whatever the package's defaults.
+  const separators = <TKey extends NoteSeparatorKind>(
+    own: ReadonlyMap<TKey, ReadonlyArray<BodyElement>> | undefined,
+  ) =>
+    own
+      ? withWordDefaultFontOfEach(own, substitute, undefined, template)
+      : withWordDefaultFontOfEach(builtInNoteSeparators(), substitute);
   return {
-    body: withWordDefaultFont(body, substitute, boxFace),
+    body: withWordDefaultFont(body, substitute, boxFace, template),
     options: {
       ...options,
       ...(boxFace ? { wordBoxFace: boxFace } : {}),
       // §17.6.8 — and the run a section prints its line numbers as.
-      ...(options.section ? { section: withLineNumberFont(options.section, substitute) } : {}),
+      ...(options.section
+        ? { section: withLineNumberFont(options.section, substitute, template) }
+        : {}),
       ...(options.sections
         ? {
             sections: options.sections.map((sec) => {
-              const properties = withLineNumberFont(sec.properties, substitute);
+              const properties = withLineNumberFont(sec.properties, substitute, template);
               return properties === sec.properties ? sec : { ...sec, properties };
             }),
           }
         : {}),
-      ...(options.headersFooters
-        ? { headersFooters: withWordDefaultFontOfEach(options.headersFooters, substitute, boxFace) }
-        : {}),
-      ...(options.footnotes
-        ? { footnotes: withWordDefaultFontOfEach(options.footnotes, substitute, boxFace) }
-        : {}),
-      ...(options.endnotes
-        ? { endnotes: withWordDefaultFontOfEach(options.endnotes, substitute, boxFace) }
-        : {}),
+      ...(options.headersFooters ? { headersFooters: each(options.headersFooters) } : {}),
+      ...(options.footnotes ? { footnotes: each(options.footnotes) } : {}),
+      ...(options.endnotes ? { endnotes: each(options.endnotes) } : {}),
       ...(options.comments
-        ? { comments: withWordDefaultFontInComments(options.comments, substitute, boxFace) }
-        : {}),
-      // Word's own separator, where the document brings none, is Word text too.
-      ...(options.footnotes
         ? {
-            footnoteSeparators: withWordDefaultFontOfEach(
-              options.footnoteSeparators ?? builtInNoteSeparators(),
+            comments: withWordDefaultFontInComments(
+              options.comments,
               substitute,
+              boxFace,
+              template,
             ),
           }
         : {}),
-      ...(options.endnotes
-        ? {
-            endnoteSeparators: withWordDefaultFontOfEach(
-              options.endnoteSeparators ?? builtInNoteSeparators(),
-              substitute,
-            ),
-          }
-        : {}),
+      ...(options.footnotes ? { footnoteSeparators: separators(options.footnoteSeparators) } : {}),
+      ...(options.endnotes ? { endnoteSeparators: separators(options.endnoteSeparators) } : {}),
     },
   };
 }
@@ -2856,16 +2866,18 @@ function withSymbolCodes(
  *
  * @param properties The section's properties.
  * @param substitute The face for a name no face is had for.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The properties; the same object when nothing changed.
  */
 function withLineNumberFont(
   properties: SectionProperties,
   substitute: WordFontSubstitute | undefined,
+  template?: WordTemplateDefaults,
 ): SectionProperties {
   const numbering = properties.lineNumbering;
   const run = numbering?.runProperties;
   if (!numbering || !run) return properties;
-  const filled = withWordDefaultFontOfRun(run, substitute);
+  const filled = withWordDefaultFontOfRun(run, substitute, template);
   return filled === run
     ? properties
     : { ...properties, lineNumbering: { ...numbering, runProperties: filled } };

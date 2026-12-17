@@ -33,7 +33,6 @@ import {
   wordBandOrder,
 } from '@/core/numbering';
 import {
-  EMPTY_STYLE_SHEET,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
@@ -74,6 +73,7 @@ import {
   parseSections,
   parseSettings,
   parseStyles,
+  stylesWithoutPart,
 } from '@/word';
 import { themeFontsForLanguages } from '@/word/theme-fonts';
 import { readFontTableEntries, wordTokenFaces } from '@/word/font-table';
@@ -182,7 +182,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   }));
 
   const stylesData = pkg.getPart(STYLES_PART);
-  const styles = stylesData ? parseStyles(stylesData, themeFonts) : EMPTY_STYLE_SHEET;
+  const styles = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
 
   const numberingData = pkg.getPart(NUMBERING_PART);
   // §17.9.21 — a picture bullet's image is a relationship of the NUMBERING part.

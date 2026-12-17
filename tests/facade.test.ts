@@ -90,11 +90,13 @@ describe('svg target, laid out as Ream lays it out', () => {
   // The facade's SVG path laid the document out with the flow's own options
   // alone: a caller's layoutProfile, hyphenation or any other layout option
   // never reached it, and under 'word' a Word document came out as under the
-  // default profile, its unsized text in 11 pt where Word sets 10.
+  // default profile, its unsized text in 11 pt where Word sets 10 (the
+  // package writes its run defaults, stating no size in them).
   const docx = buildDocxFromBody(
     '<w:p><w:r><w:t>A paragraph long enough to run onto a second line of the page, ' +
       'where the profile decides the size of the text and so where the line breaks.</w:t>' +
       '</w:r></w:p>',
+    { stylesXml: '<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>' },
   );
 
   it.each([undefined, 'word', 'libreoffice'] as const)(

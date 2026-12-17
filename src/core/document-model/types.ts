@@ -303,6 +303,16 @@ export interface ParagraphProperties {
   readonly spacingLine?: Pt;
   readonly spacingLineRule?: 'auto' | 'exact' | 'atLeast';
   /**
+   * §17.3.1.33 — on a resolved paragraph of a package that leaves
+   * `w:pPrDefault` out (see `StyleSheet.wordTemplate`): no layer of the
+   * cascade stated the space after it, and `spacingAfter` is the cascade's
+   * root. Kept apart from a stated space of the same value because Word puts
+   * its template's after such a paragraph (see `withWordDefaultFont`).
+   */
+  readonly spacingAfterDefault?: boolean;
+  /** …and so for the line spacing: `spacingLine` is the root's. */
+  readonly spacingLineDefault?: boolean;
+  /**
    * ECMA-376 Part 1 §17.3.1.9 — `w:contextualSpacing`. The space before and
    * after is dropped where the neighbour is a paragraph of the SAME style: a
    * list is written this way, so its items sit together while the list as a
@@ -1092,6 +1102,25 @@ export interface StyleSheet {
   readonly defaultRunProperties: RunProperties;
   readonly defaultParagraphProperties: ParagraphProperties;
   readonly styles: ReadonlyMap<string, Style>;
+  /**
+   * §17.7.5 — what Word sets a Word package in where it leaves a half of
+   * `w:docDefaults` out (no `w:rPrDefault` or no `w:pPrDefault`, or no styles
+   * part at all): its own template's defaults for that half, not the
+   * specification's. Word for Mac, our probe dn (16.12): a run naming no face
+   * or size is set in the theme's minor font (Aptos where the package has no
+   * theme) at 12 pt where no `w:rPrDefault` is written, and in Times New Roman
+   * 10 pt under one, even an empty one; a paragraph stating no spacing has
+   * 8 pt after it and lines of 278/240 where no `w:pPrDefault` is written, and
+   * nothing after and single lines under one. Each half on its own; the
+   * settings part plays no part. Laid out so under layoutProfile `'word'`
+   * (see `withWordDefaultFont`); the cascade itself does not take it.
+   */
+  readonly wordTemplate?: {
+    /** The template's run defaults, for a package without `w:rPrDefault`. */
+    readonly run?: RunProperties;
+    /** The template's paragraph defaults, for a package without `w:pPrDefault`. */
+    readonly paragraph?: ParagraphProperties;
+  };
 }
 
 // ECMA-376 Part 1 §17.4 — Tables.

@@ -44,6 +44,21 @@ const ascii = (b: Uint8Array, n: number): string => latin1(b.subarray(0, n));
 const run = (text: string, rPr = ''): string =>
   `<w:p><w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 
+/** A minimal theme whose minor (body) font is `minor`. */
+const minorTheme = (minor: string): string =>
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements>' +
+  '<a:clrScheme name="T"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>' +
+  '<a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>' +
+  '<a:accent1><a:srgbClr val="4472C4"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2>' +
+  '<a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4>' +
+  '<a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6>' +
+  '<a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme>' +
+  '<a:fontScheme name="T"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>' +
+  `<a:minorFont><a:latin typeface="${minor}"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>` +
+  '<a:fmtScheme name="T"><a:fillStyleLst/><a:lnStyleLst/><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme>' +
+  '</a:themeElements></a:theme>';
+
 /** A fontFetch serving fixture files for the URLs it knows, a 404 for the rest. */
 function mirror(files: Record<string, Uint8Array>): FetchLike & { urls: Array<string> } {
   const urls: Array<string> = [];
@@ -229,13 +244,31 @@ describe('skill supply-fonts', () => {
       '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
       '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
     });
-    const docx = buildDocx(['No font named']);
+    // The package writes its run defaults, naming no font in them.
+    const docx = buildDocxFromBody(run('No font named'), {
+      stylesXml: '<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>',
+    });
     const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
     expect(fontFetch.urls.some((url) => url.includes('/tinos/'))).toBe(true);
     expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
     const plain = await Ream.parse(docx).convert('pdf', { fontFetch });
     expect(latin1(plain)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
     expect(latin1(plain)).toMatch(/\/BaseFont \/[A-Z]{6}\+Arimo-Regular/u);
+  });
+
+  it('sets a Word document that writes no run defaults in its theme’s minor font under layoutProfile word', async () => {
+    const fontFetch = mirror({
+      '/arimo/Arimo_400Regular.ttf': font('Arimo-Regular.ttf'),
+      '/tinos/Tinos_400Regular.ttf': font('Roboto-Italic.ttf'),
+      '/cousine/': font('Roboto-Bold.ttf'),
+    });
+    // No styles part, and a theme whose minor font is Courier New: Word sets
+    // the text in it, from its own template's run defaults.
+    const docx = buildDocxFromBody(run('No font named'), { themeXml: minorTheme('Courier New') });
+    const word = await Ream.parse(docx).convert('pdf', { fontFetch, layoutProfile: 'word' });
+    expect(fontFetch.urls.some((url) => url.includes('/cousine/'))).toBe(true);
+    expect(latin1(word)).toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Bold/u);
+    expect(latin1(word)).not.toMatch(/\/BaseFont \/[A-Z]{6}\+Roboto-Italic/u);
   });
 
   it('sets a family neither Ream nor Word has in Word’s substitute under layoutProfile word', async () => {

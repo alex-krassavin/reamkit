@@ -1143,6 +1143,43 @@ the 500-line limit.
   own. Zapf Dingbats' U+F0xx codes, which Word draws as U+FFFD, are as they
   were.
 
+### Word's template defaults for a package without them — 2026-12-17, reamkit 1.38.0 (v1 after b5507a8)
+
+- **Change:** under `layoutProfile: 'word'`, a package that writes no
+  `w:rPrDefault` (no styles part, an empty `w:styles`, `<w:docDefaults/>`)
+  sets a run that names no face or size in Word's own template's run
+  defaults: the theme's minor font, Aptos where it has no theme, at 12 pt,
+  not Times New Roman 10 pt, which holds under a `w:rPrDefault`, even an
+  empty one. A package that writes no `w:pPrDefault` puts 8 pt after a
+  paragraph that states no spacing and sets its lines at 278/240, in table
+  cells too. Each half on its own; the settings part plays no part.
+  Measured in Word for Mac's PDFs of probe dn (`dnA`–`dnN`, `dnT`, `dnU`):
+  Times New Roman 12 stated on every run, the marks of dnA in Aptos 12 and
+  of dnM in its theme's Georgia, paragraphs 24.00 pt apart (15.985 + 8),
+  cell rows 24.48. The style sheet carries the template's defaults
+  (`StyleSheet.wordTemplate`, the `wordTemplate` render option); the
+  cascade's root marks the spacing it gives (`spacingAfterDefault`,
+  `spacingLineDefault`) as it marks a run's size. The default profile keeps
+  the specification's.
+- **Skills:** `supply-fonts` step 2 says a document that writes no run
+  defaults is set in its theme's minor font, Aptos where it has no theme, at
+  12 pt. `convert-documents`, `documents-to-markdown` and `pdf-compliance`
+  are unchanged: no option, target or loss changes.
+- **Checks:** six cases of `tests/word-template-defaults.test.ts` and the
+  new `supply-fonts` recipe case fail on b5507a8; the facade, hyphen and
+  recipe tests that meant the 10 pt rule now state their defaults, and
+  `tests/word-default-font.test.ts`'s package with no styles part expects
+  12 pt. All 16 dn probes stand within 0.3 pt of Word on every marked line
+  (up to 60 pt off before); rcA, the receipt's structure in neutral text,
+  now runs to Word's three pages with its 35 and 15 lines, each within
+  1 pt. Corpus (1121 `.docx` and `.doc`) against 92bffed, which the change
+  shares with b5507a8 but for the release: no page changed
+  under the default profile; under 'word', 42 packages with neither half,
+  three of them a page longer (the old converter's receipt and invoice,
+  tdf131203).
+- **Open:** Word's template is the installed Normal of Word for Mac 16;
+  another installation's Normal would give other defaults.
+
 ### MS PGothic, MS PMincho and MS UI Gothic in MS Gothic's cells — 2026-12-17, reamkit 1.38.0 (v1 after d404b82)
 
 - **Change:** under `layoutProfile: 'word'`, MS PGothic, MS PMincho and MS

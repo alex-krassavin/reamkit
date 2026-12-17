@@ -60,6 +60,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
+   A document that writes no run defaults at all (no styles part, or no
+   `w:rPrDefault` in it) is set as Word's own template sets it instead: in
+   its theme's minor font, Aptos where it has no theme, at 12 pt.
    Arimo still draws what the run's face lacks, such as ₸. A face Word has
    without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
    of other scripts) sets the letters it lacks, and the digits and

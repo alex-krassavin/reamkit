@@ -109,6 +109,14 @@ export interface ResolvedParagraphProperties {
   readonly spacingAfterAuto?: Pt;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
+  /**
+   * Where the package leaves `w:pPrDefault` out: {@link spacingAfter} is the
+   * cascade's root, which Word sets in its template's instead (see
+   * `StyleSheet.wordTemplate`).
+   */
+  readonly spacingAfterDefault?: boolean;
+  /** …and so {@link spacingLine}. */
+  readonly spacingLineDefault?: boolean;
   readonly indentLeft: Pt;
   readonly indentRight: Pt;
   readonly indentFirstLine: Pt;
@@ -217,4 +225,15 @@ export const DEFAULT_RESOLVED_PARAGRAPH: ResolvedParagraphProperties = {
   contextualSpacing: false,
   tabs: [],
   bidi: false,
+};
+
+/**
+ * {@link DEFAULT_RESOLVED_PARAGRAPH} for a package that leaves `w:pPrDefault`
+ * out: the same, marking its space after and its line spacing as the root's,
+ * which Word sets in its template's instead (see `StyleSheet.wordTemplate`).
+ */
+export const TEMPLATE_RESOLVED_PARAGRAPH: ResolvedParagraphProperties = {
+  ...DEFAULT_RESOLVED_PARAGRAPH,
+  spacingAfterDefault: true,
+  spacingLineDefault: true,
 };

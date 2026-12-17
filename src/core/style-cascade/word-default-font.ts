@@ -18,9 +18,16 @@
 //
 // The documents that rely on it are the ones a program writes, such as a
 // contract generator or an accounting export that states the size and the
-// language in `w:docDefaults` and no font at all (PT-1755), or a package with
-// no styles part at all (form_footnotes.docx). Word itself always writes a
-// font into the defaults or the styles.
+// language in `w:docDefaults` and no font at all (PT-1755). Word itself always
+// writes a font into the defaults or the styles.
+//
+// §17.7.5 — all of the above holds where the package writes a `w:rPrDefault`,
+// even an empty one. Where it writes none (or no styles part at all, as
+// form_footnotes.docx and the receipt our old converter wrote), Word sets the
+// text in its own template's run defaults instead: the theme's minor font,
+// Aptos where the package has no theme, at 12 pt; and where it writes no
+// `w:pPrDefault`, its paragraphs in the template's 8 pt after and lines of
+// 278/240 (our probe dn, 16.12; see `StyleSheet.wordTemplate`).
 //
 // The complex-script slot falls to it as well: an rtl run naming only
 // `w:ascii` and `w:hAnsi` Courier New sets its ten letters in Times New Roman.
@@ -48,6 +55,7 @@ import type {
   Run,
   RunProperties,
   ShapeBlock,
+  StyleSheet,
   Table,
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
@@ -73,6 +81,12 @@ const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 export type WordFontSubstitute = (name: string) => string | undefined;
 
 /**
+ * Word's template defaults for the halves of `w:docDefaults` a package leaves
+ * out, as its style sheet carries them (`StyleSheet.wordTemplate`).
+ */
+export type WordTemplateDefaults = StyleSheet['wordTemplate'];
+
+/**
  * Word's default font made explicit: every run, paragraph mark and list marker
  * of a resolved Word body whose ASCII, high-ANSI or complex-script slot names no font is given
  * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
@@ -96,17 +110,23 @@ export type WordFontSubstitute = (name: string) => string | undefined;
  * glyph at its code-page byte, ⟨. A run read so is marked `symbolsRead`, and is
  * read no more: the same body filled twice draws the same text.
  *
+ * Given `template` (a package that leaves a half of `w:docDefaults` out),
+ * those slots and sizes are its template's instead, and a paragraph that no
+ * layer states its space after or its line spacing for takes the template's.
+ *
  * @param body       The body, its properties already resolved by the reader.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The body with those slots named and those sizes stated.
  */
 export function withWordDefaultFont(
   body: ReadonlyArray<BodyElement>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyArray<BodyElement> {
-  return fillerFor(substitute, boxes).body(body);
+  return fillerFor(substitute, boxes, template).body(body);
 }
 
 /**
@@ -116,6 +136,7 @@ export function withWordDefaultFont(
  * @param bodies     The bodies, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The same ids, each body with its unnamed slots named; the map itself
  *          when no body changed.
  */
@@ -123,11 +144,12 @@ export function withWordDefaultFontOfEach<TKey extends string>(
   bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
   let changed = false;
   const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = withWordDefaultFont(body, substitute, boxes);
+    const next = withWordDefaultFont(body, substitute, boxes, template);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -140,13 +162,15 @@ export function withWordDefaultFontOfEach<TKey extends string>(
  *
  * @param properties The run, resolved.
  * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The run with its unnamed slots named; the same object when none was.
  */
 export function withWordDefaultFontOfRun(
   properties: RunProperties,
   substitute?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): RunProperties {
-  return fillerFor(substitute).run(properties);
+  return fillerFor(substitute, undefined, template).run(properties);
 }
 
 /**
@@ -156,6 +180,7 @@ export function withWordDefaultFontOfRun(
  * @param comments   The comments, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The same ids, each comment with its unnamed slots named; the map
  *          itself when no comment changed.
  */
@@ -163,11 +188,12 @@ export function withWordDefaultFontInComments(
   comments: ReadonlyMap<string, Comment>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyMap<string, Comment> {
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = withWordDefaultFont(comment.content, substitute, boxes);
+    const content = withWordDefaultFont(comment.content, substitute, boxes, template);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
@@ -247,15 +273,23 @@ const PLAIN = makeFiller(undefined);
 const CODES = makeFiller(undefined, undefined, true);
 const fillers = new WeakMap<
   WordFontSubstitute,
-  { readonly boxes: WordFontSubstitute | undefined; readonly filler: Filler }
+  {
+    readonly boxes: WordFontSubstitute | undefined;
+    readonly template: WordTemplateDefaults;
+    readonly filler: Filler;
+  }
 >();
 
-function fillerFor(substitute: WordFontSubstitute | undefined, boxes?: WordFontSubstitute): Filler {
-  if (!substitute) return PLAIN;
+function fillerFor(
+  substitute: WordFontSubstitute | undefined,
+  boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
+): Filler {
+  if (!substitute) return template ? makeFiller(undefined, undefined, false, template) : PLAIN;
   const hit = fillers.get(substitute);
-  if (hit && hit.boxes === boxes) return hit.filler;
-  const filler = makeFiller(substitute, boxes);
-  fillers.set(substitute, { boxes, filler });
+  if (hit && hit.boxes === boxes && hit.template === template) return hit.filler;
+  const filler = makeFiller(substitute, boxes, false, template);
+  fillers.set(substitute, { boxes, template, filler });
   return filler;
 }
 
@@ -263,6 +297,7 @@ function makeFiller(
   substitute: WordFontSubstitute | undefined,
   boxes?: WordFontSubstitute,
   codesOnly = false,
+  template?: WordTemplateDefaults,
 ): Filler {
   const filledRuns = new WeakMap<RunProperties, RunProperties>();
   const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
@@ -271,10 +306,24 @@ function makeFiller(
     let out: { -readonly [K in keyof FontFamilyMap]: FontFamilyMap[K] } | undefined;
     for (const slot of FILLED_SLOTS) {
       const name = family?.[slot];
-      const face = !named(name) ? WORD_DEFAULT_FONT : substitute?.(name);
+      // A slot no layer names is the template's where the package leaves its
+      // run defaults out, a face Word may lack like any other.
+      const own = template?.run?.fontFamily?.[slot];
+      const face = named(name)
+        ? substitute?.(name)
+        : named(own)
+          ? (substitute?.(own) ?? own)
+          : WORD_DEFAULT_FONT;
       if (face === undefined || face === name) continue;
       out ??= { ...family };
       out[slot] = face;
+    }
+    // …and the East Asian one the template's theme names for the document's
+    // East Asian language, where it names one.
+    const ownEastAsia = template?.run?.fontFamily?.eastAsia;
+    if (!named(family?.eastAsia) && named(ownEastAsia)) {
+      out ??= { ...family };
+      out.eastAsia = ownEastAsia;
     }
     // An eastAsia slot naming a font in another script than Latin that Word
     // lacks is set in the face Word substitutes, as the other slots are: Han
@@ -303,7 +352,7 @@ function makeFiller(
       // The size is Word's now, as if stated: the run is set in it, and a
       // second pass finds nothing left to fill.
       const { fontSizeDefault: _default, ...stated } = out;
-      out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+      out = { ...stated, fontSizePt: template?.run?.fontSizePt ?? WORD_DEFAULT_FONT_SIZE_PT };
     }
     filledRuns.set(props, out);
     return out;
@@ -315,7 +364,24 @@ function makeFiller(
     // §17.3.1.29 — the mark is a run of the cascade too, and an empty paragraph
     // stands as tall as its face.
     const mark = props.runProperties ? fillRun(props.runProperties) : undefined;
-    const out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    let out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    // The space after and the line spacing no layer states (the cascade's
+    // root marks them) are the template's where the package leaves its
+    // paragraph defaults out; the template states nothing before. Stated now,
+    // as a run's size is: a second pass finds nothing left to fill.
+    const own = codesOnly ? undefined : template?.paragraph;
+    const after = own?.spacingAfter !== undefined && props.spacingAfterDefault === true;
+    const line = own?.spacingLine !== undefined && props.spacingLineDefault === true;
+    if (after || line) {
+      const { spacingAfterDefault: _after, spacingLineDefault: _line, ...stated } = out;
+      out = {
+        ...stated,
+        ...(!after && props.spacingAfterDefault === true ? { spacingAfterDefault: true } : {}),
+        ...(!line && props.spacingLineDefault === true ? { spacingLineDefault: true } : {}),
+        ...(after ? { spacingAfter: own.spacingAfter } : {}),
+        ...(line ? { spacingLine: own.spacingLine } : {}),
+      };
+    }
     filledParagraphs.set(props, out);
     return out;
   };

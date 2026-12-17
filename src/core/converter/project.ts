@@ -4,6 +4,7 @@
 // repeated by hand (and which had already drifted apart once). Key-presence
 // matters downstream — conditional spreads are semantics, not style.
 
+import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FontRegistry } from '@/core/font';
 import type { StyledRenderOptions } from '@/pdf';
@@ -41,6 +42,9 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     // the empty sheet is the identity, so the renderer's own cascade pass
     // degrades to a memoized no-op.
     styles: EMPTY_STYLE_SHEET,
+    // …all but what Word's template gives where the document's defaults are
+    // left out, which the 'word' profile sets in place of the root's.
+    ...(flow.styles.wordTemplate ? { wordTemplate: flow.styles.wordTemplate } : {}),
     ...(flow.sections.length > 0 ? { sections: flow.sections } : {}),
     ...(flow.section ? { section: flow.section } : {}),
     ...(flow.headersFooters ? { headersFooters: flow.headersFooters } : {}),
@@ -116,23 +120,22 @@ export function flowAsTypeset(
     flow.fontTable,
     (name) => flow.embeddedFonts?.has(name) === true || own?.has(name) === true,
   );
+  // §17.7.5 — and Word's template's defaults where the package leaves a half
+  // of `w:docDefaults` out (see `StyleSheet.wordTemplate`).
+  const template = flow.styles.wordTemplate;
+  const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
+    withWordDefaultFontOfEach(bodies, substitute, undefined, template);
   return {
     ...flow,
-    body: withWordDefaultFont(flow.body, substitute),
-    ...(flow.headersFooters
-      ? { headersFooters: withWordDefaultFontOfEach(flow.headersFooters, substitute) }
-      : {}),
-    ...(flow.footnotes ? { footnotes: withWordDefaultFontOfEach(flow.footnotes, substitute) } : {}),
-    ...(flow.endnotes ? { endnotes: withWordDefaultFontOfEach(flow.endnotes, substitute) } : {}),
+    body: withWordDefaultFont(flow.body, substitute, undefined, template),
+    ...(flow.headersFooters ? { headersFooters: each(flow.headersFooters) } : {}),
+    ...(flow.footnotes ? { footnotes: each(flow.footnotes) } : {}),
+    ...(flow.endnotes ? { endnotes: each(flow.endnotes) } : {}),
     ...(flow.comments
-      ? { comments: withWordDefaultFontInComments(flow.comments, substitute) }
+      ? { comments: withWordDefaultFontInComments(flow.comments, substitute, undefined, template) }
       : {}),
-    ...(flow.footnoteSeparators
-      ? { footnoteSeparators: withWordDefaultFontOfEach(flow.footnoteSeparators, substitute) }
-      : {}),
-    ...(flow.endnoteSeparators
-      ? { endnoteSeparators: withWordDefaultFontOfEach(flow.endnoteSeparators, substitute) }
-      : {}),
+    ...(flow.footnoteSeparators ? { footnoteSeparators: each(flow.footnoteSeparators) } : {}),
+    ...(flow.endnoteSeparators ? { endnoteSeparators: each(flow.endnoteSeparators) } : {}),
   };
 }
 

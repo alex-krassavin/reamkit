@@ -27,7 +27,7 @@ export {
 } from '@/word/document-parser';
 export { parseRunProperties } from '@/word/run-properties';
 export { HTML_AUTO_SPACING_PT, parseParagraphProperties } from '@/word/paragraph-properties';
-export { parseStyles } from '@/word/styles-parser';
+export { parseStyles, stylesWithoutPart } from '@/word/styles-parser';
 export { parseTable } from '@/word/table-parser';
 export { loadEmbeddedFonts, deobfuscateEmbeddedFont, parseFontTable } from '@/word/font-table';
 export { parseNumbering, EMPTY_NUMBERING } from '@/word/numbering-parser';

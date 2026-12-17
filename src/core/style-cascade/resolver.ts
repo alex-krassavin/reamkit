@@ -26,7 +26,11 @@ import type {
   ResolvedParagraphProperties,
   ResolvedRunProperties,
 } from '@/core/style-cascade/types';
-import { DEFAULT_RESOLVED_PARAGRAPH, DEFAULT_RESOLVED_RUN } from '@/core/style-cascade/types';
+import {
+  DEFAULT_RESOLVED_PARAGRAPH,
+  DEFAULT_RESOLVED_RUN,
+  TEMPLATE_RESOLVED_PARAGRAPH,
+} from '@/core/style-cascade/types';
 
 interface StyleChainResult {
   readonly rPr: RunProperties;
@@ -166,7 +170,12 @@ function computeParagraphProperties(
   paragraphDirect: ParagraphProperties,
   sheet: StyleSheet,
 ): ResolvedParagraphProperties {
-  let acc = mergePar(DEFAULT_RESOLVED_PARAGRAPH, sheet.defaultParagraphProperties);
+  // A package that leaves its paragraph defaults out has the root mark the
+  // spacing it gives, for the profile that sets Word's template's instead.
+  const root = sheet.wordTemplate?.paragraph
+    ? TEMPLATE_RESOLVED_PARAGRAPH
+    : DEFAULT_RESOLVED_PARAGRAPH;
+  let acc = mergePar(root, sheet.defaultParagraphProperties);
   // §17.7.2 — the table style ranks between the document defaults and the
   // paragraph's own style. Applied over the style instead, a table style's
   // `w:spacing` overruled the heading the cell is written in: tdf119054.docx
@@ -398,6 +407,12 @@ function mergePar(
   const afterAuto =
     override.spacingAfterAuto ??
     (override.spacingAfter === undefined ? base.spacingAfterAuto : undefined);
+  // Whether the space after (the line spacing) is still the root's: the layer
+  // that states it says, as for a run's size.
+  const afterStated = (override.spacingAfterAuto ?? override.spacingAfter) !== undefined;
+  const afterDefault = afterStated ? override.spacingAfterDefault : base.spacingAfterDefault;
+  const lineDefault =
+    override.spacingLine !== undefined ? override.spacingLineDefault : base.spacingLineDefault;
   return {
     alignment: override.alignment ?? base.alignment,
     // §17.3.1.1/§17.3.1.3 — an autospacing flag at this layer beats the length
@@ -429,6 +444,8 @@ function mergePar(
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
     ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),
     ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto } : {}),
+    ...(afterDefault === true ? { spacingAfterDefault: true } : {}),
+    ...(lineDefault === true ? { spacingLineDefault: true } : {}),
   };
 }
 

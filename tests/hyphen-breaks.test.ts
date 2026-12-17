@@ -21,7 +21,10 @@ const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w
 
 /** The lines of each paragraph of `body`, laid out by `profile`. */
 function lines(body: string, profile?: 'word'): Array<Line> {
-  const flow = Ream.parse(buildDocxFromBody(body)).flow;
+  // The package writes its defaults, so that 'word' sets it no larger than
+  // the default profile (10 pt against 11) and what fits one fits the other.
+  const stylesXml = '<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>';
+  const flow = Ream.parse(buildDocxFromBody(body, { stylesXml })).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
