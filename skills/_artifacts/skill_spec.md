@@ -1256,6 +1256,55 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A line breaks at a soft hyphen and draws a hyphen there — 2026-12-17, reamkit 1.38.0 (v1 after d980676)
+
+- **Change:** a `w:softHyphen` (§17.3.3.29) is a place a line may break. The
+  breaker is offered it as a flagged hyphenation point, at the cost of one,
+  and a line that breaks there ends in `-` set in the face of the word before
+  it; anywhere else it draws nothing. Ream had dropped it and cut a word wider
+  than the line between two letters, with no hyphen. Under 'word' and
+  'libreoffice' the line breaks at the last soft hyphen that fits, as Word for
+  Mac and LibreOffice break; under 'ream' the total-fit breaker weighs it as
+  it weighs a hyphenation point. It may stand inside a run, end one, or be a
+  run of its own. Under 'word', a stretch of `w:caps` text, across runs and
+  whatever their colour, that holds a letter the capitals change draws every
+  soft hyphen in it as `-`, between digits as between letters, and breaks
+  after it as after a typed one; a stretch already in capitals or of digits,
+  a soft hyphen in capitals among letters that are not, and small capitals
+  keep theirs optional. The pieces a word is cut into at its hyphens are
+  measured as the word is, with the face's width scale, the run's `w:w` and
+  its character spacing. Read from Word for Mac's PDFs of our probes shy1 to
+  shy5 (17.12): where each line ends and what it ends in.
+- **Skills:** none says how lines break; `convert-documents`,
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` are unchanged.
+- **Checks:** four of six cases of `tests/soft-hyphen.test.ts` fail on
+  d980676. Lines against Word's, d980676 then now: shy1's three paragraphs
+  of twenty `abcdefgh` joined by `w:softHyphen` (Arial, MS Gothic,
+  BatangChe) broke at 85 and 73 characters with no hyphen and break at 80
+  and a hyphen, as Word's; shy2's 30 German paragraphs (one run, the soft
+  hyphen a run of its own, ending runs, capitals, justified, Times New Roman)
+  broke as Word's in 1 of 30 and break so in 30; shy3 1 and 14 of 16; shy4 0 and 8 of 8;
+  shy5 0 and 7 of 7. The text of the page holds the hyphen a line ends
+  in as U+002D, as Word's does, and no other. Corpus (1156 `.docx` and
+  `.doc`, 91 decks) against d980676, both profiles: of the four documents
+  with a `w:softHyphen`, bug65649 (both profiles) and drawing (under 'word')
+  now break at one, as LibreOffice breaks them: "Техни-" and "ческому" in a
+  60 pt cell, where Ream had cut "Техническо" and "му", and "долго-" and
+  "срочный"; FDO77715 and floatingtbl_with_formula are as they were, their
+  soft hyphens nowhere near a line's end, as in LibreOffice's. Decks: slide
+  14 of aascu.org_workarea_downloadasset.aspx_id=5864.pptx sets its title
+  "KEY RESEARCH-BASED ROLES" in Lucida Sans Unicode, whose stand-in Arimo is
+  widened: measured unwidened at its hyphen, it ran from 43.2 to 713.1 pt
+  in a box whose text ends at 700.8, and it now wraps before "ROLES"; the
+  cooper deck's U+00AD keeps a hyphen in its subset and draws as it did.
+- **Open:** small capitals (§17.3.2.33): Word sets the spaces of a
+  small-capitals run small too, and advances its small letters as at 9.5 pt
+  under a 12 pt run while drawing them at 9.6, where Ream sets the spaces at
+  the run's size and the letters at 9.6 (shy3's two small-capitals
+  sentences break one part early). PowerPoint's own reading of a U+00AD in
+  `a:t` is not measured. A U+00AD typed in `w:t` is read as a soft hyphen
+  still; Word draws it (see the next entry).
+
 ### A face of cells draws its glyphs in the middle of the cell — 2026-12-17, reamkit 1.38.0 (v1 after aba5a5a)
 
 - **Change:** under `layoutProfile: 'word'`, a face of cells (MS Gothic,

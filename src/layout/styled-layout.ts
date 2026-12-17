@@ -8284,6 +8284,33 @@ function drawableText(faces: (cp: number) => KeyedFace, text: string): string {
 }
 
 /**
+ * Offsets in a run's text moved to where they fall in its text as drawn
+ * ({@link drawableText}).
+ *
+ * @param faces   The face each character of the run is drawn with.
+ * @param text    The run's text.
+ * @param offsets UTF-16 offsets in `text`, each at a character's start.
+ * @returns The offsets in the drawn text.
+ */
+function drawnOffsets(
+  faces: (cp: number) => KeyedFace,
+  text: string,
+  offsets: ReadonlyArray<number>,
+): Array<number> {
+  const pieces = drawnPieces(faces, text);
+  const at = new Map<number, number>();
+  let from = 0;
+  let to = 0;
+  [...text].forEach((ch, i) => {
+    at.set(from, to);
+    from += ch.length;
+    to += pieces[i]!.length;
+  });
+  at.set(from, to);
+  return offsets.map((offset) => at.get(offset) ?? to);
+}
+
+/**
  * What is drawn for each character of `text` — itself, the letters of a
  * ligature nobody can draw (see {@link drawableText}), a composed letter in
  * place of a letter and the marks written apart after it, and nothing for those
@@ -8922,6 +8949,7 @@ function collectFontResources(
       properties: { bold?: boolean; italic?: boolean; styleId?: string };
       listMarker?: boolean;
       symbolsRead?: true;
+      softHyphens?: ReadonlyArray<number>;
     },
     para: Paragraph,
   ) => {
@@ -8980,6 +9008,13 @@ function collectFontResources(
       // A glyph two characters share — the Latin and the Cyrillic schwa in
       // Arimo — is named in /ToUnicode after the one the page drew.
       if (!shaped.glyphText) countSharedGlyphs(sink, span.parsed, shown);
+      // §17.3.3.29 — the hyphen a line that breaks at a soft hyphen ends in,
+      // drawn in the face of the word it ends: in no text, and blank on the
+      // page where the subset left it out.
+      if ((run.softHyphens?.length ?? 0) > 0) {
+        const hyphen = span.parsed.glyphForCodepoint(0x2d);
+        if (hyphen !== 0) sink.gids.add(hyphen);
+      }
     }
     // §17.3.1.38 — a tab's leader characters are drawn but written nowhere: the
     // layout makes them, from the stop, long after the subset is chosen from
@@ -9696,7 +9731,7 @@ const SCRIPT_SCALE = 0.66;
 const SCRIPT_OFFSET: Partial<Record<string, number>> = { superscript: 1 / 3, subscript: -1 / 6 };
 
 interface RunPlan {
-  readonly run: Paragraph['runs'][number];
+  readonly run: LaidRun;
   readonly resolvedRun: ResolvedRunProperties;
   readonly font: FontResource;
   /** What the chosen face lacks and the emitter has to fake. */
@@ -9791,18 +9826,25 @@ function displayCapsRuns(
   options: StyledRenderOptions,
 ): ReadonlyArray<LaidRun> {
   let any = false;
-  const out: Array<Paragraph['runs'][number]> = [];
-  for (const raw of paragraph.runs) {
+  const out: Array<LaidRun> = [];
+  const shown =
+    options.layoutProfile === 'word' && paragraph.runs.some((r) => r.text.includes(SOFT_HYPHEN))
+      ? capsShownSoftHyphens(paragraph, options)
+      : undefined;
+  for (const [index, raw] of paragraph.runs.entries()) {
     // §17.3.3.29 `w:softHyphen` — an OPTIONAL hyphen. It marks a place a word
-    // may break and prints only if the break is taken there; we do not break
-    // inside a word, so it prints nowhere. Kept in the model (the text is what
-    // the document holds) and dropped here, where the page is made:
+    // may break and prints only if the break is taken there. Kept in the model
+    // (the text is what the document holds) and dropped here, where the page
+    // is made, with where it stood (`softHyphens`), for the breaker to offer:
     // floatingtbl_with_formula.docx marks "E­­x²" twice and we drew "E--x²".
-    const run = raw.text.includes(SOFT_HYPHEN)
-      ? ((any = true), { ...raw, text: raw.text.replaceAll(SOFT_HYPHEN, '') })
+    const shy = raw.text.includes(SOFT_HYPHEN) ? withoutSoftHyphens(raw.text) : undefined;
+    const run: LaidRun = shy
+      ? ((any = true),
+        { ...raw, text: shy.text, ...(shy.at.length > 0 ? { softHyphens: shy.at } : {}) })
       : raw;
+    // A run that is a soft hyphen and nothing else is shown too (see below).
     const resolved =
-      run.text.length > 0
+      run.text.length > 0 || shown?.has(index) === true
         ? resolveRunProperties(run.properties, paragraph.properties, options.styles)
         : undefined;
     if (!resolved || (!resolved.caps && !resolved.smallCaps)) {
@@ -9810,8 +9852,17 @@ function displayCapsRuns(
       continue;
     }
     any = true;
+    if (resolved.caps && shown?.has(index) === true) {
+      out.push({ ...raw, text: raw.text.replaceAll(SOFT_HYPHEN, '-').toUpperCase() });
+      continue;
+    }
     if (resolved.caps) {
-      out.push({ ...run, text: run.text.toUpperCase() });
+      const upper = withoutSoftHyphens(raw.text, (part) => part.toUpperCase());
+      out.push({
+        ...run,
+        text: upper.text,
+        ...(upper.at.length > 0 ? { softHyphens: upper.at } : {}),
+      });
       continue;
     }
     // Small capitals: one segment per stretch that was, or was not, lower case.
@@ -9825,19 +9876,87 @@ function displayCapsRuns(
     for (let i = 1; i <= run.text.length; i++) {
       if (i < run.text.length && wasLower(i) === wasLower(start)) continue;
       const segment = run.text.slice(start, i).toUpperCase();
+      // Each soft hyphen in the segment's stretch, or at its end where it is
+      // the run's last, where the capitals put it.
+      const { softHyphens: _all, ...plain } = run;
+      const shyAt = (run.softHyphens ?? [])
+        .filter((at) => at >= start && (at < i || (at === i && i === run.text.length)))
+        .map((at) => run.text.slice(start, at).toUpperCase().length);
+      const own = shyAt.length > 0 ? { softHyphens: shyAt } : {};
       out.push(
         wasLower(start)
           ? {
-              ...run,
+              ...plain,
               text: segment,
               properties: { ...run.properties, fontSizePt: pt(resolved.fontSizePt * 0.8) },
+              ...own,
             }
-          : { ...run, text: segment },
+          : { ...plain, text: segment, ...own },
       );
       start = i;
     }
   }
   return mendSplitSyllables(any ? out : paragraph.runs);
+}
+
+/**
+ * §17.3.2.5 — the runs whose soft hyphens Word shows. Word for Mac draws each
+ * soft hyphen set in capitals as a hyphen, and breaks after it as after a typed
+ * one, where the stretch of capitals it stands in — across runs, whatever their
+ * colour — holds a letter the capitals change: all of that stretch's, between
+ * digits as between letters. A stretch already in capitals, or of digits, and
+ * a soft hyphen set in capitals among letters that are not, keep theirs
+ * optional, as small capitals do (our probes shy3, shy4 and shy5, 17.12).
+ *
+ * @param paragraph The paragraph.
+ * @param options   The render options (for the style cascade).
+ * @returns The indexes of those runs in `paragraph.runs`.
+ */
+function capsShownSoftHyphens(
+  paragraph: Paragraph,
+  options: StyledRenderOptions,
+): ReadonlySet<number> {
+  const runs = paragraph.runs;
+  const caps = runs.map(
+    (run) =>
+      run.text.length > 0 &&
+      !run.inlineImage &&
+      !run.math &&
+      resolveRunProperties(run.properties, paragraph.properties, options.styles).caps === true,
+  );
+  const shown = new Set<number>();
+  for (let from = 0; from < runs.length; ) {
+    let to = from;
+    while (to < runs.length && caps[to]) to++;
+    const texts = runs.slice(from, to).map((run) => run.text);
+    if (texts.some((t) => t.includes(SOFT_HYPHEN)) && texts.some((t) => t !== t.toUpperCase())) {
+      for (let k = from; k < to; k++) shown.add(k);
+    }
+    from = Math.max(to, from + 1);
+  }
+  return shown;
+}
+
+/**
+ * A run's text without its optional hyphens (§17.3.3.29), and where each stood:
+ * the offset, in the text without them, of what came after it. Two in a row
+ * are one place.
+ *
+ * @param text    The run's text.
+ * @param display How the run shows each stretch between them (its capitals).
+ * @returns The text as shown, and the places.
+ */
+function withoutSoftHyphens(
+  text: string,
+  display: (part: string) => string = (part) => part,
+): { text: string; at: Array<number> } {
+  let out = '';
+  const at: Array<number> = [];
+  text.split(SOFT_HYPHEN).forEach((part, i) => {
+    if (i > 0 && at[at.length - 1] !== out.length) at.push(out.length);
+    out += display(part);
+  });
+  return { text: out, at };
 }
 
 /** A run of plain text: no picture, equation, field, note mark or list marker. */
@@ -9868,6 +9987,12 @@ type LaidRun = Paragraph['runs'][number] & {
    * here from the runs after it. Absent when nothing was brought.
    */
   readonly charProperties?: ReadonlyArray<RunProperties>;
+  /**
+   * Where the run's optional hyphens stood (§17.3.3.29), dropped from `text`:
+   * each the UTF-16 offset in `text` of what came after it. The line may break
+   * there, and a hyphen is drawn where it does (see {@link softHyphenBreak}).
+   */
+  readonly softHyphens?: ReadonlyArray<number>;
 };
 
 /** Per code point of a run's text, the properties of the run each character was typed in. */
@@ -9909,15 +10034,21 @@ function mendSplitSyllables(runs: ReadonlyArray<LaidRun>): ReadonlyArray<LaidRun
       if (moved > 0) {
         const take = head.slice(0, moved).join('');
         const brought = charPropertiesOf(run);
+        // A soft hyphen goes with the text it stood before.
+        const shy = run.softHyphens ?? [];
+        const went = shy.filter((at) => at < take.length).map((at) => before.text.length + at);
+        const stayed = shy.filter((at) => at >= take.length).map((at) => at - take.length);
         out[prev] = {
           ...before,
           text: before.text + take,
           charProperties: [...charPropertiesOf(before), ...brought.slice(0, moved)],
+          ...(went.length > 0 ? { softHyphens: [...(before.softHyphens ?? []), ...went] } : {}),
         };
         out[k] = {
           ...run,
           text: run.text.slice(take.length),
           ...(run.charProperties ? { charProperties: brought.slice(moved) } : {}),
+          ...(run.softHyphens ? { softHyphens: stayed } : {}),
         };
       }
     }
@@ -10171,7 +10302,12 @@ function tokenizeParagraph(
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {
       const text = drawableText(faces, run.text);
-      return text === run.text ? run : { ...run, text };
+      if (text === run.text) return run;
+      return {
+        ...run,
+        text,
+        ...(run.softHyphens ? { softHyphens: drawnOffsets(faces, run.text, run.softHyphens) } : {}),
+      };
     })();
     const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
@@ -10298,6 +10434,9 @@ function splitAtBreaks(tokens: ReadonlyArray<Token>): {
 // Fast LTR tokenization — splits each run on whitespace only.
 function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
   const tokens: Array<Token> = [];
+  // A soft hyphen that ended the run before: a place to break before the next
+  // word, if the next run goes on with one.
+  let shyBefore = false;
   for (const plan of plans) {
     if (plan.isImage) {
       tokens.push({
@@ -10343,9 +10482,11 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
     // The code point of the run's text the next token starts at, for its share
     // of the per-character colours (counted only where there are some).
     let at = 0;
+    const shy = plan.run.listMarker === true ? [] : (plan.run.softHyphens ?? []);
     for (const t of tokenizeText(plan.run.text)) {
       // …and split again wherever the face changes: a token carries one font,
       // and a Latin substitute cannot draw the Han beside it.
+      let offset = t.at;
       for (const piece of splitByFace(plan, t.text)) {
         const text =
           plan.run.listMarker === true
@@ -10353,7 +10494,9 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
             : piece.text;
         const from = at;
         if (plan.charColorsHex) at += t.tab ? 1 : [...piece.text].length;
-        tokens.push({
+        const start = offset;
+        offset += piece.text.length;
+        const token: TextToken = {
           kind: 'text',
           text,
           isSpace: t.isSpace,
@@ -10379,9 +10522,23 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
           widthPt: measureRunText(plan, text, piece.face),
           bidiLevel: 0,
-        });
+        };
+        tokens.push(token);
+        if (t.isSpace) {
+          shyBefore = false;
+          continue;
+        }
+        // The soft hyphens inside the word, by code point, and one just before it.
+        const inside = shy
+          .filter((s) => s > start && s < offset)
+          .map((s) => [...piece.text.slice(0, s - start)].length);
+        const before = shyBefore || shy.includes(start);
+        if (inside.length > 0 || before) SOFT_HYPHENS.set(token, { inside, before });
+        shyBefore = false;
       }
     }
+    // …a run that is a soft hyphen and nothing else is one.
+    if (shy.includes(plan.run.text.length)) shyBefore = true;
     if (plan.run.pageBreak) tokens.push(pageBreakToken(plan));
   }
   return tokens;
@@ -10784,22 +10941,87 @@ function hyphenBreakBetween(before: number, after: number): boolean {
 // whose pieces all end up on one line is set as the one token it was.
 const HYPHEN_PIECES = new WeakMap<Token, { whole: Token; index: number; count: number }>();
 
-function splitAfterHyphens(tok: TextToken): Array<TextToken> | undefined {
+// §17.3.3.29 — where a word's optional hyphens stood (see `LaidRun.softHyphens`):
+// before which of its code points, and whether one stood just before it.
+const SOFT_HYPHENS = new WeakMap<
+  TextToken,
+  { readonly inside: ReadonlyArray<number>; readonly before: boolean }
+>();
+
+/**
+ * §17.3.3.29 — the break an optional hyphen offers the breaker: flagged, as a
+ * hyphenation point is, and a hyphen in the face of the word before it drawn
+ * where the line breaks there, and nowhere else. Word breaks a word at its
+ * soft hyphens, at the last one that fits, and draws `-` at the end of the line
+ * (our probe shy1, 17.12: twenty `abcdefgh` joined by `w:softHyphen`, in Arial,
+ * MS Gothic and BatangChe, broke after the tenth with a hyphen); LibreOffice
+ * breaks there too.
+ *
+ * @param word The word the hyphen would end.
+ * @returns The penalty.
+ */
+function softHyphenBreak(word: TextToken): StreamEntry {
+  const width = tokenTextWidth(word, '-');
+  return {
+    item: { type: 'penalty', width, penalty: HYPHENATION_PENALTY, flagged: true },
+    token: null,
+    hyphenWidthPt: width,
+  };
+}
+
+/**
+ * Text measured as a token's own is (see `measureRunText`): in its face, at the
+ * face's squeeze and the run's `w:w`, with the run's character spacing.
+ *
+ * @param tok  The token the text is part of.
+ * @param text The text.
+ * @returns Its advance width in points.
+ */
+function tokenTextWidth(tok: TextToken, text: string): number {
+  const base =
+    tok.font.measure.textWidthPt(text, tok.fontSizePt) *
+    (tok.synthetic?.widthScale ?? 1) *
+    (tok.resolvedRun.widthScale ?? 1);
+  const extra = tok.resolvedRun.letterSpacingPt;
+  return extra === undefined || extra === 0
+    ? base
+    : base + extra * tok.font.measure.spacingSlots(text);
+}
+
+/**
+ * A word cut after each hyphen a line may break at (see `hyphenBreakBetween`)
+ * and at each of its soft hyphens (see `SOFT_HYPHENS`), each piece with whether
+ * the break before it is a soft hyphen's.
+ *
+ * @param tok The word.
+ * @returns The pieces, or `undefined` where it has no such break.
+ */
+function splitAfterHyphens(tok: TextToken): Array<{ piece: TextToken; soft: boolean }> | undefined {
   if (tok.listMarker || tok.tab || tok.gap || tok.fill !== undefined) return undefined;
   const cps = [...tok.text];
+  const soft = new Set(SOFT_HYPHENS.get(tok)?.inside ?? []);
   const cuts: Array<number> = [];
   for (let i = 0; i + 1 < cps.length; i++) {
-    if (hyphenBreakBetween(cps[i]!.codePointAt(0)!, cps[i + 1]!.codePointAt(0)!)) cuts.push(i + 1);
+    if (
+      soft.has(i + 1) ||
+      hyphenBreakBetween(cps[i]!.codePointAt(0)!, cps[i + 1]!.codePointAt(0)!)
+    ) {
+      cuts.push(i + 1);
+    }
   }
   if (cuts.length === 0) return undefined;
-  const pieces: Array<TextToken> = [];
+  const pieces: Array<{ piece: TextToken; soft: boolean }> = [];
   let from = 0;
   for (const to of [...cuts, cps.length]) {
     const text = cps.slice(from, to).join('');
-    pieces.push(tokenPiece(tok, text, from, tok.font.measure.textWidthPt(text, tok.fontSizePt)));
+    pieces.push({
+      piece: tokenPiece(tok, text, from, tokenTextWidth(tok, text)),
+      // A typed hyphen right before the soft one is the break already.
+      soft: from > 0 && soft.has(from) && !hyphenBreakBetween(cps[from - 1]!.codePointAt(0)!, 0x61),
+    });
     from = to;
   }
-  pieces.forEach((piece, index) =>
+  pieces.forEach(({ piece }, index) =>
     HYPHEN_PIECES.set(piece, { whole: tok, index, count: pieces.length }),
   );
   return pieces;
@@ -10827,8 +11049,10 @@ function rejoinHyphenPieces(tokens: ReadonlyArray<Token>): Array<Token> {
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
 
-function tokenizeText(text: string): Array<{ text: string; isSpace: boolean; tab?: true }> {
-  const out: Array<{ text: string; isSpace: boolean; tab?: true }> = [];
+function tokenizeText(
+  text: string,
+): Array<{ text: string; isSpace: boolean; tab?: true; at: number }> {
+  const out: Array<{ text: string; isSpace: boolean; tab?: true; at: number }> = [];
   if (text.length === 0) return out;
   // §17.3.1.38 — a tab is not whitespace that happens to be wide: it advances
   // to a POSITION, so it gets a token of its own to be measured against the
@@ -10836,14 +11060,18 @@ function tokenizeText(text: string): Array<{ text: string; isSpace: boolean; tab
   const re = /(\t)|(\s+)|(\S+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    if (m[1] !== undefined) out.push({ text: '', isSpace: true, tab: true });
-    else if (m[2] !== undefined) out.push({ text: m[2], isSpace: true });
+    if (m[1] !== undefined) out.push({ text: '', isSpace: true, tab: true, at: m.index });
+    else if (m[2] !== undefined) out.push({ text: m[2], isSpace: true, at: m.index });
     else if (m[3] !== undefined) {
       // CJK runs carry no whitespace, so split them into per-ideograph pieces —
       // each becomes its own box and a wrap opportunity opens between them
       // (see paragraphItemStream). A segment with no CJK is returned unchanged,
       // so Latin tokenization stays byte-identical.
-      for (const piece of splitCjkSegment(m[3])) out.push({ text: piece, isSpace: false });
+      let at = m.index;
+      for (const piece of splitCjkSegment(m[3])) {
+        out.push({ text: piece, isSpace: false, at });
+        at += piece.length;
+      }
     }
   }
   return out;
@@ -11128,6 +11356,12 @@ function paragraphItemStream(
       // A hyphen that ends one run and a letter that opens the next are a
       // break as much as the two inside one word are.
       entries.push(explicitHyphenBreak());
+    } else if (SOFT_HYPHENS.get(tok)?.before === true) {
+      // …and so is a soft hyphen between them.
+      const last = entries[entries.length - 1];
+      if (last?.item.type === 'box' && last.token?.kind === 'text') {
+        entries.push(softHyphenBreak(last.token));
+      }
     }
     prevWasImage = false;
     prevBoxEndCp = lastCodePoint(tok.text);
@@ -11137,8 +11371,9 @@ function paragraphItemStream(
     // the line above. Each piece is hyphenated, or cut to fit, on its own.
     const pieces = splitAfterHyphens(tok);
     if (pieces) {
-      pieces.forEach((piece, pi) => {
-        if (pi > 0) entries.push(explicitHyphenBreak());
+      pieces.forEach(({ piece, soft }, pi) => {
+        if (pi > 0)
+          entries.push(soft ? softHyphenBreak(pieces[pi - 1]!.piece) : explicitHyphenBreak());
         pushWord(piece);
       });
       continue;
