@@ -2098,7 +2098,11 @@ function betweenRuleItems(
  * for Mac cuts them (fn-bdr2 kA: its PDF clips the box to the cell, and side
  * rules standing 13 pt out from text 5.4 pt in from the cell's edge do not
  * show): a top or bottom rule shortened to the cell, a side rule outside it
- * dropped, and a solid one that stands partly in it narrowed to that part.
+ * dropped, and one that stands partly in it narrowed to that part. A dashed or
+ * dotted one too (fn-pat mB–mF): its dashes keep their lengths at any width
+ * and stop square, so the narrowed rule is the part Word's clip shows. Only a
+ * `double` drawn as one item, two strokes a third of its width apart, would
+ * change, and none comes here as one (ruleLines parts it).
  *
  * @param items The box's items (see {@link boxPartItems}).
  * @param left The cell's left edge.
@@ -2126,10 +2130,8 @@ function cutRulesToCell(
     const x0 = Math.max(item.x - half, left);
     const x1 = Math.min(item.x + half, right);
     if (x1 <= x0) continue;
-    if (x1 - x0 >= item.borderSizePt - 1e-9) out.push(item);
-    else if (item.borderStyle === undefined) {
-      out.push({ ...item, x: pt((x0 + x1) / 2), borderSizePt: x1 - x0 });
-    } else out.push(item);
+    if (x1 - x0 >= item.borderSizePt - 1e-9 || item.borderStyle === 'double') out.push(item);
+    else out.push({ ...item, x: pt((x0 + x1) / 2), borderSizePt: x1 - x0 });
   }
   return out;
 }

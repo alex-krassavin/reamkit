@@ -57,6 +57,8 @@ interface Item {
   readonly height: number;
   readonly side?: string;
   readonly borderColorHex?: string;
+  readonly borderSizePt?: number;
+  readonly borderStyle?: string;
   readonly fillColorHex?: string;
   readonly originX?: number;
   readonly baselineY?: number;
@@ -264,6 +266,34 @@ describe('a bordered paragraph in a table cell', () => {
     for (const [i, piece] of band.entries()) {
       if (i > 0) expect(piece.y).toBeCloseTo(band[i - 1]!.y + band[i - 1]!.height, 6);
       expect(piece.x).toBeCloseTo(72, 6);
+    }
+  });
+
+  it('cuts a dashed or dotted side rule standing partly in it as a solid one (mA–mF)', () => {
+    // 6 pt rules 2 pt off text 5.4 pt in: the outer 2.6 pt stands past the
+    // cell. Word clips each at the cell's edge, its dashes as they were.
+    const sides = (val: string): string =>
+      '<w:pBdr>' +
+      ['left', 'right']
+        .map((s) => `<w:${s} w:val="${val}" w:sz="48" w:space="2" w:color="000000"/>`)
+        .join('') +
+      '</w:pBdr>' +
+      SHD;
+    const [single] = rules(inTable(ASB(6, sides('single'))), 'left');
+    expect(single!.x - single!.borderSizePt! / 2).toBeCloseTo(72, 6);
+    expect(single!.borderSizePt).toBeLessThan(6);
+    for (const val of ['dashed', 'dotted', 'dotDash', 'dotDotDash', 'dashSmallGap']) {
+      const items = inTable(ASB(6, sides(val)));
+      for (const which of ['left', 'right']) {
+        const [rule] = rules(items, which);
+        expect(rule!.borderStyle, `${val} ${which}`).toBeDefined();
+        expect(rule!.borderSizePt, `${val} ${which}`).toBeCloseTo(single!.borderSizePt!, 6);
+        const [edge, end] =
+          which === 'left'
+            ? [72, rule!.x - rule!.borderSizePt! / 2]
+            : [360, rule!.x + rule!.borderSizePt! / 2];
+        expect(end, `${val} ${which}`).toBeCloseTo(edge, 6);
+      }
     }
   });
 
