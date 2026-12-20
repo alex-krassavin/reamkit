@@ -1,10 +1,11 @@
 // BIFF chart reader (XLS-6) — a `.xls` embedded chart is a nested BOF…EOF
-// substream of chart records. Unlike OOXML (which caches the plotted numbers in
-// the chart part), a BIFF chart references worksheet ranges through its AI
-// records and reads the values straight from the cells — the same cached-grid
-// approach the formula engine uses. We pull the chart type, each series' values
-// (from its values-AI range), the shared categories and the series names, and map
-// them onto the Chart model the renderer already draws.
+// substream of chart records. A BIFF chart references worksheet ranges through
+// its AI records, and we read those values straight from the cells — the same
+// cached-grid approach the formula engine uses. A series whose AI says its data
+// is literal (an xlsx c:numLit saved as BIFF8) has no range: its values stand
+// in the chart's own data cache, the SIIndex blocks of Number records after the
+// series. We pull the chart type, each series' values, the shared categories
+// and the series names, and map them onto the Chart model the renderer draws.
 
 import type { Chart, ChartSeries, ChartType } from '@/core/document-model';
 import type { WorksheetCell } from '@/core/spreadsheet-model';
@@ -23,6 +24,8 @@ interface Range {
 
 interface SeriesAcc {
   values?: Range;
+  /** The values AI's rt says they are literal: they stand in the data cache. */
+  literal?: boolean;
   categories?: Range;
   nameRef?: Range;
   nameText?: string;
@@ -37,13 +40,29 @@ const REC_SCATTER = 0x101b;
 const REC_SERIES = 0x1003;
 const REC_AI = 0x1051;
 const REC_SERIESTEXT = 0x100d;
+const REC_SIINDEX = 0x1065;
+const REC_LEGEND = 0x1015;
+const REC_AXIS = 0x101d;
+const REC_AXISLINEFORMAT = 0x1021;
+// MS-XLS Axis's wType: the value axis (a scatter's upright one), and the
+// category axis (a scatter's lying one).
+const AXIS_VALUE = 1;
+const AXIS_CATEGORY = 0;
+// MS-XLS AxisLineFormat's id: the axis's major gridlines.
+const LINE_MAJOR_GRIDLINES = 1;
+const REC_NUMBER = 0x0203;
+// MS-XLS AI's rt: the data stands in the chart's cache, not in a range.
+const AI_RT_LITERAL = 1;
+// MS-XLS SIIndex's numIndex: the cache block that holds the series' values.
+const SI_VALUES = 1;
 
 const COLS = 16384;
 
 /**
  * Parse a BIFF chart substream (XLS-6) into a {@link Chart}. The series values
- * are read straight from the host sheet's cells through each series' AI ranges
- * (BIFF caches no plotted numbers, unlike OOXML).
+ * are read straight from the host sheet's cells through each series' AI ranges,
+ * or, for a series whose values AI says they are literal, from the chart's own
+ * data cache.
  *
  * @param records       The chart substream's records (between its BOF…EOF).
  * @param cells         The host sheet's cells (the value source for AI ranges).
@@ -59,6 +78,18 @@ export function parseBiffChart(
   let barDir: 'col' | 'bar' | undefined;
   const accs: Array<SeriesAcc> = [];
   let current: SeriesAcc | undefined;
+  // The data cache's values block: per series (a Number's col), its points (rw).
+  const cached = new Map<number, Array<number>>();
+  let cacheBlock: number | undefined;
+  // A chart has a legend only where it writes a Legend record, and an axis has
+  // gridlines only where an AxisLineFormat of id 1 follows its Axis record: so
+  // Excel for Mac writes the BIFF8 it saves from our probes x8f (neither) and
+  // x8n (a legend, gridlines on both axes), where we drew a legend and the
+  // value axis's gridlines on every chart.
+  let hasLegend = false;
+  let axis: number | undefined;
+  const axes = new Set<number>();
+  const gridded = new Set<number>();
 
   for (const rec of records) {
     switch (rec.type) {
@@ -85,6 +116,7 @@ export function parseBiffChart(
       case REC_AI: {
         if (!current) break;
         const id = rec.data[0] ?? 0;
+        if (id === 1 && rec.data[1] === AI_RT_LITERAL) current.literal = true;
         const cce = u16(rec.data, 6);
         const range = parseAreaPtg(rec.data.subarray(8, 8 + cce));
         if (range) {
@@ -99,6 +131,29 @@ export function parseBiffChart(
       case REC_SERIESTEXT:
         if (current) current.nameText = parseSeriesText(rec.data);
         break;
+      case REC_SIINDEX:
+        cacheBlock = u16(rec.data, 0);
+        break;
+      case REC_LEGEND:
+        hasLegend = true;
+        break;
+      case REC_AXIS:
+        axis = u16(rec.data, 0);
+        axes.add(axis);
+        break;
+      case REC_AXISLINEFORMAT:
+        if (axis !== undefined && u16(rec.data, 0) === LINE_MAJOR_GRIDLINES) gridded.add(axis);
+        break;
+      case REC_NUMBER: {
+        if (cacheBlock !== SI_VALUES || rec.data.length < 14) break;
+        const point = u16(rec.data, 0);
+        const ser = u16(rec.data, 2);
+        const n = new DataView(rec.data.buffer, rec.data.byteOffset + 6, 8).getFloat64(0, true);
+        const points = cached.get(ser) ?? [];
+        points[point] = Number.isFinite(n) ? n : 0;
+        cached.set(ser, points);
+        break;
+      }
     }
   }
 
@@ -122,8 +177,11 @@ export function parseBiffChart(
 
   let categories: ReadonlyArray<string> = [];
   const series: Array<ChartSeries> = [];
-  for (const acc of accs) {
-    const values = acc.values ? rangeCells(acc.values).map(([r, c]) => numAt(r, c)) : [];
+  for (const [i, acc] of accs.entries()) {
+    const values =
+      acc.values && acc.literal !== true
+        ? rangeCells(acc.values).map(([r, c]) => numAt(r, c))
+        : Array.from(cached.get(i) ?? [], (n: number | undefined) => n ?? 0);
     if (acc.categories && categories.length === 0) {
       categories = rangeCells(acc.categories).map(([r, c]) => textAt(r, c));
     }
@@ -136,7 +194,11 @@ export function parseBiffChart(
     type,
     categories,
     series,
-    hasLegend: true,
+    hasLegend,
+    ...(axes.has(AXIS_VALUE) && !gridded.has(AXIS_VALUE) ? { gridLine: { none: true } } : {}),
+    ...(type === 'scatter' && axes.has(AXIS_CATEGORY) && !gridded.has(AXIS_CATEGORY)
+      ? { xGridLine: { none: true } }
+      : {}),
     ...(barDir ? { barDir } : {}),
   };
 }

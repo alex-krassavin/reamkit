@@ -53,7 +53,12 @@ import { ResourceStore, pt } from '@/core/ir';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
-import { parseBlipStore, parseSheetPictures, parseSheetShapes } from '@/excel/xls/escher';
+import {
+  parseBlipStore,
+  parseSheetPictures,
+  parseSheetShapes,
+  shapeBefore,
+} from '@/excel/xls/escher';
 import { openCfb } from '@/core/ole/cfb';
 
 // Record type numbers (MS-XLS §2.3).
@@ -196,7 +201,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   for (const bs of boundSheets) {
     if (bs.type !== 0) continue; // 0 = worksheet (skip chart/macro sheets)
     if (bs.offset + 4 > wb.length) continue;
-    const { grid, images, charts, shapes, hyperlinks, comments } = readSheet(
+    const { grid, images, charts, shapes, shapeOrder, hyperlinks, comments } = readSheet(
       wb,
       view,
       bs.offset,
@@ -212,7 +217,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
       grid,
       ...(images.length > 0 ? { images } : {}),
       ...(charts.length > 0 ? { charts } : {}),
-      ...(shapes.length > 0 ? { shapes } : {}),
+      ...(shapes.length > 0 ? { shapes, shapeOrder } : {}),
       ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
       ...(comments.length > 0 ? { comments } : {}),
     });
@@ -250,6 +255,31 @@ function gatherDrawing(recs: ReadonlyArray<BiffRecord>, type: number): Uint8Arra
   return concatBytes(parts);
 }
 
+/**
+ * How many bytes of `type` records (with the CONTINUE records that carry them
+ * on) {@link gatherDrawing} has gathered from the records before `end`.
+ *
+ * @param recs The sheet's records.
+ * @param end  The index of the record to stop before.
+ * @returns The byte count.
+ */
+function drawingBytesBefore(recs: ReadonlyArray<BiffRecord>, end: number): number {
+  let n = 0;
+  let inside = false;
+  for (const [i, rec] of recs.entries()) {
+    if (i >= end) break;
+    if (rec.type === REC.MSODRAWING) {
+      n += rec.data.length;
+      inside = true;
+    } else if (rec.type === REC.CONTINUE && inside) {
+      n += rec.data.length;
+    } else {
+      inside = false;
+    }
+  }
+  return n;
+}
+
 function concatBytes(parts: ReadonlyArray<Uint8Array>): Uint8Array {
   const total = parts.reduce((n, p) => n + p.length, 0);
   const out = new Uint8Array(total);
@@ -284,6 +314,35 @@ function readSubstream(wb: Uint8Array, view: DataView, start: number): Array<Bif
   return out;
 }
 
+/**
+ * Split a substream's records into its own and the substreams nested in it
+ * (each its BOF … EOF, a worksheet's embedded charts).
+ *
+ * @param records A substream's records, its BOF and EOF included.
+ * @returns `own`, the substream's records without the nested ones, and
+ *          `nested`, each nested substream's records with `at`, how many of
+ *          `own` come before it.
+ */
+function splitNested(records: ReadonlyArray<BiffRecord>): {
+  own: Array<BiffRecord>;
+  nested: Array<{ records: Array<BiffRecord>; at: number }>;
+} {
+  const own: Array<BiffRecord> = [];
+  const nested: Array<{ records: Array<BiffRecord>; at: number }> = [];
+  let depth = 0;
+  for (const rec of records) {
+    if (rec.type === REC.BOF) depth++;
+    if (depth >= 2) {
+      if (rec.type === REC.BOF && depth === 2) nested.push({ records: [], at: own.length });
+      nested.at(-1)?.records.push(rec);
+    } else {
+      own.push(rec);
+    }
+    if (rec.type === REC.EOF) depth--;
+  }
+  return { own, nested };
+}
+
 // §2.4.28 BoundSheet8 — lbPlyPos (the sheet substream's BOF offset), the sheet
 // type, then a ShortXLUnicodeString name.
 function parseBoundSheet(data: Uint8Array): { name: string; offset: number; type: number } {
@@ -311,10 +370,15 @@ function readSheet(
   images: Array<SheetImageRef>;
   charts: Array<SheetChartRef>;
   shapes: Array<ShapeBlock>;
+  shapeOrder: Array<number>;
   hyperlinks: Array<SheetHyperlink>;
   comments: Array<SheetComment>;
 } {
-  const records = readSubstream(wb, view, start);
+  // The sheet's own records, without the chart substreams nested in it: a
+  // chart's records describe the chart, and read as the sheet's its SETUP set
+  // our probe x8f's sheet at 18 % on tabloid paper and its cached values
+  // became cells.
+  const { own: records, nested } = splitNested(readSubstream(wb, view, start));
   const cells: Array<WorksheetCell> = [];
   const merges: Array<MergedRange> = [];
   const columns: Array<ColumnWidth> = [];
@@ -481,33 +545,52 @@ function readSheet(
   // Embedded charts: a nested chart substream (BOF dt=0x20 … EOF) is plotted from
   // the sheet's own cells (XLS-6).
   const charts: Array<SheetChartRef> = [];
-  for (let i = 0; i < records.length; i++) {
-    if (records[i]!.type !== REC.BOF || readU16(records[i]!.data, 2) !== 0x0020) continue;
-    let depth = 0;
-    const sub: Array<BiffRecord> = [];
-    let j = i;
-    for (; j < records.length; j++) {
-      sub.push(records[j]!);
-      if (records[j]!.type === REC.BOF) depth++;
-      else if (records[j]!.type === REC.EOF && --depth <= 0) break;
-    }
-    i = j;
+  const chartHosts = new Set<number>();
+  for (const { records: sub, at: chartAt } of nested) {
+    if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
     const chart = parseBiffChart(sub, cells, sharedStrings);
     if (chart) {
       const path = `xls-chart-${chartData.size}`;
       chartData.set(path, chart);
-      charts.push({ chartPartPath: path, widthPt: 360, heightPt: 240 });
+      // The chart's host shape is the container written just before its
+      // substream: its anchor places the chart, and its place among the
+      // drawing's containers is when Excel paints it. Placed nowhere, x8f's
+      // chart was set 360 × 240 pt wherever the flow reached.
+      const host = shapeBefore(drawing, drawingBytesBefore(records, chartAt));
+      if (host) chartHosts.add(host.order);
+      const box = host?.anchor ? place(host.anchor) : undefined;
+      charts.push({
+        chartPartPath: path,
+        widthPt: box?.widthPt ?? 360,
+        heightPt: box?.heightPt ?? 240,
+        ...(box ? { xPt: box.xPt, yPt: box.yPt } : {}),
+        ...(host ? { order: host.order } : {}),
+      });
     }
   }
 
   // Drawing shapes (autoshapes, text boxes): the Escher non-picture shapes, with
   // each text box's text from its TXO record, associated by order (XLS-7).
-  const shapes =
-    drawing.length > 0
-      ? buildShapes(parseSheetShapes(drawing), gatherTxoTexts(records), place)
-      : [];
+  const escherShapes = drawing.length > 0 ? parseSheetShapes(drawing) : [];
+  const built = buildShapes(escherShapes, gatherTxoTexts(records), place);
+  // A chart's host shape draws nothing of its own: the chart stands in it.
+  const kept = escherShapes.flatMap((s, i) => (chartHosts.has(s.order) ? [] : [i]));
+  const shapes = kept.map((i) => built[i]!);
+  // A sheet's drawings are painted in the order its MSODrawing writes their
+  // containers, whatever their kind: Excel for Mac paints the BIFF8 it saves
+  // from our probe x8f shape, picture, shape, picture, chart, as it paints the
+  // xlsx, where we painted every picture under every shape.
+  const shapeOrder = kept.map((i) => escherShapes[i]!.order);
 
-  return { grid, images, charts, shapes, hyperlinks, comments: parseComments(records) };
+  return {
+    grid,
+    images,
+    charts,
+    shapes,
+    shapeOrder,
+    hyperlinks,
+    comments: parseComments(records),
+  };
 }
 
 // HLink flags (the hlink object's hlinkFlags, [MS-OSHARED] §2.3.7.1).
@@ -1596,7 +1679,14 @@ function buildImages(
     const bytes = blips[pic.blipIndex - 1];
     if (!bytes) continue;
     const { xPt, yPt, widthPt, heightPt } = place(pic.anchor);
-    out.push({ resourceId: resources.put(bytes), widthPt, heightPt, xPt, yPt });
+    out.push({
+      resourceId: resources.put(bytes),
+      widthPt,
+      heightPt,
+      xPt,
+      yPt,
+      order: pic.order,
+    });
   }
   return out;
 }
