@@ -114,23 +114,24 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
     const items = itemsOf(framed(rules, 'exact'));
     // The top and bottom rules run out to the side rules' outer edges.
     expect(rule(items, 'top')).toEqual({
-      x: 69.5,
+      x: 69.56,
       y: 73.5,
-      width: 149,
+      width: 148.88,
       height: 0,
       borderSizePt: 3,
       borderColorHex: '000000',
     });
-    expect(rule(items, 'bottom')).toMatchObject({ x: 69.5, y: 142.5, width: 149 });
-    // The side rules stand 1.5 pt out, between them.
+    expect(rule(items, 'bottom')).toMatchObject({ x: 69.56, y: 142.5, width: 148.88 });
+    // The side rules stand 1.5 pt out, cut to whole dots of Word's 300 dpi
+    // grid, 1.44 (bA: Word's left rule 69.60 to 70.56), between them.
     expect(rule(items, 'left')).toMatchObject({
-      x: 70,
+      x: 70.06,
       y: 75,
       width: 0,
       height: 66,
       borderSizePt: 1,
     });
-    expect(rule(items, 'right')).toMatchObject({ x: 218, y: 75, height: 66 });
+    expect(rule(items, 'right')).toMatchObject({ x: 217.94, y: 75, height: 66 });
     // The text is the rule's 3 pt and its 4 pt space lower than unruled.
     const unruled = itemsOf(framed(SHD, 'exact'));
     const drop =
@@ -140,7 +141,8 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
 
   it('grows its auto box by its rules and their space, and shades between them', () => {
     // rA–rC: an auto box's text keeps 1 + 4 pt off each rule; the shading
-    // runs between the rules, over the spaces, 1.5 + 4 pt past the text.
+    // runs between the rules, over the spaces, 1.44 + 3.84 pt past the text
+    // (1.5 and 4 cut to whole dots; bC: Word's rule inner edge at 66.72).
     const unruled = shading(itemsOf(framed(SHD)))!;
     const sides = {
       top: ['single', 8, 4],
@@ -149,7 +151,12 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
       right: ['single', 8, 4],
     } as const;
     const items = itemsOf(framed(pBdr(sides) + SHD));
-    expect(shading(items)).toEqual({ x: 66.5, y: 73, width: 155, height: r2(unruled.height! + 8) });
+    expect(shading(items)).toEqual({
+      x: 66.72,
+      y: 73,
+      width: 154.56,
+      height: r2(unruled.height! + 8),
+    });
     expect(rule(items, 'top')!.y).toBe(72.5);
     expect(rule(items, 'bottom')!.y).toBe(r2(73 + unruled.height! + 8 + 0.5));
   });
@@ -168,15 +175,19 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
       ),
     );
     expect(rule(items, 'top')).toMatchObject({
-      x: 63.5,
+      x: 63.56,
       y: 73.5,
-      width: 156,
+      width: 155.88,
       borderSizePt: 3,
       borderColorHex: 'FF0000',
     });
-    expect(rule(items, 'left')).toMatchObject({ x: 64, borderSizePt: 1, borderColorHex: '0000FF' });
+    expect(rule(items, 'left')).toMatchObject({
+      x: 64.06,
+      borderSizePt: 1,
+      borderColorHex: '0000FF',
+    });
     expect(rule(items, 'right')).toMatchObject({
-      x: 218.5,
+      x: 218.44,
       borderSizePt: 2,
       borderColorHex: '00FF00',
     });
@@ -186,17 +197,19 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
       .filter((c) => c.type === 'border' && c.side === 'bottom')
       .sort((a, b) => a.y - b.y);
     expect(foot.map((c) => [c.x, c.width, c.borderSizePt])).toEqual([
-      [63.5, 156, 0.75],
-      [63.5, 156, 0.75],
+      [63.56, 155.88, 0.75],
+      [63.56, 155.88, 0.75],
     ]);
     expect(foot[1]!.y - foot[0]!.y).toBeCloseTo(1.5, 6);
-    // The text beside keeps its 14.4 pt off the right rule's outer edge.
+    // The text beside keeps its 14.4 pt off the right rule's outer edge, as
+    // the whole points lay it out.
     expect(lineStarting(items, 'A1').originX).toBeCloseTo(219.5 + 14.4, 6);
   });
 
   it("shades out to the right rule's space on both sides", () => {
-    // rN, rO: rules 2 pt off on the left and 6 on the right shade 7.5 pt past
-    // both sides, past the left rule; 6 and 2 shade 3.5 pt, short of it.
+    // rN, rO: rules 2 pt off on the left and 6 on the right shade 7.44 pt past
+    // both sides (1.44 and 6, whole dots), past the left rule; 6 and 2 shade
+    // 3.36 pt (1.44 and 1.92), short of it.
     const spaced = (left: number, right: number): string =>
       framed(
         pBdr({
@@ -206,15 +219,15 @@ describe('a ruled text frame (§17.3.1.24 on a §17.3.1.11 frame)', () => {
           right: ['single', 8, right],
         }) + SHD,
       );
-    expect(shading(itemsOf(spaced(2, 6)))).toMatchObject({ x: 64.5, width: 159 });
-    expect(shading(itemsOf(spaced(6, 2)))).toMatchObject({ x: 68.5, width: 151 });
+    expect(shading(itemsOf(spaced(2, 6)))).toMatchObject({ x: 64.56, width: 158.88 });
+    expect(shading(itemsOf(spaced(6, 2)))).toMatchObject({ x: 68.64, width: 150.72 });
   });
 
   it('rules only the sides it names', () => {
-    // rJ: a top rule alone, hSpace 0: the rule 1.5 pt past the text each way,
+    // rJ: a top rule alone, hSpace 0: the rule 1.44 pt past the text each way,
     // no other, the shading no wider than the text, the text beside at its edge.
     const items = itemsOf(framed(pBdr({ top: ['single', 24, 4] }) + SHD, '', 0));
-    expect(rule(items, 'top')).toMatchObject({ x: 70.5, y: 73.5, width: 147 });
+    expect(rule(items, 'top')).toMatchObject({ x: 70.56, y: 73.5, width: 146.88 });
     expect(['left', 'right', 'bottom'].map((side) => rule(items, side as Side))).toEqual([
       undefined,
       undefined,

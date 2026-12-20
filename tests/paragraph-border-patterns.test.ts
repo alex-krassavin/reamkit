@@ -289,6 +289,7 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
       .reduce((a, b) => (bounds(b)[1] - bounds(b)[0] > bounds(a)[1] - bounds(a)[0] ? b : a));
   };
   const mod = (v: number, n: number): number => ((v % n) + n) % n;
+  const round2 = (v: number): number => Math.round(v * 100) / 100;
 
   it('knows the patterns and keeps their depth whatever their w:sz', () => {
     expect(stBorderStrokes('wave')).toBe('wave');
@@ -411,16 +412,50 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
     // Both sides reach the box's top.
     expect(tall).toHaveLength(2);
     for (const b of tall) expect(b[2]).toBeCloseTo(top, 6);
-    // The top runs between the sides' inner edges, the bottom from side to side.
+    // The top runs between the sides' inner edges, the bottom from side to
+    // side. Down a side the hatching lies half a dot right of its band (sp
+    // d2: Word's left side 63.96 to 66.84 in a band 63.84 to 66.72).
     const head = wide.find((b) => near(b[2], top))!;
-    expect(head[0]).toBeCloseTo(Math.min(...tall.map((b) => b[1])), 6);
-    expect(head[1]).toBeCloseTo(Math.max(...tall.map((b) => b[0])), 6);
+    expect(head[0]).toBeCloseTo(Math.min(...tall.map((b) => b[1])) - 0.12, 6);
+    expect(head[1]).toBeCloseTo(Math.max(...tall.map((b) => b[0])) - 0.12, 6);
+    // The bottom runs from band edge to band edge: to the right side's outer
+    // edge, half a dot short of its hatching.
     const base = wide.find((b) => near(b[3], foot))!;
-    expect([base[0], base[1]]).toEqual([left, right]);
+    expect(base[0]).toBeCloseTo(left, 6);
+    expect(base[1]).toBeCloseTo(right - 0.12, 6);
     // Four squares more, one at each corner.
     expect(corners).toHaveLength(4);
     expect(corners.filter((b) => near(b[2], top))).toHaveLength(2);
     expect(corners.filter((b) => near(b[3], foot))).toHaveLength(2);
+  });
+
+  it('stands its sides where Word does, on whole dots of its grid', () => {
+    // sp d0–d2, text from 72 to 540, w:space 4: Word draws each side's inner
+    // edge 1.44 pt and 3.84 out (1.5 and 4 cut to whole dots: wholeDots), its
+    // band whole dots deep, and every pattern from the band's left edge, half
+    // a dot in — a right side's double wave with no dot spare at its inner
+    // edge, the hatching past its band's right edge by that half dot. Our
+    // sides stood 1.5 and 4 pt out, 0.22 pt too far, and the right side's
+    // double wave and hatching another 0.24 and 0.1 out.
+    const sides = (val: string): Array<[number, number]> => {
+      const tall = shapes(lay(val, 4))
+        .map(bounds)
+        .filter((b) => b[3] - b[2] > 10)
+        .sort((a, b) => a[0] - b[0]);
+      return [tall[0]!, tall.at(-1)!].map((b) => [round2(b[0]), round2(b[1])]);
+    };
+    expect(sides('wave')).toEqual([
+      [63.96, 66.6],
+      [545.4, 548.04],
+    ]);
+    expect(sides('doubleWave')).toEqual([
+      [61.8, 66.36],
+      [545.4, 549.96],
+    ]);
+    expect(sides('dashDotStroked')).toEqual([
+      [63.96, 66.84],
+      [545.4, 548.28],
+    ]);
   });
 
   it('draws a rule between paragraphs in strokes too', () => {

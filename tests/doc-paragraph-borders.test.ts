@@ -142,9 +142,9 @@ describe('a .doc paragraph’s rules (sprmPBrc*)', () => {
     const plain = layout({});
     const top = ruled.find((c) => c.type === 'border' && c.side === 'top')!;
     expect(top.y).toBeCloseTo(72 + 1.5, 6);
-    expect(top.x).toBeCloseTo(72 - 14.5, 6);
-    expect(top.x + top.width).toBeCloseTo(540 + 14.5, 6);
-    expect(ruled.find((c) => c.type === 'border' && c.side === 'left')!.x).toBeCloseTo(59, 6);
+    expect(top.x).toBeCloseTo(72 - 14.28, 6);
+    expect(top.x + top.width).toBeCloseTo(540 + 14.28, 6);
+    expect(ruled.find((c) => c.type === 'border' && c.side === 'left')!.x).toBeCloseTo(59.22, 6);
     const first = (items: typeof ruled) => items.find((c) => c.type === 'line')!.baselineY!;
     expect(first(ruled) - first(plain)).toBeCloseTo(13, 6);
   });

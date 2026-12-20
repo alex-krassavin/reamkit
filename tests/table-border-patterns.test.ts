@@ -251,6 +251,33 @@ describe('a table’s rules drawn in strokes, where they meet', () => {
       });
   };
 
+  it('lays each side from its grid line, half a dot in, on a band of whole dots', () => {
+    // tp t5–t7: down every side, the table's left, the one between the
+    // columns and its right, Word lays the pattern half a dot right of the
+    // grid line, in a band cut to whole dots (a wave's 3 pt 2.88, a double
+    // wave's 5.25 pt 5.04): a wave from 72.12 to 74.76, a double wave from
+    // 72.12 to 76.68, the hatching from 72.12 to 75.00, and so from 216 and
+    // 360. We laid them against the bands' inner edges: a wave's left and
+    // middle sides 0.24 pt off their grid lines and its right 0.12, a double
+    // wave's 0.33 and 0.36, the hatching's right side on its grid line.
+    for (const [val, wide] of [
+      ['wave', 2.64],
+      ['doubleWave', 4.56],
+      ['dashDotStroked', 2.88],
+    ] as const) {
+      const all = shapesOf(val);
+      const top = Math.min(...all.map((b) => b[2]));
+      const first = all
+        .filter((b) => b[3] - b[2] > 10 && b[2] < top + 10)
+        .sort((a, b) => a[0] - b[0]);
+      expect(first).toHaveLength(3);
+      const [side, inside, far] = [first[0]!, first[1]!, first[2]!];
+      expect(inside[0] - side[0]).toBeCloseTo(144, 6);
+      expect(far[0] - side[0]).toBeCloseTo(288, 6);
+      for (const b of first) expect(b[1] - b[0]).toBeCloseTo(wide, 6);
+    }
+  });
+
   it('gives each square to the rule Word gives it, and paints the table’s corners twice', () => {
     const all = shapesOf('dashDotStroked');
     const top = Math.min(...all.map((b) => b[2]));
@@ -269,13 +296,15 @@ describe('a table’s rules drawn in strokes, where they meet', () => {
     expect(first[1]![2]).toBeGreaterThan(top + 2.8);
     const [side, inside, far] = [first[0]!, first[1]!, first[2]!];
     // The top: from the left side's inner edge through the T, and on from
-    // its far edge to the right side's inner edge.
+    // its far edge to the right side's inner edge — where the right side's
+    // band starts, its hatching half a dot in from it (tp t7: Word's at
+    // 360.12 by a band from 360).
     const heads = wide.filter((b) => at(b[2], top)).sort((a, b) => a[0] - b[0]);
     expect(heads).toHaveLength(2);
     expect(heads[0]![0]).toBeCloseTo(side[1], 6);
     expect(heads[0]![1]).toBeCloseTo(heads[1]![0], 6);
     expect(heads[1]![0]).toBeGreaterThan(inside[1] - 0.01);
-    expect(heads[1]![1]).toBeCloseTo(far[0], 6);
+    expect(heads[1]![1]).toBeCloseTo(far[0] - 0.12, 6);
     // The rule between the rows stops at every vertical's band.
     const middle = wide
       .filter((b) => !at(b[2], top) && !at(b[3], foot))
@@ -284,7 +313,7 @@ describe('a table’s rules drawn in strokes, where they meet', () => {
     expect(middle[0]![0]).toBeCloseTo(side[1], 6);
     expect(middle[0]![1]).toBeLessThan(inside[0] + 0.01);
     expect(middle[1]![0]).toBeGreaterThan(inside[1] - 0.01);
-    expect(middle[1]![1]).toBeCloseTo(far[0], 6);
+    expect(middle[1]![1]).toBeCloseTo(far[0] - 0.12, 6);
     // The foot runs from side to side, through its T once.
     const feet = wide.filter((b) => at(b[3], foot)).sort((a, b) => a[0] - b[0]);
     expect(feet).toHaveLength(2);

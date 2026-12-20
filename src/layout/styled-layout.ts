@@ -115,7 +115,7 @@ import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
-import { strokedRuleItem } from '@/layout/stroked-rules';
+import { strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -2164,8 +2164,8 @@ function betweenRuleItems(
   const sides = boxSides(resolved);
   const rules = ruledSides(resolved.borders);
   const depth = frameRuleDepth(rule);
-  const x0 = left + sides.left - FRAME_RULE_OUT_PT - (rules.left?.spacePt ?? 0);
-  const x1 = right - sides.right + FRAME_RULE_OUT_PT + (rules.right?.spacePt ?? 0);
+  const x0 = left + sides.left - boxRuleOut(rules.left);
+  const x1 = right - sides.right + boxRuleOut(rules.right);
   const item = (y: number, size: number, color: string, style?: BorderStyle): PageItem => ({
     type: 'border',
     side: 'top',
@@ -2317,21 +2317,21 @@ function boxPartItems(
 
 /**
  * How far past the text a bordered paragraph's shading reaches on each side,
- * as Word for Mac paints it: 1.5 pt and the RIGHT rule's `w:space` on a ruled
- * side, whichever side that is (fn-bdr pK: ruled 6 pt off on the left and 12
- * on the right, the band runs 13.5 pt past the text on both, under and past
- * its left rule), and 1.5 pt on a side with no rule (pE, pF) — as a ruled
- * frame's (see {@link frameChrome}).
+ * as Word for Mac paints it: 1.5 pt and the RIGHT rule's `w:space`, each cut to
+ * whole dots (boxRuleOut), on a ruled side, whichever side that is (fn-bdr
+ * pK: ruled 6 pt off on the left and 12 on the right, the band runs 13.44 pt
+ * past the text on both, under and past its left rule), and 1.44 pt on a side
+ * with no rule (pE, pF) — as a ruled frame's (see {@link frameChrome}).
  *
  * @param borders The paragraph's borders.
  * @returns The reach on the left and on the right.
  */
 function boxShadeReach(borders: CellBorders | undefined): { left: number; right: number } {
   const { left, right } = ruledSides(borders);
-  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  const ruledOut = boxRuleOut(right);
   return {
-    left: left ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
-    right: right ? ruledOut : PARAGRAPH_SHADE_OUT_PT,
+    left: left ? ruledOut : wholeDots(PARAGRAPH_SHADE_OUT_PT),
+    right: right ? ruledOut : wholeDots(PARAGRAPH_SHADE_OUT_PT),
   };
 }
 
@@ -4482,6 +4482,20 @@ function clipTextFrameItems(
 const FRAME_RULE_OUT_PT = 1.5;
 
 /**
+ * §17.3.1.11/24 — how far past its text a box's side rule stands, as Word for
+ * Mac draws it: 1.5 pt and the rule's `w:space`, each cut to whole dots of its
+ * 300 dpi grid (wholeDots), so 1.44 pt and 3.84 for a space of 4 pt (fn-bdr
+ * pA–pK: a paragraph's; fn-fr5 bA–bC: a frame's), and 1.44 pt on a side with
+ * no rule (pE, pF). The text itself stays where the whole points set it.
+ *
+ * @param edge The side's rule, if any.
+ * @returns The distance from the text to the rule's inner edge.
+ */
+function boxRuleOut(edge: Border | undefined): number {
+  return wholeDots(FRAME_RULE_OUT_PT) + (edge ? wholeDots(edge.spacePt ?? 0) : 0);
+}
+
+/**
  * §17.3.1.24/31 — the rules and the shading a text frame's first paragraph
  * paints around the box (see {@link frameChrome}).
  */
@@ -4520,15 +4534,16 @@ const ruleShadow = (edge: Border | undefined): number =>
  * the box, at its top and foot, and the text keeps their depth and `w:space`
  * off them (rA–rI: an auto box grows by them; `exact` and `atLeast` heights
  * hold them). The side rules stand 1.5 pt and their `w:space` out from the
- * frame's sides, between the top and bottom rules, which run the whole width
- * out to the side rules' outer edges, or 1.5 pt past the text on a side with
- * none, whatever its hSpace (rJ). The shading fills the box between the top
- * and bottom rules, and its sides reach 1.5 pt past the text where there is a
- * side rule — and the RIGHT rule's `w:space` more, on both sides: Word for
- * Mac's shading of a frame ruled 2 pt off on the left and 6 on the right
- * runs past its left rule (rN), and one ruled 6 and 2 stops short of it
- * (rO). A side without a rule is shaded as far as an unruled frame's, 1.5 pt
- * where hSpace leaves it room (fM–fO, fH: 0.5 pt at hSpace 10 tw, none at 0).
+ * frame's sides, each cut to whole dots (boxRuleOut), between the top and
+ * bottom rules, which run the whole width out to the side rules' outer edges,
+ * or 1.44 pt past the text on a side with none, whatever its hSpace (rJ).
+ * The shading fills the box between the top and bottom rules, and its sides
+ * reach 1.44 pt past the text where there is a side rule — and the RIGHT
+ * rule's `w:space` more, on both sides: Word for Mac's shading of a frame
+ * ruled 2 pt off on the left and 6 on the right runs past its left rule (rN),
+ * and one ruled 6 and 2 stops short of it (rO). A side without a rule is
+ * shaded as far as an unruled frame's, 1.44 pt where hSpace leaves it room
+ * (fM–fO, fH: 0.48 pt at hSpace 10 tw, none at 0).
  *
  * @param frame The frame.
  * @param lead  Its first paragraph's properties.
@@ -4553,8 +4568,8 @@ function frameChrome(
   const colorHex = lead?.shading?.colorHex;
   const shaded = colorHex !== undefined && colorHex !== 'auto';
   if (!shaded && Object.keys(rules).length === 0) return undefined;
-  const unruled = Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT);
-  const ruledOut = FRAME_RULE_OUT_PT + (right?.spacePt ?? 0);
+  const unruled = wholeDots(Math.min(frame.hSpacePt ?? 0, FRAME_RULE_OUT_PT));
+  const ruledOut = boxRuleOut(right);
   return {
     rules,
     ...(shaded
@@ -4587,8 +4602,11 @@ function frameChromeItems(
 ): Array<PageItem> {
   const { top, bottom, left, right } = chrome.rules;
   const depth = (edge: Border | undefined): number => (edge ? frameRuleDepth(edge) : 0);
-  const out = (edge: Border | undefined): number =>
-    edge ? FRAME_RULE_OUT_PT + (edge.spacePt ?? 0) + frameRuleDepth(edge) : FRAME_RULE_OUT_PT;
+  // A side drawn in strokes is a band of whole dots out from its inner edge
+  // (sp d0–d2: wholeDots); a side in lines keeps its depth.
+  const sideDepth = (edge: Border | undefined): number =>
+    edge?.strokes ? wholeDots(depth(edge)) : depth(edge);
+  const out = (edge: Border | undefined): number => boxRuleOut(edge) + sideDepth(edge);
   const topY = pageHeight - (bottomYUp + heightPt); // the box's top, y down
   const innerTop = topY + depth(top);
   const innerHeight = Math.max(0, heightPt - depth(top) - depth(bottom));
@@ -4647,8 +4665,8 @@ function frameChromeItems(
   const sideFoot = innerTop + innerHeight;
   const topBand = { y0: topY, y1: innerTop };
   const footBand = { y0: footY - depth(bottom), y1: footY };
-  const leftBand = { x0, x1: x0 + depth(left) };
-  const rightBand = { x0: x1 - depth(right), x1 };
+  const leftBand = { x0, x1: x0 + sideDepth(left) };
+  const rightBand = { x0: x1 - sideDepth(right), x1 };
   // Each corner once more, in the rule that takes it.
   if (meets('top', 'left')) lined('left', { ...leftBand, ...topBand });
   if (meets('top', 'right')) lined('right', { ...rightBand, ...topBand });
@@ -4687,8 +4705,8 @@ function frameChromeItems(
   const sideFrom = topOpen ? topY : innerTop;
   const sideTo = innerTop + innerHeight;
   if (drawn.top) {
-    const from = topOpen && drawn.left ? x0 + depth(left) : x0;
-    const to = topOpen && drawn.right ? x1 - depth(right) : x1;
+    const from = topOpen && drawn.left ? x0 + sideDepth(left) : x0;
+    const to = topOpen && drawn.right ? x1 - sideDepth(right) : x1;
     const at = topY + depth(top) / 2;
     items.push(rule('top', drawn.top, { x: from, y: at, width: to - from, height: 0 }));
   }
@@ -4973,9 +4991,11 @@ function patternedRuleItems(item: BorderItem, border: Border): Array<PageItem> |
           : item.x + item.width;
   const start = centre - depth / 2;
   if (border.strokes) {
+    // Down a side Word cuts the band to whole dots from its left edge (tp
+    // t5–t7: a 3 pt wave's band 2.88 wide, its zigzag from the grid line).
     const band: RuleBand = across
       ? { x0: item.x, x1: item.x + item.width, y0: start, y1: start + depth }
-      : { x0: start, x1: start + depth, y0: item.y, y1: item.y + item.height };
+      : { x0: start, x1: start + wholeDots(depth), y0: item.y, y1: item.y + item.height };
     return [strokedRuleItem(border.strokes, item.side, band, item.borderColorHex)];
   }
   const { borderStyle: _style, ...solid } = item;
@@ -5096,7 +5116,7 @@ function strokedTableRuleItems(
   const band = (lo: number, hi: number): RuleBand =>
     across
       ? { x0: lo, x1: hi, y0: start, y1: start + depth }
-      : { x0: start, x1: start + depth, y0: lo, y1: hi };
+      : { x0: start, x1: start + wholeDots(depth), y0: lo, y1: hi };
   return [[a, Math.max(a, b)] as const, ...corners].map(([lo, hi]) =>
     strokedRuleItem(strokes, item.side, band(lo, hi), item.borderColorHex),
   );
@@ -8440,7 +8460,8 @@ function drawBlocksSequentially(
 // §17.3.1.31 — how far past its indents Word paints a paragraph's shading
 // where no rules frame it (Word for Mac, probes sA–sM, .doc and .docx alike:
 // 70.56 to 541.44 between 1-inch margins, 106.56 to 469.44 between indents of
-// 36 and 72 pt, on its 0.24 pt grid) — as far as a frame's (see frameShape).
+// 36 and 72 pt: 1.5 pt cut to whole dots of its 0.24 pt grid, as a box's
+// rules stand off (boxRuleOut)) — as far as a frame's (see frameShape).
 // In a table cell it reaches as far, but no further than the cell's edges: a
 // cell with no margin is shaded edge to edge, one 14.4 pt in from them is
 // shaded 1.44 pt past its text, and a negative indent stops at the edge.
@@ -8449,7 +8470,7 @@ const PARAGRAPH_SHADE_OUT_PT = 1.5;
 /**
  * §17.3.1.31 `w:shd` — the band behind a paragraph occupying `topY`…`bottomY`
  * (both in the y-up page frame) between its indents `x0` and `x1`: past them
- * by 1.5 pt each way where no rules frame it, as Word paints it, and line by
+ * by 1.44 pt each way where no rules frame it, as Word paints it, and line by
  * line, its spacing before and after left bare.
  *
  * @param resolved   The paragraph's resolved properties.
@@ -8477,7 +8498,7 @@ function paragraphShadingItem(
   const ruled = Object.values(resolved.borders ?? {}).some(
     (edge: Border | undefined) => edge !== undefined && edge.style !== 'none',
   );
-  const out = ruled ? 0 : PARAGRAPH_SHADE_OUT_PT;
+  const out = ruled ? 0 : wholeDots(PARAGRAPH_SHADE_OUT_PT);
   // A first line hanging out past the indent is inside the band too, on the
   // right in a right-to-left paragraph — in the body, a cell, a header and a
   // text box alike, as in a box (where `reach` comes with it counted).

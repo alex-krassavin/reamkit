@@ -2,9 +2,11 @@
 // rather than in lines: `wave`, `doubleWave` and `dashDotStroked`, as our
 // probes sp d0–d2 measure them (a paragraph boxed in each at w:sz 2 to 48,
 // space 4, grey band, Arial 11, mode 15). Every stroke is one dot of a 300 dpi
-// printer, 0.24 pt, and the pattern stands against the rule's inner edge,
-// filling all but a sliver of the depth the paragraph keeps for it
-// (stBorderStrokesDepth). Every pattern is laid on one lattice for the whole
+// printer, 0.24 pt. Across, the pattern stands against the rule's inner
+// edge, filling all but a sliver of the depth the paragraph keeps for it
+// (stBorderStrokesDepth); down a side, Word cuts the band to whole dots
+// (wholeDots) and lays the pattern from its left edge, whichever side it
+// rules (tp t5–t7, sp d0–d2). Every pattern is laid on one lattice for the whole
 // page: a period starts 0.12 pt, half a dot, plus whole periods from the
 // page's left edge along a rule across and from its top down a rule down
 // (our probes tp t5–t7 and sp d0–d2: every piece of every rule, in tables
@@ -23,6 +25,21 @@ const DOT = 0.24;
 /** Where a period of every pattern starts, along its rule: half a dot, plus whole periods, from the page's edge. */
 const LATTICE = DOT / 2;
 
+/**
+ * A length of a rule's geometry as Word for Mac draws it: in whole dots of
+ * its 300 dpi grid, the fraction dropped. A box's side rule stands 1.44 pt
+ * and its `w:space` so cut out from the text (4 pt: 3.84, 10: 9.84, 12: 12),
+ * a 1 pt rule is 0.96 deep and a 2 pt one 1.92, and a wave's 3 pt band 2.88
+ * (our probes fn-bdr pA–pK, fn-fr5 bA–bC, sp d0–d3, tp t5–t7: every side of
+ * every box and table on whole dots, so measured from text at whole points).
+ *
+ * @param lengthPt The length, in points.
+ * @returns It in whole dots, in points.
+ */
+export function wholeDots(lengthPt: number): number {
+  return Math.floor(lengthPt / DOT + 1e-6) * DOT;
+}
+
 /** A rule's whole depth along its side, in page points, y down. */
 export interface RuleBand {
   readonly x0: number;
@@ -37,16 +54,18 @@ type Side = 'top' | 'bottom' | 'left' | 'right';
  * A rule drawn in strokes, as one shape: a `wave` a zigzag of 45° flanks and
  * flats of a dot, 2.64 pt high from crest to trough and repeating every 5.76
  * pt (3.36 and 7.2 pt in the deeper wave of w:sz 12); a `doubleWave` two
- * zigzags 2.16 pt high, 2.4 pt apart, a dot short of the inner edge, each
- * period 4.8 pt of zigzag and a dot left blank, every 5.04 pt (tp t6, sp d1:
- * Word draws it so in tables and in boxes); a `dashDotStroked` 45° hatching
+ * zigzags 2.16 pt high, 2.4 pt apart, across a dot short of the inner edge,
+ * each period 4.8 pt of zigzag and a dot left blank, every 5.04 pt (tp t6, sp
+ * d1: Word draws it so in tables and in boxes); a `dashDotStroked` 45° hatching
  * 2.88 pt deep, five strokes 0.72 pt apart and a sixth 1.44 pt on, every 5.76
  * pt. On every side a zigzag stands at its crest lowest or furthest right on
  * the page where each period starts on the page's lattice (LATTICE), and the
  * hatching leans the same way, rising to the right, from each period's
  * corner nearest the page's top left: a stroke 0.72 pt on from it, the five
  * 0.72 pt apart from there, the sixth 1.44 pt after the fifth (tp t7: every
- * tile of every piece, on every side).
+ * tile of every piece, on every side). Down a side every pattern starts half
+ * a dot in from the band's left edge, the band cut to whole dots by its
+ * caller (wholeDots).
  *
  * @param strokes  The pattern.
  * @param side     The side it rules, which says which edge of the band is its inner one.
@@ -70,7 +89,9 @@ export function strokedRuleItem(
   const path = new PathBuilder();
   if (strokes === 'dashDotStroked') {
     const depth = 12 * DOT;
-    const lo = innerFar ? v1 - depth : v0;
+    // Down a side the hatching lies from the band's left edge, half a dot in,
+    // whichever side it rules (tp t7, sp d2: left, inside and right alike).
+    const lo = !across ? v0 + DOT / 2 : innerFar ? v1 - depth : v0;
     // A period's corner nearest the page's top left is on the lattice along
     // the rule and at the hatching's edge across it: its strokes are the lines
     // x + y = c, the first 0.72 pt before that corner's.
@@ -84,12 +105,20 @@ export function strokedRuleItem(
     const double = strokes === 'doubleWave';
     const height = double ? 9 * DOT : (deep ? 14 : 11) * DOT;
     const slack = double ? DOT : 0;
-    // Where the innermost zigzag's crest lowest or furthest right stands.
-    const inner = innerFar ? v1 - DOT / 2 - slack : v0 + DOT / 2 + slack + height;
-    const outward = innerFar ? -1 : 1;
-    const rows = double ? [0, 10 * DOT] : [0];
     const blank = double ? DOT : 0;
-    for (const off of rows) zigzag(path, u0, u1, inner + outward * off, height, blank, at);
+    // Where each zigzag's crest lowest or furthest right stands: across, the
+    // innermost a dot short of the inner edge in a double wave; down a side,
+    // the first half a dot in from the band's left edge, whichever side it
+    // rules (tp t5/t6, sp d0/d1: a right side's double wave has no dot to
+    // spare at its inner edge).
+    const first = !across
+      ? v0 + DOT / 2 + height
+      : innerFar
+        ? v1 - DOT / 2 - slack
+        : v0 + DOT / 2 + slack + height;
+    const step = (across && innerFar ? -1 : 1) * 10 * DOT;
+    const rows = double ? [first, first + step] : [first];
+    for (const vMax of rows) zigzag(path, u0, u1, vMax, height, blank, at);
   }
   return {
     type: 'shape',

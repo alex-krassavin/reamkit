@@ -15,7 +15,8 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 // paragraph-borders.test.ts). The top rule stands where the paragraph begins
 // and the text the rule's depth and its w:space below it; the bottom rule its
 // w:space under the text and the next paragraph under the rule; the side rules
-// 1.5 pt and their w:space out from the text. Paragraphs with the same rules
+// 1.5 pt and their w:space out from the text, each cut to whole dots of Word's
+// 300 dpi grid (1.44 and 9.84 for 10 pt). Paragraphs with the same rules
 // make one box. In a cell the rules run out past the cell and the band stops at
 // its edges; in a text box both run out past the box. And §20.1.9.22: a text
 // box's text stands in its preset's text rectangle (yA–yF).
@@ -137,14 +138,14 @@ function expectBox(
   expect(top!.y).toBeCloseTo(footOf(a) + 1.5, 6);
   expect(bottom!.y).toBeCloseTo(foot + 10 + 1.5, 6);
   for (const rule of [top!, bottom!]) {
-    expect(rule.x).toBeCloseTo(Math.max(left - 14.5, cell[0]), 6);
-    expect(rule.x + rule.width).toBeCloseTo(Math.min(right + 14.5, cell[1]), 6);
+    expect(rule.x).toBeCloseTo(Math.max(left - 14.28, cell[0]), 6);
+    expect(rule.x + rule.width).toBeCloseTo(Math.min(right + 14.28, cell[1]), 6);
   }
-  // The side rules 1.5 pt and 10 pt out from the text, between them, where
+  // The side rules 1.44 pt and 9.84 out from the text, between them, where
   // they stand inside the cell.
   const sides = [
-    { rule: rules(items, 'left')[0], at: left - 13 },
-    { rule: rules(items, 'right')[0], at: right + 13 },
+    { rule: rules(items, 'left')[0], at: left - 12.78 },
+    { rule: rules(items, 'right')[0], at: right + 12.78 },
   ];
   for (const { rule, at } of sides) {
     if (at + 1.5 <= cell[0] || at - 1.5 >= cell[1]) {
@@ -161,10 +162,10 @@ describe('a bordered paragraph in a header, a footer and a note', () => {
   it('keeps its box in a header as in the body (hG)', () => {
     const items = itemsOf(p('Body') + sect(HEADER_REF), { headerXml: ASB(4) });
     expectBox(items, 72, 540);
-    // The band reaches the rules: 1.5 pt and the right rule's 10 pt past the text.
+    // The band reaches the rules: 1.44 pt and the right rule's 9.84 past the text.
     const [band] = bands(items);
-    expect(band!.x).toBeCloseTo(72 - 11.5, 6);
-    expect(band!.x + band!.width).toBeCloseTo(540 + 11.5, 6);
+    expect(band!.x).toBeCloseTo(72 - 11.28, 6);
+    expect(band!.x + band!.width).toBeCloseTo(540 + 11.28, 6);
   });
 
   it("grows a footer by the box's room, upwards from its foot (hI)", () => {
@@ -363,8 +364,8 @@ describe('a bordered paragraph in a text box', () => {
     const items = inBox(ASB());
     expectBox(items, BOX_TEXT_LEFT, BOX_TEXT_RIGHT);
     const [band] = bands(items);
-    expect(band!.x).toBeCloseTo(BOX_TEXT_LEFT - 11.5, 6);
-    expect(band!.x + band!.width).toBeCloseTo(BOX_TEXT_RIGHT + 11.5, 6);
+    expect(band!.x).toBeCloseTo(BOX_TEXT_LEFT - 11.28, 6);
+    expect(band!.x + band!.width).toBeCloseTo(BOX_TEXT_RIGHT + 11.28, 6);
   });
 
   it('keeps its room over the first line of the box (xE)', () => {
