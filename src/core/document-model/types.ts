@@ -391,6 +391,10 @@ export interface ParagraphProperties {
   /**
    * ECMA-376 §17.3.1.6 — `w:bidi`. Sets the paragraph's base direction to RTL,
    * so the BiDi paragraph embedding level is 1 and default alignment is right.
+   * Stated `false`, the paragraph runs left to right whatever letter it starts
+   * with, as every paragraph does in a flow whose direction is stated
+   * (`FlowDoc.directionStated`); absent from such a flow, it takes its first
+   * strong character's direction.
    */
   readonly bidi?: boolean;
   /**

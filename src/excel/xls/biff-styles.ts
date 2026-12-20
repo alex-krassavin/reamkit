@@ -281,6 +281,10 @@ function parseXf(
   const indent = indentByte & 0x0f;
   if (indent > 0) alignment.indent = indent;
   if ((indentByte & 0x10) !== 0) alignment.shrinkToFit = true;
+  // iReadOrder, the top two bits: 1 left to right, 2 right to left, 0 context.
+  const readOrder = (indentByte >> 6) & 0x03;
+  if (readOrder === 1) alignment.readingOrder = 'ltr';
+  else if (readOrder === 2) alignment.readingOrder = 'rtl';
   if (rotation > 0 && rotation !== 255) alignment.textRotation = rotation;
   else if (rotation === 255) alignment.textRotation = 255;
 

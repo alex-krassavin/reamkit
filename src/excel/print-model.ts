@@ -1497,16 +1497,22 @@ function gridBody(
   // base direction its words are ordered in. In such a paragraph "left" and
   // "right" name the line's start and end (§17.3.1.13), which every target
   // turns back into sides — so the side the cell SHOWS is stored crossed over.
+  // One its §18.8.1 `readingOrder` reads from the left says so (`bidi: false`),
+  // or the layout would read Hebrew-first text right to left after all.
   const paraPropsByAlignment = new Map<string, ParagraphProperties>();
   const cellParaProps = (
     alignment: Alignment | undefined,
-    rtlText: boolean,
+    direction: 'rtl' | 'ltr' | 'context',
   ): ParagraphProperties => {
-    const memoKey = `${alignment ?? ''}|${rtlText ? 'rtl' : ''}`;
+    const memoKey = `${alignment ?? ''}|${direction}`;
     let props = paraPropsByAlignment.get(memoKey);
     if (props === undefined) {
+      const rtlText = direction === 'rtl';
       const stored = rtlText ? crossedOver(alignment) : alignment;
-      props = { ...(stored ? { alignment: stored } : {}), ...(rtlText ? { bidi: true } : {}) };
+      props = {
+        ...(stored ? { alignment: stored } : {}),
+        ...(rtlText ? { bidi: true } : direction === 'ltr' ? { bidi: false } : {}),
+      };
       paraPropsByAlignment.set(memoKey, props);
     }
     return props;
@@ -2095,7 +2101,10 @@ function gridBody(
       // A filled cell runs from edge to edge whatever its alignment, which
       // instead says where the room the fill cannot use goes (fillAlignment).
       const lineAlignment = fill ? fillAlignment(xf) : alignment;
-      const baseParaProps = cellParaProps(lineAlignment, rtlText);
+      const baseParaProps = cellParaProps(
+        lineAlignment,
+        rtlText ? 'rtl' : xf?.alignment?.readingOrder === 'ltr' ? 'ltr' : 'context',
+      );
       const indentPt = twipsToPt(indentLevels * indentTwips);
       // …crossed over with the alignment in a right-to-left paragraph.
       const indentAtRight = (lineAlignment === 'right') !== rtlText;
@@ -2624,7 +2633,7 @@ function alignmentFromXf(
 ): Alignment {
   const explicit = xf?.alignment ? mapAlignment(xf.alignment.horizontal) : undefined;
   if (explicit) return explicit;
-  return generalAlignment(type, textDirection(xf, text));
+  return generalAlignment(type, firstStrongDirection(text) ?? 'ltr');
 }
 
 /**
@@ -2633,6 +2642,8 @@ function alignmentFromXf(
  * right for one that reads from the right. Excel sets "שלום" against the right
  * edge of a General cell on any sheet, and the sheet's own direction does not
  * enter into it: the numbers on a right-to-left sheet still sit at the right.
+ * Nor does the cell's `readingOrder`: Excel sets "שלום abc" read left to right
+ * at the right too, and "abc שלום" read right to left at the left (probe rd1).
  */
 function generalAlignment(type: CellType | undefined, direction: 'ltr' | 'rtl'): Alignment {
   switch (type) {

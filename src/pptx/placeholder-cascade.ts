@@ -361,10 +361,14 @@ const ALGN: Readonly<Record<string, Alignment>> = {
 export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphProperties {
   if (!lvlPr) return {};
   const algn = poAttr(lvlPr, 'algn');
+  const rtl = poAttr(lvlPr, 'rtl');
   const marL = poIntAttr(lvlPr, 'marL');
   const indent = poIntAttr(lvlPr, 'indent');
   return {
+    // The side the level names, and (§21.1.2.2.7 `@rtl`) the direction it
+    // reads in; slide-parser turns the two into a paragraph's start and end.
     ...(algn !== undefined && ALGN[algn] ? { alignment: ALGN[algn] } : {}),
+    ...(rtl !== undefined ? { bidi: rtl === '1' || rtl === 'true' } : {}),
     ...(marL !== undefined ? { indentLeft: emuToPt(marL) } : {}),
     ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
     ...spacingPt(lvlPr, 'a:spcBef', 'spacingBefore'),

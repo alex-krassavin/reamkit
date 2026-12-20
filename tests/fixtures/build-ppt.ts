@@ -120,6 +120,8 @@ export interface PptParaStyleRun {
   readonly lineSpacing?: number;
   readonly spaceBefore?: number;
   readonly spaceAfter?: number;
+  /** §2.9.20 textDirection: 0 left to right, 1 right to left. */
+  readonly textDirection?: number;
 }
 
 export interface PptSlideInput {
@@ -296,6 +298,8 @@ export interface BuildPptOptions {
       // A bullet CHARACTER per level, with no fHasBullet flag beside it — which
       // is how a master states its outline bullets (PPT-18).
       readonly bulletChars?: ReadonlyArray<number>;
+      /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
+      readonly textDirections?: ReadonlyArray<number>;
     }>;
   }>;
 }
@@ -308,6 +312,8 @@ type PptDeckStyles = ReadonlyArray<{
   readonly fontRef?: number;
   /** A bullet CHARACTER per level, with no fHasBullet flag beside it (PPT-18). */
   readonly bulletChars?: ReadonlyArray<number>;
+  /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
+  readonly textDirections?: ReadonlyArray<number>;
 }>;
 
 // Build an 8-byte record header + data. A container uses recVer 0xF (low nibble);
@@ -383,7 +389,8 @@ function buildStyleTextProp(
       (r.indent !== undefined ? 0x00000400 : 0) |
       (r.lineSpacing !== undefined ? 0x00001000 : 0) |
       (r.spaceBefore !== undefined ? 0x00002000 : 0) |
-      (r.spaceAfter !== undefined ? 0x00004000 : 0);
+      (r.spaceAfter !== undefined ? 0x00004000 : 0) |
+      (r.textDirection !== undefined ? 0x00200000 : 0);
     u32(mask);
     // The fields follow the mask in the SPEC's byte order, not bit order.
     if (r.hasBullet !== undefined) u16(r.hasBullet ? 0x0001 : 0);
@@ -394,6 +401,7 @@ function buildStyleTextProp(
     if (r.spaceAfter !== undefined) u16(r.spaceAfter);
     if (r.leftMargin !== undefined) u16(r.leftMargin);
     if (r.indent !== undefined) u16(r.indent);
+    if (r.textDirection !== undefined) u16(r.textDirection);
   });
 
   charRuns.forEach((r, i) => {
@@ -556,7 +564,13 @@ export function buildPpt(
       concat([
         colorSchemeAtom(m.colorScheme),
         ...(m.textStyles ?? []).map((st) =>
-          textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars),
+          textMasterStyleAtom(
+            st.textType,
+            st.sizesPt,
+            st.fontRef,
+            st.bulletChars,
+            st.textDirections,
+          ),
         ),
         ...(m.boxes ?? []).map(buildShapeContainer),
       ]),
@@ -904,7 +918,9 @@ function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles
     parts.push(rec(RT_FONT_COLLECTION, 0, true, concat(atoms)));
   }
   for (const st of deckTextStyles)
-    parts.push(textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars));
+    parts.push(
+      textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars, st.textDirections),
+    );
   if (parts.length === 0) return new Uint8Array(0);
   return rec(RT_ENVIRONMENT, 0, true, concat(parts));
 }
@@ -916,6 +932,7 @@ function textMasterStyleAtom(
   sizesPt: ReadonlyArray<number>,
   fontRef?: number,
   bulletChars?: ReadonlyArray<number>,
+  textDirections?: ReadonlyArray<number>,
 ): Uint8Array {
   const parts: Array<Uint8Array> = [];
   const head = new Uint8Array(2);
@@ -925,15 +942,23 @@ function textMasterStyleAtom(
     // A level: its own index (only on the types past `other`), then a
     // TextPFException stating nothing and a TextCFException stating the size.
     const level = new Uint8Array(textType >= 4 ? 2 : 0);
-    const bulletChar = bulletChars?.[parts.length === 1 ? 0 : (parts.length - 1) / 3];
+    const index = parts.length === 1 ? 0 : (parts.length - 1) / 3;
+    const bulletChar = bulletChars?.[index];
+    const direction = textDirections?.[index];
     // A TextPFException stating the bullet CHARACTER (mask bit 0x80) and nothing
-    // else — no fHasBullet flag, which is what a real master writes.
-    const pf = new Uint8Array(bulletChar === undefined ? 4 : 6);
-    if (bulletChar !== undefined) {
-      const pv = new DataView(pf.buffer);
-      pv.setUint32(0, 0x00000080, true);
-      pv.setUint16(4, bulletChar, true);
-    }
+    // else — no fHasBullet flag, which is what a real master writes — and the
+    // level's direction (0x00200000) when one is given, after every other field.
+    const pf = new Uint8Array(
+      4 + (bulletChar === undefined ? 0 : 2) + (direction === undefined ? 0 : 2),
+    );
+    const pv = new DataView(pf.buffer);
+    pv.setUint32(
+      0,
+      (bulletChar === undefined ? 0 : 0x00000080) | (direction === undefined ? 0 : 0x00200000),
+      true,
+    );
+    if (bulletChar !== undefined) pv.setUint16(4, bulletChar, true);
+    if (direction !== undefined) pv.setUint16(pf.length - 2, direction, true);
     const cf = new Uint8Array(fontRef === undefined ? 6 : 8);
     const cv = new DataView(cf.buffer);
     // TextCFExceptionMask: size, and the typeface when one is named.

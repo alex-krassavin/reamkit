@@ -211,6 +211,11 @@ export interface PptParagraph {
   /** §2.9.32 `spaceBefore` / `spaceAfter`, in points. */
   readonly spaceBeforePt?: number;
   readonly spaceAfterPt?: number;
+  /**
+   * §2.9.20 `textDirection` — the paragraph reads right to left. Stated by the
+   * paragraph or its master's level; neither stating it, it reads left to right.
+   */
+  readonly rtl?: boolean;
 }
 /**
  * An embedded picture referenced by a slide shape — the raw image bytes pulled
@@ -1068,6 +1073,7 @@ function collectShapeContainers(
  */
 interface LevelStyle extends CharProps {
   align?: number;
+  rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
   leftMarginPt?: number;
@@ -1174,6 +1180,7 @@ function readMasterLevels(
     styles.push({
       ...cf.props,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
+      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
@@ -1947,6 +1954,7 @@ interface CharRun extends CharProps {
 interface ParaRun {
   count: number;
   align?: number;
+  rtl?: boolean;
   level?: number;
   bullet?: string;
   /** The paragraph states `fHasBullet` — true says draw one, false says do not. */
@@ -2006,6 +2014,7 @@ function buildStyledParagraphs(
     // draws it black.
     const lvl = defaults?.(meta?.level ?? 0);
     const align = meta?.align ?? lvl?.align;
+    const rtl = meta?.rtl ?? lvl?.rtl;
     // The paragraph decides WHETHER it is bulleted; the master decides WITH
     // WHAT when the paragraph names no character of its own.
     // `fHasBullet` decides when it is stated; when nobody states it, a stated
@@ -2022,6 +2031,7 @@ function buildStyledParagraphs(
     paras.push({
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
       ...(align !== undefined ? { align } : {}),
+      ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
       ...(bullet !== undefined ? { bullet } : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
@@ -2142,6 +2152,7 @@ function parseStyleTextProp(
       count,
       level,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
+      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
@@ -2190,6 +2201,7 @@ function readPfException(
 ): {
   off: number;
   align?: number;
+  rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
   leftMarginPt?: number;
@@ -2201,6 +2213,7 @@ function readPfException(
   const mask = u32(data, start);
   let off = start + 4;
   let align: number | undefined;
+  let rtl: boolean | undefined;
   let bulletOn: boolean | undefined;
   let bullet: string | undefined;
   let leftMarginPt: number | undefined;
@@ -2257,10 +2270,16 @@ function readPfException(
   if ((mask & 0x00100000) !== 0) off += 2 + (off + 2 <= data.length ? u16(data, off) : 0) * 4; // tabStops
   if ((mask & 0x00010000) !== 0) off += 2; // fontAlign
   if ((mask & 0x000e0000) !== 0) off += 2; // wrapFlags (charWrap/wordWrap/overflow)
-  if ((mask & 0x00200000) !== 0) off += 2; // textDirection
+  // §2.9.20 textDirection: 1 right to left, 0 left to right (what LibreOffice
+  // writes for a:pPr rtl="1" and rtl="0").
+  if ((mask & 0x00200000) !== 0) {
+    rtl = u16(data, off) === 1;
+    off += 2;
+  }
   return {
     off,
     ...(align !== undefined ? { align } : {}),
+    ...(rtl !== undefined ? { rtl } : {}),
     ...(bullet !== undefined ? { bullet } : {}),
     ...(bulletOn !== undefined ? { bulletOn } : {}),
     ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),

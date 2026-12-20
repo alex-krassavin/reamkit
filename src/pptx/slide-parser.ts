@@ -1238,7 +1238,17 @@ function parseSlideParagraph(
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
   const algn = pPr ? poAttr(pPr, 'algn') : undefined;
-  const alignment = algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined;
+  const side = (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ?? inherited.alignment;
+  // §21.1.2.2.7 `@rtl` — the paragraph reads right to left only when it, or
+  // the level it inherits from, says so. PowerPoint never guesses: Hebrew
+  // without rtl="1" runs left to right, flush left (probe rd2). `algn` names a
+  // SIDE of the box whatever the direction: an rtl paragraph set "l" stands at
+  // the left, one that names none at the right. A `bidi` paragraph's "left" is
+  // its start, so the side is stored crossed over.
+  const rtlAttr = pPr ? poAttr(pPr, 'rtl') : undefined;
+  const rtl =
+    rtlAttr !== undefined ? rtlAttr === '1' || rtlAttr === 'true' : inherited.bidi === true;
+  const alignment = rtl && side === 'left' ? 'right' : rtl && side === 'right' ? 'left' : side;
 
   const runs: Array<Run> = [];
   for (const child of poChildren(aP)) {
@@ -1312,6 +1322,7 @@ function parseSlideParagraph(
     properties: {
       ...inherited,
       ...(alignment ? { alignment } : {}),
+      bidi: rtl,
       ...(indentLeft !== undefined ? { indentLeft } : {}),
       ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
       // §21.1.2.2.5/.9/.10 — the paragraph's own line height and the space

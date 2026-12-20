@@ -11590,7 +11590,10 @@ function paragraphBaseDirection(
   stated: boolean,
 ): 'ltr' | 'rtl' {
   if (resolved.bidi) return 'rtl';
-  if (stated) return 'ltr';
+  // A paragraph that says it runs left to right does, in a flow that states
+  // nothing else: a spreadsheet cell read left to right (§18.8.1
+  // `readingOrder` 1), a slide paragraph without `rtl` (§21.1.2.2.7).
+  if (stated || paragraph.properties.bidi === false) return 'ltr';
   let text = '';
   for (const run of paragraph.runs) {
     // The list marker is synthesised from the numbering definition, not typed

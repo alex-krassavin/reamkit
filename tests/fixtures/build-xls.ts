@@ -110,6 +110,8 @@ export function xfRec(opts: {
   wrap?: boolean;
   rotation?: number;
   indent?: number;
+  /** [MS-XLS] 2.4.353 iReadOrder: 0 context, 1 left to right, 2 right to left. */
+  readOrder?: number;
   fill?: { pattern: number; fg?: number; bg?: number };
   left?: XfBorder;
   right?: XfBorder;
@@ -123,7 +125,7 @@ export function xfRec(opts: {
   v.setUint16(4, 0, true); // attrs (cell XF)
   d[6] = (opts.halign ?? 0) | (opts.wrap ? 0x08 : 0) | ((opts.valign ?? 2) << 4);
   d[7] = opts.rotation ?? 0;
-  d[8] = opts.indent ?? 0;
+  d[8] = (opts.indent ?? 0) | ((opts.readOrder ?? 0) << 6);
   const brd1 =
     (opts.left?.style ?? 0) |
     ((opts.right?.style ?? 0) << 4) |
@@ -400,10 +402,14 @@ function sstData(strings: ReadonlyArray<string>): Uint8Array {
   hv.setUint32(4, strings.length, true); // cstUnique
   parts.push(head);
   for (const s of strings) {
-    const bytes = ascii(s);
+    // A string with a character past U+00FF is stored as UTF-16 (fHighByte).
+    const wide = Array.from(s).some((c) => c.charCodeAt(0) > 0xff);
+    const bytes = wide
+      ? new Uint8Array(Uint16Array.from(s, (c) => c.charCodeAt(0)).buffer)
+      : ascii(s);
     const sd = new Uint8Array(3 + bytes.length);
     new DataView(sd.buffer).setUint16(0, s.length, true);
-    sd[2] = 0; // compressed
+    sd[2] = wide ? 1 : 0;
     sd.set(bytes, 3);
     parts.push(sd);
   }

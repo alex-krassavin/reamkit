@@ -527,7 +527,14 @@ function toRun(r: PptRun): Run {
 }
 
 function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphProperties {
-  const alignment = p.align !== undefined ? alignmentFrom(p.align) : undefined;
+  // §2.9.20 — a paragraph reads right to left only when it or its master's
+  // level says so; PowerPoint does not guess from the letters (probe rd2). Its
+  // alignment names a side of the box whatever the direction, and a `bidi`
+  // paragraph's "left" is its start, so the side is stored crossed over.
+  const rtl = p.rtl === true;
+  const side =
+    p.align === 0 && rtl ? 'left' : p.align !== undefined ? alignmentFrom(p.align) : undefined;
+  const alignment = rtl && side === 'left' ? 'right' : rtl && side === 'right' ? 'left' : side;
   const level = p.level ?? 0;
   // §2.9.20 — a paragraph placed by its own margins is placed by them; only one
   // that states none (nor inherits any from its master) falls back to a flat
@@ -537,6 +544,7 @@ function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphPrope
   return {
     ...(breakBefore ? { pageBreakBefore: true } : {}),
     ...(alignment ? { alignment } : {}),
+    bidi: rtl,
     ...(leftPt !== undefined ? { indentLeft: pt(leftPt) } : {}),
     ...(firstPt !== undefined && firstPt !== 0 ? { indentFirstLine: pt(firstPt) } : {}),
     ...(p.spaceBeforePt !== undefined ? { spacingBefore: pt(p.spaceBeforePt) } : {}),
