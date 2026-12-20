@@ -22,6 +22,13 @@ export type PathSegment =
     }
   | { readonly op: 'close' }; // h
 
+/**
+ * How a preset's path shades the shape's fill (DrawingML's `a:path` `fill`,
+ * ST_PathFillMode): lighter or darker, a little or more, as the faces of a
+ * cube or a bevel and the lid of a can are drawn.
+ */
+export type PathFillMode = 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
+
 /** A single subpath: a sequence of {@link PathSegment}s plus an optional fill rule. */
 export interface VectorPath {
   readonly segments: ReadonlyArray<PathSegment>;
@@ -30,6 +37,8 @@ export interface VectorPath {
    * the `*` painting variants (`f*`/`B*`).
    */
   readonly fillRule?: 'nonzero' | 'evenodd';
+  /** How the path shades the shape's fill; absent, the fill as it is. */
+  readonly fillMode?: PathFillMode;
 }
 
 /** A stroke description: colour, width, line cap/join and dash pattern. */

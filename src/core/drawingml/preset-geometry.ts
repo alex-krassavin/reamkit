@@ -6,7 +6,7 @@
 // a:gd numbers (Word's preset guides are mostly thousandths-of-a-percent).
 
 import type { CustomGeometry } from '@/core/document-model';
-import type { PathSegment, VectorPath } from '@/core/vector';
+import type { PathFillMode, PathSegment, VectorPath } from '@/core/vector';
 import { arcToBeziers, ellipseSegments, roundRectSegments } from '@/core/arc-to-bezier';
 import { PathBuilder } from '@/core/vector';
 
@@ -418,8 +418,8 @@ export function presetPaths(
     // A box seen from above and to the right: its front face, its right side
     // and its top, the depth `ss` times the guide. Each face is its own path,
     // so their outlines draw the inner edges too, as Word strokes them (fn-pt
-    // pK). Word shades the side darker and the top lighter (po oH); here they
-    // keep the shape's fill, as the bevel's faces do.
+    // pK); the side darkened a little and the top lightened a little, as the
+    // definition asks and Word shades them (po oH).
     case 'cube': {
       const ss = Math.min(w, h);
       const d = ss * clamp(frac(adjust, 'adj', 25000), 0, 1);
@@ -430,18 +430,24 @@ export function presetPaths(
           [w - d, h - d],
           [0, h - d],
         ]),
-        polygon([
-          [w - d, 0],
-          [w, d],
-          [w, h],
-          [w - d, h - d],
-        ]),
-        polygon([
-          [0, h - d],
-          [w - d, h - d],
-          [w, h],
-          [d, h],
-        ]),
+        {
+          ...polygon([
+            [w - d, 0],
+            [w, d],
+            [w, h],
+            [w - d, h - d],
+          ]),
+          fillMode: 'darkenLess',
+        },
+        {
+          ...polygon([
+            [0, h - d],
+            [w - d, h - d],
+            [w, h],
+            [d, h],
+          ]),
+          fillMode: 'lightenLess',
+        },
       ];
     }
     // A flowchart's start or end: a bar whose ends are half-ellipses as tall as
@@ -462,8 +468,11 @@ export function presetPaths(
     }
     case 'wedgeRectCallout':
       return [polygon(wedgeRectCallout(w, h, adjust).map(([x, y]) => [x, h - y] as const))];
-    case 'can':
-      return cylinder(w, h, (clamp(frac(adjust, 'adj', 25000), 0, 0.5) * h) / 2);
+    // A can's lid is lightened, as the definition asks and Word shades it (po oJ).
+    case 'can': {
+      const [body, lid] = cylinder(w, h, (clamp(frac(adjust, 'adj', 25000), 0, 0.5) * h) / 2);
+      return [body!, { ...lid!, fillMode: 'lighten' }];
+    }
     // Two bars meeting at a mitred corner — the top-left half of a frame. Each
     // bar's thickness is a fraction of the SHORTER side, and the mitre runs at
     // the box's own diagonal, so it is the thickness scaled by the aspect.
@@ -484,37 +493,53 @@ export function presetPaths(
         ]),
       ];
     }
-    // A rectangle with its four edges chamfered inwards. PowerPoint shades each
-    // face to make it read as a raised block; a shape here takes one fill, so
-    // what carries is the STRUCTURE — the inner rectangle and the four mitres.
+    // A rectangle with its four edges chamfered inwards, each face shaded to
+    // make it read as a raised block, as the definition asks and Word shades
+    // them (po oI, oM–oV): the top lightened a little, the left lightened, the
+    // foot darkened a little and the right darkened.
     case 'bevel': {
       const t = clamp(frac(adjust, 'adj', 12500), 0, 0.5) * Math.min(w, h);
-      const face = (pts: ReadonlyArray<readonly [number, number]>): VectorPath => polygon(pts);
+      const face = (
+        pts: ReadonlyArray<readonly [number, number]>,
+        fillMode: PathFillMode,
+      ): VectorPath => ({ ...polygon(pts), fillMode });
       return [
-        face([
-          [0, h],
-          [w, h],
-          [w - t, h - t],
-          [t, h - t],
-        ]),
-        face([
-          [0, h],
-          [t, h - t],
-          [t, t],
-          [0, 0],
-        ]),
-        face([
-          [w, 0],
-          [0, 0],
-          [t, t],
-          [w - t, t],
-        ]),
-        face([
-          [w, 0],
-          [w - t, t],
-          [w - t, h - t],
-          [w, h],
-        ]),
+        face(
+          [
+            [0, h],
+            [w, h],
+            [w - t, h - t],
+            [t, h - t],
+          ],
+          'lightenLess',
+        ),
+        face(
+          [
+            [0, h],
+            [t, h - t],
+            [t, t],
+            [0, 0],
+          ],
+          'lighten',
+        ),
+        face(
+          [
+            [w, 0],
+            [0, 0],
+            [t, t],
+            [w - t, t],
+          ],
+          'darkenLess',
+        ),
+        face(
+          [
+            [w, 0],
+            [w - t, t],
+            [w - t, h - t],
+            [w, h],
+          ],
+          'darken',
+        ),
         polygon([
           [t, t],
           [w - t, t],

@@ -4,7 +4,13 @@
 // no pagination.
 
 import type { ShapeDash, ShapeGeometry, ShapeLine } from '@/core/document-model';
-import type { PathSegment, ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
+import type {
+  PathFillMode,
+  PathSegment,
+  ShapeGradient,
+  StrokeStyle,
+  VectorPath,
+} from '@/core/vector';
 
 import { customPaths, presetPaths, rectPath } from '@/core/drawingml/preset-geometry';
 
@@ -46,6 +52,43 @@ export function buildShapePaths(
   }
   if (geometry.custom) return customPaths(geometry.custom, widthPt, heightPt);
   return [rectPath(widthPt, heightPt)];
+}
+
+// How much white or black each fill mode lays over the fill, out of 255.
+const FILL_MODE_SHADE: Readonly<Record<PathFillMode, readonly [number, number]>> = {
+  lighten: [255, 102],
+  lightenLess: [255, 50],
+  darken: [0, 102],
+  darkenLess: [0, 50],
+};
+
+/**
+ * The colour a preset's path fills in, from the shape's fill and the path's
+ * fill mode, as Word for Mac shades it: white or black laid over each channel,
+ * 102/255 of it to lighten or darken and 50/255 a little (our probes po oH–oL
+ * and oM–oV, the cube, the can, the bevel in eleven fills, greys and colours:
+ * every channel to the step; BFBFBF comes out 9A9A9A darkened a little,
+ * 737373 darkened, CCCCCC and D9D9D9 lightened, where LibreOffice's 0.8 makes
+ * the first 999999).
+ *
+ * @param colorHex The shape's fill, six hex digits.
+ * @param mode     The path's fill mode, or `undefined` for the fill as it is.
+ * @returns The colour, six upper-case hex digits.
+ */
+export function pathFillColor(colorHex: string, mode: PathFillMode | undefined): string {
+  if (mode === undefined) return colorHex;
+  const [over, alpha] = FILL_MODE_SHADE[mode];
+  const num = parseInt(colorHex, 16);
+  if (Number.isNaN(num)) return colorHex;
+  return [16, 8, 0]
+    .map((shift) => {
+      const c = (num >> shift) & 255;
+      return Math.round(c + ((over - c) * alpha) / 255)
+        .toString(16)
+        .padStart(2, '0');
+    })
+    .join('')
+    .toUpperCase();
 }
 
 /**

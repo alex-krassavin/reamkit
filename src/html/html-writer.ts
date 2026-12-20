@@ -61,6 +61,7 @@ import {
   buildStroke,
   gradientSvgDef,
   lineEndPaths,
+  pathFillColor,
 } from '@/core/drawingml/shape-render';
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
@@ -750,11 +751,29 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
         `${fmt(shadow.blurPt / 2)}px rgba(${hexToRgbCss(shadow.colorHex)},${fmt(shadow.alpha)}))">`,
     );
   }
-  for (const path of paths) {
-    const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
-    svg.push(
-      `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${rule}${stroke}${transform}/>`,
-    );
+  // Paths that shade the fill are filled one by one in their shades and then
+  // stroked, the outline over them.
+  const solid = !gradDef && shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
+  if (solid !== undefined && paths.some((p) => p.fillMode !== undefined)) {
+    for (const path of paths) {
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      svg.push(
+        `<path d="${svgPathData(path.segments, fmt)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
+          `${rule}${transform}/>`,
+      );
+    }
+    if (stroke) {
+      for (const path of paths) {
+        svg.push(`<path d="${svgPathData(path.segments, fmt)}" fill="none"${stroke}${transform}/>`);
+      }
+    }
+  } else {
+    for (const path of paths) {
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      svg.push(
+        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${rule}${stroke}${transform}/>`,
+      );
+    }
   }
   if (shadow) svg.push('</g>');
   // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
