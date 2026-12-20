@@ -1256,6 +1256,84 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left run's European numbers, read and drawn as Word does — 2026-12-20, reamkit 1.38.0 (v1 after 4aec547)
+
+- **Change:** Word for Mac reads and draws the European numbers of a run
+  marked `w:rtl` by the run's complex-script language (§17.3.2.20
+  `w:lang @w:bidi`, a .doc's `sprmCLidBi`), which Ream did not read (our
+  probes cd1 to cd4, 113 rows, 20.12). Under `'word'`:
+
+  - **Order.** A stretch of right-to-left runs whose first run's language is
+    Arabic, or not stated, opens as after an Arabic letter, so a European
+    number before any letter of it is an Arabic one (rule W2 of UAX #9),
+    which neither a sign beside it nor a plus or minus between keeps whole:
+    Word draws "4-5" "5-4", "50%" "%50" and "$50" "50$" under ar-SA, ar-EG
+    and no language. Under he-IL, yi, fa-IR, ur-PK, ps-AF, syr-SY, dv-MV,
+    ug-CN, ckb-IQ, en-US and fr-FR it draws them whole, as it does after a
+    Hebrew letter under any. A no-break space is a plain neutral in such a
+    stretch, as the solidus already was: "1 2" is drawn "2 1". Ream read
+    every stretch as opening after a Hebrew letter, and kept them all whole.
+    `wordRtlStretch` in `segments.ts` reads a stretch so for
+    `segmentLevels`, and the layout hands each segment its run's language.
+  - **Face.** Word draws such a number in the run's ascii face, where the
+    rest of the run is in its complex-script one: its digits, and the signs
+    the bidi rules keep whole with them (a colon, a full stop or a comma
+    between two digits, ٫ and ٬; after a Hebrew letter a plus between, and a
+    $, #, %, ‰ or ° beside), all but a hyphen-minus, which Word keeps whole
+    in "ש 1-2" and draws in the complex-script face. Not under Hebrew or
+    Yiddish; not after a Latin letter of the stretch, whose such a number is
+    (rule W7: "a 123" and "a1b2c3" are Arial's whole); not Arabic-Indic or
+    superscript digits, nor the blanks between numbers. A run marked `w:cs`
+    alone keeps its digits in the complex-script face, fullwidth ones go to
+    the East Asian one. Ream set them all in the complex-script face. The
+    Word fill now splits a run marked `w:rtl` where its numbers stand
+    (`withWordRtlNumbers`), each number a run of its own marked
+    `europeanNumber`, which the layout sets in its ascii slot (`wordSlotOf`)
+    and on that face's line (`wordFamilyOf`). A run that is more than its
+    text (a note's mark, a field, a list marker, a picture, a comment's
+    anchor) is not split.
+
+  The language is read in every profile (`RunProperties.bidiLang`) and
+  written back; the .doc's language table gains Yiddish, Syriac, Dhivehi,
+  Uyghur and Kurdish, which would read as unstated, and so as Arabic.
+- **Skills:** `supply-fonts`: under `'word'` the European numbers of a run
+  marked `w:rtl` are drawn in its ascii face, unless its `w:lang w:bidi` is
+  Hebrew or Yiddish.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, 8 cases, all failing on 4aec547 but the
+    one that guards what keeps: the language read from a .docx and a .doc;
+    the order under Arabic, no, Hebrew and Persian languages, after a Hebrew
+    letter, through a separator, under `'embedding'`; a no-break space; the
+    layout's levels by the run's language; the face of digits, of a number
+    whole, and of the signs it keeps; the complex-script face under Hebrew
+    and Yiddish, after a Latin letter, and under `'ream'`; a .doc's, by
+    `sprmCLidBi`; the split, under `'word'` alone, read again unchanged.
+  - cd1 to cd4 under `'word'`, the face (the ascii slot's or another) and
+    the order of every glyph against Word's: 74 rows differed, two now,
+    "1٫2" and "3٬4", whose separators Ream sets in the ascii slot as Word
+    does but Cousine, Courier New's stand-in, lacks, so Noto Sans Arabic
+    draws them.
+  - The related test files (bidi, fonts, Word and .doc readers, cascade):
+    65 files, 998 tests, pass.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against 4aec547,
+    both profiles: no page count moved, nothing under `'ream'`, no sheet or
+    deck. Two documents changed under `'word'`, each page looked at:
+    - FDO76312: the subtitle "2013", a run marked `w:rtl` under the defaults'
+      ar-SA, in the ascii slot's Cambria (Caladea) where it stood in the
+      complex-script slot's Arial;
+    - tdf87533_bidi: the numbers of "1-" and "2-", bold runs marked `w:rtl`
+      under ar-IQ, in the ascii slot's Calibri; their lines stand on that
+      face's too, and the page's baselines move down 0.3 to 2.4 pt.
+- **Open:**
+  - East Asian text in a run marked `w:rtl`: Word sets fullwidth digits in
+    the East Asian slot (MS Gothic in cd2), Ream in the complex-script one
+    (`fontSlotOf` sets such a run in `cs` whole); the rest of it is not
+    measured.
+  - A stretch whose runs are in different languages: its first run's
+    decides how it opens, measured only on stretches of one language.
+  - A note's mark or a field's number in a run marked `w:rtl` is not split,
+    and how Word draws its digits is not measured.
+
 ### A right-to-left run set by its complex-script properties — 2026-12-20, reamkit 1.38.0 (v1 after 7762caf)
 
 - **Change:** Word sets a run marked right to left or complex script
@@ -1320,7 +1398,9 @@ the 500-line limit.
     marked `w:rtl`, `w:cs` and neither) under `'word'`, bold, italic and size
     against Word's: 41 rows differed, none now. Two rows still differ in
     what is drawn, an italic Arabic in a run marked neither or `w:cs`
-    alone, which Word draws as boxes in the italic face. The 15 leaning
+    alone, which Word draws as boxes in the italic face: a difference kept
+    on purpose, Ream drawing the letters, as the boxes are Word's want of
+    glyphs, not its layout. The 15 leaning
     spans lean as Word's, 0.34 to its 0.3398. cs2a, cs2b and cs2c (14 rows
     each: the unstated `w:szCs` under `w:sz` in the run, a character style
     and the defaults, and `w:bCs` in a paragraph style): every row as Word's,

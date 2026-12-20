@@ -154,6 +154,13 @@ export interface RunProperties {
    */
   readonly italicShear?: number;
   /**
+   * The run is a European number of a right-to-left run, which Word draws in
+   * the run's ascii face, every character of it, where the rest of the run is
+   * in its complex-script one: set so under layoutProfile `'word'`, which
+   * splits such a run where its numbers stand (see `withWordRtlNumbers`).
+   */
+  readonly europeanNumber?: true;
+  /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
    */
@@ -167,6 +174,13 @@ export interface RunProperties {
    * which one the run is in.
    */
   readonly eastAsianLang?: string;
+  /**
+   * The language the run's complex-script text is written in, as a language
+   * tag (`"ar-SA"`, `"he-IL"`): §17.3.2.20 `w:lang @w:bidi`, a .doc's
+   * `sprmCLidBi`. Word reads a right-to-left run's numbers by it (see
+   * `withWordRtlNumbers`).
+   */
+  readonly bidiLang?: string;
   /**
    * §17.3.2.32 `w:rPr/w:shd` — the background painted behind the run's own
    * glyphs, already blended from the pattern, its colour and the fill.

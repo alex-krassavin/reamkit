@@ -135,6 +135,7 @@ const SPRM_C_RG_LID0_80 = 0x486d; // the run's language
 const SPRM_C_RG_LID1_80 = 0x486e; // the language of its East Asian text
 const SPRM_C_RG_LID0 = 0x4873; // the run's language, Word 2000 on, over sprmCRgLid0_80
 const SPRM_C_RG_LID1 = 0x4874; // the language of its East Asian text, over sprmCRgLid1_80
+const SPRM_C_LID_BI = 0x485f; // the language of its complex-script text
 const SPRM_C_CV = 0x6870; // the text colour, a COLORREF (Word 2000 on)
 const SPRM_C_ICO = 0x2a42; // the text colour, an Ico of the 16-colour palette
 const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
@@ -325,6 +326,8 @@ export interface DocCharProps {
   readonly lid?: number;
   /** The language of its East Asian text — `sprmCRgLid1`, `w:lang @w:eastAsia`. */
   readonly lidEastAsia?: number;
+  /** The language of its complex-script text — `sprmCLidBi`, `w:lang @w:bidi`. */
+  readonly lidBi?: number;
   /** The character is special — `sprmCFSpec` (e.g. a picture placeholder). */
   readonly fSpec?: boolean;
   /** `sprmCPicLocation` — offset into the `Data` stream of the picture's PICF. */
@@ -2545,6 +2548,7 @@ function decodeChpxGrpprl(
   let lid0Of97: number | undefined;
   let lid1: number | undefined;
   let lid1Of97: number | undefined;
+  let lidBi: number | undefined;
   // Word writes the exact colour (sprmCCv) beside the nearest of the palette
   // (sprmCIco): F10's dark red C00000 comes with ico 13, 800000. The exact one
   // wins whichever comes first; the palette's is for a file that has no other.
@@ -2650,6 +2654,9 @@ function decodeChpxGrpprl(
       case SPRM_C_RG_LID1_80:
         lid1Of97 = u16(d, s.op);
         break;
+      case SPRM_C_LID_BI:
+        lidBi = u16(d, s.op);
+        break;
       case SPRM_C_CV:
         cv = colorRefHex(d, s.op);
         break;
@@ -2698,6 +2705,7 @@ function decodeChpxGrpprl(
     ...(complexScript !== undefined ? { complexScript } : {}),
     ...(lid !== undefined ? { lid } : {}),
     ...(lidEastAsia !== undefined ? { lidEastAsia } : {}),
+    ...(lidBi !== undefined ? { lidBi } : {}),
     ...(fSpec ? { fSpec } : {}),
     ...(picOffset !== undefined ? { picOffset } : {}),
     ...(symbol !== undefined ? { symbol } : {}),
@@ -4281,6 +4289,7 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.complexScript === b.complexScript &&
     a.lid === b.lid &&
     a.lidEastAsia === b.lidEastAsia &&
+    a.lidBi === b.lidBi &&
     a.color === b.color &&
     a.highlight === b.highlight &&
     a.shading === b.shading &&

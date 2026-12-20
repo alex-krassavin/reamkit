@@ -277,6 +277,10 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     // ideograph the run is in.
     const eastAsia = getAttr(el['w:lang'], 'eastAsia');
     if (eastAsia) out.eastAsianLang = eastAsia;
+    // …and @w:bidi, the language of its complex-script text, which Word reads
+    // a right-to-left run's numbers by (see `withWordRtlNumbers`).
+    const bidi = getAttr(el['w:lang'], 'bidi');
+    if (bidi) out.bidiLang = bidi;
   }
 
   return out;

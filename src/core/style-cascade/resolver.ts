@@ -311,6 +311,7 @@ function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult
 function mergeRun(base: ResolvedRunProperties, override: RunProperties): ResolvedRunProperties {
   const lang = override.lang ?? base.lang;
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
+  const bidiLang = override.bidiLang ?? base.bidiLang;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
@@ -361,8 +362,10 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.italicShear ?? base.italicShear) !== undefined
       ? { italicShear: override.italicShear ?? base.italicShear }
       : {}),
+    ...((override.europeanNumber ?? base.europeanNumber) === true ? { europeanNumber: true } : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    ...(bidiLang !== undefined ? { bidiLang } : {}),
     ...((override.shadingColorHex ?? base.shadingColorHex) !== undefined
       ? { shadingColorHex: override.shadingColorHex ?? base.shadingColorHex }
       : {}),

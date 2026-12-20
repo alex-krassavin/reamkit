@@ -11179,12 +11179,14 @@ function tokenizeParagraph(
   // how a run's w:rtl takes part, and U+FFFC objects, live there, not in the
   // PDF layer (stage 6 / A5). Under 'word', Word's way: each stretch of runs
   // that agree in w:rtl resolved on its own, one up against the paragraph
-  // (probe bidi1, 17.12: 32 one-line cases, every one as Word for Mac sets it).
+  // (probe bidi1, 17.12: 32 one-line cases, every one as Word for Mac sets it),
+  // its numbers read by its first run's language (probes cd3 and cd4, 20.12).
   const realLevels = segmentLevels(
     plans.map((plan) => ({
       text: plan.run.text,
       ...(plan.isImage || plan.math !== undefined ? { object: true } : {}),
       ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
+      ...(plan.resolvedRun.bidiLang !== undefined ? { lang: plan.resolvedRun.bidiLang } : {}),
     })),
     baseDir,
     options.layoutProfile === 'word' && options.typesetBy === 'word' ? 'word' : 'embedding',
@@ -13330,6 +13332,9 @@ function wordFamilyOf(
   own?: (family: string, parsed: ParsedTtf) => boolean,
 ): WordFamily {
   const fonts = t.resolvedRun.fontFamily;
+  // A right-to-left run's European number stands on its ascii face's line,
+  // the face Word draws it in (see `RunProperties.europeanNumber`).
+  if (t.resolvedRun.europeanNumber === true) return { family: fonts.ascii, ruled: false };
   if (isComplexScript(t.resolvedRun)) return { family: fonts.cs, ruled: false };
   let high = false;
   for (const ch of t.text) {
@@ -13443,6 +13448,11 @@ function wordSlotOf(
   complex: boolean,
   marker = false,
 ): { slot: FontSlot; name: string | undefined; moved: boolean } {
+  // A right-to-left run's European number is set in the ascii slot, every
+  // character of it (see `RunProperties.europeanNumber`).
+  if (resolved.europeanNumber === true) {
+    return { slot: 'ascii', name: wordSlotName(resolved, 'ascii'), moved: false };
+  }
   const hint = wordSlotHint(resolved, marker);
   const slot = fontSlotOf(cp, complex, marker, hint);
   if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, complex, marker) !== slot) {

@@ -61,6 +61,7 @@ import type {
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { withWordRtlNumbers } from '@/core/style-cascade/word-rtl-numbers';
 import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
 
@@ -103,7 +104,9 @@ export type WordTemplateDefaults = StyleSheet['wordTemplate'];
  * changed and the same objects where nothing did; the input is not touched.
  *
  * An italic run marked right to left is set upright and leaning, as Word
- * draws it (`italicShear`).
+ * draws it (`italicShear`), and a run marked right to left is split where its
+ * European numbers stand, which Word draws in its ascii face (see
+ * `withWordRtlNumbers`).
  *
  * Given `substitute`, a slot that names a font Word would not have a face for
  * either is set in the face Word substitutes for it (§17.8.3), in the same
@@ -466,7 +469,7 @@ function makeFiller(
         out += ch;
         continue;
       }
-      const slot = fontSlotOf(cp, complex);
+      const slot = properties.europeanNumber === true ? 'ascii' : fontSlotOf(cp, complex);
       const face = family[slot];
       const drawn =
         face === undefined
@@ -505,7 +508,7 @@ function makeFiller(
       : props;
 
   function visitParagraph(p: Paragraph): Paragraph {
-    const runs = mapShared(p.runs, (run) => {
+    const filled = mapShared(p.runs, (run) => {
       const properties = fillRun(unhinted(run, inSymbolFace(run)));
       const read = symbols(run, properties);
       if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
@@ -513,6 +516,7 @@ function makeFiller(
       if (properties === run.properties && text === run.text) return run;
       return { ...run, properties, text };
     });
+    const runs = codesOnly ? filled : withWordRtlNumbers(filled);
     const properties = fillParagraph(p.properties);
     if (runs === p.runs && properties === p.properties) return p;
     return { ...p, runs, properties };

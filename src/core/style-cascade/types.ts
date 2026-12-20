@@ -72,6 +72,8 @@ export interface ResolvedRunProperties {
   readonly fontSizeCsPt?: Pt;
   /** Italic drawn as the upright faces leaning so (see `RunProperties.italicShear`). */
   readonly italicShear?: number;
+  /** A European number Word draws in the run's ascii face (see `RunProperties.europeanNumber`). */
+  readonly europeanNumber?: true;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.
@@ -82,6 +84,11 @@ export interface ResolvedRunProperties {
    * names one: which of the Han faces draws its ideographs.
    */
   readonly eastAsianLang?: string;
+  /**
+   * The language the run's complex-script text is written in, where the
+   * source names one: how Word reads its right-to-left numbers.
+   */
+  readonly bidiLang?: string;
   /** §17.3.2.32 — the background painted behind the run's glyphs. */
   readonly shadingColorHex?: string;
   /** §17.3.2.15 — the run's highlight, which shows over its shading. */

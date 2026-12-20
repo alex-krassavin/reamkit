@@ -65,7 +65,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    set bold, italic and at the size its `w:bCs`, `w:iCs` and `w:szCs` give,
    10 pt where nothing states one, in every profile; under `'word'` an
    italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
-   draws it.
+   draws it, and the European numbers of one marked `w:rtl` are drawn in its
+   ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

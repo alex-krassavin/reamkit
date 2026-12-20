@@ -1533,6 +1533,7 @@ function toRunProperties(p: DocCharProps): RunProperties {
   // Word spells its mark's list number in.
   const lang = lcidTag(p.lid);
   const eastAsianLang = lcidTag(p.lidEastAsia);
+  const bidiLang = lcidTag(p.lidBi);
   return {
     ...(p.bold ? { bold: true } : {}),
     ...(p.italic ? { italic: true } : {}),
@@ -1547,6 +1548,7 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(sizeCs ? { fontSizeCsPt: sizeCs } : {}),
     ...(lang ? { lang } : {}),
     ...(eastAsianLang ? { eastAsianLang } : {}),
+    ...(bidiLang ? { bidiLang } : {}),
     ...color,
     ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
     ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),

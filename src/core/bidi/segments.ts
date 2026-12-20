@@ -7,6 +7,7 @@
 // {@link RunDirectionModel}), and objects participate as U+FFFC (Object
 // Replacement Character).
 
+import type { BidiResult } from '@/core/bidi/algorithm';
 import { computeBidi } from '@/core/bidi/algorithm';
 import { bidiClass } from '@/core/bidi/char-types';
 
@@ -26,6 +27,12 @@ export interface BidiSegment {
   readonly object?: boolean;
   /** Run-level direction override (`w:rtl`). */
   readonly rtl?: boolean;
+  /**
+   * The language of the run's complex-script text (`w:lang w:bidi`), or none
+   * stated: under `'word'`, how its right-to-left stretch reads a European
+   * number before any letter (see {@link wordReadsNumbersAsArabic}).
+   */
+  readonly lang?: string;
 }
 
 /**
@@ -128,7 +135,82 @@ export function segmentLevels(
  * Any other neutral would do: `!` stands in for it.
  */
 const SOLIDUS = 0x2f;
-const WORD_RTL_SOLIDUS = 0x21;
+const WORD_RTL_NEUTRAL = 0x21;
+
+/**
+ * …and a no-break space, a common separator to UAX #9 too: "1 2" with one
+ * between stayed one number, where Word draws it "2 1", under Arabic and
+ * Hebrew alike (probes cd2 and cd3, 20.12).
+ */
+const NO_BREAK_SPACE = 0xa0;
+
+/**
+ * The letter Word reads a right-to-left stretch as opening after, where its
+ * first run's complex-script language is Arabic or unstated (see
+ * {@link wordReadsNumbersAsArabic}): an Arabic one, so that a European number
+ * before any letter of the stretch is an Arabic one (rule W2), which neither a
+ * sign before or after it (W5) nor a plus or minus between (W4) keep whole.
+ */
+const ALEF = 0x0627;
+
+/** The primary subtag of a language tag, in lower case: `"he"` of `"he-IL"`. */
+function primaryLanguage(lang: string): string {
+  return lang.split(/[-_]/)[0]!.toLowerCase();
+}
+
+/**
+ * Whether Word reads a European number at the start of a right-to-left
+ * stretch as an Arabic one: where the language of its first run's
+ * complex-script text (`w:lang w:bidi`) is Arabic, or none is stated. Word
+ * draws "4-5" "5-4", "50%" "%50" and "$50" "50$" in a `w:rtl` run under
+ * ar-SA, ar-EG and no language, and "4-5", "50%" and "$50" under he-IL, yi,
+ * fa-IR, ur-PK, ps-AF, syr-SY, dv-MV, ug-CN, ckb-IQ, en-US and fr-FR; after a
+ * Hebrew letter, under any of them (our probes cd3 and cd4, 20.12).
+ *
+ * @param lang The run's complex-script language, if stated.
+ * @returns Whether it is read so.
+ */
+export function wordReadsNumbersAsArabic(lang: string | undefined): boolean {
+  return lang === undefined || lang === '' || primaryLanguage(lang) === 'ar';
+}
+
+/**
+ * Whether Word draws a right-to-left run's European digits in the run's
+ * ascii face: where the language of its complex-script text is any but Hebrew
+ * and Yiddish, or none is stated. "0123456789" in a `w:rtl` run whose ascii
+ * font is Courier New and whose cs one is Arial is drawn in Courier New under
+ * ar-SA, fa-IR, ur-PK, syr-SY, dv-MV, en-US and no language, in Arial under
+ * he-IL and yi, whatever `w:lang @w:val` says (our probes cd1 and cd2, 20.12).
+ *
+ * @param lang The run's complex-script language, if stated.
+ * @returns Whether they are drawn so.
+ */
+export function wordSetsDigitsApart(lang: string | undefined): boolean {
+  if (lang === undefined || lang === '') return true;
+  const primary = primaryLanguage(lang);
+  return primary !== 'he' && primary !== 'iw' && primary !== 'yi' && primary !== 'ji';
+}
+
+/**
+ * UAX #9 over a right-to-left stretch as Word reads it: its solidus and its
+ * no-break spaces plain neutrals, and, where its first run's language says so
+ * ({@link wordReadsNumbersAsArabic}), opening after an Arabic letter.
+ *
+ * @param codePoints The stretch's code points, in logical order.
+ * @param lang       The complex-script language of its first run, if stated.
+ * @returns One level and one resolved type per code point.
+ */
+export function wordRtlStretch(
+  codePoints: ReadonlyArray<number>,
+  lang: string | undefined,
+): Pick<BidiResult, 'levels' | 'types'> {
+  const cps = codePoints.map((cp) =>
+    cp === SOLIDUS || cp === NO_BREAK_SPACE ? WORD_RTL_NEUTRAL : cp,
+  );
+  if (!wordReadsNumbersAsArabic(lang)) return computeBidi(cps, 'rtl');
+  const { levels, types } = computeBidi([ALEF, ...cps], 'rtl');
+  return { levels: levels.slice(1), types: types.slice(1) };
+}
 
 /** A stretch of consecutive segments that agree in their stated direction. */
 interface Stretch {
@@ -137,6 +219,8 @@ interface Stretch {
   readonly codePoints: Array<number>;
   /** The paragraph position its first one stands at. */
   readonly start: number;
+  /** The complex-script language of its first segment, if stated. */
+  readonly lang?: string;
 }
 
 /**
@@ -148,7 +232,7 @@ interface Stretch {
  *
  * Under `'word'` a tab, and the blanks before it and at the paragraph's end,
  * stand at the paragraph's level (rule L1), not at their stretch's, and a
- * solidus in a right-to-left stretch is a neutral (see {@link SOLIDUS}).
+ * right-to-left stretch is read as Word reads it (see {@link wordRtlStretch}).
  *
  * @param segments The paragraph's segments, in logical order.
  * @param baseDir  The paragraph base direction.
@@ -169,7 +253,14 @@ function stretchLevels(
     const rtl = seg.rtl === true;
     const last = stretches[stretches.length - 1];
     if (last?.rtl === rtl) last.codePoints.push(...cps);
-    else stretches.push({ rtl, codePoints: [...cps], start: all.length });
+    else {
+      stretches.push({
+        rtl,
+        codePoints: [...cps],
+        start: all.length,
+        ...(seg.lang !== undefined ? { lang: seg.lang } : {}),
+      });
+    }
     all.push(...cps);
   }
   const paragraphLevel = baseDir === 'rtl' ? 1 : 0;
@@ -179,11 +270,10 @@ function stretchLevels(
       : computeBidi(all, baseDir).levels.slice();
   for (const stretch of stretches) {
     if (model !== 'word' && !stretch.rtl) continue;
-    const cps =
+    const own =
       model === 'word' && stretch.rtl
-        ? stretch.codePoints.map((cp) => (cp === SOLIDUS ? WORD_RTL_SOLIDUS : cp))
-        : stretch.codePoints;
-    const own = computeBidi(cps, stretch.rtl ? 'rtl' : 'ltr').levels;
+        ? wordRtlStretch(stretch.codePoints, stretch.lang).levels
+        : computeBidi(stretch.codePoints, stretch.rtl ? 'rtl' : 'ltr').levels;
     // Against a right-to-left paragraph, a left-to-right stretch is an
     // embedding: level 2, its right-to-left letters 3. Right to left against
     // a left-to-right paragraph, it is already one level up.

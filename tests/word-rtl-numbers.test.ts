@@ -1,0 +1,224 @@
+// A right-to-left run's European numbers, as Word for Mac sets them (our probes
+// cd1 to cd4, 20.12). The run's complex-script language, w:lang w:bidi
+// (§17.3.2.20), decides two things. Its digits are drawn in the run's ascii
+// face, not its cs one, unless that language is Hebrew or Yiddish. Where it is
+// Arabic, or unstated, the run reads as if an Arabic letter came first (rule
+// W2 of UAX #9): "4-5" is drawn "5-4" and "50%" "%50". The signs a European
+// number keeps whole are drawn in its face with it, all but a hyphen-minus.
+// After a Latin letter in its run, a number is the letter's and stays in the cs
+// face. In any right-to-left run a no-break space splits a number, as "/" does.
+
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDoc } from './fixtures/build-doc';
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { FamilyKey } from '@/core/fonts';
+import type { FlowDoc } from '@/core/ir/flow';
+import type { TextLineItem, TextToken } from '@/layout/page-doc';
+import { reorderVisual, segmentLevels } from '@/core/bidi';
+import { Ream } from '@/core/converter/ream';
+import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+import { readDoc } from '@/word/doc/doc-reader';
+
+const font = (name: string): Uint8Array =>
+  new Uint8Array(readFileSync(`tests/fixtures/fonts/${name}.ttf`));
+// A stand-in per family, each a face of its own: Courier New is drawn in
+// cousine's, Verdana in arimo's, Times New Roman in tinos's.
+const STAND_INS = {
+  arimo: font('Roboto-Regular'),
+  cousine: font('Roboto-Bold'),
+  tinos: font('Roboto-Italic'),
+} as const;
+const REGS = new Map<FamilyKey, FontRegistry>(
+  (Object.keys(STAND_INS) as Array<keyof typeof STAND_INS>).map((k) => [
+    k,
+    FontRegistry.fromBytes({ regular: STAND_INS[k] }),
+  ]),
+);
+
+/** The family whose stand-in a token is drawn in. */
+function familyOf(t: TextToken): string {
+  for (const [key, reg] of REGS)
+    if (reg.resolveByStyle(false, false).parsed === t.font.parsed) return key;
+  return '?';
+}
+
+/** Every visible text token of the laid-out document, in logical order. */
+function tokens(flow: FlowDoc, profile: 'word' | 'ream'): Array<TextToken> {
+  const laid = layoutStyledDocument(flow.body, {
+    registry: REGS.get('arimo')!,
+    registriesByFamily: REGS,
+    ...flowRenderOptions(flow),
+    layoutProfile: profile,
+  });
+  return laid.pages
+    .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+    .flatMap((l) => l.line.tokens)
+    .filter((t): t is TextToken => t.kind === 'text' && !t.isSpace && t.text !== '');
+}
+
+const FONTS = '<w:rFonts w:ascii="Courier New" w:hAnsi="Verdana" w:cs="Times New Roman"/>';
+
+/** A one-paragraph .docx: `text` in a w:rtl run, in `lang` (`w:lang w:bidi`) where given. */
+const docx = (text: string, lang?: string): FlowDoc =>
+  Ream.parse(
+    buildDocxFromBody(
+      `<w:p><w:r><w:rPr>${FONTS}<w:rtl/>` +
+        (lang === undefined ? '' : `<w:lang w:val="en-US" w:bidi="${lang}"/>`) +
+        `</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`,
+    ),
+  ).flow;
+
+/** Each token's text and the family drawing it. */
+const faces = (flow: FlowDoc, profile: 'word' | 'ream' = 'word'): Array<[string, string]> =>
+  tokens(flow, profile).map((t) => [t.text, familyOf(t)]);
+
+/** `text` in one w:rtl run, as the bidi algorithm sets it, left to right. */
+const drawn = (text: string, lang?: string, model: 'word' | 'embedding' = 'word'): string => {
+  const chars = [...text];
+  const levels = segmentLevels(
+    [{ text, rtl: true, ...(lang !== undefined ? { lang } : {}) }],
+    'ltr',
+    model,
+  );
+  return reorderVisual(levels)
+    .map((i) => chars[i])
+    .join('');
+};
+
+describe('a right-to-left run’s European numbers, as Word sets them', () => {
+  it('reads the run’s complex-script language', () => {
+    const run = (flow: FlowDoc) => {
+      const el = flow.body[0];
+      return el?.kind === 'paragraph' ? el.paragraph.runs[0]!.properties : undefined;
+    };
+    expect(run(docx('123', 'he-IL'))?.bidiLang).toBe('he-IL');
+    // [MS-DOC] sprmCLidBi, a LCID: 0x040D is Hebrew.
+    const doc = readDoc(
+      buildDoc([{ text: '123\r', compressed: false }], {
+        formatRuns: [{ length: 4, rtl: true, lidBi: 0x040d }],
+      }),
+    ).doc;
+    expect(run(doc)?.bidiLang).toBe('he-IL');
+  });
+
+  it('reads one after no letter as Arabic, where the run’s language is Arabic or unstated', () => {
+    // cd3, cd4: Word draws "4-5" in a w:rtl run "5-4" under ar-SA, ar-EG and no
+    // language, "4-5" under he-IL, yi, fa-IR, en-US and the rest; "50%" "%50"
+    // and "50%"; "$50" "50$" and "$50".
+    expect(drawn('4-5')).toBe('5-4');
+    expect(drawn('4-5', 'ar-SA')).toBe('5-4');
+    expect(drawn('50%', 'ar-EG')).toBe('%50');
+    expect(drawn('$50', 'ar-SA')).toBe('50$');
+    expect(drawn('4-5', 'he-IL')).toBe('4-5');
+    expect(drawn('4-5', 'fa-IR')).toBe('4-5');
+    expect(drawn('50%', 'he-IL')).toBe('50%');
+    // After a Hebrew letter it is European under any language: "ש 4-5" whole.
+    expect(drawn('ש 4-5', 'ar-SA')).toBe('4-5 ש');
+    // …and a colon, a full stop and a comma keep it whole all the same.
+    expect(drawn('1,234.56', 'ar-SA')).toBe('1,234.56');
+    // A run of no stated direction, and the 'embedding' model, are UAX #9's.
+    expect(drawn('4-5', 'ar-SA', 'embedding')).toBe('4-5');
+  });
+
+  it('splits a number at a no-break space in a right-to-left run', () => {
+    // cd2, cd3: "1 2" with a no-break space is drawn "2 1" under ar-SA and he-IL.
+    expect(drawn('1 2', 'he-IL')).toBe('2 1');
+    expect(drawn('1 2', 'ar-SA')).toBe('2 1');
+  });
+
+  it('sets the layout’s levels by the run’s language', () => {
+    const levels = (flow: FlowDoc) => tokens(flow, 'word').map((t) => [t.text, t.bidiLevel]);
+    expect(levels(docx('4-5'))).toEqual([
+      ['4', 2],
+      ['-', 1],
+      ['5', 2],
+    ]);
+    expect(levels(docx('4-5', 'he-IL'))).toEqual([['4-5', 2]]);
+  });
+
+  it('draws them in the run’s ascii face', () => {
+    // cd1, cd2: "0123456789" in a w:rtl run whose ascii font is Courier New
+    // and whose cs one is Arial is drawn in Courier New, under every bidi
+    // language but Hebrew and Yiddish; "1,234.56" whole.
+    expect(faces(docx('123 456'))).toEqual([
+      ['123', 'cousine'],
+      ['456', 'cousine'],
+    ]);
+    expect(faces(docx('1,234.56', 'fa-IR'))).toEqual([['1,234.56', 'cousine']]);
+    // The signs it keeps whole with it, but for a hyphen-minus (cd4): "ש 1+2",
+    // "ש 5%" and "ש $5" in Courier New, the "-" of "ש 1-2" in Arial.
+    const signs = faces(docx('ש 1+2 5% $5 1-2'));
+    expect(signs).toContainEqual(['1+2', 'cousine']);
+    expect(signs).toContainEqual(['5%', 'cousine']);
+    expect(signs).toContainEqual(['$5', 'cousine']);
+    expect(signs).toContainEqual(['-', 'tinos']);
+  });
+
+  it('keeps them in the cs face under Hebrew, after a Latin letter, and under ream', () => {
+    expect(faces(docx('123 456', 'he-IL'))).toEqual([
+      ['123', 'tinos'],
+      ['456', 'tinos'],
+    ]);
+    expect(faces(docx('yi 123', 'yi'))).toEqual([
+      ['yi', 'tinos'],
+      ['123', 'tinos'],
+    ]);
+    // cd2: "a 123" all in Arial; "a1b2c3" too.
+    expect(faces(docx('a 123'))).toEqual([
+      ['a', 'tinos'],
+      ['123', 'tinos'],
+    ]);
+    expect(faces(docx('123 456'), 'ream')).toEqual([
+      ['123', 'tinos'],
+      ['456', 'tinos'],
+    ]);
+  });
+
+  it('sets a .doc’s the same', () => {
+    const doc = (lidBi?: number): FlowDoc =>
+      readDoc(
+        buildDoc([{ text: '123\r', compressed: false }], {
+          fonts: ['Courier New', 'Verdana', 'Times New Roman'],
+          formatRuns: [
+            {
+              length: 4,
+              fontAscii: 0,
+              fontOther: 1,
+              fontBi: 2,
+              rtl: true,
+              ...(lidBi !== undefined ? { lidBi } : {}),
+            },
+          ],
+        }),
+      ).doc;
+    expect(faces(doc())).toEqual([['123', 'cousine']]);
+    expect(faces(doc(0x0401))).toEqual([['123', 'cousine']]);
+    expect(faces(doc(0x040d))).toEqual([['123', 'tinos']]);
+  });
+
+  it('splits the run where a number stands, under word alone', () => {
+    const flow = docx('abc ש 1,234.56 x 1-2 5%');
+    const pieces = (f: FlowDoc) => {
+      const el = f.body[0];
+      return el?.kind === 'paragraph'
+        ? el.paragraph.runs.map((r) => [r.text, r.properties.europeanNumber === true])
+        : [];
+    };
+    expect(pieces(flow)).toEqual([['abc ש 1,234.56 x 1-2 5%', false]]);
+    // "abc" is Latin, and the number after it is the Latin letter's; "ש"
+    // gives the next one back to Word's rule, and the one after "x" is the
+    // letter's again.
+    expect(pieces(flowAsTypeset(flow, 'word'))).toEqual([
+      ['abc ש ', false],
+      ['1,234.56', true],
+      [' x 1-2 5%', false],
+    ]);
+    const typeset = flowAsTypeset(flow, 'word');
+    expect(flowAsTypeset(typeset, 'word').body).toBe(typeset.body);
+  });
+});

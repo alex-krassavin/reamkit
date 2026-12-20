@@ -2507,6 +2507,7 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   const lang = [
     ...(r.lang !== undefined ? [`w:val="${escapeAttr(r.lang)}"`] : []),
     ...(r.eastAsianLang !== undefined ? [`w:eastAsia="${escapeAttr(r.eastAsianLang)}"`] : []),
+    ...(r.bidiLang !== undefined ? [`w:bidi="${escapeAttr(r.bidiLang)}"`] : []),
   ];
   if (lang.length > 0) out.push(`<w:lang ${lang.join(' ')}/>`);
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the

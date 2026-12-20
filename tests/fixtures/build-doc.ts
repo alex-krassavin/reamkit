@@ -45,10 +45,11 @@ export interface DocFormatRun {
   readonly sizeBiHalfPts?: number;
   // The run's language, a LCID: sprmCRgLid0, and sprmCRgLid0_80 (written before
   // it, as Word 2000 on writes both); the language of its East Asian text,
-  // sprmCRgLid1.
+  // sprmCRgLid1; the language of its complex-script text, sprmCLidBi.
   readonly lid?: number;
   readonly lid80?: number;
   readonly lidEastAsia?: number;
+  readonly lidBi?: number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
   // A symbol character, the docx w:sym: sprmCSymbol, the font (an index into
   // `fonts`) and its code there; the text holds a `(` where it stands.
@@ -1086,6 +1087,7 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   ftc(0x486d, run.lid80); // sprmCRgLid0_80
   ftc(0x4873, run.lid); // sprmCRgLid0
   ftc(0x4874, run.lidEastAsia); // sprmCRgLid1
+  ftc(0x485f, run.lidBi); // sprmCLidBi
   if (run.picOffset !== undefined) {
     sprm(0x0855, 0x01); // sprmCFSpec — special character (picture)
     const fc = run.picOffset >>> 0;
