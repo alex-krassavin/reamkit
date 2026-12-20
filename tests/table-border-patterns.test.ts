@@ -390,6 +390,60 @@ describe('a table’s double rule', () => {
   });
 });
 
+// §17.18.2 — a table ruled in a 3-D pattern, as Word for Mac draws it (our
+// probes tp t8, t9 and u0: 2x2 tables in threeDEmboss and threeDEngrave, black
+// and red, at w:sz 4, 12 and 24, each crossing square read from Word's PDF).
+describe('a table’s 3-D rule', () => {
+  it('closes the table’s corners in the top’s and foot’s lines, each over the side’s', () => {
+    const rules = rulesOf(
+      readDocx(
+        mixedTable(
+          ['threeDEmboss', 24],
+          ['threeDEmboss', 24],
+          ['threeDEmboss', 24],
+          ['threeDEmboss', 24],
+        ),
+      ).doc,
+    );
+    const ys = linesOf(rules, true);
+    const xs = linesOf(rules, false);
+    // The top's light 1.5 pt line, its grey 3 pt one and its dark 1.5 pt one;
+    // the right side's light, grey and dark from the left, the foot's and the
+    // left side's likewise.
+    const [light, dark] = [ys[0]!, ys[2]!];
+    const [footLight, footDark] = [ys[ys.length - 3]!, ys[ys.length - 1]!];
+    const [rightLight, rightDark] = [xs[xs.length - 3]!, xs[xs.length - 1]!];
+    const [leftLight, leftDark] = [xs[0]!, xs[2]!];
+    // The top right corner: the top's light line out to the corner's outer
+    // edge and the side's dark one from under it; the top's dark line over the
+    // side's light one, which starts under it.
+    expect(cover(lineAt(rules, true, light)).at(-1)![1]).toBeCloseTo(rightDark + 0.75, 2);
+    expect(cover(lineAt(rules, false, rightDark))[0]![0]).toBeCloseTo(light + 0.75, 2);
+    expect(cover(lineAt(rules, true, dark)).at(-1)![1]).toBeCloseTo(rightLight + 0.75, 2);
+    expect(cover(lineAt(rules, false, rightLight))[0]![0]).toBeCloseTo(dark + 0.75, 2);
+    // The bottom left corner: the left side's light line down to the top of
+    // the foot's dark one, its dark line to the top of the foot's light one.
+    expect(cover(lineAt(rules, false, leftLight)).at(-1)![1]).toBeCloseTo(footDark - 0.75, 2);
+    expect(cover(lineAt(rules, false, leftDark)).at(-1)![1]).toBeCloseTo(footLight - 0.75, 2);
+    expect(cover(lineAt(rules, true, footDark))[0]![0]).toBeCloseTo(leftLight - 0.75, 2);
+  });
+
+  it('shades a coloured 3-D rule as Word does', () => {
+    const rules = rulesOf(
+      readDocx(
+        mixedTable(
+          ['threeDEmboss', 12, 'FF0000'],
+          ['threeDEmboss', 12, 'FF0000'],
+          ['threeDEmboss', 12, 'FF0000'],
+          ['threeDEmboss', 12, 'FF0000'],
+        ),
+      ).doc,
+    );
+    // Word's FF0000, 6B0000 and 550000 (probe tp u0), each within a step.
+    expect(new Set(rules.map((r) => r.colorHex))).toEqual(new Set(['FF0000', '6A0000', '550000']));
+  });
+});
+
 describe('a page’s rule in a special pattern', () => {
   it('rings the page in a 3-D pattern’s lines, each in its grey', () => {
     const side = (s: string): string =>

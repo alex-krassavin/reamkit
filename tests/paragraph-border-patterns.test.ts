@@ -161,7 +161,44 @@ describe('a paragraph boxed in a 3-D pattern', () => {
     expect(stBorderParts('threeDEmboss', 24)).toEqual([1.5, 0, 3, 0, 1.5]);
     expect(stBorderPartColors('threeDEmboss', undefined)).toEqual(['C0C0C0', '606060', '000000']);
     expect(stBorderPartColors('threeDEngrave', '000000')).toEqual(['000000', '606060', 'C0C0C0']);
-    expect(stBorderPartColors('threeDEmboss', 'FF0000')).toBeUndefined();
+  });
+
+  it('shades a colour as Word does, its light, middle and dark lines', () => {
+    // Our probes sp e0–eC, each line of each colour read from Word's PDF:
+    // within one step of 255, the middle line at times one under Word's.
+    const WORD: ReadonlyArray<readonly [string, string, string, string]> = [
+      ['FF0000', 'FF0000', '6B0000', '550000'],
+      ['1F4E79', '317ABD', '122E47', '0E2336'],
+      ['00B050', '06FF76', '007133', '005B29'],
+      ['7030A0', '9B58CD', '4F226F', '431D5F'],
+      ['FFFF99', 'FFFF99', 'E2E222', 'EEEE00'],
+      ['FFCCCC', 'FFCCCC', 'FB3C3C', 'FF2222'],
+      ['99CCFF', '99CCFF', '2282E2', '0077EE'],
+      ['FF6666', 'FF6666', 'C80909', 'BB0000'],
+      ['808080', '7F7F7F', '353535', '2A2A2A'],
+      ['DDDDDD', 'DDDDDD', '929292', '888888'],
+      ['333333', '888888', '3D3D3D', '333333'],
+      ['404040', '6A6A6A', '202020', '151515'],
+      ['0D0D0D', '616161', '1C1C1C', '0C0C0C'],
+      ['330000', 'DD0000', '490000', '330000'],
+      ['FFFFFF', 'FFFFFF', 'A0A0A0', '808080'],
+    ];
+    const channels = (hex: string): Array<number> =>
+      [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (const [colour, ...word] of WORD) {
+      const ours = stBorderPartColors('threeDEmboss', colour)!;
+      ours.forEach((shade, k) => {
+        const off = channels(shade).map((c, i) => Math.abs(c - channels(word[k]!)[i]!));
+        expect(
+          Math.max(...off),
+          `${colour} line ${String(k)}: ${shade} for ${word[k]!}`,
+        ).toBeLessThanOrEqual(1);
+      });
+    }
+    // The engrave the other way round.
+    expect(stBorderPartColors('threeDEngrave', 'FF0000')).toEqual(
+      [...stBorderPartColors('threeDEmboss', 'FF0000')!].reverse(),
+    );
   });
 
   it('draws the emboss light outside on the top and left, inside on the bottom and right', () => {
@@ -189,7 +226,7 @@ describe('a paragraph boxed in a 3-D pattern', () => {
     expect(order.lastIndexOf('right')).toBeLessThan(order.indexOf('bottom'));
   });
 
-  it('draws the engrave the other way round, and a coloured one in its colour', () => {
+  it('draws the engrave the other way round, and a coloured one in shades of its colour', () => {
     const engrave = rules(lay('threeDEngrave', 4), 'top').sort((a, b) => a.y - b.y);
     expect(engrave.map((r) => r.borderColorHex)).toEqual(['000000', '606060', 'C0C0C0']);
     const flow = Ream.parse(
@@ -199,7 +236,8 @@ describe('a paragraph boxed in a 3-D pattern', () => {
       registry: FontRegistry.fromBytes(FONTS),
       ...flowRenderOptions(flow),
     }).pages[0]!.commands;
-    expect(rules(red, 'top').map((r) => r.borderColorHex)).toEqual(['FF0000', 'FF0000', 'FF0000']);
+    // Word's FF0000, 6B0000 and 550000 (probe sp e0), each within a step.
+    expect(rules(red, 'top').map((r) => r.borderColorHex)).toEqual(['FF0000', '6A0000', '550000']);
   });
 
   it('keeps the text the whole depth of the pattern under the top', () => {

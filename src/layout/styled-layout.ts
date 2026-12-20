@@ -4955,7 +4955,12 @@ interface RuleNest {
  * rule of one line it is that line's whole depth. A horizontal box side
  * closes the corner over the vertical's line; a vertical one stops at the
  * horizontal's (the squares take the colour of a red insideH crossing a black
- * insideV, td dM), but in a 3-D pattern, whose corners we have not measured.
+ * insideV, td dM). In a 3-D pattern a cell's right side closes its top right
+ * corner over its top and its foot its bottom left corner over its left side
+ * (tp t8, t9, u0: an emboss's light over its dark at each, an engrave's dark
+ * over its light, at w:sz 4, 12 and 24), but at the table's corners the top's
+ * and the foot's lines close each corner over the side's, the outer over the
+ * outer and the inner over the inner.
  *
  * So meet two rules that are the same, or of one weight inside the table.
  * Where they differ, one runs through the other's band with all its lines
@@ -4997,16 +5002,28 @@ function nestedRuleItems(
   const crossDepth = (c: CrossBand): number =>
     c.border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
   type Role = 'box' | 'ring' | 'grid';
+  // Whether the rule is the table's side, top or foot.
+  const edge = nest.outsideBefore || nest.outsideAfter;
+  // Whether the rule is a 3-D side meeting the table's top or foot at its
+  // corner, whose lines close it over the side's.
+  const cornered = (c: CrossBand, crossEdge: boolean): boolean =>
+    !across &&
+    edge &&
+    crossEdge &&
+    crossLines(c).length > 1 &&
+    (border.partColorsHex !== undefined || c.border.partColorsHex !== undefined);
   // Whether a vertical box side stops at the horizontal line it meets.
-  const short = (c: CrossBand): boolean =>
-    !across && !border.partColorsHex && !c.border.partColorsHex;
+  const short = (c: CrossBand, crossEdge: boolean): boolean =>
+    !across && ((!border.partColorsHex && !c.border.partColorsHex) || cornered(c, crossEdge));
   // Where a line of the role starts against the rule across its start, and
   // ends against the one across its end.
   const from = (role: Role, c: CrossBand): number => {
     const ls = crossLines(c);
     const last = ls[ls.length - 1]!;
-    if (role === 'box') return c.at + last.from + (short(c) ? last.width : 0);
-    if (role === 'ring' && nest.startEdge) return c.at;
+    if (role === 'box') return c.at + last.from + (short(c, nest.startEdge) ? last.width : 0);
+    if (role === 'ring' && nest.startEdge) {
+      return cornered(c, true) ? c.at + ls[0]!.from + ls[0]!.width : c.at;
+    }
     if (role === 'grid' && nest.startEdge && ls.length >= 3) return c.at + ls[1]!.from;
     // Through a rule inside the table, over the whole of its band: the piece
     // before it may end at the band's head or at its middle.
@@ -5014,14 +5031,15 @@ function nestedRuleItems(
   };
   const to = (role: Role, c: CrossBand): number => {
     const ls = crossLines(c);
-    if (role === 'box') return c.at + ls[0]!.from + (short(c) ? 0 : ls[0]!.width);
-    if (role === 'ring' && nest.endEdge) return c.at + crossDepth(c);
+    if (role === 'box') return c.at + ls[0]!.from + (short(c, nest.endEdge) ? 0 : ls[0]!.width);
+    if (role === 'ring' && nest.endEdge) {
+      return cornered(c, true) ? c.at + ls[ls.length - 1]!.from : c.at + crossDepth(c);
+    }
     if (role === 'grid' && nest.endEdge && ls.length >= 3) return c.at + ls[1]!.from + ls[1]!.width;
     return c.at + crossDepth(c);
   };
   // How the rule meets the one across an end: in boxes, running through it,
   // or stopping at its band.
-  const edge = nest.outsideBefore || nest.outsideAfter;
   const meet = (c: CrossBand, crossEdge: boolean): 'box' | 'through' | 'stop' => {
     if (crossLines(c).length === 1 || sameRule(border, c.border)) return 'box';
     if (edge && crossEdge && mirroredRule(border, c.border)) return 'box';

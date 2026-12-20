@@ -1166,8 +1166,8 @@ export interface Border {
   readonly parts?: ReadonlyArray<Pt>;
   /**
    * §17.18.2 — the colour of each of `parts`' lines, from the same top or left
-   * edge, where they are not all `colorHex`: a 3-D pattern's light, mid and
-   * dark lines (see stBorderPartColors).
+   * edge, where they are not all `colorHex`: a 3-D pattern's light, middle and
+   * dark shades of it (see stBorderPartColors).
    */
   readonly partColorsHex?: ReadonlyArray<string>;
   /**

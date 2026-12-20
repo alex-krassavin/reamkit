@@ -344,7 +344,7 @@ function parseParagraphBorders(node: unknown): CellBorders | undefined {
     // SdtContent.docx lost the `thickThinSmallGap` rule under its header.
     // A compound pattern of thin and thick lines is drawn line by line as
     // Word draws it, as deep as its lines and gaps together (stBorderParts),
-    // a 3-D one in its three greys (stBorderPartColors); a wave or a hatched
+    // a 3-D one in three shades of its colour (stBorderPartColors); a wave or a hatched
     // rule in strokes, as deep as Word keeps it whatever its w:sz
     // (stBorderStrokesDepth).
     const val = getVal(b);
