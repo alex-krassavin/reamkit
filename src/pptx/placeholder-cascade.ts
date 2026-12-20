@@ -219,6 +219,15 @@ export function buildPlaceholderCascade(
     ? collectPlaceholders(masterTree, 'p:sldMaster', colors, themeFonts)
     : [];
   const txStyles = collectTxStyles(masterTree ?? [], colors, themeFonts, ownStyle);
+  // A slide placeholder finds its layout's by idx, and the layout's finds the
+  // master's by TYPE: the two number their placeholders on their own, and a
+  // master numbers its date, footer and slide number 2 to 4, the idx a Two
+  // Content or Comparison layout gives its content. Matched by idx, an obj at
+  // idx 2 had taken the date's 10 pt, red and right alignment where PowerPoint
+  // sets it in the body style (probe i8j; customGeo's slide 42 had lost the
+  // body's space between paragraphs to the date's 0 pt).
+  const masterOf = (ph: PlaceholderRef): ParsedPlaceholder | undefined =>
+    matchByType(masterPhs, matchPlaceholder(layoutPhs, ph)?.ref ?? ph);
 
   // Both start from PowerPoint's own 18 pt. A plain text box is written in the
   // deck's default over that, and at a level the default leaves empty in 18 pt
@@ -237,7 +246,7 @@ export function buildPlaceholderCascade(
       ? merge([
           POWERPOINT_TEXT_FLOOR,
           at(txStyles[categoryOf(ph.type)], level),
-          at(matchPlaceholder(masterPhs, ph)?.levels ?? [], level),
+          at(masterOf(ph)?.levels ?? [], level),
           at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
         ])
       : merge([POWERPOINT_TEXT_FLOOR, at(deckDefaults, level)]);
@@ -246,13 +255,13 @@ export function buildPlaceholderCascade(
 
   const shapes = {
     geometryFor(ph: PlaceholderRef) {
-      return matchPlaceholder(layoutPhs, ph)?.box ?? matchPlaceholder(masterPhs, ph)?.box;
+      return matchPlaceholder(layoutPhs, ph)?.box ?? masterOf(ph)?.box;
     },
     anchorFor(ph: PlaceholderRef) {
-      return matchPlaceholder(layoutPhs, ph)?.anchor ?? matchPlaceholder(masterPhs, ph)?.anchor;
+      return matchPlaceholder(layoutPhs, ph)?.anchor ?? masterOf(ph)?.anchor;
     },
     shapePropsFor(ph: PlaceholderRef) {
-      const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, matchPlaceholder(masterPhs, ph)?.spPr];
+      const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, masterOf(ph)?.spPr];
       return chain.filter((n): n is PoNode => n !== undefined);
     },
   };
@@ -550,6 +559,15 @@ function matchPlaceholder(
     const byIdx = list.find((p) => p.ref.idx === ph.idx);
     if (byIdx) return byIdx;
   }
+  return matchByType(list, ph);
+}
+
+// A master's prototype for a layout's placeholder: by exact type, else by
+// style category, and never by idx (see masterOf).
+function matchByType(
+  list: ReadonlyArray<ParsedPlaceholder>,
+  ph: PlaceholderRef,
+): ParsedPlaceholder | undefined {
   const byType = list.find((p) => p.ref.type === ph.type);
   if (byType) return byType;
   const cat = categoryOf(ph.type);

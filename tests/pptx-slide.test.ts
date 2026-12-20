@@ -2590,6 +2590,41 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     );
     expect(p?.properties.spacingAfter).toBe(11.5);
   });
+
+  // Probe i8j: a layout's placeholder finds the master's by type. The master
+  // numbers its date 2, the idx a Two Content layout gives its content; the
+  // content is set in the body style, not in the date's 10 pt, right-aligned.
+  it('finds the master’s prototype for a layout’s placeholder by type, not idx', () => {
+    const ph = (id: number, phx: string, lst: string) =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="p${id}"/><p:cNvSpPr/><p:nvPr>${phx}</p:nvPr></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="${id * 914400}"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:lstStyle>${lst}</a:lstStyle><a:p/></p:txBody></p:sp>`;
+    const content = bodyPh('Content').replace(
+      '<p:ph type="body" idx="1"/>',
+      '<p:ph sz="half" idx="2"/>',
+    );
+    const p = firstParagraph(
+      Ream.parse(
+        buildPptx([content], {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:bodyStyle><a:lvl1pPr marL="0" indent="0"><a:buNone/><a:defRPr sz="2000"/>' +
+              '</a:lvl1pPr></p:bodyStyle></p:txStyles>',
+            masterSpTree:
+              ph(3, '<p:ph type="body" idx="1"/>', '') +
+              ph(
+                4,
+                '<p:ph type="dt" sz="half" idx="2"/>',
+                '<a:lvl1pPr algn="r"><a:defRPr sz="1000"/></a:lvl1pPr>',
+              ),
+            layoutSpTree: ph(5, '<p:ph sz="half" idx="2"/>', ''),
+          },
+        }),
+      ),
+    );
+    expect(p?.properties.alignment ?? 'left').toBe('left');
+    expect(p?.runs[0]?.properties.fontSizePt).toBe(20);
+  });
 });
 
 describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => {
