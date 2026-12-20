@@ -135,7 +135,13 @@ import {
   hasJoiningLetter,
   presentationForm,
 } from '@/core/font/arabic-joining';
-import { companionOf, companionScale, resolveFamilyStyle, scriptWidthScale } from '@/core/fonts';
+import {
+  companionOf,
+  companionScale,
+  resolveFamilyStyle,
+  scriptFaceWidthScale,
+  scriptWidthScale,
+} from '@/core/fonts';
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import {
   SYMBOL_BOX_EM,
@@ -9461,15 +9467,22 @@ function runFaces(
         if (inCell.parsed.glyphForCodepoint(cp) === 0) return inCell;
         return wordCellsOf(inCell, page, resolved.bold ? wordBoldWidening(named, cp) : 0);
       };
-  // The Hebrew of a face Word has, which its metric twin draws wider: at the
-  // face's widths, in every profile (see `scriptWidthScale`).
+  // The Hebrew of a face Word has, which its metric twin draws wider, and the
+  // Arabic of one, which the twin lacks and Noto Sans Arabic draws: at the
+  // face's widths, in every profile (see `scriptWidthScale` and
+  // `scriptFaceWidthScale`). Noto's one cut stands for every cut of the run.
   const drawing = (cp: number): KeyedFace => {
     const face = drawn(cp);
     const parts = face.fontKey.split(':');
     if (parts.length !== 2 || face.wordFace !== undefined) return face;
     const named = wordSlotOf(resolved, cp, complex, marker).name;
-    if (named === undefined || resolveFamilyStyle(named).key !== parts[0]) return face;
-    const scale = scriptWidthScale(named, cp, parts[1] as FontVariant);
+    if (named === undefined) return face;
+    const scale =
+      parts[0] === 'arabic'
+        ? scriptFaceWidthScale(named, cp, variantOf(resolved.bold, resolved.italic))
+        : resolveFamilyStyle(named).key === parts[0]
+          ? scriptWidthScale(named, cp, parts[1] as FontVariant)
+          : undefined;
     if (scale === undefined) return face;
     return {
       ...face,
@@ -9492,6 +9505,17 @@ function runFaces(
   if (!indic) return withJoins;
   return (cp) =>
     INDIC_JOINS.has(cp) && indic.parsed.glyphForCodepoint(cp) !== 0 ? indic : withJoins(cp);
+}
+
+/**
+ * The cut a run of this weight and slant is drawn in.
+ *
+ * @param bold   Whether the run is bold.
+ * @param italic Whether it is italic.
+ */
+function variantOf(bold: boolean, italic: boolean): FontVariant {
+  if (bold) return italic ? 'boldItalic' : 'bold';
+  return italic ? 'italic' : 'regular';
 }
 
 /**

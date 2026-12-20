@@ -57,7 +57,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
    widened by 4 %, STSong's in Tinos by 2 %. Times New Roman's and Arial's
    Hebrew is set in Tinos and Arimo narrowed to those faces' widths, by about
-   12 % and 8 %, cut by cut, in every profile.
+   12 % and 8 %, cut by cut, in every profile. Their Arabic and Courier New's,
+   which the twins lack, is set in Noto Sans Arabic at those faces' widths,
+   about a fifth narrower for Times New Roman and Arial and a quarter wider for
+   Courier New, cut by cut, an italic run's at the upright's.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

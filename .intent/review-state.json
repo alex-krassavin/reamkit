@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "c604726b900f8b4c16e8a4f93345daba7e2a38c7e29933bc1efa944d907eb83f",
+      "fingerprint": "03812c484dcee6498b065281ab5d9c32fa0e7a006d754bed86bce43dea8d3d39",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "8d82a56cc80e20c38134f20ec54cbc7ee5cfd80fa822933bcff9ec93ab67dabf",
+        "skills/supply-fonts/SKILL.md": "c9da1d91ab301fc79f697db50875990cd8e0f631084622fde80ba527dd6d1757",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "48157a0348ddaa624f0ea598746ac2a02fba170353bb3d545b248603f9a3a52b",
+        "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/style-cascade/word-default-font.ts": "4a4b7d695e98abd1402d87766cadf9afb2bddc15dffe823b15dcb685f32c3d9b",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "d2708a90be5a742c2472f519222fe3a7faf317a6",
-      "outcome": "no-change",
-      "reason": "project.ts only passes a flow's directionStated (whether its paragraphs state their direction) on to the layout; which fonts are fetched or supplied, and at what widths, is unchanged, and the skill's line on Times New Roman's and Arial's Hebrew widths still holds.",
+      "head": "6d9a4070169392f0e230e14029c64df8f8b6e02f",
+      "outcome": "updated",
+      "reason": "supply-fonts lists the stand-ins set at their faces' own widths; it now names the Arabic of Times New Roman, Arial and Courier New, set in Noto Sans Arabic at those faces' widths, cut by cut, an italic run's at the upright's.",
       "evidence": [
-        "git show HEAD -- src/core/converter/project.ts: one line, ...(flow.directionStated ? { directionStated: true } : {}); skills/supply-fonts/SKILL.md lines 58-60 read against tests/hebrew-width-scale.test.ts (passes, 13 cases)."
+        "tests/arabic-width-scale.test.ts 11 cases failing on dacffc6; Word probes arw1 (one sentence, three faces, every cut; lines within 0.07 pt of the faces' shaped advances) and arw2 (six ordinary sentences: mean |error| Arial 23.2 to 1.6 %, Times New Roman 23.5 to 1.6 %, Courier New 20.7 to 3.2 %); factors from 632 249 letters of the Arabic localisations (ratio-ar.mts); corpus 1156 docs + 139 sheets/decks in both profiles against dacffc6, four documents changed, each page viewed; gate arw PASS on 6d9a407 (293 files, 4352 tests; lint 0 errors, its 121st warning from v1's 8a4ae07)."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "3d319713a6950b58a7f7bb1781375f48416b043dd75cc516a898b7615cd4584d",
+      "fingerprint": "1893715f5fb960876fdd0cd9593d3a669694dbc94b64610076fdb75f3d89516b",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "407d53bff2d88790dcdff2ef7d50a47f89767fc3b2ba0611ef17ffafeef4d3f9",
+        "skills/_artifacts/skill_spec.md": "12783a258cf2a07fce88bcc4b4dcfddec8545904fb457ac0434168e5a97224e7",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "8d82a56cc80e20c38134f20ec54cbc7ee5cfd80fa822933bcff9ec93ab67dabf",
+        "skills/supply-fonts/SKILL.md": "c9da1d91ab301fc79f697db50875990cd8e0f631084622fde80ba527dd6d1757",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "48157a0348ddaa624f0ea598746ac2a02fba170353bb3d545b248603f9a3a52b",
+        "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "378f7a99305a57d7b0848c7fc05d51f9a6d83b31",
+      "head": "6d9a4070169392f0e230e14029c64df8f8b6e02f",
       "outcome": "updated",
-      "reason": "skill_spec.md gains three entries: a spreadsheet cell and a slide paragraph run in the direction they state (.xlsx readingOrder, .xls iReadOrder, .pptx rtl, .ppt textDirection; General keeps the first strong letter's side); a .ppt text box on a slide takes the document's text style and not its master's 'other' level; and on a line set right to left a run's shading and rules lie under its own glyphs in the PDF and the SVG. Each with its checks and open items. No SKILL.md describes direction, decoration or slide text styles.",
+      "reason": "skill_spec.md gains the entry 'A run's Arabic at the width of the face it names': the measured rule, the factors and their source, the probes, the corpus, and what is open (w:bCs/w:iCs/w:szCs not read, Word's italic slant, other Arabic faces, the cs faces' lines).",
       "evidence": [
-        "skills/_artifacts/skill_spec.md, three entries dated 2026-12-20 (v1 after ba4ddd7); tests/paragraph-direction.test.ts 4 new blocks x 3 profiles failing on 4d49521; tests/ppt-reader.test.ts 1 new case failing on ae70106; tests/rtl-decoration.test.ts 3 cases failing on ff52db0 in PDF and SVG; probes rd1 (Excel) 10/10, rd2 (PowerPoint) 8/8, rd3 8/9, rd4 text box style read back by PowerPoint; corpus 1156 docs + 139 sheets and decks in both profiles against 4d49521 and ae70106, every changed page viewed; gate rdo PASS after the rebase on ba4ddd7 (292 files, 4337 tests)."
+        "tests/arabic-width-scale.test.ts 11 cases failing on dacffc6; Word probes arw1 (one sentence, three faces, every cut; lines within 0.07 pt of the faces' shaped advances) and arw2 (six ordinary sentences: mean |error| Arial 23.2 to 1.6 %, Times New Roman 23.5 to 1.6 %, Courier New 20.7 to 3.2 %); factors from 632 249 letters of the Arabic localisations (ratio-ar.mts); corpus 1156 docs + 139 sheets/decks in both profiles against dacffc6, four documents changed, each page viewed; gate arw PASS on 6d9a407 (293 files, 4352 tests; lint 0 errors, its 121st warning from v1's 8a4ae07)."
       ]
     }
   }

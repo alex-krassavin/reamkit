@@ -1256,6 +1256,82 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A run's Arabic at the width of the face it names — 2026-12-20, reamkit 1.38.0 (v1 after 8a4ae07)
+
+- **Change:** Word draws a run's Arabic in the face the run names, joined, at
+  that face's own widths. Each line of our probe arw1 (one sentence in
+  Arial, Times New Roman and Courier New, at every cut) stands within
+  0.07 pt of those faces' shaped advances (Word for Mac's `DFonts` and the
+  system's Courier New, 20.12). Word lays the line out at 14 pt, though its
+  PDF draws the glyphs at 13.92, its 1/300 inch grid. The metric twins
+  have no Arabic, so Ream draws it in Noto Sans Arabic, whose one cut ran
+  about a fifth wider than Arial's letters and narrower than Courier New's:
+  Arial's line of arw1 was 19 % too long and Courier New's 10 % short. Where a run's slot names Arial,
+  Times New Roman or Courier New and the Arabic face draws the character,
+  the Arabic blocks (U+0600–06FF, 0750–077F, 08A0–08FF, FB50–FDFF,
+  FE70–FEFF) are now scaled by one factor per cut, by the cut the run is
+  drawn in (`scriptFaceWidthScale` in `remote-fonts.ts`). It applies in
+  every profile, as the Hebrew factors do.
+
+  Each factor is the face's width over Noto's, each word shaped by Ream's
+  own shaper in both and summed over running Arabic: the strings of the
+  system's and Word's Arabic localisations, 632 249 letters, each half
+  within 0.4 % of the whole (`.git/wip-wsym/ratio-ar.mts`). Arial 0.790
+  upright and 0.807 bold; Times New Roman draws Arial's Arabic letters, so
+  the same; Courier New 1.283 in every cut. Word draws an italic run's
+  Arabic in the upright face, slanted, at its widths: the italic cuts have
+  no Arabic. The corpus's own Arabic (675 letters in three documents) gives
+  0.798, 0.814 and 1.299. No per-glyph table.
+- **Skills:** `supply-fonts`: its list of stand-ins set at their faces' own
+  widths now names the Arabic of Times New Roman, Arial and Courier New.
+- **Checks:**
+  - `tests/arabic-width-scale.test.ts`, 11 cases, every one failing on
+    dacffc6: the factors; Arial, Times New Roman and Courier New Arabic at
+    them, in 3 profiles; bold at the bold factor and italic at the upright's;
+    a joined word scaled as joined; Latin beside it and Calibri's Arabic
+    left alone; under `'word'`, a run without `w:rtl` takes its Latin slot's
+    face (Courier New), as Word does.
+  - arw1 under `'word'`, line widths against Word's, before then now: Arial
+    251.17 then 204.96 to Word's 210.55, bold 251.17 then 208.70 to 208.32,
+    Times New Roman 248.05 then 201.84 to 207.39; Courier New 287.26 then
+    349.54 to 319.18. The sentence is heavier in wide letters (ص ط ع س) than
+    running Arabic: its own ratios are 0.816 and 1.145, where six ordinary
+    sentences give Arial 0.767 to 0.828 and Courier New 1.266 to 1.363, which
+    one factor per cut cannot follow line by line. The PDF and the SVG
+    draw the Arabic at the factor (`Tz`, the glyph matrix). Baselines as
+    Word's within 0.1 pt on Arial's rows.
+  - arw2, six ordinary sentences of our own in each face, upright and
+    bold, through Word: the mean error of Ream's line against Word's, before
+    then now (mean of the absolute errors after it): Arial +23.2 % then
+    0.0 % (1.6 %), bold +20.4 % then -0.4 % (1.9 %); Times New Roman +23.5 %
+    then 0.0 % (1.6 %), bold +20.7 % then -0.4 % (1.9 %); Courier New
+    -20.7 % then -2.8 % (3.2 %). Over both probes every face is nearer
+    Word, Courier New's absolute error 15.4 % then 6.4 %, so each keeps its
+    factor (`.git/wip-wsym/rd/arw-cmp.py`).
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against dacffc6,
+    both profiles: no page count moved, no sheet or deck changed. Four
+    documents changed, each page looked at:
+    - tdf87533_bidi: under `'word'` every Arabic paragraph is narrower (its
+      Arial items, and the rest in Times New Roman, Word's complex-script
+      default), the first heading's "تشغيله" back on its first line and the
+      last item on two lines, not three; under `'ream'` only the Arial items;
+    - tdf119143 and tdf118361: the Arial Arabic line, and the footnote,
+      narrower;
+    - F13-word-number-formats.doc, page 9: the Arabic list numbers in Times
+      New Roman narrower, the items at their tabs.
+- **Open:**
+  - A `w:rtl` run takes `w:bCs`, `w:iCs` and `w:szCs`, and Word ignores
+    `w:b`, `w:i` and `w:sz` for it (arw1: `w:b` alone draws regular, `w:bCs`
+    alone bold, `w:szCs` 40 with `w:sz` 28 draws 20 pt). Ream reads only
+    `w:b`, `w:i` and `w:sz`. Reported as its own item.
+  - Word's slant for an italic run's Arabic is 0.34 of the size, Ream's
+    synthetic italic 0.213.
+  - Other faces Word draws Arabic in (Tahoma, Segoe UI, Simplified Arabic,
+    Traditional Arabic, Arabic Typesetting) are not scaled: the corpus has
+    no Arabic in them.
+  - Times New Roman's and Courier New's Arabic rows stand up to 1.3 pt from
+    Word's baselines: Word sets them on the named face's line.
+
 ### On a line set right to left, a run's shading and its rules lie under its own glyphs — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
 
 - **Change:** the PDF emitter and the SVG writer laid out a run's shading

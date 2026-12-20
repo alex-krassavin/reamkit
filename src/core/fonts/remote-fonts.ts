@@ -295,6 +295,59 @@ export function scriptWidthScale(
   return undefined;
 }
 
+// The Arabic of Arial, Times New Roman and Courier New, which Word draws in
+// the face the run names, joined, at that face's own widths: each line of our
+// probe arw1 stands within 0.07 pt of those faces' shaped advances (Word for
+// Mac's `DFonts` and the system's Courier New, 20.12). Their metric twins have
+// no Arabic, so it is drawn in Noto Sans Arabic, whose one cut runs a fifth
+// wider than Arial's letters and narrower than Courier New's. Each cut is the
+// face's width over Noto's, each word shaped by our own shaper in both and
+// summed over running Arabic (the strings of the system's and Word's Arabic
+// localisations, 632 249 letters; each half within 0.4 % of the whole,
+// `.git/wip-wsym/ratio-ar.mts`). Times New Roman draws Arial's Arabic letters,
+// and Word draws an italic run's Arabic in the upright face: the italic cuts
+// have none.
+const ARABIC_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0600, 0x06ff],
+  [0x0750, 0x077f],
+  [0x08a0, 0x08ff],
+  [0xfb50, 0xfdff],
+  [0xfe70, 0xfeff],
+];
+const ARIAL_ARABIC = { regular: 0.79, bold: 0.807, italic: 0.79, boldItalic: 0.807 } as const;
+const SCRIPT_FACE_WIDTH_SCALES: ReadonlyMap<
+  string,
+  Readonly<Record<FontVariant, number>>
+> = new Map([
+  ['arial', ARIAL_ARABIC],
+  ['times new roman', ARIAL_ARABIC],
+  ['courier new', { regular: 1.283, bold: 1.283, italic: 1.283, boldItalic: 1.283 }],
+]);
+
+/**
+ * How much the face a writing system is drawn in is squeezed or stretched to
+ * the width of the face the run names, where Word draws that system in the
+ * named face and its metric twin has none: the Arabic of Arial, which Noto
+ * Sans Arabic draws a fifth wider.
+ *
+ * @param name    The family the run names for the character (its slot's).
+ * @param cp      The code point.
+ * @param variant The cut the run is drawn in.
+ * @returns The factor, or `undefined` when the named face has no such letters
+ *   or the character is not one of them.
+ */
+export function scriptFaceWidthScale(
+  name: string | undefined,
+  cp: number,
+  variant: FontVariant,
+): number | undefined {
+  const scale =
+    name === undefined ? undefined : SCRIPT_FACE_WIDTH_SCALES.get(name.trim().toLowerCase());
+  if (!scale) return undefined;
+  for (const [lo, hi] of ARABIC_BLOCKS) if (cp >= lo && cp <= hi) return scale[variant];
+  return undefined;
+}
+
 // Metric-compatible twins: an open font engineered to reproduce the named
 // proprietary font's advance widths 1:1. Matched before the class fallback so
 // e.g. Cambria resolves to its exact twin Caladea, not the generic serif Tinos.
