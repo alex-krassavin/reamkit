@@ -54,6 +54,17 @@ export interface PlaceholderCascade {
   /** The bullet that level inherits, which a paragraph states only to change. */
   readonly bulletFor: (ph: PlaceholderRef | undefined, level: number) => LevelBullet | undefined;
   /**
+   * The space around a paragraph that level states as a FRACTION of a line,
+   * unresolved. {@link paragraphDefaultsFor} resolves it against the level's
+   * own size; a paragraph whose text is set at another size resolves it
+   * against that, as PowerPoint does: 20 % before 18 pt text is 4.32 pt under
+   * a body style of 32 pt (probe i8k).
+   */
+  readonly spacingFractionsFor: (
+    ph: PlaceholderRef | undefined,
+    level: number,
+  ) => { readonly before?: number; readonly after?: number } | undefined;
+  /**
    * The vertical anchor the placeholder's prototype states (`a:bodyPr@anchor`),
    * the layout's before the master's, for a shape that states none itself.
    */
@@ -278,11 +289,15 @@ export function buildPlaceholderCascade(
 // The three text questions a cascade answers, from one way of finding a level.
 function textOf(
   styleAt: (ph: PlaceholderRef | undefined, level: number) => LevelStyle,
-): Pick<PlaceholderCascade, 'defaultsFor' | 'paragraphDefaultsFor' | 'bulletFor'> {
+): Pick<
+  PlaceholderCascade,
+  'defaultsFor' | 'paragraphDefaultsFor' | 'bulletFor' | 'spacingFractionsFor'
+> {
   return {
     defaultsFor: (ph, level) => styleAt(ph, level).run,
     paragraphDefaultsFor: (ph, level) => styleAt(ph, level).paragraph,
     bulletFor: (ph, level) => styleAt(ph, level).bullet,
+    spacingFractionsFor: (ph, level) => styleAt(ph, level).spacingPct,
   };
 }
 

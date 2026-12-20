@@ -1344,6 +1344,7 @@ function parseSlideParagraph(
   // (GeomLec1). A bullet in front of an empty paragraph does not make it one
   // with text: it, too, is drawn at the mark's size.
   const markProps: RunProperties | undefined = empty ? mark : undefined;
+  const sizePt = (empty ? mark : runs[0]?.properties)?.fontSizePt ?? defaults.fontSizePt;
 
   return {
     properties: {
@@ -1356,10 +1357,29 @@ function parseSlideParagraph(
       // around it, including the spelling that states a FRACTION of a line:
       // that fraction is of THIS paragraph's text, whose size is settled here.
       ...lineSpacing(pPr),
-      ...ownSpacing(pPr, (empty ? mark : runs[0]?.properties)?.fontSizePt ?? defaults.fontSizePt),
+      // A fraction the paragraph inherits is of its own text too, not of the
+      // size its level names: PowerPoint sets 20 % before 18 pt text at
+      // 4.32 pt under a body style of 32 pt (probe i8k), where 7.68 had
+      // stood, and alterman_security's bullets had drifted apart by it.
+      ...inheritedSpacing(cascade?.spacingFractionsFor(ph, level), sizePt),
+      ...ownSpacing(pPr, sizePt),
       ...(markProps && markProps.fontSizePt !== undefined ? { runProperties: markProps } : {}),
     },
     runs,
+  };
+}
+
+// The space its level states as a fraction of a line, of this paragraph's
+// text.
+function inheritedSpacing(
+  fractions: { readonly before?: number; readonly after?: number } | undefined,
+  sizePt: number | undefined,
+): ParagraphProperties {
+  const before = spacingFromLineFraction(fractions?.before, sizePt);
+  const after = spacingFromLineFraction(fractions?.after, sizePt);
+  return {
+    ...(before !== undefined ? { spacingBefore: before } : {}),
+    ...(after !== undefined ? { spacingAfter: after } : {}),
   };
 }
 

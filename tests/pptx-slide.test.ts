@@ -2675,6 +2675,34 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     expect(sizeOf(carried?.[3])).toEqual([10, 10]);
     expect(sizeOf(first?.[0])).toEqual([32, 32]);
   });
+
+  // Probe i8k: the body style's 20 % before is of the paragraph's own 18 pt
+  // text, 4.32 pt, not of the 32 pt the style names, 7.68.
+  it('resolves an inherited fraction of a line against the paragraph’s own text', () => {
+    const run = (t: string) => `<a:r><a:rPr lang="en-US" sz="1800"/><a:t>${t}</a:t></a:r>`;
+    const doc = Ream.parse(
+      buildPptx(
+        [
+          bodyPh('x').replace(
+            /<a:p>.*<\/a:p>/s,
+            `<a:p>${run('One')}</a:p><a:p>${run('Two')}</a:p>`,
+          ),
+        ],
+        {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:bodyStyle><a:lvl1pPr><a:spcBef><a:spcPct val="20000"/></a:spcBef>' +
+              '<a:spcAft><a:spcPct val="10000"/></a:spcAft><a:defRPr sz="3200"/></a:lvl1pPr></p:bodyStyle></p:txStyles>',
+          },
+        },
+      ),
+    );
+    const el = doc.flow.body.find((e) => e.kind === 'shape');
+    const two = el?.kind === 'shape' ? el.shape.text?.content[1] : undefined;
+    const props = two?.kind === 'paragraph' ? two.paragraph.properties : undefined;
+    expect(props?.spacingBefore).toBeCloseTo(4.32, 5);
+    expect(props?.spacingAfter).toBeCloseTo(2.16, 5);
+  });
 });
 
 describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => {
