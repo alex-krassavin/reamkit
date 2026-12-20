@@ -66,6 +66,25 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     expect(PdfFile.parse(pdf).pages().length).toBe(2);
   });
 
+  // `a:highlight` — the marker pen's colour behind a run, painted as Word's
+  // `w:highlight` is. Unread, highlight-test-case.pptx's words stood on nothing.
+  it('paints a run’s highlight behind it', () => {
+    const shape = textShape({ text: 'Marked' }).replace(
+      '<a:rPr/>',
+      '<a:rPr><a:highlight><a:srgbClr val="FFFF00"/></a:highlight></a:rPr>',
+    );
+    const doc = Ream.parse(buildPptx([shape]));
+    const el = doc.flow.body.find((e) => e.kind === 'shape');
+    const first = el?.kind === 'shape' ? el.shape.text?.content[0] : undefined;
+    const run = first?.kind === 'paragraph' ? first.paragraph.runs[0] : undefined;
+    expect(run?.properties.highlightColorHex).toBe('FFFF00');
+    const laid = layoutStyledDocument(doc.flow.body, {
+      ...flowRenderOptions(doc.flow),
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+    });
+    expect(JSON.stringify(laid.pages[0]!.commands)).toContain('FFFF00');
+  });
+
   it('positions a text box at its EMU offset on the slide', async () => {
     // Box at 2in,1.5in on the default 16:9 deck (960×540 pt): 144 pt from the
     // left, 108 pt from the top.

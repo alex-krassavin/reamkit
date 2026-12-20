@@ -130,6 +130,15 @@ export function rPrToRunProps(
   };
   const [b, i] = [flag('b'), flag('i')];
   const eastAsianLang = drawingEastAsianLang(poAttr(rPr, 'lang'), poAttr(rPr, 'altLang'));
+  // `a:highlight` — the marker pen's colour behind the run, as Word's
+  // `w:highlight` is. Unread, highlight-test-case.pptx's yellow, green and
+  // navy words stood on nothing.
+  const highlight = poChildren(rPr).find((c) => poIs(c, 'a:highlight'));
+  const highlightColorHex = highlight
+    ? poChildren(highlight)
+        .map((c) => resolveColorNode(c, colors))
+        .find((hex) => hex !== undefined)
+    : undefined;
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
@@ -139,6 +148,7 @@ export function rPrToRunProps(
     ...(sz !== undefined ? { fontSizePt: pt(sz / 100) } : {}),
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
     ...(colorHex ? { colorHex } : {}),
+    ...(highlightColorHex ? { highlightColorHex } : {}),
     // §21.1.2.3.7 — `a:latin` is the font of everything neither East Asian nor
     // complex script: both of WordprocessingML's slots for it. Named as the
     // ascii slot alone, the text of a .docx's own shapes took its Cyrillic
