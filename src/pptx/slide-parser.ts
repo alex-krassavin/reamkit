@@ -1039,6 +1039,15 @@ function txBodyParagraphs(
   const content: Array<BodyElement> = [];
   const counters: Array<number> = []; // per-level a:buAutoNum counters (PX6b)
   const marks: ParagraphMarks = {}; // the mark an empty paragraph carries on
+  // The body's own `a:lstStyle` is the nearest of its level styles, over what
+  // the shape's or the table's style gives the text (probes i8l, i8o). Never
+  // read, a text box's own 28 pt red centred list had set it at the deck's
+  // 18 pt, black and flush left.
+  const lstStyle = poChildren(txBody).find((c) => poIs(c, 'a:lstStyle'));
+  const owned =
+    cascade && lstStyle && poChildren(lstStyle).length > 0
+      ? cascade.withOwnList(lstStyle, styleRun)
+      : undefined;
   for (const child of poChildren(txBody)) {
     if (!poIs(child, 'a:p')) continue;
     content.push({
@@ -1046,12 +1055,12 @@ function txBodyParagraphs(
       paragraph: parseSlideParagraph(
         child,
         ph,
-        cascade,
+        owned ?? cascade,
         colors,
         resolveLink,
         counters,
         marks,
-        styleRun,
+        owned ? undefined : styleRun,
         themeFonts,
       ),
     });

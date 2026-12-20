@@ -2725,6 +2725,106 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     expect(markers).toEqual(['1.', '', '2.', '', '3.']);
   });
 
+  // Probes i8l, i8o: a shape's own a:lstStyle is the nearest of its level
+  // styles. PowerPoint sets a text box's text at its 28 pt and red over a
+  // p:style font reference that says white, a body placeholder's at 14 pt,
+  // right and without the body style's bullet, and a table cell's at 28 pt,
+  // centred; a run's own size and colour still win, and a box with no list
+  // keeps the style's white.
+  it('lays a shape’s own lstStyle over its level styles and its style’s font', () => {
+    const run = (t: string, rPr = '') =>
+      `<a:r><a:rPr lang="en-US"${rPr}</a:rPr><a:t>${t}</a:t></a:r>`;
+    const styled = (id: number, lst: string, paras: string) =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="${String(id)}" name="b"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef>` +
+      `<a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef>` +
+      `<a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef>` +
+      `<a:fontRef idx="minor"><a:srgbClr val="FFFFFF"/></a:fontRef></p:style>` +
+      `<p:txBody><a:bodyPr/>${lst}${paras}</p:txBody></p:sp>`;
+    const ownList =
+      '<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="2800">' +
+      '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>';
+    const body = bodyPh('x').replace(
+      /<p:txBody>.*<\/p:txBody>/s,
+      '<p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr marL="0" indent="0" algn="r"><a:buNone/>' +
+        '<a:defRPr sz="1400"/></a:lvl1pPr></a:lstStyle>' +
+        `<a:p>${run('Own', '>')}</a:p><a:p>${run('Stated', ' sz="2000">')}</a:p></p:txBody>`,
+    );
+    const doc = Ream.parse(
+      buildPptx(
+        [
+          styled(
+            5,
+            ownList,
+            `<a:p>${run('Listed', '>')}</a:p>` +
+              `<a:p>${run('Coloured', '><a:solidFill><a:srgbClr val="00B050"/></a:solidFill>')}</a:p>`,
+          ),
+          styled(6, '<a:lstStyle/>', `<a:p>${run('Unlisted', '>')}</a:p>`),
+          body,
+        ],
+        {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:bodyStyle><a:lvl1pPr marL="342900" indent="-342900">' +
+              '<a:buChar char="•"/><a:defRPr sz="3200"/></a:lvl1pPr></p:bodyStyle></p:txStyles>',
+          },
+        },
+      ),
+    );
+    const paragraphs = doc.flow.body.flatMap((el) =>
+      el.kind === 'shape'
+        ? (el.shape.text?.content ?? []).flatMap((c) =>
+            c.kind === 'paragraph' ? [c.paragraph] : [],
+          )
+        : [],
+    );
+    const look = (q: Paragraph | undefined) => {
+      const r = q?.runs.find((x) => !x.listMarker);
+      return [r?.properties.fontSizePt, r?.properties.colorHex, q?.properties.alignment ?? 'left'];
+    };
+    expect(look(paragraphs[0])).toEqual([28, 'FF0000', 'center']);
+    expect(look(paragraphs[1])).toEqual([28, '00B050', 'center']);
+    expect(look(paragraphs[2])).toEqual([18, 'FFFFFF', 'left']);
+    expect(look(paragraphs[3]).slice(0, 1)).toEqual([14]);
+    expect(paragraphs[3]?.properties.alignment).toBe('right');
+    expect(paragraphs[3]?.runs.some((x) => x.listMarker)).toBe(false);
+    expect(paragraphs[4]?.runs[0]?.properties.fontSizePt).toBe(20);
+
+    const ownCell = (lst: string, t: string) =>
+      `<a:tc><a:txBody><a:bodyPr/>${lst}<a:p>${run(t, '>')}</a:p></a:txBody><a:tcPr/></a:tc>`;
+    const table = firstTable(
+      Ream.parse(
+        buildPptx(
+          [
+            `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Table 6"/>` +
+              `<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
+              `<p:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="740664"/></p:xfrm>` +
+              `<a:graphic><a:graphicData uri="${TABLE_NS}"><a:tbl><a:tblPr/>` +
+              '<a:tblGrid><a:gridCol w="2743200"/><a:gridCol w="2743200"/></a:tblGrid>' +
+              '<a:tr h="740664">' +
+              ownCell(
+                '<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="2800"/></a:lvl1pPr></a:lstStyle>',
+                'One',
+              ) +
+              ownCell('<a:lstStyle/>', 'Two') +
+              '</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>',
+          ],
+          { layoutMaster: { txStyles: '<p:txStyles><p:otherStyle/></p:txStyles>' } },
+        ),
+      ),
+    );
+    const cellLook = (k: number) => {
+      const c = table?.rows[0]?.cells[k]?.content[0];
+      return c?.kind === 'paragraph'
+        ? [c.paragraph.runs[0]?.properties.fontSizePt, c.paragraph.properties.alignment ?? 'left']
+        : [];
+    };
+    expect(cellLook(0)).toEqual([28, 'center']);
+    expect(cellLook(1)).toEqual([18, 'left']);
+  });
+
   // Probe i8k: the body style's 20 % before is of the paragraph's own 18 pt
   // text, 4.32 pt, not of the 32 pt the style names, 7.68.
   it('resolves an inherited fraction of a line against the paragraph’s own text', () => {

@@ -90,6 +90,20 @@ export interface PlaceholderCascade {
    * 18 pt when otherStyle names no size and the deck default says 16 (i6c).
    */
   readonly tableCells: PlaceholderCascade;
+  /**
+   * This cascade with a shape's own `a:lstStyle` laid over it as the nearest
+   * level style, under what the shape's paragraphs and runs state themselves.
+   * The run properties the shape's `p:style` or its table's style gives its
+   * text come between the two: PowerPoint sets a text box's own list at 28 pt
+   * and red over a font reference that says white, a body placeholder's at
+   * 14 pt, right and without its bullet, and a table cell's at 28 pt,
+   * centred, while a run's own size and colour still win (probes i8l, i8o).
+   *
+   * @param list     The shape's or the cell's `a:lstStyle`.
+   * @param styleRun What the shape's or the table's style gives its text.
+   * @returns The cascade its text is set in.
+   */
+  readonly withOwnList: (list: PoNode, styleRun?: RunProperties) => PlaceholderCascade;
 }
 
 /** One level of a text style: how its paragraphs sit and how their runs read. */
@@ -252,17 +266,16 @@ export function buildPlaceholderCascade(
   // left-aligned, 18 pt, black and unindented where the deck default says
   // centred, 16 pt, green, Georgia and 36 pt in, all of which a text box on
   // the same slide takes (i8b).
-  const styleAt = (ph: PlaceholderRef | undefined, level: number): LevelStyle =>
+  const layersAt: LayersAt = (ph, level) =>
     ph
-      ? merge([
+      ? [
           POWERPOINT_TEXT_FLOOR,
           at(txStyles[categoryOf(ph.type)], level),
           at(masterOf(ph)?.levels ?? [], level),
           at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
-        ])
-      : merge([POWERPOINT_TEXT_FLOOR, at(deckDefaults, level)]);
-  const cellStyleAt = (_ph: PlaceholderRef | undefined, level: number): LevelStyle =>
-    merge([POWERPOINT_TEXT_FLOOR, at(txStyles.other, level)]);
+        ]
+      : [POWERPOINT_TEXT_FLOOR, at(deckDefaults, level)];
+  const cellLayersAt: LayersAt = (_ph, level) => [POWERPOINT_TEXT_FLOOR, at(txStyles.other, level)];
 
   const shapes = {
     geometryFor(ph: PlaceholderRef) {
@@ -276,15 +289,26 @@ export function buildPlaceholderCascade(
       return chain.filter((n): n is PoNode => n !== undefined);
     },
   };
-  const tableCells: PlaceholderCascade = {
+  // One cascade per way of finding a level's layers. A shape's own list is one
+  // more layer on top, with its style's run properties under it.
+  const cascadeOf = (layers: LayersAt): PlaceholderCascade => ({
     ...shapes,
-    ...textOf(cellStyleAt),
+    ...textOf((ph, level) => merge(layers(ph, level))),
     get tableCells() {
       return tableCells;
     },
-  };
-  return { ...shapes, ...textOf(styleAt), tableCells };
+    withOwnList(list, styleRun) {
+      const own = parseLevelStyles(list, colors, themeFonts);
+      const style: ReadonlyArray<LevelStyle> = styleRun ? [{ run: styleRun, paragraph: {} }] : [];
+      return cascadeOf((ph, level) => [...layers(ph, level), ...style, at(own, level)]);
+    },
+  });
+  const tableCells: PlaceholderCascade = cascadeOf(cellLayersAt);
+  return cascadeOf(layersAt);
 }
+
+// The level styles a paragraph's formatting is merged from, farthest first.
+type LayersAt = (ph: PlaceholderRef | undefined, level: number) => ReadonlyArray<LevelStyle>;
 
 // The three text questions a cascade answers, from one way of finding a level.
 function textOf(
