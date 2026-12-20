@@ -216,3 +216,41 @@ describe('a turned sheet drawing on paper', () => {
     expect(laid.map((page) => drawn(page).length)).toEqual([1]);
   });
 });
+
+// Fit to the page, a sheet shrinks as one picture, its drawings' insides with
+// it: Excel's PDF of probe x8h fits a sheet at 31% and prints its text box's
+// 20pt text at 6.2pt, its 7.2pt inset at 2.2pt and its 2pt outline at 0.62pt,
+// where we shrank the box and left the text its size, too big for it.
+describe('a sheet drawing on a fitted sheet', () => {
+  const fitted = buildXlsx({
+    rows: [Array.from({ length: 30 }, (_, i) => i + 1)],
+    fitToPage: true,
+    pageSetup: { fitToWidth: 1, fitToHeight: 0 },
+    sheetShape: { text: 'Fitted', anchor: { from: [1, 2], to: [8, 10] } },
+  });
+  const body = Ream.parse(fitted).flow.body;
+  const table = body.find((el) => el.kind === 'table');
+  if (table?.kind !== 'table') throw new Error('expected the grid');
+  const shape = table.table.overlay?.drawings.find((d) => d.kind === 'shape');
+  if (shape?.kind !== 'shape') throw new Error('expected the shape over the grid');
+  const cellRun = table.table.rows[0]!.cells[0]!.content.flatMap((el) =>
+    el.kind === 'paragraph' ? el.paragraph.runs : [],
+  )[0]!;
+  // The sheet's print scale, read off its 11pt cell text.
+  const scale = cellRun.properties.fontSizePt! / 11;
+
+  it('prints its text at the sheet’s scale', () => {
+    expect(scale).toBeLessThan(0.9);
+    const runs = shape.shape.text!.content.flatMap((el) =>
+      el.kind === 'paragraph' ? el.paragraph.runs : [],
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) expect(run.properties.fontSizePt).toBeCloseTo(11 * scale, 3);
+  });
+
+  it('prints its outline and the room round its text at the sheet’s scale', () => {
+    expect(shape.shape.line?.width).toBeCloseTo(1 * scale, 3);
+    const inset = shape.shape.text!.insetLeft;
+    expect(inset).toBeCloseTo(7.2 * scale, 2);
+  });
+});
