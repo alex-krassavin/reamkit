@@ -388,6 +388,57 @@ describe('a .pptx paragraph states its direction (§21.1.2.2.7 rtl)', () => {
   }
 });
 
+describe("a right-to-left .pptx paragraph's marL", () => {
+  // The bidi probes in PowerPoint (rd3): an rtl paragraph counts its marL and
+  // indent from the box's right edge, so tdf134862's 36 pt marL on a line set
+  // right keeps it 36 pt in from the right, where LibreOffice draws it too. A
+  // left-to-right paragraph counts them from the left.
+  const box = (paragraphs: string): string =>
+    '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+    '<p:spPr><a:xfrm><a:off x="914400" y="457200"/><a:ext cx="5486400" cy="3657600"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+    `<p:txBody><a:bodyPr wrap="square" anchor="t"/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+  const slidePara = (pPr: string, text: string): string =>
+    `<a:p><a:pPr${pPr}/><a:r><a:rPr lang="he-IL" sz="2000"/><a:t>${text}</a:t></a:r></a:p>`;
+
+  for (const profile of PROFILES) {
+    it(`sets it as the right indent under '${profile}'`, () => {
+      const flow = Ream.parse(
+        buildPptx([
+          box(
+            slidePara(' marL="457200" indent="0" algn="r" rtl="1"', HEB) +
+              slidePara(' algn="r" rtl="1"', HEB) +
+              slidePara(' marL="457200" indent="0" algn="l"', LAT) +
+              slidePara(' algn="l"', LAT),
+          ),
+        ]),
+      ).flow;
+      const lines = layoutStyledDocument(flow.body, {
+        registry,
+        ...flowRenderOptions(flow),
+        layoutProfile: profile,
+      })
+        .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+        // A slide's empty anchor paragraph holds a zero-width space.
+        .filter((c) =>
+          c.line.tokens.some(
+            (t) => t.kind === 'text' && t.text.replace(/[\s\u{200b}]/gu, '') !== '',
+          ),
+        )
+        .map((c) => ({
+          left: c.originX,
+          right: c.originX + c.line.tokens.reduce((w, t) => w + t.widthPt, 0),
+        }));
+      expect(lines).toHaveLength(4);
+      // The box's inner right edge is 504 − 7.2 pt; its inner left 72 + 7.2.
+      expect(lines[1]!.right).toBeCloseTo(496.8, 1);
+      expect(lines[0]!.right).toBeCloseTo(496.8 - 36, 1);
+      expect(lines[3]!.left).toBeCloseTo(79.2, 1);
+      expect(lines[2]!.left).toBeCloseTo(79.2 + 36, 1);
+    });
+  }
+});
+
 describe('a .ppt paragraph states its direction (§2.9.20 textDirection)', () => {
   // The binary deck's paragraph format holds the same direction: 1 right to
   // left, 0 or none left to right; its alignment names a side of the box.
