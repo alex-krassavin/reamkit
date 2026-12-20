@@ -86,6 +86,7 @@ import type {
 } from '@/core/drawingml/chart-geometry';
 import type { MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
+  BidiStretch,
   BorderItem,
   FontResource,
   ImageResource,
@@ -115,6 +116,7 @@ import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
+import type { BidiSegment } from '@/core/bidi';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
@@ -190,7 +192,7 @@ import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
-import { analyzeString, hasBidiCharacters, segmentLevels } from '@/core/bidi';
+import { analyzeString, hasBidiCharacters, segmentLevels, wordSegmentStretches } from '@/core/bidi';
 import {
   FORCED_BREAK,
   breakLines,
@@ -11714,20 +11716,27 @@ function tokenizeParagraph(
   // cd4, ml1 and ml2, 20.12), a list's marker a stretch of its own (lnb1 and
   // lnb2), a note's mark in the direction of what stands before it (nf1-nf4).
   const wordModel = options.layoutProfile === 'word' && options.typesetBy === 'word';
-  const realLevels = segmentLevels(
-    plans.map((plan) => ({
-      text: plan.run.text,
-      ...(plan.isImage || plan.math !== undefined ? { object: true } : {}),
-      ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
-      ...(plan.resolvedRun.bidiLang !== undefined ? { lang: plan.resolvedRun.bidiLang } : {}),
-      ...(plan.run.listMarker === true && wordModel ? { marker: true } : {}),
-      ...(wordModel && isWordNoteMark(plan.run) ? { noteMark: true } : {}),
-    })),
-    baseDir,
-    wordModel ? 'word' : 'embedding',
-  );
+  const segments: Array<BidiSegment> = plans.map((plan) => ({
+    text: plan.run.text,
+    ...(plan.isImage || plan.math !== undefined ? { object: true } : {}),
+    ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
+    ...(plan.resolvedRun.bidiLang !== undefined ? { lang: plan.resolvedRun.bidiLang } : {}),
+    ...(plan.run.listMarker === true && wordModel ? { marker: true } : {}),
+    ...(wordModel && isWordNoteMark(plan.run) ? { noteMark: true } : {}),
+  }));
+  const realLevels = segmentLevels(segments, baseDir, wordModel ? 'word' : 'embedding');
+  // Under 'word', the stretches Word keeps apart (iso1, iso2, lv1): one shared
+  // record per stretch, where the paragraph has more than one.
+  let stretches: Array<BidiStretch> | undefined;
+  if (wordModel) {
+    const index = wordSegmentStretches(segments, baseDir);
+    const paragraphLevel = baseDir === 'rtl' ? 1 : 0;
+    const records: Array<BidiStretch> = [];
+    for (const i of index) records[i] ??= { index: i, paragraphLevel };
+    if (records.length > 1) stretches = index.map((i) => records[i]!);
+  }
 
-  return tokenizePlansBidi(plans, realLevels);
+  return tokenizePlansBidi(plans, realLevels, stretches);
 }
 
 /** A stretch of a paragraph between two of its §17.3.3.1 breaks. */
@@ -12112,10 +12121,12 @@ function measureRunText(plan: RunPlan, text: string, face?: RunFace, rtl = false
 }
 
 // BiDi-aware tokenization — splits each run on whitespace boundaries AND on
-// embedding-level changes so every token carries a single uniform level.
+// embedding-level changes so every token carries a single uniform level, and
+// the stretch Word keeps its run in (`stretches`, one per plan, under 'word').
 function tokenizePlansBidi(
   plans: ReadonlyArray<RunPlan>,
   realLevels: ReadonlyArray<number>,
+  stretches?: ReadonlyArray<BidiStretch>,
 ): Array<Token> {
   const tokens: Array<Token> = [];
   let realIdx = 0;
@@ -12124,6 +12135,8 @@ function tokenizePlansBidi(
   let shyBefore = false;
   for (let r = 0; r < plans.length; r++) {
     const plan = plans[r]!;
+    const stretch = stretches?.[r];
+    const inStretch = stretch === undefined ? {} : { bidiStretch: stretch };
     if (plan.isImage) {
       tokens.push({
         kind: 'image',
@@ -12141,6 +12154,7 @@ function tokenizePlansBidi(
         ...(plan.imageDrawBox ? { drawBox: plan.imageDrawBox } : {}),
         isSpace: false,
         bidiLevel: realLevels[realIdx] ?? 0,
+        ...inStretch,
       });
       realIdx++;
       continue;
@@ -12154,22 +12168,26 @@ function tokenizePlansBidi(
         descentPt: plan.math.descentPt,
         isSpace: false,
         bidiLevel: realLevels[realIdx] ?? 0,
+        ...inStretch,
       });
       realIdx++;
       continue;
     }
     if (plan.checkBox !== undefined) {
-      tokens.push(formCheckBoxToken(plan, plan.checkBox, realLevels[realIdx] ?? 0));
+      tokens.push({
+        ...formCheckBoxToken(plan, plan.checkBox, realLevels[realIdx] ?? 0),
+        ...inStretch,
+      });
       realIdx += [...plan.run.text].length;
       continue;
     }
     if (plan.run.listMarkerSpace === true) {
-      tokens.push(markerSpaceToken(plan, realLevels[realIdx] ?? 0));
+      tokens.push({ ...markerSpaceToken(plan, realLevels[realIdx] ?? 0), ...inStretch });
       realIdx += [...plan.run.text].length;
       continue;
     }
     if (plan.run.blankWidthOf !== undefined || plan.run.fillChar !== undefined) {
-      tokens.push(formatPieceToken(plan, realLevels[realIdx] ?? 0));
+      tokens.push({ ...formatPieceToken(plan, realLevels[realIdx] ?? 0), ...inStretch });
       realIdx += [...plan.run.text].length;
       continue;
     }
@@ -12229,6 +12247,7 @@ function tokenizePlansBidi(
         ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
         widthPt: measureRunText(plan, text, curFace, curLevel % 2 === 1),
         bidiLevel: curLevel,
+        ...inStretch,
       };
       tokens.push(token);
       if (curSpace) {
@@ -12884,6 +12903,7 @@ function paragraphItemStream(
         fontSizePt: tok.fontSizePt,
         widthPt: fragWidth,
         bidiLevel: tok.bidiLevel,
+        ...(tok.bidiStretch !== undefined ? { bidiStretch: tok.bidiStretch } : {}),
         ...(tok.charColorsHex
           ? charColoursOf(
               tok.charColorsHex,

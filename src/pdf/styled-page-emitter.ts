@@ -42,6 +42,7 @@ import {
   BORDER_DASHES,
   computeJustifyExtra,
   italicShear,
+  lineReorders,
   lineVisualOrder,
   ruleDashPhase,
   settableInOneMatrix,
@@ -1738,11 +1739,12 @@ function emitPageContent(
     const hasMathToken = line.tokens.some((t) => t.kind === 'math');
     // §17.16.5.20 — a form checkbox is drawn, not shown: it takes its place.
     const hasCheckBox = line.tokens.some((t) => t.kind === 'text' && t.formCheckBox !== undefined);
-    const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
     // UAX #9 L2 — the order the tokens are DRAWN in, left to right: a run's
     // shading, a highlight and a rule are laid under the glyphs in this order
     // too, or a line with a token set right to left puts them under its
-    // neighbours.
+    // neighbours. A line of left-to-right stretches Word keeps apart in a
+    // right-to-left paragraph has one of its own too (lineVisualOrder).
+    const hasRtl = lineReorders(line);
     const visualOrder = hasRtl ? lineVisualOrder(line) : undefined;
     const drawnTokens = visualOrder ? visualOrder.map((i) => line.tokens[i]!) : line.tokens;
     // §17.3.1.38 — a tab's width is a DISTANCE, not the advance of the glyphs

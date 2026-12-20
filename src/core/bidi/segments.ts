@@ -277,6 +277,70 @@ export function wordNoteMarkRtl(
   return before === true || (own && paragraph === 'rtl');
 }
 
+/**
+ * The direction a segment runs in among its paragraph's stretches: as its run
+ * states, but under `'word'` a note's mark runs as what stands before it says
+ * (see {@link wordNoteMarkRtl}).
+ *
+ * @param seg    The segment.
+ * @param before The direction of the stretch before it, if any: right to left.
+ * @param baseDir The paragraph's base direction.
+ * @param model  How a segment's stated direction takes part.
+ * @returns Whether it runs right to left.
+ */
+function segmentRtl(
+  seg: BidiSegment,
+  before: boolean | undefined,
+  baseDir: 'ltr' | 'rtl',
+  model: RunDirectionModel,
+): boolean {
+  return model === 'word' && seg.noteMark === true
+    ? wordNoteMarkRtl(before, seg.rtl === true, baseDir)
+    : seg.rtl === true;
+}
+
+/**
+ * Under Word's model, which of its paragraph's stretches each segment stands
+ * in, where Word keeps two stretches apart: a stretch ends where the stated
+ * direction changes (a note's mark running as {@link wordNoteMarkRtl} says) and
+ * where a list's marker ends, but not where only the language of right-to-left
+ * runs changes. Word lays each such stretch out on its own and sets them in the
+ * paragraph's order, as if the paragraph's own level stood between them: "אב 12"
+ * marked `w:rtl` and "ab" in a `w:bidi` paragraph are "ab 12 בא", where UAX #9
+ * reads the number and the Latin after it as one run at level 2, "12ab בא";
+ * "ab אב" and "גד" marked `w:rtl` in a left-to-right paragraph are "ab באדג",
+ * not "ab דגבא"; a list's "3.12.45" stands at a `w:bidi` line's start, its
+ * Latin label to its left. Two `w:rtl` runs in Hebrew and in Arabic, "אב 12"
+ * and "34 نص", are one stretch here: Word reads "1234" as one number (our
+ * probes iso1, iso2 and lv1, 20–21.12). A segment with no positions takes the
+ * stretch before it.
+ *
+ * @param segments The paragraph's segments, in logical order.
+ * @param baseDir  The paragraph base direction.
+ * @returns For each segment, the index of its stretch, from 0.
+ */
+export function wordSegmentStretches(
+  segments: ReadonlyArray<BidiSegment>,
+  baseDir: 'ltr' | 'rtl',
+): Array<number> {
+  const out: Array<number> = [];
+  let index = -1;
+  let rtl: boolean | undefined;
+  let marker: boolean | undefined;
+  for (const seg of segments) {
+    const empty = seg.object !== true && seg.text.length === 0;
+    if (!empty) {
+      const segRtl = segmentRtl(seg, rtl, baseDir, 'word');
+      const segMarker = seg.marker === true;
+      if (index < 0 || segRtl !== rtl || segMarker !== marker) index++;
+      rtl = segRtl;
+      marker = segMarker;
+    }
+    out.push(Math.max(index, 0));
+  }
+  return out;
+}
+
 /** A stretch of consecutive segments that agree in their stated direction. */
 interface Stretch {
   readonly rtl: boolean;
@@ -322,8 +386,7 @@ function stretchLevels(
     if (cps.length === 0) continue;
     const last = stretches[stretches.length - 1];
     const noteMark = model === 'word' && seg.noteMark === true;
-    // Under 'word' a note's mark runs as what stands before it says.
-    const rtl = noteMark ? wordNoteMarkRtl(last?.rtl, seg.rtl === true, baseDir) : seg.rtl === true;
+    const rtl = segmentRtl(seg, last?.rtl, baseDir, model);
     const marker = seg.marker === true;
     // Under 'word' a change of language starts a right-to-left stretch anew;
     // a note's mark takes the language of what it stands in.

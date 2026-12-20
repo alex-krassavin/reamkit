@@ -34,7 +34,12 @@ import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
-import { computeJustifyExtra, italicShear, lineVisualOrder } from '@/layout/line-paint';
+import {
+  computeJustifyExtra,
+  italicShear,
+  lineReorders,
+  lineVisualOrder,
+} from '@/layout/line-paint';
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
@@ -179,8 +184,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   const boxDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
   // The tokens, in the order they stand on the page (UAX #9 L2): the shading
   // and the rules are laid under the glyphs in this order too.
-  const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
-  const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+  const order = lineReorders(line) ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
   const drawn = order.map((i) => line.tokens[i]!);
 
   // §17.3.2.32 — a run's own background, behind its glyphs; and a comment

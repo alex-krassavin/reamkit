@@ -206,6 +206,25 @@ export interface TextToken {
    * Even = LTR, odd = RTL. Used for visual reordering at emit time.
    */
   readonly bidiLevel: number;
+  /**
+   * The stretch of its paragraph the token stands in, where Word keeps its
+   * paragraph's stretches apart (see {@link BidiStretch}). Absent ⇒ none kept
+   * apart.
+   */
+  readonly bidiStretch?: BidiStretch;
+}
+
+/**
+ * A stretch of a paragraph that Word lays out on its own (see
+ * `wordSegmentStretches`): no two tokens of two stretches are reversed
+ * together above the paragraph's own level, as if that level stood between
+ * them. Every token of one stretch shares one.
+ */
+export interface BidiStretch {
+  /** Its place among the paragraph's stretches, from 0. */
+  readonly index: number;
+  /** The paragraph's own embedding level: 0 left to right, 1 right to left. */
+  readonly paragraphLevel: number;
 }
 
 /** An inline image on a {@link Line}: its sized box plus the resource name binding to the page XObject. */
@@ -247,6 +266,8 @@ export interface ImageToken {
   /** Constants kept to satisfy {@link Token} consumers — they never read these for images. */
   readonly isSpace: false;
   readonly bidiLevel: number;
+  /** See {@link TextToken.bidiStretch}. */
+  readonly bidiStretch?: BidiStretch;
 }
 
 /**
@@ -289,6 +310,8 @@ export interface MathToken {
   readonly descentPt: number;
   readonly isSpace: false;
   readonly bidiLevel: number;
+  /** See {@link TextToken.bidiStretch}. */
+  readonly bidiStretch?: BidiStretch;
 }
 
 /** A positioned atom on a {@link Line}: a text run, an inline image, or an inline math box. */

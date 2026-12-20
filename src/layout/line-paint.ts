@@ -5,7 +5,7 @@
 // the two pages cannot draw the same layout two ways.
 
 import type { BorderStyle } from '@/core/document-model';
-import type { BorderItem, Line, SyntheticFace } from '@/layout/page-doc';
+import type { BidiStretch, BorderItem, Line, SyntheticFace } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
 
@@ -108,11 +108,54 @@ export function ruleDashPhase(b: BorderItem): number {
  * boundaries), so reordering tokens is equivalent to reordering their
  * characters.
  *
+ * Where Word keeps its paragraph's stretches apart (`Token.bidiStretch`), the
+ * paragraph's own level stands between two of them, so that nothing of one is
+ * reversed with the other above it: "ab" after "אב 12" marked `w:rtl` in a
+ * `w:bidi` paragraph stands left of the "12", not right of it.
+ *
  * @param line The laid-out line.
  * @returns Its token indices, left to right as they are drawn.
  */
 export function lineVisualOrder(line: Line): Array<number> {
-  return reorderVisual(line.tokens.map((t) => t.bidiLevel));
+  const levels: Array<number> = [];
+  // For each level, the token it stands for, or -1 between two stretches.
+  const tokenAt: Array<number> = [];
+  let stretch: BidiStretch | undefined;
+  line.tokens.forEach((tok, i) => {
+    const own = tok.bidiStretch;
+    if (own !== undefined) {
+      if (stretch !== undefined && own.index !== stretch.index) {
+        levels.push(own.paragraphLevel);
+        tokenAt.push(-1);
+      }
+      stretch = own;
+    }
+    levels.push(tok.bidiLevel);
+    tokenAt.push(i);
+  });
+  return reorderVisual(levels)
+    .map((k) => tokenAt[k]!)
+    .filter((i) => i >= 0);
+}
+
+/**
+ * Whether a line is drawn in an order of its own: a token of it runs right to
+ * left, or it holds two stretches Word keeps apart in a right-to-left
+ * paragraph, which it sets from the right (see {@link lineVisualOrder}).
+ *
+ * @param line The laid-out line.
+ * @returns Whether {@link lineVisualOrder} may differ from the logical order.
+ */
+export function lineReorders(line: Line): boolean {
+  let first: BidiStretch | undefined;
+  for (const tok of line.tokens) {
+    if (tok.bidiLevel % 2 === 1) return true;
+    const own = tok.bidiStretch;
+    if (own === undefined || own.paragraphLevel % 2 === 0) continue;
+    if (first === undefined) first = own;
+    else if (own.index !== first.index) return true;
+  }
+  return false;
 }
 
 /**
@@ -185,6 +228,7 @@ export function computeJustifyExtra(line: Line): number {
 export function settableInOneMatrix(line: Line): boolean {
   return (
     computeJustifyExtra(line) === 0 &&
+    !lineReorders(line) &&
     line.tokens.every(
       (t) =>
         t.kind === 'text' &&

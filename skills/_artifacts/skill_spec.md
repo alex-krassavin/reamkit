@@ -1256,6 +1256,63 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Stretches Word keeps apart — 2026-12-21, reamkit 1.38.0 (v1 e88a9ac)
+
+- **Change:** Word for Mac lays out each stretch of a paragraph on its own
+  and sets the stretches in the paragraph's order, as if the paragraph's own
+  level stood between two of them. A stretch ends where the direction its
+  runs state changes (`w:rtl`, a note's mark running as `wordNoteMarkRtl`
+  says) and where a list's marker ends; a change of the language of `w:rtl`
+  runs alone keeps them together. "אב 12" marked `w:rtl` and "ab" in a
+  `w:bidi` paragraph are "ab 12 בא", where UAX #9 joins the number and the
+  Latin at level 2, "12ab בא"; "ab אב" and "גד" marked `w:rtl` in a
+  left-to-right paragraph are "ab באדג", not "ab דגבא"; "12" not marked
+  between "גד" and "34" marked is "34 12 דג"; a list's "3.12.45", or a
+  bullet that is a Latin letter, stands at a `w:bidi` line's start with its
+  Latin label to its left, and a label not marked stays at the start before
+  German text in a run marked `w:rtl`; "אב 12" under he-IL and "34 نص"
+  under ar-SA are still read as one number, "1234" (our probes iso1 and
+  iso2, 21 rows, 20–21.12, and lv1, lv2, lnb2, lnb3, shy12). Ream gave
+  Word's stretches their levels but reordered a line by its levels alone,
+  as UAX #9 does.
+  `wordSegmentStretches` (core/bidi) gives each segment its stretch; under
+  `'word'` the bidi tokenizer puts one shared `BidiStretch` (its index and
+  the paragraph's level) on every token of a paragraph with more than one, a
+  hyphenated word's pieces keep it, and `lineVisualOrder` sets the
+  paragraph's level between two stretches. `lineReorders` sends a line of
+  left-to-right stretches in a right-to-left paragraph down the per-token
+  path of the PDF and SVG writers, and off the one-matrix one. LibreOffice
+  and `'ream'` stay with UAX #9.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-bidi-stretch-isolation.test.ts`, 21 cases, 16 failing on
+    e88a9ac, each on Word's order under `'word'`: the iso1 and iso2 rows
+    under `'word'` and `'ream'`, and a three-level number and an "o" bullet
+    in a `w:bidi` list item.
+  - Every probe with a Word PDF (192), each line's glyphs left to right
+    against Word's: 100 lines off before, 16 after, none worse. iso1 6 to 0,
+    iso2 9 to 0, lv1 16 to 0, lv2 10 to 0, lnb2 12 to 0, shy12 29 to 0,
+    nf3 11 to 10, shy8 7 to 6, lnb3's four bullets as Word's. Left: nf3's
+    mark before a run not marked (below), its yeh forms, shy8's breaks.
+  - Corpus, e88a9ac against the change: nothing changes in either profile,
+    in the 1156 Word documents (1135 `.docx`, 21 `.doc`) or the 139
+    right-to-left decks and sheets. 25 lines of 6 documents (tdf87533_bidi,
+    tdf118361_RTLfootnoteSeparator, tdf129659, indentation,
+    WordWithAttachments, F13-word-number-formats.doc) hold more than one
+    stretch, and keeping them apart moves nothing on any of them.
+- **Closed by it:** a mark marked `w:rtl` alone between two runs not marked,
+  in a right-to-left paragraph, splits them in Word (nf3 row 6, open in the
+  entry on notes' marks): it is a stretch of its own.
+- **Open:**
+  - Where a mark ends a right-to-left stretch and a run not marked `w:rtl`
+    follows it to the paragraph's end, Word sets that run inside the stretch
+    (nf3 row 1, nf4 rows 1–4 and 8), as before.
+  - Footnotes numbered again on each page (`w:numRestart w:val="eachPage"`,
+    sprmSRncFtn 2) are read but count on through the document from 1. None
+    of the corpus's 1114 readable `.docx` and 34 `.doc` (21 of the corpus,
+    13 fixtures) sets it, in a section or in settings; 21 `.docx` are broken
+    zips Ream cannot read either. Left open.
+
 ### A form checkbox drawn as Word draws it, at its own size — 2026-12-20, reamkit 1.38.0 (v1 aa4b13a)
 
 - **Change:** Word for Mac draws a FORMCHECKBOX itself, not as a glyph: a
