@@ -5258,6 +5258,16 @@ const MAX_FIT_PASSES = 4;
 // A text body with every run's size multiplied by `k`. The fit flag stays: the
 // next pass measures the scaled text, which may no longer wrap.
 function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
+  // The paragraph's mark shrinks with its runs: an empty paragraph is as tall
+  // as its mark, and left at full size the blank lines between a slide's
+  // bullets took the room the shrink was making, so the words went on
+  // shrinking under them.
+  const scaleMark = (properties: Paragraph['properties']): Paragraph['properties'] => {
+    const mark = properties.runProperties;
+    return mark?.fontSizePt === undefined
+      ? properties
+      : { ...properties, runProperties: { ...mark, fontSizePt: pt(mark.fontSizePt * k) } };
+  };
   return {
     ...text,
     content: text.content.map((el: BodyElement) =>
@@ -5266,6 +5276,7 @@ function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
             ...el,
             paragraph: {
               ...el.paragraph,
+              properties: scaleMark(el.paragraph.properties),
               runs: el.paragraph.runs.map((run: Run) => ({
                 ...run,
                 properties: {

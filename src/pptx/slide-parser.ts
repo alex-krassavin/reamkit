@@ -1198,6 +1198,14 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
     // (240 twips), so a fifth off the spacing is 9.6pt of the same unit.
     const line =
       lineScale === undefined ? undefined : pt((p.properties.spacingLine ?? 12) * lineScale);
+    // The mark is set at the scale too: an empty paragraph is as tall as its
+    // mark, and left at its stated size it kept the box's blank lines at full
+    // height under text set at a fraction of its own.
+    const mark = p.properties.runProperties;
+    const markSize =
+      fontScale === undefined || mark?.fontSizePt === undefined
+        ? undefined
+        : pt(mark.fontSizePt * fontScale);
     return {
       ...el,
       paragraph: {
@@ -1205,6 +1213,7 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
         properties: {
           ...p.properties,
           ...(line !== undefined ? { spacingLine: line, spacingLineRule: 'auto' as const } : {}),
+          ...(markSize !== undefined ? { runProperties: { ...mark, fontSizePt: markSize } } : {}),
         },
         runs:
           fontScale === undefined

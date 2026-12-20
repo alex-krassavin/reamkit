@@ -267,6 +267,28 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     expect(fittedPara('<a:bodyPr/>')?.runs[0]?.properties.fontSizePt).toBe(32);
   });
 
+  // An empty paragraph is as tall as its mark, so the mark is set at the
+  // scale with the runs: left at 28 pt, at.ecodesign's blank lines stood at
+  // full height under text set at a fraction of its size.
+  it('sets an empty paragraph’s mark at the stated fontScale too', () => {
+    const doc = Ream.parse(
+      buildPptx([
+        `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body 2"/><p:cNvSpPr/>` +
+          `<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+          `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+          `<p:txBody><a:bodyPr><a:normAutofit fontScale="62500"/></a:bodyPr>` +
+          `<a:p><a:endParaRPr lang="en" sz="3200"/></a:p>` +
+          `<a:p><a:r><a:rPr lang="en" sz="3200"/><a:t>Squeezed</a:t></a:r></a:p>` +
+          `</p:txBody></p:sp>`,
+      ]),
+    );
+    const el = doc.flow.body.find((e) => e.kind === 'shape');
+    const empty = el?.kind === 'shape' ? el.shape.text?.content[0] : undefined;
+    expect(
+      empty?.kind === 'paragraph' ? empty.paragraph.properties.runProperties?.fontSizePt : 0,
+    ).toBeCloseTo(20, 5);
+  });
+
   // §20.1.4.1.14 — a slide names its typeface by TOKEN more often than by name:
   // `+mn-lt` is "whatever the theme calls its body font". Left unresolved the
   // token travels into the model as if it WERE a typeface, no substitution
@@ -3218,6 +3240,31 @@ describe('a shape whose text shrinks to fit it', () => {
     const size = await sizeOf('<a:bodyPr><a:normAutofit/></a:bodyPr>');
     expect(size).toBeLessThan(65);
     expect(size).toBeGreaterThan(0);
+  });
+
+  // The blank lines shrink with the words: an empty paragraph is as tall as
+  // its mark, and a mark left at 65 pt took the room the shrink was making,
+  // so the words went on shrinking under it. A box whose blank lines hold a
+  // letter, and are no longer empty, comes out at the same size.
+  it('shrinks the blank lines between the words with them', async () => {
+    const lines = (blank: string): string =>
+      `<p:sp><p:spPr>` +
+      `<a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="2743200"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr>` +
+      `${blank}${blank}${blank}<a:p><a:r><a:rPr sz="6500"/><a:t>Shrinked</a:t></a:r></a:p>` +
+      `</p:txBody></p:sp>`;
+    const sizeIn = async (blank: string): Promise<number> => {
+      const pdf = await Ream.parse(buildPptx([lines(blank)])).convert('pdf', { fonts: FONTS });
+      const sizes = [...latin1.decode(pdf).matchAll(/\/[A-Za-z0-9]+ ([\d.]+) Tf/gu)].map((m) =>
+        Number(m[1]),
+      );
+      return Math.max(...sizes);
+    };
+    const empty = await sizeIn('<a:p><a:endParaRPr sz="6500"/></a:p>');
+    const lettered = await sizeIn('<a:p><a:r><a:rPr sz="6500"/><a:t>x</a:t></a:r></a:p>');
+    expect(lettered).toBeLessThan(65);
+    expect(empty).toBeCloseTo(lettered, 0);
   });
 
   it('trusts the scale the producer already settled on', async () => {
