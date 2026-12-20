@@ -342,8 +342,25 @@ function mergeLevels(base: LevelStyle, next: LevelStyle): LevelStyle {
   // Each PART of a bullet inherits on its own: a level may restate the size and
   // leave the character to the one above it.
   const bullet = base.bullet || next.bullet ? { ...base.bullet, ...next.bullet } : undefined;
+  // A side's space is one property in two spellings, and the nearer level's
+  // replaces what it inherits in either: points a prototype states over the
+  // body style's fraction are what PowerPoint sets (probe i8h2). The fraction
+  // keeps a field of its own until the size is known, so points stated here
+  // must drop the one from below, or it is resolved over them.
+  const pointsBefore = next.paragraph.spacingBefore !== undefined;
+  const pointsAfter = next.paragraph.spacingAfter !== undefined;
+  const inherited = base.spacingPct && {
+    ...(base.spacingPct.before !== undefined && !pointsBefore
+      ? { before: base.spacingPct.before }
+      : {}),
+    ...(base.spacingPct.after !== undefined && !pointsAfter
+      ? { after: base.spacingPct.after }
+      : {}),
+  };
   const spacingPct =
-    base.spacingPct || next.spacingPct ? { ...base.spacingPct, ...next.spacingPct } : undefined;
+    (inherited && Object.keys(inherited).length > 0) || next.spacingPct
+      ? { ...inherited, ...next.spacingPct }
+      : undefined;
   return {
     run: { ...base.run, ...next.run },
     paragraph: { ...base.paragraph, ...next.paragraph },

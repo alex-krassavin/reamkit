@@ -2563,6 +2563,33 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     expect(body?.properties.indentLeft).toBe(54);
     expect(body?.runs[1]?.properties.fontSizePt).toBe(24);
   });
+
+  // Probe i8h2: the space after a paragraph is one property in two spellings.
+  // The body style states half a line; the master's body prototype restates it
+  // as 11.5 pt, and PowerPoint sets 11.5 pt, where the half line had stayed
+  // underneath and been resolved over it (12 pt at 20 pt).
+  it('takes a nearer level’s points over the fraction it inherits', () => {
+    const proto = (lst: string) =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="3" name="b"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:lstStyle>${lst}</a:lstStyle><a:p/></p:txBody></p:sp>`;
+    const p = firstParagraph(
+      Ream.parse(
+        buildPptx([bodyPh('Points over a fraction')], {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:bodyStyle><a:lvl1pPr marL="0" indent="0"><a:spcAft><a:spcPct val="50000"/></a:spcAft>' +
+              '<a:buNone/><a:defRPr sz="2000"/></a:lvl1pPr></p:bodyStyle></p:txStyles>',
+            masterSpTree: proto(
+              '<a:lvl1pPr><a:spcAft><a:spcPts val="1150"/></a:spcAft></a:lvl1pPr>',
+            ),
+            layoutSpTree: proto(''),
+          },
+        }),
+      ),
+    );
+    expect(p?.properties.spacingAfter).toBe(11.5);
+  });
 });
 
 describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => {
