@@ -47,8 +47,8 @@ describe('a turned sheet shape (§20.1.7.6)', () => {
   const centre = (shape: ShapeBlock | undefined): [number, number] => {
     const at = shape?.float;
     return [
-      (at?.posH.offsetPt ?? NaN) + (shape?.width ?? NaN) / 2,
-      (at?.posV.offsetPt ?? NaN) + (shape?.height ?? NaN) / 2,
+      (at?.posH?.offsetPt ?? NaN) + (shape?.width ?? NaN) / 2,
+      (at?.posV?.offsetPt ?? NaN) + (shape?.height ?? NaN) / 2,
     ];
   };
 
