@@ -41,6 +41,7 @@ import {
   shadowFromOuterShdw,
 } from '@/word/drawing-parser';
 import {
+  isSheetAnchor,
   makeColWidthPt,
   makeRowHeightPt,
   onTheSheet,
@@ -49,7 +50,8 @@ import {
 
 interface SheetShape {
   readonly shape: ShapeBlock;
-  readonly anchorRow: number;
+  /** Its anchor's place among the drawing's anchors (anchorOrder). */
+  readonly order: number;
   readonly screenOnly: boolean;
 }
 
@@ -166,8 +168,8 @@ function buildShape(
 }
 
 /**
- * Parse a drawing's `xdr:sp` shape anchors (§20.5.2.30) into anchor-ordered
- * {@link ShapeBlock}s (E-SHEET W2), reusing the shared DrawingML geometry / fill /
+ * Parse a drawing's `xdr:sp` shape anchors (§20.5.2.30) into
+ * {@link ShapeBlock}s (E-SHEET W2), in the order the drawing writes them, reusing the shared DrawingML geometry / fill /
  * line / text readers. A shape's box comes from its sheet anchor (from/to tracks),
  * not its `a:xfrm`. Returns `[]` when the drawing has no shapes (chart/picture-only),
  * so the reader's gate keeps non-shape sheets off this second parse.
@@ -185,6 +187,8 @@ function buildShape(
  * @param screenOnly Collects the shapes whose anchor does not print with the
  *                   sheet (§20.5.2.3 `fPrintsWithSheet="0"`).
  * @param colUnitTwips The unit the sheet's columns are measured in (columnUnitTwips).
+ * @param orders     Collects each shape's anchor's place among the drawing's
+ *                   anchors (anchorOrder), the order Excel paints them in.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -195,6 +199,7 @@ export function parseSheetShapes(
   themeEffectStyles: ReadonlyArray<PoNode> = [],
   screenOnly?: Set<ShapeBlock>,
   colUnitTwips?: number,
+  orders?: Map<ShapeBlock, number>,
 ): Array<ShapeBlock> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
@@ -203,7 +208,7 @@ export function parseSheetShapes(
   const rowHeightPt = makeRowHeightPt(worksheet);
 
   const shapes: Array<SheetShape> = [];
-  for (const anchor of poChildren(wsDr)) {
+  for (const [order, anchor] of poChildren(wsDr).filter(isSheetAnchor).entries()) {
     if (!ANCHOR_KINDS.some((k) => poIs(anchor, k))) continue;
     const anchored = anchorBox(anchor, colWidthPt, rowHeightPt);
     if (!anchored) continue;
@@ -233,11 +238,13 @@ export function parseSheetShapes(
         themeEffectStyles,
       );
       if (!shape) continue;
-      shapes.push({ shape, anchorRow: box.anchorRow, screenOnly: !printing });
+      shapes.push({ shape, order, screenOnly: !printing });
     }
   }
-  shapes.sort((a, b) => a.anchorRow - b.anchorRow);
-  for (const s of shapes) if (s.screenOnly) screenOnly?.add(s.shape);
+  for (const s of shapes) {
+    if (s.screenOnly) screenOnly?.add(s.shape);
+    orders?.set(s.shape, s.order);
+  }
   return shapes.map((s) => s.shape);
 }
 
@@ -252,27 +259,28 @@ export function parseSheetShapes(
  * @param drawingXml The drawing part bytes.
  * @param worksheet  The host worksheet, for the column/row track geometry.
  * @param colUnitTwips The unit its columns are measured in (columnUnitTwips).
- * @returns One box per diagram frame, in the order the drawing writes them.
+ * @returns One box per diagram frame, in the order the drawing writes them,
+ *          each with its anchor's place among the drawing's anchors (anchorOrder).
  */
 export function parseDiagramFrames(
   drawingXml: Uint8Array,
   worksheet: ParsedWorksheet,
   colUnitTwips?: number,
-): Array<AnchorBox> {
+): Array<AnchorBox & { readonly order: number }> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
   if (!wsDr) return [];
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
-  const out: Array<AnchorBox> = [];
-  for (const anchor of poChildren(wsDr)) {
+  const out: Array<AnchorBox & { readonly order: number }> = [];
+  for (const [order, anchor] of poChildren(wsDr).filter(isSheetAnchor).entries()) {
     if (!ANCHOR_KINDS.some((k) => poIs(anchor, k))) continue;
     const frame = poChildren(anchor).find((c) => poIs(c, 'xdr:graphicFrame'));
     if (!frame) continue;
     const data = poFirstChild(poFirstChild(frame, 'a:graphic'), 'a:graphicData');
     if (!poFirstChild(data, 'dgm:relIds')) continue;
     const box = anchorBox(anchor, colWidthPt, rowHeightPt);
-    if (box) out.push(box);
+    if (box) out.push({ ...box, order });
   }
   return out;
 }

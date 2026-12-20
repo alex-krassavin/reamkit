@@ -2,14 +2,18 @@
 // <drawing r:id> points at xl/drawings/drawingN.xml, whose anchors place
 // graphic frames over the grid. v1 extracts CHART frames only (shapes and
 // images on sheets stay out of scope) and renders each chart as a block after
-// the sheet's table — anchor-ordered, sized from the cell-range anchor.
+// the sheet's table — in the order the drawing writes them, sized from the
+// cell-range anchor.
 
 import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
+import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 
 import { quarterTurns } from '@/core/drawingml/shape-render';
 import { emuToPt } from '@/core/ir';
+import { poChildren, poIsLocal, poTag } from '@/core/po-helpers';
+import { parseXml } from '@/pptx/pptx-reader';
 import {
   DEFAULT_ROW_TWIPS,
   TWIPS_PER_EXCEL_CHAR,
@@ -36,8 +40,8 @@ export interface SheetChartRef {
    */
   readonly xPt: number;
   readonly yPt: number;
-  /** Anchor top row (0-based) — used only to order charts on the sheet. */
-  readonly anchorRow: number;
+  /** Its anchor's place among the drawing's anchors — see {@link anchorOrder}. */
+  readonly order: number;
   /**
    * §20.5.2.3 `<xdr:clientData fPrintsWithSheet="0">` — on the sheet, not on
    * its paper: the window shows it, a print leaves it out.
@@ -57,8 +61,8 @@ export interface SheetPicture {
   /** Where the anchor puts it, in points from the grid's top-left. */
   readonly xPt: number;
   readonly yPt: number;
-  /** Anchor top row (0-based) — used only to order pictures on the sheet. */
-  readonly anchorRow: number;
+  /** Its anchor's place among the drawing's anchors — see {@link anchorOrder}. */
+  readonly order: number;
   /**
    * §20.5.2.3 `<xdr:clientData fPrintsWithSheet="0">` — on the sheet, not on
    * its paper: the window shows it, a print leaves it out.
@@ -71,7 +75,7 @@ export interface SheetPicture {
   readonly flipV?: true;
 }
 
-/** Both kinds of anchored frame the drawing yields, anchor-ordered. */
+/** Both kinds of anchored frame the drawing yields, each in document order. */
 export interface SheetDrawing {
   readonly charts: Array<SheetChartRef>;
   readonly pictures: Array<SheetPicture>;
@@ -93,6 +97,43 @@ const parser = new XMLParser({
 });
 
 const TWIPS_PER_PT = 20;
+
+/** §20.5.2.1/.24/.33 — the three ways a drawing is anchored to the sheet. */
+const ANCHOR_KINDS = ['twoCellAnchor', 'oneCellAnchor', 'absoluteAnchor'] as const;
+
+/**
+ * Whether a drawing's child is one of its anchors, under whatever prefix.
+ *
+ * @param node A child of `xdr:wsDr`.
+ */
+export function isSheetAnchor(node: PoNode): boolean {
+  return ANCHOR_KINDS.some((kind) => poIsLocal(node, kind));
+}
+
+/**
+ * §20.5.2.35 — where each of a drawing's anchors stands among them all, listed
+ * by kind: the k-th `oneCellAnchor` is at `order.get('oneCellAnchor')[k]`.
+ * Excel paints a drawing's objects in that order, whatever their kind and
+ * whatever row they are anchored at: our probe x8f writes a shape, a picture,
+ * a shape, a picture and a chart, each over the one before and each anchored
+ * higher up, and Excel's PDF paints them in that order. Painted chart first,
+ * then pictures, then shapes, each by its row, every overlap came out the
+ * other way up.
+ *
+ * @param drawingXml The drawing part bytes.
+ * @returns The places, by local anchor name.
+ */
+export function anchorOrder(drawingXml: Uint8Array): Map<string, Array<number>> {
+  const order = new Map<string, Array<number>>();
+  const wsDr = parseXml(drawingXml).find((n) => poIsLocal(n, 'wsDr'));
+  let place = 0;
+  for (const child of poChildren(wsDr)) {
+    if (!isSheetAnchor(child)) continue;
+    const kind = poTag(child)!.split(':').pop()!;
+    order.set(kind, [...(order.get(kind) ?? []), place++]);
+  }
+  return order;
+}
 
 /**
  * Parse a `xl/drawings/drawingN.xml` part (§20.5.2.35/.33/.1 — `xdr:twoCellAnchor`
@@ -127,8 +168,9 @@ export function parseSheetDrawing(
 
   const charts: Array<SheetChartRef> = [];
   const pictures: Array<SheetPicture> = [];
-  for (const kind of ['twoCellAnchor', 'oneCellAnchor', 'absoluteAnchor'] as const) {
-    for (const anchor of asArray(rootObj[kind])) {
+  const places = anchorOrder(drawingXml);
+  for (const kind of ANCHOR_KINDS) {
+    for (const [k, anchor] of asArray(rootObj[kind]).entries()) {
       if (!anchor || typeof anchor !== 'object') continue;
       const a = anchor as Record<string, unknown>;
       const chartRelId = chartRelIdOf(a);
@@ -153,7 +195,7 @@ export function parseSheetDrawing(
         heightPt = emuToPt(num(e['@_cy']) ?? 0);
       }
       if (widthPt <= 0 || heightPt <= 0) continue;
-      const anchorRow = from?.row ?? 0;
+      const order = places.get(kind)?.[k] ?? Number.MAX_SAFE_INTEGER;
       // The anchor's own origin: every track before it, plus its offset into
       // the one it starts in. §20.5.2.1 `absoluteAnchor` names no cell at all —
       // it carries the position outright, in EMU from the grid origin
@@ -184,7 +226,7 @@ export function parseSheetDrawing(
             heightPt,
             xPt,
             yPt,
-            anchorRow,
+            order,
             ...screenOnly,
           });
         }
@@ -209,7 +251,7 @@ export function parseSheetDrawing(
             heightPt: h,
             xPt: xPt + (widthPt - w) / 2,
             yPt: yPt + (heightPt - h) / 2,
-            anchorRow,
+            order,
             ...screenOnly,
             ...turn,
           });
@@ -217,8 +259,8 @@ export function parseSheetDrawing(
       }
     }
   }
-  charts.sort((x, y) => x.anchorRow - y.anchorRow);
-  pictures.sort((x, y) => x.anchorRow - y.anchorRow);
+  charts.sort((x, y) => x.order - y.order);
+  pictures.sort((x, y) => x.order - y.order);
   return { charts, pictures };
 }
 

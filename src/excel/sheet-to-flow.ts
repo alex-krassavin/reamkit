@@ -368,32 +368,40 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // grid — out-of-flow floats, which take no room — and a drawing anchored
     // in a later column band goes in beside that band's table.
     const drawings: Array<BodyElement> = [];
+    // The drawing part's own objects, each with its anchor's place in it.
+    const ownDrawings: Array<{
+      readonly order: number | undefined;
+      readonly drawing: BodyElement;
+    }> = [];
 
-    // §20.5: the sheet's chart frames render as blocks after its grid,
-    // anchor-ordered (resolved chart data lives in sheet.chartData). Paper
-    // leaves out what the sheet keeps for the window (§20.5.2.3).
+    // §20.5: the sheet's chart frames render as blocks after its grid
+    // (resolved chart data lives in sheet.chartData). Paper leaves out what
+    // the sheet keeps for the window (§20.5.2.3).
     // §18.3.1.99 — a chart sheet's chart prints filling the page between its
     // margins, whatever size the window last gave it.
     const pageFilling = ws.grid.chartSheet === true && !screen;
     for (const ref of ws.charts ?? []) {
       if (ref.screenOnly && !screen) continue;
-      drawings.push({
-        kind: 'chart',
-        chart: pageFilling
-          ? {
-              ...anchorFloat(0, 0, 1),
-              chartRelId: ref.chartPartPath,
-              width: pt(printableWidthPt(ws.grid)),
-              height: pt(printableHeightPt(ws.grid)),
-              paragraphProperties: {},
-            }
-          : {
-              ...anchorFloat(ref.xPt, ref.yPt, scaleSink.value),
-              chartRelId: ref.chartPartPath,
-              width: pt(ref.widthPt * scaleSink.value),
-              height: pt(ref.heightPt * scaleSink.value),
-              paragraphProperties: {},
-            },
+      ownDrawings.push({
+        order: ref.order,
+        drawing: {
+          kind: 'chart',
+          chart: pageFilling
+            ? {
+                ...anchorFloat(0, 0, 1),
+                chartRelId: ref.chartPartPath,
+                width: pt(printableWidthPt(ws.grid)),
+                height: pt(printableHeightPt(ws.grid)),
+                paragraphProperties: {},
+              }
+            : {
+                ...anchorFloat(ref.xPt, ref.yPt, scaleSink.value),
+                chartRelId: ref.chartPartPath,
+                width: pt(ref.widthPt * scaleSink.value),
+                height: pt(ref.heightPt * scaleSink.value),
+                paragraphProperties: {},
+              },
+        },
       });
     }
 
@@ -401,17 +409,20 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // bytes live in sheet.resources). Like charts, placement collapses to inline.
     for (const img of ws.images ?? []) {
       if (img.screenOnly && !screen) continue;
-      drawings.push({
-        kind: 'image',
-        image: {
-          ...anchorFloat(img.xPt, img.yPt, scaleSink.value),
-          resource: img.resourceId,
-          width: pt(img.widthPt * scaleSink.value),
-          height: pt(img.heightPt * scaleSink.value),
-          ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
-          ...(img.flipH ? { flipH: true } : {}),
-          ...(img.flipV ? { flipV: true } : {}),
-          paragraphProperties: {},
+      ownDrawings.push({
+        order: img.order,
+        drawing: {
+          kind: 'image',
+          image: {
+            ...anchorFloat(img.xPt, img.yPt, scaleSink.value),
+            resource: img.resourceId,
+            width: pt(img.widthPt * scaleSink.value),
+            height: pt(img.heightPt * scaleSink.value),
+            ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
+            ...(img.flipH ? { flipH: true } : {}),
+            ...(img.flipV ? { flipV: true } : {}),
+            paragraphProperties: {},
+          },
         },
       });
     }
@@ -421,8 +432,20 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // what the anchor's tracks were measured in.
     for (const [i, shape] of (ws.shapes ?? []).entries()) {
       if (!screen && ws.screenOnlyShapes?.has(i)) continue;
-      drawings.push({ kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) });
+      ownDrawings.push({
+        order: ws.shapeOrder?.[i],
+        drawing: { kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) },
+      });
     }
+
+    // §20.5.2.35 — a drawing's objects are painted in the order the drawing
+    // writes them, each over those before it, whatever their kind and whatever
+    // row they are anchored at (Excel's PDF of our probe x8f). Painted kind by
+    // kind, a picture laid over a shape came out under it.
+    const inOrder = ownDrawings.every((p) => p.order !== undefined)
+      ? [...ownDrawings].sort((a, b) => a.order! - b.order!)
+      : ownDrawings;
+    for (const p of inOrder) drawings.push(p.drawing);
 
     // A sheet whose drawings run wider than the page paginates ACROSS them, the
     // way a wide grid paginates across its columns ("down, then over"). With no
@@ -457,6 +480,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     for (const shape of noteBlocks) {
       drawings.push({ kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) });
     }
+    // …and the page has to paint them so: left to the page's passes, every
+    // picture went down before any shape, and a picture written over a shape
+    // still lay under it.
+    stackInOrder(drawings);
 
     // On paper the drawings go down the pages with the grid: each table takes
     // the ones over the columns it prints (TableOverlay), and every page shows
@@ -1338,6 +1365,25 @@ function bandDrawings(
     }
   }
   return bands.filter((b) => b.length > 0);
+}
+
+/**
+ * §20.5.2.35 — a sheet's drawings paint one over another in the order given,
+ * each as one thing, whatever kind it is: give each floating chart, picture and
+ * shape its place as the float's z-order, which the page paints by.
+ *
+ * @param drawings The sheet's drawings, in the order they paint; stamped in place.
+ */
+function stackInOrder(drawings: Array<BodyElement>): void {
+  drawings.forEach((el, zOrder) => {
+    if (el.kind === 'chart' && el.chart.float) {
+      drawings[zOrder] = { ...el, chart: { ...el.chart, float: { ...el.chart.float, zOrder } } };
+    } else if (el.kind === 'image' && el.image.float) {
+      drawings[zOrder] = { ...el, image: { ...el.image, float: { ...el.image.float, zOrder } } };
+    } else if (el.kind === 'shape' && el.shape.float) {
+      drawings[zOrder] = { ...el, shape: { ...el.shape, float: { ...el.shape.float, zOrder } } };
+    }
+  });
 }
 
 /**

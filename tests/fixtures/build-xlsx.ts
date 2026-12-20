@@ -166,6 +166,9 @@ export interface XlsxBuilderOptions {
     readonly anchor?: { from: [number, number]; to: [number, number] };
     /** Attributes for the picture's `a:xfrm`, e.g. ` rot="5400000" flipH="1"`. */
     readonly xfrmAttrs?: string;
+    /** Raw anchors written before and after the picture's own, in the same drawing. */
+    readonly anchorsBefore?: string;
+    readonly anchorsAfter?: string;
   };
   /** Attach a shape to the FIRST sheet via a drawing part (xdr:sp, W2). */
   readonly sheetShape?: {
@@ -764,7 +767,7 @@ ${chartRels}</Relationships>`,
     const a = options.sheetImage.anchor ?? { from: [1, 1], to: [4, 8] };
     entries['xl/drawings/drawing1.xml'] = encoder.encode(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${options.sheetImage.anchorsBefore ?? ''}
   <xdr:twoCellAnchor>
     <xdr:from><xdr:col>${a.from[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${a.from[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>${a.to[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${a.to[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
@@ -774,7 +777,7 @@ ${chartRels}</Relationships>`,
       <xdr:spPr><a:xfrm${options.sheetImage.xfrmAttrs ?? ''}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
     </xdr:pic>
     <xdr:clientData/>
-  </xdr:twoCellAnchor>
+  </xdr:twoCellAnchor>${options.sheetImage.anchorsAfter ?? ''}
 </xdr:wsDr>`,
     );
     entries['xl/drawings/_rels/drawing1.xml.rels'] = encoder.encode(

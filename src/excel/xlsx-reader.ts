@@ -267,6 +267,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     const images: Array<SheetImageRef> = [];
     let shapes: Array<ShapeBlock> | undefined;
     const screenOnlyShapes = new Set<ShapeBlock>();
+    const shapeOrders = new Map<ShapeBlock, number>();
     if (worksheet.drawingRelId) {
       const wsRels = pkg.getPartRelationships(resolved.path);
       const drawingRel = wsRels.find((r) => r.id === worksheet.drawingRelId);
@@ -298,6 +299,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             xPt: ref.xPt,
             yPt: ref.yPt,
             ...(ref.screenOnly ? { screenOnly: true as const } : {}),
+            order: ref.order,
           });
         }
         for (const pic of pictures) {
@@ -317,6 +319,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             ...(pic.rotation60k !== undefined ? { rotation60k: pic.rotation60k } : {}),
             ...(pic.flipH ? { flipH: true as const } : {}),
             ...(pic.flipV ? { flipV: true as const } : {}),
+            order: pic.order,
           });
         }
         // §20.5.2.30 xdr:sp shapes (W2). The shared DrawingML readers need the
@@ -333,6 +336,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             themeEffectStyles,
             screenOnlyShapes,
             colUnit,
+            shapeOrders,
           );
           if (parsed.length > 0) shapes = parsed;
         }
@@ -354,16 +358,16 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             const rel = dsp[i];
             const part = rel ? pkg.resolveRelatedPart(drawing.path, rel) : undefined;
             if (!part) return;
-            fromDiagrams.push(
-              ...parseDiagramShapes(
-                part.data,
-                frame,
-                resolveColor,
-                themeLineWidths,
-                themeFillStyles,
-                themeEffectStyles,
-              ),
+            const drawn = parseDiagramShapes(
+              part.data,
+              frame,
+              resolveColor,
+              themeLineWidths,
+              themeFillStyles,
+              themeEffectStyles,
             );
+            for (const shape of drawn) shapeOrders.set(shape, frame.order);
+            fromDiagrams.push(...drawn);
           });
           if (fromDiagrams.length > 0) shapes = [...(shapes ?? []), ...fromDiagrams];
         }
@@ -591,6 +595,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
       ...(charts.length > 0 ? { charts } : {}),
       ...(images.length > 0 ? { images } : {}),
       ...(shapes ? { shapes } : {}),
+      ...(shapes && shapes.every((shape) => shapeOrders.has(shape))
+        ? { shapeOrder: shapes.map((shape) => shapeOrders.get(shape)!) }
+        : {}),
       ...(shapes && screenOnlyShapes.size > 0
         ? {
             screenOnlyShapes: new Set(

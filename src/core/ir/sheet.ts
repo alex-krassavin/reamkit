@@ -36,6 +36,12 @@ export interface SheetChartRef {
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /**
+   * §20.5.2.35 — its anchor's place among the sheet drawing's anchors. Excel
+   * paints a drawing's charts, pictures and shapes in that order, whatever
+   * their kind and whatever row they are anchored at.
+   */
+  readonly order?: number;
 }
 
 /**
@@ -60,6 +66,8 @@ export interface SheetImageRef {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: true;
   readonly flipV?: true;
+  /** Its anchor's place among the sheet drawing's anchors (see {@link SheetChartRef.order}). */
+  readonly order?: number;
 }
 
 /** One item (label + selection state) in a {@link SheetSlicer}. */
@@ -215,12 +223,17 @@ export interface Sheet {
    * merges, dimensions, pageSetup/printOptions, manual breaks, drawingRelId.
    */
   readonly grid: ParsedWorksheet;
-  /** Chart frames on this sheet, anchor-ordered (resolved data in {@link SheetDoc.chartData}). */
+  /** Chart frames on this sheet, in drawing order (resolved data in {@link SheetDoc.chartData}). */
   readonly charts?: ReadonlyArray<SheetChartRef>;
-  /** Picture frames on this sheet, anchor-ordered (bytes in {@link SheetDoc.resources}). */
+  /** Picture frames on this sheet, in drawing order (bytes in {@link SheetDoc.resources}). */
   readonly images?: ReadonlyArray<SheetImageRef>;
-  /** Drawing shapes on this sheet (E-SHEET W2), fully resolved + anchor-ordered. */
+  /** Drawing shapes on this sheet (E-SHEET W2), fully resolved, in drawing order. */
   readonly shapes?: ReadonlyArray<ShapeBlock>;
+  /**
+   * For each of {@link shapes}, its anchor's place among the sheet drawing's
+   * anchors (see {@link SheetChartRef.order}).
+   */
+  readonly shapeOrder?: ReadonlyArray<number>;
   /**
    * The indexes into {@link shapes} of those that do not print with the sheet
    * (§20.5.2.3 `fPrintsWithSheet="0"`): a window shows them, paper does not.
