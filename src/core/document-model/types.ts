@@ -366,18 +366,18 @@ export interface ParagraphProperties {
    */
   readonly numberingLevel?: number;
   /**
-   * ECMA-376 Part 1 §17.3.1.21 — `w:pageBreakBefore`. When true, the paragraph
+   * ECMA-376 Part 1 §17.3.1.23 — `w:pageBreakBefore`. When true, the paragraph
    * starts on a fresh page even if there is room on the current one.
    */
   readonly pageBreakBefore?: boolean;
   /**
-   * ECMA-376 Part 1 §17.3.1.14 — `w:keepNext`. The paragraph stands on the
+   * ECMA-376 Part 1 §17.3.1.15 — `w:keepNext`. The paragraph stands on the
    * same page as the start of the one after it: a heading is not left at the
    * foot of a page with its text on the next.
    */
   readonly keepNext?: boolean;
   /**
-   * ECMA-376 Part 1 §17.3.1.15 — `w:keepLines`. The paragraph's lines stand on
+   * ECMA-376 Part 1 §17.3.1.14 — `w:keepLines`. The paragraph's lines stand on
    * one page, wherever one page holds them all.
    */
   readonly keepLines?: boolean;

@@ -121,9 +121,9 @@ export interface ResolvedParagraphProperties {
   readonly indentRight: Pt;
   readonly indentFirstLine: Pt;
   readonly pageBreakBefore: boolean;
-  /** §17.3.1.14 — on the same page as the start of the next paragraph. */
+  /** §17.3.1.15 — on the same page as the start of the next paragraph. */
   readonly keepNext: boolean;
-  /** §17.3.1.15 — every line on one page. */
+  /** §17.3.1.14 — every line on one page. */
   readonly keepLines: boolean;
   /** §17.3.1.44 — no first or last line left alone on a page. */
   readonly widowControl: boolean;
