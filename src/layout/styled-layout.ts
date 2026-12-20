@@ -5156,7 +5156,7 @@ function pageShadowItems(
     readonly y1: number;
   },
 ): Array<PageItem> {
-  const { bx0, bx1, by0, by1, x0, x1, y0, y1 } = box;
+  const { bx0, bx1, by0, by1, x1, y0, y1 } = box;
   const shadowed = (side: 'top' | 'bottom' | 'left' | 'right'): boolean =>
     ruled[side]?.shadow === true;
   if (!(['top', 'bottom', 'left', 'right'] as const).some(shadowed)) return [];
