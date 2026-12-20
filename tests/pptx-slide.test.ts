@@ -1531,6 +1531,47 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     ]);
   });
 
+  // A turned cell that spans rows breaks its lines at the height those rows
+  // state together and lays them along all of it: PowerPoint sets "Grade Five"
+  // / "Label" in a vert270 cell over three 28.8 pt rows, and the rows keep
+  // their height (probe i8t). Broken at one row's 21.6 pt, every word of
+  // customGeo.pptx's "Grade Five" came apart a letter a line.
+  it('breaks a turned cell that spans rows at their height together', () => {
+    const spanCell = (attrs: string, tcPr: string, text: string) =>
+      tc(text, tcPr, ' sz="1400"').replace('<a:tc>', `<a:tc${attrs}>`);
+    const rows = [0, 1, 2]
+      .map(
+        (k) =>
+          `<a:tr h="365760">${
+            k === 0
+              ? spanCell(' rowSpan="3"', ' vert="vert270" anchor="ctr"', 'Grade Five Label')
+              : spanCell(' vMerge="1"', '', '')
+          }${tc(`row ${k}`)}</a:tr>`,
+      )
+      .join('');
+    const doc = Ream.parse(buildPptx([frame(rows, 2, 548640)]));
+    const laid = layoutStyledDocument(doc.flow.body, {
+      ...flowRenderOptions(doc.flow),
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+    });
+    const up = laid.pages[0]!.commands.flatMap((c) =>
+      c.type === 'line' && c.rotationDeg === 90 ? [c] : [],
+    );
+    const texts = up.map((l) =>
+      l.line.tokens
+        .map((t) => (t.kind === 'text' ? t.text : ''))
+        .join('')
+        .trim(),
+    );
+    expect(texts).toEqual(['Grade Five', 'Label']);
+    // Along the three rows, from 72 to 158.4 pt down the page, inside the
+    // margins.
+    for (const l of up) {
+      expect(l.baselineY).toBeLessThanOrEqual(72 + 86.4 - 3.6 + 0.01);
+      expect(l.baselineY - l.line.contentWidthPt).toBeGreaterThanOrEqual(72 + 3.6 - 0.01);
+    }
+  });
+
   // §21.1.3.17 `@anchor` — a cell's text at the top, middle or bottom of its
   // row; a turned cell's stack across the cell, from the side its lines' tops
   // face — the right of one read downwards, the left of one read upwards — and

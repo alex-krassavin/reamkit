@@ -13862,6 +13862,45 @@ function withMergedShading(table: Table, roles: ReadonlyArray<ReadonlyArray<Merg
   return changed ? { ...table, rows } : table;
 }
 
+/**
+ * The height the rows of each vertical merge state together, by the row and
+ * the index in it of the cell that opens the merge: its own row's and that of
+ * every row below that goes on with it in the same grid column. PowerPoint
+ * breaks a turned merged cell's lines at that height (probe i8t: a vert270
+ * cell over three 28.8 pt rows sets "Grade Five" / "Label" in 79.2 pt, where
+ * one row's 21.6 pt had cut every word of customGeo.pptx's "Grade Five").
+ * Undefined for a cell that opens none, or whose row states no height.
+ */
+function mergedStatedHeights(
+  table: Table,
+  roles: ReadonlyArray<ReadonlyArray<MergeRole>>,
+): Array<Array<number | undefined>> {
+  const columnOf = table.rows.map((row) => {
+    const at: Array<number> = [];
+    let col = row.properties.gridBefore ?? 0;
+    for (const cell of row.cells) {
+      at.push(col);
+      col += Math.max(1, cell.properties.colSpan ?? 1);
+    }
+    return at;
+  });
+  return table.rows.map((row, r) =>
+    row.cells.map((_cell, c) => {
+      const own = row.properties.height;
+      if (roles[r]?.[c] !== 'start' || own === undefined) return undefined;
+      const col = columnOf[r]?.[c];
+      let total: number = own;
+      for (let down = r + 1; down < table.rows.length; down++) {
+        const idx = columnOf[down]?.indexOf(col ?? -1) ?? -1;
+        const role = idx < 0 ? undefined : roles[down]?.[idx];
+        if (role !== 'middle' && role !== 'end') break;
+        total += table.rows[down]!.properties.height ?? 0;
+      }
+      return total;
+    }),
+  );
+}
+
 function layoutTableBlock(
   table: Table,
   options: StyledRenderOptions,
@@ -13876,6 +13915,7 @@ function layoutTableBlock(
     r.cells.map((c) => c.properties.merge ?? 'standalone'),
   );
   table = withMergedShading(table, mergeRoles);
+  const spanHeights = mergedStatedHeights(table, mergeRoles);
 
   const rows: Array<RowLayout> = [];
   const colCount = columnWidthsPt.length;
@@ -13899,6 +13939,7 @@ function layoutTableBlock(
       imageResources,
       mergeRoles[r] ?? [],
       aboveBordersByCol,
+      spanHeights[r] ?? [],
     );
     const rl = laidRow.borderBands && verticalsAbove ? { ...laidRow, verticalsAbove } : laidRow;
     verticalsAbove = gridVerticals(laidRow.cells, colCount);
@@ -14756,6 +14797,7 @@ function layoutTableRow(
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   rowMergeRoles: ReadonlyArray<MergeRole>,
   aboveBordersByCol: ReadonlyArray<CellBorders | undefined>,
+  spanHeightsPt: ReadonlyArray<number | undefined> = [],
 ): RowLayout {
   const cells: Array<CellLayout> = [];
   const columnXOffsets: Array<number> = [];
@@ -14804,7 +14846,8 @@ function layoutTableRow(
       mergeRole,
       leftNeighbor,
       aboveOfSpan(aboveBordersByCol, colIdx, span),
-      row.properties.height,
+      // A vertical merge's cell, the height its rows state together.
+      spanHeightsPt[cellIdx] ?? row.properties.height,
     );
     const topSegments =
       options.typesetBy === 'word' && rowIdx > 0 && span > 1 && cellLayout.borders.top
@@ -18762,7 +18805,18 @@ function paginateSections(
           block.float.zOrder,
         );
         let rowY = fy;
-        for (const row of block.rows) {
+        for (const [ri, row] of block.rows.entries()) {
+          // A vertical merge's box, as the flow measures it: the table stands
+          // here whole, so all of it. Left to its first row, a slide table's
+          // turned cell over three rows set its lines up from the first row's
+          // foot, over the header above it (customGeo.pptx's "Grade Five").
+          const mergedHeights = row.cells.some((c) => c.mergeRole === 'start')
+            ? row.cells.map((c) =>
+                c.mergeRole === 'start'
+                  ? mergedBoxHeightPt(block.rows, ri, c.colStart, Number.POSITIVE_INFINITY)
+                  : undefined,
+              )
+            : undefined;
           emitRowChunk(
             sink,
             row,
@@ -18771,7 +18825,7 @@ function paginateSections(
             asm.ctx.pageHeight,
             colCount,
             undefined,
-            undefined,
+            mergedHeights,
             cellAnchorCtx(asm),
           );
           rowY -= row.heightPt;
