@@ -180,3 +180,39 @@ describe('a sheet drawing on paper (TableOverlay)', () => {
     ).toHaveLength(3);
   });
 });
+
+// A turned drawing stands on the grid where its anchor puts it: its frame
+// turned by the quarter its rotation rounds to (§20.5.2.33). Excel's PDF of
+// probe x8i — a 20pt by 600pt bar in column G turned a quarter, its anchor
+// running 600pt across from column A — prints the two pages that anchor spans,
+// the bar cut at the first one's margin and going on along the second.
+describe('a turned sheet drawing on paper', () => {
+  const EMU = 12700;
+  const bar = (from: string, to: string, rot: number): Uint8Array =>
+    buildXlsx({
+      rows: [[1]],
+      sheetShape: {
+        rawAnchorXml:
+          `<xdr:twoCellAnchor><xdr:from>${from}</xdr:from><xdr:to>${to}</xdr:to>` +
+          '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Bar"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
+          `<xdr:spPr><a:xfrm rot="${rot}"><a:off x="${290 * EMU}" y="${100 * EMU}"/><a:ext cx="${20 * EMU}" cy="${600 * EMU}"/></a:xfrm>` +
+          '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0070C0"/></a:solidFill></xdr:spPr>' +
+          '</xdr:sp><xdr:clientData/></xdr:twoCellAnchor>',
+      },
+    });
+  const cell = (col: number, colOffPt: number, row: number, rowOffPt: number): string =>
+    `<xdr:col>${col}</xdr:col><xdr:colOff>${colOffPt * EMU}</xdr:colOff>` +
+    `<xdr:row>${row}</xdr:row><xdr:rowOff>${rowOffPt * EMU}</xdr:rowOff>`;
+
+  it('prints the pages its anchor spans, and shows on each of them', () => {
+    // Turned a quarter, anchored from column A 600pt across rows 27 and 28.
+    const laid = pages(bar(cell(0, 0, 26, 0), cell(12, 24, 27, 5), 5400000));
+    expect(laid.map((page) => drawn(page).length)).toEqual([1, 1]);
+  });
+
+  it('keeps to the one page its frame stands on upright', () => {
+    // The same frame unturned, anchored down column G.
+    const laid = pages(bar(cell(6, 2, 6, 10), cell(6, 22, 46, 10), 0));
+    expect(laid.map((page) => drawn(page).length)).toEqual([1]);
+  });
+});

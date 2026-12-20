@@ -31,6 +31,7 @@ import type {
 import type { DrawingBox } from '@/excel/column-bands';
 
 import { langOfCharset } from '@/core/fonts/scripts';
+import { quarterTurns } from '@/core/drawingml/shape-render';
 import { pt } from '@/core/ir';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
@@ -1097,18 +1098,19 @@ function withDrawingsByBand(
   };
   const byBand: Array<Array<BodyElement>> = lefts.map(() => []);
   for (const el of drawings) {
-    const x = floatLeftPt(el);
-    if (x === undefined) {
+    const span = floatSpanPt(el);
+    if (span === undefined) {
       byBand[0]!.push(el);
       continue;
     }
+    const x = span.left;
     // A drawing WIDER than its band runs on into the next ones, and each page
     // shows the slice that falls on it — the same picture, re-anchored to that
     // band's left edge and clipped by the paper. Emitted once, picture.xlsx's
     // coin ended at the first page's edge and the two pages after it, which
     // every reader fills with the rest of it, came out blank.
     const start = bandOf(x);
-    const right = x + (floatWidthPt(el) ?? 0);
+    const right = span.right;
     for (let band = start; band < lefts.length; band++) {
       if (band > start && right <= lefts[band]!) break;
       byBand[band]!.push(shiftFloatLeft(el, lefts[band]!));
@@ -1152,9 +1154,10 @@ function intoOverlays(
     if (el.kind !== 'table' || !el.table.overlay) return el;
     const o = el.table.overlay;
     const over = drawings.filter((d) => {
-      const x = floatLeftPt(d);
-      const w = floatWidthPt(d) ?? 0;
-      return x !== undefined && x < o.sheetLeftPt + o.widthPt && x + w > o.sheetLeftPt;
+      const span = floatSpanPt(d);
+      return (
+        span !== undefined && span.left < o.sheetLeftPt + o.widthPt && span.right > o.sheetLeftPt
+      );
     });
     for (const d of over) taken.add(d);
     if (over.length === 0) {
@@ -1184,12 +1187,61 @@ function drawingBoxes(ws: Sheet, shapes: ReadonlyArray<ShapeBlock>): Array<Drawi
     if (xPt !== undefined && yPt !== undefined) boxes.push({ xPt, yPt, widthPt: w, heightPt: h });
   };
   for (const c of ws.charts ?? []) if (!c.screenOnly) add(c.xPt, c.yPt, c.widthPt, c.heightPt);
-  for (const p of ws.images ?? []) if (!p.screenOnly) add(p.xPt, p.yPt, p.widthPt, p.heightPt);
+  for (const p of ws.images ?? []) {
+    if (p.screenOnly) continue;
+    const box = anchorBox(p.xPt, p.yPt, p.widthPt, p.heightPt, p.rotation60k);
+    add(box.xPt, box.yPt, box.widthPt, box.heightPt);
+  }
   for (const [i, shape] of [...(ws.shapes ?? []), ...shapes].entries()) {
     if (i < (ws.shapes ?? []).length && ws.screenOnlyShapes?.has(i)) continue;
-    add(shape.float?.posH?.offsetPt, shape.float?.posV?.offsetPt, shape.width, shape.height);
+    const box = shapeAnchorBox(shape);
+    add(box.xPt, box.yPt, box.widthPt, box.heightPt);
   }
   return boxes;
+}
+
+/**
+ * Where a drawing stands on the grid: its frame turned by the quarter its
+ * rotation rounds to, about the frame's centre — the box its anchor gives
+ * (§20.5.2.33), and the one Excel's print range reaches. Our probe x8i turns a
+ * 20pt by 600pt frame in column G a quarter, its anchor running from column A
+ * 600pt across, and Excel prints the two pages that box spans. Measured by
+ * their unturned frames, tdf106197_import_upright's turned box and
+ * tdf135828_Shape_Rect's arrow fell short of the columns they lie across, and
+ * a printed band cut them off there.
+ */
+function anchorBox(
+  xPt: number | undefined,
+  yPt: number | undefined,
+  widthPt: number,
+  heightPt: number,
+  rotation60k: number | undefined,
+): { xPt: number | undefined; yPt: number | undefined; widthPt: number; heightPt: number } {
+  if (rotation60k === undefined || quarterTurns(rotation60k) % 2 === 0) {
+    return { xPt, yPt, widthPt, heightPt };
+  }
+  const half = (widthPt - heightPt) / 2;
+  return {
+    xPt: xPt === undefined ? undefined : xPt + half,
+    yPt: yPt === undefined ? undefined : yPt - half,
+    widthPt: heightPt,
+    heightPt: widthPt,
+  };
+}
+
+function shapeAnchorBox(shape: ShapeBlock): {
+  xPt: number | undefined;
+  yPt: number | undefined;
+  widthPt: number;
+  heightPt: number;
+} {
+  return anchorBox(
+    shape.float?.posH?.offsetPt,
+    shape.float?.posV?.offsetPt,
+    shape.width,
+    shape.height,
+    shape.transform?.rotation60k,
+  );
 }
 
 /**
@@ -1251,6 +1303,47 @@ function floatWidthPt(el: BodyElement): number | undefined {
   if (el.kind === 'chart') return el.chart.width;
   if (el.kind === 'image') return el.image.width;
   if (el.kind === 'shape') return el.shape.width;
+  return undefined;
+}
+
+/**
+ * How far across a float shows: its anchor box (anchorBox) and, for a drawing
+ * turned off the quarter its anchor rounds to, the corners its turn swings out
+ * past that box. A turned float belongs to every band either reaches into —
+ * measured by its unturned frame, the bar our probe x8i turns a quarter across
+ * two pages was on the first page only, and Excel prints the rest of it on the
+ * second.
+ */
+function floatSpanPt(el: BodyElement): { left: number; right: number } | undefined {
+  const x = floatLeftPt(el);
+  if (x === undefined) return undefined;
+  const w = floatWidthPt(el) ?? 0;
+  const turn = floatTurn(el);
+  if (turn === undefined || turn % 21600000 === 0) return { left: x, right: x + w };
+  const h = floatHeightPt(el);
+  const anchored = anchorBox(x, 0, w, h, turn);
+  const left = anchored.xPt ?? x;
+  const theta = (turn / 60000) * (Math.PI / 180);
+  const swing = (w * Math.abs(Math.cos(theta)) + h * Math.abs(Math.sin(theta))) / 2;
+  const centre = x + w / 2;
+  return {
+    left: Math.min(left, centre - swing),
+    right: Math.max(left + anchored.widthPt, centre + swing),
+  };
+}
+
+/** A float's own height, for the block kinds a sheet anchors. */
+function floatHeightPt(el: BodyElement): number {
+  if (el.kind === 'chart') return el.chart.height;
+  if (el.kind === 'image') return el.image.height;
+  if (el.kind === 'shape') return el.shape.height;
+  return 0;
+}
+
+/** A float's own rotation, for the block kinds a sheet turns. */
+function floatTurn(el: BodyElement): number | undefined {
+  if (el.kind === 'image') return el.image.rotation60k;
+  if (el.kind === 'shape') return el.shape.transform?.rotation60k;
   return undefined;
 }
 
@@ -1568,8 +1661,9 @@ function drawingReachPt(
   // What does not print reaches nothing on paper (§20.5.2.3).
   for (const [i, shape] of (ws.shapes ?? []).entries()) {
     if (!screen && ws.screenOnlyShapes?.has(i)) continue;
-    widthPt = Math.max(widthPt, (shape.float?.posH?.offsetPt ?? 0) + shape.width);
-    heightPt = Math.max(heightPt, (shape.float?.posV?.offsetPt ?? 0) + shape.height);
+    const box = shapeAnchorBox(shape);
+    widthPt = Math.max(widthPt, (box.xPt ?? 0) + box.widthPt);
+    heightPt = Math.max(heightPt, (box.yPt ?? 0) + box.heightPt);
   }
   // Charts and pictures are printed too, and only the SHAPES were measured —
   // so a sheet whose only drawing is a chart reported no extent at all, and
@@ -1582,8 +1676,9 @@ function drawingReachPt(
   }
   for (const p of ws.images ?? []) {
     if (p.screenOnly && !screen) continue;
-    widthPt = Math.max(widthPt, (p.xPt ?? 0) + p.widthPt);
-    heightPt = Math.max(heightPt, (p.yPt ?? 0) + p.heightPt);
+    const box = anchorBox(p.xPt, p.yPt, p.widthPt, p.heightPt, p.rotation60k);
+    widthPt = Math.max(widthPt, (box.xPt ?? 0) + box.widthPt);
+    heightPt = Math.max(heightPt, (box.yPt ?? 0) + box.heightPt);
   }
   // …and so is a note the sheet shows, where it is drawn — the shadow it
   // casts included. Past the last used column, a note no grid reached out to

@@ -1555,6 +1555,9 @@ interface OverlayLaidOut {
     readonly block: DrawingLaidOut;
     readonly xPt: number;
     readonly yPt: number;
+    /** How far its turn swings it out past its frame on each side, if at all. */
+    readonly swingXPt: number;
+    readonly swingYPt: number;
   }>;
 }
 
@@ -14167,10 +14170,26 @@ function layoutOverlay(
     if (el.kind !== 'image' && el.kind !== 'shape' && el.kind !== 'chart') continue;
     const block = layoutBodyElement(el, options, fontResources, imageResources, contentWidth);
     if (block.kind !== 'image' && block.kind !== 'shape' && block.kind !== 'chart') continue;
+    // A turned drawing shows past its frame: a bar turned a quarter stands
+    // across the columns its frame stands down, and would be passed over on
+    // the pages that show it if looked for where its frame is (our probe x8i).
+    const turn =
+      el.kind === 'shape'
+        ? el.shape.transform?.rotation60k
+        : el.kind === 'image'
+          ? el.image.rotation60k
+          : undefined;
+    const theta = ((turn ?? 0) / 60000) * (Math.PI / 180);
+    const cos = Math.abs(Math.cos(theta));
+    const sin = Math.abs(Math.sin(theta));
+    const w = block.widthPt;
+    const h = block.heightPt;
     drawings.push({
       block,
       xPt: block.float?.posH?.offsetPt ?? 0,
       yPt: block.float?.posV?.offsetPt ?? 0,
+      swingXPt: turn ? Math.max(0, (w * cos + h * sin - w) / 2) : 0,
+      swingYPt: turn ? Math.max(0, (w * sin + h * cos - h) / 2) : 0,
     });
   }
   if (drawings.length === 0) return undefined;
@@ -17861,9 +17880,14 @@ class SheetView {
         // A drawing that only touches the window still shows in it: the
         // outer half of its line falls inside. Excel prints a page for that
         // half alone when a chart ends exactly on a page break.
-        if (d.yPt > run.sheetBottom || d.yPt + block.heightPt < run.sheetTop) return;
+        if (
+          d.yPt - d.swingYPt > run.sheetBottom ||
+          d.yPt + block.heightPt + d.swingYPt < run.sheetTop
+        ) {
+          return;
+        }
         const left = d.xPt - o.sheetLeftPt;
-        if (left > o.widthPt || left + block.widthPt < 0) return;
+        if (left - d.swingXPt > o.widthPt || left + block.widthPt + d.swingXPt < 0) return;
         const x = this.tableX + o.leftPt + (o.mirrored ? o.widthPt - left - block.widthPt : left);
         const items: Array<PageItem> = [];
         emitDrawing(block, x, run.topYUp - (d.yPt - run.sheetTop), items, pageHeight, undefined);
