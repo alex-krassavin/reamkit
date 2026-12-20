@@ -11,6 +11,7 @@ import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
 import type { Paragraph, ShapeFill } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
+import { parseTtf } from '@/core/font/ttf-parser';
 import { paintPlan } from '@/layout/page-doc';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -1621,6 +1622,53 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
       [6, 2, 2, 2],
     ]);
     expect(red.every((b) => b.dashFromStart === true)).toBe(true);
+  });
+
+  // `vert="wordArtVert"` — the characters stand upright one under another, in
+  // square slots 7/6 of the face's Windows line deep, the columns breaking at
+  // words where they can and running left to right (PowerPoint, probes i8v,
+  // i8w, i8x). Read as a flat cell, "Stacked text" lay on one line.
+  it('stacks a wordArtVert cell’s characters in columns, as PowerPoint does', () => {
+    const face = parseTtf(FONTS.regular);
+    const slot =
+      ((face.vmetrics.winAscent + face.vmetrics.winDescent) / face.unitsPerEm) * 14 * (7 / 6);
+    const vt = ' vert="wordArtVert" anchor="t"';
+    const vb = ' vert="wordArtVert" anchor="b"';
+    // A row one slot deep, then one ten slots deep anchored at the bottom.
+    const rows =
+      `<a:tr h="${Math.round((slot + 7.2 + 1) * 12700)}">${tc('Stacked text', vt, ' sz="1400"')}${tc('1')}</a:tr>` +
+      `<a:tr h="${Math.round((10.5 * slot + 7.2) * 12700)}">${tc('Stacked text', vb, ' sz="1400"')}${tc('2')}</a:tr>`;
+    const doc = Ream.parse(buildPptx([frame(rows, 2, 1828800)]));
+    expect(table(doc)?.rows[0]?.cells[0]?.properties.stacked).toBe(true);
+    const laid = layoutStyledDocument(doc.flow.body, {
+      ...flowRenderOptions(doc.flow),
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+    });
+    const lines = laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c] : []));
+    const textOf = (l: (typeof lines)[number]): string =>
+      l.line.tokens.map((t) => (t.kind === 'text' && !t.isSpace ? t.text : '')).join('');
+    const chars = lines.filter((l) => /^[A-Za-z]$/.test(textOf(l)) && l.rotationDeg === undefined);
+    // Row 1, one slot deep: eleven columns of a character each, a slot apart.
+    const first = chars.filter((l) => l.baselineY < 72 + slot + 8);
+    expect(first.map(textOf).join('')).toBe('Stackedtext');
+    const lefts = first.map((l) => l.originX + l.line.contentWidthPt / 2);
+    for (let k = 1; k < lefts.length; k++) expect(lefts[k]! - lefts[k - 1]!).toBeCloseTo(slot, 1);
+    expect(lefts[0]).toBeCloseTo(72 + 7.2 + slot / 2, 1);
+    // Row 2: "Stacked " down one column, "text" down the next, the two against
+    // the right margin; each character a slot under the one above.
+    const second = chars.filter((l) => l.baselineY > 72 + slot + 8);
+    const byColumn = new Map<number, Array<(typeof lines)[number]>>();
+    for (const l of second) {
+      const key = Math.round(l.originX + l.line.contentWidthPt / 2);
+      byColumn.set(key, [...(byColumn.get(key) ?? []), l]);
+    }
+    const columns = [...byColumn.entries()].sort((a, b) => a[0] - b[0]);
+    expect(columns.map(([, ls]) => ls.map(textOf).join(''))).toEqual(['Stacked', 'text']);
+    const [, down] = columns[0]!;
+    for (let k = 1; k < down.length; k++) {
+      expect(down[k]!.baselineY - down[k - 1]!.baselineY).toBeCloseTo(slot, 1);
+    }
+    expect(columns[1]![0] + slot / 2).toBeCloseTo(72 + 144 - 7.2, 0);
   });
 
   it("sets a cell's text where its anchor says, across a turned cell too", () => {

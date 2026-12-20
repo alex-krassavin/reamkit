@@ -1612,8 +1612,8 @@ function parseTableCell(
   const shadingHex = tcPr ? cellFillHex(tcPr, colors) : undefined;
   const borders = tcPr ? cellOwnBorders(tcPr, colors) : undefined;
   // §21.1.3.17 `@vert` — the cell's text turned a quarter. `eaVert` is the East
-  // Asian spelling of the same clockwise turn; the WordArt variants stack
-  // upright glyphs, which is not a turn and is left flat.
+  // Asian spelling of the same clockwise turn; `wordArtVert` stacks upright
+  // glyphs, which is not a turn (CellProperties.stacked).
   const vert = tcPr ? poAttr(tcPr, 'vert') : undefined;
   const textDirection =
     vert === 'vert' || vert === 'eaVert' || vert === 'mongolianVert'
@@ -1649,6 +1649,8 @@ function parseTableCell(
       // two lines in its 119 pt row, and breaks a word longer than a 100 pt
       // row inside the word (probe i6c).
       ...(textDirection ? { textDirection, turnedMeasure: 'row' as const } : {}),
+      // …and stacked, its characters upright one under another (probe i8v).
+      ...(vert === 'wordArtVert' ? { stacked: true as const } : {}),
     },
     content,
   };

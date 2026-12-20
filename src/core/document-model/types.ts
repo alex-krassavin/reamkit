@@ -1500,6 +1500,16 @@ export interface CellProperties {
    * i8p, i8r).
    */
   readonly turnedMeasure?: 'row';
+  /**
+   * §21.1.3.17 `a:tcPr@vert="wordArtVert"` — the cell's characters stand
+   * upright, one under another, in columns that run from left to right. Each
+   * stands in a square slot 7/6 of its face's Windows line deep; a column
+   * holds what fits the height the row states, less the cell's margins, and
+   * breaks at a word where it can and inside one where it cannot, the row
+   * keeping its height. The cell's {@link verticalAlign} places the columns
+   * across it, `top` at the left (PowerPoint, probes i8v, i8w).
+   */
+  readonly stacked?: true;
 }
 
 /** §17.4.81 `w:trPr` — a table row's properties: height, split/header flags. */

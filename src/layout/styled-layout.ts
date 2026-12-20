@@ -1472,6 +1472,11 @@ interface CellLayout {
    * starts at the side its lines' tops face whatever the cell says.
    */
   readonly stackAligned?: true;
+  /**
+   * A stacked cell's columns (CellProperties.stacked), left to right: each
+   * of {@link lines} holds one character, upright in its slot.
+   */
+  readonly stack?: ReadonlyArray<StackColumn>;
   readonly colStart: number;
   readonly colSpan: number;
   readonly mergeRole: MergeRole;
@@ -11848,6 +11853,121 @@ function lineLeftPt(p: ResolvedParagraphProperties, firstLine: boolean): number 
  * @param length The length its lines run along, insets or margins taken off.
  * @returns The distance from the start edge to where the line's text begins.
  */
+/** One column of a stacked cell (CellProperties.stacked). */
+interface StackColumn {
+  /** How wide it stands: its deepest slot, times its line spacing. */
+  readonly pitchPt: number;
+  /** Its characters, top down. */
+  readonly slots: ReadonlyArray<StackSlot>;
+}
+
+/** One character of a stacked column, upright in a square slot. */
+interface StackSlot {
+  /** The line that holds it, by its index in the cell's lines. */
+  readonly line: number;
+  /** How far down the column it stands, from the column's top. */
+  readonly topPt: number;
+  /** How deep (and wide) its slot is. */
+  readonly depthPt: number;
+  /** Where its baseline stands, down from the slot's top. */
+  readonly baselinePt: number;
+}
+
+/**
+ * The slot a stacked character stands in: 7/6 of its face's Windows line
+ * (`usWinAscent` + `usWinDescent`) deep and as wide, the face's line centred
+ * in it. PowerPoint sets Calibri 14 in 19.94 pt slots, Arial 14 in 18.25,
+ * Times New Roman 14 in 18.09, Calibri 10 and 28 in 14.24 and 39.88, a W and
+ * an i alike (probes i8v, i8w).
+ */
+function stackedSlot(line: Line): { readonly depthPt: number; readonly baselinePt: number } {
+  const t = line.tokens.find((k): k is TextToken => k.kind === 'text' && !k.isSpace);
+  if (!t) {
+    const depthPt = (line.maxFontSizePt || 12) * 1.2 * (7 / 6);
+    return { depthPt, baselinePt: depthPt * 0.8 };
+  }
+  const face = t.font.parsed;
+  const scale = t.fontSizePt / face.unitsPerEm;
+  const ascent = face.vmetrics.winAscent * scale;
+  const cell = ascent + face.vmetrics.winDescent * scale;
+  return { depthPt: cell * (7 / 6), baselinePt: cell / 12 + ascent };
+}
+
+/**
+ * A stacked cell's one-character lines set in columns (CellProperties.stacked),
+ * as PowerPoint sets them (probes i8v, i8w). A column holds `alongPt`; a word
+ * that does not fit what is left of it starts the next, and one longer than a
+ * column is broken between its characters. A space after a word takes a slot
+ * where one is left and hangs past the foot where none is: in a row one slot
+ * deep "Stacked text" stands as eleven columns, S t a c k e d t e x t. Each
+ * paragraph starts a column of its own, and a column is as wide as its
+ * deepest slot times its line spacing (150 % → 1.5 slots).
+ *
+ * @param lines   The cell's lines, a character each (its trailing spaces with it).
+ * @param alongPt How deep a column may run.
+ * @returns The columns, and how deep the deepest one's characters run.
+ */
+function stackColumns(
+  lines: ReadonlyArray<Line>,
+  alongPt: number,
+): { readonly columns: Array<StackColumn>; readonly depthPt: number } {
+  const columns: Array<StackColumn> = [];
+  let slots: Array<StackSlot> = [];
+  let used = 0;
+  let pitch = 0;
+  let deepest = 0;
+  const close = (): void => {
+    if (slots.length > 0) columns.push({ pitchPt: pitch, slots });
+    slots = [];
+    used = 0;
+    pitch = 0;
+  };
+  const fits = (depth: number): boolean => used === 0 || used + depth <= alongPt + 1e-6;
+  let word: Array<number> = [];
+  const place = (): void => {
+    const sized = word.map((i) => ({ i, ...stackedSlot(lines[i]!) }));
+    word = [];
+    const depth = sized.reduce((sum, s) => sum + s.depthPt, 0);
+    if (!fits(depth)) close();
+    for (const s of sized) {
+      if (!fits(s.depthPt)) close();
+      const line = lines[s.i]!;
+      slots.push({ line: s.i, topPt: used, depthPt: s.depthPt, baselinePt: s.baselinePt });
+      used += s.depthPt;
+      deepest = Math.max(deepest, Math.min(used, alongPt));
+      pitch = Math.max(pitch, s.depthPt * lineMultiple(line.resolved));
+      used += spacesAfter(line) * s.depthPt;
+    }
+  };
+  for (const [i, line] of lines.entries()) {
+    if (line.firstLine && i > 0) {
+      if (word.length > 0) place();
+      close();
+    }
+    word.push(i);
+    if (line.isLastInParagraph || spacesAfter(line) > 0) place();
+  }
+  if (word.length > 0) place();
+  close();
+  return { columns, depthPt: deepest };
+}
+
+/** The spaces after a line's character: those it holds and those its break dropped. */
+function spacesAfter(line: Line): number {
+  const held = line.tokens.reduce(
+    (n, k) => n + (k.kind === 'text' && k.isSpace ? k.text.length : 0),
+    0,
+  );
+  return held + (line.droppedSpaces ?? 0);
+}
+
+/** §17.3.1.33 — how many lines a paragraph's "multiple" spacing asks for. */
+function lineMultiple(p: ResolvedParagraphProperties): number {
+  if (p.spacingLineRule === 'exact' || p.spacingLineRule === 'atLeast') return 1;
+  const lineTwips = Math.round(p.spacingLine * 20);
+  return lineTwips > 0 ? lineTwips / 240 : 1;
+}
+
 function turnedLineStart(line: Line, length: number): number {
   return (
     lineLeftPt(line.resolved, line.firstLine) +
@@ -13029,7 +13149,26 @@ function lineFromRange(
           metricTextHeightPt: textLine,
         }
       : {}),
+    ...droppedSpacesAfter(entries, et),
   };
+}
+
+/**
+ * The spaces that stood after a line's last token in its paragraph and that
+ * no line holds, the break having dropped them (Line.droppedSpaces).
+ */
+function droppedSpacesAfter(
+  entries: ReadonlyArray<StreamEntry>,
+  from: number,
+): { droppedSpaces?: number } {
+  let count = 0;
+  for (let i = from; i < entries.length; i++) {
+    const t = entries[i]!.token;
+    if (t === null) continue;
+    if (t.kind !== 'text' || !t.isSpace || t.tab === true) break;
+    count += t.text.length;
+  }
+  return count > 0 ? { droppedSpaces: count } : {};
 }
 
 /**
@@ -15113,7 +15252,14 @@ function layoutTableCell(
     cell.properties.turnedMeasure === 'row' && statedRowHeightPt !== undefined
       ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
       : NO_WRAP_MEASURE_WIDTH;
-  const measureWidth = turned ? turnedWidth : innerWidth;
+  // A stacked cell (CellProperties.stacked) is set a character to a line, its
+  // columns made of those lines once they are laid.
+  const stacked =
+    turned === undefined &&
+    cell.properties.stacked === true &&
+    mergeRole !== 'middle' &&
+    mergeRole !== 'end';
+  const measureWidth = turned ? turnedWidth : stacked ? STACKED_MEASURE_PT : innerWidth;
   const lines: Array<Line> = [];
   const nestedTables: Array<{ block: TableBlock; afterLine: number }> = [];
   const cellShapes: Array<{ block: ShapeBlockLaidOut; afterLine: number }> = [];
@@ -15351,7 +15497,15 @@ function layoutTableCell(
   const longestPt = turned ? lines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0) : 0;
   const alongPt =
     turnedWidth < NO_WRAP_MEASURE_WIDTH ? Math.min(longestPt, turnedWidth) : longestPt;
-  const heightPt = turned ? alongPt : contentHeightPt;
+  const stack = stacked
+    ? stackColumns(
+        lines,
+        statedRowHeightPt !== undefined
+          ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
+          : Number.POSITIVE_INFINITY,
+      )
+    : undefined;
+  const heightPt = turned ? alongPt : stack ? stack.depthPt : contentHeightPt;
   const totalHeightPt =
     mergeRole === 'middle' || mergeRole === 'end' ? 0 : padTopPt + heightPt + padBottomPt;
   return {
@@ -15382,6 +15536,7 @@ function layoutTableCell(
     totalHeightPt,
     ...(turned ? { textDirection: turned } : {}),
     ...(turned && cell.properties.turnedMeasure === 'row' ? { stackAligned: true as const } : {}),
+    ...(stack ? { stack: stack.columns } : {}),
     ...(cell.properties.verticalAlign ? { verticalAlign: cell.properties.verticalAlign } : {}),
     colStart,
     colSpan,
@@ -19598,6 +19753,33 @@ function emitRowChunk(
         });
       }
     };
+    // §21.1.3.17 — a stacked cell: each character upright in its slot, down
+    // its column, the columns left to right from where the anchor puts them,
+    // `top` at the left margin (CellProperties.stacked).
+    if (cell.stack) {
+      const columnsPt = cell.stack.reduce((sum, c) => sum + c.pitchPt, 0);
+      const room = cell.widthPt - cell.padLeftPt - cell.padRightPt - columnsPt;
+      let left =
+        cellX +
+        cell.padLeftPt +
+        (cell.verticalAlign === 'bottom' ? room : cell.verticalAlign === 'center' ? room / 2 : 0);
+      for (const column of cell.stack) {
+        for (const slot of column.slots) {
+          const line = cell.lines[slot.line]!;
+          const lineId = lineStructIds?.get(line) ?? structId;
+          out.push({
+            type: 'line',
+            line,
+            originX: pt(left + (column.pitchPt - line.contentWidthPt) / 2),
+            baselineY: pt(pageHeight - rowTop + cell.padTopPt + slot.topPt + slot.baselinePt),
+            ...(lineId !== undefined ? { structId: lineId } : {}),
+          });
+        }
+        left += column.pitchPt;
+      }
+      drawNestedBefore(cell.lines.length);
+      continue;
+    }
     // §17.4.71 — a turned cell: each line runs along the cell's HEIGHT and the
     // stack of them crosses its width, so a quarter turn puts a line's local +x
     // on the page's +y (`vert270`, reading up) or −y (`vert`, reading down).
@@ -20501,6 +20683,13 @@ function brightness(b: Border): number {
 // out as one line and then cut to its box. Not Infinity — the breaker does
 // arithmetic with this width.
 const NO_WRAP_MEASURE_WIDTH = 1e6;
+
+/**
+ * The measure a stacked cell's text is broken at (CellProperties.stacked):
+ * narrower than any character, so each stands on a line of its own, a space
+ * after it hanging there.
+ */
+const STACKED_MEASURE_PT = 0.01;
 
 /**
  * The one line a non-wrapping spreadsheet cell shows — WHOLE. Excel and

@@ -290,6 +290,12 @@ export interface Line {
   readonly maxFontSizePt: number;
   readonly availableWidthPt: number;
   readonly firstLine: boolean;
+  /**
+   * How many spaces followed the line's last token in its paragraph that no
+   * line holds: the break dropped them. A stacked cell's column gives each a
+   * slot, and ends a word there (CellProperties.stacked).
+   */
+  readonly droppedSpaces?: number;
   readonly resolved: ResolvedParagraphProperties;
   isLastInParagraph: boolean;
   /**
