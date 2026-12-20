@@ -6,6 +6,7 @@ import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { ShapeItem } from '@/layout/page-doc';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { OpcPackage } from '@/core/opc/package';
@@ -220,6 +221,80 @@ describe('a table’s rule in a special pattern', () => {
     }).pages[0]!.commands;
     expect(commands.filter((c) => c.type === 'shape').length).toBeGreaterThan(0);
     expect(commands.filter((c) => c.type === 'border').length).toBe(0);
+  });
+});
+
+// §17.18.2 — where a table's rules drawn in strokes meet, as Word for Mac
+// draws them (our probes tp t5–t7, every piece read in the order Word paints
+// it): the square two bands share is one rule's, the side's at the table's
+// top corners, the top's at its T's, the foot's along it, the vertical's
+// everywhere else; the other stops at its band. Word paints the table's
+// corners twice. We ran the top and the foot through every square and
+// stopped the verticals at the bands.
+describe('a table’s rules drawn in strokes, where they meet', () => {
+  const shapesOf = (val: string): Array<[number, number, number, number]> => {
+    const doc = readDocx(tableOf(val, 4)).doc;
+    return layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(doc),
+    })
+      .pages[0]!.commands.filter((c): c is ShapeItem => c.type === 'shape')
+      .map((sh) => {
+        const q = sh.shape.paths.flatMap((path) =>
+          path.segments.flatMap((sg) =>
+            sg.op === 'move' || sg.op === 'line' ? [[sg.x, sg.y]] : [],
+          ),
+        );
+        const xs = q.map((v) => v[0]!);
+        const ys = q.map((v) => v[1]!);
+        return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      });
+  };
+
+  it('gives each square to the rule Word gives it, and paints the table’s corners twice', () => {
+    const all = shapesOf('dashDotStroked');
+    const top = Math.min(...all.map((b) => b[2]));
+    const foot = Math.max(...all.map((b) => b[3]));
+    // The hatching stands 0.12 pt in from its band's outer edge.
+    const at = (a: number, b: number): boolean => Math.abs(a - b) < 0.2;
+    const wide = all.filter((b) => b[1] - b[0] > 10);
+    const tall = all.filter((b) => b[3] - b[2] > 10);
+    const corners = all.filter((b) => b[1] - b[0] <= 3 && b[3] - b[2] <= 3);
+    // The three verticals of the first row: the sides run up through the
+    // top's band, the one inside the table starts under it.
+    const first = tall.filter((b) => b[2] < top + 10).sort((a, b) => a[0] - b[0]);
+    expect(first).toHaveLength(3);
+    expect(first[0]![2]).toBeCloseTo(top, 6);
+    expect(first[2]![2]).toBeCloseTo(top, 6);
+    expect(first[1]![2]).toBeGreaterThan(top + 2.8);
+    const [side, inside, far] = [first[0]!, first[1]!, first[2]!];
+    // The top: from the left side's inner edge through the T, and on from
+    // its far edge to the right side's inner edge.
+    const heads = wide.filter((b) => at(b[2], top)).sort((a, b) => a[0] - b[0]);
+    expect(heads).toHaveLength(2);
+    expect(heads[0]![0]).toBeCloseTo(side[1], 6);
+    expect(heads[0]![1]).toBeCloseTo(heads[1]![0], 6);
+    expect(heads[1]![0]).toBeGreaterThan(inside[1] - 0.01);
+    expect(heads[1]![1]).toBeCloseTo(far[0], 6);
+    // The rule between the rows stops at every vertical's band.
+    const middle = wide
+      .filter((b) => !at(b[2], top) && !at(b[3], foot))
+      .sort((a, b) => a[0] - b[0]);
+    expect(middle).toHaveLength(2);
+    expect(middle[0]![0]).toBeCloseTo(side[1], 6);
+    expect(middle[0]![1]).toBeLessThan(inside[0] + 0.01);
+    expect(middle[1]![0]).toBeGreaterThan(inside[1] - 0.01);
+    expect(middle[1]![1]).toBeCloseTo(far[0], 6);
+    // The foot runs from side to side, through its T once.
+    const feet = wide.filter((b) => at(b[3], foot)).sort((a, b) => a[0] - b[0]);
+    expect(feet).toHaveLength(2);
+    expect(feet[0]![0]).toBeLessThan(side[0] + 0.01);
+    expect(feet[0]![1]).toBeCloseTo(feet[1]![0], 6);
+    expect(feet[1]![1]).toBeGreaterThan(far[1] - 0.01);
+    // A square more at each of the table's corners.
+    expect(corners).toHaveLength(4);
+    expect(corners.filter((b) => at(b[2], top))).toHaveLength(2);
+    expect(corners.filter((b) => at(b[3], foot))).toHaveLength(2);
   });
 });
 

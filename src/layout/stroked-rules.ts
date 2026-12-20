@@ -4,9 +4,12 @@
 // space 4, grey band, Arial 11, mode 15). Every stroke is one dot of a 300 dpi
 // printer, 0.24 pt, and the pattern stands against the rule's inner edge,
 // filling all but a sliver of the depth the paragraph keeps for it
-// (stBorderStrokesDepth). The top and bottom rules run the box's whole width;
-// the side rules run between them. Word adds pieces of its own at the corners,
-// which we do not draw.
+// (stBorderStrokesDepth). Every pattern is laid on one lattice for the whole
+// page: a period starts 0.12 pt, half a dot, plus whole periods from the
+// page's left edge along a rule across and from its top down a rule down
+// (our probes tp t5–t7 and sp d0–d2: every piece of every rule, in tables
+// and boxes at different places on the page, starts on it). So a rule drawn
+// in pieces runs on unbroken from one into the next, as Word's do.
 
 import type { ShapeItem } from '@/layout/page-doc';
 import { PathBuilder } from '@/core/vector';
@@ -16,6 +19,9 @@ export type RuleStrokes = 'wave' | 'doubleWave' | 'dashDotStroked';
 
 /** One dot at 300 dpi: the width of every stroke, and of a zigzag's flat. */
 const DOT = 0.24;
+
+/** Where a period of every pattern starts, along its rule: half a dot, plus whole periods, from the page's edge. */
+const LATTICE = DOT / 2;
 
 /** A rule's whole depth along its side, in page points, y down. */
 export interface RuleBand {
@@ -31,11 +37,16 @@ type Side = 'top' | 'bottom' | 'left' | 'right';
  * A rule drawn in strokes, as one shape: a `wave` a zigzag of 45° flanks and
  * flats of a dot, 2.64 pt high from crest to trough and repeating every 5.76
  * pt (3.36 and 7.2 pt in the deeper wave of w:sz 12); a `doubleWave` two
- * zigzags 2.16 pt high, every 4.8 pt, 2.4 pt apart, a dot short of the inner
- * edge; a `dashDotStroked` 45° hatching 2.88 pt deep, five strokes 0.72 pt
- * apart and a sixth 1.44 pt on, every 5.76 pt. On every side a zigzag starts
- * at its crest lowest or furthest right on the page, and the hatching leans
- * the same way, rising to the right.
+ * zigzags 2.16 pt high, 2.4 pt apart, a dot short of the inner edge, each
+ * period 4.8 pt of zigzag and a dot left blank, every 5.04 pt (tp t6, sp d1:
+ * Word draws it so in tables and in boxes); a `dashDotStroked` 45° hatching
+ * 2.88 pt deep, five strokes 0.72 pt apart and a sixth 1.44 pt on, every 5.76
+ * pt. On every side a zigzag stands at its crest lowest or furthest right on
+ * the page where each period starts on the page's lattice (LATTICE), and the
+ * hatching leans the same way, rising to the right, from each period's
+ * corner nearest the page's top left: a stroke 0.72 pt on from it, the five
+ * 0.72 pt apart from there, the sixth 1.44 pt after the fifth (tp t7: every
+ * tile of every piece, on every side).
  *
  * @param strokes  The pattern.
  * @param side     The side it rules, which says which edge of the band is its inner one.
@@ -60,16 +71,25 @@ export function strokedRuleItem(
   if (strokes === 'dashDotStroked') {
     const depth = 12 * DOT;
     const lo = innerFar ? v1 - depth : v0;
-    hatch(path, across ? [u0, lo, u1, lo + depth] : [lo, u0, lo + depth, u1]);
+    // A period's corner nearest the page's top left is on the lattice along
+    // the rule and at the hatching's edge across it: its strokes are the lines
+    // x + y = c, the first 0.72 pt before that corner's.
+    hatch(
+      path,
+      across ? [u0, lo, u1, lo + depth] : [lo, u0, lo + depth, u1],
+      lo + LATTICE - 3 * DOT,
+    );
   } else {
     const deep = strokes === 'wave' && v1 - v0 > 3.5;
-    const height = strokes === 'doubleWave' ? 9 * DOT : (deep ? 14 : 11) * DOT;
-    const slack = strokes === 'doubleWave' ? DOT : 0;
+    const double = strokes === 'doubleWave';
+    const height = double ? 9 * DOT : (deep ? 14 : 11) * DOT;
+    const slack = double ? DOT : 0;
     // Where the innermost zigzag's crest lowest or furthest right stands.
     const inner = innerFar ? v1 - DOT / 2 - slack : v0 + DOT / 2 + slack + height;
     const outward = innerFar ? -1 : 1;
-    const rows = strokes === 'doubleWave' ? [0, 10 * DOT] : [0];
-    for (const off of rows) zigzag(path, u0, u1, inner + outward * off, height, at);
+    const rows = double ? [0, 10 * DOT] : [0];
+    const blank = double ? DOT : 0;
+    for (const off of rows) zigzag(path, u0, u1, inner + outward * off, height, blank, at);
   }
   return {
     type: 'shape',
@@ -82,8 +102,9 @@ export function strokedRuleItem(
 }
 
 /**
- * A zigzag from `u0` to `u1`, starting at `vMax` and rising `height` toward
- * smaller v at 45°, a dot flat at each turn.
+ * A zigzag from `u0` to `u1`, each period starting on the page's lattice at
+ * `vMax`, rising `height` toward smaller v at 45°, a dot flat, falling back,
+ * a dot flat, and then `blank` left undrawn.
  */
 function zigzag(
   path: PathBuilder,
@@ -91,43 +112,49 @@ function zigzag(
   u1: number,
   vMax: number,
   height: number,
+  blank: number,
   at: (u: number, v: number) => [number, number],
 ): void {
-  const length = u1 - u0;
-  if (length <= 0) return;
-  const period = 2 * (height + DOT);
-  // How far from vMax the zigzag stands at `t` along it.
-  const rise = (t: number): number => {
-    const r = t - Math.floor(t / period) * period;
-    if (r < height) return r;
-    if (r < height + DOT) return height;
-    if (r < 2 * height + DOT) return height - (r - height - DOT);
-    return 0;
-  };
-  const turns = [0, height, height + DOT, 2 * height + DOT];
-  path.moveTo(...at(u0, vMax));
-  for (let k = 0; k * period < length; k++) {
-    for (const o of turns) {
-      const t = k * period + o;
-      if (t <= 0 || t >= length) continue;
-      path.lineTo(...at(u0 + t, vMax - rise(t)));
+  if (u1 - u0 <= 0) return;
+  const period = 2 * (height + DOT) + blank;
+  // A period's corners from its start, along it and how far from vMax.
+  const turns: ReadonlyArray<readonly [number, number]> = [
+    [0, 0],
+    [height, height],
+    [height + DOT, height],
+    [2 * height + DOT, 0],
+    [2 * (height + DOT), 0],
+  ];
+  // Where the last piece drawn ended, to go on from it or start anew.
+  let end = Number.NaN;
+  for (let k = Math.floor((u0 - LATTICE) / period); LATTICE + k * period < u1; k++) {
+    const t0 = LATTICE + k * period;
+    for (let i = 0; i + 1 < turns.length; i++) {
+      const [a, ra] = turns[i]!;
+      const [b, rb] = turns[i + 1]!;
+      const lo = Math.max(t0 + a, u0);
+      const hi = Math.min(t0 + b, u1);
+      if (hi - lo <= 1e-9) continue;
+      const rise = (u: number): number => ra + ((rb - ra) * (u - t0 - a)) / (b - a);
+      if (!(Math.abs(lo - end) <= 1e-9)) path.moveTo(...at(lo, vMax - rise(lo)));
+      path.lineTo(...at(hi, vMax - rise(hi)));
+      end = hi;
     }
   }
-  path.lineTo(...at(u1, vMax - rise(length)));
 }
 
-/** Hatching rising to the right across the rectangle `[x0, y0, x1, y1]`, y down. */
+/**
+ * Hatching rising to the right across the rectangle `[x0, y0, x1, y1]`, y
+ * down: the lines x + y = c, a period's first at `first` and every 5.76 pt
+ * on.
+ */
 function hatch(
   path: PathBuilder,
   [x0, y0, x1, y1]: readonly [number, number, number, number],
+  first: number,
 ): void {
   const period = 24 * DOT;
   const strokes = [0, 3, 6, 9, 12, 18].map((n) => n * DOT);
-  // A stroke is the line x + y = c; the pattern's first period starts 3.6 pt
-  // before the one through the rectangle's lower left corner (sp d2).
-  // A tall side rule's strokes start far above that corner: from the period
-  // reaching the upper left one.
-  const first = x0 + y1 - 15 * DOT;
   for (let k = Math.floor((x0 + y0 - first) / period) - 1; first + k * period < x1 + y1; k++) {
     for (const o of strokes) {
       const c = first + k * period + o;

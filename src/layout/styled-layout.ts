@@ -114,7 +114,7 @@ import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
-import type { RuleBand } from '@/layout/stroked-rules';
+import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import { strokedRuleItem } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
@@ -4572,8 +4572,11 @@ function frameChromeItems(
   const x1 = x + widthPt + out(right);
   const footY = topY + heightPt;
   if (shadows) items.push(...shadowRuleItems(chrome.rules, x0, x1, topY, footY));
-  // A rule drawn in strokes is a shape in its band, the top's and bottom's the
-  // whole width, the sides' between them (stroked-rules.ts).
+  // A rule drawn in strokes is a shape in its band (stroked-rules.ts), in the
+  // pieces Word for Mac draws it in (sp d0–d2): a side meeting a top in the
+  // pattern takes the corner and runs up through the top's band, and the top
+  // stops at the side's inner edge; the bottom takes its corners from the
+  // sides. Word paints each corner twice, which darkens it; so do we.
   const strokes: Array<PageItem> = [];
   const lined = (side: 'top' | 'bottom' | 'left' | 'right', band: RuleBand): boolean => {
     const edge = chrome.rules[side];
@@ -4581,13 +4584,36 @@ function frameChromeItems(
     strokes.push(strokedRuleItem(edge.strokes, side, band, edge.colorHex ?? '000000'));
     return false;
   };
+  const meets = (a: 'top' | 'bottom', b: 'left' | 'right'): boolean => {
+    const strokes = chrome.rules[a]?.strokes;
+    return strokes !== undefined && strokes === chrome.rules[b]?.strokes;
+  };
   const sideTop = innerTop;
   const sideFoot = innerTop + innerHeight;
+  const topBand = { y0: topY, y1: innerTop };
+  const footBand = { y0: footY - depth(bottom), y1: footY };
+  const leftBand = { x0, x1: x0 + depth(left) };
+  const rightBand = { x0: x1 - depth(right), x1 };
+  // Each corner once more, in the rule that takes it.
+  if (meets('top', 'left')) lined('left', { ...leftBand, ...topBand });
+  if (meets('top', 'right')) lined('right', { ...rightBand, ...topBand });
+  if (meets('bottom', 'left')) lined('bottom', { ...leftBand, ...footBand });
+  if (meets('bottom', 'right')) lined('bottom', { ...rightBand, ...footBand });
   const drawn = {
-    ...(lined('top', { x0, y0: topY, x1, y1: topY + depth(top) }) ? { top } : {}),
-    ...(lined('bottom', { x0, y0: footY - depth(bottom), x1, y1: footY }) ? { bottom } : {}),
-    ...(lined('left', { x0, y0: sideTop, x1: x0 + depth(left), y1: sideFoot }) ? { left } : {}),
-    ...(lined('right', { x0: x1 - depth(right), y0: sideTop, x1, y1: sideFoot }) ? { right } : {}),
+    ...(lined('top', {
+      x0: meets('top', 'left') ? leftBand.x1 : x0,
+      x1: meets('top', 'right') ? rightBand.x0 : x1,
+      ...topBand,
+    })
+      ? { top }
+      : {}),
+    ...(lined('bottom', { x0, x1, ...footBand }) ? { bottom } : {}),
+    ...(lined('left', { ...leftBand, y0: meets('top', 'left') ? topY : sideTop, y1: sideFoot })
+      ? { left }
+      : {}),
+    ...(lined('right', { ...rightBand, y0: meets('top', 'right') ? topY : sideTop, y1: sideFoot })
+      ? { right }
+      : {}),
   };
   // A box with a rule of more than one line on any side is drawn in rings,
   // a double's as a compound pattern's (c00: its lines meet at the corners).
@@ -4935,6 +4961,83 @@ interface RuleNest {
   readonly endEdge: boolean;
   readonly outsideBefore: boolean;
   readonly outsideAfter: boolean;
+  /** A horizontal's: the rule it runs on from, the cell before's along the same line. */
+  readonly startJoined?: Border | undefined;
+}
+
+/**
+ * §17.18.2 — a Word table's rule drawn in strokes (Border.strokes), in the
+ * pieces Word for Mac draws it in (our probes tp t5–t7: 2x2 tables in wave,
+ * doubleWave and dashDotStroked at w:sz 4, 12 and 24, every piece read in
+ * the order Word paints it). Where two rules of the pattern meet, the square
+ * their bands share is one rule's: at the table's top corners the side's,
+ * which runs up through the top's band; where the top meets a vertical
+ * inside the table, the top's; where the foot meets any, the foot's; inside
+ * the table and at its sides, the vertical's. The rule that does not take a
+ * square stops at its band. Word paints each of the table's four corners
+ * twice, which darkens them; so do we. A rule of another kind across an end
+ * runs on as before, and the stroked rule over it.
+ *
+ * @param item    The rule as one line.
+ * @param strokes The rule's pattern.
+ * @param nest    What it meets at its ends.
+ * @returns The shapes that draw it.
+ */
+function strokedTableRuleItems(
+  item: BorderItem,
+  strokes: RuleStrokes,
+  nest: RuleNest,
+): Array<PageItem> {
+  const across = item.side === 'top' || item.side === 'bottom';
+  const depth = item.borderSizePt;
+  const centre =
+    item.side === 'top'
+      ? item.y
+      : item.side === 'bottom'
+        ? item.y + item.height
+        : item.side === 'left'
+          ? item.x
+          : item.x + item.width;
+  const start = centre - depth / 2;
+  const alike = (c: CrossBand | undefined): c is CrossBand => c?.border.strokes === strokes;
+  const deep = (c: CrossBand): number => c.border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+  let a: number = across ? item.x : item.y;
+  let b: number = across ? item.x + item.width : item.y + item.height;
+  // The table's corners this rule takes, to be painted again, along it.
+  const corners: Array<readonly [number, number]> = [];
+  if (across) {
+    // A horizontal meets the vertical of the row below it, or the foot that
+    // of its own row.
+    const takes = (edge: boolean): boolean => nest.outsideAfter || (nest.outsideBefore && !edge);
+    const s = nest.startAfter;
+    if (alike(s)) {
+      // A T's square is the rule's that ends at it, where one does.
+      const joined = !nest.startEdge && nest.startJoined?.strokes === strokes;
+      a = takes(nest.startEdge) && !joined ? s.at : s.at + deep(s);
+      if (nest.outsideAfter && nest.startEdge) corners.push([s.at, s.at + deep(s)]);
+    }
+    const e = nest.endAfter;
+    if (alike(e)) {
+      b = takes(nest.endEdge) ? e.at + deep(e) : e.at;
+      if (nest.outsideAfter && nest.endEdge) corners.push([e.at, e.at + deep(e)]);
+    }
+  } else {
+    // A vertical takes the square over its row, but for the top's inside the
+    // table.
+    const s = nest.startAfter ?? nest.startBefore;
+    const side = nest.outsideBefore || nest.outsideAfter;
+    if (alike(s) && (!nest.startEdge || side)) {
+      a = s.at;
+      if (nest.startEdge) corners.push([s.at, s.at + deep(s)]);
+    }
+  }
+  const band = (lo: number, hi: number): RuleBand =>
+    across
+      ? { x0: lo, x1: hi, y0: start, y1: start + depth }
+      : { x0: start, x1: start + depth, y0: lo, y1: hi };
+  return [[a, Math.max(a, b)] as const, ...corners].map(([lo, hi]) =>
+    strokedRuleItem(strokes, item.side, band(lo, hi), item.borderColorHex),
+  );
 }
 
 /**
@@ -4986,6 +5089,7 @@ function nestedRuleItems(
   border: Border,
   nest: RuleNest,
 ): Array<PageItem> | undefined {
+  if (border.strokes) return strokedTableRuleItems(item, border.strokes, nest);
   if (!border.parts && border.style !== 'double') return patternedRuleItems(item, border);
   const across = item.side === 'top' || item.side === 'bottom';
   const depth = item.borderSizePt;
@@ -19938,6 +20042,7 @@ function emitCellBorders(
         endEdge: lastCol,
         outsideBefore: top && verticalsAbove === undefined,
         outsideAfter: !top,
+        startJoined: top ? (left ? topBorderAt(left, 'end') : undefined) : left?.borders.bottom,
       };
     }
     const own = side === 'left' ? undefined : cell;

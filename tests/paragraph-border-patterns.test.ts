@@ -39,8 +39,10 @@ const box = (val: string, sz: number): string =>
     .join('') +
   '</w:pBdr>';
 
-function lay(val: string, sz: number): ReadonlyArray<PageItem> {
-  const flow = Ream.parse(buildDocxFromBody(p('Above') + p('Boxed', box(val, sz)) + SECT)).flow;
+function lay(val: string, sz: number, pPr = ''): ReadonlyArray<PageItem> {
+  const flow = Ream.parse(
+    buildDocxFromBody(p('Above') + p('Boxed', box(val, sz) + pPr) + SECT),
+  ).flow;
   return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
@@ -271,6 +273,22 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
       (c): c is TextLineItem =>
         c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && t.text === 'Boxed'),
     )!.baselineY;
+  /** A shape's points' extent: left, right, top, foot. */
+  const bounds = (sh: ShapeItem): [number, number, number, number] => {
+    const q = points(sh);
+    const xs = q.map((v) => v[0]);
+    const ys = q.map((v) => v[1]);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  };
+  /** The box's top rule: its widest shape that stands highest. */
+  const topOf = (items: ReadonlyArray<PageItem>): ShapeItem => {
+    const all = shapes(items);
+    const high = Math.min(...all.map((sh) => bounds(sh)[2]));
+    return all
+      .filter((sh) => bounds(sh)[2] - high < 1)
+      .reduce((a, b) => (bounds(b)[1] - bounds(b)[0] > bounds(a)[1] - bounds(a)[0] ? b : a));
+  };
+  const mod = (v: number, n: number): number => ((v % n) + n) % n;
 
   it('knows the patterns and keeps their depth whatever their w:sz', () => {
     expect(stBorderStrokes('wave')).toBe('wave');
@@ -290,14 +308,13 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
     const items = lay('wave', 4);
     expect(items.some((c) => c.type === 'border')).toBe(false);
     const drawn = shapes(items);
-    expect(drawn).toHaveLength(4);
+    // The four rules, and each corner once more.
+    expect(drawn).toHaveLength(8);
     for (const sh of drawn)
       expect(sh.shape.stroke).toMatchObject({ widthPt: 0.24, colorHex: '000000' });
     // The top rule: its zigzag stands from 3 pt above the text's band's top
     // to it, less the sliver Word leaves outside.
-    const top = drawn.reduce((a, b) =>
-      Math.min(...points(b).map((q) => q[1])) < Math.min(...points(a).map((q) => q[1])) ? b : a,
-    );
+    const top = topOf(items);
     const ys = points(top).map((q) => q[1]);
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2.64, 6);
     // Its flanks are 45°, its flats a dot: a crest every 5.76 pt.
@@ -310,11 +327,11 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
   });
 
   it('draws a doubleWave as two zigzags 2.4 pt apart, and dashDotStroked as hatching rising to the right', () => {
-    const wave = shapes(lay('doubleWave', 4))[0]!;
+    const wave = topOf(lay('doubleWave', 4));
     const ys = points(wave).map((q) => q[1]);
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2.16 + 2.4, 6);
     const hatched = shapes(lay('dashDotStroked', 4));
-    expect(hatched).toHaveLength(4);
+    expect(hatched).toHaveLength(8);
     for (const sh of hatched)
       for (const path of sh.shape.paths) {
         const seg = path.segments;
@@ -327,6 +344,83 @@ describe('a paragraph boxed in a pattern drawn in strokes', () => {
           expect(b.x).toBeGreaterThan(a.x);
         }
       }
+  });
+
+  it('lays each pattern on one lattice for the page, wherever the box stands', () => {
+    // Word starts a period 0.12 pt, half a dot, plus whole periods from the
+    // page's left edge (tp t5–t7, sp d0–d2): a box 5 pt further right has
+    // its zigzag's crests and its hatching where the other's are. We started
+    // each rule's pattern at its own end.
+    for (const pPr of ['', '<w:ind w:left="100"/>']) {
+      const wave = topOf(lay('wave', 4, pPr));
+      const crest = bounds(wave)[2];
+      const crests = points(wave)
+        .filter((q) => Math.abs(q[1] - crest) < 1e-9)
+        .map((q) => q[0]);
+      expect(crests.length).toBeGreaterThan(4);
+      // A crest's flat runs from 0.12 + 2.64 to a dot on from a period's start.
+      for (const x of crests) expect(mod(x - 0.12 - 2.64 + 1e-6, 5.76)).toBeLessThan(0.24 + 2e-6);
+      const hatch = topOf(lay('dashDotStroked', 4, pPr));
+      const edge = bounds(hatch)[2];
+      // A stroke x + y = c every 5.76 pt from 0.72 pt before the corner of a
+      // period nearest the page's top left: 0.72 pt apart five times, then
+      // 1.44 pt on and 1.44 pt again.
+      const at = new Set(
+        points(hatch).map((q) => Math.round(mod(q[0] + q[1] - edge - 0.12, 5.76) * 100) / 100),
+      );
+      for (const c of at) expect([0, 0.72, 1.44, 2.16, 3.6, 5.04, 5.76]).toContain(c);
+    }
+  });
+
+  it('draws a doubleWave a dot short of every period, a period every 5.04 pt', () => {
+    // sp d1, tp t6: 4.8 pt of zigzag and a dot left blank. We repeated it
+    // every 4.8 pt.
+    const wave = topOf(lay('doubleWave', 4));
+    const crest = bounds(wave)[2];
+    const crests = points(wave)
+      .filter((q) => Math.abs(q[1] - crest) < 1e-9)
+      .map((q) => q[0]);
+    expect(crests[3]! - crests[1]!).toBeCloseTo(5.04, 6);
+    // Each period after the first starts anew, a dot on from where the last
+    // one ended.
+    const seg = wave.shape.paths[0]!.segments;
+    const gaps = seg.flatMap((sg, i) =>
+      i > 0 && sg.op === 'move' && seg[i - 1]!.op === 'line'
+        ? [sg.x - (seg[i - 1] as { x: number }).x]
+        : [],
+    );
+    expect(gaps.length).toBeGreaterThan(4);
+    for (const g of gaps.slice(0, 4)) expect(g).toBeCloseTo(0.24, 6);
+  });
+
+  it('gives its top corners to the sides and its foot’s to the bottom, each painted twice', () => {
+    // sp d2: each side runs up through the top's band and the top stops at
+    // the sides' inner edges; the bottom runs the whole width; Word paints
+    // every corner's square a second time. Our top ran over the sides.
+    const items = lay('dashDotStroked', 4);
+    const all = shapes(items).map(bounds);
+    const left = Math.min(...all.map((b) => b[0]));
+    const right = Math.max(...all.map((b) => b[1]));
+    const top = Math.min(...all.map((b) => b[2]));
+    const foot = Math.max(...all.map((b) => b[3]));
+    // The hatching stands 0.12 pt in from its band's outer edge.
+    const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.2;
+    const tall = all.filter((b) => b[3] - b[2] > 10);
+    const wide = all.filter((b) => b[1] - b[0] > 10);
+    const corners = all.filter((b) => b[1] - b[0] <= 3 && b[3] - b[2] <= 3);
+    // Both sides reach the box's top.
+    expect(tall).toHaveLength(2);
+    for (const b of tall) expect(b[2]).toBeCloseTo(top, 6);
+    // The top runs between the sides' inner edges, the bottom from side to side.
+    const head = wide.find((b) => near(b[2], top))!;
+    expect(head[0]).toBeCloseTo(Math.min(...tall.map((b) => b[1])), 6);
+    expect(head[1]).toBeCloseTo(Math.max(...tall.map((b) => b[0])), 6);
+    const base = wide.find((b) => near(b[3], foot))!;
+    expect([base[0], base[1]]).toEqual([left, right]);
+    // Four squares more, one at each corner.
+    expect(corners).toHaveLength(4);
+    expect(corners.filter((b) => near(b[2], top))).toHaveLength(2);
+    expect(corners.filter((b) => near(b[3], foot))).toHaveLength(2);
   });
 
   it('draws a rule between paragraphs in strokes too', () => {
