@@ -2528,6 +2528,13 @@ export interface HeaderFooterReference {
 }
 
 /** §17.6.17 `w:sectPr` — a section's page setup, header/footer refs and columns. */
+/**
+ * Where a section's footnotes or endnotes start their count again
+ * (ST_RestartNumber): never (`continuous`), at the section (`eachSect`), or
+ * on each page (`eachPage`, footnotes only).
+ */
+export type NoteNumberRestart = 'continuous' | 'eachSect' | 'eachPage';
+
 export interface SectionProperties {
   readonly pageSize?: PageSize;
   readonly margins?: PageMargins;
@@ -2557,6 +2564,18 @@ export interface SectionProperties {
    */
   readonly footnoteFormat?: NumberingFormat;
   readonly endnoteFormat?: NumberingFormat;
+  /**
+   * `w:numStart` and `w:numRestart` of the section's `w:footnotePr` /
+   * `w:endnotePr` ([MS-DOC] sprmSNFtn and sprmSRncFtn, sprmSNEdn and
+   * sprmSRncEdn) — the number its notes start at and where their count starts
+   * again, where the section states them. Absent, 1 and `continuous`. Word for
+   * Mac reads them from the section alone, never from the settings or a
+   * .doc's Dop (our probes nst and nstd, 20.12): see NoteCount.
+   */
+  readonly footnoteNumberStart?: number;
+  readonly footnoteNumberRestart?: NoteNumberRestart;
+  readonly endnoteNumberStart?: number;
+  readonly endnoteNumberRestart?: NoteNumberRestart;
   /** §17.6.8 `w:lnNumType` — line numbers printed in the margin beside the text. */
   readonly lineNumbering?: {
     /** Print every `countBy`-th line (default 1). */

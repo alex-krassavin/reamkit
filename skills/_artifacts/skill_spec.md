@@ -1256,6 +1256,48 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A section's note numbering: its start and its restart — 2026-12-20, reamkit 1.38.0 (v1 494f9ea)
+
+- **Change:** each section states the number its notes start at and where
+  their count starts again: `w:numStart` and `w:numRestart` of its
+  `w:footnotePr` and `w:endnotePr`, in a .doc sprmSNFtn (0x503F) and
+  sprmSRncFtn (0x303C), sprmSNEdn (0x5041) and sprmSRncEdn (0x303E), as Word
+  writes them. Word for Mac numbers a section that starts its count again at
+  each section from its start, and gives a note in a section that runs on its
+  start plus the numbered notes of its kind before it in the whole document,
+  whatever sections between started again: a third section starting at 20
+  after four footnotes, the second of them starting again at 10, prints 24
+  and 25, its endnotes from 30 "xxxiv" and "xxxv". A start of 0 in Roman
+  numerals prints nothing. It reads them from the section alone: the
+  settings' `w:footnotePr` and `w:endnotePr` number nothing, their start,
+  restart and numerals alike, nor a .doc's Dop nFtn and rncFtn, which Word
+  writes as the first section's (our probes nst a–k, 11 documents, and Word's
+  .doc of nstd with two copies patched by script, 20.12). Ream read neither
+  start nor restart, and printed the notes in the settings' numerals where
+  the last section named none: 12 of the 14 probes differed, 1 does now.
+  `NoteCount` takes each section's `NoteNumbering`
+  (`SectionProperties.footnoteNumberStart`, `footnoteNumberRestart`, the
+  endnotes' likewise); the layout and the HTML writer number a note by the
+  section its reference is in; the .docx writer writes them back.
+- **Skills:** none.
+- **Checks:**
+  - `tests/footnotes.test.ts`, `tests/html-writer.test.ts` and
+    `tests/doc-word-files.test.ts`, five cases failing on 494f9ea: nstd's
+    three sections under settings that start at 7 each section, laid out and
+    read and written; numerals named by the settings alone printed as Word's
+    own; the HTML writer's notes after a section of none; a .doc's three
+    SEPs of sprmSNFtn, sprmSRncFtn, sprmSNEdn and sprmSRncEdn.
+  - nst a–k and the .docs against Word (`pdftotext`, body and notes in
+    order).
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes. Its one section starting its notes again,
+    fdo77725's, has one footnote.
+- **Open:**
+  - A count started again on each page (`eachPage`, Rnc 2) starts at 1 on
+    every page in Word, whatever the start (nste); Ream numbers the notes
+    before laying the pages and runs the count on from 1. A second pass of
+    the layout would number them by the page they land on.
+
 ### A note's mark and a page number in a right-to-left run — 2026-12-20, reamkit 1.38.0 (v1 ff9ecb3)
 
 - **Change:** Word for Mac draws a note's mark in a run marked `w:rtl` or

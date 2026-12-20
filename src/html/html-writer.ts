@@ -68,7 +68,7 @@ import { detectImageFormat } from '@/core/images';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
-import { NoteCount, noteFormatsOf, substituteNoteNumber } from '@/core/numbering';
+import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import {
   EMPTY_STYLE_SHEET,
@@ -390,17 +390,26 @@ function collectReferencedAnchors(body: ReadonlyArray<BodyElement>): ReadonlySet
 // label — its number in its kind's numerals (Word's endnotes i, ii, iii), or
 // nothing for a note with a mark of its own.
 function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
-  const count = new NoteCount(noteFormatsOf(flow));
+  // Each note is numbered by the section its reference is in, as the layout
+  // numbers it; a document of one section may state it as `section` alone.
+  const sections =
+    flow.sections.length > 0
+      ? flow.sections.map((s) => s.properties)
+      : flow.section
+        ? [flow.section]
+        : [];
+  const count = new NoteCount(noteFormatsOf(flow), noteNumberingsOf(sections));
+  let section = 0;
   const comments = new Map<string, number>();
   const visit = (els: ReadonlyArray<BodyElement>): void => {
     for (const el of els) {
       if (el.kind === 'paragraph') {
         for (const r of el.paragraph.runs) {
           if (r.footnoteRef !== undefined) {
-            count.take('footnote', r.footnoteRef, r.customMark === true);
+            count.take('footnote', r.footnoteRef, r.customMark === true, section);
           }
           if (r.endnoteRef !== undefined) {
-            count.take('endnote', r.endnoteRef, r.customMark === true);
+            count.take('endnote', r.endnoteRef, r.customMark === true, section);
           }
           if (r.commentRef !== undefined && !comments.has(r.commentRef)) {
             comments.set(r.commentRef, comments.size + 1);
@@ -417,7 +426,12 @@ function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
     if (shape.text) visit(shape.text.content);
     for (const child of shape.children ?? []) visitShape(child.shape);
   };
-  visit(flow.body);
+  flow.body.forEach((el, idx) => {
+    while (section < flow.sections.length - 1 && idx >= flow.sections[section]!.endIndex) {
+      section++;
+    }
+    visit([el]);
+  });
   return {
     footnotes: count.places.footnote,
     endnotes: count.places.endnote,

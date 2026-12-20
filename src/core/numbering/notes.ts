@@ -7,8 +7,23 @@
 // no numerals prints its footnotes 1, 2, 3 and its endnotes i, ii, iii, and a
 // note with a mark of its own (§17.11.14) prints the mark and takes no number,
 // so fn2.docx's footnotes read 1, *, 2, 3.
+//
+// Each section states the number its notes start at and where their count
+// starts again (`w:numStart`, `w:numRestart`). Word for Mac, measured on our
+// probes nst (20.12): a section that starts its count again at each section
+// numbers its notes from its start; one that runs on gives a note its start
+// plus the notes of its kind before it in the whole document, numbered ones
+// only, whatever sections between started again; so a third section starting
+// at 20 after four footnotes, the second of them starting again at 10, prints
+// 24, 25. A count started again on each page starts at 1 there, whatever the
+// start.
 
-import type { BodyElement, NumberingFormat } from '@/core/document-model';
+import type {
+  BodyElement,
+  NoteNumberRestart,
+  NumberingFormat,
+  SectionProperties,
+} from '@/core/document-model';
 import { formatCounter } from '@/core/numbering/formats';
 
 /** The two kinds of note, each with a count of its own. */
@@ -50,6 +65,40 @@ export function noteFormatsOf(doc: {
   };
 }
 
+/** How a section numbers its notes of one kind. */
+export interface NoteNumbering {
+  /** The number its notes start at (`w:numStart`, sprmSNFtn / sprmSNEdn). */
+  readonly start: number;
+  /** Where their count starts again (`w:numRestart`, sprmSRncFtn / sprmSRncEdn). */
+  readonly restart: NoteNumberRestart;
+}
+
+/** Each section's numbering of its footnotes and of its endnotes, in section order. */
+export interface NoteNumberings {
+  readonly footnote: ReadonlyArray<NoteNumbering>;
+  readonly endnote: ReadonlyArray<NoteNumbering>;
+}
+
+/**
+ * The numbering each section states for its notes: its start and its restart,
+ * or 1 and `continuous` where it states none.
+ *
+ * @param sections Each section's properties, in order.
+ * @returns Each section's numbering of its footnotes and its endnotes.
+ */
+export function noteNumberingsOf(sections: ReadonlyArray<SectionProperties>): NoteNumberings {
+  return {
+    footnote: sections.map((s) => ({
+      start: s.footnoteNumberStart ?? 1,
+      restart: s.footnoteNumberRestart ?? 'continuous',
+    })),
+    endnote: sections.map((s) => ({
+      start: s.endnoteNumberStart ?? 1,
+      restart: s.endnoteNumberRestart ?? 'continuous',
+    })),
+  };
+}
+
 /**
  * Notes counted as their references come, in reading order: each note's place
  * among the notes of its kind, and the label its reference and its own mark
@@ -69,13 +118,22 @@ export class NoteCount {
     readonly endnote: Map<string, string>;
   } = { footnote: new Map(), endnote: new Map() };
 
-  // How many notes of each kind have printed a number so far.
+  // How many notes of each kind have printed a number so far: in the whole
+  // document, and in the section the last of them is in.
   private readonly shown = { footnote: 0, endnote: 0 };
+  private readonly shownInSection = { footnote: 0, endnote: 0 };
+  private readonly section = { footnote: -1, endnote: -1 };
 
   /**
-   * @param formats The numerals each kind of note prints in.
+   * @param formats    The numerals each kind of note prints in.
+   * @param numberings Each section's start and restart (see
+   *                   {@link noteNumberingsOf}); absent, every note counts on
+   *                   from 1.
    */
-  constructor(private readonly formats: NoteFormats = WORD_NOTE_FORMATS) {}
+  constructor(
+    private readonly formats: NoteFormats = WORD_NOTE_FORMATS,
+    private readonly numberings?: NoteNumberings,
+  ) {}
 
   /**
    * Count a reference to a note: the first reference to it gives the note its
@@ -85,17 +143,37 @@ export class NoteCount {
    * @param id         The note's id.
    * @param customMark Whether the reference carries a mark of its own
    *                   (`Run.customMark`): the note then takes no number.
+   * @param section    The index of the section the reference is in.
    * @returns The note's label: its number, or `''` for a note with a mark of
    *          its own.
    */
-  take(kind: NoteKind, id: string, customMark: boolean): string {
+  take(kind: NoteKind, id: string, customMark: boolean, section = 0): string {
     let label = this.labels[kind].get(id);
     if (label === undefined) {
       this.places[kind].set(id, this.places[kind].size + 1);
-      label = customMark ? '' : formatCounter(this.formats[kind], ++this.shown[kind]);
+      label = customMark ? '' : formatCounter(this.formats[kind], this.next(kind, section));
       this.labels[kind].set(id, label);
     }
     return label;
+  }
+
+  // The number the next numbered note of a kind takes in a section. A count
+  // started again on each page starts at 1 on the page the note lands on,
+  // which the count, taken before the pages are laid, does not know: it runs
+  // on from 1 there.
+  private next(kind: NoteKind, section: number): number {
+    if (section !== this.section[kind]) {
+      this.section[kind] = section;
+      this.shownInSection[kind] = 0;
+    }
+    const rule = this.numberings?.[kind][section];
+    const n =
+      rule === undefined || rule.restart === 'eachPage'
+        ? 1 + this.shown[kind]
+        : rule.start + (rule.restart === 'eachSect' ? this.shownInSection[kind] : this.shown[kind]);
+    this.shown[kind]++;
+    this.shownInSection[kind]++;
+    return n;
   }
 }
 

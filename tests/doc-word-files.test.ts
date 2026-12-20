@@ -1282,4 +1282,36 @@ describe('legacy .doc note numerals built byte by byte', () => {
     expect([doc.footnoteFormat, doc.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
     expect(doc.section?.footnoteFormat).toBe('lowerLetter');
   });
+
+  it("reads sprmSNFtn, sprmSRncFtn, sprmSNEdn and sprmSRncEdn as each section's start and restart", () => {
+    // Word's own .doc of our probe nstd: its second section starts its notes
+    // again at 10 and 6, 0x303C = 0x303E = 1, 0x503F = 10, 0x5041 = 6 (20.12).
+    const mark = String.fromCharCode(0x0c); // a section's mark
+    const [a, b, c] = [`One${mark}`, `Two${mark}`, 'Three\r'];
+    const doc = readDoc(
+      buildDoc([{ text: a + b + c, compressed: false }], {
+        sections: [
+          { length: a.length, bkc: 2, noteNumbers: { footnoteStart: 4, endnoteStart: 2 } },
+          {
+            length: b.length,
+            bkc: 2,
+            noteNumbers: { footnoteRnc: 1, footnoteStart: 10, endnoteRnc: 1, endnoteStart: 6 },
+          },
+          { length: c.length, bkc: 2, noteNumbers: { footnoteRnc: 2, endnoteRnc: 0 } },
+        ],
+      }),
+    ).doc;
+    expect(
+      doc.sections.map(({ properties: p }) => [
+        p.footnoteNumberStart,
+        p.footnoteNumberRestart,
+        p.endnoteNumberStart,
+        p.endnoteNumberRestart,
+      ]),
+    ).toEqual([
+      [4, undefined, 2, undefined],
+      [10, 'eachSect', 6, 'eachSect'],
+      [undefined, 'eachPage', undefined, 'continuous'],
+    ]);
+  });
 });

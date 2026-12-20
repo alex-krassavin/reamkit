@@ -11,6 +11,13 @@ export {
   NoteCount,
   WORD_NOTE_FORMATS,
   noteFormatsOf,
+  noteNumberingsOf,
   substituteNoteNumber,
 } from '@/core/numbering/notes';
-export type { NoteFormats, NoteKind, NoteLabels } from '@/core/numbering/notes';
+export type {
+  NoteFormats,
+  NoteKind,
+  NoteLabels,
+  NoteNumbering,
+  NoteNumberings,
+} from '@/core/numbering/notes';

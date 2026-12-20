@@ -61,7 +61,7 @@ import { poElementToFlat } from '@/word/po-to-flat';
 import { parseRunProperties } from '@/word/run-properties';
 import { parseBorders, parseTable } from '@/word/table-parser';
 import { FORMATS } from '@/word/numbering-parser';
-import { noteNumberFormat } from '@/word/settings-parser';
+import { noteNumberFormat, noteNumbering } from '@/word/settings-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -435,6 +435,8 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let pageNumberFormat: NumberingFormat | undefined;
   let footnoteFormat: NumberingFormat | undefined;
   let endnoteFormat: NumberingFormat | undefined;
+  let footnoteNumbering: ReturnType<typeof noteNumbering> = {};
+  let endnoteNumbering: ReturnType<typeof noteNumbering> = {};
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
   let footnoteColumns: number | undefined;
@@ -511,10 +513,13 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
         pageNumberFormat = fmt as NumberingFormat;
       }
     } else if (poIs(child, 'w:footnotePr')) {
-      // §17.11.11 — the numerals the section's notes print in.
+      // §17.11.11 — the numerals the section's notes print in, the number
+      // they start at and where their count starts again.
       footnoteFormat = noteNumberFormat(child);
+      footnoteNumbering = noteNumbering(child);
     } else if (poIs(child, 'w:endnotePr')) {
       endnoteFormat = noteNumberFormat(child);
+      endnoteNumbering = noteNumbering(child);
     } else if (poIs(child, 'w:cols')) {
       columns = parseColumns(child);
     } else if (poIsLocal(child, 'footnoteColumns')) {
@@ -567,6 +572,16 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(pageNumberFormat !== undefined ? { pageNumberFormat } : {}),
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
     ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
+    ...(footnoteNumbering.start !== undefined
+      ? { footnoteNumberStart: footnoteNumbering.start }
+      : {}),
+    ...(footnoteNumbering.restart !== undefined
+      ? { footnoteNumberRestart: footnoteNumbering.restart }
+      : {}),
+    ...(endnoteNumbering.start !== undefined ? { endnoteNumberStart: endnoteNumbering.start } : {}),
+    ...(endnoteNumbering.restart !== undefined
+      ? { endnoteNumberRestart: endnoteNumbering.restart }
+      : {}),
     ...(lineNumbering ? { lineNumbering } : {}),
     ...(columns ? { columns } : {}),
     ...(sectionStart ? { sectionStart } : {}),

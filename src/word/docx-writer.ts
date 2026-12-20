@@ -41,6 +41,7 @@ import type {
   FrameProperties,
   ImageBlock,
   ImageCrop,
+  NoteNumberRestart,
   NoteSeparatorKind,
   Numbering,
   NumberingFormat,
@@ -2956,14 +2957,23 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   for (const f of hf.footers) {
     parts.push(`<w:footerReference w:type="${f.type}" r:id="${f.relId}"/>`);
   }
-  // §17.11.11/§17.11.5 — the numerals the section's notes print in, after
-  // the references.
-  if (s.footnoteFormat !== undefined) {
-    parts.push(`<w:footnotePr>${noteNumFmtXml(s.footnoteFormat)}</w:footnotePr>`);
-  }
-  if (s.endnoteFormat !== undefined) {
-    parts.push(`<w:endnotePr>${noteNumFmtXml(s.endnoteFormat)}</w:endnotePr>`);
-  }
+  // §17.11.11/§17.11.5 — the numerals the section's notes print in, the
+  // number they start at and where their count starts again, after the
+  // references, in the schema's order.
+  const notePr = (
+    tag: 'footnotePr' | 'endnotePr',
+    format: NumberingFormat | undefined,
+    start: number | undefined,
+    restart: NoteNumberRestart | undefined,
+  ): void => {
+    const inner =
+      (format !== undefined ? noteNumFmtXml(format) : '') +
+      (start !== undefined ? `<w:numStart w:val="${start}"/>` : '') +
+      (restart !== undefined ? `<w:numRestart w:val="${restart}"/>` : '');
+    if (inner !== '') parts.push(`<w:${tag}>${inner}</w:${tag}>`);
+  };
+  notePr('footnotePr', s.footnoteFormat, s.footnoteNumberStart, s.footnoteNumberRestart);
+  notePr('endnotePr', s.endnoteFormat, s.endnoteNumberStart, s.endnoteNumberRestart);
   // §17.6.22 — where the section starts, which Word writes between the
   // references and the page size. Left out, a section that asked for the next
   // odd sheet came back asking for the next sheet.

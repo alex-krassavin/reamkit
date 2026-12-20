@@ -112,7 +112,7 @@ import type { MetaPicture } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
-import type { NoteFormats, NoteLabels } from '@/core/numbering';
+import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import { strokedRuleItem } from '@/layout/stroked-rules';
@@ -205,6 +205,7 @@ import {
   applyNumberingToHeadersFooters,
   formatCounter,
   noteFormatsOf,
+  noteNumberingsOf,
   substituteNoteNumber,
   wordBandOrder,
 } from '@/core/numbering';
@@ -1712,6 +1713,9 @@ function assignNoteNumbers(
   // their markers become clickable jumps; a dangling ref gets a marker only.
   commentIds?: ReadonlySet<string>,
   formats: NoteFormats = WORD_NOTE_FORMATS,
+  // Each section's start and restart, and where each section's body ends: a
+  // note is numbered by the section its reference is in.
+  sections?: { readonly numberings: NoteNumberings; readonly ends: ReadonlyArray<number> },
 ): {
   body: ReadonlyArray<BodyElement>;
   // Each note's place in its count, by id: the order the notes come in.
@@ -1727,7 +1731,9 @@ function assignNoteNumbers(
   // note to the foot of the page its line lands on.
   deferredFootnotes: ReadonlyArray<string>;
 } {
-  const count = new NoteCount(formats);
+  const count = new NoteCount(formats, sections?.numberings);
+  // The section the body element being numbered is in.
+  let section = 0;
   const { footnote: footnotes, endnote: endnotes } = count.places;
   const { labels } = count;
   const comments = new Map<string, number>();
@@ -1742,7 +1748,7 @@ function assignNoteNumbers(
   // (§17.11.14) takes no number and prints the mark, its text, as it is: Word
   // numbers fn2.docx's footnotes 1, *, 2, 3 (see NoteCount).
   const referenceRun = (run: Run, kind: 'footnote' | 'endnote', id: string): Run => {
-    const label = count.take(kind, id, run.customMark === true);
+    const label = count.take(kind, id, run.customMark === true, section);
     return run.customMark ? run : numberRun(run, label);
   };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
@@ -1854,7 +1860,11 @@ function assignNoteNumbers(
     return { body, footnotes, endnotes, labels, comments, deferredFootnotes: [] };
   }
 
-  const mapped = body.map((el) => mapElement(el, true));
+  const ends = sections?.ends ?? [];
+  const mapped = body.map((el, idx) => {
+    while (section < ends.length - 1 && idx >= ends[section]!) section++;
+    return mapElement(el, true);
+  });
   const deferredFootnotes = [...footnotes.keys()].filter((id) => !paragraphFootnotes.has(id));
   return { body: mapped, footnotes, endnotes, labels, comments, deferredFootnotes };
 }
@@ -3034,6 +3044,10 @@ export function layoutStyledDocument(
     applyNumbering(body, options.numbering, options.styles),
     options.comments ? new Set(options.comments.keys()) : undefined,
     noteFormatsOf(options),
+    {
+      numberings: noteNumberingsOf(sectionList.map((s) => s.properties)),
+      ends: sectionList.map((s) => s.endIndex),
+    },
   );
   const numberedBody = noteAssigned.body;
   const numberedHeadersFooters = applyNumberingToHeadersFooters(
@@ -9731,9 +9745,19 @@ function collectFontResources(
     .join('');
   // …and a note's reference and its own mark print its number in the
   // numerals its kind is set in: endnotes, i, ii, iii.
+  // A section may start its notes past 1: the numerals reach past its start.
   const noteFormats = noteFormatsOf(options);
+  const noteStart = Math.max(
+    1,
+    ...[options.section, ...(options.sections ?? []).map((sec) => sec.properties)].flatMap((p) => [
+      p?.footnoteNumberStart ?? 1,
+      p?.endnoteNumberStart ?? 1,
+    ]),
+  );
   const noteNumerals = [...new Set([noteFormats.footnote, noteFormats.endnote])]
-    .map((fmt) => Array.from({ length: 200 }, (_, i) => formatCounter(fmt, i + 1)).join(''))
+    .map((fmt) =>
+      Array.from({ length: 200 + noteStart }, (_, i) => formatCounter(fmt, i + 1)).join(''),
+    )
     .join('');
   const addRun = (
     run: {

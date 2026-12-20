@@ -289,8 +289,10 @@ export function buildDoc(
       // sprmSNfcPgn (the MSONFC of its page numbers) and, with restartAt,
       // sprmSFPgnRestart + sprmSPgnStart97 (the number its first page is given).
       readonly pageNumbers?: { readonly nfc?: number; readonly restartAt?: number };
-      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in.
-      readonly noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number };
+      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in;
+      // sprmSNFtn / sprmSNEdn the number they start at, sprmSRncFtn / sprmSRncEdn where
+      // their count starts again (0 never, 1 at the section, 2 on each page).
+      readonly noteNumbers?: DocNoteNumbers;
     }>;
     readonly data?: Uint8Array; // the Data stream (embedded pictures: see buildPicf)
     // The header/footer stories: one set for the first section, or one per section.
@@ -685,6 +687,16 @@ export interface DocSepMargins {
   readonly gutter?: number; // sprmSDzaGutter
 }
 
+// How a section's notes are numbered: their MSONFCs, their starts and their Rncs.
+interface DocNoteNumbers {
+  readonly footnoteNfc?: number;
+  readonly endnoteNfc?: number;
+  readonly footnoteStart?: number;
+  readonly endnoteStart?: number;
+  readonly footnoteRnc?: number;
+  readonly endnoteRnc?: number;
+}
+
 // A section's grpprl: sprmSBkc (its break kind, a 1-byte operand), the title
 // page and page numbering, then sprmSXaPage/sprmSYaPage (the page size in
 // twips), then the margins (2 bytes each).
@@ -694,7 +706,7 @@ function buildSepGrpprl(
   margins?: DocSepMargins,
   titlePage?: boolean,
   pageNumbers?: { readonly nfc?: number; readonly restartAt?: number },
-  noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number },
+  noteNumbers?: DocNoteNumbers,
 ): Uint8Array {
   const bytes: Array<number> = [];
   const word = (sprm: number, v: number): void => {
@@ -709,6 +721,10 @@ function buildSepGrpprl(
   }
   if (noteNumbers?.footnoteNfc !== undefined) word(0x5040, noteNumbers.footnoteNfc); // sprmSNfcFtnRef
   if (noteNumbers?.endnoteNfc !== undefined) word(0x5042, noteNumbers.endnoteNfc); // sprmSNfcEdnRef
+  if (noteNumbers?.footnoteRnc !== undefined) bytes.push(0x3c, 0x30, noteNumbers.footnoteRnc); // sprmSRncFtn
+  if (noteNumbers?.endnoteRnc !== undefined) bytes.push(0x3e, 0x30, noteNumbers.endnoteRnc); // sprmSRncEdn
+  if (noteNumbers?.footnoteStart !== undefined) word(0x503f, noteNumbers.footnoteStart); // sprmSNFtn
+  if (noteNumbers?.endnoteStart !== undefined) word(0x5041, noteNumbers.endnoteStart); // sprmSNEdn
   if (page) {
     word(0xb01f, page.width); // sprmSXaPage
     word(0xb020, page.height); // sprmSYaPage

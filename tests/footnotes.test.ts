@@ -226,7 +226,8 @@ describe('footnotes / endnotes (§17.11)', () => {
 
   // Word for Mac on fn2.docx (no footnotePr or endnotePr anywhere): footnotes
   // 1, 2 and endnotes i, ii; on fn3.docx, which asks for lowerLetter footnotes
-  // and decimal endnotes in its settings and its section: a, b and 1, 2.
+  // and decimal endnotes in its settings and its section: a, b and 1, 2; on
+  // our probe nsti, which asks for them in its settings alone: 1, 2 and i, ii.
   const notesDocx = (settingsXml?: string, sectPr = ''): Uint8Array => {
     const note = (kind: 'footnote' | 'endnote', id: number, text: string): string =>
       `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r><w:r><w:t xml:space="preserve"> ${text}</w:t></w:r></w:p></w:${kind}>`;
@@ -255,13 +256,13 @@ describe('footnotes / endnotes (§17.11)', () => {
     expect(text).toContain('1 foot one');
   });
 
-  it("layout: the notes print in the numerals the settings and the section name, the section's first", () => {
+  it("layout: the notes print in the numerals the section names, never the settings', as Word prints them", () => {
     const formats =
       '<w:footnotePr><w:numFmt w:val="lowerLetter"/></w:footnotePr>' +
       '<w:endnotePr><w:numFmt w:val="decimal"/></w:endnotePr>';
     const bySettings = allText(layoutOf(notesDocx(formats)));
-    expect(bySettings).toContain('AlphaaBeta1');
-    expect(bySettings).toContain('GammabDelta2');
+    expect(bySettings).toContain('Alpha1Betai');
+    expect(bySettings).toContain('Gamma2Deltaii');
     const bySection = notesDocx(
       '<w:footnotePr><w:numFmt w:val="upperRoman"/></w:footnotePr>',
       `<w:sectPr>${formats}</w:sectPr>`,
@@ -273,6 +274,74 @@ describe('footnotes / endnotes (§17.11)', () => {
     const again = readDocx(writeDocx(doc).bytes).doc;
     expect([again.footnoteFormat, again.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
     expect(again.sections[0]!.properties.footnoteFormat).toBe('lowerLetter');
+  });
+
+  // Word for Mac on our probe nstd (20.12): three sections, the first starting
+  // its notes at 4 and 2, the second starting them again at 10 and 6, the
+  // third running on from 20 and 30, after four of each.
+  const sectionsDocx = (settingsXml?: string): Uint8Array => {
+    const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const ref = (kind: 'footnote' | 'endnote', id: number): string =>
+      `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+    const note = (kind: 'footnote' | 'endnote', id: number): string =>
+      `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r>${t(` ${kind} ${id}`)}</w:p></w:${kind}>`;
+    const pr = (tag: string, start: number, restart?: string): string =>
+      `<w:${tag}><w:numStart w:val="${start}"/>` +
+      (restart ? `<w:numRestart w:val="${restart}"/>` : '') +
+      `</w:${tag}>`;
+    const sections = [
+      pr('footnotePr', 4) + pr('endnotePr', 2),
+      pr('footnotePr', 10, 'eachSect') + pr('endnotePr', 6, 'eachSect'),
+      pr('footnotePr', 20) + pr('endnotePr', 30),
+    ];
+    const body = sections.map((props, i) => {
+      const [f, e] = [2 * i + 1, 2 * i + 1];
+      const para = `<w:p>${t(`s${i + 1}a`)}${ref('footnote', f)}${t('b')}${ref('footnote', f + 1)}${t('c')}${ref('endnote', e)}${t('d')}${ref('endnote', e + 1)}</w:p>`;
+      return i < sections.length - 1
+        ? `${para}<w:p><w:pPr><w:sectPr>${props}</w:sectPr></w:pPr></w:p>`
+        : `${para}<w:sectPr>${props}</w:sectPr>`;
+    });
+    const ids = [1, 2, 3, 4, 5, 6];
+    return buildDocxFromBody(body.join(''), {
+      footnotesXml: ids.map((id) => note('footnote', id)).join(''),
+      endnotesXml: ids.map((id) => note('endnote', id)).join(''),
+      ...(settingsXml !== undefined ? { settingsXml } : {}),
+    });
+  };
+
+  it("layout: a section's notes start at its w:numStart and count again where its w:numRestart says, as Word numbers them", () => {
+    // A section running on adds its start to the notes before it in the whole
+    // document; the settings' start and restart number nothing (probe nstc).
+    const text = allText(
+      layoutOf(
+        sectionsDocx(
+          '<w:footnotePr><w:numStart w:val="7"/><w:numRestart w:val="eachSect"/></w:footnotePr>',
+        ),
+      ),
+    );
+    expect(text).toContain('s1a4b5ciidiii');
+    expect(text).toContain('s2a10b11cvidvii');
+    expect(text).toContain('s3a24b25cxxxivdxxxv');
+    expect(text).toContain('24 footnote 5');
+    expect(text).toContain('xxxv endnote 6');
+  });
+
+  it("reads and writes a section's w:numStart and w:numRestart", () => {
+    const { doc } = readDocx(sectionsDocx());
+    const numbering = (d: typeof doc) =>
+      d.sections.map(({ properties: p }) => [
+        p.footnoteNumberStart,
+        p.footnoteNumberRestart,
+        p.endnoteNumberStart,
+        p.endnoteNumberRestart,
+      ]);
+    const read = [
+      [4, undefined, 2, undefined],
+      [10, 'eachSect', 6, 'eachSect'],
+      [20, undefined, 30, undefined],
+    ];
+    expect(numbering(doc)).toEqual(read);
+    expect(numbering(readDocx(writeDocx(doc).bytes).doc)).toEqual(read);
   });
 
   it('layout: a note with a mark of its own prints the mark and takes no number, as Word numbers fn2.docx', () => {

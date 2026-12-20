@@ -3,7 +3,7 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-import type { NumberingFormat } from '@/core/document-model';
+import type { NoteNumberRestart, NumberingFormat } from '@/core/document-model';
 import type { Pt } from '@/core/ir/units';
 import type { PoNode } from '@/core/po-helpers';
 import { twipsToPt } from '@/core/ir/units';
@@ -73,7 +73,11 @@ export interface DocumentSettings {
    * states none.
    */
   readonly themeFontLang?: ThemeFontLanguages;
-  /** §17.11.12/§17.11.4 the numerals the document's footnotes and endnotes print in. */
+  /**
+   * §17.11.12/§17.11.4 the numerals the settings name for the document's
+   * footnotes and endnotes. Word for Mac prints its notes by the sections'
+   * alone (see SectionProperties.footnoteFormat), and so does the layout.
+   */
   readonly footnoteFormat?: NumberingFormat;
   readonly endnoteFormat?: NumberingFormat;
   /**
@@ -212,6 +216,36 @@ export function noteNumberFormat(props: PoNode): NumberingFormat | undefined {
       : undefined;
   }
   return undefined;
+}
+
+/**
+ * `w:numStart` and `w:numRestart` of a section's `w:footnotePr` or
+ * `w:endnotePr`: the number its notes start at and where their count starts
+ * again, where it states them (a start below 0, or a restart Word does not
+ * name, is left out).
+ *
+ * @param props The `w:footnotePr` or `w:endnotePr` element.
+ * @returns The start and the restart the element states.
+ */
+export function noteNumbering(props: PoNode): {
+  readonly start?: number;
+  readonly restart?: NoteNumberRestart;
+} {
+  let start: number | undefined;
+  let restart: NoteNumberRestart | undefined;
+  for (const child of poChildren(props)) {
+    if (poIs(child, 'w:numStart')) {
+      const n = poIntAttr(child, 'val');
+      if (n !== undefined && n >= 0) start = n;
+    } else if (poIs(child, 'w:numRestart')) {
+      const val = poAttr(child, 'val');
+      if (val === 'continuous' || val === 'eachSect' || val === 'eachPage') restart = val;
+    }
+  }
+  return {
+    ...(start !== undefined ? { start } : {}),
+    ...(restart !== undefined ? { restart } : {}),
+  };
 }
 
 /** §17.17.4 ST_OnOff: an absent or empty `w:val` means on; `0`/`false` mean off. */

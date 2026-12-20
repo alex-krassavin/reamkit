@@ -32,6 +32,7 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
+  NoteNumberRestart,
   Numbering,
   NumberingFormat,
   NumberingInstance,
@@ -549,6 +550,8 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     const footnoteFormat =
       sec?.footnoteNfc !== undefined ? noteFormatOf(sec.footnoteNfc) : undefined;
     const endnoteFormat = sec?.endnoteNfc !== undefined ? noteFormatOf(sec.endnoteNfc) : undefined;
+    const footnoteNumberRestart = noteRestartOf(sec?.footnoteRnc);
+    const endnoteNumberRestart = noteRestartOf(sec?.endnoteRnc);
     return {
       pageSize: ps
         ? {
@@ -566,6 +569,10 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(pageNumberFormat ? { pageNumberFormat } : {}),
       ...(footnoteFormat ? { footnoteFormat } : {}),
       ...(endnoteFormat ? { endnoteFormat } : {}),
+      ...(sec?.footnoteStart !== undefined ? { footnoteNumberStart: sec.footnoteStart } : {}),
+      ...(footnoteNumberRestart ? { footnoteNumberRestart } : {}),
+      ...(sec?.endnoteStart !== undefined ? { endnoteNumberStart: sec.endnoteStart } : {}),
+      ...(endnoteNumberRestart ? { endnoteNumberRestart } : {}),
     };
   };
   // §2.8.26 — a document of more than one section is laid out section by
@@ -1782,6 +1789,13 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
 function noteFormatOf(nfc: number): NumberingFormat | undefined {
   const format = NFC_FORMATS[nfc];
   return format === 'bullet' || format === 'none' ? undefined : format;
+}
+
+// Where a section's notes start their count again (sprmSRncFtn /
+// sprmSRncEdn, an Rnc): 0 never, 1 at the section, 2 on each page; any other
+// value states nothing.
+function noteRestartOf(rnc: number | undefined): NoteNumberRestart | undefined {
+  return rnc === 0 ? 'continuous' : rnc === 1 ? 'eachSect' : rnc === 2 ? 'eachPage' : undefined;
 }
 
 function pageNumberFormatOf(nfc: number): NumberingFormat | undefined {

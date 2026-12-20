@@ -628,19 +628,21 @@ describe('html writer: note labels', () => {
   });
 
   // fn2.docx-like: footnotes and endnotes interleaved, in Word's numerals or
-  // the document's own.
-  const notesDocx = (settingsXml?: string): Uint8Array => {
+  // the ones the section names (`sectPr`, its properties), after a section
+  // of its own when `before` gives one.
+  const notesDocx = (sectPr?: string, before = ''): Uint8Array => {
     const note = (kind: 'footnote' | 'endnote', id: number, text: string): string =>
       `<w:${kind} w:id="${id}"><w:p><w:r><w:${kind}Ref/></w:r>${t(` ${text}`)}</w:p></w:${kind}>`;
     const ref = (kind: 'footnote' | 'endnote', id: number): string =>
       `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
     return buildDocxFromBody(
-      `<w:p>${t('Alpha')}${ref('footnote', 1)}${t('Beta')}${ref('endnote', 1)}` +
-        `${t('Gamma')}${ref('footnote', 2)}${t('Delta')}${ref('endnote', 2)}</w:p>`,
+      before +
+        `<w:p>${t('Alpha')}${ref('footnote', 1)}${t('Beta')}${ref('endnote', 1)}` +
+        `${t('Gamma')}${ref('footnote', 2)}${t('Delta')}${ref('endnote', 2)}</w:p>` +
+        (sectPr !== undefined ? `<w:sectPr>${sectPr}</w:sectPr>` : ''),
       {
         footnotesXml: note('footnote', 1, 'foot one') + note('footnote', 2, 'foot two'),
         endnotesXml: note('endnote', 1, 'end one') + note('endnote', 2, 'end two'),
-        ...(settingsXml !== undefined ? { settingsXml } : {}),
       },
     );
   };
@@ -660,6 +662,20 @@ describe('html writer: note labels', () => {
     const text = seen(decode(await Ream.parse(notesDocx(formats)).convert('html')));
     expect(text).toContain('Alpha*BetaAGamma†DeltaB');
     for (const note of ['* foot one', '† foot two', 'A end one', 'B end two']) {
+      expect(text).toContain(note);
+    }
+  });
+
+  it('numbers the notes by the section their references are in, as the layout does', async () => {
+    // A first section of no notes ends; the second starts its footnotes again
+    // at 5 and its endnotes at 3.
+    const first = `<w:p>${t('Intro')}</w:p><w:p><w:pPr><w:sectPr/></w:pPr></w:p>`;
+    const props =
+      '<w:footnotePr><w:numStart w:val="5"/><w:numRestart w:val="eachSect"/></w:footnotePr>' +
+      '<w:endnotePr><w:numStart w:val="3"/></w:endnotePr>';
+    const text = seen(decode(await Ream.parse(notesDocx(props, first)).convert('html')));
+    expect(text).toContain('Alpha5BetaiiiGamma6Deltaiv');
+    for (const note of ['5 foot one', '6 foot two', 'iii end one', 'iv end two']) {
       expect(text).toContain(note);
     }
   });

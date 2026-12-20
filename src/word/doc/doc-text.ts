@@ -221,6 +221,14 @@ const SPRM_S_F_TITLE_PAGE = 0x300a; // the section's first page has its own head
 const SPRM_S_NFC_PGN = 0x300e; // the numerals of the section's page numbers (MSONFC)
 const SPRM_S_NFC_FTN_REF = 0x5040; // the numerals of the section's footnotes (MSONFC)
 const SPRM_S_NFC_EDN_REF = 0x5042; // the numerals of the section's endnotes (MSONFC)
+// Where the section's footnotes and endnotes start their count again (Rnc: 0
+// never, 1 at the section, 2 on each page) and the number they start at, as
+// Word writes them: its .doc of our probe nstd states 0x303C = 1 and 0x503F =
+// 10 for a section of footnotes starting again at 10 (20.12).
+const SPRM_S_RNC_FTN = 0x303c;
+const SPRM_S_RNC_EDN = 0x303e;
+const SPRM_S_N_FTN = 0x503f;
+const SPRM_S_N_EDN = 0x5041;
 const SPRM_S_F_PGN_RESTART = 0x3011; // the section's page numbers start again
 const SPRM_S_PGN_START_97 = 0x501c; // the number they start again at
 const SPRM_S_XA_PAGE = 0xb01f; // section page width in twips (xaPage)
@@ -825,6 +833,16 @@ export interface DocSection {
   /** `sprmSNfcFtnRef` / `sprmSNfcEdnRef` — the MSONFC its notes print in, where it states one. */
   readonly footnoteNfc?: number;
   readonly endnoteNfc?: number;
+  /**
+   * `sprmSRncFtn` / `sprmSRncEdn` — where its notes start their count again
+   * (0 never, 1 at the section, 2 on each page), and `sprmSNFtn` /
+   * `sprmSNEdn` the number they start at, where it states them. Word reads
+   * no Dop's nFtn or rncFtn (our probes nstdp1 and nstdp2, 20.12).
+   */
+  readonly footnoteRnc?: number;
+  readonly endnoteRnc?: number;
+  readonly footnoteStart?: number;
+  readonly endnoteStart?: number;
 }
 
 /**
@@ -1074,6 +1092,10 @@ function readSections(
     let nfcPgn: number | undefined;
     let nfcFtn: number | undefined;
     let nfcEdn: number | undefined;
+    let rncFtn: number | undefined;
+    let rncEdn: number | undefined;
+    let nFtn: number | undefined;
+    let nEdn: number | undefined;
     let restart = false;
     let pgnStart = 1;
     let xa = 0;
@@ -1089,6 +1111,10 @@ function readSections(
       else if (sprm === SPRM_S_NFC_PGN) nfcPgn = grpprl[op];
       else if (sprm === SPRM_S_NFC_FTN_REF) nfcFtn = u16(grpprl, op);
       else if (sprm === SPRM_S_NFC_EDN_REF) nfcEdn = u16(grpprl, op);
+      else if (sprm === SPRM_S_RNC_FTN) rncFtn = grpprl[op];
+      else if (sprm === SPRM_S_RNC_EDN) rncEdn = grpprl[op];
+      else if (sprm === SPRM_S_N_FTN) nFtn = u16(grpprl, op);
+      else if (sprm === SPRM_S_N_EDN) nEdn = u16(grpprl, op);
       else if (sprm === SPRM_S_F_PGN_RESTART) restart = grpprl[op] !== 0;
       else if (sprm === SPRM_S_PGN_START_97) pgnStart = u16(grpprl, op);
       else if (sprm === SPRM_S_XA_PAGE) xa = u16(grpprl, op);
@@ -1114,6 +1140,10 @@ function readSections(
       ...(nfcPgn ? { pageNumberNfc: nfcPgn } : {}),
       ...(nfcFtn !== undefined ? { footnoteNfc: nfcFtn } : {}),
       ...(nfcEdn !== undefined ? { endnoteNfc: nfcEdn } : {}),
+      ...(rncFtn !== undefined ? { footnoteRnc: rncFtn } : {}),
+      ...(rncEdn !== undefined ? { endnoteRnc: rncEdn } : {}),
+      ...(nFtn !== undefined ? { footnoteStart: nFtn } : {}),
+      ...(nEdn !== undefined ? { endnoteStart: nEdn } : {}),
     });
   }
   return { sections, ends, grpfIhdt };
