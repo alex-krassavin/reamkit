@@ -304,6 +304,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       headingSink,
       ...(drawingExtentPt ? { drawingExtentPt } : {}),
       ...(screen ? {} : { drawingBoxesPt: drawingBoxes(ws, [...controlBlocks, ...noteBlocks]) }),
+      // A chart sheet's chart fills its one page, whatever grid lies under it.
+      ...(!screen && ws.grid.chartSheet !== true && printsOwnDrawings(ws)
+        ? { ownDrawings: true }
+        : {}),
     });
 
     // Each sheet's header/footer band and page geometry are its own — and a
@@ -1170,6 +1174,19 @@ function intoOverlays(
     grid: framed,
     loose: drawings.filter((d) => !taken.has(d) && (!printArea || floatLeftPt(d) === undefined)),
   };
+}
+
+/**
+ * Whether a sheet prints charts, pictures or shapes of its own drawing part.
+ *
+ * @param ws The sheet.
+ */
+function printsOwnDrawings(ws: Sheet): boolean {
+  return (
+    (ws.charts ?? []).some((c) => !c.screenOnly) ||
+    (ws.images ?? []).some((p) => !p.screenOnly) ||
+    (ws.shapes ?? []).some((_, i) => !ws.screenOnlyShapes?.has(i))
+  );
 }
 
 /**

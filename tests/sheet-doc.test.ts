@@ -99,6 +99,15 @@ describe('a chart sheet on paper (§18.3.1.99)', () => {
     const flow = Ream.parse(chartSheet('<pageSetup orientation="portrait"/>')).flow;
     expect(flow.section?.pageSize?.orientation ?? 'portrait').toBe('portrait');
   });
+
+  it('prints its chart alone, with no grid under it to print a page of its own', () => {
+    // A sheet with no cells prints its drawings from A1 to them; a chart
+    // sheet's chart fills its page instead, and gridded from A1 to where its
+    // window last put it, 56557.xlsx printed a blank page after it.
+    const flow = Ream.parse(chartSheet()).flow;
+    expect(flow.body.filter((el) => el.kind === 'table')).toHaveLength(0);
+    expect(flow.body.filter((el) => el.kind === 'chart')).toHaveLength(1);
+  });
 });
 
 describe('Ream exposes the native SheetDoc (E-SHEET SB1)', () => {

@@ -913,6 +913,9 @@ interface PrintModelOptions {
   // own frame: a band keeps the rows a drawing in it covers, whatever its
   // cells hold, or the drawing would be cut off with them (TableOverlay).
   readonly drawingBoxesPt?: ReadonlyArray<DrawingBox>;
+  // Whether the sheet carries charts, pictures or shapes of its own that print.
+  // A sheet with no cells at all and such drawings prints from A1 to them.
+  readonly ownDrawings?: boolean;
   // Sink for projection losses. The defence-in-depth caps below are correct —
   // a pathological sheet must not exhaust memory — but a cap that fires without
   // saying so is precisely the silent wrongness LossReport exists to prevent.
@@ -961,7 +964,11 @@ function gridBody(
   date1904: boolean,
   print: PrintModelOptions,
 ): Array<BodyElement> {
-  if (worksheet.maxRow < 0 || worksheet.maxColumn < 0) return [];
+  // No cells at all is no grid — unless the sheet's own drawings print, which
+  // they do from A1 (see below).
+  const noCells = worksheet.maxRow < 0 || worksheet.maxColumn < 0;
+  const drawnFromA1 = noCells && print.ownDrawings === true && print.drawingExtentPt !== undefined;
+  if (noCells && !drawnFromA1) return [];
   const rtl = worksheet.rightToLeft === true;
 
   // A worksheet can declare cells far beyond its real data — e.g. a style
@@ -1044,6 +1051,19 @@ function gridBody(
     if (!host) continue;
     if (host.startRow > usedRow) usedRow = host.startRow;
     if (host.startColumn > usedCol) usedCol = host.startColumn;
+  }
+  // A sheet with nothing in a single cell still prints its drawings, on the
+  // pages a sheet whose only value sits in A1 prints them on: Excel's PDF of our
+  // probe x8g gives three rectangles anchored down to row 71 their two pages,
+  // and a picture anchored at column O a blank first page and the two it
+  // spans, exactly as it does with a value in A1. Measured with no cells there
+  // was no grid to carry them, and every drawing past the first page's edges
+  // fell off it: testShapeRotationImport.xlsx turns twelve arrows down to row
+  // 71 and we printed the first page's eight. (Cells that hold nothing but a
+  // format are cells: such a sheet is not measured, and keeps its print range.)
+  if (drawnFromA1) {
+    usedRow = 0;
+    usedCol = 0;
   }
   // A drawing is printed too, and it is anchored to the grid (§20.5.2.35): a
   // chart whose anchor sits eight columns past the last value still has to be
