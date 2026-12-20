@@ -180,6 +180,26 @@ export function wordReadsNumbersAsArabic(lang: string | undefined): boolean {
 }
 
 /**
+ * Whether Word reads two consecutive right-to-left runs as one stretch: where
+ * their complex-script languages (`w:lang w:bidi`) are the same, none stated
+ * reading as ar-SA. Where the language changes, Word reads the stretch anew,
+ * opening as the new language says (see {@link wordReadsNumbersAsArabic}) and
+ * forgetting what came before: "12-34" under ar-SA is drawn "34-12" after a
+ * run "ש " under he-IL or ar-EG, "12-34" after one under ar-SA or none; under
+ * he-IL "12-34" after a run "ع " under ar-SA or yi, "34-12" after one under
+ * he-IL (our probes ml1 and ml2, 20.12).
+ *
+ * @param a The complex-script language of the run before, if stated.
+ * @param b That of the run after, if stated.
+ * @returns Whether Word reads them as one stretch.
+ */
+export function wordSameRtlStretch(a: string | undefined, b: string | undefined): boolean {
+  const key = (lang: string | undefined): string =>
+    (lang === undefined || lang === '' ? 'ar-SA' : lang).toLowerCase().replaceAll('_', '-');
+  return key(a) === key(b);
+}
+
+/**
  * Whether Word draws a right-to-left run's European digits in the run's
  * ascii face: where the language of its complex-script text is any but Hebrew
  * and Yiddish, or none is stated. "0123456789" in a `w:rtl` run whose ascii
@@ -239,7 +259,8 @@ interface Stretch {
  *
  * Under `'word'` a tab, and the blanks before it and at the paragraph's end,
  * stand at the paragraph's level (rule L1), not at their stretch's, and a
- * right-to-left stretch is read as Word reads it (see {@link wordRtlStretch}).
+ * right-to-left stretch is read as Word reads it (see {@link wordRtlStretch}),
+ * anew where its runs' language changes (see {@link wordSameRtlStretch}).
  *
  * @param segments The paragraph's segments, in logical order.
  * @param baseDir  The paragraph base direction.
@@ -260,7 +281,10 @@ function stretchLevels(
     const rtl = seg.rtl === true;
     const marker = seg.marker === true;
     const last = stretches[stretches.length - 1];
-    if (last?.rtl === rtl && last.marker === marker) last.codePoints.push(...cps);
+    // Under 'word' a change of language starts a right-to-left stretch anew.
+    const anew =
+      model === 'word' && rtl && last !== undefined && !wordSameRtlStretch(last.lang, seg.lang);
+    if (last?.rtl === rtl && last.marker === marker && !anew) last.codePoints.push(...cps);
     else {
       stretches.push({
         rtl,

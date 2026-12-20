@@ -113,6 +113,7 @@ export {
   segmentLevels,
   wordReadsNumbersAsArabic,
   wordRtlStretch,
+  wordSameRtlStretch,
   wordSetsDigitsApart,
 } from '@/core/bidi/segments';
 export type { BidiSegment } from '@/core/bidi/segments';

@@ -222,6 +222,101 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
     expect(flowAsTypeset(typeset, 'word').body).toBe(typeset.body);
   });
 
+  it('reads a stretch anew where its runs’ language changes', () => {
+    // ml1, ml2: "12-34" under ar-SA is drawn "34-12" after a run "ש " under
+    // he-IL or ar-EG, "12-34" after one under ar-SA or none; under he-IL
+    // "12-34" after a run "ع " under yi, "34-12" after one under he-IL.
+    const visual = (runs: Array<[string, string | undefined]>, model: 'word' | 'embedding') => {
+      const chars = [...runs.map(([text]) => text).join('')];
+      const segments = runs.map(([text, lang]) => ({
+        text,
+        rtl: true,
+        ...(lang !== undefined ? { lang } : {}),
+      }));
+      return reorderVisual(segmentLevels(segments, 'ltr', model))
+        .map((i) => chars[i])
+        .join('');
+    };
+    expect(
+      visual(
+        [
+          ['ש ', 'he-IL'],
+          ['12-34', 'ar-SA'],
+        ],
+        'word',
+      ),
+    ).toBe('34-12 ש');
+    expect(
+      visual(
+        [
+          ['ש ', 'ar-EG'],
+          ['12-34', 'ar-SA'],
+        ],
+        'word',
+      ),
+    ).toBe('34-12 ש');
+    expect(
+      visual(
+        [
+          ['ש ', 'ar-SA'],
+          ['12-34', 'ar-SA'],
+        ],
+        'word',
+      ),
+    ).toBe('12-34 ש');
+    expect(
+      visual(
+        [
+          ['ש ', undefined],
+          ['12-34', 'ar-SA'],
+        ],
+        'word',
+      ),
+    ).toBe('12-34 ש');
+    expect(
+      visual(
+        [
+          ['ع ', 'yi'],
+          ['12-34', 'he-IL'],
+        ],
+        'word',
+      ),
+    ).toBe('12-34 ع');
+    expect(
+      visual(
+        [
+          ['ع ', 'he-IL'],
+          ['12-34', 'he-IL'],
+        ],
+        'word',
+      ),
+    ).toBe('34-12 ع');
+    // The run before reads on into the next under 'embedding'.
+    expect(
+      visual(
+        [
+          ['ש ', 'he-IL'],
+          ['12-34', 'ar-SA'],
+        ],
+        'embedding',
+      ),
+    ).toBe('12-34 ש');
+    // A number after a Latin letter of a run in another language is no longer
+    // the letter's (rule W7): ar-SA's "a", ar-EG's "12" in Courier New.
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        `<w:p><w:r><w:rPr>${FONTS}<w:rtl/><w:lang w:val="en-US" w:bidi="ar-SA"/></w:rPr>` +
+          '<w:t>a</w:t></w:r>' +
+          `<w:r><w:rPr>${FONTS}<w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>` +
+          '<w:t>12</w:t></w:r></w:p>',
+      ),
+    ).flow;
+    expect(faces(flow)).toEqual([
+      ['a', 'tinos'],
+      ['12', 'cousine'],
+    ]);
+  });
+
   it('sets fullwidth digits apart for the run’s East Asian face', () => {
     // cd2: "１２３" in a w:rtl run in Arabic, its cs face Arial, is drawn in
     // MS Gothic, the face of the run's eastAsia slot.

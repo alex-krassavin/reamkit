@@ -1,7 +1,7 @@
 // A right-to-left run's European numbers, set apart as Word sets them.
 
 import type { Run, RunProperties } from '@/core/document-model';
-import { wordRtlStretch, wordSetsDigitsApart } from '@/core/bidi';
+import { wordRtlStretch, wordSameRtlStretch, wordSetsDigitsApart } from '@/core/bidi';
 
 /**
  * The parts a run may have and still be split: one that is more than its text
@@ -95,6 +95,8 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
       if (cps.length === 0) continue;
       if (run.properties.rtl !== true) break;
       if (!first && (run.listMarker === true) !== marker) break;
+      // A change of language starts the stretch anew (see `wordSameRtlStretch`).
+      if (!first && !wordSameRtlStretch(lang, run.properties.bidiLang)) break;
       if (first) {
         lang = run.properties.bidiLang;
         marker = run.listMarker === true;

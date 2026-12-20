@@ -1256,6 +1256,39 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left stretch read anew where its runs' language changes — 2026-12-20, reamkit 1.38.0 (v1 85038f7)
+
+- **Change:** Word for Mac reads a stretch of runs marked `w:rtl` anew
+  where the complex-script language of its runs (`w:lang w:bidi`) changes,
+  opening as the new language says and forgetting what came before (our
+  probes ml1 and ml2, 33 rows, 20.12): "12-34" under ar-SA is drawn "34-12",
+  as after an Arabic letter, after a run "ש " under he-IL, ar-EG or yi, and
+  "12-34" after one under ar-SA or none; under he-IL "12-34" after a run
+  "ع " under ar-SA or yi, "34-12" after one under he-IL. A change of tag
+  alone counts (ar-SA to ar-EG, he-IL to yi), no language stated reads as
+  ar-SA, and a number after a Latin letter of a run in another language is
+  no longer the letter's (rule W7): "a" under ar-SA then "12-34" under ar-EG
+  is drawn "34-a12", its digits in the ascii face. Ream read a stretch by
+  its first run's language whole: 16 of ml1's 18 rows were drawn otherwise.
+  Under `'word'` a right-to-left stretch now ends where the language changes
+  (`wordSameRtlStretch`), in the layout's levels (`segmentLevels`) and in the
+  Word fill's split of its numbers (`withWordRtlNumbers`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on 85038f7: the
+    order of "ש " and "12-34" under he-IL and ar-SA, ar-EG and ar-SA, ar-SA
+    twice, none and ar-SA, of "ع " and "12-34" under yi and he-IL, he-IL
+    twice; under `'embedding'` as before; and "a" under ar-SA then "12" under
+    ar-EG in the ascii face.
+  - ml1 and ml2 under `'word'` against Word (`cmp-cd.py`): 33 rows, none
+    differ now; cd1 to cd4 as before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes; none changes language inside a stretch of runs marked
+    `w:rtl`.
+- **Open:** a language change inside a stretch of runs marked `w:cs` but
+  not `w:rtl`, and between a right-to-left paragraph's runs not marked, are
+  not measured.
+
 ### A right-to-left run's fullwidth digits, in its East Asian face — 2026-12-20, reamkit 1.38.0 (v1 after dc0a102)
 
 - **Change:** Word for Mac draws the fullwidth digits of a number of a run
