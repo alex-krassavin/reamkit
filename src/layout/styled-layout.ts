@@ -4591,8 +4591,8 @@ function frameChromeItems(
     return false;
   };
   const meets = (a: 'top' | 'bottom', b: 'left' | 'right'): boolean => {
-    const strokes = chrome.rules[a]?.strokes;
-    return strokes !== undefined && strokes === chrome.rules[b]?.strokes;
+    const pattern = chrome.rules[a]?.strokes;
+    return pattern !== undefined && pattern === chrome.rules[b]?.strokes;
   };
   const sideTop = innerTop;
   const sideFoot = innerTop + innerHeight;
