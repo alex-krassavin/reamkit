@@ -1468,6 +1468,13 @@ export interface CellProperties {
    * states, less the cell's top and bottom margins, a word too long for it
    * broken inside — PowerPoint's rule for a slide table, whose row then keeps
    * that height. Absent: nowhere, the row growing to the longest line.
+   *
+   * Under `'row'` the cell's {@link verticalAlign} places the stack of turned
+   * lines ACROSS the cell, from the side the lines' tops face: `top` against
+   * the right margin of a cell read downwards (`vert`) and the left of one
+   * read upwards, `bottom` against the other, `center` between; a stack wider
+   * than the cell keeps that place and runs out past the far side (probes
+   * i8p, i8r).
    */
   readonly turnedMeasure?: 'row';
 }

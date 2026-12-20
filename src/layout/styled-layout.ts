@@ -1447,6 +1447,12 @@ interface CellLayout {
   readonly contentHeightPt: number;
   readonly totalHeightPt: number;
   readonly verticalAlign?: 'top' | 'center' | 'bottom';
+  /**
+   * A turned cell whose {@link verticalAlign} places its stack of lines across
+   * it, as PowerPoint does (CellProperties.turnedMeasure). Absent, the stack
+   * starts at the side its lines' tops face whatever the cell says.
+   */
+  readonly stackAligned?: true;
   readonly colStart: number;
   readonly colSpan: number;
   readonly mergeRole: MergeRole;
@@ -15299,6 +15305,7 @@ function layoutTableCell(
     contentHeightPt: heightPt,
     totalHeightPt,
     ...(turned ? { textDirection: turned } : {}),
+    ...(turned && cell.properties.turnedMeasure === 'row' ? { stackAligned: true as const } : {}),
     ...(cell.properties.verticalAlign ? { verticalAlign: cell.properties.verticalAlign } : {}),
     colStart,
     colSpan,
@@ -19512,7 +19519,23 @@ function emitRowChunk(
       const up = cell.textDirection === 'vert270';
       const along = Math.max(1, boxHeightPt - cell.padTopPt - cell.padBottomPt);
       const cellBottomYUp = rowTop - boxHeightPt;
-      let across = cell.padLeftPt;
+      // PowerPoint's anchor places the stack across the cell from the side
+      // the lines' tops face, and a stack wider than the cell keeps that place
+      // and runs out past the far side (probes i8p, i8r): the room left over
+      // may be negative.
+      const stackSlack = cell.stackAligned
+        ? cell.widthPt -
+          cell.padLeftPt -
+          cell.padRightPt -
+          cell.lines.reduce((sum, l) => sum + computeLineHeight(l, l.resolved), 0)
+        : 0;
+      let across =
+        (cell.stackAligned && !up ? cell.padRightPt : cell.padLeftPt) +
+        (cell.verticalAlign === 'bottom'
+          ? stackSlack
+          : cell.verticalAlign === 'center'
+            ? stackSlack / 2
+            : 0);
       for (const line of cell.lines) {
         const lineId = lineStructIds?.get(line) ?? structId;
         const h = computeLineHeight(line, line.resolved);

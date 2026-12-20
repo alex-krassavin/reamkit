@@ -1621,6 +1621,21 @@ function parseTableCell(
       : vert === 'vert270'
         ? ('vert270' as const)
         : undefined;
+  // §21.1.3.17 `@anchor` — where the text sits in a cell taller than it: at
+  // the top, the middle or the bottom between the top and bottom margins
+  // (probe i8p). A turned cell's text sits across it the same way, from the
+  // side its lines' tops face (see CellProperties.turnedMeasure). Unread,
+  // every cell's text stood at the top: tdf131905's and tdf149785's figures,
+  // which the deck sets in the middle of their rows.
+  const anchor = tcPr ? poAttr(tcPr, 'anchor') : undefined;
+  const verticalAlign =
+    anchor === 'ctr'
+      ? ('center' as const)
+      : anchor === 'b'
+        ? ('bottom' as const)
+        : anchor === 't'
+          ? ('top' as const)
+          : undefined;
   return {
     properties: {
       ...(gridSpan !== undefined && gridSpan > 1 ? { colSpan: gridSpan } : {}),
@@ -1628,6 +1643,7 @@ function parseTableCell(
       ...(shadingHex ? { shading: { colorHex: shadingHex } } : {}),
       ...(borders ? { borders } : {}),
       margins,
+      ...(verticalAlign ? { verticalAlign } : {}),
       // …and its lines break at the height its row asks for, which the row then
       // keeps: PowerPoint wraps tdf100926's "Top to Bottom vertical text" in
       // two lines in its 119 pt row, and breaks a word longer than a 100 pt

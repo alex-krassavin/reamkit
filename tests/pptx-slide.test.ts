@@ -1490,8 +1490,55 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     expect(under?.baselineY).toBeGreaterThan(172);
     expect(under?.baselineY).toBeLessThan(172 + 36);
   });
-});
 
+  // §21.1.3.17 `@anchor` — a cell's text at the top, middle or bottom of its
+  // row; a turned cell's stack across the cell, from the side its lines' tops
+  // face — the right of one read downwards, the left of one read upwards — and
+  // a stack wider than the cell keeps its place and runs out past the far side
+  // (probes i8p, i8r).
+  it("sets a cell's text where its anchor says, across a turned cell too", () => {
+    const words = ['Ta', 'Ca', 'Ba', 'Td', 'Cd', 'Bd', 'Tu', 'Cu', 'Bu'];
+    const anchors = ['t', 'ctr', 'b'];
+    const turns = ['', ' vert="vert"', ' vert="vert270"'];
+    const long = 'alpha beta gamma delta epsilon zeta eta theta iota kappa';
+    const cells = words.map((w, k) =>
+      tc(w, `${turns[Math.floor(k / 3)]} anchor="${anchors[k % 3]}"`, ' sz="1400"'),
+    );
+    const rows = `<a:tr h="914400">${cells.join('')}${tc(long, ' vert="vert" anchor="b"', ' sz="1400"')}</a:tr>`;
+    const doc = Ream.parse(buildPptx([frame(rows, 10, 822960)]));
+    const laid = layoutStyledDocument(doc.flow.body, {
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+      resources: doc.flow.resources,
+      ...(doc.flow.section ? { section: doc.flow.section } : {}),
+      styles: doc.flow.styles,
+    });
+    const lines = laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c] : []));
+    const textOf = (l: (typeof lines)[number]): string =>
+      l.line.tokens.map((t) => (t.kind === 'text' ? t.text : '')).join('');
+    const at = (w: string) => lines.find((l) => textOf(l).trim() === w)!;
+    // Flat: down the row, the middle halfway to the bottom.
+    const [ta, ca, ba] = [at('Ta'), at('Ca'), at('Ba')];
+    expect(ba.baselineY - ta.baselineY).toBeGreaterThan(20);
+    expect(ca.baselineY - ta.baselineY).toBeCloseTo((ba.baselineY - ta.baselineY) / 2, 1);
+    // Read downwards: the top against the right, the bottom against the left.
+    const cellX = (k: number) => 72 + 64.8 * k;
+    const [td, cd, bd] = [at('Td'), at('Cd'), at('Bd')];
+    const offset = (l: typeof td, k: number) => l.originX - cellX(k);
+    expect(offset(td, 3) - offset(bd, 5)).toBeGreaterThan(20);
+    expect(offset(td, 3) - offset(cd, 4)).toBeCloseTo((offset(td, 3) - offset(bd, 5)) / 2, 1);
+    // Read upwards, the other way round.
+    const [tu, cu, bu] = [at('Tu'), at('Cu'), at('Bu')];
+    expect(offset(bu, 8) - offset(tu, 6)).toBeCloseTo(offset(td, 3) - offset(bd, 5), 1);
+    expect(offset(cu, 7) - offset(tu, 6)).toBeCloseTo((offset(bu, 8) - offset(tu, 6)) / 2, 1);
+    // A downward stack wider than its cell, anchored at the bottom, ends at the
+    // cell's left margin and runs out past its right edge.
+    const stack = lines.filter((l) => l.rotationDeg === -90 && l.originX > cellX(9) - 200);
+    const xs = stack.filter((l) => /alpha|kappa/.test(textOf(l))).map((l) => l.originX);
+    expect(Math.min(...xs)).toBeGreaterThan(cellX(9) + 7.2);
+    expect(Math.min(...xs)).toBeLessThan(cellX(9) + 7.2 + 20);
+    expect(Math.max(...xs)).toBeGreaterThan(cellX(10));
+  });
+});
 describe('pptx slide tables (E-PPTX PX4)', () => {
   it('reads an a:tbl graphicFrame into a FlowDoc table', () => {
     const tbl = firstTable(
