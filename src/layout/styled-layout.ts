@@ -11315,7 +11315,7 @@ function markerText(text: string, parsed: ParsedTtf): string {
  * @param text The token's text.
  * @returns The advance width in points.
  */
-function measureRunText(plan: RunPlan, text: string, face?: RunFace): number {
+function measureRunText(plan: RunPlan, text: string, face?: RunFace, rtl = false): number {
   // A condensed face sets narrower than the substitute we have, and the squeeze
   // decides where the line BREAKS — measured at full width, an Arial Narrow
   // column overflows by a fifth.
@@ -11325,7 +11325,7 @@ function measureRunText(plan: RunPlan, text: string, face?: RunFace): number {
   };
   // §17.3.2.43 — and a run set narrower or wider than its face, glyph by glyph.
   const base =
-    drawn.font.measure.textWidthPt(text, plan.fontSizePt) *
+    drawn.font.measure.textWidthPt(text, plan.fontSizePt, rtl) *
     (drawn.synthetic?.widthScale ?? 1) *
     (plan.resolvedRun.widthScale ?? 1);
   const extra = plan.resolvedRun.letterSpacingPt;
@@ -11447,7 +11447,7 @@ function tokenizePlansBidi(
         ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
         ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
         ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
-        widthPt: measureRunText(plan, text, curFace),
+        widthPt: measureRunText(plan, text, curFace, curLevel % 2 === 1),
         bidiLevel: curLevel,
       };
       tokens.push(token);

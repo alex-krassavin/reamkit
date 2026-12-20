@@ -6,6 +6,7 @@
 
 import type { IndicRun } from '@/core/font/indic-shaper';
 import type { ParsedTtf } from '@/core/font/ttf-parser';
+import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
 import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
 import { shapeText } from '@/core/font/opentype-layout';
@@ -19,8 +20,12 @@ import { shapeText } from '@/core/font/opentype-layout';
 export interface FontMeasure {
   /** Glyph advance width in 1000-unit PDF text space, for a glyph id. */
   readonly pdfWidthForGid: (gid: number) => number;
-  /** Shaped width of `text` at `fontSize`, in points. */
-  readonly textWidthPt: (text: string, fontSize: number) => number;
+  /**
+   * Shaped width of `text` at `fontSize`, in points — set right to left when
+   * `rtl`, its mirrored characters drawn as their mirrors (see
+   * {@link showTextRtl}), so the width measured is the one drawn.
+   */
+  readonly textWidthPt: (text: string, fontSize: number, rtl?: boolean) => number;
   /**
    * How far this text's INK actually reaches from its baseline, in points:
    * `above` up to its highest glyph edge, `below` down to its lowest. Not the
@@ -57,8 +62,14 @@ export interface FontMeasure {
    * shown from its last glyph to its first, each kerned against the glyph
    * that stands to its left on the page. Text the Indic shaper or the mark
    * shaper sets is shown reversed, as before.
+   *
+   * A character Unicode mirrors is drawn as its mirror (UAX #9 L4, see
+   * `mirroredCharacter`), where the face has it: "(" set right to left is
+   * drawn ")". `aliases` names, per such character, the code a font object
+   * shows its mirror under in its own name (see `embedTtfFont`'s `mirrored`),
+   * so the text layer still reads the character written.
    */
-  readonly showTextRtl: (text: string) => string;
+  readonly showTextRtl: (text: string, aliases?: ReadonlyMap<number, number>) => string;
   /**
    * The font units {@link showText} expects the text state's character
    * spacing (`Tc`, ISO 32000-1 §9.3.2) to add after each glyph, on top of the
@@ -423,8 +434,23 @@ export function createFontMeasure(
       parsed.joiningForms,
     );
   };
-  const textWidthPt = (text: string, fontSize: number): number => {
-    const shaped = shape(text);
+  // UAX #9 L4 — a character at an odd level is drawn as its mirror: an
+  // opening parenthesis set right to left opens toward the text after it,
+  // which stands to its left. Only where the face has the mirror's glyph.
+  const mirrorRtl = (text: string): string => {
+    let out: string | undefined;
+    let at = 0;
+    for (const ch of text) {
+      const mirror = mirroredCharacter(ch.codePointAt(0)!);
+      if (mirror !== undefined && parsed.glyphForCodepoint(mirror) !== 0) {
+        out = (out ?? text.slice(0, at)) + String.fromCodePoint(mirror);
+      } else if (out !== undefined) out += ch;
+      at += ch.length;
+    }
+    return out ?? text;
+  };
+  const textWidthPt = (text: string, fontSize: number, rtl = false): number => {
+    const shaped = shape(rtl ? mirrorRtl(text) : text);
     let totalEm = 0;
     for (const a of shaped.advances) totalEm += a;
     return (totalEm * fontSize) / parsed.unitsPerEm;
@@ -461,7 +487,8 @@ export function createFontMeasure(
   // letters' forms backwards, its first letter final and its last initial, a
   // lam and its alef met the wrong way round and made no ligature, and the
   // word drawn was not the one measured.
-  const shapeRtl = (text: string): Shaped => {
+  const shapeRtl = (written: string): Shaped => {
+    const text = mirrorRtl(written);
     const shaped = shape(text);
     if (shaped.indic) return shape([...text].reverse().join(''));
     const n = shaped.gids.length;
@@ -479,18 +506,45 @@ export function createFontMeasure(
     }
     return { gids, advances };
   };
-  const showTextRtl = (text: string): string => {
+  const showTextRtl = (text: string, aliases?: ReadonlyMap<number, number>): string => {
     const shaped = shapeRtl(text);
     if (shaped.indic) return showPlaced(shaped.indic, undefined, 0, undefined);
-    return showShaped(shaped);
+    return showShaped(
+      shaped,
+      aliases && aliases.size > 0 ? aliasCodes(text, shaped, aliases) : undefined,
+    );
   };
-  const showShaped = (shaped: Shaped): string => {
+  // The code each glyph of a right-to-left word is shown with: its own, but
+  // a mirrored character's alias (see `showTextRtl`). The glyphs run from the
+  // word's end, and each mirror is found after the last one placed: a lam and
+  // its alef drawn as one glyph keep the count of glyphs from matching the
+  // characters'.
+  const aliasCodes = (
+    text: string,
+    shaped: Shaped,
+    aliases: ReadonlyMap<number, number>,
+  ): ReadonlyArray<number> | undefined => {
+    let codes: Array<number> | undefined;
+    let from = 0;
+    for (const ch of [...text].reverse()) {
+      const cp = ch.codePointAt(0)!;
+      const alias = aliases.get(cp);
+      const mirror = mirroredCharacter(cp);
+      if (alias === undefined || mirror === undefined) continue;
+      const at = shaped.gids.indexOf(parsed.glyphForCodepoint(mirror), from);
+      if (at < 0) continue;
+      (codes ??= [...shaped.gids])[at] = alias;
+      from = at + 1;
+    }
+    return codes;
+  };
+  const showShaped = (shaped: Shaped, codes?: ReadonlyArray<number>): string => {
     const parts: Array<string> = [];
     let hex = '';
     let kerned = false;
     for (let i = 0; i < shaped.gids.length; i++) {
       const gid = shaped.gids[i]!;
-      hex += gid.toString(16).padStart(4, '0').toUpperCase();
+      hex += (codes?.[i] ?? gid).toString(16).padStart(4, '0').toUpperCase();
       // The shaped advance less the glyph's own: whatever pair kerning added,
       // and whatever widening the face drawn has over the program it is drawn
       // from (see `drawn`) that `Tc` does not add.

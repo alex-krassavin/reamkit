@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "2b1c5d4a5ac30add689d50d115e262ac620f32588b996bd6daee4a44af9e8ff5",
+      "fingerprint": "1846686fa3763ad0e740d08947d0938631be895b27262cc8c3ac07a2a7e97838",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "aa99a411a0a6d38beb431dc2027411361544dd39d325a024019b7b9844be7113",
+        "skills/_artifacts/skill_spec.md": "215b4651bed79840ac54bf58014fe6001476039c49d0c2d96ae5ff3320cf9421",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "7a2e2066bcd2226c55da6a4bac68ac3136ea4ded",
+      "head": "bae2eba2ca0232d1553b2720abba73bca8486bd7",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry for the stated paragraph direction of .docx and .doc (directionStated, the .doc's sprmPFBiDi/sprmPJc/sprmPJc80, the RLM/BOM/word-joiner classes, the right-to-left token cut at a width change), with its checks and open items; no SKILL.md describes a paragraph's direction.",
+      "reason": "skill_spec.md gains the entry for UAX #9 L4 and the bidi classes: every code point's Bidi_Class and Bidi_Mirroring_Glyph from a table generated from ICU 79.1 (Unicode 18.0), mirrored characters drawn as their mirrors set right to left in every profile, and the PDF's own codes for mirrored glyphs named as written; with its checks and open items. No SKILL.md describes bidi or how a PDF's fonts are encoded.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry dated 2026-12-17 (v1 after a7e44f2); tests/paragraph-direction.test.ts 12 cases; probe dirdoc1 9/9 sides as Word; corpus 1156 docs + 91 decks against b14b89f in both profiles."
+        "skills/_artifacts/skill_spec.md entry dated 2026-12-20 (v1 after 130f2e2); tests/bidi-classes.test.ts 5 cases and tests/bidi-mirroring.test.ts 6 cases, all failing on b7b44dc; every code point against the ICU dump; veraPDF 1a/1b/2b/2u pass; probe l4a as Word for Mac draws it; corpus 1156 docs + 91 decks against b7b44dc in both profiles; gate l4b PASS after the rebase on 130f2e2 (289 files, 4299 tests)."
       ]
     }
   }

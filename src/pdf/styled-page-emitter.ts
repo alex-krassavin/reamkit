@@ -49,6 +49,7 @@ import {
 import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-graphics';
 import { buildGradientAlphaMask, buildGradientPattern, shapeBbox } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
+import { mirroredCharacter } from '@/core/bidi/char-types';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
 import { embedTtfFont } from '@/pdf/cid-font';
@@ -156,6 +157,12 @@ function assembleStyledPdf(
   // Create the font/image PDF objects first — the same object order the
   // pre-split renderer produced (fonts, then images, then pages).
   const embeddedFonts = embedFontResources(doc, laid, pdfaProfile);
+  // UAX #9 L4 — the code each face shows a mirrored character's glyph under.
+  const mirrorCids = new Map<FontResource, ReadonlyMap<number, number>>();
+  for (const [variant, res] of laid.fontResources) {
+    const cids = embeddedFonts.get(variant)?.mirrorCids;
+    if (cids && cids.size > 0) mirrorCids.set(res, cids);
+  }
   const embeddedImages = embedImageResources(doc, laid);
 
   const pagesDict: PdfDict = dict({ Type: name('Pages'), Count: 0, Kids: [] });
@@ -360,6 +367,7 @@ function assembleStyledPdf(
       alphaStateNames,
       wantDuotone,
       gradientMaskNames,
+      mirrorCids,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
     const pageEntries: Record<string, PdfValue> = {
@@ -840,6 +848,7 @@ function embedFontResources(
 ): Map<string, EmbeddedFont> {
   // PDF/A-1 requires a /CIDSet; PDF/A-2/3 and non-PDF/A omit it.
   const cidSet = pdfaProfile?.part === 1;
+  const mirrored = mirroredByFace(laid);
   const out = new Map<string, EmbeddedFont>();
   for (const [variant, res] of laid.fontResources) {
     // A resource nothing draws from carries no glyphs and needs no program.
@@ -854,8 +863,34 @@ function embedFontResources(
         // A face of boxes is Word's drawing of a missing glyph: blank in
         // Word's PDFs, though Arimo's and SymbolMT's glyph is a box.
         ...(res.boxes === true ? { blankNotdef: true } : {}),
+        ...(mirrored.has(res) ? { mirrored: mirrored.get(res)! } : {}),
       }),
     );
+  }
+  return out;
+}
+
+/**
+ * The characters each face draws mirrored (UAX #9 L4): those Unicode gives a
+ * mirror, in a token set right to left — which the font object needs codes
+ * for before a page is drawn (see `embedTtfFont`'s `mirrored`).
+ */
+function mirroredByFace(laid: LaidOutDocument): Map<FontResource, Set<number>> {
+  const out = new Map<FontResource, Set<number>>();
+  for (const page of laid.pages) {
+    for (const c of page.commands) {
+      if (c.type !== 'line') continue;
+      for (const tok of c.line.tokens) {
+        if (tok.kind !== 'text' || tok.bidiLevel % 2 === 0) continue;
+        for (const ch of tok.text) {
+          const cp = ch.codePointAt(0)!;
+          if (mirroredCharacter(cp) === undefined) continue;
+          let set = out.get(tok.font);
+          if (!set) out.set(tok.font, (set = new Set()));
+          set.add(cp);
+        }
+      }
+    }
   }
   return out;
 }
@@ -1123,6 +1158,7 @@ function emitPageContent(
   alphaStateNames?: ReadonlyMap<number, string>,
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
+  mirrorCids?: ReadonlyMap<FontResource, ReadonlyMap<number, number>>,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
   const links: Array<LinkRegion> = [];
@@ -1745,7 +1781,9 @@ function emitPageContent(
       // `showTextRtl`): an Arabic word's letters take their forms in the order
       // they are written.
       const reversed = reverseByCodePoint(tok.text);
-      if (!tok.font.measure.clustered(reversed)) return tok.font.measure.showTextRtl(tok.text);
+      if (!tok.font.measure.clustered(reversed)) {
+        return tok.font.measure.showTextRtl(tok.text, mirrorCids?.get(tok.font));
+      }
       return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());
     };
     // ISO 32000-1 §14.9.4 — text the Indic shaper set is drawn in an order of

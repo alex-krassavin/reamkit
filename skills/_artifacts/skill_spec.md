@@ -1256,6 +1256,93 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A character Unicode mirrors, set right to left, is drawn as its mirror, and every code point's bidi class is Unicode's — 2026-12-20, reamkit 1.38.0 (v1 after 130f2e2)
+
+- **Change:** two commits.
+
+  Bidi classes. `char-types.ts` held a hand table of the Latin, Hebrew and
+  Arabic blocks and their punctuation, and every other code point was L:
+  17,110 code points take another class now, 4,631 of them in the BMP and
+  2,222 in U+2190–2BFF. The mathematical operators, arrows, technical
+  signs, box drawing, shapes and dingbats there were strong left-to-right
+  letters, so "≤ט≥ ⊂י" in a Hebrew paragraph ran left to right inside it
+  ("י≥ ⊂ט≤"), where Word sets the signs right to left between the letters
+  (probe l4a, case c). The currency signs from U+20A0 were L, not ET; the
+  spaces of General Punctuation L, not WS; the soft hyphen L, not BN; the
+  combining marks outside the Latin and Arabic blocks L, not NSM; Samaritan
+  and Mandaic L, not R. The table is now generated:
+  `scripts/bidi-table/icu-dump.c` dumps every code point's class and
+  Bidi_Mirroring_Glyph from ICU 79.1 (Unicode 18.0, the source of
+  `indic-table.ts`), and `scripts/build-bidi-table.ts` writes
+  `src/core/bidi/bidi-table.ts` from it (766 ranges, 438 mirror
+  pairs, 6.6 KB, decoded on first use). An unassigned code point takes its
+  block's default, as DerivedBidiClass gives it (R in the Hebrew blocks, AL
+  in the Arabic ones, BN for a noncharacter); private use is L. macOS's own
+  libicucore was not used: it gives U+F7F0–F8FF classes of its own.
+  `mirroredCharacter(cp)` gives a character's Bidi_Mirroring_Glyph.
+
+  L4. No character was mirrored: "אב (גד) הו" in a right-to-left paragraph
+  was drawn "וה )דג( בא", each bracket facing away from the text it
+  encloses. Word for Mac draws every character with a Bidi_Mirroring_Glyph
+  as its mirror at an odd level: `( ) [ ] { } < > « » ≤ ≥ ⊂ ∈`, in Times
+  New Roman and in Arial, Hebrew and Arabic alike; `∑`, which Unicode
+  mirrors with no counterpart, it draws as it is (probe l4a, 20.12, ten
+  lines). A run without `w:rtl` in a `w:bidi` paragraph is a left-to-right
+  embedding in Word (cases g, h): its brackets stand at an even level and
+  are not mirrored, while UAX #9 sets them at the paragraph's level, so
+  under `'ream'` and `'libreoffice'` they are. `shapeRtl` (`measure.ts`)
+  now draws each such character as its mirror where the face has the
+  mirror's glyph, in every profile, and the SVG draws the mirror's outline.
+  A token set right to left is measured as drawn (`textWidthPt`'s `rtl`).
+
+  The text layer reads as written. Word names a mirrored glyph after its
+  shape: poppler reads Word's "(גד)" as ")גד(". Ream shows each mirrored
+  glyph under a code of its own past the font's glyphs: a `/CIDToGIDMap`
+  stream maps it to the mirror's glyph (the map stays `/Identity` in a font
+  with none), `/W` gives it that glyph's width, `/ToUnicode` names it after
+  the character written, and a PDF/A-1 `/CIDSet` lists it. PDFKit and
+  poppler read l4a's lines as they did before (case c's signs now in
+  Unicode's order).
+- **Skills:** none. No skill describes bidi or how a PDF's fonts are encoded
+  (supply-fonts, convert-documents, documents-to-markdown, pdf-compliance
+  read).
+- **Checks:**
+  - `tests/bidi-classes.test.ts`, 5 cases, all failing on b7b44dc: the
+    symbols, spaces, marks, currency and scripts above; unassigned and
+    private-use code points; "אב ≤ט≥ ⊂י ∈כ" all at level 1; the mirror
+    pairs both ways, and none for `∑ ∛` and the unpaired. Every code point,
+    U+0000–10FFFF, against the ICU dump by script: no class or mirror differs.
+  - `tests/bidi-mirroring.test.ts`, 6 cases, all failing on b7b44dc: under
+    `'word'` and `'ream'`, "(גד)" shown as the ")" glyph first, both brackets
+    under codes past the font's glyphs, named ")" and "("; the SVG's glyphs;
+    `[ ] « » ≤ ≥` mirrored and `∑` not; a run without `w:rtl` unmirrored
+    under `'word'` and mirrored under `'ream'`, with no code past the
+    glyphs under `'word'`; the codes in a PDF/A-1 `/CIDSet`.
+  - veraPDF: PDF/A-1a, 1b, 2b and 2u pages with mirrored brackets pass.
+  - Probe l4a under `'word'`: every line's glyphs in Word's shapes and order,
+    cases g and h included; under `'ream'`, g and h mirrored as UAX #9 sets
+    them. A page, its SVG and its PDF looked at.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against b7b44dc, both
+    profiles: the classes alone change no page. L4 changes two documents
+    under `'word'` and three under `'ream'`; no page count moves and no deck
+    changes. tdf87533_bidi: the parenthesis around يستعمل … كرنل faces the
+    text in both profiles, and so does "(Reboot)" where its brackets stand in
+    the right-to-left runs (the third paragraph; the first, a run without
+    `w:rtl`, mirrors under `'ream'` only). tdf129659: the ")" after each
+    footnote number and "[פי]". tdf114734_commentFormating, under `'ream'`
+    only: its comment's "]1[" reads "[1]".
+- **Open:**
+  - A character Unicode mirrors with no counterpart (`∑ ∛ ∜ ∫`) would need
+    the face's `rtlm` feature; Word for Mac draws `∑` as it is in Times New
+    Roman, and Ream does too.
+  - A character whose face lacks its mirror's glyph is drawn as it is.
+  - Text on a WordArt curve is drawn character by character, unmirrored.
+  - The right-to-left scripts outside the BMP (Adlam, Phoenician,
+    Kharoshthi, now R) and RLE, RLO, RLI do not open the bidi path in a
+    paragraph without `w:bidi` or a `w:rtl` run (`hasBidiCharacters`).
+  - Ream's own PDF reader gives l4a's "אב (גד) הו" as "הו )גד( אב", the
+    words in the order they stand on the page, before this change as after.
+
 ### A .docx or .doc paragraph that does not say it runs right to left runs left to right — 2026-12-17, reamkit 1.38.0 (v1 after a7e44f2)
 
 - **Change:** Ream took a paragraph without `w:bidi` for right to left when
