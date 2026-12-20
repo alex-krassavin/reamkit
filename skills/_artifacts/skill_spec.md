@@ -1256,6 +1256,144 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### On a line set right to left, a run's shading and its rules lie under its own glyphs — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** the PDF emitter and the SVG writer laid out a run's shading
+  (§17.3.2.32), a comment's highlight and a run's underline or strike
+  (§17.3.2.40, §17.3.2.9) in the order the runs were written, and drew the
+  glyphs in the order they are seen (UAX #9 L2). On a line with a token set
+  right to left, they fell under the neighbouring tokens: in "שלום abc",
+  drawn "abc םולש", the rule and the shading of "abc" lay under the Hebrew
+  word and the space. GeomLec1.pptx's underlined "The Parallel Postulate
+  (John Playfair 1795)", read right to left once its master's `rtl` was
+  read, left "Th" bare and ran a space past ")". Both writers now walk the
+  tokens in the order they are drawn. A line with no token set right to left
+  is drawn as before, byte for byte. The HTML writer leaves decoration to CSS
+  on the run's own element, which the browser lays under its glyphs.
+- **Skills:** none. No skill describes decoration or direction
+  (convert-documents, documents-to-markdown, supply-fonts, pdf-compliance
+  read).
+- **Checks:**
+  - `tests/rtl-decoration.test.ts`, 3 profiles, failing on ff52db0: a
+    `w:bidi` paragraph of a `w:rtl` Hebrew word and an underlined, shaded
+    "abc"; the shading and the rule start where "abc" is drawn, in the PDF
+    and in the SVG.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against ae70106,
+    both profiles: GeomLec1.pptx page 11, its rule now under the
+    underlined words alone; WordWithAttachments.docx lays one shaded line's
+    rectangles token by token in the drawn order, two neighbours of one
+    colour trading widths over the same span, and no pixel changed.
+- **Open:** nothing known.
+
+### A `.ppt` text box takes the document's text style, not its master's "other" level — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** a slide took its text styles from its masters, nearest first,
+  with the document's own (§2.9.3) behind them. A main master states an
+  "other" level too (`Tx_TYPE_OTHER`, 4), and it stood in front of the
+  document's, so a text box drawn on a slide took the master's: 41246-1.ppt's
+  code box came out flush right, and right to left once `textDirection` was
+  read, where its document style sets it flush left and left to right.
+  PowerPoint gives a `.pptx` slide's text box `p:defaultTextStyle` and none
+  of the master's `p:otherStyle`, even what the default leaves unstated:
+  with the default `algn="ctr"`, 14 pt and no direction and the other style
+  `algn="r" rtl="1"`, 28 pt, a text box and a plain rectangle both read back
+  centred, 14 pt, direction unset (probe rd4); saved by PowerPoint as `.ppt`
+  and opened again, centred, 14 pt, left to right. LibreOffice draws
+  41246-1's code box in the document's style. A text box on a slide now
+  takes the document's "other" style alone; the master's own text keeps its
+  master's, as a `.pptx` master's text keeps `p:otherStyle`, and a
+  placeholder still takes the whole chain. The text box is read once the
+  shape's client data has said whether it is a placeholder, whatever order
+  the two records come in.
+- **Skills:** none. No skill describes slide text styles
+  (convert-documents, documents-to-markdown read).
+- **Checks:**
+  - `tests/ppt-reader.test.ts`, 1 new case, failing on ae70106: a master
+    whose "other" level is 40 pt and right to left, a document style of
+    24 pt; the master's own text box keeps 40 pt and right to left, the
+    slide's is 24 pt and left to right.
+  - Of the corpus's 12 `.ppt`, every one states a document "other" style
+    and three a master's (23884, 41246-1, 119877). Against ae70106,
+    both profiles: 41246-1.ppt pages 8, 9, 17 and 18, its code boxes left to
+    right and flush left, as LibreOffice draws them (before the reading
+    order, left to right but flush right); no other page changed.
+- **Open:** PowerPoint's `.ppt` was not decoded: its sandbox writes only to
+  its own container, which other processes cannot read. That PowerPoint
+  writes `p:defaultTextStyle` as the document's TextMasterStyleAtom and
+  `p:otherStyle` as the master's is the format's own mapping, not read off
+  its file.
+
+### A spreadsheet cell and a slide paragraph run in the direction they state — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** a cell or a slide paragraph took its direction from its first
+  strong letter wherever its file stated one, and a slide paragraph ignored
+  `rtl` altogether. Now:
+  - `.xlsx` §18.8.1 `readingOrder` 1 sets a cell left to right and 2 right to
+    left, whatever letter comes first; 0 or none is context, the first strong
+    letter's. The `.xls` XF says the same in `iReadOrder`, the top two bits
+    of its indent byte ([MS-XLS] 2.4.353), now read. A General cell keeps its
+    first strong letter's side under any reading order: Excel sets
+    "שלום abc" read left to right at the right of the cell, and "abc שלום"
+    read right to left at the left (probe rd1, Excel's PDF, and the BIFF8
+    Excel saved from it). Ream had moved both to the reading order's side.
+  - `.pptx` §21.1.2.2.7 `rtl`: a paragraph reads right to left only when its
+    `a:pPr`, or the level it inherits from (deck default, master, layout),
+    says so. PowerPoint never guesses: Hebrew without `rtl="1"` runs left to
+    right, flush left (probe rd2, read back through PowerPoint's own
+    `text direction`, `alignment` and word bounds). `algn` names a side of
+    the box whatever the direction: an rtl paragraph set `l` stands at the
+    left, `r` at the right, and one that names no side at the right.
+  - `.ppt` §2.9.20 `textDirection` (mask 0x00200000), until now stepped
+    over, is read: 1 right to left, 0 or none left to right, from the
+    paragraph or its master's level; its alignment is a side, as in `.pptx`.
+  - The model: a paragraph that states `bidi: false` runs left to right in a
+    flow that does not state every paragraph's direction
+    (`FlowDoc.directionStated`); print-model states it for a cell read left
+    to right, the deck readers for every paragraph.
+- **Skills:** none. No skill describes direction (supply-fonts names Hebrew
+  and Arabic faces only; convert-documents, documents-to-markdown,
+  pdf-compliance read).
+- **Checks:**
+  - `tests/paragraph-direction.test.ts`, 4 new blocks × 3 profiles, failing
+    on 4d49521: rd1's ten cells in `.xlsx`, seven in `.xls` (`iReadOrder`
+    0/1/2 and a side), rd2's eight `.pptx` paragraphs and a deck-default
+    `rtl`, six `.ppt` paragraphs and a master level's `textDirection`. The
+    unstated-flow case now strips `bidi` too, since the `.docx` reader
+    writes `bidi: false` out.
+  - Probes: rd1 (`.xlsx`) 10/10 cells and its Excel-written `.xls` 10/10 as
+    Excel draws them (Ream before: 7/10); rd2 box 1 8/8 paragraphs as
+    PowerPoint draws them (before: 2/8); rd3, `marL` and `indent` in rtl
+    paragraphs: the margin and the first line's indent count from the right,
+    as in PowerPoint, 8 of 9 paragraphs within a glyph's width (the ninth is
+    `marR`, below).
+  - Corpus (1156 `.docx` and `.doc`; 139 sheets and decks: every `.xls` and
+    `.ppt`, the `.xlsx` and `.pptx` that state a reading order or `rtl` or
+    hold Hebrew or Arabic, and the 91 decks) against 4d49521, both profiles:
+    no `.docx` or `.doc` page changed. Six files changed, the same pages in
+    each profile, no page count moved: rightToLeftParagraph.pptx and
+    tdf134862.pptx (`rtl="1" algn="r"`, now right to left with `marL` at the
+    right, as rd3 sets it); tdf98603.pptx (Hebrew under a master that states
+    `rtl="0"` at every level, now left to right, its quotation marks where a
+    left-to-right line puts them); writingMode.xlsx (a Latin cell read right
+    to left, kept at the left as General sets it); GeomLec1.pptx (a master
+    whose levels state `rtl="1"`: its English titles and bullets right to
+    left, the full stops at the left end); 41246-1.ppt (its title right to
+    left from its master's level, as LibreOffice draws it, and its code box
+    too, which the entry above puts back).
+- **Open:**
+  - A slide shape's own `a:lstStyle` is not applied at all, for any
+    property; its levels' `rtl` is lost with the rest (rd2 box 2, 1/3).
+  - `.ppt`: the `textDirection` values and the alignment as a side come from
+    the `.pptx` model and from LibreOffice's writer (rtl="1" → 1, rtl="0" →
+    0); PowerPoint for Mac would not open a LibreOffice `.ppt` headless, so
+    PowerPoint's own reading of those bytes is not measured. A `.ppt` it
+    wrote itself (rd4) it reads back left to right where the `.pptx` left the
+    direction unset.
+  - `marR` is not read from a slide paragraph in either direction; in an rtl
+    paragraph PowerPoint puts it at the left (rd3).
+  - SmartArt text and chart text still take their first strong letter's
+    direction.
+
 ### Under `'word'`, a solidus in a `w:rtl` run splits a number — 2026-12-20, reamkit 1.38.0 (v1 after 3a87858)
 
 - **Change:** UAX #9 classes a solidus as a common separator (CS): between

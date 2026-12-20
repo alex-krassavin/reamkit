@@ -176,11 +176,16 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   const lineFs = line.maxFontSizePt || 12;
   const boxAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
   const boxDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
+  // The tokens, in the order they stand on the page (UAX #9 L2): the shading
+  // and the rules are laid under the glyphs in this order too.
+  const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
+  const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+  const drawn = order.map((i) => line.tokens[i]!);
 
   // §17.3.2.32 — a run's own background, behind its glyphs; and a comment
   // range's highlight. Both span the line's box, as in the PDF.
   let x = originX;
-  for (const tok of line.tokens) {
+  for (const tok of drawn) {
     const w = advance(tok);
     if (tok.kind === 'text') {
       const hex =
@@ -198,7 +203,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   // §17.3.2.40 `w:u` / §17.3.2.9 `w:strike` — the rules, drawn before the
   // glyphs as the PDF draws them.
   x = originX;
-  for (const tok of line.tokens) {
+  for (const tok of drawn) {
     const w = advance(tok);
     if (tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike)) {
       emitDecoration(out, tok, x, w, baseline);
@@ -206,9 +211,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
     x += w;
   }
 
-  // The tokens, in the order they stand on the page.
-  const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
-  const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+  // The tokens themselves, in that order.
   x = originX;
   for (const i of order) {
     const tok = line.tokens[i]!;

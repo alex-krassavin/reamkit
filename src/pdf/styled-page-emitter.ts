@@ -1736,6 +1736,12 @@ function emitPageContent(
     const hasImageToken = line.tokens.some((t) => t.kind === 'image');
     const hasMathToken = line.tokens.some((t) => t.kind === 'math');
     const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
+    // UAX #9 L2 — the order the tokens are DRAWN in, left to right: a run's
+    // shading, a highlight and a rule are laid under the glyphs in this order
+    // too, or a line with a token set right to left puts them under its
+    // neighbours.
+    const visualOrder = hasRtl ? lineVisualOrder(line) : undefined;
+    const drawnTokens = visualOrder ? visualOrder.map((i) => line.tokens[i]!) : line.tokens;
     // §17.3.1.38 — a tab's width is a DISTANCE, not the advance of the glyphs
     // it draws: with no leader it draws none at all. The simple path below
     // sets the text matrix once and lets the font's own advances carry the
@@ -1840,7 +1846,7 @@ function emitPageContent(
       out.push('q');
       let sx: number = originX;
       let painted = '';
-      for (const tok of line.tokens) {
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         const hex = tok.kind === 'text' ? runBackgroundHex(tok.resolvedRun) : undefined;
         if (hex !== undefined) {
@@ -1876,7 +1882,7 @@ function emitPageContent(
       out.push('q');
       out.push(`${formatNumber(hr)} ${formatNumber(hg)} ${formatNumber(hb)} rg`);
       let hx: number = originX;
-      for (const tok of line.tokens) {
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         if (tok.kind === 'text' && tok.highlight === true) {
           out.push(
@@ -1902,7 +1908,7 @@ function emitPageContent(
       }
       out.push('q');
       let dx: number = originX;
-      for (const tok of line.tokens) {
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         if (isDecorated(tok)) {
           const thickness = Math.max(0.4, tok.fontSizePt * 0.06);
@@ -2086,7 +2092,7 @@ function emitPageContent(
       // Per-token absolute positioning. Required for justify (inter-word
       // slack), inline images (text-mode exits), and BiDi (visual order
       // differs from logical order). Tokens are emitted in visual order.
-      const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+      const order = visualOrder ?? line.tokens.map((_, i) => i);
       const at = actualText(order.map((i) => line.tokens[i]!));
       let x: number = originX;
       for (let oi = 0; oi < order.length; oi++) {

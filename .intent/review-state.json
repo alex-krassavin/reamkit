@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "ff690c02ebc8e69a86ff18cb96add7179bbf6f09bb3b941f36dba886c4d9f6eb",
+      "fingerprint": "3d319713a6950b58a7f7bb1781375f48416b043dd75cc516a898b7615cd4584d",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "fa71302ee1609dec822182a1c1aa01dfabffcdfdb20431c749072c77ebd54c76",
+        "skills/_artifacts/skill_spec.md": "407d53bff2d88790dcdff2ef7d50a47f89767fc3b2ba0611ef17ffafeef4d3f9",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "133bdb6208efbb897ea2b2895d8f1eb9cbef5f73",
+      "head": "378f7a99305a57d7b0848c7fc05d51f9a6d83b31",
       "outcome": "updated",
-      "reason": "skill_spec.md gains the entry for a solidus in a w:rtl run under 'word': Word's stretch model resolves a right-to-left stretch with the solidus as a neutral, so a number splits there as Word draws it; with its checks and open items. No SKILL.md describes bidi.",
+      "reason": "skill_spec.md gains three entries: a spreadsheet cell and a slide paragraph run in the direction they state (.xlsx readingOrder, .xls iReadOrder, .pptx rtl, .ppt textDirection; General keeps the first strong letter's side); a .ppt text box on a slide takes the document's text style and not its master's 'other' level; and on a line set right to left a run's shading and rules lie under its own glyphs in the PDF and the SVG. Each with its checks and open items. No SKILL.md describes direction, decoration or slide text styles.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry dated 2026-12-20 (v1 after 3a87858); tests/bidi-run-direction.test.ts 2 new cases failing on f31cae5; probe armix2 16/16 lines in Word's order under 'word'; corpus 1156 docs + 91 decks against f31cae5 in both profiles, no page changed; gate slash2 PASS after the rebase on 3a87858 (290 files, 4304 tests)."
+        "skills/_artifacts/skill_spec.md, three entries dated 2026-12-20 (v1 after ba4ddd7); tests/paragraph-direction.test.ts 4 new blocks x 3 profiles failing on 4d49521; tests/ppt-reader.test.ts 1 new case failing on ae70106; tests/rtl-decoration.test.ts 3 cases failing on ff52db0 in PDF and SVG; probes rd1 (Excel) 10/10, rd2 (PowerPoint) 8/8, rd3 8/9, rd4 text box style read back by PowerPoint; corpus 1156 docs + 139 sheets and decks in both profiles against 4d49521 and ae70106, every changed page viewed; gate rdo PASS after the rebase on ba4ddd7 (292 files, 4337 tests)."
       ]
     }
   }
