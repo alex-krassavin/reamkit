@@ -231,6 +231,7 @@ import {
   buildStroke,
   gradientToSolid,
   lineEndPaths,
+  quarterTurns,
 } from '@/core/drawingml/shape-render';
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
@@ -5854,6 +5855,14 @@ function layoutShapeBlock(
   // we set it flat, so it ran out of the box the wrong way.
   const vertical = text?.vertical;
   const upright = text?.upright;
+  // §20.1.10.55 — upright words in a box turned toward an odd quarter stand in
+  // the text rectangle turned that quarter, so they wrap to the box's height
+  // (see emitShapeText).
+  const crosswise =
+    upright === true &&
+    !vertical &&
+    text.warp === undefined &&
+    quarterTurns(t?.rotation60k ?? 0) % 2 === 1;
   // §20.1.9.10 — WordArt is one bent line per paragraph, stretched to the box:
   // it never wraps, whatever the box's width, and it is not shrunk to fit
   // either. Broken at the box's width first, tdf114848's "Text Wave 1" came out
@@ -5864,7 +5873,7 @@ function layoutShapeBlock(
     const innerWidth =
       warp || text.noWrap === true
         ? Number.MAX_SAFE_INTEGER
-        : vertical
+        : vertical || crosswise
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
           : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
@@ -6034,7 +6043,7 @@ function layoutShapeBlock(
   // is a starting size, and the height is whatever the text needs. Ignored,
   // autofit.docx drew its one-line box as tall as the box beside it. The
   // geometry is built after, so the outline follows the height it settles on.
-  if (text?.autoFit && !vertical && textLines.length > 0) {
+  if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
     heightPt = textHeightPt + insetTopPt + insetBottomPt;
     // §20.1.9.22 — in a preset with a text rectangle Word for Mac grows the box
     // by the rectangle's insets at the height it states, and then sets the
@@ -6069,8 +6078,9 @@ function layoutShapeBlock(
     textLines.length > 0 &&
     fitPass < MAX_FIT_PASSES
   ) {
-    const innerW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
-    const innerH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
+    const acrossW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
+    const acrossH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
+    const [innerW, innerH] = crosswise ? [acrossH, acrossW] : [acrossW, acrossH];
     const widest = textLines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0);
     const k = Math.min(1, innerW / Math.max(1, widest), innerH / Math.max(1, textHeightPt));
     if (Number.isFinite(k) && k > 0.05 && k < 0.98) {
@@ -7181,6 +7191,41 @@ function emitShapeText(
   figId: number | undefined,
 ): void {
   if (sh.textLines.length === 0) return;
+  // §20.1.10.55 — upright words in a box turned toward a quarter stand level
+  // in the text rectangle turned that quarter about the box's centre: each
+  // side's inset moves on to the next side round, and an odd quarter swaps the
+  // box's width and height. Word for Mac sets a 288 × 216 pt box's upright
+  // words six to a line at 45°, 60°, 90° and 270°, 3.6 pt in from the left and
+  // 7.2 pt down, and eight to a line at 0°, 30° and 44° (po xA–xH); Excel sets
+  // them across the anchor at every turn (xr2).
+  const quarter =
+    sh.upright === true && !sh.vertical && !sh.textWarp ? quarterTurns(sh.rotation60k) : 0;
+  if (quarter !== 0) {
+    const [l, t, r, b] = [sh.insetLeftPt, sh.insetTopPt, sh.insetRightPt, sh.insetBottomPt];
+    const [left, top, right, bottom] =
+      quarter === 1 ? [b, l, t, r] : quarter === 2 ? [r, b, l, t] : [t, r, b, l];
+    const odd = quarter !== 2;
+    const w = odd ? sh.heightPt : sh.widthPt;
+    const h = odd ? sh.widthPt : sh.heightPt;
+    emitShapeText(
+      {
+        ...sh,
+        widthPt: w,
+        heightPt: h,
+        insetLeftPt: left,
+        insetTopPt: top,
+        insetRightPt: right,
+        insetBottomPt: bottom,
+        rotation60k: 0,
+      },
+      x + (sh.widthPt - w) / 2,
+      bottomYUp + (sh.heightPt - h) / 2,
+      sink,
+      pageHeight,
+      figId,
+    );
+    return;
+  }
   // §20.1.7.6 — `a:xfrm rot` turns CLOCKWISE, and the page frame here runs
   // y-up, where a positive angle turns the other way. The outline has always
   // taken this turn (see `buildShapeTransform`); the words did not, so a label

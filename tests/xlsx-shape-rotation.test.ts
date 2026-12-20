@@ -13,14 +13,19 @@ import { Ream } from '@/core/converter/ream';
 /** The `a:ext` of tdf135828_Shape_Rect.xlsx's arrow: 23.25pt × 156pt. */
 const EXT = '<a:ext cx="295275" cy="1981200"/>';
 
-function shapeWith(xfrm: string): ShapeBlock | undefined {
+function shapeWith(
+  xfrm: string,
+  prst = 'upArrow',
+  anchor?: { from: [number, number]; to: [number, number] },
+): ShapeBlock | undefined {
   const { flow } = Ream.parse(
     buildXlsx({
       rows: [['a']],
       sheetShape: {
+        ...(anchor ? { anchor } : {}),
         rawShapeXml:
           '<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1" name="arrow"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
-          `<xdr:spPr>${xfrm}<a:prstGeom prst="upArrow"><a:avLst/></a:prstGeom>` +
+          `<xdr:spPr>${xfrm}<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
           '<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></xdr:spPr></xdr:sp>',
       },
     }),
@@ -37,12 +42,55 @@ describe('a turned sheet shape (§20.1.7.6)', () => {
     });
   });
 
-  it('takes its size from a:ext, which the anchor no longer describes', () => {
-    // The anchor spans the ground the TURNED arrow covers, a different
-    // rectangle entirely; `a:ext` is the arrow itself.
-    const shape = shapeWith(`<a:xfrm rot="4616172">${EXT}</a:xfrm>`);
-    expect(shape?.width).toBeCloseTo(23.25, 2);
-    expect(shape?.height).toBeCloseTo(156, 2);
+  // The fixture's anchor runs from B2 to E7: three 48 pt columns by five 15 pt
+  // rows, 144 × 75 pt about the centre (120, 52.5).
+  const centre = (shape: ShapeBlock | undefined): [number, number] => {
+    const at = shape?.float;
+    return [
+      (at?.posH.offsetPt ?? NaN) + (shape?.width ?? NaN) / 2,
+      (at?.posV.offsetPt ?? NaN) + (shape?.height ?? NaN) / 2,
+    ];
+  };
+
+  it('reads the anchor as its frame swapped about the centre from 45° to 135°', () => {
+    // Excel draws the anchor turned back a quarter: our probe xr1 swaps it
+    // at 45°, 60°, 89°, 90°, 120°, 134°, 225°, 270° and 314°, and keeps it at
+    // 0°, 30°, 44°, 135°, 150°, 180°, 224°, 315° and 330°, the centre always
+    // the anchor's. tdf135828_Shape_Rect.xlsx's arrow, turned 76.9°, fills its
+    // anchor on its side.
+    const plain = shapeWith(`<a:xfrm>${EXT}</a:xfrm>`);
+    for (const deg of [45, 60, 76.9, 90, 134, 225, 270, 314]) {
+      const shape = shapeWith(`<a:xfrm rot="${String(Math.round(deg * 60000))}">${EXT}</a:xfrm>`);
+      expect([shape?.width, shape?.height]).toEqual([plain?.height, plain?.width]);
+      expect(centre(shape)).toEqual(centre(plain));
+    }
+    for (const deg of [30, 44, 135, 180, 224, 315]) {
+      const shape = shapeWith(`<a:xfrm rot="${String(deg * 60000)}">${EXT}</a:xfrm>`);
+      expect([shape?.width, shape?.height]).toEqual([plain?.width, plain?.height]);
+    }
+  });
+
+  it('takes nothing from a:ext, as Excel takes nothing', () => {
+    // xr1 draws a rectangle whose a:ext is half its anchor, or the anchor
+    // swapped, exactly as one whose a:ext is empty.
+    const plain = shapeWith('<a:xfrm><a:ext cx="0" cy="0"/></a:xfrm>');
+    expect(plain?.width).toBeCloseTo(144, 5);
+    expect(plain?.height).toBeCloseTo(75, 5);
+    const turned = shapeWith(`<a:xfrm rot="16200000"><a:ext cx="0" cy="0"/></a:xfrm>`);
+    expect([turned?.width, turned?.height]).toEqual([plain?.height, plain?.width]);
+    const half = shapeWith(`<a:xfrm rot="1800000"><a:ext cx="914400" cy="476250"/></a:xfrm>`);
+    expect([half?.width, half?.height]).toEqual([plain?.width, plain?.height]);
+  });
+
+  it('draws a line anchored across no rows, its breadth none', () => {
+    // bnc762542.xlsx's leader lines: a line 0 × 54 px turned a quarter and
+    // anchored 54 px wide on one row and offset, nothing tall.
+    const line = shapeWith('<a:xfrm rot="5400000" flipV="1"/>', 'line', {
+      from: [1, 2],
+      to: [4, 2],
+    });
+    expect([line?.width, line?.height]).toEqual([0, 144]);
+    expect(shapeWith('<a:xfrm/>', 'rect', { from: [1, 2], to: [1, 2] })).toBeUndefined();
   });
 
   it('leaves an unturned shape on its anchor', () => {

@@ -390,3 +390,20 @@ export function buildShapeTransform(
   const f = centerY - (b * cxL + d * cyL);
   return [a, b, c, d, e, f];
 }
+
+/**
+ * §20.1.7.6 — the quarter turn a shape's turn rounds to, the one Office takes
+ * where it needs the shape's frame level: 0 below 45°, 1 from 45° to just short
+ * of 135°, 2 to 225°, 3 to 315°, and 0 again. Excel reads a sheet's two-cell
+ * anchor as the frame turned back by it, swapped about its centre for an odd
+ * quarter (our probe xr1: 24 rectangles, 44° kept, 45° swapped, 134° swapped,
+ * 135° kept, 224° kept, 225° swapped, 314° swapped, 315° kept), and Word and
+ * Excel set upright text in the text rectangle turned by it (xr2, po xA–xH).
+ *
+ * @param rotation60k The turn, in 60000ths of a degree, clockwise.
+ * @returns The number of clockwise quarter turns, 0 to 3.
+ */
+export function quarterTurns(rotation60k: number): 0 | 1 | 2 | 3 {
+  const deg = (((rotation60k / 60000) % 360) + 360) % 360;
+  return (Math.floor((deg + 45) / 90) % 4) as 0 | 1 | 2 | 3;
+}

@@ -21,6 +21,7 @@ import type { PoNode } from '@/core/po-helpers';
 
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { quarterTurns } from '@/core/drawingml/shape-render';
 import {
   poAttr,
   poChildren,
@@ -90,38 +91,27 @@ function buildShape(
   const parsed = txBody ? parseTxBody(txBody, undefined, undefined, colors, undefined) : undefined;
   // An `<xdr:txBody>` is written whether or not it says anything, so the
   // test below is for CHARACTERS.
-  const lettered = (parsed?.content ?? []).some(
-    (b) => b.kind === 'paragraph' && b.paragraph.runs.some((r) => r.text.trim().length > 0),
-  );
   // §20.1.7.6 — the anchor gives the box, `a:xfrm` gives how the shape sits
   // in it. Read for the box alone, a shape that is turned lies down flat:
   // tdf135828_Shape_Rect.xlsx points an `upArrow` up and to the right with
   // `rot="4616172"` (76.9°), and we drew it squashed across the page.
   const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
   const transform = xfrm ? parseXfrm(xfrm) : undefined;
-  const turned = transform !== undefined && Object.keys(transform).length > 0;
-  // A turned shape is the one case where the anchor is NOT its box. Excel
-  // spans from/to across what the shape covers once rotated, and keeps the
-  // shape's own size in `a:ext` — 23pt × 156pt for the tall thin `upArrow`
-  // of tdf135828_Shape_Rect.xlsx, whose anchor is 164pt × 30pt because that
-  // is the ground its 76.9° sweep covers. Drawn at the anchor's size the
-  // arrow is a wide stub, and rotating THAT gives a sliver on its side.
-  // Unturned the two agree, and the anchor stays authoritative.
-  //
-  // A turned shape with TEXT is left on its anchor. We lay a shape's text in
-  // the page's frame rather than the shape's, so a label written 20pt wide
-  // and turned 90° into a 156pt band would wrap every word: bnc762542.xlsx
-  // has three of them and its "Description 1" broke after "Description".
-  const own =
-    turned && xfrm && !lettered ? poChildren(xfrm).find((c) => poIs(c, 'a:ext')) : undefined;
-  const ownW = own ? emuToPt(poIntAttr(own, 'cx') ?? 0) : 0;
-  const ownH = own ? emuToPt(poIntAttr(own, 'cy') ?? 0) : 0;
-  // The rotation turns about the centre, so that is what the two boxes share.
-  const useOwn = ownW > 0 && ownH > 0;
-  const widthPt = useOwn ? ownW : box.widthPt;
-  const heightPt = useOwn ? ownH : box.heightPt;
-  const xPt = useOwn ? box.xPt + (box.widthPt - ownW) / 2 : box.xPt;
-  const yPt = useOwn ? box.yPt + (box.heightPt - ownH) / 2 : box.yPt;
+  // A turned shape's anchor is its frame turned back by the quarter its turn
+  // rounds to: Excel swaps it about its centre from 45° to just short of 135°
+  // and from 225° to just short of 315°, and reads nothing else — `a:off` and
+  // `a:ext` change nothing, at half the size or swapped (our probe xr1, 24
+  // rectangles). testShapeDisplacementOnRotationImport.xlsx turns a down arrow
+  // 270° in a 9 × 3 cell anchor with an empty `a:ext`, and we drew the arrow
+  // in the anchor and stood it on end, a spike off the top of the sheet,
+  // where Excel's points right along the cells. Excel writes the two to agree:
+  // tdf135828_Shape_Rect.xlsx's `upArrow`, turned 76.9°, is 23.25 × 156 pt in
+  // its `a:ext` and anchored 156 × 23.25 pt.
+  const swapped = quarterTurns(transform?.rotation60k ?? 0) % 2 === 1;
+  const widthPt = swapped ? box.heightPt : box.widthPt;
+  const heightPt = swapped ? box.widthPt : box.heightPt;
+  const xPt = box.xPt + (box.widthPt - widthPt) / 2;
+  const yPt = box.yPt + (box.heightPt - heightPt) / 2;
   const spFill: ShapeFill = spPr ? parseFill(spPr, colors) : { kind: 'none' };
   const fill = spFill.kind === 'none' ? styleFill(sp, ns, colors, themeFillStyles) : spFill;
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
@@ -657,7 +647,10 @@ function anchorBoxAnywhere(
     if (!from || !to) return undefined;
     const widthPt = span(from.col, from.colOffPt, to.col, to.colOffPt, colWidthPt);
     const heightPt = span(from.row, from.rowOffPt, to.row, to.rowOffPt, rowHeightPt);
-    if (!(widthPt > 0 && heightPt > 0)) return undefined;
+    // A line has no breadth, and its anchor none across it: bnc762542.xlsx
+    // draws three leader lines a quarter turned, each anchored 54 px wide and
+    // nothing tall (its frame, 0 × 54, swapped), and we dropped all three.
+    if (!(widthPt >= 0 && heightPt >= 0 && widthPt + heightPt > 0)) return undefined;
     return {
       widthPt,
       heightPt,
