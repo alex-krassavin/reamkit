@@ -13,6 +13,7 @@ import type { Paragraph, ShapeFill } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
 import { paintPlan } from '@/layout/page-doc';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { PdfFile } from '@/pdf-reader/document';
 import { extractPageText } from '@/pdf-reader/text';
@@ -1489,6 +1490,45 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     );
     expect(under?.baselineY).toBeGreaterThan(172);
     expect(under?.baselineY).toBeLessThan(172 + 36);
+  });
+
+  // PowerPoint cuts a cell's word wider than its line after the last character
+  // that fits, however little it overruns, and a word that follows another
+  // moves to a line of its own first (probes i8r, i8s). Ream had let it stand
+  // up to a tenth past the line.
+  it("cuts a cell's word wider than its line, as PowerPoint does", () => {
+    const word = 'Incomprehensibilities';
+    const lines = (text: string, innerPt: number) => {
+      const colW = Math.round((innerPt + 14.4) * 12700);
+      const rows = `<a:tr h="457200">${tc(text, '', ' sz="1400"')}</a:tr>`;
+      const doc = Ream.parse(buildPptx([frame(rows, 1, colW)]));
+      const laid = layoutStyledDocument(doc.flow.body, {
+        ...flowRenderOptions(doc.flow),
+        registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+      });
+      return laid.pages[0]!.commands.flatMap((c) =>
+        c.type === 'line'
+          ? [
+              {
+                text: c.line.tokens.map((t) => (t.kind === 'text' ? t.text : '')).join(''),
+                width: c.line.contentWidthPt,
+              },
+              // The slide's own anchor line holds nothing but a zero-width space.
+            ].filter((l) => l.text.replace(/\u200b/g, '') !== '')
+          : [],
+      );
+    };
+    const whole = lines(word, 400)[0]!.width;
+    const cut = lines(word, whole * 0.97);
+    expect(cut).toHaveLength(2);
+    expect(cut.map((l) => l.text).join('')).toBe(word);
+    expect(cut[0]!.width).toBeLessThanOrEqual(whole * 0.97);
+    expect(cut[1]!.text.length).toBeLessThanOrEqual(2);
+    expect(lines(`ab ${word}`, whole * 0.97).map((l) => l.text.trim())).toEqual([
+      'ab',
+      cut[0]!.text,
+      cut[1]!.text,
+    ]);
   });
 
   // §21.1.3.17 `@anchor` — a cell's text at the top, middle or bottom of its

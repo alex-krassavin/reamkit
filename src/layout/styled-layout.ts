@@ -299,9 +299,10 @@ export type LayoutProfile = 'ream' | 'word' | 'libreoffice';
  * `fontLeadingPt`) rather than Ream's flat 1.2× of the size, and gives every
  * horizontal table border the room it is wide (§17.4.38, see
  * `withBorderBands`) rather than none. A Word document's reader asks for it
- * (see `FlowDoc.typesetBy`).
+ * (see `FlowDoc.typesetBy`). `'powerpoint'` cuts a table cell's word wider
+ * than its line, as a deck's reader asks (see `POWERPOINT_BREAKING`).
  */
-export type TypesetBy = 'word';
+export type TypesetBy = 'word' | 'powerpoint';
 
 /** The line model a layout runs with: the profile's own, else the document's. */
 type Leading = 'flat' | 'word' | 'libreoffice';
@@ -391,6 +392,21 @@ const NO_WORD_BREAKING: WordBreaking = {
 };
 
 /**
+ * A deck's table cells, as PowerPoint breaks their text: a word wider than its
+ * line is cut after the last character that fits, flat or turned, however
+ * little it overruns — a 130.4 pt word on a 130 pt line leaves its "s" alone
+ * on the next — and a word that follows another moves to a line of its own
+ * first (probes i8r, i8s). Ream's own rule let a word stand up to a tenth past
+ * the line before cutting it.
+ *
+ * PowerPoint cuts a shape's words the same way (i8s), but a shape keeps Ream's
+ * rule for now, as a Word text box does (see `wordBreakingOf`): a diagram's
+ * text is not shrunk as PowerPoint shrinks it, and cut instead it came apart a
+ * letter a line — customGeo.pptx's "Topi / c" and "Languag / e".
+ */
+const POWERPOINT_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, cutAnyWord: true };
+
+/**
  * How far Word 2013 and later squeeze a justified line's spaces to keep one
  * more word on it: a quarter of each space's width. Measured by AppleScript in
  * Word for Mac (.git/wip-pt1751/word): a `jc="both"` line ten Times New Roman
@@ -420,6 +436,9 @@ export const WORD_SPACE_SHRINK = 0.25;
  * @returns The rules.
  */
 function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
+  if (options.typesetBy === 'powerpoint' && (options.layoutProfile ?? 'ream') === 'ream') {
+    return inShape ? NO_WORD_BREAKING : POWERPOINT_BREAKING;
+  }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
   return {
     cutAnyWord: !inShape,

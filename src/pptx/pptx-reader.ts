@@ -286,6 +286,11 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   };
   const doc: FlowDoc = {
     kind: 'flow',
+    // Set as PowerPoint sets it: a table cell's word wider than its line is
+    // cut (see the layout's `TypesetBy`). Not a .ppt's yet: its reader sets
+    // boxes and cells narrower than PowerPoint does, and cut there,
+    // 23884_defense_FINAL's table came apart a letter a line.
+    typesetBy: 'powerpoint',
     body: resolveBodyStyles([...body], EMPTY_STYLE_SHEET),
     sections: [],
     section,
