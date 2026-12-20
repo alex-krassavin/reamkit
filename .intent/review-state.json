@@ -78,13 +78,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "50a000f6f2003e4e51e63ad9822b64055b6e6bb0af8ea98b31442c4bd918ef8e",
+      "fingerprint": "5e5f51928897d0742e6fd959514cf7484e0f536458ba0d155abcbff72238c2e4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "92fc2a27172f9c5347b241ce45b600abbc19d3de0a0be0653683a30c700e1096",
+        "skills/_artifacts/skill_spec.md": "913dd7fd81d1bb1a000302f7cc1180e790238a9e1d5a35ea82d1556725704089",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -109,13 +109,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "0e25aaab5e731ea943421ae1e990bedd3376114e",
+      "head": "ebd8057b625792820bb44471899a913bf0d327aa",
       "outcome": "updated",
-      "reason": "Added the spec entry for a right-to-left paragraph's bullet by its complex-script cut and its number whole at a solidus, above the newest entry.",
+      "reason": "Recorded Word for Mac's small capitals (the small size to the half point, every space small, the line at the run's size) in skill_spec.md; no skill guidance changes.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md: '### A right-to-left paragraph's \"•\" by its complex-script cut, and its number whole at a solidus — 2026-12-20'",
-        "probes lv1 and lv2 measured in Word 20.12",
-        "tests/word-list-markers.test.ts"
+        "skills/_artifacts/skill_spec.md: \"Small capitals as Word sets them\" entry",
+        "tests/word-small-caps.test.ts",
+        "probes sc1 to sc3 against Word for Mac, 20.12"
       ]
     }
   }

@@ -10735,29 +10735,39 @@ function displayCapsRuns(
       continue;
     }
     // Small capitals: one segment per stretch that was, or was not, lower case.
-    // Word sets the former at about four fifths of the size, which is what
-    // LibreOffice draws too.
+    // LibreOffice sets the former at four fifths of the size. Word for Mac sets
+    // them at four fifths rounded to the nearest half point, 9.5 at 12 pt and
+    // 9 at 11, with every space of the run, U+0020 and U+3000, between
+    // capitals too, its "ß" a small "ß", and the line they stand on as the
+    // run's own size makes it (our probes sc1 to sc3, 20.12).
     let start = 0;
     const wasLower = (i: number): boolean => {
       const ch = run.text[i]!;
+      if (word && (ch === ' ' || ch === IDEOGRAPHIC_SPACE)) return true;
       return ch.toLowerCase() === ch && ch.toUpperCase() !== ch;
     };
+    const capitals = (text: string): string =>
+      word ? text.replace(/[^\u00df]+/g, (part) => part.toUpperCase()) : text.toUpperCase();
+    const smallPt = word
+      ? Math.round(resolved.fontSizePt * 0.8 * 2) / 2
+      : resolved.fontSizePt * 0.8;
     for (let i = 1; i <= run.text.length; i++) {
       if (i < run.text.length && wasLower(i) === wasLower(start)) continue;
-      const segment = run.text.slice(start, i).toUpperCase();
+      const segment = capitals(run.text.slice(start, i));
       // Each soft hyphen in the segment's stretch, or at its end where it is
       // the run's last, where the capitals put it.
       const { softHyphens: _all, ...plain } = run;
       const shyAt = (run.softHyphens ?? [])
         .filter((at) => at >= start && (at < i || (at === i && i === run.text.length)))
-        .map((at) => run.text.slice(start, at).toUpperCase().length);
+        .map((at) => capitals(run.text.slice(start, at)).length);
       const own = shyAt.length > 0 ? { softHyphens: shyAt } : {};
       out.push(
         wasLower(start)
           ? {
               ...plain,
               text: segment,
-              properties: { ...run.properties, fontSizePt: pt(resolved.fontSizePt * 0.8) },
+              properties: { ...run.properties, fontSizePt: pt(smallPt) },
+              ...(word ? { lineSizePt: resolved.fontSizePt } : {}),
               ...own,
             }
           : { ...plain, text: segment, ...own },
@@ -10893,6 +10903,11 @@ type LaidRun = Paragraph['runs'][number] & {
   readonly softHyphens?: ReadonlyArray<number>;
   /** The run is a U+00AD typed in the text, drawn: no line breaks after it (see {@link typedSoftHyphen}). */
   readonly heldHyphen?: true;
+  /**
+   * The size the line the run stands on is measured at, where it is not the
+   * run's own: a small capital's run's size (see {@link displayCapsRuns}).
+   */
+  readonly lineSizePt?: number;
 };
 
 /** Per code point of a run's text, the properties of the run each character was typed in. */
@@ -11233,7 +11248,11 @@ function tokenizeParagraph(
       fontSizePt: placed?.sizePt ?? resolvedRun.fontSizePt,
       ...(placed || raise !== 0 ? { risePt: rise } : {}),
       ...(raise !== 0 ? { raisePt: raise } : {}),
-      ...(placed && 'lineSizePt' in placed ? { lineSizePt: placed.lineSizePt } : {}),
+      ...(run.lineSizePt !== undefined
+        ? { lineSizePt: run.lineSizePt }
+        : placed && 'lineSizePt' in placed
+          ? { lineSizePt: placed.lineSizePt }
+          : {}),
       isImage: false,
       imageWidthPt: 0,
       imageHeightPt: 0,
@@ -12188,6 +12207,8 @@ function rejoinHyphenPieces(tokens: ReadonlyArray<Token>): Array<Token> {
 
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
+// U+3000, the ideographic space: one of the spaces Word sets small in small capitals.
+const IDEOGRAPHIC_SPACE = '\u3000';
 
 function tokenizeText(
   text: string,

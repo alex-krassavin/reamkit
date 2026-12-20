@@ -1256,6 +1256,40 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Small capitals as Word sets them — 2026-12-20, reamkit 1.38.0 (v1 d2bf31c)
+
+- **Change:** Word for Mac sets a `w:smallCaps` run's letters that were lower
+  case at four fifths of the run's size rounded to the nearest half point:
+  7 at 9 pt, 9 at 11, 9.5 at 12, 10.5 at 13, 11 at 14 (Courier New's
+  advances name the size; the PDF draws it on Word's grid of 0.24 pt, 9.6 for
+  9.5). Every space of the run, U+0020 and the ideographic U+3000, is set
+  small too, between two capitals as between small letters; a no-break, en
+  or thin space keeps the run's size, as digits, punctuation and capitals
+  do. A "ß" stays a "ß", small, where it was set "SS". The line the small
+  letters stand on is as tall as the run's own size makes it: three lines of
+  20 pt small capitals stand 22.66 pt apart, as plain capitals do (our probes
+  sc1 to sc3, 20.12). Ream set them at four fifths exactly, its spaces at the
+  run's size and its lines by the small size, as LibreOffice does, which the
+  other profiles keep. Under `'word'` `displayCapsRuns` sets them so, and its
+  small runs carry the run's size as their line's (`LaidRun.lineSizePt`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-small-caps.test.ts`, three cases, two failing on d2bf31c:
+    "ab CD 1x" at 12 pt and "ab" at 11, "ß" beside a no-break space, under
+    `'word'` and `'ream'`; the steps between lines of small capitals and of
+    capitals.
+  - sc1 (15 rows) and sc3 (5) against Word (`cmp-sc.py`, the advance of every
+    glyph but the last): 0 and 1 rows differ, where 13 and 5 did; the one
+    left is Cousine's thin space, wider than Courier New's.
+  - Corpus, d2bf31c against the change: 8 of 1156 .docx and 139 .doc change
+    under `'word'`, none under `'ream'`, no page count; their small capitals
+    are set at the new size with small spaces, the lines of
+    dml-groupshape-capitalization's and tdf75573_page1frame's as tall as the
+    run, one line of the latter's frame breaking a word later, FDO77715's
+    contents keeping their pages with fewer leader dots.
+- **Open:** a soft hyphen in small capitals, which Word keeps optional, is
+  read as before; `w:caps` and its "ß" were not measured.
+
 ### A right-to-left paragraph's "•" by its complex-script cut, and its number whole at a solidus — 2026-12-20, reamkit 1.38.0 (v1 9d0a55d)
 
 - **Change:** in a right-to-left paragraph Word for Mac sets a bullet it
