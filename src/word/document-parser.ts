@@ -1103,9 +1103,12 @@ interface CollectedRun {
   readonly run: Run;
   readonly fldChar?: 'begin' | 'separate' | 'end';
   readonly instrText?: string;
-  /** §17.16.5.20 — a FORMCHECKBOX field's state, carried on its `begin`. */
-  readonly checkBox?: boolean;
+  /** §17.16.5.20 — a FORMCHECKBOX field's state and size, carried on its `begin`. */
+  readonly checkBox?: FormCheckBox;
 }
+
+/** §17.16.32 `w:checkBox` — whether a form checkbox is ticked, and its stated size. */
+type FormCheckBox = NonNullable<Run['formCheckBox']>;
 
 /**
  * §17.16.5.44 `MACROBUTTON macroName displayText` — the display text, which is
@@ -1181,7 +1184,7 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
     instr: string;
     result: Array<Run>;
     depth: number;
-    checkBox?: boolean;
+    checkBox?: FormCheckBox;
     properties?: Run['properties'];
   } | null = null;
   for (const c of collected) {
@@ -1238,15 +1241,15 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
         // character standing in for it keeps (`symbolsRead`): a box in Times
         // New Roman 13.80 pt apart at 12 pt, as its `x` (our probe formbox1),
         // not on the line of a face holding ☐.
-        const box =
-          fieldKeyword(st.instr) === 'FORMCHECKBOX' && st.checkBox !== undefined
-            ? st.checkBox
-              ? CHECKBOX_CHECKED
-              : CHECKBOX_CLEAR
-            : undefined;
+        const checkBox = fieldKeyword(st.instr) === 'FORMCHECKBOX' ? st.checkBox : undefined;
         if (shown !== undefined) out.push({ text: shown, properties: {} });
-        else if (box !== undefined) {
-          out.push({ text: box, properties: st.properties ?? {}, symbolsRead: true });
+        else if (checkBox !== undefined) {
+          out.push({
+            text: checkBox.checked ? CHECKBOX_CHECKED : CHECKBOX_CLEAR,
+            properties: st.properties ?? {},
+            symbolsRead: true,
+            formCheckBox: checkBox,
+          });
         }
       }
       st = null;
@@ -1410,7 +1413,7 @@ function parseRun(
   runs: ReadonlyArray<Run>;
   fldChar?: 'begin' | 'separate' | 'end';
   instrText?: string;
-  checkBox?: boolean;
+  checkBox?: FormCheckBox;
 } {
   const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
   const properties = parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
@@ -1430,7 +1433,7 @@ function parseRun(
   let inlineImage: InlineImage | undefined;
   let fldChar: 'begin' | 'separate' | 'end' | undefined;
   let instrText: string | undefined;
-  let checkBox: boolean | undefined;
+  let checkBox: FormCheckBox | undefined;
   let footnoteRef: string | undefined;
   let endnoteRef: string | undefined;
   let customMark = false;
@@ -1721,12 +1724,13 @@ function parseRun(
 /**
  * §17.16.32 `w:fldChar/w:ffData/w:checkBox` — whether a form checkbox is
  * ticked: its current `w:checked` if it states one, else the `w:default` it was
- * created with, else clear.
+ * created with, else clear; and its `w:size` in half points, where it states
+ * one rather than `w:sizeAuto`.
  *
  * @param fldChar The field's `w:fldChar` (only a `begin` carries `w:ffData`).
  * @returns The state, or undefined when this is not a checkbox field.
  */
-function fieldCheckBoxState(fldChar: PoNode): boolean | undefined {
+function fieldCheckBoxState(fldChar: PoNode): FormCheckBox | undefined {
   const ffData = poChildren(fldChar).find((c) => poIs(c, 'w:ffData'));
   const box = ffData ? poChildren(ffData).find((c) => poIs(c, 'w:checkBox')) : undefined;
   if (!box) return undefined;
@@ -1736,7 +1740,10 @@ function fieldCheckBoxState(fldChar: PoNode): boolean | undefined {
     const val = poAttr(el, 'val');
     return val === undefined || val === '' || (val !== '0' && val !== 'false');
   };
-  return flag('w:checked') ?? flag('w:default') ?? false;
+  const checked = flag('w:checked') ?? flag('w:default') ?? false;
+  const size = poChildren(box).find((c) => poIs(c, 'w:size'));
+  const halfPoints = size ? Number(poAttr(size, 'val')) : NaN;
+  return halfPoints > 0 ? { checked, sizePt: pt(halfPoints / 2) } : { checked };
 }
 
 function elementTag(node: PoNode): string | undefined {

@@ -33,6 +33,7 @@ import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
+import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { computeJustifyExtra, italicShear, lineVisualOrder } from '@/layout/line-paint';
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
@@ -217,7 +218,14 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
     const tok = line.tokens[i]!;
     if (tok.kind === 'image') emitImageToken(out, tok, x, baseline, ctx);
     else if (tok.kind === 'math') emitMathToken(out, tok, x, baseline, ctx);
-    else emitTextToken(out, tok, x, baseline, ctx);
+    else if (tok.formCheckBox !== undefined) {
+      // §17.16.5.20 — a form checkbox, drawn in its run's colour, not shown.
+      const frame = [1, 0, 0, -1, x, baseline - (tok.risePt ?? 0)] as const;
+      const colour = tok.resolvedRun.colorHex;
+      for (const shape of formCheckBoxShapes(tok.formCheckBox, tok.widthPt, colour, frame)) {
+        ctx.shape(out, shape);
+      }
+    } else emitTextToken(out, tok, x, baseline, ctx);
     x += advance(tok);
   }
 

@@ -117,6 +117,17 @@ export interface TextToken {
    */
   readonly columnBreak?: true;
   /**
+   * §17.16.5.20 — the token is a form checkbox, which Word draws itself and
+   * which shows no text: a square in a cell as wide as the token, reaching
+   * `ascentPt` above the baseline and `descentPt` below it, crossed by its
+   * diagonals when ticked (see `formCheckBoxShapes`).
+   */
+  readonly formCheckBox?: {
+    readonly checked: boolean;
+    readonly ascentPt: number;
+    readonly descentPt: number;
+  };
+  /**
    * §17.3.3.1 — the token is a `w:br w:type="page"`: an empty mark of where it
    * stands, and what follows it belongs on the next page. Layout takes it out
    * of the line before the line is wrapped.

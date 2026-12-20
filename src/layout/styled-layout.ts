@@ -10662,6 +10662,11 @@ interface RunPlan {
     readonly ascentPt: number;
     readonly descentPt: number;
   };
+  /**
+   * §17.16.5.20 — the run is a form checkbox Word draws itself, in a cell this
+   * wide (see {@link formCheckBoxToken}).
+   */
+  readonly checkBox?: NonNullable<TextToken['formCheckBox']> & { readonly widthPt: number };
 }
 
 // Resolve a math box's variant-tagged glyph items to concrete FontResources so
@@ -11259,6 +11264,33 @@ function tokenizeParagraph(
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
     const raise = resolvedRun.raisePt ?? 0;
     const rise = (placed?.risePt ?? 0) + raise;
+    // §17.16.5.20 — a form checkbox Word for Mac draws itself, at the size its
+    // `w:size` gives it or the run's, on the line of the run's face at that
+    // size, in a cell as wide as that line is tall (see `formCheckBoxShapes`).
+    const box = run.formCheckBox;
+    const checkBox =
+      box !== undefined && options.layoutProfile === 'word'
+        ? ((): NonNullable<RunPlan['checkBox']> & { sizePt: number } => {
+            const sizePt = box.sizePt ?? resolvedRun.fontSizePt;
+            const m = fontLeadingPt(
+              own.parsed,
+              sizePt,
+              'word',
+              family,
+              family !== undefined && ownFaceOf(options, family, own.parsed),
+              resolvedRun.bold,
+              resolvedRun.italic,
+            );
+            const ascentPt = m.ascentPt + m.lineGapPt;
+            return {
+              checked: box.checked,
+              sizePt,
+              widthPt: ascentPt + m.descentPt,
+              ascentPt,
+              descentPt: m.descentPt,
+            };
+          })()
+        : undefined;
     return {
       run: drawn,
       resolvedRun,
@@ -11266,14 +11298,23 @@ function tokenizeParagraph(
       ...(faceFor ? { faceFor } : {}),
       ...(charColorsHex ? { charColorsHex } : {}),
       ...(synthetic ? { synthetic } : {}),
-      fontSizePt: placed?.sizePt ?? resolvedRun.fontSizePt,
+      fontSizePt: checkBox?.sizePt ?? placed?.sizePt ?? resolvedRun.fontSizePt,
       ...(placed || raise !== 0 ? { risePt: rise } : {}),
       ...(raise !== 0 ? { raisePt: raise } : {}),
-      ...(run.lineSizePt !== undefined
-        ? { lineSizePt: run.lineSizePt }
-        : placed && 'lineSizePt' in placed
-          ? { lineSizePt: placed.lineSizePt }
-          : {}),
+      ...(checkBox !== undefined
+        ? {
+            checkBox: {
+              checked: checkBox.checked,
+              widthPt: checkBox.widthPt,
+              ascentPt: checkBox.ascentPt,
+              descentPt: checkBox.descentPt,
+            },
+          }
+        : run.lineSizePt !== undefined
+          ? { lineSizePt: run.lineSizePt }
+          : placed && 'lineSizePt' in placed
+            ? { lineSizePt: placed.lineSizePt }
+            : {}),
       isImage: false,
       imageWidthPt: 0,
       imageHeightPt: 0,
@@ -11430,6 +11471,10 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
       });
       continue;
     }
+    if (plan.checkBox !== undefined) {
+      tokens.push(formCheckBoxToken(plan, plan.checkBox, 0));
+      continue;
+    }
     if (plan.run.listMarkerSpace === true) {
       tokens.push(markerSpaceToken(plan, 0));
       continue;
@@ -11551,6 +11596,39 @@ function markerSpaceToken(plan: RunPlan, bidiLevel: number): TextToken {
     font: plan.font,
     fontSizePt: plan.fontSizePt,
     widthPt: MARKER_SPACE_EM * plan.fontSizePt,
+    bidiLevel,
+  };
+}
+
+/**
+ * §17.16.5.20 — a form checkbox as Word for Mac draws it: one token of the
+ * cell's width in the run's own face at the box's size, which shows no text
+ * and stands on that face's line, its square stroked by the page's writer
+ * (TextToken.formCheckBox).
+ *
+ * @param plan      The checkbox's run.
+ * @param box       Its tick and cell.
+ * @param bidiLevel The level it stands at.
+ * @returns The token.
+ */
+function formCheckBoxToken(
+  plan: RunPlan,
+  box: NonNullable<RunPlan['checkBox']>,
+  bidiLevel: number,
+): TextToken {
+  return {
+    kind: 'text',
+    text: '',
+    isSpace: false,
+    ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
+    ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
+    resolvedRun: plan.resolvedRun,
+    font: plan.font,
+    fontSizePt: plan.fontSizePt,
+    ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
+    ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+    formCheckBox: { checked: box.checked, ascentPt: box.ascentPt, descentPt: box.descentPt },
+    widthPt: box.widthPt,
     bidiLevel,
   };
 }
@@ -11706,6 +11784,11 @@ function tokenizePlansBidi(
         bidiLevel: realLevels[realIdx] ?? 0,
       });
       realIdx++;
+      continue;
+    }
+    if (plan.checkBox !== undefined) {
+      tokens.push(formCheckBoxToken(plan, plan.checkBox, realLevels[realIdx] ?? 0));
+      realIdx += [...plan.run.text].length;
       continue;
     }
     if (plan.run.listMarkerSpace === true) {

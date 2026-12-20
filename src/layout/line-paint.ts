@@ -192,6 +192,7 @@ export function settableInOneMatrix(line: Line): boolean {
         t.listMarkerSpace !== true &&
         t.gap !== true &&
         t.fill === undefined &&
+        t.formCheckBox === undefined &&
         t.bidiLevel % 2 === 0 &&
         t.risePt === undefined &&
         t.synthetic?.italic !== true &&

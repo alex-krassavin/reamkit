@@ -36,6 +36,7 @@ import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
+import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
   BORDER_DASHES,
@@ -1735,6 +1736,8 @@ function emitPageContent(
     const extraPerSpace = computeJustifyExtra(line);
     const hasImageToken = line.tokens.some((t) => t.kind === 'image');
     const hasMathToken = line.tokens.some((t) => t.kind === 'math');
+    // §17.16.5.20 — a form checkbox is drawn, not shown: it takes its place.
+    const hasCheckBox = line.tokens.some((t) => t.kind === 'text' && t.formCheckBox !== undefined);
     const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
     // UAX #9 L2 — the order the tokens are DRAWN in, left to right: a run's
     // shading, a highlight and a rule are laid under the glyphs in this order
@@ -2084,6 +2087,7 @@ function emitPageContent(
       extraPerSpace !== 0 ||
       hasImageToken ||
       hasMathToken ||
+      hasCheckBox ||
       hasRtl ||
       hasRise ||
       hasFauxItalic ||
@@ -2107,6 +2111,22 @@ function emitPageContent(
           flushLink();
           emitMathToken(tok, x, baselineY);
           x += tok.widthPt;
+          continue;
+        }
+        if (tok.formCheckBox !== undefined) {
+          if (inBT) {
+            out.push('ET');
+            inBT = false;
+          }
+          const frame = [1, 0, 0, 1, x, baselineY + (tok.risePt ?? 0)] as const;
+          const colour = tok.resolvedRun.colorHex;
+          for (const shape of formCheckBoxShapes(tok.formCheckBox, tok.widthPt, colour, frame)) {
+            for (const op of emitVectorShape(shape)) out.push(op);
+          }
+          forgetFontAndColour();
+          const tokenX0 = x;
+          x += tok.widthPt;
+          trackLink(tok.href, tok.anchor, order[oi]!, tok.text, tokenX0, x);
           continue;
         }
         if (!inBT) {

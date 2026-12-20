@@ -1256,6 +1256,44 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A form checkbox drawn as Word draws it, at its own size — 2026-12-20, reamkit 1.38.0 (v1 aa4b13a)
+
+- **Change:** Word for Mac draws a FORMCHECKBOX itself, not as a glyph: a
+  square stroked 0.72pt in the run's colour, 1.08pt inside a cell as wide as
+  the line of the run's face at the box's size is tall, standing on that
+  line, and a ticked box crossed corner to corner, 0.48pt. The size is the
+  `w:checkBox`'s `w:size`, else (`w:sizeAuto`, or neither) the run's: cells
+  of 13.80pt for Times New Roman and Arial at 12pt, 14.65pt for Calibri,
+  13.59pt for Courier New, 9.20pt at a `w:size` of 8pt and 34.50pt at 30pt,
+  each line as tall as the face's at that size. It is underlined and
+  highlighted with its run; its bold, italic and character spacing change
+  nothing (our probes cb1 to cb3, 20.12). Ream drew a ☐ or ☒ of Noto Sans
+  Symbols 2 at the run's size, 9.85pt wide at 12pt whatever `w:size` said.
+  The parser reads `w:size` into `Run.formCheckBox` (`checked`, `sizePt`);
+  under `'word'` the run plan measures the cell with the face's Word line
+  and makes one text token of it that shows no text
+  (`TextToken.formCheckBox`), which the PDF and SVG writers stroke
+  (`formCheckBoxShapes`). The other profiles draw the ☐ as before.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-form-checkbox.test.ts`, five cases, four failing on
+    aa4b13a: `w:size` read in points; the cell's width and reach at the run's
+    size and at `w:size`; a line holding a 20pt box as tall as one of 20pt
+    text; the ☐ kept under `'ream'`; the SVG's square and diagonals in the
+    run's red at 0.72 and 0.48pt, with no ☒.
+  - cb1 (12 rows), cb2 (8) and cb3 (9) against Word (`read-cb.py`): every
+    advance, square and baseline within Word's 0.24pt grid, a superscript
+    box's full size and rise among them, but cb3's box raised by
+    `w:position`. formbox1, the step between its 39 rows against Word's:
+    summed error 40.67 to 3.92pt, 6 rows off by more than 0.3pt to none.
+  - Corpus, aa4b13a against the change: the 5 of 1156 .docx and 139 .doc
+    that hold a checkbox change under `'word'`, none under `'ream'`, no page
+    count; their boxes drawn at Word's size and upright in italic runs,
+    checkboxes.docx's text box as wide as its wider line.
+- **Open:** Word makes a box raised by `w:position` taller by the raise
+  (19.80pt for a 6pt raise at 12pt), which Ream does not; .doc checkboxes
+  are not read as fields.
+
 ### Small capitals as Word sets them — 2026-12-20, reamkit 1.38.0 (v1 d2bf31c)
 
 - **Change:** Word for Mac sets a `w:smallCaps` run's letters that were lower

@@ -781,6 +781,14 @@ export interface Run {
    */
   readonly symbolsRead?: true;
   /**
+   * §17.16.5.20, §17.16.32 — the run is a FORMCHECKBOX field's box, its text
+   * the ☐ or ☒ that stands for it: whether it is ticked, and the size its
+   * `w:size` gives it, where one does (with `w:sizeAuto`, or neither, the
+   * run's own). Word for Mac draws it itself, a square in a cell as wide as
+   * the line of the run's face at that size is tall.
+   */
+  readonly formCheckBox?: { readonly checked: boolean; readonly sizePt?: Pt };
+  /**
    * §17.3.3.29 — the run is a U+00AD typed in the text (`w:t`), where a
    * `w:softHyphen` reads as the same character. Word draws it, the hyphen of a
    * Latin face and an East Asian face's own glyph, and never breaks a line at
