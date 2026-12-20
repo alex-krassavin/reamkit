@@ -472,7 +472,10 @@ function makeFiller(
         out += ch;
         continue;
       }
-      const slot = properties.europeanNumber === true ? 'ascii' : fontSlotOf(cp, complex);
+      const slot =
+        properties.europeanNumber === true
+          ? 'ascii'
+          : fontSlotOf(cp, complex && properties.eastAsianNumber !== true);
       const face = family[slot];
       const drawn =
         face === undefined

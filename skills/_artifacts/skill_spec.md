@@ -1256,6 +1256,37 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left run's fullwidth digits, in its East Asian face — 2026-12-20, reamkit 1.38.0 (v1 after dc0a102)
+
+- **Change:** Word for Mac draws the fullwidth digits of a number of a run
+  marked `w:rtl`, "１２３", in the run's East Asian face, where the rest of the
+  run is in its complex-script one: MS Gothic in our probe cd2 (20.12), whose
+  run names Courier New, Verdana and Arial and no East Asian font, at the
+  complex-script size. Ream drew them in the complex-script face: the slot of
+  a run marked `w:rtl` was `cs` for every character (`fontSlotOf`). Under
+  `'word'` the Word fill now splits such digits off as it splits a European
+  number (`withWordRtlNumbers`), into a run of their own marked
+  `eastAsianNumber`, which the layout draws and stands on the line of its
+  eastAsia slot (`wordSlotOf`, `wordFamilyOf`), as for a run not marked; the
+  same conditions hold: a number as the bidi rules read the stretch, in a
+  language whose European digits Word sets apart, in a run that may be split.
+- **Skills:** none: `supply-fonts` names the European digits' face, not
+  this.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on dc0a102:
+    "ب １２３ 45" in a run marked `w:rtl` in Arabic, cut into the fullwidth
+    number marked for the East Asian face and the European one for the
+    ascii face, unsplit under `'ream'`, typeset twice the same.
+  - cd2 under `'word'`: "１２３" drawn in Ream's East Asian face at 12 pt,
+    Word's MS Gothic at 12; the other 32 rows as before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes; none holds fullwidth digits in a run marked `w:rtl`.
+- **Open:**
+  - The rest of a run marked `w:rtl` that Word may set in its East Asian
+    face — Han, Kana, Hangul, fullwidth letters and signs — is not measured,
+    nor fullwidth digits under Hebrew or Yiddish, after a Latin letter, or in
+    a run marked `w:cs` alone.
+
 ### A left-to-right paragraph's list number under a mark or level marked right to left — 2026-12-20, reamkit 1.38.0 (v1 after 8c3fbb2)
 
 - **Change:** under `'word'` a left-to-right paragraph's list number is set

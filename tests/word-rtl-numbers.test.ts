@@ -221,4 +221,32 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
     const typeset = flowAsTypeset(flow, 'word');
     expect(flowAsTypeset(typeset, 'word').body).toBe(typeset.body);
   });
+
+  it('sets fullwidth digits apart for the run’s East Asian face', () => {
+    // cd2: "１２３" in a w:rtl run in Arabic, its cs face Arial, is drawn in
+    // MS Gothic, the face of the run's eastAsia slot.
+    const flow = docx('ب １２３ 45', 'ar-SA');
+    const pieces = (f: FlowDoc) => {
+      const el = f.body[0];
+      return el?.kind === 'paragraph'
+        ? el.paragraph.runs.map((r) => [
+            r.text,
+            r.properties.europeanNumber === true
+              ? 'ascii'
+              : r.properties.eastAsianNumber === true
+                ? 'eastAsia'
+                : '',
+          ])
+        : [];
+    };
+    expect(pieces(flowAsTypeset(flow, 'word'))).toEqual([
+      ['ب ', ''],
+      ['１２３', 'eastAsia'],
+      [' ', ''],
+      ['45', 'ascii'],
+    ]);
+    expect(pieces(flowAsTypeset(flow, 'ream'))).toEqual([['ب １２３ 45', '']]);
+    const typeset = flowAsTypeset(flow, 'word');
+    expect(flowAsTypeset(typeset, 'word').body).toBe(typeset.body);
+  });
 });

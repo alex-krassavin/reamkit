@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "14b5e94b609bb3a67fbc0ea1cbe9529e21ca218e4d83232d417f03c4f827cdd1",
+      "fingerprint": "3e577ae1ee37e9a7ba9cc70c560f3c58c88a8f89d5f6f127d68d2450de5e7725",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "30f234ed9d96ef9b74b57d94331ea95978031bc12b3c824dc2cb5792661a260e",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
@@ -66,24 +66,25 @@
         "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
-        "src/core/style-cascade/word-default-font.ts": "899c5c241dfc3dd653f3b8d5a156a68553759e41ab0553072ef65b8f61370a06",
+        "src/core/style-cascade/word-default-font.ts": "93b6c70fc7e65f575100baa652d4107cb196fbfbd855668e7191b6e103a86a78",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "07779117ad77f4c02c64d493029ba5f2c48098fb",
-      "outcome": "updated",
-      "reason": "supply-fonts now says that under 'word' a left-to-right paragraph's list number under a mark marked right to left is set left to right, bold and italic by w:b and w:i, at the w:szCs size",
+      "head": "1f19812cd56dcfb9aa71364ea4a8172002ba647c",
+      "outcome": "no-change",
+      "reason": "supply-fonts names the faces of a right-to-left run's European digits; fullwidth digits in its East Asian face is a narrower rule the skill does not cover, recorded in the spec",
       "evidence": [
-        "skills/supply-fonts/SKILL.md; src/core/style-cascade/word-list-markers.ts; tests/word-list-markers.test.ts"
+        "skills/supply-fonts/SKILL.md: the right-to-left numbers sentence names the European digits' face and stays true",
+        "src/core/style-cascade/word-default-font.ts: reads eastAsianNumber only in its symbol-face pass"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "26bba56ef993093ef5651d6463cc607ab3012ed51138a175e1715941863a70ac",
+      "fingerprint": "ae7b3a9a230775412644ff531f0c5e09973f84a47fa4f5aa43844c5f7a80e0bb",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "2aec035c9c065cc89487cd9e506180ce5bcbcc0f4de289e291ee573b63759748",
+        "skills/_artifacts/skill_spec.md": "a0dea55e7aa2efb534a52d6dd19953f089dd1fbf2a586bc7794d54167dca0ca5",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -100,7 +101,7 @@
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "899c5c241dfc3dd653f3b8d5a156a68553759e41ab0553072ef65b8f61370a06",
+        "src/core/style-cascade/word-default-font.ts": "93b6c70fc7e65f575100baa652d4107cb196fbfbd855668e7191b6e103a86a78",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -108,11 +109,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "07779117ad77f4c02c64d493029ba5f2c48098fb",
+      "head": "1f19812cd56dcfb9aa71364ea4a8172002ba647c",
       "outcome": "updated",
-      "reason": "skill_spec.md records the change: a left-to-right paragraph's list number under a mark or level marked right to left, or with an Arabic or Hebrew letter, as Word sets it, with the probes, checks and what stays open",
+      "reason": "skill_spec.md records the change: a right-to-left run's fullwidth digits in its East Asian face, with the probe, checks and what stays open",
       "evidence": [
-        "skills/_artifacts/skill_spec.md (entry of 2026-12-20, above the right-to-left paragraph's mark entry)"
+        "skills/_artifacts/skill_spec.md: entry of 2026-12-20, above the left-to-right list number entry"
       ]
     }
   }

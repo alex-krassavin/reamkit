@@ -74,6 +74,8 @@ export interface ResolvedRunProperties {
   readonly italicShear?: number;
   /** A European number Word draws in the run's ascii face (see `RunProperties.europeanNumber`). */
   readonly europeanNumber?: true;
+  /** Fullwidth digits Word draws in the run's eastAsia face (see `RunProperties.eastAsianNumber`). */
+  readonly eastAsianNumber?: true;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.

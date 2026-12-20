@@ -161,6 +161,13 @@ export interface RunProperties {
    */
   readonly europeanNumber?: true;
   /**
+   * The run is a number of fullwidth digits of a right-to-left run, which
+   * Word draws in the run's eastAsia face where the rest of the run is in its
+   * complex-script one: set so under layoutProfile `'word'`, as
+   * `europeanNumber` is (see `withWordRtlNumbers`).
+   */
+  readonly eastAsianNumber?: true;
+  /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
    */

@@ -394,6 +394,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       ? { italicShear: override.italicShear ?? base.italicShear }
       : {}),
     ...((override.europeanNumber ?? base.europeanNumber) === true ? { europeanNumber: true } : {}),
+    ...((override.eastAsianNumber ?? base.eastAsianNumber) === true
+      ? { eastAsianNumber: true }
+      : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...(bidiLang !== undefined ? { bidiLang } : {}),

@@ -13382,7 +13382,11 @@ function wordFamilyOf(
   // A right-to-left run's European number stands on its ascii face's line,
   // the face Word draws it in (see `RunProperties.europeanNumber`).
   if (t.resolvedRun.europeanNumber === true) return { family: fonts.ascii, ruled: false };
-  if (isComplexScript(t.resolvedRun)) return { family: fonts.cs, ruled: false };
+  // Its fullwidth number on the line its eastAsia slot gives, as Word draws
+  // it (see `RunProperties.eastAsianNumber`).
+  if (isComplexScript(t.resolvedRun) && t.resolvedRun.eastAsianNumber !== true) {
+    return { family: fonts.cs, ruled: false };
+  }
   let high = false;
   for (const ch of t.text) {
     const cp = ch.codePointAt(0) ?? 0;
@@ -13500,9 +13504,12 @@ function wordSlotOf(
   if (resolved.europeanNumber === true) {
     return { slot: 'ascii', name: wordSlotName(resolved, 'ascii'), moved: false };
   }
+  // Its fullwidth number by the slots of a run that is not complex script:
+  // eastAsia (see `RunProperties.eastAsianNumber`).
+  const whole = complex && resolved.eastAsianNumber !== true;
   const hint = wordSlotHint(resolved, marker);
-  const slot = fontSlotOf(cp, complex, marker, hint);
-  if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, complex, marker) !== slot) {
+  const slot = fontSlotOf(cp, whole, marker, hint);
+  if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, whole, marker) !== slot) {
     return { slot, name: wordHintFace(wordSlotName(resolved, slot) ?? ''), moved: true };
   }
   return { slot, name: wordSlotName(resolved, slot), moved: false };

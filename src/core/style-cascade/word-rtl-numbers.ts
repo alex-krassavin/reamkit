@@ -25,6 +25,12 @@ const isNumber = (type: string | undefined): boolean => type === 'EN' || type ==
 /** Whether a code point is a European digit, 0 to 9. */
 const isEuropeanDigit = (cp: number): boolean => cp >= 0x30 && cp <= 0x39;
 
+/** Whether a code point is a fullwidth digit, ０ to ９. */
+const isFullwidthDigit = (cp: number): boolean => cp >= 0xff10 && cp <= 0xff19;
+
+/** The slot a number's character is drawn in: a European digit's, a fullwidth one's. */
+type NumberSlot = 'ascii' | 'eastAsia';
+
 /** Whether a code point is an Arabic-Indic digit, of Arabic or of Persian and Urdu. */
 const isArabicIndicDigit = (cp: number): boolean =>
   (cp >= 0x660 && cp <= 0x669) || (cp >= 0x6f0 && cp <= 0x6f9);
@@ -49,7 +55,9 @@ const isArabicIndicDigit = (cp: number): boolean =>
  * `wordSetsDigitsApart`), and not after a Latin letter of the stretch: such a
  * number is the letter's (rule W7), and "a 123" and "a1b2c3" are Arial's
  * whole. Arabic-Indic digits and superscript ones stay in the complex-script
- * face, and so do the blanks between numbers.
+ * face, and so do the blanks between numbers. Fullwidth digits of a number,
+ * "１２３", Word draws in the run's East Asian face, MS Gothic where the run
+ * names none (cd2): split off so, marked `eastAsianNumber`.
  *
  * A run's properties are read as resolved: the reader's, which the cascade
  * resolved already. A run split once is split no further: the same runs read
@@ -60,8 +68,11 @@ const isArabicIndicDigit = (cp: number): boolean =>
  */
 export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run> {
   if (!runs.some((run) => run.properties.rtl === true)) return runs;
-  // Whether each code point of each run is a number's, by run.
-  const marks: Array<Array<boolean> | undefined> = runs.map(() => undefined);
+  // The slot each code point of each run is drawn in as a number's, by run.
+  const marks: Array<Array<NumberSlot | undefined> | undefined> = runs.map(() => undefined);
+  const mark = ([run, at]: readonly [number, number], slot: NumberSlot): void => {
+    (marks[run] ??= new Array<NumberSlot | undefined>([...runs[run]!.text].length))[at] = slot;
+  };
   const splittable = runs.map((run) => Object.keys(run).every((key) => SPLITTABLE.has(key)));
   let i = 0;
   while (i < runs.length) {
@@ -113,12 +124,12 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
       while (end < codePoints.length && isNumber(types[end])) end++;
       let european = false;
       for (let m = k; m < end; m++) if (isEuropeanDigit(codePoints[m]!) && may(m)) european = true;
-      if (european) {
-        for (let m = k; m < end; m++) {
-          const cp = codePoints[m]!;
-          if (cp === HYPHEN_MINUS || isArabicIndicDigit(cp) || !may(m)) continue;
-          const [run, at] = owners[m]!;
-          (marks[run] ??= new Array<boolean>([...runs[run]!.text].length).fill(false))[at] = true;
+      for (let m = k; m < end; m++) {
+        const cp = codePoints[m]!;
+        if (!may(m)) continue;
+        if (isFullwidthDigit(cp)) mark(owners[m]!, 'eastAsia');
+        else if (european && cp !== HYPHEN_MINUS && !isArabicIndicDigit(cp)) {
+          mark(owners[m]!, 'ascii');
         }
       }
       k = end;
@@ -134,44 +145,45 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
 }
 
 /**
- * A run cut where its numbers start and end, each number's piece marked; or
- * `undefined` where it stays as it is.
+ * A run cut where its numbers start and end, each number's piece marked with
+ * the slot it is drawn in; or `undefined` where it stays as it is.
  *
  * @param run   The run.
- * @param marks Whether each of its code points is a number's.
+ * @param marks The slot each of its code points is drawn in as a number's.
  * @returns Its pieces, in order.
  */
-function piecesOf(run: Run, marks: ReadonlyArray<boolean> | undefined): Array<Run> | undefined {
-  const was = run.properties.europeanNumber === true;
-  if (marks === undefined || !marks.includes(true)) {
-    return was ? [{ ...run, properties: plain(run.properties) }] : undefined;
-  }
-  if (!marks.includes(false)) return was ? undefined : [marked(run, run.text)];
+function piecesOf(
+  run: Run,
+  marks: ReadonlyArray<NumberSlot | undefined> | undefined,
+): Array<Run> | undefined {
+  const was = slotOf(run.properties);
   const chars = [...run.text];
+  const at = (k: number): NumberSlot | undefined => marks?.[k];
+  if (chars.every((_, k) => at(k) === was)) return undefined;
   const pieces: Array<Run> = [];
   let start = 0;
   for (let k = 1; k <= chars.length; k++) {
-    if (k < chars.length && marks[k] === marks[start]) continue;
-    const text = chars.slice(start, k).join('');
-    pieces.push(
-      marks[start] === true
-        ? marked(run, text)
-        : { ...run, text, properties: plain(run.properties) },
-    );
+    if (k < chars.length && at(k) === at(start)) continue;
+    pieces.push(marked(run, chars.slice(start, k).join(''), at(start)));
     start = k;
   }
   return pieces;
 }
 
-/** `text` of `run`, marked a number of it. */
-function marked(run: Run, text: string): Run {
-  const properties: RunProperties = { ...run.properties, europeanNumber: true };
-  return { ...run, text, properties };
+/** The slot a run's properties mark it a number of, if any. */
+function slotOf(properties: RunProperties): NumberSlot | undefined {
+  if (properties.europeanNumber === true) return 'ascii';
+  return properties.eastAsianNumber === true ? 'eastAsia' : undefined;
 }
 
-/** `properties` without the mark of a number. */
-function plain(properties: RunProperties): RunProperties {
-  if (properties.europeanNumber !== true) return properties;
-  const { europeanNumber: _number, ...rest } = properties;
-  return rest;
+/** `text` of `run`, marked a number of the slot given, or of none. */
+function marked(run: Run, text: string, slot: NumberSlot | undefined): Run {
+  const { europeanNumber: _european, eastAsianNumber: _eastAsian, ...plain } = run.properties;
+  const properties: RunProperties =
+    slot === 'ascii'
+      ? { ...plain, europeanNumber: true }
+      : slot === 'eastAsia'
+        ? { ...plain, eastAsianNumber: true }
+        : plain;
+  return { ...run, text, properties };
 }
