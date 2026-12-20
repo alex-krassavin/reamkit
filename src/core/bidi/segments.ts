@@ -119,6 +119,17 @@ export function segmentLevels(
   return realLevels;
 }
 
+/**
+ * What Word reads a solidus in a right-to-left stretch as: a plain neutral,
+ * not the common separator (CS) of UAX #9 that keeps "17/12/2026" one number
+ * (rule W4). In a `w:rtl` run Word draws it "2026/12/17", after Hebrew or
+ * Arabic, in European or Arabic-Indic digits, with no letters at all (probe
+ * armix2, 17.12), while a colon, a full stop or a comma keeps a number whole.
+ * Any other neutral would do: `!` stands in for it.
+ */
+const SOLIDUS = 0x2f;
+const WORD_RTL_SOLIDUS = 0x21;
+
 /** A stretch of consecutive segments that agree in their stated direction. */
 interface Stretch {
   readonly rtl: boolean;
@@ -136,7 +147,8 @@ interface Stretch {
  * splits none.
  *
  * Under `'word'` a tab, and the blanks before it and at the paragraph's end,
- * stand at the paragraph's level (rule L1), not at their stretch's.
+ * stand at the paragraph's level (rule L1), not at their stretch's, and a
+ * solidus in a right-to-left stretch is a neutral (see {@link SOLIDUS}).
  *
  * @param segments The paragraph's segments, in logical order.
  * @param baseDir  The paragraph base direction.
@@ -167,7 +179,11 @@ function stretchLevels(
       : computeBidi(all, baseDir).levels.slice();
   for (const stretch of stretches) {
     if (model !== 'word' && !stretch.rtl) continue;
-    const own = computeBidi(stretch.codePoints, stretch.rtl ? 'rtl' : 'ltr').levels;
+    const cps =
+      model === 'word' && stretch.rtl
+        ? stretch.codePoints.map((cp) => (cp === SOLIDUS ? WORD_RTL_SOLIDUS : cp))
+        : stretch.codePoints;
+    const own = computeBidi(cps, stretch.rtl ? 'rtl' : 'ltr').levels;
     // Against a right-to-left paragraph, a left-to-right stretch is an
     // embedding: level 2, its right-to-left letters 3. Right to left against
     // a left-to-right paragraph, it is already one level up.

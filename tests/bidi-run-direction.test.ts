@@ -64,6 +64,29 @@ describe("segmentLevels: Word's model", () => {
     ).toEqual([0, 0, 1, 1, 1, 1, 0, 0]);
   });
 
+  it('splits a number at a solidus in a w:rtl stretch, as at a neutral', () => {
+    // armix2 (17.12): in a w:rtl run Word draws "17/12/2026" as "2026/12/17",
+    // after Hebrew or Arabic, in European or Arabic-Indic digits, with no
+    // letters at all, in a paragraph either way. UAX #9 keeps it whole: a
+    // solidus between two numbers is a common separator (W4).
+    const numbers = (text: string, model: 'embedding' | 'word'): Array<number> =>
+      segmentLevels([{ text, rtl: true }], 'rtl', model);
+    expect(numbers('א 17/12/2026', 'word')).toEqual([1, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 2]);
+    expect(numbers('א 17/12/2026', 'embedding')).toEqual([1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+    expect(numbers('ب ١٧/١٢', 'word')).toEqual([1, 1, 2, 2, 1, 2, 2]);
+    expect(numbers('ب ١٧/١٢', 'embedding')).toEqual([1, 1, 2, 2, 2, 2, 2]);
+    expect(numbers('1/2', 'word')).toEqual([2, 1, 2]);
+    expect(segmentLevels([{ text: '1/2', rtl: true }], 'ltr', 'word')).toEqual([2, 1, 2]);
+    // The colon, the full stop and the comma keep a number whole, as in UAX #9.
+    expect(numbers('א 10:30 1,2 3.4', 'word')).toEqual([
+      1, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2,
+    ]);
+    // A number in a run without w:rtl is whole: the solidus is a separator there.
+    expect(
+      segmentLevels([{ text: 'א ', rtl: true }, { text: '17/12/2026' }], 'rtl', 'word'),
+    ).toEqual([1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+  });
+
   it('keeps consecutive runs that agree in w:rtl one stretch, an empty run between them too', () => {
     // bidi1 b: "ab", " " and "cd", all w:rtl, read "ab cd".
     expect(
@@ -176,6 +199,31 @@ describe('a line of runs with and without w:rtl', () => {
     for (const [, runs, word, lo] of cases) {
       expect(drawn(para(true, ...runs), 'word')).toEqual([word]);
       expect(drawn(para(true, ...runs))).toEqual([lo]);
+    }
+  });
+
+  it("under 'word', splits a number at a solidus in a w:rtl run as Word does, and under 'ream' keeps it whole", () => {
+    // armix2 g, k, l, i, f, b/d/n, in Hebrew. [w:bidi, runs, Word's order, UAX #9's]
+    const cases: Array<[boolean, Array<[string, boolean]>, string, string]> = [
+      [true, [['תאריך 17/12/2026', true]], '2026/12/17ךיראת', '17/12/2026ךיראת'],
+      [true, [['17/12/2026', true]], '2026/12/17', '17/12/2026'],
+      [true, [['תאריך 1/2/3/4', true]], '4/3/2/1ךיראת', '1/2/3/4ךיראת'],
+      [false, [['תאריך 17/12/2026', true]], '2026/12/17ךיראת', '17/12/2026ךיראת'],
+      [
+        true,
+        [
+          ['תאריך ', true],
+          ['17/12/2026', false],
+          [' הנה', true],
+        ],
+        'הנה17/12/2026ךיראת',
+        'הנה17/12/2026ךיראת',
+      ],
+      [true, [['תאריך 10:30 1,2 3.4', true]], '3.41,210:30ךיראת', '3.41,210:30ךיראת'],
+    ];
+    for (const [bidi, runs, word, lo] of cases) {
+      expect(drawn(para(bidi, ...runs), 'word')).toEqual([word]);
+      expect(drawn(para(bidi, ...runs))).toEqual([lo]);
     }
   });
 

@@ -1256,6 +1256,38 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Under `'word'`, a solidus in a `w:rtl` run splits a number — 2026-12-20, reamkit 1.38.0 (v1 after 3a87858)
+
+- **Change:** UAX #9 classes a solidus as a common separator (CS): between
+  two numbers it takes their class (W4), and "17/12/2026" is one number,
+  drawn left to right wherever it stands. Word for Mac reads a solidus in a
+  `w:rtl` run as a plain neutral: "17/12/2026" set right to left is drawn
+  "2026/12/17", after Arabic or Hebrew, in European or Arabic-Indic digits,
+  with no letters at all, in a paragraph with or without `w:bidi` (probe
+  armix2, 17.12, 16 one-line cases in Arial 14 pt). A colon, a full stop or a
+  comma keeps a number whole there, as in UAX #9; a hyphen, a plus or a
+  number sign splits a number after Arabic letters, as UAX #9 does once
+  W2 has made its digits Arabic numbers; and a number in a run without
+  `w:rtl` stays whole. Under `'word'`, Word's stretch model (`segments.ts`)
+  now resolves each right-to-left stretch with a solidus as a neutral.
+  `'ream'` and `'libreoffice'` keep UAX #9, as LibreOffice does.
+- **Skills:** none. No skill describes bidi (supply-fonts, convert-documents,
+  documents-to-markdown, pdf-compliance read).
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, 2 new cases, failing on f31cae5: the
+    levels of a w:rtl stretch's numbers under each model (European and
+    Arabic-Indic digits, no letters, a paragraph either way, colon, full stop
+    and comma whole, a run without `w:rtl` whole); and six armix2 lines in
+    Hebrew, drawn as Word draws them under `'word'` and whole under `'ream'`.
+  - Probe armix2: under `'word'`, the 16 lines in Word's order (7 of them
+    differed: a, e, g, h, i, k, l); under `'ream'`, as before.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against f31cae5, both
+    profiles: no page changed. No `.docx` of it has a number with a solidus
+    in a `w:rtl` run.
+- **Open:** only the ASCII solidus is measured; the fraction slash (U+2044)
+  and the fullwidth solidus (U+FF0F), common separators too, are left to
+  UAX #9.
+
 ### A character Unicode mirrors, set right to left, is drawn as its mirror, and every code point's bidi class is Unicode's — 2026-12-20, reamkit 1.38.0 (v1 after 130f2e2)
 
 - **Change:** two commits.
