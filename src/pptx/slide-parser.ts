@@ -1320,7 +1320,11 @@ function parseSlideParagraph(
     ...cascade?.bulletFor(ph, level),
     ...parseBullet(pPr, colors),
   };
-  const marker = bulletMarker(bullet, level, counters);
+  // An empty paragraph is no item of the list: PowerPoint numbers the lines
+  // around it 1, 2, 3 where it stands between them (probe i8n), and
+  // LibreOffice draws nothing in front of it either. Drawn, a deck that spaces
+  // its bullets with blank lines showed a dot on each of them.
+  const marker = empty ? undefined : bulletMarker(bullet, level, counters);
   if (marker !== undefined) {
     // §21.1.2.4.2/.3 — a bullet is drawn at the size of the TEXT IT LEADS,
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
@@ -1341,8 +1345,7 @@ function parseSlideParagraph(
   // is the same idea): an empty run carries no token, so a blank line took the
   // layout's 12pt default rather than the size its level gives it — and a deck
   // that spaces its bullets with blank lines set them a third too close
-  // (GeomLec1). A bullet in front of an empty paragraph does not make it one
-  // with text: it, too, is drawn at the mark's size.
+  // (GeomLec1).
   const markProps: RunProperties | undefined = empty ? mark : undefined;
   const sizePt = (empty ? mark : runs[0]?.properties)?.fontSizePt ?? defaults.fontSizePt;
 

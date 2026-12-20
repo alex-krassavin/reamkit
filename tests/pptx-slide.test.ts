@@ -2628,9 +2628,9 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
 
   // Probes i8k2, i8k3: an empty paragraph that states no mark carries on the
   // one before it, which is its last run's unless it states its own; with
-  // nothing before it, it takes its level's size. Its bullet is drawn at the
-  // same size.
-  it('sets an empty paragraph at the mark before it, its bullet too', () => {
+  // nothing before it, it takes its level's size. It is no item of the list
+  // and has no bullet (probe i8n).
+  it('sets an empty paragraph at the mark before it, with no bullet', () => {
     const p = (inner: string) =>
       `<a:p><a:pPr><a:lnSpc><a:spcPct val="90000"/></a:lnSpc></a:pPr>${inner}</a:p>`;
     const run = (sz: number, t: string) =>
@@ -2669,11 +2669,38 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     );
     const sizeOf = (q: Paragraph | undefined) => [
       q?.properties.runProperties?.fontSizePt,
-      q?.runs[0]?.listMarker ? q.runs[0].properties.fontSizePt : undefined,
+      q?.runs.length,
     ];
-    expect(sizeOf(carried?.[1])).toEqual([24, 24]);
-    expect(sizeOf(carried?.[3])).toEqual([10, 10]);
-    expect(sizeOf(first?.[0])).toEqual([32, 32]);
+    expect(sizeOf(carried?.[1])).toEqual([24, 0]);
+    expect(sizeOf(carried?.[3])).toEqual([10, 0]);
+    expect(sizeOf(first?.[0])).toEqual([32, 0]);
+  });
+
+  // Probe i8n: PowerPoint numbers "First", "Second", "Third" 1, 2, 3 with an
+  // empty paragraph between each two; the empty ones take no number.
+  it('numbers a list past its empty paragraphs', () => {
+    const p = (inner: string) =>
+      `<a:p><a:pPr marL="342900" indent="-342900"><a:buFont typeface="+mj-lt"/>` +
+      `<a:buAutoNum type="arabicPeriod"/></a:pPr>${inner}</a:p>`;
+    const run = (t: string) => `<a:r><a:rPr lang="en-US"/><a:t>${t}</a:t></a:r>`;
+    const doc = Ream.parse(
+      buildPptx([
+        bodyPh('x').replace(
+          /<a:p>.*<\/a:p>/s,
+          p(run('First')) + p('') + p(run('Second')) + p('') + p(run('Third')),
+        ),
+      ]),
+    );
+    const markers = doc.flow.body.flatMap((el) =>
+      el.kind === 'shape'
+        ? (el.shape.text?.content ?? []).flatMap((c) =>
+            c.kind === 'paragraph'
+              ? [c.paragraph.runs.find((r) => r.listMarker)?.text.trim() ?? '']
+              : [],
+          )
+        : [],
+    );
+    expect(markers).toEqual(['1.', '', '2.', '', '3.']);
   });
 
   // Probe i8k: the body style's 20 % before is of the paragraph's own 18 pt
