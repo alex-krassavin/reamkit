@@ -408,6 +408,9 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
           resource: img.resourceId,
           width: pt(img.widthPt * scaleSink.value),
           height: pt(img.heightPt * scaleSink.value),
+          ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
+          ...(img.flipH ? { flipH: true } : {}),
+          ...(img.flipV ? { flipV: true } : {}),
           paragraphProperties: {},
         },
       });

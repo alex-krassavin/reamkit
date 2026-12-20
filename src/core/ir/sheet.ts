@@ -55,6 +55,11 @@ export interface SheetImageRef {
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /** §20.1.7.6 `a:xfrm @rot` — the picture's turn about its centre (1/60000°, clockwise). */
+  readonly rotation60k?: number;
+  /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
+  readonly flipH?: true;
+  readonly flipV?: true;
 }
 
 /** One item (label + selection state) in a {@link SheetSlicer}. */

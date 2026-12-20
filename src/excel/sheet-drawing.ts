@@ -8,6 +8,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 
+import { quarterTurns } from '@/core/drawingml/shape-render';
 import { emuToPt } from '@/core/ir';
 import {
   DEFAULT_ROW_TWIPS,
@@ -63,6 +64,11 @@ export interface SheetPicture {
    * its paper: the window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /** §20.1.7.6 `a:xfrm @rot` — the picture's turn about its centre (1/60000°, clockwise). */
+  readonly rotation60k?: number;
+  /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
+  readonly flipH?: true;
+  readonly flipV?: true;
 }
 
 /** Both kinds of anchored frame the drawing yields, anchor-ordered. */
@@ -185,14 +191,27 @@ export function parseSheetDrawing(
       } else if (picRelId) {
         const path = partPathOf(picRelId);
         if (path) {
+          // §20.1.7.6 — a turned picture stands in its anchor as a turned
+          // shape does (sheet-shape-parser): about the anchor's centre, the
+          // anchor being its frame turned back by the quarter its turn rounds
+          // to. Excel's PDF of our probe x8e draws a picture turned 38° at its
+          // full size in its anchor, one turned 90° along an anchor twice as
+          // tall as wide, and a 180° turn and a flipH mirrored. Read for the
+          // anchor alone, tdf169496_hidden_graphic.xlsx's airplane, turned 180°,
+          // flew up the page where both references fly it down.
+          const turn = pictureTransform(a);
+          const swapped = quarterTurns(turn.rotation60k ?? 0) % 2 === 1;
+          const w = swapped ? heightPt : widthPt;
+          const h = swapped ? widthPt : heightPt;
           pictures.push({
             imagePartPath: path,
-            widthPt,
-            heightPt,
-            xPt,
-            yPt,
+            widthPt: w,
+            heightPt: h,
+            xPt: xPt + (widthPt - w) / 2,
+            yPt: yPt + (heightPt - h) / 2,
             anchorRow,
             ...screenOnly,
+            ...turn,
           });
         }
       }
@@ -231,6 +250,30 @@ function isHiddenDrawing(anchor: Record<string, unknown>, kind: 'pic' | 'graphic
   if (!cNvPr || typeof cNvPr !== 'object') return false;
   const hidden = (cNvPr as Record<string, unknown>)['@_hidden'];
   return hidden === '1' || hidden === 'true' || hidden === true;
+}
+
+/**
+ * `xdr:pic/xdr:spPr/a:xfrm` → the picture's turn and flips, what of them it states.
+ *
+ * @param anchor The parsed anchor holding the picture.
+ */
+function pictureTransform(
+  anchor: Record<string, unknown>,
+): Pick<SheetPicture, 'rotation60k' | 'flipH' | 'flipV'> {
+  const pic = anchor['pic'];
+  const spPr =
+    pic && typeof pic === 'object' ? (pic as Record<string, unknown>)['spPr'] : undefined;
+  const xfrm =
+    spPr && typeof spPr === 'object' ? (spPr as Record<string, unknown>)['xfrm'] : undefined;
+  if (!xfrm || typeof xfrm !== 'object') return {};
+  const x = xfrm as Record<string, unknown>;
+  const rot = num(x['@_rot']);
+  const on = (v: unknown): boolean => v === '1' || v === 'true';
+  return {
+    ...(rot !== undefined && rot % 21600000 !== 0 ? { rotation60k: rot } : {}),
+    ...(on(x['@_flipH']) ? { flipH: true as const } : {}),
+    ...(on(x['@_flipV']) ? { flipV: true as const } : {}),
+  };
 }
 
 // xdr:pic → xdr:blipFill → a:blip @r:embed (removeNSPrefix → pic/blipFill/blip,

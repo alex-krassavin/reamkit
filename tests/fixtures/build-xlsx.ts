@@ -164,6 +164,8 @@ export interface XlsxBuilderOptions {
   readonly sheetImage?: {
     readonly pngBytes: Uint8Array;
     readonly anchor?: { from: [number, number]; to: [number, number] };
+    /** Attributes for the picture's `a:xfrm`, e.g. ` rot="5400000" flipH="1"`. */
+    readonly xfrmAttrs?: string;
   };
   /** Attach a shape to the FIRST sheet via a drawing part (xdr:sp, W2). */
   readonly sheetShape?: {
@@ -769,7 +771,7 @@ ${chartRels}</Relationships>`,
     <xdr:pic>
       <xdr:nvPicPr><xdr:cNvPr id="2" name="Picture 1"/><xdr:cNvPicPr/></xdr:nvPicPr>
       <xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
-      <xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
+      <xdr:spPr><a:xfrm${options.sheetImage.xfrmAttrs ?? ''}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
     </xdr:pic>
     <xdr:clientData/>
   </xdr:twoCellAnchor>

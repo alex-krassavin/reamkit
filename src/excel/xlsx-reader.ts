@@ -314,6 +314,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             xPt: pic.xPt,
             yPt: pic.yPt,
             ...(pic.screenOnly ? { screenOnly: true as const } : {}),
+            ...(pic.rotation60k !== undefined ? { rotation60k: pic.rotation60k } : {}),
+            ...(pic.flipH ? { flipH: true as const } : {}),
+            ...(pic.flipV ? { flipV: true as const } : {}),
           });
         }
         // §20.5.2.30 xdr:sp shapes (W2). The shared DrawingML readers need the
