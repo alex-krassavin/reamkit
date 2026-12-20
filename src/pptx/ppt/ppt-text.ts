@@ -498,15 +498,17 @@ function shapeHasText(sh: PptShape): boolean {
 
 // A slide's drawing: the positioned text boxes and pictures, its background, and
 // a reading-order text fallback (whole-slide inline text, else the outline) added
-// as an un-anchored shape when no shape carries text.
+// as an un-anchored shape when no shape carries text. `boxDefaults` styles the
+// text of a shape that is not a placeholder (see `slideTextBoxDefaults`).
 function slideShapes(
   slideData: Uint8Array,
   img: ImageContext,
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   env: TextEnv,
   defaults?: MasterDefaults,
+  boxDefaults?: MasterDefaults,
 ): DrawingContent {
-  const content = collectShapes(slideData, img, env, outline, defaults);
+  const content = collectShapes(slideData, img, env, outline, defaults, boxDefaults);
   if (!content.shapes.some(shapeHasText)) {
     const inline = collectParagraphs(slideData, 0, defaults, env);
     const text = inline.some((p) => paragraphText(p).length > 0) ? inline : outline.flat();
@@ -608,12 +610,13 @@ function readSlideList(
       ...(fonts.length > 0 ? { fonts } : {}),
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
+    const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
     const texts = outline.map((e) =>
       styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env),
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
-      ? slideShapes(slideRec.data, img, texts, env, defaults)
+      ? slideShapes(slideRec.data, img, texts, env, defaults, boxDefaults)
       : { shapes: flat.some((p) => paragraphText(p).length > 0) ? [{ paragraphs: flat }] : [] };
     // §2.4.24 fMasterBackground: the slide shows the one its MASTER states, and
     // the background shape it keeps of its own is a stale copy — 23884's slides
@@ -846,16 +849,19 @@ function findDescendantContainer(
 // present), the text in its client text box, and the picture its `pib` references.
 // Top-level shapes carry an OfficeArtClientAnchor (0xF010); the recursion descends
 // the group/drawing containers but a grouped shape's group-relative ChildAnchor is
-// left unpositioned (it falls back to reading-order flow).
+// left unpositioned (it falls back to reading-order flow). The text of a shape
+// that is not a placeholder takes `boxDefaults` where it is given — a slide's —
+// and `defaults` otherwise, as a master's own text does.
 function collectShapes(
   slideData: Uint8Array,
   img: ImageContext,
   env: TextEnv,
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>> = [],
   defaults?: MasterDefaults,
+  boxDefaults?: MasterDefaults,
 ): DrawingContent {
   const out: DrawingContent = { shapes: [] };
-  collectShapeContainers(slideData, img, out, 0, env, outline, defaults);
+  collectShapeContainers(slideData, img, out, 0, env, outline, defaults, undefined, boxDefaults);
   return out;
 }
 
@@ -874,6 +880,7 @@ function collectShapeContainers(
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   defaults?: MasterDefaults,
   group?: GroupFrame,
+  boxDefaults?: MasterDefaults,
 ): void {
   const scheme = env.scheme;
   if (depth > MAX_DEPTH) return;
@@ -892,12 +899,14 @@ function collectShapeContainers(
         outline,
         defaults,
         groupFrame(r.data, group) ?? group,
+        boxDefaults,
       );
       continue;
     }
     if (r.type === FBT_SP_CONTAINER) {
       let rectPt: PptRect | undefined;
       let paragraphs: Array<PptParagraph> | undefined;
+      let textbox: Uint8Array | undefined;
       let pib: number | undefined;
       let shapeType = 0;
       let fspFlags = 0;
@@ -927,8 +936,7 @@ function collectShapeContainers(
           const ph = findChild(child.data, (c) => c.type === RT_PLACEHOLDER_ATOM);
           placeholder = ph !== undefined;
           placeholderId = ph !== undefined && ph.length > 4 ? ph[4] : undefined;
-        } else if (child.type === FBT_CLIENT_TEXTBOX)
-          paragraphs = clientTextboxParagraphs(child.data, outline, defaults, env);
+        } else if (child.type === FBT_CLIENT_TEXTBOX) textbox = child.data;
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
           rotation = optProperty(child.data, child.instance, PROP_ROTATION);
@@ -969,6 +977,11 @@ function collectShapeContainers(
               ? optColor(child.data, child.instance, PROP_PICTURE_TRANSPARENT, scheme)
               : undefined;
         }
+      }
+      // Read once the client data has said whether this is a placeholder.
+      if (textbox) {
+        const styles = placeholder ? defaults : (boxDefaults ?? defaults);
+        paragraphs = clientTextboxParagraphs(textbox, outline, styles, env);
       }
       const blip = (index: number | undefined): PptImage | undefined => {
         if (index === undefined || index < 1 || index > img.foDelays.length) return undefined;
@@ -1061,7 +1074,17 @@ function collectShapeContainers(
         });
       }
     } else if (r.isContainer) {
-      collectShapeContainers(r.data, img, out, depth + 1, env, outline, defaults, group);
+      collectShapeContainers(
+        r.data,
+        img,
+        out,
+        depth + 1,
+        env,
+        outline,
+        defaults,
+        group,
+        boxDefaults,
+      );
     }
   }
 }
@@ -1443,6 +1466,26 @@ function masterBackground(
   if (!master) return undefined;
   const scheme = resolveScheme(master.data, ctx);
   return collectShapes(master.data, img, scheme ? { scheme } : {}).background;
+}
+
+// The style a text box drawn on a slide takes: the document's own "other"
+// style (§2.9.3), and none of its master's. A master's "other" level styles the
+// master's own text, as `p:otherStyle` does in a .pptx, where PowerPoint gives a
+// slide's text box `p:defaultTextStyle` alone — the default's centring, 14 pt and
+// unstated direction, none of the other style's right, 28 pt and right to left,
+// even where the default states nothing (probe rd4) — and keeps them through a
+// .ppt it writes and reads back. 41246-1.ppt's master sets its "other" text
+// right to left and flush right; its code box is in the document's style, left
+// to right and flush left, as LibreOffice draws it. Text of any other type —
+// a placeholder's — still takes the chain.
+function slideTextBoxDefaults(
+  defaults: MasterDefaults,
+  ctx: MasterContext,
+  scheme: SchemeColors | undefined,
+): MasterDefaults {
+  const deck = masterDefaults(ctx.documentStyles.size > 0 ? [ctx.documentStyles] : [], scheme);
+  return (textType, level) =>
+    textType === TEXT_TYPE_OTHER ? deck(textType, level) : defaults(textType, level);
 }
 
 // The chain of masters a slide inherits from, nearest first: a title master is

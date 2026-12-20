@@ -984,6 +984,40 @@ describe('ppt master text styles (PPT-11)', () => {
     const para = extractPptContent(bytes).slides[0]?.shapes[0]?.paragraphs?.[0];
     expect(para?.runs[0]?.sizePt).toBe(24);
   });
+
+  it("leaves a master's own 'other' style to the master's text", () => {
+    // PowerPoint gives a slide's text box the deck's default style and none of
+    // its master's "other" style (a .pptx's p:otherStyle), even for what the
+    // default leaves unstated (probe rd4). The master's own text box keeps it.
+    const bytes = buildPpt(
+      [
+        {
+          masterIndex: 0,
+          followMasterObjects: true,
+          boxes: [{ anchor: { x: 10, y: 100, w: 300, h: 40 }, text: 'Caption' }],
+        },
+      ],
+      {
+        deckTextStyles: [{ textType: 4, sizesPt: [24] }],
+        masters: [
+          {
+            colorScheme: ['FFFFFF', '000000', '808080', '000000', 'F00', '0F0', '00F', 'FF0'],
+            boxes: [{ anchor: { x: 10, y: 10, w: 300, h: 40 }, text: 'Master' }],
+            textStyles: [{ textType: 4, sizesPt: [40], textDirections: [1] }],
+          },
+        ],
+      },
+    );
+    const shapes = extractPptContent(bytes).slides[0]?.shapes ?? [];
+    const read = shapes.map((s) => {
+      const p = s.paragraphs?.[0];
+      return { text: p ? paragraphText(p) : '', sizePt: p?.runs[0]?.sizePt, rtl: p?.rtl };
+    });
+    expect(read).toEqual([
+      { text: 'Master', sizePt: 40, rtl: true },
+      { text: 'Caption', sizePt: 24, rtl: undefined },
+    ]);
+  });
 });
 
 describe('ppt slide background (PPT-12)', () => {
