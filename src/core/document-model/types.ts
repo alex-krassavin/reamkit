@@ -1400,6 +1400,13 @@ export interface CellProperties {
    * its width, which is what makes a narrow header column readable.
    */
   readonly textDirection?: 'vert' | 'vert270';
+  /**
+   * Where a turned cell's lines break. `'row'`: at the height the cell's row
+   * states, less the cell's top and bottom margins, a word too long for it
+   * broken inside — PowerPoint's rule for a slide table, whose row then keeps
+   * that height. Absent: nowhere, the row growing to the longest line.
+   */
+  readonly turnedMeasure?: 'row';
 }
 
 /** §17.4.81 `w:trPr` — a table row's properties: height, split/header flags. */

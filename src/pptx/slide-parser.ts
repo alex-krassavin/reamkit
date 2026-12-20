@@ -78,6 +78,7 @@ import {
 import { boxFromXfrm, parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
 import {
   cellStyle,
+  cellTextProps,
   lineBorder,
   tableStyleFlags,
   tableStyleId,
@@ -487,10 +488,17 @@ function parseGraphicFrame(
     // over the title (table_test2, and two conference decks besides).
     const tbl = poFindDescendant(gf, 'a:tbl');
     if (!tbl) return [];
-    const table = parseTable(tbl, ctx.colors ?? defaultColorResolver, ctx.resolveTableStyle, {
-      ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
-      ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
-    });
+    const table = parseTable(
+      tbl,
+      ctx.colors ?? defaultColorResolver,
+      ctx.resolveTableStyle,
+      {
+        ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
+        ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
+        ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
+      },
+      ctx.cascade,
+    );
     return [
       {
         kind: 'table',
@@ -1017,14 +1025,15 @@ function picAltText(pic: PoNode): string | undefined {
 
 // a:txBody → its paragraphs as BodyElements (shared by shape text bodies and
 // table cells). Runs inherit the placeholder defaults when a cascade is given,
-// and resolve colours through the deck's palette.
+// then what the shape's or the table's style says over them, and resolve
+// colours through the deck's palette.
 function txBodyParagraphs(
   txBody: PoNode,
   ph: PlaceholderRef | undefined,
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
   resolveLink: LinkResolver,
-  styleColor?: string,
+  styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Array<BodyElement> {
   const content: Array<BodyElement> = [];
@@ -1040,7 +1049,7 @@ function txBodyParagraphs(
         colors,
         resolveLink,
         counters,
-        styleColor,
+        styleRun,
         themeFonts,
       ),
     });
@@ -1076,7 +1085,7 @@ export function parseTxBody(
     cascade,
     colors,
     resolveLink,
-    styleColor,
+    styleColor !== undefined ? { colorHex: styleColor } : undefined,
     themeFonts,
   );
   if (content.length === 0) return undefined;
@@ -1225,14 +1234,14 @@ function parseSlideParagraph(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   counters: Array<number>,
-  styleColor?: string,
+  styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Paragraph {
   const pPr = poChildren(aP).find((c) => poIs(c, 'a:pPr'));
   const level = (pPr ? poIntAttr(pPr, 'lvl') : undefined) ?? 0;
   const defaults: RunProperties = {
     ...(cascade ? cascade.defaultsFor(ph, level) : {}),
-    ...(styleColor !== undefined ? { colorHex: styleColor } : {}),
+    ...styleRun,
   };
   // What the deck, the master and the prototypes say this paragraph looks like
   // — the paragraph's own pPr states only where it differs.
@@ -1434,6 +1443,7 @@ function parseTable(
   colors: ColorResolver,
   resolveTableStyle?: (styleId: string | undefined) => PoNode | undefined,
   theme?: TableStyleTheme,
+  cascade?: PlaceholderCascade,
 ): Table {
   const grid: Array<Pt> = [];
   const tblGrid = poChildren(tbl).find((c) => poIs(c, 'a:tblGrid'));
@@ -1442,32 +1452,30 @@ function parseTable(
       if (poIs(col, 'a:gridCol')) grid.push(emuToPt(poIntAttr(col, 'w') ?? 0));
     }
   }
-  const rows: Array<TableRow> = [];
-  // The cells kept beside the parsed rows: the style a cell wears depends on
-  // what the cell's own `a:tcPr` says, which the FlowDoc cell no longer carries.
-  const sources: Array<Array<PoNode>> = [];
-  for (const tr of poChildren(tbl)) {
-    if (!poIs(tr, 'a:tr')) continue;
-    const cells = rowCells(tr);
-    sources.push(cells);
-    rows.push(parseTableRow(tr, cells, colors));
-  }
   // §20.1.4.2.24 — almost everything a table LOOKS like is in the style it
   // names: the header's fill, the banding, the rules between the cells.
   const tblPr = poChildren(tbl).find((c) => poIs(c, 'a:tblPr'));
   const style = resolveTableStyle?.(tableStyleId(tblPr));
-  if (!style) return { properties: {}, grid, rows };
   const flags = tableStyleFlags(tblPr);
-  const styled = rows.map((row, r) => ({
-    ...row,
-    cells: row.cells.map((cell, c) => {
-      const at = { row: r, rowCount: rows.length, col: c, colCount: grid.length };
-      const part = cellStyle(style, flags, at, colors, theme);
-      const tc = sources[r]?.[c];
-      return withCellStyle(cell, tc && cellSaysNoFill(tc) ? withoutFill(part) : part);
+  const trs = poChildren(tbl).filter((tr) => poIs(tr, 'a:tr'));
+  // A cell's text is read with its part of the style already known: the style
+  // sets it over the master's text style and under the cell's own runs, so the
+  // master's `tx1` cannot turn a white header black.
+  const rows = trs.map((tr, r) =>
+    parseTableRow(tr, rowCells(tr), (tc, c) => {
+      const at = { row: r, rowCount: trs.length, col: c, colCount: grid.length };
+      const part = style ? cellStyle(style, flags, at, colors, theme) : undefined;
+      const cell = parseTableCell(
+        tc,
+        colors,
+        cascade?.tableCells,
+        part ? cellTextProps(part) : undefined,
+        theme?.fonts,
+      );
+      return part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell;
     }),
-  }));
-  return { properties: {}, grid, rows: styled };
+  );
+  return { properties: {}, grid, rows };
 }
 
 // The cells a row HAS: a horizontal-merge continuation is covered by the
@@ -1477,7 +1485,11 @@ function rowCells(tr: PoNode): Array<PoNode> {
   return poChildren(tr).filter((tc) => poIs(tc, 'a:tc') && poAttr(tc, 'hMerge') !== '1');
 }
 
-function parseTableRow(tr: PoNode, cells: Array<PoNode>, colors: ColorResolver): TableRow {
+function parseTableRow(
+  tr: PoNode,
+  cells: Array<PoNode>,
+  parseCell: (tc: PoNode, col: number) => TableCell,
+): TableRow {
   const h = poIntAttr(tr, 'h');
   // §21.1.3.18 `a:tr@h` — the height the row asks for, which it keeps unless
   // its own text needs more. Stated without a rule it was ignored entirely, and
@@ -1485,13 +1497,21 @@ function parseTableRow(tr: PoNode, cells: Array<PoNode>, colors: ColorResolver):
   // 36pt, 29pt, 15pt and we drew four equal thin ones).
   return {
     properties: { ...(h !== undefined ? { height: emuToPt(h), heightRule: 'atLeast' } : {}) },
-    cells: cells.map((tc) => parseTableCell(tc, colors)),
+    cells: cells.map(parseCell),
   };
 }
 
-function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
+function parseTableCell(
+  tc: PoNode,
+  colors: ColorResolver,
+  cascade: PlaceholderCascade | undefined,
+  styleRun: RunProperties | undefined,
+  themeFonts: ThemeFonts | undefined,
+): TableCell {
   const txBody = poChildren(tc).find((c) => poIs(c, 'a:txBody'));
-  const content = txBody ? txBodyParagraphs(txBody, undefined, undefined, colors, undefined) : [];
+  const content = txBody
+    ? txBodyParagraphs(txBody, undefined, cascade, colors, undefined, styleRun, themeFonts)
+    : [];
   const gridSpan = poIntAttr(tc, 'gridSpan');
   const rowSpan = poIntAttr(tc, 'rowSpan');
   // Vertical merge: the origin carries @rowSpan (→ 'start'); a continuation cell
@@ -1503,6 +1523,20 @@ function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
         ? 'middle'
         : undefined;
   const tcPr = poChildren(tc).find((c) => poIs(c, 'a:tcPr'));
+  // §21.1.3.17 `@marL`/`@marR`/`@marT`/`@marB` — the cell's margins, a tenth of
+  // an inch at the sides and half that above and below when it states none:
+  // PowerPoint reads 7.2 and 3.6 pt back on every cell of probe i6a. Left to
+  // Word's 5.4 pt sides and no top at all, a slide table's text touched the
+  // rule above it, and a turned cell's lines, which run along the height,
+  // began at the cell's very edge.
+  const mar = (name: string, emu: number): Pt =>
+    emuToPt((tcPr ? poIntAttr(tcPr, name) : undefined) ?? emu);
+  const margins = {
+    left: mar('marL', 91440),
+    right: mar('marR', 91440),
+    top: mar('marT', 45720),
+    bottom: mar('marB', 45720),
+  };
   const shadingHex = tcPr ? cellFillHex(tcPr, colors) : undefined;
   const borders = tcPr ? cellOwnBorders(tcPr, colors) : undefined;
   // §21.1.3.17 `@vert` — the cell's text turned a quarter. `eaVert` is the East
@@ -1521,7 +1555,12 @@ function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
       ...(merge ? { merge } : {}),
       ...(shadingHex ? { shading: { colorHex: shadingHex } } : {}),
       ...(borders ? { borders } : {}),
-      ...(textDirection ? { textDirection } : {}),
+      margins,
+      // …and its lines break at the height its row asks for, which the row then
+      // keeps: PowerPoint wraps tdf100926's "Top to Bottom vertical text" in
+      // two lines in its 119 pt row, and breaks a word longer than a 100 pt
+      // row inside the word (probe i6c).
+      ...(textDirection ? { textDirection, turnedMeasure: 'row' as const } : {}),
     },
     content,
   };

@@ -67,6 +67,15 @@ export interface PlaceholderCascade {
    * search.
    */
   readonly shapePropsFor: (ph: PlaceholderRef) => ReadonlyArray<PoNode>;
+  /**
+   * The cascade the text of a table cell takes, whatever placeholder it is
+   * asked about: the master's `p:otherStyle` over PowerPoint's own 18 pt, and
+   * none of the deck's `p:defaultTextStyle`, which only a text box takes.
+   * PowerPoint sets a cell's text at otherStyle's 20 pt where bodyStyle says 24
+   * and the deck default 16 (probe i6b), aligned as otherStyle says, and at
+   * 18 pt when otherStyle names no size and the deck default says 16 (i6c).
+   */
+  readonly tableCells: PlaceholderCascade;
 }
 
 /** One level of a text style: how its paragraphs sit and how their runs read. */
@@ -218,32 +227,51 @@ export function buildPlaceholderCascade(
         at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
       );
     }
-    const merged = layers.reduce(mergeLevels, EMPTY_LEVEL);
-    return merged.spacingPct === undefined ? merged : withResolvedSpacing(merged);
+    return merge(layers);
   };
+  const cellStyleAt = (_ph: PlaceholderRef | undefined, level: number): LevelStyle =>
+    merge([TABLE_TEXT_FLOOR, at(txStyles.other, level)]);
 
-  return {
-    geometryFor(ph) {
+  const shapes = {
+    geometryFor(ph: PlaceholderRef) {
       return matchPlaceholder(layoutPhs, ph)?.box ?? matchPlaceholder(masterPhs, ph)?.box;
     },
-    defaultsFor(ph, level) {
-      return styleAt(ph, level).run;
-    },
-    paragraphDefaultsFor(ph, level) {
-      return styleAt(ph, level).paragraph;
-    },
-    bulletFor(ph, level) {
-      return styleAt(ph, level).bullet;
-    },
-    anchorFor(ph) {
+    anchorFor(ph: PlaceholderRef) {
       return matchPlaceholder(layoutPhs, ph)?.anchor ?? matchPlaceholder(masterPhs, ph)?.anchor;
     },
-    shapePropsFor(ph) {
+    shapePropsFor(ph: PlaceholderRef) {
       const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, matchPlaceholder(masterPhs, ph)?.spPr];
       return chain.filter((n): n is PoNode => n !== undefined);
     },
   };
+  const tableCells: PlaceholderCascade = {
+    ...shapes,
+    ...textOf(cellStyleAt),
+    get tableCells() {
+      return tableCells;
+    },
+  };
+  return { ...shapes, ...textOf(styleAt), tableCells };
 }
+
+// The three text questions a cascade answers, from one way of finding a level.
+function textOf(
+  styleAt: (ph: PlaceholderRef | undefined, level: number) => LevelStyle,
+): Pick<PlaceholderCascade, 'defaultsFor' | 'paragraphDefaultsFor' | 'bulletFor'> {
+  return {
+    defaultsFor: (ph, level) => styleAt(ph, level).run,
+    paragraphDefaultsFor: (ph, level) => styleAt(ph, level).paragraph,
+    bulletFor: (ph, level) => styleAt(ph, level).bullet,
+  };
+}
+
+function merge(layers: ReadonlyArray<LevelStyle>): LevelStyle {
+  const merged = layers.reduce(mergeLevels, EMPTY_LEVEL);
+  return merged.spacingPct === undefined ? merged : withResolvedSpacing(merged);
+}
+
+/** What PowerPoint sets a table cell's text at when no style names a size (probe i6c). */
+const TABLE_TEXT_FLOOR: LevelStyle = { run: { fontSizePt: pt(18) }, paragraph: {} };
 
 const EMPTY_LEVEL: LevelStyle = { run: {}, paragraph: {} };
 

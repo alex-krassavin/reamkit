@@ -8,15 +8,17 @@
 // its rules are the style's (and so are two conference decks in the corpus).
 //
 // Each part carries `a:tcStyle` (a fill and the four borders) and `a:tcTxStyle`
-// (bold, italic and a colour). They compose in the order the spec lists them,
-// the nearest last, and the cell's own `a:tcPr` beats all of them.
+// (bold, italic, a colour and a face). They compose in the order the spec lists
+// them, the nearest last, and the cell's own `a:tcPr` beats all of them.
 
-import type { Border, CellBorders, TableCell } from '@/core/document-model';
+import type { Border, CellBorders, RunProperties, TableCell } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
 
 import { pt } from '@/core/ir';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
+import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { poAttr, poChildren, poIntAttr, poIs, poTag, poText } from '@/core/po-helpers';
 
 /** Which conditional parts of a style a table asks for (`a:tblPr` flags). */
@@ -43,6 +45,8 @@ export interface TableStylePart {
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly colorHex?: string;
+  /** The face the part sets its text in: its `a:fontRef`'s theme font, or its `a:font`. */
+  readonly typeface?: string;
 }
 
 /** Where a cell sits, which decides the parts that reach it. */
@@ -79,6 +83,8 @@ export interface TableStyleTheme {
   readonly fills?: ReadonlyArray<PoNode>;
   /** §20.1.4.2.19 `a:lnStyleLst` — the widths an `a:lnRef` indexes, in points. */
   readonly lineWidths?: ReadonlyArray<number>;
+  /** The theme's two faces, which a part's `a:fontRef` names by `major`/`minor`. */
+  readonly fonts?: ThemeFonts;
 }
 
 /**
@@ -118,7 +124,14 @@ export function cellStyle(
     const part = poChildren(style).find((c) => poIs(c, name));
     if (!part) continue;
     const next = partStyle(part, colors, theme);
-    out = { ...out, ...next, ...overFill(out.shadingHex, next) };
+    // Borders compose side by side, as a cell's own do over the style: the
+    // header row of Medium Style 2 states only its thick bottom, and keeps the
+    // whole table's sides and the rules between its columns. PowerPoint reads
+    // them back on every header cell (probe i6b: 1 pt white left, right and
+    // top, 3 pt white bottom); replaced whole, the header lost its column rules.
+    const borders =
+      out.borders && next.borders ? { borders: { ...out.borders, ...next.borders } } : {};
+    out = { ...out, ...next, ...borders, ...overFill(out.shadingHex, next) };
   }
   const { shadingAlpha: _drop, ...flat } = out;
   return flat;
@@ -252,7 +265,8 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   const bdr = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:tcBdr')) : undefined;
   const borders = bdr ? partBorders(bdr, colors, theme) : undefined;
   const on = (name: string): boolean => poAttr(txStyle, name) === 'on';
-  const colorHex = txStyle ? colorOf(txStyle, colors) : undefined;
+  const colorHex = txStyle ? textColor(txStyle, colors) : undefined;
+  const typeface = txStyle ? textFace(txStyle, theme?.fonts) : undefined;
   return {
     ...(shadingHex ? { shadingHex } : {}),
     ...(shadingAlpha !== undefined && shadingAlpha < 1 ? { shadingAlpha } : {}),
@@ -260,6 +274,60 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
     ...(txStyle && on('b') ? { bold: true } : {}),
     ...(txStyle && on('i') ? { italic: true } : {}),
     ...(colorHex ? { colorHex } : {}),
+    ...(typeface ? { typeface } : {}),
+  };
+}
+
+/**
+ * §20.1.4.2.30 `a:tcTxStyle` — the colour a part writes its text in.
+ *
+ * The style's own colour, a child of `a:tcTxStyle`, before the one its
+ * `a:fontRef` (§20.1.4.2.14) carries: every part of Medium Style 2 says
+ * `<a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef>` and then its
+ * own colour, `lt1` in the header. PowerPoint writes that header white (probe
+ * i6b); taken first in the document, the reference's black won it.
+ */
+function textColor(txStyle: PoNode, colors: ColorResolver): string | undefined {
+  for (const child of poChildren(txStyle)) {
+    const hex = resolveColorNode(child, colors);
+    if (hex !== undefined) return hex;
+  }
+  const ref = poChildren(txStyle).find((c) => poIs(c, 'a:fontRef'));
+  return ref ? colorOf(ref, colors) : undefined;
+}
+
+/**
+ * The face a part sets its text in: `a:fontRef@idx` names one of the theme's two
+ * (`none` neither), `a:font` spells one out by its Latin typeface. PowerPoint
+ * sets a cell in it over a face the master's text style names (probe i6c:
+ * Calibri, the minor font, where otherStyle says Georgia).
+ */
+function textFace(txStyle: PoNode, fonts: ThemeFonts | undefined): string | undefined {
+  const ref = poChildren(txStyle).find((c) => poIs(c, 'a:fontRef'));
+  const idx = ref ? poAttr(ref, 'idx') : undefined;
+  if (idx === 'major' || idx === 'minor') return fonts?.[idx].latin || undefined;
+  const font = poChildren(txStyle).find((c) => poIs(c, 'a:font'));
+  const latin = font ? poChildren(font).find((c) => poIs(c, 'a:latin')) : undefined;
+  return (
+    resolveThemeFont(latin ? poAttr(latin, 'typeface')?.trim() : undefined, fonts) || undefined
+  );
+}
+
+/**
+ * The run properties a part gives the text of a cell: what the cell's own runs
+ * state is laid over them, and they over the master's text style.
+ *
+ * @param part The cell's composed part.
+ * @returns Its bold, italic, colour and face, as run properties.
+ */
+export function cellTextProps(part: TableStylePart): RunProperties {
+  return {
+    ...(part.bold === true ? { bold: true } : {}),
+    ...(part.italic === true ? { italic: true } : {}),
+    ...(part.colorHex !== undefined ? { colorHex: part.colorHex } : {}),
+    ...(part.typeface !== undefined
+      ? { fontFamily: { ascii: part.typeface, hAnsi: part.typeface } }
+      : {}),
   };
 }
 
@@ -364,30 +432,11 @@ function colorOf(node: PoNode, colors: ColorResolver): string | undefined {
   return undefined;
 }
 
-/** A cell with the style's fill, borders and run properties filled in under its own. */
+/**
+ * A cell with the style's fill and borders filled in under its own. Its text
+ * takes the style's run properties as it is read (see {@link cellTextProps}).
+ */
 export function withCellStyle(cell: TableCell, part: TableStylePart): TableCell {
-  const runProps = {
-    ...(part.bold === true ? { bold: true } : {}),
-    ...(part.italic === true ? { italic: true } : {}),
-    ...(part.colorHex !== undefined ? { colorHex: part.colorHex } : {}),
-  };
-  const content =
-    Object.keys(runProps).length === 0
-      ? cell.content
-      : cell.content.map((block) =>
-          block.kind === 'paragraph'
-            ? {
-                ...block,
-                paragraph: {
-                  ...block.paragraph,
-                  runs: block.paragraph.runs.map((run) => ({
-                    ...run,
-                    properties: { ...runProps, ...run.properties },
-                  })),
-                },
-              }
-            : block,
-        );
   // Borders compose SIDE BY SIDE: a cell that states only its bottom rule keeps
   // the style's other three, which a whole-object override would throw away.
   const borders =
@@ -401,6 +450,5 @@ export function withCellStyle(cell: TableCell, part: TableStylePart): TableCell 
       ...cell.properties,
       ...(borders ? { borders } : {}),
     },
-    content,
   };
 }

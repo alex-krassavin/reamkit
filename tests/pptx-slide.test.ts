@@ -1198,6 +1198,168 @@ describe('a slide table wears its style and stands in its frame', () => {
   });
 });
 
+// §20.1.4.2.30 / §21.1.3.17 — what a slide table's cell is written in, measured
+// in PowerPoint on probes i6a–i6c (its own readout of each cell's font, borders,
+// margins and lines).
+describe("a slide table's cell text, as PowerPoint sets it", () => {
+  const MEDIUM2_ACCENT1 = '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}';
+  const tc = (text: string, tcPr = '', rPr = '', pPr = ''): string =>
+    `<a:tc><a:txBody><a:bodyPr/><a:p>${pPr}<a:r><a:rPr lang="en-US"${rPr}/><a:t>${text}</a:t>` +
+    `</a:r></a:p></a:txBody><a:tcPr${tcPr}/></a:tc>`;
+  const frame = (rows: string, cols = 2, colW = 2709333): string =>
+    `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="t"/><p:cNvGraphicFramePr/>` +
+    `<p:nvPr/></p:nvGraphicFramePr>` +
+    `<p:xfrm><a:off x="914400" y="914400"/><a:ext cx="${cols * colW}" cy="1828800"/></p:xfrm>` +
+    `<a:graphic><a:graphicData uri="${TABLE_NS}"><a:tbl><a:tblPr firstRow="1" bandRow="1">` +
+    `<a:tableStyleId>${MEDIUM2_ACCENT1}</a:tableStyleId></a:tblPr><a:tblGrid>` +
+    `<a:gridCol w="${colW}"/>`.repeat(cols) +
+    `</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  const TWO_ROWS = `<a:tr h="457200">${tc('H1')}${tc('H2')}</a:tr><a:tr h="457200">${tc('a')}${tc('b')}</a:tr>`;
+  const table = (doc: ReturnType<typeof Ream.parse>) =>
+    doc.flow.body.flatMap((el) => (el.kind === 'table' ? [el.table] : []))[0];
+  const paragraphOf = (t: ReturnType<typeof table>, r: number, c: number) => {
+    const b = t?.rows[r]?.cells[c]?.content[0];
+    return b?.kind === 'paragraph' ? b.paragraph : undefined;
+  };
+  const runOf = (t: ReturnType<typeof table>, r: number, c: number) =>
+    paragraphOf(t, r, c)?.runs[0]?.properties;
+
+  // Medium Style 2's header part states only its 3 pt bottom; PowerPoint reads
+  // the whole table's 1 pt white sides and column rule back on each header
+  // cell as well (i6b).
+  it("keeps the whole table's rules on a part that states only one side", () => {
+    const t = table(Ream.parse(buildPptx([frame(TWO_ROWS)])));
+    const head = t?.rows[0]?.cells[0]?.properties.borders;
+    expect(head?.bottom?.width).toBe(3);
+    expect(head?.insideV?.width).toBe(1);
+    expect(head?.left?.width).toBe(1);
+    expect(head?.top?.width).toBe(1);
+  });
+
+  // Every part says `<a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef>`
+  // and then its own colour; PowerPoint writes the header in the own one (i6b).
+  it("writes a part's text in its own colour, not its font reference's", () => {
+    const t = table(Ream.parse(buildPptx([frame(TWO_ROWS)])));
+    expect(runOf(t, 0, 0)?.colorHex).toBe('FFFFFF');
+    expect(runOf(t, 0, 0)?.bold).toBe(true);
+    expect(runOf(t, 1, 0)?.colorHex).toBe('000000');
+  });
+
+  const txStyles = (other: string): string =>
+    `<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle>` +
+    `<p:bodyStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></p:bodyStyle>` +
+    `<p:otherStyle>${other}</p:otherStyle></p:txStyles>`;
+  const DECK_DEFAULT =
+    `<a:lvl1pPr algn="ctr"><a:defRPr sz="1600"><a:solidFill><a:srgbClr val="00AA00"/>` +
+    `</a:solidFill></a:defRPr></a:lvl1pPr>`;
+
+  it("sets a cell's text in the master's otherStyle and none of the deck's default", () => {
+    const deck = (other: string, rows = TWO_ROWS) =>
+      table(
+        Ream.parse(
+          buildPptx([frame(rows)], {
+            layoutMaster: { txStyles: txStyles(other) },
+            defaultTextStyle: DECK_DEFAULT,
+          }),
+        ),
+      );
+    // otherStyle's 20 pt and its alignment, not bodyStyle's 24 or the deck's 16 (i6b).
+    const sized = deck('<a:lvl1pPr algn="r"><a:defRPr sz="2000"/></a:lvl1pPr>');
+    expect(runOf(sized, 1, 0)?.fontSizePt).toBe(20);
+    expect(paragraphOf(sized, 1, 0)?.properties.alignment).toBe('right');
+    // With no size there, PowerPoint's own 18 pt, and otherStyle's red under
+    // the style's colours, which a cell's own run beats in turn (i6c).
+    const red =
+      '<a:lvl1pPr algn="r"><a:defRPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>' +
+      '</a:defRPr></a:lvl1pPr>';
+    const own = `<a:tr h="457200">${tc('H1')}${tc('H2')}</a:tr><a:tr h="457200">${tc('a')}${tc(
+      'b',
+      '',
+      ' sz="1200"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:rPr><a:rPr',
+    )}</a:tr>`;
+    const unsized = deck(red, own);
+    expect(runOf(unsized, 1, 0)?.fontSizePt).toBe(18);
+    expect(runOf(unsized, 0, 0)?.colorHex).toBe('FFFFFF');
+    expect(runOf(unsized, 1, 0)?.colorHex).toBe('000000');
+    expect(runOf(unsized, 1, 1)?.colorHex).toBe('0000FF');
+    expect(runOf(unsized, 1, 1)?.fontSizePt).toBe(12);
+  });
+
+  // The style's `a:fontRef idx="minor"` beats a face otherStyle names (i6c:
+  // Calibri where otherStyle says Georgia).
+  it("sets a cell's text in the face its style's font reference names", () => {
+    const t = table(
+      Ream.parse(
+        buildPptx([frame(TWO_ROWS)], {
+          layoutMaster: {
+            txStyles: txStyles(
+              '<a:lvl1pPr><a:defRPr><a:latin typeface="Georgia"/></a:defRPr></a:lvl1pPr>',
+            ),
+            themeFonts:
+              '<a:fontScheme name="f"><a:majorFont><a:latin typeface="Cambria"/><a:ea typeface=""/>' +
+              '<a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/>' +
+              '<a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>',
+          },
+        }),
+      ),
+    );
+    expect(runOf(t, 1, 0)?.fontFamily?.ascii).toBe('Calibri');
+  });
+
+  // PowerPoint reads 7.2 pt at the sides and 3.6 above and below back on a cell
+  // that states none (i6a).
+  it("reads a cell's margins, a tenth of an inch at the sides and half that above", () => {
+    const rows = `<a:tr h="457200">${tc('H1')}${tc('H2', ' marL="0" marT="91440"')}</a:tr>`;
+    const t = table(Ream.parse(buildPptx([frame(rows)])));
+    expect(t?.rows[0]?.cells[0]?.properties.margins).toEqual({
+      left: 7.2,
+      right: 7.2,
+      top: 3.6,
+      bottom: 3.6,
+    });
+    expect(t?.rows[0]?.cells[1]?.properties.margins?.left).toBe(0);
+    expect(t?.rows[0]?.cells[1]?.properties.margins?.top).toBe(7.2);
+  });
+
+  // PowerPoint breaks a turned cell's lines at the height its row asks for and
+  // keeps the row: tdf100926's 119 pt header stays 119 pt with its turned text
+  // in two lines, and a word longer than a 100 pt row is broken inside (i6c).
+  it("breaks a turned cell's lines at its row's height, and the row keeps it", () => {
+    const rows =
+      `<a:tr h="1270000">${tc('Supercalifragilisticexpialidocious words', ' vert="vert"')}` +
+      `${tc('Bottom to top and on and on', ' vert="vert270"')}</a:tr>` +
+      `<a:tr h="457200">${tc('under')}${tc('b')}</a:tr>`;
+    const doc = Ream.parse(buildPptx([frame(rows)]));
+    const laid = layoutStyledDocument(doc.flow.body, {
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+      resources: doc.flow.resources,
+      ...(doc.flow.section ? { section: doc.flow.section } : {}),
+      styles: doc.flow.styles,
+    });
+    const lines = laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c] : []));
+    const down = lines.filter((l) => l.rotationDeg === -90);
+    const up = lines.filter((l) => l.rotationDeg === 90);
+    expect(down.length).toBeGreaterThan(1);
+    expect(up.length).toBeGreaterThan(1);
+    // The row runs from 72 to 172 pt down the page; its lines stay inside its
+    // margins, reading down from the top and up from the bottom.
+    for (const l of down) {
+      expect(l.baselineY).toBeGreaterThanOrEqual(72 + 3.6 - 0.01);
+      expect(l.baselineY + l.line.contentWidthPt).toBeLessThanOrEqual(172 - 3.6 + 0.01);
+    }
+    for (const l of up) {
+      expect(l.baselineY).toBeLessThanOrEqual(172 - 3.6 + 0.01);
+      expect(l.baselineY - l.line.contentWidthPt).toBeGreaterThanOrEqual(72 + 3.6 - 0.01);
+    }
+    // …and the row under it starts where the 100 pt row ends.
+    const under = lines.find(
+      (l) => l.rotationDeg === undefined && l.originX > 72 && l.originX < 200,
+    );
+    expect(under?.baselineY).toBeGreaterThan(172);
+    expect(under?.baselineY).toBeLessThan(172 + 36);
+  });
+});
+
 describe('pptx slide tables (E-PPTX PX4)', () => {
   it('reads an a:tbl graphicFrame into a FlowDoc table', () => {
     const tbl = firstTable(

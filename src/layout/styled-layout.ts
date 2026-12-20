@@ -14744,6 +14744,7 @@ function layoutTableRow(
       mergeRole,
       leftNeighbor,
       aboveOfSpan(aboveBordersByCol, colIdx, span),
+      row.properties.height,
     );
     const topSegments =
       options.typesetBy === 'word' && rowIdx > 0 && span > 1 && cellLayout.borders.top
@@ -14940,6 +14941,7 @@ function layoutTableCell(
   mergeRole: MergeRole,
   leftNeighborBorders?: CellBorders,
   aboveNeighborBorders?: CellBorders,
+  statedRowHeightPt?: number,
 ): CellLayout {
   const cellMar = cell.properties.margins;
   const tableMar = tableProps.defaultCellMargins;
@@ -14983,13 +14985,18 @@ function layoutTableCell(
 
   // §17.4.71 — a turned cell's lines run along its HEIGHT, which is what the
   // row is about to be sized from, so there is no measure to wrap them at yet:
-  // they are laid out unbroken and the row grows to hold the longest. Both
-  // references do the same — table_test2.pptx's vertical header runs off the
-  // slide in LibreOffice too.
+  // they are laid out unbroken and the row grows to hold the longest.
+  // PowerPoint instead breaks them at the height the row asks for and keeps it
+  // (CellProperties.turnedMeasure): tdf100926's 119 pt header row stays 119 pt
+  // with its turned text in two lines, where LibreOffice grows it to 204.
   const turned =
     mergeRole === 'middle' || mergeRole === 'end' ? undefined : cell.properties.textDirection;
   const innerWidth = Math.max(1, widthPt - padLeftPt - padRightPt);
-  const measureWidth = turned ? NO_WRAP_MEASURE_WIDTH : innerWidth;
+  const turnedWidth =
+    cell.properties.turnedMeasure === 'row' && statedRowHeightPt !== undefined
+      ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
+      : NO_WRAP_MEASURE_WIDTH;
+  const measureWidth = turned ? turnedWidth : innerWidth;
   const lines: Array<Line> = [];
   const nestedTables: Array<{ block: TableBlock; afterLine: number }> = [];
   const cellShapes: Array<{ block: ShapeBlockLaidOut; afterLine: number }> = [];
@@ -15220,8 +15227,13 @@ function layoutTableCell(
         }
       : undefined;
   // A turned cell is as tall as its longest line is long, and its stack of
-  // lines runs across the width instead.
-  const alongPt = turned ? lines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0) : 0;
+  // lines runs across the width instead. One broken at its row's height asks
+  // for no more than that height: PowerPoint keeps the row whatever the turned
+  // text holds, and a word our breaker leaves a hair too long for the line
+  // (see withWideUnitsCut) runs past the margin rather than deepen the row.
+  const longestPt = turned ? lines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0) : 0;
+  const alongPt =
+    turnedWidth < NO_WRAP_MEASURE_WIDTH ? Math.min(longestPt, turnedWidth) : longestPt;
   const heightPt = turned ? alongPt : contentHeightPt;
   const totalHeightPt =
     mergeRole === 'middle' || mergeRole === 'end' ? 0 : padTopPt + heightPt + padBottomPt;
