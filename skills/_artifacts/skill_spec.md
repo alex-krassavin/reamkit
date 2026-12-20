@@ -1256,6 +1256,109 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left run set by its complex-script properties — 2026-12-20, reamkit 1.38.0 (v1 after 7762caf)
+
+- **Change:** Word sets a run marked right to left or complex script
+  (`w:rtl`, `w:cs`) bold, italic and at the size its complex-script
+  properties give (§17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39
+  `w:szCs`), every character of it, its Latin and its digits as well as its
+  Arabic and Hebrew, and its `w:b`, `w:i` and `w:sz` play no part. A run
+  marked neither is set by `w:b`, `w:i` and `w:sz`, its Arabic and Hebrew
+  too (our probe cs1, 60 rows, Word for Mac, 20.12). An unstated `w:bCs` or
+  `w:iCs` is off at every layer: a paragraph style's `w:b` leaves such a run
+  regular, its `w:bCs` sets it bold, and `w:b` with `w:bCs="0"` is regular.
+  An unstated `w:szCs` is 10 pt whatever `w:sz` says, the run's, a style's
+  or the defaults', and 12 pt in a package that writes no `w:rPrDefault`
+  (cs2a, cs2b, cs2c). Ream read none of the three: a right-to-left run took
+  `w:b`, `w:i` and `w:sz`, so a document that states `w:sz` alone set its
+  Arabic at that size, and one that sizes it by `w:szCs` set it at the Latin
+  size. The cascade now carries `boldCs`, `italicCs` and `fontSizeCsPt`;
+  `withComplexScriptForm` in `resolver.ts` sets a run marked `rtl` or
+  `complexScript` in them; the .docx reader reads the three elements, the
+  .doc reader `sprmCFBoldBi`, `sprmCFItalicBi` and `sprmCHpsBi` (20
+  half-points unstated, as `sprmCHps`). The Word readers state the
+  unstated size at the root of their cascade, so a run of any other source,
+  which states none, keeps its own; it holds in every profile, as
+  LibreOffice sets the three packages' Arabic alike. LibreOffice goes by
+  the letters instead of the run: an Arabic or Hebrew letter takes the
+  complex-script properties whatever its run says, a Latin one `w:b`, `w:i`
+  and `w:sz` in a `w:rtl` run too (cs1). That rule is not followed under
+  `'libreoffice'`; the two agree on the Arabic of a right-to-left run.
+
+  Under `'word'`, Word draws the italic of a run marked `w:rtl` in the run's
+  upright faces, leaning by 0.34 (0.3398 in every slanted span of cs1, the
+  Arabic, which no italic cut of Arial, Times New Roman or Courier New has,
+  and the Latin and the digits, which they have), where Ream set the
+  italic face, or slanted a face without one by its faked italic's 0.2126.
+  A run marked `w:cs` alone is set in its italic faces, as one marked
+  neither. `withWordDefaultFont` sets such a run upright with
+  `italicShear` 0.34, the tokenizer leans each face that draws it
+  (`SyntheticFace.shear`), and the PDF and the SVG draw that shear
+  (`italicShear` in `line-paint.ts`).
+- **Skills:** `supply-fonts`: a run marked `w:rtl` or `w:cs` is set by its
+  complex-script properties, 10 pt unstated, and under `'word'` its italic
+  is its upright faces leaning.
+- **Checks:**
+  - `tests/complex-script-properties.test.ts`, 9 cases, all failing on
+    3cfdb05 but the two that guard what keeps:
+    `w:bCs`, `w:iCs` and `w:szCs` at every layer (run, character style,
+    paragraph style, defaults) over `w:b`, `w:i` and `w:sz` in a run marked
+    `w:rtl` or `w:cs`, none of them in a run marked neither; the unstated
+    size under an empty, a stated and no `w:rPrDefault`, and with no styles
+    part; under `'word'`, which fills only an unstated `w:sz`; a resolved run
+    resolving to itself and written back as it is set; a right-to-left run
+    of another source keeping its own bold and size; the .doc's
+    `sprmCFBoldBi`, `sprmCFItalicBi` and `sprmCHpsBi`; the lean, as run
+    properties under `'word'` and `'ream'` and as the PDF's and the SVG's
+    text matrix. Two older tests set Arabic and Devanagari in runs marked
+    `w:rtl` and `w:cs` at `w:sz` 22 with no `w:szCs`, in a package with no
+    `w:rPrDefault`: they now state `w:szCs` 22, as the size they measure
+    the faces at is now 12 pt otherwise; the parsed defaults now carry the
+    10 pt.
+  - cs1 (60 rows: `w:b`, `w:bCs`, `w:i`, `w:iCs` and `w:sz` 10 with
+    `w:szCs` 18, over Arabic, Latin, Hebrew, digits and a mixed run, in runs
+    marked `w:rtl`, `w:cs` and neither) under `'word'`, bold, italic and size
+    against Word's: 41 rows differed, none now. Two rows still differ in
+    what is drawn, an italic Arabic in a run marked neither or `w:cs`
+    alone, which Word draws as boxes in the italic face. The 15 leaning
+    spans lean as Word's, 0.34 to its 0.3398. cs2a, cs2b and cs2c (14 rows
+    each: the unstated `w:szCs` under `w:sz` in the run, a character style
+    and the defaults, and `w:bCs` in a paragraph style): every row as Word's,
+    10, 10 and 12 pt. The same probes saved by Word as .doc and read by Ream:
+    every row as Word's.
+  - csm1, empty paragraphs between reference lines: four marks of 7 pt
+    marked `w:rtl` take 68.88 pt in Word, 68.99 now, 46.00 before; with
+    `w:szCs` 48, 124.32 in Word, 124.19 now; marked `w:cs` the same; a mark
+    marked neither keeps its `w:sz`. A paragraph of text is not raised by its
+    mark's size.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against 3cfdb05,
+    both profiles: no page count moved, no sheet or deck changed. Five
+    documents changed under `'word'`, four under `'ream'`, each page looked
+    at:
+    - FDO76312: the subtitle "2013", a run marked `w:rtl` of `w:sz` 32 and
+      `w:szCs` 40, at 20 pt, not 16;
+    - fdo69649 and style-inheritance, page 12: four empty paragraphs under
+      Headings 9 and 10, their marks `w:rtl` at 7 pt with no `w:szCs`,
+      stand at 10 pt, so the headings below them move down about 14 pt;
+    - WordWithAttachments: "– придут и уйдут." of a Russian line, runs
+      marked `w:rtl` with `w:szCs` 20, at 10 pt beside its 12 pt words;
+    - table-ltr, under `'word'` only: its italic cells marked `w:rtl` drawn
+      in the upright bold face, leaning.
+- **Open:**
+  - LibreOffice's rule under `'libreoffice'`: it goes by the letter for the
+    face as well as for these properties (a Latin letter of a `w:rtl` run in
+    the ASCII slot's face, an Arabic one of an unmarked run in the
+    complex-script slot's), and a digit with no strong letter before it takes
+    the Latin side; following it moves `fontSlotOf`, which every profile
+    shares.
+  - The mark of a `w:bidi` paragraph that is not marked `w:rtl` takes the
+    complex-script size in Word too (csm1: 124.08 pt where Ream keeps
+    46.00), its runs do not (csm2); a list number takes its properties from
+    the mark, which has not been measured.
+  - Word draws the digits of a run marked `w:rtl` in the ASCII slot's face
+    (Courier New in cs1), at the complex-script size; Ream draws them in the
+    complex-script face.
+
 ### A run's Arabic at the width of the face it names — 2026-12-20, reamkit 1.38.0 (v1 after 8a4ae07)
 
 - **Change:** Word draws a run's Arabic in the face the run names, joined, at

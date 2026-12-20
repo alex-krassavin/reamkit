@@ -1519,6 +1519,7 @@ function isEmptyParagraph(el: BodyElement): boolean {
 function toRunProperties(p: DocCharProps): RunProperties {
   const underline = p.underlineKul ? underlineStyle(p.underlineKul) : undefined;
   const size = p.sizeHalfPts && p.sizeHalfPts > 0 ? pt(p.sizeHalfPts / 2) : undefined;
+  const sizeCs = p.sizeBiHalfPts && p.sizeBiHalfPts > 0 ? pt(p.sizeBiHalfPts / 2) : undefined;
   const fontFamily = toFontFamily(p);
   // The automatic colour is the docx reader's `w:color w:val="auto"`: black,
   // unless the layout turns it white over a dark background.
@@ -1540,6 +1541,10 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(fontFamily ? { fontFamily } : {}),
     ...(p.rtl ? { rtl: true } : {}),
     ...(p.complexScript ? { complexScript: true } : {}),
+    // What such a run is set in (see `withComplexScriptForm`).
+    ...(p.boldBi ? { boldCs: true } : {}),
+    ...(p.italicBi ? { italicCs: true } : {}),
+    ...(sizeCs ? { fontSizeCsPt: sizeCs } : {}),
     ...(lang ? { lang } : {}),
     ...(eastAsianLang ? { eastAsianLang } : {}),
     ...color,

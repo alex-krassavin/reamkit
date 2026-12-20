@@ -39,8 +39,8 @@ import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
   BORDER_DASHES,
-  FAUX_ITALIC_SHEAR,
   computeJustifyExtra,
+  italicShear,
   lineVisualOrder,
   ruleDashPhase,
   settableInOneMatrix,
@@ -2118,7 +2118,7 @@ function emitPageContent(
           switchFontIfNeeded(tok);
           // The `c` term leans the glyphs off the baseline: a fifth of the
           // height per unit of it, which is the slant a text italic carries.
-          const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+          const slant = italicShear(tok.synthetic);
           out.push(
             `1 0 ${formatNumber(slant)} 1 ` +
               `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,

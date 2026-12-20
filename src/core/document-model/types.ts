@@ -134,6 +134,26 @@ export interface RunProperties {
    */
   readonly complexScript?: boolean;
   /**
+   * ECMA-376 §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs` and §17.3.2.39 `w:szCs` —
+   * bold, italic and the size of a run marked right to left or complex script
+   * (`rtl`, `complexScript`), which Word sets every character of in these and
+   * in none of `bold`, `italic` and `fontSizePt` (see `withComplexScriptForm`).
+   * A Word reader states the size at the root of its cascade, and a run of
+   * any other source states none of the three.
+   */
+  readonly boldCs?: boolean;
+  /** §17.3.2.17 `w:iCs` — see {@link RunProperties.boldCs}. */
+  readonly italicCs?: boolean;
+  /** §17.3.2.39 `w:szCs` — see {@link RunProperties.boldCs}. */
+  readonly fontSizeCsPt?: Pt;
+  /**
+   * The run is italic, drawn as its upright faces leaning by this shear (the
+   * `c` of the text matrix) rather than in italic ones: Word's italic of a
+   * right-to-left run, set so under layoutProfile `'word'` (see
+   * `withWordDefaultFont`). Such a run states `italic` false.
+   */
+  readonly italicShear?: number;
+  /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
    */

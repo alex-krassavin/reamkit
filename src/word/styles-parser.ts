@@ -13,6 +13,7 @@ import type {
   CellBorders,
   CellMargins,
   CellShading,
+  RunProperties,
   Style,
   StyleSheet,
   StyleType,
@@ -70,13 +71,14 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
   if (!root) return stylesWithoutPart(themeFonts);
 
   const docDefaults = asElement(root['w:docDefaults']);
-  let defaultRunProperties = {};
+  let defaultRunProperties: RunProperties = {};
   let defaultParagraphProperties = {};
   // An empty `<w:rPrDefault/>` is stated all the same: parsed, it is ''.
   const rPrDef = docDefaults?.['w:rPrDefault'];
   const pPrDef = docDefaults?.['w:pPrDefault'];
   const rPr = asElement(rPrDef);
   if (rPr) defaultRunProperties = parseRunProperties(rPr['w:rPr'], themeFonts);
+  defaultRunProperties = withComplexScriptSize(defaultRunProperties, rPrDef === undefined);
   const pPr = asElement(pPrDef);
   if (pPr) defaultParagraphProperties = parseParagraphProperties(pPr['w:pPr'], 0, themeFonts);
   const wordTemplate = wordTemplateDefaults(themeFonts, rPrDef === undefined, pPrDef === undefined);
@@ -133,7 +135,26 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
  * @returns The empty sheet, with Word's template defaults for both halves.
  */
 export function stylesWithoutPart(themeFonts?: ThemeFonts): StyleSheet {
-  return { ...EMPTY_STYLE_SHEET, wordTemplate: wordTemplateDefaults(themeFonts, true, true)! };
+  return {
+    ...EMPTY_STYLE_SHEET,
+    defaultRunProperties: withComplexScriptSize({}, true),
+    wordTemplate: wordTemplateDefaults(themeFonts, true, true)!,
+  };
+}
+
+// §17.3.2.39 — the size of a run marked w:rtl or w:cs that no layer states a
+// `w:szCs` for: 10 pt under any `w:rPrDefault`, whatever its `w:sz`, and the
+// template's 12 where the package writes none (our probes cs2a, cs2b and cs2c,
+// Word for Mac, 20.12; LibreOffice sets the three alike). Stated at the root,
+// it holds in every profile, and it marks the cascade as Word's (see
+// `withComplexScriptForm`).
+const WORD_CS_SIZE_HALF_POINTS = 20;
+const TEMPLATE_CS_SIZE_HALF_POINTS = 24;
+
+function withComplexScriptSize(defaults: RunProperties, template: boolean): RunProperties {
+  if (defaults.fontSizeCsPt !== undefined) return defaults;
+  const half = template ? TEMPLATE_CS_SIZE_HALF_POINTS : WORD_CS_SIZE_HALF_POINTS;
+  return { ...defaults, fontSizeCsPt: halfPtToPt(half) };
 }
 
 // §17.7.5 — the run defaults of Word's own template (Normal.dotm, Word for

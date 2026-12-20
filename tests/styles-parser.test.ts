@@ -22,7 +22,12 @@ describe('parseStyles', () => {
         '<w:pPrDefault><w:pPr><w:jc w:val="both"/></w:pPr></w:pPrDefault>' +
         '</w:docDefaults>',
     );
-    expect(sheet.defaultRunProperties).toEqual({ fontSizePt: halfPtToPt(24) });
+    // §17.3.2.39 — and Word's 10 pt for a run marked w:rtl or w:cs, which the
+    // defaults leave to it (see `withComplexScriptForm`).
+    expect(sheet.defaultRunProperties).toEqual({
+      fontSizePt: halfPtToPt(24),
+      fontSizeCsPt: halfPtToPt(20),
+    });
     expect(sheet.defaultParagraphProperties).toEqual({ alignment: 'both' });
   });
 

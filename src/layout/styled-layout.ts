@@ -11079,11 +11079,20 @@ function tokenizeParagraph(
       };
     }
     const resolvedRun = resolveRunProperties(run.properties, paragraph.properties, options.styles);
-    const primary = runFontKeyAndParsed(
-      options,
-      resolvedRun.fontFamily.ascii,
-      resolvedRun.bold,
-      resolvedRun.italic,
+    // A run whose italic is its upright faces leaning (see
+    // `RunProperties.italicShear`) leans in every face that draws it.
+    const lean = resolvedRun.italicShear;
+    const leaning = (face: KeyedFace): KeyedFace =>
+      lean === undefined
+        ? face
+        : { ...face, synthetic: { ...face.synthetic, italic: true, shear: lean } };
+    const primary = leaning(
+      runFontKeyAndParsed(
+        options,
+        resolvedRun.fontFamily.ascii,
+        resolvedRun.bold,
+        resolvedRun.italic,
+      ),
     );
     const { fontKey, synthetic } = primary;
     // §17.3.2.42 / §18.4.2 `vertAlign` — a super/subscript run draws SMALLER and
@@ -11113,7 +11122,7 @@ function tokenizeParagraph(
               sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
               risePt: resolvedRun.fontSizePt * script,
             };
-    const faces = runFaces(
+    const ownFaces = runFaces(
       options,
       resolvedRun,
       primary,
@@ -11121,6 +11130,7 @@ function tokenizeParagraph(
       run.listMarker === true,
       run.symbolsRead === true,
     );
+    const faces = lean === undefined ? ownFaces : (cp: number) => leaning(ownFaces(cp));
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {

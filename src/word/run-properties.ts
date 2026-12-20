@@ -108,6 +108,21 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     const v = parseToggle(el['w:i']);
     if (v !== undefined) out.italic = v;
   }
+  // §17.3.2.2 / §17.3.2.17 / §17.3.2.39 — bold, italic and the size of a run
+  // marked w:rtl or w:cs, which Word sets it in instead of w:b, w:i and w:sz
+  // (see `withComplexScriptForm`).
+  if ('w:bCs' in el) {
+    const v = parseToggle(el['w:bCs']);
+    if (v !== undefined) out.boldCs = v;
+  }
+  if ('w:iCs' in el) {
+    const v = parseToggle(el['w:iCs']);
+    if (v !== undefined) out.italicCs = v;
+  }
+  if ('w:szCs' in el) {
+    const v = parseHalfPointAttr(el['w:szCs'], 'val');
+    if (v !== undefined) out.fontSizeCsPt = halfPtToPt(v);
+  }
   if ('w:strike' in el) {
     const v = parseToggle(el['w:strike']);
     if (v !== undefined) out.strike = v;

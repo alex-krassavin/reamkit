@@ -33,7 +33,7 @@ import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
-import { FAUX_ITALIC_SHEAR, computeJustifyExtra, lineVisualOrder } from '@/layout/line-paint';
+import { computeJustifyExtra, italicShear, lineVisualOrder } from '@/layout/line-paint';
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
@@ -253,7 +253,7 @@ function emitTextToken(
   // §9.3.3's horizontal scaling: a condensed face drawn from a regular one, and
   // a run the document sets narrower than its face (§17.3.2.43).
   const scale = (tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1);
-  const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+  const slant = italicShear(tok.synthetic);
   const rise = tok.risePt ?? 0;
   const reversed = tok.bidiLevel % 2 === 1;
   const text = reversed ? reverseByCodePoint(tok.text) : tok.text;

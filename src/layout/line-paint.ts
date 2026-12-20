@@ -5,12 +5,23 @@
 // the two pages cannot draw the same layout two ways.
 
 import type { BorderStyle } from '@/core/document-model';
-import type { BorderItem, Line } from '@/layout/page-doc';
+import type { BorderItem, Line, SyntheticFace } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
 
 /** The slant of a faked italic — tan(12°), the angle a text italic leans at. */
 export const FAUX_ITALIC_SHEAR = 0.2126;
+
+/**
+ * How far a token's glyphs lean: its faked italic's own shear, else
+ * {@link FAUX_ITALIC_SHEAR}; nothing where its face is not faked italic.
+ *
+ * @param synthetic What the token's face fakes, if anything.
+ * @returns The shear, the `c` of the text matrix.
+ */
+export function italicShear(synthetic: SyntheticFace | undefined): number {
+  return synthetic?.italic === true ? (synthetic.shear ?? FAUX_ITALIC_SHEAR) : 0;
+}
 
 /**
  * How far a space may be squeezed below its natural width — the shrink the

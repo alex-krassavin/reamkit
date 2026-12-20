@@ -156,7 +156,7 @@ describe('a line of text (§17.3.1.33)', () => {
     const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;
     const hindi = (flag: string): string =>
       '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nobody Devanagari"/>' +
-      `<w:sz w:val="22"/>${flag}</w:rPr><w:t>हिन्दी#</w:t></w:r>`;
+      `<w:sz w:val="22"/><w:szCs w:val="22"/>${flag}</w:rPr><w:t>हिन्दी#</w:t></w:r>`;
     expect(lineHeight(three(hindi('')))).toBeCloseTo(CALIBRI_11, 3);
     expect(lineHeight(three(hindi('<w:cs/>')))).toBeCloseTo(own, 3);
     expect(lineHeight(three(hindi('<w:rtl/>')))).toBeCloseTo(own, 3);
@@ -171,7 +171,7 @@ describe('a line of text (§17.3.1.33)', () => {
     const own = (11 * (roboto.ascender - roboto.descender + roboto.lineGap)) / roboto.unitsPerEm;
     const arabic = (flag: string): string =>
       '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Nobody Sans" w:cs="Nobody Naskh"/>' +
-      `<w:sz w:val="22"/>${flag}</w:rPr><w:t>بسم#</w:t></w:r>`;
+      `<w:sz w:val="22"/><w:szCs w:val="22"/>${flag}</w:rPr><w:t>بسم#</w:t></w:r>`;
     expect(lineHeight(three(arabic('')))).toBeCloseTo(CALIBRI_11, 3);
     expect(lineHeight(three(arabic('<w:rtl/>')))).toBeCloseTo(own, 3);
     expect(lineHeight(three(arabic('<w:cs/>')))).toBeCloseTo(own, 3);

@@ -60,7 +60,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    12 % and 8 %, cut by cut, in every profile. Their Arabic and Courier New's,
    which the twins lack, is set in Noto Sans Arabic at those faces' widths,
    about a fifth narrower for Times New Roman and Arial and a quarter wider for
-   Courier New, cut by cut, an italic run's at the upright's.
+   Courier New, cut by cut, an italic run's at the upright's. A `.docx` or
+   `.doc` run marked right to left or complex script (`w:rtl`, `w:cs`) is
+   set bold, italic and at the size its `w:bCs`, `w:iCs` and `w:szCs` give,
+   10 pt where nothing states one, in every profile; under `'word'` an
+   italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
+   draws it.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

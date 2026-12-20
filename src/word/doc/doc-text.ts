@@ -120,6 +120,9 @@ const SPRM_C_HPS = 0x4a43; // font size, half-points
 const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture placeholder)
 const SPRM_C_FBIDI = 0x085a; // the run is right-to-left (w:rtl)
 const SPRM_C_FCOMPLEX_SCRIPTS = 0x0882; // the run is complex script whole (w:cs)
+const SPRM_C_FBOLD_BI = 0x085c; // bold, in a run so marked (w:bCs), a toggle
+const SPRM_C_FITALIC_BI = 0x085d; // italic, in a run so marked (w:iCs), a toggle
+const SPRM_C_HPS_BI = 0x4a61; // the size, in a run so marked (w:szCs), half-points
 const SPRM_C_PIC_LOCATION = 0x6a03; // picture data offset into the Data stream
 const SPRM_C_SYMBOL = 0x6a09; // a symbol character: the font (ftc), then its code
 const SPRM_C_ISTD = 0x4a30; // the run's character style
@@ -283,7 +286,9 @@ const MAX_STYLE_DEPTH = 16; // a chain of bases longer than this is a loop
 // its own .doc of a .docx that states no size, at 10 pt (`font size of font
 // object`, 2026-12-14), and LibreOffice writes F13's Normal style back with
 // w:sz 20. Read without it, such a run fell to the cascade root's 11 pt.
-const DEFAULT_CHARS: DocCharProps = { sizeHalfPts: 20 };
+// sprmCHpsBi's default is 20 as well, the size Word gives a .docx run marked
+// w:rtl or w:cs that no layer gives a w:szCs (see `withComplexScriptForm`).
+const DEFAULT_CHARS: DocCharProps = { sizeHalfPts: 20, sizeBiHalfPts: 20 };
 
 /** Run (character) formatting decoded from a CHPX grpprl. */
 export interface DocCharProps {
@@ -293,6 +298,14 @@ export interface DocCharProps {
   readonly underlineKul?: number;
   /** Font size in half-points. */
   readonly sizeHalfPts?: number;
+  /**
+   * Bold, italic and the size (half-points) of a run marked `rtl` or
+   * `complexScript`, which Word sets it in instead of the three above —
+   * `sprmCFBoldBi`, `sprmCFItalicBi`, `sprmCHpsBi`.
+   */
+  readonly boldBi?: boolean;
+  readonly italicBi?: boolean;
+  readonly sizeBiHalfPts?: number;
   /** The font of ASCII characters, by name — `sprmCRgFtc0`. */
   readonly fontAscii?: string;
   /** The font of East Asian characters — `sprmCRgFtc1`. */
@@ -2518,6 +2531,9 @@ function decodeChpxGrpprl(
   let charScale: number | undefined;
   let underlineKul: number | undefined;
   let sizeHalfPts: number | undefined;
+  let boldBi: boolean | undefined;
+  let italicBi: boolean | undefined;
+  let sizeBiHalfPts: number | undefined;
   let fSpec: boolean | undefined;
   let picOffset: number | undefined;
   let symbol: DocCharProps['symbol'];
@@ -2580,6 +2596,15 @@ function decodeChpxGrpprl(
         break;
       case SPRM_C_HPS:
         sizeHalfPts = u16(d, s.op);
+        break;
+      case SPRM_C_FBOLD_BI:
+        boldBi = toggleBool(d[s.op]!, style.boldBi);
+        break;
+      case SPRM_C_FITALIC_BI:
+        italicBi = toggleBool(d[s.op]!, style.italicBi);
+        break;
+      case SPRM_C_HPS_BI:
+        sizeBiHalfPts = u16(d, s.op);
         break;
       case SPRM_C_RG_FTC0:
         font('fontAscii', u16(d, s.op));
@@ -2665,6 +2690,9 @@ function decodeChpxGrpprl(
     ...(charScale !== undefined ? { charScale } : {}),
     ...(underlineKul !== undefined ? { underlineKul } : {}),
     ...(sizeHalfPts !== undefined ? { sizeHalfPts } : {}),
+    ...(boldBi !== undefined ? { boldBi } : {}),
+    ...(italicBi !== undefined ? { italicBi } : {}),
+    ...(sizeBiHalfPts !== undefined ? { sizeBiHalfPts } : {}),
     ...named,
     ...(rtl !== undefined ? { rtl } : {}),
     ...(complexScript !== undefined ? { complexScript } : {}),
@@ -4242,6 +4270,9 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.italic === b.italic &&
     a.underlineKul === b.underlineKul &&
     a.sizeHalfPts === b.sizeHalfPts &&
+    a.boldBi === b.boldBi &&
+    a.italicBi === b.italicBi &&
+    a.sizeBiHalfPts === b.sizeBiHalfPts &&
     a.fontAscii === b.fontAscii &&
     a.fontEastAsia === b.fontEastAsia &&
     a.fontOther === b.fontOther &&

@@ -63,6 +63,16 @@ export interface ResolvedRunProperties {
   /** §17.3.2.7 `w:cs` — the run is complex script whole; absent when it is not. */
   readonly complexScript?: boolean;
   /**
+   * §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39 `w:szCs` — what a run
+   * marked `rtl` or `complexScript` is set bold, italic and at; on such a run
+   * of a Word source, `bold`, `italic` and `fontSizePt` are these already.
+   */
+  readonly boldCs?: boolean;
+  readonly italicCs?: boolean;
+  readonly fontSizeCsPt?: Pt;
+  /** Italic drawn as the upright faces leaning so (see `RunProperties.italicShear`). */
+  readonly italicShear?: number;
+  /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.
    */

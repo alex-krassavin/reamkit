@@ -70,6 +70,14 @@ export const WORD_DEFAULT_FONT = 'Times New Roman';
 /** The size Word sets a run in that no layer of the cascade states one for (§17.3.2.38). */
 export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
 
+// §17.3.2.17 — Word draws the italic of a run marked right to left (w:rtl) in
+// the run's upright faces, leaning: every character of it, the Arabic, which
+// no italic cut of Arial, Times New Roman or Courier New has, and the Latin and
+// the digits, which they have, alike, at this shear (0.3398 in every slanted
+// span of our probe cs1, Word for Mac, 20.12; arw1 the same). A run marked
+// w:cs alone is set in its italic faces, as a run marked neither is.
+const WORD_RTL_ITALIC_SHEAR = 0.34;
+
 /** The slots given {@link WORD_DEFAULT_FONT}; the East Asian one follows the language. */
 const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 
@@ -93,6 +101,9 @@ export type WordTemplateDefaults = StyleSheet['wordTemplate'];
  * no layer stated (`fontSizeDefault`) is set in {@link WORD_DEFAULT_FONT_SIZE_PT}
  * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
  * changed and the same objects where nothing did; the input is not touched.
+ *
+ * An italic run marked right to left is set upright and leaning, as Word
+ * draws it (`italicShear`).
  *
  * Given `substitute`, a slot that names a font Word would not have a face for
  * either is set in the face Word substitutes for it (§17.8.3), in the same
@@ -353,6 +364,11 @@ function makeFiller(
       // second pass finds nothing left to fill.
       const { fontSizeDefault: _default, ...stated } = out;
       out = { ...stated, fontSizePt: template?.run?.fontSizePt ?? WORD_DEFAULT_FONT_SIZE_PT };
+    }
+    // Upright, leaning; its italic stated off twice over, so that the cascade,
+    // which sets such a run's italic by its w:iCs, finds it so again.
+    if (out.rtl === true && out.italic === true) {
+      out = { ...out, italic: false, italicCs: false, italicShear: WORD_RTL_ITALIC_SHEAR };
     }
     filledRuns.set(props, out);
     return out;

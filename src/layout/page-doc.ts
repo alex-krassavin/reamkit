@@ -61,6 +61,12 @@ export interface SyntheticFace {
   /** No italic cut: the glyphs are sheared. */
   readonly italic?: true;
   /**
+   * How far a faked italic leans, where not `FAUX_ITALIC_SHEAR`: Word
+   * leans the upright faces of a right-to-left run's italic by 0.34 (see
+   * `RunProperties.italicShear`).
+   */
+  readonly shear?: number;
+  /**
    * No condensed cut: the glyphs are set at this fraction of their advance
    * (`Arial Narrow` is 82 % of Arial). Layout measures through it too — the
    * squeeze decides where the line breaks, not just how it looks.

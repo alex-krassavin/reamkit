@@ -38,6 +38,11 @@ export interface DocFormatRun {
   // The run is right-to-left (sprmCFBiDi) / complex script whole (sprmCFComplexScripts).
   readonly rtl?: boolean | number;
   readonly complexScript?: boolean | number;
+  // Bold, italic and the size of a run so marked: sprmCFBoldBi, sprmCFItalicBi
+  // (toggles as bold is) and sprmCHpsBi (half-points).
+  readonly boldBi?: boolean | number;
+  readonly italicBi?: boolean | number;
+  readonly sizeBiHalfPts?: number;
   // The run's language, a LCID: sprmCRgLid0, and sprmCRgLid0_80 (written before
   // it, as Word 2000 on writes both); the language of its East Asian text,
   // sprmCRgLid1.
@@ -1075,6 +1080,9 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   ftc(0x4a5e, run.fontBi); // sprmCFtcBi
   if (run.rtl !== undefined) sprm(0x085a, toggle(run.rtl)); // sprmCFBiDi
   if (run.complexScript !== undefined) sprm(0x0882, toggle(run.complexScript)); // sprmCFComplexScripts
+  if (run.boldBi !== undefined) sprm(0x085c, toggle(run.boldBi)); // sprmCFBoldBi
+  if (run.italicBi !== undefined) sprm(0x085d, toggle(run.italicBi)); // sprmCFItalicBi
+  if (run.sizeBiHalfPts) sprm(0x4a61, run.sizeBiHalfPts & 0xff, (run.sizeBiHalfPts >> 8) & 0xff); // sprmCHpsBi
   ftc(0x486d, run.lid80); // sprmCRgLid0_80
   ftc(0x4873, run.lid); // sprmCRgLid0
   ftc(0x4874, run.lidEastAsia); // sprmCRgLid1

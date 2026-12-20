@@ -111,7 +111,36 @@ function computeRunProperties(
     const chain = resolveStyleChain(runDirect.styleId, sheet);
     acc = mergeRun(acc, chain.rPr);
   }
-  return withoutEmptyFontSlots(mergeRun(acc, runDirect));
+  return withComplexScriptForm(withoutEmptyFontSlots(mergeRun(acc, runDirect)));
+}
+
+// §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39 `w:szCs` — Word sets a run
+// marked right to left or complex script (`w:rtl`, `w:cs`) bold, italic and at
+// the size these give, every character of it, its Latin and its digits as well
+// as its Arabic, and its `w:b`, `w:i` and `w:sz` play no part; a run marked
+// neither is set by those, its Arabic and Hebrew too (our probe cs1, Word for
+// Mac, 20.12). An unstated `w:bCs` or `w:iCs` is off whatever `w:b` and `w:i`
+// say, at any layer: a paragraph style's `w:b` leaves such a run upright and
+// regular, its `w:bCs` sets it bold. An unstated `w:szCs` is 10 pt whatever
+// `w:sz` says, 12 in a package that writes no `w:rPrDefault` (cs2a, cs2b,
+// cs2c); the Word readers state that size at the root of their cascade, so
+// a run of any other source, which states none, keeps its own. Set so, a run
+// resolves to itself again.
+//
+// LibreOffice goes by the letters instead: an Arabic or Hebrew letter takes the
+// complex-script properties whatever its run says, and a Latin one takes
+// `w:b`, `w:i` and `w:sz` in a `w:rtl` run too (cs1); the two agree on the
+// Arabic of a right-to-left run, the most of what such runs hold.
+function withComplexScriptForm(r: ResolvedRunProperties): ResolvedRunProperties {
+  const size = r.fontSizeCsPt;
+  if (size === undefined || !(r.rtl || r.complexScript === true)) return r;
+  const bold = r.boldCs === true;
+  const italic = r.italicCs === true;
+  if (bold === r.bold && italic === r.italic && size === r.fontSizePt && !r.fontSizeDefault) {
+    return r;
+  }
+  const { fontSizeDefault: _default, ...stated } = r;
+  return { ...stated, bold, italic, fontSizePt: size };
 }
 
 // §17.3.2.26 — a layer that points a font slot at a theme font the document
@@ -320,6 +349,18 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       : {}),
     rtl: override.rtl ?? base.rtl,
     ...((override.complexScript ?? base.complexScript) === true ? { complexScript: true } : {}),
+    ...((override.boldCs ?? base.boldCs) !== undefined
+      ? { boldCs: override.boldCs ?? base.boldCs }
+      : {}),
+    ...((override.italicCs ?? base.italicCs) !== undefined
+      ? { italicCs: override.italicCs ?? base.italicCs }
+      : {}),
+    ...((override.fontSizeCsPt ?? base.fontSizeCsPt) !== undefined
+      ? { fontSizeCsPt: override.fontSizeCsPt ?? base.fontSizeCsPt }
+      : {}),
+    ...((override.italicShear ?? base.italicShear) !== undefined
+      ? { italicShear: override.italicShear ?? base.italicShear }
+      : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...((override.shadingColorHex ?? base.shadingColorHex) !== undefined
