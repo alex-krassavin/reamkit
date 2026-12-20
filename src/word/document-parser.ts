@@ -528,9 +528,10 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       const n = poIntAttr(child, 'val');
       if (n !== undefined && n >= 1) footnoteColumns = n;
     } else if (poIs(child, 'w:pgBorders')) {
-      // §17.6.10 — the rules around the page, spelled exactly as a cell's are.
-      // `@w:offsetFrom` defaults to the text margin (§17.18.65 ST_PageBorderOffset).
-      const borders = parseBorders(child);
+      // §17.6.10 — the rules around the page, spelled exactly as a cell's are,
+      // each with the shadow it may cast. `@w:offsetFrom` defaults to the text
+      // margin (§17.18.65 ST_PageBorderOffset).
+      const borders = parseBorders(child, true);
       if (borders) {
         pageBorders = {
           borders,

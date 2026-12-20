@@ -497,18 +497,23 @@ function parseCellProperties(tcPr: PoNode | undefined): {
  * A `w:tcBorders` / `w:tblBorders` / §17.6.10 `w:pgBorders` element: the rule on
  * each edge. Every one of them is spelled the same way.
  *
- * @param node The borders element, or `undefined`.
+ * @param node       The borders element, or `undefined`.
+ * @param withShadow Whether to read each rule's `w:shadow`, as a page's casts one.
  * @returns The edges that name a rule, or `undefined` when none do.
  */
-export function parseBorders(node: PoNode | undefined): CellBorders | undefined {
+export function parseBorders(
+  node: PoNode | undefined,
+  withShadow = false,
+): CellBorders | undefined {
   if (!node) return undefined;
   const out: Mutable<CellBorders> = {};
-  const top = parseBorder(poFirstChild(node, 'w:top'));
-  const right = parseBorder(poFirstChild(node, 'w:right') ?? poFirstChild(node, 'w:end'));
-  const bottom = parseBorder(poFirstChild(node, 'w:bottom'));
-  const left = parseBorder(poFirstChild(node, 'w:left') ?? poFirstChild(node, 'w:start'));
-  const insideH = parseBorder(poFirstChild(node, 'w:insideH'));
-  const insideV = parseBorder(poFirstChild(node, 'w:insideV'));
+  const edge = (el: PoNode | undefined): Border | undefined => parseBorder(el, withShadow);
+  const top = edge(poFirstChild(node, 'w:top'));
+  const right = edge(poFirstChild(node, 'w:right') ?? poFirstChild(node, 'w:end'));
+  const bottom = edge(poFirstChild(node, 'w:bottom'));
+  const left = edge(poFirstChild(node, 'w:left') ?? poFirstChild(node, 'w:start'));
+  const insideH = edge(poFirstChild(node, 'w:insideH'));
+  const insideV = edge(poFirstChild(node, 'w:insideV'));
   if (top) out.top = top;
   if (right) out.right = right;
   if (bottom) out.bottom = bottom;
@@ -518,7 +523,7 @@ export function parseBorders(node: PoNode | undefined): CellBorders | undefined 
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function parseBorder(node: PoNode | undefined): Border | undefined {
+function parseBorder(node: PoNode | undefined, withShadow = false): Border | undefined {
   if (!node) return undefined;
   const raw = poVal(node);
   if (!raw) return undefined;
@@ -535,6 +540,11 @@ function parseBorder(node: PoNode | undefined): Border | undefined {
   const space = poIntAttr(node, 'space');
   if (space !== undefined) out.spacePt = pt(space);
   if (colorHex !== undefined) out.colorHex = colorHex;
+  // §17.3.4 `w:shadow`, an ST_OnOff attribute: on only when it says so.
+  if (withShadow) {
+    const shadow = poAttr(node, 'shadow');
+    if (shadow === '1' || shadow === 'true' || shadow === 'on') out.shadow = true;
+  }
   return out;
 }
 

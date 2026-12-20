@@ -5021,20 +5021,29 @@ function pageBorderItems(
     return edge ? frameRuleDepth(edge) : 0;
   };
   const space = (side: Side): number => ruled[side]?.spacePt ?? 0;
-  // The box's outer edges: each rule's line from the paper's edge, or its
+  const shadowed = (side: Side): boolean => ruled[side]?.shadow === true;
+  // A side that casts a shadow keeps room for it as deep as its rule, outside
+  // it: its band is twice as deep, its rule in the inner half (pgb5 h7–h13).
+  const reach = (side: Side): number => depth(side) * (shadowed(side) ? 2 : 1);
+  // The box's outer edges: each band's line from the paper's edge, or its
   // depth out past its line from the text.
-  const x0 = fromText
-    ? nearestDot(page.textLeft - space('left')) - depth('left')
+  const bx0 = fromText
+    ? nearestDot(page.textLeft - space('left')) - reach('left')
     : nearestDot(space('left'));
-  const x1 = fromText
-    ? nearestDot(page.textRight + space('right')) + depth('right')
+  const bx1 = fromText
+    ? nearestDot(page.textRight + space('right')) + reach('right')
     : nearestDot(page.width - space('right'));
-  const y0 = fromText
-    ? nearestDot(page.textTop - space('top')) - depth('top')
+  const by0 = fromText
+    ? nearestDot(page.textTop - space('top')) - reach('top')
     : nearestDot(space('top'));
-  const y1 = fromText
-    ? nearestDot(page.textBottom + space('bottom')) + depth('bottom')
+  const by1 = fromText
+    ? nearestDot(page.textBottom + space('bottom')) + reach('bottom')
     : nearestDot(page.height - space('bottom'));
+  // The rules' box, in from the room each shadow keeps.
+  const x0 = bx0 + (shadowed('left') ? depth('left') : 0);
+  const x1 = bx1 - (shadowed('right') ? depth('right') : 0);
+  const y0 = by0 + (shadowed('top') ? depth('top') : 0);
+  const y1 = by1 - (shadowed('bottom') ? depth('bottom') : 0);
   const band = (side: Side): RuleBand =>
     side === 'top'
       ? { x0, x1, y0, y1: y0 + depth('top') }
@@ -5113,7 +5122,77 @@ function pageBorderItems(
     }
   }
   out.push(...patterns);
+  out.push(...pageShadowItems(ruled, depth, { bx0, bx1, by0, by1, x0, x1, y0, y1 }));
   return out;
+}
+
+/**
+ * The shadow a page's rules cast, as Word for Mac draws it (our probes pgb5
+ * h7–h13: single, dashed and double rules at 3 and 6 pt, each side its own
+ * colour, round a Letter page from its edge and from its text): black, as
+ * deep as each rule, in the room the rule keeps outside it — down the right
+ * from the top's band to the bottom's, along the foot from the left's band to
+ * the right's; at the bottom right the two shadows' ends are the right rule's
+ * colour and then the bottom's. A corner where one of its rules casts a
+ * shadow and the other does not is the top's or the bottom's across the
+ * side's whole band: its rule's colour, black in its shadow's room (h8, h9).
+ *
+ * @param ruled The page's rules, on the grid.
+ * @param depth Each side's rule's depth.
+ * @param box   The bands' outer edges and the rules' box inside them.
+ * @returns The shadows, to paint over the rules.
+ */
+function pageShadowItems(
+  ruled: Partial<Record<'top' | 'bottom' | 'left' | 'right', Border>>,
+  depth: (side: 'top' | 'bottom' | 'left' | 'right') => number,
+  box: {
+    readonly bx0: number;
+    readonly bx1: number;
+    readonly by0: number;
+    readonly by1: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly y0: number;
+    readonly y1: number;
+  },
+): Array<PageItem> {
+  const { bx0, bx1, by0, by1, x0, x1, y0, y1 } = box;
+  const shadowed = (side: 'top' | 'bottom' | 'left' | 'right'): boolean =>
+    ruled[side]?.shadow === true;
+  if (!(['top', 'bottom', 'left', 'right'] as const).some(shadowed)) return [];
+  const reach = (side: 'top' | 'bottom' | 'left' | 'right'): number =>
+    depth(side) * (shadowed(side) ? 2 : 1);
+  const colorOf = (side: 'top' | 'bottom' | 'left' | 'right'): string =>
+    ruled[side]?.colorHex ?? '000000';
+  const out: Array<PageItem> = [];
+  if (shadowed('right'))
+    out.push(rulePiece(x1, by0 + reach('top'), bx1, by1 - reach('bottom'), '000000'));
+  if (shadowed('bottom')) {
+    const from = shadowed('left') ? bx0 + reach('left') : bx0;
+    out.push(rulePiece(from, y1, bx1 - reach('right'), by1, '000000'));
+  }
+  if (shadowed('right') && shadowed('bottom')) {
+    out.push(rulePiece(x1, by1 - reach('bottom'), bx1, by1, colorOf('right')));
+    out.push(rulePiece(bx1 - reach('right'), y1, bx1, by1, colorOf('bottom')));
+  }
+  for (const across of ['top', 'bottom'] as const) {
+    for (const down of ['left', 'right'] as const) {
+      const a = ruled[across];
+      if (!a || !ruled[down] || shadowed(across) === shadowed(down)) continue;
+      // Drawn so for a plain rule only; a double's or a pattern's is unmeasured.
+      if (a.parts || a.strokes) continue;
+      const sx0 = down === 'left' ? bx0 : bx1 - reach(down);
+      const sx1 = down === 'left' ? bx0 + reach(down) : bx1;
+      const rule = across === 'top' ? [y0, y0 + depth('top')] : [y1 - depth('bottom'), y1];
+      out.push(rulePiece(sx0, rule[0]!, sx1, rule[1]!, colorOf(across)));
+      if (shadowed(across)) {
+        const room = across === 'top' ? [by0, y0] : [y1, by1];
+        out.push(rulePiece(sx0, room[0]!, sx1, room[1]!, '000000'));
+      }
+    }
+  }
+  // A side without a rule leaves its pieces empty.
+  return out.filter((item) => item.type !== 'border' || (item.borderSizePt > 0 && item.width > 0));
 }
 
 /**

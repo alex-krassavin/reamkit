@@ -1274,7 +1274,7 @@ export interface Border {
   /**
    * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
    * Word for Mac draws past a paragraph's right and bottom rules (see
-   * shadowRuleItems).
+   * shadowRuleItems) and a page's (pageBorderItems).
    */
   readonly shadow?: boolean;
   /**

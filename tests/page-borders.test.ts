@@ -28,7 +28,10 @@ const COLORS: Record<string, string> = {
   right: '7030A0',
 };
 
-/** A Letter page with 1-inch margins (or `right` twips on the right), ruled on `sides`. */
+/**
+ * A Letter page with 1-inch margins (or `right` twips on the right), ruled on
+ * `sides`: each side's w:val, with "+s" where it casts a shadow.
+ */
 function lay(
   sides: Record<string, string>,
   sz: number,
@@ -37,11 +40,13 @@ function lay(
   options: { auto?: boolean; right?: number } = {},
 ): ReadonlyArray<PageItem> {
   const rules = Object.entries(sides)
-    .map(
-      ([side, val]) =>
-        `<w:${side} w:val="${val}" w:sz="${String(sz)}" w:space="${String(space)}" ` +
-        `w:color="${options.auto ? 'auto' : COLORS[side]!}"/>`,
-    )
+    .map(([side, spec]) => {
+      const [val, shadow] = spec.split('+');
+      return (
+        `<w:${side} w:val="${val!}" w:sz="${String(sz)}" w:space="${String(space)}" ` +
+        `w:color="${options.auto ? 'auto' : COLORS[side]!}"${shadow === 's' ? ' w:shadow="1"' : ''}/>`
+      );
+    })
     .join('');
   const flow = Ream.parse(
     buildDocxFromBody(
@@ -127,12 +132,20 @@ describe('a page’s rules (§17.6.10)', () => {
     }
   });
 
-  it('run to the paper’s edge where the side beside them is not ruled (pgb4 h3, h5)', () => {
+  it('run to the paper’s edge where the side beside them is not ruled (pgb4 h3, h5, pgb5 h6)', () => {
     expect(bandOf(borders(lay({ top: 'single' }, 24, 24, 'page'))[0]!)).toEqual([
       0, 612, 24, 26.88,
     ]);
     expect(bandOf(borders(lay({ left: 'single' }, 24, 4, 'text'))[0]!)).toEqual([
       65.04, 67.92, 72, 720,
+    ]);
+    // A bottom alone runs the paper's width from it, the text's from the text
+    // (h6), where LibreOffice runs it across the text from the page.
+    expect(bandOf(borders(lay({ bottom: 'single' }, 24, 24, 'page'))[0]!)).toEqual([
+      0, 612, 765.12, 768,
+    ]);
+    expect(bandOf(borders(lay({ bottom: 'single' }, 24, 4, 'text'))[0]!)).toEqual([
+      72, 540, 724.08, 726.96,
     ]);
   });
 
@@ -182,5 +195,75 @@ describe('a page’s rules (§17.6.10)', () => {
         .map((r) => r.borderColorHex);
     expect(corner(false)).toEqual(['00B050', 'FF0000', '00B050', 'FF0000', '00B050', 'FF0000']);
     expect(corner(true)).toEqual(['C0C0C0', 'C0C0C0', '606060', '606060', '000000', '000000']);
+  });
+
+  it('cast a shadow past the right and the bottom, their rules in from it (pgb5 h7)', () => {
+    // A 3 pt single 24 pt in, 2.88 deep: each band twice as deep, its rule in
+    // the inner half; black down the right from the top's band to the bottom's,
+    // along the foot from the left's band to the right's. We drew no shadow.
+    const rules = borders(lay(all('single+s'), 24, 24, 'page'));
+    const of = (side: string): Array<number> => bandOf(rules.find((r) => r.side === side)!);
+    expect(of('left')).toEqual([26.88, 29.76, 26.88, 765.12]);
+    expect(of('top')).toEqual([26.88, 585.12, 26.88, 29.76]);
+    const black = rules.filter((r) => r.borderColorHex === '000000').map(bandOf);
+    expect(black).toEqual([
+      [585.12, 588, 29.76, 762.24],
+      [29.76, 582.24, 765.12, 768],
+    ]);
+    // The shadows' ends at the bottom right: the right rule's colour, then the bottom's.
+    const corner = rules.filter((r) => band(r)[0] >= 582.23 && band(r)[2] >= 762.23);
+    expect(corner.map((r) => [r.borderColorHex, ...bandOf(r)]).slice(-2)).toEqual([
+      ['7030A0', 585.12, 588, 762.24, 768],
+      ['0070C0', 582.24, 588, 765.12, 768],
+    ]);
+  });
+
+  it('cast it out past the text where they are measured from it (pgb5 h7)', () => {
+    // 4 pt off a 1-inch margin: the rules where a shadowless box has them, the
+    // shadow outside them.
+    const rules = borders(lay(all('single+s'), 24, 4, 'text'));
+    expect(bandOf(rules.find((r) => r.side === 'top')!)).toEqual([65.04, 546.96, 65.04, 67.92]);
+    expect(rules.filter((r) => r.borderColorHex === '000000').map(bandOf)).toEqual([
+      [546.96, 549.84, 67.92, 724.08],
+      [67.92, 544.08, 726.96, 729.84],
+    ]);
+  });
+
+  it('give a corner where one rule casts a shadow and one does not to the top or the bottom (pgb5 h8, h9)', () => {
+    // Shadows on the top and the left: the top's rule over the right's band,
+    // black above it, and the bottom across the left's whole band.
+    const h8 = borders(
+      lay({ ...all('single'), top: 'single+s', left: 'single+s' }, 24, 24, 'page'),
+    ).map((r) => [r.borderColorHex, ...bandOf(r)].join(' '));
+    const red = h8.lastIndexOf('FF0000 585.12 588 26.88 29.76');
+    expect(red).toBeGreaterThan(-1);
+    expect(h8.lastIndexOf('000000 585.12 588 24 26.88')).toBeGreaterThan(red);
+    expect(h8).toContain('0070C0 24 29.76 765.12 768');
+    // Shadows on the bottom and the right: the top across the right's whole
+    // band, the bottom's shadow from the paper's edge 24 pt in.
+    const h9 = borders(
+      lay({ ...all('single'), bottom: 'single+s', right: 'single+s' }, 24, 24, 'page'),
+    );
+    expect(h9.map((r) => [r.borderColorHex, ...bandOf(r)])).toContainEqual([
+      'FF0000',
+      582.24,
+      588,
+      24,
+      26.88,
+    ]);
+    expect(h9.filter((r) => r.borderColorHex === '000000').map(bandOf)).toContainEqual([
+      24, 582.24, 765.12, 768,
+    ]);
+  });
+
+  it('cast a double’s shadow as deep as the double (pgb5 h13)', () => {
+    // 0.72 pt lines and gap, 2.16 deep: the right band 583.68 to 588.
+    const black = borders(lay(all('double+s'), 6, 24, 'page'))
+      .filter((r) => r.borderColorHex === '000000')
+      .map(bandOf);
+    expect(black).toEqual([
+      [585.84, 588, 28.32, 763.68],
+      [28.32, 583.68, 765.84, 768],
+    ]);
   });
 });
