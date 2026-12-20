@@ -229,16 +229,23 @@ export function wordSetsDigitsApart(lang: string | undefined): boolean {
  * no-break spaces plain neutrals, and, where its first run's language says so
  * ({@link wordReadsNumbersAsArabic}), opening after an Arabic letter.
  *
+ * A list's marker keeps its solidus a common separator, as UAX #9 has it:
+ * Word draws a right-to-left paragraph's "%1/%2/%3" "3/12/45" whole, its "/"
+ * in the ascii face with the digits, where it splits "17/12/2026" of a run
+ * (our probe lv1, 20.12).
+ *
  * @param codePoints The stretch's code points, in logical order.
  * @param lang       The complex-script language of its first run, if stated.
+ * @param marker     Whether the stretch is a list's marker.
  * @returns One level and one resolved type per code point.
  */
 export function wordRtlStretch(
   codePoints: ReadonlyArray<number>,
   lang: string | undefined,
+  marker = false,
 ): Pick<BidiResult, 'levels' | 'types'> {
   const cps = codePoints.map((cp) =>
-    cp === SOLIDUS || cp === NO_BREAK_SPACE ? WORD_RTL_NEUTRAL : cp,
+    (cp === SOLIDUS && !marker) || cp === NO_BREAK_SPACE ? WORD_RTL_NEUTRAL : cp,
   );
   if (!wordReadsNumbersAsArabic(lang)) return computeBidi(cps, 'rtl');
   const { levels, types } = computeBidi([ALEF, ...cps], 'rtl');
@@ -354,7 +361,7 @@ function stretchLevels(
     if (model !== 'word' && !stretch.rtl) continue;
     const own =
       model === 'word' && stretch.rtl
-        ? wordRtlStretch(stretch.codePoints, stretch.lang).levels
+        ? wordRtlStretch(stretch.codePoints, stretch.lang, stretch.marker).levels
         : computeBidi(stretch.codePoints, stretch.rtl ? 'rtl' : 'ltr').levels;
     // Against a right-to-left paragraph, a left-to-right stretch is an
     // embedding: level 2, its right-to-left letters 3. Right to left against

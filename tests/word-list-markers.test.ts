@@ -199,6 +199,57 @@ describe('a list’s number and bullet, as Word sets them', () => {
     ]);
   });
 
+  it('keeps a right-to-left paragraph’s number whole at a solidus', () => {
+    // lv1: "%1/%2/%3" drawn "3/12/45", its "/" in Courier New with the digits.
+    const flow = flowAsTypeset(
+      Ream.parse(
+        buildDocxFromBody(
+          '<w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr><w:bidi/>' +
+            `<w:rPr>${MARK}</w:rPr></w:pPr></w:p>`,
+          {
+            numberingXml:
+              '<w:abstractNum w:abstractNumId="1">' +
+              [3, 12, 45]
+                .map(
+                  (start, k) =>
+                    `<w:lvl w:ilvl="${k}"><w:start w:val="${start}"/><w:numFmt w:val="decimal"/>` +
+                    `<w:suff w:val="nothing"/><w:lvlText w:val="${['%1/', '%1/%2', '%1/%2/%3'][k]}"/>` +
+                    '<w:lvlJc w:val="left"/></w:lvl>',
+                )
+                .join('') +
+              '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>',
+          },
+        ),
+      ).flow,
+      'word',
+    );
+    const drawn = tokens(flow, 'word');
+    expect(drawn.map((t) => [t.text, familyOf(t)])).toEqual([['3/12/45', 'cousine']]);
+    const visual = reorderVisual(drawn.map((t) => t.bidiLevel)).map((i) => drawn[i]!.text);
+    expect(visual.join('')).toBe('3/12/45');
+  });
+
+  it('sets a right-to-left paragraph’s “•” bold as the mark’s complex-script properties say', () => {
+    // lv1, lv2: in Arial Bold, leaning, under a style or a mark stating w:bCs
+    // and w:iCs; upright and regular where the level turns them off.
+    const cs = '<w:bCs/><w:iCs/>';
+    expect(marker(item({ bidi: true, format: 'bullet', text: '•', mark: cs }))).toEqual([
+      ['•', true, true, false, 20],
+    ]);
+    const off = '<w:bCs w:val="0"/><w:iCs w:val="0"/>';
+    expect(marker(item({ bidi: true, format: 'bullet', text: '•', mark: cs, level: off }))).toEqual(
+      [['•', true, false, false, 20]],
+    );
+    // Courier New's "o" keeps the Latin side, regular; so does a left-to-right
+    // paragraph's "•" under a mark marked w:rtl.
+    expect(marker(item({ bidi: true, format: 'bullet', text: 'o', mark: cs }))).toEqual([
+      ['o', false, false, false, 7],
+    ]);
+    expect(marker(item({ format: 'bullet', text: '•', mark: `<w:rtl/>${cs}` }))).toEqual([
+      ['•', false, false, false, 20],
+    ]);
+  });
+
   it('sets a left-to-right paragraph’s number by the Latin cut, the mark’s size', () => {
     // Under a mark marked w:rtl or w:cs: left to right, bold and italic by
     // w:b and w:i, at the w:szCs size, in the ascii face.

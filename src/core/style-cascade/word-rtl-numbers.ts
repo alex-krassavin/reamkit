@@ -139,7 +139,7 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
         owners.push([i, at]);
       });
     }
-    const { types } = wordRtlStretch(codePoints, lang);
+    const { types } = wordRtlStretch(codePoints, lang, marker);
     // A position may take the ascii face: its run is split, in a language
     // whose digits Word sets apart.
     const may = (k: number): boolean => {

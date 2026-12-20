@@ -1256,6 +1256,46 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left paragraph's "•" by its complex-script cut, and its number whole at a solidus — 2026-12-20, reamkit 1.38.0 (v1 9d0a55d)
+
+- **Change:** in a right-to-left paragraph Word for Mac sets a bullet it
+  draws as a run marked right to left, a "•", bold and leaning as `w:bCs`
+  and `w:iCs` of the paragraph's style, its mark and its level say, the
+  level's last, as it sets a number: Arial Bold leaning under a style or a
+  mark stating both, upright and regular where the level or the mark turns
+  them off (our probes lv1 and lv2, 20.12). Symbol's bullet and Courier New's
+  "o" keep the Latin side and stay regular, and a left-to-right paragraph's
+  bullets stay as their level alone says, a style's `w:b` reaching none of
+  them. Ream set every bullet by its level alone (8c3fbb2), so a "•" under
+  such a style or mark stood regular. A right-to-left paragraph's number
+  keeps "/" a common separator, as UAX #9 has it: "%1/%2/%3" is drawn
+  "3/12/45" whole, its "/" in Courier New with the digits, where a run's
+  "17/12/2026" is split at it; Ream split the number "45/12/3". Multi-level
+  numbers otherwise read as one-level ones do: "%1.%2.%3" is "3.12.45" whole,
+  "%1-%2)" under ar-SA "(12-3", under he-IL "(3-12".
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, two cases more, failing on 9d0a55d:
+    a "•" under a mark stating `w:bCs` and `w:iCs`, and under a level turning
+    them off; an "o", and a left-to-right paragraph's "•" under a mark marked
+    `w:rtl`, regular; a three-level "%1/%2/%3" drawn "3/12/45" in the ascii
+    face.
+  - lv1 (69 rows) and lv2 (24) under `'word'` against Word (`cmp-lnb2.py`,
+    the number's glyphs in drawn order): 3 rows of lv1 differ and none of
+    lv2, where 8 and 2 did.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes.
+- **Open:**
+  - A right-to-left paragraph's number ending in a digit stands to the
+    left of left-to-right text after it ("3.12.45" before "R|"), where Word
+    sets it at the line's right: the stretches meet at level 2, and Ream's
+    levels join them. Next.
+  - A number of a level of Arabic letters, "%1.%2." of arabicAlpha 12
+    ("3.س."), draws its "3" in the ascii face under he-IL, and in a
+    left-to-right paragraph under a mark marked `w:rtl` "3.س.45" is bold and
+    italic at the complex-script size where "3.س." is regular at the Latin
+    one: Word seems to read the number by what ends it. Not modelled.
+
 ### A section's note numbering: its start and its restart — 2026-12-20, reamkit 1.38.0 (v1 494f9ea)
 
 - **Change:** each section states the number its notes start at and where

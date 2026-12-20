@@ -32,7 +32,12 @@ type PieceKind = 'rtl' | 'number' | 'beside' | 'latinBullet' | 'bullet';
  * probes lnb1 to lnb3, 20.12).
  *
  * A bullet is bold and italic as its level's own `w:rPr` states, and not as
- * the paragraph mark's, which never reaches it (see `Run.listMarkerForm`).
+ * the paragraph mark's, which never reaches it (see `Run.listMarkerForm`);
+ * but for a right-to-left paragraph's bullet set as a run marked right to
+ * left, a "•", which is bold and leaning as `w:bCs` and `w:iCs` say of the
+ * paragraph's style, its mark and its level, as a number is: Word sets it in
+ * Arial Bold, leaning, under a style or a mark that states both, upright and
+ * regular where the level or the mark turns them off (our probes lv1, lv2).
  *
  * In a right-to-left paragraph (`bidi`), the marker is a run marked right to
  * left of its own: set by its complex-script properties, bold, italic and at
@@ -129,10 +134,21 @@ function markerPieces(run: Run, bidi: boolean): Array<Run> | undefined {
   const csCut = { bold: base.boldCs === true, italic: base.italicCs === true };
   const csSize = base.fontSizeCsPt ?? base.fontSizePt;
   const bulletCut = { bold: base.bold, italic: base.italic };
+  const cascadeCut = {
+    boldCs: run.properties.boldCs === true,
+    italicCs: run.properties.italicCs === true,
+  };
+  const csCascade: RunProperties =
+    (base.boldCs === true) === cascadeCut.boldCs && (base.italicCs === true) === cascadeCut.italicCs
+      ? base
+      : { ...base, ...cascadeCut };
   const set = (kind: PieceKind): RunProperties => {
     switch (kind) {
       case 'rtl':
-        return rightToLeft(base);
+        // A right-to-left paragraph's bullet set so is bold and leaning as the
+        // cascade's complex-script properties say: the style's, the mark's and
+        // the level's, as a number is.
+        return rightToLeft(code === undefined ? base : csCascade);
       case 'number':
         return formed(
           base,
