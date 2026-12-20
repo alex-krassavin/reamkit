@@ -260,7 +260,12 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   const txStyle = poChildren(part).find((c) => poIs(c, 'a:tcTxStyle'));
   const fill = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:fill')) : undefined;
   const solid = fill ? poChildren(fill).find((c) => poIs(c, 'a:solidFill')) : undefined;
-  const shadingHex = solid ? colorOf(solid, colors) : undefined;
+  // A part names its fill in place or by its slot in the theme, as the table's
+  // background does: the header of Light Style 2 says `<a:fillRef idx="1">`
+  // with its accent, and read only in place it came out white under the
+  // style's white text.
+  const ref = tcStyle && !fill ? poChildren(tcStyle).find((c) => poIs(c, 'a:fillRef')) : undefined;
+  const shadingHex = solid ? colorOf(solid, colors) : refFillColor(ref, colors, theme);
   const shadingAlpha = solid ? alphaOf(solid) : undefined;
   const bdr = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:tcBdr')) : undefined;
   const borders = bdr ? partBorders(bdr, colors, theme) : undefined;

@@ -1142,6 +1142,80 @@ describe('a slide table wears its style and stands in its frame', () => {
     expect(t?.rows[0]?.cells[0]?.properties.borders?.insideH?.colorHex).toBe('FFCC00');
   });
 
+  // A part points at the theme for its fill as the background does: the header
+  // of Light Style 2 says `<a:fillRef idx="1">` with its accent, and read only in
+  // place it came out white under the style's white text (table-with-theme,
+  // bnc910045).
+  it("fills a part with the theme's fill its style points at", () => {
+    const light =
+      `<?xml version="1.0"?>\n<a:tblStyleLst xmlns:a="${A_MAIN}" def="${GUID}">` +
+      `<a:tblStyle styleId="${GUID}" styleName="Light Style 2 - Accent 1">` +
+      `<a:wholeTbl><a:tcStyle><a:tcBdr/><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl>` +
+      `<a:firstRow><a:tcTxStyle b="on"><a:schemeClr val="bg1"/></a:tcTxStyle>` +
+      `<a:tcStyle><a:tcBdr/><a:fillRef idx="1"><a:srgbClr val="4472C4"/></a:fillRef></a:tcStyle>` +
+      `</a:firstRow></a:tblStyle></a:tblStyleLst>`;
+    const t = table(
+      Ream.parse(
+        buildPptx(
+          [
+            `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="t"/><p:cNvGraphicFramePr/>` +
+              `<p:nvPr/></p:nvGraphicFramePr>` +
+              `<p:xfrm><a:off x="0" y="0"/><a:ext cx="2743200" cy="914400"/></p:xfrm>` +
+              `<a:graphic><a:graphicData uri="${TABLE_NS}">` +
+              `<a:tbl>${named('firstRow="1"')}<a:tblGrid><a:gridCol w="2743200"/></a:tblGrid>` +
+              `<a:tr h="457200">${tc('Abc')}</a:tr><a:tr h="457200">${tc('def')}</a:tr>` +
+              `</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+          ],
+          {
+            presentationRels: `<Relationship Id="rIdTs" Type="${TABLE_STYLES_REL}" Target="tableStyles.xml"/>`,
+            media: { 'ppt/tableStyles.xml': new TextEncoder().encode(light) },
+          },
+        ),
+      ),
+    );
+    expect(t?.rows[0]?.cells[0]?.properties.shading?.colorHex).toBe('4472C4');
+    expect(t?.rows[1]?.cells[0]?.properties.shading).toBeUndefined();
+  });
+
+  // The table's own fill (`a:tblPr` carries one) lies under every cell, so a
+  // cell with none of its own or from the style shows it: tdf127237 says
+  // `a:noFill` on each cell of a blue table, and its white header text was
+  // drawn on white.
+  it("shows the table's own fill through a cell that has none", () => {
+    const blue = '<a:solidFill><a:srgbClr val="0070C0"/></a:solidFill>';
+    const t = table(
+      Ream.parse(
+        buildPptx(
+          [
+            `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="t"/><p:cNvGraphicFramePr/>` +
+              `<p:nvPr/></p:nvGraphicFramePr>` +
+              `<p:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></p:xfrm>` +
+              `<a:graphic><a:graphicData uri="${TABLE_NS}"><a:tbl>` +
+              `<a:tblPr firstRow="1">${blue}<a:tableStyleId>${GUID}</a:tableStyleId></a:tblPr>` +
+              `<a:tblGrid><a:gridCol w="2743200"/><a:gridCol w="2743200"/></a:tblGrid>` +
+              `<a:tr h="457200">${tc('1', '<a:noFill/>')}${tc('2')}</a:tr>` +
+              `<a:tr h="457200">${tc('3', '<a:noFill/>')}${tc('4', '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>')}</a:tr>` +
+              `</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+          ],
+          {
+            presentationRels: `<Relationship Id="rIdTs" Type="${TABLE_STYLES_REL}" Target="tableStyles.xml"/>`,
+            media: { 'ppt/tableStyles.xml': new TextEncoder().encode(styles) },
+          },
+        ),
+      ),
+    );
+    // A cell that says it has no fill shows the table's, in the header and below it.
+    expect(t?.rows[0]?.cells[0]?.properties.shading?.colorHex).toBe('0070C0');
+    expect(t?.rows[1]?.cells[0]?.properties.shading?.colorHex).toBe('0070C0');
+    // A cell the style fills keeps the style's fill, and one with its own keeps that.
+    expect(t?.rows[0]?.cells[1]?.properties.shading?.colorHex).toBe('4472C4');
+    expect(t?.rows[1]?.cells[1]?.properties.shading?.colorHex).toBe('FF0000');
+    // With no style, every cell without a fill of its own shows the table's.
+    const bare = table(deck(`<a:tblPr>${blue}</a:tblPr>`));
+    expect(bare?.rows[0]?.cells[0]?.properties.shading?.colorHex).toBe('0070C0');
+    expect(bare?.rows[2]?.cells[1]?.properties.shading?.colorHex).toBe('FF0000');
+  });
+
   it('leaves the style alone when the table asks for no part of it', () => {
     const t = table(deck(named('firstRow="0" bandRow="0"')));
     expect(t?.rows[0]?.cells[0]?.properties.shading?.colorHex).toBe('DDDDDD');

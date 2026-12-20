@@ -1457,6 +1457,14 @@ function parseTable(
   const tblPr = poChildren(tbl).find((c) => poIs(c, 'a:tblPr'));
   const style = resolveTableStyle?.(tableStyleId(tblPr));
   const flags = tableStyleFlags(tblPr);
+  // The table's own fill lies under all its cells: a cell that has none, of
+  // its own or from the style, shows it. tdf127237 says `a:noFill` on every
+  // cell over a blue table, and drew white under the style's white text.
+  const tableFill = tblPr ? cellFillHex(tblPr, colors) : undefined;
+  const onTable = (cell: TableCell): TableCell =>
+    tableFill === undefined || cell.properties.shading
+      ? cell
+      : { ...cell, properties: { ...cell.properties, shading: { colorHex: tableFill } } };
   const trs = poChildren(tbl).filter((tr) => poIs(tr, 'a:tr'));
   // A cell's text is read with its part of the style already known: the style
   // sets it over the master's text style and under the cell's own runs, so the
@@ -1472,7 +1480,9 @@ function parseTable(
         part ? cellTextProps(part) : undefined,
         theme?.fonts,
       );
-      return part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell;
+      return onTable(
+        part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell,
+      );
     }),
   );
   return { properties: {}, grid, rows };
@@ -1593,7 +1603,8 @@ function cellSaysNoFill(tc: PoNode): boolean {
   return tcPr !== undefined && poChildren(tcPr).some((c) => poIs(c, 'a:noFill'));
 }
 
-// a:tcPr/a:solidFill → the cell background hex (srgb or theme scheme colour).
+// a:tcPr/a:solidFill (or a table's a:tblPr/a:solidFill) → the background hex
+// (srgb or theme scheme colour).
 function cellFillHex(tcPr: PoNode, colors: ColorResolver): string | undefined {
   const solidFill = poChildren(tcPr).find((c) => poIs(c, 'a:solidFill'));
   if (!solidFill) return undefined;
