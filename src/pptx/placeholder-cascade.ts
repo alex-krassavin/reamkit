@@ -138,6 +138,45 @@ export interface LevelBullet {
   readonly sizePts?: number;
   /** §21.1.2.4.1 `a:buClr` — the colour it is drawn in, when it has its own. */
   readonly colorHex?: string;
+  /** `a:buClrTx` — drawn in the colour of its text, whatever a level above says. */
+  readonly colorFollowsText?: true;
+  /** `a:buSzTx` — drawn at the size of its text, whatever a level above says. */
+  readonly sizeFollowsText?: true;
+}
+
+/**
+ * `next` over `base`, part by part. The character, the size and the colour
+ * each inherit on their own; but the size is ONE property in three spellings
+ * (the text's, a fraction of it, points) and the colour one in two (the text's
+ * or its own), and the nearer level's spelling replaces whatever it inherits.
+ * Kept apart, a paragraph's `a:buClrTx` under a level's yellow bullet left
+ * tdf103477's dots yellow, where PowerPoint draws them in the text's colour
+ * (probe i8q: `use text color` true).
+ *
+ * @param base The bullet inherited.
+ * @param next The bullet the nearer level or the paragraph states.
+ * @returns The two merged, or whichever there is.
+ */
+export function mergeBullet(
+  base: LevelBullet | undefined,
+  next: LevelBullet | undefined,
+): LevelBullet | undefined {
+  if (!base || !next) return next ?? base;
+  const size =
+    next.sizePct !== undefined || next.sizePts !== undefined || next.sizeFollowsText ? next : base;
+  const color = next.colorHex !== undefined || next.colorFollowsText ? next : base;
+  const kind = next.kind !== undefined ? next : base;
+  return {
+    ...(kind.kind !== undefined ? { kind: kind.kind } : {}),
+    ...(kind.char !== undefined ? { char: kind.char } : {}),
+    ...(kind.type !== undefined ? { type: kind.type } : {}),
+    ...(kind.startAt !== undefined ? { startAt: kind.startAt } : {}),
+    ...(size.sizePct !== undefined ? { sizePct: size.sizePct } : {}),
+    ...(size.sizePts !== undefined ? { sizePts: size.sizePts } : {}),
+    ...(size.sizeFollowsText ? { sizeFollowsText: true as const } : {}),
+    ...(color.colorHex !== undefined ? { colorHex: color.colorHex } : {}),
+    ...(color.colorFollowsText ? { colorFollowsText: true as const } : {}),
+  };
 }
 
 /**
@@ -167,7 +206,9 @@ export function parseBullet(
   const size: LevelBullet = {
     ...(pct !== undefined ? { sizePct: pct / 100000 } : {}),
     ...(pts !== undefined ? { sizePts: pts / 100 } : {}),
+    ...(child('a:buSzTx') ? { sizeFollowsText: true as const } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
+    ...(child('a:buClrTx') ? { colorFollowsText: true as const } : {}),
   };
   const buChar = child('a:buChar');
   const buAuto = child('a:buAutoNum');
@@ -389,7 +430,7 @@ function at(levels: ReadonlyArray<LevelStyle>, level: number): LevelStyle {
 function mergeLevels(base: LevelStyle, next: LevelStyle): LevelStyle {
   // Each PART of a bullet inherits on its own: a level may restate the size and
   // leave the character to the one above it.
-  const bullet = base.bullet || next.bullet ? { ...base.bullet, ...next.bullet } : undefined;
+  const bullet = mergeBullet(base.bullet, next.bullet);
   // A side's space is one property in two spellings, and the nearer level's
   // replaces what it inherits in either: points a prototype states over the
   // body style's fraction are what PowerPoint sets (probe i8h2). The fraction

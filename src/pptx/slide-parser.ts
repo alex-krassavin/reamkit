@@ -71,6 +71,7 @@ import {
 } from '@/word/drawing-parser';
 import {
   lineSpacing,
+  mergeBullet,
   parseBullet,
   spacingFractions,
   spacingFromLineFraction,
@@ -1338,16 +1339,13 @@ function parseSlideParagraph(
   const hanging = (indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0)) < 0;
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.
-  const bullet: LevelBullet | undefined = {
-    ...cascade?.bulletFor(ph, level),
-    ...parseBullet(pPr, colors),
-  };
+  const bullet = mergeBullet(cascade?.bulletFor(ph, level), parseBullet(pPr, colors));
   // An empty paragraph is no item of the list: PowerPoint numbers the lines
   // around it 1, 2, 3 where it stands between them (probe i8n), and
   // LibreOffice draws nothing in front of it either. Drawn, a deck that spaces
   // its bullets with blank lines showed a dot on each of them.
   const marker = empty ? undefined : bulletMarker(bullet, level, counters);
-  if (marker !== undefined) {
+  if (marker !== undefined && bullet) {
     // §21.1.2.4.2/.3 — a bullet is drawn at the size of the TEXT IT LEADS,
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
     // inherited size instead, ArtisticEffectSample's dots came out 48pt in

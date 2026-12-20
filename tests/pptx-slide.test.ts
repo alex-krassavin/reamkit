@@ -513,6 +513,42 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     ).toBe('FF0000');
   });
 
+  // `a:buClrTx` and `a:buSzTx` say the bullet follows its text, over whatever
+  // colour or size a level above gives it: the colour is one property in two
+  // spellings and the size one in three, and the nearer spelling replaces the
+  // inherited one. tdf103477's dots stayed the level's yellow under the text's
+  // black; PowerPoint reports `use text color` true (probe i8q).
+  it('follows its text where the paragraph says so, over its level', () => {
+    const body =
+      `<p:txStyles><p:titleStyle/>` +
+      `<p:bodyStyle><a:lvl1pPr><a:buClr><a:srgbClr val="FFCC00"/></a:buClr>` +
+      `<a:buSzPts val="2400"/><a:buChar char="•"/><a:defRPr sz="1600">` +
+      `<a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:defRPr></a:lvl1pPr>` +
+      `</p:bodyStyle><p:otherStyle/></p:txStyles>`;
+    const slide = (pPr: string): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body 2"/><p:cNvSpPr/>` +
+      `<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:p>${pPr}<a:r><a:rPr lang="en"/><a:t>Dot</a:t></a:r>` +
+      `</a:p></p:txBody></p:sp>`;
+    const marker = (pPr: string): [number | undefined, string | undefined] => {
+      const doc = Ream.parse(buildPptx([slide(pPr)], { layoutMaster: { txStyles: body } }));
+      const run = doc.flow.body.flatMap((el) =>
+        el.kind === 'shape' && el.shape.text
+          ? el.shape.text.content.flatMap((c) =>
+              c.kind === 'paragraph' ? c.paragraph.runs.filter((r) => r.listMarker) : [],
+            )
+          : [],
+      )[0];
+      return [run?.properties.fontSizePt, run?.properties.colorHex];
+    };
+    expect(marker('')).toEqual([24, 'FFCC00']);
+    expect(marker('<a:pPr><a:buClrTx/></a:pPr>')).toEqual([24, '0000FF']);
+    expect(marker('<a:pPr><a:buSzTx/></a:pPr>')).toEqual([16, 'FFCC00']);
+    // A fraction stated nearer replaces the points it inherits.
+    expect(marker('<a:pPr><a:buSzPct val="50000"/></a:pPr>')).toEqual([8, 'FFCC00']);
+  });
+
   // §20.1.4.2.14 — a gallery style's `a:fontRef` colour belongs UNDER the run's
   // own and OVER the deck's default. Stamped on afterwards it lost to the `tx1`
   // every run inherits from `p:defaultTextStyle`: themes.pptx's green box asks
