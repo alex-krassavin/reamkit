@@ -415,6 +415,7 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   const solid = shape.fillGradient === undefined ? shape.fillColorHex : undefined;
   if (solid !== undefined && shape.paths.some((p) => p.fillMode !== undefined)) {
     for (const path of shape.paths) {
+      if (path.fillMode === 'none') continue;
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       out.push(
         `<path d="${pathData(path.segments)}" fill="#${pathFillColor(solid, path.fillMode)}"` +

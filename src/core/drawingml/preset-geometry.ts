@@ -56,7 +56,8 @@ export interface TextRectInsets {
  * rectangle (probes fn-bdr2 yA–yF), and the twenty presets here after them,
  * each at its default guides (fn-pt pA–pP, rA–rD) and five at others (rE–rI:
  * hexagon past half its reach, where its rectangle takes the other branch),
- * and the heptagon, decagon and dodecagon (po oA–oC).
+ * and the heptagon, decagon and dodecagon (po oA–oC), the folded corner and
+ * the smiley face (oK, oL).
  * Presets that set their text in their whole box, and those not yet measured,
  * have none.
  *
@@ -73,7 +74,8 @@ export function presetTextRect(
   adjust: ReadonlyMap<string, number>,
 ): TextRectInsets | null {
   switch (preset) {
-    case 'ellipse': {
+    case 'ellipse':
+    case 'smileyFace': {
       // il = hc − wd2·cos 45°, it = vc − hd2·sin 45°.
       const x = (w / 2) * (1 - Math.SQRT1_2);
       const y = (h / 2) * (1 - Math.SQRT1_2);
@@ -179,6 +181,11 @@ export function presetTextRect(
       if (!(ss > 0)) return null;
       const y1 = (ss * clamp(frac(adjust, 'adj', 25000), 0, (0.5 * h) / ss)) / 2;
       return { left: 0, top: 2 * y1, right: 0, bottom: y1 };
+    }
+    case 'foldedCorner': {
+      // dy2 = ss·a/100000, a pinned to 0…50000; the rect l, t, r, b − dy2.
+      const d = Math.min(w, h) * clamp(frac(adjust, 'adj', 16667), 0, 0.5);
+      return { left: 0, top: 0, right: 0, bottom: d };
     }
     case 'cube': {
       // y1 = ss·a/100000; the rect l, y1, r − y1, b.
@@ -450,6 +457,36 @@ export function presetPaths(
         },
       ];
     }
+    // A page with its bottom right corner folded up over it: the page, and the
+    // fold darkened a little, dy2 = ss·a deep with its tip a fifth of that in
+    // from the corner, as the definition draws them and Word shades them (po
+    // oK). The two outlines together are the definition's own.
+    case 'foldedCorner': {
+      const d = Math.min(w, h) * clamp(frac(adjust, 'adj', 16667), 0, 0.5);
+      const tip = d / 5;
+      return [
+        polygon([
+          [0, h],
+          [w, h],
+          [w, d],
+          [w - d, 0],
+          [0, 0],
+        ]),
+        {
+          ...polygon([
+            [w - d, 0],
+            [w - d + tip, d - tip],
+            [w, d],
+          ]),
+          fillMode: 'darkenLess',
+        },
+      ];
+    }
+    // A face: the ellipse, its eyes darkened a little and its mouth a curve
+    // only stroked, a smile `adj` deep (a frown below 0), as the definition
+    // draws them and Word shades them (po oL).
+    case 'smileyFace':
+      return smileyFace(w, h, clamp(adjust.get('adj') ?? 4653, -4653, 4653) / 100000);
     // A flowchart's start or end: a bar whose ends are half-ellipses as tall as
     // the box and w·3475/21600 deep (fn-pt pM).
     case 'flowChartTerminator': {
@@ -1243,6 +1280,51 @@ function star(
 }
 
 // Regular n-gon inscribed in the box, first vertex at the top (pointing up).
+/**
+ * The smiley face's paths in the local y-up frame, from its definition's
+ * guides (y down there): eyes of w·1125/21600 by h·1125/21600 whose left ends
+ * stand at w·6215/21600 and w·13135/21600, h·7570/21600 down; a mouth from
+ * w·4969/21699 to w·16640/21600 at h·16515/21600 less h·a down, through the
+ * control point h·3a under that at the middle.
+ *
+ * @param w Box width in points.
+ * @param h Box height in points.
+ * @param a The smile's depth, a fraction of the height (−0.04653…0.04653).
+ * @returns The face, the eyes and the mouth.
+ */
+function smileyFace(w: number, h: number, a: number): Array<VectorPath> {
+  const [rx, ry] = [(w * 1125) / 21600, (h * 1125) / 21600];
+  const eyeY = h - (h * 7570) / 21600;
+  const eyes = new PathBuilder();
+  for (const x of [(w * 6215) / 21600, (w * 13135) / 21600]) {
+    eyes
+      .moveTo(x, eyeY)
+      .append(arcToBeziers(x + rx, eyeY, rx, ry, Math.PI, -2 * Math.PI))
+      .close();
+  }
+  // The mouth's quadratic, from (x1, y2) about (hc, y5) to (x4, y2), as a cubic.
+  const [x1, x4] = [(w * 4969) / 21699, (w * 16640) / 21600];
+  const y2 = (h * 16515) / 21600 - h * a;
+  const y5 = y2 + 4 * h * a;
+  const [from, to, bend] = [h - y2, h - y2, h - y5];
+  const mouth = new PathBuilder()
+    .moveTo(x1, from)
+    .cubicTo(
+      x1 + ((w / 2 - x1) * 2) / 3,
+      from + ((bend - from) * 2) / 3,
+      x4 + ((w / 2 - x4) * 2) / 3,
+      to + ((bend - to) * 2) / 3,
+      x4,
+      to,
+    )
+    .build();
+  return [
+    { segments: ellipseSegments(w, h) },
+    { ...eyes.build(), fillMode: 'darkenLess' },
+    { ...mouth, fillMode: 'none' },
+  ];
+}
+
 /**
  * A cylinder standing on its base: the body under its lid, and the lid drawn
  * again on top so its near edge shows.

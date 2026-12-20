@@ -160,6 +160,7 @@ export function emitVectorShape(
   // one, each in its shade, and then stroked together, the outline over them.
   if (!usePattern && shape.fillColorHex && shape.paths.some((p) => p.fillMode !== undefined)) {
     for (const path of shape.paths) {
+      if (path.fillMode === 'none') continue;
       const [r, g, bl] = hexToRgb01(pathFillColor(shape.fillColorHex, path.fillMode));
       out.push(`${num(r)} ${num(g)} ${num(bl)} rg`);
       for (const seg of path.segments) out.push(emitSegment(seg));

@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { VectorPath } from '@/core/vector';
 import { Ream } from '@/core/converter/ream';
-import { presetPaths } from '@/core/drawingml/preset-geometry';
+import { presetPaths, presetTextRect } from '@/core/drawingml/preset-geometry';
+import { emitVectorShape } from '@/pdf/vector-graphics';
 import { pathFillColor } from '@/core/drawingml/shape-render';
 
 const FONTS = {
@@ -95,5 +97,69 @@ describe('a preset path’s fill mode', () => {
         expect(out, target).toContain(`fill="#${shade}"`);
       }
     }
+  });
+});
+
+// §20.1.10.55 foldedCorner and smileyFace, which we drew as their box: Word for
+// Mac draws them as their definitions do (our probes po oK and oL, 288 x 216,
+// every point of Word's paths and where it sets the text).
+describe('the folded corner and the smiley face', () => {
+  const points = (path: VectorPath): Array<readonly [number, number]> =>
+    path.segments.flatMap((s) =>
+      s.op === 'close' ? [] : [[Math.round(s.x * 100) / 100, Math.round(s.y * 100) / 100] as const],
+    );
+
+  it('folds the corner up a sixth of the shorter side, the fold darkened a little', () => {
+    const [page, fold] = presetPaths('foldedCorner', 288, 216, new Map())!;
+    expect(points(page!)).toEqual([
+      [0, 216],
+      [288, 216],
+      [288, 36],
+      [252, 0],
+      [0, 0],
+    ]);
+    expect(points(fold!)).toEqual([
+      [252, 0],
+      [259.2, 28.8],
+      [288, 36],
+    ]);
+    expect(fold!.fillMode).toBe('darkenLess');
+    const rect = presetTextRect('foldedCorner', 288, 216, new Map())!;
+    expect([rect.left, rect.top, rect.right]).toEqual([0, 0, 0]);
+    // 216 · 16667/100000.
+    expect(rect.bottom).toBeCloseTo(36, 2);
+  });
+
+  it('gives the face eyes darkened a little and a smile only stroked', () => {
+    const [face, eyes, mouth] = presetPaths('smileyFace', 288, 216, new Map())!;
+    expect(face!.fillMode).toBeUndefined();
+    expect(eyes!.fillMode).toBe('darkenLess');
+    expect(mouth!.fillMode).toBe('none');
+    // Word's eyes from x 82.87 and 175.13, 75.70 down; its smile from
+    // (65.95, 155.10) to (221.87, 155.10) down, bent to 181.90.
+    const eye = points(eyes!);
+    expect(eye[0]).toEqual([82.87, 140.3]);
+    expect(eye.some(([x, y]) => x === 175.13 && y === 140.3)).toBe(true);
+    const curve = mouth!.segments[1]!;
+    expect(points(mouth!)).toEqual([
+      [65.95, 60.9],
+      [221.87, 60.9],
+    ]);
+    expect(curve.op === 'cubic' ? Math.round(curve.y1 * 100) / 100 : undefined).toBe(34.1);
+    expect(presetTextRect('smileyFace', 288, 216, new Map())).toEqual(
+      presetTextRect('ellipse', 288, 216, new Map()),
+    );
+  });
+
+  it('strokes the smile without filling it', () => {
+    const ops = emitVectorShape({
+      paths: presetPaths('smileyFace', 288, 216, new Map())!,
+      fillColorHex: 'BFBFBF',
+      stroke: { colorHex: 'FF0000', widthPt: 1 },
+      transform: [1, 0, 0, 1, 0, 0],
+    });
+    // The face and the eyes filled, then all three stroked.
+    expect(ops.filter((o) => o === 'f')).toHaveLength(2);
+    expect(ops.filter((o) => o === 'S')).toHaveLength(1);
   });
 });

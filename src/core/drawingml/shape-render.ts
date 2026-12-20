@@ -55,12 +55,13 @@ export function buildShapePaths(
 }
 
 // How much white or black each fill mode lays over the fill, out of 255.
-const FILL_MODE_SHADE: Readonly<Record<PathFillMode, readonly [number, number]>> = {
-  lighten: [255, 102],
-  lightenLess: [255, 50],
-  darken: [0, 102],
-  darkenLess: [0, 50],
-};
+const FILL_MODE_SHADE: Readonly<Record<Exclude<PathFillMode, 'none'>, readonly [number, number]>> =
+  {
+    lighten: [255, 102],
+    lightenLess: [255, 50],
+    darken: [0, 102],
+    darkenLess: [0, 50],
+  };
 
 /**
  * The colour a preset's path fills in, from the shape's fill and the path's
@@ -73,10 +74,11 @@ const FILL_MODE_SHADE: Readonly<Record<PathFillMode, readonly [number, number]>>
  *
  * @param colorHex The shape's fill, six hex digits.
  * @param mode     The path's fill mode, or `undefined` for the fill as it is.
- * @returns The colour, six upper-case hex digits.
+ * @returns The colour, six upper-case hex digits; the fill itself for a path
+ *   that is not filled.
  */
 export function pathFillColor(colorHex: string, mode: PathFillMode | undefined): string {
-  if (mode === undefined) return colorHex;
+  if (mode === undefined || mode === 'none') return colorHex;
   const [over, alpha] = FILL_MODE_SHADE[mode];
   const num = parseInt(colorHex, 16);
   if (Number.isNaN(num)) return colorHex;

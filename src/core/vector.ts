@@ -25,9 +25,10 @@ export type PathSegment =
 /**
  * How a preset's path shades the shape's fill (DrawingML's `a:path` `fill`,
  * ST_PathFillMode): lighter or darker, a little or more, as the faces of a
- * cube or a bevel and the lid of a can are drawn.
+ * cube or a bevel and the lid of a can are drawn; or not at all, a line only
+ * stroked, as a smiley's mouth is.
  */
-export type PathFillMode = 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
+export type PathFillMode = 'none' | 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
 
 /** A single subpath: a sequence of {@link PathSegment}s plus an optional fill rule. */
 export interface VectorPath {

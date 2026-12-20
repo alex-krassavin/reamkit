@@ -756,6 +756,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const solid = !gradDef && shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   if (solid !== undefined && paths.some((p) => p.fillMode !== undefined)) {
     for (const path of paths) {
+      if (path.fillMode === 'none') continue;
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
         `<path d="${svgPathData(path.segments, fmt)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
