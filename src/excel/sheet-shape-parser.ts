@@ -16,6 +16,7 @@ import type {
   ShapeTextBody,
 } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
 
@@ -75,6 +76,7 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
+ * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
  */
 function buildShape(
   sp: PoNode,
@@ -84,13 +86,16 @@ function buildShape(
   themeLineWidths: ReadonlyArray<number>,
   themeFillStyles: ReadonlyArray<PoNode>,
   themeEffectStyles: ReadonlyArray<PoNode>,
+  themeFonts?: ThemeFonts,
 ): ShapeBlock | undefined {
   // xdr:spPr wraps the same a: children (a:xfrm/a:prstGeom/a:solidFill/a:ln) the
   // shared readers expect; xdr:txBody holds a:bodyPr + a:p like a slide shape.
   const spPr = poChildren(sp).find((c) => poIs(c, `${ns}:spPr`));
   const txBody = poChildren(sp).find((c) => poIs(c, `${ns}:txBody`));
   const geometry = parseGeometry(spPr);
-  const parsed = txBody ? parseTxBody(txBody, undefined, undefined, colors, undefined) : undefined;
+  const parsed = txBody
+    ? parseTxBody(txBody, undefined, undefined, colors, undefined, undefined, themeFonts)
+    : undefined;
   // An `<xdr:txBody>` is written whether or not it says anything, so the
   // test below is for CHARACTERS.
   // §20.1.7.6 — the anchor gives the box, `a:xfrm` gives how the shape sits
@@ -136,7 +141,15 @@ function buildShape(
   // that is where the colour IS. shape-macro-ext-ref.xlsx asks for `lt1` on a
   // green button and we drew black on green, because a run with no `a:rPr`
   // colour fell through to the layout's default.
-  const text = parsed ? withStyleTextColor(parsed, sp, ns, colors) : undefined;
+  // The face comes from the theme: the text boxes of underlineColor.xlsx say
+  // `<a:fontRef idx="minor">` and name no face in their runs, and we set their
+  // 28 pt "Text Box" in the layout's Arial, too wide for one line, where both
+  // references set it in the theme's Calibri on one.
+  const styled = parsed
+    ? withStyleTextFont(withStyleTextColor(parsed, sp, ns, colors), sp, ns, themeFonts)
+    : undefined;
+  const overflowClip = txBody ? textOverflowClip(txBody) : undefined;
+  const text = styled && overflowClip ? { ...styled, overflowClip } : styled;
   const shadow =
     (spPr ? parseShadow(spPr, colors) : undefined) ??
     styleShadow(sp, ns, colors, themeEffectStyles);
@@ -189,6 +202,7 @@ function buildShape(
  * @param colUnitTwips The unit the sheet's columns are measured in (columnUnitTwips).
  * @param orders     Collects each shape's anchor's place among the drawing's
  *                   anchors (anchorOrder), the order Excel paints them in.
+ * @param themeFonts The theme's two faces, which a shape's `<a:fontRef idx>` names.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -200,6 +214,7 @@ export function parseSheetShapes(
   screenOnly?: Set<ShapeBlock>,
   colUnitTwips?: number,
   orders?: Map<ShapeBlock, number>,
+  themeFonts?: ThemeFonts,
 ): Array<ShapeBlock> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
@@ -236,6 +251,7 @@ export function parseSheetShapes(
         themeLineWidths,
         themeFillStyles,
         themeEffectStyles,
+        themeFonts,
       );
       if (!shape) continue;
       shapes.push({ shape, order, screenOnly: !printing });
@@ -306,6 +322,7 @@ export function parseDiagramFrames(
  * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
+ * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
  * @returns The shapes, in the order the diagram stacks them.
  */
 export function parseDiagramShapes(
@@ -315,6 +332,7 @@ export function parseDiagramShapes(
   themeLineWidths: ReadonlyArray<number> = [],
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
+  themeFonts?: ThemeFonts,
 ): Array<ShapeBlock> {
   const tree = parseXml(diagramXml);
   const drawing = tree.find((n) => poIs(n, 'dsp:drawing'));
@@ -333,6 +351,7 @@ export function parseDiagramShapes(
       themeLineWidths,
       themeFillStyles,
       themeEffectStyles,
+      themeFonts,
     );
     if (!shape) continue;
     // A diagram gives the LABEL its own rectangle: `dsp:txXfrm` is where the
@@ -615,6 +634,78 @@ function withStyleTextColor(
               runs: block.paragraph.runs.map((run) =>
                 run.properties.colorHex === undefined
                   ? { ...run, properties: { ...run.properties, colorHex } }
+                  : run,
+              ),
+            },
+          }
+        : block,
+    ),
+  };
+}
+
+/**
+ * What a sheet shape's `a:bodyPr` cuts at the box: `@vertOverflow` `clip` or
+ * `ellipsis` its top and foot, `@horzOverflow` `clip` its sides. Excel writes
+ * both `clip` on every text box it draws, and keeps the words inside it: a
+ * box 44 pt tall shows one line of eight words, a 20 pt box the top of its
+ * first, where we ran all four lines out of the box (probes x8j–x8l).
+ *
+ * @param txBody The shape's text body.
+ * @returns The sides cut, or `undefined` when the text may run out.
+ */
+function textOverflowClip(txBody: PoNode): ShapeTextBody['overflowClip'] {
+  const bodyPr = poChildren(txBody).find((c) => poIs(c, 'a:bodyPr'));
+  if (!bodyPr) return undefined;
+  const v = poAttr(bodyPr, 'vertOverflow');
+  const vertical = v === 'clip' || v === 'ellipsis';
+  const horizontal = poAttr(bodyPr, 'horzOverflow') === 'clip';
+  if (!vertical && !horizontal) return undefined;
+  return { ...(vertical ? { vertical } : {}), ...(horizontal ? { horizontal } : {}) };
+}
+
+/**
+ * The theme face a run that names none is set in (§20.1.4.2.14): the major
+ * where `<xdr:style><a:fontRef idx>` says so, else the minor — and the minor
+ * too where the shape has no style at all, not the workbook's Normal font.
+ * Excel for Mac sets a text box's unnamed runs in the theme's minor Candara
+ * under a Normal of Arial, with `idx="minor"` and with no `xdr:style`, and in
+ * its major Cambria under `idx="major"` (probes x8j, x8k).
+ *
+ * @param text       The text body.
+ * @param sp         The shape.
+ * @param ns         Which namespace its own children carry.
+ * @param themeFonts The theme's two faces.
+ * @returns The text body, every run with a face.
+ */
+function withStyleTextFont(
+  text: ShapeTextBody,
+  sp: PoNode,
+  ns: ShapeNs,
+  themeFonts: ThemeFonts | undefined,
+): ShapeTextBody {
+  const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
+  const fontRef = style ? poChildren(style).find((c) => poIs(c, 'a:fontRef')) : undefined;
+  const idx = fontRef ? poAttr(fontRef, 'idx') : undefined;
+  // `idx="none"` asks for no theme face; what Excel sets then is unmeasured.
+  const face = idx === 'none' ? undefined : themeFonts?.[idx === 'major' ? 'major' : 'minor'].latin;
+  if (face === undefined) return text;
+  return {
+    ...text,
+    content: text.content.map((block) =>
+      block.kind === 'paragraph'
+        ? {
+            ...block,
+            paragraph: {
+              ...block.paragraph,
+              runs: block.paragraph.runs.map((run) =>
+                run.properties.fontFamily?.ascii === undefined
+                  ? {
+                      ...run,
+                      properties: {
+                        ...run.properties,
+                        fontFamily: { ...run.properties.fontFamily, ascii: face, hAnsi: face },
+                      },
+                    }
                   : run,
               ),
             },

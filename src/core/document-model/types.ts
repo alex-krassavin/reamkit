@@ -2010,6 +2010,16 @@ export interface ShapeTextBody {
    * own.
    */
   readonly chain?: { readonly id: string; readonly seq: number };
+  /**
+   * `a:bodyPr @vertOverflow` (`clip`, `ellipsis`) and `@horzOverflow` (`clip`)
+   * on a sheet's drawing: the text stops at the box. Excel for Mac keeps only
+   * the lines whose foot stands above the bottom inset, and always the first,
+   * anchors those as though they were all the text, and cuts what they draw
+   * at the box's top and foot; under `horizontal`, at its sides too (probes
+   * x8j–x8l). An `ellipsis` box also ends its last line in "…", which this
+   * does not add.
+   */
+  readonly overflowClip?: { readonly vertical?: boolean; readonly horizontal?: boolean };
 }
 
 /**

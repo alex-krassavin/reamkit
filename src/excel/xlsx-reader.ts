@@ -337,6 +337,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             screenOnlyShapes,
             colUnit,
             shapeOrders,
+            themeFonts,
           );
           if (parsed.length > 0) shapes = parsed;
         }
@@ -365,6 +366,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
               themeLineWidths,
               themeFillStyles,
               themeEffectStyles,
+              themeFonts,
             );
             for (const shape of drawn) shapeOrders.set(shape, frame.order);
             fromDiagrams.push(...drawn);

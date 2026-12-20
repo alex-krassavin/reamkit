@@ -1289,6 +1289,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    * part of, and its place in it. What will not fit here is drawn in the next.
    */
   readonly textChain?: { readonly id: string; readonly seq: number };
+  /** What the box cuts its lines at (ShapeTextBody.overflowClip). */
+  readonly textClip?: { readonly vertical: boolean; readonly horizontal: boolean };
   readonly insetLeftPt: number;
   readonly insetRightPt: number;
   readonly insetTopPt: number;
@@ -6653,6 +6655,31 @@ function layoutShapeBlock(
       );
     }
   }
+  // A box that cuts its text keeps the lines whose foot stands within it, and
+  // always the first; the anchor then places those as though they were all
+  // the text (ShapeTextBody.overflowClip). Cut to a box with no height, that
+  // first line shows nothing, as Excel prints nothing of the labels
+  // 45540_form_Footer.xlsx sets in boxes none tall (probe x8m).
+  const textClip =
+    text?.overflowClip && !vertical && !crosswise && warp === undefined && text.autoFit !== true
+      ? {
+          vertical: text.overflowClip.vertical === true,
+          horizontal: text.overflowClip.horizontal === true,
+        }
+      : undefined;
+  if (textClip?.vertical === true) {
+    const room = heightPt - insetTopPt - insetBottomPt;
+    let reach = textLeadPt;
+    for (const [i, line] of textLines.entries()) {
+      const foot = reach + computeLineHeight(line, line.resolved);
+      if (i > 0 && foot > room + 1e-6) {
+        textLines.length = i;
+        textHeightPt = reach;
+        break;
+      }
+      reach = foot + (textLineGaps.get(i) ?? 0);
+    }
+  }
   // §20.1.9.10 — how far the block's ink reaches past its outer baselines. The
   // warp stretches what is DRAWN onto the box, so the line box is the wrong
   // measure: "Can Up" is capitals only and would come out a third too small if
@@ -6739,6 +6766,7 @@ function layoutShapeBlock(
     ...(textLeadPt > 0 ? { textLeadPt } : {}),
     textHeightPt,
     ...(text?.chain ? { textChain: text.chain } : {}),
+    ...(textClip ? { textClip } : {}),
     insetLeftPt,
     insetRightPt,
     insetTopPt,
@@ -7968,12 +7996,37 @@ function emitShapeText(
       centreY,
       turnDeg,
     );
+    // A box that cuts its text cuts each line at its top and foot, and at its
+    // sides where it says so; elsewhere the cut reaches as far as the line
+    // does, so that it cuts nothing there. A box that turns would need the cut
+    // turned with it.
+    const cut = sh.textClip && turnDeg === 0 ? sh.textClip : undefined;
+    const clip = cut
+      ? {
+          left: cut.horizontal ? x : Math.min(x, origin.x),
+          right: cut.horizontal
+            ? x + sh.widthPt
+            : Math.max(x + sh.widthPt, origin.x + line.contentWidthPt),
+          top: cut.vertical ? shapeTop : Math.max(shapeTop, lineTop),
+          foot: cut.vertical ? bottomYUp : Math.min(bottomYUp, textY),
+        }
+      : undefined;
     sink.push({
       type: 'line',
       line,
       originX: pt(origin.x),
       baselineY: pt(pageHeight - origin.y),
       ...(turnDeg !== 0 ? { rotationDeg: turnDeg } : {}),
+      ...(clip
+        ? {
+            clip: {
+              x: pt(clip.left),
+              y: pt(pageHeight - clip.top),
+              width: pt(clip.right - clip.left),
+              height: pt(clip.top - clip.foot),
+            },
+          }
+        : {}),
       ...(figId !== undefined ? { structId: figId } : {}),
     });
     textY -= sh.textLineGaps?.get(i) ?? 0;
