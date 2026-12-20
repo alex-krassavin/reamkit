@@ -223,6 +223,173 @@ describe('a table’s rule in a special pattern', () => {
   });
 });
 
+// §17.18.2 — a table ruled in doubles, or in rules of more than one line of
+// different kinds, as Word for Mac draws it (our probes td: 3x3 tables, every
+// piece of the fills measured). Each cell is boxed in the line nearest it and
+// the crossings stay open; where two rules differ one runs through the other
+// and the other stops at its band. We drew a double as two lines the length
+// of each cell, through every other rule.
+type Spec = readonly [string, number, string?];
+const mixedTable = (
+  outH: Spec,
+  outV: Spec,
+  inH: Spec,
+  inV: Spec,
+  sides: Record<string, Spec> = {},
+): Uint8Array => {
+  const of: Record<string, Spec> = {
+    top: outH,
+    bottom: outH,
+    left: outV,
+    right: outV,
+    insideH: inH,
+    insideV: inV,
+    ...sides,
+  };
+  const side = (s: string): string => {
+    const [val, sz, color] = of[s]!;
+    return `<w:${s} w:val="${val}" w:sz="${String(sz)}" w:space="0" w:color="${color ?? '000000'}"/>`;
+  };
+  const row = (r: number): string =>
+    `<w:tr>${['A', 'B', 'C'].map((c) => cell(`${c}${String(r)}`)).join('')}</w:tr>`;
+  return buildDocxFromBody(
+    '<w:tbl><w:tblPr><w:tblW w:w="8640" w:type="dxa"/><w:tblLayout w:type="fixed"/>' +
+      `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(side).join('')}</w:tblBorders>` +
+      '</w:tblPr><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>' +
+      `${row(1)}${row(2)}${row(3)}</w:tbl>` +
+      '<w:p><w:r><w:t>After</w:t></w:r></w:p>' +
+      SECT,
+  );
+};
+/** The positions of a table's lines across (or down), top or left first. */
+const linesOf = (rules: ReadonlyArray<Rule>, across: boolean): Array<number> =>
+  [
+    ...new Set(rules.filter((r) => r.across === across).map((r) => Math.round(r.at * 100) / 100)),
+  ].sort((a, b) => a - b);
+
+describe('a table’s double rule', () => {
+  it('boxes each cell in a double’s inner line and leaves the crossings open', () => {
+    const rules = rulesOf(
+      readDocx(mixedTable(['double', 6], ['double', 6], ['double', 6], ['double', 6])).doc,
+    );
+    // Each line its own rule, a third of the double's 2.25 pt.
+    expect(rules.every((r) => r.width === 0.75)).toBe(true);
+    const ys = linesOf(rules, true);
+    const xs = linesOf(rules, false);
+    expect(ys.length).toBe(8);
+    expect(xs.length).toBe(8);
+    // The outer lines ring the table, one stretch each.
+    expect(cover(lineAt(rules, true, ys[0]!)).length).toBe(1);
+    expect(cover(lineAt(rules, false, xs[0]!)).length).toBe(1);
+    // A line of the double between the first two rows is the side of three
+    // boxes, broken where the doubles between the columns cross it…
+    expect(cover(lineAt(rules, true, ys[2]!)).length).toBe(3);
+    expect(cover(lineAt(rules, true, ys[3]!)).length).toBe(3);
+    // …and a line between the first two columns breaks where those between
+    // the rows cross it.
+    expect(cover(lineAt(rules, false, xs[2]!)).length).toBe(3);
+  });
+
+  it('runs the heavier double through a lighter one inside the table', () => {
+    // A double insideH of w:sz 12 (4.5 pt) and a double insideV of 4 (1.5 pt).
+    const rules = rulesOf(
+      readDocx(mixedTable(['single', 4], ['single', 4], ['double', 12], ['double', 4])).doc,
+    );
+    const ys = linesOf(rules, true).filter((y) => lineAt(rules, true, y)[0]!.width === 1.5);
+    const all = linesOf(rules, false);
+    // The doubles between the columns, not the single sides.
+    const xs = all.slice(1, -1);
+    expect(ys.length).toBe(4);
+    expect(xs.length).toBe(4);
+    for (const y of ys) expect(cover(lineAt(rules, true, y)).length).toBe(1);
+    // The lighter stops at the heavier's band, over and under it.
+    const down = cover(lineAt(rules, false, xs[0]!));
+    expect(down.length).toBe(3);
+    expect(down[1]![0] - down[0]![1]).toBeCloseTo(4.5, 2);
+  });
+
+  it('runs the table’s edge through an inside double of another weight', () => {
+    // A double side of w:sz 12, doubles of 4 inside.
+    const rules = rulesOf(
+      readDocx(mixedTable(['double', 12], ['double', 12], ['double', 4], ['double', 4])).doc,
+    );
+    const xs = linesOf(rules, false);
+    // The side's inner line, 3 pt in, runs down the table unbroken.
+    expect(lineAt(rules, false, xs[1]!)[0]!.width).toBe(1.5);
+    expect(cover(lineAt(rules, false, xs[1]!)).length).toBe(1);
+  });
+
+  it('stops a single rule between rows at a double side’s inner line', () => {
+    const rules = rulesOf(
+      readDocx(mixedTable(['double', 6], ['double', 6], ['single', 4], ['single', 4])).doc,
+    );
+    const xs = linesOf(rules, false);
+    const ys = linesOf(rules, true);
+    // The single under the first row, between the doubles at the sides.
+    const single = ys.find((y) => lineAt(rules, true, y)[0]!.width === 0.5)!;
+    const [stretch] = cover(lineAt(rules, true, single));
+    expect(stretch![0]).toBeCloseTo(xs[1]! - 0.375, 2);
+    expect(stretch![1]).toBeCloseTo(xs[xs.length - 2]! + 0.375, 2);
+  });
+
+  it('rings a box thin-thick on its top and left and thick-thin on its foot and right at every corner', () => {
+    // At w:sz 24 the two are one rule the other way round: a 1.5 pt line
+    // outside, a 0.75 pt line 3 pt in, on every side.
+    const rules = rulesOf(
+      readDocx(
+        mixedTable(
+          ['thinThickLargeGap', 24],
+          ['thinThickLargeGap', 24],
+          ['single', 4],
+          ['single', 4],
+          {
+            bottom: ['thickThinLargeGap', 24],
+            right: ['thickThinLargeGap', 24],
+          },
+        ),
+      ).doc,
+    );
+    const ys = linesOf(rules, true);
+    const xs = linesOf(rules, false);
+    const [top, right] = [ys[0]!, xs[xs.length - 1]!];
+    expect(lineAt(rules, true, top)[0]!.width).toBe(1.5);
+    expect(lineAt(rules, false, right)[0]!.width).toBe(1.5);
+    // The outer lines meet at the corner's outer edges…
+    const outerTop = cover(lineAt(rules, true, top));
+    expect(outerTop.length).toBe(1);
+    expect(outerTop[0]![1]).toBeCloseTo(right + 0.75, 2);
+    const outerRight = cover(lineAt(rules, false, right));
+    expect(outerRight.length).toBe(1);
+    expect(outerRight[0]![0]).toBeCloseTo(top - 0.75, 2);
+    // …and the inner ones at the inner line's, the top's closing the corner
+    // and the side's from under it.
+    const innerTop = cover(lineAt(rules, true, ys[1]!));
+    expect(innerTop[innerTop.length - 1]![1]).toBeCloseTo(xs[xs.length - 2]! + 0.375, 2);
+    const innerRight = cover(lineAt(rules, false, xs[xs.length - 2]!));
+    expect(innerRight[0]![0]).toBeCloseTo(ys[1]! + 0.375, 2);
+  });
+
+  it('gives the corners of an open crossing to the rule across', () => {
+    // A red double insideH over black doubles.
+    const rules = rulesOf(
+      readDocx(mixedTable(['double', 6], ['double', 6], ['double', 6, 'FF0000'], ['double', 6]))
+        .doc,
+    );
+    const red = rules.filter((r) => r.colorHex === 'FF0000');
+    // Line by line, each broken where the black doubles cross it.
+    expect(red.length).toBeGreaterThan(0);
+    expect(red.every((r) => r.width === 0.75)).toBe(true);
+    for (const y of linesOf(red, true)) expect(cover(lineAt(red, true, y)).length).toBe(3);
+    // No black vertical reaches into a red line's depth.
+    for (const v of rules.filter((r) => !r.across)) {
+      for (const h of red) {
+        const into = v.from < h.at + 0.37 && v.to > h.at - 0.37 && v.at > h.from && v.at < h.to;
+        expect(into).toBe(false);
+      }
+    }
+  });
+});
+
 describe('a page’s rule in a special pattern', () => {
   it('rings the page in a 3-D pattern’s lines, each in its grey', () => {
     const side = (s: string): string =>

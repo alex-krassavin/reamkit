@@ -4692,6 +4692,57 @@ function shadowRuleItems(
 }
 
 /**
+ * Whether two rules are the same rule: one pattern, weight and colour.
+ *
+ * @param a A rule.
+ * @param b Another.
+ * @returns Whether they are drawn alike.
+ */
+function sameRule(a: Border, b: Border): boolean {
+  const colour = (x: Border): string => (x.colorHex ?? '000000').toLowerCase();
+  return (
+    a.style === b.style &&
+    borderWeight(a) === borderWeight(b) &&
+    colour(a) === colour(b) &&
+    (a.parts ?? []).join() === (b.parts ?? []).join() &&
+    (a.partColorsHex ?? []).join() === (b.partColorsHex ?? []).join() &&
+    a.strokes === b.strokes
+  );
+}
+
+/**
+ * Whether a rule is another drawn the other way round: of one weight and
+ * colour, its lines and gaps (and their colours) the other's from the far
+ * edge, as `thinThickLargeGap` is `thickThinLargeGap`'s.
+ *
+ * @param a A rule.
+ * @param b Another.
+ * @returns Whether `a` is `b` turned about.
+ */
+function mirroredRule(a: Border, b: Border): boolean {
+  const colour = (x: Border): string => (x.colorHex ?? '000000').toLowerCase();
+  return (
+    a.parts !== undefined &&
+    b.parts !== undefined &&
+    borderWeight(a) === borderWeight(b) &&
+    colour(a) === colour(b) &&
+    a.parts.join() === [...b.parts].reverse().join() &&
+    (a.partColorsHex ?? []).join() === [...(b.partColorsHex ?? [])].reverse().join() &&
+    a.strokes === b.strokes
+  );
+}
+
+/**
+ * How many lines a rule draws (ruleLines): none for an absent rule.
+ *
+ * @param b The rule, if any.
+ * @returns Its count of lines.
+ */
+function ruleLineCount(b: Border | undefined): number {
+  return borderWeight(b) > 0 ? ruleLines(b!, 'top').length : 0;
+}
+
+/**
  * A rule's lines from its outer edge in, each where it starts, how wide it is
  * and its colour: a compound or 3-D pattern's (Border.parts, partColorsHex),
  * a double's three thirds, or the one line of any other.
@@ -4886,9 +4937,12 @@ interface RuleNest {
 }
 
 /**
- * §17.18.2 — a Word table's rule in a compound or 3-D pattern (Border.parts)
- * as Word for Mac draws it, in boxes (our probes tp: 2x2 tables in each
- * pattern at w:sz 4, 12 and 24, every piece of the fills measured). Its band
+ * §17.18.2 — a Word table's rule of more than one line, a double or a rule in
+ * a compound or 3-D pattern (Border.parts), as Word for Mac draws it, in boxes
+ * (our probes tp: 2x2 tables in each pattern and in double at w:sz 4, 12 and
+ * 24, every piece of the fills measured; td: 3x3 tables with doubles of two
+ * weights, compound rules and singles mixed). LibreOffice draws a double so
+ * too (its tdf102466.docx: four cell boxes and an empty cross). Its band
  * stands where a rule of one line would, its lines from its top or left edge;
  * the first belongs to the region before the band and the last to the one
  * after. A line that belongs to a cell is a side of that cell's box, closed
@@ -4898,7 +4952,23 @@ interface RuleNest {
  * through the rules inside it; a line between them, a triple's middle one or
  * a 3-D pattern's grey, is a grid, through every rule across it inside the
  * table and to the middle line of the one at its side. Where a crossing has a
- * rule of one line it is that line's whole depth.
+ * rule of one line it is that line's whole depth. A horizontal box side
+ * closes the corner over the vertical's line; a vertical one stops at the
+ * horizontal's (the squares take the colour of a red insideH crossing a black
+ * insideV, td dM), but in a 3-D pattern, whose corners we have not measured.
+ *
+ * So meet two rules that are the same, or of one weight inside the table.
+ * Where they differ, one runs through the other's band with all its lines
+ * and the other stops at the band's edge, all of its lines too: inside the
+ * table the heavier (a double of w:sz 12 through one of 4, either way round:
+ * td dK, dL); at a T the table's edge, heavier or lighter, of another colour
+ * or of another pattern as deep (dC, dD, dM, dN; a thin-thick edge through a
+ * thick-thin insideH, dR); at a corner the table's top or foot (as a double
+ * top runs over a single side and a single top over a double side, dH, dI,
+ * and a double over thin-thick sides of its w:sz, dQ), but that a rule meets
+ * at a corner one whose lines are its own the other way round as itself: a
+ * box thin-thick on its top and left and thick-thin on its foot and right is
+ * ringed at every corner (dO).
  *
  * @param item   The rule as one line.
  * @param border The rule's pattern.
@@ -4910,7 +4980,7 @@ function nestedRuleItems(
   border: Border,
   nest: RuleNest,
 ): Array<PageItem> | undefined {
-  if (!border.parts) return patternedRuleItems(item, border);
+  if (!border.parts && border.style !== 'double') return patternedRuleItems(item, border);
   const across = item.side === 'top' || item.side === 'bottom';
   const depth = item.borderSizePt;
   const centre =
@@ -4927,21 +4997,38 @@ function nestedRuleItems(
   const crossDepth = (c: CrossBand): number =>
     c.border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
   type Role = 'box' | 'ring' | 'grid';
+  // Whether a vertical box side stops at the horizontal line it meets.
+  const short = (c: CrossBand): boolean =>
+    !across && !border.partColorsHex && !c.border.partColorsHex;
   // Where a line of the role starts against the rule across its start, and
   // ends against the one across its end.
   const from = (role: Role, c: CrossBand): number => {
     const ls = crossLines(c);
-    if (role === 'box') return c.at + ls[ls.length - 1]!.from;
+    const last = ls[ls.length - 1]!;
+    if (role === 'box') return c.at + last.from + (short(c) ? last.width : 0);
     if (role === 'ring' && nest.startEdge) return c.at;
     if (role === 'grid' && nest.startEdge && ls.length >= 3) return c.at + ls[1]!.from;
-    return c.at + crossDepth(c) / 2;
+    // Through a rule inside the table, over the whole of its band: the piece
+    // before it may end at the band's head or at its middle.
+    return c.at;
   };
   const to = (role: Role, c: CrossBand): number => {
     const ls = crossLines(c);
-    if (role === 'box') return c.at + ls[0]!.from + ls[0]!.width;
+    if (role === 'box') return c.at + ls[0]!.from + (short(c) ? 0 : ls[0]!.width);
     if (role === 'ring' && nest.endEdge) return c.at + crossDepth(c);
     if (role === 'grid' && nest.endEdge && ls.length >= 3) return c.at + ls[1]!.from + ls[1]!.width;
-    return c.at + crossDepth(c) / 2;
+    return c.at + crossDepth(c);
+  };
+  // How the rule meets the one across an end: in boxes, running through it,
+  // or stopping at its band.
+  const edge = nest.outsideBefore || nest.outsideAfter;
+  const meet = (c: CrossBand, crossEdge: boolean): 'box' | 'through' | 'stop' => {
+    if (crossLines(c).length === 1 || sameRule(border, c.border)) return 'box';
+    if (edge && crossEdge && mirroredRule(border, c.border)) return 'box';
+    if (edge || crossEdge) return (edge && crossEdge ? across : edge) ? 'through' : 'stop';
+    const own = borderWeight(border);
+    const other = borderWeight(c.border);
+    return own === other ? 'box' : own > other ? 'through' : 'stop';
   };
   const { borderStyle: _style, ...solid } = item;
   return lines.map((line, k): PageItem => {
@@ -4955,8 +5042,26 @@ function nestedRuleItems(
     // A box's side meets the rules beside its own region.
     const s = first ? (nest.startBefore ?? nest.startAfter) : (nest.startAfter ?? nest.startBefore);
     const e = first ? (nest.endBefore ?? nest.endAfter) : (nest.endAfter ?? nest.endBefore);
-    const a = s ? from(role, s) : across ? item.x : item.y;
-    const b = e ? to(role, e) : across ? item.x + item.width : item.y + item.height;
+    const ms = s && meet(s, nest.startEdge);
+    const me = e && meet(e, nest.endEdge);
+    const a = !s
+      ? across
+        ? item.x
+        : item.y
+      : ms === 'box'
+        ? from(role, s)
+        : ms === 'through'
+          ? s.at
+          : s.at + crossDepth(s);
+    const b = !e
+      ? across
+        ? item.x + item.width
+        : item.y + item.height
+      : me === 'box'
+        ? to(role, e)
+        : me === 'through'
+          ? e.at + crossDepth(e)
+          : e.at;
     const mid = start + line.from + line.width / 2;
     return {
       ...solid,
@@ -19674,6 +19779,31 @@ function emitCellBorders(
   const above = (edge: number): Border | undefined => verticalsAbove?.[edge];
   const reachAt = (own: Border | undefined, edge: number, side: 'top' | 'bottom'): number =>
     bands ? Math.max(borderWeight(own), side === 'top' ? borderWeight(above(edge)) : 0) / 2 : 0;
+  // A rule of one line between two rows is a side of the boxes over and under
+  // it: past a vertical of more than one line at its end it reaches over the
+  // line nearest its cells only, not over the vertical's gap, unless it is
+  // the heavier; past a single one it reaches over it whole (our probes td: a
+  // 0.5 pt insideH between double insideVs, and beside a double or a compound
+  // table side, stops at its inner line). The table's top and foot ring it
+  // and reach over them whole.
+  const boxReach = (
+    rule: Border,
+    own: Border | undefined,
+    edge: number,
+    at: 'start' | 'end',
+  ): number => {
+    const reaches = [own, above(edge)]
+      .filter((v): v is Border => borderWeight(v) > 0)
+      .map((v) => {
+        const d = borderWeight(v);
+        const ls = ruleLines(v, 'left');
+        if (ls.length === 1 || borderWeight(rule) > d) return d / 2;
+        return at === 'start'
+          ? d / 2 - ls[ls.length - 1]!.from
+          : ls[0]!.from + ls[0]!.width - d / 2;
+      });
+    return reaches.length > 0 ? Math.max(...reaches) : 0;
+  };
   // The cells beside this one, where they meet it.
   const left = before && before.colStart + before.colSpan === cell.colStart ? before : undefined;
   const right = after && after.colStart === end ? after : undefined;
@@ -19778,22 +19908,32 @@ function emitCellBorders(
           : 0;
     const raised = side === 'bottom' ? (bands ? bands.bottomPt - sz / 2 : 0) : vertical ? foot : 0;
     const across = side === 'top' || side === 'bottom' ? side : undefined;
+    const boxed =
+      bands !== undefined &&
+      !piece &&
+      side === 'top' &&
+      verticalsAbove !== undefined &&
+      ruleLineCount(border) === 1;
     const reach =
       piece?.reach ??
       (side === 'top' && atStart?.rightStops
         ? -atStart.rightStops / 2
         : side === 'bottom' && bottomStops
           ? -borderWeight(cell.borders.left) / 2
-          : across
-            ? reachAt(cell.borders.left, cell.colStart, across)
-            : 0);
+          : boxed
+            ? boxReach(border, cell.borders.left, cell.colStart, 'start')
+            : across
+              ? reachAt(cell.borders.left, cell.colStart, across)
+              : 0);
     const reachRight =
       piece?.reachRight ??
       (side === 'bottom' && bottomStopsRight
         ? -borderWeight(cell.borders.right) / 2
-        : across
-          ? reachAt(cell.borders.right, end, across)
-          : 0);
+        : boxed
+          ? boxReach(border, cell.borders.right, end, 'end')
+          : across
+            ? reachAt(cell.borders.right, end, across)
+            : 0);
     const item: BorderItem = {
       type: 'border',
       side,
@@ -19949,7 +20089,20 @@ function topJunction(
     (b) => borderWeight(b) === 0 || (b!.style === 'single' && !b!.parts && !b!.strokes),
   );
   if (!plain) {
-    const through = meets === 0 || (rowAbove && (bw > meets || (tableSide && bw !== meets)));
+    // A top of more than one line boxes the cells over and under it in its
+    // outer and inner lines: an inside vertical stops at it unless it is the
+    // heavier, and the table's side, a single line ringing the table, runs
+    // through it (our probes td: a 0.5 pt insideV stops under a double
+    // insideH, a 0.5 pt side runs through it).
+    const boxed = ruleLineCount(leftTop) > 1 || ruleLineCount(rightTop) > 1;
+    const through =
+      meets === 0 ||
+      (rowAbove &&
+        (boxed
+          ? tableSide
+            ? ruleLineCount(below) === 1
+            : bw > meets
+          : bw > meets || (tableSide && bw !== meets)));
     return { headPt: through ? 0 : meets, widthPt: 0, rightStops: 0 };
   }
   if (bw === 0) return { headPt: 0, widthPt: 0, rightStops: 0 };
