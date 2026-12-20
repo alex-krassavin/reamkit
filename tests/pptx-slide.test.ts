@@ -2395,6 +2395,100 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     );
     expect(firstParagraph(doc)?.properties.alignment).toBe('left');
   });
+
+  // PowerPoint, probes i8a and i8b: a placeholder takes nothing of the deck's
+  // `p:defaultTextStyle`. The aascu cooper deck's slide 13 has a level-two
+  // title under a title style that gives that level no indent; PowerPoint
+  // centres it on its box, and the deck default's 36 pt marL pushed it 18 pt
+  // right in ours.
+  const DECK_DEFAULT =
+    `<a:lvl1pPr marL="457200" algn="ctr"><a:defRPr sz="1600"><a:solidFill>` +
+    `<a:srgbClr val="00AA00"/></a:solidFill><a:latin typeface="Georgia"/></a:defRPr></a:lvl1pPr>` +
+    `<a:lvl2pPr marL="914400" algn="r"><a:defRPr sz="1400"/></a:lvl2pPr>`;
+  const atLevel = (sp: string, lvl: number): string =>
+    sp.replace('<a:p>', `<a:p><a:pPr lvl="${lvl}"/>`);
+
+  it("sets a placeholder in none of the deck's default text style", () => {
+    const deck = (titleStyle: string, sp: string) =>
+      firstParagraph(
+        Ream.parse(
+          buildPptx([sp], {
+            layoutMaster: {
+              txStyles: `<p:txStyles><p:titleStyle>${titleStyle}</p:titleStyle></p:txStyles>`,
+            },
+            defaultTextStyle: DECK_DEFAULT,
+          }),
+        ),
+      );
+    // The title style's centring at level two, with no indent from the deck's.
+    const centred = deck(
+      '<a:lvl1pPr algn="ctr"><a:defRPr sz="4400"/></a:lvl1pPr><a:lvl2pPr algn="ctr"><a:defRPr sz="4400"/></a:lvl2pPr>',
+      atLevel(titlePh('Recommendation'), 1),
+    );
+    expect(centred?.properties.alignment).toBe('center');
+    expect(centred?.properties.indentLeft ?? 0).toBe(0);
+    // A level the master leaves empty: PowerPoint's own left and 18 pt, black,
+    // where the deck default says centred, 16 pt, green, Georgia and 36 pt in.
+    const empty = deck('<a:lvl1pPr/><a:lvl2pPr/>', titlePh('Title'));
+    expect(empty?.properties.alignment).toBe('left');
+    expect(empty?.properties.indentLeft ?? 0).toBe(0);
+    expect(empty?.runs[0]?.properties.fontSizePt).toBe(18);
+    expect(empty?.runs[0]?.properties.colorHex).not.toBe('00AA00');
+    expect(empty?.runs[0]?.properties.fontFamily?.ascii).not.toBe('Georgia');
+  });
+
+  // Probe i8c: a nested paragraph is indented as its level's list says and no
+  // further — a body's second level by the master's 54 pt — and a text box at
+  // a level the deck default leaves empty is set in PowerPoint's 18 pt.
+  it('sets a nested level by its own list, else at the edge in 18 pt', () => {
+    const doc = Ream.parse(
+      buildPptx(
+        [
+          atLevel(textBox('box'), 1),
+          atLevel(
+            titlePh('body').replace('<p:ph type="title"/>', '<p:ph type="body" idx="1"/>'),
+            1,
+          ),
+        ],
+        {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:bodyStyle><a:lvl1pPr/><a:lvl2pPr marL="685800" indent="0">' +
+              '<a:defRPr sz="2000"/></a:lvl2pPr></p:bodyStyle></p:txStyles>',
+          },
+          defaultTextStyle: '<a:lvl1pPr marL="0" algn="l"><a:defRPr sz="1600"/></a:lvl1pPr>',
+        },
+      ),
+    );
+    const paragraphs = doc.flow.body.flatMap((el) =>
+      el.kind === 'shape' && el.shape.text?.content[0]?.kind === 'paragraph'
+        ? [el.shape.text.content[0].paragraph]
+        : [],
+    );
+    const [box, body] = paragraphs;
+    expect(box?.properties.indentLeft ?? 0).toBe(0);
+    expect(box?.runs[0]?.properties.fontSizePt).toBe(18);
+    expect(body?.properties.indentLeft).toBe(54);
+    expect(body?.runs[0]?.properties.fontSizePt).toBe(20);
+  });
+
+  it("still writes a text box on the same slide in the deck's default", () => {
+    const p = firstParagraph(
+      Ream.parse(
+        buildPptx([textBox('plain')], {
+          layoutMaster: {
+            txStyles: '<p:txStyles><p:titleStyle><a:lvl1pPr/></p:titleStyle></p:txStyles>',
+          },
+          defaultTextStyle: DECK_DEFAULT,
+        }),
+      ),
+    );
+    expect(p?.properties.alignment).toBe('center');
+    expect(p?.properties.indentLeft).toBe(36);
+    expect(p?.runs[0]?.properties.fontSizePt).toBe(16);
+    expect(p?.runs[0]?.properties.colorHex).toBe('00AA00');
+    expect(p?.runs[0]?.properties.fontFamily?.ascii).toBe('Georgia');
+  });
 });
 
 describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => {
@@ -2607,7 +2701,10 @@ describe('pptx bullets + indent (E-PPTX PX6b)', () => {
     expect(marker(1)).toBe('2.');
   });
 
-  it('suppresses a buNone bullet and indents by outline level', () => {
+  // A level that nothing indents sets its text at the box's edge: PowerPoint
+  // gives a second-level paragraph in a text box no indent where no list
+  // names one (probe i8c), not half an inch a level.
+  it('suppresses a buNone bullet and indents a level only as its list says', () => {
     const doc = Ream.parse(
       buildPptx([
         textBodyShape(
@@ -2618,7 +2715,7 @@ describe('pptx bullets + indent (E-PPTX PX6b)', () => {
     const p = firstShapeParagraph(doc);
     expect(p?.runs[0]?.listMarker).toBeUndefined(); // no marker
     expect(p?.runs[0]?.text).toBe('Plain');
-    expect(Math.round(p?.properties.indentLeft ?? -1)).toBe(36); // level 1 × 0.5"
+    expect(p?.properties.indentLeft ?? 0).toBe(0);
   });
 });
 

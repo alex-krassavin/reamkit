@@ -1224,8 +1224,8 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
 }
 
 // a:p → Paragraph. The outline level (a:pPr @lvl) selects the placeholder's
-// default run formatting; @algn sets the alignment; @marL/@indent (else a
-// per-level default) the indent; a:buChar/a:buAutoNum a materialized list marker
+// default run formatting; @algn sets the alignment; @marL/@indent (else the
+// level's) the indent; a:buChar/a:buAutoNum a materialized list marker
 // run (PX6). Runs come from a:r and a:fld (a text field's cached a:t).
 function parseSlideParagraph(
   aP: PoNode,
@@ -1276,11 +1276,14 @@ function parseSlideParagraph(
     }
   }
   // §21.1.2.2.7 — marL is the text's left margin, @indent the first-line/hang.
-  // Absent: indent nested levels by a default 0.5" per level (457200 EMU).
+  // Absent, the level's own says it, and a level that names none sets the
+  // text at the box's edge: PowerPoint indents a body's second level by the
+  // master's 54 pt, and a text box's or a title's second and third level that
+  // nothing indents not at all (probe i8c), where half an inch a level had
+  // stood in for both.
   const marL = pPr ? poIntAttr(pPr, 'marL') : undefined;
   const indent = pPr ? poIntAttr(pPr, 'indent') : undefined;
-  const indentLeft =
-    marL !== undefined ? emuToPt(marL) : level > 0 ? emuToPt(level * 457200) : undefined;
+  const indentLeft = marL !== undefined ? emuToPt(marL) : undefined;
   const hanging = (indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0)) < 0;
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.

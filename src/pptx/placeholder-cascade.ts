@@ -5,11 +5,12 @@
 // slide's layout, then the master:
 //   * geometry   — the layout placeholder's a:xfrm, else the master's;
 //   * the anchor — the layout placeholder's a:bodyPr, else the master's;
-//   * text       — four sources, nearest last: the presentation's
-//     p:defaultTextStyle (§19.2.1.8, what a plain text box gets), the master's
-//     p:txStyles for the placeholder's family, then the master's and the
-//     layout's own prototype a:lstStyle. Each states both a paragraph's shape
-//     (alignment, indent, spacing) and its runs' (size, colour, face).
+//   * text       — three sources over PowerPoint's own 18 pt, nearest last:
+//     the master's p:txStyles for the placeholder's family, then the master's
+//     and the layout's own prototype a:lstStyle. Each states both a
+//     paragraph's shape (alignment, indent, spacing) and its runs' (size,
+//     colour, face). The presentation's p:defaultTextStyle (§19.2.1.8) is what
+//     a plain text box is written in, and no placeholder takes any of it.
 //
 // This module builds a resolver from the (already parsed) layout and master
 // trees; the slide parser consults it whenever a slide shape lacks its own
@@ -198,7 +199,7 @@ function categoryOf(type: string | undefined): StyleCategory {
  * @param layoutTree The parsed `p:sldLayout` part.
  * @param masterTree The parsed `p:sldMaster` part, when present.
  * @param colors     The deck's colour resolver, for scheme colours in the text styles.
- * @param deckDefaults The presentation's own default text style, as the floor.
+ * @param deckDefaults The presentation's own default text style, which a plain text box takes.
  * @param themeFonts The theme's font scheme, for the `+mn-lt` tokens.
  */
 export function buildPlaceholderCascade(
@@ -216,21 +217,29 @@ export function buildPlaceholderCascade(
     ? collectTxStyles(masterTree, colors, themeFonts)
     : { title: [], body: [], other: [] };
 
-  // Nearest last: the deck's default, the master's family style, then the two
-  // prototypes' own lists. Each layer states only what it changes.
-  const styleAt = (ph: PlaceholderRef | undefined, level: number): LevelStyle => {
-    const layers = [at(deckDefaults, level)];
-    if (ph) {
-      layers.push(
-        at(txStyles[categoryOf(ph.type)], level),
-        at(matchPlaceholder(masterPhs, ph)?.levels ?? [], level),
-        at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
-      );
-    }
-    return merge(layers);
-  };
+  // Both start from PowerPoint's own 18 pt. A plain text box is written in the
+  // deck's default over that, and at a level the default leaves empty in 18 pt
+  // where its first level says 16 (probe i8c). A placeholder takes none of the
+  // deck's default: the master's family style, then the two prototypes' own
+  // lists, nearest last, each stating only what it changes. Under a title
+  // style that gives its second level no indent, PowerPoint centres a
+  // level-two title on its box, where the deck default's 36 pt marL had
+  // pushed it half that to the right (probe i8a, the aascu cooper deck's
+  // slide 13); with the master's levels empty, a title or body placeholder is
+  // left-aligned, 18 pt, black and unindented where the deck default says
+  // centred, 16 pt, green, Georgia and 36 pt in, all of which a text box on
+  // the same slide takes (i8b).
+  const styleAt = (ph: PlaceholderRef | undefined, level: number): LevelStyle =>
+    ph
+      ? merge([
+          POWERPOINT_TEXT_FLOOR,
+          at(txStyles[categoryOf(ph.type)], level),
+          at(matchPlaceholder(masterPhs, ph)?.levels ?? [], level),
+          at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
+        ])
+      : merge([POWERPOINT_TEXT_FLOOR, at(deckDefaults, level)]);
   const cellStyleAt = (_ph: PlaceholderRef | undefined, level: number): LevelStyle =>
-    merge([TABLE_TEXT_FLOOR, at(txStyles.other, level)]);
+    merge([POWERPOINT_TEXT_FLOOR, at(txStyles.other, level)]);
 
   const shapes = {
     geometryFor(ph: PlaceholderRef) {
@@ -270,8 +279,11 @@ function merge(layers: ReadonlyArray<LevelStyle>): LevelStyle {
   return merged.spacingPct === undefined ? merged : withResolvedSpacing(merged);
 }
 
-/** What PowerPoint sets a table cell's text at when no style names a size (probe i6c). */
-const TABLE_TEXT_FLOOR: LevelStyle = { run: { fontSizePt: pt(18) }, paragraph: {} };
+/**
+ * What PowerPoint sets a text box's, a placeholder's or a table cell's text at
+ * when nothing above it names a size (probes i6c, i8b, i8c).
+ */
+const POWERPOINT_TEXT_FLOOR: LevelStyle = { run: { fontSizePt: pt(18) }, paragraph: {} };
 
 const EMPTY_LEVEL: LevelStyle = { run: {}, paragraph: {} };
 
