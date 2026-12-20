@@ -1596,6 +1596,33 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
   // face — the right of one read downwards, the left of one read upwards — and
   // a stack wider than the cell keeps its place and runs out past the far side
   // (probes i8p, i8r).
+  // `a:prstDash` on a cell's rule: Office lays the dashes out in widths of the
+  // rule from its own start (Excel's PDF of probe x8d: a 1 pt `dash` is 4 on,
+  // 3 off; a 4 pt one 16 and 12). Unread, every patterned rule was solid.
+  it("draws a cell's rule in its preset dashes, grown with its width", () => {
+    const ruled = (text: string, dash: string): string =>
+      `<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>${text}</a:t></a:r></a:p>` +
+      `</a:txBody><a:tcPr><a:lnB w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>` +
+      `<a:prstDash val="${dash}"/></a:lnB></a:tcPr></a:tc>`;
+    const rows = `<a:tr h="457200">${ruled('a', 'dash')}${ruled('b', 'sysDashDot')}</a:tr>`;
+    const doc = Ream.parse(buildPptx([frame(rows)]));
+    const rule = table(doc)?.rows[0]?.cells[0]?.properties.borders?.bottom;
+    expect(rule?.style).toBe('dashed');
+    expect(rule?.dashWidths).toEqual([4, 3]);
+    const laid = layoutStyledDocument(doc.flow.body, {
+      ...flowRenderOptions(doc.flow),
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+    });
+    const red = laid.pages[0]!.commands.flatMap((c) =>
+      c.type === 'border' && c.borderColorHex === 'FF0000' ? [c] : [],
+    );
+    expect(red.map((b) => b.dashPt)).toEqual([
+      [8, 6],
+      [6, 2, 2, 2],
+    ]);
+    expect(red.every((b) => b.dashFromStart === true)).toBe(true);
+  });
+
   it("sets a cell's text where its anchor says, across a turned cell too", () => {
     const words = ['Ta', 'Ca', 'Ba', 'Td', 'Cd', 'Bd', 'Tu', 'Cu', 'Bu'];
     const anchors = ['t', 'ctr', 'b'];

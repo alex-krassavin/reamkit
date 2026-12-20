@@ -11,7 +11,13 @@
 // (bold, italic, a colour and a face). They compose in the order the spec lists
 // them, the nearest last, and the cell's own `a:tcPr` beats all of them.
 
-import type { Border, CellBorders, RunProperties, TableCell } from '@/core/document-model';
+import type {
+  Border,
+  BorderStyle,
+  CellBorders,
+  RunProperties,
+  TableCell,
+} from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
@@ -386,6 +392,26 @@ function refBorder(
 }
 
 /**
+ * `a:prstDash` → the pattern a writer can spell, and the dashes Office draws:
+ * on and off, alternately from a dash, in widths of the rule. Excel's PDF of
+ * our probe x8d (every preset at 1 pt and at 4 pt, `cap="flat"`) strokes each
+ * of them so, the same multiples at both widths, from the line's own start.
+ * Unread, tableBorderLineStyle.pptx's nine patterned cells were all solid.
+ */
+const PRESET_DASHES: ReadonlyMap<string, readonly [BorderStyle, ReadonlyArray<number>]> = new Map([
+  ['dot', ['dotted', [1, 3]]],
+  ['dash', ['dashed', [4, 3]]],
+  ['lgDash', ['dashed', [8, 3]]],
+  ['dashDot', ['dashDot', [4, 3, 1, 3]]],
+  ['lgDashDot', ['dashDot', [8, 3, 1, 3]]],
+  ['lgDashDotDot', ['dashDotDot', [8, 3, 1, 3, 1, 3]]],
+  ['sysDash', ['dashed', [3, 1]]],
+  ['sysDot', ['dotted', [1, 1]]],
+  ['sysDashDot', ['dashDot', [3, 1, 1, 1]]],
+  ['sysDashDotDot', ['dashDotDot', [3, 1, 1, 1, 1, 1]]],
+]);
+
+/**
  * §20.1.2.1 `a:ln` → the rule it draws on one side of a cell.
  *
  * Shared with the cell's OWN `a:lnL`/`a:lnR`/`a:lnT`/`a:lnB`, which are the
@@ -404,8 +430,11 @@ export function lineBorder(ln: PoNode, colors: ColorResolver): Border {
   }
   const colorHex = colorOf(ln, colors);
   const w = poIntAttr(ln, 'w');
+  const prst = poChildren(ln).find((c) => poIs(c, 'a:prstDash'));
+  const dash = prst ? PRESET_DASHES.get(poAttr(prst, 'val') ?? '') : undefined;
   return {
-    style: 'single',
+    style: dash?.[0] ?? 'single',
+    ...(dash ? { dashWidths: dash[1] } : {}),
     ...(colorHex ? { colorHex } : {}),
     // §20.1.2.1 — `@w` is EMU, and a border's width is points.
     ...(w !== undefined ? { width: pt(Math.max(0.25, w / 12700)) } : {}),

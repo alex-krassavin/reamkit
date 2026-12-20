@@ -4924,11 +4924,18 @@ function ringRuleItems(
  * it and rings the table in the outermost one; here they cross, as a
  * double's do.
  *
+ * A DrawingML rule's dashes (Border.dashWidths) grow with its width and run
+ * from its own start: the one item, with its dashes laid out.
+ *
  * @param item   The rule as one line.
  * @param border The rule's pattern.
  * @returns The items that draw it, or `undefined` for a rule of one solid line.
  */
 function patternedRuleItems(item: BorderItem, border: Border): Array<PageItem> | undefined {
+  if (border.dashWidths) {
+    const dashPt = border.dashWidths.map((u) => u * item.borderSizePt);
+    return [{ ...item, dashPt, dashFromStart: true }];
+  }
   if (!border.parts && !border.strokes) return undefined;
   const depth = item.borderSizePt;
   const across = item.side === 'top' || item.side === 'bottom';

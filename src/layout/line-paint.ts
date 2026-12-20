@@ -88,12 +88,14 @@ export function paragraphRuleDash(
  * paragraph rule's dashes from the page's left edge across and from its top
  * down: in dash f0–f4 a dash of every rule starts a whole number of periods
  * from there, across and down alike. A rule across is stroked from its left
- * end, one down from its top.
+ * end, one down from its top. A DrawingML rule (BorderItem.dashFromStart)
+ * starts its pattern there instead.
  *
  * @param b The rule.
  * @returns The offset into the pattern at its start, in points.
  */
 export function ruleDashPhase(b: BorderItem): number {
+  if (b.dashFromStart) return 0;
   const period = (b.dashPt ?? []).reduce((sum, len) => sum + len, 0);
   if (!(period > 0)) return 0;
   const from = b.side === 'top' || b.side === 'bottom' ? b.x : b.y;

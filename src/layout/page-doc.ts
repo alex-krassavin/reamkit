@@ -572,6 +572,12 @@ export interface BorderItem extends PageItemBase {
    * dashes with their width (paragraphRuleDash in line-paint.ts).
    */
   readonly dashPt?: ReadonlyArray<number>;
+  /**
+   * `dashPt` is counted from the rule's own start, its left end across or its
+   * top down, as DrawingML strokes a line (Border.dashWidths), and not from
+   * the page's edges.
+   */
+  readonly dashFromStart?: true;
   /** The colour a patterned rule's gaps are painted in under its dashes. */
   readonly gapColorHex?: string;
 }

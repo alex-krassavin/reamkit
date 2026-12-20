@@ -1255,6 +1255,15 @@ export interface Border {
    * shadowRuleItems).
    */
   readonly shadow?: boolean;
+  /**
+   * A DrawingML rule's dashes and gaps, alternately from a dash, in widths of
+   * the rule: `a:prstDash` on a slide table's `a:lnL`/`a:lnR`/`a:lnT`/`a:lnB`.
+   * Office lays them out from the rule's own start and grows them with its
+   * width — Excel's PDF of our probe x8d strokes a `dash` at 1 pt as 4 pt on
+   * and 3 pt off, at 4 pt as 16 and 12 — where `style` names the nearest
+   * pattern of a fixed length for the writers that spell one.
+   */
+  readonly dashWidths?: ReadonlyArray<number>;
 }
 
 /** §17.4.67 `w:tcBorders` — the per-edge borders of a cell (or, §17.4.39 `w:tblBorders`, a table). */
