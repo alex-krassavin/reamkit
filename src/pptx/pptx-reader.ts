@@ -24,6 +24,7 @@ import type { SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
 import type { ColorResolver, SchemeAliases } from '@/core/drawingml/colors';
 
 import type { FontRegistry } from '@/core/font';
+import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
@@ -44,6 +45,7 @@ import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { OpcPackage } from '@/core/opc';
 import { loadPptxEmbeddedFonts } from '@/pptx/embedded-fonts';
 import { presetTableStyle } from '@/pptx/preset-table-styles';
+import { powerPointTextStyle } from '@/pptx/powerpoint-text-styles';
 import { resolveAlternateContent } from '@/core/opc/alternate-content';
 import { poAttr, poChildren, poFindDescendant, poIntAttr, poIs, poText } from '@/core/po-helpers';
 import { parsePh } from '@/pptx/sp-helpers';
@@ -155,7 +157,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   let cx = DEFAULT_CX;
   let cy = DEFAULT_CY;
   // §19.2.1.8 — the deck's own default text style, which is what a plain text
-  // box on a slide is written in when it says nothing itself.
+  // box on a slide is written in when it says nothing itself; PowerPoint's own
+  // where the deck states none.
   let defaultTextStyle: PoNode | undefined;
   // §19.2.1.13 — the faces the deck brings with it, so it reads the same where
   // none of them are installed.
@@ -166,7 +169,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
     const pres = tree.find((n) => poIs(n, 'p:presentation'));
     embeddedFonts = loadPptxEmbeddedFonts(pkg, presPath, pres, (loss: Loss) => losses.push(loss));
     const kids = pres ? poChildren(pres) : [];
-    defaultTextStyle = kids.find((c) => poIs(c, 'p:defaultTextStyle'));
+    defaultTextStyle =
+      kids.find((c) => poIs(c, 'p:defaultTextStyle')) ?? ownTextStyle('p:defaultTextStyle');
     const sldSz = kids.find((c) => poIs(c, 'p:sldSz'));
     cx = (sldSz ? poIntAttr(sldSz, 'cx') : undefined) || DEFAULT_CX;
     cy = (sldSz ? poIntAttr(sldSz, 'cy') : undefined) || DEFAULT_CY;
@@ -308,6 +312,16 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
  */
 export function parseXml(data: Uint8Array): Array<PoNode> {
   return parser.parse(resolveAlternateContent(decoder.decode(data))) as Array<PoNode>;
+}
+
+/**
+ * PowerPoint's own text style for one a deck leaves out (see
+ * {@link powerPointTextStyle}), read with this module's parser.
+ *
+ * @param tag The style's element: `p:defaultTextStyle`, or a `p:txStyles` family.
+ */
+function ownTextStyle(tag: TextStyleTag): PoNode | undefined {
+  return powerPointTextStyle(tag, (xml) => parseXml(encoder.encode(xml)));
 }
 
 // A slide part's bytes → a full-slide backdrop (PX5b) followed by its floating
@@ -746,6 +760,7 @@ function slideStylesFor(
     colors,
     parseLevelStyles(deckDefaultTextStyle, colors, themeFonts),
     themeFonts,
+    ownTextStyle,
   );
   const background =
     partBackground(

@@ -6,11 +6,12 @@
 //   * geometry   — the layout placeholder's a:xfrm, else the master's;
 //   * the anchor — the layout placeholder's a:bodyPr, else the master's;
 //   * text       — three sources over PowerPoint's own 18 pt, nearest last:
-//     the master's p:txStyles for the placeholder's family, then the master's
-//     and the layout's own prototype a:lstStyle. Each states both a
-//     paragraph's shape (alignment, indent, spacing) and its runs' (size,
-//     colour, face). The presentation's p:defaultTextStyle (§19.2.1.8) is what
-//     a plain text box is written in, and no placeholder takes any of it.
+//     the master's p:txStyles for the placeholder's family (PowerPoint's own
+//     family where the master leaves it out), then the master's and the
+//     layout's own prototype a:lstStyle. Each states both a paragraph's shape
+//     (alignment, indent, spacing) and its runs' (size, colour, face). The
+//     presentation's p:defaultTextStyle (§19.2.1.8) is what a plain text box is
+//     written in, and no placeholder takes any of it.
 //
 // This module builds a resolver from the (already parsed) layout and master
 // trees; the slide parser consults it whenever a slide shape lacks its own
@@ -21,6 +22,7 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
 import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
+import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 
 import type { Pt } from '@/core/ir';
 import { emuToPt, pt } from '@/core/ir';
@@ -201,6 +203,8 @@ function categoryOf(type: string | undefined): StyleCategory {
  * @param colors     The deck's colour resolver, for scheme colours in the text styles.
  * @param deckDefaults The presentation's own default text style, which a plain text box takes.
  * @param themeFonts The theme's font scheme, for the `+mn-lt` tokens.
+ * @param ownStyle   PowerPoint's own definition of a `p:txStyles` family, for
+ *                   one the master leaves out.
  */
 export function buildPlaceholderCascade(
   layoutTree: ReadonlyArray<PoNode>,
@@ -208,14 +212,13 @@ export function buildPlaceholderCascade(
   colors: ColorResolver,
   deckDefaults: ReadonlyArray<LevelStyle> = [],
   themeFonts?: ThemeFonts,
+  ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
 ): PlaceholderCascade {
   const layoutPhs = collectPlaceholders(layoutTree, 'p:sldLayout', colors, themeFonts);
   const masterPhs = masterTree
     ? collectPlaceholders(masterTree, 'p:sldMaster', colors, themeFonts)
     : [];
-  const txStyles = masterTree
-    ? collectTxStyles(masterTree, colors, themeFonts)
-    : { title: [], body: [], other: [] };
+  const txStyles = collectTxStyles(masterTree ?? [], colors, themeFonts, ownStyle);
 
   // Both start from PowerPoint's own 18 pt. A plain text box is written in the
   // deck's default over that, and at a level the default leaves empty in 18 pt
@@ -537,16 +540,21 @@ function matchPlaceholder(
 }
 
 // The master's p:txStyles → per-level default run properties for each family.
+// A family the master leaves out is PowerPoint's own, where the caller has it
+// (see powerpoint-text-styles): a body placeholder in a master that states no
+// body style is set 28 pt behind a bullet, and a level-two one 54 pt in at
+// 24 pt, under a master that states its title style (probes i8d, i8e, i8f).
 function collectTxStyles(
   masterTree: ReadonlyArray<PoNode>,
   colors: ColorResolver,
   themeFonts?: ThemeFonts,
+  ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
 ): Record<StyleCategory, Array<LevelStyle>> {
   const sld = masterTree.find((n) => poIs(n, 'p:sldMaster'));
   const txStyles = sld ? poChildren(sld).find((c) => poIs(c, 'p:txStyles')) : undefined;
-  const family = (tag: string): Array<LevelStyle> =>
+  const family = (tag: TextStyleTag): Array<LevelStyle> =>
     parseLevelStyles(
-      txStyles ? poChildren(txStyles).find((c) => poIs(c, tag)) : undefined,
+      (txStyles ? poChildren(txStyles).find((c) => poIs(c, tag)) : undefined) ?? ownStyle?.(tag),
       colors,
       themeFonts,
     );

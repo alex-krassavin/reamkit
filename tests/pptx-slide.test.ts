@@ -2489,6 +2489,80 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     expect(p?.runs[0]?.properties.colorHex).toBe('00AA00');
     expect(p?.runs[0]?.properties.fontFamily?.ascii).toBe('Georgia');
   });
+
+  // A deck that states no default text style and a master with no p:txStyles,
+  // as LibreOffice wrote them in 2012 (ececapstonespring2012): PowerPoint
+  // reads its own styles there, the ones it writes on saving (probes i8d, i8f).
+  const OWN_FONTS =
+    `<a:fontScheme name="t"><a:majorFont><a:latin typeface="Georgia"/>` +
+    `<a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
+    `<a:minorFont><a:latin typeface="Verdana"/><a:ea typeface=""/>` +
+    `<a:cs typeface=""/></a:minorFont></a:fontScheme>`;
+  const bodyPh = (text: string): string =>
+    titlePh(text).replace('<p:ph type="title"/>', '<p:ph type="body" idx="1"/>');
+  const paragraphsOf = (doc: ReturnType<typeof Ream.parse>) =>
+    doc.flow.body.flatMap((el) =>
+      el.kind === 'shape' && el.shape.text?.content[0]?.kind === 'paragraph'
+        ? [el.shape.text.content[0].paragraph]
+        : [],
+    );
+
+  it("writes a deck that states no text styles in PowerPoint's own", () => {
+    const [box, nested, title, body, body2] = paragraphsOf(
+      Ream.parse(
+        buildPptx(
+          [
+            textBox('box'),
+            atLevel(textBox('nested'), 1),
+            titlePh('Title'),
+            bodyPh('Body'),
+            atLevel(bodyPh('Body two'), 1),
+          ],
+          { layoutMaster: { themeFonts: OWN_FONTS } },
+        ),
+      ),
+    );
+    // A text box: half an inch a level, 18 pt, the minor face.
+    expect(box?.properties.indentLeft ?? 0).toBe(0);
+    expect(nested?.properties.indentLeft).toBe(36);
+    expect(nested?.runs[0]?.properties.fontSizePt).toBe(18);
+    expect(nested?.runs[0]?.properties.fontFamily?.ascii).toBe('Verdana');
+    // A title: 44 pt in the major face, no bullet.
+    expect(title?.runs[0]?.properties.fontSizePt).toBe(44);
+    expect(title?.runs[0]?.properties.fontFamily?.ascii).toBe('Georgia');
+    expect(title?.runs[0]?.listMarker).toBeUndefined();
+    // A body: 28 pt behind a bullet hanging a quarter inch, 10 pt before; its
+    // second level 54 pt in at 24 pt.
+    expect(body?.runs[0]?.listMarker).toBe(true);
+    expect(body?.runs[0]?.text.trim()).toBe('•');
+    expect(body?.runs[1]?.properties.fontSizePt).toBe(28);
+    expect(body?.properties.indentLeft).toBe(18);
+    expect(body?.properties.indentFirstLine).toBe(-18);
+    expect(body?.properties.spacingBefore).toBe(10);
+    expect(body2?.properties.indentLeft).toBe(54);
+    expect(body2?.runs[1]?.properties.fontSizePt).toBe(24);
+  });
+
+  // Probe i8e: a family the master leaves out is PowerPoint's own even where
+  // it states another, and the one it states is read as it stands — a title
+  // style that only centres keeps the title at 18 pt, not 44.
+  it("takes PowerPoint's own family only where the master leaves it out", () => {
+    const [title, body] = paragraphsOf(
+      Ream.parse(
+        buildPptx([titlePh('Title'), atLevel(bodyPh('Body two'), 1)], {
+          layoutMaster: {
+            txStyles:
+              '<p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"/></p:titleStyle></p:txStyles>',
+          },
+          defaultTextStyle: '<a:lvl1pPr marL="0" algn="l"><a:defRPr sz="1600"/></a:lvl1pPr>',
+        }),
+      ),
+    );
+    expect(title?.properties.alignment).toBe('center');
+    expect(title?.runs[0]?.properties.fontSizePt).toBe(18);
+    expect(body?.properties.indentLeft).toBe(54);
+    expect(body?.runs[1]?.properties.fontSizePt).toBe(24);
+  });
 });
 
 describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => {
