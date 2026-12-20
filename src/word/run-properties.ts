@@ -201,6 +201,17 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (Number.isFinite(n) && n !== 0) out.letterSpacingPt = twipsToPt(n);
   }
 
+  // §17.3.2.43 `w:w` — the share of its width each glyph is set at, in whole
+  // percent (ST_TextScale, 1 to 600); later editions also write it with a
+  // percent sign. Our own writer writes it, from a .doc's scale
+  // (sprmCCharScale) or a PDF's narrowed spaces, and it was never read back:
+  // a run condensed to 80 % in Word came out at the face's full width.
+  if ('w:w' in el) {
+    const m = /^(\d+)%?$/u.exec((getVal(el['w:w']) ?? '').trim());
+    const percent = m ? Number(m[1]) : Number.NaN;
+    if (percent >= 1 && percent <= 600) out.widthScale = percent / 100;
+  }
+
   // §17.3.2.19 — the size from which the run's glyph pairs are kerned, in
   // half-points; 0 turns kerning off, which a style may need to say.
   if ('w:kern' in el) {
