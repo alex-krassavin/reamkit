@@ -69,7 +69,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish. Under
    `'word'` a right-to-left paragraph's list number is set as a run marked
    right to left, at the line's start, and a bullet is bold and italic only
-   as its level states.
+   as its level states; a left-to-right paragraph's number under a mark
+   marked right to left is set left to right, bold and italic by `w:b` and
+   `w:i`, at the `w:szCs` size.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

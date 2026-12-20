@@ -747,15 +747,22 @@ export interface Run {
    * §17.9.6 — the bold, italic and size a `listMarker` run's Latin properties
    * give (`w:b`, `w:i` and `w:sz` of the paragraph mark and the level), on one
    * marked right to left or complex script, whose `properties` the cascade
-   * sets by its complex-script ones: Word sets a Latin letter of a
-   * right-to-left paragraph's number bold and italic by these, at the
-   * complex-script size, and a bullet in a symbol face or of a Latin letter at
-   * this size (our probes lnb1 and lnb2, 20.12; see `withWordListMarkers`).
+   * sets by its complex-script ones, and which of the two marks it: Word
+   * takes a number's size by the paragraph mark's mark, its bold and italic
+   * by the level's, so that under a mark marked `w:rtl` its Latin letters are
+   * bold and italic by these at the complex-script size, and under a level
+   * marked so regular at this size; a bullet in a symbol face or of a Latin
+   * letter stands at this size (our probes lnb1 and lnb2, 20.12; see
+   * `withWordListMarkers`).
    */
   readonly listMarkerLatin?: {
     readonly bold: boolean;
     readonly italic: boolean;
     readonly fontSizePt: Pt;
+    /** Whether the paragraph mark is marked right to left or complex script. */
+    readonly mark: boolean;
+    /** Whether the level's own `w:rPr` marks it so. */
+    readonly level: boolean;
   };
   /**
    * The run's text is already what a symbol face draws, read out of the face's

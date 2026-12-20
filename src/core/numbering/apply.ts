@@ -103,7 +103,9 @@ export function applyNumbering(
     if (marker === null) return p;
     // …and, where the cascade sets it by its complex-script properties, its
     // Latin ones (see `Run.listMarkerLatin`).
-    const latin = styles ? latinForm(markerProps, p.properties, styles) : undefined;
+    const latin = styles
+      ? latinForm(markerProps, level?.runProperties, p.properties, styles)
+      : undefined;
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the
     // glyph would go; the `w:lvlText` character beside it is only Word's
@@ -218,23 +220,32 @@ function bulletForm(level: RunProperties): NonNullable<Run['listMarkerForm']> {
  * script (see `Run.listMarkerLatin`).
  *
  * @param marker    The marker's properties: the mark's with the level's.
+ * @param level     The level's own run properties.
  * @param paragraph The paragraph's properties.
  * @param styles    The stylesheet.
  * @returns Those, or `undefined` where the marker is set by them already.
  */
 function latinForm(
   marker: RunProperties,
+  level: RunProperties | undefined,
   paragraph: ParagraphProperties,
   styles: StyleSheet,
 ): Run['listMarkerLatin'] {
-  const resolved = resolveRunProperties(marker, paragraph, styles);
-  if (!(resolved.rtl || resolved.complexScript === true)) return undefined;
+  const marked = (r: { rtl?: boolean; complexScript?: boolean }): boolean =>
+    r.rtl === true || r.complexScript === true;
+  if (!marked(resolveRunProperties(marker, paragraph, styles))) return undefined;
   const latin = resolveRunProperties(
     { ...marker, rtl: false, complexScript: false },
     paragraph,
     styles,
   );
-  return { bold: latin.bold, italic: latin.italic, fontSizePt: latin.fontSizePt };
+  return {
+    bold: latin.bold,
+    italic: latin.italic,
+    fontSizePt: latin.fontSizePt,
+    mark: marked(resolveRunProperties(paragraph.runProperties ?? {}, paragraph, styles)),
+    level: level !== undefined && marked(level),
+  };
 }
 
 function mergeIndentFromLevel(

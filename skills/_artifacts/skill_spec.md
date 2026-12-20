@@ -1256,6 +1256,60 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A left-to-right paragraph's list number under a mark or level marked right to left — 2026-12-20, reamkit 1.38.0 (v1 after 8c3fbb2)
+
+- **Change:** under `'word'` a left-to-right paragraph's list number is set
+  as Word for Mac sets it where its mark or its level is marked right to left
+  or complex script, or where it holds an Arabic or Hebrew letter (our probes
+  lnb1 and lnb2, 49 rows of a left-to-right paragraph, 20.12). Word takes the
+  number's size by the paragraph mark's `w:rtl` or `w:cs`, its bold and
+  italic by the level's:
+  - Under a mark marked `w:rtl` or `w:cs`, "1." is set left to right in the
+    ascii face, bold and italic by `w:b` and `w:i`, at the `w:szCs` size: in
+    Courier New bold italic at 20 pt under a mark of 7 pt with a `w:szCs` of
+    20; so are "A.", "i.", "1)", "1-" and "(1)". Ream set it as a run marked
+    right to left, regular, in the complex-script face, drawn ".1".
+  - Under a level marked `w:rtl`, regular at 7 pt, in Courier New.
+  - An Arabic or Hebrew letter of it, of `arabicAlpha` or `hebrew1`, is set
+    by its complex-script properties, as a run marked right to left, under
+    any mark, regular at 20 pt in Arial; the signs beside it, "." and ")",
+    regular at the Latin size in the ascii face, Courier New at 7 pt, 7 under
+    a mark marked `w:rtl` too. Ream set the letter bold and italic at 7.
+  - A bullet in a symbol face or of a Latin letter stands at the Latin size
+    under a mark marked `w:rtl`, Symbol's and Courier New's "o" at 7 pt;
+    another at the mark's, a "•" in Verdana at 20. Ream set them at 20, in
+    the complex-script face.
+  The numbering keeps on the marker's run which of the mark and the level is
+  marked (`Run.listMarkerLatin.mark` and `.level`), and `withWordListMarkers`
+  cuts and sets the pieces; in a right-to-left paragraph a Latin letter of a
+  number takes the same rule, unchanged where the probes measured it.
+- **Skills:** `supply-fonts`: a left-to-right paragraph's number under a mark
+  marked right to left is set left to right, bold and italic by `w:b` and
+  `w:i`, at the `w:szCs` size.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, one case more, failing on 8c3fbb2:
+    the number under a mark marked `w:rtl` and one marked `w:cs`, its face as
+    laid out, under a level marked `w:rtl`, an Arabic letter's under a plain
+    mark and one marked `w:rtl`, a Hebrew letter's between brackets, and the
+    bullets under a mark marked `w:rtl`; four more typeset twice the same.
+  - lnb1, lnb2 and lnb3 under `'word'` against Word (`cmp-lnb.py`): of the 49
+    rows of a left-to-right paragraph 24 differed on 8c3fbb2, none now, but
+    for Symbol's italic, drawn in Arimo's italic where Word leans Symbol; lnb2
+    matches Word in all its 66 rows. The zero-width non-joiner Ream sets after
+    an Arabic letter of a number goes with the letter.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`,
+    against 8c3fbb2's Word code: no page drawn otherwise. One `.doc`,
+    F13-word-number-formats, changes on page 9 only where it draws the
+    zero-width non-joiner after an Arabic letter of a number, now with the
+    letter, its pixels the same; five `.docx` change their bytes, not their
+    pages, under `'ream'` as under `'word'`, by v1's slide commits.
+- **Open:**
+  - A level marked `w:cs`, and one marked `w:rtl` under a mark marked so,
+    follow the rule unmeasured; so does a level marked `w:rtl` with a bullet,
+    and a number of a right-to-left paragraph under a level marked `w:rtl`.
+  - The signs beside an Arabic or Hebrew letter take `w:bCs` and `w:iCs`
+    unmeasured: regular in every probe.
+
 ### A right-to-left paragraph's mark and list number, and a bullet's bold — 2026-12-20, reamkit 1.38.0 (v1 after 327c36f)
 
 - **Change:** Word for Mac sets a list's marker and a right-to-left

@@ -199,6 +199,44 @@ describe('a list’s number and bullet, as Word sets them', () => {
     ]);
   });
 
+  it('sets a left-to-right paragraph’s number by the Latin cut, the mark’s size', () => {
+    // Under a mark marked w:rtl or w:cs: left to right, bold and italic by
+    // w:b and w:i, at the w:szCs size, in the ascii face.
+    expect(marker(item({ mark: '<w:rtl/>' }))).toEqual([['1.', false, true, true, 20]]);
+    expect(marker(item({ format: 'upperLetter', mark: '<w:cs/>' }))).toEqual([
+      ['A.', false, true, true, 20],
+    ]);
+    const flow = flowAsTypeset(item({ mark: '<w:rtl/>' }), 'word');
+    expect(tokens(flow, 'word').map((t) => [t.text, familyOf(t)])[0]).toEqual(['1.', 'cousine']);
+    // Under a level marked w:rtl: regular, by w:bCs and w:iCs, at w:sz.
+    expect(marker(item({ level: '<w:rtl/>' }))).toEqual([['1.', false, false, false, 7]]);
+    // An Arabic or Hebrew letter of it by the complex-script properties, with
+    // the non-joiner after it, the signs after it regular at w:sz, under any
+    // mark.
+    for (const mark of ['', '<w:rtl/>']) {
+      expect(marker(item({ format: 'arabicAlpha', mark }))).toEqual([
+        ['أ\u200c', true, false, false, 20],
+        ['.', false, false, false, 7],
+      ]);
+    }
+    expect(marker(item({ format: 'hebrew1', text: '(%1)' }))).toEqual([
+      ['(', false, false, false, 7],
+      ['א', true, false, false, 20],
+      [')', false, false, false, 7],
+    ]);
+    // A bullet in a symbol face or of a Latin letter at w:sz under a mark
+    // marked w:rtl, another at w:szCs.
+    const symbol = '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:hint="default"/>';
+    const sym = marker(item({ format: 'bullet', text: '\uf0b7', level: symbol, mark: '<w:rtl/>' }));
+    expect(sym.map(([, ...rest]) => rest)).toEqual([[false, false, false, 7]]);
+    expect(marker(item({ format: 'bullet', text: 'o', mark: '<w:rtl/>' }))).toEqual([
+      ['o', false, false, false, 7],
+    ]);
+    expect(marker(item({ format: 'bullet', text: '•', mark: '<w:rtl/>' }))).toEqual([
+      ['•', false, false, false, 20],
+    ]);
+  });
+
   it('typesets a marker once', () => {
     for (const flow of [
       item({ bidi: true, level: '<w:bCs/><w:iCs/>' }),
@@ -207,6 +245,10 @@ describe('a list’s number and bullet, as Word sets them', () => {
       item({ format: 'bullet', text: '•' }),
       item({ bidi: true, format: 'upperLetter', mark: '<w:rtl/>' }),
       item({ bidi: true, format: 'bullet', text: 'o', mark: '<w:rtl/>' }),
+      item({ mark: '<w:rtl/>' }),
+      item({ level: '<w:rtl/>' }),
+      item({ format: 'arabicAlpha' }),
+      item({ format: 'bullet', text: '•', mark: '<w:rtl/>' }),
     ]) {
       const once = flowAsTypeset(flow, 'word');
       expect(flowAsTypeset(once, 'word').body).toBe(once.body);

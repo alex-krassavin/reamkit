@@ -1,12 +1,31 @@
 // A list's number and bullet, set as Word sets them.
 
 import type { Run, RunProperties } from '@/core/document-model';
+import type { Pt } from '@/core/ir';
+import { bidiClass } from '@/core/bidi';
 
 /** A Latin letter: of a number's roman numerals or alphabet, or a bullet's "o". */
 const LATIN_LETTER = /\p{Script=Latin}/u;
 
+/** A zero-width joiner or non-joiner. */
+const JOINERS = /[\u200c\u200d]/u;
+
 /** Whether a code is a symbol face's (§17.3.3.30): a private-use one, F000 to F0FF. */
 const isSymbolCode = (cp: number): boolean => cp >= 0xf000 && cp <= 0xf0ff;
+
+/** Whether a character is a right-to-left letter: Hebrew's, Arabic's. */
+const isRtlLetter = (c: string): boolean => {
+  const cls = bidiClass(c.codePointAt(0)!);
+  return cls === 'R' || cls === 'AL';
+};
+
+/**
+ * How a piece of a marker is set: as a run marked right to left; as a number
+ * or a Latin letter of one; as a sign beside a right-to-left letter of a
+ * left-to-right paragraph's number; as a bullet of a symbol face or a Latin
+ * letter; as another bullet.
+ */
+type PieceKind = 'rtl' | 'number' | 'beside' | 'latinBullet' | 'bullet';
 
 /**
  * A paragraph's runs with its list marker set as Word for Mac sets it (our
@@ -27,6 +46,18 @@ const isSymbolCode = (cp: number): boolean => cp >= 0xf000 && cp <= 0xf0ff;
  * Latin letter keep the Latin side: "A." is an "A" in Courier New bold italic
  * at 7 pt and a "." in Arial at 20; Symbol's bullet and Courier New's "o" stand
  * at 7 pt.
+ *
+ * In a left-to-right paragraph, the number is set left to right in the ascii
+ * face, its bold and italic by the complex-script properties where the level
+ * is marked right to left or complex script, its size where the paragraph
+ * mark is, and by the Latin ones otherwise: "1." under a mark marked `w:rtl`
+ * bold italic at 20 pt, under a level marked so regular at 7. An Arabic or
+ * Hebrew letter of it is set by the complex-script properties, as a run marked
+ * right to left, the signs beside it regular at the Latin size: "أ." is an
+ * "أ" in Arial at 20 and a "." in Courier New at 7, under any mark. A bullet
+ * in a symbol face or of a Latin letter stands at the Latin size, another at
+ * the mark's: under a mark marked `w:rtl`, Symbol's at 7 and a "•" in Verdana
+ * at 20.
  *
  * A run's properties are read as resolved: the reader's. Set once, a marker is
  * given back as it is.
@@ -71,40 +102,56 @@ function markerPieces(run: Run, bidi: boolean): Array<Run> | undefined {
             boldCs: own.boldCs === true,
             italicCs: own.italicCs === true,
           };
-  if (!bidi || run.text.replaceAll('\t', '') === '' || run.inlineImage !== undefined) {
-    return own === undefined ? undefined : [{ ...unformed, properties: base }];
+  if (run.text.replaceAll('\t', '') === '' || run.inlineImage !== undefined) {
+    return own === undefined ? undefined : [{ ...cut, properties: base }];
   }
-  // Which of its code points keep the Latin side: a bullet whole, by its code.
   const code = run.listMarkerCode;
   const chars = [...run.text];
-  const latinSide =
-    code !== undefined
-      ? new Array<boolean>(chars.length).fill(
-          [...code].some((c) => isSymbolCode(c.codePointAt(0)!) || LATIN_LETTER.test(c)),
-        )
-      : chars.map((c) => LATIN_LETTER.test(c));
+  // A bullet keeps the Latin side whole, by its code.
+  const latinBullet =
+    code !== undefined &&
+    [...code].some((c) => isSymbolCode(c.codePointAt(0)!) || LATIN_LETTER.test(c));
+  const rtlLetters = code === undefined && !bidi && chars.some(isRtlLetter);
+  const kinds: Array<PieceKind> = chars.map((c): PieceKind => {
+    if (code !== undefined) return latinBullet ? 'latinBullet' : bidi ? 'rtl' : 'bullet';
+    if (bidi) return LATIN_LETTER.test(c) ? 'number' : 'rtl';
+    if (rtlLetters) return isRtlLetter(c) ? 'rtl' : 'beside';
+    return 'number';
+  });
+  // A joiner or non-joiner goes with the letter before it.
+  chars.forEach((c, k) => {
+    if (k > 0 && JOINERS.test(c)) kinds[k] = kinds[k - 1]!;
+  });
+  // The Latin and the complex-script properties: where the cascade set the
+  // marker by the complex-script ones, the Latin ones are kept beside them.
+  const latinCut = { bold: latin?.bold ?? base.bold, italic: latin?.italic ?? base.italic };
+  const latinSize = latin?.fontSizePt ?? base.fontSizePt;
+  const csCut = { bold: base.boldCs === true, italic: base.italicCs === true };
+  const csSize = base.fontSizeCsPt ?? base.fontSizePt;
+  const bulletCut = { bold: base.bold, italic: base.italic };
+  const set = (kind: PieceKind): RunProperties => {
+    switch (kind) {
+      case 'rtl':
+        return rightToLeft(base);
+      case 'number':
+        return formed(
+          base,
+          latin?.level === true ? csCut : latinCut,
+          latin?.mark === true ? csSize : latinSize,
+        );
+      case 'beside':
+        return formed(base, csCut, latinSize);
+      case 'latinBullet':
+        return formed(base, bulletCut, latinSize);
+      case 'bullet':
+        return formed(base, bulletCut, latin?.mark === true ? csSize : latinSize);
+    }
+  };
   const pieces: Array<Run> = [];
   let start = 0;
-  // Under a mark the cascade sets by its complex-script properties, a Latin
-  // letter of a number is bold and italic by the Latin ones at the size it
-  // has, a bullet at the Latin size: Word sets "A." under a mark marked
-  // w:rtl, bold and italic at 7 pt with a w:szCs of 20, as an "A" bold italic
-  // at 20 pt, and Symbol's bullet at 7.
-  const latinPiece = (p: RunProperties): RunProperties => {
-    const ltr = leftToRight(p);
-    if (latin === undefined) return ltr;
-    return own === undefined
-      ? { ...ltr, bold: latin.bold, italic: latin.italic }
-      : { ...ltr, fontSizePt: latin.fontSizePt };
-  };
   for (let k = 1; k <= chars.length; k++) {
-    if (k < chars.length && latinSide[k] === latinSide[start]) continue;
-    const text = chars.slice(start, k).join('');
-    pieces.push({
-      ...cut,
-      text,
-      properties: latinSide[start] ? latinPiece(base) : rightToLeft(base),
-    });
+    if (k < chars.length && kinds[k] === kinds[start]) continue;
+    pieces.push({ ...cut, text: chars.slice(start, k).join(''), properties: set(kinds[start]!) });
     start = k;
   }
   const same =
@@ -148,9 +195,27 @@ function rightToLeft(p: RunProperties): RunProperties {
 
 /**
  * A marker's properties set as a run marked neither right to left nor complex
- * script: its Latin letters stand in the ascii face.
+ * script, its Latin letters and digits in the ascii face, bold, italic and at
+ * the size given; given back as they are where they are so set.
  */
-function leftToRight(p: RunProperties): RunProperties {
-  if (p.rtl !== true && p.complexScript !== true) return p;
-  return { ...p, rtl: false, ...(p.complexScript === true ? { complexScript: false } : {}) };
+function formed(
+  p: RunProperties,
+  cut: { readonly bold?: boolean | undefined; readonly italic?: boolean | undefined },
+  size: Pt | undefined,
+): RunProperties {
+  const bold = cut.bold === true;
+  const italic = cut.italic === true;
+  const ltr =
+    p.rtl !== true && p.complexScript !== true
+      ? p
+      : { ...p, rtl: false, ...(p.complexScript === true ? { complexScript: false } : {}) };
+  if ((ltr.bold === true) === bold && (ltr.italic === true) === italic && ltr.fontSizePt === size)
+    return ltr;
+  const { fontSizeDefault: _default, ...stated } = ltr;
+  return {
+    ...(size === ltr.fontSizePt ? ltr : stated),
+    bold,
+    italic,
+    ...(size !== undefined ? { fontSizePt: size } : {}),
+  };
 }

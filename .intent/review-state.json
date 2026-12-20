@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "868f80cf87a823520a223907c30cb957c3a08907f8c54d6725b8555d9deb5b25",
+      "fingerprint": "14b5e94b609bb3a67fbc0ea1cbe9529e21ca218e4d83232d417f03c4f827cdd1",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "0c38cf6bf13df5aa92bf1dfaede6c918007f35da9c3937a4ef8c439eb02b75ba",
+        "skills/supply-fonts/SKILL.md": "30f234ed9d96ef9b74b57d94331ea95978031bc12b3c824dc2cb5792661a260e",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "899c5c241dfc3dd653f3b8d5a156a68553759e41ab0553072ef65b8f61370a06",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "5a43b922221ae0b09fff0236c06e79a265a27b10",
+      "head": "07779117ad77f4c02c64d493029ba5f2c48098fb",
       "outcome": "updated",
-      "reason": "supply-fonts now says that under 'word' a right-to-left paragraph's list number is set as a run marked right to left at the line's start, and a bullet is bold and italic only as its level states",
+      "reason": "supply-fonts now says that under 'word' a left-to-right paragraph's list number under a mark marked right to left is set left to right, bold and italic by w:b and w:i, at the w:szCs size",
       "evidence": [
         "skills/supply-fonts/SKILL.md; src/core/style-cascade/word-list-markers.ts; tests/word-list-markers.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0b8f5ab467d8903a751b173872b1e4b9d9bf0365123561499969dbc2a3eb9d87",
+      "fingerprint": "26bba56ef993093ef5651d6463cc607ab3012ed51138a175e1715941863a70ac",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "10d1a7265ca5af35ef9669e3bdfb6ef06c9e687c9a43c34b2fb043f8c26f8dd6",
+        "skills/_artifacts/skill_spec.md": "2aec035c9c065cc89487cd9e506180ce5bcbcc0f4de289e291ee573b63759748",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "0c38cf6bf13df5aa92bf1dfaede6c918007f35da9c3937a4ef8c439eb02b75ba",
+        "skills/supply-fonts/SKILL.md": "30f234ed9d96ef9b74b57d94331ea95978031bc12b3c824dc2cb5792661a260e",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "5a43b922221ae0b09fff0236c06e79a265a27b10",
+      "head": "07779117ad77f4c02c64d493029ba5f2c48098fb",
       "outcome": "updated",
-      "reason": "skill_spec.md records the change: a right-to-left paragraph's mark at its w:szCs, its list number and a bullet's bold as Word sets them, with the probes, checks and what stays open",
+      "reason": "skill_spec.md records the change: a left-to-right paragraph's list number under a mark or level marked right to left, or with an Arabic or Hebrew letter, as Word sets it, with the probes, checks and what stays open",
       "evidence": [
-        "skills/_artifacts/skill_spec.md (entry of 2026-12-20, above the right-to-left numbers entry)"
+        "skills/_artifacts/skill_spec.md (entry of 2026-12-20, above the right-to-left paragraph's mark entry)"
       ]
     }
   }
