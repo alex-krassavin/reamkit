@@ -1188,6 +1188,29 @@ function emitPageContent(
   let lastStroke: string | undefined;
   let strokeFollowsFill = false;
   let lastTz = 100;
+  // ISO 32000-1 §9.3.1 — the text state (`Tr`, `Tz`, `Tc`) is part of the
+  // graphics state: `q` carries it in, `Q` brings back what stood before the
+  // `q`, and `ET` leaves it as it is. So drawing that is not text leaves the
+  // caches of it right; only the font, the size and the colours, which it may
+  // set, are forgotten, and stated again by the next run.
+  const forgetFontAndColour = (): void => {
+    lastFont = '';
+    lastStroke = undefined;
+    lastSize = -1;
+    lastColor = '';
+  };
+  // Glyphs set apart from any run — a metafile's words, an equation's — are
+  // drawn filled and at their own width, whatever the run before them left.
+  const plainGlyphs = (): void => {
+    if (lastFauxWidth !== 0) {
+      out.push('0 Tr');
+      lastFauxWidth = 0;
+    }
+    if (lastTz !== 100) {
+      out.push('100 Tz');
+      lastTz = 100;
+    }
+  };
   /** A run's letter spacing, in the text space `Tz` scales (§9.4.4). */
   const spacingOf = (tok: TextToken): number => {
     const tz =
@@ -1342,6 +1365,7 @@ function emitPageContent(
         const [r, g, bl] = hexToRgb01(first.resolvedRun.colorHex);
         out.push('BT');
         out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
+        plainGlyphs();
         // The character spacing a run of the page left is not the picture's.
         if (lastTc !== 0) {
           out.push('0 Tc');
@@ -1352,14 +1376,8 @@ function emitPageContent(
         out.push(first.font.measure.showText(first.text));
         out.push('ET');
       }
-      // The shared text state is no longer what the line loop left it.
-      lastFont = '';
-      lastFauxWidth = 0;
-      lastStroke = undefined;
-      lastStroke = undefined;
-      lastTz = 100;
-      lastSize = -1;
-      lastColor = '';
+      // Its words set a font and a colour of their own.
+      forgetFontAndColour();
       return;
     }
     // Skip an inline image whose resource failed to embed (the caller still
@@ -1451,14 +1469,8 @@ function emitPageContent(
       out.push('S');
       out.push('Q');
     }
-    // Text state is reset by ET; force re-emit on the next text token.
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    // Drawn between `q` and `Q`, after an `ET`: the text state stands.
+    forgetFontAndColour();
   };
   // Emit an inline math box: glyph items in text mode, rule/path items in
   // graphics mode. All positions are box-local, offset by the box origin.
@@ -1474,11 +1486,13 @@ function emitPageContent(
           lastFont = it.font.resourceName;
           lastSize = it.sizePt;
         }
-        // An equation's glyphs take no character spacing of the run before.
+        // An equation's glyphs take no character spacing of the run before,
+        // nor its faked bold or its width.
         if (lastTc !== 0) {
           out.push('0 Tc');
           lastTc = 0;
         }
+        plainGlyphs();
         if (lastColor !== '000000') {
           out.push('0 0 0 rg');
           lastColor = '000000';
@@ -1497,13 +1511,7 @@ function emitPageContent(
         );
         out.push('f');
         out.push('Q');
-        lastFont = '';
-        lastFauxWidth = 0;
-        lastStroke = undefined;
-        lastStroke = undefined;
-        lastTz = 100;
-        lastSize = -1;
-        lastColor = '';
+        forgetFontAndColour();
       } else {
         if (inBT) {
           out.push('ET');
@@ -1518,31 +1526,16 @@ function emitPageContent(
           transform: [1, 0, 0, 1, originX, baselineY],
         };
         for (const op of emitVectorShape(shape)) out.push(op);
-        lastFont = '';
-        lastFauxWidth = 0;
-        lastStroke = undefined;
-        lastStroke = undefined;
-        lastTz = 100;
-        lastSize = -1;
-        lastColor = '';
+        forgetFontAndColour();
       }
     }
   };
 
-  // ISO 32000-1 §9.3.1 — the text state (`Tr`, `Tz`, `Tc`) is part of the
-  // graphics state: `q` carries it into a clipped line, unchanged, and `Q`
-  // brings back what stood before the `q`. So the line starts from what the
-  // caches already hold, and after it they hold again what they held before
-  // it. Taken for the default at both, a regular line clipped after a faked
-  // bold one wrote no `0 Tr` and was stroked as though bold, the `2 Tr` before
-  // the `q` still standing (checkboxes.docx's framed line, drawn heavier). The
-  // font, size and colours are forgotten instead, and stated again.
-  const forgetFontAndColour = (): void => {
-    lastFont = '';
-    lastStroke = undefined;
-    lastSize = -1;
-    lastColor = '';
-  };
+  // A clipped line starts from what the caches already hold, and after it they
+  // hold again what they held before it (forgetFontAndColour). Taken for the
+  // default at both, a regular line clipped after a faked bold one wrote no
+  // `0 Tr` and was stroked as though bold, the `2 Tr` before the `q` still
+  // standing (checkboxes.docx's framed line, drawn heavier).
   // Emit one line command's glyphs/images/math. Manages BT/ET through the
   // shared `inBT` state; produces operator-for-operator the same output as
   // before tagging existed, so the non-tagged path stays byte-identical.
@@ -1597,13 +1590,10 @@ function emitPageContent(
       `${formatNumber(cos)} ${formatNumber(sin)} ${formatNumber(-sin)} ${formatNumber(cos)} ` +
         `${formatNumber(ox - ox * cos + oy * sin)} ${formatNumber(oy - ox * sin - oy * cos)} cm`,
     );
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    // Inside the turn the text state is what it was, and after it, again
+    // (see emitClipped).
+    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    forgetFontAndColour();
     const from = links.length;
     const { rotationDeg: _turned, ...flat } = cmd;
     out.push('BT');
@@ -1615,13 +1605,10 @@ function emitPageContent(
       inBT = false;
     }
     out.push('Q');
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    forgetFontAndColour();
+    lastFauxWidth = before.faux;
+    lastTz = before.tz;
+    lastTc = before.tc;
     for (let k = from; k < links.length; k++) {
       const link = links[k]!;
       const [x0, y0, x1, y1] = link.rect;
