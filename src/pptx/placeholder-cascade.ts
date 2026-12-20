@@ -471,6 +471,7 @@ export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphPropert
   const algn = poAttr(lvlPr, 'algn');
   const rtl = poAttr(lvlPr, 'rtl');
   const marL = poIntAttr(lvlPr, 'marL');
+  const marR = poIntAttr(lvlPr, 'marR');
   const indent = poIntAttr(lvlPr, 'indent');
   return {
     // The side the level names, and (§21.1.2.2.7 `@rtl`) the direction it
@@ -478,6 +479,9 @@ export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphPropert
     ...(algn !== undefined && ALGN[algn] ? { alignment: ALGN[algn] } : {}),
     ...(rtl !== undefined ? { bidi: rtl === '1' || rtl === 'true' } : {}),
     ...(marL !== undefined ? { indentLeft: emuToPt(marL) } : {}),
+    // `@marR` stands in from the paragraph's END: the right of a paragraph
+    // read left to right, the left of one read right to left (probes i8o, rd3).
+    ...(marR !== undefined ? { indentRight: emuToPt(marR) } : {}),
     ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
     ...spacingPt(lvlPr, 'a:spcBef', 'spacingBefore'),
     ...spacingPt(lvlPr, 'a:spcAft', 'spacingAfter'),

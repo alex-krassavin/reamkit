@@ -2725,6 +2725,23 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     expect(markers).toEqual(['1.', '', '2.', '', '3.']);
   });
 
+  // A level's marR is inherited like its marL: the body style's 36 pt end
+  // margin is the paragraph's right indent (probe i8o).
+  it('takes the marR its level states', () => {
+    const doc = Ream.parse(
+      buildPptx([bodyPh('Margined')], {
+        layoutMaster: {
+          txStyles:
+            '<p:txStyles><p:bodyStyle><a:lvl1pPr marR="457200"><a:defRPr sz="2000"/>' +
+            '</a:lvl1pPr></p:bodyStyle></p:txStyles>',
+        },
+      }),
+    );
+    const el = doc.flow.body.find((e) => e.kind === 'shape');
+    const first = el?.kind === 'shape' ? el.shape.text?.content[0] : undefined;
+    expect(first?.kind === 'paragraph' ? first.paragraph.properties.indentRight : 0).toBe(36);
+  });
+
   // Probes i8l, i8o: a shape's own a:lstStyle is the nearest of its level
   // styles. PowerPoint sets a text box's text at its 28 pt and red over a
   // p:style font reference that says white, a body placeholder's at 14 pt,

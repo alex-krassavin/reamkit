@@ -1331,6 +1331,10 @@ function parseSlideParagraph(
   const marL = pPr ? poIntAttr(pPr, 'marL') : undefined;
   const indent = pPr ? poIntAttr(pPr, 'indent') : undefined;
   const indentLeft = marL !== undefined ? emuToPt(marL) : undefined;
+  // `@marR` stands in from the paragraph's end: from the right of one read left
+  // to right, where a centred line centres on what is left of the box, and
+  // from the left of one read right to left (probes i8o, rd3). Never read.
+  const marR = pPr ? poIntAttr(pPr, 'marR') : undefined;
   const hanging = (indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0)) < 0;
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.
@@ -1373,6 +1377,7 @@ function parseSlideParagraph(
       ...(alignment ? { alignment } : {}),
       bidi: rtl,
       ...(indentLeft !== undefined ? { indentLeft } : {}),
+      ...(marR !== undefined ? { indentRight: emuToPt(marR) } : {}),
       ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
       // §21.1.2.2.5/.9/.10 — the paragraph's own line height and the space
       // around it, including the spelling that states a FRACTION of a line:

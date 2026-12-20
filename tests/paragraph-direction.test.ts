@@ -437,6 +437,45 @@ describe("a right-to-left .pptx paragraph's marL", () => {
       expect(lines[2]!.left).toBeCloseTo(79.2 + 36, 1);
     });
   }
+
+  // marR stands in from the paragraph's END: PowerPoint keeps a line set
+  // right 36 pt in from the right and centres one on what is left of the box
+  // (probe i8o); in an rtl paragraph it stands in from the left, and a line
+  // set right still reaches the right edge (rd3).
+  for (const profile of PROFILES) {
+    it(`sets marR at the paragraph's end under '${profile}'`, () => {
+      const flow = Ream.parse(
+        buildPptx([
+          box(
+            slidePara(' marR="457200" algn="r"', LAT) +
+              slidePara(' marR="457200" algn="ctr"', LAT) +
+              slidePara(' marR="457200" algn="l" rtl="1"', HEB) +
+              slidePara(' marR="457200" algn="r" rtl="1"', HEB),
+          ),
+        ]),
+      ).flow;
+      const lines = layoutStyledDocument(flow.body, {
+        registry,
+        ...flowRenderOptions(flow),
+        layoutProfile: profile,
+      })
+        .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+        .filter((c) =>
+          c.line.tokens.some(
+            (t) => t.kind === 'text' && t.text.replace(/[\s\u{200b}]/gu, '') !== '',
+          ),
+        )
+        .map((c) => ({
+          left: c.originX,
+          right: c.originX + c.line.tokens.reduce((w, t) => w + t.widthPt, 0),
+        }));
+      expect(lines).toHaveLength(4);
+      expect(lines[0]!.right).toBeCloseTo(496.8 - 36, 1);
+      expect((lines[1]!.left + lines[1]!.right) / 2).toBeCloseTo((79.2 + 496.8 - 36) / 2, 1);
+      expect(lines[2]!.left).toBeCloseTo(79.2 + 36, 1);
+      expect(lines[3]!.right).toBeCloseTo(496.8, 1);
+    });
+  }
 });
 
 describe('a .ppt paragraph states its direction (§2.9.20 textDirection)', () => {
