@@ -559,17 +559,21 @@ describe('a page’s rule in a special pattern', () => {
           `<w:pgBorders w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side).join('')}</w:pgBorders></w:sectPr>`,
       ),
     );
+    // The top's lines, past the pieces of its corners.
     const tops = rulesOf(doc)
-      .filter((r) => r.across && r.at < 100)
+      .filter((r) => r.across && r.at < 100 && r.to - r.from > 100)
       .sort((a, b) => a.at - b.at);
     expect(tops.map((r) => r.colorHex)).toEqual(['C0C0C0', '606060', '000000']);
     // Each ring meets the same ring of the sides: the k-th line from the
     // outside of the top runs from the outer edge of the left's k-th line.
     const x0 = tops[0]!.from;
-    expect(tops[1]!.from).toBeCloseTo(x0 + 1.5, 2);
-    expect(tops[2]!.from).toBeCloseTo(x0 + 4.5, 2);
-    // The band, 1.5 + 3 + 1.5 pt deep at w:sz 24, astride the edge 24 pt in.
-    expect(tops[0]!.at).toBeCloseTo(24 - 3 + 0.75, 2);
+    expect(tops[1]!.from).toBeCloseTo(x0 + 1.44, 2);
+    expect(tops[2]!.from).toBeCloseTo(x0 + 4.32, 2);
+    // The band, 1.5 + 3 + 1.5 pt deep at w:sz 24, each line cut to whole dots
+    // (1.44 + 2.88 + 1.44), hung in from its line 24 pt in (pgb3 h0).
+    expect(x0).toBeCloseTo(24, 2);
+    expect(tops[0]!.at).toBeCloseTo(24 + 0.72, 2);
+    expect(tops[2]!.at).toBeCloseTo(24 + 4.32 + 0.72, 2);
   });
 });
 

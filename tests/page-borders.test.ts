@@ -1,0 +1,186 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import type { BorderItem, PageItem, ShapeItem } from '@/layout/page-doc';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+// §17.6.10 — a page's rules, as Word for Mac draws them (our probes pgb g0–g5,
+// pgb3 h0–h2 and pgb4 h3–h5: each pattern round a Letter page with 1-inch
+// margins, offset from the page at w:space 24 and from the text at 4, each
+// side its own colour). Every rule hangs from the line its space puts it on,
+// that line on the nearest dot of Word's 300 dpi grid: in from the paper's
+// edge, out from the text's, its depth and its lines in whole dots. The top
+// and the bottom take the corners. We hung every rule astride its line.
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
+
+const COLORS: Record<string, string> = {
+  top: 'FF0000',
+  left: '00B050',
+  bottom: '0070C0',
+  right: '7030A0',
+};
+
+/** A Letter page with 1-inch margins (or `right` twips on the right), ruled on `sides`. */
+function lay(
+  sides: Record<string, string>,
+  sz: number,
+  space: number,
+  from: 'page' | 'text',
+  options: { auto?: boolean; right?: number } = {},
+): ReadonlyArray<PageItem> {
+  const rules = Object.entries(sides)
+    .map(
+      ([side, val]) =>
+        `<w:${side} w:val="${val}" w:sz="${String(sz)}" w:space="${String(space)}" ` +
+        `w:color="${options.auto ? 'auto' : COLORS[side]!}"/>`,
+    )
+    .join('');
+  const flow = Ream.parse(
+    buildDocxFromBody(
+      '<w:p><w:r><w:t>Ruled page</w:t></w:r></w:p>' +
+        '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+        `<w:pgMar w:top="1440" w:right="${String(options.right ?? 1440)}" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>` +
+        `<w:pgBorders w:offsetFrom="${from}">${rules}</w:pgBorders></w:sectPr>`,
+    ),
+  ).flow;
+  return layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes(FONTS),
+    ...flowRenderOptions(flow),
+  }).pages[0]!.commands;
+}
+
+const all = (val: string): Record<string, string> => ({
+  top: val,
+  left: val,
+  bottom: val,
+  right: val,
+});
+
+const borders = (items: ReadonlyArray<PageItem>): Array<BorderItem> =>
+  items.filter((c): c is BorderItem => c.type === 'border');
+
+/** A rule's band: left, right, top, foot, y down. */
+const band = (b: BorderItem): [number, number, number, number] => {
+  const across = b.side === 'top' || b.side === 'bottom';
+  const half = b.borderSizePt / 2;
+  return across
+    ? [b.x, b.x + b.width, b.y - half, b.y + half]
+    : [b.x - half, b.x + half, b.y, b.y + b.height];
+};
+
+const round2 = (v: number): number => Math.round(v * 100) / 100;
+const bandOf = (b: BorderItem): Array<number> => band(b).map(round2);
+
+/** A shape's points' extent: left, right, top, foot. */
+const bounds = (sh: ShapeItem): Array<number> => {
+  const q = sh.shape.paths.flatMap((path) =>
+    path.segments.flatMap((sg) =>
+      sg.op === 'move' || sg.op === 'line' ? [[sg.x, sg.y] as [number, number]] : [],
+    ),
+  );
+  const xs = q.map((v) => v[0]);
+  const ys = q.map((v) => v[1]);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(round2);
+};
+
+describe('a page’s rules (§17.6.10)', () => {
+  it('hang in from the paper’s edge, their depth in whole dots (pgb g4)', () => {
+    // A 3 pt single 24 pt in: Word draws it 2.88 deep, from 24 to 26.88.
+    const rules = borders(lay(all('single'), 24, 24, 'page'));
+    const of = (side: string): Array<number> => bandOf(rules.find((r) => r.side === side)!);
+    expect(of('left')).toEqual([24, 26.88, 24, 768]);
+    expect(of('right')).toEqual([585.12, 588, 24, 768]);
+    expect(of('top')).toEqual([24, 588, 24, 26.88]);
+    expect(of('bottom')).toEqual([24, 588, 765.12, 768]);
+  });
+
+  it('hang out from the text, from the dot nearest their space (pgb g4)', () => {
+    // 4 pt off a 1-inch margin is 68, whose nearest dot is 67.92.
+    const rules = borders(lay(all('single'), 24, 4, 'text'));
+    const of = (side: string): Array<number> => bandOf(rules.find((r) => r.side === side)!);
+    expect(of('left')).toEqual([65.04, 67.92, 65.04, 726.96]);
+    expect(of('right')).toEqual([544.08, 546.96, 65.04, 726.96]);
+    expect(of('top')).toEqual([65.04, 546.96, 65.04, 67.92]);
+    expect(of('bottom')).toEqual([65.04, 546.96, 724.08, 726.96]);
+  });
+
+  it('measure the right rule from the right margin', () => {
+    // A 2-inch right margin: the text ends at 468, the rule 4 pt out of it.
+    // We measured it from the left margin, at 544.
+    const [right] = borders(lay({ right: 'single' }, 24, 4, 'text', { right: 2880 }));
+    expect(bandOf(right!).slice(0, 2)).toEqual([472.08, 474.96]);
+  });
+
+  it('give the corners to the top and the bottom, painted after the sides (pgb g4)', () => {
+    const rules = borders(lay(all('single'), 24, 24, 'page'));
+    const at = (side: string): number => rules.findIndex((r) => r.side === side);
+    for (const across of ['top', 'bottom']) {
+      for (const down of ['left', 'right']) expect(at(across)).toBeGreaterThan(at(down));
+    }
+  });
+
+  it('run to the paper’s edge where the side beside them is not ruled (pgb4 h3, h5)', () => {
+    expect(bandOf(borders(lay({ top: 'single' }, 24, 24, 'page'))[0]!)).toEqual([
+      0, 612, 24, 26.88,
+    ]);
+    expect(bandOf(borders(lay({ left: 'single' }, 24, 4, 'text'))[0]!)).toEqual([
+      65.04, 67.92, 72, 720,
+    ]);
+  });
+
+  it('ring a double from its outer edge, its lines in whole dots (pgb g5)', () => {
+    // 0.75 pt lines and gap, 0.72 each: the outer ring from 24, the inner from 25.44.
+    const tops = borders(lay(all('double'), 6, 24, 'page'))
+      .filter((r) => r.side === 'top')
+      .map(bandOf);
+    expect(tops).toEqual([
+      [24, 588, 24, 24.72],
+      [25.44, 586.56, 25.44, 26.16],
+    ]);
+  });
+
+  it('square each corner a rule in strokes meets, in the side’s colour and then the top’s (pgb g0)', () => {
+    const items = lay(all('wave'), 6, 24, 'page');
+    // The squares at the top left: 2.88 pt, green and then red.
+    const corner = borders(items).filter((r) => bandOf(r).join() === '24,26.88,24,26.88');
+    expect(corner.map((r) => r.borderColorHex)).toEqual(['00B050', 'FF0000']);
+    // The top's wave between the squares, half a dot in from its band's edges.
+    const shapes = items.filter((c): c is ShapeItem => c.type === 'shape');
+    const top = shapes.find((sh) => sh.shape.stroke?.colorHex === 'FF0000')!;
+    expect(bounds(top)).toEqual([26.88, 585.12, 24.12, 26.76]);
+  });
+
+  it('lay a pattern from its band’s top edge on every side (pgb g1, g2)', () => {
+    // A double wave's 5.04 pt band at the foot, 762.96 to 768: Word's zigzags
+    // from 763.08, half a dot below its top, where a box's lie a dot and a
+    // half below it; the hatching from 765.24, where a box's lies on it.
+    const foot = (val: string, sz: number): ShapeItem =>
+      lay(all(val), sz, 24, 'page').find(
+        (c): c is ShapeItem => c.type === 'shape' && c.shape.stroke?.colorHex === '0070C0',
+      )!;
+    expect(bounds(foot('doubleWave', 6)).slice(2)).toEqual([763.08, 767.64]);
+    expect(bounds(foot('dashDotStroked', 6)).slice(2)).toEqual([765.24, 768.12]);
+  });
+
+  it('give a 3-D rule’s corners each side’s own colour, or its shades where it is auto (pgb g3, pgb3 h0)', () => {
+    // The pieces in the top-left corner, in the order Word paints them: the
+    // left's k-th line and then the top's, from the outside in.
+    const corner = (auto: boolean): Array<string> =>
+      borders(lay(all('threeDEmboss'), 6, 24, 'page', { auto }))
+        .filter((r) => {
+          const [x0, x1, y0, y1] = band(r);
+          return x0 >= 23.99 && x1 <= 26.17 && y0 >= 23.99 && y1 <= 26.17;
+        })
+        .map((r) => r.borderColorHex);
+    expect(corner(false)).toEqual(['00B050', 'FF0000', '00B050', 'FF0000', '00B050', 'FF0000']);
+    expect(corner(true)).toEqual(['C0C0C0', 'C0C0C0', '606060', '606060', '000000', '000000']);
+  });
+});

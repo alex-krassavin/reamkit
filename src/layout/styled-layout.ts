@@ -115,7 +115,7 @@ import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
-import { strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
+import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
@@ -4947,6 +4947,246 @@ function ringRuleItems(
         exactEnds: true,
       });
     });
+  }
+  return items;
+}
+
+/** The text's edges on a page and the page's size, in points, y down. */
+interface PageFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly textLeft: number;
+  readonly textRight: number;
+  readonly textTop: number;
+  readonly textBottom: number;
+}
+
+/**
+ * A page's rule as Word for Mac draws it: its depth and each of its lines and
+ * gaps in whole dots of its 300 dpi grid (wholeDots), a line a dot at least
+ * (our probes pgb g0–g5, pgb3 h0–h2: a 3 pt single 2.88 deep, a double's
+ * 0.75 pt lines and gap 0.72 each, a 3-D rule's 1.5 and 3 pt lines 1.44 and
+ * 2.88, a wave's 3.75 pt band 3.6).
+ *
+ * @param edge The rule.
+ * @returns It on the grid.
+ */
+function pageRuleOnDots(edge: Border): Border {
+  const line = (w: number): number => (w > 0 ? Math.max(WORD_PDF_GRID_PT, wholeDots(w)) : 0);
+  if (edge.parts) {
+    const parts = edge.parts.map((w, i) => pt(i % 2 === 0 ? line(w) : wholeDots(w)));
+    return { ...edge, parts, width: pt(parts.reduce((sum, w) => sum + w, 0)) };
+  }
+  return { ...edge, width: pt(line(edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT)) };
+}
+
+/**
+ * §17.6.10 — a page's rules, as Word for Mac draws them (our probes pgb
+ * g0–g5, pgb3 h0–h2 and pgb4 h3–h5: each pattern round a Letter page, offset
+ * from the page at w:space 24 and from the text at 4, each side its own
+ * colour). Each rule hangs from the line its space puts it on, that line on
+ * the dot nearest it (nearestDot): in from the paper's edge, out from the
+ * text's, its depth in whole dots (pageRuleOnDots) — a 3 pt single from 24
+ * to 26.88 pt in, or from 65.04 to 67.92 round a 1-inch margin 4 pt off. A
+ * side without a rule is the paper's edge or the text's, where the rules
+ * beside it end. The top and the bottom run the whole width and take the
+ * corners over the sides, as Word paints each corner in the side's colour and
+ * then in the top's or the bottom's. Where a rule drawn in strokes meets a
+ * corner, the corner is a square as deep as the two rules, and the pattern
+ * runs between the squares; a double or a compound rule is drawn in rings
+ * (ringRuleItems), and a 3-D one's corners in each side's own colour rather
+ * than in its shades, its shades where its colour is auto (h0–h2). We hung
+ * every rule astride its line, ran each across the corners in turn, and gave a
+ * 3-D one's corners its shades.
+ *
+ * @param borders  The page's rules.
+ * @param fromText Whether their space is measured from the text.
+ * @param page     The page.
+ * @returns The rules, in paint order.
+ */
+function pageBorderItems(
+  borders: CellBorders,
+  fromText: boolean,
+  page: PageFrame,
+): Array<PageItem> {
+  type Side = 'top' | 'bottom' | 'left' | 'right';
+  const sides: ReadonlyArray<Side> = ['left', 'right', 'top', 'bottom'];
+  const ruled: Partial<Record<Side, Border>> = {};
+  for (const side of sides) {
+    const edge = borders[side];
+    if (edge && edge.style !== 'none') ruled[side] = pageRuleOnDots(edge);
+  }
+  const depth = (side: Side): number => {
+    const edge = ruled[side];
+    return edge ? frameRuleDepth(edge) : 0;
+  };
+  const space = (side: Side): number => ruled[side]?.spacePt ?? 0;
+  // The box's outer edges: each rule's line from the paper's edge, or its
+  // depth out past its line from the text.
+  const x0 = fromText
+    ? nearestDot(page.textLeft - space('left')) - depth('left')
+    : nearestDot(space('left'));
+  const x1 = fromText
+    ? nearestDot(page.textRight + space('right')) + depth('right')
+    : nearestDot(page.width - space('right'));
+  const y0 = fromText
+    ? nearestDot(page.textTop - space('top')) - depth('top')
+    : nearestDot(space('top'));
+  const y1 = fromText
+    ? nearestDot(page.textBottom + space('bottom')) + depth('bottom')
+    : nearestDot(page.height - space('bottom'));
+  const band = (side: Side): RuleBand =>
+    side === 'top'
+      ? { x0, x1, y0, y1: y0 + depth('top') }
+      : side === 'bottom'
+        ? { x0, x1, y0: y1 - depth('bottom'), y1 }
+        : side === 'left'
+          ? { x0, x1: x0 + depth('left'), y0, y1 }
+          : { x0: x1 - depth('right'), x1, y0, y1 };
+  const out: Array<PageItem> = [];
+  const rings: Partial<Record<Side, Border>> = {};
+  const patterns: Array<PageItem> = [];
+  const stroked = (side: Side): boolean => ruled[side]?.strokes !== undefined;
+  // A double or a compound rule on any side rings the page, and every rule in
+  // lines with it, so that the top and the bottom take the corners over them.
+  const ringed = sides.some((side) => ruled[side]?.parts || ruled[side]?.style === 'double');
+  for (const side of sides) {
+    const edge = ruled[side];
+    if (!edge) continue;
+    if (ringed && !edge.strokes) {
+      rings[side] = edge;
+      continue;
+    }
+    const b = band(side);
+    const across = side === 'top' || side === 'bottom';
+    if (edge.strokes) {
+      // Between the squares of the corners it meets (below).
+      const from = across ? b.x0 + depth('left') : b.y0 + depth('top');
+      const to = across ? b.x1 - depth('right') : b.y1 - depth('bottom');
+      patterns.push(
+        strokedRuleItem(
+          edge.strokes,
+          side,
+          across ? { ...b, x0: from, x1: to } : { ...b, y0: from, y1: to },
+          edge.colorHex ?? '000000',
+          true,
+        ),
+      );
+      continue;
+    }
+    const d = depth(side);
+    const item: BorderItem = {
+      type: 'border',
+      side,
+      x: pt(across ? b.x0 : b.x0 + d / 2),
+      y: pt(across ? b.y0 + d / 2 : b.y0),
+      width: pt(across ? b.x1 - b.x0 : 0),
+      height: pt(across ? 0 : b.y1 - b.y0),
+      borderSizePt: d,
+      borderColorHex: edge.colorHex ?? '000000',
+      ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
+      exactEnds: true,
+    };
+    out.push(...(patternedRuleItems(item, edge) ?? [item]));
+  }
+  out.push(...ringRuleItems(rings, x0, x1, y0, y1));
+  // The corners: a square where a rule in strokes meets one, in the side's
+  // colour and then in the top's or the bottom's (g0–g2); a 3-D rule's rings
+  // in each side's colour, the side's first (g3, h2).
+  for (const across of ['top', 'bottom'] as const) {
+    for (const down of ['left', 'right'] as const) {
+      const a = ruled[across];
+      const s = ruled[down];
+      if (!a || !s) continue;
+      const cx0 = down === 'left' ? x0 : x1 - depth(down);
+      const cx1 = down === 'left' ? x0 + depth(down) : x1;
+      const cy0 = across === 'top' ? y0 : y1 - depth(across);
+      const cy1 = across === 'top' ? y0 + depth(across) : y1;
+      if (stroked(across) || stroked(down)) {
+        out.push(rulePiece(cx0, cy0, cx1, cy1, s.colorHex ?? '000000'));
+        out.push(rulePiece(cx0, cy0, cx1, cy1, a.colorHex ?? '000000'));
+      } else if (rings[across]?.partColorsHex || rings[down]?.partColorsHex) {
+        out.push(
+          ...pageRingCorner(rings[across], rings[down], across, down, { cx0, cx1, cy0, cy1 }),
+        );
+      }
+    }
+  }
+  out.push(...patterns);
+  return out;
+}
+
+/**
+ * A solid piece of a page's rule, as a rule across it as deep as the piece is
+ * tall: so it paints with the rules and in their order, over what it was laid
+ * after, where a fill paints under every rule.
+ *
+ * @param x0       One side of the piece.
+ * @param y0       One end of it, y down.
+ * @param x1       Its other side.
+ * @param y1       Its other end.
+ * @param colorHex Its colour.
+ * @returns The piece.
+ */
+function rulePiece(x0: number, y0: number, x1: number, y1: number, colorHex: string): BorderItem {
+  const depth = Math.abs(y1 - y0);
+  return {
+    type: 'border',
+    side: 'top',
+    x: pt(Math.min(x0, x1)),
+    y: pt(Math.min(y0, y1) + depth / 2),
+    width: pt(Math.abs(x1 - x0)),
+    height: pt(0),
+    borderSizePt: depth,
+    borderColorHex: colorHex,
+    exactEnds: true,
+  };
+}
+
+/**
+ * A corner of a page ruled in rings where a 3-D rule meets it, as Word for
+ * Mac paints it (our probes pgb g3, pgb3 h0–h2): the k-th line of the side,
+ * then the k-th line of the top or the bottom, each from the outer edge of the
+ * other's k-th line to the corner's inner edges — the rings of ringRuleItems —
+ * each in its rule's own colour, or its shade where the rule's colour is auto.
+ *
+ * @param a      The top's or the bottom's rule, if it is ringed.
+ * @param s      The side's, if it is ringed.
+ * @param across Which of top and bottom.
+ * @param down   Which of left and right.
+ * @param corner The corner: both rules' depths at the box's corner.
+ * @returns The corner's pieces, in paint order.
+ */
+function pageRingCorner(
+  a: Border | undefined,
+  s: Border | undefined,
+  across: 'top' | 'bottom',
+  down: 'left' | 'right',
+  corner: { cx0: number; cx1: number; cy0: number; cy1: number },
+): Array<PageItem> {
+  const aLines = a ? ruleLines(a, across) : [];
+  const sLines = s ? ruleLines(s, down) : [];
+  // Distances in from the box's outer edges, to the page.
+  const xAt = (d: number): number => (down === 'left' ? corner.cx0 + d : corner.cx1 - d);
+  const yAt = (d: number): number => (across === 'top' ? corner.cy0 + d : corner.cy1 - d);
+  const xIn = down === 'left' ? corner.cx1 : corner.cx0;
+  const yIn = across === 'top' ? corner.cy1 : corner.cy0;
+  const ringIn = (lines: ReturnType<typeof ruleLines>, k: number): number =>
+    lines.length === 0 ? 0 : lines[Math.min(k, lines.length - 1)]!.from;
+  const colorOf = (edge: Border, line: { colorHex: string }): string =>
+    edge.colorHex ?? line.colorHex;
+  const items: Array<PageItem> = [];
+  const fill = (fx0: number, fy0: number, fx1: number, fy1: number, colorHex: string): void => {
+    items.push(rulePiece(fx0, fy0, fx1, fy1, colorHex));
+  };
+  const k = Math.max(aLines.length, sLines.length);
+  for (let i = 0; i < k; i++) {
+    const sl = sLines[i];
+    if (s && sl)
+      fill(xAt(sl.from), yAt(ringIn(aLines, i)), xAt(sl.from + sl.width), yIn, colorOf(s, sl));
+    const al = aLines[i];
+    if (a && al)
+      fill(xAt(ringIn(sLines, i)), yAt(al.from), xIn, yAt(al.from + al.width), colorOf(a, al));
   }
   return items;
 }
@@ -17834,91 +18074,15 @@ class PageAssembler {
   pageBorderItems = (): Array<PageItem> => {
     const pg = this.ctx.properties.pageBorders;
     if (!pg) return [];
-    const H = this.ctx.pageHeight;
-    const W = this.ctx.pageWidth;
-    const out: Array<PageItem> = [];
-    // A box with a rule in a compound or 3-D pattern on any side is drawn in
-    // rings, as a paragraph's (ringRuleItems), each rule's band astride its
-    // edge; a side drawn in strokes is drawn in its band on its own.
-    const ruled = (side: 'top' | 'bottom' | 'left' | 'right'): Border | undefined => {
-      const edge = pg.borders[side];
-      return edge && edge.style !== 'none' ? edge : undefined;
-    };
-    const sides = ['top', 'bottom', 'left', 'right'] as const;
-    if (sides.some((side) => ruled(side)?.parts)) {
-      const at = (side: (typeof sides)[number]): number => {
-        const gap = ruled(side)?.spacePt ?? 0;
-        const page = pg.offsetFrom === 'page';
-        return side === 'top'
-          ? page
-            ? gap
-            : this.ctx.marginTop - gap
-          : side === 'bottom'
-            ? page
-              ? H - gap
-              : H - this.ctx.marginBottom + gap
-            : side === 'left'
-              ? page
-                ? gap
-                : this.ctx.marginLeft - gap
-              : page
-                ? W - gap
-                : W - this.ctx.marginLeft + gap;
-      };
-      const half = (side: (typeof sides)[number]): number => {
-        const edge = ruled(side);
-        return edge ? (edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT) / 2 : 0;
-      };
-      const x0 = at('left') - half('left');
-      const x1 = at('right') + half('right');
-      const y0 = at('top') - half('top');
-      const y1 = at('bottom') + half('bottom');
-      const rings: Partial<Record<(typeof sides)[number], Border>> = {};
-      for (const side of sides) {
-        const edge = ruled(side);
-        if (!edge) continue;
-        if (!edge.strokes) {
-          rings[side] = edge;
-          continue;
-        }
-        const d = 2 * half(side);
-        const band: RuleBand =
-          side === 'top'
-            ? { x0, x1, y0, y1: y0 + d }
-            : side === 'bottom'
-              ? { x0, x1, y0: y1 - d, y1 }
-              : side === 'left'
-                ? { x0, x1: x0 + d, y0, y1 }
-                : { x0: x1 - d, x1, y0, y1 };
-        out.push(strokedRuleItem(edge.strokes, side, band, edge.colorHex ?? '000000'));
-      }
-      out.push(...ringRuleItems(rings, x0, x1, y0, y1));
-      return out;
-    }
-    for (const side of sides) {
-      const edge = pg.borders[side];
-      if (!edge || edge.style === 'none') continue;
-      const gap = edge.spacePt ?? 0;
-      // From the paper's edge the space is an inset; from the text it is an
-      // OUTSET of the margin, so the rule stands clear of the words.
-      const x0 = pg.offsetFrom === 'page' ? gap : this.ctx.marginLeft - gap;
-      const x1 = pg.offsetFrom === 'page' ? W - gap : W - this.ctx.marginLeft + gap;
-      const yTop = pg.offsetFrom === 'page' ? gap : this.ctx.marginTop - gap;
-      const yBottom = pg.offsetFrom === 'page' ? H - gap : H - this.ctx.marginBottom + gap;
-      const item: BorderItem = {
-        type: 'border',
-        side,
-        x: pt(Math.max(0, x0)),
-        y: pt(Math.max(0, yTop)),
-        width: pt(Math.max(0, x1 - x0)),
-        height: pt(Math.max(0, yBottom - yTop)),
-        borderSizePt: edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
-        borderColorHex: edge.colorHex ?? '000000',
-        ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
-      };
-      out.push(...(patternedRuleItems(item, edge) ?? [item]));
-    }
-    return out;
+    const { pageWidth, pageHeight, marginLeft, marginTop, marginBottom, contentWidth } = this.ctx;
+    return pageBorderItems(pg.borders, pg.offsetFrom === 'text', {
+      width: pageWidth,
+      height: pageHeight,
+      textLeft: marginLeft,
+      textRight: marginLeft + contentWidth,
+      textTop: marginTop,
+      textBottom: pageHeight - marginBottom,
+    });
   };
 
   /**

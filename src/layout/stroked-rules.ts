@@ -40,6 +40,18 @@ export function wholeDots(lengthPt: number): number {
   return Math.floor(lengthPt / DOT + 1e-6) * DOT;
 }
 
+/**
+ * A place on the page as Word for Mac puts a page's rule: on the dot of its
+ * 300 dpi grid nearest it. A rule 4 pt out from a 1-inch margin stands at
+ * 67.92 and 544.08, 17 dots out, not 16 (our probes pgb g0–g5).
+ *
+ * @param atPt The place, in points from the page's edge.
+ * @returns The nearest dot, in points.
+ */
+export function nearestDot(atPt: number): number {
+  return Math.round(atPt / DOT) * DOT;
+}
+
 /** A rule's whole depth along its side, in page points, y down. */
 export interface RuleBand {
   readonly x0: number;
@@ -65,12 +77,15 @@ type Side = 'top' | 'bottom' | 'left' | 'right';
  * 0.72 pt apart from there, the sixth 1.44 pt after the fifth (tp t7: every
  * tile of every piece, on every side). Down a side every pattern starts half
  * a dot in from the band's left edge, the band cut to whole dots by its
- * caller (wholeDots).
+ * caller (wholeDots); round a page it does so on every side, from the band's
+ * top edge across it (pgb g0–g2: a bottom's double wave and hatching half a
+ * dot below its band's top, not a dot and a half nor on it).
  *
  * @param strokes  The pattern.
  * @param side     The side it rules, which says which edge of the band is its inner one.
  * @param band     The rule's band: its whole depth along its side.
  * @param colorHex Its colour.
+ * @param fromEdge Whether it lies from the band's top edge across it too, as a page's does.
  * @returns The shape.
  */
 export function strokedRuleItem(
@@ -78,8 +93,11 @@ export function strokedRuleItem(
   side: Side,
   band: RuleBand,
   colorHex: string,
+  fromEdge = false,
 ): ShapeItem {
   const across = side === 'top' || side === 'bottom';
+  // Whether it lies from the band's top or left edge rather than against its inner one.
+  const fromStart = !across || fromEdge;
   // The band along and across its side: `u` along, `v` across.
   const [u0, u1] = across ? [band.x0, band.x1] : [band.y0, band.y1];
   const [v0, v1] = across ? [band.y0, band.y1] : [band.x0, band.x1];
@@ -91,7 +109,7 @@ export function strokedRuleItem(
     const depth = 12 * DOT;
     // Down a side the hatching lies from the band's left edge, half a dot in,
     // whichever side it rules (tp t7, sp d2: left, inside and right alike).
-    const lo = !across ? v0 + DOT / 2 : innerFar ? v1 - depth : v0;
+    const lo = fromStart ? v0 + DOT / 2 : innerFar ? v1 - depth : v0;
     // A period's corner nearest the page's top left is on the lattice along
     // the rule and at the hatching's edge across it: its strokes are the lines
     // x + y = c, the first 0.72 pt before that corner's.
@@ -111,12 +129,12 @@ export function strokedRuleItem(
     // the first half a dot in from the band's left edge, whichever side it
     // rules (tp t5/t6, sp d0/d1: a right side's double wave has no dot to
     // spare at its inner edge).
-    const first = !across
+    const first = fromStart
       ? v0 + DOT / 2 + height
       : innerFar
         ? v1 - DOT / 2 - slack
         : v0 + DOT / 2 + slack + height;
-    const step = (across && innerFar ? -1 : 1) * 10 * DOT;
+    const step = (!fromStart && innerFar ? -1 : 1) * 10 * DOT;
     const rows = double ? [first, first + step] : [first];
     for (const vMax of rows) zigzag(path, u0, u1, vMax, height, blank, at);
   }

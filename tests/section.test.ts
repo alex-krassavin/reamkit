@@ -502,14 +502,19 @@ describe('Headers and footers in rendered PDF', () => {
         </w:pgBorders>
       </w:sectPr>`;
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
-    // Four strokes, each 1pt (8 eighths), inset 24pt from the paper's edge.
-    expect((text.match(/\n1 w\n/gu) ?? []).length).toBeGreaterThan(0);
-    expect(text).toMatch(/\n24 (?:24|[\d.]+) m\n/u);
+    // Four strokes, each 1pt (8 eighths) cut to Word's whole dots, 0.96, hung
+    // in from 24pt off the paper's edge: the left one's middle at 24.48, the
+    // top one from the paper's edge 24pt in (our probes pgb g4).
+    expect((text.match(/\n0\.96 w\n/gu) ?? []).length).toBeGreaterThan(0);
+    expect(text).toMatch(/\n24\.48 [\d.]+ m\n/u);
+    expect(text).toMatch(/\n24 817\.42 m\n/u);
   });
 
   it('measures the border from the text margin when told to', () => {
     // §17.18.65 — `offsetFrom="text"` puts the rule OUTSIDE the margin, so a
-    // 24pt space on a 1417-twip (70.85pt) margin lands at 46.85pt.
+    // 24pt space on a 1417-twip (70.85pt) margin puts its line on the dot
+    // nearest 46.85pt, 46.80, and the rule out from it, 0.96 deep: its middle
+    // at 46.32 (our probes pgb g4: 4pt off a 1-inch margin, 65.04 to 67.92).
     const body = `
       <w:p><w:r><w:t>x</w:t></w:r></w:p>
       <w:sectPr>
@@ -520,7 +525,7 @@ describe('Headers and footers in rendered PDF', () => {
         </w:pgBorders>
       </w:sectPr>`;
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
-    expect(text).toMatch(/\n46\.85 [\d.]+ m\n/u);
+    expect(text).toMatch(/\n46\.32 [\d.]+ m\n/u);
   });
 
   it('balances a continuous multi-column band (§17.6.4)', () => {
