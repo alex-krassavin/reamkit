@@ -317,6 +317,84 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
     ]);
   });
 
+  it('draws a note’s mark and a page number in the ascii face', () => {
+    // nf1, nf2: a footnote's "12" in Courier New under ar-SA and he-IL alike,
+    // in the text and in the note; a page's "56" in Courier New under ar-SA,
+    // in Arial (here the cs face, Times New Roman) under he-IL.
+    const rpr = (lang: string, extra = '') =>
+      `<w:rPr>${FONTS}${extra}<w:rtl/><w:lang w:val="en-US" w:bidi="${lang}"/></w:rPr>`;
+    const t = (text: string, lang: string) =>
+      `<w:r>${rpr(lang)}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const page = (lang: string) =>
+      `<w:r>${rpr(lang)}<w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r>${rpr(lang)}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>` +
+      `<w:r>${rpr(lang)}<w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r>${rpr(lang)}<w:t>7</w:t></w:r>` +
+      `<w:r>${rpr(lang)}<w:fldChar w:fldCharType="end"/></w:r>`;
+    const sup = '<w:vertAlign w:val="superscript"/>';
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        `<w:p>${t('טקסט ', 'he-IL')}<w:r>${rpr('he-IL', sup)}<w:footnoteReference w:id="1"/></w:r>` +
+          `${t(' טקסט', 'he-IL')}</w:p>` +
+          `<w:p>${t('نص ', 'ar-SA')}${page('ar-SA')}${t(' نص', 'ar-SA')}</w:p>` +
+          `<w:p>${t('טקסט ', 'he-IL')}${page('he-IL')}${t(' טקסט', 'he-IL')}</w:p>`,
+        {
+          footnotesXml:
+            `<w:footnote w:id="1"><w:p><w:r>${rpr('he-IL', sup)}<w:footnoteRef/></w:r>` +
+            `${t(' הערה', 'he-IL')}</w:p></w:footnote>`,
+        },
+      ),
+    ).flow;
+    const digits = (profile: 'word' | 'ream') =>
+      faces(flow, profile).filter(([text]) => /^[0-9]+$/u.test(text));
+    expect(digits('word')).toEqual([
+      ['1', 'cousine'],
+      ['7', 'cousine'],
+      ['7', 'tinos'],
+      ['1', 'cousine'],
+    ]);
+    expect(digits('ream').map(([, face]) => face)).toEqual(['tinos', 'tinos', 'tinos', 'tinos']);
+  });
+
+  it('sets a note’s mark in the direction of what stands before it', () => {
+    // nf2-nf4: at the start of a left-to-right paragraph a mark marked w:rtl
+    // stands to the left of the right-to-left text after it; between two
+    // right-to-left runs one not marked so stands inside them; in a
+    // right-to-left paragraph one not marked joins "ab " and " cd".
+    const visual = (
+      segments: Array<{ text: string; rtl?: boolean; lang?: string; noteMark?: boolean }>,
+      base: 'ltr' | 'rtl',
+      model: 'word' | 'embedding' = 'word',
+    ) => {
+      const chars = [...segments.map(({ text }) => text).join('')];
+      return reorderVisual(segmentLevels(segments, base, model))
+        .map((i) => chars[i])
+        .join('');
+    };
+    const first = [
+      { text: '12', rtl: true, lang: 'ar-SA', noteMark: true },
+      { text: ' نص', rtl: true, lang: 'ar-SA' },
+    ];
+    expect(visual(first, 'ltr')).toBe('12صن ');
+    expect(visual(first, 'ltr', 'embedding')).toBe('صن 12');
+    const between = [
+      { text: 'نص ', rtl: true, lang: 'ar-SA' },
+      { text: '15', noteMark: true },
+      { text: ' نص', rtl: true, lang: 'ar-SA' },
+    ];
+    expect(visual(between, 'ltr')).toBe('صن 15 صن');
+    // Plain digits there keep a stretch of their own (bidi1, nf3).
+    expect(
+      visual(
+        between.map(({ noteMark: _mark, ...plain }) => plain),
+        'ltr',
+      ),
+    ).toBe(' صن15صن ');
+    expect(visual([{ text: 'ab ' }, { text: '18', noteMark: true }, { text: ' cd' }], 'rtl')).toBe(
+      'ab 18 cd',
+    );
+  });
+
   it('sets fullwidth digits apart for the run’s East Asian face', () => {
     // cd2: "１２３" in a w:rtl run in Arabic, its cs face Arial, is drawn in
     // MS Gothic, the face of the run's eastAsia slot.

@@ -35,3 +35,4 @@ export type {
   WordFontSubstitute,
   WordTemplateDefaults,
 } from '@/core/style-cascade/word-default-font';
+export { isWordNoteMark } from '@/core/style-cascade/word-rtl-numbers';

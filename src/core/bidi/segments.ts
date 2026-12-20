@@ -38,6 +38,14 @@ export interface BidiSegment {
    * own, whatever direction the text after it states.
    */
   readonly marker?: boolean;
+  /**
+   * Whether the segment is a note's mark (`w:footnoteReference`,
+   * `w:endnoteReference`, `w:footnoteRef`, `w:endnoteRef`): under `'word'` it
+   * runs right to left after a right-to-left stretch, whatever its own run
+   * states, and elsewhere only where its run is marked so in a right-to-left
+   * paragraph (see {@link wordNoteMarkRtl}).
+   */
+  readonly noteMark?: boolean;
 }
 
 /**
@@ -237,6 +245,31 @@ export function wordRtlStretch(
   return { levels: levels.slice(1), types: types.slice(1) };
 }
 
+/**
+ * The direction Word sets a note's mark in: right to left after a stretch that
+ * runs so, whatever the mark's own run states, so that it stands inside the
+ * stretch; elsewhere, right to left only where its run is marked so and the
+ * paragraph runs right to left. Word for Mac draws a footnote's "12" after
+ * "نص " and before " نص" between them, from their right, whether or not its
+ * own run is marked `w:rtl`, and at the end of "نص نص" to its left; a mark
+ * marked `w:rtl` at the start of a left-to-right paragraph or after "ab ", to
+ * the left of the right-to-left text after it; in a right-to-left paragraph
+ * one marked `w:rtl` between "ab " and " cd" splits them, one not marked joins
+ * them (our probes nf1 to nf4, 20.12).
+ *
+ * @param before    The direction of the stretch before it, if any: right to left.
+ * @param own       Whether its own run is marked right to left.
+ * @param paragraph The paragraph's base direction.
+ * @returns Whether it runs right to left.
+ */
+export function wordNoteMarkRtl(
+  before: boolean | undefined,
+  own: boolean,
+  paragraph: 'ltr' | 'rtl',
+): boolean {
+  return before === true || (own && paragraph === 'rtl');
+}
+
 /** A stretch of consecutive segments that agree in their stated direction. */
 interface Stretch {
   readonly rtl: boolean;
@@ -247,7 +280,9 @@ interface Stretch {
   /** The paragraph position its first one stands at. */
   readonly start: number;
   /** The complex-script language of its first segment, if stated. */
-  readonly lang?: string;
+  lang?: string;
+  /** Whether a note's mark alone opened it: the next segment gives its language. */
+  markOnly: boolean;
 }
 
 /**
@@ -278,20 +313,34 @@ function stretchLevels(
     const cps =
       seg.object === true ? [OBJECT_REPLACEMENT] : [...seg.text].map((c) => c.codePointAt(0)!);
     if (cps.length === 0) continue;
-    const rtl = seg.rtl === true;
-    const marker = seg.marker === true;
     const last = stretches[stretches.length - 1];
-    // Under 'word' a change of language starts a right-to-left stretch anew.
+    const noteMark = model === 'word' && seg.noteMark === true;
+    // Under 'word' a note's mark runs as what stands before it says.
+    const rtl = noteMark ? wordNoteMarkRtl(last?.rtl, seg.rtl === true, baseDir) : seg.rtl === true;
+    const marker = seg.marker === true;
+    // Under 'word' a change of language starts a right-to-left stretch anew;
+    // a note's mark takes the language of what it stands in.
     const anew =
-      model === 'word' && rtl && last !== undefined && !wordSameRtlStretch(last.lang, seg.lang);
-    if (last?.rtl === rtl && last.marker === marker && !anew) last.codePoints.push(...cps);
-    else {
+      model === 'word' &&
+      rtl &&
+      !noteMark &&
+      last !== undefined &&
+      !last.markOnly &&
+      !wordSameRtlStretch(last.lang, seg.lang);
+    if (last?.rtl === rtl && last.marker === marker && !anew) {
+      last.codePoints.push(...cps);
+      if (last.markOnly && !noteMark) {
+        last.markOnly = false;
+        if (seg.lang !== undefined) last.lang = seg.lang;
+      }
+    } else {
       stretches.push({
         rtl,
         marker,
         codePoints: [...cps],
         start: all.length,
-        ...(seg.lang !== undefined ? { lang: seg.lang } : {}),
+        markOnly: noteMark,
+        ...(seg.lang !== undefined && !noteMark ? { lang: seg.lang } : {}),
       });
     }
     all.push(...cps);

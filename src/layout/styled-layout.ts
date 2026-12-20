@@ -211,6 +211,7 @@ import {
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
+  isWordNoteMark,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
   resolveMarkProperties,
@@ -11229,8 +11230,9 @@ function tokenizeParagraph(
   // PDF layer (stage 6 / A5). Under 'word', Word's way: each stretch of runs
   // that agree in w:rtl resolved on its own, one up against the paragraph
   // (probe bidi1, 17.12: 32 one-line cases, every one as Word for Mac sets it),
-  // its numbers read by its first run's language (probes cd3 and cd4, 20.12),
-  // a list's marker a stretch of its own (lnb1 and lnb2).
+  // its numbers read by its runs' language, anew where it changes (probes cd3,
+  // cd4, ml1 and ml2, 20.12), a list's marker a stretch of its own (lnb1 and
+  // lnb2), a note's mark in the direction of what stands before it (nf1-nf4).
   const wordModel = options.layoutProfile === 'word' && options.typesetBy === 'word';
   const realLevels = segmentLevels(
     plans.map((plan) => ({
@@ -11239,6 +11241,7 @@ function tokenizeParagraph(
       ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
       ...(plan.resolvedRun.bidiLang !== undefined ? { lang: plan.resolvedRun.bidiLang } : {}),
       ...(plan.run.listMarker === true && wordModel ? { marker: true } : {}),
+      ...(wordModel && isWordNoteMark(plan.run) ? { noteMark: true } : {}),
     })),
     baseDir,
     wordModel ? 'word' : 'embedding',

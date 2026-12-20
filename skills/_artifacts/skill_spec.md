@@ -1256,6 +1256,57 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A note's mark and a page number in a right-to-left run — 2026-12-20, reamkit 1.38.0 (v1 ff9ecb3)
+
+- **Change:** Word for Mac draws a note's mark in a run marked `w:rtl` or
+  `w:cs` in the run's ascii face, in any language, at its complex-script
+  size and cut: a footnote's "12" in Courier New where the run's cs font is
+  Arial, under ar-SA and he-IL alike, in the text and in the note, a 13 pt
+  superscript of `w:szCs` 40 and regular where `w:b` is on and `w:bCs` off.
+  A `PAGE` or `NUMPAGES` field's digits are faced as the run's own: "56" in
+  Courier New under ar-SA and none, in Arial under he-IL, in the text and in
+  a footer. A mark's direction is what stands before it: right to left after
+  a right-to-left stretch, whether or not its own run is marked `w:rtl`;
+  elsewhere right to left only where its run is marked so in a right-to-left
+  paragraph. So a mark marked `w:rtl` at the start of a left-to-right
+  paragraph, or after "ab ", stands to the left of the right-to-left text
+  after it, a mark not marked between "نص " and " نص" inside them, and in a
+  right-to-left paragraph one not marked joins "ab " and " cd" (our probes
+  nf1 to nf4, 72 lines, 20.12). Ream drew every such mark and page number in
+  the cs face and set a mark as its own run said: 54 of the 72 lines differed,
+  8 do now. Under `'word'` the fill marks a note's mark (`isWordNoteMark`) and
+  a page number of European digits `europeanNumber` whole, and the layout's
+  levels set a mark as `wordNoteMarkRtl` says (`BidiSegment.noteMark`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, two cases more, failing on ff9ecb3:
+    a footnote's mark under he-IL in the text and in the note, and a `PAGE`
+    field under ar-SA and he-IL, in their faces under `'word'` and `'ream'`;
+    a mark at the start of a left-to-right paragraph, between two
+    right-to-left runs, and in a right-to-left paragraph between "ab " and
+    " cd", against plain digits there.
+  - nf1 to nf4 under `'word'` against Word (`cmp-spans.py`, digits as one).
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    two pages change under `'word'`, each a note's own mark in the note's
+    text moved to its ascii face, where it stood: tdf118361's "1" from Tinos
+    to Carlito (Calibri), tdf129659's endnote "1" from Arimo to the
+    half-width Latin of the Mincho face Liberation Serif's Shift-JIS entry is
+    set in, its "2" from Arimo to Tinos (David CLM).
+- **Open:**
+  - Where a mark ends a right-to-left stretch and a run not marked
+    `w:rtl` follows it to the paragraph's end, Word sets that run inside the
+    stretch too ("ab" of "نص " + mark + " ab" to the left of the mark); where
+    a right-to-left run follows it, outside. Not modelled (nf4 rows 1–4, 8).
+  - In a right-to-left paragraph a mark marked `w:rtl` alone between two
+    runs not marked splits them in Word; Ream's levels join it to them, as
+    before (nf3 row 6).
+  - A `w:fldSimple` `PAGE` result Word updates in the document's default
+    font, not its run's; Ream keeps the run's (nf1 row 4).
+  - `w:numStart` of `w:footnotePr` and `w:endnotePr` is not read: Word
+    numbers nf1's notes from 12 and 34, Ream from 1.
+  - Marks of the author's own (`w:customMarkFollows`) and marks in other
+    numerals than decimal are not measured.
+
 ### A right-to-left stretch read anew where its runs' language changes — 2026-12-20, reamkit 1.38.0 (v1 85038f7)
 
 - **Change:** Word for Mac reads a stretch of runs marked `w:rtl` anew

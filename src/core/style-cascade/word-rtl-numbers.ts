@@ -36,6 +36,24 @@ const isArabicIndicDigit = (cp: number): boolean =>
   (cp >= 0x660 && cp <= 0x669) || (cp >= 0x6f0 && cp <= 0x6f9);
 
 /**
+ * Whether a run is a note's mark, as Word sets one: a `w:footnoteReference`
+ * or `w:endnoteReference` in the text, a `w:footnoteRef` or `w:endnoteRef` in
+ * the note's own; not a mark of the author's own (`w:customMarkFollows`).
+ *
+ * @param run The run.
+ * @returns Whether it is one.
+ */
+export function isWordNoteMark(run: Run): boolean {
+  return (
+    (run.footnoteRef !== undefined || run.endnoteRef !== undefined || run.noteNumber === true) &&
+    run.customMark !== true
+  );
+}
+
+/** Whether a run is a page-number field's result (`PAGE`, `NUMPAGES`). */
+const isPageField = (run: Run): boolean => run.field !== undefined;
+
+/**
  * A paragraph's runs with each European number of a right-to-left run split
  * off into a run of its own, marked `europeanNumber`: Word draws it in the
  * run's ascii face, every character of it, where the rest of the run is in its
@@ -59,6 +77,14 @@ const isArabicIndicDigit = (cp: number): boolean =>
  * "１２３", Word draws in the run's East Asian face, MS Gothic where the run
  * names none (cd2): split off so, marked `eastAsianNumber`.
  *
+ * A note's mark in a run marked `w:rtl` or `w:cs` is marked `europeanNumber`
+ * whole, in any language: Word draws "12" in Courier New under ar-SA and
+ * he-IL alike, at the run's complex-script size and cut. A `PAGE` or
+ * `NUMPAGES` field's result of European digits is marked so whole where the
+ * run's digits are drawn so, as a number of its stretch: Word draws a page's
+ * "56" in Courier New under ar-SA and no language, in Arial under he-IL, in
+ * the text and in a footer alike (our probes nf1 and nf2, 20.12).
+ *
  * A run's properties are read as resolved: the reader's, which the cascade
  * resolved already. A run split once is split no further: the same runs read
  * again are given back.
@@ -67,12 +93,18 @@ const isArabicIndicDigit = (cp: number): boolean =>
  * @returns The runs, those numbers split off; `runs` itself when none is.
  */
 export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run> {
-  if (!runs.some((run) => run.properties.rtl === true)) return runs;
+  const complex = (run: Run): boolean =>
+    run.properties.rtl === true || run.properties.complexScript === true;
+  if (!runs.some((run) => run.properties.rtl === true || (isWordNoteMark(run) && complex(run)))) {
+    return runs;
+  }
   // The slot each code point of each run is drawn in as a number's, by run.
   const marks: Array<Array<NumberSlot | undefined> | undefined> = runs.map(() => undefined);
   const mark = ([run, at]: readonly [number, number], slot: NumberSlot): void => {
     (marks[run] ??= new Array<NumberSlot | undefined>([...runs[run]!.text].length))[at] = slot;
   };
+  // The runs drawn in the ascii face whole: a note's mark, a page number.
+  const whole = runs.map((run) => isWordNoteMark(run) && complex(run));
   const splittable = runs.map((run) => Object.keys(run).every((key) => SPLITTABLE.has(key)));
   let i = 0;
   while (i < runs.length) {
@@ -136,10 +168,32 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
       }
       k = end;
     }
+    // A page number of European digits, each of them a number of the stretch.
+    for (let m = 0; m < codePoints.length; ) {
+      const run = owners[m]![0];
+      let end = m;
+      while (end < codePoints.length && owners[end]![0] === run) end++;
+      const digits = codePoints.slice(m, end).every((cp, d) => {
+        return isEuropeanDigit(cp) && isNumber(types[m + d]);
+      });
+      if (
+        isPageField(runs[run]!) &&
+        digits &&
+        wordSetsDigitsApart(runs[run]!.properties.bidiLang)
+      ) {
+        whole[run] = true;
+      }
+      m = end;
+    }
   }
   let out: Array<Run> | undefined;
   runs.forEach((run, r) => {
-    const pieces = piecesOf(run, marks[r]);
+    const pieces =
+      whole[r] === true
+        ? run.properties.europeanNumber === true
+          ? undefined
+          : [marked(run, run.text, 'ascii')]
+        : piecesOf(run, marks[r]);
     if (pieces !== undefined) out ??= runs.slice(0, r);
     out?.push(...(pieces ?? [run]));
   });

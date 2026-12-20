@@ -111,6 +111,7 @@ export function reorderTokens(tokenLevels: ReadonlyArray<number>): Array<number>
 }
 export {
   segmentLevels,
+  wordNoteMarkRtl,
   wordReadsNumbersAsArabic,
   wordRtlStretch,
   wordSameRtlStretch,
