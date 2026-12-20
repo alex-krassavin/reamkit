@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
-import type { ShapeFill } from '@/core/document-model';
+import type { Paragraph, ShapeFill } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
 import { paintPlan } from '@/layout/page-doc';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -2624,6 +2624,56 @@ describe('pptx inherited text — what a slide is written in (E-PPTX PX2)', () =
     );
     expect(p?.properties.alignment ?? 'left').toBe('left');
     expect(p?.runs[0]?.properties.fontSizePt).toBe(20);
+  });
+
+  // Probes i8k2, i8k3: an empty paragraph that states no mark carries on the
+  // one before it, which is its last run's unless it states its own; with
+  // nothing before it, it takes its level's size. Its bullet is drawn at the
+  // same size.
+  it('sets an empty paragraph at the mark before it, its bullet too', () => {
+    const p = (inner: string) =>
+      `<a:p><a:pPr><a:lnSpc><a:spcPct val="90000"/></a:lnSpc></a:pPr>${inner}</a:p>`;
+    const run = (sz: number, t: string) =>
+      `<a:r><a:rPr lang="en-US" sz="${sz}"/><a:t>${t}</a:t></a:r>`;
+    const body = (paras: string) => bodyPh('x').replace(/<a:p>.*<\/a:p>/s, paras);
+    const shapesOf = (doc: ReturnType<typeof Ream.parse>) =>
+      doc.flow.body.flatMap((el) =>
+        el.kind === 'shape'
+          ? [
+              el.shape.text?.content.flatMap((c) =>
+                c.kind === 'paragraph' ? [c.paragraph] : [],
+              ) ?? [],
+            ]
+          : [],
+      );
+    const layoutMaster = {
+      txStyles:
+        '<p:txStyles><p:bodyStyle><a:lvl1pPr marL="342900" indent="-342900"><a:buChar char="•"/>' +
+        '<a:defRPr sz="3200"/></a:lvl1pPr></p:bodyStyle></p:txStyles>',
+    };
+    const [carried, first] = shapesOf(
+      Ream.parse(
+        buildPptx(
+          [
+            body(
+              p(run(2400, 'Big')) +
+                p('') +
+                p(run(1200, 'Small') + '<a:endParaRPr lang="en-US" sz="1000"/>') +
+                p(''),
+            ),
+            body(p('') + p(run(2400, 'Big'))),
+          ],
+          { layoutMaster },
+        ),
+      ),
+    );
+    const sizeOf = (q: Paragraph | undefined) => [
+      q?.properties.runProperties?.fontSizePt,
+      q?.runs[0]?.listMarker ? q.runs[0].properties.fontSizePt : undefined,
+    ];
+    expect(sizeOf(carried?.[1])).toEqual([24, 24]);
+    expect(sizeOf(carried?.[3])).toEqual([10, 10]);
+    expect(sizeOf(first?.[0])).toEqual([32, 32]);
   });
 });
 

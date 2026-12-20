@@ -1038,6 +1038,7 @@ function txBodyParagraphs(
 ): Array<BodyElement> {
   const content: Array<BodyElement> = [];
   const counters: Array<number> = []; // per-level a:buAutoNum counters (PX6b)
+  const marks: ParagraphMarks = {}; // the mark an empty paragraph carries on
   for (const child of poChildren(txBody)) {
     if (!poIs(child, 'a:p')) continue;
     content.push({
@@ -1049,6 +1050,7 @@ function txBodyParagraphs(
         colors,
         resolveLink,
         counters,
+        marks,
         styleRun,
         themeFonts,
       ),
@@ -1223,6 +1225,12 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
   });
 }
 
+// The paragraph mark the body's last paragraph ended on, which an empty
+// paragraph that states none of its own carries on (probes i8k2, i8k3).
+interface ParagraphMarks {
+  previous?: RunProperties;
+}
+
 // a:p → Paragraph. The outline level (a:pPr @lvl) selects the placeholder's
 // default run formatting; @algn sets the alignment; @marL/@indent (else the
 // level's) the indent; a:buChar/a:buAutoNum a materialized list marker
@@ -1234,6 +1242,7 @@ function parseSlideParagraph(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   counters: Array<number>,
+  marks: ParagraphMarks,
   styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Paragraph {
@@ -1275,6 +1284,26 @@ function parseSlideParagraph(
       if (run) runs.push(run);
     }
   }
+  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
+  // the level's like a run's. On a paragraph with no runs it is the only thing
+  // that says how tall the line is, and a blank line that measures the
+  // layout's default instead of the size the file names is the wrong height:
+  // shape-macro-ext-ref.xlsx opens its button's text with an empty 14pt
+  // paragraph, and collapsing it drew the caption 12pt above where both
+  // references put it. A paragraph that states no mark ends on its last run,
+  // and an EMPTY one that states none carries on the mark before it, as
+  // pressing Enter does: PowerPoint sets it 24 pt after a 24 pt line, 12 after
+  // a 12, 10 after a 24 pt line whose mark says 10, and at its level's size
+  // only where nothing comes before it (probes i8k, i8k2, i8k3). Set at the
+  // level's 32 pt, alterman_security's blank lines between its 18 pt bullets
+  // pushed the last of them off the slide.
+  const endRPr = poChildren(aP).find((c) => poIs(c, 'a:endParaRPr'));
+  const mark: RunProperties = endRPr
+    ? { ...defaults, ...rPrToRunProps(endRPr, colors, themeFonts) }
+    : (runs[runs.length - 1]?.properties ?? marks.previous ?? defaults);
+  marks.previous = mark;
+  const empty = runs.length === 0;
+
   // §21.1.2.2.7 — marL is the text's left margin, @indent the first-line/hang.
   // Absent, the level's own says it, and a level that names none sets the
   // text at the box's edge: PowerPoint indents a body's second level by the
@@ -1297,7 +1326,7 @@ function parseSlideParagraph(
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
     // inherited size instead, ArtisticEffectSample's dots came out 48pt in
     // front of 18pt text and every line stood three times too tall.
-    const base = runs[0]?.properties ?? defaults;
+    const base = runs[0]?.properties ?? mark;
     runs.unshift({
       // §17.3.1.12 — a hanging indent is itself a tab stop, and the tab after
       // the marker is what carries the text out to the body indent. Written as
@@ -1308,27 +1337,13 @@ function parseSlideParagraph(
     });
   }
 
-  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK. On a
-  // paragraph with no runs it is the only thing that says how tall the line is,
-  // and a blank line that measures the layout's default instead of the size the
-  // file names is the wrong height: shape-macro-ext-ref.xlsx opens its button's
-  // text with an empty 14pt paragraph, and collapsing it drew the caption 12pt
-  // above where both references put it.
-  const endRPr = poChildren(aP).find((c) => poIs(c, 'a:endParaRPr'));
-  const endSz = endRPr ? poIntAttr(endRPr, 'sz') : undefined;
-  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, which on
-  // a paragraph with no runs is the only thing that says how tall the line is.
-  // They belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr` is the same idea):
-  // an empty run carries no token, so a blank line took the layout's 12pt
-  // default rather than the size its level gives it — and a deck that spaces
-  // its bullets with blank lines set them a third too close (GeomLec1).
-  const markProps: RunProperties | undefined =
-    runs.length > 0
-      ? undefined
-      : {
-          ...defaults,
-          ...(endSz !== undefined && endSz > 0 ? { fontSizePt: pt(endSz / 100) } : {}),
-        };
+  // The mark's properties belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr`
+  // is the same idea): an empty run carries no token, so a blank line took the
+  // layout's 12pt default rather than the size its level gives it — and a deck
+  // that spaces its bullets with blank lines set them a third too close
+  // (GeomLec1). A bullet in front of an empty paragraph does not make it one
+  // with text: it, too, is drawn at the mark's size.
+  const markProps: RunProperties | undefined = empty ? mark : undefined;
 
   return {
     properties: {
@@ -1341,7 +1356,7 @@ function parseSlideParagraph(
       // around it, including the spelling that states a FRACTION of a line:
       // that fraction is of THIS paragraph's text, whose size is settled here.
       ...lineSpacing(pPr),
-      ...ownSpacing(pPr, runs[0]?.properties.fontSizePt ?? defaults.fontSizePt),
+      ...ownSpacing(pPr, (empty ? mark : runs[0]?.properties)?.fontSizePt ?? defaults.fontSizePt),
       ...(markProps && markProps.fontSizePt !== undefined ? { runProperties: markProps } : {}),
     },
     runs,
