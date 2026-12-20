@@ -213,6 +213,7 @@ import {
   DEFAULT_RESOLVED_RUN,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
+  resolveMarkProperties,
   resolveParagraphProperties,
   resolveRunProperties,
   withSymbolCodesRead,
@@ -10176,7 +10177,7 @@ function emptyLine(
   resolved: ResolvedParagraphProperties,
   availableWidthPt: number,
 ): Line {
-  const mark = resolveRunProperties(
+  const mark = resolveMarkProperties(
     paragraph.properties.runProperties ?? {},
     paragraph.properties,
     options.styles,
@@ -10218,7 +10219,7 @@ function markLine(
   options: StyledRenderOptions,
   model: Leading,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
-  const mark = resolveRunProperties(pp.runProperties ?? {}, pp, options.styles);
+  const mark = resolveMarkProperties(pp.runProperties ?? {}, pp, options.styles);
   const family = mark.fontFamily.ascii;
   const { parsed } = runFontKeyAndParsed(options, family, mark.bold, mark.italic);
   const own = family !== undefined && ownFaceOf(options, family, parsed);
@@ -11191,16 +11192,19 @@ function tokenizeParagraph(
   // PDF layer (stage 6 / A5). Under 'word', Word's way: each stretch of runs
   // that agree in w:rtl resolved on its own, one up against the paragraph
   // (probe bidi1, 17.12: 32 one-line cases, every one as Word for Mac sets it),
-  // its numbers read by its first run's language (probes cd3 and cd4, 20.12).
+  // its numbers read by its first run's language (probes cd3 and cd4, 20.12),
+  // a list's marker a stretch of its own (lnb1 and lnb2).
+  const wordModel = options.layoutProfile === 'word' && options.typesetBy === 'word';
   const realLevels = segmentLevels(
     plans.map((plan) => ({
       text: plan.run.text,
       ...(plan.isImage || plan.math !== undefined ? { object: true } : {}),
       ...(plan.resolvedRun.rtl ? { rtl: true } : {}),
       ...(plan.resolvedRun.bidiLang !== undefined ? { lang: plan.resolvedRun.bidiLang } : {}),
+      ...(plan.run.listMarker === true && wordModel ? { marker: true } : {}),
     })),
     baseDir,
-    options.layoutProfile === 'word' && options.typesetBy === 'word' ? 'word' : 'embedding',
+    wordModel ? 'word' : 'embedding',
   );
 
   return tokenizePlansBidi(plans, realLevels);

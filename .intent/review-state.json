@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d20a950b185e2147a5e532166bb1b7a90f4001d098c759620f3194159ba5d83f",
+      "fingerprint": "868f80cf87a823520a223907c30cb957c3a08907f8c54d6725b8555d9deb5b25",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "f34fd6b96363461872ea76bc21369d409635ca409bf48d818bbf3a18729f6f53",
+        "skills/supply-fonts/SKILL.md": "0c38cf6bf13df5aa92bf1dfaede6c918007f35da9c3937a4ef8c439eb02b75ba",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -66,31 +66,29 @@
         "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
-        "src/core/style-cascade/word-default-font.ts": "7984df0111e3162f9c18c77acba915c1b396e2143cb4c811c0949fa3fe3f792f",
+        "src/core/style-cascade/word-default-font.ts": "899c5c241dfc3dd653f3b8d5a156a68553759e41ab0553072ef65b8f61370a06",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "89607fb13cdf15d902b5ba0d0e68ed3124d5c005",
+      "head": "5a43b922221ae0b09fff0236c06e79a265a27b10",
       "outcome": "updated",
-      "reason": "Under 'word' a w:rtl run is now split where its European numbers stand (withWordRtlNumbers, called from the Word fill in word-default-font.ts) and those are drawn in the run's ascii face unless its w:lang w:bidi is Hebrew or Yiddish; the skill's sentence on how a right-to-left run is set now says so.",
+      "reason": "supply-fonts now says that under 'word' a right-to-left paragraph's list number is set as a run marked right to left at the line's start, and a bullet is bold and italic only as its level states",
       "evidence": [
-        "skills/supply-fonts/SKILL.md: the sentence on runs marked w:rtl or w:cs",
-        "tests/word-rtl-numbers.test.ts",
-        "probes cd1-cd4 against Word for Mac (skill_spec.md entry of 2026-12-20)"
+        "skills/supply-fonts/SKILL.md; src/core/style-cascade/word-list-markers.ts; tests/word-list-markers.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a87d0e1a5042f2b879e624160ff715b5c613c5ccdd33f3c092b736cdae191d0b",
+      "fingerprint": "0b8f5ab467d8903a751b173872b1e4b9d9bf0365123561499969dbc2a3eb9d87",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "5de54048c2ddb66c7297a7cafa75f2920eaf251c7e03d286b3fb6579ca9a54c3",
+        "skills/_artifacts/skill_spec.md": "10d1a7265ca5af35ef9669e3bdfb6ef06c9e687c9a43c34b2fb043f8c26f8dd6",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "f34fd6b96363461872ea76bc21369d409635ca409bf48d818bbf3a18729f6f53",
+        "skills/supply-fonts/SKILL.md": "0c38cf6bf13df5aa92bf1dfaede6c918007f35da9c3937a4ef8c439eb02b75ba",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -102,7 +100,7 @@
         "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "7984df0111e3162f9c18c77acba915c1b396e2143cb4c811c0949fa3fe3f792f",
+        "src/core/style-cascade/word-default-font.ts": "899c5c241dfc3dd653f3b8d5a156a68553759e41ab0553072ef65b8f61370a06",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -110,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "89607fb13cdf15d902b5ba0d0e68ed3124d5c005",
+      "head": "5a43b922221ae0b09fff0236c06e79a265a27b10",
       "outcome": "updated",
-      "reason": "skill_spec.md records how Word reads and draws a right-to-left run's European numbers: the rule measured, what changed, the checks, what stays open; and marks the boxes Word draws for italic Arabic as a difference kept on purpose.",
+      "reason": "skill_spec.md records the change: a right-to-left paragraph's mark at its w:szCs, its list number and a bullet's bold as Word sets them, with the probes, checks and what stays open",
       "evidence": [
-        "skills/_artifacts/skill_spec.md: 'A right-to-left run's European numbers, read and drawn as Word does — 2026-12-20'"
+        "skills/_artifacts/skill_spec.md (entry of 2026-12-20, above the right-to-left numbers entry)"
       ]
     }
   }

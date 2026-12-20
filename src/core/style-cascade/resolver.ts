@@ -87,6 +87,37 @@ export function resolveRunProperties(
   return resolved;
 }
 
+/**
+ * Resolve a paragraph mark's effective properties (§17.3.1.29, the `w:rPr` of
+ * the `w:pPr`): a run's (see {@link resolveRunProperties}), set as a run marked
+ * right to left where the paragraph is right to left (§17.3.1.6 `w:bidi`), bold,
+ * italic and at the size its complex-script properties give. Word stands an
+ * empty paragraph of a right-to-left paragraph on its mark's `w:szCs` whether
+ * or not the mark is marked `w:rtl`: four of a mark of 7 pt and `w:szCs` 24
+ * take 124.08 pt in Word for Mac, as four marked `w:rtl` take 124.32 (our probe
+ * csm1, 20.12), where the paragraph's runs are set by their `w:sz` (csm2).
+ *
+ * @param markDirect      The mark's direct properties.
+ * @param paragraphDirect The paragraph's direct properties.
+ * @param sheet           The stylesheet supplying defaults and style chains.
+ * @returns The mark's resolved properties.
+ */
+export function resolveMarkProperties(
+  markDirect: RunProperties,
+  paragraphDirect: ParagraphProperties,
+  sheet: StyleSheet,
+): ResolvedRunProperties {
+  const resolved = resolveRunProperties(markDirect, paragraphDirect, sheet);
+  if (resolved.rtl || resolved.complexScript === true) return resolved;
+  if (!resolveParagraphProperties(paragraphDirect, sheet).bidi) return resolved;
+  const formed = withComplexScriptForm({ ...resolved, complexScript: true });
+  if (formed.complexScript === resolved.complexScript) return formed;
+  const { complexScript: _complex, ...rest } = formed;
+  return resolved.complexScript === undefined
+    ? rest
+    : { ...rest, complexScript: resolved.complexScript };
+}
+
 function computeRunProperties(
   runDirect: RunProperties,
   paragraphDirect: ParagraphProperties,

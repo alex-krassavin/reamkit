@@ -1256,6 +1256,95 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A right-to-left paragraph's mark and list number, and a bullet's bold — 2026-12-20, reamkit 1.38.0 (v1 after 327c36f)
+
+- **Change:** Word for Mac sets a list's marker and a right-to-left
+  paragraph's mark otherwise than Ream did (our probes csm1 and lnb1 to lnb3,
+  122 rows of numbers and bullets, 20.12):
+  - **The mark.** An empty paragraph that is right to left (§17.3.1.6
+    `w:bidi`) stands at its mark's `w:szCs`, as one whose mark is marked
+    `w:rtl` or `w:cs`, whether or not the mark is: four of a mark of 7 pt and
+    `w:szCs` 24 take 124.08 pt in Word, 46.00 in Ream before, 124.19 now. Its
+    runs keep their `w:sz` (csm2). `resolveMarkProperties` resolves a mark so,
+    and the layout stands an empty paragraph on it, in every profile, as it
+    stands a mark marked `w:rtl`; LibreOffice stands every empty mark at its
+    `w:sz`, however marked (46.00 in all six groups of csm1).
+  - **The number.** Under `'word'`, a right-to-left paragraph's number is a
+    run marked right to left of its own, at the line's start: set by its
+    complex-script properties, bold, italic and at the size `w:bCs`, `w:iCs`
+    and `w:szCs` give (the mark's, the level's over them), italic leaning as
+    such a run's, drawn right to left, "1." as ".1" before a Latin label, its
+    European digits in the ascii face as a right-to-left run's (unless its
+    `w:lang w:bidi` is Hebrew or Yiddish) and the rest in the complex-script
+    face. A Latin letter of it, of a roman numeral or an alphabet's number,
+    keeps the Latin side: "A." under a mark bold and italic at 7 pt with
+    `w:szCs` 20 is an "A" in Courier New bold italic at 7 pt and a "." in
+    Arial at 20; under a mark marked `w:rtl` or `w:cs`, which the cascade
+    sets by its complex-script properties, the "A" is bold italic at 20 pt,
+    by the Latin bold and italic at the complex-script size. The numbering
+    keeps the marker's Latin form on its run (`Run.listMarkerLatin`) for it.
+    Ream set the number by the mark's Latin properties in the
+    face of its slot, and ordered it with the text after it, so it stood
+    after a Latin label: "1.R9|" where Word draws "R9|.1". `withWordListMarkers`
+    in the Word fill cuts a right-to-left paragraph's marker so, the numbers'
+    split (`withWordRtlNumbers`) now reaches a list's number, and the layout
+    reads a marker as a stretch of its own (`BidiSegment.marker`).
+  - **Bullets.** Word sets a bullet bold and italic as its level's own `w:rPr`
+    states, and never as the paragraph mark: a mark bold and italic leaves
+    Symbol's, Verdana's and Courier New's bullets upright and regular, a level
+    that states both sets them bold italic (lnb3). A number keeps the mark's.
+    Ream set a bullet in the mark's. The numbering now writes what the level
+    states on the bullet's run (`Run.listMarkerForm`), and under `'word'` a
+    bullet is set by that alone; LibreOffice sets it in the mark's, as Ream
+    still does under the other profiles. In a right-to-left paragraph a bullet
+    in a symbol face or of a Latin letter keeps the Latin side, at `w:sz`
+    under any mark (Symbol's bullet, Courier New's "o"), another is set as
+    the number is ("•" in the complex-script face at `w:szCs`).
+- **Skills:** `supply-fonts`: under `'word'` a right-to-left paragraph's list
+  number is set as a run marked right to left, and a bullet is bold and
+  italic only as its level states.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, 7 cases, 6 failing on 327c36f, all
+    but each typeset twice the same: the number of a right-to-left paragraph
+    as typeset, by the mark
+    and by the level's `w:bCs` and `w:iCs`, and not under `'ream'` nor in a
+    left-to-right paragraph; its order and faces as laid out, under an Arabic
+    or no language and under Hebrew; a Latin letter of it under a plain
+    mark, a `w:rtl` one and a `w:cs` one; a bullet's bold and italic by its level and not its
+    mark, the mark's under `'ream'`; a right-to-left paragraph's bullets by
+    their code; each typeset twice the same; an empty right-to-left
+    paragraph's mark at its `w:szCs`, the paragraph after it lower.
+  - lnb1, lnb2 and lnb3 under `'word'`, the face, size, cut, lean and order
+    of every glyph of each number and bullet against Word's
+    (`.git/wip-wsym/rd/cmp-lnb.py`): of the 73 rows of a right-to-left
+    paragraph, 57 differed on 327c36f and none now, but for how the
+    stand-ins fake a cut (Noto Sans Arabic's bold, drawn twice, and Symbol's
+    italic, drawn in Arimo's italic where Word leans Symbol). Of the 49 rows
+    of a left-to-right paragraph 30 differed and 24 do now, every one a
+    number or bullet under a mark marked `w:rtl` or `w:cs`, or an Arabic or
+    Hebrew letter of a number (see Open). csm1: the right-to-left
+    paragraph's four empty marks 124.19 pt to Word's 124.08, the rest as
+    before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`,
+    every changed page looked at: under `'word'` 9 files changed, none of
+    the `.doc`. Bullets that took the mark's bold or italic are regular
+    (fdo76098, fdo78420, lvlPicBulletId, rhbz988516, tdf102466,
+    tdf123636_newlinePageBreak2, form_footnotes), as Word sets them;
+    tdf87533_bidi's Symbol bullets, in a right-to-left paragraph, are drawn
+    in Symbol, not the complex-script face, their lines lower by Symbol's
+    taller line; tdf129659's footnote separator, in a right-to-left Normal,
+    stands on its mark at the `w:szCs` of 12 pt, not the 10 of its `w:sz`,
+    the notes 1.2 pt lower, under `'ream'` too, its only change.
+- **Open:**
+  - A left-to-right paragraph's number under a mark marked `w:rtl` or
+    `w:cs`: Word sets it left to right in the ascii face, bold and italic by
+    `w:b` and `w:i` at the `w:szCs` size ("1." bold italic Courier New at
+    20 pt), Ream as a right-to-left run. An Arabic or Hebrew letter of a
+    left-to-right paragraph's number is at its `w:szCs` and regular in
+    Word, and a "." after it regular at `w:sz` in the ascii face.
+  - LibreOffice stands every empty mark at its `w:sz`: under `'libreoffice'`
+    with its per-letter rule.
+
 ### A right-to-left run's European numbers, read and drawn as Word does — 2026-12-20, reamkit 1.38.0 (v1 after 4aec547)
 
 - **Change:** Word for Mac reads and draws the European numbers of a run

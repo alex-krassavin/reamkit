@@ -101,6 +101,9 @@ export function applyNumbering(
       : p.properties.runProperties?.lang;
     const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily, markLang);
     if (marker === null) return p;
+    // …and, where the cascade sets it by its complex-script properties, its
+    // Latin ones (see `Run.listMarkerLatin`).
+    const latin = styles ? latinForm(markerProps, p.properties, styles) : undefined;
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the
     // glyph would go; the `w:lvlText` character beside it is only Word's
@@ -146,7 +149,10 @@ export function applyNumbering(
             text: `${marker.replaceAll(SOFT_HYPHEN, '-')}${suffix === 'tab' ? '\t' : ''}`,
             properties: markerProps,
             listMarker: true,
-            ...(level?.format === 'bullet' ? { listMarkerCode: level.lvlText } : {}),
+            ...(level?.format === 'bullet'
+              ? { listMarkerCode: level.lvlText, listMarkerForm: bulletForm(level.runProperties) }
+              : {}),
+            ...(latin ? { listMarkerLatin: latin } : {}),
           },
         ];
     // The space is a run of its own: Word sets it at a width of its own too
@@ -188,6 +194,47 @@ export function applyNumbering(
   };
 
   return body.map(visit);
+}
+
+/**
+ * The bold and italic a bullet level's own `w:rPr` states (see
+ * `Run.listMarkerForm`).
+ *
+ * @param level The level's run properties.
+ * @returns Those it states.
+ */
+function bulletForm(level: RunProperties): NonNullable<Run['listMarkerForm']> {
+  return {
+    ...(level.bold !== undefined ? { bold: level.bold } : {}),
+    ...(level.italic !== undefined ? { italic: level.italic } : {}),
+    ...(level.boldCs !== undefined ? { boldCs: level.boldCs } : {}),
+    ...(level.italicCs !== undefined ? { italicCs: level.italicCs } : {}),
+  };
+}
+
+/**
+ * The bold, italic and size a marker's Latin properties give, where the
+ * cascade sets it by its complex-script ones: marked right to left or complex
+ * script (see `Run.listMarkerLatin`).
+ *
+ * @param marker    The marker's properties: the mark's with the level's.
+ * @param paragraph The paragraph's properties.
+ * @param styles    The stylesheet.
+ * @returns Those, or `undefined` where the marker is set by them already.
+ */
+function latinForm(
+  marker: RunProperties,
+  paragraph: ParagraphProperties,
+  styles: StyleSheet,
+): Run['listMarkerLatin'] {
+  const resolved = resolveRunProperties(marker, paragraph, styles);
+  if (!(resolved.rtl || resolved.complexScript === true)) return undefined;
+  const latin = resolveRunProperties(
+    { ...marker, rtl: false, complexScript: false },
+    paragraph,
+    styles,
+  );
+  return { bold: latin.bold, italic: latin.italic, fontSizePt: latin.fontSizePt };
 }
 
 function mergeIndentFromLevel(

@@ -33,6 +33,11 @@ export interface BidiSegment {
    * number before any letter (see {@link wordReadsNumbersAsArabic}).
    */
   readonly lang?: string;
+  /**
+   * Whether the segment is a list's marker: under `'word'` a stretch of its
+   * own, whatever direction the text after it states.
+   */
+  readonly marker?: boolean;
 }
 
 /**
@@ -215,6 +220,8 @@ export function wordRtlStretch(
 /** A stretch of consecutive segments that agree in their stated direction. */
 interface Stretch {
   readonly rtl: boolean;
+  /** Whether it is a list's marker (see {@link BidiSegment.marker}). */
+  readonly marker: boolean;
   /** Its positions' code points (U+FFFC for an object). */
   readonly codePoints: Array<number>;
   /** The paragraph position its first one stands at. */
@@ -251,11 +258,13 @@ function stretchLevels(
       seg.object === true ? [OBJECT_REPLACEMENT] : [...seg.text].map((c) => c.codePointAt(0)!);
     if (cps.length === 0) continue;
     const rtl = seg.rtl === true;
+    const marker = seg.marker === true;
     const last = stretches[stretches.length - 1];
-    if (last?.rtl === rtl) last.codePoints.push(...cps);
+    if (last?.rtl === rtl && last.marker === marker) last.codePoints.push(...cps);
     else {
       stretches.push({
         rtl,
+        marker,
         codePoints: [...cps],
         start: all.length,
         ...(seg.lang !== undefined ? { lang: seg.lang } : {}),

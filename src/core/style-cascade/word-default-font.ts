@@ -61,6 +61,7 @@ import type {
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { withWordListMarkers } from '@/core/style-cascade/word-list-markers';
 import { withWordRtlNumbers } from '@/core/style-cascade/word-rtl-numbers';
 import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
@@ -106,7 +107,9 @@ export type WordTemplateDefaults = StyleSheet['wordTemplate'];
  * An italic run marked right to left is set upright and leaning, as Word
  * draws it (`italicShear`), and a run marked right to left is split where its
  * European numbers stand, which Word draws in its ascii face (see
- * `withWordRtlNumbers`).
+ * `withWordRtlNumbers`). A list's bullet is bold and italic as its level
+ * states, and a right-to-left paragraph's number is set as a run marked right
+ * to left (see `withWordListMarkers`).
  *
  * Given `substitute`, a slot that names a font Word would not have a face for
  * either is set in the face Word substitutes for it (§17.8.3), in the same
@@ -508,7 +511,8 @@ function makeFiller(
       : props;
 
   function visitParagraph(p: Paragraph): Paragraph {
-    const filled = mapShared(p.runs, (run) => {
+    const marked = codesOnly ? p.runs : withWordListMarkers(p.runs, p.properties.bidi === true);
+    const filled = mapShared(marked, (run) => {
       const properties = fillRun(unhinted(run, inSymbolFace(run)));
       const read = symbols(run, properties);
       if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };

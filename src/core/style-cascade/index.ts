@@ -4,6 +4,7 @@ export {
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
+  resolveMarkProperties,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,

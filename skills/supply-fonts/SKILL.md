@@ -66,7 +66,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    10 pt where nothing states one, in every profile; under `'word'` an
    italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
    draws it, and the European numbers of one marked `w:rtl` are drawn in its
-   ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish.
+   ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish. Under
+   `'word'` a right-to-left paragraph's list number is set as a run marked
+   right to left, at the line's start, and a bullet is bold and italic only
+   as its level states.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is

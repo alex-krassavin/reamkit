@@ -5,10 +5,16 @@ import { wordRtlStretch, wordSetsDigitsApart } from '@/core/bidi';
 
 /**
  * The parts a run may have and still be split: one that is more than its text
- * (a note's mark, a field, a list marker, a picture, a comment's anchor) is
- * set whole.
+ * (a note's mark, a field, a bullet, a picture, a comment's anchor) is set
+ * whole. A list's number is split as a run is: its pieces are the marker's.
  */
-const SPLITTABLE: ReadonlySet<string> = new Set(['text', 'properties', 'href', 'native']);
+const SPLITTABLE: ReadonlySet<string> = new Set([
+  'text',
+  'properties',
+  'href',
+  'native',
+  'listMarker',
+]);
 
 const HYPHEN_MINUS = 0x2d;
 const OBJECT_REPLACEMENT = 0xfffc;
@@ -69,13 +75,19 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
     const owners: Array<[run: number, at: number]> = [];
     let lang: string | undefined;
     let first = true;
+    // A list's marker is a stretch of its own, as the layout reads it.
+    let marker = false;
     for (; i < runs.length; i++) {
       const run = runs[i]!;
       const object = run.inlineImage !== undefined || run.math !== undefined;
       const cps = object ? [OBJECT_REPLACEMENT] : [...run.text].map((c) => c.codePointAt(0)!);
       if (cps.length === 0) continue;
       if (run.properties.rtl !== true) break;
-      if (first) lang = run.properties.bidiLang;
+      if (!first && (run.listMarker === true) !== marker) break;
+      if (first) {
+        lang = run.properties.bidiLang;
+        marker = run.listMarker === true;
+      }
       first = false;
       cps.forEach((cp, at) => {
         codePoints.push(cp);

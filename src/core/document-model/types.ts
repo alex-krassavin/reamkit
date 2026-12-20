@@ -729,6 +729,35 @@ export interface Run {
    */
   readonly listMarkerCode?: string;
   /**
+   * §17.9.6 — the bold and italic a bullet level's own `w:rPr` states, on its
+   * `listMarker` run, `{}` where it states none: Word sets a bullet in these
+   * alone, the paragraph mark's never reaching it (our probes lnb2 and lnb3,
+   * 20.12: a mark bold and italic leaves Symbol's, Verdana's and Courier New's
+   * bullets upright and regular, a level that states both sets them bold
+   * italic). The run's `properties` hold the mark's too, as other readers set
+   * a bullet (see `withWordDefaultFont`).
+   */
+  readonly listMarkerForm?: {
+    readonly bold?: boolean;
+    readonly italic?: boolean;
+    readonly boldCs?: boolean;
+    readonly italicCs?: boolean;
+  };
+  /**
+   * §17.9.6 — the bold, italic and size a `listMarker` run's Latin properties
+   * give (`w:b`, `w:i` and `w:sz` of the paragraph mark and the level), on one
+   * marked right to left or complex script, whose `properties` the cascade
+   * sets by its complex-script ones: Word sets a Latin letter of a
+   * right-to-left paragraph's number bold and italic by these, at the
+   * complex-script size, and a bullet in a symbol face or of a Latin letter at
+   * this size (our probes lnb1 and lnb2, 20.12; see `withWordListMarkers`).
+   */
+  readonly listMarkerLatin?: {
+    readonly bold: boolean;
+    readonly italic: boolean;
+    readonly fontSizePt: Pt;
+  };
+  /**
    * The run's text is already what a symbol face draws, read out of the face's
    * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it
    * has, read once (see `withWordDefaultFont`). Read again, the Greek of it
