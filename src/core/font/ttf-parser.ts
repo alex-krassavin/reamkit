@@ -197,7 +197,15 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
   }
 
   const cmap = require('cmap');
-  const glyphForCodepoint = buildCmap(raw, cmap.offset);
+  const glyphOffsets = readGlyphOffsets(raw, tables, numGlyphs, indexToLocFormat);
+  const glyphForCodepoint = withoutHairlines(
+    buildCmap(raw, cmap.offset),
+    raw,
+    tables.get('glyf'),
+    glyphOffsets,
+    advanceWidths,
+    unitsPerEm,
+  );
 
   const name = require('name');
   const postScriptName = readPostScriptName(raw, name.offset);
@@ -279,8 +287,6 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
 
   const stemV = usWeightClass > 500 ? 120 : 80;
 
-  const glyphOffsets = readGlyphOffsets(raw, tables, numGlyphs, indexToLocFormat);
-
   const ligatures = parseGsubLigatures(raw, tables.get('GSUB'));
   const kerning = parseGposKerning(raw, tables.get('GPOS'));
   const joiningForms = parseGsubArabicForms(raw, tables.get('GSUB'));
@@ -310,6 +316,53 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     ligatures,
     kerning,
     joiningForms,
+  };
+}
+
+/** The characters that take no room of their own: marks, separators, controls, format and private use. */
+const NOT_SPACING = /[\p{M}\p{Z}\p{C}\p{Default_Ignorable_Code_Point}]/u;
+
+/**
+ * A face's `cmap`, less the characters it maps to a hairline: a glyph with no
+ * advance and less than a hundredth of an em of ink, for a character that
+ * takes room of its own. Such a glyph is a placeholder, not a drawing of the
+ * character — Carlito's ♩ is a bar 4 units of 2048 wide — and drawn, the
+ * character stood on the page as nothing. Left out, the character is looked
+ * for in the next face, as one the face lacks: Noto Sans Symbols draws ♩.
+ * A glyph that is drawn over its neighbours with no advance, Noto Serif's
+ * tie ‿, is three quarters of an em of ink, and stays.
+ *
+ * @param lookup        The `cmap` as the face writes it.
+ * @param raw           The font program.
+ * @param glyf          Its `glyf` table, where it has one.
+ * @param glyphOffsets  Each glyph's offset in it (`loca`).
+ * @param advanceWidths Each glyph's advance.
+ * @param unitsPerEm    The face's units per em.
+ */
+function withoutHairlines(
+  lookup: (cp: number) => number,
+  raw: Uint8Array,
+  glyf: TtfTableInfo | undefined,
+  glyphOffsets: ReadonlyArray<number>,
+  advanceWidths: ReadonlyArray<number>,
+  unitsPerEm: number,
+): (cp: number) => number {
+  if (!glyf || glyphOffsets.length === 0) return lookup;
+  const hairline = (gid: number): boolean => {
+    const start = glyphOffsets[gid] ?? 0;
+    const end = glyphOffsets[gid + 1] ?? 0;
+    if (end <= start) return true;
+    if (end - start < 10 || glyf.offset + end > raw.length) return false;
+    const r = new BigEndianReader(raw, glyf.offset + start + 2);
+    const xMin = r.i16();
+    r.i16();
+    const xMax = r.i16();
+    return (xMax - xMin) * 100 < unitsPerEm;
+  };
+  return (cp) => {
+    const gid = lookup(cp);
+    if (gid === 0 || (advanceWidths[gid] ?? 0) !== 0) return gid;
+    return !NOT_SPACING.test(String.fromCodePoint(cp)) && hairline(gid) ? 0 : gid;
   };
 }
 

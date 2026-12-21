@@ -98,7 +98,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    draws (😀 🎉 🧡, a skin tone, a flag's letters) is set in Noto Emoji, in
    black and white, tried after every other face and fetched only for a
    document that holds one; a sequence whose parts fall to different faces
-   (👍 and its skin tone) is drawn part by part. A face Word has
+   (👍 and its skin tone) is drawn part by part. A character a face maps to
+   a hairline with no advance (Carlito's ♩) is one it lacks. A face Word has
    without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
    of other scripts) sets the letters it lacks, and the digits and
    punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri

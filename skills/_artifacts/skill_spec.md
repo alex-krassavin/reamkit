@@ -1256,6 +1256,36 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A hairline with no advance is no glyph — 2026-12-21, reamkit 1.38.0 (v1 after the emoji face)
+
+- **Change:** a character that takes room of its own (no mark, separator,
+  control, format or private-use character) that a face maps to a glyph
+  with no advance and less than a hundredth of an em of ink is one the face
+  lacks, and is looked for in the next face. Carlito's ♩ is a bar 4 units of
+  2048 wide with no advance: Ream drew it so, in Carlito and, by the
+  fallback walk, in every Arial and Times New Roman run, and the page showed
+  nothing; ♩ is now Noto Sans Symbols', 3.7pt wide at 12pt (our probe
+  note1). Of the faces Ream fetches, no other glyph is touched: Noto
+  Serif's ties ‿ ⁀ ⁔, Arimo's, Tinos' and Cousine's tone letters
+  U+A717–A721, Cousine's Greek numeral signs and every other glyph with no
+  advance that stands for such a character draw at least 0.1 em of ink
+  over their neighbours, and stay. `withoutHairlines` in the TrueType
+  parser, so the walk, the measure and the subset agree.
+- **Skills:** `supply-fonts` — a character a face maps to a hairline with
+  no advance is one it lacks.
+- **Checks:**
+  - `tests/hairline-glyph.test.ts`, both cases failing before: a built face
+    with a hairline ♩, a tie, a mark, a separator and a letter, its cmap; ♩
+    of a Calibri run drawn from the symbol face under `'ream'` and
+    `'word'`, 6pt wide.
+  - note1: ♩ in Calibri, Arial and Times New Roman drawn in Carlito's
+    hairline, 0pt wide, before; in Noto Sans Symbols now; ♪ ♫ ♬ ♭ ♮ ♯ as
+    before.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes.
+- **Open:** where Word for Mac draws ♩ is not measured.
+
 ### Noto Emoji for the emoji no other face draws — 2026-12-21, reamkit 1.38.0 (v1 after the ignorables)
 
 - **Change:** an emoji none of the faces Ream fetches for other text draws
