@@ -1268,6 +1268,29 @@ function parseMasterTextStyles(
   return out;
 }
 
+// A level's character properties: what the level below it starts from. A
+// master's level states its run properties against the level above, and one
+// that states no face or colour is set in that level's — 23884's, 2cade576's
+// and 41246-1's second to fourth levels name no face and come out in the
+// first level's Times or Arial, as LibreOffice reads every one of them. How
+// the level is set — its margins, bullet and spacing — is its own.
+function charsOf(level: LevelStyle | undefined): Partial<LevelStyle> {
+  if (!level) return {};
+  const {
+    align: _a,
+    rtl: _r,
+    bullet: _b,
+    bulletOn: _o,
+    leftMarginPt: _l,
+    indentPt: _i,
+    lineSpacing: _ls,
+    spaceBeforePt: _sb,
+    spaceAfterPt: _sa,
+    ...chars
+  } = level;
+  return chars;
+}
+
 function readMasterLevels(
   d: Uint8Array,
   levels: number,
@@ -1285,6 +1308,7 @@ function readMasterLevels(
     if (cf.off > d.length) break;
     off = cf.off;
     styles.push({
+      ...charsOf(styles[styles.length - 1]),
       ...cf.props,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
       ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),

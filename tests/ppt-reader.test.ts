@@ -1467,6 +1467,41 @@ describe('ppt typefaces (PPT-19)', () => {
     ).slides[0]!;
     expect(slide.shapes[0]?.paragraphs?.[0]?.runs[0]?.fontFamily).toBe('Helvetica');
   });
+
+  it('sets a level whose style names no face in the face of the level above it', () => {
+    // 23884's, 2cade576's and 41246-1's masters name a face for their first
+    // level only, and LibreOffice sets every level below it in that face;
+    // read level by level, the second to fourth levels took the reader's
+    // default face.
+    const slide = extractPptContent(
+      buildPpt(
+        [
+          {
+            boxes: [
+              {
+                anchor: { x: 10, y: 10, w: 300, h: 80 },
+                text: 'One\rTwo\rThree',
+                paraRuns: [
+                  { length: 4, level: 0 },
+                  { length: 4, level: 1 },
+                  { length: 5, level: 2 },
+                ],
+              },
+            ],
+          },
+        ],
+        {
+          fonts: collection,
+          deckTextStyles: [{ textType: 4, sizesPt: [24, 20, 18], fontRef: [2, undefined, 0] }],
+        },
+      ),
+    ).slides[0]!;
+    expect(slide.shapes[0]?.paragraphs?.map((p) => p.runs[0]?.fontFamily)).toEqual([
+      'Helvetica',
+      'Helvetica',
+      'Times New Roman',
+    ]);
+  });
 });
 
 describe('ppt tile size (PPT-20)', () => {

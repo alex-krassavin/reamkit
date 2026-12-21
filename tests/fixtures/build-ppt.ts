@@ -297,8 +297,9 @@ export interface BuildPptOptions {
     readonly textStyles?: ReadonlyArray<{
       readonly textType: number;
       readonly sizesPt: ReadonlyArray<number>;
-      // The font-collection index every level of this style names (PPT-19).
-      readonly fontRef?: number;
+      // The font-collection index every level of this style names (PPT-19),
+      // or one per level, a level without one naming none.
+      readonly fontRef?: number | ReadonlyArray<number | undefined>;
       // A bullet CHARACTER per level, with no fHasBullet flag beside it — which
       // is how a master states its outline bullets (PPT-18).
       readonly bulletChars?: ReadonlyArray<number>;
@@ -312,8 +313,11 @@ export interface BuildPptOptions {
 type PptDeckStyles = ReadonlyArray<{
   readonly textType: number;
   readonly sizesPt: ReadonlyArray<number>;
-  /** The font-collection index every level of this style names (PPT-19). */
-  readonly fontRef?: number;
+  /**
+   * The font-collection index every level of this style names (PPT-19), or
+   * one per level, a level without one naming none.
+   */
+  readonly fontRef?: number | ReadonlyArray<number | undefined>;
   /** A bullet CHARACTER per level, with no fHasBullet flag beside it (PPT-18). */
   readonly bulletChars?: ReadonlyArray<number>;
   /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
@@ -945,7 +949,7 @@ function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles
 function textMasterStyleAtom(
   textType: number,
   sizesPt: ReadonlyArray<number>,
-  fontRef?: number,
+  fontRefs?: number | ReadonlyArray<number | undefined>,
   bulletChars?: ReadonlyArray<number>,
   textDirections?: ReadonlyArray<number>,
 ): Uint8Array {
@@ -960,6 +964,7 @@ function textMasterStyleAtom(
     const index = parts.length === 1 ? 0 : (parts.length - 1) / 3;
     const bulletChar = bulletChars?.[index];
     const direction = textDirections?.[index];
+    const fontRef = typeof fontRefs === 'number' ? fontRefs : fontRefs?.[index];
     // A TextPFException stating the bullet CHARACTER (mask bit 0x80) and nothing
     // else — no fHasBullet flag, which is what a real master writes — and the
     // level's direction (0x00200000) when one is given, after every other field.
