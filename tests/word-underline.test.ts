@@ -121,9 +121,30 @@ describe('a Word run underlined in each kind', () => {
 
   it('rules the words of a words run and not its spaces', () => {
     const ruled = (k: string): number =>
-      [...pdfText(docx([k], () => 'ab  cd')).matchAll(/ [\d.]+ 1\.2 re f/gu)].length;
+      [...pdfText(docx([k], () => 'ab  cd')).matchAll(/ [\d.]+ 0\.977 re f/gu)].length;
     expect(ruled('single')).toBe(3);
     expect(ruled('words')).toBe(2);
+  });
+
+  // Word sets a plain rule from the face's own post table: its top
+  // underlinePosition below the baseline, its depth underlineThickness, each
+  // times the size (u1–u4, Arial 7.92–72 pt). Roboto states 150 and 100 of
+  // 2048: at 20 pt the rule stands 1.465 pt down and 0.977 pt deep, where we
+  // set 0.12 and 0.06 of the size, 2.4 and 1.2. A thick rule keeps its own.
+  it("sets a plain rule where the face's post table says, and a thick one as before", () => {
+    const rule = (k: string): { drop: number; depth: number } => {
+      const m = /[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re f\s[\s\S]*?1 0 0 1 [\d.]+ ([\d.]+) Tm/u.exec(
+        pdfText(docx([k], () => 'Hx')),
+      );
+      const [y, h, base] = [Number(m![1]), Number(m![2]), Number(m![3])];
+      return { drop: base - (y + h), depth: h };
+    };
+    const single = rule('single');
+    expect(single.drop).toBeCloseTo((150 / 2048) * 20, 2);
+    expect(single.depth).toBeCloseTo((100 / 2048) * 20, 2);
+    const thick = rule('thick');
+    expect(thick.drop).toBeCloseTo(2.4, 2);
+    expect(thick.depth).toBeCloseTo(2.4, 2);
   });
 
   it('draws a wave as a wave, a heavy one wider, a double one twice', () => {

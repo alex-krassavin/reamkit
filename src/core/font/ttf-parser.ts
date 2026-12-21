@@ -81,6 +81,13 @@ export interface ParsedTtf {
     readonly superOffset: number;
   };
   readonly italicAngle: number;
+  /**
+   * `post` underlinePosition and underlineThickness (font units): where the
+   * face's own underline's top stands (below the baseline where negative) and
+   * how deep it is. Absent where the face has no post table or states no
+   * thickness.
+   */
+  readonly underline?: { readonly position: number; readonly thickness: number };
   readonly stemV: number;
   readonly flags: number;
   readonly numGlyphs: number;
@@ -212,12 +219,15 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
 
   let italicAngle = 0;
   let isFixedPitch = false;
+  let underline: ParsedTtf['underline'];
   const post = tables.get('post');
   if (post) {
     r.seek(post.offset);
     r.skip(4);
     italicAngle = r.i32() / 0x10000;
-    r.skip(4);
+    const position = r.i16();
+    const thickness = r.i16();
+    if (thickness > 0) underline = { position, thickness };
     isFixedPitch = r.u32() !== 0;
   }
 
@@ -306,6 +316,7 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     vmetrics: { typoAscent, typoDescent, typoLineGap, winAscent, winDescent, useTypoMetrics },
     ...(scripts ? { scripts } : {}),
     italicAngle,
+    ...(underline ? { underline } : {}),
     stemV,
     flags,
     numGlyphs,

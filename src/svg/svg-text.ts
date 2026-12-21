@@ -48,6 +48,7 @@ import {
   isWavyUnderline,
   underlineDash,
   underlineWaveHalves,
+  wordPlainUnderline,
   wordUnderlineDash,
 } from '@/core/underline-pattern';
 
@@ -375,8 +376,11 @@ function emitDecoration(
     // §17.3.2.40 — the rule carries its own colour when the run gives one;
     // §17.18.99 — a heavy style is twice the weight, a double is two rules.
     const hex = tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex;
-    const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
-    const top = baseline + size * 0.12;
+    // Word sets a plain rule where the face's post table says.
+    const plain =
+      wordFrom !== undefined ? wordPlainUnderline(style, tok.font.parsed, size) : undefined;
+    const t = plain?.depthPt ?? (isHeavyUnderline(style) ? thickness * 2 : thickness);
+    const top = baseline + (plain?.dropPt ?? size * 0.12);
     const dashed = wordFrom !== undefined ? wordUnderlineDash(style) : underlineDash(style, t);
     if (wordFrom !== undefined && isWavyUnderline(style)) {
       const d = underlineWaveHalves(wordFrom, x, x + w, top, thickness, style)

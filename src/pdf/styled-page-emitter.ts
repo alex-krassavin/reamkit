@@ -67,6 +67,7 @@ import {
   isWavyUnderline,
   underlineDash,
   underlineWaveHalves,
+  wordPlainUnderline,
   wordUnderlineDash,
 } from '@/core/underline-pattern';
 
@@ -1978,9 +1979,13 @@ function emitPageContent(
             // fdo56679.docx rules its sentence thick and red and we drew the
             // hairline every other style got.
             const style = tok.resolvedRun.underline;
-            const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
-            const y = baselineY - tok.fontSizePt * 0.12 - t;
             const word = line.wordUnderlines === true;
+            // Word sets a plain rule where the face's post table says.
+            const plain = word
+              ? wordPlainUnderline(style, tok.font.parsed, tok.fontSizePt)
+              : undefined;
+            const t = plain?.depthPt ?? (isHeavyUnderline(style) ? thickness * 2 : thickness);
+            const y = baselineY - (plain?.dropPt ?? tok.fontSizePt * 0.12) - t;
             const dashed = word ? wordUnderlineDash(style) : underlineDash(style, t);
             if (word && isWavyUnderline(style)) {
               // Word's wave, a band as high as a plain rule is deep, from the

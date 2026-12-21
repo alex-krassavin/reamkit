@@ -133,6 +133,37 @@ export function underlineWaveHalves(
  * @param t     The weight the rule is drawn at.
  * @returns The pattern in points, or undefined for a rule drawn solid.
  */
+/**
+ * Where Word draws a plain rule (single, `words`, the dotted and dashed
+ * kinds; not thick, double, a heavy kind or a wave): its top
+ * underlinePosition below the baseline and its depth underlineThickness, each
+ * the face's own `post` value times the size. Our probes u1–u4 rule Arial so
+ * from 7.92 to 72 pt, to Word's PDF's nearest 0.24 dot; Ream's own 0.12 and
+ * 0.06 of the size stood more than a dot off from 18 pt (a point at 72 pt).
+ * The heavier kinds stand on a top of their own, which has no model yet.
+ *
+ * @param style The run's underline.
+ * @param face  The face's `post` underline, in font units, and its em.
+ * @param sizePt The run's size.
+ * @returns The rule's top below the baseline and its depth, in points; or
+ *   `undefined` for a kind that is not plain or a face that states no rule.
+ */
+export function wordPlainUnderline(
+  style: UnderlineStyle,
+  face: {
+    readonly underline?: { readonly position: number; readonly thickness: number };
+    readonly unitsPerEm: number;
+  },
+  sizePt: number,
+): { readonly dropPt: number; readonly depthPt: number } | undefined {
+  if (!face.underline || face.unitsPerEm <= 0) return undefined;
+  if (style === 'none' || style === 'double' || isHeavyUnderline(style) || isWavyUnderline(style)) {
+    return undefined;
+  }
+  const em = sizePt / face.unitsPerEm;
+  return { dropPt: -face.underline.position * em, depthPt: face.underline.thickness * em };
+}
+
 export function underlineDash(style: UnderlineStyle, t: number): Array<number> | undefined {
   switch (style) {
     case 'dotted':
