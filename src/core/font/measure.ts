@@ -356,24 +356,69 @@ function shapedGlyphText(parsed: ParsedTtf, text: string, run: IndicRun): Map<nu
 const UNIT_EPSILON = 1e-6;
 
 /**
+ * Whether a UTF-16 code unit is one of the bidi marks: U+200E LEFT-TO-RIGHT
+ * MARK, U+200F RIGHT-TO-LEFT MARK or U+061C ARABIC LETTER MARK.
+ *
+ * @param unit The code unit.
+ */
+function isBidiMark(unit: number): boolean {
+  return unit === 0x200e || unit === 0x200f || unit === 0x061c;
+}
+
+/**
+ * `text` without its bidi marks, and for each code point left the index of
+ * the same one in `text`; undefined when it has none.
+ *
+ * @param text The text as written.
+ */
+function withoutBidiMarks(
+  text: string,
+): { readonly text: string; readonly at: ReadonlyArray<number> } | undefined {
+  let found = false;
+  for (let i = 0; i < text.length && !found; i++) found = isBidiMark(text.charCodeAt(i));
+  if (!found) return undefined;
+  let left = '';
+  const at: Array<number> = [];
+  let i = 0;
+  for (const ch of text) {
+    if (!isBidiMark(ch.charCodeAt(0))) {
+      left += ch;
+      at.push(i);
+    }
+    i++;
+  }
+  return { text: left, at };
+}
+
+/**
  * Build a {@link FontMeasure} over a parsed font.
  *
- * @param parsed The parsed TTF/OTF.
- * @param kern   Whether to apply pair kerning to measured advances (E-PARITY
- *               FP4). The default keeps it; the `'word'` layout profile turns it
- *               off (Word leaves font kerning off by default, and Ream's `Tj`
- *               output is un-kerned anyway). Glyph identity is kern-independent,
- *               so only the widths change.
- * @param drawn  The face whose program the text is drawn from, and whose widths
- *               the PDF declares for it: `parsed` itself, or the face `parsed`
- *               widens (Word's own bold), whose glyphs the show operators then
- *               move on by the difference, so that one program serves both.
+ * @param parsed         The parsed TTF/OTF.
+ * @param kern           Whether to apply pair kerning to measured advances
+ *                       (E-PARITY FP4). The default keeps it; the `'word'`
+ *                       layout profile turns it off (Word leaves font kerning
+ *                       off by default, and Ream's `Tj` output is un-kerned
+ *                       anyway). Glyph identity is kern-independent, so only
+ *                       the widths change.
+ * @param drawn          The face whose program the text is drawn from, and
+ *                       whose widths the PDF declares for it: `parsed` itself,
+ *                       or the face `parsed` widens (Word's own bold), whose
+ *                       glyphs the show operators then move on by the
+ *                       difference, so that one program serves both.
+ * @param drawsBidiMarks Whether LRM, RLM and ALM are drawn in the glyphs the
+ *                       face has for them. The default draws them; the
+ *                       `'word'` layout profile leaves them out, neither drawn
+ *                       nor measured, once they have ordered the text: Word's
+ *                       PDF has none of them, and gives none of them room
+ *                       (our probe rlm1, 21.12), where Noto Sans Arabic's ALM
+ *                       is 0.6 em wide.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
   parsed: ParsedTtf,
   kern = true,
   drawn: ParsedTtf = parsed,
+  drawsBidiMarks = true,
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerning = kern ? parsed.kerning : EMPTY_KERNING;
@@ -405,7 +450,7 @@ export function createFontMeasure(
   // by anchors — and a word is measured, broken and drawn several times over,
   // so what the shaper gave it is kept.
   const indicRuns = new Map<string, IndicRun | null>();
-  const shape = (text: string): Shaped => {
+  const shapeDrawn = (text: string): Shaped => {
     if (hasIndic(text)) {
       let run = indicRuns.get(text);
       if (run === undefined) {
@@ -433,6 +478,22 @@ export function createFontMeasure(
       kerning,
       parsed.joiningForms,
     );
+  };
+  // The bidi marks, where they go undrawn, are left out before shaping (they
+  // join nothing: Joining_Type T), and the Indic shaper's indices, into the
+  // text it was given, are put back into the text as written.
+  const shape = (text: string): Shaped => {
+    const left = drawsBidiMarks ? undefined : withoutBidiMarks(text);
+    if (left === undefined) return shapeDrawn(text);
+    const shaped = shapeDrawn(left.text);
+    const run = shaped.indic;
+    if (!run) return shaped;
+    const indic: IndicRun = {
+      ...run,
+      clusters: run.clusters.map((c) => left.at[c] ?? c),
+      sources: run.sources.map((s) => s.map((c) => left.at[c] ?? c)),
+    };
+    return { gids: indic.gids, advances: indic.advances, indic };
   };
   // UAX #9 L4 — a character at an odd level is drawn as its mirror: an
   // opening parenthesis set right to left opens toward the text after it,
@@ -668,7 +729,9 @@ export function createFontMeasure(
   };
   const spacingSlots = (text: string): number => {
     const run = shape(text).indic;
-    return run ? new Set(run.clusters).size : [...text].length;
+    if (run) return new Set(run.clusters).size;
+    const drawnText = drawsBidiMarks ? text : (withoutBidiMarks(text)?.text ?? text);
+    return [...drawnText].length;
   };
 
   // A glyph record opens with its own bounding box: numberOfContours, then

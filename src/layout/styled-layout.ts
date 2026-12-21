@@ -10705,6 +10705,10 @@ function collectFontResources(
   // A missing glyph reads back as its character but under 'word' (see
   // `FontResource.missingAsText`).
   const missingAsText = options.layoutProfile !== 'word' ? { missingAsText: true as const } : {};
+  // …and under 'word' a bidi mark orders the text and is then neither drawn
+  // nor measured (see `FontResource.undrawnBidiMarks`).
+  const drawsBidiMarks = options.layoutProfile !== 'word';
+  const marks = drawsBidiMarks ? {} : { undrawnBidiMarks: true as const };
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;
     counter++;
@@ -10712,12 +10716,13 @@ function collectFontResources(
     out.set(variant, {
       resourceName,
       parsed: info.parsed,
-      measure: createFontMeasure(info.parsed, kern),
+      measure: createFontMeasure(info.parsed, kern, info.parsed, drawsBidiMarks),
       gids: info.gids,
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
       ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
       ...missingAsText,
+      ...marks,
     });
   }
   for (const [variant, key] of widened) {
@@ -10726,11 +10731,12 @@ function collectFontResources(
     out.set(variant, {
       resourceName: own.resourceName,
       parsed,
-      measure: createFontMeasure(parsed, kern, own.parsed),
+      measure: createFontMeasure(parsed, kern, own.parsed, drawsBidiMarks),
       // Drawn from `own`'s program: nothing of its own to embed.
       gids: new Set<number>(),
       ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),
       ...missingAsText,
+      ...marks,
     });
   }
   return out;

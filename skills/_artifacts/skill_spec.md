@@ -1256,6 +1256,52 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Bidi marks neither drawn nor measured under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after 33b52da)
+
+- **Change:** under `'word'` LRM, RLM and ALM (U+200E, U+200F, U+061C)
+  order the text and are then left out: neither drawn nor measured, nor read
+  back from an `/ActualText`. Word's PDF has none of them and gives none of
+  them room (our probe rlm1, 21.12: each mark between Latin letters, between
+  digits and between Hebrew letters, in Arial and Times New Roman, in a
+  left-to-right and a `w:bidi` paragraph, 24 rows; pdftotext and MuPDF read
+  none of them, and the letters after an ALM stand where they stand after an
+  RLM). Ream drew RLM and LRM in Arimo's and Tinos's zero-width glyphs, read
+  back in the text layer, and ALM in Noto Sans Arabic's, blank and 0.6 em
+  wide. `createFontMeasure`'s `drawsBidiMarks`, which the layout turns off
+  under `'word'`, leaves them out before shaping (they join nothing:
+  Joining_Type T) and puts the Indic shaper's indices back into the text as
+  written; `FontResource.undrawnBidiMarks` tells the emitter's
+  `/ActualText` path. The other profiles keep them.
+- **Skills:** `supply-fonts` — under `'word'` the bidi marks are neither
+  drawn nor measured.
+- **Checks:**
+  - `tests/bidi-marks-undrawn.test.ts`, six cases, three failing before:
+    under `'word'` a face's measure gives `ab`, a mark and `cd` the width
+    and glyphs of `abcd` (its ALM given a glyph 0.6 em wide), set either
+    way, and four letter-spacing slots; U+0915, an RLM and U+093F the glyphs
+    of the two letters, the vowel sign's source 2; the text layer reads
+    `abcd efgh`. The default measure, `'ream'` and `'libreoffice'` keep
+    them.
+  - Probe lvq2 (36 list-number rows, `hebrew2` among them) against Word's
+    PDF: 36 of 36 rows as Word draws them, where 8 held an RLM Word's has
+    not.
+  - Probe rlm1 against Word's PDF: no mark in any row, and the letters after
+    each ALM where Word puts them; the 8 Hebrew rows stay 0.3–0.4 pt off, by
+    the Hebrew letters' own widths, as before.
+  - The corpus under `'word'`, 1156 documents and 139 decks and sheets,
+    before and after: two documents change, in their text layer alone,
+    every page drawn as before (MuPDF at 50 dpi). tdf118361's three LRMs
+    and three RLMs and F13-word-number-formats.doc's four RLMs are gone;
+    without them pdftotext reads two doubled blanks of tdf118361's
+    footnote as one, and its heading's note number on a line of its own.
+    `'ream'` and `'libreoffice'` build their measures as before.
+- **Open:**
+  - LibreOffice 26.8's PDF has no RLM or LRM either, and its ALM is in the
+    text layer at no width (rlm1); under `'libreoffice'` Ream still reads
+    back all three and gives ALM Noto Sans Arabic's 0.6 em.
+  - The embeddings, overrides and isolates (U+202A–202E, U+2066–2069) are
+    not measured in Word.
+
 ### A missing glyph reads back as its character, but under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after LibreOffice's order)
 
 - **Change:** a character no face on hand draws is the face's missing glyph
@@ -1295,9 +1341,13 @@ the 500-line limit.
     and math private-use codes, tika-3388.docx's 約翰的測試文件 and the
     halves of its 🖖 (U+FFFD each), the decks' ∗ ⎯ and symbol codes, each
     word that holds one read back whole.
-- **Open:** a symbol font's code the stand-in lacks (U+F020–F0FF) reads
-  back as that private-use code, as the document holds it; what
-  LibreOffice's PDF names it is not measured.
+- **Open:** a symbol font's code (U+F020–F0FF) Ream draws in a symbol face
+  reads back as the character it is drawn as (Wingdings' F0E0 as U+1F86A,
+  Symbol's F061 as α) in every profile, where LibreOffice 26.8's PDF names
+  every such code by the code itself, typed or a `w:sym`, in Wingdings,
+  Symbol, Webdings and Arial alike (our probe sym1, 21.12). One the
+  stand-in lacks reads back as its code under `'ream'` and `'libreoffice'`,
+  as LibreOffice's does.
 
 ### Order by the paragraph's direction alone, as LibreOffice orders it — 2026-12-21, reamkit 1.38.0 (v1 after the hairline)
 

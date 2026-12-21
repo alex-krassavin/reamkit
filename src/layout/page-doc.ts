@@ -55,6 +55,12 @@ export interface FontResource {
    * under `'word'`, whose PDF reads a missing glyph as U+FFFD.
    */
   readonly missingAsText?: true;
+  /**
+   * The face draws no LRM, RLM or ALM: they order the text and are then left
+   * out, neither drawn nor measured (its `measure` was built so) nor read back
+   * from an /ActualText, as Word's PDF has none of them. Under `'word'`.
+   */
+  readonly undrawnBidiMarks?: true;
 }
 
 /**

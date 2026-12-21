@@ -1830,13 +1830,17 @@ function emitPageContent(
         // U+FFFD, as Word's PDF reads a face's missing glyph, in a text face
         // and in a symbol face alike (Symbol's at byte 80, where Word reads
         // `€`; our probe wsym3, 16.12).
-        for (let t = tokens[j]; shaped(t); t = tokens[++j])
-          text +=
+        // A bidi mark the face leaves undrawn is not read back either.
+        for (let t = tokens[j]; shaped(t); t = tokens[++j]) {
+          const read =
             t.font.boxes !== true
               ? t.text
               : t.listMarker === true
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
                 : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD');
+          text +=
+            t.font.undrawnBidiMarks === true ? read.replace(/[\u200E\u200F\u061C]/gu, '') : read;
+        }
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;
