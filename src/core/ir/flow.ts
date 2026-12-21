@@ -221,9 +221,10 @@ export interface FlowDoc {
    * rows as tall as their borders make them (§17.4.38); see the layout's
    * `TypesetBy`. Absent, the layout's flat 1.2× lines and borders that take no
    * room. `'powerpoint'` for a deck: a table cell's word wider than its line
-   * is cut after as many characters as fit.
+   * is cut after as many characters as fit. `'excel'` for a sheet: the text
+   * of its shapes stands on Excel's line of each face.
    */
-  readonly typesetBy?: 'word' | 'powerpoint';
+  readonly typesetBy?: 'word' | 'powerpoint' | 'excel';
   /**
    * Every paragraph states its direction, and one that states none runs left
    * to right: WordprocessingML's `w:bidi` (ECMA-376 §17.3.1.6) and the .doc

@@ -305,17 +305,48 @@ export type LayoutProfile = 'ream' | 'word' | 'libreoffice';
  * `withBorderBands`) rather than none. A Word document's reader asks for it
  * (see `FlowDoc.typesetBy`). `'powerpoint'` cuts a table cell's word wider
  * than its line, as a deck's reader asks (see `POWERPOINT_BREAKING`).
+ * `'excel'` sets the text of a sheet's shapes on each face's own line, as
+ * Excel does, and leaves its cells on the flat line (see
+ * `EXCEL_LINE_METRICS`).
  */
-export type TypesetBy = 'word' | 'powerpoint';
+export type TypesetBy = 'word' | 'powerpoint' | 'excel';
 
-/** The line model a layout runs with: the profile's own, else the document's. */
-type Leading = 'flat' | 'word' | 'libreoffice';
+/**
+ * The line model a layout runs with: the profile's own, else the document's.
+ * `'excel'` is a sheet's shape text: each face's line as Excel for Mac sets a
+ * text box's (see {@link EXCEL_LINE_METRICS}); the sheet's cells keep the
+ * flat line.
+ */
+type Leading = 'flat' | 'word' | 'libreoffice' | 'excel';
 
 function leadingOf(options: StyledRenderOptions): Leading {
   const profile = options.layoutProfile ?? 'ream';
   if (profile !== 'ream') return profile;
+  if (options.excelShapeText === true) return 'excel';
   return options.typesetBy === 'word' ? 'word' : 'flat';
 }
+
+/**
+ * The line Excel for Mac sets a text box's paragraphs on, where it is not
+ * Word's ({@link WORD_LINE_METRICS}): the ascent, the gap above it and the
+ * descent of each face's `hhea` line, in 2048ths of the size. Excel draws with
+ * the faces it ships, whose Times New Roman states no line gap, so its line
+ * stands 1.107 of the size where Word's stands 1.15. Measured on our probes
+ * x8o — six paragraphs a box in Calibri, Arial, Times New Roman, Cambria,
+ * Candara, Verdana, Georgia and Courier New at 11 and 20 pt, each face on its
+ * hhea line within Excel's 0.96 pt rounding — and x8p, thirty paragraphs at
+ * 11 pt: Calibri 1.2226 of the size apart, Arial 1.1503, Times 1.1067. A face
+ * in neither table stands on the line of the face that draws it.
+ */
+const EXCEL_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> = (() => {
+  const times = [1825, 0, 443] as const;
+  return new Map<string, readonly [number, number, number]>([
+    ['times new roman', times],
+    ['times', times],
+    ['liberation serif', times],
+    ['tinos', times],
+  ]);
+})();
 
 /** What a paragraph's lines are reckoned from. */
 interface LineLeading {
@@ -800,6 +831,11 @@ export interface StyledRenderOptions {
   readonly layoutProfile?: LayoutProfile;
   /** The application whose rules the document is set by (see {@link TypesetBy}). */
   readonly typesetBy?: TypesetBy;
+  /**
+   * Set on the options a sheet's shape lays its own paragraphs out with: their
+   * lines stand on Excel's line of each face (the `'excel'` line model).
+   */
+  readonly excelShapeText?: true;
   /**
    * Every paragraph states its direction: one without `bidi` runs left to
    * right (see `FlowDoc.directionStated`). Absent, it takes its first strong
@@ -6239,7 +6275,7 @@ function layoutImageBlock(
 
 function layoutShapeBlock(
   shape: ShapeBlock,
-  options: StyledRenderOptions,
+  documentOptions: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
@@ -6249,6 +6285,12 @@ function layoutShapeBlock(
   // §14.1.2.22 — how many fit passes this call is already the result of.
   fitPass = 0,
 ): ShapeBlockLaidOut {
+  // A sheet's shape sets its own paragraphs on Excel's lines (probes x8o,
+  // x8p), where the sheet's cells keep the flat line.
+  const options: StyledRenderOptions =
+    documentOptions.typesetBy === 'excel' && documentOptions.excelShapeText !== true
+      ? { ...documentOptions, excelShapeText: true }
+      : documentOptions;
   let widthPt: number = relativeWidth(shape.relativeSize, contentWidth, box) ?? shape.width;
   let heightPt: number =
     relativeHeight(shape.relativeSize, maxHeight, box) ??
@@ -14342,13 +14384,18 @@ function fontLeadingPt(
   drawn = true,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
   const key = family?.trim().toLowerCase();
+  const excel =
+    model === 'excel' && key !== undefined
+      ? (EXCEL_LINE_METRICS.get(key) ?? WORD_LINE_METRICS.get(key))
+      : undefined;
   const known =
-    model === 'word' && key !== undefined
+    excel ??
+    (model === 'word' && key !== undefined
       ? ((drawn ? wordFaceCutLine(key, bold, italic) : undefined) ??
         WORD_LINE_METRICS.get(key) ??
         WORD_EAST_ASIAN_LINES.get(key) ??
         (drawn ? wordFaceLine(key) : undefined))
-      : undefined;
+      : undefined);
   const line =
     known ??
     (model === 'word' && own && isEastAsianFace(parsed)

@@ -643,6 +643,8 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     ...(sheet.info ? { info: sheet.info } : {}),
     // A sheet's drawings float over its cells and hide what they cover.
     floatsOverText: true,
+    // …and the text of its shapes stands on Excel's lines.
+    typesetBy: 'excel',
   };
 }
 
