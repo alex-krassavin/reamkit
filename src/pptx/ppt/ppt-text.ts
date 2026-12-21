@@ -682,8 +682,21 @@ function readSlideList(
     const decoration = isSlide
       ? masterShapes(slideRec.data, masters, img, furniture, defaults)
       : [];
+    // A placeholder that states no anchorText stands its lines where its
+    // master's placeholder of the same kind does.
+    const anchors = isSlide ? masterPlaceholderAnchors(slideRec.data, masters, img) : undefined;
+    const shapes = anchors
+      ? content.shapes.map((sh) => {
+          if (sh.placeholder !== true || sh.textAnchor !== undefined) return sh;
+          const inherited =
+            sh.placeholderId === undefined
+              ? undefined
+              : anchors[isTitlePlaceholder(sh.placeholderId) ? 'title' : 'body'];
+          return inherited === undefined ? sh : { ...sh, textAnchor: inherited };
+        })
+      : content.shapes;
     slides.push({
-      shapes: [...decoration, ...content.shapes],
+      shapes: [...decoration, ...shapes],
       ...(background ? { background } : {}),
     });
     outline = [];
@@ -1463,6 +1476,58 @@ function masterShapes(
       ? []
       : [{ ...s, paragraphs: [furnitureParagraph(s, text, scheme?.[SCHEME_TEXT_AND_LINES])] }];
   });
+}
+
+// §2.13.21 PlaceholderEnum — a slide's title placeholders (PT_Title,
+// PT_CenterTitle, PT_VerticalTitle) and a master's (PT_MasterTitle,
+// PT_MasterCenterTitle); every other text placeholder is the body's kind.
+function isTitlePlaceholder(placementId: number): boolean {
+  return (
+    placementId === 0x01 ||
+    placementId === 0x03 ||
+    placementId === 0x0d ||
+    placementId === 0x0f ||
+    placementId === 0x11
+  );
+}
+
+// The anchorText of the title and the body placeholder of the master a slide
+// follows, as LibreOffice 26.8 reads the 12 decks: 2cade576's slide titles,
+// which state none, stand at the foot of their boxes as its master's title
+// does, and 23884's in their middle.
+const masterAnchorCache = new WeakMap<MasterContext, Map<number, MasterAnchors>>();
+interface MasterAnchors {
+  readonly title?: number;
+  readonly body?: number;
+}
+function masterPlaceholderAnchors(
+  slideData: Uint8Array,
+  ctx: MasterContext,
+  img: ImageContext,
+): MasterAnchors | undefined {
+  const slideAtom = findChild(slideData, (r) => r.type === RT_SLIDE_ATOM);
+  if (!slideAtom || slideAtom.length < 22) return undefined;
+  const id = u32(slideAtom, 12);
+  let byMaster = masterAnchorCache.get(ctx);
+  if (!byMaster) masterAnchorCache.set(ctx, (byMaster = new Map()));
+  const known = byMaster.get(id);
+  if (known) return known;
+  const master = masterOf(slideData, ctx);
+  let title: number | undefined;
+  let body: number | undefined;
+  if (master) {
+    for (const s of collectShapes(master.data, img, {}, []).shapes) {
+      if (s.placeholder !== true || s.placeholderId === undefined) continue;
+      if (s.placeholderId === 0x01 || s.placeholderId === 0x03) title ??= s.textAnchor;
+      else if (s.placeholderId === 0x02 || s.placeholderId === 0x04) body ??= s.textAnchor;
+    }
+  }
+  const out: MasterAnchors = {
+    ...(title !== undefined ? { title } : {}),
+    ...(body !== undefined ? { body } : {}),
+  };
+  byMaster.set(id, out);
+  return out;
 }
 
 /** What a slide shows in its date, number and footer boxes. */

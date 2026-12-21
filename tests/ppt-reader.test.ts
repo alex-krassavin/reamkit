@@ -2018,6 +2018,54 @@ describe('ppt shape types, flips and turns', () => {
     expect(from).toBeGreaterThan(110);
   });
 
+  it("stands a placeholder that states no anchorText where its master's placeholder of its kind does", () => {
+    // 2cade576's slide titles state none and stand at the foot of their boxes
+    // as its master's title does, and 23884's in the middle, as LibreOffice
+    // reads them; we stood every one at the top.
+    const box = (placeholderId: number, anchorText?: number): PptBoxInput => ({
+      anchor: { x: 100, y: 100, w: 200, h: 80 },
+      text: 'Placeholder',
+      placeholder: true,
+      placeholderId,
+      ...(anchorText !== undefined ? { props: [[0x0087, anchorText]] } : {}),
+    });
+    const anchors = readPpt(
+      buildPpt(
+        [
+          {
+            masterIndex: 0,
+            boxes: [
+              box(0x0d), // PT_Title
+              box(0x0e), // PT_Body
+              box(0x10, 0), // PT_SubTitle, its own top
+              { anchor: { x: 0, y: 300, w: 100, h: 40 }, text: 'Box' },
+            ],
+          },
+        ],
+        {
+          masters: [
+            {
+              colorScheme: [
+                'FFFFFF',
+                '000000',
+                '808080',
+                '000000',
+                'BBE0E3',
+                '333399',
+                '009999',
+                '99CC00',
+              ],
+              boxes: [box(0x01, 2), box(0x02, 1)], // PT_MasterTitle, PT_MasterBody
+            },
+          ],
+        },
+      ),
+    )
+      .doc.body.flatMap((el) => (el.kind === 'shape' ? [el.shape.text?.anchor] : []))
+      .filter((a) => a !== undefined);
+    expect(anchors).toEqual(['b', 'ctr', 't', 't']);
+  });
+
   it("keeps a box's empty paragraphs, each a line as tall as its mark, and the one a final CR leaves", () => {
     // 41246-2's list keeps a gap of 8 or 10 pt between its pairs and a box set
     // at its foot ends on an empty line, as LibreOffice reads them; every empty
