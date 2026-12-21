@@ -80,6 +80,8 @@ export type {
   TabStop,
   Run,
   RunProperties,
+  ScriptType,
+  LatinForm,
   TextOutline,
   Ligatures,
   RowConditionalFormat,

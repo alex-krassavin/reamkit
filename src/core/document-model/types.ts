@@ -71,6 +71,25 @@ export interface FontFamilyMap {
  * "inherit"; a present `<w:b/>` with no val (or val=true/1/on) means true;
  * val=false/0/off means explicit false.
  */
+/**
+ * LibreOffice's script type of a character (its `i18n::ScriptType` but the
+ * weak one, which takes its neighbours'): the face and properties it is set in
+ * (see `RunProperties.scriptType`).
+ */
+export type ScriptType = 'latin' | 'asian' | 'complex';
+
+/**
+ * A complex-script run's own `w:b`, `w:i` and `w:sz` (see
+ * `RunProperties.latinForm`).
+ */
+export interface LatinForm {
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly fontSizePt: Pt;
+  /** The size is the root's default, which no layer stated. */
+  readonly fontSizeDefault?: true;
+}
+
 export interface RunProperties {
   readonly styleId?: string;
   readonly bold?: boolean;
@@ -167,6 +186,22 @@ export interface RunProperties {
    * `europeanNumber` is (see `withWordRtlNumbers`).
    */
   readonly eastAsianNumber?: true;
+  /**
+   * The script type LibreOffice sets every character of the run by: its face
+   * the `ascii`, `eastAsia` or `cs` slot's, and `latin` and `asian` in `bold`,
+   * `italic` and `fontSizePt`, `complex` in `boldCs`, `italicCs` and
+   * `fontSizeCsPt`, whatever `rtl` and `complexScript` say. Set so under
+   * layoutProfile `'libreoffice'`, which splits a Word document's runs where
+   * the type changes (see `withLibreOfficeScriptTypes`).
+   */
+  readonly scriptType?: ScriptType;
+  /**
+   * The `w:b`, `w:i` and `w:sz` of a run marked `w:rtl` or `w:cs`, which its
+   * cascade sets in its complex-script ones instead (see
+   * `withComplexScriptForm`): what its Latin letters take where LibreOffice
+   * sets them by their own script (see {@link RunProperties.scriptType}).
+   */
+  readonly latinForm?: LatinForm;
   /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.

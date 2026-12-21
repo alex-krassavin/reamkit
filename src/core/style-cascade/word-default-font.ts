@@ -63,6 +63,7 @@ import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { withWordListMarkers } from '@/core/style-cascade/word-list-markers';
 import { withWordRtlNumbers } from '@/core/style-cascade/word-rtl-numbers';
+import { withLibreOfficeScriptTypes } from '@/core/style-cascade/libreoffice-scripts';
 import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
 
@@ -222,30 +223,39 @@ export function withWordDefaultFontInComments(
  * a symbol font's own code (U+F020 to U+F0FF) stands in a slot set in a symbol
  * font Word has: the glyph its byte names there, as under `'word'` (see
  * `wordSymbolChar`), U+F0A7 of Symbol ♣. Text as written stays as it is (a
- * Symbol `a` is `a`), and no slot is filled.
+ * Symbol `a` is `a`), and no slot is filled. Under `'libreoffice'` each run
+ * is cut and set by LibreOffice's script type of its characters too (see
+ * `withLibreOfficeScriptTypes`).
  *
- * @param body The body, its properties already resolved by the reader.
+ * @param body        The body, its properties already resolved by the reader.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The body with those codes read; `body` itself when none was.
  */
-export function withSymbolCodesRead(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
-  return CODES.body(body);
+export function withSymbolCodesRead(
+  body: ReadonlyArray<BodyElement>,
+  libreOffice = false,
+): ReadonlyArray<BodyElement> {
+  return (libreOffice ? LIBREOFFICE_CODES : CODES).body(body);
 }
 
 /**
  * {@link withSymbolCodesRead} over each body of a set: a document's notes, its
  * header and footer bands, or its notes band's separators.
  *
- * @param bodies The bodies, by id.
+ * @param bodies      The bodies, by id.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The same ids, each body with its codes read; the map itself when no
  *          body changed.
  */
 export function withSymbolCodesReadOfEach<TKey extends string>(
   bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+  libreOffice = false,
 ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
+  const filler = libreOffice ? LIBREOFFICE_CODES : CODES;
   let changed = false;
   const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = CODES.body(body);
+    const next = filler.body(body);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -255,17 +265,20 @@ export function withSymbolCodesReadOfEach<TKey extends string>(
 /**
  * {@link withSymbolCodesRead} over a document's review comments.
  *
- * @param comments The comments, by id.
+ * @param comments    The comments, by id.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The same ids, each comment with its codes read; the map itself when
  *          no comment changed.
  */
 export function withSymbolCodesReadInComments(
   comments: ReadonlyMap<string, Comment>,
+  libreOffice = false,
 ): ReadonlyMap<string, Comment> {
+  const filler = libreOffice ? LIBREOFFICE_CODES : CODES;
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = CODES.body(comment.content);
+    const content = filler.body(comment.content);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
@@ -288,6 +301,7 @@ interface Filler {
 // substitute lives as long as its substitute does.
 const PLAIN = makeFiller(undefined);
 const CODES = makeFiller(undefined, undefined, true);
+const LIBREOFFICE_CODES = makeFiller(undefined, undefined, true, undefined, true);
 const fillers = new WeakMap<
   WordFontSubstitute,
   {
@@ -315,6 +329,7 @@ function makeFiller(
   boxes?: WordFontSubstitute,
   codesOnly = false,
   template?: WordTemplateDefaults,
+  libreOffice = false,
 ): Filler {
   const filledRuns = new WeakMap<RunProperties, RunProperties>();
   const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
@@ -523,7 +538,13 @@ function makeFiller(
       if (properties === run.properties && text === run.text) return run;
       return { ...run, properties, text };
     });
-    const runs = codesOnly ? filled : withWordRtlNumbers(filled);
+    // Under 'libreoffice', each run cut and set by LibreOffice's script type
+    // of its characters (see `withLibreOfficeScriptTypes`).
+    const runs = !codesOnly
+      ? withWordRtlNumbers(filled)
+      : libreOffice
+        ? withLibreOfficeScriptTypes(filled, p.properties.bidi === true)
+        : filled;
     const properties = fillParagraph(p.properties);
     if (runs === p.runs && properties === p.properties) return p;
     return { ...p, runs, properties };

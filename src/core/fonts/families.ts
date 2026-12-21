@@ -80,6 +80,10 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
       if (!names[slot].has(key)) names[slot].set(key, name);
     }
     if (props?.rtl === true || props?.complexScript === true) used.add('cs');
+    // A run LibreOffice's script type is stated for draws from its type's slot
+    // (see `RunProperties.scriptType`): an Arabic letter's run from `cs`.
+    if (props?.scriptType === 'complex') used.add('cs');
+    if (props?.scriptType === 'asian') used.add('eastAsia');
   };
   const read = (text: string, marker = false): void => {
     for (const ch of text) {

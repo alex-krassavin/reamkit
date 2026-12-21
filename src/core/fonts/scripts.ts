@@ -9,7 +9,7 @@
 // document holds such a character (see `fetchScriptFont`), so the question
 // this answers is: which ones.
 
-import type { BodyElement, Run, ShapeBlock } from '@/core/document-model';
+import type { BodyElement, Run, ScriptType, ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
 import { companionOf } from '@/core/fonts/remote-fonts';
@@ -199,6 +199,9 @@ const MARKER_CS_BLOCKS: ReadonlyArray<readonly [number, number]> = [
  */
 export type SlotHint = 'eastAsia' | 'chinese';
 
+/** The layout profile a character's slot is chosen under (the layout's `LayoutProfile`). */
+export type SlotProfile = 'ream' | 'word' | 'libreoffice';
+
 // The characters `w:hint="eastAsia"` moves to the eastAsia slot: the signs of
 // Latin-1 the spec lists (¡ ¤ § ¨ ª, the soft hyphen, ¯ to ´, ¶ to º, ¼ to ¿,
 // × and ÷), the spacing modifier letters, Greek to U+03CF, Cyrillic, and
@@ -247,6 +250,115 @@ function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>):
     if (cp <= hi) return true;
   }
   return false;
+}
+
+/** A character's script class as LibreOffice reads it: a type, or weak. */
+export type ScriptClass = ScriptType | 'weak';
+
+// LibreOffice's script class of a character (i18nutil's `GetScriptClass`,
+// libreoffice-26-8), by code point: its table of Unicode blocks where it names
+// the block, and the class of the character's Unicode script where not (weak
+// for Common, Inherited and unassigned; Latin for Latin, Greek, Cyrillic,
+// Armenian, Georgian, Cherokee, Coptic, Runic, Ogham, Braille and a few more;
+// Asian for Han, Hangul, Kana, Bopomofo and Yi; complex for the rest). Basic
+// Latin to the spacing modifier letters is Latin whole, its digits and signs
+// with it, but for the weak blank, no-break space, ² ³ ¹ and the tone marks
+// ˇ ˊ ˋ ˙; a block of East Asian text is Asian whole, its punctuation too.
+// Sorted, disjoint; what lies between is weak, and in the supplementary
+// planes complex.
+const LIBREOFFICE_CLASSES: ReadonlyArray<readonly [number, number, ScriptClass]> = [
+  [0x0000, 0x02ff, 'latin'],
+  [0x0300, 0x036f, 'weak'],
+  [0x0370, 0x058f, 'latin'],
+  [0x0590, 0x109f, 'complex'],
+  [0x10a0, 0x10ff, 'latin'],
+  [0x1100, 0x11ff, 'asian'],
+  [0x1200, 0x139f, 'complex'],
+  [0x13a0, 0x16ff, 'latin'],
+  [0x1700, 0x18af, 'complex'],
+  [0x18b0, 0x18ff, 'latin'],
+  [0x1900, 0x1aaf, 'complex'],
+  [0x1ab0, 0x1aff, 'weak'],
+  [0x1b00, 0x1c7f, 'complex'],
+  [0x1c80, 0x1cbf, 'latin'],
+  [0x1cc0, 0x1ccf, 'complex'],
+  [0x1cd0, 0x1cff, 'weak'],
+  [0x1d00, 0x1dbf, 'latin'],
+  [0x1dc0, 0x1dff, 'weak'],
+  [0x1e00, 0x1fff, 'latin'],
+  [0x2071, 0x2071, 'latin'],
+  [0x207f, 0x207f, 'latin'],
+  [0x2090, 0x209c, 'latin'],
+  [0x2126, 0x2126, 'latin'],
+  [0x212a, 0x212b, 'latin'],
+  [0x2132, 0x2132, 'latin'],
+  [0x214e, 0x214e, 'latin'],
+  [0x2800, 0x28ff, 'latin'],
+  [0x2c00, 0x2d2f, 'latin'],
+  [0x2d30, 0x2ddf, 'complex'],
+  [0x2de0, 0x2dff, 'latin'],
+  [0x2e80, 0x4dbf, 'asian'],
+  [0x4e00, 0xa4cf, 'asian'],
+  [0xa4d0, 0xa63f, 'complex'],
+  [0xa640, 0xa69f, 'latin'],
+  [0xa6a0, 0xa6ff, 'complex'],
+  [0xa720, 0xa7ff, 'latin'],
+  [0xa800, 0xa95f, 'complex'],
+  [0xa960, 0xa97f, 'asian'],
+  [0xa980, 0xab2f, 'complex'],
+  [0xab30, 0xabbf, 'latin'],
+  [0xabc0, 0xabff, 'complex'],
+  [0xac00, 0xd7ff, 'asian'],
+  [0xf900, 0xfaff, 'asian'],
+  [0xfb00, 0xfb1c, 'latin'],
+  [0xfb1d, 0xfdff, 'complex'],
+  [0xfe30, 0xfe4f, 'asian'],
+  [0xfe70, 0xfeff, 'complex'],
+  [0xff00, 0xffef, 'asian'],
+  [0xfff0, 0xffff, 'weak'],
+  [0x10100, 0x1013f, 'weak'],
+  [0x10140, 0x1018f, 'latin'],
+  [0x10190, 0x101ff, 'weak'],
+  [0x10300, 0x1034f, 'latin'],
+  [0x10450, 0x104af, 'latin'],
+  [0x10780, 0x107bf, 'latin'],
+  [0x10800, 0x1083f, 'latin'],
+  [0x1d000, 0x1d7ff, 'weak'],
+  [0x1df00, 0x1dfff, 'latin'],
+  [0x1e000, 0x1e08f, 'latin'],
+  [0x1f000, 0x1fbff, 'weak'],
+  [0x20000, 0x3ffff, 'asian'],
+  [0xe0000, 0x10ffff, 'weak'],
+];
+
+/**
+ * LibreOffice's script class of a character: the type it is set by (see
+ * `RunProperties.scriptType`), or weak, a character that takes its
+ * neighbours' (see `withLibreOfficeScriptTypes`). By the table of Unicode
+ * blocks of LibreOffice 26.8's i18nutil (`scriptclass.cxx`) and the script
+ * of the character where the table names none: "abc", "123", "." and "(" are
+ * Latin, "αβγ" and "ЖЗИ" too; Arabic, Hebrew, Thai and Devanagari complex,
+ * Arabic-Indic digits among them; Han, Kana, Hangul, "。" and "１" Asian; the
+ * blank, the no-break space, "—", "“", "€", "⅓" and combining marks weak.
+ * LibreOffice's PDFs of our probes loscript1 to loscript3 set each so (21.12).
+ *
+ * @param cp The code point.
+ * @returns Its class.
+ */
+export function libreOfficeScriptClass(cp: number): ScriptClass {
+  if (cp === 0x01 || cp === 0x02 || cp === 0x20 || cp === 0xa0) return 'weak';
+  if (cp === 0xb2 || cp === 0xb3 || cp === 0xb9) return 'weak';
+  if (cp === 0x2c7 || cp === 0x2ca || cp === 0x2cb || cp === 0x2d9) return 'weak';
+  let lo = 0;
+  let hi = LIBREOFFICE_CLASSES.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [from, to, type] = LIBREOFFICE_CLASSES[mid]!;
+    if (cp < from) hi = mid - 1;
+    else if (cp > to) lo = mid + 1;
+    else return type;
+  }
+  return cp > 0xffff ? 'complex' : 'weak';
 }
 
 /**
@@ -298,14 +410,36 @@ function inBlocks(cp: number, blocks: ReadonlyArray<readonly [number, number]>):
  * and "HHHHH" in `ascii`, "ЖЖЖЖ" and "ΩΩΩΩ" in `hAnsi`, a `hebrew1` level's
  * Latin too.
  *
+ * LibreOffice sets a character by its own script instead (see
+ * {@link libreOfficeScriptClass}), whatever its run says: a Latin letter in
+ * `ascii`, `w:rtl` or not, and an Arabic one in `cs`, `w:rtl` or not; Cyrillic,
+ * Greek and accented Latin in `ascii` too, for it reads no `w:hAnsi` ("ЖЗИ é"
+ * in a run naming Courier New and Verdana comes out in Courier New, our probe
+ * loscript2); East Asian text in `eastAsia`. A weak character, a blank or a
+ * dash, is its neighbours' (see `withLibreOfficeScriptTypes`), `ascii` alone.
+ *
  * @param cp      The code point.
- * @param complex Whether the run is complex script: `w:rtl` or `w:cs`.
+ * @param complex Whether the run is complex script: `w:rtl` or `w:cs`; under
+ *                `'libreoffice'`, whether the character is (see
+ *                `RunProperties.scriptType`).
  * @param marker  Whether the character is a list marker's.
  * @param hint    The run's `w:hint="eastAsia"`, where it moves characters.
+ * @param profile The layout profile whose rule sets it: Word's, which
+ *                `'ream'` follows too, or LibreOffice's.
  * @returns The slot.
  */
-export function fontSlotOf(cp: number, complex = false, marker = false, hint?: SlotHint): FontSlot {
+export function fontSlotOf(
+  cp: number,
+  complex = false,
+  marker = false,
+  hint?: SlotHint,
+  profile: SlotProfile = 'word',
+): FontSlot {
   if (complex) return 'cs';
+  if (profile === 'libreoffice') {
+    const type = libreOfficeScriptClass(cp);
+    return type === 'complex' ? 'cs' : type === 'asian' ? 'eastAsia' : 'ascii';
+  }
   if (cp <= 0x7f) return 'ascii';
   if (marker && inBlocks(cp, MARKER_CS_BLOCKS)) return 'cs';
   if (

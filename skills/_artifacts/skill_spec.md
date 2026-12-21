@@ -1256,6 +1256,69 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Each character in its own script, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 f8a36e5)
+
+- **Change:** LibreOffice 26.8 sets each character of a Word document by the
+  script it gives the character, not by its run's `w:rtl` or `w:cs`: a Latin
+  letter in the ascii face (`w:hAnsi` unread) by `w:b`, `w:i` and `w:sz`, an
+  East Asian one in the eastAsia face by the same, an Arabic, Hebrew, Thai or
+  Devanagari one in the cs face by `w:bCs`, `w:iCs` and `w:szCs`. The class
+  of a character comes from i18nutil's block table, then its Unicode
+  script; a blank, a sign, a digit of no script, a combining mark is weak. A
+  weak character takes the run's `w:hint` (eastAsia, cs), else is complex
+  where it stands at a right-to-left level of the paragraph, else takes the
+  type before it; a paragraph opens with its first strong one. `w:rtl` is
+  read for neither: the levels come of the paragraph's direction alone. So
+  "عربي 123" sets its blank and digits at `w:szCs` and "123 عربي" at `w:sz`,
+  the ". " of "عربي. abc" is Latin, the "." of a `w:bidi` paragraph's
+  "abc." complex, a `w:rtl` run's "ab" bold by `w:b` at `w:sz`, Courier
+  New's "ЖЗИ é ü" with `w:hAnsi` Verdana Courier New (our probes cs1 and
+  loscript1 to loscript4, and LibreOffice's scriptclass.cxx and
+  scriptchangescanner.cxx, 21.12). Ream set every character of a run marked
+  `w:rtl` or `w:cs` by its complex-script properties, and the others by the
+  Latin ones, under `'libreoffice'` as under `'word'`.
+  `libreOfficeScriptClass` (fonts/scripts.ts) holds the classes;
+  `fontSlotOf` takes the profile and answers by them under `'libreoffice'`.
+  `withLibreOfficeScriptTypes` (style-cascade/libreoffice-scripts.ts) cuts
+  each run of a paragraph where the type changes, in the fill
+  `flowAsTypeset` runs under `'libreoffice'`, and sets each piece's
+  `scriptType`; the reader keeps the Latin cut and size of a run it sets by
+  its complex-script ones as `latinForm`, which `withScriptType` gives back.
+  The layout picks a typed piece's slot by its type.
+- **Skills:** `supply-fonts` — a run marked `w:rtl` or `w:cs` is set by its
+  complex-script properties in `'ream'` and `'word'`; `'libreoffice'` sets
+  each character by its own script.
+- **Checks:**
+  - `tests/libreoffice-script-type.test.ts`, nine cases, eight failing on
+    fee7401: the classes; the slot without `w:hAnsi`; the blank and digits
+    after Arabic at `w:szCs`, before it at `w:sz`; the full stop after Arabic
+    and in a `w:bidi` paragraph; a `w:rtl` run's Latin bold by `w:b`; an
+    unmarked run's Arabic by `w:bCs`; a paragraph's leading blank; the
+    weak characters of a run hinted eastAsia, cs and default; `'ream'` and
+    `'word'` as before.
+  - Against LibreOffice's PDFs, the class each character is set in (size,
+    and face where the eastAsia face is Arial): loscript1b to loscript4b, 38
+    of 57 lines off on fee7401, 5 now, and those in the characters
+    LibreOffice's PDF maps its glyphs to (漢 for 字, 。 and １, U+FFFD for a
+    vowel sign or a combining acute), not in class or size. cs1, each
+    script's cut and size per paragraph: 40 of 60 off, none now. csm1's
+    `w:rtl` "x" at `w:sz` 24 stands 41.40pt as in LibreOffice, 21.84 before.
+  - Corpus, fee7401 against the change: nothing changes under `'word'` or
+    `'ream'` (1156 Word documents, 139 decks and sheets). Under
+    `'libreoffice'` 7 of 1156 change, none in page count: fdo43093b's "$" in
+    Arial's stand-in and indentation's "." in Calibri's, as LibreOffice
+    draws them; WordWithAttachments' "–" at 12pt where it was 10, as in
+    LibreOffice; the blanks of tableCurrupt and fdo68787 that run hinted
+    eastAsia in the eastAsia face, SimSun's half-width blank, where
+    LibreOffice, lacking SimSun, draws its stand-in's; tdf103651 and
+    tdf114734_commentFormating in comment text LibreOffice does not print.
+- **Open:** Ream's levels under `'libreoffice'` still read `w:rtl`, as an
+  embedding, where LibreOffice reads the paragraph's direction alone. A
+  note's mark, a field's result and an object take the type of their first
+  character, unmeasured; a list's number is set by `fontSlotOf` per
+  character, not by the scanner. LibreOffice opens a paragraph of weak
+  characters alone in the script of its own language: Latin is taken.
+
 ### Every emoji Word sets as one, an em wide — 2026-12-21, reamkit 1.38.0 (v1 3a975e5)
 
 - **Change:** Word for Mac decides every emoji the way it decides the emoji

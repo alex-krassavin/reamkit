@@ -14,9 +14,11 @@
 import type {
   BodyElement,
   FontFamilyMap,
+  LatinForm,
   Paragraph,
   ParagraphProperties,
   RunProperties,
+  ScriptType,
   ShapeBlock,
   StyleSheet,
   TabStop,
@@ -161,17 +163,57 @@ function computeRunProperties(
 // LibreOffice goes by the letters instead: an Arabic or Hebrew letter takes the
 // complex-script properties whatever its run says, and a Latin one takes
 // `w:b`, `w:i` and `w:sz` in a `w:rtl` run too (cs1); the two agree on the
-// Arabic of a right-to-left run, the most of what such runs hold.
+// Arabic of a right-to-left run, the most of what such runs hold. A run
+// LibreOffice's script type is stated for is set by that (see
+// `RunProperties.scriptType`), and a run set so keeps the `w:b`, `w:i` and
+// `w:sz` it no longer shows (`RunProperties.latinForm`), which its Latin
+// letters take there.
 function withComplexScriptForm(r: ResolvedRunProperties): ResolvedRunProperties {
   const size = r.fontSizeCsPt;
-  if (size === undefined || !(r.rtl || r.complexScript === true)) return r;
+  const complex =
+    r.scriptType === undefined ? r.rtl || r.complexScript === true : r.scriptType === 'complex';
+  if (size === undefined || !complex) return r;
   const bold = r.boldCs === true;
   const italic = r.italicCs === true;
   if (bold === r.bold && italic === r.italic && size === r.fontSizePt && !r.fontSizeDefault) {
     return r;
   }
   const { fontSizeDefault: _default, ...stated } = r;
-  return { ...stated, bold, italic, fontSizePt: size };
+  const latinForm: LatinForm = r.latinForm ?? {
+    bold: r.bold,
+    italic: r.italic,
+    fontSizePt: r.fontSizePt,
+    ...(r.fontSizeDefault === true ? { fontSizeDefault: true } : {}),
+  };
+  return { ...stated, bold, italic, fontSizePt: size, latinForm };
+}
+
+/**
+ * A Word run's resolved properties as LibreOffice sets characters of the
+ * script type given (see `RunProperties.scriptType`): a complex one in its
+ * `w:bCs`, `w:iCs` and `w:szCs`, a Latin or East Asian one in its `w:b`,
+ * `w:i` and `w:sz`, whether or not it is marked `w:rtl` or `w:cs`. Set so, it
+ * resolves to itself again.
+ *
+ * @param r    The run's resolved properties.
+ * @param type The script type.
+ * @returns The properties set so; `r` itself where they are already.
+ */
+export function withScriptType(r: ResolvedRunProperties, type: ScriptType): ResolvedRunProperties {
+  if (r.scriptType === type) return r;
+  const latin = r.latinForm;
+  const { fontSizeDefault: _default, ...rest } = r;
+  const own: ResolvedRunProperties =
+    latin === undefined
+      ? r
+      : {
+          ...rest,
+          bold: latin.bold,
+          italic: latin.italic,
+          fontSizePt: latin.fontSizePt,
+          ...(latin.fontSizeDefault === true ? { fontSizeDefault: true } : {}),
+        };
+  return withComplexScriptForm({ ...own, scriptType: type });
 }
 
 // §17.3.2.26 — a layer that points a font slot at a theme font the document
@@ -343,6 +385,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   const lang = override.lang ?? base.lang;
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
   const bidiLang = override.bidiLang ?? base.bidiLang;
+  const hint = override.fontHint ?? base.fontHint;
+  const scriptType = override.scriptType ?? base.scriptType;
+  const latinForm = override.latinForm ?? base.latinForm;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
@@ -374,7 +419,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       : {}),
     fontFamily,
     ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
-    ...((override.fontHint ?? base.fontHint) === 'eastAsia' ? { fontHint: 'eastAsia' } : {}),
+    ...(hint === 'eastAsia' || hint === 'cs' ? { fontHint: hint } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
     ...((override.raisePt ?? base.raisePt) !== undefined
       ? { raisePt: override.raisePt ?? base.raisePt }
@@ -397,6 +442,8 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.eastAsianNumber ?? base.eastAsianNumber) === true
       ? { eastAsianNumber: true }
       : {}),
+    ...(scriptType !== undefined ? { scriptType } : {}),
+    ...(latinForm !== undefined ? { latinForm } : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...(bidiLang !== undefined ? { bidiLang } : {}),

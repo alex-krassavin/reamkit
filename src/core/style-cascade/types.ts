@@ -8,9 +8,11 @@ import type {
   CellShading,
   FontFamilyMap,
   FrameProperties,
+  LatinForm,
   Ligatures,
   NumberingReference,
   RunProperties,
+  ScriptType,
   TabStop,
   TextOutline,
   UnderlineStyle,
@@ -53,9 +55,11 @@ export interface ResolvedRunProperties {
   readonly eastAsiaEmpty?: boolean;
   /**
    * §17.3.2.26 — `w:hint="eastAsia"` holds: the characters Western and East
-   * Asian text share are set in the eastAsia font (see `fontSlotOf`).
+   * Asian text share are set in the eastAsia font (see `fontSlotOf`). Or
+   * `w:hint="cs"`, which Word sets no character otherwise by and LibreOffice
+   * sets the run's weak ones complex by (see `withLibreOfficeScriptTypes`).
    */
-  readonly fontHint?: 'eastAsia';
+  readonly fontHint?: 'eastAsia' | 'cs';
   readonly verticalAlign: VerticalAlign;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;
@@ -76,6 +80,10 @@ export interface ResolvedRunProperties {
   readonly europeanNumber?: true;
   /** Fullwidth digits Word draws in the run's eastAsia face (see `RunProperties.eastAsianNumber`). */
   readonly eastAsianNumber?: true;
+  /** LibreOffice's script type of the run's characters (see `RunProperties.scriptType`). */
+  readonly scriptType?: ScriptType;
+  /** The `w:b`, `w:i` and `w:sz` of a complex-script run (see `RunProperties.latinForm`). */
+  readonly latinForm?: LatinForm;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.

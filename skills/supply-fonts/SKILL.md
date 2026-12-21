@@ -63,7 +63,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Courier New, cut by cut, an italic run's at the upright's. A `.docx` or
    `.doc` run marked right to left or complex script (`w:rtl`, `w:cs`) is
    set bold, italic and at the size its `w:bCs`, `w:iCs` and `w:szCs` give,
-   10 pt where nothing states one, in every profile; under `'word'` an
+   10 pt where nothing states one, in `'ream'` and `'word'`. Under
+   `'libreoffice'` each character is set by its own script, as LibreOffice
+   sets it, whatever its run states: a Latin letter in the ascii face
+   (`w:hAnsi` unread) by `w:b`, `w:i` and `w:sz`, an East Asian one in the
+   eastAsia face by the same, an Arabic, Hebrew or Thai one in the cs face by
+   `w:bCs`, `w:iCs` and `w:szCs`, and a blank, a sign or a digit as the
+   letter before it, or as the run's `w:hint`. Under `'word'` an
    italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
    draws it, and the European numbers of one marked `w:rtl` are drawn in its
    ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish. Under

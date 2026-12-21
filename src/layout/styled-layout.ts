@@ -46,6 +46,7 @@ import type {
   RelativeSize,
   Run,
   RunProperties,
+  ScriptType,
   Section,
   SectionColumns,
   SectionProperties,
@@ -9888,11 +9889,11 @@ function runFaces(
     wordSlotHint(resolved, marker) === undefined ? undefined : hintFace(options, resolved);
   // The face the slot of a character names, or the run's own.
   const ownOf = (cp: number): KeyedFace => {
-    const { slot, moved } = wordSlotOf(resolved, cp, complex, marker);
+    const { slot, moved } = wordSlotOf(resolved, cp, complex, marker, options.layoutProfile);
     return (moved ? hinted : undefined) ?? slots?.get(slot) ?? primary;
   };
   const chosen = (cp: number): KeyedFace => {
-    const { name: named } = wordSlotOf(resolved, cp, complex, marker);
+    const { name: named } = wordSlotOf(resolved, cp, complex, marker, options.layoutProfile);
     const own = ownOf(cp);
     // A face's missing glyph, where Word draws one (§17.8.3): a symbol face's
     // at a byte it has no glyph at, as wide as Word's under 'word' and as the
@@ -14332,6 +14333,8 @@ function wordSlotHint(resolved: ResolvedRunProperties, marker = false): SlotHint
  * @param cp       The code point.
  * @param complex  Whether the run is complex script whole.
  * @param marker   Whether the run is a list marker.
+ * @param profile  The layout profile, whose rule sets a character of a run
+ *                 no script type is stated for (see {@link fontSlotOf}).
  * @returns The slot, the name, and whether the hint moved the character.
  */
 function wordSlotOf(
@@ -14339,18 +14342,29 @@ function wordSlotOf(
   cp: number,
   complex: boolean,
   marker = false,
+  profile?: LayoutProfile,
 ): { slot: FontSlot; name: string | undefined; moved: boolean } {
   // A right-to-left run's European number is set in the ascii slot, every
   // character of it (see `RunProperties.europeanNumber`).
   if (resolved.europeanNumber === true) {
     return { slot: 'ascii', name: wordSlotName(resolved, 'ascii'), moved: false };
   }
+  // A character LibreOffice typed in its type's slot, whatever its own script
+  // (see `RunProperties.scriptType`): the blank after Han in eastAsia.
+  if (resolved.scriptType !== undefined) {
+    const slot = SLOT_OF_SCRIPT_TYPE[resolved.scriptType];
+    return { slot, name: wordSlotName(resolved, slot), moved: false };
+  }
   // Its fullwidth number by the slots of a run that is not complex script:
   // eastAsia (see `RunProperties.eastAsianNumber`).
   const whole = complex && resolved.eastAsianNumber !== true;
   const hint = wordSlotHint(resolved, marker);
-  const slot = fontSlotOf(cp, whole, marker, hint);
-  if (hint !== undefined && slot === 'eastAsia' && fontSlotOf(cp, whole, marker) !== slot) {
+  const slot = fontSlotOf(cp, whole, marker, hint, profile);
+  if (
+    hint !== undefined &&
+    slot === 'eastAsia' &&
+    fontSlotOf(cp, whole, marker, undefined, profile) !== slot
+  ) {
     return { slot, name: wordHintFace(wordSlotName(resolved, slot) ?? ''), moved: true };
   }
   return { slot, name: wordSlotName(resolved, slot), moved: false };
@@ -14390,11 +14404,21 @@ interface WordFamily {
 /**
  * §17.3.2.30, §17.3.2.7 — whether a run is complex script whole, `w:rtl` or
  * `w:cs`: Word sets every character of such a run in its `cs` font (see
- * {@link fontSlotOf}).
+ * {@link fontSlotOf}). A run LibreOffice's script type is stated for is so
+ * where the type is complex, whatever it is marked (see
+ * `RunProperties.scriptType`).
  */
 function isComplexScript(resolved: ResolvedRunProperties): boolean {
+  if (resolved.scriptType !== undefined) return resolved.scriptType === 'complex';
   return resolved.rtl || resolved.complexScript === true;
 }
+
+/** The slot of a run's fonts LibreOffice sets characters of a script type in. */
+const SLOT_OF_SCRIPT_TYPE: Readonly<Record<ScriptType, FontSlot>> = {
+  latin: 'ascii',
+  asian: 'eastAsia',
+  complex: 'cs',
+};
 
 /**
  * §17.3.2.42 `vertAlign` — where Word draws a super- or subscript, and at what

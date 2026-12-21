@@ -116,7 +116,7 @@ export function flowAsTypeset(
   own?: { has: (name: string) => boolean },
 ): FlowDoc {
   if (flow.typesetBy !== 'word') return flow;
-  if (profile !== 'word') return withSymbolCodesOfFlow(flow);
+  if (profile !== 'word') return withSymbolCodesOfFlow(flow, profile === 'libreoffice');
   const substitute = wordFontSubstitute(
     flow.fontTable,
     (name) => flow.embeddedFonts?.has(name) === true || own?.has(name) === true,
@@ -142,24 +142,28 @@ export function flowAsTypeset(
 
 /**
  * {@link flowAsTypeset} under a profile other than `'word'`: the symbol font
- * codes read; `flow` itself when there were none.
+ * codes read, and under `'libreoffice'` each run set by LibreOffice's script
+ * type of its characters (see `withLibreOfficeScriptTypes`); `flow` itself
+ * when nothing changed.
+ *
+ * @param flow        The Word document.
+ * @param libreOffice Whether the profile is `'libreoffice'`.
+ * @returns The document so read.
  */
-function withSymbolCodesOfFlow(flow: FlowDoc): FlowDoc {
+function withSymbolCodesOfFlow(flow: FlowDoc, libreOffice: boolean): FlowDoc {
+  const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
+    withSymbolCodesReadOfEach(bodies, libreOffice);
   const next: FlowDoc = {
     ...flow,
-    body: withSymbolCodesRead(flow.body),
-    ...(flow.headersFooters
-      ? { headersFooters: withSymbolCodesReadOfEach(flow.headersFooters) }
+    body: withSymbolCodesRead(flow.body, libreOffice),
+    ...(flow.headersFooters ? { headersFooters: each(flow.headersFooters) } : {}),
+    ...(flow.footnotes ? { footnotes: each(flow.footnotes) } : {}),
+    ...(flow.endnotes ? { endnotes: each(flow.endnotes) } : {}),
+    ...(flow.comments
+      ? { comments: withSymbolCodesReadInComments(flow.comments, libreOffice) }
       : {}),
-    ...(flow.footnotes ? { footnotes: withSymbolCodesReadOfEach(flow.footnotes) } : {}),
-    ...(flow.endnotes ? { endnotes: withSymbolCodesReadOfEach(flow.endnotes) } : {}),
-    ...(flow.comments ? { comments: withSymbolCodesReadInComments(flow.comments) } : {}),
-    ...(flow.footnoteSeparators
-      ? { footnoteSeparators: withSymbolCodesReadOfEach(flow.footnoteSeparators) }
-      : {}),
-    ...(flow.endnoteSeparators
-      ? { endnoteSeparators: withSymbolCodesReadOfEach(flow.endnoteSeparators) }
-      : {}),
+    ...(flow.footnoteSeparators ? { footnoteSeparators: each(flow.footnoteSeparators) } : {}),
+    ...(flow.endnoteSeparators ? { endnoteSeparators: each(flow.endnoteSeparators) } : {}),
   };
   const keys = Object.keys(next) as Array<keyof FlowDoc>;
   return keys.some((key) => next[key] !== flow[key]) ? next : flow;
