@@ -70,7 +70,8 @@ export type ScriptKey =
   | 'malayalam'
   | 'symbols1'
   | 'symbols2'
-  | 'math';
+  | 'math'
+  | 'emoji';
 
 /** Either kind of substitute — a Latin family or a per-script face. */
 export type SubstituteKey = FamilyKey | ScriptKey;
@@ -111,6 +112,15 @@ const SCRIPTS: Record<ScriptKey, ScriptFamily> = {
   // The mathematical operators, brackets and alphabets the Latin faces lack
   // (∈ ∀ ⟨ ⟩, 𝑥): Word draws them in Cambria Math, a face of the same kind.
   math: { pkg: 'noto-sans-math', file: 'NotoSansMath' },
+  // The emoji no face above draws (😀 🎉 🧡, the skin tones, the letters of a
+  // flag), in black and white: Noto Emoji's regular cut, fetched only for a
+  // document that holds one (see `isEmojiGap`) and tried after every other
+  // face. Wired against @expo-google-fonts/noto-emoji 0.4.8, whose
+  // NotoEmoji_400Regular.ttf is 886,572 bytes, sha256 24aaa2a20c9c06ff…
+  // (jsDelivr's listing), OFL-1.1 (the package's LICENSE_FONT). A sequence
+  // whose parts fall to different faces — 👍, Noto Sans Symbols 2's, and its
+  // skin tone — is drawn part by part.
+  emoji: { pkg: 'noto-emoji', file: 'NotoEmoji' },
 };
 
 /** Whether a substitute key names a writing system rather than a Latin family. */

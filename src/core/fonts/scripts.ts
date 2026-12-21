@@ -13,6 +13,7 @@ import type { BodyElement, Run, ScriptType, ShapeBlock } from '@/core/document-m
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
 import { companionOf } from '@/core/fonts/remote-fonts';
+import { isEmojiGap } from '@/core/fonts/emoji-gap';
 
 // The blocks each face covers. Ordered: the first range that contains the code
 // point wins, and HAN is deliberately last because which of the three CJK faces
@@ -481,6 +482,12 @@ export function scriptsInFlow(flow: FlowDoc): {
     for (const ch of text) {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp < 0x0590) continue;
+      // An emoji no other face draws calls for Noto Emoji; one a symbol face
+      // draws (👍 🀄) calls for those, below.
+      if (isEmojiGap(cp)) {
+        scripts.add('emoji');
+        continue;
+      }
       // 'sc' here means "unified Han", the placeholder the default resolves
       // to — which face draws it is decided per run, below.
       const key = scriptForCodepoint(cp, 'sc');

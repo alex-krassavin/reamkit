@@ -9545,8 +9545,11 @@ function fallbackFaceKey(
   const hanFace =
     hanFaceOfLang(eastAsianLang) ?? (byFamily.has('jp') ? 'jp' : byFamily.has('kr') ? 'kr' : 'sc');
   const script = scriptForCodepoint(cp, hanFace);
+  // Noto Emoji last: the symbol faces draw their pictographs (👍 🀄) in
+  // their own shapes, and it only what none of the others has.
   const order: Array<SubstituteKey> = script ? [script] : [];
-  for (const key of byFamily.keys()) if (key !== script) order.push(key);
+  for (const key of byFamily.keys()) if (key !== script && key !== 'emoji') order.push(key);
+  order.push('emoji');
   for (const key of order) {
     const reg = byFamily.get(key);
     if (!reg) continue;

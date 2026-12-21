@@ -94,7 +94,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Arimo still draws what the run's face lacks, such as ₸. A
    default-ignorable character no face on hand draws (the U+FE0F of ❤️, a
    subdivision flag's tags, a word joiner) takes no room and is not drawn;
-   the soft hyphen is not one of them. A face Word has
+   the soft hyphen is not one of them. An emoji none of the fetched faces
+   draws (😀 🎉 🧡, a skin tone, a flag's letters) is set in Noto Emoji, in
+   black and white, tried after every other face and fetched only for a
+   document that holds one; a sequence whose parts fall to different faces
+   (👍 and its skin tone) is drawn part by part. A face Word has
    without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
    of other scripts) sets the letters it lacks, and the digits and
    punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
