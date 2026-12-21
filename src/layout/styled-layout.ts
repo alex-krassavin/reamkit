@@ -10743,11 +10743,9 @@ function collectFontResources(
   // …and a bidi mark orders the text and is then drawn as the profile's
   // renderer draws it (see `FontResource.bidiMarks`).
   const bidiMarks: BidiMarkGlyphs =
-    options.layoutProfile === 'word'
-      ? 'none'
-      : options.layoutProfile === 'libreoffice'
-        ? 'alm'
-        : 'drawn';
+    options.layoutProfile === 'word' || options.layoutProfile === 'libreoffice'
+      ? options.layoutProfile
+      : 'drawn';
   const marks = bidiMarks === 'drawn' ? {} : { bidiMarks };
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;

@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "331d283d209ccc15af0aa6284377fb65904fa62e1bc43a21099636101e953e78",
+      "fingerprint": "8c615002f6560dc0fb69e51acddb1da0ddc58c1b5cbd3a14671ab6e00e89995f",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "c81ad018e472fca58abae15284a800ceb3dfd4acb637434a59baa2ac5d495711",
+        "skills/supply-fonts/SKILL.md": "e96bd8d065b3791d51f17923924e6e92ab471164c5d798256a189a79117629b6",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,29 +69,30 @@
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "18e65207f09121a6b77e8c891757db1a03454d89",
+      "head": "ec9164d45e3811eeb1674acbb0a8289616f07097",
       "outcome": "updated",
-      "reason": "Under 'libreoffice' RLM and LRM are now left out and ALM drawn at no width, as LibreOffice's PDF has them; the skill's bidi-mark sentence says what each profile does.",
+      "reason": "supply-fonts: the bidi sentence now covers the embeddings and overrides (U+202A-202E) and the isolates (U+2066-2069) per profile: under 'word' the embeddings join the marks Word's PDF has none of and an isolate isolates nothing and is drawn as the face has it; under 'libreoffice' the embeddings are left out and ALM and the isolates drawn at no width; 'ream' draws them all blank at the face's widths.",
       "evidence": [
-        "tests/bidi-marks-undrawn.test.ts: 7 cases, the 2 new ones failing before",
-        "probe rlm1 against LibreOffice 26.8: 0 RLM, 0 LRM, 4 ALM in both text layers, the ALM rows read alike",
-        "probe lvq2 under word: 36/36 as before",
-        "corpus under libreoffice: tdf118361 and F13 changed, text layer only, pixel-identical"
+        "skills/supply-fonts/SKILL.md: the missing-glyph paragraph, the bidi sentence",
+        "src/core/font/measure.ts BidiMarkGlyphs ('drawn' | 'word' | 'libreoffice'), isLeftOutMark, UNSPACED_CONTROLS",
+        "src/core/bidi/segments.ts wordReadsIsolate; src/core/bidi/algorithm.ts retained explicit characters",
+        "tests/bidi-embeddings.test.ts (11 cases, 9 failing before)",
+        "probe emb1 against Word for Mac's and LibreOffice 26.8's PDFs, 21.12"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "f4ef260f5ac33113f278d8d77687286e5e7837ef093c5d3f2bd8492776e51e4d",
+      "fingerprint": "b9b9ba859ba02a1982017082dfd5c04a31c6419fbb28e031b1ae1dc156259c13",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "ca228c612eef17f9d3c7fa5319cab895e4d3816dd1e98b2014fdfe1baf075456",
+        "skills/_artifacts/skill_spec.md": "de8190a0602ce133646b74b488d1da43e1f0a6a481c276c925bd74d6a182aaa7",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "c81ad018e472fca58abae15284a800ceb3dfd4acb637434a59baa2ac5d495711",
+        "skills/supply-fonts/SKILL.md": "e96bd8d065b3791d51f17923924e6e92ab471164c5d798256a189a79117629b6",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -111,11 +112,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "8506148c54716fb224c7fe0e360d6c86e922d43a",
+      "head": "bf367516ff0ebcc1d5f521a9a38addac8280ab6d",
       "outcome": "updated",
-      "reason": "New spec entry for the footnote a blank custom mark lost, with its checks and corpus.",
+      "reason": "skill_spec.md: the embeddings and isolates entry now has its corpus line (no PDF changes in 1156 documents x 3 profiles and 139 decks x 2) and an open point for w:dir and w:bdo, which the reader does not take in (tdf119143.docx).",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"A footnote marked by a blank keeps its note\"",
+        "skills/_artifacts/skill_spec.md entry \"Bidi embeddings, overrides and isolates as Word and LibreOffice set them\"",
+        "corpus trees a44 (c241e2a) and a45, cmp.sh and cmp-lo.sh: 0 changed",
         "intent maintainer check"
       ]
     }

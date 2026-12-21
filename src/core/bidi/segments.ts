@@ -146,6 +146,26 @@ export function segmentLevels(
 }
 
 /**
+ * What Word reads an isolate's opening or closing character (LRI, RLI, FSI,
+ * PDI, U+2066–2069) as: not an isolate, which it does not know, but a
+ * character with no direction of its own that stands with the one before it,
+ * as a boundary neutral does (UAX #9 §5.2), a ZWSP for it. Word's PDF of our
+ * probe emb1 (21.12) draws "אב LRI גד 12 PDI הו" in a left-to-right paragraph
+ * as "וה12 PDI דג LRI בא", the PDI after the number it follows and the LRI
+ * inside the Hebrew, and "ab FSI גד ef PDI gh" with "דג" turned on its own
+ * where an isolate would have carried "ef" with it; LibreOffice isolates them.
+ *
+ * @param cp The character.
+ * @returns The character Word's levels are reckoned as.
+ */
+function wordReadsIsolate(cp: number): number {
+  return cp >= 0x2066 && cp <= 0x2069 ? ZERO_WIDTH_SPACE : cp;
+}
+
+/** U+200B ZERO WIDTH SPACE, a boundary neutral (BN) to UAX #9. */
+const ZERO_WIDTH_SPACE = 0x200b;
+
+/**
  * What Word reads a solidus in a right-to-left stretch as: a plain neutral,
  * not the common separator (CS) of UAX #9 that keeps "17/12/2026" one number
  * (rule W4). In a `w:rtl` run Word draws it "2026/12/17", after Hebrew or
@@ -387,8 +407,9 @@ function stretchLevels(
   const all: Array<number> = [];
   const stretches: Array<Stretch> = [];
   for (const seg of segments) {
-    const cps =
+    const read =
       seg.object === true ? [OBJECT_REPLACEMENT] : [...seg.text].map((c) => c.codePointAt(0)!);
+    const cps = model === 'word' ? read.map(wordReadsIsolate) : read;
     if (cps.length === 0) continue;
     const last = stretches[stretches.length - 1];
     const noteMark = model === 'word' && seg.noteMark === true;

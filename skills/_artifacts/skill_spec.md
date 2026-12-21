@@ -1256,6 +1256,65 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Bidi embeddings, overrides and isolates as Word and LibreOffice set them — 2026-12-21, reamkit 1.38.0 (v1 after the footnote marked by a blank)
+
+- **Change:** measured on our probe emb1 (21.12): LRE, RLE, LRO and RLO with
+  their PDF, and LRI, RLI and FSI with their PDI, around Latin letters,
+  digits and Hebrew, in Arial and Times New Roman, in a left-to-right and a
+  `w:bidi` paragraph, and a PDF and a PDI that close nothing; Word for Mac's
+  PDF and LibreOffice 26.8's.
+  - In every profile an embedding's or override's opening and closing
+    character stands at the level of the character before it, as UAX #9
+    §5.2 retains them (`computeBidi`, as it already kept a BN): kept at the
+    level X2–X5 gave it, the LRO in "אב LRO גדה PDF ו" stood at 0 between
+    Hebrew at 1, and the run turned over in two halves where Word and
+    LibreOffice draw "וגדהבא". And any of these characters brings a
+    paragraph to the algorithm (`hasBidiCharacters`): Latin between an RLO
+    and its PDF was left as written, where both draw it right to left.
+  - Under `'word'` an isolate isolates nothing: Word does not know them,
+    and reckons each as a character with no direction that stands with the
+    one before it (`wordReadsIsolate`: a ZWSP in its place), so that "אב LRI
+    גד 12 PDI הו" reads "וה12 PDI דג LRI בא" and "ab FSI גד ef PDI gh" turns
+    "גד" on its own, as Word draws them.
+  - What is drawn: `BidiMarkGlyphs` becomes `'drawn'`, `'word'` and
+    `'libreoffice'`. Under `'word'` the embeddings join the marks Word's PDF
+    has none of, neither drawn nor measured; under `'libreoffice'` the
+    embeddings join RLM and LRM, left out, and the isolates join ALM, drawn
+    at no width and kept in the text layer, as LibreOffice's PDF has them.
+- **Skills:** `supply-fonts` — the bidi formatting characters per profile.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, eleven cases, nine failing before:
+    the LRO's level and the Hebrew run's order, every one of the characters
+    taking a Latin paragraph to the algorithm, an FSI under `'word'` and
+    under LibreOffice's UAX #9, an RLO's Latin at level 1 in every profile,
+    the measure's embeddings and isolates under `'word'` and
+    `'libreoffice'`, and the text layer of each profile.
+    `tests/bidi-marks-undrawn.test.ts` takes the modes' new names.
+  - emb1 under `'libreoffice'` against LibreOffice's PDF: every row's
+    letters in LibreOffice's order (40 of 40, where 0 were), its controls at
+    no width, and the text layer's controls those of LibreOffice's PDF to
+    the one (8 FSI, 4 LRI, 20 PDI, 4 RLI, no embedding). The Hebrew letters
+    stand 3–4 pt off LibreOffice's in every row with Hebrew, controls or
+    none: its Hebrew face's widths, not this.
+  - emb1 under `'word'` against Word's PDF: 38 rows of 40 in Word's order,
+    and no embedding in the text layer, as in Word's; `'ream'` in
+    LibreOffice's order on every row.
+  - Corpus (1156 documents under `'word'`, `'ream'` and `'libreoffice'`, 139
+    decks under `'word'` and `'ream'`): no PDF changes. The one document that
+    holds such a character, tdf119143.docx, has it (a lone PDF) inside a
+    `w:dir`, whose runs the reader does not take in: see Open.
+- **Open:**
+  - Word draws an isolate as its face does: Times New Roman's own glyph, a
+    dashed box with its name, 1 em wide, and in Arial, which has none, the
+    face's missing glyph, 0.75 em (read back as U+FFFD); Ream draws the
+    stand-in's, a blank 0.8 em wide, read back as the code.
+  - Word sets an RLO's Latin in a run without `w:rtl` of a `w:bidi`
+    paragraph as written (emb1 rows 10 and 30, "abcdefg"), where it turns it
+    in a left-to-right one; Ream turns it in both.
+  - `w:dir` and `w:bdo`, the embedding and the override as a .docx writes
+    them around runs, are not read: their runs never reach the page.
+    tdf119143.docx loses its paragraph after "أن" in every profile.
+
 ### A footnote marked by a blank keeps its note — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks under 'libreoffice')
 
 - **Change:** a note goes on the page with the line that holds its reference,

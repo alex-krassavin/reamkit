@@ -184,11 +184,14 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    (U+F020–F0FF, typed or a `w:sym`) is drawn as what its font draws there,
    and read back as that character, but under `'libreoffice'`, where it reads
    as the code itself, as LibreOffice's PDF names it. Under `'word'` the bidi
-   marks (LRM, RLM, ALM) order the text and are then neither drawn nor
-   measured, as Word's PDF has none of them; under `'libreoffice'` RLM and
-   LRM are left out and ALM is drawn at no width, as LibreOffice's PDF has
-   them; `'ream'` draws them blank in the glyphs the face has for them, at its
-   widths (Noto Sans Arabic's ALM 0.6 em).
+   marks (LRM, RLM, ALM) and the embeddings and overrides (U+202A–202E)
+   order the text and are then neither drawn nor measured, as Word's PDF has
+   none of them, and an isolate (U+2066–2069), which Word does not know,
+   isolates nothing and is drawn as the face has it; under `'libreoffice'`
+   RLM, LRM and the embeddings are left out and ALM and the isolates are
+   drawn at no width, as LibreOffice's PDF has them; `'ream'` draws them all
+   blank in the glyphs the face has for them, at its widths (Noto Sans
+   Arabic's ALM 0.6 em).
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
    MS, Impact) is set as Word makes the bold itself: the substitute's

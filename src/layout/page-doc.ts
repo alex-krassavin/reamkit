@@ -56,13 +56,15 @@ export interface FontResource {
    */
   readonly missingAsText?: true;
   /**
-   * How the face draws LRM, RLM and ALM once they have ordered the text (its
-   * `measure` was built so, see `BidiMarkGlyphs`): under `'word'` none of them
-   * (`'none'`), as Word's PDF has none, under `'libreoffice'` only ALM, at no
-   * width (`'alm'`), as LibreOffice's PDF has it. One left out is not read
-   * back from an /ActualText either. Unset, each is drawn as the face has it.
+   * How the face draws the bidi formatting characters once they have ordered
+   * the text (its `measure` was built so, see `BidiMarkGlyphs`): under
+   * `'word'` neither the marks (LRM, RLM, ALM) nor the embeddings (U+202A–202E),
+   * as Word's PDF has none of them, under `'libreoffice'` neither RLM, LRM nor
+   * the embeddings, and ALM and the isolates at no width, as LibreOffice's PDF
+   * has them. One left out is not read back from an /ActualText either. Unset,
+   * each is drawn as the face has it.
    */
-  readonly bidiMarks?: 'none' | 'alm';
+  readonly bidiMarks?: 'word' | 'libreoffice';
 }
 
 /**

@@ -44,12 +44,17 @@ export function analyzeString(text: string, dir: Direction = 'auto'): StringBidi
 
 /**
  * Whether a string contains any character that could trigger RTL reordering
- * (`R` or `AL` strong types, or Arabic/Hebrew presentation forms). Used as a fast
- * gate so pure-LTR paragraphs skip the BiDi machinery entirely.
+ * (`R` or `AL` strong types, or Arabic/Hebrew presentation forms, or an
+ * explicit directional formatting character). Used as a fast gate so pure-LTR
+ * paragraphs skip the BiDi machinery entirely.
  *
  * @param text The string to scan.
  * @returns `true` if any code point falls in the Hebrew/Arabic/Syriac/Thaana/NKo
- *          or Arabic presentation-form ranges, or is the right-to-left mark.
+ *          or Arabic presentation-form ranges, or is the right-to-left mark, an
+ *          embedding, override or isolate (U+202A–202E, U+2066–2069): Latin
+ *          between an RLO and its PDF is drawn right to left, in Word and
+ *          LibreOffice alike (our probe emb1, 21.12), and skipping the
+ *          algorithm left it as written.
  */
 export function hasBidiCharacters(text: string): boolean {
   for (const ch of text) {
@@ -60,7 +65,9 @@ export function hasBidiCharacters(text: string): boolean {
       (cp >= 0x0590 && cp <= 0x08ff) ||
       (cp >= 0xfb1d && cp <= 0xfdff) ||
       (cp >= 0xfe70 && cp <= 0xfeff) ||
-      cp === 0x200f
+      cp === 0x200f ||
+      (cp >= 0x202a && cp <= 0x202e) ||
+      (cp >= 0x2066 && cp <= 0x2069)
     ) {
       return true;
     }

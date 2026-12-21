@@ -1850,10 +1850,10 @@ function emitPageContent(
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
                 : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD'));
           text +=
-            t.font.bidiMarks === 'none'
-              ? read.replace(/[\u200E\u200F\u061C]/gu, '')
-              : t.font.bidiMarks === 'alm'
-                ? read.replace(/[\u200E\u200F]/gu, '')
+            t.font.bidiMarks === 'word'
+              ? read.replace(/[\u200E\u200F\u061C\u202A-\u202E]/gu, '')
+              : t.font.bidiMarks === 'libreoffice'
+                ? read.replace(/[\u200E\u200F\u202A-\u202E]/gu, '')
                 : read;
         }
         let hex = '';

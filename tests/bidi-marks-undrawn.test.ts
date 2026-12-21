@@ -53,7 +53,7 @@ const withAlmGlyph: ParsedTtf = {
 
 describe('a bidi mark in the measure', () => {
   it('takes no room and draws no glyph where the marks go undrawn', () => {
-    const undrawn = createFontMeasure(withRoomyAlm, false, withRoomyAlm, 'none');
+    const undrawn = createFontMeasure(withRoomyAlm, false, withRoomyAlm, 'word');
     for (const mark of [LRM, RLM, ALM]) {
       expect(undrawn.textWidthPt(`ab${mark}cd`, 12)).toBe(undrawn.textWidthPt('abcd', 12));
       expect(undrawn.encodeTextAsCidHex(`ab${mark}cd`)).toBe(undrawn.encodeTextAsCidHex('abcd'));
@@ -74,7 +74,7 @@ describe('a bidi mark in the measure', () => {
   it('keeps the characters a shaped cluster stands for where they are written', () => {
     // कि: the vowel sign is drawn before its consonant, and stands for the
     // character after the mark.
-    const undrawn = createFontMeasure(DEVANAGARI, false, DEVANAGARI, 'none');
+    const undrawn = createFontMeasure(DEVANAGARI, false, DEVANAGARI, 'word');
     const ka = String.fromCharCode(0x0915);
     const i = String.fromCharCode(0x093f);
     expect(undrawn.glyphSources(`${ka}${i}`)).toEqual([1, 0]);
@@ -83,7 +83,7 @@ describe('a bidi mark in the measure', () => {
   });
 
   it("leaves out RLM and LRM and draws ALM at no width as LibreOffice's PDF does", () => {
-    const lo = createFontMeasure(withAlmGlyph, true, withAlmGlyph, 'alm');
+    const lo = createFontMeasure(withAlmGlyph, true, withAlmGlyph, 'libreoffice');
     for (const mark of [LRM, RLM]) {
       expect(lo.encodeTextAsCidHex(`ab${mark}cd`)).toBe(lo.encodeTextAsCidHex('abcd'));
       expect(lo.spacingSlots(`ab${mark}cd`)).toBe(4);

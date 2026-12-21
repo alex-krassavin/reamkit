@@ -360,46 +360,60 @@ const UNIT_EPSILON = 1e-6;
 const ALM = 0x061c;
 
 /**
- * How a face's measure takes the bidi marks (U+200E LEFT-TO-RIGHT MARK, U+200F
- * RIGHT-TO-LEFT MARK, U+061C ARABIC LETTER MARK) once they have ordered the
- * text: `'drawn'` in the glyphs the face has for them, at its widths; `'none'`
- * left out, neither drawn nor measured, as Word's PDF has none of them; `'alm'`
- * RLM and LRM left out and ALM drawn at no width, as LibreOffice's PDF has
- * them (our probe rlm1, 21.12).
+ * How a face's measure takes the bidi formatting characters once they have
+ * ordered the text: the marks (U+200E LRM, U+200F RLM, U+061C ALM), the
+ * embeddings and overrides with their PDF (U+202A–202E) and the isolates
+ * (U+2066–2069). `'drawn'` in the glyphs the face has for them, at its widths.
+ * `'word'` as Word's PDF has them: the marks and the embeddings left out,
+ * neither drawn nor measured, and the isolates, which Word does not know,
+ * drawn as the face has them. `'libreoffice'` as LibreOffice's PDF has them:
+ * RLM, LRM and the embeddings left out, ALM and the isolates drawn at no
+ * width. Our probes rlm1 and emb1, 21.12.
  */
-export type BidiMarkGlyphs = 'drawn' | 'none' | 'alm';
+export type BidiMarkGlyphs = 'drawn' | 'word' | 'libreoffice';
 
 /**
- * Whether a UTF-16 code unit is a bidi mark left out of the glyphs.
+ * Whether a UTF-16 code unit is a bidi formatting character left out of the
+ * glyphs.
  *
- * @param unit    The code unit.
- * @param keepAlm Whether ALM is kept.
+ * @param unit The code unit.
+ * @param mode How the marks are drawn.
  */
-function isLeftOutMark(unit: number, keepAlm: boolean): boolean {
-  return unit === 0x200e || unit === 0x200f || (unit === ALM && !keepAlm);
+function isLeftOutMark(unit: number, mode: BidiMarkGlyphs): boolean {
+  if (mode === 'drawn') return false;
+  return (
+    unit === 0x200e ||
+    unit === 0x200f ||
+    (unit >= 0x202a && unit <= 0x202e) ||
+    (unit === ALM && mode === 'word')
+  );
 }
 
+/** The characters `'libreoffice'` draws at no width: ALM and the isolates. */
+const UNSPACED_CONTROLS: ReadonlyArray<number> = [ALM, 0x2066, 0x2067, 0x2068, 0x2069];
+
 /**
- * `text` without the bidi marks left out of its glyphs, and for each code
- * point left the index of the same one in `text`; undefined when it has none.
+ * `text` without the bidi formatting characters left out of its glyphs, and
+ * for each code point left the index of the same one in `text`; undefined
+ * when it has none.
  *
- * @param text    The text as written.
- * @param keepAlm Whether ALM is kept.
+ * @param text The text as written.
+ * @param mode How the marks are drawn.
  */
 function withoutBidiMarks(
   text: string,
-  keepAlm = false,
+  mode: BidiMarkGlyphs,
 ): { readonly text: string; readonly at: ReadonlyArray<number> } | undefined {
   let found = false;
   for (let i = 0; i < text.length && !found; i++) {
-    found = isLeftOutMark(text.charCodeAt(i), keepAlm);
+    found = isLeftOutMark(text.charCodeAt(i), mode);
   }
   if (!found) return undefined;
   let left = '';
   const at: Array<number> = [];
   let i = 0;
   for (const ch of text) {
-    if (!isLeftOutMark(ch.charCodeAt(0), keepAlm)) {
+    if (!isLeftOutMark(ch.charCodeAt(0), mode)) {
       left += ch;
       at.push(i);
     }
@@ -423,12 +437,11 @@ function withoutBidiMarks(
  *                       or the face `parsed` widens (Word's own bold), whose
  *                       glyphs the show operators then move on by the
  *                       difference, so that one program serves both.
- * @param bidiMarks      How LRM, RLM and ALM are drawn (see
+ * @param bidiMarks      How the bidi formatting characters are drawn (see
  *                       {@link BidiMarkGlyphs}). The default draws them in the
  *                       glyphs the face has for them, at its widths (Noto Sans
- *                       Arabic's ALM is 0.6 em wide); the `'word'` layout
- *                       profile leaves them out, and `'libreoffice'` leaves out
- *                       RLM and LRM and draws ALM at no width.
+ *                       Arabic's ALM is 0.6 em wide); the `'word'` and
+ *                       `'libreoffice'` layout profiles as those renderers do.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
@@ -500,7 +513,7 @@ export function createFontMeasure(
   // join nothing: Joining_Type T), and the Indic shaper's indices, into the
   // text it was given, are put back into the text as written.
   const shapeKept = (text: string): Shaped => {
-    const left = bidiMarks === 'drawn' ? undefined : withoutBidiMarks(text, bidiMarks === 'alm');
+    const left = withoutBidiMarks(text, bidiMarks);
     if (left === undefined) return shapeDrawn(text);
     const shaped = shapeDrawn(left.text);
     const run = shaped.indic;
@@ -512,20 +525,25 @@ export function createFontMeasure(
     };
     return { gids: indic.gids, advances: indic.advances, indic };
   };
-  // …and an ALM kept is drawn at no width: its glyph, where the face draws
-  // nothing else with it, advances nothing (the show operators move the pen
-  // back by its own width).
-  let almGlyph: number | undefined;
+  // …and under 'libreoffice' an ALM or an isolate is drawn at no width: its
+  // glyph, where the face draws nothing else with it, advances nothing (the
+  // show operators move the pen back by its own width).
+  let unspaced: ReadonlySet<number> | undefined;
   const shape = (text: string): Shaped => {
     const shaped = shapeKept(text);
-    if (bidiMarks !== 'alm' || !text.includes(String.fromCharCode(ALM))) return shaped;
-    if (almGlyph === undefined) {
-      const gid = parsed.glyphForCodepoint(ALM);
-      almGlyph = gid !== 0 && formatControlGlyphs(parsed).has(gid) ? gid : 0;
+    if (bidiMarks !== 'libreoffice') return shaped;
+    if (!UNSPACED_CONTROLS.some((cp) => text.includes(String.fromCharCode(cp)))) return shaped;
+    if (unspaced === undefined) {
+      const controls = formatControlGlyphs(parsed);
+      unspaced = new Set(
+        UNSPACED_CONTROLS.map((cp) => parsed.glyphForCodepoint(cp)).filter(
+          (gid) => gid !== 0 && controls.has(gid),
+        ),
+      );
     }
-    const flat = almGlyph;
-    if (flat === 0 || !shaped.gids.includes(flat)) return shaped;
-    const advances = shaped.advances.map((a, i) => (shaped.gids[i] === flat ? 0 : a));
+    const flat = unspaced;
+    if (!shaped.gids.some((gid) => flat.has(gid))) return shaped;
+    const advances = shaped.advances.map((a, i) => (flat.has(shaped.gids[i]!) ? 0 : a));
     const run = shaped.indic;
     if (!run) return { gids: shaped.gids, advances };
     const indic: IndicRun = { ...run, advances };
@@ -766,8 +784,7 @@ export function createFontMeasure(
   const spacingSlots = (text: string): number => {
     const run = shape(text).indic;
     if (run) return new Set(run.clusters).size;
-    const drawnText =
-      bidiMarks === 'drawn' ? text : (withoutBidiMarks(text, bidiMarks === 'alm')?.text ?? text);
+    const drawnText = withoutBidiMarks(text, bidiMarks)?.text ?? text;
     return [...drawnText].length;
   };
 
