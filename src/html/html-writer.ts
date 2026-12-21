@@ -1058,6 +1058,8 @@ function decorationStyle(u: ResolvedRunProperties['underline'] & string): string
     case 'dashDotDotHeavy':
       return 'dashed';
     case 'wave':
+    case 'wavyHeavy':
+    case 'wavyDouble':
       return 'wavy';
     default:
       return undefined; // single/thick → solid (the default)

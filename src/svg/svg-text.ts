@@ -43,7 +43,13 @@ import {
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
-import { isHeavyUnderline, underlineDash } from '@/core/underline-pattern';
+import {
+  isHeavyUnderline,
+  isWavyUnderline,
+  underlineDash,
+  underlineWaveHalves,
+  wordUnderlineDash,
+} from '@/core/underline-pattern';
 
 /** The colour of a comment range's highlight — the PDF emitter's. */
 const HIGHLIGHT_HEX = 'fff3a3';
@@ -208,11 +214,20 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
 
   // §17.3.2.40 `w:u` / §17.3.2.9 `w:strike` — the rules, drawn before the
   // glyphs as the PDF draws them.
+  // Word starts each underlined run's pattern again (Line.wordUnderlines).
   x = originX;
+  let stretchX = originX;
+  let stretchStyle: string | undefined;
   for (const tok of drawn) {
     const w = advance(tok);
+    const ruled = tok.kind === 'text' ? tok.resolvedRun.underline : 'none';
+    if (ruled === 'none') stretchStyle = undefined;
+    else if (ruled !== stretchStyle) {
+      stretchStyle = ruled;
+      stretchX = x;
+    }
     if (tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike)) {
-      emitDecoration(out, tok, x, w, baseline);
+      emitDecoration(out, tok, x, w, baseline, line.wordUnderlines === true ? stretchX : undefined);
     }
     x += w;
   }
@@ -339,28 +354,49 @@ function emitAsText(out: Array<string>, tok: TextToken, x: number, baseline: num
   );
 }
 
-/** A run's underline and strikethrough, where the PDF emitter draws them. */
+/**
+ * A run's underline and strikethrough, where the PDF emitter draws them.
+ * `wordFrom` is where the underlined stretch the token continues began, on a
+ * line whose underlines are drawn as Word draws them (Line.wordUnderlines).
+ */
 function emitDecoration(
   out: Array<string>,
   tok: TextToken,
   x: number,
   w: number,
   baseline: number,
+  wordFrom?: number,
 ): void {
   const size = tok.fontSizePt;
   const thickness = Math.max(0.4, size * 0.06);
   const style = tok.resolvedRun.underline;
-  if (style !== 'none') {
+  // §17.18.99 `words` rules the words and leaves the spaces bare.
+  if (style !== 'none' && !(style === 'words' && tok.isSpace)) {
     // §17.3.2.40 — the rule carries its own colour when the run gives one;
     // §17.18.99 — a heavy style is twice the weight, a double is two rules.
     const hex = tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex;
     const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
     const top = baseline + size * 0.12;
-    const dashed = underlineDash(style, t);
-    if (dashed) {
+    const dashed = wordFrom !== undefined ? wordUnderlineDash(style) : underlineDash(style, t);
+    if (wordFrom !== undefined && isWavyUnderline(style)) {
+      const d = underlineWaveHalves(wordFrom, x, x + w, top, thickness, style)
+        .map(
+          ([sx, sy, ax, ay, bx, by, ex, ey]) =>
+            `M${fmt(sx)} ${fmt(sy)}C${fmt(ax)} ${fmt(ay)} ${fmt(bx)} ${fmt(by)} ${fmt(ex)} ${fmt(ey)}`,
+        )
+        .join('');
+      if (d) {
+        out.push(
+          `<path d="${d}" fill="none" stroke="#${hex}" stroke-width="${style === 'wavyHeavy' ? '0.96' : '0.24'}"/>`,
+        );
+      }
+    } else if (dashed) {
+      const period = dashed.reduce((sum, n) => sum + n, 0);
+      const phase = wordFrom !== undefined ? (x - wordFrom) % period : 0;
       out.push(
         `<line x1="${fmt(x)}" y1="${fmt(top + t / 2)}" x2="${fmt(x + w)}" y2="${fmt(top + t / 2)}" ` +
-          `stroke="#${hex}" stroke-width="${fmt(t)}" stroke-dasharray="${dashed.map(fmt).join(' ')}"/>`,
+          `stroke="#${hex}" stroke-width="${fmt(t)}" stroke-dasharray="${dashed.map(fmt).join(' ')}"` +
+          `${phase > 0 ? ` stroke-dashoffset="${fmt(phase)}"` : ''}/>`,
       );
     } else {
       out.push(

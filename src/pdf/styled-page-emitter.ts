@@ -62,7 +62,13 @@ import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/object
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
 import { runBackgroundHex } from '@/core/style-cascade';
-import { isHeavyUnderline, underlineDash } from '@/core/underline-pattern';
+import {
+  isHeavyUnderline,
+  isWavyUnderline,
+  underlineDash,
+  underlineWaveHalves,
+  wordUnderlineDash,
+} from '@/core/underline-pattern';
 
 const encoder = new TextEncoder();
 
@@ -1940,8 +1946,18 @@ function emitPageContent(
       }
       out.push('q');
       let dx: number = originX;
+      // Where the underline the token continues began, and its kind: Word
+      // starts each underlined run's pattern again (Line.wordUnderlines).
+      let stretchX: number = originX;
+      let stretchStyle: string | undefined;
       for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
+        const ruled = isDecorated(tok) ? tok.resolvedRun.underline : 'none';
+        if (ruled === 'none') stretchStyle = undefined;
+        else if (ruled !== stretchStyle) {
+          stretchStyle = ruled;
+          stretchX = dx;
+        }
         if (isDecorated(tok)) {
           const thickness = Math.max(0.4, tok.fontSizePt * 0.06);
           const paint = (hex: string): void => {
@@ -1949,7 +1965,11 @@ function emitPageContent(
             out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`);
           };
           paint(tok.resolvedRun.colorHex);
-          if (tok.resolvedRun.underline !== 'none') {
+          // §17.18.99 `words` rules the words and leaves the spaces bare (u1).
+          if (
+            tok.resolvedRun.underline !== 'none' &&
+            !(tok.resolvedRun.underline === 'words' && tok.isSpace)
+          ) {
             // §17.3.2.40 — the rule carries its own colour when the run gives
             // it one; the strike below always takes the text's.
             if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.underlineColorHex);
@@ -1960,11 +1980,39 @@ function emitPageContent(
             const style = tok.resolvedRun.underline;
             const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
             const y = baselineY - tok.fontSizePt * 0.12 - t;
-            const dashed = underlineDash(style, t);
-            if (dashed) {
+            const word = line.wordUnderlines === true;
+            const dashed = word ? wordUnderlineDash(style) : underlineDash(style, t);
+            if (word && isWavyUnderline(style)) {
+              // Word's wave, a band as high as a plain rule is deep, from the
+              // stretch's start (underlineWaveHalves).
+              const [r, g, b] = hexToRgb01(
+                tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
+              );
+              out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`);
+              out.push(`${style === 'wavyHeavy' ? '0.96' : '0.24'} w`);
+              const top = baselineY - tok.fontSizePt * 0.12;
+              for (const [sx, sy, ax, ay, bx, by, ex, ey] of underlineWaveHalves(
+                stretchX,
+                dx,
+                dx + w,
+                top,
+                -thickness,
+                style,
+              )) {
+                out.push(
+                  `${formatNumber(sx)} ${formatNumber(sy)} m ${formatNumber(ax)} ${formatNumber(ay)} ` +
+                    `${formatNumber(bx)} ${formatNumber(by)} ${formatNumber(ex)} ${formatNumber(ey)} c S`,
+                );
+              }
+            } else if (dashed) {
               // A pattern has to be STROKED — a filled rectangle has no dash.
+              // Word's runs on from the start of its stretch.
+              const period = dashed.reduce((sum, n) => sum + n, 0);
+              const phase = word ? (dx - stretchX) % period : 0;
               out.push(`${formatNumber(t)} w`);
-              out.push(`[${dashed.map((n) => formatNumber(n)).join(' ')}] 0 d`);
+              out.push(
+                `[${dashed.map((n) => formatNumber(n)).join(' ')}] ${formatNumber(phase)} d`,
+              );
               const [r, g, b] = hexToRgb01(
                 tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
               );

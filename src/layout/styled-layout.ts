@@ -10894,7 +10894,9 @@ function emptyLine(
     firstLine: true,
     resolved,
     isLastInParagraph: true,
-    ...(model === 'word' ? { exactAtFourFifths: true as const } : {}),
+    ...(model === 'word'
+      ? { exactAtFourFifths: true as const, wordUnderlines: true as const }
+      : {}),
     ...(metric && metric.ascentPt + metric.descentPt > 0
       ? {
           metricHeightPt: metric.ascentPt + metric.descentPt + metric.lineGapPt,
@@ -13992,7 +13994,9 @@ function lineFromRange(
     isLastInParagraph: false,
     mathAscentPt: mathAscent,
     mathDescentPt: mathDescent,
-    ...(leading.model === 'word' ? { exactAtFourFifths: true as const } : {}),
+    ...(leading.model === 'word'
+      ? { exactAtFourFifths: true as const, wordUnderlines: true as const }
+      : {}),
     ...(hasMetric
       ? {
           metricHeightPt: Math.max(ascent, pictureHeight) + descent,

@@ -21,16 +21,33 @@ import {
 import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
-const UNDERLINE_STYLES = new Set<UnderlineStyle>([
-  'none',
-  'single',
-  'double',
-  'thick',
-  'dotted',
-  'dottedHeavy',
-  'dash',
-  'dashHeavy',
-  'wave',
+/**
+ * §17.18.99 ST_Underline — every kind a .docx may name, as the model's style:
+ * `dashedHeavy` is the model's `dashHeavy` (a DrawingML run's spelling, also
+ * taken here). We kept nine, and a run in any other — `words`, the long dash,
+ * the dot-dash kinds, `dashedHeavy`, the heavy and double waves — lost its
+ * underline outright.
+ */
+const UNDERLINE_STYLES: ReadonlyMap<string, UnderlineStyle> = new Map<string, UnderlineStyle>([
+  ['none', 'none'],
+  ['single', 'single'],
+  ['words', 'words'],
+  ['double', 'double'],
+  ['thick', 'thick'],
+  ['dotted', 'dotted'],
+  ['dottedHeavy', 'dottedHeavy'],
+  ['dash', 'dash'],
+  ['dashedHeavy', 'dashHeavy'],
+  ['dashHeavy', 'dashHeavy'],
+  ['dashLong', 'dashLong'],
+  ['dashLongHeavy', 'dashLongHeavy'],
+  ['dotDash', 'dotDash'],
+  ['dashDotHeavy', 'dashDotHeavy'],
+  ['dotDotDash', 'dotDotDash'],
+  ['dashDotDotHeavy', 'dashDotDotHeavy'],
+  ['wave', 'wave'],
+  ['wavyHeavy', 'wavyHeavy'],
+  ['wavyDouble', 'wavyDouble'],
 ]);
 
 const VERTICAL_ALIGNS = new Set<VerticalAlign>(['baseline', 'superscript', 'subscript']);
@@ -142,9 +159,8 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
 
   if ('w:u' in el) {
     const v = getVal(el['w:u']);
-    if (v && UNDERLINE_STYLES.has(v as UnderlineStyle)) {
-      out.underline = v as UnderlineStyle;
-    }
+    const style = v !== undefined ? UNDERLINE_STYLES.get(v) : undefined;
+    if (style !== undefined) out.underline = style;
     // §17.3.2.40 — the rule under the text has a colour of its own. A themed
     // one is written alongside the RESOLVED hex it stands for (`w:color`), so
     // reading that is enough: Test_CharUnderlineThemeColor.docx asks for a gold

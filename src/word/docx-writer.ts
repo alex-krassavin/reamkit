@@ -2522,7 +2522,10 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
 // §17.3.2.40 `w:u` — the style, and the colour when the run states one.
 function underlineXml(r: { underline: string; underlineColorHex?: string }): string {
   const color = r.underlineColorHex !== undefined ? ` w:color="${r.underlineColorHex}"` : '';
-  return `<w:u w:val="${r.underline}"${color}/>`;
+  // §17.18.99 spells the heavy dash `dashedHeavy`, where the model (and a
+  // DrawingML run) says `dashHeavy`.
+  const val = r.underline === 'dashHeavy' ? 'dashedHeavy' : r.underline;
+  return `<w:u w:val="${val}"${color}/>`;
 }
 
 /** §17.18.40 — each highlight colour's name, the way `w:highlight` states it. */

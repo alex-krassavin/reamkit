@@ -15,6 +15,7 @@ const HEAVY: ReadonlySet<UnderlineStyle> = new Set<UnderlineStyle>([
   'dashLongHeavy',
   'dashDotHeavy',
   'dashDotDotHeavy',
+  'wavyHeavy',
 ]);
 
 /**
@@ -25,6 +26,99 @@ const HEAVY: ReadonlySet<UnderlineStyle> = new Set<UnderlineStyle>([
  */
 export function isHeavyUnderline(style: UnderlineStyle): boolean {
   return HEAVY.has(style);
+}
+
+/**
+ * Whether an underline style is drawn as a wave.
+ *
+ * @param style The run's underline style.
+ * @returns True for `wave`, `wavyHeavy` and `wavyDouble`.
+ */
+export function isWavyUnderline(style: UnderlineStyle): boolean {
+  return style === 'wave' || style === 'wavyHeavy' || style === 'wavyDouble';
+}
+
+/**
+ * The dash pattern Word for Mac fills an underline style with, in points,
+ * dashes and gaps alternating from a dash. Word lays these in whole dots of
+ * 0.24 pt and at the same length whatever the size (our probes u1 at 12 and
+ * 28 pt, u4 at 8 to 72): dotted 1.44 and 1.44, a dash 3.84 and 1.92, a long
+ * dash 7.92 and 3.84, a dot-dash 2.88, 0.96, 0.96 and 0.96, a dot-dot-dash
+ * 2.16 and then dots and gaps of 0.72; the heavy forms the same. Each
+ * underlined run starts the pattern again with a dash (u3).
+ *
+ * @param style The run's underline style.
+ * @returns The pattern in points, or undefined for a rule drawn solid.
+ */
+export function wordUnderlineDash(style: UnderlineStyle): Array<number> | undefined {
+  switch (style) {
+    case 'dotted':
+    case 'dottedHeavy':
+      return [1.44, 1.44];
+    case 'dash':
+    case 'dashHeavy':
+      return [3.84, 1.92];
+    case 'dashLong':
+    case 'dashLongHeavy':
+      return [7.92, 3.84];
+    case 'dotDash':
+    case 'dashDotHeavy':
+      return [2.88, 0.96, 0.96, 0.96];
+    case 'dotDotDash':
+    case 'dashDotDotHeavy':
+      return [2.16, 0.72, 0.72, 0.72, 0.72, 0.72];
+    default:
+      return undefined;
+  }
+}
+
+/** Half a period of Word's underline wave, in points (u1, u4: 2.4 at every size). */
+const WAVE_HALF = 1.2;
+
+/**
+ * The halves of a wavy underline that start between `x0` and `x1`, as Word
+ * for Mac strokes it: a line 0.24 pt wide (0.96 for `wavyHeavy`), 2.4 pt from
+ * crest to crest at every size, each half an S from one side of the band to
+ * the other, its two control points 0.48 pt along; `wavyDouble` is two waves
+ * a third as high, one at the band's top and one at its foot (u1, u4). The
+ * wave runs from `from`, at the band's top, so that the halves a run's tokens
+ * draw join up.
+ *
+ * @param from   Where the wave starts.
+ * @param x0     The first x a half may start at.
+ * @param x1     Where the halves stop starting.
+ * @param top    The band's top edge, in the caller's y.
+ * @param height How high the band is, signed in the caller's y.
+ * @param style  The wave's kind.
+ * @returns Each half as a start, two control points and an end.
+ */
+export function underlineWaveHalves(
+  from: number,
+  x0: number,
+  x1: number,
+  top: number,
+  height: number,
+  style: UnderlineStyle,
+): Array<[number, number, number, number, number, number, number, number]> {
+  const out: Array<[number, number, number, number, number, number, number, number]> = [];
+  const waves: Array<[number, number]> =
+    style === 'wavyDouble'
+      ? [
+          [top, height / 3],
+          [top + (height * 2) / 3, height / 3],
+        ]
+      : [[top, height]];
+  const first = Math.max(0, Math.floor((x0 - from) / WAVE_HALF - 1e-9));
+  for (const [y, h] of waves) {
+    for (let k = first; from + k * WAVE_HALF < x1; k++) {
+      const sx = from + k * WAVE_HALF;
+      if (sx < x0 - 1e-9) continue;
+      const sy = k % 2 === 0 ? y : y + h;
+      const ey = k % 2 === 0 ? y + h : y;
+      out.push([sx, sy, sx + 0.48, sy, sx + 0.48, ey, sx + WAVE_HALF, ey]);
+    }
+  }
+  return out;
 }
 
 /**

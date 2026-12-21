@@ -1747,20 +1747,38 @@ function toTabStops(tabs: ReadonlyArray<DocTab>): Array<TabStop> {
   return out;
 }
 
-// Word's `kul` underline code → the document-model underline style.
+/**
+ * [MS-DOC] sprmCKul — Word's `kul` underline code → the document-model style.
+ * Read from the .doc Word for Mac saves of our probe u1, one run in each
+ * §17.18.99 kind: 1 single, 2 words, 3 double, 4 dotted, 6 thick, 7 dash,
+ * 9 dotDash, 10 dotDotDash, 11 wave, 20 dottedHeavy, 23 dashedHeavy,
+ * 25 dashDotHeavy, 26 dashDotDotHeavy, 27 wavyHeavy, 39 dashLong,
+ * 43 wavyDouble, 55 dashLongHeavy. We read three and drew the rest single.
+ * A code past these is a single rule.
+ */
+const KUL_STYLES: ReadonlyMap<number, UnderlineStyle> = new Map<number, UnderlineStyle>([
+  [1, 'single'],
+  [2, 'words'],
+  [3, 'double'],
+  [4, 'dotted'],
+  [6, 'thick'],
+  [7, 'dash'],
+  [9, 'dotDash'],
+  [10, 'dotDotDash'],
+  [11, 'wave'],
+  [20, 'dottedHeavy'],
+  [23, 'dashHeavy'],
+  [25, 'dashDotHeavy'],
+  [26, 'dashDotDotHeavy'],
+  [27, 'wavyHeavy'],
+  [39, 'dashLong'],
+  [43, 'wavyDouble'],
+  [55, 'dashLongHeavy'],
+]);
+
 function underlineStyle(kul: number): UnderlineStyle | undefined {
-  switch (kul) {
-    case 0:
-      return undefined;
-    case 3:
-      return 'double';
-    case 4:
-      return 'dotted';
-    case 7:
-      return 'dash';
-    default:
-      return 'single';
-  }
+  if (kul === 0) return undefined;
+  return KUL_STYLES.get(kul) ?? 'single';
 }
 
 // A section's margins (twips) → the model's. Where the SEP says nothing, Word

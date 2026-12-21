@@ -403,6 +403,14 @@ export interface Line {
    */
   readonly exactAtFourFifths?: true;
   /**
+   * §17.18.99 — the line's underlines are drawn as Word for Mac draws them
+   * (`wordUnderlineDash`, `underlineWaveHalves`): each pattern in fixed
+   * lengths from the start of its underlined stretch, a wave as a wave.
+   * Absent, a pattern is in multiples of the rule's weight, as Excel draws a
+   * text box's, and a wave is a plain rule.
+   */
+  readonly wordUnderlines?: true;
+  /**
    * The line of its TEXT alone (the paragraph mark's, on a line with none):
    * what a spacing of more lines adds per line, where a picture on the line
    * adds nothing.
