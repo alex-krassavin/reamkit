@@ -14,6 +14,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
 import { companionOf } from '@/core/fonts/remote-fonts';
 import { isEmojiGap } from '@/core/fonts/emoji-gap';
+import { emojiUnits, hasEmojiSequence, isTextPresentation } from '@/core/font/emoji-sequences';
 
 // The blocks each face covers. Ordered: the first range that contains the code
 // point wins, and HAN is deliberately last because which of the three CJK faces
@@ -479,6 +480,15 @@ export function scriptsInFlow(flow: FlowDoc): {
   const asked = new Set<HanFace | undefined>();
   const read = (text: string, run: Run): void => {
     let han = false;
+    // An emoji written as several characters (a keycap, ❤️, a family) is
+    // drawn whole in Noto Emoji, where it draws it as one picture, whatever
+    // face draws its characters alone (see `emojiSequences`).
+    if (
+      hasEmojiSequence(text) &&
+      emojiUnits(text).some((u) => [...u].length > 1 && !isTextPresentation(u))
+    ) {
+      scripts.add('emoji');
+    }
     for (const ch of text) {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp < 0x0590) continue;

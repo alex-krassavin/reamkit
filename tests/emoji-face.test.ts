@@ -119,8 +119,12 @@ describe('a face tried after every other', () => {
         line.line.tokens.find((t): t is TextToken => t.kind === 'text' && t.text === ch);
       const parsedOf = (reg: FontRegistry) => reg.resolveByStyle(false, false).parsed;
       expect(of('\u{1F600}')?.font.parsed).toBe(parsedOf(EMOJI));
-      expect(of('\u{1F600}')?.widthPt).toBeCloseTo(11, 5);
+      // Its own width, but an em under 'word', where Word draws it in Apple
+      // Color Emoji: 12.0 pt at 12 pt (our probe emo2, 21.12).
+      expect(of('\u{1F600}')?.widthPt).toBeCloseTo(profile === 'word' ? 10 : 11, 5);
       expect(of('\u{1F44D}')?.font.parsed).toBe(parsedOf(SYMBOLS2));
+      // …and so is 👍, which a symbol face draws, under 'word'.
+      expect(of('\u{1F44D}')?.widthPt).toBeCloseTo(profile === 'word' ? 10 : 7, 5);
     }
   });
 });

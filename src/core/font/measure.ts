@@ -9,6 +9,7 @@ import type { ParsedTtf } from '@/core/font/ttf-parser';
 import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
 import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
+import { hasEmojiSequence, shapeEmoji } from '@/core/font/emoji-sequences';
 import { shapeText } from '@/core/font/opentype-layout';
 import { formatControlGlyphs } from '@/core/font/ttf-subset';
 
@@ -122,8 +123,14 @@ const SHAPED_CACHE = 4096;
 interface Shaped {
   readonly gids: ReadonlyArray<number>;
   readonly advances: ReadonlyArray<number>;
-  /** Set by the Indic shaper only. */
+  /** Set by the Indic shaper, the mark shaper and the emoji shaper. */
   readonly indic?: IndicRun;
+  /**
+   * The glyphs stand in the order of the characters, and a right-to-left word
+   * is drawn from its last to its first: an emoji sequence, whose characters
+   * written backwards are no sequence at all.
+   */
+  readonly logical?: true;
 }
 
 /**
@@ -142,9 +149,11 @@ export function shapeGlyphs(
 ): { readonly gids: ReadonlyArray<number>; readonly glyphText?: ReadonlyMap<number, string> } {
   const run = hasIndic(text)
     ? shapeIndic(parsed, text)
-    : hasCombiningMark(text)
-      ? shapeMarks(parsed, text)
-      : undefined;
+    : hasEmojiSequence(text)
+      ? shapeEmoji(parsed, text)
+      : hasCombiningMark(text)
+        ? shapeMarks(parsed, text)
+        : undefined;
   if (!run) {
     const shaped = shapeText(
       text,
@@ -489,6 +498,17 @@ export function createFontMeasure(
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run };
+    } else if (hasEmojiSequence(text)) {
+      // An emoji written as several characters is one cluster, and the face's
+      // own substitutions make it one picture where it draws it as one (see
+      // `shapeEmoji`), kept like the scripts of India's.
+      let run = indicRuns.get(text);
+      if (run === undefined) {
+        if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
+        run = shapeEmoji(parsed, text, kern) ?? null;
+        indicRuns.set(text, run);
+      }
+      if (run) return { gids: run.gids, advances: run.advances, indic: run, logical: true };
     } else if (hasCombiningMark(text)) {
       // A letter and a mark written apart: the face's anchors set the mark on
       // the letter (see `shapeMarks`), kept like the scripts of India's.
@@ -523,7 +543,12 @@ export function createFontMeasure(
       clusters: run.clusters.map((c) => left.at[c] ?? c),
       sources: run.sources.map((s) => s.map((c) => left.at[c] ?? c)),
     };
-    return { gids: indic.gids, advances: indic.advances, indic };
+    return {
+      gids: indic.gids,
+      advances: indic.advances,
+      indic,
+      ...(shaped.logical ? { logical: true as const } : {}),
+    };
   };
   // …and under 'libreoffice' an ALM or an isolate is drawn at no width: its
   // glyph, where the face draws nothing else with it, advances nothing (the
@@ -547,7 +572,12 @@ export function createFontMeasure(
     const run = shaped.indic;
     if (!run) return { gids: shaped.gids, advances };
     const indic: IndicRun = { ...run, advances };
-    return { gids: indic.gids, advances, indic };
+    return {
+      gids: indic.gids,
+      advances,
+      indic,
+      ...(shaped.logical ? { logical: true as const } : {}),
+    };
   };
   // UAX #9 L4 — a character at an odd level is drawn as its mirror: an
   // opening parenthesis set right to left opens toward the text after it,
@@ -605,6 +635,7 @@ export function createFontMeasure(
   const shapeRtl = (written: string): Shaped => {
     const text = mirrorRtl(written);
     const shaped = shape(text);
+    if (shaped.indic && shaped.logical) return reversedRun(shaped.indic);
     if (shaped.indic) return shape([...text].reverse().join(''));
     const n = shaped.gids.length;
     const gids: Array<number> = new Array(n);
@@ -620,6 +651,19 @@ export function createFontMeasure(
       advances[n - 1 - i] = (parsed.advanceWidths[gid] ?? 0) + kerned;
     }
     return { gids, advances };
+  };
+  // An emoji sequence's glyphs, shaped as written, drawn from the last.
+  const reversedRun = (run: IndicRun): Shaped => {
+    const back = <T>(xs: ReadonlyArray<T>): Array<T> => xs.slice().reverse();
+    const indic: IndicRun = {
+      gids: back(run.gids),
+      clusters: back(run.clusters),
+      sources: back(run.sources),
+      advances: back(run.advances),
+      xOffsets: back(run.xOffsets),
+      yOffsets: back(run.yOffsets),
+    };
+    return { gids: indic.gids, advances: indic.advances, indic };
   };
   const showTextRtl = (text: string, aliases?: ReadonlyMap<number, number>): string => {
     const shaped = shapeRtl(text);

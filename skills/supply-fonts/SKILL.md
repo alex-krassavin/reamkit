@@ -96,16 +96,21 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    default-ignorable character no face on hand draws (the U+FE0F of ❤️, a
    subdivision flag's tags, a word joiner) takes no room and is not drawn;
    the soft hyphen is not one of them. An emoji none of the fetched faces
-   draws (😀 🎉 🧡, a skin tone, a flag's letters) is set in Noto Emoji, in
-   black and white, tried after every other face and fetched only for a
-   document that holds one; a sequence whose parts fall to different faces
-   (👍 and its skin tone) is drawn part by part. A character a face maps to
-   a hairline with no advance (Carlito's ♩) is one it lacks. A face Word has
-   without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
-   of other scripts) sets the letters it lacks, and the digits and
-   punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
-   Light by its name, as Word does, on the line of the face it lends them
-   to; a `fontProviders` chain is asked for that face beside it. Its own
+   draws (😀 🎉 🧡) is set in Noto Emoji, in black and white, tried after
+   every other face and fetched only for a document that holds one. An emoji
+   written as several characters (a flag's two letters, a skin tone after
+   its emoji, a keycap `1️⃣`, a family joined by U+200D, `❤️`) is one
+   picture, and a document that holds one fetches Noto Emoji too: it is
+   Noto Emoji's single glyph where Noto Emoji draws it as one, else its
+   parts in one face, never split between two (👍 and its tone); `❤︎`, with
+   U+FE0E, stays in the face that draws the heart alone. A character a
+   face maps to a hairline with no advance (Carlito's ♩) is one it lacks.
+   A face Word has without Latin letters (Geeza Pro, Al Bayan, Arial
+   Hebrew, the Noto faces of other scripts) sets the letters it lacks, and
+   the digits and punctuation it lacks, in Cambria (Caladea), Calibri
+   (Carlito) or Calibri Light by its name, as Word does, on the line of the
+   face it lends them to; a `fontProviders` chain is asked for that face
+   beside it. Its own
    script, and what it keeps, stand on the line Word sets that face at,
    whichever face draws them: Al Bayan's Arabic, drawn in Noto Sans Arabic,
    on Al Bayan's line, 54 pt apart at 36 pt, not Noto Sans Arabic's 76. Under
@@ -239,7 +244,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    they stand in: where the run's face lacks an emoji of it, or the
    character right after it (Arial's lone `↔` or `♥` is Arial's, `↔↖`,
    `↔↚` and `♥☿` are emoji). Those are an em wide under `'word'`, on that
-   face's line, in whatever face draws them.
+   face's line, in whatever face draws them, and so is each emoji written as
+   several characters, one picture an em wide.
    Any other symbol the run's face lacks stands, under `'word'`, on the line
    of the face Word draws it in, whichever Noto face draws it: Segoe UI
    Symbol, Cambria Math, Apple Color Emoji, or MS Gothic after a sans face

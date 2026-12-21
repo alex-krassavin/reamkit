@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "8c615002f6560dc0fb69e51acddb1da0ddc58c1b5cbd3a14671ab6e00e89995f",
+      "fingerprint": "277c15100992673d4015f338f970304c4af09a3256c7ebcb936e3eb6694512f9",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "e96bd8d065b3791d51f17923924e6e92ab471164c5d798256a189a79117629b6",
+        "skills/supply-fonts/SKILL.md": "94b1424944320cb4e83690f78cbed8ebf7c4ddc8fcabed04f3014bc3d3e1da4f",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,30 +69,31 @@
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "ec9164d45e3811eeb1674acbb0a8289616f07097",
+      "head": "73450913ed531b2c98b30e09385388c8faef03da",
       "outcome": "updated",
-      "reason": "supply-fonts: the bidi sentence now covers the embeddings and overrides (U+202A-202E) and the isolates (U+2066-2069) per profile: under 'word' the embeddings join the marks Word's PDF has none of and an isolate isolates nothing and is drawn as the face has it; under 'libreoffice' the embeddings are left out and ALM and the isolates drawn at no width; 'ream' draws them all blank at the face's widths.",
+      "reason": "supply-fonts now says an emoji written as several characters is one picture: Noto Emoji's one glyph where its ccmp makes it one, else drawn in one face, never two; a document holding one fetches Noto Emoji; a text-presentation heart stays in its own face; under 'word' each sequence, and a pictograph past U+1F000 or a lone regional indicator the face lacks, is an em wide.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md: the missing-glyph paragraph, the bidi sentence",
-        "src/core/font/measure.ts BidiMarkGlyphs ('drawn' | 'word' | 'libreoffice'), isLeftOutMark, UNSPACED_CONTROLS",
-        "src/core/bidi/segments.ts wordReadsIsolate; src/core/bidi/algorithm.ts retained explicit characters",
-        "tests/bidi-embeddings.test.ts (11 cases, 9 failing before)",
-        "probe emb1 against Word for Mac's and LibreOffice 26.8's PDFs, 21.12"
+        "src/core/font/emoji-sequences.ts",
+        "src/layout/styled-layout.ts",
+        "src/core/fonts/scripts.ts",
+        "src/core/fonts/word-bold.ts",
+        "tests/emoji-sequences.test.ts",
+        "tests/emoji-face.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "9c2a3d020a900c325872b113fbde0b65e52159c1412565199644ab12f747abe9",
+      "fingerprint": "68123e72e48a5c522d04c04c44a762e66861c86c4fce0907a8712feec882edbe",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "c1e0d4996d79a6271f29ab2c4ef62dd93611905fbd4405e3e771ff3158fd11d9",
+        "skills/_artifacts/skill_spec.md": "bd7cbb3e74cf23909956d24b4942e93c6b8f79b6beaeb11bf3d0d509d39f2b73",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "e96bd8d065b3791d51f17923924e6e92ab471164c5d798256a189a79117629b6",
+        "skills/supply-fonts/SKILL.md": "94b1424944320cb4e83690f78cbed8ebf7c4ddc8fcabed04f3014bc3d3e1da4f",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -112,13 +113,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "f0b24a19a384ebe3f90554b80253be42ab0227b1",
+      "head": "73450913ed531b2c98b30e09385388c8faef03da",
       "outcome": "updated",
-      "reason": "skill_spec.md: the w:dir and w:bdo entry now records the .doc side (Word writes the elements as the characters, LibreOffice sets them as typed, the reader needs nothing) with emb3's .doc rendered under 'libreoffice' and 'word'.",
+      "reason": "skill_spec.md records the change, the supply-fonts guidance it touched, its checks (17 test cases, Word for Mac's PDFs of probes emoseq1 and emo2, the corpus unchanged) and what stays open (a lone tone, a ligature across sequences, 'libreoffice' unmeasured, shared glyphs' ToUnicode).",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"w:dir and w:bdo read as the characters they stand for\"",
-        "probe emb3-w.doc: Word's and LibreOffice's PDFs, Ream under 'libreoffice' and 'word'",
-        "intent maintainer check"
+        "skills/_artifacts/skill_spec.md",
+        "skills/supply-fonts/SKILL.md",
+        "tests/emoji-sequences.test.ts"
       ]
     }
   }

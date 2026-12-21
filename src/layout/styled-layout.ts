@@ -125,6 +125,14 @@ import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
 import {
+  drawnParts,
+  drawsAsOne,
+  emojiUnits,
+  hasEmojiSequence,
+  isTextPresentation,
+  shapeEmoji,
+} from '@/core/font/emoji-sequences';
+import {
   createFontMeasure,
   hasSubstitutable,
   shapeGlyphs,
@@ -163,6 +171,7 @@ import {
   WORD_EMOJI_FACE,
   WORD_LINE_BLANKS,
   isWordEmojiArrow,
+  isWordSupplementaryEmoji,
   wordBlankLineFace,
   wordBlankWidth,
   wordBoldUnwidened,
@@ -9749,15 +9758,27 @@ function syntheticFace(
  * @param text The stretch of it to cut.
  */
 function splitByFace(plan: RunPlan, text: string): Array<{ text: string; face: RunFace }> {
-  const first = faceOf(plan, text.codePointAt(0) ?? 0);
+  const sequences = plan.faceForSequence;
+  const units = sequences ? emojiUnits(text) : undefined;
+  const faceOfUnit = (unit: string): RunFace =>
+    sequences?.get(unit) ?? faceOf(plan, unit.codePointAt(0) ?? 0);
+  const first =
+    units?.[0] !== undefined ? faceOfUnit(units[0]) : faceOf(plan, text.codePointAt(0) ?? 0);
   // A tab is a token with no text, and it still has to reach the line: cut
   // into nothing, the tab after a list marker set in two faces was lost.
-  if (text === '' || !plan.faceFor || plan.faceFor.size === 0) return [{ text, face: first }];
+  if (text === '' || ((!plan.faceFor || plan.faceFor.size === 0) && !sequences)) {
+    return [{ text, face: first }];
+  }
   const out: Array<{ text: string; face: RunFace }> = [];
   let buf = '';
   let face = first;
-  for (const ch of text) {
-    const next = faceOf(plan, ch.codePointAt(0)!);
+  // An emoji sequence is one piece, in the face that draws it whole; one no
+  // face draws whole goes character by character.
+  const pieces = (units ?? Array.from(text)).flatMap((unit) =>
+    [...unit].length > 1 && !sequences?.has(unit) ? Array.from(unit) : [unit],
+  );
+  for (const ch of pieces) {
+    const next = faceOfUnit(ch);
     // One face may be drawn at two widths: a halfwidth jamo beside a syllable.
     const scale = (next.synthetic?.widthScale ?? 1) !== (face.synthetic?.widthScale ?? 1);
     const ruled = next.wordFace !== face.wordFace;
@@ -9952,7 +9973,7 @@ function runFaces(
   text: string,
   marker = false,
   symbols = false,
-): (cp: number) => KeyedFace {
+): RunFaces {
   const slots = slotFaces(options, resolved, primary);
   const complex = isComplexScript(resolved);
   const missing = new Map<string, KeyedFace | null>();
@@ -10061,6 +10082,14 @@ function runFaces(
         // width, and stands on that face's line.
         // Not in a run read out of a symbol face, but for an arrow.
         if (emoji?.has(cp) === true && (!symbols || isWordEmojiArrow(cp))) {
+          const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
+          return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
+        }
+        // …and so is a pictograph past U+1F000 the run's face lacks, whichever
+        // face Ream draws it in: 😀 in Noto Emoji, 🀄 in Noto Sans Symbols 2,
+        // 12.0 pt at 12 pt where they are 15.24 and 10.9 (see
+        // `isWordSupplementaryEmoji`).
+        if (!symbols && isWordSupplementaryEmoji(cp) && face.fontKey !== ownOf(cp).fontKey) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
         }
@@ -10185,9 +10214,101 @@ function runFaces(
           : withMarks(cp)
     : withMarks;
   const indic = indicFace(drawing, text);
-  if (!indic) return withJoins;
-  return (cp) =>
-    INDIC_JOINS.has(cp) && indic.parsed.glyphForCodepoint(cp) !== 0 ? indic : withJoins(cp);
+  const each = !indic
+    ? withJoins
+    : (cp: number): KeyedFace =>
+        INDIC_JOINS.has(cp) && indic.parsed.glyphForCodepoint(cp) !== 0 ? indic : withJoins(cp);
+  return withSequences(options, resolved, each, text, word);
+}
+
+/**
+ * The face each character of a run is drawn with ({@link runFaces}), and the
+ * face each emoji sequence of it is drawn with whole.
+ */
+type RunFaces = ((cp: number) => KeyedFace) & {
+  /**
+   * The face an emoji sequence of the run is drawn in, the whole of it, or
+   * `undefined` where no face on hand draws all its parts (see
+   * {@link withSequences}).
+   */
+  readonly sequence?: (sequence: string) => KeyedFace | undefined;
+};
+
+/**
+ * The faces of a run, with one face for each emoji sequence in it (see
+ * `emojiSequences`): a flag, a skin tone on its emoji, a keycap, a family, an
+ * emoji asked for by U+FE0F is ONE picture, which Word for Mac draws as one
+ * glyph of Apple Color Emoji an em wide (our probe emoseq1, 21.12). Drawn
+ * character by character, 👍🏽 was Noto Sans Symbols' thumb and Noto Emoji's
+ * swatch of brown beside it, and 🇰🇿 two letters in boxes.
+ *
+ * Noto Emoji draws it where it draws the whole sequence as one glyph (its
+ * `ccmp` makes 🇰🇿, 👍🏽 and 👨‍👩‍👧‍👦 one, and ❤️ is its ❤). Otherwise
+ * its parts are drawn in one face: the one its first character is drawn in
+ * where that has them all (👍‍👍, two thumbs, as Word draws it), else Noto
+ * Emoji where that has them all. A symbol and U+FE0E, which asks for the
+ * symbol as text, is drawn in the face the symbol alone is. Under `'word'`
+ * Noto Emoji's picture is an em wide, on Apple Color Emoji's line, as every
+ * emoji Word draws there.
+ *
+ * @param options  The render options (the loaded faces).
+ * @param resolved The run's resolved properties.
+ * @param each     The face each character of the run is drawn with.
+ * @param text     The run's text.
+ * @param word     Whether Word's rules set the run.
+ */
+function withSequences(
+  options: StyledRenderOptions,
+  resolved: ResolvedRunProperties,
+  each: (cp: number) => KeyedFace,
+  text: string,
+  word: boolean,
+): RunFaces {
+  if (!hasEmojiSequence(text)) return each;
+  const reg = options.registriesByFamily?.get('emoji');
+  const emoji = ((): KeyedFace | undefined => {
+    if (!reg) return undefined;
+    const { variant, parsed } = reg.resolveByStyle(resolved.bold, resolved.italic);
+    return {
+      fontKey: `emoji:${variant}`,
+      parsed,
+      ...syntheticFace(variant, resolved.bold, resolved.italic),
+    };
+  })();
+  // An em wide under 'word', and Word's own bold of Apple Color Emoji a
+  // fiftieth wider, as a single emoji (see `runFaces`).
+  const em = 1 + (resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0);
+  const atEm = (face: KeyedFace, advance: number): KeyedFace => {
+    if (!word || advance <= 0) return face;
+    const scale = face.synthetic?.widthScale ?? 1;
+    const drawn = (advance / face.parsed.unitsPerEm) * scale;
+    return {
+      ...face,
+      synthetic: { ...face.synthetic, widthScale: (scale * em) / drawn },
+      wordFace: WORD_EMOJI_FACE,
+    };
+  };
+  const decide = (sequence: string): KeyedFace | undefined => {
+    const first = each(sequence.codePointAt(0)!);
+    if (isTextPresentation(sequence)) return first;
+    if (emoji && drawsAsOne(emoji.parsed, sequence)) {
+      const run = shapeEmoji(emoji.parsed, sequence, false);
+      return atEm(emoji, run?.advances[0] ?? 0);
+    }
+    const parts = drawnParts(sequence);
+    if (parts.every((cp) => first.parsed.glyphForCodepoint(cp) !== 0)) return first;
+    if (emoji && parts.every((cp) => emoji.parsed.glyphForCodepoint(cp) !== 0)) {
+      const gid = emoji.parsed.glyphForCodepoint(parts[0]!);
+      return atEm(emoji, emoji.parsed.advanceWidths[gid] ?? 0);
+    }
+    return undefined;
+  };
+  const decided = new Map<string, KeyedFace | undefined>();
+  const sequence = (seq: string): KeyedFace | undefined => {
+    if (!decided.has(seq)) decided.set(seq, decide(seq));
+    return decided.get(seq);
+  };
+  return Object.assign((cp: number) => each(cp), { sequence });
 }
 
 /**
@@ -10270,15 +10391,11 @@ function indicFace(drawing: (cp: number) => KeyedFace, text: string): KeyedFace 
  * @param faces The face each character of the run is drawn with ({@link runFaces}).
  * @param text  The run's text.
  */
-function faceSpans(
-  faces: (cp: number) => KeyedFace,
-  text: string,
-): Array<KeyedFace & { readonly text: string }> {
+function faceSpans(faces: RunFaces, text: string): Array<KeyedFace & { readonly text: string }> {
   const out: Array<KeyedFace & { readonly text: string }> = [];
   let cur: KeyedFace | undefined;
   let buf = '';
-  for (const ch of text) {
-    const face = faces(ch.codePointAt(0)!);
+  for (const { text: ch, face } of facedUnits(faces, text)) {
     if (cur && face.fontKey !== cur.fontKey) {
       out.push({ ...cur, text: buf });
       buf = '';
@@ -10287,6 +10404,29 @@ function faceSpans(
     buf += ch;
   }
   if (cur) out.push({ ...cur, text: buf });
+  return out;
+}
+
+/**
+ * `text` cut into its characters, but each emoji sequence a face draws whole
+ * kept whole (see {@link withSequences}), and the face of each piece.
+ *
+ * @param faces The faces of the run.
+ * @param text  The text.
+ */
+function facedUnits(
+  faces: RunFaces,
+  text: string,
+): Array<{ readonly text: string; readonly face: KeyedFace }> {
+  const out: Array<{ text: string; face: KeyedFace }> = [];
+  for (const unit of faces.sequence ? emojiUnits(text) : text) {
+    const face = [...unit].length > 1 ? faces.sequence?.(unit) : undefined;
+    if (face) {
+      out.push({ text: unit, face });
+      continue;
+    }
+    for (const ch of unit) out.push({ text: ch, face: faces(ch.codePointAt(0)!) });
+  }
   return out;
 }
 
@@ -10318,6 +10458,37 @@ function facesForRun(
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {
+      font,
+      ...(face.synthetic ? { synthetic: face.synthetic } : {}),
+      ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The face each emoji sequence of `text` is drawn in whole (see
+ * {@link withSequences}).
+ *
+ * @param fontResources The faces the document embeds, by key.
+ * @param faces         The faces of the run ({@link runFaces}).
+ * @param text          The run's text.
+ * @returns A map from sequence to face, or `undefined` when the text holds no
+ *          sequence a face draws whole.
+ */
+function sequenceFacesForRun(
+  fontResources: ReadonlyMap<string, FontResource>,
+  faces: RunFaces,
+  text: string,
+): ReadonlyMap<string, RunFace> | undefined {
+  if (!faces.sequence) return undefined;
+  let out: Map<string, RunFace> | undefined;
+  for (const unit of emojiUnits(text)) {
+    if ([...unit].length < 2 || out?.has(unit) === true) continue;
+    const face = faces.sequence(unit);
+    const font = face ? fontResources.get(face.fontKey) : undefined;
+    if (!face || !font) continue;
+    (out ??= new Map<string, RunFace>()).set(unit, {
       font,
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
       ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
@@ -11260,6 +11431,12 @@ interface RunPlan {
    */
   readonly faceFor?: ReadonlyMap<number, RunFace>;
   /**
+   * The face each emoji sequence of the run is drawn in whole — a flag, a skin
+   * tone on its emoji, a family (see `withSequences`). Absent where the run
+   * holds none.
+   */
+  readonly faceForSequence?: ReadonlyMap<string, RunFace>;
+  /**
    * Per code point of `run.text`, the colour it is drawn in, where a split
    * syllable brought characters of other runs into this one (see
    * {@link LaidRun}) and one of them is coloured otherwise.
@@ -11918,7 +12095,19 @@ function tokenizeParagraph(
       run.listMarker === true,
       run.symbolsRead === true,
     );
-    const faces = lean === undefined ? ownFaces : (cp: number) => leaning(ownFaces(cp));
+    const faces: RunFaces =
+      lean === undefined
+        ? ownFaces
+        : Object.assign((cp: number) => leaning(ownFaces(cp)), {
+            ...(ownFaces.sequence
+              ? {
+                  sequence: (seq: string): KeyedFace | undefined => {
+                    const face = ownFaces.sequence?.(seq);
+                    return face && leaning(face);
+                  },
+                }
+              : {}),
+          });
     // A ligature nobody can draw is set as its letters — before the plans are
     // built, because everything downstream measures and draws what it is given.
     const drawn = ((): typeof run => {
@@ -11931,6 +12120,7 @@ function tokenizeParagraph(
       };
     })();
     const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
+    const faceForSequence = sequenceFacesForRun(fontResources, faces, drawn.text);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
     // LibreOffice's PDF names a symbol font's code drawn as what it reads as
     // by the code itself, typed or a `w:sym`, in Wingdings, Symbol and
@@ -11975,6 +12165,7 @@ function tokenizeParagraph(
       resolvedRun,
       font: own,
       ...(faceFor ? { faceFor } : {}),
+      ...(faceForSequence ? { faceForSequence } : {}),
       ...(charColorsHex ? { charColorsHex } : {}),
       ...(writtenAs ? { writtenAs } : {}),
       ...(synthetic ? { synthetic } : {}),
@@ -12526,6 +12717,18 @@ function tokenizePlansBidi(
     const shy = plan.run.listMarker === true ? [] : (plan.run.softHyphens ?? []);
     const unitAt: Array<number> = [0];
     for (const ch of chars) unitAt.push(unitAt[unitAt.length - 1]! + ch.length);
+    // An emoji sequence is drawn whole in the face that draws it (see
+    // `withSequences`): each of its characters takes that face.
+    const sequenceFaceAt: Array<RunFace | undefined> = [];
+    if (plan.faceForSequence) {
+      let at = 0;
+      for (const unit of emojiUnits(plan.run.text)) {
+        const n = [...unit].length;
+        const face = n > 1 ? plan.faceForSequence.get(unit) : undefined;
+        if (face) for (let k = 0; k < n; k++) sequenceFaceAt[at + k] = face;
+        at += n;
+      }
+    }
     let bufStart = 0;
     let curSpace = false;
     let curLevel = -1;
@@ -12587,7 +12790,7 @@ function tokenizePlansBidi(
       // A tab has no character to draw: it takes the run's own face, the one
       // {@link splitByFace} gives the LTR path's empty tab text (and a leader
       // is filled in it).
-      const face = faceOf(plan, tab ? 0 : ch.codePointAt(0)!);
+      const face = sequenceFaceAt[c] ?? faceOf(plan, tab ? 0 : ch.codePointAt(0)!);
       if (c === bufStart) {
         curSpace = isSpace;
         curLevel = level;
@@ -13647,7 +13850,8 @@ function splitToCharacters(
 ): Array<Token> | undefined {
   if (tok.kind !== 'text') return undefined;
   const clusters: Array<string> = [];
-  for (const ch of tok.text) {
+  // An emoji sequence is never cut: it is one picture.
+  for (const ch of emojiUnits(tok.text)) {
     if (clusters.length > 0 && clingsToPrevious(ch)) {
       clusters[clusters.length - 1] += ch;
     } else {

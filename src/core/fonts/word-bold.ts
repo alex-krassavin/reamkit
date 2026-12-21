@@ -479,6 +479,23 @@ export function isWordEmoji(cp: number): boolean {
   return isWordEmojiArrow(cp) || cp === 0x203c || wordSymbolFallbackOf(cp) === WORD_EMOJI_FACE;
 }
 
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
+
+/**
+ * Whether Word for Mac draws a character of the supplementary planes that the
+ * run's face lacks in {@link WORD_EMOJI_FACE}, an em wide: a pictograph from
+ * U+1F000 on (😀 🎉 🧡 🫠, and 🀄 🃏 🅰, which Ream draws from a symbol
+ * face) or a regional indicator alone, in Arial, Calibri and Times New Roman
+ * alike, 12.0 pt at 12 pt (our probes emo2 and emoseq1, 21.12). Not a skin
+ * tone alone, nor 𝄞, which Word draws as the face's missing glyph.
+ *
+ * @param cp The code point.
+ */
+export function isWordSupplementaryEmoji(cp: number): boolean {
+  if (cp < 0x1f000) return false;
+  return (cp >= 0x1f1e6 && cp <= 0x1f1ff) || PICTOGRAPHIC.test(String.fromCodePoint(cp));
+}
+
 /**
  * The emoji of a run Word draws in {@link WORD_EMOJI_FACE} (see
  * {@link isWordEmoji}). Word takes each unbroken stretch of them together:

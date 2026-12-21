@@ -1256,6 +1256,88 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Emoji sequences drawn whole, and Word's emoji an em wide — 2026-12-21, reamkit 1.38.0 (v1 after the .pptx bullet face)
+
+- **Change:** an emoji written as several characters is found in the text
+  (`emojiSequences`, `src/core/font/emoji-sequences.ts`): a pair of
+  regional indicators, paired from the first of a row; a keycap, `0`–`9`,
+  `#` or `*` with U+FE0F and U+20E3; an emoji with U+FE0F or U+FE0E, with
+  a skin tone after an `Emoji_Modifier_Base`, or with tags and the tag that
+  cancels them; and a chain of them joined by U+200D. Each is one picture,
+  drawn whole in one face (`withSequences` in `runFaces`, carried to both
+  tokenizers by `RunPlan.faceForSequence` and to the subset by
+  `faceSpans`): in Noto Emoji where it draws the sequence as one glyph (its
+  `ccmp` makes 🇰🇿, 👍🏽, 👨‍👩‍👧‍👦, 🏳️‍🌈 and England's flag one glyph each,
+  and ❤️ is its ❤); else part by part in the face its first character is
+  drawn in, where that has every part (👍‍👍, two thumbs, as Word draws
+  them), else in Noto Emoji; and a symbol with U+FE0E in the face that draws
+  the symbol alone. The shaper (`shapeEmoji`, for `shapeGlyphs` and the
+  measure) makes each sequence one cluster, leaves its variation selectors
+  out, as HarfBuzz skips a default-ignorable character in a match (Noto
+  Emoji's keycap ligature is `1 U+20E3`, with no U+FE0F), and runs the
+  face's `ccmp`, `liga` and `clig` over as many glyphs as a ligature joins;
+  a right-to-left word draws its glyphs from the last, where its reversed
+  text is no sequence. A word cut for a line too narrow for it is never cut
+  inside one. A document that holds a sequence, but for a symbol with
+  U+FE0E, fetches Noto Emoji. Under `'word'` each sequence is an em wide,
+  on Apple Color Emoji's line, and so is a pictograph past U+1F000 or a
+  lone regional indicator the run's face lacks, whichever face draws it
+  (`isWordSupplementaryEmoji`): Word for Mac draws every one in Apple Color
+  Emoji an em wide, in Arial, Calibri and Times New Roman alike. Before, 👍🏽
+  was Noto Sans Symbols 2's thumb beside Noto Emoji's swatch of brown,
+  🇰🇿 two letters in boxes, the family four people, 1️⃣ Arimo's 1 beside a
+  keycap frame, and 😀 1.27 em wide under `'word'`.
+- **Skills:** `supply-fonts` — an emoji written as several characters is
+  one picture, in Noto Emoji where it draws it as one, else in one face,
+  never two; a document holding one fetches Noto Emoji; `❤︎` stays in the
+  heart's face; under `'word'` each is an em wide.
+- **Checks:**
+  - `tests/emoji-sequences.test.ts`, 17 cases on built faces (a symbol face
+    with 👍 and ❤, an emoji face with the parts and the ligatures), 10 of
+    them failing before: the sequences of a text, and what is none (a
+    keycap without U+FE0F, a lone tone, a joiner in क्‍ष or after a beh, a
+    tone after ❤); each of 👍🏽, 🇰🇿, 1️⃣ and the family one token, one glyph
+    of the emoji face at the ligature's width, under `'ream'`, and an em
+    wide under `'word'`; a thumb alone in the symbol face beside a toned one
+    in the emoji face; a plain 1 beside a keycap in Arimo; ❤️ in the emoji
+    face and ❤︎ in the symbol face; 👍‍👍 one token in the symbol face; a lone
+    regional indicator an em wide under `'word'` and a lone tone not; 👍🏽 one
+    glyph in a `w:bidi` paragraph; the keycap ligature met through U+FE0F;
+    clusters and sources; the fetch for a keycap and ❤️ and not for ❤︎.
+    `tests/emoji-face.test.ts`: 😀 and 👍 an em wide under `'word'`.
+  - Our probe emoseq1 (23 rows between `a` and `b` in Arial 12 pt: flags,
+    a lone and a third indicator, the family, 👩‍💻, 🏳️‍🌈, 🏴‍☠️, 👍‍👍, 👍🏽, 👋🏿, a
+    lone tone, 👍, keycaps with and without U+FE0F, ❤️ ❤︎ ☺️ ✔️, England,
+    `1 1️⃣`, 🏃🏽‍♀️), Word for Mac's PDF: every sequence one glyph of Apple
+    Color Emoji, 12.0 pt; under `'word'` 22 rows of 23 as wide as Word's,
+    where 7 were (summed error 265.4 pt to 10.3), the one left the lone
+    tone, which Word draws as U+FFFD; under `'ream'` each sequence one Noto
+    Emoji glyph, 15.24 pt. Read back by poppler and MuPDF as written:
+    each sequence's glyph is named by its characters in the font's
+    /ToUnicode where Noto Emoji has no character for it (the flags, the
+    family, England), and every word holding one is bracketed with the text
+    it was written as.
+  - Our probe emo2 (42 rows of emoji in Arial, Calibri and Times New Roman),
+    Word's PDF: every emoji, alone or a sequence, 12.0 pt at 12 pt; under
+    `'word'` the nine rows with a letter after the emoji 12.01, where they
+    were 15.24.
+  - LibreOffice 26.8 is no oracle here: on this machine it has no emoji
+    face it can embed, and its PDF of emoseq1 draws nothing for any of it.
+  - The corpus (1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'`, 139 decks and sheets under `'word'` and `'ream'`), the
+    sequences alone and then with the widths under `'word'`, against v1:
+    no page changed in any profile. No document of it holds a sequence; the
+    one pictograph past U+1F000 among them, Cool15788's 😐, is read out of
+    Wingdings' encoding, which Word draws in Wingdings, and stays.
+- **Open:** a lone skin tone, which Word draws as U+FFFD, is drawn as Noto
+  Emoji's swatch. A ligature of the face may still join the last character
+  of one sequence to the next (🇦🇰🇿 with a KZ flag and no AK), as HarfBuzz
+  joins them. Under `'libreoffice'` the sequences are drawn as under
+  `'ream'`, unmeasured against LibreOffice. A glyph Noto Emoji shares
+  between an emoji and its toned forms (the thumb, the runner) is named in
+  the /ToUnicode by the plain emoji; the bracket around its word reads the
+  tone.
+
 ### w:dir and w:bdo read as the characters they stand for — 2026-12-21, reamkit 1.38.0 (v1 after the bidi embeddings and isolates)
 
 - **Change:** `w:dir` and `w:bdo`, the embedding and the override a .docx
