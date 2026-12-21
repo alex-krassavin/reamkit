@@ -1256,6 +1256,61 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Every emoji Word sets as one, an em wide — 2026-12-21, reamkit 1.38.0 (v1 3a975e5)
+
+- **Change:** Word for Mac decides every emoji the way it decides the emoji
+  arrows, by the stretch of emoji it stands in: the whole stretch goes to
+  Apple Color Emoji where the run's face lacks any emoji of it or the
+  character right after it, and stays in the face otherwise. That holds for
+  the emoji a face has: Arial's ♥ ▪ ☺ ♀ ♠ ♣ ♦, Calibri's ▪ ▫, ™ and ‼.
+  `♥☿`, `♥⌟`, `♥♥☿` and `☹♥` draw the ♥ as an emoji; `☿♥`, `⌟♥`, `♥ ☿`,
+  `♥a☿` and a lone ♥ draw Arial's. © and ® stay in the face before anything
+  (our probes pull1 and pull5, Arial, Calibri and Times New Roman, 20.12).
+  What Word draws in Apple Color Emoji is an em wide, the emoji a face lacks
+  (☹ ♨ ▶ ✔) as much as those it has. Ream kept a face's emoji in the face
+  at its own width on its own line (Arimo's ♥ 7.13pt at 12pt, on Arial's
+  13.80pt line), and drew a lacked one at its stand-in's width (Noto Sans
+  Symbols' ☹ 9.55pt). `isWordEmoji` names the emoji: the arrows, ‼, and the
+  characters `FALLBACK_RANGES` sends to Apple Color Emoji, which from U+2300
+  to U+2BFF are Unicode's emoji. `wordEmojiStretches`, formerly
+  `wordEmojiArrows`, takes every stretch of them and judges a character the
+  face lacks by Word's listed holdings where they are listed; under
+  `'word'` the run draws each emoji it returns an em wide on Apple Color
+  Emoji's line. A run read out of a symbol face keeps its arrows-only rule.
+- **Measured, not modelled:** once Word has drawn an emoji in a paragraph's
+  stretch of one formatting, a character the face has, right after one Word
+  drew in Segoe UI Symbol or Cambria Math, is drawn in that face too, where
+  every code point between the two falls back to it: `♨♩♪♫` all Segoe UI
+  Symbol after the ♨, `⌚⌜⌠⌡` and `♨∬∫` all Cambria Math, where `♩♪♫` and
+  `⌜⌠⌡` draw Arial's ♪ ♫ ⌠ ⌡. It carries forward only, not over the emoji
+  itself, a space or a letter, and not into a character of another range (♪
+  after ⌜, ☻ after ♩ but after ☽; pull2 to pull5, 1545 pairs in pull4).
+  Ream keeps such a character in the run's face: no stand-in it has comes
+  nearer Word's width (Cambria Math's ⌠ is 14.73pt, Arimo's 7.25, Noto
+  Sans Math's 5.66), and its line is the neighbour's already.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-emoji-stretch.test.ts`, five cases, four failing on
+    ccbf09f: the stretch rule over ♥ ▪ ☿ ⌟ ☹ a space and a letter; ™ and ‼
+    among the emoji, © not; an Arial ♥ before ⌟ an em wide on the emoji line,
+    after it at Arimo's width on Cambria Math's; a lacked ☹ an em wide; the
+    ♥ kept under `'ream'`. `tests/emoji-arrows.test.ts` and
+    `tests/symbol-line.test.ts` unchanged but for the name.
+  - Against Word, the step between rows: pull1 (73 rows) 18 off by more than
+    0.3pt to none, summed 22.62 to 8.44pt; pull5 5 to 2 (😀, which Ream has
+    no face for, and `♨∬∫`, both off before); symfall1 3 to 2 (Calibri's
+    `▪▫` before ▬); pull3 1 to 0; arrowctx1, arrows1, emoji1, zapf2,
+    symfall2, formbox1 unchanged. Every emoji's advance in pull1 within
+    0.03pt of Word's 12.00. The same on 3a975e5, where the change sits.
+  - Corpus, ccbf09f against the change: nothing changes in either profile,
+    and none of the 1128 .docx holds ™, ♥, ✔, ☑ or any other of these
+    emoji in its text; the probes are the evidence.
+- **Open:** Word reckons the stretch over the runs of one formatting, Ream
+  over its run; an emoji beyond U+FFFF (😀) Ream draws as the face's
+  missing glyph, which Word draws an em wide on Apple Color Emoji's line.
+  Carlito maps ♩ (U+2669) to an empty glyph of no advance, so an Arial
+  run's ♩, which falls back to it, is drawn as nothing.
+
 ### Stretches Word keeps apart — 2026-12-21, reamkit 1.38.0 (v1 e88a9ac)
 
 - **Change:** Word for Mac lays out each stretch of a paragraph on its own

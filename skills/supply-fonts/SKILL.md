@@ -199,11 +199,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    the pictures of the symbol fonts, and the mathematical operators, brackets
    and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
    Cambria Math's line under `'word'`, as are the white arrows `⇦` to `⇰`
-   and `⇳`, whichever Noto face draws them). Word draws the emoji arrows
-   `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in Apple Color Emoji by the stretch they stand in:
-   where the run's face lacks an arrow of it, or the character right after
-   it (Arial's lone `↔` is Arial's, `↔↖` and `↔↚` are emoji). Those are an
-   em wide under `'word'`, on that face's line, in whatever face draws them.
+   and `⇳`, whichever Noto face draws them). Word draws every emoji, the
+   emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪`, `‼`, `™` and the symbols that are emoji
+   (Arial's `♥ ☺ ♠`, not `©` or `®`), in Apple Color Emoji by the stretch
+   they stand in: where the run's face lacks an emoji of it, or the
+   character right after it (Arial's lone `↔` or `♥` is Arial's, `↔↖`,
+   `↔↚` and `♥☿` are emoji). Those are an em wide under `'word'`, on that
+   face's line, in whatever face draws them.
    Any other symbol the run's face lacks stands, under `'word'`, on the line
    of the face Word draws it in, whichever Noto face draws it: Segoe UI
    Symbol, Cambria Math, Apple Color Emoji, or MS Gothic after a sans face

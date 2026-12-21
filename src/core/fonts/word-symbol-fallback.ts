@@ -29,7 +29,7 @@
  * ⁈), Segoe UI (⃀ ⃁), Arial (₶ ₷ after Calibri) and Yu Gothic (↉). Not here:
  * ⅐ ⅑ ⅒ ⅟, which Word drew in a Roboto installed on our Mac, a face neither
  * Word nor macOS ships. U+2190–22FF Word draws as Ream did already (Cambria
- * Math, and the emoji arrows by their stretch; see `wordEmojiArrows`).
+ * Math, and the emoji arrows by their stretch; see `wordEmojiStretches`).
  *
  * Coverage only: by face, `S` Segoe UI Symbol, `M` Cambria Math, `E` Apple
  * Color Emoji, `J` the East Asian face, `A` Arial, `T` Tahoma, `Y` Microsoft

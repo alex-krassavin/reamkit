@@ -168,7 +168,7 @@ import {
   wordBoldWidening,
   wordEastAsianDrawingFace,
   wordEastAsianFace,
-  wordEmojiArrows,
+  wordEmojiStretches,
   wordFaceHasArrow,
   wordHangulWidth,
   wordHasNoBold,
@@ -9817,16 +9817,21 @@ function runFaces(
   // names, whichever face draws it: MS Gothic's thin space half an em, where
   // the face Ream draws it in has a fifth (see `wordBlankWidth`).
   const word = options.layoutProfile === 'word' && options.typesetBy === 'word';
-  // The emoji arrows Word draws in Apple Color Emoji: by the stretch they
-  // stand in and the character after it (see `wordEmojiArrows`), one the face
-  // lacks being one Ream draws in another.
+  // Whether Word's face of a character's slot lacks it: by its holdings where
+  // they are listed (Arimo has the ━ Arial lacks), else as the face Ream holds
+  // for it does.
+  const wordLacks = (cp: number): boolean =>
+    wordFaceLacksSymbol(wordSlotOf(resolved, cp, complex, marker).name, cp) ??
+    chosen(cp).fontKey !== ownOf(cp).fontKey;
+  // The emoji Word draws in Apple Color Emoji: by the stretch they stand in
+  // and the character after it (see `wordEmojiStretches`).
   const emoji = word
-    ? wordEmojiArrows(
+    ? wordEmojiStretches(
         text,
         (cp) => wordSlotOf(resolved, cp, complex, marker).name,
         resolved.bold,
         resolved.italic,
-        (cp) => chosen(cp).fontKey !== ownOf(cp).fontKey,
+        wordLacks,
       )
     : undefined;
   // The face drawing the run's Han, which draws a → or a ① an em wide.
@@ -9839,7 +9844,8 @@ function runFaces(
         // An emoji arrow Word draws in Apple Color Emoji: an em wide, and its
         // own bold of it a fiftieth wider. The glyph on hand is set at that
         // width, and stands on that face's line.
-        if (emoji?.has(cp) === true) {
+        // Not in a run read out of a symbol face, but for an arrow.
+        if (emoji?.has(cp) === true && (!symbols || isWordEmojiArrow(cp))) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
         }
@@ -10712,7 +10718,7 @@ const WORD_MATH_FACE = 'Cambria Math';
 
 /**
  * Whether a token holds an emoji arrow the face its slot names draws itself
- * (see `wordEmojiArrows`): it stands on that face's line, not on the line of
+ * (see `wordEmojiStretches`): it stands on that face's line, not on the line of
  * the face Ream draws it in.
  */
 function wordOwnArrowToken(t: TextToken): boolean {

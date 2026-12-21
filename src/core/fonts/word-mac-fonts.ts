@@ -2866,7 +2866,7 @@ export type WordCut = 'regular' | 'bold' | 'italic' | 'boldItalic';
  * cut a family has no face of is Word's own bold or italic of the cut it
  * falls to, and maps what that cut maps. Word draws an emoji arrow in the
  * face only where the face maps it, every arrow beside it and the character
- * after them (see `wordEmojiArrows`; our probes arrows1, emoji1 and arrowctx1,
+ * after them (see `wordEmojiStretches`; our probes arrows1, emoji1 and arrowctx1,
  * 16.12).
  */
 export const WORD_MAC_ARROW_COVER: ReadonlyMap<string, readonly [number, number, number, number]> =

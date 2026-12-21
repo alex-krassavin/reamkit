@@ -55,41 +55,41 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "3e577ae1ee37e9a7ba9cc70c560f3c58c88a8f89d5f6f127d68d2450de5e7725",
+      "fingerprint": "6e9dfe1f19c48d9ff6faca67dde1f6294184839fb265d335332c75d9a541b917",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "30f234ed9d96ef9b74b57d94331ea95978031bc12b3c824dc2cb5792661a260e",
+        "skills/supply-fonts/SKILL.md": "c9ef019db7c29077599a1c19896eeae176bb7b5278ef80afcc48722aadf08fee",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
-        "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
+        "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/style-cascade/word-default-font.ts": "93b6c70fc7e65f575100baa652d4107cb196fbfbd855668e7191b6e103a86a78",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "1f19812cd56dcfb9aa71364ea4a8172002ba647c",
-      "outcome": "no-change",
-      "reason": "supply-fonts names the faces of a right-to-left run's European digits; fullwidth digits in its East Asian face is a narrower rule the skill does not cover, recorded in the spec",
+      "head": "18dfa6c22ff16fe9cb30fe1dc0da7cad74672cb6",
+      "outcome": "updated",
+      "reason": "The emoji-arrow rule now holds for every emoji (‼, ™, Arial's ♥ ☺ ♠, not © ®); the paragraph on Apple Color Emoji says so.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md: the right-to-left numbers sentence names the European digits' face and stays true",
-        "src/core/style-cascade/word-default-font.ts: reads eastAsianNumber only in its symbol-face pass"
+        "skills/supply-fonts/SKILL.md",
+        "tests/word-emoji-stretch.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7a193dbe3fa6b88f7b0590ea99c7cb604c6131856b1d5e8381d9f9cc8bdef60f",
+      "fingerprint": "feea81d8168060383cceb183881db18849a64474b49a409c96e73308d2fe6fe2",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "5c5c7021f39cbce1f292019cb2dcf60bf81ab301894ec463644ab9bcd0b18238",
+        "skills/_artifacts/skill_spec.md": "1cd19e2a932f21ddde80c3063e1c51055654738085a8000d51971fc3af19976c",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "30f234ed9d96ef9b74b57d94331ea95978031bc12b3c824dc2cb5792661a260e",
+        "skills/supply-fonts/SKILL.md": "c9ef019db7c29077599a1c19896eeae176bb7b5278ef80afcc48722aadf08fee",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "cdba1824b48b48619fff3ec9a894015c7147155fb9eca1b837446d7ba3539b2d",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -98,7 +98,7 @@
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "8aefa13618da828d2182c056af28cb9fd2c2058a40012edb06c2c22fab85d81b",
-        "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
+        "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "93b6c70fc7e65f575100baa652d4107cb196fbfbd855668e7191b6e103a86a78",
@@ -109,12 +109,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a21a3a45232bf8c0fd6c47e6033347ed7bd6cfbe",
+      "head": "18dfa6c22ff16fe9cb30fe1dc0da7cad74672cb6",
       "outcome": "updated",
-      "reason": "Spec entry \"Stretches Word keeps apart\" records the change, its checks and what stays open; no skill text changes.",
+      "reason": "Spec entry \"Every emoji Word sets as one, an em wide\" records the change, its checks and what stays open.",
       "evidence": [
         "skills/_artifacts/skill_spec.md",
-        "tests/word-bidi-stretch-isolation.test.ts"
+        "tests/word-emoji-stretch.test.ts"
       ]
     }
   }
