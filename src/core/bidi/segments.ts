@@ -62,8 +62,13 @@ export interface BidiSegment {
  *   level where it runs the paragraph's way and one level up where it runs
  *   against it: a stretch without `w:rtl` in a right-to-left paragraph is a
  *   left-to-right embedding, whatever letters it holds.
+ * - `'plain'`: LibreOffice's. UAX #9 over the paragraph from its own direction
+ *   alone, a run's stated direction read by nothing: `!?` marked right to
+ *   left between "ab" and "cd" runs left to right with them, and Hebrew
+ *   marked right to left with `!?` after it in a left-to-right paragraph ends
+ *   the line with them (our probe bidi1, LibreOffice 26.8, 21.12).
  */
-export type RunDirectionModel = 'embedding' | 'word';
+export type RunDirectionModel = 'embedding' | 'word' | 'plain';
 
 /**
  * Resolve UAX #9 embedding levels for a paragraph described as a flat list of
@@ -91,7 +96,8 @@ export function segmentLevels(
   baseDir: 'ltr' | 'rtl',
   model: RunDirectionModel = 'embedding',
 ): Array<number> {
-  if (model === 'word' || baseDir === 'rtl') return stretchLevels(segments, baseDir, model);
+  if (model === 'word' || (model === 'embedding' && baseDir === 'rtl'))
+    return stretchLevels(segments, baseDir, model);
   const bidiCps: Array<number> = [];
   // For each bidi code point, the index of the "real" position it maps to,
   // or -1 for inserted control characters.
@@ -106,7 +112,7 @@ export function segmentLevels(
     // and LibreOffice carries that trailing `$` to the far side of the line,
     // where the paragraph's own direction puts it. Word keeps it beside the M
     // (probe bidi2, the same paragraphs by script, 17.12): see 'word'.
-    const wrap = seg.rtl === true ? RLE : 0;
+    const wrap = seg.rtl === true && model === 'embedding' ? RLE : 0;
     if (wrap) {
       bidiCps.push(wrap);
       realIndexOfBidi.push(-1);
@@ -129,8 +135,8 @@ export function segmentLevels(
   }
 
   const { levels } = computeBidi(bidiCps, baseDir);
-  // Project levels back onto real positions.
-  // Only a left-to-right paragraph comes this way (see above).
+  // Project levels back onto real positions: a left-to-right paragraph's, or
+  // under 'plain' either direction's (see above).
   const realLevels: Array<number> = new Array<number>(realCount).fill(0);
   for (let i = 0; i < bidiCps.length; i++) {
     const ri = realIndexOfBidi[i]!;

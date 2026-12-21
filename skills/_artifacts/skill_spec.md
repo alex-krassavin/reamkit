@@ -1256,6 +1256,45 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Order by the paragraph's direction alone, as LibreOffice orders it — 2026-12-21, reamkit 1.38.0 (v1 after the hairline)
+
+- **Change:** under `'libreoffice'` a paragraph's characters are ordered by
+  UAX #9 from the paragraph's own direction alone, as LibreOffice 26.8
+  orders them: no run's `w:rtl` is read for order. `!?` marked right to left
+  between "ab" and "cd" runs left to right with them, in a paragraph either
+  way, and Hebrew marked right to left with `!?` after it in a
+  left-to-right paragraph ends its line with the `!?` (our probe bidi1 as
+  LibreOffice prints it, 21.12). Ream opened an embedding for every run
+  marked right to left, as it still does under `'ream'`. A third run
+  direction model, `'plain'`, beside `'embedding'` and `'word'`, which the
+  layout takes under `'libreoffice'`.
+- **Skills:** `supply-fonts` — under `'libreoffice'` a paragraph is ordered
+  by its own direction alone.
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, three cases more, two failing
+    before: the levels of bidi1 O and X under `'plain'`; bidi1 O, P, X and
+    Y laid out under `'libreoffice'` in LibreOffice's order; bidi1 A as
+    before.
+  - Against LibreOffice's PDFs, each line's characters left to right
+    (`line-texts.py`): bidi1 28 of 32 lines in LibreOffice's order before,
+    32 now; of seventeen probes more with right-to-left runs (armix1–2,
+    cd1–4, csm1–2, dirdoc1, iso1–2, l4a, loscript1–4, shy6), 52 lines off
+    LibreOffice's order before, outside shy6, 7 now, each a text-layer
+    difference only (LibreOffice names some Arabic digits and the lam-alef
+    otherwise, and sets a combining acute and Devanagari's vowel signs apart
+    in its text); shy6 breaks into lines otherwise for its soft hyphens.
+  - The corpus, 1156 documents under `'libreoffice'`, before and after:
+    two change. WordWithAttachments.docx's "–" marked right to left in a
+    left-to-right Russian line stands before its blank, at 12pt, as
+    LibreOffice prints it, where Ream set the blank first and the dash
+    after it; in indentation.docx, whose "." after "1955" is marked right to
+    left, a few glyphs of that line move by at most 0.04pt. Under `'word'`
+    and `'ream'`, and the 139 decks and sheets, no page changes.
+- **Open:** under `'libreoffice'` a run's `w:rtl` now sets neither its
+  characters' properties (f994d84) nor their order; a note's reference mark
+  and a field's result are ordered as before, unmeasured against
+  LibreOffice.
+
 ### A hairline with no advance is no glyph — 2026-12-21, reamkit 1.38.0 (v1 after the emoji face)
 
 - **Change:** a character that takes room of its own (no mark, separator,

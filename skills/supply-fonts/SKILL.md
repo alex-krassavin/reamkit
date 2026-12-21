@@ -69,7 +69,8 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    (`w:hAnsi` unread) by `w:b`, `w:i` and `w:sz`, an East Asian one in the
    eastAsia face by the same, an Arabic, Hebrew or Thai one in the cs face by
    `w:bCs`, `w:iCs` and `w:szCs`, and a blank, a sign or a digit as the
-   letter before it, or as the run's `w:hint`. Under `'word'` an
+   letter before it, or as the run's `w:hint`; and a paragraph is ordered
+   by its own direction alone, no run's `w:rtl` read. Under `'word'` an
    italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
    draws it, and the European numbers of one marked `w:rtl` are drawn in its
    ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish. Under

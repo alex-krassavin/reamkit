@@ -11923,7 +11923,13 @@ function tokenizeParagraph(
     ...(plan.run.listMarker === true && wordModel ? { marker: true } : {}),
     ...(wordModel && isWordNoteMark(plan.run) ? { noteMark: true } : {}),
   }));
-  const realLevels = segmentLevels(segments, baseDir, wordModel ? 'word' : 'embedding');
+  // Under 'libreoffice', the paragraph's own direction alone: LibreOffice
+  // reads no run's w:rtl for order (probe bidi1, 21.12).
+  const realLevels = segmentLevels(
+    segments,
+    baseDir,
+    wordModel ? 'word' : options.layoutProfile === 'libreoffice' ? 'plain' : 'embedding',
+  );
   // Under 'word', the stretches Word keeps apart (iso1, iso2, lv1): one shared
   // record per stretch, where the paragraph has more than one.
   let stretches: Array<BidiStretch> | undefined;

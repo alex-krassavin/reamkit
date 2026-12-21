@@ -237,3 +237,68 @@ describe('a line of runs with and without w:rtl', () => {
     ]);
   });
 });
+
+describe("under 'libreoffice', the paragraph's direction alone", () => {
+  // LibreOffice 26.8 reads no run's w:rtl for order: UAX #9 over the paragraph
+  // from its own direction (our probe bidi1 as LibreOffice prints it, 21.12).
+  it('resolves a paragraph by UAX #9, w:rtl read by nothing', () => {
+    // bidi1 O: " !? " marked w:rtl between "ab" and "cd" in a w:bidi paragraph.
+    expect(
+      segmentLevels([{ text: 'ab' }, { text: ' !? ', rtl: true }, { text: 'cd' }], 'rtl', 'plain'),
+    ).toEqual([2, 2, 2, 2, 2, 2, 2, 2]);
+    // bidi1 X: Hebrew and "!?" marked w:rtl in a left-to-right paragraph.
+    expect(
+      segmentLevels(
+        [
+          { text: 'אב', rtl: true },
+          { text: '!?', rtl: true },
+        ],
+        'ltr',
+        'plain',
+      ),
+    ).toEqual([1, 1, 0, 0]);
+  });
+
+  it('sets bidi1 O, P, X and Y as LibreOffice does, where Ream set them by the runs', () => {
+    // [w:bidi, runs, LibreOffice's order]
+    const cases: Array<[boolean, Array<[string, boolean]>, string]> = [
+      [
+        true,
+        [
+          ['ab', false],
+          [' !? ', true],
+          ['cd', false],
+        ],
+        'ab!?cd',
+      ],
+      [
+        false,
+        [
+          ['ab', false],
+          [' !? ', true],
+          ['cd', false],
+        ],
+        'ab!?cd',
+      ],
+      [
+        false,
+        [
+          ['אב גד', true],
+          ['!?', true],
+        ],
+        'דגבא!?',
+      ],
+      [false, [['אב גד!?', true]], 'דגבא!?'],
+    ];
+    for (const [bidi, runs, lo] of cases) {
+      expect(drawn(para(bidi, ...runs), 'libreoffice')).toEqual([lo]);
+    }
+  });
+
+  it('keeps a w:bidi line of Hebrew with Latin after it as before', () => {
+    // bidi1 A, as Word and LibreOffice set it.
+    expect(
+      drawn(para(true, ['אב גד ', true], ['ab cd', false], [' הו זח', true]), 'libreoffice'),
+    ).toEqual(['חזוהabcdדגבא']);
+  });
+});
