@@ -3,7 +3,7 @@
 // `pVertices` and `pSegmentInfo` arrays draw. The `.ppt` and `.doc` readers both
 // reach shapes through these records, by routes of their own.
 
-import type { CustomGeometry, CustomPathCmd } from '@/core/document-model';
+import type { CustomGeometry, CustomPathCmd, ShapeTextBody } from '@/core/document-model';
 
 // Freeform geometry OPT properties (§2.3.6 / [MS-ODRAW]); the bounds are simple
 // LONGs, the vertices / segment info complex array properties (PPT-7).
@@ -480,6 +480,34 @@ export function isQuarterTurned(rotation: number | undefined): boolean {
   if (rotation === undefined) return false;
   const deg = ((((rotation | 0) / 65536) % 360) + 360) % 360;
   return (deg >= 45 && deg < 135) || (deg >= 225 && deg < 315);
+}
+
+// anchorText → where a text box's lines stand: 0, 3, 6 and 8 at the top, 1
+// and 4 in the middle, the rest at the bottom.
+const TEXT_ANCHORS: ReadonlyArray<NonNullable<ShapeTextBody['anchor']>> = [
+  't',
+  'ctr',
+  'b',
+  't',
+  'ctr',
+  'b',
+  't',
+  'b',
+  't',
+  'b',
+];
+
+/**
+ * Where an OfficeArt text box's lines stand, from its FOPT `anchorText`
+ * (0x0087): 0, 3, 6 and 8 at the top, 1 and 4 in the middle, the rest at the
+ * bottom, as Word, PowerPoint and LibreOffice place them. Kinds 3 to 5 and 8
+ * and 9 also centre the block across the box, which is not kept.
+ *
+ * @param anchorText The MSOANCHOR value.
+ * @returns The vertical anchor, top for a value out of range.
+ */
+export function textAnchorOf(anchorText: number): NonNullable<ShapeTextBody['anchor']> {
+  return TEXT_ANCHORS[anchorText] ?? 't';
 }
 
 /**

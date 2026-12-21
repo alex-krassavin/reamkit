@@ -91,6 +91,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  textAnchorOf,
 } from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
@@ -1321,7 +1322,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
         insetTop: pt(text.insetsEmu.top / EMU_PER_PT),
         insetRight: pt(text.insetsEmu.right / EMU_PER_PT),
         insetBottom: pt(text.insetsEmu.bottom / EMU_PER_PT),
-        anchor: TEXT_ANCHORS[text.anchor] ?? 't',
+        anchor: textAnchorOf(text.anchor),
         ...(text.flow === 2
           ? { vertical: 'vert270' as const }
           : text.flow === 1 || text.flow === 3 || text.flow === 5
@@ -1361,21 +1362,6 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
     paragraphProperties: {},
   };
 }
-
-// anchorText → where a text box's lines stand: 0, 3, 6 and 8 at the top, 1
-// and 4 in the middle, the rest at the bottom.
-const TEXT_ANCHORS: ReadonlyArray<ShapeTextBody['anchor']> = [
-  't',
-  'ctr',
-  'b',
-  't',
-  'ctr',
-  'b',
-  't',
-  'b',
-  't',
-  'b',
-];
 
 // MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
 // the GEL ones (5–10). The system dash-dot and the two dash-dot-dots are

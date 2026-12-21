@@ -55,6 +55,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  textAnchorOf,
 } from '@/core/ole/office-art';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
@@ -182,6 +183,7 @@ function buildBody(
               shape.textInsetsPt,
               shape.noWrap === true,
               shape.rotationDeg,
+              shape.textAnchor,
             ),
           );
         }
@@ -318,7 +320,9 @@ function floatAt(rect: PptRect): FloatAnchor {
 }
 
 // A positioned text box: a borderless, fill-less ShapeBlock at the shape rectangle,
-// its paragraphs top-anchored inside.
+// its paragraphs where its anchorText stands them (textAnchorOf), at the top
+// where it states none. Every box stood its words at the top, so 23884's
+// centred labels and 2cade576's title, set at the foot of its box, rode up.
 function positionedTextShape(
   rect: PptRect,
   paragraphs: ReadonlyArray<PptParagraph>,
@@ -326,6 +330,7 @@ function positionedTextShape(
   insets?: PptShape['textInsetsPt'],
   noWrap = false,
   rotationDeg?: number,
+  textAnchor?: number,
 ): BodyElement {
   const own = ownRect(rect, rotationDeg);
   const rotation60k = rotation60kOf(rotationDeg);
@@ -338,8 +343,8 @@ function positionedTextShape(
     fill: { kind: 'none' },
     text: {
       content: paragraphs.filter((p) => paragraphText(p).length > 0).map(flowParagraph),
-      // WordArt IS its box: the word sits in the middle of it, not at the top.
-      anchor: centred ? 'ctr' : 't',
+      // WordArt IS its box: the word sits in the middle of it.
+      anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
       // The insets the shape states; a side it leaves unstated keeps the default.
       ...(insets?.left !== undefined ? { insetLeft: pt(insets.left) } : {}),
       ...(insets?.top !== undefined ? { insetTop: pt(insets.top) } : {}),

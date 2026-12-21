@@ -1885,6 +1885,31 @@ describe('ppt shape types, flips and turns', () => {
     expect(Math.min(...runs.map((r) => r.x))).toBeCloseTo(100, 0);
   });
 
+  it("stands a text box's lines where its anchorText says: top, middle or bottom", () => {
+    // 2cade576's title is set at the foot of its box (2), 23884's segment
+    // labels in the middle (1, 4) and its atmosphere label at the top on a
+    // baseline (6), as LibreOffice reads them; every box stood at the top.
+    const anchorOf = (anchorText?: number): unknown =>
+      shapeOf({
+        anchor: { x: 100, y: 100, w: 200, h: 80 },
+        text: 'Segment',
+        ...(anchorText !== undefined ? { props: [[0x0087, anchorText]] } : {}),
+      })?.text?.anchor;
+    expect([undefined, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(anchorOf)).toEqual([
+      't',
+      't',
+      'ctr',
+      'b',
+      't',
+      'ctr',
+      'b',
+      't',
+      'b',
+      't',
+      'b',
+    ]);
+  });
+
   it('turns a text box with its shape, about the centre of its turned box', () => {
     // 23884's axis labels are boxes turned a quarter; set level, each ran
     // across the plot it labels.

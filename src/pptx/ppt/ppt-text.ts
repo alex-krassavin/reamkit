@@ -126,6 +126,7 @@ const PROP_TEXT_TOP = 0x0082;
 const PROP_TEXT_RIGHT = 0x0083;
 const PROP_TEXT_BOTTOM = 0x0084;
 const PROP_WRAP_TEXT = 0x0085; // MSOWRAPMODE — 2: the lines do not wrap
+const PROP_ANCHOR_TEXT = 0x0087; // MSOANCHOR — where the lines stand in the box
 const WRAP_TEXT_NONE = 2;
 const PROP_GTEXT_UNICODE = 0x00c0;
 const PROP_GTEXT_SIZE = 0x00c3;
@@ -360,6 +361,11 @@ export interface PptShape {
    * do, whatever the shape's width.
    */
   readonly noWrap?: boolean;
+  /**
+   * MS-ODRAW `anchorText`, where the shape states it: 0 top, 1 middle, 2
+   * bottom; 3 to 9 the same, centred across or on a baseline.
+   */
+  readonly textAnchor?: number;
   /**
    * MS-ODRAW `rotation`, in degrees clockwise: the shape's words turn with it.
    * An axis label is a box turned a quarter, and set level its line ran across
@@ -958,6 +964,7 @@ function collectShapeContainers(
       let rotation: number | undefined;
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
+      let textAnchor: number | undefined;
       for (const child of records(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -978,6 +985,7 @@ function collectShapeContainers(
           // label in a box a point narrower than Arial sets it, and wrapped it
           // broke in two where PowerPoint keeps it on its line.
           noWrap = optProperty(child.data, child.instance, PROP_WRAP_TEXT) === WRAP_TEXT_NONE;
+          textAnchor = optProperty(child.data, child.instance, PROP_ANCHOR_TEXT);
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
@@ -1108,6 +1116,7 @@ function collectShapeContainers(
           ...(placeholderId !== undefined ? { placeholderId } : {}),
           ...(textInsetsPt ? { textInsetsPt } : {}),
           ...(noWrap ? { noWrap: true } : {}),
+          ...(textAnchor !== undefined ? { textAnchor } : {}),
           ...(rotation !== undefined && (rotation | 0) !== 0
             ? { rotationDeg: (rotation | 0) / 65536 }
             : {}),
