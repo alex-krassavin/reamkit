@@ -180,6 +180,42 @@ export function mergeBullet(
 }
 
 /**
+ * The characters PowerPoint for Mac knows as bullets, as written in the file:
+ * the Unicode bullets and the Wingdings ones (`l` ●, `n` ■, `u` ◆, `v` ❖,
+ * `Ø` ➢, `ü` ✓, and `p`), whatever face the bullet names. Measured over every
+ * printable ASCII and Latin-1 character and a dozen others (probes i9f, i9i,
+ * i9j); none other was found.
+ */
+const POWERPOINT_BULLETS: ReadonlySet<string> = new Set([
+  '\u2022',
+  '\u2023',
+  '\u2043',
+  '\u25e6',
+  'l',
+  'n',
+  'p',
+  'u',
+  'v',
+  '\u00d8',
+  '\u00fc',
+]);
+
+/**
+ * §21.1.2.4.3 `a:buChar @char` as PowerPoint draws it. A string that begins
+ * with a bullet PowerPoint knows is that one character, and any other is drawn
+ * whole: the text after "••", "•••" and "•A" starts where it starts after "•",
+ * and after "AA", "AB" and "A•" where both characters end (probes i9f, i9i,
+ * i9j). Kept whole, customGeo's SmartArt led every item with two dots.
+ *
+ * @param stated The attribute as written.
+ * @returns The characters drawn.
+ */
+function bulletText(stated: string): string {
+  const first = Array.from(stated)[0];
+  return first !== undefined && POWERPOINT_BULLETS.has(first) ? first : stated;
+}
+
+/**
  * What an `a:pPr` (or an `a:lvlNpPr`, the same vocabulary) says about its
  * bullet — each part on its own, because a paragraph may restate the SIZE and
  * leave the character to its level.
@@ -222,7 +258,7 @@ export function parseBullet(
         {
           kind: 'char',
           char: fromSymbolFont(
-            poAttr(buChar, 'char') ?? '•',
+            bulletText(poAttr(buChar, 'char') ?? '•'),
             poAttr(child('a:buFont'), 'typeface'),
           ),
         }
