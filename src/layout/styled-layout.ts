@@ -1334,6 +1334,11 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly textLeadPt?: number;
   readonly textHeightPt: number;
   /**
+   * The space after the last paragraph that the anchor leaves out of
+   * {@link textHeightPt}, as PowerPoint leaves it (probes i8i, i9e).
+   */
+  readonly textTrailPt?: number;
+  /**
    * `wps:txbx @id` / `wps:linkedTxbx @seq` — the chain of boxes this one is
    * part of, and its place in it. What will not fit here is drawn in the next.
    */
@@ -6521,6 +6526,11 @@ function layoutShapeBlock(
   const textLineBoxes = new Map<number, BorderBox>();
   let textLeadPt = 0;
   let textHeightPt = 0;
+  // The space after the box's last paragraph, which PowerPoint leaves out of
+  // the height it anchors: a 20 pt line centred or set at the foot of a box
+  // stands where it stands with 11.5 pt after it or none, alone or under a
+  // paragraph whose own 11.5 pt it keeps (probes i8i, i9e).
+  let trailingAfterPt = 0;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
   // we set it flat, so it ran out of the box the wrong way.
@@ -6568,6 +6578,8 @@ function layoutShapeBlock(
     );
     const boxes = vertical || warp || frameTexts.has(text) ? [] : borderBoxes(paraBlocks);
     for (const [elIdx, el] of text.content.entries()) {
+      // Only a paragraph's space after can be the last thing in the box.
+      trailingAfterPt = 0;
       // What is not a paragraph keeps no space of its own for the next to share.
       if (el.kind !== 'paragraph') spacing.close(0);
       // A picture standing alone in a text box is a paragraph the reader
@@ -6706,6 +6718,7 @@ function layoutShapeBlock(
         textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + blk.spacingAfterPt);
       }
       textHeightPt += blk.spacingAfterPt;
+      trailingAfterPt = blk.spacingAfterPt;
       spacing.close(blk.spacingAfterPt);
     }
   }
@@ -6922,6 +6935,9 @@ function layoutShapeBlock(
     ...(textLineBoxes.size > 0 ? { textLineBoxes } : {}),
     ...(textLeadPt > 0 ? { textLeadPt } : {}),
     textHeightPt,
+    ...(options.typesetBy === 'powerpoint' && trailingAfterPt > 0
+      ? { textTrailPt: trailingAfterPt }
+      : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
     ...(textClip ? { textClip } : {}),
     insetLeftPt,
@@ -8007,8 +8023,9 @@ function emitShapeText(
   const shapeTop = bottomYUp + sh.heightPt;
   const innerWidth = Math.max(1, sh.widthPt - sh.insetLeftPt - sh.insetRightPt);
   let textY: number;
+  const anchoredHeight = sh.textHeightPt - (sh.textTrailPt ?? 0);
   if (sh.anchor === 'b') {
-    textY = bottomYUp + sh.insetBottomPt + sh.textHeightPt;
+    textY = bottomYUp + sh.insetBottomPt + anchoredHeight;
   } else if (sh.anchor === 'ctr') {
     // §20.1.10.59 — centred between the insets, not in the whole box: Word
     // for Mac centres three lines in a box inset 0 at the top and 72 pt at
@@ -8017,7 +8034,7 @@ function emitShapeText(
     textY =
       bottomYUp +
       sh.insetBottomPt +
-      (sh.heightPt - sh.insetTopPt - sh.insetBottomPt + sh.textHeightPt) / 2;
+      (sh.heightPt - sh.insetTopPt - sh.insetBottomPt + anchoredHeight) / 2;
   } else {
     textY = shapeTop - sh.insetTopPt;
   }

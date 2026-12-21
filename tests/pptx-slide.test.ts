@@ -120,6 +120,47 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     expect(bulleted[1]! - bulleted[2]!).toBeCloseTo(plain[1]! - plain[2]!, 2);
   });
 
+  // PowerPoint anchors a box's text by its lines and the space between its
+  // paragraphs, not the space after the last: a 20 pt line centred or set at
+  // the foot stands where it stands with 11.5 pt after it or none, alone or
+  // under a paragraph whose own 11.5 pt counts (probes i8i, i9e).
+  it("anchors a box's text without the last paragraph's space after", async () => {
+    const after = '<a:pPr><a:spcAft><a:spcPts val="1150"/></a:spcAft></a:pPr>';
+    const box = (anchor: string, paras: ReadonlyArray<readonly [string, boolean]>): string =>
+      '<p:sp><p:spPr><a:xfrm><a:off x="1143000" y="1371600"/><a:ext cx="6858000" cy="1828800"/></a:xfrm>' +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr anchor="${anchor}"/>` +
+      paras
+        .map(
+          ([w, aft]) =>
+            `<a:p>${aft ? after : ''}<a:r><a:rPr sz="2000"/><a:t>${w}</a:t></a:r></a:p>`,
+        )
+        .join('') +
+      '</p:txBody></p:sp>';
+    const ys = async (anchor: string, last: boolean): Promise<Array<number>> => {
+      const pdf = await Ream.parse(
+        buildPptx([
+          box(anchor, [
+            ['First', true],
+            ['Last', last],
+          ]),
+        ]),
+      ).convert('pdf', { fonts: FONTS });
+      const file = PdfFile.parse(pdf);
+      return extractPageText(file, file.pages()[0]!)
+        .filter((r) => /First|Last/.test(r.text))
+        .map((r) => r.y);
+    };
+    for (const anchor of ['ctr', 'b']) {
+      const kept = await ys(anchor, true);
+      const none = await ys(anchor, false);
+      expect(kept).toHaveLength(2);
+      expect(kept[0]).toBeCloseTo(none[0]!, 2);
+      expect(kept[1]).toBeCloseTo(none[1]!, 2);
+      // The first paragraph's space after still parts the two lines.
+      expect(kept[0]! - kept[1]!).toBeCloseTo(24 + 11.5, 2);
+    }
+  });
+
   it('positions a text box at its EMU offset on the slide', async () => {
     // Box at 2in,1.5in on the default 16:9 deck (960×540 pt): 144 pt from the
     // left, 108 pt from the top.
