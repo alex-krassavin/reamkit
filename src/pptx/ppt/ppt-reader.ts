@@ -124,6 +124,8 @@ export function readPpt(bytes: Uint8Array): ReadResult<FlowDoc> {
 
   const doc: FlowDoc = {
     kind: 'flow',
+    // PowerPoint stands no line by its bullet (probe i9m).
+    markersStand: false,
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections: [],
     section: {
@@ -289,7 +291,9 @@ function bulletedRuns(para: PptParagraph): Array<Run> {
   // indent as a stop of its own. A paragraph with no hang has nowhere to tab
   // to, so a space separates them.
   const gap = hangs(para) ? '\t' : ' ';
-  return [{ text: `${para.bullet}${gap}`, properties: rest }, ...runs];
+  // A list marker, as a .pptx's bullet is: PowerPoint stands no line by it,
+  // whatever its size (see `FlowDoc.markersStand`).
+  return [{ text: `${para.bullet}${gap}`, properties: rest, listMarker: true }, ...runs];
 }
 
 // A slide's background → a page-sized shape behind the content. A picture

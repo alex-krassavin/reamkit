@@ -65,6 +65,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.pageBackgroundFill ? { pageBackgroundFill: flow.pageBackgroundFill } : {}),
     ...(flow.gutterAtTop ? { gutterAtTop: true } : {}),
     ...(flow.typesetBy ? { typesetBy: flow.typesetBy } : {}),
+    ...(flow.markersStand === false ? { markersStand: false as const } : {}),
     ...(flow.directionStated ? { directionStated: true } : {}),
     ...(flow.floatsOverText ? { floatsOverText: true } : {}),
     ...(flow.compatibilityMode !== undefined ? { compatibilityMode: flow.compatibilityMode } : {}),

@@ -1443,6 +1443,36 @@ describe('ppt bullets (PPT-18)', () => {
     expect(sizes).toEqual([14.4, 10, 32]);
   });
 
+  // PowerPoint stands a .ppt's line by its text, as a .pptx's: a bullet at
+  // 155 to 400 % of its 20 pt text leaves every line of probe i9m 24 pt below
+  // the one before, as with none, where 2cade576's 155 % arrows pushed theirs
+  // down by their size.
+  it("does not raise a line for its bullet's size (2cade576)", async () => {
+    const tops = async (bulletSize: number | undefined): Promise<Array<number>> => {
+      const deck = buildPpt([
+        {
+          text: 'First\rSecond\rThird',
+          charRuns: [{ length: 18, sizePt: 18 }],
+          paraRuns: [6, 7, 5].map((length) =>
+            bulletSize === undefined
+              ? { length }
+              : { length, hasBullet: true, bulletChar: 0x2022, bulletSize },
+          ),
+        },
+      ]);
+      const file = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts }));
+      return extractPageText(file, file.pages()[0]!)
+        .filter((r) => /First|Second|Third/.test(r.text))
+        .map((r) => r.y);
+    };
+    const plain = await tops(undefined);
+    const bulleted = await tops(300);
+    expect(plain).toHaveLength(3);
+    expect(bulleted).toHaveLength(3);
+    expect(bulleted[0]! - bulleted[1]!).toBeCloseTo(plain[0]! - plain[1]!, 2);
+    expect(bulleted[1]! - bulleted[2]!).toBeCloseTo(plain[1]! - plain[2]!, 2);
+  });
+
   it('reads a bullet in the face its bulletFontRef names (2cade576, 41246-2)', () => {
     // §2.9.22 fBulletHasFont: Monotype Sorts' 0xE4 is its arrow and Tahoma's
     // 0x2D a hyphen, drawn in Tahoma; a face the collection does not have reads

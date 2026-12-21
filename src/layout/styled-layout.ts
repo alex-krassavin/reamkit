@@ -854,6 +854,12 @@ export interface StyledRenderOptions {
   /** The application whose rules the document is set by (see {@link TypesetBy}). */
   readonly typesetBy?: TypesetBy;
   /**
+   * `false` where a list marker stands on no line, as PowerPoint stands a
+   * .ppt deck's bullets (see `FlowDoc.markersStand`); a deck `typesetBy`
+   * PowerPoint stands none either way.
+   */
+  readonly markersStand?: false;
+  /**
    * Set on the options a sheet's shape lays its own paragraphs out with: their
    * lines stand on Excel's line of each face (the `'excel'` line model).
    */
@@ -11290,7 +11296,9 @@ function mathFaceOf(options: StyledRenderOptions): ((parsed: ParsedTtf) => boole
 function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions): LineLeading {
   const model = leadingOf(options);
   if (model === 'flat') {
-    return options.typesetBy === 'powerpoint' ? POWERPOINT_LEADING : FLAT_LEADING;
+    return options.typesetBy === 'powerpoint' || options.markersStand === false
+      ? POWERPOINT_LEADING
+      : FLAT_LEADING;
   }
   const m = markLine(pp, options, model);
   const mathFace = mathFaceOf(options);

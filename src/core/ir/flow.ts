@@ -226,6 +226,16 @@ export interface FlowDoc {
    */
   readonly typesetBy?: 'word' | 'powerpoint' | 'excel';
   /**
+   * `false` where a paragraph's bullet stands on no line, as PowerPoint stands
+   * none: a .ppt deck's, which is not `typesetBy: 'powerpoint'` (its boxes and
+   * cells are narrower than PowerPoint's, and a word cut there came apart a
+   * letter a line) but whose bullets PowerPoint sets as a .pptx's. A bullet at
+   * 155, 200 or 400 % of its 20 pt text, or in Wingdings, leaves every line
+   * 24 pt below the one before, as with none (probe i9m). A deck that is
+   * `typesetBy: 'powerpoint'` stands none either way.
+   */
+  readonly markersStand?: false;
+  /**
    * Every paragraph states its direction, and one that states none runs left
    * to right: WordprocessingML's `w:bidi` (ECMA-376 §17.3.1.6) and the .doc
    * sprmPFBiDi ([MS-DOC] 2.6.2) are off unless set, and Word and LibreOffice
