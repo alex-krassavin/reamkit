@@ -3,6 +3,7 @@
 // which Excel writes on every text box it draws, only the lines that fit,
 // cut at the box (probes x8j–x8l). underlineColor.xlsx set its 28 pt
 // "Text Box" in the layout's Arial on two lines, the second below the box.
+// Under `vertOverflow="ellipsis"` the last line kept ends in "…" (probe x8q).
 
 import { readFileSync } from 'node:fs';
 
@@ -11,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { sheetDrawings } from './fixtures/sheet-drawings';
 import type { ShapeBlock } from '@/core/document-model';
-import type { TextLineItem } from '@/layout/page-doc';
+import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
@@ -44,29 +45,35 @@ const THEME =
  * A text box absolutely anchored at (40, 40) pt, as Excel writes one.
  *
  * @param o.heightPt Its height.
+ * @param o.widthPt  Its width, 116.25 pt if not given.
  * @param o.style    `<a:fontRef idx>`, or `null` for no `xdr:style` at all.
  * @param o.bodyPr   Its `a:bodyPr` attributes.
- * @param o.text     Its one run's words, 20 pt, naming no face.
+ * @param o.text     Its paragraphs' words, a run each, 20 pt, naming no face.
  */
 function textBox(o: {
   heightPt: number;
+  widthPt?: number;
   style: string | null;
   bodyPr: string;
-  text: string;
+  text: string | ReadonlyArray<string>;
 }): string {
   const emu = (v: number): number => Math.round(v * 12700);
+  const width = o.widthPt ?? 116.25;
+  const paras = (typeof o.text === 'string' ? [o.text] : o.text)
+    .map((t) => `<a:p><a:r><a:rPr lang="en-US" sz="2000"/><a:t>${t}</a:t></a:r></a:p>`)
+    .join('');
   const style =
     o.style === null
       ? ''
       : '<xdr:style><a:lnRef idx="0"><a:srgbClr val="000000"/></a:lnRef><a:fillRef idx="0"><a:srgbClr val="000000"/></a:fillRef>' +
         `<a:effectRef idx="0"><a:srgbClr val="000000"/></a:effectRef><a:fontRef idx="${o.style}"><a:schemeClr val="dk1"/></a:fontRef></xdr:style>`;
   return (
-    `<xdr:absoluteAnchor><xdr:pos x="${emu(40)}" y="${emu(40)}"/><xdr:ext cx="${emu(116.25)}" cy="${emu(o.heightPt)}"/>` +
+    `<xdr:absoluteAnchor><xdr:pos x="${emu(40)}" y="${emu(40)}"/><xdr:ext cx="${emu(width)}" cy="${emu(o.heightPt)}"/>` +
     '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="TextBox 1"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>' +
-    `<xdr:spPr><a:xfrm><a:off x="${emu(40)}" y="${emu(40)}"/><a:ext cx="${emu(116.25)}" cy="${emu(o.heightPt)}"/></a:xfrm>` +
+    `<xdr:spPr><a:xfrm><a:off x="${emu(40)}" y="${emu(40)}"/><a:ext cx="${emu(width)}" cy="${emu(o.heightPt)}"/></a:xfrm>` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFCC"/></a:solidFill></xdr:spPr>' +
     `${style}<xdr:txBody><a:bodyPr ${o.bodyPr} rtlCol="0" anchor="t"/><a:lstStyle/>` +
-    `<a:p><a:r><a:rPr lang="en-US" sz="2000"/><a:t>${o.text}</a:t></a:r></a:p></xdr:txBody></xdr:sp>` +
+    `${paras}</xdr:txBody></xdr:sp>` +
     '<xdr:clientData/></xdr:absoluteAnchor>'
   );
 }
@@ -97,8 +104,11 @@ function faceOf(style: string | null): string | undefined {
     : undefined;
 }
 
-/** The lines the box's words are set on: their text and their cut. */
-function boxLines(anchor: string): Array<{ text: string; clip?: TextLineItem['clip'] }> {
+const textOf = (item: TextLineItem): string =>
+  item.line.tokens.map((t) => ('text' in t ? t.text : '')).join('');
+
+/** The lines the box's words are set on, as laid out. */
+function laidLines(anchor: string): Array<TextLineItem> {
   const flow = parse(anchor);
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
@@ -107,11 +117,14 @@ function boxLines(anchor: string): Array<{ text: string; clip?: TextLineItem['cl
   return laid.pages
     .flatMap((p) => p.commands)
     .filter((c): c is TextLineItem => c.type === 'line')
-    .map((c) => ({
-      text: c.line.tokens.map((t) => ('text' in t ? t.text : '')).join(''),
-      ...(c.clip ? { clip: c.clip } : {}),
-    }))
-    .filter((l) => /One|two|three|four|five|six|seven|eight|line|Enterprise/u.test(l.text));
+    .filter((c) =>
+      /One|two|three|four|five|six|seven|eight|line|Enterprise|Super/u.test(textOf(c)),
+    );
+}
+
+/** The lines the box's words are set on: their text and their cut. */
+function boxLines(anchor: string): Array<{ text: string; clip?: TextLineItem['clip'] }> {
+  return laidLines(anchor).map((c) => ({ text: textOf(c), ...(c.clip ? { clip: c.clip } : {}) }));
 }
 
 describe("a sheet text box's face", () => {
@@ -194,5 +207,58 @@ describe('vertOverflow="clip" on a sheet text box', () => {
       }),
     );
     expect(line?.clip?.width).toBeCloseTo(116.25, 2);
+  });
+});
+
+describe('vertOverflow="ellipsis" on a sheet text box', () => {
+  const ellipsis = 'vertOverflow="ellipsis" wrap="square"';
+  /** The one line a box one line tall keeps of `text`, `inner` points wide inside. */
+  const kept = (text: string | ReadonlyArray<string>, inner?: number): Array<TextLineItem> =>
+    laidLines(
+      textBox({
+        heightPt: 44,
+        ...(inner === undefined ? {} : { widthPt: inner + 14.4 }),
+        style: 'minor',
+        bodyPr: ellipsis,
+        text,
+      }),
+    );
+  // The face's widths at 20 pt: what the lines below are measured by.
+  const [sample] = kept(LONG);
+  const face = sample!.line.tokens.find((t): t is TextToken => t.kind === 'text')!;
+  const w = (text: string): number => face.font.measure.textWidthPt(text, 20);
+  const oneTwoThree = ['One', ' ', 'two', ' ', 'three'].reduce((a, t) => a + w(t), 0);
+  const dots = w('\u2026');
+
+  it('ends the last line it keeps in "…", inside the box, the "…" after its last word', () => {
+    const lines = kept(LONG);
+    expect(lines).toHaveLength(1);
+    expect(textOf(lines[0]!)).toMatch(/^One\S*( \S+)*\u2026$/u);
+    expect(lines[0]!.line.contentWidthPt).toBeLessThanOrEqual(lines[0]!.line.availableWidthPt);
+  });
+
+  it('leaves out a word that fits on the line but not with the "…"', () => {
+    expect(textOf(kept(LONG, oneTwoThree + dots / 2)[0]!)).toBe('One two\u2026');
+    expect(textOf(kept(LONG, oneTwoThree + dots + 0.5)[0]!)).toBe('One two three\u2026');
+  });
+
+  it('cuts one word too long for its line at the characters that fit with the "…"', () => {
+    const [line] = kept('Supercalifragilistic');
+    expect(textOf(line!)).toMatch(/^Super\S*\u2026$/u);
+    expect(line!.line.contentWidthPt).toBeLessThanOrEqual(line!.line.availableWidthPt);
+  });
+
+  it('follows the end of a paragraph when the next is left out', () => {
+    expect(kept(['One two', 'three four']).map(textOf)).toEqual(['One two\u2026']);
+  });
+
+  it('adds nothing where every line fits', () => {
+    expect(kept('One two').map(textOf)).toEqual(['One two']);
+  });
+
+  it('reserves the "…" in the face that draws it', () => {
+    const last = kept(LONG)[0]!.line.tokens.at(-1) as TextToken;
+    expect(last.text).toBe('\u2026');
+    expect(last.font.gids.has(last.font.parsed.glyphForCodepoint(0x2026))).toBe(true);
   });
 });

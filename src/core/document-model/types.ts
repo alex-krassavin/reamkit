@@ -2016,10 +2016,14 @@ export interface ShapeTextBody {
    * the lines whose foot stands above the bottom inset, and always the first,
    * anchors those as though they were all the text, and cuts what they draw
    * at the box's top and foot; under `horizontal`, at its sides too (probes
-   * x8j–x8l). An `ellipsis` box also ends its last line in "…", which this
-   * does not add.
+   * x8j–x8l). Under `ellipsis`, where lines are left out, the last it keeps
+   * ends in "…" (probe x8q).
    */
-  readonly overflowClip?: { readonly vertical?: boolean; readonly horizontal?: boolean };
+  readonly overflowClip?: {
+    readonly vertical?: boolean;
+    readonly horizontal?: boolean;
+    readonly ellipsis?: boolean;
+  };
 }
 
 /**

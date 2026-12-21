@@ -660,7 +660,11 @@ function textOverflowClip(txBody: PoNode): ShapeTextBody['overflowClip'] {
   const vertical = v === 'clip' || v === 'ellipsis';
   const horizontal = poAttr(bodyPr, 'horzOverflow') === 'clip';
   if (!vertical && !horizontal) return undefined;
-  return { ...(vertical ? { vertical } : {}), ...(horizontal ? { horizontal } : {}) };
+  return {
+    ...(vertical ? { vertical } : {}),
+    ...(horizontal ? { horizontal } : {}),
+    ...(v === 'ellipsis' ? { ellipsis: true } : {}),
+  };
 }
 
 /**

@@ -6273,6 +6273,99 @@ function layoutImageBlock(
   };
 }
 
+/**
+ * The last line a sheet's text box keeps under `vertOverflow="ellipsis"`,
+ * ended in "…" as Excel for Mac ends it: broken again at its width less the
+ * "…"'s, after a word where one ends within that, else after the characters
+ * that fit, and the "…" set in the face of its last character right after
+ * its last character that is not a space. In a box one line tall, "One two
+ * three four" at 20 pt keeps "One two…" where "One two three" fits but leaves
+ * the "…" 6.6 pt short, "One two three…" with 14.6 pt to spare, and
+ * "Supercalifragilistic" keeps "Supercalifr…" (probe x8q). A line with no
+ * text, or one set right to left, is kept as it is.
+ *
+ * @param line The last line the box keeps.
+ * @returns The line ended in "…".
+ */
+function endInEllipsis(line: Line): Line {
+  const tokens = [...line.tokens];
+  if (tokens.some((t) => t.kind === 'text' && t.bidiLevel % 2 === 1)) return line;
+  const isBlank = (t: Token | undefined): boolean => t?.kind === 'text' && t.isSpace;
+  const lastText = (): TextToken | undefined => {
+    for (let k = tokens.length - 1; k >= 0; k--) {
+      const t = tokens[k]!;
+      if (t.kind === 'text' && !t.isSpace) return t;
+    }
+    return undefined;
+  };
+  const ending = lastText();
+  if (ending === undefined) return line;
+  const room = line.availableWidthPt - tokenTextWidth(ending, '\u2026');
+  const trim = (): void => {
+    while (isBlank(tokens.at(-1))) tokens.pop();
+  };
+  const width = (): number => tokens.reduce((w, t) => w + t.widthPt, 0);
+  trim();
+  // Back a word at a time while a word ends before the last…
+  while (width() > room + 1e-6) {
+    let space = tokens.length - 1;
+    while (space >= 0 && !isBlank(tokens[space])) space--;
+    if (space <= 0) break;
+    tokens.length = space;
+    trim();
+  }
+  // …and in the one word left, a character at a time.
+  while (tokens.length > 0 && width() > room + 1e-6) {
+    const last = tokens.at(-1)!;
+    const before = width() - last.widthPt;
+    if (last.kind !== 'text' || before >= room) {
+      tokens.pop();
+      continue;
+    }
+    const chars = [...last.text];
+    let keep = chars.length - 1;
+    while (keep > 0 && before + tokenTextWidth(last, chars.slice(0, keep).join('')) > room + 1e-6) {
+      keep--;
+    }
+    if (keep === 0) {
+      tokens.pop();
+      continue;
+    }
+    const kept = chars.slice(0, keep).join('');
+    const { charColorsHex, ...rest } = last;
+    tokens[tokens.length - 1] = {
+      ...rest,
+      text: kept,
+      widthPt: tokenTextWidth(last, kept),
+      ...(charColorsHex ? { charColorsHex: charColorsHex.slice(0, keep) } : {}),
+    };
+  }
+  const face = lastText() ?? ending;
+  const {
+    charColorsHex,
+    footnoteRef: _note,
+    noteMark: _mark,
+    anchor: _anchor,
+    listMarker: _marker,
+    listMarkerSpace: _markerSpace,
+    columnBreak: _column,
+    pageBreak: _page,
+    tab: _tab,
+    gap: _gap,
+    formCheckBox: _box,
+    ...style
+  } = face;
+  const colour = charColorsHex?.at(-1);
+  tokens.push({
+    ...style,
+    text: '\u2026',
+    isSpace: false,
+    widthPt: tokenTextWidth(face, '\u2026'),
+    ...(colour !== undefined ? { charColorsHex: [colour] } : {}),
+  });
+  return { ...line, tokens, contentWidthPt: width() };
+}
+
 function layoutShapeBlock(
   shape: ShapeBlock,
   documentOptions: StyledRenderOptions,
@@ -6719,6 +6812,10 @@ function layoutShapeBlock(
       if (i > 0 && foot > room + 1e-6) {
         textLines.length = i;
         textHeightPt = reach;
+        // …and under `ellipsis` ends the last it keeps in "…" (probe x8q).
+        if (text?.overflowClip?.ellipsis === true) {
+          textLines[i - 1] = endInEllipsis(textLines[i - 1]!);
+        }
         break;
       }
       reach = foot + (textLineGaps.get(i) ?? 0);
@@ -10398,6 +10495,16 @@ function collectFontResources(
         // subset never reserved: Tdf147485.docx's logo read "<NQQNFRX IHPJ".
         const shapeText = (sh: ShapeBlock): void => {
           if (sh.text) visit(sh.text.content);
+          // A box that ends its last line in "…" sets it in the face of the
+          // run it follows (see `endInEllipsis`), any of its runs.
+          if (sh.text?.overflowClip?.ellipsis === true) {
+            for (const block of sh.text.content) {
+              if (block.kind !== 'paragraph') continue;
+              for (const run of block.paragraph.runs) {
+                addRun({ text: '\u2026', properties: run.properties }, block.paragraph);
+              }
+            }
+          }
           for (const child of sh.children ?? []) shapeText(child.shape);
         };
         shapeText(el.shape);
