@@ -11361,6 +11361,12 @@ function displayCapsRuns(
       ? capsShownSoftHyphens(paragraph, options)
       : undefined;
   for (const [index, raw] of paragraph.runs.entries()) {
+    // A `w:dir`'s or a `w:bdo`'s character, whose direction LibreOffice
+    // leaves out (see `Run.bidiElement`).
+    if (raw.bidiElement === true && options.layoutProfile === 'libreoffice') {
+      any = true;
+      continue;
+    }
     // A U+00AD typed in the text, which Word draws (see `typedSoftHyphen`).
     if (word && raw.literalSoftHyphen === true) {
       const typed = typedSoftHyphen(raw, paragraph, options);

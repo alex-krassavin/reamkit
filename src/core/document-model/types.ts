@@ -850,6 +850,16 @@ export interface Run {
    */
   readonly writtenAs?: string;
   /**
+   * The run is the opening or the closing character of a `w:dir` or a
+   * `w:bdo`, the embedding and the override a .docx writes as elements around
+   * runs, its text holding no such character: U+202A LRE or U+202B RLE,
+   * U+202D LRO or U+202E RLO, and U+202C PDF after them. Word for Mac sets
+   * them as it sets those characters typed; LibreOffice reads the runs and
+   * leaves the direction out, and so does the `'libreoffice'` layout profile
+   * (our probe emb3, 21.12).
+   */
+  readonly bidiElement?: true;
+  /**
    * §17.16.5.20, §17.16.32 — the run is a FORMCHECKBOX field's box, its text
    * the ☐ or ☒ that stands for it: whether it is ticked, and the size its
    * `w:size` gives it, where one does (with `w:sizeAuto`, or neither, the

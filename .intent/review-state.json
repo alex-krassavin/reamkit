@@ -81,13 +81,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b9b9ba859ba02a1982017082dfd5c04a31c6419fbb28e031b1ae1dc156259c13",
+      "fingerprint": "6b58a8fb3118f7fc6e1da35a410e183ea67138c4fe48334c90477943d7d4b229",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "de8190a0602ce133646b74b488d1da43e1f0a6a481c276c925bd74d6a182aaa7",
+        "skills/_artifacts/skill_spec.md": "e6de5b2a975f57a4266ec15637dad6c302556cce53207f50d84262c3fc1c5e07",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -112,12 +112,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "bf367516ff0ebcc1d5f521a9a38addac8280ab6d",
+      "head": "a17371b9e103a9443cd006a8797493565c4d1223",
       "outcome": "updated",
-      "reason": "skill_spec.md: the embeddings and isolates entry now has its corpus line (no PDF changes in 1156 documents x 3 profiles and 139 decks x 2) and an open point for w:dir and w:bdo, which the reader does not take in (tdf119143.docx).",
+      "reason": "New spec entry 'w:dir and w:bdo read as the characters they stand for' with probes emb2/emb3, tests, corpus and open points; the previous entry's open point now points to it.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Bidi embeddings, overrides and isolates as Word and LibreOffice set them\"",
-        "corpus trees a44 (c241e2a) and a45, cmp.sh and cmp-lo.sh: 0 changed",
+        "skills/_artifacts/skill_spec.md",
+        "corpus trees a46/a47: tdf119143.docx alone changes",
         "intent maintainer check"
       ]
     }

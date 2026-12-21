@@ -1256,6 +1256,50 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### w:dir and w:bdo read as the characters they stand for — 2026-12-21, reamkit 1.38.0 (v1 after the bidi embeddings and isolates)
+
+- **Change:** `w:dir` and `w:bdo`, the embedding and the override a .docx
+  writes as elements around runs (`@w:val` `rtl` or `ltr`), are read. Their
+  runs never reached the page: tdf119143.docx, the corpus's only document
+  with either, lost everything after "أن" of its one paragraph, three lines
+  of four, in every profile. Now `withBidiElement` puts their runs between
+  the characters they stand for, RLE or LRE, RLO or LRO, and a PDF, each in
+  the properties of the run it stands next to and marked
+  `Run.bidiElement`; and a paragraph with one keeps its text where a lone
+  picture would collapse it.
+  - Our probe emb3 (21.12): six texts an embedding or an override reorders,
+    each with the character typed, the element and neither, in a
+    left-to-right and a `w:bidi` paragraph. Word for Mac sets the element as
+    the character typed in all twelve; LibreOffice 26.8 reads the runs and
+    sets them as if neither were there, in all twelve. So `'ream'` and
+    `'word'` set them as the characters, and `'libreoffice'` leaves the
+    marked characters out before the text is ordered (`displayCapsRuns`).
+- **Skills:** none: the reader's reach, no API.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, five more cases, all failing before:
+    the runs and their characters for each element and direction, the text
+    of one with no `@w:val` it knows, an override's Latin at level 1 under
+    `'ream'` and `'word'` and at 0 under `'libreoffice'`.
+  - emb3: `'word'` in Word's order on 34 rows of 36, the other two the open
+    point of the entry before (an RLO's Latin in an unmarked run of a
+    `w:bidi` paragraph, typed or element alike); `'libreoffice'` in
+    LibreOffice's on all 36. emb2 (the elements over two runs, nested, and
+    around `w:rtl` runs, in Arial and Times New Roman): `'libreoffice'` 32 of
+    32, `'word'` 24 of 32.
+  - tdf119143.docx: its paragraph whole, four lines, under `'ream'`,
+    `'word'` and `'libreoffice'`, where LibreOffice sets it in five in its
+    own Arabic face.
+  - Corpus (1156 documents under `'word'`, `'ream'` and `'libreoffice'`, 139
+    decks under `'word'` and `'ream'`): tdf119143.docx alone changes, in each
+    profile, as above; no deck.
+- **Open:**
+  - Word's override around a `w:rtl` run, between `w:rtl` runs, runs on past
+    its end to the line's end (emb2 rows 7, 15, 23 and 31: "גדהו |בא", the
+    run after it and the label's bar set left to right with it); Ream ends it
+    at its end.
+  - The .docx writer writes the characters back as text, which Word sets as
+    it sets the elements, and LibreOffice, reading them typed, then follows.
+
 ### Bidi embeddings, overrides and isolates as Word and LibreOffice set them — 2026-12-21, reamkit 1.38.0 (v1 after the footnote marked by a blank)
 
 - **Change:** measured on our probe emb1 (21.12): LRE, RLE, LRO and RLO with
@@ -1314,6 +1358,7 @@ the 500-line limit.
   - `w:dir` and `w:bdo`, the embedding and the override as a .docx writes
     them around runs, are not read: their runs never reach the page.
     tdf119143.docx loses its paragraph after "أن" in every profile.
+    Answered in "w:dir and w:bdo read as the characters they stand for".
 
 ### A footnote marked by a blank keeps its note — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks under 'libreoffice')
 

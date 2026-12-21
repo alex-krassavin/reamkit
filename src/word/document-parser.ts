@@ -752,6 +752,10 @@ const COLLAPSE_TRANSPARENT_TAGS = new Set([
   'w:sdt',
   'w:sdtContent',
   'w:smartTag',
+  // And the embedding and the override written as elements (see
+  // `withBidiElement`), whose text keeps the paragraph a paragraph.
+  'w:dir',
+  'w:bdo',
 ]);
 
 interface LoneDrawingScan {
@@ -1353,6 +1357,12 @@ function collectRuns(
       collectRuns(child, out, ctx, href, anchor, anchored, sdtRunProps);
       continue;
     }
+    if (tag === 'w:dir' || tag === 'w:bdo') {
+      const inner: Array<CollectedRun> = [];
+      collectRuns(child, inner, ctx, href, anchor, anchored, sdtRunProps);
+      out.push(...withBidiElement(tag, poAttr(child, 'val'), inner));
+      continue;
+    }
     if (tag && RUN_CONTAINER_TAGS.has(tag)) {
       // A hyperlink container stamps its target onto every run inside (nested
       // containers inherit the outer link): @r:id resolves to an external URL,
@@ -1378,6 +1388,41 @@ function collectRuns(
     }
   }
 }
+
+/**
+ * `w:dir` and `w:bdo`, an embedding and an override a .docx writes as elements
+ * around runs, `@w:val` `rtl` or `ltr`: the runs they hold, between the
+ * character each stands for (RLE or LRE, RLO or LRO) and a PDF, each in the
+ * properties of the run it stands next to, so that it keeps that run's
+ * direction (see `Run.bidiElement`). Their runs went unread, and
+ * tdf119143.docx lost the half of its paragraph a `w:dir` holds. Word for Mac
+ * sets each as the characters typed (our probe emb3, 21.12).
+ *
+ * @param tag   The element.
+ * @param val   Its `@w:val`.
+ * @param inner The runs it holds.
+ * @returns The runs, between the element's characters where its `@w:val` is one.
+ */
+function withBidiElement(
+  tag: 'w:dir' | 'w:bdo',
+  val: string | undefined,
+  inner: ReadonlyArray<CollectedRun>,
+): ReadonlyArray<CollectedRun> {
+  if ((val !== 'rtl' && val !== 'ltr') || inner.length === 0) return inner;
+  const rtl = val === 'rtl';
+  const opening = tag === 'w:dir' ? (rtl ? 0x202b : 0x202a) : rtl ? 0x202e : 0x202d;
+  const control = (next: Run, cp: number): CollectedRun => ({
+    run: { text: String.fromCharCode(cp), properties: next.properties, bidiElement: true },
+  });
+  return [
+    control(inner[0]!.run, opening),
+    ...inner,
+    control(inner[inner.length - 1]!.run, POP_DIRECTIONAL_FORMATTING),
+  ];
+}
+
+/** U+202C POP DIRECTIONAL FORMATTING, which closes an embedding or an override. */
+const POP_DIRECTIONAL_FORMATTING = 0x202c;
 
 /**
  * §17.5.2.28 `w:sdt/w:sdtPr/w:rPr` — the run properties a content control

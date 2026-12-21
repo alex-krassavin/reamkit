@@ -144,3 +144,65 @@ describe('the controls in the text layer', () => {
     expect(ream).toContain(LRI);
   });
 });
+
+/** The runs of the first paragraph of a body. */
+const runsOf = (body: string) => {
+  const first = Ream.parse(buildDocxFromBody(body)).flow.body[0];
+  return first?.kind === 'paragraph' ? first.paragraph.runs : [];
+};
+const r = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+describe('w:dir and w:bdo, the embedding and the override written as elements', () => {
+  it('reads the runs they hold, between the characters they stand for', () => {
+    const runs = runsOf(`<w:p>${r('ab')}<w:bdo w:val="rtl">${r('cde')}</w:bdo>${r('fg')}</w:p>`);
+    expect(runs.map((run) => run.text)).toEqual(['ab', RLO, 'cde', PDF, 'fg']);
+    expect(runs.map((run) => run.bidiElement === true)).toEqual([false, true, false, true, false]);
+    const dir = runsOf(`<w:p><w:dir w:val="ltr">${r('x')}${r('y')}</w:dir></w:p>`);
+    expect(dir.map((run) => run.text)).toEqual([LRE, 'x', 'y', PDF]);
+    const rtl = runsOf(`<w:p><w:dir w:val="rtl">${r('x')}</w:dir></w:p>`);
+    expect(rtl.map((run) => run.text)).toEqual([RLE, 'x', PDF]);
+  });
+
+  it('keeps the text of one with no direction it knows', () => {
+    // tdf119143.docx lost the half of its paragraph a w:dir holds.
+    expect(runsOf(`<w:p>${r('ab')}<w:dir>${r('cd')}</w:dir></w:p>`).map((run) => run.text)).toEqual(
+      ['ab', 'cd'],
+    );
+  });
+
+  for (const profile of ['ream', 'word'] as const) {
+    it(`sets them as the characters typed under '${profile}', as Word does`, () => {
+      const docx = buildDocxFromBody(
+        `<w:p>${r('ab')}<w:bdo w:val="rtl">${r('cde')}</w:bdo>${r('fg')}</w:p>`,
+      );
+      const flow = Ream.parse(docx).flow;
+      const laid = layoutStyledDocument(flow.body, {
+        registry: FontRegistry.fromBytes({ regular: ARIMO_BYTES }),
+        ...flowRenderOptions(flow),
+        layoutProfile: profile,
+      });
+      const line = laid.pages[0]!.commands.find((c) => c.type === 'line') as unknown as {
+        line: { tokens: ReadonlyArray<{ text?: string; bidiLevel: number }> };
+      };
+      expect(line.line.tokens.find((t) => t.text?.includes('cde'))?.bidiLevel).toBe(1);
+    });
+  }
+
+  it("leaves their direction out under 'libreoffice', as LibreOffice does", () => {
+    const docx = buildDocxFromBody(
+      `<w:p>${r('ab')}<w:bdo w:val="rtl">${r('cde')}</w:bdo>${r('fg')}</w:p>`,
+    );
+    const flow = Ream.parse(docx).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ regular: ARIMO_BYTES }),
+      ...flowRenderOptions(flow),
+      layoutProfile: 'libreoffice',
+    });
+    const line = laid.pages[0]!.commands.find((c) => c.type === 'line') as unknown as {
+      line: { tokens: ReadonlyArray<{ text?: string; bidiLevel: number }> };
+    };
+    const text = line.line.tokens.map((t) => t.text ?? '').join('');
+    expect(text).toBe('abcdefg');
+    expect(line.line.tokens.every((t) => t.bidiLevel === 0)).toBe(true);
+  });
+});
