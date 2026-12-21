@@ -1147,25 +1147,22 @@ function gridBody(
   // it also printed 48779.xlsx — one cell, A1, no value, a solid red fill, and
   // `<dimension ref="A1"/>` to say so — as a blank page where both references
   // print the swatch. With no content anywhere there is nothing to run away
-  // from: the painted cells ARE the sheet, bounded by the same reach.
+  // from: the painted cells ARE the sheet.
+  //
+  // Excel for Mac prints such a sheet as it prints one with a value: every
+  // cell with a fill, white as much as any colour, or a rule, across as many
+  // pages as they take. Our probes x9a7 and x9a8 (no value, B3:F80 filled
+  // white, the second with a rectangle over it) print two pages down, x9a10
+  // and x9a11 (B3:Z20 filled white and yellow) three across, where we printed
+  // nothing of the white ones and one page's width of the yellow; x9a9, whose
+  // cells hold a bold font and nothing that paints, prints only from A1 to
+  // its rectangle. Nor does Excel stop where our reach past a value range
+  // does: x9a12 (B3:CV10, 99 columns) prints twelve pages across, x9a13
+  // (B3:C700) fourteen down. tdf130959.xlsx fills every cell of B3:Q1003 white
+  // under its one picture. Only the grid's own bound below limits them.
   if (usedRow < 0 && usedCol < 0) {
-    // …and no further than the page it prints on. There is no data range here
-    // to paginate FOR, so a sheet of nothing but formatting prints what fits
-    // and stops: 51585.xlsx is 629 columns x 141 rows of empty styled cells,
-    // and paginating them the ordinary way made three pages of colour where
-    // LibreOffice prints one.
-    const pageTwips = sheetContentWidthTwips(worksheet);
-    const defTwips = defaultColumnTwips(worksheet, charTwipsUnit);
-    let acc = 0;
-    let colLimit = 0;
-    while (colLimit < PAINT_REACH_COLUMNS && acc < pageTwips) {
-      const col = worksheet.columns.find((cc) => colLimit >= cc.min - 1 && colLimit <= cc.max - 1);
-      acc += col ? (col.hidden ? 0 : columnTwips(col.widthChars, charTwipsUnit)) : defTwips;
-      colLimit++;
-    }
     for (const c of worksheet.cells) {
-      if (c.column >= colLimit || c.row >= PAINT_REACH_ROWS) continue;
-      if (!cellPaintsVisibly(c, styles)) continue;
+      if (!cellPaintsSomething(c, styles)) continue;
       if (c.row > usedRow) usedRow = c.row;
       if (c.column > usedCol) usedCol = c.column;
     }
@@ -3328,29 +3325,6 @@ function lastContentColumn(
  * Such a cell cannot be swallowed by a neighbour's overflowing text: the span
  * that gives the text its width would take the paint with it.
  */
-/**
- * Whether a cell puts anything VISIBLE on an otherwise-empty page.
- *
- * The difference from {@link cellPaintsSomething} is white: a solid fill in the
- * paper's own colour paints nothing a reader can see, and a sheet of them is a
- * blank sheet. bnc762542.xlsx is 176 such cells — `fgColor indexed="9"`, the
- * legacy palette's white — with every word it prints living in a callout, and
- * both references print the callout on a bare page. 48779.xlsx is one cell of
- * solid red, and both print the swatch.
- *
- * @param cell   The cell, or undefined.
- * @param styles The workbook's style tables.
- * @returns True when the cell draws something the eye can find.
- */
-export function cellPaintsVisibly(cell: WorksheetCell | undefined, styles: XlsxStyles): boolean {
-  if (!cell || cell.styleIndex === undefined) return false;
-  const xf = styles.cellXfs[cell.styleIndex];
-  if (!xf) return false;
-  if (bordersFromXf(xf, styles) !== undefined) return true;
-  const shading = shadingFromXf(xf, styles);
-  return shading !== undefined && shading.colorHex.toUpperCase() !== 'FFFFFF';
-}
-
 export function cellPaintsSomething(cell: WorksheetCell | undefined, styles: XlsxStyles): boolean {
   if (!cell || cell.styleIndex === undefined) return false;
   const xf = styles.cellXfs[cell.styleIndex];

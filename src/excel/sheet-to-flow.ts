@@ -40,7 +40,7 @@ import { pt } from '@/core/ir';
 import { DEFAULT_RESOLVED_RUN, EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
 import {
-  cellPaintsVisibly,
+  cellPaintsSomething,
   noteKey,
   printableHeightPt,
   printableWidthPt,
@@ -1054,8 +1054,10 @@ function sheetPrintsAnything(ws: Sheet, styles: XlsxStyles): boolean {
   // A cell that paints is on the page with nothing in it, and a sheet of them
   // is a sheet: 48779.xlsx is one workbook of three tabs whose whole content is
   // A1 filled red, and judged on values alone all three read as empty — the
-  // last one standing printed, and it was one of the blank two.
-  if (ws.grid.cells.some((c) => cellPaintsVisibly(c, styles))) return true;
+  // last one standing printed, and it was one of the blank two. A white fill
+  // paints as much as a red one: Excel for Mac prints our probe x9a7, blank
+  // cells filled white and nothing else, on two pages.
+  if (ws.grid.cells.some((c) => cellPaintsSomething(c, styles))) return true;
   if ((ws.charts?.length ?? 0) > 0) return true;
   if ((ws.images?.length ?? 0) > 0) return true;
   if ((ws.shapes?.length ?? 0) > 0) return true;
