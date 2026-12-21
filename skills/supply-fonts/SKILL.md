@@ -91,7 +91,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    A document that writes no run defaults at all (no styles part, or no
    `w:rPrDefault` in it) is set as Word's own template sets it instead: in
    its theme's minor font, Aptos where it has no theme, at 12 pt.
-   Arimo still draws what the run's face lacks, such as ₸. A face Word has
+   Arimo still draws what the run's face lacks, such as ₸. A
+   default-ignorable character no face on hand draws (the U+FE0F of ❤️, a
+   subdivision flag's tags, a word joiner) takes no room and is not drawn;
+   the soft hyphen is not one of them. A face Word has
    without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
    of other scripts) sets the letters it lacks, and the digits and
    punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri

@@ -1256,6 +1256,31 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A default-ignorable character no face has is not drawn — 2026-12-21, reamkit 1.38.0 (v1 after ce78df8)
+
+- **Change:** a default-ignorable character (Unicode §5.21), the soft
+  hyphen aside, that the face it falls to has no glyph for is neither drawn
+  nor measured: the U+FE0F after ❤ ✔ ⚠ ☀, the tags of a subdivision flag,
+  a word joiner, a Mongolian free variation selector. Each was drawn as the
+  face's missing glyph, as wide as it: ❤️ in an Arial run was Noto Sans
+  Symbols 2's heart and a 9pt box after it (our probe emo2, 42 rows of
+  emoji in Arial, Calibri and Times New Roman: 42 boxes before, 36 now,
+  every one an emoji no face Ream fetches has). In `shapeText`, so the
+  layout, the measure and the PDF agree.
+- **Skills:** `supply-fonts` — a default-ignorable character no face on hand
+  draws takes no room.
+- **Checks:**
+  - `tests/opentype-layout.test.ts`, three cases more, two failing before:
+    a variation selector, a tag pair, a word joiner and a Mongolian
+    selector Roboto lacks leave "ab" as it was; the joiner and the soft
+    hyphen it has, and an emoji it lacks, as before; ❤️ as wide as ❤.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes.
+- **Open:** the emoji themselves (😀 🎉 🧡, flags, skin tones, ZWJ
+  families) and 𝄞 have no face among those Ream fetches, and are still
+  missing glyphs; Noto Emoji for the emoji is next.
+
 ### A list's number set by the script its level writes — 2026-12-21, reamkit 1.38.0 (v1 after f3d5e5b)
 
 - **Change:** Word for Mac sets a list's number by the script whose letters

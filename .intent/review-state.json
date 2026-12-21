@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "2aa39f7b304e0bb21d2f633f3cf891d95ca46ed01f3723be6fc3d7fcf2e3795c",
+      "fingerprint": "c2a7343a96aa8740792851119434340b7c851c41efbc37ef020bc25c63cd3c7f",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "92bab270f1f224d74c4f4e68cd05959184833de9c9731935969f658e3bfa6997",
+        "skills/supply-fonts/SKILL.md": "44c88ae1b7fd1c6551dc52ac97dc736382aef31bdbab124b0297cb1efd9523ba",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,29 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "23d290d73eb0719e8e2e72499d0f85ae70e41e955436290f9df911e89b155764",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "4a7158a47c8d9171b2417bd3292d9f18b0b29ded",
+      "head": "7f4f292fbcc9681eb68789c219f3e57b5a3dd89f",
       "outcome": "updated",
-      "reason": "supply-fonts now says a list's number is set by the script its level's w:numFmt writes under 'word': Arabic/Hebrew levels' digits and signs at w:sz in an LTR paragraph, a Thai level's number by its cs properties, and in an RTL paragraph Arabic/Thai levels' digits in the ascii face and Hebrew levels' in the cs face.",
+      "reason": "supply-fonts names how a default-ignorable character no face draws is set: no room, not drawn; the soft hyphen aside.",
       "evidence": [
         "skills/supply-fonts/SKILL.md",
-        "tests/word-list-markers.test.ts",
-        "src/core/style-cascade/word-list-markers.ts",
-        "src/core/style-cascade/word-rtl-numbers.ts"
+        "tests/opentype-layout.test.ts",
+        "skills/_artifacts/skill_spec.md"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "6b6f8383d6e61f10cba39ed62764e9ac5cf609b4ef465e0a11668e2f67855e5b",
+      "fingerprint": "a39f5279721b8cad23d5aa63df9ad03e73a3af74b7fbeb3a020cd2260e990f5c",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "ce9e14cb7bda6ee6ccefd043e7b5a26d6ce500880ac68436af2008e82bfee9e9",
+        "skills/_artifacts/skill_spec.md": "1d292b16f77b94d1a5d4e83f604bcad570a45e2b8cfa877452b75ed475d1bb62",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "92bab270f1f224d74c4f4e68cd05959184833de9c9731935969f658e3bfa6997",
+        "skills/supply-fonts/SKILL.md": "44c88ae1b7fd1c6551dc52ac97dc736382aef31bdbab124b0297cb1efd9523ba",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -111,10 +110,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "4a7158a47c8d9171b2417bd3292d9f18b0b29ded",
+      "head": "7f4f292fbcc9681eb68789c219f3e57b5a3dd89f",
       "outcome": "updated",
-      "reason": "skill_spec.md records the level-script rule for list numbers (probes lvq1, lvq2, lv1 against Word for Mac; corpus unchanged in every profile).",
+      "reason": "supply-fonts names how a default-ignorable character no face draws is set: no room, not drawn; the soft hyphen aside.",
       "evidence": [
+        "skills/supply-fonts/SKILL.md",
+        "tests/opentype-layout.test.ts",
         "skills/_artifacts/skill_spec.md"
       ]
     }

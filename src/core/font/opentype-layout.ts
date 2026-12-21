@@ -491,6 +491,20 @@ function matchingGlyphs(
 
 // ----- Shaping API -----
 
+/** Default_Ignorable_Code_Point, but the soft hyphen, which shows where a line breaks at it. */
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+
+/**
+ * Whether a character is default-ignorable and the face has no glyph for it,
+ * so that it is left out of the glyphs a string is drawn and measured with.
+ *
+ * @param cp                The code point.
+ * @param glyphForCodepoint The face's cmap.
+ */
+function isUnseenIgnorable(cp: number, glyphForCodepoint: (cp: number) => number): boolean {
+  return cp !== 0x00ad && IGNORABLE.test(String.fromCodePoint(cp)) && glyphForCodepoint(cp) === 0;
+}
+
 /** The result of {@link shapeText}: output glyph ids and their advances. */
 export interface ShapedRun {
   /** Output glyph ids, after ligature, kerning and Arabic-joining substitution. */
@@ -520,9 +534,16 @@ export function shapeText(
   kerning: KerningMap,
   joiningForms: ArabicJoiningForms = EMPTY_JOINING_FORMS,
 ): ShapedRun {
-  // Step 1: map characters to GIDs.
+  // Step 1: map characters to GIDs. A default-ignorable character the face
+  // has no glyph for is neither drawn nor measured (Unicode §5.21): the
+  // U+FE0F after a heart, a subdivision flag's tags, a word joiner. Each was
+  // drawn as the face's missing glyph, a box after every ❤️ and ✔️.
   const cps: Array<number> = [];
-  for (const ch of text) cps.push(ch.codePointAt(0)!);
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (isUnseenIgnorable(cp, glyphForCodepoint)) continue;
+    cps.push(cp);
+  }
   const initialGids: Array<number> = cps.map(glyphForCodepoint);
 
   // Step 1b: Arabic cursive joining — each letter in the form it takes where
