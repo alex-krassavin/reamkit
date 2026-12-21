@@ -1504,6 +1504,46 @@ describe('ppt typefaces (PPT-19)', () => {
   });
 });
 
+describe('ppt text ruler', () => {
+  it("sets a box's levels at the margins its ruler states, and a paragraph's own over them", () => {
+    // 42474-2's comparison list states its third level 18 pt in, in the
+    // box's own ruler; read from the master alone it stood at 72.
+    const slide = extractPptContent(
+      buildPpt(
+        [
+          {
+            boxes: [
+              {
+                anchor: { x: 10, y: 10, w: 300, h: 80 },
+                text: 'One\rTwo\rThree',
+                paraRuns: [
+                  { length: 4, level: 0 },
+                  { length: 4, level: 2 },
+                  { length: 5, level: 2, leftMargin: 288, indent: 216 },
+                ],
+                ruler: [
+                  { level: 1, left: 72, indent: 72 },
+                  { level: 2, left: 144, indent: 144 },
+                ],
+              },
+            ],
+          },
+        ],
+        {
+          deckTextStyles: [{ textType: 4, sizesPt: [24, 20, 18] }],
+        },
+      ),
+    ).slides[0]!;
+    expect(
+      slide.shapes[0]?.paragraphs?.map((p) => [p.level ?? 0, p.leftMarginPt, p.indentPt]),
+    ).toEqual([
+      [0, undefined, undefined],
+      [2, 18, 18],
+      [2, 36, 27],
+    ]);
+  });
+});
+
 describe('ppt tile size (PPT-20)', () => {
   // MS-ODRAW §2.3.7.11/.12 — `fillWidth` / `fillHeight` state the size ONE copy
   // of a tiled fill occupies. Ignored, a shape that asks for a small repeat gets

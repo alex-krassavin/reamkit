@@ -25,6 +25,7 @@ const RT_TEXT_BYTES_ATOM = 0x0fa8;
 const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e;
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3;
+const RT_TEXT_RULER_ATOM = 0x0fa6;
 const RT_PP_DRAWING = 0x040c;
 const RT_DRAWING_GROUP = 0x040b;
 const RT_SLIDE_ATOM = 0x03ef;
@@ -175,6 +176,13 @@ export interface PptBoxInput {
   // lengths sum to the text's, the builder adds the phantom terminator.
   readonly charRuns?: ReadonlyArray<PptStyleRun>;
   readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
+  // A TextRulerAtom after the box's text (§2.9.29): by 0-based level, the left
+  // margin and the indent it states, in master units.
+  readonly ruler?: ReadonlyArray<{
+    readonly level: number;
+    readonly left?: number;
+    readonly indent?: number;
+  }>;
   // A client text box holding only an OutlineTextRefAtom at this 0-based index.
   readonly outlineRef?: number;
   readonly imageRef?: number; // a picture shape (1-based pib index)
@@ -859,7 +867,15 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
             ),
           )
         : undefined;
-    parts.push(rec(FBT_CLIENT_TEXTBOX, 0, true, style ? concat([chars, style]) : chars));
+    const ruler = box.ruler ? textRulerAtom(box.ruler) : undefined;
+    parts.push(
+      rec(
+        FBT_CLIENT_TEXTBOX,
+        0,
+        true,
+        concat([chars, ...(style ? [style] : []), ...(ruler ? [ruler] : [])]),
+      ),
+    );
   }
   if (box.placeholder || box.placeholderId !== undefined) {
     const ph = new Uint8Array(8); // position (4), placeholderId, size, unused
@@ -991,6 +1007,35 @@ function textMasterStyleAtom(
     parts.push(level, pf, cf);
   }
   return rec(RT_TEXT_MASTER_STYLE_ATOM, textType, false, concat(parts));
+}
+
+// A TextRulerAtom (§2.9.29/§2.9.30): the mask, then leftMargin1, indent1,
+// leftMargin2, indent2… for the levels and fields given.
+function textRulerAtom(
+  levels: ReadonlyArray<{
+    readonly level: number;
+    readonly left?: number;
+    readonly indent?: number;
+  }>,
+): Uint8Array {
+  let mask = 0;
+  const values: Array<number> = [];
+  for (let level = 0; level < 5; level++) {
+    const at = levels.find((l) => l.level === level);
+    if (at?.left !== undefined) {
+      mask |= 0x8 << level;
+      values.push(at.left);
+    }
+    if (at?.indent !== undefined) {
+      mask |= 0x100 << level;
+      values.push(at.indent);
+    }
+  }
+  const d = new Uint8Array(4 + values.length * 2);
+  const dv = new DataView(d.buffer);
+  dv.setUint32(0, mask, true);
+  values.forEach((v, i) => dv.setInt16(4 + i * 2, v, true));
+  return rec(RT_TEXT_RULER_ATOM, 0, false, d);
 }
 
 function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME): Uint8Array {

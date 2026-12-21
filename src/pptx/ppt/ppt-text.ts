@@ -55,6 +55,7 @@ const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e; // OutlineTextRefAtom — points at the slide list's text
+const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
 const RT_SLIDE_ATOM = 0x03ef; // SlideAtom — carries masterIdRef + slideFlags (PPT-6)
 const RT_MAIN_MASTER = 0x03f8; // MainMasterContainer — its colour scheme is inherited
@@ -1716,11 +1717,61 @@ function clientTextboxParagraphs(
   defaults?: MasterDefaults,
   env?: TextEnv,
 ): Array<PptParagraph> {
-  const own = collectParagraphs(d, 0, defaults, env);
+  const own = collectParagraphs(d, 0, ruledDefaults(d, defaults), env);
   if (own.some((p) => paragraphText(p).length > 0)) return own;
   const ref = findChild(d, (r) => r.type === RT_OUTLINE_TEXT_REF_ATOM);
   if (!ref || ref.length < 4) return own;
   return [...(outline[u32(ref, 0)] ?? [])];
+}
+
+/**
+ * §2.9.30 TextRuler — the margins a text box states for its own levels, in
+ * points: by level, the left margin and the first line's indent, each where
+ * the ruler states it.
+ *
+ * @param d The TextRulerAtom's body.
+ * @returns The margins by level, 0 to 4.
+ */
+function readTextRuler(d: Uint8Array): Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> {
+  const out: Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> = [{}, {}, {}, {}, {}];
+  if (d.length < 4) return out;
+  const mask = u32(d, 0);
+  let off = 4;
+  if (mask & 0x2) off += 2; // cLevels
+  if (mask & 0x1) off += 2; // defaultTabSize
+  if (mask & 0x4) off += 2 + (off + 2 <= d.length ? u16(d, off) : 0) * 4; // TabStops (§2.9.23)
+  // MarginOrIndent: signed, in master units, eight to the point.
+  const margin = (): number | undefined => {
+    if (off + 2 > d.length) return undefined;
+    const v = (u16(d, off) << 16) >> 16;
+    off += 2;
+    return v / 8;
+  };
+  for (let level = 0; level < 5; level++) {
+    const left = mask & (0x8 << level) ? margin() : undefined;
+    const indent = mask & (0x100 << level) ? margin() : undefined;
+    out[level] = {
+      ...(left !== undefined ? { leftMarginPt: left } : {}),
+      ...(indent !== undefined ? { indentPt: indent } : {}),
+    };
+  }
+  return out;
+}
+
+// A text box's own ruler (§2.9.29) over the master's levels: the margins it
+// states for a level stand in for the master's, and a paragraph's own still
+// win over both. Unread, 42474-2's comparison list set its third level at
+// the master's 72 pt where the box's ruler, and LibreOffice, say 18.
+function ruledDefaults(d: Uint8Array, defaults?: MasterDefaults): MasterDefaults | undefined {
+  const atom = findChild(d, (r) => r.type === RT_TEXT_RULER_ATOM);
+  if (!atom) return defaults;
+  const ruler = readTextRuler(atom);
+  return (textType, level) => {
+    const own = ruler[Math.min(level, 4)] ?? {};
+    const master = defaults?.(textType, level);
+    if (own.leftMarginPt === undefined && own.indentPt === undefined) return master;
+    return { ...master, ...own };
+  };
 }
 
 // §2.3.22 — WordArt as one centred paragraph: the text the shape is, at the
