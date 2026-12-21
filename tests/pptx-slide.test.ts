@@ -2058,6 +2058,36 @@ describe('pptx slide tables (E-PPTX PX4)', () => {
     expect(tbl?.rows[0]?.cells[0]?.properties.colSpan).toBe(2);
   });
 
+  // A merge that runs to the foot of the table keeps its bottom rule: no row
+  // below draws it in its place.
+  it('closes a vertical merge on the row its rowSpan reaches, and draws its bottom rule', async () => {
+    const ln = (side: string) =>
+      `<a:${side} w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:${side}>`;
+    const ruled = `<a:tcPr>${ln('lnB')}</a:tcPr>`;
+    const deck = tableDeck(
+      GRID2 +
+        `<a:tr h="457200">${cell('a')}${cell('b')}</a:tr>` +
+        `<a:tr h="457200">${cell('Tall', 'rowSpan="2"', ruled)}${cell('c', '', ruled)}</a:tr>` +
+        `<a:tr h="457200">${cell('', 'vMerge="1"', ruled)}${cell('d', '', ruled)}</a:tr>`,
+    );
+    const tbl = firstTable(Ream.parse(deck));
+    expect(tbl?.rows[1]?.cells[0]?.properties.merge).toBe('start');
+    expect(tbl?.rows[2]?.cells[0]?.properties.merge).toBe('end');
+    // The red rule under the merged cell runs as far as the one under "d":
+    // the table's foot, drawn across both columns.
+    const file = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts: FONTS }));
+    const content = latin1.decode(file.pageContent(file.pages()[0]!));
+    const rules = [...content.matchAll(/([\d.]+) ([\d.]+) m\n([\d.]+) ([\d.]+) l/g)]
+      .map((m) => m.slice(1, 5).map(Number))
+      .filter(([, y0, , y1]) => y0 === y1);
+    const foot = Math.min(...rules.map(([, y]) => y!));
+    const across = rules
+      .filter(([, y]) => y === foot)
+      .reduce((n, [x0, , x1]) => n + Math.abs(x1! - x0!), 0);
+    // Both columns' width, 432 pt: the merged cell's 216 and "d"'s 216.
+    expect(across).toBe(432);
+  });
+
   it('renders a slide table into the PDF', async () => {
     const pdf = await Ream.parse(
       tableDeck(GRID2 + `<a:tr>${cell('X')}${cell('Y')}</a:tr>`),

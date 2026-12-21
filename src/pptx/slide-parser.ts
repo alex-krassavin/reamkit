@@ -1551,6 +1551,20 @@ function parseTable(
   const tableFace: RunProperties | undefined = minorFace
     ? { fontFamily: { ascii: minorFace, hAnsi: minorFace } }
     : undefined;
+  // §21.1.3.16 `a:tc@rowSpan` — a vertical merge ends on the row its origin's
+  // span reaches, and that continuation is the merge's 'end' (CellMerge), as the
+  // .docx, .doc and .xlsx readers mark it: left a 'middle', it kept the merged
+  // box's bottom rule from being drawn, which no row below put back when the
+  // merge ran to the foot of the table (tdf135843_insideH's last left cell).
+  const mergeEnds = new Set<string>();
+  trs.forEach((tr, r) => {
+    poChildren(tr)
+      .filter((tc) => poIs(tc, 'a:tc'))
+      .forEach((tc, col) => {
+        const span = poIntAttr(tc, 'rowSpan') ?? 1;
+        if (span > 1) mergeEnds.add(`${Math.min(r + span, trs.length) - 1}:${col}`);
+      });
+  });
   // A cell's text is read with its part of the style already known: the style
   // sets it over the master's text style and under the cell's own runs, so the
   // master's `tx1` cannot turn a white header black.
@@ -1568,13 +1582,17 @@ function parseTable(
         rowSpan: poIntAttr(tc, 'rowSpan') ?? 1,
       };
       const part = style ? cellStyle(style, flags, at, colors, theme) : undefined;
-      const cell = parseTableCell(
+      const read = parseTableCell(
         tc,
         colors,
         cascade?.tableCells,
         part ? { ...tableFace, ...cellTextProps(part) } : tableFace,
         theme?.fonts,
       );
+      const cell =
+        read.properties.merge === 'middle' && mergeEnds.has(`${r}:${at.col}`)
+          ? { ...read, properties: { ...read.properties, merge: 'end' as const } }
+          : read;
       return onTable(
         part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell,
       );
