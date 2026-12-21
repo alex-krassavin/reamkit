@@ -1528,6 +1528,17 @@ function parseTable(
       ? cell
       : { ...cell, properties: { ...cell.properties, shading: { colorHex: tableFill } } };
   const trs = poChildren(tbl).filter((tr) => poIs(tr, 'a:tr'));
+  // A table sets its text in the theme's minor font wherever its style names
+  // no face, and where it has no style at all: over the master's otherStyle,
+  // whose size and alignment still reach the cell but whose face does not.
+  // PowerPoint reads Georgia, our probes' minor font, back from every cell
+  // of a styleless table whose otherStyle says `+mj-lt` (i9b) or Tahoma (i9d),
+  // empty or `lang="ja-JP"`; the deck default's face reaches only a text box
+  // (i9c). A run that names its own face keeps it.
+  const minorFace = theme?.fonts?.minor.latin || undefined;
+  const tableFace: RunProperties | undefined = minorFace
+    ? { fontFamily: { ascii: minorFace, hAnsi: minorFace } }
+    : undefined;
   // A cell's text is read with its part of the style already known: the style
   // sets it over the master's text style and under the cell's own runs, so the
   // master's `tx1` cannot turn a white header black.
@@ -1539,7 +1550,7 @@ function parseTable(
         tc,
         colors,
         cascade?.tableCells,
-        part ? cellTextProps(part) : undefined,
+        part ? { ...tableFace, ...cellTextProps(part) } : tableFace,
         theme?.fonts,
       );
       return onTable(

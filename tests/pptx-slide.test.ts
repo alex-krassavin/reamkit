@@ -1459,6 +1459,42 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     expect(runOf(t, 1, 0)?.fontFamily?.ascii).toBe('Calibri');
   });
 
+  // A table with no style sets its text in the theme's minor font all the
+  // same, over a face otherStyle names: PowerPoint reads the probes' minor
+  // Georgia back from every cell where otherStyle says Tahoma (i9d) or
+  // `+mj-lt` (i9b). A run naming its own face keeps it.
+  it("sets a styleless table's text in the theme's minor font", () => {
+    const rows =
+      `<a:tr h="457200">${tc('a')}${tc('b', '', ' altLang="en-US"')}</a:tr>` +
+      `<a:tr h="457200"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US">` +
+      `<a:latin typeface="Verdana"/></a:rPr><a:t>c</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>` +
+      `${tc('d')}</a:tr>`;
+    const styleless = frame(rows).replace(
+      `<a:tableStyleId>${MEDIUM2_ACCENT1}</a:tableStyleId>`,
+      '',
+    );
+    const t = table(
+      Ream.parse(
+        buildPptx([styleless], {
+          layoutMaster: {
+            txStyles: txStyles(
+              '<a:lvl1pPr><a:defRPr sz="2800"><a:latin typeface="Tahoma"/></a:defRPr></a:lvl1pPr>',
+            ),
+            themeFonts:
+              '<a:fontScheme name="f"><a:majorFont><a:latin typeface="Courier New"/><a:ea typeface=""/>' +
+              '<a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Georgia"/>' +
+              '<a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>',
+          },
+        }),
+      ),
+    );
+    expect(runOf(t, 0, 0)?.fontFamily?.ascii).toBe('Georgia');
+    expect(runOf(t, 0, 0)?.fontSizePt).toBe(28);
+    expect(runOf(t, 0, 1)?.fontFamily?.ascii).toBe('Georgia');
+    expect(runOf(t, 1, 0)?.fontFamily?.ascii).toBe('Verdana');
+    expect(runOf(t, 1, 1)?.fontFamily?.ascii).toBe('Georgia');
+  });
+
   // PowerPoint reads 7.2 pt at the sides and 3.6 above and below back on a cell
   // that states none (i6a).
   it("reads a cell's margins, a tenth of an inch at the sides and half that above", () => {
