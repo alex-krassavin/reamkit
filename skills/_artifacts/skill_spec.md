@@ -1256,6 +1256,49 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A missing glyph reads back as its character, but under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after LibreOffice's order)
+
+- **Change:** a character no face on hand draws is the face's missing glyph
+  on the page, and in the text layer, under `'ream'` and `'libreoffice'`,
+  the character itself: the word that holds it is wrapped in an
+  `/ActualText` of its text (ISO 32000-1 §14.9.4), as LibreOffice 26.8's
+  PDF names it (our probe miss1: U+0378, U+E000, U+F0000, U+1D11E and 😀
+  between letters in Arial, Calibri and Times New Roman, each read back as
+  itself by pdftotext from LibreOffice's PDF; LibreOffice names the first
+  use in each font by `/ToUnicode` and the others by `/ActualText`). Ream's
+  read back as a blank in pdftotext and as U+FFFD in MuPDF in every
+  profile. Under `'word'` it still reads as U+FFFD, as Word's PDF does.
+  `FontResource.missingAsText`, which the layout sets but under `'word'`,
+  read by the emitter's `/ActualText` path for shaped words and boxes. A
+  lone surrogate in any PDF text string is written as U+FFFD
+  (`unicodeString`): tika-3388.docx's EMF draws the two halves of 🖖 in two
+  records, and each half alone was written as malformed UTF-16.
+- **Skills:** `supply-fonts` — the text layer reads a missing glyph as
+  U+FFFD under `'word'`, as its character under `'ream'` and
+  `'libreoffice'`.
+- **Checks:**
+  - `tests/missing-glyph-text.test.ts`, three cases, two failing before:
+    U+0378, U+E000 and U+1D11E between letters in an Arial run set in
+    Arimo, read back whole under `'ream'` and `'libreoffice'`, and with
+    none of the three under `'word'`.
+  - `tests/pdf-text-strings.test.ts`, one case more, failing before: a
+    lone high or low surrogate written as U+FFFD, a pair as the pair.
+  - miss1 under the three profiles, Noto Emoji not on hand, read back by
+    pdftotext and MuPDF: all fifteen characters themselves under `'ream'`
+    and `'libreoffice'`; under `'word'` a blank in pdftotext and U+FFFD in
+    MuPDF, as before.
+  - The corpus, 1156 documents and 139 decks and sheets, before and
+    after: under `'word'` no PDF changes; under `'ream'` and
+    `'libreoffice'` five documents and five decks change in their text
+    layer alone, every page drawn as before (MuPDF at 50 dpi):
+    nonbmpchar.docx's U+24B62, tdf119200.docx's ∈, bug59058.docx's × ∑ −
+    and math private-use codes, tika-3388.docx's 約翰的測試文件 and the
+    halves of its 🖖 (U+FFFD each), the decks' ∗ ⎯ and symbol codes, each
+    word that holds one read back whole.
+- **Open:** a symbol font's code the stand-in lacks (U+F020–F0FF) reads
+  back as that private-use code, as the document holds it; what
+  LibreOffice's PDF names it is not measured.
+
 ### Order by the paragraph's direction alone, as LibreOffice orders it — 2026-12-21, reamkit 1.38.0 (v1 after the hairline)
 
 - **Change:** under `'libreoffice'` a paragraph's characters are ordered by

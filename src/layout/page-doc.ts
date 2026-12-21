@@ -48,6 +48,13 @@ export interface FontResource {
    * keeps it.
    */
   readonly boxes?: true;
+  /**
+   * A token that draws the face's missing glyph for a character it lacks
+   * carries its text beside it (ISO 32000-1 §14.9.4 /ActualText), so that the
+   * character reads back as itself, as it does from LibreOffice's PDF. Not
+   * under `'word'`, whose PDF reads a missing glyph as U+FFFD.
+   */
+  readonly missingAsText?: true;
 }
 
 /**

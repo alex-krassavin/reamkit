@@ -1807,12 +1807,19 @@ function emitPageContent(
     const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
-      // …and so is a word drawn as boxes, whose glyphs name no character.
+      // …and so is a word drawn as boxes, whose glyphs name no character, and
+      // one that draws the face's missing glyph for a character it lacks,
+      // which reads back as itself but under 'word' (see `missingAsText`):
+      // LibreOffice's PDF names each so, Word's reads U+FFFD (our probe
+      // miss1, 21.12).
+      const lacking = (t: TextToken): boolean =>
+        t.font.missingAsText === true &&
+        [...t.text].some((ch) => t.font.parsed.glyphForCodepoint(ch.codePointAt(0)!) === 0);
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
         t?.kind === 'text' &&
         !t.isSpace &&
         t.tab !== true &&
-        (t.font.boxes === true || t.font.measure.clustered(t.text));
+        (t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;

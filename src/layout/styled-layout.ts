@@ -10702,6 +10702,9 @@ function collectFontResources(
   let counter = 0;
   // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
   const kern = options.layoutProfile !== 'word';
+  // A missing glyph reads back as its character but under 'word' (see
+  // `FontResource.missingAsText`).
+  const missingAsText = options.layoutProfile !== 'word' ? { missingAsText: true as const } : {};
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;
     counter++;
@@ -10714,6 +10717,7 @@ function collectFontResources(
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
       ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
+      ...missingAsText,
     });
   }
   for (const [variant, key] of widened) {
@@ -10726,6 +10730,7 @@ function collectFontResources(
       // Drawn from `own`'s program: nothing of its own to embed.
       gids: new Set<number>(),
       ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),
+      ...missingAsText,
     });
   }
   return out;

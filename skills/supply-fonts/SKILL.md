@@ -177,8 +177,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    `'word'`; under `'ream'` a symbol font's is blank at its stand-in's width.
    A U+FFFD in the text is the face's own glyph where Word's face has one
    (Verdana, Menlo), else, under `'word'`, that face's missing glyph (Arial's
-   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. The text
-   layer reads every missing glyph as U+FFFD, as Word's PDF does.
+   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. Under
+   `'word'` the text layer reads every missing glyph as U+FFFD, as Word's PDF
+   does; under `'ream'` and `'libreoffice'` as the character it stands for
+   (an `/ActualText`), as LibreOffice's PDF does.
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
    MS, Impact) is set as Word makes the bold itself: the substitute's
