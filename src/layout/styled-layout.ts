@@ -1600,6 +1600,11 @@ interface OverlayLaidOut {
     /** How far its turn swings it out past its frame on each side, if at all. */
     readonly swingXPt: number;
     readonly swingYPt: number;
+    /**
+     * How far down from its top a text box's words reach on paper: the foot
+     * of its lowest line and half that line more (see {@link shapeTextReach}).
+     */
+    readonly textReachPt?: number;
   }>;
 }
 
@@ -14879,6 +14884,34 @@ function layoutTableBlock(
 }
 
 /**
+ * How far down from its top a sheet's text box reaches on paper: the foot of
+ * its lowest line, its glyphs' descent below the baseline, and half that
+ * line's height more, whether the words run out of the box or not. Excel for
+ * Mac prints a sheet's rows down to the one that holds it: one box at 100 pt,
+ * 46 tall, three lines of 20 pt Calibri running out below it, stops the page
+ * at the foot of the row that holds their foot and 11 to 13.6 pt more (our
+ * probes pa, pb), three lines of 10 pt 6 pt into a row at that row's foot
+ * (w1), and one line held in a 34 pt box a row past the box's own (f1).
+ *
+ * @param block The text box, laid out.
+ * @returns The reach in points below its top, or undefined where it has no
+ *          line of text, or its lines turn.
+ */
+function shapeTextReach(block: ShapeBlockLaidOut): number | undefined {
+  const items: Array<PageItem> = [];
+  emitDrawing(block, 0, 0, items, 0, undefined);
+  let reach: number | undefined;
+  for (const item of items) {
+    if (item.type !== 'line' || item.rotationDeg !== undefined) continue;
+    const { line } = item;
+    const height = line.metricHeightPt ?? line.maxFontSizePt * 1.2;
+    const descent = line.metricDescentPt ?? height * 0.2;
+    reach = Math.max(reach ?? 0, item.baselineY + descent + height / 2);
+  }
+  return reach;
+}
+
+/**
  * The drawings over a spreadsheet grid (TableOverlay), each laid out as the
  * float it is and placed by its corner in the sheet's own frame.
  *
@@ -14915,12 +14948,14 @@ function layoutOverlay(
     const sin = Math.abs(Math.sin(theta));
     const w = block.widthPt;
     const h = block.heightPt;
+    const textReachPt = block.kind === 'shape' && !turn ? shapeTextReach(block) : undefined;
     drawings.push({
       block,
       xPt: block.float?.posH?.offsetPt ?? 0,
       yPt: block.float?.posV?.offsetPt ?? 0,
       swingXPt: turn ? Math.max(0, (w * cos + h * sin - w) / 2) : 0,
       swingYPt: turn ? Math.max(0, (w * sin + h * cos - h) / 2) : 0,
+      ...(textReachPt !== undefined ? { textReachPt } : {}),
     });
   }
   if (drawings.length === 0) return undefined;
@@ -18478,6 +18513,8 @@ class SheetView {
     bottomYUp: number;
   }> = [];
   private readonly figures = new Map<number, number>();
+  /** How tall the last row laid down stands: the step of the rows past the grid. */
+  private lastRowPt = 0;
 
   /**
    * @param overlay The table's drawings and the part of the sheet it prints.
@@ -18499,6 +18536,7 @@ class SheetView {
    */
   lay(sheetTop: number | undefined, topYUp: number, heightPt: number): void {
     if (sheetTop === undefined) return;
+    this.lastRowPt = heightPt;
     const last = this.runs[this.runs.length - 1];
     if (
       last &&
@@ -18521,11 +18559,31 @@ class SheetView {
    * Draw what the page's rows show of the drawings, and start over for the
    * next page.
    *
-   * @param asm The page assembler, still on the page the rows were laid on.
+   * @param asm   The page assembler, still on the page the rows were laid on.
+   * @param final Whether the table ends on this page: its last window then
+   *              reaches down to the row that holds the words of its text
+   *              boxes (see {@link shapeTextReach}), rows past the grid as
+   *              tall as its last, and no further than the page's foot.
+   *              Excel for Mac prints the line our probe x8l runs out below a
+   *              box on its last row, which we cut at the row's foot.
    */
-  show(asm: PageAssembler): void {
+  show(asm: PageAssembler, final = false): void {
     const o = this.overlay;
     const pageHeight = asm.ctx.pageHeight;
+    const lastRun = this.runs[this.runs.length - 1];
+    if (final && lastRun && this.lastRowPt > 0) {
+      const reach = o.drawings.reduce(
+        (r, d) => (d.textReachPt === undefined ? r : Math.max(r, d.yPt + d.textReachPt)),
+        Number.NEGATIVE_INFINITY,
+      );
+      if (reach > lastRun.sheetBottom + 1e-6) {
+        const rows = Math.ceil((reach - lastRun.sheetBottom) / this.lastRowPt - 1e-6);
+        const room = lastRun.bottomYUp - asm.pageMargins().bottom;
+        const more = Math.max(0, Math.min(rows * this.lastRowPt, room));
+        lastRun.sheetBottom += more;
+        lastRun.bottomYUp -= more;
+      }
+    }
     for (const run of this.runs) {
       const window: PageWindow = {
         x: pt(this.tableX + o.leftPt),
@@ -19970,7 +20028,7 @@ function paginateSections(
           }
         }
       }
-      sheetView?.show(asm);
+      sheetView?.show(asm, true);
     }
   }
 
