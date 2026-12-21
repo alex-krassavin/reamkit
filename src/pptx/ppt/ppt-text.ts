@@ -1370,6 +1370,14 @@ const TEXT_TYPE_FALLBACK = new Map([
   [8, 1], // quarterBody → body
 ]);
 
+// Half- and quarter-sized body placeholders are the outline in a smaller box:
+// the body's style is theirs whole, its bullets, margins and spacing with it,
+// their own statements on top — LibreOffice 26.8's PPTStyleSheet builds
+// HalfBody and QuarterBody from a copy of Body. 2cade576's two-column slide 3
+// states only its sizes for them, and drew none of the body's dots, arrows and
+// indents. A centre body is the title slide's subtitle, not the outline.
+const TEXT_TYPE_WHOLE = new Set([7, 8]);
+
 // The lookup a slide uses: its own master first, then the master that one
 // follows, and within each the exact text type before the one it varies. Merged
 // PROPERTY BY PROPERTY — a centre-title style states its alignment and nothing
@@ -1413,7 +1421,7 @@ function masterDefaults(
           indentPt: _ip,
           ...metrics
         } = at;
-        const from = t === textType ? at : metrics;
+        const from = t === textType || TEXT_TYPE_WHOLE.has(textType) ? at : metrics;
         merged = { ...from, ...merged }; // the nearer statement wins
       }
     }

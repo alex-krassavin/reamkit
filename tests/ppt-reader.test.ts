@@ -1887,6 +1887,40 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
     const paras = extractPptContent(deck({ hasBullet: false })).slides[0]!.shapes[0]!.paragraphs!;
     expect(paras.map((p) => p.bullet)).toEqual([undefined, undefined]);
   });
+
+  it('gives a half- or quarter-sized body the body’s bullet under its own size (2cade576)', () => {
+    // A master's halfBody and quarterBody styles state only what differs from
+    // the body's: 2cade576's two-column slide 3 states its sizes and drew none
+    // of the body's bullets. A centre body, the title slide's subtitle, still
+    // takes only the body's metrics.
+    const first = (textType: number) =>
+      extractPptContent(
+        buildPpt(
+          [
+            {
+              masterIndex: 0,
+              outlineTexts: [{ textType, text: 'Point' }],
+              boxes: [{ anchor: { x: 10, y: 10, w: 300, h: 60 }, outlineRef: 0 }],
+            },
+          ],
+          {
+            masters: [
+              {
+                colorScheme: scheme,
+                textStyles: [
+                  { textType: 1, sizesPt: [24], bulletChars: [0x6c] },
+                  { textType: 5, sizesPt: [20] },
+                  { textType: 7, sizesPt: [20] },
+                  { textType: 8, sizesPt: [16] },
+                ],
+              },
+            ],
+          },
+        ),
+      ).slides[0]!.shapes[0]!.paragraphs![0]!;
+    expect([7, 8, 5].map((t) => first(t).bullet)).toEqual(['\u25cf', '\u25cf', undefined]);
+    expect([7, 8, 5].map((t) => first(t).runs[0]?.sizePt)).toEqual([20, 16, 20]);
+  });
 });
 
 describe('ppt shape types, flips and turns', () => {
