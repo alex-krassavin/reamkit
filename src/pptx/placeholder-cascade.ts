@@ -28,7 +28,6 @@ import type { Pt } from '@/core/ir';
 import { emuToPt, pt } from '@/core/ir';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { poAttr, poChildren, poIntAttr, poIs, poPercentAttr } from '@/core/po-helpers';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
 import { parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
 
 /**
@@ -128,8 +127,15 @@ interface LevelStyle {
 export interface LevelBullet {
   /** What it draws: nothing at all, a character, or a number that counts. */
   readonly kind?: 'none' | 'char' | 'autoNum';
-  /** `a:buChar` — the character, already read out of the face that states it. */
+  /**
+   * `a:buChar` — the character as the file writes it (see {@link bulletText}),
+   * to be read out of {@link face} where it is drawn.
+   */
   readonly char?: string;
+  /** §21.1.2.4.5 `a:buFont` — the face the character is stated in. */
+  readonly face?: string;
+  /** `a:buFontTx` — stated in the face of its text, whatever a level above says. */
+  readonly faceFollowsText?: true;
   /** `a:buAutoNum @type`/`@startAt` — the numbering and where it starts. */
   readonly type?: string;
   readonly startAt?: number;
@@ -147,11 +153,14 @@ export interface LevelBullet {
 /**
  * `next` over `base`, part by part. The character, the size and the colour
  * each inherit on their own; but the size is ONE property in three spellings
- * (the text's, a fraction of it, points) and the colour one in two (the text's
- * or its own), and the nearer level's spelling replaces whatever it inherits.
+ * (the text's, a fraction of it, points), the colour one in two (the text's
+ * or its own) and so is the face, and the nearer level's spelling replaces
+ * whatever it inherits.
  * Kept apart, a paragraph's `a:buClrTx` under a level's yellow bullet left
  * tdf103477's dots yellow, where PowerPoint draws them in the text's colour
- * (probe i8q: `use text color` true).
+ * (probe i8q: `use text color` true). The face the same: a paragraph's
+ * `a:buFontTx` under a level's Wingdings "l" draws a letter l in the text's
+ * face, and a paragraph's own "n" under it a Wingdings square (probe i9k).
  *
  * @param base The bullet inherited.
  * @param next The bullet the nearer level or the paragraph states.
@@ -165,6 +174,7 @@ export function mergeBullet(
   const size =
     next.sizePct !== undefined || next.sizePts !== undefined || next.sizeFollowsText ? next : base;
   const color = next.colorHex !== undefined || next.colorFollowsText ? next : base;
+  const face = next.face !== undefined || next.faceFollowsText ? next : base;
   const kind = next.kind !== undefined ? next : base;
   return {
     ...(kind.kind !== undefined ? { kind: kind.kind } : {}),
@@ -176,6 +186,8 @@ export function mergeBullet(
     ...(size.sizeFollowsText ? { sizeFollowsText: true as const } : {}),
     ...(color.colorHex !== undefined ? { colorHex: color.colorHex } : {}),
     ...(color.colorFollowsText ? { colorFollowsText: true as const } : {}),
+    ...(face.face !== undefined ? { face: face.face } : {}),
+    ...(face.faceFollowsText ? { faceFollowsText: true as const } : {}),
   };
 }
 
@@ -239,29 +251,22 @@ export function parseBullet(
           .map((c) => resolveColorNode(c, colors))
           .find((hex) => hex !== undefined)
       : undefined;
+  const face = poAttr(child('a:buFont'), 'typeface');
   const size: LevelBullet = {
     ...(pct !== undefined ? { sizePct: pct / 100000 } : {}),
     ...(pts !== undefined ? { sizePts: pts / 100 } : {}),
     ...(child('a:buSzTx') ? { sizeFollowsText: true as const } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
     ...(child('a:buClrTx') ? { colorFollowsText: true as const } : {}),
+    ...(face !== undefined ? { face } : {}),
+    ...(child('a:buFontTx') ? { faceFollowsText: true as const } : {}),
   };
   const buChar = child('a:buChar');
   const buAuto = child('a:buAutoNum');
   const kind: LevelBullet | undefined = poChildren(pPr).some((c) => poIs(c, 'a:buNone'))
     ? { kind: 'none' }
     : buChar
-      ? // §21.1.2.4.5 `a:buFont` — the character is stated IN THAT FACE, and the
-        // symbol faces are not alphabets: Wingdings `l` is a filled circle, not
-        // a letter. 45541_Header's every bullet is one, and drawn in the text's
-        // own font it printed a column of `l`s down the slide.
-        {
-          kind: 'char',
-          char: fromSymbolFont(
-            bulletText(poAttr(buChar, 'char') ?? '•'),
-            poAttr(child('a:buFont'), 'typeface'),
-          ),
-        }
+      ? { kind: 'char', char: bulletText(poAttr(buChar, 'char') ?? '•') }
       : buAuto
         ? {
             kind: 'autoNum',

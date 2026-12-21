@@ -195,6 +195,42 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     }
   });
 
+  // The face a bullet is stated in inherits on its own, as its colour and size
+  // do: under a level's Wingdings "l" (a filled circle) a paragraph's
+  // `a:buFontTx` or `a:buFont` Arial draws a letter l, its own "n" a Wingdings
+  // square, and under a level's `a:buFontTx` a paragraph's Wingdings draws the
+  // level's "l" as a circle (probe i9k), where we read each character against
+  // the face beside it alone.
+  it("reads a bullet's character out of the face it inherits", () => {
+    const wing = '<a:buFont typeface="Wingdings" pitchFamily="2" charset="2"/>';
+    const marker = (level: string, own: string): string | undefined => {
+      const txStyles =
+        `<p:txStyles><p:titleStyle/><p:bodyStyle><a:lvl1pPr marL="342900" indent="-342900">` +
+        `${level}<a:defRPr sz="2000"/></a:lvl1pPr></p:bodyStyle><p:otherStyle/></p:txStyles>`;
+      const slide =
+        `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body 2"/><p:cNvSpPr/>` +
+        `<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+        `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+        `<p:txBody><a:bodyPr/><a:p>${own ? `<a:pPr>${own}</a:pPr>` : ''}` +
+        `<a:r><a:rPr lang="en"/><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>`;
+      return Ream.parse(buildPptx([slide], { layoutMaster: { txStyles } }))
+        .flow.body.flatMap((el) =>
+          el.kind === 'shape' && el.shape.text
+            ? el.shape.text.content.flatMap((c) =>
+                c.kind === 'paragraph' ? c.paragraph.runs.filter((r) => r.listMarker) : [],
+              )
+            : [],
+        )[0]
+        ?.text.trim();
+    };
+    const level = `${wing}<a:buChar char="l"/>`;
+    expect(marker(level, '')).toBe('\u25cf');
+    expect(marker(level, '<a:buFontTx/>')).toBe('l');
+    expect(marker(level, '<a:buFont typeface="Arial"/>')).toBe('l');
+    expect(marker(level, '<a:buChar char="n"/>')).toBe('\u25a0');
+    expect(marker('<a:buFontTx/><a:buChar char="l"/>', wing)).toBe('\u25cf');
+  });
+
   it('positions a text box at its EMU offset on the slide', async () => {
     // Box at 2in,1.5in on the default 16:9 deck (960×540 pt): 144 pt from the
     // left, 108 pt from the top.

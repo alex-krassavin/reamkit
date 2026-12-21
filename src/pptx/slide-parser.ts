@@ -43,6 +43,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isTextWarp } from '@/core/drawingml/text-warp';
+import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
 import {
   poAttr,
@@ -1462,7 +1463,14 @@ function bulletMarker(
   // one bare line on its second slide and the dot in front of it is nine
   // levels up).
   if (!bullet || bullet.kind === 'none' || bullet.kind === undefined) return undefined;
-  if (bullet.kind === 'char') return bullet.char ?? '•';
+  // §21.1.2.4.5 `a:buFont` — the character is stated IN THAT FACE, and the
+  // symbol faces are not alphabets: Wingdings `l` is a filled circle, not a
+  // letter. 45541_Header's every bullet is one, and drawn in the text's own
+  // font it printed a column of `l`s down the slide. The face inherits on its
+  // own, so it is read once the levels are merged (probe i9k).
+  if (bullet.kind === 'char') {
+    return fromSymbolFont(bullet.char ?? '•', bullet.faceFollowsText ? undefined : bullet.face);
+  }
   const prev = counters[level];
   const n = (prev === undefined ? (bullet.startAt ?? 1) - 1 : prev) + 1;
   counters[level] = n;
