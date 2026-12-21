@@ -1256,6 +1256,38 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Bidi marks as LibreOffice draws them, under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the symbol codes)
+
+- **Change:** under `'libreoffice'` RLM and LRM order the text and are then
+  left out, neither drawn nor measured, and ALM is drawn at no width, its
+  glyph in the text layer and the pen moved back by its width, as
+  LibreOffice 26.8's PDF has them (our probe rlm1, 21.12: no RLM or LRM in
+  pdftotext or MuPDF, four ALMs, each where the letter after it starts).
+  Ream drew RLM and LRM in Arimo's and Tinos's zero-width glyphs, read back,
+  and ALM in Noto Sans Arabic's, 0.6 em wide. `createFontMeasure`'s
+  `drawsBidiMarks` becomes `bidiMarks` (`BidiMarkGlyphs`: `'drawn'`,
+  `'none'` under `'word'`, `'alm'` under `'libreoffice'`): an ALM kept is
+  measured at no width where its glyph is one only format controls reach,
+  and `showShaped`'s `TJ` takes back its own width. `FontResource.bidiMarks`
+  replaces `undrawnBidiMarks`, for the `/ActualText` path.
+- **Skills:** `supply-fonts` — the bidi marks per profile.
+- **Checks:**
+  - `tests/bidi-marks-undrawn.test.ts`, two cases more, both failing
+    before: under `'alm'` RLM and LRM leave the glyphs and slots of `abcd`,
+    and ALM's glyph (a 0.6 em one only it reaches) is drawn with a `TJ` of
+    600.1 after it and adds no width; under `'libreoffice'` the text layer
+    reads `abcd efgh`. Under `'ream'` both marks still read back.
+  - rlm1 against LibreOffice's PDF: 0 RLM, 0 LRM and 4 ALM in pdftotext's
+    text, as LibreOffice's; the ALM rows' lines read as LibreOffice's do, ALM
+    where c starts and c and d where they stand without it.
+  - lvq2 under `'word'`: 36 of 36 rows as Word draws them, as before.
+  - The corpus under `'libreoffice'` (1156 documents, 139 decks and
+    sheets): 2 documents changed, the text layer only, every page the same
+    to the pixel: tdf118361_RTLfootnoteSeparator (its 3 LRM and 3 RLM gone)
+    and F13-word-number-formats.doc (4 RLM), none of either in LibreOffice's
+    own PDF of them; no deck or sheet. No document in the corpus draws an
+    ALM.
+
 ### A symbol font's code read back as the code under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks)
 
 - **Change:** under `'libreoffice'` a symbol font's code drawn as what its
@@ -1345,8 +1377,8 @@ the 500-line limit.
     `'ream'` and `'libreoffice'` build their measures as before.
 - **Open:**
   - LibreOffice 26.8's PDF has no RLM or LRM either, and its ALM is in the
-    text layer at no width (rlm1); under `'libreoffice'` Ream still reads
-    back all three and gives ALM Noto Sans Arabic's 0.6 em.
+    text layer at no width (rlm1): followed under `'libreoffice'` since (see
+    the bidi marks as LibreOffice draws them).
   - The embeddings, overrides and isolates (U+202A–202E, U+2066–2069) are
     not measured in Word.
 

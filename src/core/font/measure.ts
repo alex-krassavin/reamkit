@@ -10,6 +10,7 @@ import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
 import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
 import { shapeText } from '@/core/font/opentype-layout';
+import { formatControlGlyphs } from '@/core/font/ttf-subset';
 
 /**
  * Text measurement and glyph encoding derived purely from a parsed font (no PDF
@@ -355,33 +356,50 @@ function shapedGlyphText(parsed: ParsedTtf, text: string, run: IndicRun): Map<nu
 /** Font units closer than this are the same advance: a millionth of a unit. */
 const UNIT_EPSILON = 1e-6;
 
+/** U+061C ARABIC LETTER MARK. */
+const ALM = 0x061c;
+
 /**
- * Whether a UTF-16 code unit is one of the bidi marks: U+200E LEFT-TO-RIGHT
- * MARK, U+200F RIGHT-TO-LEFT MARK or U+061C ARABIC LETTER MARK.
- *
- * @param unit The code unit.
+ * How a face's measure takes the bidi marks (U+200E LEFT-TO-RIGHT MARK, U+200F
+ * RIGHT-TO-LEFT MARK, U+061C ARABIC LETTER MARK) once they have ordered the
+ * text: `'drawn'` in the glyphs the face has for them, at its widths; `'none'`
+ * left out, neither drawn nor measured, as Word's PDF has none of them; `'alm'`
+ * RLM and LRM left out and ALM drawn at no width, as LibreOffice's PDF has
+ * them (our probe rlm1, 21.12).
  */
-function isBidiMark(unit: number): boolean {
-  return unit === 0x200e || unit === 0x200f || unit === 0x061c;
+export type BidiMarkGlyphs = 'drawn' | 'none' | 'alm';
+
+/**
+ * Whether a UTF-16 code unit is a bidi mark left out of the glyphs.
+ *
+ * @param unit    The code unit.
+ * @param keepAlm Whether ALM is kept.
+ */
+function isLeftOutMark(unit: number, keepAlm: boolean): boolean {
+  return unit === 0x200e || unit === 0x200f || (unit === ALM && !keepAlm);
 }
 
 /**
- * `text` without its bidi marks, and for each code point left the index of
- * the same one in `text`; undefined when it has none.
+ * `text` without the bidi marks left out of its glyphs, and for each code
+ * point left the index of the same one in `text`; undefined when it has none.
  *
- * @param text The text as written.
+ * @param text    The text as written.
+ * @param keepAlm Whether ALM is kept.
  */
 function withoutBidiMarks(
   text: string,
+  keepAlm = false,
 ): { readonly text: string; readonly at: ReadonlyArray<number> } | undefined {
   let found = false;
-  for (let i = 0; i < text.length && !found; i++) found = isBidiMark(text.charCodeAt(i));
+  for (let i = 0; i < text.length && !found; i++) {
+    found = isLeftOutMark(text.charCodeAt(i), keepAlm);
+  }
   if (!found) return undefined;
   let left = '';
   const at: Array<number> = [];
   let i = 0;
   for (const ch of text) {
-    if (!isBidiMark(ch.charCodeAt(0))) {
+    if (!isLeftOutMark(ch.charCodeAt(0), keepAlm)) {
       left += ch;
       at.push(i);
     }
@@ -405,20 +423,19 @@ function withoutBidiMarks(
  *                       or the face `parsed` widens (Word's own bold), whose
  *                       glyphs the show operators then move on by the
  *                       difference, so that one program serves both.
- * @param drawsBidiMarks Whether LRM, RLM and ALM are drawn in the glyphs the
- *                       face has for them. The default draws them; the
- *                       `'word'` layout profile leaves them out, neither drawn
- *                       nor measured, once they have ordered the text: Word's
- *                       PDF has none of them, and gives none of them room
- *                       (our probe rlm1, 21.12), where Noto Sans Arabic's ALM
- *                       is 0.6 em wide.
+ * @param bidiMarks      How LRM, RLM and ALM are drawn (see
+ *                       {@link BidiMarkGlyphs}). The default draws them in the
+ *                       glyphs the face has for them, at its widths (Noto Sans
+ *                       Arabic's ALM is 0.6 em wide); the `'word'` layout
+ *                       profile leaves them out, and `'libreoffice'` leaves out
+ *                       RLM and LRM and draws ALM at no width.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
   parsed: ParsedTtf,
   kern = true,
   drawn: ParsedTtf = parsed,
-  drawsBidiMarks = true,
+  bidiMarks: BidiMarkGlyphs = 'drawn',
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerning = kern ? parsed.kerning : EMPTY_KERNING;
@@ -482,8 +499,8 @@ export function createFontMeasure(
   // The bidi marks, where they go undrawn, are left out before shaping (they
   // join nothing: Joining_Type T), and the Indic shaper's indices, into the
   // text it was given, are put back into the text as written.
-  const shape = (text: string): Shaped => {
-    const left = drawsBidiMarks ? undefined : withoutBidiMarks(text);
+  const shapeKept = (text: string): Shaped => {
+    const left = bidiMarks === 'drawn' ? undefined : withoutBidiMarks(text, bidiMarks === 'alm');
     if (left === undefined) return shapeDrawn(text);
     const shaped = shapeDrawn(left.text);
     const run = shaped.indic;
@@ -494,6 +511,25 @@ export function createFontMeasure(
       sources: run.sources.map((s) => s.map((c) => left.at[c] ?? c)),
     };
     return { gids: indic.gids, advances: indic.advances, indic };
+  };
+  // …and an ALM kept is drawn at no width: its glyph, where the face draws
+  // nothing else with it, advances nothing (the show operators move the pen
+  // back by its own width).
+  let almGlyph: number | undefined;
+  const shape = (text: string): Shaped => {
+    const shaped = shapeKept(text);
+    if (bidiMarks !== 'alm' || !text.includes(String.fromCharCode(ALM))) return shaped;
+    if (almGlyph === undefined) {
+      const gid = parsed.glyphForCodepoint(ALM);
+      almGlyph = gid !== 0 && formatControlGlyphs(parsed).has(gid) ? gid : 0;
+    }
+    const flat = almGlyph;
+    if (flat === 0 || !shaped.gids.includes(flat)) return shaped;
+    const advances = shaped.advances.map((a, i) => (shaped.gids[i] === flat ? 0 : a));
+    const run = shaped.indic;
+    if (!run) return { gids: shaped.gids, advances };
+    const indic: IndicRun = { ...run, advances };
+    return { gids: indic.gids, advances, indic };
   };
   // UAX #9 L4 — a character at an odd level is drawn as its mirror: an
   // opening parenthesis set right to left opens toward the text after it,
@@ -730,7 +766,8 @@ export function createFontMeasure(
   const spacingSlots = (text: string): number => {
     const run = shape(text).indic;
     if (run) return new Set(run.clusters).size;
-    const drawnText = drawsBidiMarks ? text : (withoutBidiMarks(text)?.text ?? text);
+    const drawnText =
+      bidiMarks === 'drawn' ? text : (withoutBidiMarks(text, bidiMarks === 'alm')?.text ?? text);
     return [...drawnText].length;
   };
 

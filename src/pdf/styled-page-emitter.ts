@@ -1849,7 +1849,11 @@ function emitPageContent(
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
                 : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD'));
           text +=
-            t.font.undrawnBidiMarks === true ? read.replace(/[\u200E\u200F\u061C]/gu, '') : read;
+            t.font.bidiMarks === 'none'
+              ? read.replace(/[\u200E\u200F\u061C]/gu, '')
+              : t.font.bidiMarks === 'alm'
+                ? read.replace(/[\u200E\u200F]/gu, '')
+                : read;
         }
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');

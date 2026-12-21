@@ -56,11 +56,13 @@ export interface FontResource {
    */
   readonly missingAsText?: true;
   /**
-   * The face draws no LRM, RLM or ALM: they order the text and are then left
-   * out, neither drawn nor measured (its `measure` was built so) nor read back
-   * from an /ActualText, as Word's PDF has none of them. Under `'word'`.
+   * How the face draws LRM, RLM and ALM once they have ordered the text (its
+   * `measure` was built so, see `BidiMarkGlyphs`): under `'word'` none of them
+   * (`'none'`), as Word's PDF has none, under `'libreoffice'` only ALM, at no
+   * width (`'alm'`), as LibreOffice's PDF has it. One left out is not read
+   * back from an /ActualText either. Unset, each is drawn as the face has it.
    */
-  readonly undrawnBidiMarks?: true;
+  readonly bidiMarks?: 'none' | 'alm';
 }
 
 /**

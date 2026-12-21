@@ -62,7 +62,7 @@ import type {
   TableProperties,
   TableRow,
 } from '@/core/document-model';
-import type { FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
+import type { BidiMarkGlyphs, FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontSlot, SlotHint } from '@/core/fonts/scripts';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
@@ -10705,10 +10705,15 @@ function collectFontResources(
   // A missing glyph reads back as its character but under 'word' (see
   // `FontResource.missingAsText`).
   const missingAsText = options.layoutProfile !== 'word' ? { missingAsText: true as const } : {};
-  // …and under 'word' a bidi mark orders the text and is then neither drawn
-  // nor measured (see `FontResource.undrawnBidiMarks`).
-  const drawsBidiMarks = options.layoutProfile !== 'word';
-  const marks = drawsBidiMarks ? {} : { undrawnBidiMarks: true as const };
+  // …and a bidi mark orders the text and is then drawn as the profile's
+  // renderer draws it (see `FontResource.bidiMarks`).
+  const bidiMarks: BidiMarkGlyphs =
+    options.layoutProfile === 'word'
+      ? 'none'
+      : options.layoutProfile === 'libreoffice'
+        ? 'alm'
+        : 'drawn';
+  const marks = bidiMarks === 'drawn' ? {} : { bidiMarks };
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;
     counter++;
@@ -10716,7 +10721,7 @@ function collectFontResources(
     out.set(variant, {
       resourceName,
       parsed: info.parsed,
-      measure: createFontMeasure(info.parsed, kern, info.parsed, drawsBidiMarks),
+      measure: createFontMeasure(info.parsed, kern, info.parsed, bidiMarks),
       gids: info.gids,
       ...(info.glyphText ? { glyphText: info.glyphText } : {}),
       ...(info.drawnAs ? { glyphChars: mostDrawn(info.drawnAs) } : {}),
@@ -10731,7 +10736,7 @@ function collectFontResources(
     out.set(variant, {
       resourceName: own.resourceName,
       parsed,
-      measure: createFontMeasure(parsed, kern, own.parsed, drawsBidiMarks),
+      measure: createFontMeasure(parsed, kern, own.parsed, bidiMarks),
       // Drawn from `own`'s program: nothing of its own to embed.
       gids: new Set<number>(),
       ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),

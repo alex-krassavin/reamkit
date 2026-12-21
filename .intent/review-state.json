@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "6370a9ffca698e98286657f1b53f21344b7391aeb5a75228551c6e1190cb873c",
+      "fingerprint": "331d283d209ccc15af0aa6284377fb65904fa62e1bc43a21099636101e953e78",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "c889fdec498d28dc4841158cc15411968adeb7633a5a72edb356a22ad1768cf8",
+        "skills/supply-fonts/SKILL.md": "c81ad018e472fca58abae15284a800ceb3dfd4acb637434a59baa2ac5d495711",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -69,28 +69,29 @@
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "6ae2e40ac1b579a0a0070002bc1f687d920a2ea2",
+      "head": "18e65207f09121a6b77e8c891757db1a03454d89",
       "outcome": "updated",
-      "reason": "Under 'libreoffice' a symbol font's code (typed or a w:sym, or a .doc's sprmCSymbol) now reads back as the code itself, as LibreOffice's PDF names it; the skill's text-layer paragraph says so per profile.",
+      "reason": "Under 'libreoffice' RLM and LRM are now left out and ALM drawn at no width, as LibreOffice's PDF has them; the skill's bidi-mark sentence says what each profile does.",
       "evidence": [
-        "tests/symbol-code-text.test.ts: 4 cases, the 2 under libreoffice failing before",
-        "probe sym1 against LibreOffice 26.8: 24/24 rows in the .docx and in Word's .doc",
-        "corpus under libreoffice: 11 documents, text layer only, pixel-identical; codes as LibreOffice names them in 53379, tdf103664, tdf121441, tdf126723"
+        "tests/bidi-marks-undrawn.test.ts: 7 cases, the 2 new ones failing before",
+        "probe rlm1 against LibreOffice 26.8: 0 RLM, 0 LRM, 4 ALM in both text layers, the ALM rows read alike",
+        "probe lvq2 under word: 36/36 as before",
+        "corpus under libreoffice: tdf118361 and F13 changed, text layer only, pixel-identical"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e2861df88f6232c4caeb863dcf3e73ae9d3fc3bc3970ddd50c736c57c3e333a4",
+      "fingerprint": "1d2296162e1dad796255b8ceae6f6dde58f060fccf84efa0c65181f141bd8298",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "c2cf837712382322007ec2520954fd83834087b3b9bcc0cd4063f4e493a6c4de",
+        "skills/_artifacts/skill_spec.md": "982d7165c82ca0dce03729c03f71374637a898695442f8b665a12e9815d927de",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "c889fdec498d28dc4841158cc15411968adeb7633a5a72edb356a22ad1768cf8",
+        "skills/supply-fonts/SKILL.md": "c81ad018e472fca58abae15284a800ceb3dfd4acb637434a59baa2ac5d495711",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -110,11 +111,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6ae2e40ac1b579a0a0070002bc1f687d920a2ea2",
+      "head": "18e65207f09121a6b77e8c891757db1a03454d89",
       "outcome": "updated",
-      "reason": "New spec entry for the symbol codes under 'libreoffice' with its checks and open points; the text-layer entry's open line now points at it.",
+      "reason": "New spec entry for the bidi marks under 'libreoffice'; the 'word' entry's open line now points at it.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"A symbol font's code read back as the code under 'libreoffice'\"",
+        "skills/_artifacts/skill_spec.md entry \"Bidi marks as LibreOffice draws them, under 'libreoffice'\"",
         "intent maintainer check"
       ]
     }

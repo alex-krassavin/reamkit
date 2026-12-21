@@ -3,8 +3,10 @@
  * PDF has none of them, and gives none of them room (our probe rlm1, 21.12:
  * each between Latin letters, digits and Hebrew letters, in Arial and Times
  * New Roman, in a left-to-right and a `w:bidi` paragraph; and probe lvq2, whose
- * `hebrew2` list numbers Word opens with an RLM). The other profiles draw them
- * in the glyphs the face has for them, and read them back.
+ * `hebrew2` list numbers Word opens with an RLM). Under 'libreoffice' RLM and
+ * LRM are left out and ALM is drawn at no width, as LibreOffice 26.8's PDF has
+ * them (rlm1). Under 'ream' each is drawn in the glyph the face has for it,
+ * and read back.
  */
 import { readFileSync } from 'node:fs';
 
@@ -38,9 +40,20 @@ const withRoomyAlm: ParsedTtf = {
     cp === 0x061c ? ARIMO.glyphForCodepoint(0x78) : ARIMO.glyphForCodepoint(cp),
 };
 
+/**
+ * Arimo, its cmap giving ALM a glyph no other character reaches, 0.6 em wide,
+ * as Noto Sans Arabic's: Arimo's RLM glyph, widened.
+ */
+const RLM_GLYPH = ARIMO.glyphForCodepoint(0x200f);
+const withAlmGlyph: ParsedTtf = {
+  ...ARIMO,
+  glyphForCodepoint: (cp: number) => (cp === 0x061c ? RLM_GLYPH : ARIMO.glyphForCodepoint(cp)),
+  advanceWidths: ARIMO.advanceWidths.map((w, g) => (g === RLM_GLYPH ? 1229 : w)),
+};
+
 describe('a bidi mark in the measure', () => {
   it('takes no room and draws no glyph where the marks go undrawn', () => {
-    const undrawn = createFontMeasure(withRoomyAlm, false, withRoomyAlm, false);
+    const undrawn = createFontMeasure(withRoomyAlm, false, withRoomyAlm, 'none');
     for (const mark of [LRM, RLM, ALM]) {
       expect(undrawn.textWidthPt(`ab${mark}cd`, 12)).toBe(undrawn.textWidthPt('abcd', 12));
       expect(undrawn.encodeTextAsCidHex(`ab${mark}cd`)).toBe(undrawn.encodeTextAsCidHex('abcd'));
@@ -61,12 +74,29 @@ describe('a bidi mark in the measure', () => {
   it('keeps the characters a shaped cluster stands for where they are written', () => {
     // कि: the vowel sign is drawn before its consonant, and stands for the
     // character after the mark.
-    const undrawn = createFontMeasure(DEVANAGARI, false, DEVANAGARI, false);
+    const undrawn = createFontMeasure(DEVANAGARI, false, DEVANAGARI, 'none');
     const ka = String.fromCharCode(0x0915);
     const i = String.fromCharCode(0x093f);
     expect(undrawn.glyphSources(`${ka}${i}`)).toEqual([1, 0]);
     expect(undrawn.glyphSources(`${ka}${RLM}${i}`)).toEqual([2, 0]);
     expect(undrawn.glyphRun(`${ka}${RLM}${i}`).gids).toEqual(undrawn.glyphRun(`${ka}${i}`).gids);
+  });
+
+  it("leaves out RLM and LRM and draws ALM at no width as LibreOffice's PDF does", () => {
+    const lo = createFontMeasure(withAlmGlyph, true, withAlmGlyph, 'alm');
+    for (const mark of [LRM, RLM]) {
+      expect(lo.encodeTextAsCidHex(`ab${mark}cd`)).toBe(lo.encodeTextAsCidHex('abcd'));
+      expect(lo.spacingSlots(`ab${mark}cd`)).toBe(4);
+    }
+    // ALM's glyph is drawn, and the pen moved back by its width.
+    const hex = RLM_GLYPH.toString(16).padStart(4, '0').toUpperCase();
+    expect(lo.encodeTextAsCidHex(`ab${ALM}cd`)).toContain(hex);
+    expect(lo.textWidthPt(`ab${ALM}cd`, 12)).toBeCloseTo(lo.textWidthPt('abcd', 12), 6);
+    expect(lo.showText(`ab${ALM}cd`)).toMatch(new RegExp(`${hex}> 600\\.1 <`, 'u'));
+    expect(createFontMeasure(withAlmGlyph, true).textWidthPt(`ab${ALM}cd`, 12)).toBeCloseTo(
+      lo.textWidthPt('abcd', 12) + 7.2,
+      1,
+    );
   });
 });
 
@@ -90,9 +120,11 @@ describe('a bidi mark on the page', () => {
     expect(text).toContain('abcd efgh');
   });
 
-  for (const profile of ['ream', 'libreoffice'] as const) {
-    it(`is read back under '${profile}'`, async () => {
-      expect(await readBack(profile)).toContain(`ab${RLM}cd ef${LRM}gh`);
-    });
-  }
+  it("is not in the text layer under 'libreoffice', as it is not in LibreOffice's PDF", async () => {
+    expect(await readBack('libreoffice')).toContain('abcd efgh');
+  });
+
+  it("is read back under 'ream'", async () => {
+    expect(await readBack('ream')).toContain(`ab${RLM}cd ef${LRM}gh`);
+  });
 });
