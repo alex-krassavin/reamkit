@@ -1256,6 +1256,36 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### An empty paragraph's mark in its Latin form, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 after f994d84)
+
+- **Change:** LibreOffice sets a paragraph mark by the script of its text,
+  as it sets every character, and an empty paragraph has none: it takes the
+  script of LibreOffice's own language, Latin for an English one, and the
+  mark its `w:b`, `w:i`, `w:sz` and ascii face, marked `w:rtl` or `w:cs`
+  or not, in a `w:bidi` paragraph or not. csm1's four empty paragraphs of a
+  mark at 7pt with `w:szCs` 24 take 46.00pt in LibreOffice 26.8 in each of
+  those, as unmarked (21.12); Word stands them at the `w:szCs`, 124.08 to
+  124.32. Ream stood them at the `w:szCs` under every profile.
+  `resolveMarkProperties` takes `byScript`, which the layout's empty line
+  and mark line pass under `'libreoffice'`, and sets the mark in its Latin
+  form (`withScriptType`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/libreoffice-script-type.test.ts`, two cases more, both failing on
+    f994d84: the mark's size and cut marked `w:rtl`, `w:cs`, in a `w:bidi`
+    paragraph and unmarked, under LibreOffice's rule and Word's; the line
+    after it no lower than after an unmarked one under `'libreoffice'`.
+  - csm1 under `'libreoffice'`: its six groups of empty paragraphs 46.00pt
+    each, as in LibreOffice, where four stood 68.99 or 124.19. csm2 unchanged.
+  - Corpus, f994d84 against the change: nothing changes under `'word'` or
+    `'ream'`. Under `'libreoffice'` 3 of 1156 change, none in page count:
+    fdo69649 and style-inheritance, whose four empty paragraphs of a mark
+    marked `w:rtl` at 7pt between "Heading 9" and "Heading 10" stand
+    Heading 10 13.6pt higher, 2.3pt from where LibreOffice sets it, 11.3
+    before; tdf129659's empty `w:bidi` footnote separator 1.3pt shorter.
+- **Open:** under a LibreOffice of another language an empty paragraph takes
+  that language's script; Latin is taken.
+
 ### Each character in its own script, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 f8a36e5)
 
 - **Change:** LibreOffice 26.8 sets each character of a Word document by the

@@ -99,17 +99,29 @@ export function resolveRunProperties(
  * take 124.08 pt in Word for Mac, as four marked `w:rtl` take 124.32 (our probe
  * csm1, 20.12), where the paragraph's runs are set by their `w:sz` (csm2).
  *
+ * LibreOffice sets a mark by the script of its text, as it sets every
+ * character (see `withLibreOfficeScriptTypes`), and an empty paragraph has
+ * none: it takes the script of LibreOffice's own language, Latin for an English
+ * one, and the mark its `w:b`, `w:i`, `w:sz` and ascii face, marked `w:rtl` or
+ * `w:cs` or not, in a `w:bidi` paragraph or not. The four empty paragraphs of
+ * csm1 take 46.00 pt in LibreOffice 26.8 in every one of those, as unmarked
+ * (21.12).
+ *
  * @param markDirect      The mark's direct properties.
  * @param paragraphDirect The paragraph's direct properties.
  * @param sheet           The stylesheet supplying defaults and style chains.
+ * @param byScript        Whether to set the mark as LibreOffice does, in its
+ *   Latin form; Word's otherwise.
  * @returns The mark's resolved properties.
  */
 export function resolveMarkProperties(
   markDirect: RunProperties,
   paragraphDirect: ParagraphProperties,
   sheet: StyleSheet,
+  byScript = false,
 ): ResolvedRunProperties {
   const resolved = resolveRunProperties(markDirect, paragraphDirect, sheet);
+  if (byScript) return withScriptType(resolved, 'latin');
   if (resolved.rtl || resolved.complexScript === true) return resolved;
   if (!resolveParagraphProperties(paragraphDirect, sheet).bidi) return resolved;
   const formed = withComplexScriptForm({ ...resolved, complexScript: true });

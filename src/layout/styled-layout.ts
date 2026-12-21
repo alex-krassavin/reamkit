@@ -10797,6 +10797,7 @@ function emptyLine(
     paragraph.properties.runProperties ?? {},
     paragraph.properties,
     options.styles,
+    options.layoutProfile === 'libreoffice',
   );
   const fontSizePt = mark.fontSizePt;
   const model = leadingOf(options);
@@ -10835,7 +10836,12 @@ function markLine(
   options: StyledRenderOptions,
   model: Leading,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
-  const mark = resolveMarkProperties(pp.runProperties ?? {}, pp, options.styles);
+  const mark = resolveMarkProperties(
+    pp.runProperties ?? {},
+    pp,
+    options.styles,
+    options.layoutProfile === 'libreoffice',
+  );
   const family = mark.fontFamily.ascii;
   const { parsed } = runFontKeyAndParsed(options, family, mark.bold, mark.italic);
   const own = family !== undefined && ownFaceOf(options, family, parsed);

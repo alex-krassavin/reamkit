@@ -3,9 +3,11 @@
 // and its ascii face, an Arabic one in its w:bCs, w:iCs and w:szCs and its cs
 // face, an East Asian one in its w:b, w:i, w:sz and eastAsia face. A weak
 // character (a blank, a dash, a quote) takes the type before it, and a
-// right-to-left bidi level makes what stands there complex. Read from
-// LibreOffice 26.8's PDFs of our probes cs1 and loscript1 to loscript4 (21.12)
-// and from its i18nutil source (scriptclass.cxx, scriptchangescanner.cxx).
+// right-to-left bidi level makes what stands there complex. An empty
+// paragraph's mark has no character to take a script from: it is Latin. Read
+// from LibreOffice 26.8's PDFs of our probes cs1, csm1 and loscript1 to
+// loscript4 (21.12) and from its i18nutil source (scriptclass.cxx,
+// scriptchangescanner.cxx).
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +17,12 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { LayoutProfile } from '@/layout/styled-layout';
 import type { TextLineItem } from '@/layout/page-doc';
+import type { FlowDoc } from '@/core/ir/flow';
 import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { fontSlotOf, libreOfficeScriptClass } from '@/core/fonts/scripts';
+import { resolveMarkProperties } from '@/core/style-cascade';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -155,5 +159,53 @@ describe("a Word document's characters under 'libreoffice'", () => {
   it('leaves the profiles other than LibreOffice’s as they were', () => {
     const body = para(false, run('ab عرب 12', RTL));
     expect(setAs(body, 'ream')).toBe(setAs(body, 'word'));
+  });
+});
+
+describe("an empty paragraph's mark under 'libreoffice'", () => {
+  /** An empty paragraph of a bold mark at w:sz 7 and w:szCs 24, then "x". */
+  const empty = (mark: string, bidi = false): FlowDoc =>
+    Ream.parse(
+      buildDocxFromBody(
+        `<w:p><w:pPr>${bidi ? '<w:bidi/>' : ''}<w:rPr><w:b/><w:sz w:val="14"/>` +
+          `<w:szCs w:val="48"/>${mark}</w:rPr></w:pPr></w:p>` +
+          '<w:p><w:r><w:t>x</w:t></w:r></w:p>',
+      ),
+    ).flow;
+  const MARKS = [empty('<w:rtl/>'), empty('<w:cs/>'), empty('', true), empty('')];
+
+  it('is set at its w:sz and w:b, marked w:rtl or w:cs or in a w:bidi paragraph', () => {
+    const mark = (flow: FlowDoc, byScript: boolean): string => {
+      const el = flow.body[0];
+      if (el?.kind !== 'paragraph') return '?';
+      const { properties } = el.paragraph;
+      const r = resolveMarkProperties(
+        properties.runProperties ?? {},
+        properties,
+        flow.styles,
+        byScript,
+      );
+      return `${r.fontSizePt}${r.bold ? 'b' : ''}`;
+    };
+    expect(MARKS.map((flow) => mark(flow, true))).toEqual(['7b', '7b', '7b', '7b']);
+    // Word sets the first three by their w:szCs and w:bCs.
+    expect(MARKS.map((flow) => mark(flow, false))).toEqual(['24', '24', '24', '7b']);
+  });
+
+  it('stands the line after it where an unmarked mark stands it', () => {
+    const below = (flow: FlowDoc, profile: LayoutProfile): number => {
+      const typeset = flowAsTypeset(flow, profile);
+      return layoutStyledDocument(typeset.body, {
+        registry: ARIMO,
+        ...flowRenderOptions(typeset),
+        layoutProfile: profile,
+      })
+        .pages.flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+        .find(({ line }) => line.tokens.some((t) => t.kind === 'text' && t.text === 'x'))!
+        .baselineY;
+    };
+    const plain = below(MARKS[3]!, 'libreoffice');
+    expect(MARKS.slice(0, 3).map((flow) => below(flow, 'libreoffice') - plain)).toEqual([0, 0, 0]);
+    expect(below(MARKS[0]!, 'word') - below(MARKS[3]!, 'word')).toBeGreaterThan(10);
   });
 });
