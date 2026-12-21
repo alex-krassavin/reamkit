@@ -788,6 +788,8 @@ export interface DocRun {
   readonly customMark?: true;
   /** The run's text is a symbol font's characters, read as they draw (`sprmCSymbol`). */
   readonly symbolsRead?: true;
+  /** Where `symbolsRead`: the codes it was read from, a code point for each of its text's. */
+  readonly writtenAs?: string;
   /** The symbol face such characters are drawn in, where the run keeps its own (see `Run.symbolFont`). */
   readonly symbolFont?: string;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
@@ -4045,6 +4047,9 @@ function buildParagraphs(
           ...run,
           text: run.text.replaceAll('(', char),
           symbolsRead: true,
+          ...([...char].length === 1
+            ? { writtenAs: run.text.replaceAll('(', String.fromCodePoint(sym.code)) }
+            : {}),
           ...(face === undefined && sym.font !== undefined ? { symbolFont: sym.font } : {}),
           props: face
             ? { ...props, fontAscii: face, fontOther: face, fontEastAsia: face, fontBi: face }

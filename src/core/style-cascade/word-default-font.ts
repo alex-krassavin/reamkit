@@ -470,10 +470,14 @@ function makeFiller(
   };
 
   // A run's text read in the symbol fonts its slots name now, Word's glyphs of
-  // them (see `wordSymbolChar`); `undefined` where none of it reads otherwise.
-  // A slot standing in for another font reads further than one the document
-  // names itself.
-  const symbols = (run: Run, properties: RunProperties): string | undefined => {
+  // them (see `wordSymbolChar`), and the text it was read from where each
+  // character read as one (see `Run.writtenAs`); `undefined` where none of it
+  // reads otherwise. A slot standing in for another font reads further than
+  // one the document names itself.
+  const symbols = (
+    run: Run,
+    properties: RunProperties,
+  ): { readonly text: string; readonly writtenAs?: string } | undefined => {
     const family = properties.fontFamily;
     if (!family || run.text === '' || run.symbolsRead === true || run.listMarker === true) {
       return undefined;
@@ -481,6 +485,7 @@ function makeFiller(
     const complex = properties.rtl === true || properties.complexScript === true;
     let out = '';
     let read = false;
+    let aligned = true;
     for (const ch of run.text) {
       const cp = ch.codePointAt(0) ?? 0;
       if (codesOnly && (cp < 0xf020 || cp > 0xf0ff)) {
@@ -498,8 +503,10 @@ function makeFiller(
           : wordSymbolChar(cp, face, run.properties.fontFamily?.[slot] !== face);
       out += drawn ?? ch;
       if (drawn !== undefined) read = true;
+      if (drawn !== undefined && [...drawn].length !== 1) aligned = false;
     }
-    return read ? out : undefined;
+    if (!read) return undefined;
+    return aligned ? { text: out, writtenAs: run.text } : { text: out };
   };
 
   // §17.3.3.30 — a `w:sym` read as Unicode in a run that keeps its own faces
@@ -533,7 +540,7 @@ function makeFiller(
     const filled = mapShared(marked, (run) => {
       const properties = fillRun(unhinted(run, inSymbolFace(run)));
       const read = symbols(run, properties);
-      if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
+      if (read !== undefined) return { ...run, properties, ...read, symbolsRead: true as const };
       const text = bullet(run, properties);
       if (properties === run.properties && text === run.text) return run;
       return { ...run, properties, text };

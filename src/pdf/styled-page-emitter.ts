@@ -1815,11 +1815,20 @@ function emitPageContent(
       const lacking = (t: TextToken): boolean =>
         t.font.missingAsText === true &&
         [...t.text].some((ch) => t.font.parsed.glyphForCodepoint(ch.codePointAt(0)!) === 0);
+      // …and so is a symbol font's code drawn as what it reads as, where the
+      // token keeps the code (`writtenAs`, under 'libreoffice'): LibreOffice's
+      // PDF names each by its code (our probe sym1, 21.12).
+      const written = (t: TextToken): string | undefined =>
+        t.writtenAs !== undefined && [...t.writtenAs].length === [...t.text].length
+          ? t.writtenAs
+          : undefined;
+      // A symbol font's blank (U+F020) is a space, and named by its code too.
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
         t?.kind === 'text' &&
-        !t.isSpace &&
         t.tab !== true &&
-        (t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t));
+        (written(t) !== undefined ||
+          (!t.isSpace &&
+            (t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t))));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;
@@ -1833,11 +1842,12 @@ function emitPageContent(
         // A bidi mark the face leaves undrawn is not read back either.
         for (let t = tokens[j]; shaped(t); t = tokens[++j]) {
           const read =
-            t.font.boxes !== true
+            written(t) ??
+            (t.font.boxes !== true
               ? t.text
               : t.listMarker === true
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
-                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD');
+                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD'));
           text +=
             t.font.undrawnBidiMarks === true ? read.replace(/[\u200E\u200F\u061C]/gu, '') : read;
         }

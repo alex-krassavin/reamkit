@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "1221375217f23b9aa8828746663948aad39b6f7e94c0895b95ed3290936dd37a",
+      "fingerprint": "6370a9ffca698e98286657f1b53f21344b7391aeb5a75228551c6e1190cb873c",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "1b575445bf624f604fb7508e53602d52a9d50d9bc4521d2eda7b576ed46bdeb8",
+        "skills/supply-fonts/SKILL.md": "c889fdec498d28dc4841158cc15411968adeb7633a5a72edb356a22ad1768cf8",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -66,32 +66,31 @@
         "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
-        "src/core/style-cascade/word-default-font.ts": "23d290d73eb0719e8e2e72499d0f85ae70e41e955436290f9df911e89b155764",
+        "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "f5df0d64c0c7de53b48f0a3a772ce8a35ad2ed03",
+      "head": "6ae2e40ac1b579a0a0070002bc1f687d920a2ea2",
       "outcome": "updated",
-      "reason": "Under 'word' LRM, RLM and ALM order the text and are then neither drawn nor measured (createFontMeasure's drawsBidiMarks, FontResource.undrawnBidiMarks); the skill's text-layer note now says so, and that the other profiles draw them blank at the face's widths.",
+      "reason": "Under 'libreoffice' a symbol font's code (typed or a w:sym, or a .doc's sprmCSymbol) now reads back as the code itself, as LibreOffice's PDF names it; the skill's text-layer paragraph says so per profile.",
       "evidence": [
-        "skills/supply-fonts/SKILL.md: the missing-glyph paragraph, after the text-layer sentence",
-        "src/core/font/measure.ts createFontMeasure drawsBidiMarks",
-        "tests/bidi-marks-undrawn.test.ts (6 cases, 3 failing before)",
-        "probes rlm1 and lvq2 against Word PDFs, 21.12"
+        "tests/symbol-code-text.test.ts: 4 cases, the 2 under libreoffice failing before",
+        "probe sym1 against LibreOffice 26.8: 24/24 rows in the .docx and in Word's .doc",
+        "corpus under libreoffice: 11 documents, text layer only, pixel-identical; codes as LibreOffice names them in 53379, tdf103664, tdf121441, tdf126723"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "247c8cba12a4f71c599324d98f54f1370ea40c6a6847081ec4464392703e0fa1",
+      "fingerprint": "e2861df88f6232c4caeb863dcf3e73ae9d3fc3bc3970ddd50c736c57c3e333a4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "4dbd9c318a53a60cde0a8f95da30ec6f69e1d4b68cf0057a7c7f4cd4c2fe2720",
+        "skills/_artifacts/skill_spec.md": "c2cf837712382322007ec2520954fd83834087b3b9bcc0cd4063f4e493a6c4de",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "1b575445bf624f604fb7508e53602d52a9d50d9bc4521d2eda7b576ed46bdeb8",
+        "skills/supply-fonts/SKILL.md": "c889fdec498d28dc4841158cc15411968adeb7633a5a72edb356a22ad1768cf8",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -103,7 +102,7 @@
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "23d290d73eb0719e8e2e72499d0f85ae70e41e955436290f9df911e89b155764",
+        "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -111,12 +110,12 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b9cfc1835631d09bfebf00d5b8c4b9d27b32fba9",
+      "head": "6ae2e40ac1b579a0a0070002bc1f687d920a2ea2",
       "outcome": "updated",
-      "reason": "skill_spec.md: the entry 'Bidi marks neither drawn nor measured under word' now names the v1 commit it follows (33b52da) after the rebase onto v1; its checks, corpus and open points as recorded before, and the text-layer entry's open point answered by probe sym1.",
+      "reason": "New spec entry for the symbol codes under 'libreoffice' with its checks and open points; the text-layer entry's open line now points at it.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md heading of the bidi-marks entry",
-        "git rebase --onto v1 (33b52da), clean"
+        "skills/_artifacts/skill_spec.md entry \"A symbol font's code read back as the code under 'libreoffice'\"",
+        "intent maintainer check"
       ]
     }
   }

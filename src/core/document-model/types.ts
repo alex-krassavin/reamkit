@@ -841,6 +841,13 @@ export interface Run {
    */
   readonly symbolsRead?: true;
   /**
+   * Where `symbolsRead`: the run's text as the document writes it, a code
+   * point for each of `text`'s — the symbol font's codes it was read from (a
+   * `w:sym`'s `@w:char`, U+F0E0 for Wingdings' arrow). LibreOffice's PDF
+   * names each glyph so drawn by its code (see `TextToken.writtenAs`).
+   */
+  readonly writtenAs?: string;
+  /**
    * §17.16.5.20, §17.16.32 — the run is a FORMCHECKBOX field's box, its text
    * the ☐ or ☒ that stands for it: whether it is ticked, and the size its
    * `w:size` gives it, where one does (with `w:sizeAuto`, or neither, the

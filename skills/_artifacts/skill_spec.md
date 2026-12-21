@@ -1256,6 +1256,54 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A symbol font's code read back as the code under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks)
+
+- **Change:** under `'libreoffice'` a symbol font's code drawn as what its
+  font draws there, typed (U+F020–F0FF in a Wingdings, Symbol or Webdings
+  run) or a `w:sym` (or a .doc's sprmCSymbol), reads back in the text layer
+  as the code itself, as LibreOffice 26.8's PDF names it (our probe sym1,
+  21.12, in the .docx and in Word's .doc of it: every code, Symbol's and
+  Wingdings' blank F020 among them, read back as its code by pdftotext and
+  MuPDF). Ream named each by the character it is drawn as (Wingdings' F0E0
+  as U+1F86A, Symbol's F061 as α), as it still does under `'word'` and
+  `'ream'`. The run keeps the codes it was read from (`Run.writtenAs`, set
+  where the .docx reader reads a `w:sym`, where the .doc reader reads a
+  sprmCSymbol and where the code-reading filler reads typed codes, a code
+  point for each of the text's); under `'libreoffice'` each token takes its
+  share (`TextToken.writtenAs`, cut with the token) and the emitter writes
+  it as an `/ActualText`, a read blank too.
+- **Skills:** `supply-fonts` — a symbol font's code reads back as the code
+  under `'libreoffice'`.
+- **Checks:**
+  - `tests/symbol-code-text.test.ts`, four cases, two failing before: a
+    typed Wingdings check, a `w:sym` Wingdings arrow and a `w:sym` Symbol
+    blank between letters read back as U+F0FC, U+F0E0 and U+F020 under
+    `'libreoffice'` and as no private-use code under `'ream'` and `'word'`;
+    a .doc's sprmCSymbol Wingdings check as U+F0FC under `'libreoffice'` and
+    as ✓ under `'ream'`.
+  - sym1 against LibreOffice's PDF, both readers: 24 rows of 24 in the
+    .docx and 24 of 24 in Word's .doc, where 4 (Arial's own private-use
+    codes) were; `'ream'` and `'word'` as before.
+  - The corpus under `'libreoffice'` (1156 documents, 139 decks and
+    sheets): 11 documents changed, the text layer only, every page the same
+    to the pixel (MuPDF, 50 dpi): 2129393649, Cool15788_symbolContentControl,
+    fdo78384, tdf103651, tdf121441, tdf123705, tdf126723, tdf103664,
+    tdf129912 and tdf171762 (.docx) and 53379 (.doc); no deck or sheet.
+    Against LibreOffice's own PDF: 53379's 27 codes (F061, F06D, F0B0),
+    tdf103664's 4 (F020, F081, F0DC, F0FC), tdf121441's 2 and tdf126723's 2
+    (F020, F02A) as LibreOffice names them, where Ream named none; tdf129912
+    9 of LibreOffice's 13 (below).
+- **Open:**
+  - A run the layout cuts in other ways after reading (small capitals)
+    keeps its codes only where they still match its text code point for
+    code point; elsewhere it reads as before.
+  - tdf129912's footnote 4, whose custom mark is a `w:sym` Symbol blank
+    (F020) and whose text is "nolabel", is not on our page under
+    `'libreoffice'` (before this change too), and its mark after "nolabel"
+    in the body ends its line, where a blank is not drawn: LibreOffice's PDF
+    names both F020, and sets footnote 5's mark twice (`∇12b12PR`) where we
+    set it once.
+
 ### Bidi marks neither drawn nor measured under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after 33b52da)
 
 - **Change:** under `'word'` LRM, RLM and ALM (U+200E, U+200F, U+061C)

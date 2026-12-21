@@ -11213,6 +11213,12 @@ interface RunPlan {
    * {@link LaidRun}) and one of them is coloured otherwise.
    */
   readonly charColorsHex?: ReadonlyArray<string>;
+  /**
+   * Per code point of `run.text`, the code the document writes it as, where
+   * the run is a symbol font's codes read and the profile is `'libreoffice'`
+   * (see `TextToken.writtenAs`).
+   */
+  readonly writtenAs?: ReadonlyArray<string>;
   readonly fontSizePt: number;
   /** How far off the baseline this run draws (super/subscript, raise), in points. */
   readonly risePt?: number;
@@ -11647,18 +11653,40 @@ function charColoursOf(
 }
 
 /**
+ * A token's share of its run's codes as written (see `RunPlan.writtenAs`): the
+ * code points [from, to), where they are not its text itself.
+ *
+ * @param written The run's codes, per code point of its text.
+ * @param text    The token's text.
+ * @param from    Where the token starts, in code points of the run's text.
+ * @param to      Where it ends.
+ */
+function writtenOf(
+  written: ReadonlyArray<string> | undefined,
+  text: string,
+  from: number,
+  to: number,
+): { writtenAs?: string } {
+  if (!written) return {};
+  const own = written.slice(from, to).join('');
+  return own !== text && own.length > 0 ? { writtenAs: own } : {};
+}
+
+/**
  * A piece cut out of a text token — its code points [from, from + its text's
  * length) — with the token's formatting and its own share of the per-character
  * colours.
  */
 function tokenPiece(tok: TextToken, text: string, from: number, widthPt: number): TextToken {
-  const { charColorsHex, ...rest } = tok;
-  if (!charColorsHex) return { ...tok, text, widthPt };
+  const { charColorsHex, writtenAs, ...rest } = tok;
+  if (!charColorsHex && writtenAs === undefined) return { ...tok, text, widthPt };
+  const to = from + [...text].length;
   return {
     ...rest,
     text,
     widthPt,
-    ...charColoursOf(charColorsHex, tok.resolvedRun.colorHex, from, from + [...text].length),
+    ...charColoursOf(charColorsHex, tok.resolvedRun.colorHex, from, to),
+    ...writtenOf(writtenAs === undefined ? undefined : [...writtenAs], text, from, to),
   };
 }
 
@@ -11846,6 +11874,15 @@ function tokenizeParagraph(
     })();
     const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
+    // LibreOffice's PDF names a symbol font's code drawn as what it reads as
+    // by the code itself, typed or a `w:sym`, in Wingdings, Symbol and
+    // Webdings alike (our probe sym1, 21.12).
+    const written =
+      options.layoutProfile === 'libreoffice' && drawn.writtenAs !== undefined
+        ? [...drawn.writtenAs]
+        : undefined;
+    const writtenAs =
+      written !== undefined && written.length === [...drawn.text].length ? written : undefined;
     const raise = resolvedRun.raisePt ?? 0;
     const rise = (placed?.risePt ?? 0) + raise;
     // §17.16.5.20 — a form checkbox Word for Mac draws itself, at the size its
@@ -11881,6 +11918,7 @@ function tokenizeParagraph(
       font: own,
       ...(faceFor ? { faceFor } : {}),
       ...(charColorsHex ? { charColorsHex } : {}),
+      ...(writtenAs ? { writtenAs } : {}),
       ...(synthetic ? { synthetic } : {}),
       fontSizePt: checkBox?.sizePt ?? placed?.sizePt ?? resolvedRun.fontSizePt,
       ...(placed || raise !== 0 ? { risePt: rise } : {}),
@@ -12095,7 +12133,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
             ? markerText(piece.text, piece.face.font.parsed)
             : piece.text;
         const from = at;
-        if (plan.charColorsHex) at += t.tab ? 1 : [...piece.text].length;
+        if (plan.charColorsHex || plan.writtenAs) at += t.tab ? 1 : [...piece.text].length;
         const start = offset;
         offset += piece.text.length;
         const token: TextToken = {
@@ -12103,6 +12141,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           text,
           isSpace: t.isSpace,
           ...charColoursOf(plan.charColorsHex, plan.resolvedRun.colorHex, from, at),
+          ...writtenOf(plan.writtenAs, text, from, at),
           ...(t.tab ? { tab: true as const } : {}),
           ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
           ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
@@ -12442,6 +12481,7 @@ function tokenizePlansBidi(
         text,
         isSpace: curSpace,
         ...charColoursOf(plan.charColorsHex, plan.resolvedRun.colorHex, bufStart, endExclusive),
+        ...writtenOf(plan.writtenAs, text, bufStart, endExclusive),
         ...(tab ? { tab: true as const } : {}),
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),

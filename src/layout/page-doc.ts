@@ -119,6 +119,13 @@ export interface TextToken {
    */
   readonly listMarker?: true;
   /**
+   * The token's text as the document writes it, a code point for each of
+   * `text`'s, where that is a symbol font's codes read as what they draw (see
+   * `Run.writtenAs`): under `'libreoffice'`, carried beside the glyphs (ISO
+   * 32000-1 §14.9.4 /ActualText), as LibreOffice's PDF names each by its code.
+   */
+  readonly writtenAs?: string;
+  /**
    * §17.9.29 — the token is the space a list level's `w:suff="space"` puts
    * after its marker: a gap of fixed width with nothing drawn in it, which a
    * justified line does not stretch.

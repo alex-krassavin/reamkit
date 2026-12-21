@@ -1450,6 +1450,9 @@ function parseRun(
   let symbolFace: string | undefined;
   // The symbol face a `w:sym` read as Unicode is drawn in (see `Run.symbolFont`).
   let symbolFont: string | undefined;
+  // A `w:sym`'s text and the code it was read from (see `Run.writtenAs`).
+  let symbolText: string | undefined;
+  let symbolCode: string | undefined;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
@@ -1489,6 +1492,7 @@ function parseRun(
         ...(noteSeparator !== undefined ? { noteSeparator } : {}),
         ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
         ...(symbolFont !== undefined && text !== '' ? { symbolFont } : {}),
+        ...(symbolCode !== undefined && text === symbolText ? { writtenAs: symbolCode } : {}),
         ...(literalSoftHyphen && text !== '' ? { literalSoftHyphen: true } : {}),
       });
     }
@@ -1506,6 +1510,8 @@ function parseRun(
     literalSoftHyphen = false;
     symbolFace = undefined;
     symbolFont = undefined;
+    symbolText = undefined;
+    symbolCode = undefined;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1615,6 +1621,11 @@ function parseRun(
         if (!mark) cut(false);
         text += symbol;
         symbolsRead = true;
+        const code = Number.parseInt(poAttr(child, 'char') ?? '', 16);
+        if ([...symbol].length === 1) {
+          symbolText = symbol;
+          symbolCode = String.fromCodePoint(code);
+        }
         if (font !== undefined && font !== '' && (!isSymbolFace(font) || symbolOwnGlyph(symbol)))
           symbolFace = font;
         else if (font !== undefined && font !== '') symbolFont = font;

@@ -180,7 +180,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. Under
    `'word'` the text layer reads every missing glyph as U+FFFD, as Word's PDF
    does; under `'ream'` and `'libreoffice'` as the character it stands for
-   (an `/ActualText`), as LibreOffice's PDF does. Under `'word'` the bidi
+   (an `/ActualText`), as LibreOffice's PDF does. A symbol font's code
+   (U+F020–F0FF, typed or a `w:sym`) is drawn as what its font draws there,
+   and read back as that character, but under `'libreoffice'`, where it reads
+   as the code itself, as LibreOffice's PDF names it. Under `'word'` the bidi
    marks (LRM, RLM, ALM) order the text and are then neither drawn nor
    measured, as Word's PDF has none of them; the other profiles draw them
    blank in the glyphs the face has for them, at its widths (Noto Sans

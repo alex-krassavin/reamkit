@@ -1161,6 +1161,7 @@ function mapParagraph(
       ...(r.customMark ? { customMark: true } : {}),
       ...(r.noteNumber ? { noteNumber: true } : {}),
       ...(r.symbolsRead && r.text !== '' ? { symbolsRead: true as const } : {}),
+      ...(r.writtenAs !== undefined && r.text !== '' ? { writtenAs: r.writtenAs } : {}),
       ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
       ...(r.literalSoftHyphen ? { literalSoftHyphen: true as const } : {}),
     }));
