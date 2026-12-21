@@ -106,6 +106,8 @@ export function applyNumbering(
     const latin = styles
       ? latinForm(markerProps, level?.runProperties, p.properties, styles)
       : undefined;
+    // …and the script whose letters its level writes (see `Run.listMarkerLetters`).
+    const letters = level === undefined ? undefined : LETTERS_OF_FORMAT.get(level.format);
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the
     // glyph would go; the `w:lvlText` character beside it is only Word's
@@ -155,6 +157,7 @@ export function applyNumbering(
               ? { listMarkerCode: level.lvlText, listMarkerForm: bulletForm(level.runProperties) }
               : {}),
             ...(latin ? { listMarkerLatin: latin } : {}),
+            ...(letters !== undefined ? { listMarkerLetters: letters } : {}),
           },
         ];
     // The space is a run of its own: Word sets it at a width of its own too
@@ -197,6 +200,20 @@ export function applyNumbering(
 
   return body.map(visit);
 }
+
+/**
+ * §17.18.59 — the levels whose format writes a right-to-left script's letters,
+ * or Thai's, and the script (see `Run.listMarkerLetters`). Measured on Word for
+ * Mac: `arabicAlpha`, `arabicAbjad`, `hebrew1`, `hebrew2` and `thaiLetters`
+ * (our probes lvq1 and lvq2, 21.12).
+ */
+const LETTERS_OF_FORMAT: ReadonlyMap<string, NonNullable<Run['listMarkerLetters']>> = new Map([
+  ['arabicAlpha', 'arabic'],
+  ['arabicAbjad', 'arabic'],
+  ['hebrew1', 'hebrew'],
+  ['hebrew2', 'hebrew'],
+  ['thaiLetters', 'thai'],
+]);
 
 /**
  * The bold and italic a bullet level's own `w:rPr` states (see

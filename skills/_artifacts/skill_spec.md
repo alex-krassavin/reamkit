@@ -1256,6 +1256,53 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A list's number set by the script its level writes — 2026-12-21, reamkit 1.38.0 (v1 after f3d5e5b)
+
+- **Change:** Word for Mac sets a list's number by the script whose letters
+  its level's `w:numFmt` writes, not by the letters its text shows. In a
+  right-to-left paragraph the digits of an `arabicAlpha`, `arabicAbjad` or
+  `thaiLetters` level's number are drawn in the ascii face whatever the
+  mark's `w:lang w:bidi`, and of a `hebrew1` or `hebrew2` level's in the
+  complex-script face whatever it: "3." and "3.س." of an Arabic level draw
+  their "3" in Courier New under he-IL, where "3.س.45" of a decimal level
+  draws "3" and "45" in Arial, and "3.ג." of a Hebrew level its "3" in Arial
+  under no language. In a left-to-right paragraph an Arabic or Hebrew
+  level's digits, signs and Latin letters are regular at the `w:sz`, under
+  any mark: "3.س." a "3." and a "." in Courier New at 7pt, its "س" in Arial
+  at 20, where "3.س.45" and "3.ب.12" of a decimal level are bold italic at
+  20 under a mark marked `w:rtl`, at 7 under an unmarked one; a Thai level's
+  number is set by its complex-script properties whole, "3.ค." in the
+  complex-script face, regular at 20 (our probes lvq1, 60 rows, and lvq2,
+  36, after lv1, 21.12). Ream set the digits' face by the language, and a
+  number's signs regular at the Latin size wherever it held an Arabic or
+  Hebrew letter. `Run.listMarkerLetters`, which numbering sets from the
+  level's format, carries the script; `withWordListMarkers` sets the pieces
+  by it and `withWordRtlNumbers` the digits' face.
+- **Skills:** `supply-fonts` — a number is set by the script its level
+  writes.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, four cases more, three failing on
+    f3d5e5b: the digits' face of an Arabic level under he-IL and of a Hebrew
+    level under no language, against a decimal level's; the cut and size of
+    an Arabic and a Hebrew level's number in a left-to-right paragraph
+    under a mark marked `w:rtl`, against a decimal level's holding an Arabic
+    letter; a Thai level's number a run marked complex script; the same read
+    again, and `'ream'` as before.
+  - Against Word, each glyph's face, size and cut (`cmp-lnb2.py`): lv1 3 of
+    69 rows off on f3d5e5b, none now; lvq1 21 of 60, none; lvq2 24 of 36,
+    8, and those only by the zero-width U+200F Ream writes before a
+    `hebrew2` number, which Word keeps out of its PDF's text. lnb1, lnb2,
+    lnb3 and lv2 unchanged.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes; none numbers with these formats in
+    a right-to-left paragraph or under a mark marked `w:rtl`.
+- **Open:** measured on these five formats; `thaiNumbers`, `thaiCounting`
+  and the Hindi ones are left to the language. Word draws a Thai level's
+  digits and signs in Angsana New, which it puts in the place of a
+  complex-script face that has no Thai; Ream draws them in that face's own
+  stand-in.
+
 ### An empty paragraph's mark in its Latin form, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 after f994d84)
 
 - **Change:** LibreOffice sets a paragraph mark by the script of its text,

@@ -6,7 +6,8 @@ import { wordRtlStretch, wordSameRtlStretch, wordSetsDigitsApart } from '@/core/
 /**
  * The parts a run may have and still be split: one that is more than its text
  * (a note's mark, a field, a bullet, a picture, a comment's anchor) is set
- * whole. A list's number is split as a run is: its pieces are the marker's.
+ * whole. A list's number is split as a run is: its pieces are the marker's,
+ * and the script its level writes.
  */
 const SPLITTABLE: ReadonlySet<string> = new Set([
   'text',
@@ -14,7 +15,22 @@ const SPLITTABLE: ReadonlySet<string> = new Set([
   'href',
   'native',
   'listMarker',
+  'listMarkerLetters',
 ]);
+
+/**
+ * Whether Word sets a run's European digits apart: by its complex-script
+ * language (see `wordSetsDigitsApart`), but a list's number by the script its
+ * level writes, whatever the language: an Arabic or Thai level's apart, a
+ * Hebrew level's not. Word draws the "3" of an `arabicAlpha` level's "3.س."
+ * in Courier New under he-IL, and of a `hebrew1` level's "3.ג." in Arial
+ * under no language (our probes lvq1 and lvq2, 21.12).
+ */
+function digitsApart(run: Run): boolean {
+  const letters = run.listMarkerLetters;
+  if (letters !== undefined) return letters !== 'hebrew';
+  return wordSetsDigitsApart(run.properties.bidiLang);
+}
 
 const HYPHEN_MINUS = 0x2d;
 const OBJECT_REPLACEMENT = 0xfffc;
@@ -70,7 +86,8 @@ const isPageField = (run: Run): boolean => run.field !== undefined;
  * keeps a number whole, nor anything before or after one read as Arabic.
  *
  * Not where the run's complex-script language is Hebrew or Yiddish (see
- * `wordSetsDigitsApart`), and not after a Latin letter of the stretch: such a
+ * `wordSetsDigitsApart`) or the list level it numbers writes Hebrew letters
+ * (see `Run.listMarkerLetters`), and not after a Latin letter of the stretch: such a
  * number is the letter's (rule W7), and "a 123" and "a1b2c3" are Arial's
  * whole. Arabic-Indic digits and superscript ones stay in the complex-script
  * face, and so do the blanks between numbers. Fullwidth digits of a number,
@@ -144,7 +161,7 @@ export function withWordRtlNumbers(runs: ReadonlyArray<Run>): ReadonlyArray<Run>
     // whose digits Word sets apart.
     const may = (k: number): boolean => {
       const run = owners[k]![0];
-      return splittable[run]! && wordSetsDigitsApart(runs[run]!.properties.bidiLang);
+      return splittable[run]! && digitsApart(runs[run]!);
     };
     // Each stretch of numbers the bidi rules keep together, set apart where it
     // holds a European digit.

@@ -335,3 +335,114 @@ describe('a right-to-left paragraph’s mark, as Word sets it', () => {
     expect(below(empty(true)) - below(empty(false))).toBeGreaterThan(10);
   });
 });
+
+describe('a number set by the script its level writes, as Word sets it', () => {
+  /**
+   * An item of a three-level list, decimal from 3, then `format` from 12 (3
+   * for Hebrew and Thai letters), then decimal from 45, at `ilvl` with `text`.
+   */
+  const multi = (o: {
+    format: string;
+    ilvl: number;
+    text: string;
+    bidi?: boolean;
+    mark?: string;
+  }): FlowDoc => {
+    const levels = [
+      ['decimal', 3],
+      [o.format, o.format === 'arabicAlpha' ? 12 : 3],
+      ['decimal', 45],
+    ] as const;
+    return Ream.parse(
+      buildDocxFromBody(
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="${o.ilvl}"/><w:numId w:val="1"/></w:numPr>` +
+          (o.bidi === true ? '<w:bidi/>' : '') +
+          `<w:rPr>${MARK}${o.mark ?? ''}</w:rPr></w:pPr>` +
+          '<w:r><w:rPr><w:rFonts w:ascii="Verdana" w:hAnsi="Verdana" w:cs="Verdana"/>' +
+          '<w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr><w:t>R|</w:t></w:r></w:p>',
+        {
+          numberingXml:
+            '<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="multilevel"/>' +
+            levels
+              .map(
+                ([fmt, start], k) =>
+                  `<w:lvl w:ilvl="${k}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/>` +
+                  '<w:suff w:val="nothing"/>' +
+                  `<w:lvlText w:val="${k === o.ilvl ? o.text : `%${k + 1}.`}"/>` +
+                  '<w:lvlJc w:val="left"/></w:lvl>',
+              )
+              .join('') +
+            '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>',
+        },
+      ),
+    ).flow;
+  };
+  /** The family each digit of the number is drawn in. */
+  const digitFaces = (flow: FlowDoc): Array<[string, string]> =>
+    tokens(flowAsTypeset(flow, 'word'), 'word')
+      .filter((t) => t.listMarker === true)
+      .flatMap((t) =>
+        [...t.text].filter((c) => /\d/u.test(c)).map((c): [string, string] => [c, familyOf(t)]),
+      );
+  const HE = '<w:lang w:bidi="he-IL"/>';
+
+  it('draws the digits of an Arabic level’s number apart under he-IL, a decimal one’s not', () => {
+    expect(
+      digitFaces(multi({ format: 'arabicAlpha', ilvl: 1, text: '%1.%2.', bidi: true, mark: HE })),
+    ).toEqual([['3', 'cousine']]);
+    expect(
+      digitFaces(multi({ format: 'arabicAlpha', ilvl: 2, text: '%1.%2.%3', bidi: true, mark: HE })),
+    ).toEqual([
+      ['3', 'tinos'],
+      ['4', 'tinos'],
+      ['5', 'tinos'],
+    ]);
+    // A Hebrew level's not under no language, where a decimal one's are.
+    expect(digitFaces(multi({ format: 'hebrew1', ilvl: 1, text: '%1.', bidi: true }))).toEqual([
+      ['3', 'tinos'],
+    ]);
+    expect(digitFaces(multi({ format: 'hebrew1', ilvl: 2, text: '%3.', bidi: true }))).toEqual([
+      ['4', 'cousine'],
+      ['5', 'cousine'],
+    ]);
+  });
+
+  it('sets the digits and signs of an Arabic or Hebrew level’s number regular at the Latin size', () => {
+    const RTL = '<w:rtl/>';
+    expect(marker(multi({ format: 'arabicAlpha', ilvl: 1, text: '%1.%2.', mark: RTL }))).toEqual([
+      ['3.', false, false, false, 7],
+      ['س‌', true, false, false, 20],
+      ['.', false, false, false, 7],
+    ]);
+    expect(marker(multi({ format: 'hebrew1', ilvl: 1, text: '%1.', mark: RTL }))).toEqual([
+      ['3.', false, false, false, 7],
+    ]);
+    // A decimal level's, the letter of another level in it, bold italic at 20.
+    expect(marker(multi({ format: 'arabicAlpha', ilvl: 2, text: '%1.%2.%3', mark: RTL }))).toEqual([
+      ['3.', false, true, true, 20],
+      ['س‌', true, false, false, 20],
+      ['.45', false, true, true, 20],
+    ]);
+  });
+
+  it('sets a Thai level’s number in a left-to-right paragraph as a run marked complex script', () => {
+    const el = flowAsTypeset(multi({ format: 'thaiLetters', ilvl: 1, text: '%1.%2.' }), 'word')
+      .body[0];
+    const runs = el?.kind === 'paragraph' ? el.paragraph.runs.filter((r) => r.listMarker) : [];
+    expect(
+      runs.map((r) => [
+        r.text,
+        r.properties.complexScript,
+        r.properties.bold,
+        r.properties.fontSizePt,
+      ]),
+    ).toEqual([['3.ค.', true, false, 20]]);
+  });
+
+  it('is set so the same read again, and not under Ream’s profile', () => {
+    const flow = multi({ format: 'arabicAlpha', ilvl: 1, text: '%1.%2.', mark: '<w:rtl/>' });
+    const once = flowAsTypeset(flow, 'word');
+    expect(flowAsTypeset(once, 'word').body).toBe(once.body);
+    expect(marker(flow, 'ream').map(([text]) => text)).toEqual(['3.س‌.']);
+  });
+});

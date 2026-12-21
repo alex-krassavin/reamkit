@@ -20,12 +20,12 @@ const isRtlLetter = (c: string): boolean => {
 };
 
 /**
- * How a piece of a marker is set: as a run marked right to left; as a number
- * or a Latin letter of one; as a sign beside a right-to-left letter of a
- * left-to-right paragraph's number; as a bullet of a symbol face or a Latin
- * letter; as another bullet.
+ * How a piece of a marker is set: as a run marked right to left; as a run
+ * marked complex script; as a number or a Latin letter of one; as a sign or a
+ * Latin letter of a number its level writes in Arabic or Hebrew letters; as a
+ * bullet of a symbol face or a Latin letter; as another bullet.
  */
-type PieceKind = 'rtl' | 'number' | 'beside' | 'latinBullet' | 'bullet';
+type PieceKind = 'rtl' | 'complex' | 'number' | 'beside' | 'latinBullet' | 'bullet';
 
 /**
  * A paragraph's runs with its list marker set as Word for Mac sets it (our
@@ -58,11 +58,22 @@ type PieceKind = 'rtl' | 'number' | 'beside' | 'latinBullet' | 'bullet';
  * mark is, and by the Latin ones otherwise: "1." under a mark marked `w:rtl`
  * bold italic at 20 pt, under a level marked so regular at 7. An Arabic or
  * Hebrew letter of it is set by the complex-script properties, as a run marked
- * right to left, the signs beside it regular at the Latin size: "أ." is an
- * "أ" in Arial at 20 and a "." in Courier New at 7, under any mark. A bullet
+ * right to left. A bullet
  * in a symbol face or of a Latin letter stands at the Latin size, another at
  * the mark's: under a mark marked `w:rtl`, Symbol's at 7 and a "•" in Verdana
  * at 20.
+ *
+ * Word sets a number by the script whose letters its level writes (see
+ * `Run.listMarkerLetters`), whatever letters its text shows. The digits, signs
+ * and Latin letters of an Arabic or Hebrew level's number are regular at the
+ * Latin size: "أ." is an "أ" in Arial at 20 and a "." in Courier New at 7,
+ * "3.س." a "3." and a "." so, under any mark, where "3.س.45" of a decimal
+ * level is bold italic at 20 under a mark marked `w:rtl`, its "س" alone set
+ * apart; in a right-to-left paragraph a Latin "x" of it is regular at 7. A
+ * Thai level's number in a left-to-right paragraph is a run marked complex
+ * script whole: "3.ค." in the complex-script face, regular at 20 (our probes
+ * lvq1 and lvq2, 21.12). Its digits' face in a right-to-left paragraph is
+ * `withWordRtlNumbers`'.
  *
  * A run's properties are read as resolved: the reader's. Set once, a marker is
  * given back as it is.
@@ -116,12 +127,15 @@ function markerPieces(run: Run, bidi: boolean): Array<Run> | undefined {
   const latinBullet =
     code !== undefined &&
     [...code].some((c) => isSymbolCode(c.codePointAt(0)!) || LATIN_LETTER.test(c));
-  const rtlLetters = code === undefined && !bidi && chars.some(isRtlLetter);
+  // The script its level writes: an Arabic or a Hebrew level's number sets
+  // what is no letter of that script apart, a Thai one's is complex whole.
+  const letters = run.listMarkerLetters;
+  const apart: PieceKind = letters === 'arabic' || letters === 'hebrew' ? 'beside' : 'number';
   const kinds: Array<PieceKind> = chars.map((c): PieceKind => {
     if (code !== undefined) return latinBullet ? 'latinBullet' : bidi ? 'rtl' : 'bullet';
-    if (bidi) return LATIN_LETTER.test(c) ? 'number' : 'rtl';
-    if (rtlLetters) return isRtlLetter(c) ? 'rtl' : 'beside';
-    return 'number';
+    if (bidi) return LATIN_LETTER.test(c) ? apart : 'rtl';
+    if (letters === 'thai') return 'complex';
+    return isRtlLetter(c) ? 'rtl' : apart;
   });
   // A joiner or non-joiner goes with the letter before it.
   chars.forEach((c, k) => {
@@ -149,6 +163,8 @@ function markerPieces(run: Run, bidi: boolean): Array<Run> | undefined {
         // cascade's complex-script properties say: the style's, the mark's and
         // the level's, as a number is.
         return rightToLeft(code === undefined ? base : csCascade);
+      case 'complex':
+        return complexScript(base);
       case 'number':
         return formed(
           base,
@@ -203,6 +219,36 @@ function rightToLeft(p: RunProperties): RunProperties {
   return {
     ...(size === p.fontSizePt ? p : stated),
     rtl: true,
+    bold,
+    italic,
+    ...(size !== undefined ? { fontSizePt: size } : {}),
+  };
+}
+
+/**
+ * A marker's properties set as a run marked complex script and not right to
+ * left: bold, italic and at the size its complex-script properties give, its
+ * every character in the complex-script face. Set so, they are given back as
+ * they are.
+ */
+function complexScript(p: RunProperties): RunProperties {
+  const bold = p.boldCs === true;
+  const italic = p.italicCs === true;
+  const size = p.fontSizeCsPt ?? p.fontSizePt;
+  if (
+    p.complexScript === true &&
+    p.rtl !== true &&
+    p.bold === bold &&
+    p.italic === italic &&
+    p.fontSizePt === size
+  ) {
+    return p;
+  }
+  const { fontSizeDefault: _default, ...stated } = p;
+  return {
+    ...(size === p.fontSizePt ? p : stated),
+    rtl: false,
+    complexScript: true,
     bold,
     italic,
     ...(size !== undefined ? { fontSizePt: size } : {}),

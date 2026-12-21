@@ -77,7 +77,13 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    right to left, at the line's start, and a bullet is bold and italic only
    as its level states; a left-to-right paragraph's number under a mark
    marked right to left is set left to right, bold and italic by `w:b` and
-   `w:i`, at the `w:szCs` size.
+   `w:i`, at the `w:szCs` size. A number is set by the script its level's
+   `w:numFmt` writes, whatever letters it shows: an Arabic or Hebrew
+   level's digits and signs are regular at the `w:sz` size in a
+   left-to-right paragraph, a Thai level's number is set by its
+   complex-script properties whole, and in a right-to-left paragraph an
+   Arabic or Thai level's digits are drawn in the ascii face and a Hebrew
+   level's in the complex-script one, whatever the language.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
