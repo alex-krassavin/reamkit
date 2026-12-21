@@ -193,6 +193,35 @@ describe('the era codes g and e (Excel for Mac, our probes eraja1 and eraoth1)',
     expect(as('[$]ggge"年"m"月"d"日";@', 45440)).toBe('2024年5月28日');
   });
 
+  it('reads a numFmt by its formatCode16 where it has one (tdf161301.xlsx, our probe erafc1)', async () => {
+    const styles = (numFmt: string): string =>
+      `<numFmts count="1">${numFmt}</numFmts>` +
+      '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="2"><fill><patternFill patternType="none"/></fill>' +
+      '<fill><patternFill patternType="gray125"/></fill></fills>' +
+      '<borders count="1"><border/></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="176" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>';
+    const shown = async (numFmt: string): Promise<string> => {
+      const xlsx = buildXlsx({
+        rows: [[{ value: 43586, styleIndex: 1 }], [{ value: 45440, styleIndex: 1 }]],
+        stylesXml: styles(numFmt),
+      });
+      return new TextDecoder().decode(await Ream.parse(xlsx).convert('html'));
+    };
+    const plain = '[$]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;;@';
+    const gannen = '[$-ja-JP-x-gannen]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;;@';
+    const both = await shown(
+      `<numFmt numFmtId="176" formatCode="${plain}" x16r2:formatCode16="${gannen}"/>`,
+    );
+    expect(both).toContain('令和元年5月1日');
+    expect(both).toContain('令和6年5月28日');
+    const alone = await shown(`<numFmt numFmtId="176" formatCode="${plain}"/>`);
+    expect(alone).toContain('2019年5月1日');
+    expect(alone).toContain('2024年5月28日');
+  });
+
   it('leaves a number format with an exponent or General alone', () => {
     expect(as('0.0E+0', 45439)).toBe('4.5E+4');
     expect(as('[Red]General', 45439)).toBe('45439');

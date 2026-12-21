@@ -216,7 +216,7 @@ export function parseDxf(item: unknown, colors: WorkbookColors): Dxf {
     // §18.8.9 — a dxf may carry a number format, which changes what the cell
     // SAYS and not just how it looks.
     const numFmtObj = asObject(obj['numFmt']);
-    const code = numFmtObj ? strAttr(numFmtObj, 'formatCode') : undefined;
+    const code = numFmtObj ? formatCodeOf(numFmtObj) : undefined;
     if (code !== undefined && code.length > 0) dxf.numberFormat = code;
     const borderObj = asObject(obj['border']);
     if (borderObj) {
@@ -302,10 +302,22 @@ function parseNumFmts(root: Record<string, unknown>): Map<number, string> {
     const obj = asObject(item);
     if (!obj) continue;
     const id = numAttr(obj, 'numFmtId');
-    const code = strAttr(obj, 'formatCode');
+    const code = formatCodeOf(obj);
     if (id !== undefined && code !== undefined) result.set(id, code);
   }
   return result;
+}
+
+/**
+ * A numFmt's code: its `x16r2:formatCode16` where it has one, else its
+ * `formatCode`. Excel writes the second for readers that know no locale tag
+ * (`[$]ggge"年"…` beside `[$-ja-JP-x-gannen]ggge"年"…` in tdf161301.xlsx)
+ * and reads the first: our probe erafc1, that pair, showed 令和元年5月1日 and
+ * 令和6年5月28日 in Excel for Mac, where the formatCode alone reads 2019年….
+ */
+function formatCodeOf(numFmt: Record<string, unknown>): string | undefined {
+  const tagged = strAttr(numFmt, 'formatCode16');
+  return tagged !== undefined && tagged.length > 0 ? tagged : strAttr(numFmt, 'formatCode');
 }
 
 function parseFonts(root: Record<string, unknown>, colors: WorkbookColors): Array<XlsxFont> {
