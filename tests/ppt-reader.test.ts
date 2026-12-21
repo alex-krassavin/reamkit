@@ -1888,6 +1888,43 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
     expect(paras.map((p) => p.bullet)).toEqual([undefined, undefined]);
   });
 
+  it('starts a master level from the whole level above it, and a variant’s from nothing (41246-1)', () => {
+    // 41246-1's second outline level states no line spacing and is set at the
+    // first level's 95%, as it states no direction here and is set right to
+    // left; a half body's second level, stating no face, takes the body's.
+    const paras = (textType: number) =>
+      extractPptContent(
+        buildPpt(
+          [
+            {
+              masterIndex: 0,
+              text: 'Top\rSub',
+              textType,
+              paraRuns: [
+                { length: 4, level: 0 },
+                { length: 3, level: 1 },
+              ],
+            },
+          ],
+          {
+            fonts: ['Arial', 'Tahoma', 'Courier New'],
+            masters: [
+              {
+                colorScheme: scheme,
+                textStyles: [
+                  { textType: 4, sizesPt: [24, 20], textDirections: [1] },
+                  { textType: 1, sizesPt: [24, 20], fontRef: [0, undefined] },
+                  { textType: 7, sizesPt: [18, 16], fontRef: [2, undefined] },
+                ],
+              },
+            ],
+          },
+        ),
+      ).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras(4).map((p) => p.rtl)).toEqual([true, true]);
+    expect(paras(7).map((p) => p.runs[0]?.fontFamily)).toEqual(['Courier New', 'Arial']);
+  });
+
   it('gives a half- or quarter-sized body the body’s bullet under its own size (2cade576)', () => {
     // A master's halfBody and quarterBody styles state only what differs from
     // the body's: 2cade576's two-column slide 3 states its sizes and drew none

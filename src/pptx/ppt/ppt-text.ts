@@ -1346,12 +1346,24 @@ function parseMasterTextStyles(
     // The variants beyond `other` prefix each level with its own index; a parse
     // that does not end on the record's last byte read the wrong one, so the
     // other reading gets its turn before either is believed.
-    const first = readMasterLevels(rec.data, levels, rec.instance >= 4 ? 2 : 0, fonts);
+    const first = readMasterLevels(
+      rec.data,
+      rec.instance,
+      levels,
+      rec.instance >= 4 ? 2 : 0,
+      fonts,
+    );
     const exact = (r: { styles: Array<LevelStyle>; off: number }): boolean =>
       r.styles.length === levels && r.off === rec.data.length;
     let best = first;
     if (!exact(first)) {
-      const other = readMasterLevels(rec.data, levels, rec.instance >= 4 ? 0 : 2, fonts);
+      const other = readMasterLevels(
+        rec.data,
+        rec.instance,
+        levels,
+        rec.instance >= 4 ? 0 : 2,
+        fonts,
+      );
       if (exact(other)) best = other;
     }
     if (best.styles.length > 0) out.set(rec.instance, best.styles);
@@ -1359,36 +1371,23 @@ function parseMasterTextStyles(
   return out;
 }
 
-// A level's character properties: what the level below it starts from. A
-// master's level states its run properties against the level above, and one
-// that states no face or colour is set in that level's — 23884's, 2cade576's
-// and 41246-1's second to fourth levels name no face and come out in the
-// first level's Times or Arial, as LibreOffice reads every one of them. So does
-// its bullet's face: 2cade576's second level names its arrow, 0xE4, and no face,
-// and LibreOffice reads it in the first level's Monotype Sorts. How the level is
-// set — its margins, spacing and bullet character, and whether it has one — is
-// its own: 42474-2's sub-points would take the first level's dot, which
-// LibreOffice does not draw.
-function charsOf(level: LevelStyle | undefined): Partial<LevelStyle> {
-  if (!level) return {};
-  const {
-    align: _a,
-    rtl: _r,
-    bullet: _b,
-    bulletOn: _o,
-    bulletCode: _bc,
-    leftMarginPt: _l,
-    indentPt: _i,
-    lineSpacing: _ls,
-    spaceBeforePt: _sb,
-    spaceAfterPt: _sa,
-    ...chars
-  } = level;
-  return chars;
+// How a master's level starts. A title's, body's, notes' or other text's level
+// is the level above it, whole, with its own statements on top, as LibreOffice
+// 26.8's PPTStyleSheet copies each of their levels into the next before reading
+// it: 23884's, 2cade576's and 41246-1's second to fourth levels name no face and
+// come out in the first level's Times or Arial, 2cade576's second level names
+// its arrow, 0xE4, and no face and is read in the first level's Monotype Sorts,
+// and 41246-1's state no line spacing and are set at the first level's 95%,
+// where slide 27's sub-points stood 5% too far apart. A centre, half or quarter
+// body's or centre title's level starts from nothing: it varies the same level
+// of the title or body style (see masterDefaults).
+function levelBase(textType: number, above: LevelStyle | undefined): LevelStyle {
+  return textType < 5 && above ? above : {};
 }
 
 function readMasterLevels(
   d: Uint8Array,
+  textType: number,
   levels: number,
   prefix: number,
   fonts: ReadonlyArray<string> | undefined,
@@ -1404,7 +1403,7 @@ function readMasterLevels(
     if (cf.off > d.length) break;
     off = cf.off;
     styles.push({
-      ...charsOf(styles[styles.length - 1]),
+      ...levelBase(textType, styles[styles.length - 1]),
       ...cf.props,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
       ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),

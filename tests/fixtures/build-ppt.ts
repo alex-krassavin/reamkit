@@ -131,6 +131,8 @@ export interface PptParaStyleRun {
 export interface PptSlideInput {
   // Inline drawing text (a TextCharsAtom, UTF-16), paragraphs split by '\r'.
   readonly text?: string;
+  /** A TextHeaderAtom before the inline text, stating its §2.13.33 text type. */
+  readonly textType?: number;
   // Inline drawing text as a TextBytesAtom (cp1252) instead of UTF-16.
   readonly textBytes?: string;
   // Outline text in the slide list (the fallback when a slide has no inline text).
@@ -378,6 +380,11 @@ function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
     textLen = slide.text.length;
   } else {
     return undefined;
+  }
+  if (slide.textType !== undefined) {
+    const header = new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0, slide.textType, true);
+    textRec = concat([rec(RT_TEXT_HEADER_ATOM, 0, false, header), textRec]);
   }
   const special = slide.langRuns
     ? [rec(RT_TEXT_SPECIAL_INFO_ATOM, 0, false, buildSpecialInfo(slide.langRuns))]
