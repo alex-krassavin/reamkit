@@ -1101,10 +1101,26 @@ function refFormula(container: PoNode | undefined): string | undefined {
   return text.length > 0 ? text : undefined;
 }
 
-// Read c:pt entries from the numCache/strCache inside a c:cat / c:val / c:tx.
+/**
+ * Where a c:cat / c:val / c:tx / c:xVal / c:yVal keeps its points: the cache of
+ * the cells a reference names, or the values the chart states itself. Both
+ * hold the same c:ptCount and c:pt. §21.2.2.122 `c:numLit` and §21.2.2.200
+ * `c:strLit` are the second, a chart's data written in the chart and nowhere
+ * else: simple-monthly-budget.xlsx names its two bars "Income" and
+ * "Expenses" in a `c:strLit`, and we labelled them 1 and 2.
+ */
+function pointSource(container: PoNode): PoNode | undefined {
+  return (
+    poFindDescendant(container, 'c:numCache') ??
+    poFindDescendant(container, 'c:strCache') ??
+    poFindDescendant(container, 'c:numLit') ??
+    poFindDescendant(container, 'c:strLit')
+  );
+}
+
+// Read c:pt entries from the cache or literal inside a c:cat / c:val / c:tx.
 function readPts(container: PoNode): Array<{ idx: number; v: string }> {
-  const cache =
-    poFindDescendant(container, 'c:numCache') ?? poFindDescendant(container, 'c:strCache');
+  const cache = pointSource(container);
   if (!cache) return [];
   const out: Array<{ idx: number; v: string }> = [];
   for (const pt of poChildren(cache)) {
@@ -1117,8 +1133,7 @@ function readPts(container: PoNode): Array<{ idx: number; v: string }> {
 }
 
 function ptCountOf(container: PoNode): number {
-  const cache =
-    poFindDescendant(container, 'c:numCache') ?? poFindDescendant(container, 'c:strCache');
+  const cache = pointSource(container);
   const pc = cache ? poChildren(cache).find((c) => poIs(c, 'c:ptCount')) : undefined;
   return pc ? (poIntAttr(pc, 'val') ?? 0) : 0;
 }
