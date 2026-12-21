@@ -5051,6 +5051,33 @@ function pageRuleOnDots(edge: Border): Border {
 }
 
 /**
+ * A page rule's dashes (from a dash, each mark followed by its gap) as Word
+ * for Mac lays them from the paper's edge: not always from the dash. Word
+ * finds the mark of the pattern laid from the edge that the inner edge of the
+ * rule's corner square falls on or past (the last mark starting at or before
+ * it, its gap included), and lays the pattern from the edge starting with
+ * that mark instead. So a dotDash whose square ends 9 widths or more past a
+ * whole period starts each period with its dot, and a dotDotDash with its
+ * first dot from 7 widths and its second from 11. Fits all 42 pages of our
+ * probes pgb8 k2–k9 and pgb9 q0–q1 (B − S from 0.67 to 14.72 widths); a
+ * pattern of one mark (dashed, dotted, dashSmallGap) never moves.
+ *
+ * @param dashPt The pattern, from its dash.
+ * @param at     The inner edge of the rule's corner square, from the edge.
+ * @returns The pattern from the mark Word starts each period with.
+ */
+function wordPageDashes(dashPt: ReadonlyArray<number>, at: number): ReadonlyArray<number> {
+  const period = dashPt.reduce((sum, len) => sum + len, 0);
+  if (!(period > 0) || dashPt.length < 4) return dashPt;
+  const into = ((at % period) + period) % period;
+  let mark = 0;
+  for (let i = 0, start = 0; i < dashPt.length; start += dashPt[i]!, i++) {
+    if (i % 2 === 0 && start <= into + 1e-6) mark = i;
+  }
+  return mark === 0 ? dashPt : [...dashPt.slice(mark), ...dashPt.slice(0, mark)];
+}
+
+/**
  * §17.6.10 — a page's rules, as Word for Mac draws them (our probes pgb
  * g0–g5, pgb3 h0–h2 and pgb4 h3–h5: each pattern round a Letter page, offset
  * from the page at w:space 24 and from the text at 4, each side its own
@@ -5176,7 +5203,8 @@ function pageBorderItems(
       } else {
         // A dashed rule's dashes grow with its depth, and its gaps are white,
         // as a paragraph's are: half a point dashed is 1.92 on and 1.92 off,
-        // three points 11.52 and 11.52, from the paper's edge (k0, k5).
+        // three points 11.52 and 11.52, from the paper's edge (k0, k5); a
+        // dot-dash from the mark its corner square ends on (wordPageDashes).
         patterns.push({
           type: 'border',
           side,
@@ -5189,6 +5217,7 @@ function pageBorderItems(
           borderStyle: edge.style,
           exactEnds: true,
           ...dashes,
+          ...(dashes.dashPt ? { dashPt: wordPageDashes(dashes.dashPt, start + corner) } : {}),
         });
       }
       continue;

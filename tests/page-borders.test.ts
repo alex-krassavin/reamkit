@@ -206,6 +206,27 @@ describe('a page’s rules (§17.6.10)', () => {
     expect([thin.x, thin.dashPt]).toEqual([24, [1.92, 1.92]]);
   });
 
+  it('start a dot-dash with the mark its corner square ends on (pgb8 k2–k9, pgb9 q0–q1)', () => {
+    // Laid from the paper's edge, each period starts with the dash, or with
+    // the mark the inner edge of the corner square falls on or past: 3 pt
+    // from 19.92 to 22.80 ends 7.92 widths in, on the dash's gap; from 26.88
+    // to 29.76 at 10.33, past the dot at 10. A dotDotDash's dots stand at 8
+    // and 12 widths; a dashed rule never moves.
+    const top = (val: string, sz: number, space: number): ReadonlyArray<number> =>
+      borders(lay(all(val), sz, space, 'page')).find(
+        (r) => r.borderColorHex === 'FF0000' && r.dashPt,
+      )!.dashPt!;
+    const w = (units: ReadonlyArray<number>, d: number): Array<number> => units.map((u) => u * d);
+    expect(top('dotDash', 24, 20)).toEqual(w([7, 3, 3, 3], 2.88));
+    expect(top('dotDash', 24, 27)).toEqual(w([3, 3, 7, 3], 2.88));
+    // A width past a whole period of 16 to the dot exactly (k9: 24.96 at 0.96).
+    expect(top('dotDash', 8, 24)).toEqual(w([3, 3, 7, 3], 0.96));
+    expect(top('dotDotDash', 24, 20)).toEqual(w([6, 2, 2, 2, 2, 2], 2.88));
+    expect(top('dotDotDash', 24, 21)).toEqual(w([2, 2, 2, 2, 6, 2], 2.88));
+    expect(top('dotDotDash', 18, 26)).toEqual(w([2, 2, 6, 2, 2, 2], 2.16));
+    expect(top('dashed', 24, 27)).toEqual(w([4, 4], 2.88));
+  });
+
   it("keep LibreOffice's dashes under its profile: 8 on and 2.5 off at any width, across the corners", () => {
     const items = borders(lay(all('dashed'), 24, 4, 'text', { profile: 'libreoffice' }));
     expect(items.some((r) => r.dashPt !== undefined || r.gapColorHex !== undefined)).toBe(false);
