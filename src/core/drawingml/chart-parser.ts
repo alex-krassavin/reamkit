@@ -336,6 +336,18 @@ export function parseChart(
   // upright category axis, tdf128207.docx's mid-grey rules came out light.
   const gridLine = gridlinesOf(valRoleAx, resolveColor);
   const xGridLine = isScatter ? gridlinesOf(bottomAxNode, resolveColor) : undefined;
+  // §21.2.2.100 — a category axis rules its categories only where it has major
+  // gridlines of its own; Excel prints x8n's at each boundary between them. A
+  // radar's would be spokes, which we do not draw.
+  const catGrid =
+    !isScatter && catRoleAx && !poChildren(plotArea).some((c) => poIs(c, 'c:radarChart'))
+      ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
+      : undefined;
+  const catGridLine = catGrid ? (lineStyleOf(catGrid, resolveColor) ?? {}) : undefined;
+  const crossBetween =
+    !isScatter && valRoleAx
+      ? poVal(poChildren(valRoleAx).find((c) => poIs(c, 'c:crossBetween')))
+      : undefined;
   const catAxisTitle = isScatter ? axisTitleOf(bottomAxNode) : axisTitle(plotArea, 'c:catAx');
   const valAxisTitle = isScatter ? axisTitleOf(leftAxNode) : axisTitle(plotArea, 'c:valAx');
   const valAxisMin = isScatter
@@ -482,6 +494,8 @@ export function parseChart(
     ...(secondaryValAxisLine ? { secondaryValAxisLine } : {}),
     ...(gridLine ? { gridLine } : {}),
     ...(xGridLine ? { xGridLine } : {}),
+    ...(catGridLine && !catGridLine.none ? { catGridLine } : {}),
+    ...(crossBetween === 'between' || crossBetween === 'midCat' ? { crossBetween } : {}),
     ...(catAxisDeleted ? { catAxisDeleted: true } : {}),
     ...(valAxisDeleted ? { valAxisDeleted: true } : {}),
     ...(valAxisMin !== undefined ? { valAxisMin } : {}),

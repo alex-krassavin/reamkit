@@ -9,6 +9,7 @@
 
 import type { Chart, ChartSeries, ChartType } from '@/core/document-model';
 import type { WorksheetCell } from '@/core/spreadsheet-model';
+import { optProperty } from '@/core/ole/office-art';
 
 interface Rec {
   readonly type: number;
@@ -31,6 +32,14 @@ interface SeriesAcc {
   nameText?: string;
 }
 
+/** A part of the chart a FRAME or a series format (SS) fills. */
+type FillTarget =
+  | { readonly kind: 'chart' | 'plot' | 'legend'; readonly depth: number }
+  | { readonly kind: 'series'; readonly series: number; readonly depth: number };
+
+/** A fill as AreaFormat and GelFrame state it: none, automatic, or a colour. */
+type BiffFill = 'none' | 'auto' | string;
+
 // Chart-type group records (MS-XLS §2.4.*).
 const REC_BAR = 0x1017;
 const REC_LINE = 0x1018;
@@ -51,6 +60,21 @@ const AXIS_CATEGORY = 0;
 // MS-XLS AxisLineFormat's id: the axis's major gridlines.
 const LINE_MAJOR_GRIDLINES = 1;
 const REC_NUMBER = 0x0203;
+const REC_BEGIN = 0x1033;
+const REC_END = 0x1034;
+const REC_FRAME = 0x1032;
+const REC_PLOTAREA = 0x1035;
+const REC_DATAFORMAT = 0x1006;
+const REC_AREAFORMAT = 0x100a;
+const REC_GELFRAME = 0x1066;
+const REC_CRTLAYOUT12 = 0x089d;
+const REC_CATSERRANGE = 0x1020;
+// MS-ODRAW fillType (0x0180) and fillColor (0x0181), in GelFrame's OPT1.
+const PROP_FILL_TYPE = 0x0180;
+const PROP_FILL_COLOR = 0x0181;
+// MS-XLS §2.4.66 CrtLayout12's autolayouttype: the side a legend docks to.
+// "Top right corner" has no side of its own in the model; the right is nearest.
+const LEGEND_SIDES: ReadonlyArray<'b' | 'r' | 't' | 'l'> = ['b', 'r', 't', 'r', 'l'];
 // MS-XLS AI's rt: the data stands in the chart's cache, not in a range.
 const AI_RT_LITERAL = 1;
 // MS-XLS SIIndex's numIndex: the cache block that holds the series' values.
@@ -67,12 +91,14 @@ const COLS = 16384;
  * @param records       The chart substream's records (between its BOF…EOF).
  * @param cells         The host sheet's cells (the value source for AI ranges).
  * @param sharedStrings The workbook shared strings (for category / name text).
+ * @param color         The workbook's palette: an icv to its colour.
  * @returns The chart, or `undefined` when there are no series to plot.
  */
 export function parseBiffChart(
   records: ReadonlyArray<Rec>,
   cells: ReadonlyArray<WorksheetCell>,
   sharedStrings: ReadonlyArray<string>,
+  color: (icv: number) => string | undefined = () => undefined,
 ): Chart | undefined {
   let type: ChartType = 'unknown';
   let barDir: 'col' | 'bar' | undefined;
@@ -90,9 +116,94 @@ export function parseBiffChart(
   let axis: number | undefined;
   const axes = new Set<number>();
   const gridded = new Set<number>();
+  // MS-XLS §2.4.3/§2.4.131 — a FRAME (the chart area, the plot area, the
+  // legend) and a series' format (SS) each fill through an AreaFormat and,
+  // where Excel writes one, the GelFrame after it. Excel reads AreaFormat's
+  // fls, fAuto and palette index, not its rgbFore (product note 23), and its
+  // own BIFF8 of x8n states the exact DDEEFF and 7030A0 it prints only in the
+  // GelFrame: AreaFormat's palette holds CCFFFF and 666699 for them.
+  let depth = 0;
+  let target: FillTarget | undefined;
+  let previous: number | undefined;
+  let legendDepth: number | undefined;
+  let legendPos: 'b' | 'r' | 't' | 'l' | undefined;
+  let crossBetween: 'between' | 'midCat' | undefined;
+  let frameFill: BiffFill | undefined;
+  let plotFill: BiffFill | undefined;
+  const seriesFills = new Map<number, BiffFill>();
+  const fillOf = (fill: BiffFill): void => {
+    if (!target) return;
+    if (target.kind === 'chart') frameFill = fill;
+    else if (target.kind === 'plot') plotFill = fill;
+    else if (target.kind === 'series') seriesFills.set(target.series, fill);
+  };
+  let lastFill: BiffFill | undefined;
 
   for (const rec of records) {
+    const before = previous;
+    previous = rec.type;
     switch (rec.type) {
+      case REC_BEGIN:
+        depth++;
+        break;
+      case REC_END:
+        depth--;
+        if (target && depth < target.depth) target = undefined;
+        if (legendDepth !== undefined && depth < legendDepth) legendDepth = undefined;
+        break;
+      case REC_FRAME:
+        target = {
+          kind: before === REC_PLOTAREA ? 'plot' : legendDepth !== undefined ? 'legend' : 'chart',
+          depth: depth + 1,
+        };
+        lastFill = undefined;
+        break;
+      case REC_DATAFORMAT: {
+        // xi 0xFFFF formats the whole series yi; any other, one of its points.
+        target =
+          u16(rec.data, 0) === 0xffff
+            ? { kind: 'series', series: u16(rec.data, 2), depth: depth + 1 }
+            : undefined;
+        lastFill = undefined;
+        break;
+      }
+      case REC_AREAFORMAT: {
+        if (!target || rec.data.length < 14) break;
+        const fls = u16(rec.data, 8);
+        const auto = (u16(rec.data, 10) & 0x0001) !== 0;
+        lastFill = fls === 0 ? 'none' : auto ? 'auto' : (color(u16(rec.data, 12)) ?? 'auto');
+        fillOf(lastFill);
+        break;
+      }
+      case REC_GELFRAME: {
+        // OPT1 is an OfficeArtFOPT: an 8-byte record header whose instance
+        // counts its properties. Only a solid fill's colour is read here; a
+        // colour whose flags byte is anything but 0 or 2 (as Excel writes
+        // it) names a palette, scheme or system colour, and the palette index
+        // stands. A pattern, gradient or picture keeps AreaFormat's colour.
+        if (!target || lastFill === undefined) break;
+        if (lastFill === 'none' || lastFill === 'auto' || rec.data.length < 8) break;
+        const count = u16(rec.data, 0) >> 4;
+        const opt = rec.data.subarray(8);
+        if ((optProperty(opt, count, PROP_FILL_TYPE) ?? 0) !== 0) break;
+        const v = optProperty(opt, count, PROP_FILL_COLOR);
+        if (v === undefined || (v >>> 24 !== 0 && v >>> 24 !== 2)) break;
+        fillOf([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff].map(hex2).join(''));
+        break;
+      }
+      case REC_CATSERRANGE:
+        // §2.4.39 fBetween: the value axis crosses this axis between its tick
+        // marks (1) or on them (0), where its gridlines fall.
+        if (axis === AXIS_CATEGORY && rec.data.length >= 8) {
+          crossBetween = (u16(rec.data, 6) & 0x0001) !== 0 ? 'between' : 'midCat';
+        }
+        break;
+      case REC_CRTLAYOUT12: {
+        // §2.4.66 — inside the legend's own block (LD), the side it docks to.
+        if (legendDepth === undefined || depth !== legendDepth || rec.data.length < 18) break;
+        legendPos = LEGEND_SIDES[(u16(rec.data, 16) >> 1) & 0x0f];
+        break;
+      }
       case REC_BAR:
         type = 'bar';
         barDir = (u16(rec.data, 4) & 0x01) !== 0 ? 'bar' : 'col';
@@ -136,6 +247,8 @@ export function parseBiffChart(
         break;
       case REC_LEGEND:
         hasLegend = true;
+        legendDepth = depth + 1;
+        target = undefined;
         break;
       case REC_AXIS:
         axis = u16(rec.data, 0);
@@ -186,15 +299,30 @@ export function parseBiffChart(
       categories = rangeCells(acc.categories).map(([r, c]) => textAt(r, c));
     }
     const name = acc.nameText ?? (acc.nameRef ? textAt(acc.nameRef.r0, acc.nameRef.c0) : undefined);
-    series.push({ values, ...(name ? { name } : {}) });
+    const fill = seriesFills.get(i);
+    const colorHex = fill !== undefined && fill !== 'none' && fill !== 'auto' ? fill : undefined;
+    series.push({ values, ...(name ? { name } : {}), ...(colorHex ? { colorHex } : {}) });
   }
   if (series.every((s) => s.values.length === 0)) return undefined;
 
+  const own = (fill: BiffFill | undefined): string | undefined =>
+    fill !== undefined && fill !== 'none' && fill !== 'auto' ? fill : undefined;
+  const frameFillHex = own(frameFill);
+  const plotFillHex = own(plotFill);
   return {
     type,
     categories,
     series,
     hasLegend,
+    ...(hasLegend && legendPos ? { legendPos } : {}),
+    ...(frameFillHex ? { frameFillHex } : {}),
+    ...(plotFillHex ? { plotFillHex } : {}),
+    ...(type !== 'scatter' &&
+    type !== 'pie' &&
+    axes.has(AXIS_CATEGORY) &&
+    gridded.has(AXIS_CATEGORY)
+      ? { catGridLine: {}, ...(crossBetween ? { crossBetween } : {}) }
+      : {}),
     ...(axes.has(AXIS_VALUE) && !gridded.has(AXIS_VALUE) ? { gridLine: { none: true } } : {}),
     ...(type === 'scatter' && axes.has(AXIS_CATEGORY) && !gridded.has(AXIS_CATEGORY)
       ? { xGridLine: { none: true } }
@@ -247,6 +375,10 @@ function parseSeriesText(d: Uint8Array): string {
     for (let i = 0; i < cch && 4 + i < d.length; i++) s += String.fromCharCode(d[4 + i]!);
   }
   return s;
+}
+
+function hex2(n: number): string {
+  return n.toString(16).padStart(2, '0').toUpperCase();
 }
 
 function u16(d: Uint8Array, off: number): number {

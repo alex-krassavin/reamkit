@@ -2515,6 +2515,19 @@ export interface Chart {
   /** The same for a scatter's lying (x) axis. */
   readonly xGridLine?: ChartLineStyle;
   /**
+   * §21.2.2.100 `c:majorGridlines` of a bar, line or area chart's category
+   * axis: a rule at each boundary between categories, its own rule
+   * (`c:spPr/a:ln`) or the default one. Absent, the categories are not ruled.
+   */
+  readonly catGridLine?: ChartLineStyle;
+  /**
+   * §21.2.2.34 `c:valAx/c:crossBetween` — whether the value axis crosses the
+   * category axis between categories or at them, and so whether the category
+   * axis's ticks and gridlines fall between the categories or on them. Read
+   * for the gridlines only: a line chart's points stand mid-slot either way.
+   */
+  readonly crossBetween?: 'between' | 'midCat';
+  /**
    * §21.2.2.40 `c:delete` — the author deleted the category axis (a scatter's
    * x axis): neither its rule nor its labels are drawn, nor room kept for them.
    */

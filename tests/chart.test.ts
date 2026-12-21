@@ -302,6 +302,54 @@ describe('parseChart', () => {
     expect(ruled(unruled)).toHaveLength(0);
   });
 
+  it('rules the categories only where the category axis has gridlines (§21.2.2.100)', () => {
+    // x8n.xlsx states c:majorGridlines on its category axis, and Excel prints
+    // a rule down each boundary of its three columns, the plot's edges too.
+    const measure = (t: string, sz: number) => t.length * sz * 0.5;
+    const read = (xml: string) => parseChart(enc.encode(xml), defaultColorResolver)!;
+    const ruled = (xml: string) => buildChartScene(read(xml), 400, 300, measure)!.gridlines ?? [];
+    expect(read(BAR_CHART).catGridLine).toBeUndefined();
+    const gridded = BAR_CHART.replace(
+      '<c:catAx><c:axId val="111"/>',
+      '<c:catAx><c:axId val="111"/><c:majorGridlines><c:spPr><a:ln w="19050"><a:solidFill>' +
+        '<a:srgbClr val="00B050"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>',
+    );
+    expect(read(gridded).catGridLine).toMatchObject({ colorHex: '00B050', widthPt: 1.5 });
+    const rules = ruled(gridded).filter((g) => g.strokeHex === '00B050');
+    const nCats = read(gridded).categories.length;
+    expect(rules).toHaveLength(nCats + 1);
+    // Upright, evenly spaced, from the plot's left edge to its right.
+    const xs = rules.map((g) => g.points[0]![0]);
+    for (const g of rules) expect(g.points[0]![0]).toBeCloseTo(g.points[1]![0], 6);
+    const step = (xs[nCats]! - xs[0]!) / nCats;
+    xs.forEach((x, i) => expect(x).toBeCloseTo(xs[0]! + i * step, 6));
+    // Bare c:majorGridlines takes the default rule; a:noFill rules nothing.
+    expect(
+      read(
+        BAR_CHART.replace(
+          '<c:catAx><c:axId val="111"/>',
+          '<c:catAx><c:axId val="111"/><c:majorGridlines/>',
+        ),
+      ).catGridLine,
+    ).toEqual({});
+    const unruled = BAR_CHART.replace(
+      '<c:catAx><c:axId val="111"/>',
+      '<c:catAx><c:axId val="111"/><c:majorGridlines><c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:majorGridlines>',
+    );
+    expect(read(unruled).catGridLine).toBeUndefined();
+    // Where the value axis crosses at the categories (§21.2.2.34 midCat), the
+    // ticks and so the rules stand on them: one through each, mid-slot, where
+    // a line's points stand (StructuredRefs-lots-with-lookups.xlsx).
+    const onCats = gridded.replace(
+      '<c:valAx><c:axId val="222"/>',
+      '<c:valAx><c:axId val="222"/><c:crossBetween val="midCat"/>',
+    );
+    expect(read(onCats).crossBetween).toBe('midCat');
+    const mid = ruled(onCats).filter((g) => g.strokeHex === '00B050');
+    expect(mid).toHaveLength(nCats);
+    mid.forEach((g, i) => expect(g.points[0]![0]).toBeCloseTo(xs[0]! + (i + 0.5) * step, 6));
+  });
+
   it('draws nothing of an axis its author deleted, and keeps no room for it (§21.2.2.40)', () => {
     // LIBRE_OFFICE-100610-0.pptx deletes both axes of its five bar charts.
     const measure = (t: string, sz: number) => t.length * sz * 0.5;

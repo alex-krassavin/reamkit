@@ -1181,6 +1181,33 @@ function buildFrame(
       valLabelled,
     );
   }
+  // §21.2.2.100 — the category axis's own gridlines, where its ticks fall: at
+  // each boundary between categories, from the plot's first edge to its last,
+  // as Excel prints x8n (down each side of its three columns); or, where the
+  // value axis crosses at the categories (§21.2.2.34 midCat), through each of
+  // them, as LibreOffice rules StructuredRefs-lots-with-lookups's line. Not
+  // round a 3-D box.
+  const catGrid = depth ? undefined : chart.catGridLine;
+  if (catGrid && !catGrid.none && nCats > 0) {
+    const rule = { strokeHex: catGrid.colorHex ?? GRID_COLOR, widthPt: catGrid.widthPt ?? 0.75 };
+    const catSlot = (horizontal ? plotH : plotW) / nCats;
+    const onCategories = chart.crossBetween === 'midCat';
+    for (let c = 0; c < nCats + (onCategories ? 0 : 1); c++) {
+      const at = (horizontal ? y0 : x0) + (c + (onCategories ? 0.5 : 0)) * catSlot;
+      gridlines.push({
+        points: horizontal
+          ? [
+              [x0, at],
+              [x0 + plotW, at],
+            ]
+          : [
+              [at, y0],
+              [at, y0 + plotH],
+            ],
+        ...rule,
+      });
+    }
+  }
   const walls: Array<ChartPolygon> = [];
   if (depth) {
     const front = { x0, y0, plotW, plotH };

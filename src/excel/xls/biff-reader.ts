@@ -548,7 +548,7 @@ function readSheet(
   const chartHosts = new Set<number>();
   for (const { records: sub, at: chartAt } of nested) {
     if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
-    const chart = parseBiffChart(sub, cells, sharedStrings);
+    const chart = parseBiffChart(sub, cells, sharedStrings, cfColor);
     if (chart) {
       const path = `xls-chart-${chartData.size}`;
       chartData.set(path, chart);

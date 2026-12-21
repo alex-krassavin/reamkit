@@ -169,4 +169,126 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     ]);
     expect(ruled?.gridLine).toBeUndefined();
   });
+
+  it('rules the categories only where the category axis has gridlines', () => {
+    // x8n rules its three columns' boundaries; x8f, without, rules nothing.
+    const bare = chartOf([...values, ...chartWith([axis(0), axisLine(0), axis(1), axisLine(0)])]);
+    expect(bare?.catGridLine).toBeUndefined();
+    const ruled = chartOf([
+      ...values,
+      ...chartWith([axis(0), axisLine(0), axisLine(1), axis(1), axisLine(0)]),
+    ]);
+    expect(ruled?.catGridLine).toEqual({});
+    // CatSerRange's fBetween (MS-XLS 2.4.39): x8n's 1 crosses between the
+    // categories; 0 crosses on them, where the rules then stand.
+    const catSerRange = (between: boolean): Uint8Array =>
+      rec(0x1020, Uint8Array.of(1, 0, 1, 0, 1, 0, between ? 1 : 0, 0));
+    const crossing = (between: boolean) =>
+      chartOf([
+        ...values,
+        ...chartWith([axis(0), catSerRange(between), axisLine(1), axis(1), axisLine(0)]),
+      ])?.crossBetween;
+    expect(crossing(true)).toBe('between');
+    expect(crossing(false)).toBe('midCat');
+  });
+
+  // CrtLayout12 (MS-XLS 2.4.66) in the legend's own block: its frtHeader,
+  // checksum, then autolayouttype in bits 1–4. x8n's says 3, the right.
+  const legendAt = (side: number | undefined): Array<Uint8Array> => {
+    const begin = rec(0x1033, new Uint8Array(0));
+    const end = rec(0x1034, new Uint8Array(0));
+    const layout = new Uint8Array(60);
+    layout.set(u16(0x089d), 0);
+    layout.set(u16((side ?? 0) << 1), 16);
+    return [
+      rec(0x1015, new Uint8Array(20)),
+      begin,
+      ...(side === undefined ? [] : [rec(0x089d, layout)]),
+      end,
+    ];
+  };
+
+  it('docks the legend to the side its CrtLayout12 names', () => {
+    const pos = (side: number | undefined) =>
+      chartOf([...values, ...chartWith(legendAt(side))])?.legendPos;
+    expect(pos(3)).toBe('r');
+    expect([pos(0), pos(2), pos(4)]).toEqual(['b', 't', 'l']);
+    expect(pos(undefined)).toBeUndefined();
+  });
+
+  // A FRAME's or a series' AreaFormat: rgbFore, rgbBack, fls, flags (fAuto in
+  // bit 0), icvFore, icvBack — and the GelFrame after it, an OfficeArtFOPT of
+  // fillType (0x0180) and fillColor (0x0181).
+  const areaFormat = (fls: number, auto: boolean, icv: number): Uint8Array =>
+    rec(
+      0x100a,
+      Uint8Array.of(
+        0xcc,
+        0xff,
+        0xff,
+        0,
+        0,
+        0,
+        0,
+        0,
+        ...u16(fls),
+        ...u16(auto ? 1 : 0),
+        ...u16(icv),
+        9,
+        0,
+      ),
+    );
+  const gelFrame = (rgb: number): Uint8Array => {
+    const d = new Uint8Array(8 + 12);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, (2 << 4) | 3, true);
+    v.setUint16(2, 0xf00b, true);
+    v.setUint32(4, 12, true);
+    v.setUint16(8, 0x0180, true);
+    v.setUint32(10, 0, true);
+    v.setUint16(14, 0x0181, true);
+    // An OfficeArtCOLORREF: red, green, blue, and Excel's flags byte 2.
+    v.setUint32(
+      16,
+      (((rgb >> 16) & 0xff) | (rgb & 0xff00) | ((rgb & 0xff) << 16) | (2 << 24)) >>> 0,
+      true,
+    );
+    return rec(0x1066, d);
+  };
+  const block = (head: Uint8Array, body: ReadonlyArray<Uint8Array>): Array<Uint8Array> => [
+    head,
+    rec(0x1033, new Uint8Array(0)),
+    ...body,
+    rec(0x1034, new Uint8Array(0)),
+  ];
+  const frame = rec(0x1032, Uint8Array.of(0, 0, 2, 0));
+  const seriesFormat = rec(0x1006, Uint8Array.of(0xff, 0xff, 0, 0, 0, 0, 0, 0));
+  const serFmt = rec(0x100b, u16(0));
+
+  it('fills the chart area, the plot and a series as their GelFrame says, over the palette', () => {
+    // x8n: the palette's CCFFFF (icv 27) and 666699 (icv 54) for the
+    // DDEEFF and 7030A0 Excel prints, and a plain white plot (icv 9).
+    const chart = chartOf([
+      ...values,
+      ...chartWith([
+        ...block(frame, [areaFormat(1, false, 27), gelFrame(0xddeeff)]),
+        ...block(seriesFormat, [areaFormat(1, false, 54), serFmt, gelFrame(0x7030a0)]),
+        rec(0x1035, new Uint8Array(0)),
+        ...block(frame, [areaFormat(1, false, 9)]),
+      ]),
+    ]);
+    expect(chart?.frameFillHex).toBe('DDEEFF');
+    expect(chart?.series[0]?.colorHex).toBe('7030A0');
+    expect(chart?.plotFillHex).toBe('FFFFFF');
+  });
+
+  it('fills from the palette without a GelFrame, and not at all where automatic or none', () => {
+    const chartFill = (area: Uint8Array) =>
+      chartOf([...values, ...chartWith(block(frame, [area, gelFrame(0xddeeff)]))])?.frameFillHex;
+    expect(
+      chartOf([...values, ...chartWith(block(frame, [areaFormat(1, false, 27)]))])?.frameFillHex,
+    ).toBe('CCFFFF');
+    expect(chartFill(areaFormat(1, true, 27))).toBeUndefined();
+    expect(chartFill(areaFormat(0, false, 27))).toBeUndefined();
+  });
 });
