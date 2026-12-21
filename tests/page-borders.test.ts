@@ -169,6 +169,18 @@ describe('a page’s rules (§17.6.10)', () => {
     const shapes = items.filter((c): c is ShapeItem => c.type === 'shape');
     const top = shapes.find((sh) => sh.shape.stroke?.colorHex === 'FF0000')!;
     expect(bounds(top)).toEqual([26.88, 585.12, 24.12, 26.76]);
+    // A side's wave runs into the top's square to the whole point a point
+    // short of its edge, as Word clips it, and stops at the bottom's square,
+    // which Word paints over it.
+    const left = shapes.find((sh) => sh.shape.stroke?.colorHex === '00B050')!;
+    expect(bounds(left).slice(2)).toEqual([26, 765.12]);
+    const sides = lay(
+      { top: 'single', left: 'wave', bottom: 'single', right: 'wave' },
+      24,
+      24,
+      'page',
+    ).filter((c): c is ShapeItem => c.type === 'shape');
+    expect(sides.map((sh) => bounds(sh)[2])).toEqual([26, 26]);
   });
 
   it('lay a pattern from its band’s top edge on every side (pgb g1, g2)', () => {

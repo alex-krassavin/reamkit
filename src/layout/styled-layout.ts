@@ -5130,8 +5130,19 @@ function pageBorderItems(
     const b = band(side);
     const across = side === 'top' || side === 'bottom';
     if (edge.strokes) {
-      // Between the squares of the corners it meets (below).
-      const from = across ? b.x0 + depth('left') : b.y0 + depth('top');
+      // Between the squares of the corners it meets (below). Word clips each
+      // pattern to whole points, a point short of each square's inner edge
+      // rounded, and paints the top's corners and rule, then the sides, then
+      // the bottom's corners and rule: so only a side's pattern shows past its
+      // square, in its own colour over the top's, from 26 where the square
+      // ends at 26.88 and from 28 where it ends at 29.04 (pgb g0–g2; h4 over a
+      // single top). Every other end runs into what is painted over it.
+      const sideFrom = b.y0 + depth('top');
+      const from = across
+        ? b.x0 + depth('left')
+        : depth('top') > 0
+          ? Math.round(sideFrom - 1)
+          : sideFrom;
       const to = across ? b.x1 - depth('right') : b.y1 - depth('bottom');
       patterns.push(
         strokedRuleItem(
