@@ -237,6 +237,20 @@ function pushSlide(
 }
 
 function flowParagraph(para: PptParagraph): BodyElement {
+  // An empty paragraph is a line as tall as its mark, and draws no bullet.
+  if (paragraphText(para).length === 0) {
+    const mark = para.mark ? toRun(para.mark).properties : undefined;
+    return {
+      kind: 'paragraph',
+      paragraph: {
+        properties: {
+          ...toParaProperties(para, false),
+          ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
+        },
+        runs: [],
+      },
+    };
+  }
   return {
     kind: 'paragraph',
     paragraph: { properties: toParaProperties(para, false), runs: bulletedRuns(para) },
@@ -342,7 +356,10 @@ function positionedTextShape(
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'none' },
     text: {
-      content: paragraphs.filter((p) => paragraphText(p).length > 0).map(flowParagraph),
+      // Every paragraph, the empty ones too: each takes a line, and a box set
+      // at its foot or in its middle stands its words by all of them, as
+      // 41246-2's list keeps its gaps between pairs.
+      content: paragraphs.map(flowParagraph),
       // WordArt IS its box: the word sits in the middle of it.
       anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
       // The insets the shape states; a side it leaves unstated keeps the default.

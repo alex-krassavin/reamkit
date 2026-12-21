@@ -171,6 +171,10 @@ export interface PptBoxInput {
     readonly h: number;
   };
   readonly text?: string; // a client text box (UTF-16), paragraphs split by '\r'
+  // A StyleTextPropAtom after the box's text, as for a slide's inline text:
+  // lengths sum to the text's, the builder adds the phantom terminator.
+  readonly charRuns?: ReadonlyArray<PptStyleRun>;
+  readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
   // A client text box holding only an OutlineTextRefAtom at this 0-based index.
   readonly outlineRef?: number;
   readonly imageRef?: number; // a picture shape (1-based pib index)
@@ -838,9 +842,20 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
     parts.push(clientAnchorRec(box.anchor));
   }
   if (box.text !== undefined) {
-    parts.push(
-      rec(FBT_CLIENT_TEXTBOX, 0, true, rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(box.text))),
-    );
+    const chars = rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(box.text));
+    const style =
+      box.charRuns || box.paraRuns
+        ? rec(
+            RT_STYLE_TEXT_PROP_ATOM,
+            0,
+            false,
+            buildStyleTextProp(
+              box.charRuns ?? [{ length: box.text.length }],
+              box.paraRuns ?? [{ length: box.text.length }],
+            ),
+          )
+        : undefined;
+    parts.push(rec(FBT_CLIENT_TEXTBOX, 0, true, style ? concat([chars, style]) : chars));
   }
   if (box.placeholder || box.placeholderId !== undefined) {
     const ph = new Uint8Array(8); // position (4), placeholderId, size, unused

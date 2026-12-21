@@ -1910,6 +1910,33 @@ describe('ppt shape types, flips and turns', () => {
     ]);
   });
 
+  it("keeps a box's empty paragraphs, each a line as tall as its mark, and the one a final CR leaves", () => {
+    // 41246-2's list keeps a gap of 8 or 10 pt between its pairs and a box set
+    // at its foot ends on an empty line, as LibreOffice reads them; every empty
+    // paragraph was dropped, so the pairs ran together and the words stood a
+    // line lower.
+    const text = 'One\r\rTwo\r';
+    const box: PptBoxInput = {
+      anchor: { x: 100, y: 100, w: 200, h: 120 },
+      text,
+      props: [[0x0087, 2]],
+      charRuns: [
+        { length: 4, sizePt: 18 },
+        { length: 1, sizePt: 8 },
+        { length: 4, sizePt: 20 },
+      ],
+    };
+    const paras = shapeOf(box)?.text?.content ?? [];
+    // Each paragraph's words, and an empty one's mark size.
+    expect(
+      paras.map((el) => {
+        if (el.kind !== 'paragraph') return '?';
+        const words = el.paragraph.runs.map((r) => r.text).join('');
+        return words || el.paragraph.properties.runProperties?.fontSizePt;
+      }),
+    ).toEqual(['One', 8, 'Two', 20]);
+  });
+
   it('turns a text box with its shape, about the centre of its turned box', () => {
     // 23884's axis labels are boxes turned a quarter; set level, each ran
     // across the plot it labels.

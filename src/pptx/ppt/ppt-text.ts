@@ -198,6 +198,13 @@ export interface PptRun {
  */
 export interface PptParagraph {
   readonly runs: ReadonlyArray<PptRun>;
+  /**
+   * The paragraph mark's character properties (its text empty): the run over
+   * the paragraph's CR, or over the place one would follow the text, as
+   * §2.9.44's runs count a character past it, with its level's size and face
+   * where it states none. An empty paragraph's line is as tall as its mark.
+   */
+  readonly mark?: PptRun;
   /** The raw PowerPoint TextAlignmentEnum (mapped to a document-model alignment by the reader). */
   readonly align?: number;
   /** The 0-based outline/indent level. */
@@ -2105,13 +2112,13 @@ function buildStyledParagraphs(
   env?: TextEnv,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
-  const charProps = style ? expandCharProps(style.charRuns, text.length) : undefined;
+  const charProps = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
   // A paragraph run's count is CHARACTERS, not paragraphs: one run routinely
   // covers a whole placeholder's worth of them. Taken as one run per paragraph,
   // every paragraph after the first fell through to the master's level style —
   // 41246-1's body came out flush right because the master says so and the
   // slide's own "left" only ever reached its first paragraph.
-  const paraProps = style ? expandParaProps(style.paraRuns, text.length) : undefined;
+  const paraProps = style ? expandParaProps(style.paraRuns, text.length + 1) : undefined;
 
   const paras: Array<PptParagraph> = [];
   let runs: Array<PptRun> = [];
@@ -2148,8 +2155,17 @@ function buildStyledParagraphs(
     const lineSpacing = meta?.lineSpacing ?? lvl?.lineSpacing;
     const spaceBeforePt = meta?.spaceBeforePt ?? lvl?.spaceBeforePt;
     const spaceAfterPt = meta?.spaceAfterPt ?? lvl?.spaceAfterPt;
+    // The empty paragraph a final CR leaves takes the last run of the text
+    // before it, as LibreOffice reads it, not the run past the text.
+    let lastRun: PptRun | undefined;
+    for (let k = paras.length - 1; k >= 0 && !lastRun; k--) {
+      lastRun = paras[k]!.runs[paras[k]!.runs.length - 1];
+    }
+    const trailing = end === text.length && runs.length === 0 && lastRun !== undefined;
+    const mark: PptRun = trailing ? { ...lastRun, text: '' } : toRun('', charProps?.[end]);
     paras.push({
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
+      mark: lvl && !trailing ? inherit(mark, lvl) : mark,
       ...(align !== undefined ? { align } : {}),
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
@@ -2176,10 +2192,10 @@ function buildStyledParagraphs(
     if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }
+  // A CR that ends the text leaves an empty paragraph after it, as PowerPoint
+  // and LibreOffice keep one: dropped, 2cade576's and 23884's boxes stood
+  // their words a line lower at the foot or in the middle of the box.
   endParagraph(text.length);
-
-  // Drop a single trailing empty paragraph left by a terminating CR.
-  if (paras.length > 1 && paragraphText(paras[paras.length - 1]!).length === 0) paras.pop();
   return paras;
 }
 
