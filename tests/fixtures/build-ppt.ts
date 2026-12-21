@@ -114,6 +114,8 @@ export interface PptParaStyleRun {
   // font's — Wingdings 0x6C is the filled circle).
   readonly hasBullet?: boolean;
   readonly bulletChar?: number;
+  /** §2.9.22 fBulletHasFont + §2.9.20 bulletFontRef — the bullet's face, by font collection index. */
+  readonly bulletFontRef?: number;
   /** §2.9.20 leftMargin / indent, in MASTER UNITS — 576 to the inch, eight to the point. */
   readonly leftMargin?: number;
   readonly indent?: number;
@@ -400,6 +402,7 @@ function buildStyleTextProp(
     const mask =
       (r.align !== undefined ? 0x00000800 : 0) | // textAlignment bit
       (r.hasBullet !== undefined ? 0x00000001 : 0) | // bulletFlags
+      (r.bulletFontRef !== undefined ? 0x00000012 : 0) | // bulletFlags.fBulletHasFont, bulletFontRef
       (r.bulletChar !== undefined ? 0x00000080 : 0) | // bulletChar
       (r.leftMargin !== undefined ? 0x00000100 : 0) |
       (r.indent !== undefined ? 0x00000400 : 0) |
@@ -409,8 +412,10 @@ function buildStyleTextProp(
       (r.textDirection !== undefined ? 0x00200000 : 0);
     u32(mask);
     // The fields follow the mask in the SPEC's byte order, not bit order.
-    if (r.hasBullet !== undefined) u16(r.hasBullet ? 0x0001 : 0);
+    if (r.hasBullet !== undefined || r.bulletFontRef !== undefined)
+      u16((r.hasBullet === true ? 0x0001 : 0) | (r.bulletFontRef !== undefined ? 0x0002 : 0));
     if (r.bulletChar !== undefined) u16(r.bulletChar);
+    if (r.bulletFontRef !== undefined) u16(r.bulletFontRef);
     if (r.align !== undefined) u16(r.align);
     if (r.lineSpacing !== undefined) u16(r.lineSpacing);
     if (r.spaceBefore !== undefined) u16(r.spaceBefore);

@@ -1419,6 +1419,33 @@ describe('ppt bullets (PPT-18)', () => {
       extractPptContent(bulletDeck(0x6c, false)).slides[0]!.shapes[0]!.paragraphs![0]?.bullet,
     ).toBeUndefined();
   });
+
+  it('reads a bullet in the face its bulletFontRef names (2cade576, 41246-2)', () => {
+    // §2.9.22 fBulletHasFont: Monotype Sorts' 0xE4 is its arrow and Tahoma's
+    // 0x2D a hyphen, drawn in Tahoma; a face the collection does not have reads
+    // the character as itself, as LibreOffice 26.8 reads the 12 decks. Every
+    // one was read as Wingdings'.
+    const deck = buildPpt(
+      [
+        {
+          text: 'One\rTwo\rSix',
+          paraRuns: [
+            { length: 4, hasBullet: true, bulletChar: 0xe4, bulletFontRef: 1 },
+            { length: 4, hasBullet: true, bulletChar: 0x2d, bulletFontRef: 2 },
+            { length: 3, hasBullet: true, bulletChar: 0x6c, bulletFontRef: 9 },
+          ],
+        },
+      ],
+      { fonts: ['Arial', 'Monotype Sorts', 'Tahoma'] },
+    );
+    const paras = extractPptContent(deck).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras.map((p) => p.bullet)).toEqual(['\u27a4', '-', 'l']);
+    expect(paras.map((p) => p.bulletFont)).toEqual([undefined, 'Tahoma', undefined]);
+    const second = readPpt(deck).doc.body.filter((el) => el.kind === 'paragraph')[1];
+    expect(
+      second?.kind === 'paragraph' ? second.paragraph.runs[0]?.properties.fontFamily : undefined,
+    ).toMatchObject({ ascii: 'Tahoma', hAnsi: 'Tahoma' });
+  });
 });
 
 describe('ppt typefaces (PPT-19)', () => {

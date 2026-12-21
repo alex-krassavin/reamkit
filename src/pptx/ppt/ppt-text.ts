@@ -30,7 +30,7 @@
 import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -216,6 +216,12 @@ export interface PptParagraph {
    * carries none.
    */
   readonly bullet?: string;
+  /**
+   * The face the bullet is drawn in, where its bulletFontRef names one that
+   * is not a symbol face (§2.9.22 fBulletHasFont): 41246-2's hyphens are
+   * Tahoma's. A symbol face's bullet is read out of it into `bullet`.
+   */
+  readonly bulletFont?: string;
   /**
    * §2.9.20 `leftMargin` — where the paragraph's BODY sits, in points from the
    * text box's own left edge.
@@ -1197,6 +1203,12 @@ interface LevelStyle extends CharProps {
   rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
+  /** §2.9.20 bulletChar as stated, before any face reads it. */
+  bulletCode?: number;
+  /** §2.9.22 BulletFlags.fBulletHasFont — the bullet is in bulletFontRef's face. */
+  bulletHasFont?: boolean;
+  /** §2.9.20 bulletFontRef — an index into the deck's font collection. */
+  bulletFontRef?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -1286,8 +1298,12 @@ function parseMasterTextStyles(
 // master's level states its run properties against the level above, and one
 // that states no face or colour is set in that level's — 23884's, 2cade576's
 // and 41246-1's second to fourth levels name no face and come out in the
-// first level's Times or Arial, as LibreOffice reads every one of them. How
-// the level is set — its margins, bullet and spacing — is its own.
+// first level's Times or Arial, as LibreOffice reads every one of them. So does
+// its bullet's face: 2cade576's second level names its arrow, 0xE4, and no face,
+// and LibreOffice reads it in the first level's Monotype Sorts. How the level is
+// set — its margins, spacing and bullet character, and whether it has one — is
+// its own: 42474-2's sub-points would take the first level's dot, which
+// LibreOffice does not draw.
 function charsOf(level: LevelStyle | undefined): Partial<LevelStyle> {
   if (!level) return {};
   const {
@@ -1295,6 +1311,7 @@ function charsOf(level: LevelStyle | undefined): Partial<LevelStyle> {
     rtl: _r,
     bullet: _b,
     bulletOn: _o,
+    bulletCode: _bc,
     leftMarginPt: _l,
     indentPt: _i,
     lineSpacing: _ls,
@@ -1328,6 +1345,9 @@ function readMasterLevels(
       ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
+      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
+      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
+      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -1383,6 +1403,9 @@ function masterDefaults(
           colorIndex: _i,
           bullet: _b,
           bulletOn: _o,
+          bulletCode: _bc,
+          bulletHasFont: _bh,
+          bulletFontRef: _bf,
           spaceBeforePt: _sb,
           spaceAfterPt: _sa,
           lineSpacing: _ls,
@@ -2226,6 +2249,9 @@ interface ParaRun {
   bullet?: string;
   /** The paragraph states `fHasBullet` — true says draw one, false says do not. */
   bulletOn?: boolean;
+  bulletCode?: number;
+  bulletHasFont?: boolean;
+  bulletFontRef?: number;
   /** Where the paragraph's BODY sits, in points from the box's text edge. */
   leftMarginPt?: number;
   /** Where its FIRST line starts — left of the body when the bullet hangs. */
@@ -2288,7 +2314,19 @@ function buildStyledParagraphs(
     // CHARACTER is itself the statement — a master's second outline level names
     // its dash and no flag, and 23884's sub-points went unmarked.
     const on = meta?.bulletOn ?? lvl?.bulletOn;
-    const char = meta?.bullet ?? lvl?.bullet;
+    // §2.9.22 fBulletHasFont — the character is read in the face its
+    // bulletFontRef names, as LibreOffice 26.8 reads the 12 decks: Monotype
+    // Sorts' 0xE4 is its arrow and Tahoma's 0x2D a hyphen, where we read both
+    // as Wingdings' (2cade576, 41246-2).
+    const code = meta?.bulletCode ?? lvl?.bulletCode;
+    const hasFont = meta?.bulletHasFont ?? lvl?.bulletHasFont;
+    const fontRef = meta?.bulletFontRef ?? lvl?.bulletFontRef;
+    const bulletFace =
+      hasFont === true && fontRef !== undefined ? env?.fonts?.[fontRef] : undefined;
+    const char =
+      code === undefined
+        ? (meta?.bullet ?? lvl?.bullet)
+        : bulletCharacterIn(code, hasFont, bulletFace || undefined);
     const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
     const leftMarginPt = meta?.leftMarginPt ?? lvl?.leftMarginPt;
     const indentPt = meta?.indentPt ?? lvl?.indentPt;
@@ -2310,6 +2348,9 @@ function buildStyledParagraphs(
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
       ...(bullet !== undefined ? { bullet } : {}),
+      ...(bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
+        ? { bulletFont: bulletFace }
+        : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
       ...(indentPt !== undefined ? { indentPt } : {}),
       ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2431,6 +2472,9 @@ function parseStyleTextProp(
       ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
+      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
+      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
+      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -2480,6 +2524,9 @@ function readPfException(
   rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
+  bulletCode?: number;
+  bulletHasFont?: boolean;
+  bulletFontRef?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -2492,20 +2539,31 @@ function readPfException(
   let rtl: boolean | undefined;
   let bulletOn: boolean | undefined;
   let bullet: string | undefined;
+  let bulletCode: number | undefined;
+  let bulletHasFont: boolean | undefined;
+  let bulletFontRef: number | undefined;
   let leftMarginPt: number | undefined;
   let indentPt: number | undefined;
   let lineSpacing: number | undefined;
   let spaceBeforePt: number | undefined;
   let spaceAfterPt: number | undefined;
+  // §2.9.22 BulletFlags: each flag counts only where its own PFMasks bit
+  // (§2.9.21) says the exception states it.
   if ((mask & 0x0000000f) !== 0) {
-    bulletOn = (u16(data, off) & 0x0001) !== 0; // bulletFlags.fHasBullet
+    const flags = u16(data, off);
+    if ((mask & 0x00000001) !== 0) bulletOn = (flags & 0x0001) !== 0; // fHasBullet
+    if ((mask & 0x00000002) !== 0) bulletHasFont = (flags & 0x0002) !== 0; // fBulletHasFont
     off += 2;
   }
   if ((mask & 0x00000080) !== 0) {
-    bullet = bulletCharacter(u16(data, off));
+    bulletCode = u16(data, off);
+    bullet = bulletCharacter(bulletCode);
     off += 2;
   }
-  if ((mask & 0x00000010) !== 0) off += 2; // bulletFontRef
+  if ((mask & 0x00000010) !== 0) {
+    bulletFontRef = u16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00000040) !== 0) off += 2; // bulletSize
   if ((mask & 0x00000020) !== 0) off += 4; // bulletColor
   if ((mask & 0x00000800) !== 0) {
@@ -2558,6 +2616,9 @@ function readPfException(
     ...(rtl !== undefined ? { rtl } : {}),
     ...(bullet !== undefined ? { bullet } : {}),
     ...(bulletOn !== undefined ? { bulletOn } : {}),
+    ...(bulletCode !== undefined ? { bulletCode } : {}),
+    ...(bulletHasFont !== undefined ? { bulletHasFont } : {}),
+    ...(bulletFontRef !== undefined ? { bulletFontRef } : {}),
     ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
     ...(indentPt !== undefined ? { indentPt } : {}),
     ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2574,6 +2635,26 @@ function bulletCharacter(code: number): string | undefined {
   if (code === 0) return undefined;
   const ch = String.fromCharCode(code);
   return code < 0x2000 || (code >= 0xf000 && code <= 0xf0ff) ? fromSymbolFont(ch, 'Wingdings') : ch;
+}
+
+// A bullet character read in the face that states it: a symbol face's through
+// its table, any other face's as the character it is (its private-use U+F0xx
+// spelling too), and so where fBulletHasFont is stated without naming a face
+// the deck has: the text's own face, or 2cade576's bulletFontRef 90 of four,
+// whose `l` LibreOffice draws as the letter. Where nothing says which face, it
+// is taken as Wingdings, the face nearly every deck's bullets are in.
+function bulletCharacterIn(
+  code: number,
+  hasFont: boolean | undefined,
+  face: string | undefined,
+): string | undefined {
+  if (code === 0) return undefined;
+  const ch = String.fromCharCode(code);
+  if (face !== undefined && isSymbolFont(face)) return fromSymbolFont(ch, face);
+  if (face !== undefined || hasFont !== undefined) {
+    return code >= 0xf000 && code <= 0xf0ff ? String.fromCharCode(code - 0xf000) : ch;
+  }
+  return bulletCharacter(code);
 }
 
 // §2.9.11 TextCFException, read the same way: the mask, then its fields in byte
