@@ -199,7 +199,7 @@ import {
   wordCellPage,
   wordCellStart,
 } from '@/core/fonts/word-cell-widths';
-import { fontSlotOf, hanFaceOfLang, scriptForCodepoint } from '@/core/fonts/scripts';
+import { fontSlotOf, hanFaceOfLang, hanFaceOfName, scriptForCodepoint } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
@@ -9617,6 +9617,8 @@ function runFontKeyAndParsed(
  * @param own     The family the run's own face substitutes, for its companion.
  * @param eastAsianLang The language of the run's East Asian text, which picks
  *                the face of its unified Han.
+ * @param eastAsianFace The run's East Asian font name, which picks it ahead of
+ *                the language where it names a face of one of the three.
  * @returns The face to draw it with, or `undefined` when nobody has it.
  */
 function fallbackFaceKey(
@@ -9626,6 +9628,7 @@ function fallbackFaceKey(
   italic: boolean,
   own?: string,
   eastAsianLang?: string,
+  eastAsianFace?: string,
 ): { fontKey: string; parsed: ParsedTtf; widthScale?: number } | undefined {
   const byFamily = options.registriesByFamily;
   if (!byFamily || byFamily.size === 0) return undefined;
@@ -9641,13 +9644,16 @@ function fallbackFaceKey(
       return { fontKey: `${companion.family}:${variant}`, parsed, widthScale };
     }
   }
-  // Which face draws unified Han is the run's LANGUAGE where it names one, and
-  // the document's where it does not — and that answer is already in the map:
+  // Which face draws unified Han is the run's East Asian FACE where it is one
+  // of Japan's, China's or Korea's, else its LANGUAGE where it names one, and
+  // the document's where neither does — and that answer is already in the map:
   // the converter fetched JP exactly when it is JP, else KR when it is KR (see
   // `scriptsInFlow`). A face the language asks for and the map lacks is no
   // dead end: the loop below goes on to every other face on hand.
   const hanFace =
-    hanFaceOfLang(eastAsianLang) ?? (byFamily.has('jp') ? 'jp' : byFamily.has('kr') ? 'kr' : 'sc');
+    hanFaceOfName(eastAsianFace) ??
+    hanFaceOfLang(eastAsianLang) ??
+    (byFamily.has('jp') ? 'jp' : byFamily.has('kr') ? 'kr' : 'sc');
   const script = scriptForCodepoint(cp, hanFace);
   // Noto Emoji last: the symbol faces draw their pictographs (👍 🀄) in
   // their own shapes, and it only what none of the others has.
@@ -9940,6 +9946,7 @@ function fallbackFace(
     resolved.italic,
     own,
     resolved.eastAsianLang,
+    resolved.fontFamily.eastAsia,
   );
   if (!found) return undefined;
   const { widthScale, ...face } = found;

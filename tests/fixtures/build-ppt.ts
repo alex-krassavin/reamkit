@@ -22,6 +22,7 @@ const RT_CURRENT_USER_ATOM = 0x0ff6;
 const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
+const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa;
 const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e;
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3;
@@ -143,6 +144,13 @@ export interface PptSlideInput {
   // Lengths sum to the raw text length; the builder adds the phantom terminator.
   readonly charRuns?: ReadonlyArray<PptStyleRun>;
   readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
+  // A TextSpecialInfoAtom for the inline text: language runs over `length`
+  // characters, by LCID; the builder adds the phantom terminator.
+  readonly langRuns?: ReadonlyArray<{
+    readonly length: number;
+    readonly lang?: number;
+    readonly altLang?: number;
+  }>;
   // A picture shape referencing the deck image at this 1-based index (pib).
   readonly imageRef?: number;
   // Positioned shapes: each an SpContainer with an OfficeArtClientAnchor (the
@@ -371,7 +379,10 @@ function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
   } else {
     return undefined;
   }
-  if (!slide.charRuns && !slide.paraRuns) return textRec;
+  const special = slide.langRuns
+    ? [rec(RT_TEXT_SPECIAL_INFO_ATOM, 0, false, buildSpecialInfo(slide.langRuns))]
+    : [];
+  if (!slide.charRuns && !slide.paraRuns) return concat([textRec, ...special]);
   const style = rec(
     RT_STYLE_TEXT_PROP_ATOM,
     0,
@@ -381,7 +392,33 @@ function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
       slide.paraRuns ?? [{ length: textLen }],
     ),
   );
-  return concat([textRec, style]);
+  return concat([textRec, style, ...special]);
+}
+
+// A TextSpecialInfoAtom body: per run its character count, then a
+// TextSIException stating the spelling flag, lang and altLang it holds (mask
+// fSpell 1, fLang 2, fAltLang 4), as LibreOffice writes them. The last run gets
+// +1 for the phantom terminator.
+function buildSpecialInfo(
+  runs: ReadonlyArray<{
+    readonly length: number;
+    readonly lang?: number;
+    readonly altLang?: number;
+  }>,
+): Uint8Array {
+  const out: Array<number> = [];
+  const u16 = (v: number): void => void out.push(v & 0xff, (v >> 8) & 0xff);
+  const u32 = (v: number): void =>
+    void out.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
+  runs.forEach((run, i) => {
+    u32(run.length + (i === runs.length - 1 ? 1 : 0));
+    const mask = 1 | (run.lang !== undefined ? 2 : 0) | (run.altLang !== undefined ? 4 : 0);
+    u32(mask);
+    u16(1);
+    if (run.lang !== undefined) u16(run.lang);
+    if (run.altLang !== undefined) u16(run.altLang);
+  });
+  return Uint8Array.from(out);
 }
 
 // A StyleTextPropAtom body: the paragraph-run section then the character-run

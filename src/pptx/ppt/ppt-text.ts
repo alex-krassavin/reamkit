@@ -31,6 +31,8 @@ import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art'
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
+import { hanFaceOfLang } from '@/core/fonts/scripts';
+import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -54,6 +56,7 @@ const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
+const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa; // TextSpecialInfoAtom — a text's language runs
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e; // OutlineTextRefAtom — points at the slide list's text
 const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
@@ -190,6 +193,8 @@ export interface PptRun {
   readonly sizePt?: number;
   /** The run colour as 6-hex RGB (no `#`), when an explicit sRGB colour is set. */
   readonly colorHex?: string;
+  /** The language the run's East Asian text is in, from its TextSpecialInfoAtom. */
+  readonly eastAsianLang?: string;
 }
 
 /**
@@ -637,7 +642,12 @@ function readSlideList(
   // One entry per text atom, in list order: an OutlineTextRefAtom on a shape
   // indexes into this, so the entries must stay separate and keep their places.
   // Each keeps its TextHeaderAtom type, which decides the master style it takes.
-  let outline: Array<{ textType: number; rec: PptRecord; style: Uint8Array | undefined }> = [];
+  let outline: Array<{
+    textType: number;
+    rec: PptRecord;
+    style: Uint8Array | undefined;
+    special: Uint8Array | undefined;
+  }> = [];
   let pendingRef: number | undefined;
   const masters: MasterContext = {
     persist,
@@ -662,7 +672,7 @@ function readSlideList(
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
     const texts = outline.map((e) =>
-      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env),
+      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special),
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
@@ -719,7 +729,12 @@ function readSlideList(
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
       textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
-      outline.push({ textType, rec, style: findFollowingStyle(recs, i) });
+      outline.push({
+        textType,
+        rec,
+        style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+        special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+      });
     }
   }
   flush();
@@ -745,7 +760,13 @@ function collectParagraphs(
       textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
       out.push(
-        ...styledParagraphs(rec, findFollowingStyle(recs, i), levelStyles(defaults, textType), env),
+        ...styledParagraphs(
+          rec,
+          findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+          levelStyles(defaults, textType),
+          env,
+          findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+        ),
       );
     } else if (rec.isContainer) {
       out.push(...collectParagraphs(rec.data, depth + 1, defaults, env));
@@ -767,27 +788,71 @@ const levelStyles = (
 ): ((level: number) => LevelStyle | undefined) | undefined =>
   defaults ? (level) => defaults(textType, level) : undefined;
 
-// The StyleTextPropAtom that applies to the text atom at index `i`: the first one
-// following it before the next text atom / text header begins.
-function findFollowingStyle(recs: ReadonlyArray<PptRecord>, i: number): Uint8Array | undefined {
+// The atom of `type` (a StyleTextPropAtom, a TextSpecialInfoAtom) that applies
+// to the text atom at index `i`: the first one following it before the next
+// text atom / text header begins.
+function findFollowing(
+  recs: ReadonlyArray<PptRecord>,
+  i: number,
+  type: number,
+): Uint8Array | undefined {
   for (let j = i + 1; j < recs.length; j++) {
     const t = recs[j]!.type;
-    if (t === RT_STYLE_TEXT_PROP_ATOM) return recs[j]!.data;
+    if (t === type) return recs[j]!.data;
     if (t === RT_TEXT_CHARS_ATOM || t === RT_TEXT_BYTES_ATOM || t === RT_TEXT_HEADER_ATOM) break;
   }
   return undefined;
 }
 
-// A text atom (+ its optional StyleTextPropAtom) → formatted paragraphs.
+// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom) →
+// formatted paragraphs.
 function styledParagraphs(
   textRec: PptRecord,
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
+  specialData?: Uint8Array,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
-  return buildStyledParagraphs(text, styleData, defaults, env);
+  const langs = specialData ? eastAsianLangs(specialData, text.length + 1) : undefined;
+  return buildStyledParagraphs(text, styleData, defaults, env, langs);
+}
+
+// MS-PPT TextSpecialInfoAtom: runs of TextSIRun, each a character count and a
+// TextSIException whose mask says which fields follow, in this order: spellInfo
+// (fSpell 0x1), lang (fLang 0x2), altLang (fAltLang 0x4), bidi (fBidi 0x40),
+// the pp10 word (fPp10ext 0x20), smartTags (fSmartTag 0x200, a count and that
+// many 4-byte indices). Its lang and altLang are a pptx run's `@lang` and
+// `@altLang`: LibreOffice saves `zh-CN` as 0x0804, `ja-JP` 0x0411, `ko-KR`
+// 0x0412. → per character, the East Asian language of the two, `lang` first,
+// and `lang` itself when neither is (as `drawingEastAsianLang` reads a pptx);
+// past the last run, nothing.
+function eastAsianLangs(d: Uint8Array, length: number): Array<string | undefined> {
+  const out: Array<string | undefined> = [];
+  let o = 0;
+  while (o + 8 <= d.length && out.length < length) {
+    const count = u32(d, o);
+    const mask = u32(d, o + 4);
+    o += 8;
+    if ((mask & 0x1) !== 0) o += 2;
+    const lang = (mask & 0x2) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+    if ((mask & 0x2) !== 0) o += 2;
+    const altLang = (mask & 0x4) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+    if ((mask & 0x4) !== 0) o += 2;
+    if ((mask & 0x40) !== 0) o += 2;
+    if ((mask & 0x20) !== 0) o += 4;
+    if ((mask & 0x200) !== 0) o += 4 + (o + 4 <= d.length ? u32(d, o) * 4 : 0);
+    const tag =
+      lang !== undefined && hanFaceOfLang(lang) !== undefined
+        ? lang
+        : altLang !== undefined && hanFaceOfLang(altLang) !== undefined
+          ? altLang
+          : lang;
+    for (let k = 0; k < count && out.length < length; k++) out.push(tag);
+    if (count === 0) break;
+  }
+  return out;
 }
 
 // Last-resort slide discovery: every RT_Slide container in the stream, in stream
@@ -2245,6 +2310,8 @@ interface CharProps {
   underline?: boolean;
   sizePt?: number;
   colorHex?: string;
+  /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
+  eastAsianLang?: string;
 }
 interface CharRun extends CharProps {
   count: number;
@@ -2284,9 +2351,19 @@ function buildStyledParagraphs(
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
+  langs?: ReadonlyArray<string | undefined>,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
-  const charProps = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
+  const styled = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
+  // Each character's language joins its formatting, so a change of language
+  // starts a run as a change of size does.
+  const charProps = langs
+    ? Array.from({ length: text.length + 1 }, (_, i): CharRun => {
+        const props = styled?.[i] ?? { count: 0 };
+        const eastAsianLang = langs[i];
+        return eastAsianLang !== undefined ? { ...props, eastAsianLang } : props;
+      })
+    : styled;
   // A paragraph run's count is CHARACTERS, not paragraphs: one run routinely
   // covers a whole placeholder's worth of them. Taken as one run per paragraph,
   // every paragraph after the first fell through to the master's level style —
@@ -2411,6 +2488,7 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
     ...(props.colorHex ? { colorHex: props.colorHex } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
+    ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
   };
 }
 
@@ -2423,7 +2501,8 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     !!a.underline === !!b.underline &&
     a.sizePt === b.sizePt &&
     a.colorHex === b.colorHex &&
-    a.fontFamily === b.fontFamily
+    a.fontFamily === b.fontFamily &&
+    a.eastAsianLang === b.eastAsianLang
   );
 }
 

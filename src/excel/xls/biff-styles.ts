@@ -247,6 +247,11 @@ function parseFont(d: Uint8Array, color: (icv: number) => string | undefined): X
   const icv = u16(d, 4);
   const bls = u16(d, 6); // bold weight: ≥ 700 is bold
   const uls = d[10] ?? 0;
+  // The Font record's bCharSet: the character set the font is for, as the xlsx's
+  // `<charset>` — 128 Japanese, 129/130 Korean, 134 and 136 Chinese — which
+  // says what language a cell's Han is in (12561.xls is set in a font of 128,
+  // 12843.xls of 136, 15556.xls of 129).
+  const charset = d[12] ?? 0;
   const name = readShortUnicode(d, 14);
   const out: { -readonly [K in keyof XlsxFont]: XlsxFont[K] } = {};
   if (twips > 0) out.sizePt = twips / 20;
@@ -256,6 +261,7 @@ function parseFont(d: Uint8Array, color: (icv: number) => string | undefined): X
   const c = color(icv);
   if (c) out.colorHex = c;
   if (name) out.name = name;
+  if (charset !== 0) out.charset = charset;
   return out;
 }
 

@@ -1256,6 +1256,55 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### Han by the run's East Asian face, and the legacy readers' languages — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths and the RLO)
+
+- **Change:** which of Noto Sans JP, SC and KR draws a run's unified Han
+  is first the run's East Asian font, where it is a Japanese, Chinese or
+  Korean face (`hanFaceOfName`: a name holding Kana or Hangul, or one of a
+  list of Office, macOS, Adobe and Noto faces by Latin name or their own,
+  `MS Mincho`, `ＭＳ 明朝`, `SimSun`, `宋体`, `PMingLiU`, `Batang`,
+  `HGPGothicE`), then its East Asian language, then the document's; both
+  the fetch (`scriptsInFlow`) and the layout (`fallbackFaceKey`) read it.
+  Word draws a run's Han in the face named, whatever its `w:lang`, so the
+  name says more than the language. The `.xls` reader reads the Font
+  record's bCharSet as the xlsx's `<charset>` (so as the cells' language),
+  and the `.ppt` reader a text's TextSpecialInfoAtom (0x0FAA), its runs'
+  `lang` and `altLang` LCIDs, as a pptx run's `@lang` and `@altLang`. The
+  `.doc` reader already read `sprmCRgLid1` (8765f4d) and the `.docx` writer
+  already wrote `w:lang @w:eastAsia` (a3aec54), so those two tails of the
+  Han-by-language work were closed.
+- **Skills:** `supply-fonts` — the Han face is chosen by the run's East
+  Asian face, else its language (from each format, the legacy ones
+  included), else the document.
+- **Checks:**
+  - `tests/font-scripts.test.ts`, 5 cases: names read (Japanese, Chinese,
+    Korean, and Latin or look-alike names read as none); the name ahead of
+    the language in the fetch; a docx drawn with SimSun tagged ja-JP all in
+    SC and MS Mincho tagged zh-CN all in JP; a `.xls` font's bCharSet 134
+    and 128 as zh-CN and ja-JP; a `.ppt` TextSpecialInfoAtom's zh-CN, an
+    altLang ja-JP behind an en-US lang, and en-US. All 4 behaviour cases
+    fail without the change.
+  - A deck of four runs (zh-CN, ja-JP, ko-KR, en-US) LibreOffice saved as
+    `.ppt`: its TextSpecialInfoAtom holds 0x0804, 0x0411 and 0x0412 over
+    each text's characters, and the reader gives each run its language.
+  - Every corpus file of the six formats (2283), each run of Han and the
+    face its Han is drawn in, before and after: 5 files change. 12561-1/2
+    .xls (charset 128) and 12843-1/2 .xls (136) now carry ja-JP and zh-TW
+    and draw as before, byte for byte; tdf133647_unicode.docx draws its two
+    runs of 預期結果 in MS Gothic, tagged en-US, in JP where they were SC
+    (the one page differs in every profile, in those four glyphs' forms
+    alone).
+  - The 5.5 pt of the RLO entry's Open: Word's PDF writes the paragraph
+    mark as a blank, at the logical end of each line, 5.44 pt before a
+    right-to-left line's first glyph; measured from the first glyph with
+    ink, emb3's rows are all as Word's and its glyphs within 0.25 pt, so
+    nothing was built for it.
+- **Open:** a `.ppt` run's East Asian face (TextCFException's East Asian
+  font reference) is not read, so a `.ppt` run's name says nothing yet;
+  no Traditional Chinese face (Noto Sans TC would be a download); the
+  TextSpecialInfoDefaultAtom (0x0FA9) of a deck is not read, so a text
+  with no atom of its own takes the document's face.
+
 ### An RLO that overrides nothing in Word's right-to-left paragraph — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths)
 
 - **Change:** under `'word'`, in a `w:bidi` paragraph, an RLO in a stretch
@@ -1295,8 +1344,11 @@ the 500-line limit.
   a lone `w:rtl` run of Hebrew and an RLO around a `w:rtl` run of Latin, in
   a `w:bidi` paragraph, override nothing (emb4 13 and 17), where an RLO
   typed in a `w:rtl` run reverses (emb4 6). Every `w:bidi` row of emb1 to
-  emb4 is about 5.5 pt wider in Word's PDF than in Ream's, a difference of
-  its own.
+  emb4 measured about 5.5 pt wider in Word's PDF than in Ream's: that is
+  the blank Word's text layer writes for the paragraph mark, at the line's
+  logical end, 5.44 pt left of a right-to-left line's first glyph (right
+  after a left-to-right line's last); its glyphs stand where Ream's do,
+  within 0.25 pt in emb3 (see the next entry).
 
 ### An isolate as wide as Word's face draws it — 2026-12-21, reamkit 1.38.0 (v1 after the emoji sequences)
 

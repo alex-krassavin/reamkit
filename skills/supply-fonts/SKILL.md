@@ -244,11 +244,20 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    the pictures of the symbol fonts, and the mathematical operators, brackets
    and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
    Cambria Math's line under `'word'`, as are the white arrows `⇦` to `⇰`
-   and `⇳`, whichever Noto face draws them). Word draws every emoji, the
-   emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪`, `‼`, `™` and the symbols that are emoji
-   (Arial's `♥ ☺ ♠`, not `©` or `®`), in Apple Color Emoji by the stretch
-   they stand in: where the run's face lacks an emoji of it, or the
-   character right after it (Arial's lone `↔` or `♥` is Arial's, `↔↖`,
+   and `⇳`, whichever Noto face draws them). Unified Han is drawn in the
+   Japanese, Chinese or Korean face by the run's East Asian font where that
+   is a face of one of them (MS Mincho, Yu Gothic, SimSun, PMingLiU, Batang,
+   by Latin name or their own: Word draws a run's Han in it, whatever its
+   language), else by the run's East Asian language (`w:lang w:eastAsia`, a
+   slide run's `lang` or `altLang`, a workbook font's character set, read
+   from a `.doc`, `.ppt` or `.xls` as from its OOXML twin), else by the
+   document: Japanese where it holds Kana, Korean where it holds Hangul,
+   Chinese otherwise; Traditional Chinese is drawn in the Chinese face.
+   Word draws every emoji, the emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪`, `‼`, `™`
+   and the symbols that are emoji (Arial's `♥ ☺ ♠`, not `©` or `®`), in
+   Apple Color Emoji by the stretch they stand in: where the run's face
+   lacks an emoji of it, or the character right after it (Arial's lone `↔`
+   or `♥` is Arial's, `↔↖`,
    `↔↚` and `♥☿` are emoji). Those are an em wide under `'word'`, on that
    face's line, in whatever face draws them, and so is each emoji written as
    several characters, one picture an em wide.

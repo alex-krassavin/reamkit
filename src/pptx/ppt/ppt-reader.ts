@@ -587,6 +587,7 @@ function toRun(r: PptRun): Run {
     ...(r.sizePt ? { fontSizePt: pt(r.sizePt) } : {}),
     ...(r.fontFamily ? { fontFamily: { ascii: r.fontFamily, hAnsi: r.fontFamily } } : {}),
     ...(r.colorHex ? { colorHex: r.colorHex } : {}),
+    ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
   };
   return { text: r.text, properties };
 }

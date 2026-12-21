@@ -114,6 +114,191 @@ export function hanFaceOfLang(lang: string | undefined): HanFace | undefined {
   return undefined;
 }
 
+// East Asian faces by name, lower-cased, full-width letters folded (NFKC):
+// a name is one of them when it is the key whole or the key followed by more
+// words (`MS PGothic`, `Yu Gothic UI`, `MingLiU_HKSCS`, `HiraKakuProN-W3`).
+// Traditional Chinese faces draw in SC, as their language does (see
+// {@link hanFaceOfLang}). Longest keys first, so `Hiragino Sans GB` is
+// Chinese before `Hiragino Sans` is Japanese.
+const HAN_FACE_NAMES: ReadonlyArray<readonly [string, HanFace]> = (
+  [
+    ...[
+      'ms mincho',
+      'ms pmincho',
+      'ms gothic',
+      'ms pgothic',
+      'ms ui gothic',
+      'ms 明朝',
+      'ms p明朝',
+      'meiryo',
+      'yu mincho',
+      'yumincho',
+      'yu gothic',
+      'yugothic',
+      '游明朝',
+      'hiragino mincho',
+      'hiragino kaku gothic',
+      'hiragino maru gothic',
+      'hiragino sans',
+      'hiraminpro',
+      'hiraminpron',
+      'hirakakupro',
+      'hirakakupron',
+      'hiramarupro',
+      'hiramarupron',
+      'osaka',
+      'kozuka mincho',
+      'kozuka gothic',
+      'klee',
+      'tsukushi',
+      'toppan bunkyu',
+      'ud digi kyokasho',
+      'ipamincho',
+      'ipagothic',
+      'ipapmincho',
+      'ipapgothic',
+      'ipaexmincho',
+      'ipaexgothic',
+      'noto sans jp',
+      'noto serif jp',
+      'noto sans cjk jp',
+      'noto serif cjk jp',
+      'source han sans jp',
+      'source han serif jp',
+    ].map((name) => [name, 'jp'] as const),
+    ...[
+      'simsun',
+      'nsimsun',
+      'simhei',
+      'kaiti',
+      'fangsong',
+      'microsoft yahei',
+      'dengxian',
+      'stsong',
+      'stzhongsong',
+      'stkaiti',
+      'stfangsong',
+      'stheiti',
+      'stxihei',
+      'songti sc',
+      'songti tc',
+      'heiti sc',
+      'heiti tc',
+      'kaiti sc',
+      'kaiti tc',
+      'pingfang sc',
+      'pingfang tc',
+      'pingfang hk',
+      'lantinghei sc',
+      'lantinghei tc',
+      'hiragino sans gb',
+      'pmingliu',
+      'mingliu',
+      'microsoft jhenghei',
+      'dfkai-sb',
+      'biaukai',
+      'apple lisung',
+      'apple ligothic',
+      'lihei pro',
+      'lisong pro',
+      'noto sans sc',
+      'noto serif sc',
+      'noto sans tc',
+      'noto serif tc',
+      'noto sans hk',
+      'noto sans cjk sc',
+      'noto serif cjk sc',
+      'noto sans cjk tc',
+      'noto serif cjk tc',
+      'source han sans sc',
+      'source han sans cn',
+      'source han sans tc',
+      'source han sans tw',
+      'source han serif sc',
+      'source han serif cn',
+      'source han serif tc',
+      'wenquanyi',
+      '宋体',
+      '新宋体',
+      '黑体',
+      '楷体',
+      '仿宋',
+      '微软雅黑',
+      '等线',
+      '华文',
+      '方正',
+      '苹方',
+      '新細明體',
+      '細明體',
+      '微軟正黑體',
+      '標楷體',
+      '蘋方',
+      '儷黑',
+      '儷宋',
+    ].map((name) => [name, 'sc'] as const),
+    ...[
+      'batang',
+      'batangche',
+      'gungsuh',
+      'gungsuhche',
+      'gulim',
+      'gulimche',
+      'dotum',
+      'dotumche',
+      'malgun gothic',
+      'applegothic',
+      'applemyungjo',
+      'apple sd gothic neo',
+      'nanumgothic',
+      'nanummyeongjo',
+      'nanum gothic',
+      'nanum myeongjo',
+      'noto sans kr',
+      'noto serif kr',
+      'noto sans cjk kr',
+      'noto serif cjk kr',
+      'source han sans kr',
+      'source han serif kr',
+    ].map((name) => [name, 'kr'] as const),
+  ] as Array<readonly [string, HanFace]>
+).sort((a, b) => b[0].length - a[0].length);
+
+// Families whose faces run their names straight on: the Japanese HG faces
+// (`HGGothicE`, `HGPMinchoB`) and BIZ UD faces (`BIZ UDPGothic`).
+const HAN_FACE_PREFIXES: ReadonlyArray<readonly [RegExp, HanFace]> = [
+  [/^hg[a-z]/u, 'jp'],
+  [/^biz ud/u, 'jp'],
+];
+
+/**
+ * The face unified Han is drawn in for a run whose East Asian font is a face
+ * of one of the three languages: Word draws the run's Han in that face, in its
+ * own forms, whatever the run's language says, so the name says more than the
+ * language does. A name holding Kana is Japanese, one holding Hangul Korean;
+ * any other is read from a list of the Japanese, Chinese and Korean faces of
+ * Office, macOS, Adobe and Noto, by Latin name or the script's own.
+ *
+ * @param name The run's East Asian font name, as the document writes it.
+ * @returns The face, or `undefined` for a name of no East Asian face.
+ */
+export function hanFaceOfName(name: string | undefined): HanFace | undefined {
+  if (name === undefined) return undefined;
+  const folded = name.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+  if (folded === '') return undefined;
+  if (/[\u3040-\u30ff\u31f0-\u31ff]/u.test(folded)) return 'jp';
+  if (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u.test(folded)) return 'kr';
+  for (const [key, face] of HAN_FACE_NAMES) {
+    if (!folded.startsWith(key)) continue;
+    const next = folded.charAt(key.length);
+    if (next === '' || next === ' ' || next === '-' || next === '_') return face;
+    // A name in the script's own letters runs on without a blank: `华文宋体`,
+    // `方正小标宋简体`.
+    if (/[\u3400-\u9fff]/u.test(key)) return face;
+  }
+  for (const [re, face] of HAN_FACE_PREFIXES) if (re.test(folded)) return face;
+  return undefined;
+}
+
 /**
  * The East Asian language a font's Windows character set is for — §18.4.1
  * `charset`, the one place a spreadsheet says which language its text is in.
@@ -520,8 +705,14 @@ export function scriptsInFlow(flow: FlowDoc): {
       scripts.add(key);
     }
     // The body carries the cascade's final properties (FlowDoc stage 6), so
-    // a language a style or the document's defaults state is on the run.
-    if (han) asked.add(hanFaceOfLang(run.properties.eastAsianLang));
+    // a face or language a style or the document's defaults state is on the
+    // run. The face's name speaks first (see `hanFaceOfName`).
+    if (han) {
+      asked.add(
+        hanFaceOfName(run.properties.fontFamily?.eastAsia) ??
+          hanFaceOfLang(run.properties.eastAsianLang),
+      );
+    }
   };
 
   forEachTextInFlow(flow, read);

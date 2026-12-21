@@ -68,6 +68,7 @@ export function fontRec(opts: {
   underline?: boolean;
   colorIndex?: number;
   name?: string;
+  charset?: number;
 }): Uint8Array {
   const nm = ascii(opts.name ?? 'Arial');
   const d = new Uint8Array(14 + 2 + nm.length);
@@ -77,6 +78,7 @@ export function fontRec(opts: {
   v.setUint16(4, opts.colorIndex ?? 0x7fff, true); // icv (0x7FFF = auto)
   v.setUint16(6, opts.bold ? 700 : 400, true); // bls
   d[10] = opts.underline ? 1 : 0; // uls
+  d[12] = opts.charset ?? 0; // bCharSet
   d[14] = opts.name ? opts.name.length : 4; // cch
   d[15] = 0; // compressed
   d.set(nm, 16);
