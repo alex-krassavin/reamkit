@@ -5055,21 +5055,25 @@ function pageRuleOnDots(edge: Border): Border {
  * then in the top's or the bottom's. Where a rule drawn in strokes or in
  * dashes meets a corner, the corner is a square as deep as the two rules, and
  * the pattern runs between the squares, its dashes as long as the rule is deep
- * (pgb8 k0–k6: each dashed pattern at w:sz 4 to 24); a double or a compound rule is drawn in rings
- * (ringRuleItems), and a 3-D one's corners in each side's own colour rather
- * than in its shades, its shades where its colour is auto (h0–h2). We hung
- * every rule astride its line, ran each across the corners in turn, and gave a
- * 3-D one's corners its shades.
+ * (pgb8 k0–k6: each dashed pattern at w:sz 4 to 24), save under the
+ * 'libreoffice' profile, where a dashed rule is LibreOffice's, 8 on and 2.5
+ * off at any width and across the corners; a double or a compound rule is
+ * drawn in rings (ringRuleItems), and a 3-D one's corners in each side's own
+ * colour rather than in its shades, its shades where its colour is auto
+ * (h0–h2). We hung every rule astride its line, ran each across the corners in
+ * turn, and gave a 3-D one's corners its shades.
  *
- * @param borders  The page's rules.
- * @param fromText Whether their space is measured from the text.
- * @param page     The page.
+ * @param borders      The page's rules.
+ * @param fromText     Whether their space is measured from the text.
+ * @param page         The page.
+ * @param libreOffice  Whether to dash a rule as LibreOffice does.
  * @returns The rules, in paint order.
  */
 function pageBorderItems(
   borders: CellBorders,
   fromText: boolean,
   page: PageFrame,
+  libreOffice = false,
 ): Array<PageItem> {
   type Side = 'top' | 'bottom' | 'left' | 'right';
   const sides: ReadonlyArray<Side> = ['left', 'right', 'top', 'bottom'];
@@ -5120,7 +5124,8 @@ function pageBorderItems(
   const stroked = (side: Side): boolean => ruled[side]?.strokes !== undefined;
   // A rule in strokes or in dashes, which meets a corner in a square.
   const patterned = (side: Side): boolean =>
-    stroked(side) || paragraphRuleDash(ruled[side]?.style, 1).dashPt !== undefined;
+    stroked(side) ||
+    (!libreOffice && paragraphRuleDash(ruled[side]?.style, 1).dashPt !== undefined);
   // A double or a compound rule on any side rings the page, and every rule in
   // lines with it, so that the top and the bottom take the corners over them.
   const ringed = sides.some((side) => ruled[side]?.parts || ruled[side]?.style === 'double');
@@ -5134,7 +5139,7 @@ function pageBorderItems(
     const b = band(side);
     const across = side === 'top' || side === 'bottom';
     const d = depth(side);
-    const dashes = edge.strokes ? {} : paragraphRuleDash(edge.style, d);
+    const dashes = edge.strokes || libreOffice ? {} : paragraphRuleDash(edge.style, d);
     if (edge.strokes || dashes.dashPt) {
       // Between the squares of the corners it meets (below). Word clips each
       // pattern to whole points, a point short of each square's inner edge
@@ -18679,14 +18684,19 @@ class PageAssembler {
     if (pg.display === 'firstPage' && this.pageInSection !== 0) return [];
     if (pg.display === 'notFirstPage' && this.pageInSection === 0) return [];
     const { pageWidth, pageHeight, marginLeft, marginTop, marginBottom, contentWidth } = this.ctx;
-    return pageBorderItems(pg.borders, pg.offsetFrom === 'text', {
-      width: pageWidth,
-      height: pageHeight,
-      textLeft: marginLeft,
-      textRight: marginLeft + contentWidth,
-      textTop: marginTop,
-      textBottom: pageHeight - marginBottom,
-    });
+    return pageBorderItems(
+      pg.borders,
+      pg.offsetFrom === 'text',
+      {
+        width: pageWidth,
+        height: pageHeight,
+        textLeft: marginLeft,
+        textRight: marginLeft + contentWidth,
+        textTop: marginTop,
+        textBottom: pageHeight - marginBottom,
+      },
+      this.ctx.options?.layoutProfile === 'libreoffice',
+    );
   };
 
   /**

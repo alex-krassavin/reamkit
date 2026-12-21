@@ -37,7 +37,7 @@ function lay(
   sz: number,
   space: number,
   from: 'page' | 'text',
-  options: { auto?: boolean; right?: number } = {},
+  options: { auto?: boolean; right?: number; profile?: 'libreoffice' } = {},
 ): ReadonlyArray<PageItem> {
   const rules = Object.entries(sides)
     .map(([side, spec]) => {
@@ -59,6 +59,7 @@ function lay(
   return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
+    ...(options.profile ? { layoutProfile: options.profile } : {}),
   }).pages[0]!.commands;
 }
 
@@ -203,6 +204,14 @@ describe('a page’s rules (§17.6.10)', () => {
       (r) => r.borderColorHex === 'FF0000' && r.dashPt,
     )!;
     expect([thin.x, thin.dashPt]).toEqual([24, [1.92, 1.92]]);
+  });
+
+  it("keep LibreOffice's dashes under its profile: 8 on and 2.5 off at any width, across the corners", () => {
+    const items = borders(lay(all('dashed'), 24, 4, 'text', { profile: 'libreoffice' }));
+    expect(items.some((r) => r.dashPt !== undefined || r.gapColorHex !== undefined)).toBe(false);
+    expect(items.filter((r) => bandOf(r).join() === '65.04,67.92,65.04,67.92')).toEqual([]);
+    const top = items.find((r) => r.borderColorHex === 'FF0000')!;
+    expect([top.borderStyle, ...bandOf(top)]).toEqual(['dashed', 65.04, 546.96, 65.04, 67.92]);
   });
 
   it('lay a pattern from its band’s top edge on every side (pgb g1, g2)', () => {
