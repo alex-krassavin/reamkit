@@ -351,6 +351,29 @@ describe('DrawingML shape line styling', () => {
     expect(parsed[0]!.shape.line?.width).toBe(emuToPt(25400));
   });
 
+  // §20.1.10.49 — each preset its own pattern, in widths of the line, as
+  // Excel's PDF of our probe x8d strokes them (flat caps): a dot is one width
+  // on and three off, where we left two, and the two dash-dot-dots and the
+  // system dash-dot were folded onto a dash-dot and a plain dash.
+  it('lays each preset dash out as Office does', () => {
+    const at2pt = (dash: string): string => {
+      const inner = `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>
+        <a:ln w="25400" cap="flat"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>
+        <a:prstDash val="${dash}"/></a:ln>`;
+      return asLatin1(
+        convertDocxToPdfSync(buildDocxFromBody(`<w:p>${shapeRun(inner)}</w:p>`), { fonts: FONTS }),
+      );
+    };
+    for (const [dash, pattern] of [
+      ['dot', '[2 6]'],
+      ['sysDashDot', '[6 2 2 2]'],
+      ['sysDashDotDot', '[6 2 2 2 2 2]'],
+      ['lgDashDotDot', '[16 6 2 6 2 6]'],
+    ] as const) {
+      expect(at2pt(dash)).toContain(`${pattern} 0 d`);
+    }
+  });
+
   it('emits a dash array, line width and round cap', () => {
     const text = asLatin1(
       convertDocxToPdfSync(buildDocxFromBody(`<w:p>${shapeRun(dashedInner)}</w:p>`), {

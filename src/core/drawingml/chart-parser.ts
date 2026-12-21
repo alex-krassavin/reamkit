@@ -896,8 +896,11 @@ const DASHES = new Set<string>([
   'dashDot',
   'lgDash',
   'lgDashDot',
+  'lgDashDotDot',
   'sysDash',
   'sysDot',
+  'sysDashDot',
+  'sysDashDotDot',
 ]);
 
 /** A 3-D chart's wall or floor: what its `c:spPr` fills and rules it with. */

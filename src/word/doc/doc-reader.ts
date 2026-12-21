@@ -1377,8 +1377,9 @@ const TEXT_ANCHORS: ReadonlyArray<ShapeTextBody['anchor']> = [
 ];
 
 // MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
-// the GEL ones (5–10). DrawingML has no dash-dot-dot preset, nor a system
-// dash-dot: those are drawn as their pattern, in line widths.
+// the GEL ones (5–10). The system dash-dot and the two dash-dot-dots are
+// drawn as their pattern in line widths, the same as DrawingML's
+// `sysDashDot`, `sysDashDotDot` and `lgDashDotDot`.
 const DASHES: ReadonlyArray<Pick<ShapeLine, 'dash' | 'customDash'>> = [
   {},
   { dash: 'sysDash' },

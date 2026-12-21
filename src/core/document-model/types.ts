@@ -1943,8 +1943,11 @@ export type ShapeDash =
   | 'dashDot'
   | 'lgDash'
   | 'lgDashDot'
+  | 'lgDashDotDot'
   | 'sysDash'
-  | 'sysDot';
+  | 'sysDot'
+  | 'sysDashDot'
+  | 'sysDashDotDot';
 
 /** §20.1.2.2.24 `a:ln` — a shape's outline (stroke). */
 export interface ShapeLine {

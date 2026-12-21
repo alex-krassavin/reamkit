@@ -3122,18 +3122,19 @@ const DASH_VALUES = new Set<ShapeDash>([
   'dashDot',
   'lgDash',
   'lgDashDot',
+  'lgDashDotDot',
   'sysDash',
   'sysDot',
+  'sysDashDot',
+  'sysDashDotDot',
 ]);
 
-// Map a:prstDash @val to a supported ShapeDash, folding rarer variants onto
-// their nearest supported pattern.
+// §20.1.10.49 — a:prstDash @val, each of the eleven its own pattern. The two
+// dots and the system dash-dot were folded onto their nearest neighbours and
+// drew one dot where Office draws two, or a plain dash.
 function normalizeDash(v: string | undefined): ShapeDash | undefined {
   if (!v) return undefined;
-  if (DASH_VALUES.has(v as ShapeDash)) return v as ShapeDash;
-  if (v === 'lgDashDotDot') return 'lgDashDot';
-  if (v === 'sysDashDot' || v === 'sysDashDotDot') return 'sysDash';
-  return undefined;
+  return DASH_VALUES.has(v as ShapeDash) ? (v as ShapeDash) : undefined;
 }
 
 // First a:srgbClr / a:schemeClr child → resolved hex (with colour transforms).

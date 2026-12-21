@@ -325,15 +325,24 @@ function overWhite(hex: string, alpha: number): string {
     .toUpperCase();
 }
 
-// Dash patterns expressed in multiples of the line width (a common rendering
-// convention), in points. 'solid' has no pattern.
+/**
+ * §20.1.10.49 — the dashes Office draws for each preset, on and off from a
+ * dash in widths of the line, as Excel's PDF of our probe x8d strokes them at
+ * 1 pt and at 4 pt (`cap="flat"`), and as a table cell's rule takes them
+ * (table-style.ts). A dot was one width on and two off where Office leaves
+ * three, and the two dots and the system dash-dot had no pattern of their own.
+ *
+ * @param dash The preset.
+ * @param w    The line's width, in points.
+ * @returns The pattern in points, or `undefined` for a solid line.
+ */
 function dashPattern(dash: ShapeDash, w: number): Array<number> | undefined {
   const u = Math.max(w, 0.1);
   switch (dash) {
     case 'solid':
       return undefined;
     case 'dot':
-      return [u, 2 * u];
+      return [u, 3 * u];
     case 'dash':
       return [4 * u, 3 * u];
     case 'dashDot':
@@ -342,10 +351,16 @@ function dashPattern(dash: ShapeDash, w: number): Array<number> | undefined {
       return [8 * u, 3 * u];
     case 'lgDashDot':
       return [8 * u, 3 * u, u, 3 * u];
+    case 'lgDashDotDot':
+      return [8 * u, 3 * u, u, 3 * u, u, 3 * u];
     case 'sysDash':
       return [3 * u, u];
     case 'sysDot':
       return [u, u];
+    case 'sysDashDot':
+      return [3 * u, u, u, u];
+    case 'sysDashDotDot':
+      return [3 * u, u, u, u, u, u];
   }
 }
 
