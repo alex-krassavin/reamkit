@@ -68,6 +68,7 @@ import type {
   DocListTables,
   DocLvl,
   DocMargins,
+  DocPageBorders,
   DocParaEdge,
   DocParaProps,
   DocParagraph,
@@ -573,6 +574,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(footnoteNumberRestart ? { footnoteNumberRestart } : {}),
       ...(sec?.endnoteStart !== undefined ? { endnoteNumberStart: sec.endnoteStart } : {}),
       ...(endnoteNumberRestart ? { endnoteNumberRestart } : {}),
+      ...(sec?.pageBorders ? { pageBorders: toPageBorders(sec.pageBorders) } : {}),
     };
   };
   // §2.8.26 — a document of more than one section is laid out section by
@@ -1044,6 +1046,17 @@ function toParaBorders(p: DocParaProps): CellBorders | undefined {
   if (p.brcRight) out.right = toParaBorder(p.brcRight);
   if (p.brcBetween) out.insideH = toParaBorder(p.brcBetween);
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// §17.6.10 — a section's page rules, each drawn as a paragraph's is, with its
+// space and its shadow.
+function toPageBorders(b: DocPageBorders): NonNullable<SectionProperties['pageBorders']> {
+  const borders: { -readonly [K in keyof CellBorders]: Border } = {};
+  for (const side of ['top', 'left', 'bottom', 'right'] as const) {
+    const line = b[side];
+    if (line) borders[side] = toParaBorder(line);
+  }
+  return { borders, offsetFrom: b.offsetFrom, ...(b.display ? { display: b.display } : {}) };
 }
 
 // One border line → the model's Border.

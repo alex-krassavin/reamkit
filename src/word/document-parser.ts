@@ -532,10 +532,12 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       // each with the shadow it may cast. `@w:offsetFrom` defaults to the text
       // margin (§17.18.65 ST_PageBorderOffset).
       const borders = parseBorders(child, true);
+      const display = poAttr(child, 'display');
       if (borders) {
         pageBorders = {
           borders,
           offsetFrom: poAttr(child, 'offsetFrom') === 'page' ? 'page' : 'text',
+          ...(display === 'firstPage' || display === 'notFirstPage' ? { display } : {}),
         };
       }
     } else if (poIs(child, 'w:docGrid')) {

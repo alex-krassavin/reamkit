@@ -293,6 +293,8 @@ export function buildDoc(
       // sprmSNFtn / sprmSNEdn the number they start at, sprmSRncFtn / sprmSRncEdn where
       // their count starts again (0 never, 1 at the section, 2 on each page).
       readonly noteNumbers?: DocNoteNumbers;
+      // Further sprms, as raw bytes, written after the rest of the section's SEP.
+      readonly sprms?: Uint8Array;
     }>;
     readonly data?: Uint8Array; // the Data stream (embedded pictures: see buildPicf)
     // The header/footer stories: one set for the first section, or one per section.
@@ -494,6 +496,7 @@ export function buildDoc(
         section.titlePage,
         section.pageNumbers,
         section.noteNumbers,
+        section.sprms,
       );
       const sepxBytes = new Uint8Array(2 + grpprl.length); // cb + grpprl
       new DataView(sepxBytes.buffer).setUint16(0, grpprl.length, true);
@@ -707,6 +710,7 @@ function buildSepGrpprl(
   titlePage?: boolean,
   pageNumbers?: { readonly nfc?: number; readonly restartAt?: number },
   noteNumbers?: DocNoteNumbers,
+  sprms?: Uint8Array,
 ): Uint8Array {
   const bytes: Array<number> = [];
   const word = (sprm: number, v: number): void => {
@@ -736,6 +740,7 @@ function buildSepGrpprl(
   if (margins?.header !== undefined) word(0xb017, margins.header);
   if (margins?.footer !== undefined) word(0xb018, margins.footer);
   if (margins?.gutter !== undefined) word(0xb025, margins.gutter);
+  if (sprms) bytes.push(...sprms);
   return Uint8Array.from(bytes);
 }
 

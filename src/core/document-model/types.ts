@@ -2630,6 +2630,13 @@ export interface SectionProperties {
   readonly pageBorders?: {
     readonly borders: CellBorders;
     readonly offsetFrom: 'page' | 'text';
+    /**
+     * §17.6.10 `@w:display` — the pages of the section they are drawn on: its
+     * first page alone, or every page but its first. Absent ⇒ every page
+     * (`allPages`). Word for Mac draws our probe pgb7 so, its .docx and the
+     * .doc it saves from it alike.
+     */
+    readonly display?: 'firstPage' | 'notFirstPage';
   };
   /**
    * §17.6.22 `w:type` — where the section starts. `continuous` starts it on the

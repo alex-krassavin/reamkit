@@ -243,6 +243,18 @@ const SPRM_S_DZA_GUTTER = 0xb025; // binding space beside the left margin (twips
 // Which header and footer stories the section has — read only from a Word 6
 // file, where it says which the Plcfhdd holds (Word 97's holds all six).
 const SPRM_S_GPRF_IHDT = 0x3014;
+// The page's rules, top, left, bottom, right: a Brc80 each as Word 97 states
+// them, then a Brc each (a count byte, then the Brc) with their exact colours,
+// and sprmSPgbProp, whose pgbApplyTo (bits 0–2) draws them on the section's
+// first page alone (1) or on all its pages but the first (2), and whose
+// pgbOffsetFrom (bits 5–7) measures their space from the paper's edge (1) or
+// from the text (0). Word for Mac writes them so for the .doc it saves from our
+// probes pgb6 (w:pgBorders in each pattern, each side its own colour) and pgb7
+// (w:display), the property only where it is not 0.
+const SPRM_S_BRC_80 = [0x702b, 0x702c, 0x702d, 0x702e] as const;
+const SPRM_S_BRC = [0xd234, 0xd235, 0xd236, 0xd237] as const;
+const SPRM_S_PGB_PROP = 0x522f;
+const PAGE_BRC_SIDES = ['top', 'left', 'bottom', 'right'] as const;
 const MAX_PAGE_TWIPS = 31680; // Word's max page dimension (22 inches) — sanity bound
 const SPRA_LEN = [1, 1, 2, 4, 2, 2, 0, 3];
 // spra-6 sprms whose operand is prefixed by a 2-byte (not 1-byte) length. Only
@@ -843,6 +855,23 @@ export interface DocSection {
   readonly endnoteRnc?: number;
   readonly footnoteStart?: number;
   readonly endnoteStart?: number;
+  /**
+   * `sprmSBrcTop` … `sprmSBrcRight` (or Word 97's `…80` of each) and
+   * `sprmSPgbProp`: the rules drawn around the section's pages, by side, and
+   * whether their space is measured from the paper's edge or from the text.
+   * Absent when no side has a line.
+   */
+  readonly pageBorders?: DocPageBorders;
+}
+
+/** A section's page rules (see {@link DocSection.pageBorders}). */
+export interface DocPageBorders {
+  readonly top?: DocBorder;
+  readonly left?: DocBorder;
+  readonly bottom?: DocBorder;
+  readonly right?: DocBorder;
+  readonly offsetFrom: 'page' | 'text';
+  readonly display?: 'firstPage' | 'notFirstPage';
 }
 
 /**
@@ -1100,12 +1129,17 @@ function readSections(
     let pgnStart = 1;
     let xa = 0;
     let ya = 0;
+    // A side's Brc, where the SEP states one, overrides its Brc80: the same
+    // line with its exact colour.
+    const brc80: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
+    const brc: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
+    let pgbProp = 0;
     const margins: { -readonly [K in keyof DocMargins]: number } = {};
     // A margin past the largest page is no margin: it is left to the default.
     const margin = (key: keyof DocMargins, twips: number): void => {
       if (twips <= MAX_PAGE_TWIPS) margins[key] = twips;
     };
-    for (const { sprm, op } of sprms(grpprl)) {
+    for (const { sprm, op, len } of sprms(grpprl)) {
       if (sprm === SPRM_S_BKC) bkc = grpprl[op];
       else if (sprm === SPRM_S_F_TITLE_PAGE) titlePage = grpprl[op] !== 0;
       else if (sprm === SPRM_S_NFC_PGN) nfcPgn = grpprl[op];
@@ -1127,6 +1161,19 @@ function readSections(
       else if (sprm === SPRM_S_DYA_HDR_BOTTOM) margin('footerTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_DZA_GUTTER) margin('gutterTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_GPRF_IHDT) hdrs = grpprl[op]!;
+      else if (sprm === SPRM_S_PGB_PROP) pgbProp = u16(grpprl, op);
+      else {
+        const old = (SPRM_S_BRC_80 as ReadonlyArray<number>).indexOf(sprm);
+        const exact = (SPRM_S_BRC as ReadonlyArray<number>).indexOf(sprm);
+        if (old >= 0) brc80[PAGE_BRC_SIDES[old]!] = parseBrc80(grpprl, op) ?? 'none';
+        else if (exact >= 0 && len >= 8)
+          brc[PAGE_BRC_SIDES[exact]!] = parseBrc(grpprl, op) ?? 'none';
+      }
+    }
+    const pageBorders: { -readonly [K in keyof DocPageBorders]?: DocPageBorders[K] } = {};
+    for (const side of PAGE_BRC_SIDES) {
+      const line = brc[side] ?? brc80[side];
+      if (line !== undefined && line !== 'none') pageBorders[side] = line;
     }
     grpfIhdt.push(hdrs);
     const sane = xa >= 1 && ya >= 1 && xa <= MAX_PAGE_TWIPS && ya <= MAX_PAGE_TWIPS;
@@ -1144,6 +1191,19 @@ function readSections(
       ...(rncEdn !== undefined ? { endnoteRnc: rncEdn } : {}),
       ...(nFtn !== undefined ? { footnoteStart: nFtn } : {}),
       ...(nEdn !== undefined ? { endnoteStart: nEdn } : {}),
+      ...(Object.keys(pageBorders).length > 0
+        ? {
+            pageBorders: {
+              ...pageBorders,
+              offsetFrom: ((pgbProp >> 5) & 0x7) === 1 ? ('page' as const) : ('text' as const),
+              ...((pgbProp & 0x7) === 1
+                ? { display: 'firstPage' as const }
+                : (pgbProp & 0x7) === 2
+                  ? { display: 'notFirstPage' as const }
+                  : {}),
+            },
+          }
+        : {}),
     });
   }
   return { sections, ends, grpfIhdt };

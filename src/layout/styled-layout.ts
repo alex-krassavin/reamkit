@@ -18232,6 +18232,9 @@ class PageAssembler {
   pageBorderItems = (): Array<PageItem> => {
     const pg = this.ctx.properties.pageBorders;
     if (!pg) return [];
+    // §17.6.10 @w:display — the section's first page alone, or all but it.
+    if (pg.display === 'firstPage' && this.pageInSection !== 0) return [];
+    if (pg.display === 'notFirstPage' && this.pageInSection === 0) return [];
     const { pageWidth, pageHeight, marginLeft, marginTop, marginBottom, contentWidth } = this.ctx;
     return pageBorderItems(pg.borders, pg.offsetFrom === 'text', {
       width: pageWidth,
