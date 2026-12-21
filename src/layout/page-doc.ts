@@ -352,6 +352,13 @@ export interface Line {
    * slot, and ends a word there (CellProperties.stacked).
    */
   readonly droppedSpaces?: number;
+  /**
+   * §17.11.14 — the footnotes referred to by blanks the line was set without:
+   * at its end, the one it broke at, and those the next line opened with. A
+   * custom mark that is only a blank (Symbol's F020) is dropped as any blank
+   * is, and its note still goes with the line.
+   */
+  readonly noteRefs?: ReadonlyArray<string>;
   readonly resolved: ResolvedParagraphProperties;
   isLastInParagraph: boolean;
   /**

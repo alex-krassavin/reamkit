@@ -80,13 +80,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1d2296162e1dad796255b8ceae6f6dde58f060fccf84efa0c65181f141bd8298",
+      "fingerprint": "f4ef260f5ac33113f278d8d77687286e5e7837ef093c5d3f2bd8492776e51e4d",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "982d7165c82ca0dce03729c03f71374637a898695442f8b665a12e9815d927de",
+        "skills/_artifacts/skill_spec.md": "ca228c612eef17f9d3c7fa5319cab895e4d3816dd1e98b2014fdfe1baf075456",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -111,11 +111,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "18e65207f09121a6b77e8c891757db1a03454d89",
+      "head": "8506148c54716fb224c7fe0e360d6c86e922d43a",
       "outcome": "updated",
-      "reason": "New spec entry for the bidi marks under 'libreoffice'; the 'word' entry's open line now points at it.",
+      "reason": "New spec entry for the footnote a blank custom mark lost, with its checks and corpus.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md entry \"Bidi marks as LibreOffice draws them, under 'libreoffice'\"",
+        "skills/_artifacts/skill_spec.md entry \"A footnote marked by a blank keeps its note\"",
         "intent maintainer check"
       ]
     }

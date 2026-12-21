@@ -518,4 +518,42 @@ describe('footnotes / endnotes (§17.11)', () => {
     const again = readDocx(writeDocx(doc).bytes).doc.body[0]!;
     expect(again.kind).toBe('paragraph');
   });
+
+  describe('a custom mark that is only a blank (tdf129912.docx: Symbol F020)', () => {
+    const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const blankMark = (mark: string): string =>
+      `<w:r><w:footnoteReference w:customMarkFollows="1" w:id="1"/>${mark}</w:r>`;
+    const sym = '<w:sym w:font="Symbol" w:char="F020"/>';
+    const typed = '<w:t xml:space="preserve"> </w:t>';
+    const withNote = (body: string): Uint8Array =>
+      buildDocxFromBody(body, {
+        footnotesXml: `<w:footnote w:id="1"><w:p>${t('the note')}</w:p></w:footnote>`,
+      });
+
+    for (const profile of ['ream', 'word', 'libreoffice'] as const) {
+      it(`still sets its note when the line ends on it, under '${profile}'`, () => {
+        for (const mark of [sym, typed]) {
+          const docx = withNote(`<w:p>${t('nolabel')}${blankMark(mark)}</w:p>`);
+          expect(allText(layoutOf(docx, { layoutProfile: profile }))).toContain('the note');
+        }
+      });
+    }
+
+    it('still sets its note when it is all the paragraph holds', () => {
+      expect(allText(layoutOf(withNote(`<w:p>${blankMark(typed)}</w:p>`)))).toContain('the note');
+    });
+
+    it('goes with the line before the break, where the line breaks at it', () => {
+      // A word too long to follow it on its line: the break is the blank.
+      const docx = withNote(
+        `<w:p>${t('word '.repeat(13) + 'wor')}${blankMark(typed)}${t('x'.repeat(30))}</w:p>`,
+      );
+      const lines = layoutOf(docx)
+        .pages.flatMap((p) => p.commands)
+        .filter((c) => c.type === 'line')
+        .map((c) => (c as unknown as { line: { noteRefs?: ReadonlyArray<string> } }).line);
+      expect(lines[0]!.noteRefs).toEqual(['1']);
+      expect(lines[1]!.noteRefs).toBeUndefined();
+    });
+  });
 });

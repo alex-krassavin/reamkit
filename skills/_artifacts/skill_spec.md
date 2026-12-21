@@ -1256,6 +1256,43 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A footnote marked by a blank keeps its note — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks under 'libreoffice')
+
+- **Change:** a note goes on the page with the line that holds its reference,
+  and a line drops the blanks at its end, the blank it breaks at and those a
+  continuation line opens with. A custom mark (`w:customMarkFollows`) that is
+  only a blank was dropped with them, and its note was set nowhere, in every
+  profile: tdf129912.docx marks its footnote 4 with Symbol's F020 after
+  "nolabel" at the end of a paragraph, and its "nolabel" note was on no
+  page. A line now keeps the footnotes its dropped blanks referred to
+  (`Line.noteRefs`, read by `PageAssembler.lineFootnotes` after its tokens'):
+  those at its end and at its break with it, those a continuation line
+  opens with with the line before, where Word leaves blanks after a wrap;
+  and a reference no line holds, as in a paragraph of nothing but a blank
+  mark, goes with the paragraph's last line. Nothing drawn moves.
+- **Skills:** none: the skills say what to call, not where a note is set.
+- **Checks:**
+  - `tests/footnotes.test.ts`, five cases, all failing before: a Symbol
+    F020 `w:sym` and a typed blank as the mark at a paragraph's end keep
+    their note under `'ream'`, `'word'` and `'libreoffice'`; so does a
+    paragraph of nothing but the mark; and where the line breaks at the
+    mark, the note goes with the line before the break.
+  - tdf129912 under each profile: the "nolabel" note now stands in the note
+    area between "inc2" and "∇12PR sym2", where LibreOffice 26.8's PDF has
+    it.
+  - The corpus (1156 documents in each profile, 139 decks and sheets under
+    `'word'` and `'ream'`): 2 documents changed in each document profile,
+    no deck or sheet. tdf129912 as above. tdf105035_framePrB marks the empty
+    note under its IEEE title with a Symbol F020 blank, and its footnote
+    separator is an empty paragraph: the note now takes its two empty lines
+    at the foot of page 1, where LibreOffice's PDF sets a separator for it;
+    under `'ream'` and `'libreoffice'` the page's last line ("Donec blandit
+    … consequat.") goes to page 2 to make room, under `'word'` the page
+    had room to spare and is the same to the pixel.
+- **Open:** LibreOffice sets a custom mark before its note's text as well
+  (tdf129912's note reads " nolabel"), where the note holds no
+  `w:footnoteRef`; Word's way is unmeasured.
+
 ### Bidi marks as LibreOffice draws them, under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the symbol codes)
 
 - **Change:** under `'libreoffice'` RLM and LRM order the text and are then

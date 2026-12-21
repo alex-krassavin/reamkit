@@ -11178,6 +11178,13 @@ function layoutParagraphBlock(
     wrapped.length > 0
       ? wrapped
       : [emptyLine(paragraph, options, resolved, Math.max(firstLineWidth, 0))];
+  // §17.11.14 — and a note whose reference no line holds, the mark of one that
+  // is nothing but a blank, goes with the paragraph's last line.
+  const unheld = footnoteRefsNotHeld(tokens, lines);
+  if (unheld.length > 0) {
+    const last = lines[lines.length - 1]!;
+    lines[lines.length - 1] = { ...last, noteRefs: [...(last.noteRefs ?? []), ...unheld] };
+  }
 
   let heightPt = 0;
   for (const line of lines) heightPt += computeLineHeight(line, resolved);
@@ -13976,6 +13983,55 @@ function lineFromRange(
 }
 
 /**
+ * The footnotes `tokens` refer to that none of `lines` holds, in a token or
+ * in its `noteRefs`: a paragraph's references its wrapping set nowhere.
+ *
+ * @param tokens The paragraph's tokens.
+ * @param lines  Its lines.
+ */
+function footnoteRefsNotHeld(
+  tokens: ReadonlyArray<Token>,
+  lines: ReadonlyArray<Line>,
+): Array<string> {
+  const refs: Array<string> = [];
+  for (const t of tokens) {
+    if (t.kind === 'text' && t.footnoteRef !== undefined && !refs.includes(t.footnoteRef)) {
+      refs.push(t.footnoteRef);
+    }
+  }
+  if (refs.length === 0) return refs;
+  const held = new Set<string>();
+  for (const line of lines) {
+    for (const t of line.tokens) if (t.kind === 'text' && t.footnoteRef) held.add(t.footnoteRef);
+    for (const id of line.noteRefs ?? []) held.add(id);
+  }
+  return refs.filter((id) => !held.has(id));
+}
+
+/**
+ * The footnotes the tokens of `entries[from, to)` refer to (see
+ * `Line.noteRefs`): of the blanks a line drops.
+ *
+ * @param entries The paragraph's item stream.
+ * @param from    The first entry.
+ * @param to      The entry after the last.
+ */
+function dropFootnoteRefs(
+  entries: ReadonlyArray<StreamEntry>,
+  from: number,
+  to: number,
+): Array<string> {
+  const out: Array<string> = [];
+  for (let i = from; i < to; i++) {
+    const t = entries[i]!.token;
+    if (t?.kind === 'text' && t.footnoteRef !== undefined && !out.includes(t.footnoteRef)) {
+      out.push(t.footnoteRef);
+    }
+  }
+  return out;
+}
+
+/**
  * The spaces that stood after a line's last token in its paragraph and that
  * no line holds, the break having dropped them (Line.droppedSpaces).
  */
@@ -14226,6 +14282,19 @@ function wrap(
     let start = 0;
     let isFirst = true;
     let lineIdx = 0;
+    // The footnotes referred to by blanks no line holds, waiting for a line.
+    let pending: Array<string> = [];
+    // A line takes the footnotes its dropped blanks referred to (see
+    // `Line.noteRefs`); one that comes out empty passes them on.
+    const takeNotes = (refs: ReadonlyArray<string>): void => {
+      const last = out.at(-1);
+      if (refs.length === 0) return;
+      if (last === undefined) {
+        pending.push(...refs);
+        return;
+      }
+      out[out.length - 1] = { ...last, noteRefs: [...(last.noteRefs ?? []), ...refs] };
+    };
     for (const [i, breakIdx] of at.entries()) {
       while (blank.has(lineIdx)) lineIdx++;
       const width = lineIdx < widths.length ? widths[lineIdx]! : widths[widths.length - 1]!;
@@ -14268,16 +14337,35 @@ function wrap(
       // ended with Shift+Enter is not the paragraph's last, but it reads like
       // one, and stretching "Lorem ipsum … elit." across the whole measure is
       // what the flag exists to stop.
+      // §17.11.14 — a blank the line drops still refers to its note: a custom
+      // mark that is only a blank (tdf129912.docx marks a footnote with
+      // Symbol's F020) at a line's end, or the blank the line breaks at.
+      // Blanks dropped from a line's start go with the line before, which is
+      // where blanks after a wrap stand in Word. Dropped with them, the note
+      // was set nowhere: every profile lost tdf129912's "nolabel" note.
+      const [st, et] = lineSpan(entries, start, breakIdx, isFirst);
+      takeNotes(dropFootnoteRefs(entries, start, st));
+      const after = dropFootnoteRefs(entries, et, Math.min(breakIdx + 1, entries.length));
       if (line) {
         const squeezedLine = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
         const own = blankSide ? { ...squeezedLine, blankSide } : squeezedLine;
-        out.push(
-          noExpandShiftReturn && entries[breakIdx]?.softBreak ? { ...own, noJustify: true } : own,
-        );
+        const refs = [...pending, ...after];
+        pending = [];
+        const shiftReturn = noExpandShiftReturn && entries[breakIdx]?.softBreak;
+        const noted = refs.length > 0 ? { ...own, noteRefs: refs } : own;
+        out.push(shiftReturn ? { ...noted, noJustify: true } : noted);
+      } else {
+        takeNotes(after);
       }
       start = breakIdx + 1;
       isFirst = false;
       lineIdx++;
+    }
+    // …and with no line to take them, they go with the paragraph's first
+    // line, if it has one.
+    const first = out[0];
+    if (pending.length > 0 && first !== undefined) {
+      out[0] = { ...first, noteRefs: [...pending, ...(first.noteRefs ?? [])] };
     }
     return out;
   };
@@ -17699,9 +17787,11 @@ class PageAssembler {
       blocks: ReadonlyArray<LaidOutBlock>;
       heightPt: number;
     }> = [];
+    const ids: Array<string> = [];
     for (const tok of line.tokens) {
-      if (tok.kind !== 'text' || tok.footnoteRef === undefined) continue;
-      const id = tok.footnoteRef;
+      if (tok.kind === 'text' && tok.footnoteRef !== undefined) ids.push(tok.footnoteRef);
+    }
+    for (const id of [...ids, ...(line.noteRefs ?? [])]) {
       if (this.placedNotes.has(id) || out.some((o) => o.id === id)) continue;
       const laid = this.notes.layout(this.ctx, id, this.noteWidth());
       const n = this.notes.numbers.get(id);
