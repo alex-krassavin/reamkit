@@ -97,6 +97,50 @@ describe('an override in a paragraph of Latin', () => {
   }
 });
 
+/** The levels of the Latin letters of a `w:bidi` paragraph of `text`, letter by letter. */
+const latinLevels = (text: string, profile: LayoutProfile, rtlRun = false): string => {
+  const rPr = rtlRun ? '<w:rPr><w:rtl/></w:rPr>' : '';
+  const docx = buildDocxFromBody(
+    `<w:p><w:pPr><w:bidi/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`,
+  );
+  const flow = Ream.parse(docx).flow;
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes({ regular: ARIMO_BYTES }),
+    ...flowRenderOptions(flow),
+    layoutProfile: profile,
+  });
+  const line = laid.pages[0]!.commands.find((c) => c.type === 'line') as unknown as {
+    line: { tokens: ReadonlyArray<{ text?: string; bidiLevel: number }> };
+  };
+  return line.line.tokens
+    .flatMap((t) =>
+      [...(t.text ?? '')].filter((c) => /[a-z]/u.test(c)).map((c) => `${c}${t.bidiLevel}`),
+    )
+    .join(' ');
+};
+
+describe("an RLO in a w:bidi paragraph's run without w:rtl", () => {
+  // Word for Mac sets "ab RLO cde PDF fg" there as written, where UAX #9
+  // reverses "cde" (our probes emb1 to emb4, 21.12).
+  it("overrides nothing under 'word' where what it holds has no right-to-left letter", () => {
+    expect(latinLevels(`ab${RLO}cde${PDF}fg`, 'word')).toBe('a2 b2 c2 d2 e2 f2 g2');
+    expect(latinLevels(`ab${RLO}cde`, 'word')).toBe('a2 b2 c2 d2 e2');
+    // The LRE around it stays, an even level, and sets its Latin as written.
+    expect(latinLevels(`ab${LRE}c${RLO}de${PDF}f${PDF}g`, 'word')).toBe('a2 b2 c4 d4 e4 f4 g2');
+  });
+
+  it("overrides what it holds under 'word' where that has a Hebrew letter, or in a w:rtl run", () => {
+    expect(latinLevels(`ab${RLO}c${he('gd')}e${PDF}fg`, 'word')).toBe('a2 b2 c3 e3 f2 g2');
+    expect(latinLevels(`ab${RLO}cde${PDF}fg`, 'word', true)).toMatch(/c3 d3 e3/u);
+  });
+
+  it("overrides it under 'ream' and 'libreoffice', as UAX #9 does", () => {
+    for (const profile of ['ream', 'libreoffice'] as const) {
+      expect(latinLevels(`ab${RLO}cde${PDF}fg`, profile)).toBe('a2 b2 c3 d3 e3 f2 g2');
+    }
+  });
+});
+
 describe('the controls in the measure', () => {
   const plain = createFontMeasure(ARIMO, true, ARIMO, 'drawn');
   const word = createFontMeasure(ARIMO, true, ARIMO, 'word');

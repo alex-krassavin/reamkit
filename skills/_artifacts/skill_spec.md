@@ -1256,6 +1256,48 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### An RLO that overrides nothing in Word's right-to-left paragraph — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths)
+
+- **Change:** under `'word'`, in a `w:bidi` paragraph, an RLO in a stretch
+  of runs without `w:rtl` is read as nothing, and its PDF with it, where
+  what it overrides, up to that PDF or the stretch's end, holds no
+  right-to-left letter (R or AL; `wordIdleOverrides`, in `stretchLevels`):
+  Word for Mac sets "ab RLO cde PDF fg" there as written, where UAX #9
+  reverses "cde", and so digits, a blank, an RLO at the run's start, one
+  with no PDF, one inside an LRE, one in a run of its own and one after
+  Hebrew, typed or a `w:bdo` around runs without `w:rtl`. Where the
+  override holds a Hebrew letter, or stands in a `w:rtl` run, and in a
+  left-to-right paragraph, it reverses what it holds, as before; an RLE in
+  such a stretch is read too. `'ream'` and `'libreoffice'` keep UAX #9.
+- **Skills:** `supply-fonts` — under `'word'` an RLO in a `w:bidi`
+  paragraph's run without `w:rtl` orders nothing where what it holds has no
+  right-to-left letter.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, 3 cases: the RLO over Latin, without
+    its PDF and inside an LRE at the stretch's level under `'word'`
+    (failing before); over "c גד e" and in a `w:rtl` run reversing; under
+    `'ream'` and `'libreoffice'` reversing.
+  - Our probe emb4 (36 rows in Arial 12 pt, a `w:bidi` and a left-to-right
+    paragraph: an RLO over digits, a blank, Hebrew, at the start, without a
+    PDF, inside an LRE, in a `w:rtl` run, in a run of its own, after Hebrew,
+    an RLE over Latin; an LRO typed or a `w:bdo` and a `w:dir` around runs
+    with and without `w:rtl`), with emb1 to emb3, Word for Mac's PDFs: every
+    row with an RLO in it ordered as Word's under `'word'` (emb1 rows 10 and
+    30, emb2 10, 13, 26 and 29, emb3 30 and 31, emb4 0, 1, 3, 4, 5, 7 and
+    9, the 15 that were not).
+  - The corpus, as for the isolate widths, against them: no page changed in
+    any profile; no document of it holds an RLO.
+- **Open:** a `w:bdo` or `w:dir` around runs with `w:rtl` is not set as its
+  characters typed are, and no one rule fits the rows: followed by a
+  `w:rtl` run, its override or embedding runs on to the line's end (emb2
+  rows 7, 15, 23 and 31, emb4 32 and 34); a letter without `w:rtl` after
+  one is set with the right-to-left runs before it (emb4 30); an LRO around
+  a lone `w:rtl` run of Hebrew and an RLO around a `w:rtl` run of Latin, in
+  a `w:bidi` paragraph, override nothing (emb4 13 and 17), where an RLO
+  typed in a `w:rtl` run reverses (emb4 6). Every `w:bidi` row of emb1 to
+  emb4 is about 5.5 pt wider in Word's PDF than in Ream's, a difference of
+  its own.
+
 ### An isolate as wide as Word's face draws it — 2026-12-21, reamkit 1.38.0 (v1 after the emoji sequences)
 
 - **Change:** under `'word'` an isolate's opening or closing character (LRI,

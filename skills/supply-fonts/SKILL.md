@@ -191,9 +191,11 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    as the code itself, as LibreOffice's PDF names it. Under `'word'` the bidi
    marks (LRM, RLM, ALM) and the embeddings and overrides (U+202A–202E)
    order the text and are then neither drawn nor measured, as Word's PDF has
-   none of them, and an isolate (U+2066–2069), which Word does not know,
-   isolates nothing and is drawn blank as wide as Word's face draws it:
-   Times New Roman's and Tahoma's own glyph an em wide, any other face of
+   none of them (but for an RLO in a `w:bidi` paragraph's run without
+   `w:rtl`, which orders nothing where what it holds has no right-to-left
+   letter, as Word sets it), and an isolate (U+2066–2069), which Word does
+   not know, isolates nothing and is drawn blank as wide as Word's face draws
+   it: Times New Roman's and Tahoma's own glyph an em wide, any other face of
    Word's its missing glyph (Arial's 0.75 em, Calibri's 0.507), a face Word
    does not have its own glyph, else its missing glyph; it reads back as
    itself, where Word's PDF reads a missing glyph as U+FFFD; under

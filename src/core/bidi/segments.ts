@@ -165,6 +165,52 @@ function wordReadsIsolate(cp: number): number {
 /** U+200B ZERO WIDTH SPACE, a boundary neutral (BN) to UAX #9. */
 const ZERO_WIDTH_SPACE = 0x200b;
 
+const RLO = 0x202e;
+const PDF = 0x202c;
+
+/**
+ * What Word reads a right-to-left override (RLO) as in a stretch without
+ * `w:rtl` of a right-to-left paragraph: nothing, where what it overrides, up
+ * to its PDF or the stretch's end, holds no right-to-left letter (R or AL),
+ * and its PDF with it; each a ZWSP, as {@link wordReadsIsolate} reads an
+ * isolate. Word for Mac's PDFs of our probes emb1 to emb4 (21.12) set
+ * "ab RLO cde PDF fg" in a `w:bidi` paragraph as written, and so digits, a
+ * blank, an RLO at the run's start, one with no PDF, one inside an LRE, one
+ * in a run of its own and one after Hebrew, in Arial and Times New Roman,
+ * typed or a `w:bdo` around runs without `w:rtl`; where the override holds a
+ * Hebrew letter ("c גד e") or stands in a `w:rtl` run, and in a left-to-right
+ * paragraph, it reverses what it holds, as UAX #9 does. An RLE there is read
+ * (emb3: "ab RLE 1 2 PDF cd" is "ab 2 1 cd").
+ *
+ * @param cps The stretch's characters, as {@link stretchLevels} reads them.
+ * @returns The characters, the idle overrides and their PDFs read as ZWSPs.
+ */
+function wordIdleOverrides(cps: ReadonlyArray<number>): ReadonlyArray<number> {
+  if (!cps.includes(RLO)) return cps;
+  const out = [...cps];
+  for (let i = 0; i < cps.length; i++) {
+    if (cps[i] !== RLO) continue;
+    // Its span: to the PDF that closes it, past the embeddings and overrides
+    // opened inside it.
+    let depth = 0;
+    let end = cps.length;
+    for (let j = i + 1; j < cps.length; j++) {
+      const cp = cps[j]!;
+      if (cp === PDF) {
+        if (depth-- > 0) continue;
+        end = j;
+        break;
+      }
+      if (cp >= 0x202a && cp <= 0x202e) depth++;
+    }
+    const span = cps.slice(i + 1, end);
+    if (span.some((cp) => bidiClass(cp) === 'R' || bidiClass(cp) === 'AL')) continue;
+    out[i] = ZERO_WIDTH_SPACE;
+    if (end < cps.length) out[end] = ZERO_WIDTH_SPACE;
+  }
+  return out;
+}
+
 /**
  * What Word reads a solidus in a right-to-left stretch as: a plain neutral,
  * not the common separator (CS) of UAX #9 that keeps "17/12/2026" one number
@@ -449,10 +495,17 @@ function stretchLevels(
       : computeBidi(all, baseDir).levels.slice();
   for (const stretch of stretches) {
     if (model !== 'word' && !stretch.rtl) continue;
+    // Under 'word', a left-to-right stretch of a right-to-left paragraph
+    // reads an override of its own text alone as nothing (see
+    // `wordIdleOverrides`).
+    const ltrOfRtl = model === 'word' && !stretch.rtl && paragraphLevel === 1;
     const own =
       model === 'word' && stretch.rtl
         ? wordRtlStretch(stretch.codePoints, stretch.lang, stretch.marker).levels
-        : computeBidi(stretch.codePoints, stretch.rtl ? 'rtl' : 'ltr').levels;
+        : computeBidi(
+            ltrOfRtl ? wordIdleOverrides(stretch.codePoints) : stretch.codePoints,
+            stretch.rtl ? 'rtl' : 'ltr',
+          ).levels;
     // Against a right-to-left paragraph, a left-to-right stretch is an
     // embedding: level 2, its right-to-left letters 3. Right to left against
     // a left-to-right paragraph, it is already one level up.

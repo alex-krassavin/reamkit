@@ -55,9 +55,9 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "277c15100992673d4015f338f970304c4af09a3256c7ebcb936e3eb6694512f9",
+      "fingerprint": "b7c0aff65ad480c2d42010c0d7d1bbcccf6874bfda63e39162b576cd5863ecc1",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "94b1424944320cb4e83690f78cbed8ebf7c4ddc8fcabed04f3014bc3d3e1da4f",
+        "skills/supply-fonts/SKILL.md": "d204b000dbce21b4b42f70b1623f1156054076e3c42a2ee6925d53065413cdb4",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -65,35 +65,33 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
-        "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
+        "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "73450913ed531b2c98b30e09385388c8faef03da",
+      "head": "ff397a0693c75b416ae24c1d6a73fdbfe2c36767",
       "outcome": "updated",
-      "reason": "supply-fonts now says an emoji written as several characters is one picture: Noto Emoji's one glyph where its ccmp makes it one, else drawn in one face, never two; a document holding one fetches Noto Emoji; a text-presentation heart stays in its own face; under 'word' each sequence, and a pictograph past U+1F000 or a lone regional indicator the face lacks, is an em wide.",
+      "reason": "supply-fonts now says that under 'word' an isolate's character is drawn blank as wide as Word's face draws it (Times New Roman's and Tahoma's own glyph an em, any other face of Word's its missing glyph, a face Word lacks the face in hand's) and reads back as itself, and that an RLO in a w:bidi paragraph's run without w:rtl orders nothing where what it holds has no right-to-left letter. word-substitute.ts is where the isolate faces and Verdana's missing-glyph width live.",
       "evidence": [
-        "src/core/font/emoji-sequences.ts",
+        "src/core/fonts/word-substitute.ts",
         "src/layout/styled-layout.ts",
-        "src/core/fonts/scripts.ts",
-        "src/core/fonts/word-bold.ts",
-        "tests/emoji-sequences.test.ts",
-        "tests/emoji-face.test.ts"
+        "src/core/bidi/segments.ts",
+        "tests/bidi-embeddings.test.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "68123e72e48a5c522d04c04c44a762e66861c86c4fce0907a8712feec882edbe",
+      "fingerprint": "fa8302b177724b9548461da7b0903b4f08601ff65f9dc1feec5fb1a4659db010",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "bd7cbb3e74cf23909956d24b4942e93c6b8f79b6beaeb11bf3d0d509d39f2b73",
+        "skills/_artifacts/skill_spec.md": "56b62d0e768d67e2131e26a1b527d729e841d668a1fbe569faff44e264fc5219",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "94b1424944320cb4e83690f78cbed8ebf7c4ddc8fcabed04f3014bc3d3e1da4f",
+        "skills/supply-fonts/SKILL.md": "d204b000dbce21b4b42f70b1623f1156054076e3c42a2ee6925d53065413cdb4",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
         "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
@@ -103,7 +101,7 @@
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
-        "src/core/fonts/word-substitute.ts": "499cd3179a9d1dfec9110fbb508b77a1f2ae51f79c451d4c3e9fc33a305aeab1",
+        "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
@@ -113,13 +111,13 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "73450913ed531b2c98b30e09385388c8faef03da",
+      "head": "ff397a0693c75b416ae24c1d6a73fdbfe2c36767",
       "outcome": "updated",
-      "reason": "skill_spec.md records the change, the supply-fonts guidance it touched, its checks (17 test cases, Word for Mac's PDFs of probes emoseq1 and emo2, the corpus unchanged) and what stays open (a lone tone, a ligature across sequences, 'libreoffice' unmeasured, shared glyphs' ToUnicode).",
+      "reason": "skill_spec.md records both changes, the supply-fonts guidance they touched, their checks (6 test cases, Word for Mac's PDFs of probes iso1 and emb1 to emb4, the corpus unchanged) and what stays open (the read-back of an isolate, the w:bdo and w:dir elements around w:rtl runs, the w:bidi rows' 5.5 pt).",
       "evidence": [
         "skills/_artifacts/skill_spec.md",
         "skills/supply-fonts/SKILL.md",
-        "tests/emoji-sequences.test.ts"
+        "tests/bidi-embeddings.test.ts"
       ]
     }
   }
