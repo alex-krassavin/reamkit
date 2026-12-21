@@ -119,6 +119,14 @@ const PROP_FILL_BLIP = 0x0186; // OPT fillBlip — a picture fill's store index 
 // default) leaves the tile at the picture's own size.
 // §2.3.22 — WordArt: the text the shape IS, the size it is set at and the face
 // it is set in. A `.ppt` states these as shape properties, not as a text box.
+// The text's distance in from each side of its shape, in EMUs (dxTextLeft,
+// dyTextTop, dxTextRight, dyTextBottom), as the .doc reader reads them.
+const PROP_TEXT_LEFT = 0x0081;
+const PROP_TEXT_TOP = 0x0082;
+const PROP_TEXT_RIGHT = 0x0083;
+const PROP_TEXT_BOTTOM = 0x0084;
+const PROP_WRAP_TEXT = 0x0085; // MSOWRAPMODE — 2: the lines do not wrap
+const WRAP_TEXT_NONE = 2;
 const PROP_GTEXT_UNICODE = 0x00c0;
 const PROP_GTEXT_SIZE = 0x00c3;
 const PROP_GTEXT_FONT = 0x00c5;
@@ -336,6 +344,28 @@ export interface PptShape {
    * shape at all (§2.4.15).
    */
   readonly placeholderId?: number;
+  /**
+   * The text's distance in from each side of the shape, in points, where the
+   * shape states it; a side it leaves unstated keeps the default, a tenth of an
+   * inch at the sides and a twentieth above and below.
+   */
+  readonly textInsetsPt?: {
+    readonly left?: number;
+    readonly top?: number;
+    readonly right?: number;
+    readonly bottom?: number;
+  };
+  /**
+   * MS-ODRAW `wrapText` is `msowrapNone`: the lines run as far as their words
+   * do, whatever the shape's width.
+   */
+  readonly noWrap?: boolean;
+  /**
+   * MS-ODRAW `rotation`, in degrees clockwise: the shape's words turn with it.
+   * An axis label is a box turned a quarter, and set level its line ran across
+   * the plot it labels.
+   */
+  readonly rotationDeg?: number;
   readonly paragraphs?: ReadonlyArray<PptParagraph>;
   readonly image?: PptImage;
   readonly autoShape?: PptAutoShape;
@@ -926,6 +956,8 @@ function collectShapeContainers(
       let pictureCrop: PptImage['crop'];
       let pictureTransparentHex: string | undefined;
       let rotation: number | undefined;
+      let textInsetsPt: PptShape['textInsetsPt'];
+      let noWrap = false;
       for (const child of records(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -940,6 +972,12 @@ function collectShapeContainers(
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
           rotation = optProperty(child.data, child.instance, PROP_ROTATION);
+          textInsetsPt = readTextInsets(child.data, child.instance);
+          // A table of this age is a grid of single-line boxes, each sized to
+          // its words and told not to wrap: 37625's "London (1990)" is a 16 pt
+          // label in a box a point narrower than Arial sets it, and wrapped it
+          // broke in two where PowerPoint keeps it on its line.
+          noWrap = optProperty(child.data, child.instance, PROP_WRAP_TEXT) === WRAP_TEXT_NONE;
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
@@ -1068,6 +1106,11 @@ function collectShapeContainers(
           ...(gtext ? { wordArt: true } : {}),
           ...(placeholder ? { placeholder: true } : {}),
           ...(placeholderId !== undefined ? { placeholderId } : {}),
+          ...(textInsetsPt ? { textInsetsPt } : {}),
+          ...(noWrap ? { noWrap: true } : {}),
+          ...(rotation !== undefined && (rotation | 0) !== 0
+            ? { rotationDeg: (rotation | 0) / 65536 }
+            : {}),
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),
@@ -1087,6 +1130,31 @@ function collectShapeContainers(
       );
     }
   }
+}
+
+// The insets a shape's property table states, in points; none when it states
+// none. Unread, every box took the default tenth of an inch at its sides, and a
+// box its author had set with less ran its words onto lines PowerPoint fits.
+function readTextInsets(data: Uint8Array, count: number): PptShape['textInsetsPt'] {
+  const side = (id: number): number | undefined => {
+    const emu = optProperty(data, count, id);
+    return emu === undefined ? undefined : (emu | 0) / 12700;
+  };
+  const [left, top, right, bottom] = [
+    side(PROP_TEXT_LEFT),
+    side(PROP_TEXT_TOP),
+    side(PROP_TEXT_RIGHT),
+    side(PROP_TEXT_BOTTOM),
+  ];
+  if (left === undefined && top === undefined && right === undefined && bottom === undefined) {
+    return undefined;
+  }
+  return {
+    ...(left !== undefined ? { left } : {}),
+    ...(top !== undefined ? { top } : {}),
+    ...(right !== undefined ? { right } : {}),
+    ...(bottom !== undefined ? { bottom } : {}),
+  };
 }
 
 /**

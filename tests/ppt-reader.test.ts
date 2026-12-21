@@ -23,6 +23,8 @@ import { encodePng } from '@/core/png-encode';
 import { Ream } from '@/core/converter/ream';
 import { createConverter } from '@/core/converter/facade';
 import { pt } from '@/core/ir/units';
+import { PdfFile } from '@/pdf-reader/document';
+import { extractPageText } from '@/pdf-reader/text';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -1848,6 +1850,56 @@ describe('ppt shape types, flips and turns', () => {
         props: [[0x0004, 30 * 65536]],
       }),
     ).toMatchObject({ width: 100, height: 20, transform: { rotation60k: 30 * 60000 } });
+  });
+
+  it('sets a text box at the insets it states, on one line when told not to wrap', async () => {
+    // 37625's table is a grid of labels, each in a box sized to its words with
+    // no insets and told not to wrap. Read with the default tenth of an inch at
+    // each side and wrapped, "London (1990)" broke in two.
+    const box: PptBoxInput = {
+      anchor: { x: 100, y: 100, w: 50, h: 30 },
+      text: 'London (1990)',
+      props: [
+        [0x0081, 0],
+        [0x0082, 12700],
+        [0x0083, 0],
+        [0x0084, 0],
+        [0x0085, 2],
+      ],
+    };
+    expect(shapeOf(box)?.text).toMatchObject({
+      insetLeft: 0,
+      insetTop: 1,
+      insetRight: 0,
+      insetBottom: 0,
+      noWrap: true,
+    });
+    const file = PdfFile.parse(
+      await Ream.parse(buildPpt([{ boxes: [box] }])).convert('pdf', { fonts }),
+    );
+    const runs = extractPageText(file, file.pages()[0]!).filter(
+      (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
+    );
+    expect(runs.map((r) => r.text.trim()).join('')).toBe('London(1990)');
+    expect(new Set(runs.map((r) => Math.round(r.y))).size).toBe(1);
+    expect(Math.min(...runs.map((r) => r.x))).toBeCloseTo(100, 0);
+  });
+
+  it('turns a text box with its shape, about the centre of its turned box', () => {
+    // 23884's axis labels are boxes turned a quarter; set level, each ran
+    // across the plot it labels.
+    expect(
+      shapeOf({
+        anchor: { x: 100, y: 100, w: 20, h: 100 },
+        text: 'Normalized amplitude',
+        props: [[0x0004, -90 * 65536]],
+      }),
+    ).toMatchObject({
+      width: 100,
+      height: 20,
+      transform: { rotation60k: 270 * 60000 },
+      float: { posH: { offsetPt: 60 }, posV: { offsetPt: 140 } },
+    });
   });
 
   it('keeps a shaded fill running across the page the way the file says, however the shape is turned', () => {

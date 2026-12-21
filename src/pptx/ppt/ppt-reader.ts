@@ -42,6 +42,7 @@ import type {
   PptParagraph,
   PptRect,
   PptRun,
+  PptShape,
 } from '@/pptx/ppt/ppt-text';
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
@@ -173,7 +174,16 @@ function buildBody(
           if (block) floats.push(block);
         }
         if (shape.paragraphs?.some((p) => paragraphText(p).length > 0)) {
-          floats.push(positionedTextShape(shape.rectPt, shape.paragraphs, shape.wordArt === true));
+          floats.push(
+            positionedTextShape(
+              shape.rectPt,
+              shape.paragraphs,
+              shape.wordArt === true,
+              shape.textInsetsPt,
+              shape.noWrap === true,
+              shape.rotationDeg,
+            ),
+          );
         }
       } else {
         for (const para of shape.paragraphs ?? []) {
@@ -313,17 +323,29 @@ function positionedTextShape(
   rect: PptRect,
   paragraphs: ReadonlyArray<PptParagraph>,
   centred = false,
+  insets?: PptShape['textInsetsPt'],
+  noWrap = false,
+  rotationDeg?: number,
 ): BodyElement {
+  const own = ownRect(rect, rotationDeg);
+  const rotation60k = rotation60kOf(rotationDeg);
   const shape: ShapeBlock = {
-    float: floatAt(rect),
-    width: pt(rect.w),
-    height: pt(rect.h),
+    float: floatAt(own),
+    width: pt(own.w),
+    height: pt(own.h),
+    ...(rotation60k !== 0 ? { transform: { rotation60k } } : {}),
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'none' },
     text: {
       content: paragraphs.filter((p) => paragraphText(p).length > 0).map(flowParagraph),
       // WordArt IS its box: the word sits in the middle of it, not at the top.
       anchor: centred ? 'ctr' : 't',
+      // The insets the shape states; a side it leaves unstated keeps the default.
+      ...(insets?.left !== undefined ? { insetLeft: pt(insets.left) } : {}),
+      ...(insets?.top !== undefined ? { insetTop: pt(insets.top) } : {}),
+      ...(insets?.right !== undefined ? { insetRight: pt(insets.right) } : {}),
+      ...(insets?.bottom !== undefined ? { insetBottom: pt(insets.bottom) } : {}),
+      ...(noWrap ? { noWrap: true } : {}),
     },
     paragraphProperties: {},
   };
@@ -351,18 +373,10 @@ function positionedImage(
   return { kind: 'image', image: block };
 }
 
-// A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
-// (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
-function positionedAutoShape(
-  anchor: PptRect,
-  auto: PptAutoShape,
-  resources: ResourceStore,
-): BodyElement {
-  // [MS-ODRAW] — a shape turned through a quarter is anchored by its turned
-  // box: its own is that one with width and height swapped, about the centre.
-  const rect: PptRect = isQuarterTurned(
-    auto.rotationDeg !== undefined ? Math.round(auto.rotationDeg * 65536) : undefined,
-  )
+// [MS-ODRAW] — a shape turned through a quarter is anchored by its turned box:
+// its own is that one with width and height swapped, about the centre.
+function ownRect(anchor: PptRect, rotationDeg: number | undefined): PptRect {
+  return isQuarterTurned(rotationDeg !== undefined ? Math.round(rotationDeg * 65536) : undefined)
     ? {
         x: anchor.x + (anchor.w - anchor.h) / 2,
         y: anchor.y + (anchor.h - anchor.w) / 2,
@@ -370,8 +384,23 @@ function positionedAutoShape(
         h: anchor.w,
       }
     : anchor;
-  const rot = Math.round((auto.rotationDeg ?? 0) * 60000) % 21600000;
-  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+}
+
+// A rotation in degrees clockwise → DrawingML's 60000ths, in [0, 21600000).
+function rotation60kOf(rotationDeg: number | undefined): number {
+  const rot = Math.round((rotationDeg ?? 0) * 60000) % 21600000;
+  return rot < 0 ? rot + 21600000 : rot;
+}
+
+// A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
+// (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
+function positionedAutoShape(
+  anchor: PptRect,
+  auto: PptAutoShape,
+  resources: ResourceStore,
+): BodyElement {
+  const rect = ownRect(anchor, auto.rotationDeg);
+  const rotation60k = rotation60kOf(auto.rotationDeg);
   // A line, an arc or a connector is a stroke with no area to fill.
   const line = isLineShapeType(auto.shapeType);
   // MS-ODRAW §2.3.7.1 — a shaded fill is two colours and a direction, which is
