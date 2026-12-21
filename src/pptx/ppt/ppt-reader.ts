@@ -265,13 +265,24 @@ function bulletedRuns(para: PptParagraph): Array<Run> {
   const runs = para.runs.map(toRun);
   if (para.bullet === undefined) return runs;
   const { bold: _b, italic: _i, ...first } = runs[0]?.properties ?? {};
-  // …in the face its bulletFontRef names, where that is no symbol face.
-  const rest = para.bulletFont
-    ? {
-        ...first,
-        fontFamily: { ...first.fontFamily, ascii: para.bulletFont, hAnsi: para.bulletFont },
-      }
-    : first;
+  // …in the face its bulletFontRef names, where that is no symbol face, and at
+  // the size its bulletSize states: a percentage of the first run's, or points.
+  const textSize = first.fontSizePt;
+  const sizePt =
+    para.bulletSize === undefined
+      ? undefined
+      : para.bulletSize < 0
+        ? -para.bulletSize
+        : textSize === undefined
+          ? undefined
+          : (textSize * para.bulletSize) / 100;
+  const rest = {
+    ...first,
+    ...(para.bulletFont
+      ? { fontFamily: { ...first.fontFamily, ascii: para.bulletFont, hAnsi: para.bulletFont } }
+      : {}),
+    ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
+  };
   // The bullet sits at the paragraph's FIRST-LINE indent and its words at the
   // body indent, a TAB between them carrying the one to the other — that is
   // what makes an outline hang, and the tab machinery already treats a hanging

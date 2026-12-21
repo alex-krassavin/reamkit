@@ -117,6 +117,8 @@ export interface PptParaStyleRun {
   readonly bulletChar?: number;
   /** §2.9.22 fBulletHasFont + §2.9.20 bulletFontRef — the bullet's face, by font collection index. */
   readonly bulletFontRef?: number;
+  /** §2.9.20 bulletSize: 25–400 per cent of the first run's size, −4000 to −1 points. */
+  readonly bulletSize?: number;
   /** §2.9.20 leftMargin / indent, in MASTER UNITS — 576 to the inch, eight to the point. */
   readonly leftMargin?: number;
   readonly indent?: number;
@@ -448,6 +450,7 @@ function buildStyleTextProp(
       (r.hasBullet !== undefined ? 0x00000001 : 0) | // bulletFlags
       (r.bulletFontRef !== undefined ? 0x00000012 : 0) | // bulletFlags.fBulletHasFont, bulletFontRef
       (r.bulletChar !== undefined ? 0x00000080 : 0) | // bulletChar
+      (r.bulletSize !== undefined ? 0x00000040 : 0) | // bulletSize
       (r.leftMargin !== undefined ? 0x00000100 : 0) |
       (r.indent !== undefined ? 0x00000400 : 0) |
       (r.lineSpacing !== undefined ? 0x00001000 : 0) |
@@ -460,6 +463,7 @@ function buildStyleTextProp(
       u16((r.hasBullet === true ? 0x0001 : 0) | (r.bulletFontRef !== undefined ? 0x0002 : 0));
     if (r.bulletChar !== undefined) u16(r.bulletChar);
     if (r.bulletFontRef !== undefined) u16(r.bulletFontRef);
+    if (r.bulletSize !== undefined) u16(r.bulletSize & 0xffff);
     if (r.align !== undefined) u16(r.align);
     if (r.lineSpacing !== undefined) u16(r.lineSpacing);
     if (r.spaceBefore !== undefined) u16(r.spaceBefore);

@@ -1420,6 +1420,29 @@ describe('ppt bullets (PPT-18)', () => {
     ).toBeUndefined();
   });
 
+  it('draws a bullet at the size its bulletSize states (41246-1)', () => {
+    // §2.2 BulletSize: 25 to 400 is a percentage of the first run's size, −4000
+    // to −1 points. 41246-1's dots are 45% of their 32pt text and its dashes
+    // 75%; every one was drawn at its text's size.
+    const deck = buildPpt([
+      {
+        text: 'One\rTwo\rSix',
+        charRuns: [{ length: 11, sizePt: 32 }],
+        paraRuns: [
+          { length: 4, hasBullet: true, bulletChar: 0x2022, bulletSize: 45 },
+          { length: 4, hasBullet: true, bulletChar: 0x2022, bulletSize: -10 },
+          { length: 3, hasBullet: true, bulletChar: 0x2022 },
+        ],
+      },
+    ]);
+    const paras = extractPptContent(deck).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras.map((p) => p.bulletSize)).toEqual([45, -10, undefined]);
+    const sizes = readPpt(deck).doc.body.map((el) =>
+      el.kind === 'paragraph' ? el.paragraph.runs[0]?.properties.fontSizePt : undefined,
+    );
+    expect(sizes).toEqual([14.4, 10, 32]);
+  });
+
   it('reads a bullet in the face its bulletFontRef names (2cade576, 41246-2)', () => {
     // §2.9.22 fBulletHasFont: Monotype Sorts' 0xE4 is its arrow and Tahoma's
     // 0x2D a hyphen, drawn in Tahoma; a face the collection does not have reads

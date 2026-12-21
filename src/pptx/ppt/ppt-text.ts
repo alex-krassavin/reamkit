@@ -228,6 +228,12 @@ export interface PptParagraph {
    */
   readonly bulletFont?: string;
   /**
+   * §2.9.20 bulletSize, as stated (§2.2 BulletSize): 25 to 400 the bullet's size
+   * as a percentage of the paragraph's first run's, −4000 to −1 its size in
+   * points. Absent where the bullet is its text's size.
+   */
+  readonly bulletSize?: number;
+  /**
    * §2.9.20 `leftMargin` — where the paragraph's BODY sits, in points from the
    * text box's own left edge.
    */
@@ -1274,6 +1280,10 @@ interface LevelStyle extends CharProps {
   bulletHasFont?: boolean;
   /** §2.9.20 bulletFontRef — an index into the deck's font collection. */
   bulletFontRef?: number;
+  /** §2.9.22 BulletFlags.fBulletHasSize — the bullet is bulletSize's size. */
+  bulletHasSize?: boolean;
+  /** §2.9.20 bulletSize, as stated (see {@link PptParagraph.bulletSize}). */
+  bulletSize?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -1412,6 +1422,8 @@ function readMasterLevels(
       ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
       ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
       ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
+      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
+      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -1478,6 +1490,8 @@ function masterDefaults(
           bulletCode: _bc,
           bulletHasFont: _bh,
           bulletFontRef: _bf,
+          bulletHasSize: _bhs,
+          bulletSize: _bs,
           spaceBeforePt: _sb,
           spaceAfterPt: _sa,
           lineSpacing: _ls,
@@ -2326,6 +2340,8 @@ interface ParaRun {
   bulletCode?: number;
   bulletHasFont?: boolean;
   bulletFontRef?: number;
+  bulletHasSize?: boolean;
+  bulletSize?: number;
   /** Where the paragraph's BODY sits, in points from the box's text edge. */
   leftMarginPt?: number;
   /** Where its FIRST line starts — left of the body when the bullet hangs. */
@@ -2412,6 +2428,18 @@ function buildStyledParagraphs(
         ? (meta?.bullet ?? lvl?.bullet)
         : bulletCharacterIn(code, hasFont, bulletFace || undefined);
     const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
+    // …at the size its bulletSize states, unless fBulletHasSize says it has
+    // none: 41246-1's dots are 45% of their text and its dashes 75%, as
+    // LibreOffice 26.8 draws them, where we drew every one at its text's size.
+    const hasSize = meta?.bulletHasSize ?? lvl?.bulletHasSize;
+    const sizeStated = meta?.bulletSize ?? lvl?.bulletSize;
+    const bulletSize =
+      hasSize === false ||
+      sizeStated === undefined ||
+      sizeStated === 100 ||
+      !validBulletSize(sizeStated)
+        ? undefined
+        : sizeStated;
     const leftMarginPt = meta?.leftMarginPt ?? lvl?.leftMarginPt;
     const indentPt = meta?.indentPt ?? lvl?.indentPt;
     const lineSpacing = meta?.lineSpacing ?? lvl?.lineSpacing;
@@ -2435,6 +2463,7 @@ function buildStyledParagraphs(
       ...(bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
         ? { bulletFont: bulletFace }
         : {}),
+      ...(bullet !== undefined && bulletSize !== undefined ? { bulletSize } : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
       ...(indentPt !== undefined ? { indentPt } : {}),
       ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2561,6 +2590,8 @@ function parseStyleTextProp(
       ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
       ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
       ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
+      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
+      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -2613,6 +2644,8 @@ function readPfException(
   bulletCode?: number;
   bulletHasFont?: boolean;
   bulletFontRef?: number;
+  bulletHasSize?: boolean;
+  bulletSize?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -2628,6 +2661,8 @@ function readPfException(
   let bulletCode: number | undefined;
   let bulletHasFont: boolean | undefined;
   let bulletFontRef: number | undefined;
+  let bulletHasSize: boolean | undefined;
+  let bulletSize: number | undefined;
   let leftMarginPt: number | undefined;
   let indentPt: number | undefined;
   let lineSpacing: number | undefined;
@@ -2639,6 +2674,7 @@ function readPfException(
     const flags = u16(data, off);
     if ((mask & 0x00000001) !== 0) bulletOn = (flags & 0x0001) !== 0; // fHasBullet
     if ((mask & 0x00000002) !== 0) bulletHasFont = (flags & 0x0002) !== 0; // fBulletHasFont
+    if ((mask & 0x00000008) !== 0) bulletHasSize = (flags & 0x0008) !== 0; // fBulletHasSize
     off += 2;
   }
   if ((mask & 0x00000080) !== 0) {
@@ -2650,7 +2686,10 @@ function readPfException(
     bulletFontRef = u16(data, off);
     off += 2;
   }
-  if ((mask & 0x00000040) !== 0) off += 2; // bulletSize
+  if ((mask & 0x00000040) !== 0) {
+    bulletSize = i16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00000020) !== 0) off += 4; // bulletColor
   if ((mask & 0x00000800) !== 0) {
     align = u16(data, off); // textAlignment
@@ -2705,6 +2744,8 @@ function readPfException(
     ...(bulletCode !== undefined ? { bulletCode } : {}),
     ...(bulletHasFont !== undefined ? { bulletHasFont } : {}),
     ...(bulletFontRef !== undefined ? { bulletFontRef } : {}),
+    ...(bulletHasSize !== undefined ? { bulletHasSize } : {}),
+    ...(bulletSize !== undefined ? { bulletSize } : {}),
     ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
     ...(indentPt !== undefined ? { indentPt } : {}),
     ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2721,6 +2762,11 @@ function bulletCharacter(code: number): string | undefined {
   if (code === 0) return undefined;
   const ch = String.fromCharCode(code);
   return code < 0x2000 || (code >= 0xf000 && code <= 0xf0ff) ? fromSymbolFont(ch, 'Wingdings') : ch;
+}
+
+// §2.2 BulletSize: 25 to 400 per cent, or −4000 to −1 points.
+function validBulletSize(size: number): boolean {
+  return (size >= 25 && size <= 400) || (size >= -4000 && size <= -1);
 }
 
 // A bullet character read in the face that states it: a symbol face's through
