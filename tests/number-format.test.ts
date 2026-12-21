@@ -154,6 +154,51 @@ describe('applyNumberFormat — dates', () => {
   });
 });
 
+describe('the era codes g and e (Excel for Mac, our probes eraja1 and eraoth1)', () => {
+  const as = (format: string, serial: number): string =>
+    applyNumberFormat(String(serial), 164, new Map([[164, format]]));
+  // Each era's last day and first: 1912-07-29/30, 1926-12-24/25, 1989-01-07/08,
+  // 2019-04-30 and 05-01, then 2020-01-01 and 2024-05-27.
+  const DAYS = [4594, 4595, 9855, 9856, 32515, 32516, 43585, 43586, 43831, 45439];
+
+  it('writes the era and the year in it in a Japanese locale', () => {
+    expect(DAYS.map((d) => as('[$-411]g', d)).join(' ')).toBe('M T T S S H H R R R');
+    expect(DAYS.map((d) => as('[$-411]gg', d)).join('')).toBe('明大大昭昭平平令令令');
+    expect(as('[$-411]ggg', 32516)).toBe('平成');
+    expect(as('[$-411]gggg', 32516)).toBe('平成');
+    expect(DAYS.map((d) => as('[$-411]e', d)).join(' ')).toBe('45 1 15 1 64 1 31 1 2 6');
+    expect(DAYS.map((d) => as('[$-411]ee', d)).join(' ')).toBe('45 01 15 01 64 01 31 01 02 06');
+    expect(as('[$-411]ggge"年"m"月"d"日"', 43586)).toBe('令和1年5月1日');
+    expect(as('[$-411]ggg ee', 45439)).toBe('令和 06');
+    // A currency's locale code names the language as well.
+    expect(as('[$¥-411]ggg', 9856)).toBe('昭和');
+  });
+
+  it('writes the first year 元 in the gannen locale, where it stands before 年', () => {
+    const gannen = '[$-ja-JP-x-gannen]ggge"年"m"月"d"日"';
+    expect(as(gannen, 43586)).toBe('令和元年5月1日');
+    expect(as(gannen, 4595)).toBe('大正元年7月30日');
+    expect(as(gannen, 43831)).toBe('令和2年1月1日');
+    expect(as('[$-ja-JP-x-gannen]e', 43586)).toBe('1');
+    expect(as('[$-ja-JP-x-gannen]ee', 43586)).toBe('01');
+  });
+
+  it('writes no era and the whole year in any other locale, and in none', () => {
+    for (const locale of ['', '[$]', '[$-409]', '[$-404]', '[$-412]', '[$-804]']) {
+      expect([locale, as(`${locale}e`, 45439)]).toEqual([locale, '2024']);
+      expect([locale, as(`${locale}ee`, 45439)]).toEqual([locale, '2024']);
+      expect([locale, as(`${locale}ggg`, 45439)]).toEqual([locale, '']);
+    }
+    // tdf161301.xlsx's formatCode, beside the gannen one it writes as formatCode16.
+    expect(as('[$]ggge"年"m"月"d"日";@', 45440)).toBe('2024年5月28日');
+  });
+
+  it('leaves a number format with an exponent or General alone', () => {
+    expect(as('0.0E+0', 45439)).toBe('4.5E+4');
+    expect(as('[Red]General', 45439)).toBe('45439');
+  });
+});
+
 describe('applyNumberFormat — codes real producers write', () => {
   it('reads the format name in any case (bug-fixes.xlsx writes GENERAL)', () => {
     // Matched exactly, "GENERAL" carries no digit placeholder, so the whole
