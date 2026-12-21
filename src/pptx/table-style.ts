@@ -47,6 +47,11 @@ export interface TableStylePart {
    * white on its own.
    */
   readonly shadingAlpha?: number;
+  /**
+   * The part says `<a:fill><a:noFill/></a:fill>`: the cell keeps no fill of
+   * any part under it, where a part that states no fill at all leaves theirs.
+   */
+  readonly clearsFill?: true;
   readonly borders?: CellBorders;
   readonly bold?: boolean;
   readonly italic?: boolean;
@@ -59,8 +64,12 @@ export interface TableStylePart {
 export interface CellPosition {
   readonly row: number;
   readonly rowCount: number;
+  /** The grid column the cell starts in. */
   readonly col: number;
   readonly colCount: number;
+  /** The grid columns and rows it covers, one each unless it spans more. */
+  readonly colSpan?: number;
+  readonly rowSpan?: number;
 }
 
 /** The `a:tblPr` flags, all off unless the table says otherwise. */
@@ -110,26 +119,44 @@ export function cellStyle(
   colors: ColorResolver,
   theme?: TableStyleTheme,
 ): TableStylePart {
-  // §20.1.4.2.24 lists them in this order and the later ones win: the whole
-  // table, then the banding, then the edge rows, then the edge columns.
+  // The later ones win: the whole table, then the banding, then the edge
+  // columns, then the edge rows. Bands run between the edge rows and columns
+  // the table asks for, a column's over a row's, and an edge row keeps the
+  // column bands under it: in PowerPoint's own reading of probe i9w, a header
+  // whose part states no fill shows the column band, a cell in both bands the
+  // column's, and the first and last columns and rows no band of their own.
   const names: Array<string> = ['a:wholeTbl'];
-  if (flags.bandCol) names.push(bandName(at.col, flags.firstCol, 'V'));
-  if (flags.bandRow) names.push(bandName(at.row, flags.firstRow, 'H'));
-  if (flags.firstCol && at.col === 0) names.push('a:firstCol');
-  if (flags.lastCol && at.col === at.colCount - 1) names.push('a:lastCol');
-  if (flags.firstRow && at.row === 0) names.push('a:firstRow');
-  if (flags.lastRow && at.row === at.rowCount - 1) names.push('a:lastRow');
+  const endRow = at.row + (at.rowSpan ?? 1) - 1;
+  const endCol = at.col + (at.colSpan ?? 1) - 1;
+  const inFirstRow = flags.firstRow && at.row === 0;
+  const inLastRow = flags.lastRow && endRow === at.rowCount - 1;
+  const inFirstCol = flags.firstCol && at.col === 0;
+  const inLastCol = flags.lastCol && endCol === at.colCount - 1;
+  if (flags.bandRow && !inFirstRow && !inLastRow) {
+    names.push(bandName(at.row, flags.firstRow, 'H'));
+  }
+  if (flags.bandCol && !inFirstCol && !inLastCol) {
+    names.push(bandName(at.col, flags.firstCol, 'V'));
+  }
+  if (inFirstCol) names.push('a:firstCol');
+  if (inLastCol) names.push('a:lastCol');
+  if (inFirstRow) names.push('a:firstRow');
+  if (inLastRow) names.push('a:lastRow');
 
   // §20.1.4.2.25 `a:tblBg` — the fill the whole TABLE stands on, under every
   // conditional part. The cells tile the table, so it composes as the bottom
   // layer of each one rather than as a shape of its own: bnc480256's style
   // paints its band at 40 % over this, and without it every second row came out
   // white where LibreOffice draws blue.
-  let out: TableStylePart = tableBackground(style, colors, theme);
+  const background = tableBackground(style, colors, theme);
+  let out: TableStylePart = background;
   for (const name of names) {
     const part = poChildren(style).find((c) => poIs(c, name));
     if (!part) continue;
-    const next = partStyle(part, colors, theme);
+    const stated = partStyle(part, colors, theme);
+    const next = stated.borders
+      ? { ...stated, borders: sidesOfCell(stated.borders, name, at) }
+      : stated;
     // Borders compose side by side, as a cell's own do over the style: the
     // header row of Medium Style 2 states only its thick bottom, and keeps the
     // whole table's sides and the rules between its columns. PowerPoint reads
@@ -137,10 +164,55 @@ export function cellStyle(
     // top, 3 pt white bottom); replaced whole, the header lost its column rules.
     const borders =
       out.borders && next.borders ? { borders: { ...out.borders, ...next.borders } } : {};
-    out = { ...out, ...next, ...borders, ...overFill(out.shadingHex, next) };
+    // A cell has one fill, the last part's that states one, over the table's
+    // background alone: i9w's band at half strength reads back as itself, not
+    // laid over the band or the whole table's fill beneath it.
+    const { shadingHex: _under, shadingAlpha: _alpha, clearsFill: _clear, ...kept } = out;
+    const under = next.clearsFill ? background : next.shadingHex !== undefined ? {} : out;
+    out = {
+      ...kept,
+      ...(under.shadingHex !== undefined ? { shadingHex: under.shadingHex } : {}),
+      ...next,
+      ...borders,
+      ...overFill(background.shadingHex, next),
+    };
   }
-  const { shadingAlpha: _drop, ...flat } = out;
+  const { shadingAlpha: _drop, clearsFill: _cleared, ...flat } = out;
   return flat;
+}
+
+/**
+ * §20.1.4.2.x — a part's rules are those of the AREA it covers, each side the
+ * cell stands on: `a:left`, `a:right`, `a:top` and `a:bottom` at that area's
+ * edges, `a:insideV` and `a:insideH` between the cells within it. The whole
+ * table is one area, an edge row or a banded row spans the table's width, and
+ * an edge column or a banded column its height.
+ *
+ * Handed every cell its part's four outer sides, Medium Style 1 drew a rule
+ * between every two columns and Light Style 1 - Accent 1 one under every row,
+ * where PowerPoint draws neither (probes i9t, i9u).
+ *
+ * @param borders The part's rules.
+ * @param name    The part, as `cellStyle` names it.
+ * @param at      Where the cell sits.
+ * @returns The rules on the cell's own four sides.
+ */
+function sidesOfCell(borders: CellBorders, name: string, at: CellPosition): CellBorders {
+  const across = name === 'a:firstRow' || name === 'a:lastRow' || name.endsWith('H');
+  const down = name === 'a:firstCol' || name === 'a:lastCol' || name.endsWith('V');
+  const top = across || at.row === 0;
+  const bottom = across || at.row + (at.rowSpan ?? 1) === at.rowCount;
+  const left = down || at.col === 0;
+  const right = down || at.col + (at.colSpan ?? 1) === at.colCount;
+  const out: { -readonly [K in keyof CellBorders]?: Border } = {};
+  const put = (side: 'top' | 'bottom' | 'left' | 'right', rule: Border | undefined): void => {
+    if (rule) out[side] = rule;
+  };
+  put('top', top ? borders.top : borders.insideH);
+  put('bottom', bottom ? borders.bottom : borders.insideH);
+  put('left', left ? borders.left : borders.insideV);
+  put('right', right ? borders.right : borders.insideV);
+  return out;
 }
 
 /**
@@ -273,6 +345,7 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   const ref = tcStyle && !fill ? poChildren(tcStyle).find((c) => poIs(c, 'a:fillRef')) : undefined;
   const shadingHex = solid ? colorOf(solid, colors) : refFillColor(ref, colors, theme);
   const shadingAlpha = solid ? alphaOf(solid) : undefined;
+  const clearsFill = fill !== undefined && poChildren(fill).some((c) => poIs(c, 'a:noFill'));
   const bdr = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:tcBdr')) : undefined;
   const borders = bdr ? partBorders(bdr, colors, theme) : undefined;
   const on = (name: string): boolean => poAttr(txStyle, name) === 'on';
@@ -281,6 +354,7 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   return {
     ...(shadingHex ? { shadingHex } : {}),
     ...(shadingAlpha !== undefined && shadingAlpha < 1 ? { shadingAlpha } : {}),
+    ...(clearsFill ? { clearsFill: true as const } : {}),
     ...(borders ? { borders } : {}),
     ...(txStyle && on('b') ? { bold: true } : {}),
     ...(txStyle && on('i') ? { italic: true } : {}),
@@ -432,8 +506,12 @@ export function lineBorder(ln: PoNode, colors: ColorResolver): Border {
   const w = poIntAttr(ln, 'w');
   const prst = poChildren(ln).find((c) => poIs(c, 'a:prstDash'));
   const dash = prst ? PRESET_DASHES.get(poAttr(prst, 'val') ?? '') : undefined;
+  // §20.1.10.15 ST_CompoundLine `dbl` — two lines of the rule's width between
+  // them: PowerPoint reads Medium Style 1's 4 pt rule over the last row back as
+  // a "thin thin" line (probes i9u, i9v), which we drew as one solid bar.
+  const double = !dash && poAttr(ln, 'cmpd') === 'dbl';
   return {
-    style: dash?.[0] ?? 'single',
+    style: dash?.[0] ?? (double ? 'double' : 'single'),
     ...(dash ? { dashWidths: dash[1] } : {}),
     ...(colorHex ? { colorHex } : {}),
     // §20.1.2.1 — `@w` is EMU, and a border's width is points.

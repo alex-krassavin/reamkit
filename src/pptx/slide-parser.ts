@@ -1554,9 +1554,19 @@ function parseTable(
   // A cell's text is read with its part of the style already known: the style
   // sets it over the master's text style and under the cell's own runs, so the
   // master's `tx1` cannot turn a white header black.
-  const rows = trs.map((tr, r) =>
-    parseTableRow(tr, rowCells(tr), (tc, c) => {
-      const at = { row: r, rowCount: trs.length, col: c, colCount: grid.length };
+  const rows = trs.map((tr, r) => {
+    // A cell stands in the grid column its place among ALL the row's cells
+    // gives, the ones a span covers included.
+    const all = poChildren(tr).filter((tc) => poIs(tc, 'a:tc'));
+    return parseTableRow(tr, rowCells(tr), (tc) => {
+      const at = {
+        row: r,
+        rowCount: trs.length,
+        col: all.indexOf(tc),
+        colCount: grid.length,
+        colSpan: poIntAttr(tc, 'gridSpan') ?? 1,
+        rowSpan: poIntAttr(tc, 'rowSpan') ?? 1,
+      };
       const part = style ? cellStyle(style, flags, at, colors, theme) : undefined;
       const cell = parseTableCell(
         tc,
@@ -1568,8 +1578,8 @@ function parseTable(
       return onTable(
         part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell,
       );
-    }),
-  );
+    });
+  });
   return { properties: {}, grid, rows };
 }
 

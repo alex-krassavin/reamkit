@@ -1273,7 +1273,8 @@ describe('a slide table wears its style and stands in its frame', () => {
     expect(shading(1, 0)).toBe('BBCCEE'); // …the first band under it
     expect(shading(2, 0)).toBe('DDDDDD'); // …and the whole-table fill on the next
     expect(shading(2, 1)).toBe('FF0000'); // a cell's OWN fill beats the style
-    expect(t?.rows[0]?.cells[0]?.properties.borders?.insideH?.colorHex).toBe('FFFFFF');
+    // The rule between the rows stands under the header, on the cell's own side.
+    expect(t?.rows[0]?.cells[0]?.properties.borders?.bottom?.colorHex).toBe('FFFFFF');
     const run = t?.rows[0]?.cells[0]?.content.flatMap((b) =>
       b.kind === 'paragraph' ? b.paragraph.runs : [],
     )[0];
@@ -1325,6 +1326,120 @@ describe('a slide table wears its style and stands in its frame', () => {
     expect(table(none)?.rows[0]?.cells[0]?.properties.shading).toBeUndefined();
   });
 
+  // A 4x4 table every flag of whose style is on, under a theme whose dk1, lt1
+  // and accent1 read apart from black and white: probe i9u's.
+  const flagged = (styleId: string, ownStyles?: string): ReturnType<typeof Ream.parse> => {
+    const rows = [1, 2, 3, 4]
+      .map((r) => `<a:tr h="365760">${[1, 2, 3, 4].map((c) => tc(`${r},${c}`)).join('')}</a:tr>`)
+      .join('');
+    return Ream.parse(
+      buildPptx(
+        [
+          `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="t"/><p:cNvGraphicFramePr/>` +
+            `<p:nvPr/></p:nvGraphicFramePr>` +
+            `<p:xfrm><a:off x="914400" y="914400"/><a:ext cx="7315200" cy="1463040"/></p:xfrm>` +
+            `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">` +
+            `<a:tbl><a:tblPr firstRow="1" lastRow="1" firstCol="1" lastCol="1" bandRow="1" ` +
+            `bandCol="1"><a:tableStyleId>${styleId}</a:tableStyleId></a:tblPr><a:tblGrid>` +
+            `<a:gridCol w="1828800"/>`.repeat(4) +
+            `</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+        ],
+        {
+          layoutMaster: {
+            theme:
+              `<a:dk1><a:srgbClr val="7030A0"/></a:dk1><a:lt1><a:srgbClr val="FFF2CC"/></a:lt1>` +
+              `<a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>` +
+              `<a:accent1><a:srgbClr val="4472C4"/></a:accent1>`,
+          },
+          ...(ownStyles
+            ? {
+                presentationRels: `<Relationship Id="rIdTs" Type="${TABLE_STYLES_REL}" Target="tableStyles.xml"/>`,
+                media: {
+                  'ppt/tableStyles.xml': new TextEncoder().encode(
+                    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+                      `<a:tblStyleLst xmlns:a="${A_MAIN}" def="${styleId}">${ownStyles}</a:tblStyleLst>`,
+                  ),
+                },
+              }
+            : {}),
+        },
+      ),
+    );
+  };
+
+  it('draws Medium Style 1 and Light Style 1 - Accent 1, which no deck ships, as PowerPoint does', () => {
+    // PowerPoint for Mac's own reading of probe i9u, cell by cell: the fills,
+    // the text and the rules the two styles give a table naming them by GUID.
+    const m1 = table(flagged('{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}'));
+    const fill = (t: typeof m1, r: number, c: number) =>
+      t?.rows[r]?.cells[c]?.properties.shading?.colorHex;
+    const sides = (t: typeof m1, r: number, c: number) => t?.rows[r]?.cells[c]?.properties.borders;
+    expect(fill(m1, 0, 1)).toBe('7030A0');
+    expect(fill(m1, 1, 1)).toBe('EBE8F0');
+    expect(fill(m1, 2, 1)).toBe('EBE8F0');
+    expect(fill(m1, 2, 2)).toBe('FFF2CC');
+    // The last column takes no column band.
+    expect(fill(m1, 2, 3)).toBe('FFF2CC');
+    // Ruled round the table and between the rows, not between the columns.
+    expect(sides(m1, 1, 1)?.left?.style ?? 'none').toBe('none');
+    expect(sides(m1, 1, 1)?.right?.style ?? 'none').toBe('none');
+    expect(sides(m1, 1, 0)?.left).toMatchObject({ style: 'single', width: 1, colorHex: '7030A0' });
+    expect(sides(m1, 1, 1)?.top).toMatchObject({ style: 'single', width: 1, colorHex: '7030A0' });
+    expect(sides(m1, 3, 1)?.top).toMatchObject({ style: 'double', width: 4, colorHex: '7030A0' });
+    const header = m1?.rows[0]?.cells[1]?.content[0];
+    expect(
+      header?.kind === 'paragraph' ? header.paragraph.runs[0]?.properties : undefined,
+    ).toMatchObject({ bold: true, colorHex: 'FFF2CC' });
+
+    const l1 = table(flagged('{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}'));
+    // Its header clears the column band under it; a cell in both bands keeps
+    // one of them, accent1 at a fifth of its strength over the page.
+    expect(fill(l1, 0, 1)).toBeUndefined();
+    expect(fill(l1, 1, 1)).toBe('DAE3F3');
+    expect(fill(l1, 2, 1)).toBe('DAE3F3');
+    expect(fill(l1, 2, 2)).toBeUndefined();
+    expect(sides(l1, 0, 1)?.bottom).toMatchObject({ width: 1, colorHex: '4472C4' });
+    expect(sides(l1, 1, 1)?.bottom?.style ?? 'none').toBe('none');
+    expect(sides(l1, 1, 1)?.left?.style ?? 'none').toBe('none');
+    const body = l1?.rows[1]?.cells[1]?.content[0];
+    expect(
+      body?.kind === 'paragraph' ? body.paragraph.runs[0]?.properties.colorHex : undefined,
+    ).toBe('7030A0');
+  });
+
+  it('keeps one fill a cell, the column band over the row band, between the edge rows and columns', () => {
+    // Probe i9w: the whole table red, the row bands blue and the column bands
+    // green at half strength, every flag on; PowerPoint reads back each cell's
+    // fill as one part's, the edge rows taking the column bands under them.
+    const band = (part: string, color: string) =>
+      `<a:${part}><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="${color}">` +
+      `<a:alpha val="50000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:${part}>`;
+    const style = (id: string, first: string, last: string) =>
+      `<a:tblStyle styleId="${id}" styleName="probe"><a:wholeTbl><a:tcStyle><a:tcBdr/>` +
+      `<a:fill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:fill></a:tcStyle>` +
+      `</a:wholeTbl>${band('band1H', '0000FF')}${band('band1V', '00FF00')}` +
+      `<a:lastRow><a:tcStyle><a:tcBdr/>${last}</a:tcStyle></a:lastRow>` +
+      `<a:firstRow><a:tcStyle><a:tcBdr/>${first}</a:tcStyle></a:firstRow></a:tblStyle>`;
+    const NO_FILL = '<a:fill><a:noFill/></a:fill>';
+    const X = '{11111111-1111-4111-8111-111111111111}';
+    const x = table(flagged(X, style(X, '', NO_FILL)));
+    const fill = (r: number, c: number, t = x) =>
+      t?.rows[r]?.cells[c]?.properties.shading?.colorHex;
+    expect([0, 1, 2, 3].map((c) => fill(0, c))).toEqual(['FF0000', '80FF80', 'FF0000', 'FF0000']);
+    expect([0, 1, 2, 3].map((c) => fill(1, c))).toEqual(['8080FF', '80FF80', '8080FF', '8080FF']);
+    expect([0, 1, 2, 3].map((c) => fill(2, c))).toEqual(['FF0000', '80FF80', 'FF0000', 'FF0000']);
+    expect([0, 1, 2, 3].map((c) => fill(3, c))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const Y = '{22222222-2222-4222-8222-222222222222}';
+    const y = table(flagged(Y, style(Y, NO_FILL, '')));
+    expect([0, 1].map((c) => fill(0, c, y))).toEqual([undefined, undefined]);
+    expect([0, 1].map((c) => fill(3, c, y))).toEqual(['FF0000', '80FF80']);
+  });
+
   // §20.1.4.2.25 / §20.1.4.2.19 — a style may POINT at the theme instead of
   // spelling a fill or a rule out: `a:tblBg/a:fillRef` is the table's own
   // background and `a:lnRef` is a rule whose width lives in the theme's line
@@ -1362,8 +1477,10 @@ describe('a slide table wears its style and stands in its frame', () => {
     // The band paints over the table's background; the row without one shows it.
     expect(t?.rows[0]?.cells[0]?.properties.shading?.colorHex).toBe('BBCCEE');
     expect(t?.rows[1]?.cells[0]?.properties.shading?.colorHex).toBe('336699');
-    // The rule takes its colour from the reference and its width from the theme.
-    expect(t?.rows[0]?.cells[0]?.properties.borders?.insideH?.colorHex).toBe('FFCC00');
+    // The rule takes its colour from the reference and its width from the theme,
+    // between the rows, on the cells' own sides.
+    expect(t?.rows[0]?.cells[0]?.properties.borders?.bottom?.colorHex).toBe('FFCC00');
+    expect(t?.rows[1]?.cells[0]?.properties.borders?.top?.colorHex).toBe('FFCC00');
   });
 
   // A part points at the theme for its fill as the background does: the header
@@ -1529,7 +1646,8 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     const t = table(Ream.parse(buildPptx([frame(TWO_ROWS)])));
     const head = t?.rows[0]?.cells[0]?.properties.borders;
     expect(head?.bottom?.width).toBe(3);
-    expect(head?.insideV?.width).toBe(1);
+    // The rule between the columns, on the side the cell stands on.
+    expect(head?.right?.width).toBe(1);
     expect(head?.left?.width).toBe(1);
     expect(head?.top?.width).toBe(1);
   });
