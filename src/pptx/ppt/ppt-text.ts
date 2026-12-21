@@ -57,6 +57,7 @@ const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
 const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa; // TextSpecialInfoAtom — a text's language runs
+const RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM = 0x0fa9; // TextSpecialInfoDefaultAtom — the deck's languages
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e; // OutlineTextRefAtom — points at the slide list's text
 const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
@@ -186,6 +187,8 @@ export interface PptRun {
   readonly text: string;
   /** The typeface the run names, resolved through the deck's font collection. */
   readonly fontFamily?: string;
+  /** The typeface the run names for its East Asian text (its `oldEAFontRef`). */
+  readonly eastAsianFontFamily?: string;
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
@@ -638,6 +641,7 @@ function readSlideList(
   img: ImageContext,
 ): Array<PptSlide> {
   const fonts = parseFontCollection(docData);
+  const languages = deckLanguages(docData);
   const slwt = findChild(
     docData,
     (r) => r.type === RT_SLIDE_LIST_WITH_TEXT && r.instance === SLWT_INSTANCE_SLIDES,
@@ -674,6 +678,7 @@ function readSlideList(
     const env: TextEnv = {
       ...(scheme ? { scheme } : {}),
       ...(fonts.length > 0 ? { fonts } : {}),
+      ...(languages ? { languages } : {}),
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
@@ -821,7 +826,10 @@ function styledParagraphs(
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
-  const langs = specialData ? eastAsianLangs(specialData, text.length + 1) : undefined;
+  const langs =
+    specialData !== undefined || env?.languages !== undefined
+      ? eastAsianLangs(specialData, text.length + 1, env?.languages)
+      : undefined;
   return buildStyledParagraphs(text, styleData, defaults, env, langs);
 }
 
@@ -832,33 +840,73 @@ function styledParagraphs(
 // many 4-byte indices). Its lang and altLang are a pptx run's `@lang` and
 // `@altLang`: LibreOffice saves `zh-CN` as 0x0804, `ja-JP` 0x0411, `ko-KR`
 // 0x0412. → per character, the East Asian language of the two, `lang` first,
-// and `lang` itself when neither is (as `drawingEastAsianLang` reads a pptx);
-// past the last run, nothing.
-function eastAsianLangs(d: Uint8Array, length: number): Array<string | undefined> {
+// and `lang` itself when neither is (as `drawingEastAsianLang` reads a pptx).
+// A run that states no lang or altLang takes the deck's, its
+// TextSpecialInfoDefaultAtom's (`languages`), and so does text past the last
+// run or with no atom of its own: MS-PPT 2.9.75 TextSpecialInfoDefaultAtom
+// states the language of text that states none.
+function eastAsianLangs(
+  d: Uint8Array | undefined,
+  length: number,
+  languages?: TextLanguages,
+): Array<string | undefined> {
   const out: Array<string | undefined> = [];
   let o = 0;
-  while (o + 8 <= d.length && out.length < length) {
+  while (d !== undefined && o + 8 <= d.length && out.length < length) {
     const count = u32(d, o);
-    const mask = u32(d, o + 4);
-    o += 8;
-    if ((mask & 0x1) !== 0) o += 2;
-    const lang = (mask & 0x2) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
-    if ((mask & 0x2) !== 0) o += 2;
-    const altLang = (mask & 0x4) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
-    if ((mask & 0x4) !== 0) o += 2;
-    if ((mask & 0x40) !== 0) o += 2;
-    if ((mask & 0x20) !== 0) o += 4;
-    if ((mask & 0x200) !== 0) o += 4 + (o + 4 <= d.length ? u32(d, o) * 4 : 0);
-    const tag =
-      lang !== undefined && hanFaceOfLang(lang) !== undefined
-        ? lang
-        : altLang !== undefined && hanFaceOfLang(altLang) !== undefined
-          ? altLang
-          : lang;
+    const si = readTextLanguages(d, o + 4);
+    o = si.end;
+    const tag = eastAsianOf(si.lang ?? languages?.lang, si.altLang ?? languages?.altLang);
     for (let k = 0; k < count && out.length < length; k++) out.push(tag);
     if (count === 0) break;
   }
+  const rest = languages ? eastAsianOf(languages.lang, languages.altLang) : undefined;
+  if (rest !== undefined) while (out.length < length) out.push(rest);
   return out;
+}
+
+/** The languages a TextSIException states: its `lang` and its `altLang`. */
+interface TextLanguages {
+  readonly lang?: string;
+  readonly altLang?: string;
+}
+
+// One TextSIException from `o`: the mask, then its fields in that order.
+function readTextLanguages(d: Uint8Array, o: number): TextLanguages & { end: number } {
+  const mask = o + 4 <= d.length ? u32(d, o) : 0;
+  o += 4;
+  if ((mask & 0x1) !== 0) o += 2;
+  const lang = (mask & 0x2) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+  if ((mask & 0x2) !== 0) o += 2;
+  const altLang = (mask & 0x4) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+  if ((mask & 0x4) !== 0) o += 2;
+  if ((mask & 0x40) !== 0) o += 2;
+  if ((mask & 0x20) !== 0) o += 4;
+  if ((mask & 0x200) !== 0) o += 4 + (o + 4 <= d.length ? u32(d, o) * 4 : 0);
+  return {
+    ...(lang !== undefined ? { lang } : {}),
+    ...(altLang !== undefined ? { altLang } : {}),
+    end: o,
+  };
+}
+
+// The East Asian language of the two, `lang` first, else `lang`.
+function eastAsianOf(lang: string | undefined, altLang: string | undefined): string | undefined {
+  if (lang !== undefined && hanFaceOfLang(lang) !== undefined) return lang;
+  if (altLang !== undefined && hanFaceOfLang(altLang) !== undefined) return altLang;
+  return lang;
+}
+
+// MS-PPT 2.9.75 — the deck's TextSpecialInfoDefaultAtom, in its
+// DocumentTextInfoContainer: the languages of text that states none.
+function deckLanguages(docData: Uint8Array): TextLanguages | undefined {
+  const env = findDescendantContainer(docData, RT_ENVIRONMENT, 0);
+  const atom = env
+    ? findChild(env, (r) => r.type === RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM)
+    : undefined;
+  if (!atom || atom.length < 4) return undefined;
+  const { end: _end, ...languages } = readTextLanguages(atom, 0);
+  return languages.lang !== undefined || languages.altLang !== undefined ? languages : undefined;
 }
 
 // Last-resort slide discovery: every RT_Slide container in the stream, in stream
@@ -2239,11 +2287,14 @@ function optColor(
 /**
  * What resolving a run's formatting needs from the document around it: the
  * colour scheme a scheme-indexed colour names, and the typefaces a `fontRef`
- * indexes. Both are document-level and both travel with the text.
+ * indexes, and the languages of text that states none. All are document-level
+ * and all travel with the text.
  */
 interface TextEnv {
   readonly scheme?: SchemeColors;
   readonly fonts?: ReadonlyArray<string>;
+  /** The deck's languages, for text that states none (see `deckLanguages`). */
+  readonly languages?: TextLanguages;
 }
 
 // The eight scheme colours as 6-hex RGB, indexed by COLORREF scheme slot (0 =
@@ -2318,6 +2369,8 @@ interface CharProps {
   /** The index into the deck's font collection this run's typeface came from. */
   fontRef?: number;
   fontFamily?: string;
+  /** The face of the run's East Asian text, by its `oldEAFontRef`. */
+  eastAsianFontFamily?: string;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -2498,11 +2551,13 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const sizePt = run.sizePt ?? lvl.sizePt;
   const colorHex = run.colorHex ?? lvl.colorHex;
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
+  const eastAsianFontFamily = run.eastAsianFontFamily ?? lvl.eastAsianFontFamily;
   return {
     ...run,
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
     ...(fontFamily !== undefined ? { fontFamily } : {}),
+    ...(eastAsianFontFamily !== undefined ? { eastAsianFontFamily } : {}),
   };
 }
 
@@ -2516,6 +2571,7 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
     ...(props.colorHex ? { colorHex: props.colorHex } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
+    ...(props.eastAsianFontFamily ? { eastAsianFontFamily: props.eastAsianFontFamily } : {}),
     ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
   };
 }
@@ -2530,6 +2586,7 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.sizePt === b.sizePt &&
     a.colorHex === b.colorHex &&
     a.fontFamily === b.fontFamily &&
+    a.eastAsianFontFamily === b.eastAsianFontFamily &&
     a.eastAsianLang === b.eastAsianLang
   );
 }
@@ -2813,7 +2870,15 @@ function readCfException(
     props.fontRef = u16(data, off); // an index into the deck's font collection
     off += 2;
   }
-  if ((mask & 0x00200000) !== 0) off += 2; // oldEAFontRef
+  // oldEAFontRef, the face of the run's East Asian text: LibreOffice 26.8 saves
+  // a pptx run's `a:ea` here and reads it back as that (our probe pptea, whose
+  // MS Mincho, SimSun, 바탕 and PMingLiU each come back as the run's ea face
+  // beside its Arial or Times New Roman), and as nothing else.
+  let eastAsianRef: number | undefined;
+  if ((mask & 0x00200000) !== 0) {
+    eastAsianRef = u16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00400000) !== 0) off += 2; // ansiFontRef
   if ((mask & 0x00800000) !== 0) off += 2; // symbolFontRef
   if ((mask & 0x00020000) !== 0) {
@@ -2842,6 +2907,10 @@ function readCfException(
   if (props.fontRef !== undefined) {
     const name = fonts?.[props.fontRef];
     if (name !== undefined && name.length > 0) props.fontFamily = name;
+  }
+  if (eastAsianRef !== undefined) {
+    const name = fonts?.[eastAsianRef];
+    if (name !== undefined && name.length > 0) props.eastAsianFontFamily = name;
   }
   return { off, props };
 }

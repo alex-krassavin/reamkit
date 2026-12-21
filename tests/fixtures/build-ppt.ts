@@ -23,6 +23,7 @@ const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
 const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa;
+const RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM = 0x0fa9;
 const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e;
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3;
@@ -104,6 +105,8 @@ export interface PptStyleRun {
   readonly colorSchemeIndex?: number;
   // An index into the deck's font collection (see BuildPptOptions.fonts).
   readonly fontRef?: number;
+  // The face of the run's East Asian text (oldEAFontRef), by the same index.
+  readonly eastAsianFontRef?: number;
 }
 
 // A paragraph run in a StyleTextPropAtom, over `length` characters.
@@ -294,6 +297,9 @@ export interface BuildPptOptions {
   readonly slideSizeInches?: { readonly w: number; readonly h: number };
   // §2.9.30 — the deck's typefaces, indexed by a run's `fontRef` (PPT-19).
   readonly fonts?: ReadonlyArray<string>;
+  // A TextSpecialInfoDefaultAtom in the document's text info: the deck's
+  // language and alternate language, by LCID, for text that states none.
+  readonly languages?: { readonly lang?: number; readonly altLang?: number };
   // Drop the Current User stream, to exercise the document-scan fallback.
   readonly omitCurrentUser?: boolean;
   // Deck images, stored in the Pictures stream and referenced by slide imageRef.
@@ -493,9 +499,11 @@ function buildStyleTextProp(
     if (r.sizePt) mask |= 0x00020000; // size bit
     if (r.colorHex || r.colorSchemeIndex !== undefined) mask |= 0x00040000; // color bit
     if (r.fontRef !== undefined) mask |= 0x00010000; // typeface bit
+    if (r.eastAsianFontRef !== undefined) mask |= 0x00200000; // oldEATypeface bit
     u32(mask);
     if (hasStyle) u16(style); // fontStyle (CFStyle)
     if (r.fontRef !== undefined) u16(r.fontRef); // fontRef, before the size
+    if (r.eastAsianFontRef !== undefined) u16(r.eastAsianFontRef); // oldEAFontRef, after it
     if (r.sizePt) u16(r.sizePt); // fontSize (points)
     if (r.colorHex) {
       const hex = r.colorHex;
@@ -591,7 +599,7 @@ export function buildPpt(
     : new Uint8Array(0);
   const docData = concat([
     docAtom,
-    environment(opts.fonts ?? [], opts.deckTextStyles ?? []),
+    environment(opts.fonts ?? [], opts.deckTextStyles ?? [], opts.languages),
     drawingGroup,
     hfRec,
     slwt,
@@ -993,7 +1001,11 @@ function schemeColorRef(index: number): number {
 // FontEntityAtom per typeface, its lfFaceName 32 UTF-16 units NUL-terminated,
 // its recInstance the index a run's `fontRef` names (PPT-19) — and the deck-wide
 // TextMasterStyleAtoms, which is where §2.9.3 keeps the style for `Tx_TYPE_OTHER`.
-function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles): Uint8Array {
+function environment(
+  fonts: ReadonlyArray<string>,
+  deckTextStyles: PptDeckStyles,
+  languages?: { readonly lang?: number; readonly altLang?: number },
+): Uint8Array {
   const parts: Array<Uint8Array> = [];
   if (fonts.length > 0) {
     const atoms = fonts.map((name, i) => {
@@ -1009,6 +1021,11 @@ function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles
     parts.push(
       textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars, st.textDirections),
     );
+  if (languages) {
+    // A TextSIException alone: the mask, spellInfo, then lang and altLang.
+    const si = buildSpecialInfo([{ length: 0, ...languages }]).subarray(4);
+    parts.push(rec(RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM, 0, false, si));
+  }
   if (parts.length === 0) return new Uint8Array(0);
   return rec(RT_ENVIRONMENT, 0, true, concat(parts));
 }

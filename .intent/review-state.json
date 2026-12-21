@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "883c1cea3060fae588538abeac7fe817fadcc3464805a42d3d3481c280de359e",
+      "fingerprint": "a3473eb8d894fb58a09fc1ae96deed96467195d80d69570113e658e527a9bbd3",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
+        "src/core/converter/project.ts": "7bb06b8bea10cd0d364ccf7221160e4f6486bad01b22a95a218e6ab383420680",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,32 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "2a5fce6fee242dfe821382d0e349a258492e6ad4",
-      "outcome": "updated",
-      "reason": "supply-fonts now says how the Han face is chosen: by the run's East Asian face where it is a Japanese, Chinese or Korean one, else by its East Asian language, read from every format including .doc, .ppt and .xls, else by the document; scripts.ts is where hanFaceOfName and the fetch live.",
+      "head": "b2b82a602393deac43ca60d575563f9698d46b46",
+      "outcome": "no-change",
+      "reason": "src/core/converter/project.ts changed in bcd114c only to carry the flow's internal markersStand flag (a .ppt bullet stands on no line) into the render options; supply-fonts documents fonts, font options and the font chain, none of which this touches, and its examples still compile.",
       "evidence": [
-        "src/core/fonts/scripts.ts",
-        "src/layout/styled-layout.ts",
-        "src/excel/xls/biff-styles.ts",
-        "src/pptx/ppt/ppt-text.ts",
-        "tests/font-scripts.test.ts"
+        "git diff 70b4da0 bcd114c -- src/core/converter/project.ts: one line, ...(flow.markersStand === false ? { markersStand: false } : {}); intent maintainer check: 4 skill files validated, examples compile."
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "05cf0b1a1b6f1c9a5962559b32d89c0f5b321ab0b5e7e3b7465f5701fdf67680",
+      "fingerprint": "b3d0b9818198e1fe6c3f166dd3afd585ac34bdd3682913d76a70a3a76d4239a9",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "daf4310f3894cf823887d03ef3755e52a1caf594eefa141e813e433b4a2dbaad",
+        "skills/_artifacts/skill_spec.md": "6f2c04332830c766f7a00c0eb61d8f24e719fc36bcc7e850dc33900a4de2832c",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "95352c7dec3e5035f2039afb94b0efcc163c5a10969052ad307b15f4b6db4c85",
+        "src/core/converter/project.ts": "7bb06b8bea10cd0d364ccf7221160e4f6486bad01b22a95a218e6ab383420680",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -112,13 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "2a5fce6fee242dfe821382d0e349a258492e6ad4",
-      "outcome": "updated",
-      "reason": "skill_spec.md records the change, the supply-fonts guidance, its checks (5 test cases, a LibreOffice-saved .ppt probe, a per-run scan of all 2283 corpus files) and what stays open; it also corrects the RLO entry's 5.5 pt note, which is Word's paragraph-mark blank in its text layer.",
+      "head": "b2b82a602393deac43ca60d575563f9698d46b46",
+      "outcome": "no-change",
+      "reason": "The planning records describe the skills' domains and the spec's entries; bcd114c's one-line project.ts change plumbs an internal .ppt bullet flag and adds nothing they track. This commit's own spec entry (the .ppt run's East Asian face and the deck's languages) was recorded as updated before the rebase onto bcd114c.",
       "evidence": [
-        "skills/_artifacts/skill_spec.md",
-        "skills/supply-fonts/SKILL.md",
-        "tests/font-scripts.test.ts"
+        "git diff 70b4da0 bcd114c -- src/core/converter/project.ts src/core/ir/flow.ts (markersStand only); skills/_artifacts/skill_spec.md entry 'A .ppt run's East Asian face, and the deck's languages'."
       ]
     }
   }

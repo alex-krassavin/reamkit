@@ -1256,6 +1256,37 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A `.ppt` run's East Asian face, and the deck's languages — 2026-12-21, reamkit 1.38.0 (v1 after the era codes and formatCode16)
+
+- **Change:** the `.ppt` reader reads a run's `oldEAFontRef` (MS-PPT
+  TextCFException, mask 0x00200000, after its `fontRef`) as the face of its
+  East Asian text, the run's `eastAsia` slot, inherited from its master's
+  level as its face is; and the deck's TextSpecialInfoDefaultAtom (0x0FA9,
+  in its DocumentTextInfoContainer) as the language and alternate language
+  of text that states none: a TextSIException without `lang` or `altLang`,
+  text past its atom's last run, and text with no atom of its own.
+  LibreOffice 26.8 saves a pptx run's `a:ea` as that reference and reads it
+  back as the run's `ea` face alone, not its `cs` (our probe pptea, 21.12:
+  MS Mincho, SimSun, 바탕 and PMingLiU beside Arial or Times New Roman, each
+  back as its run's `ea`). So a `.ppt` run's East Asian face name picks the
+  face its Han is drawn in, ahead of its language, as a `.docx` run's does.
+- **Skills:** supply-fonts (the Han paragraph already names the run's East
+  Asian font and the legacy readers' languages; nothing to change).
+- **Checks:** `tests/font-scripts.test.ts` (the deck's languages for text
+  that states none; the run's East Asian face; SimSun tagged ja-JP and MS
+  Mincho tagged zh-CN drawn in SC and JP); the 12 corpus `.ppt` decks render
+  byte for byte as before under `'word'`, `'ream'` and `'libreoffice'`:
+  none holds Han, and every deck's default atom says en-US or en-GB with no
+  alternate language.
+- **Open:**
+  - A `.pptx` run's `a:ea` is not read (`sp-helpers.ts` reads `a:latin`
+    alone), so a `.pptx` run's East Asian face name says nothing, where its
+    `.ppt` twin's now does.
+  - `newEAFontRef` (0x01000000) and `csFontRef` (0x02000000), which follow
+    the run's `pp10ext` word, are not read, nor are `ansiFontRef` and
+    `symbolFontRef`; LibreOffice 26.8 reads none of them. Ten of the 12
+    corpus decks state them.
+
 ### Han by the run's East Asian face, and the legacy readers' languages — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths and the RLO)
 
 - **Change:** which of Noto Sans JP, SC and KR draws a run's unified Han
@@ -1299,11 +1330,10 @@ the 500-line limit.
     right-to-left line's first glyph; measured from the first glyph with
     ink, emb3's rows are all as Word's and its glyphs within 0.25 pt, so
     nothing was built for it.
-- **Open:** a `.ppt` run's East Asian face (TextCFException's East Asian
-  font reference) is not read, so a `.ppt` run's name says nothing yet;
-  no Traditional Chinese face (Noto Sans TC would be a download); the
-  TextSpecialInfoDefaultAtom (0x0FA9) of a deck is not read, so a text
-  with no atom of its own takes the document's face.
+- **Open:** no Traditional Chinese face (Noto Sans TC would be a
+  download). A `.ppt` run's East Asian face and the deck's
+  TextSpecialInfoDefaultAtom were not read: answered in "A `.ppt` run's
+  East Asian face, and the deck's languages".
 
 ### An RLO that overrides nothing in Word's right-to-left paragraph — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths)
 
