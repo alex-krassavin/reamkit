@@ -48,8 +48,9 @@ export const BORDER_DASHES: ReadonlyMap<BorderStyle, ReadonlyArray<number>> = ne
 
 /**
  * §17.18.2 — the dashes of a PARAGRAPH's rule as Word for Mac draws them, in
- * widths of the rule, from a dash: unlike a table's or a page's (BORDER_DASHES)
- * they grow with the rule. Our probe dash f0–f4 boxes a paragraph in each
+ * widths of the rule, from a dash: unlike a table's (BORDER_DASHES) they grow
+ * with the rule, as a page's do (pgb8 k0–k6: half a point dashed is 1.92 on
+ * and off, three points 11.52, each in its whole-dot depth). Our probe dash f0–f4 boxes a paragraph in each
  * pattern at `w:sz` 2 to 48, and at every size a dashed rule is four widths on
  * and four off (24 and 24 at 6 pt), a dotted one a width and a width, a
  * dashSmallGap four and one; a dotDash a dash of seven and a dot of three with

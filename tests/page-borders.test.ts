@@ -168,10 +168,10 @@ describe('a page’s rules (§17.6.10)', () => {
     // The top's wave between the squares, half a dot in from its band's edges.
     const shapes = items.filter((c): c is ShapeItem => c.type === 'shape');
     const top = shapes.find((sh) => sh.shape.stroke?.colorHex === 'FF0000')!;
-    expect(bounds(top)).toEqual([26.88, 585.12, 24.12, 26.76]);
-    // A side's wave runs into the top's square to the whole point a point
-    // short of its edge, as Word clips it, and stops at the bottom's square,
-    // which Word paints over it.
+    // Each pattern runs into the square it starts from to the whole point a
+    // point short of its edge, as Word clips it, the top's under its own
+    // colour, and stops at the square Word paints over its other end.
+    expect(bounds(top)).toEqual([26, 585.12, 24.12, 26.76]);
     const left = shapes.find((sh) => sh.shape.stroke?.colorHex === '00B050')!;
     expect(bounds(left).slice(2)).toEqual([26, 765.12]);
     const sides = lay(
@@ -181,6 +181,28 @@ describe('a page’s rules (§17.6.10)', () => {
       'page',
     ).filter((c): c is ShapeItem => c.type === 'shape');
     expect(sides.map((sh) => bounds(sh)[2])).toEqual([26, 26]);
+  });
+
+  it('dash a rule as long as it is deep, white between, from a point into the squares of its corners (pgb8 k0, k5)', () => {
+    // Three points dashed 4 pt from the text: each corner a square, the
+    // side's colour and then the top's, each rule 11.52 on and 11.52 off from
+    // the paper's edge, from 67 where its square ends at 67.92.
+    const items = borders(lay(all('dashed'), 24, 4, 'text'));
+    const corner = items.filter((r) => bandOf(r).join() === '65.04,67.92,65.04,67.92');
+    expect(corner.map((r) => r.borderColorHex)).toEqual(['00B050', 'FF0000']);
+    const rule = (color: string): BorderItem =>
+      items.find((r) => r.borderColorHex === color && r.dashPt)!;
+    const top = rule('FF0000');
+    expect(bandOf(top)).toEqual([67, 544.08, 65.04, 67.92]);
+    expect([top.dashPt, top.gapColorHex]).toEqual([[11.52, 11.52], 'FFFFFF']);
+    const left = rule('00B050');
+    expect(bandOf(left)).toEqual([65.04, 67.92, 67, 724.08]);
+    // Half a point from the paper's edge: 1.92 and 1.92, from the box's edge
+    // where a point short of its square's (24.48) is outside it.
+    const thin = borders(lay(all('dashed'), 4, 24, 'page')).find(
+      (r) => r.borderColorHex === 'FF0000' && r.dashPt,
+    )!;
+    expect([thin.x, thin.dashPt]).toEqual([24, [1.92, 1.92]]);
   });
 
   it('lay a pattern from its band’s top edge on every side (pgb g1, g2)', () => {

@@ -5052,9 +5052,10 @@ function pageRuleOnDots(edge: Border): Border {
  * side without a rule is the paper's edge or the text's, where the rules
  * beside it end. The top and the bottom run the whole width and take the
  * corners over the sides, as Word paints each corner in the side's colour and
- * then in the top's or the bottom's. Where a rule drawn in strokes meets a
- * corner, the corner is a square as deep as the two rules, and the pattern
- * runs between the squares; a double or a compound rule is drawn in rings
+ * then in the top's or the bottom's. Where a rule drawn in strokes or in
+ * dashes meets a corner, the corner is a square as deep as the two rules, and
+ * the pattern runs between the squares, its dashes as long as the rule is deep
+ * (pgb8 k0–k6: each dashed pattern at w:sz 4 to 24); a double or a compound rule is drawn in rings
  * (ringRuleItems), and a 3-D one's corners in each side's own colour rather
  * than in its shades, its shades where its colour is auto (h0–h2). We hung
  * every rule astride its line, ran each across the corners in turn, and gave a
@@ -5117,6 +5118,9 @@ function pageBorderItems(
   const rings: Partial<Record<Side, Border>> = {};
   const patterns: Array<PageItem> = [];
   const stroked = (side: Side): boolean => ruled[side]?.strokes !== undefined;
+  // A rule in strokes or in dashes, which meets a corner in a square.
+  const patterned = (side: Side): boolean =>
+    stroked(side) || paragraphRuleDash(ruled[side]?.style, 1).dashPt !== undefined;
   // A double or a compound rule on any side rings the page, and every rule in
   // lines with it, so that the top and the bottom take the corners over them.
   const ringed = sides.some((side) => ruled[side]?.parts || ruled[side]?.style === 'double');
@@ -5129,33 +5133,52 @@ function pageBorderItems(
     }
     const b = band(side);
     const across = side === 'top' || side === 'bottom';
-    if (edge.strokes) {
+    const d = depth(side);
+    const dashes = edge.strokes ? {} : paragraphRuleDash(edge.style, d);
+    if (edge.strokes || dashes.dashPt) {
       // Between the squares of the corners it meets (below). Word clips each
       // pattern to whole points, a point short of each square's inner edge
-      // rounded, and paints the top's corners and rule, then the sides, then
-      // the bottom's corners and rule: so only a side's pattern shows past its
-      // square, in its own colour over the top's, from 26 where the square
-      // ends at 26.88 and from 28 where it ends at 29.04 (pgb g0–g2; h4 over a
-      // single top). Every other end runs into what is painted over it.
-      const sideFrom = b.y0 + depth('top');
-      const from = across
-        ? b.x0 + depth('left')
-        : depth('top') > 0
-          ? Math.round(sideFrom - 1)
-          : sideFrom;
+      // rounded and no further out than the box, and paints the top's corners
+      // and rule, then the sides, then the bottom's corners and rule: so a
+      // pattern shows past the square it starts from, a side's in its own
+      // colour over the top's, from 26 where the square ends at 26.88 and from
+      // 28 where it ends at 29.04 (pgb g0–g2; h4 over a single top), a dashed
+      // rule's white gaps over any (pgb8 k0–k6). Each end runs into the square
+      // painted over it.
+      const start = across ? b.x0 : b.y0;
+      const corner = depth(across ? 'left' : 'top');
+      const from = corner > 0 ? Math.max(start, Math.round(start + corner - 1)) : start;
       const to = across ? b.x1 - depth('right') : b.y1 - depth('bottom');
-      patterns.push(
-        strokedRuleItem(
-          edge.strokes,
+      if (edge.strokes) {
+        patterns.push(
+          strokedRuleItem(
+            edge.strokes,
+            side,
+            across ? { ...b, x0: from, x1: to } : { ...b, y0: from, y1: to },
+            edge.colorHex ?? '000000',
+            true,
+          ),
+        );
+      } else {
+        // A dashed rule's dashes grow with its depth, and its gaps are white,
+        // as a paragraph's are: half a point dashed is 1.92 on and 1.92 off,
+        // three points 11.52 and 11.52, from the paper's edge (k0, k5).
+        patterns.push({
+          type: 'border',
           side,
-          across ? { ...b, x0: from, x1: to } : { ...b, y0: from, y1: to },
-          edge.colorHex ?? '000000',
-          true,
-        ),
-      );
+          x: pt(across ? from : b.x0 + d / 2),
+          y: pt(across ? b.y0 + d / 2 : from),
+          width: pt(across ? to - from : 0),
+          height: pt(across ? 0 : to - from),
+          borderSizePt: d,
+          borderColorHex: edge.colorHex ?? '000000',
+          borderStyle: edge.style,
+          exactEnds: true,
+          ...dashes,
+        });
+      }
       continue;
     }
-    const d = depth(side);
     const item: BorderItem = {
       type: 'border',
       side,
@@ -5171,8 +5194,9 @@ function pageBorderItems(
     out.push(...(patternedRuleItems(item, edge) ?? [item]));
   }
   out.push(...ringRuleItems(rings, x0, x1, y0, y1));
-  // The corners: a square where a rule in strokes meets one, in the side's
-  // colour and then in the top's or the bottom's (g0–g2); a 3-D rule's rings
+  // The corners: a square where a rule in strokes or in dashes meets one, in
+  // the side's colour and then in the top's or the bottom's (g0–g2, k0–k6); a
+  // 3-D rule's rings
   // in each side's colour, the side's first (g3, h2).
   for (const across of ['top', 'bottom'] as const) {
     for (const down of ['left', 'right'] as const) {
@@ -5183,7 +5207,7 @@ function pageBorderItems(
       const cx1 = down === 'left' ? x0 + depth(down) : x1;
       const cy0 = across === 'top' ? y0 : y1 - depth(across);
       const cy1 = across === 'top' ? y0 + depth(across) : y1;
-      if (stroked(across) || stroked(down)) {
+      if (patterned(across) || patterned(down)) {
         out.push(rulePiece(cx0, cy0, cx1, cy1, s.colorHex ?? '000000'));
         out.push(rulePiece(cx0, cy0, cx1, cy1, a.colorHex ?? '000000'));
       } else if (rings[across]?.partColorsHex || rings[down]?.partColorsHex) {

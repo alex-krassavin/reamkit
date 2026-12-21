@@ -1032,8 +1032,9 @@ interface LinkRegion {
  * agree on the lengths — a `dashed` page border strokes `8 2.5` whether its
  * `w:sz` is 4 or 24. Scaling them by the width instead drew
  * page-borders-export-case-2.docx's half-point frame as a row of specks a
- * quarter the length it should be. A paragraph's rule is the exception, and
- * comes with its dashes laid out (BorderItem.dashPt).
+ * quarter the length it should be. A paragraph's rule and a page's are the
+ * exceptions, and come with their dashes laid out (BorderItem.dashPt): Word
+ * for Mac draws that frame's dashes 1.92 long (pgb8 k5).
  */
 function dashPatternFor(b: BorderItem): string {
   if (b.dashPt)
