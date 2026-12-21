@@ -116,6 +116,51 @@ describe('the controls in the measure', () => {
   });
 });
 
+/** The width of the line a run of `text` in `face`, 12 pt, is set as. */
+const widthIn = (face: string, text: string, profile: LayoutProfile): number => {
+  const docx = buildDocxFromBody(
+    `<w:p><w:r><w:rPr><w:rFonts w:ascii="${face}" w:hAnsi="${face}"/><w:sz w:val="24"/></w:rPr>` +
+      `<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`,
+  );
+  const flow = Ream.parse(docx).flow;
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes({ regular: ARIMO_BYTES }),
+    ...flowRenderOptions(flow),
+    layoutProfile: profile,
+  });
+  const line = laid.pages[0]!.commands.find((c) => c.type === 'line') as unknown as {
+    line: { tokens: ReadonlyArray<{ widthPt: number }> };
+  };
+  return line.line.tokens.reduce((sum, t) => sum + t.widthPt, 0);
+};
+
+describe("an isolate's character under 'word'", () => {
+  // Word knows it as no isolate, and draws it as the face its slot names
+  // draws it (our probes iso1 and emb1, 21.12): Times New Roman's and Tahoma's
+  // own glyph an em wide, and in any other face of Word's the face's missing
+  // glyph, at the width Word draws that at. Arimo has it, a bar 0.8 em wide.
+  const isolate = (face: string, profile: LayoutProfile = 'word'): number =>
+    widthIn(face, `ab${LRI}cd${PDI}ef`, profile) - widthIn(face, 'abcdef', profile);
+
+  it('is an em wide in Times New Roman and Tahoma, which have it', () => {
+    expect(isolate('Times New Roman')).toBeCloseTo(24, 4);
+    expect(isolate('Tahoma')).toBeCloseTo(24, 4);
+  });
+
+  it("is the face's missing glyph in any other face of Word's", () => {
+    expect(isolate('Arial')).toBeCloseTo(18, 4);
+    expect(isolate('Calibri')).toBeCloseTo((2 * 12 * 1038) / 2048, 4);
+    expect(isolate('Verdana')).toBeCloseTo(24, 4);
+  });
+
+  it("is Cambria's missing glyph in a name Word reads as Cambria, and Arimo's under 'ream'", () => {
+    // Word set 'Zqx Unheard Sans' in Cambria, and its isolates 7.9 pt wide.
+    expect(isolate('Zqx Unheard Sans')).toBeCloseTo((2 * 12 * 1348) / 2048, 4);
+    expect(isolate('Arial', 'ream')).toBeCloseTo(2 * 12 * 0.8, 1);
+    expect(isolate('Times New Roman', 'ream')).toBeCloseTo(2 * 12 * 0.8, 1);
+  });
+});
+
 /** The text layer of a paragraph of `text` in Arial. */
 const readBack = async (text: string, profile: LayoutProfile): Promise<string> => {
   clearFontCache();

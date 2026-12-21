@@ -156,7 +156,9 @@ import {
 import { inWindowsCodePage } from '@/core/fonts/windows-code-pages';
 import {
   SYMBOL_BOX_EM,
+  isIsolateMark,
   wordBoxFaces,
+  wordDrawsIsolate,
   wordDrawsPictures,
   wordEastAsianName,
   wordFontSubstitute,
@@ -10121,6 +10123,22 @@ function runFaces(
         if (!symbols && isWordSupplementaryEmoji(cp) && face.fontKey !== ownOf(cp).fontKey) {
           const bold = resolved.bold ? wordOwnBoldWidening(WORD_EMOJI_FACE) : 0;
           return { ...atWidth(face, cp, 1 + bold), wordFace: WORD_EMOJI_FACE };
+        }
+        // An isolate's character, as wide as the face its slot names draws
+        // it (see `wordDrawsIsolate`): Times New Roman's and Tahoma's own
+        // glyph an em wide, another face of Word's its missing glyph, at the
+        // width Word draws that at, and a face Word does not have the face in
+        // hand's own glyph, else its missing glyph. Ream draws it in whichever
+        // face has a glyph for it, blank (Tinos has none, Arimo a bar 0.8 em
+        // wide, which Arial lacks).
+        if (isIsolateMark(cp)) {
+          if (wordDrawsIsolate(named)) return atWidth(face, cp, 1);
+          const own = ownOf(cp);
+          const known = named !== undefined && wordHasFont(named);
+          if (!known && own.parsed.glyphForCodepoint(cp) !== 0) return face;
+          const notdef = (own.parsed.advanceWidths[0] ?? 0) / own.parsed.unitsPerEm;
+          const em = (known ? wordTextMissingGlyphEm(named, resolved.bold) : undefined) ?? notdef;
+          if (em > 0) return atWidth(face, cp, em);
         }
         // A Zapf Dingbats picture, which Word reads by byte and has no face
         // of, Word sets as Cambria's text, on the line of the face it draws it

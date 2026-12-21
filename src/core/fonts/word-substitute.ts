@@ -752,13 +752,51 @@ const WORD_REPLACEMENT_FACES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether a character opens or closes an isolate: LRI, RLI, FSI or PDI
+ * (U+2066–2069).
+ *
+ * @param cp The code point.
+ */
+export function isIsolateMark(cp: number): boolean {
+  return cp >= 0x2066 && cp <= 0x2069;
+}
+
+/**
+ * The faces Word has whose own glyphs for the isolates' characters (see
+ * {@link isIsolateMark}) Word draws, lower-cased: those whose cmap maps them,
+ * of the faces Word for Mac ships and the system's, Times New Roman and Tahoma,
+ * each an em wide in every style. Every other face of Word's draws its missing
+ * glyph there, as for U+FFFD (see {@link wordTextMissingGlyphEm}).
+ */
+const WORD_ISOLATE_FACES: ReadonlySet<string> = new Set(['times new roman', 'tahoma']);
+
+/**
+ * Whether Word draws an isolate's character (see {@link isIsolateMark}) in a
+ * face with the face's own glyph, an em wide, and reads it back as itself:
+ * in Times New Roman and Tahoma, regular, bold and italic, 12.0 pt at 12 pt,
+ * where Ream's stand-in Tinos has none. Word does not know the character as
+ * an isolate (see `wordReadsIsolate`), and every other face it has draws its
+ * missing glyph there, read back as U+FFFD, at the width it draws that glyph
+ * at for any character the face lacks (Arial 9.0 pt at 12 pt, Calibri 6.1,
+ * Courier New 7.2, Georgia and Verdana 12.0, Cambria 7.9, Helvetica 7.6 and
+ * 8.7 bold), where Arimo draws them as blanks 0.8 em wide (our probes iso1
+ * and emb1, 21.12).
+ *
+ * @param face The family its slot names, as Word sets it.
+ */
+export function wordDrawsIsolate(face: string | undefined): boolean {
+  return face !== undefined && WORD_ISOLATE_FACES.has(face.trim().toLowerCase());
+}
+
+/**
  * The width of a text face's missing glyph as Word draws it, in ems, regular
  * and bold, where Ream's stand-in's is another: one value of the face, read
  * from the faces Word sets (Cambria's 1348 of 2048 units, Georgia's an em),
  * not a glyph's. Measured in Word for Mac's PDFs of our probes wsym3 and
  * symline1 on the regular of each (Arial 9.0 pt at 12 pt, Calibri 6.08,
  * Times New Roman 9.33, Courier New 7.2, Georgia 12.0, Cambria 7.9, Aptos
- * 5.65, Helvetica 7.61, Segoe UI Symbol 7.75; 16.12).
+ * 5.65, Helvetica 7.61, Segoe UI Symbol 7.75; 16.12), and of iso1 on the
+ * regular, bold and italic of each, Verdana's an em (21.12).
  */
 const WORD_MISSING_GLYPH_EM: ReadonlyMap<string, readonly [number, number]> = new Map([
   ['arial', [1536 / 2048, 1536 / 2048]],
@@ -766,6 +804,7 @@ const WORD_MISSING_GLYPH_EM: ReadonlyMap<string, readonly [number, number]> = ne
   ['times new roman', [1593 / 2048, 1593 / 2048]],
   ['courier new', [1229 / 2048, 1229 / 2048]],
   ['georgia', [1, 1]],
+  ['verdana', [1, 1]],
   ['cambria', [1348 / 2048, 1348 / 2048]],
   ['aptos', [965 / 2048, 965 / 2048]],
   ['helvetica', [1298 / 2048, 1479 / 2048]],

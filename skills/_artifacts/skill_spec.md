@@ -1256,6 +1256,47 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### An isolate as wide as Word's face draws it — 2026-12-21, reamkit 1.38.0 (v1 after the emoji sequences)
+
+- **Change:** under `'word'` an isolate's opening or closing character (LRI,
+  RLI, FSI, PDI, U+2066–2069), which Word does not know as one, is as wide as
+  the face its slot names draws it (`wordDrawsIsolate`, in `runFaces`):
+  Times New Roman's and Tahoma's own glyph an em wide, the only faces of
+  Word's or the system's whose cmap maps them; any other face of Word's its
+  missing glyph, at the width Word draws that glyph at for any character the
+  face lacks (`wordTextMissingGlyphEm`, now with Verdana's, an em); and a
+  face Word does not have the face in hand's own glyph, else its missing
+  glyph. Ream draws it blank, in whichever face has a glyph for it. Before,
+  each was Arimo's bar, 0.8 em, whatever the face: Arial lacks it and Tinos
+  has none where Times New Roman does, so the stand-ins could not answer for
+  Word's faces.
+- **Skills:** `supply-fonts` — an isolate under `'word'` is drawn blank as
+  wide as Word's face draws it, and reads back as itself.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, 3 cases, all failing before: an
+    isolate an em wide in Times New Roman and Tahoma; Arial's, Calibri's and
+    Verdana's missing glyph in theirs; Cambria's in a name Word reads as
+    Cambria; Arimo's 0.8 em under `'ream'`.
+  - Our probe iso1 (LRI, RLI, FSI and PDI between letters in Arial, Times
+    New Roman, Tahoma, Calibri, Courier New, Georgia, Cambria, Verdana,
+    Helvetica and a name Word has no font of, regular, bold and italic, 12
+    pt), Word for Mac's PDF: Times New Roman and Tahoma 12.0 pt, read back
+    as the code; Arial 9.0, Calibri 6.1, Courier New 7.2, Georgia and
+    Verdana 12.0, Cambria and the unknown name, set in Cambria, 7.9,
+    Helvetica 7.6 and 8.7 bold, read back as U+FFFD. Under `'word'` every
+    isolate of the 60 rows as wide as Word's, where none was; and of emb1's
+    40 rows (embeddings, overrides and isolates in Arial and Times New
+    Roman, left to right and `w:bidi`), every one, where 20 were.
+  - The corpus (1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'`, 139 decks and sheets under `'word'` and `'ream'`)
+    against v1: no page changed in any profile; no document of it holds an
+    isolate.
+- **Open:** Word's PDF reads an isolate drawn as a missing glyph as U+FFFD,
+  as it reads every missing glyph; Ream reads it as the character, which it
+  is. Times New Roman's and Tahoma's own glyphs for them are boxes with a
+  dashed outline; Ream draws them blank. An isolate in a symbol face is
+  unmeasured.
+
 ### Emoji sequences drawn whole, and Word's emoji an em wide — 2026-12-21, reamkit 1.38.0 (v1 after the .pptx bullet face)
 
 - **Change:** an emoji written as several characters is found in the text
