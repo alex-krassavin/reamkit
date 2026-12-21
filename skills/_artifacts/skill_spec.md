@@ -1289,6 +1289,14 @@ the 500-line limit.
   - tdf119143.docx: its paragraph whole, four lines, under `'ream'`,
     `'word'` and `'libreoffice'`, where LibreOffice sets it in five in its
     own Arabic face.
+  - The .doc side: Word saves emb3 as a .doc with each element written as
+    the characters it stands for, in runs of their own, and draws the .doc
+    as it draws the .docx, letter for letter on all 36 rows. LibreOffice
+    sets those characters of a .doc as typed (its .doc of emb3 has the
+    element rows as the typed ones), so the .doc reader, which reads them as
+    text, needs nothing: `'libreoffice'` on the .doc is in LibreOffice's
+    order on all 36 rows, `'word'` in Word's on 34, the two of the open
+    point before.
   - Corpus (1156 documents under `'word'`, `'ream'` and `'libreoffice'`, 139
     decks under `'word'` and `'ream'`): tdf119143.docx alone changes, in each
     profile, as above; no deck.
