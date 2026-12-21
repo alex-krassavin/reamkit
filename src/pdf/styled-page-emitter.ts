@@ -62,6 +62,7 @@ import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/object
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
 import { runBackgroundHex } from '@/core/style-cascade';
+import { isHeavyUnderline, underlineDash } from '@/core/underline-pattern';
 
 const encoder = new TextEncoder();
 
@@ -1931,15 +1932,9 @@ function emitPageContent(
             // fdo56679.docx rules its sentence thick and red and we drew the
             // hairline every other style got.
             const style = tok.resolvedRun.underline;
-            const heavy = style === 'thick' || style === 'dottedHeavy' || style === 'dashHeavy';
-            const t = heavy ? thickness * 2 : thickness;
+            const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
             const y = baselineY - tok.fontSizePt * 0.12 - t;
-            const dashed =
-              style === 'dotted' || style === 'dottedHeavy'
-                ? [t, t * 2]
-                : style === 'dash' || style === 'dashHeavy'
-                  ? [t * 4, t * 3]
-                  : undefined;
+            const dashed = underlineDash(style, t);
             if (dashed) {
               // A pattern has to be STROKED — a filled rectangle has no dash.
               out.push(`${formatNumber(t)} w`);

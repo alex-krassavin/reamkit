@@ -43,6 +43,7 @@ import {
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
+import { isHeavyUnderline, underlineDash } from '@/core/underline-pattern';
 
 /** The colour of a comment range's highlight — the PDF emitter's. */
 const HIGHLIGHT_HEX = 'fff3a3';
@@ -353,15 +354,9 @@ function emitDecoration(
     // §17.3.2.40 — the rule carries its own colour when the run gives one;
     // §17.18.99 — a heavy style is twice the weight, a double is two rules.
     const hex = tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex;
-    const heavy = style === 'thick' || style === 'dottedHeavy' || style === 'dashHeavy';
-    const t = heavy ? thickness * 2 : thickness;
+    const t = isHeavyUnderline(style) ? thickness * 2 : thickness;
     const top = baseline + size * 0.12;
-    const dashed =
-      style === 'dotted' || style === 'dottedHeavy'
-        ? [t, t * 2]
-        : style === 'dash' || style === 'dashHeavy'
-          ? [t * 4, t * 3]
-          : undefined;
+    const dashed = underlineDash(style, t);
     if (dashed) {
       out.push(
         `<line x1="${fmt(x)}" y1="${fmt(top + t / 2)}" x2="${fmt(x + w)}" y2="${fmt(top + t / 2)}" ` +

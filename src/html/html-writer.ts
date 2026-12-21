@@ -1050,6 +1050,12 @@ function decorationStyle(u: ResolvedRunProperties['underline'] & string): string
       return 'dotted';
     case 'dash':
     case 'dashHeavy':
+    case 'dashLong':
+    case 'dashLongHeavy':
+    case 'dotDash':
+    case 'dashDotHeavy':
+    case 'dotDotDash':
+    case 'dashDotDotHeavy':
       return 'dashed';
     case 'wave':
       return 'wavy';

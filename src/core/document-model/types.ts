@@ -14,7 +14,13 @@ import type { ShapeGradient } from '@/core/vector';
 /** Paragraph horizontal alignment (`w:jc`); `both` = justified. */
 export type Alignment = 'left' | 'right' | 'center' | 'both' | 'distribute';
 
-/** Run underline style (ECMA-376 §17.18.99 ST_Underline, the subset Ream renders). */
+/**
+ * Run underline style (ECMA-376 §17.18.99 ST_Underline, the subset Ream
+ * renders). The long dash and the dot-dash patterns are named as Word names
+ * them, and come so far from a DrawingML run's `u` (§20.1.10.82
+ * ST_TextUnderlineType): `dashLong`, `dotDash`, `dotDotDash` and their heavy
+ * forms.
+ */
 export type UnderlineStyle =
   | 'none'
   | 'single'
@@ -24,6 +30,12 @@ export type UnderlineStyle =
   | 'dottedHeavy'
   | 'dash'
   | 'dashHeavy'
+  | 'dashLong'
+  | 'dashLongHeavy'
+  | 'dotDash'
+  | 'dashDotHeavy'
+  | 'dotDotDash'
+  | 'dashDotDotHeavy'
   | 'wave';
 
 /** Run vertical alignment (`w:vertAlign`): baseline or super/subscript. */

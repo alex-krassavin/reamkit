@@ -5,7 +5,7 @@
 // an optional p:ph placeholder reference), a p:spPr (with the a:xfrm transform)
 // and a p:txBody. These helpers read the pieces every layer shares.
 
-import type { RunProperties } from '@/core/document-model';
+import type { RunProperties, UnderlineStyle } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
@@ -139,11 +139,18 @@ export function rPrToRunProps(
         .map((c) => resolveColorNode(c, colors))
         .find((hex) => hex !== undefined)
     : undefined;
+  // §21.1.2.3.12 `a:uFill` — the underline's own fill, where `a:uFillTx`
+  // (§21.1.2.3.13) or nothing has it take the text's. Unread,
+  // underlineColor.xlsx's red double rules under blue words were blue.
+  const uFill = poChildren(rPr).find((c) => poIs(c, 'a:uFill'));
+  const underlineColorHex = uFill ? solidFillColor(uFill, colors) : undefined;
+  const underline = u === undefined ? undefined : drawingUnderline(u);
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
-    ...(u !== undefined
-      ? { underline: u === 'none' ? ('none' as const) : ('single' as const) }
+    ...(underline !== undefined ? { underline } : {}),
+    ...(underline !== undefined && underline !== 'none' && underlineColorHex
+      ? { underlineColorHex }
       : {}),
     ...(sz !== undefined ? { fontSizePt: pt(sz / 100) } : {}),
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
@@ -158,6 +165,50 @@ export function rPrToRunProps(
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
   };
+}
+
+/**
+ * §20.1.10.82 ST_TextUnderlineType — a DrawingML run's `u` as the underline
+ * style it draws. Excel for Mac draws each kind as its own rule (our probe
+ * x8y): `dbl` two rules, `heavy` and the heavy patterns a heavier one, the
+ * long dash and the dot-dash patterns as such, where we drew every kind as a
+ * single rule; `words` it rules under the spaces too, as a single one. The
+ * wavy kinds draw as the one wave Ream has.
+ *
+ * @param u The run's `u`.
+ * @returns The underline style, or undefined for a value the type lacks.
+ */
+function drawingUnderline(u: string): UnderlineStyle | undefined {
+  switch (u) {
+    case 'none':
+      return 'none';
+    case 'sng':
+    case 'words':
+      return 'single';
+    case 'dbl':
+      return 'double';
+    case 'heavy':
+      return 'thick';
+    case 'dotted':
+    case 'dottedHeavy':
+    case 'dash':
+    case 'dashHeavy':
+    case 'dashLong':
+    case 'dashLongHeavy':
+    case 'dotDash':
+    case 'dotDotDash':
+      return u;
+    case 'dotDashHeavy':
+      return 'dashDotHeavy';
+    case 'dotDotDashHeavy':
+      return 'dashDotDotHeavy';
+    case 'wavy':
+    case 'wavyHeavy':
+    case 'wavyDbl':
+      return 'wave';
+    default:
+      return undefined;
+  }
 }
 
 // §21.1.2.3.9 `@lang` is the language of the run, and `@altLang` the other one
