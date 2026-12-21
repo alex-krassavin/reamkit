@@ -389,9 +389,19 @@ interface LineLeading {
    * stands them: in a document Word typesets. PowerPoint's are not measured.
    */
   readonly blanksStand?: boolean;
+  /**
+   * `false` where a list marker does not stand on its line, as PowerPoint
+   * stands none: a bullet at 300 % of 18 pt text leaves every line of probe
+   * i8m 23.76 pt tall, as tall as with no bullet, where Ream stood them 66.
+   * A line of nothing but its marker is still measured by it.
+   */
+  readonly markerStands?: false;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
+
+/** A deck's flat line: its text sets the height, its bullets do not. */
+const POWERPOINT_LEADING: LineLeading = { model: 'flat', markLinePt: 0, markerStands: false };
 
 /**
  * The rules Word breaks a paragraph's lines by where Ream's own differ — kept
@@ -10954,7 +10964,9 @@ function mathFaceOf(options: StyledRenderOptions): ((parsed: ParsedTtf) => boole
 /** What a paragraph's lines are reckoned from, under the layout's model. */
 function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions): LineLeading {
   const model = leadingOf(options);
-  if (model === 'flat') return FLAT_LEADING;
+  if (model === 'flat') {
+    return options.typesetBy === 'powerpoint' ? POWERPOINT_LEADING : FLAT_LEADING;
+  }
   const m = markLine(pp, options, model);
   const mathFace = mathFaceOf(options);
   const drawing = new Map<string, ParsedTtf>();
@@ -13782,10 +13794,13 @@ function lineFromRange(
       [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
     );
   const prints = measured.some((t) => !blank(t));
+  const isMarker = (t: Token): boolean => t.kind === 'text' && t.listMarker === true;
+  const markerLess =
+    leading.markerStands === false && measured.some((t) => !isMarker(t) && !blank(t));
   for (const t of measured) {
     if (t !== sizer) contentWidth += t.widthPt;
     if (prints && blank(t)) continue;
-    const sz = tokenLineSize(t);
+    const sz = markerLess && isMarker(t) ? 0 : tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
       mathAscent = Math.max(mathAscent, t.ascentPt);

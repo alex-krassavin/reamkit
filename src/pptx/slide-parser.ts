@@ -1367,7 +1367,11 @@ function parseSlideParagraph(
   // that spaces its bullets with blank lines set them a third too close
   // (GeomLec1).
   const markProps: RunProperties | undefined = empty ? mark : undefined;
-  const sizePt = (empty ? mark : runs[0]?.properties)?.fontSizePt ?? defaults.fontSizePt;
+  // The size of the paragraph's TEXT, not its bullet's: a bullet three times
+  // the size of its 18 pt text took 20 % before as 12.96 pt where PowerPoint
+  // leaves 4.32, with the bullet or without (probe i8m).
+  const text = runs.find((r) => r.listMarker !== true);
+  const sizePt = (empty ? mark : text?.properties)?.fontSizePt ?? defaults.fontSizePt;
 
   return {
     properties: {

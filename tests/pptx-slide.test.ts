@@ -86,6 +86,40 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     expect(JSON.stringify(laid.pages[0]!.commands)).toContain('FFFF00');
   });
 
+  // PowerPoint stands a line by its text alone, and resolves a fraction of a
+  // line before it by its text too: a bullet three times the size of its
+  // 18 pt text leaves every line of probe i8m 23.76 pt below the one before,
+  // 20 % before it 4.32, as with no bullet, where we stood them by the
+  // bullet, 66 apart.
+  it("does not raise a line for its bullet's size", async () => {
+    const deck = (bullet: string): Uint8Array =>
+      buildPptx([
+        '<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="3657600"/></a:xfrm>' +
+          '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/>' +
+          ['First', 'Second', 'Third']
+            .map(
+              (w) =>
+                `<a:p><a:pPr marL="342900" indent="-342900"><a:spcBef><a:spcPct val="20000"/>` +
+                `</a:spcBef>${bullet}</a:pPr>` +
+                `<a:r><a:rPr sz="1800"/><a:t>${w}</a:t></a:r></a:p>`,
+            )
+            .join('') +
+          '</p:txBody></p:sp>',
+      ]);
+    const tops = async (bullet: string): Promise<Array<number>> => {
+      const file = PdfFile.parse(await Ream.parse(deck(bullet)).convert('pdf', { fonts: FONTS }));
+      return extractPageText(file, file.pages()[0]!)
+        .filter((r) => /First|Second|Third/.test(r.text))
+        .map((r) => r.y);
+    };
+    const plain = await tops('<a:buNone/>');
+    const bulleted = await tops('<a:buSzPct val="300000"/><a:buChar char="•"/>');
+    expect(plain).toHaveLength(3);
+    expect(bulleted).toHaveLength(3);
+    expect(bulleted[0]! - bulleted[1]!).toBeCloseTo(plain[0]! - plain[1]!, 2);
+    expect(bulleted[1]! - bulleted[2]!).toBeCloseTo(plain[1]! - plain[2]!, 2);
+  });
+
   it('positions a text box at its EMU offset on the slide', async () => {
     // Box at 2in,1.5in on the default 16:9 deck (960×540 pt): 144 pt from the
     // left, 108 pt from the top.
