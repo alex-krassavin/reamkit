@@ -43,7 +43,8 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isTextWarp } from '@/core/drawingml/text-warp';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
+import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
 import {
   poAttr,
@@ -1357,7 +1358,7 @@ function parseSlideParagraph(
       // the marker is what carries the text out to the body indent. Written as
       // two spaces the words began wherever the dot happened to end.
       text: marker + (hanging ? '\t' : '  '),
-      properties: bulletProps(base, bullet),
+      properties: bulletProps(base, bullet, themeFonts),
       listMarker: true,
     });
   }
@@ -1432,9 +1433,19 @@ function ownSpacing(pPr: PoNode | undefined, sizePt: number | undefined): Paragr
 }
 
 // §21.1.2.4 — the marker's own formatting: the size of the text it leads (a
-// percentage of it, or a size stated outright) and the colour the paragraph
-// gives it.
-function bulletProps(base: RunProperties, bullet: LevelBullet): RunProperties {
+// percentage of it, or a size stated outright), the colour the paragraph
+// gives it and the face `a:buFont` states its character in (§21.1.2.4.5).
+// A symbol face's character is read out of it as Unicode (bulletMarker) and
+// drawn in the text's face; any other face draws it: an Arial "•" in front of
+// Calibri text is Arial's larger dot, and `a:buFontTx` keeps the text's.
+function bulletProps(
+  base: RunProperties,
+  bullet: LevelBullet,
+  themeFonts?: ThemeFonts,
+): RunProperties {
+  const named = bullet.kind === 'char' && !bullet.faceFollowsText ? bullet.face : undefined;
+  const face = named ? resolveThemeFont(named, themeFonts) || undefined : undefined;
+  const ownFace = face !== undefined && !isSymbolFont(face) && !isSymbolFont(named);
   const sizePt =
     bullet.sizePts ??
     (bullet.sizePct !== undefined && base.fontSizePt !== undefined
@@ -1444,6 +1455,7 @@ function bulletProps(base: RunProperties, bullet: LevelBullet): RunProperties {
     ...base,
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
     ...(bullet.colorHex !== undefined ? { colorHex: bullet.colorHex } : {}),
+    ...(ownFace ? { fontFamily: { ...base.fontFamily, ascii: face, hAnsi: face } } : {}),
   };
 }
 

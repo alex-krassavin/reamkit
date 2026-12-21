@@ -231,6 +231,38 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     expect(marker('<a:buFontTx/><a:buChar char="l"/>', wing)).toBe('\u25cf');
   });
 
+  // §21.1.2.4.5 — `a:buFont` states the face the bullet's character is drawn
+  // in. An Arial "•" in front of Calibri text is Arial's dot, larger and
+  // lower; we drew every bullet but a symbol face's in its text's face. A
+  // symbol face's character is read out as Unicode and drawn in the text's
+  // face, and `a:buFontTx` keeps the text's face whatever the level says.
+  it("draws a bullet in the face a:buFont names, unless it is a symbol face's", () => {
+    const face = (level: string, own: string): string | undefined => {
+      const txStyles =
+        `<p:txStyles><p:titleStyle/><p:bodyStyle><a:lvl1pPr marL="342900" indent="-342900">` +
+        `${level}<a:defRPr sz="2000"/></a:lvl1pPr></p:bodyStyle><p:otherStyle/></p:txStyles>`;
+      const slide =
+        `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body 2"/><p:cNvSpPr/>` +
+        `<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+        `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
+        `<p:txBody><a:bodyPr/><a:p>${own ? `<a:pPr>${own}</a:pPr>` : ''}` +
+        `<a:r><a:rPr lang="en"><a:latin typeface="Calibri"/></a:rPr><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>`;
+      return Ream.parse(buildPptx([slide], { layoutMaster: { txStyles } })).flow.body.flatMap(
+        (el) =>
+          el.kind === 'shape' && el.shape.text
+            ? el.shape.text.content.flatMap((c) =>
+                c.kind === 'paragraph' ? c.paragraph.runs.filter((r) => r.listMarker) : [],
+              )
+            : [],
+      )[0]?.properties.fontFamily?.ascii;
+    };
+    const arial = '<a:buFont typeface="Arial"/><a:buChar char="\u2022"/>';
+    expect(face(arial, '')).toBe('Arial');
+    expect(face(arial, '<a:buFontTx/>')).toBe('Calibri');
+    expect(face('<a:buFont typeface="Wingdings"/><a:buChar char="l"/>', '')).toBe('Calibri');
+    expect(face('<a:buChar char="\u2022"/>', '<a:buFont typeface="Georgia"/>')).toBe('Georgia');
+  });
+
   it('positions a text box at its EMU offset on the slide', async () => {
     // Box at 2in,1.5in on the default 16:9 deck (960×540 pt): 144 pt from the
     // left, 108 pt from the top.
