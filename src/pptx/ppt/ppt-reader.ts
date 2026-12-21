@@ -55,6 +55,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  textAnchorCentred,
   textAnchorOf,
 } from '@/core/ole/office-art';
 import { isEmf } from '@/core/metafile/emf';
@@ -362,6 +363,12 @@ function positionedTextShape(
       content: paragraphs.map(flowParagraph),
       // WordArt IS its box: the word sits in the middle of it.
       anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
+      // …and a *Centered kind stands the text's own bounds in the middle of
+      // the box across: 41246-2's pyramid labels, left-aligned, stand in the
+      // middle of their bands, where we set them at the left.
+      ...(!centred && textAnchor !== undefined && textAnchorCentred(textAnchor)
+        ? { anchorCtr: true }
+        : {}),
       // The insets the shape states; a side it leaves unstated keeps the default.
       ...(insets?.left !== undefined ? { insetLeft: pt(insets.left) } : {}),
       ...(insets?.top !== undefined ? { insetTop: pt(insets.top) } : {}),

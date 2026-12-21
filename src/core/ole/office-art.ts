@@ -511,6 +511,19 @@ export function textAnchorOf(anchorText: number): NonNullable<ShapeTextBody['anc
 }
 
 /**
+ * Whether an OfficeArt text box's anchorText centres its text's bounds across
+ * the box ([MS-ODRAW] MSOANCHOR: msoanchorTopCentered, MiddleCentered,
+ * BottomCentered, TopCenteredBaseline, BottomCenteredBaseline), as DrawingML's
+ * `anchorCtr` does.
+ *
+ * @param anchorText The FOPT `anchorText` (0x0087).
+ * @returns `true` for the centred kinds 3, 4, 5, 8 and 9.
+ */
+export function textAnchorCentred(anchorText: number): boolean {
+  return anchorText === 3 || anchorText === 4 || anchorText === 5 || anchorText >= 8;
+}
+
+/**
  * Whether an OfficeArt shape type is a line rather than an area: a line, an
  * arc or a connector.
  *

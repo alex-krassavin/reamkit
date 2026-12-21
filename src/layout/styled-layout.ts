@@ -1366,6 +1366,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    */
   readonly outlineInPt?: number;
   readonly anchor: 't' | 'ctr' | 'b';
+  /** §21.1.2.1.1 — the text's bounds stand in the middle of the box across. */
+  readonly anchorCtr?: true;
   /** §20.1.10.83 — text set along the box's long axis. */
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
@@ -7026,6 +7028,7 @@ function layoutShapeBlock(
     insetBottomPt,
     ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
     anchor: text?.anchor ?? 't',
+    ...(text?.anchorCtr === true ? { anchorCtr: true as const } : {}),
     ...(upright ? { upright } : {}),
     ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
@@ -8102,6 +8105,24 @@ function emitShapeText(
   }
   const shapeTop = bottomYUp + sh.heightPt;
   const innerWidth = Math.max(1, sh.widthPt - sh.insetLeftPt - sh.insetRightPt);
+  // §21.1.2.1.1 `anchorCtr` — the lines are aligned within the text's own
+  // bounds, as wide as the widest line with its indents, and those bounds
+  // stand in the middle of the box (LibreOffice 26.8 on 41246-2's pyramid).
+  const boundsWidth = sh.anchorCtr
+    ? Math.min(
+        innerWidth,
+        sh.textLines.reduce(
+          (widest, l) =>
+            Math.max(
+              widest,
+              lineLeftPt(l.resolved, l.firstLine) + l.contentWidthPt + l.resolved.indentRight,
+            ),
+          0,
+        ),
+      )
+    : innerWidth;
+  const alignWidth = boundsWidth > 0 ? boundsWidth : innerWidth;
+  const boundsLeft = sh.insetLeftPt + (innerWidth - alignWidth) / 2;
   let textY: number;
   const anchoredHeight = sh.textHeightPt - (sh.textTrailPt ?? 0);
   if (sh.anchor === 'b') {
@@ -8137,9 +8158,12 @@ function emitShapeText(
     const lineOffset = alignmentOffset(
       lineAlignment(line),
       line.contentWidthPt,
-      paragraphMaxWidth(line.resolved, innerWidth, line.firstLine),
+      paragraphMaxWidth(line.resolved, alignWidth, line.firstLine),
     );
-    const blockOffset = alignmentOffset(lineAlignment(line), line.contentWidthPt, innerWidth);
+    const blockOffset =
+      boundsLeft -
+      sh.insetLeftPt +
+      alignmentOffset(lineAlignment(line), line.contentWidthPt, alignWidth);
     if (line.firstLine || paragraphTop === undefined) {
       const box = sh.textLineBoxes?.get(i);
       partFirst = line.firstLine;
@@ -8244,7 +8268,7 @@ function emitShapeText(
     // (ArtisticEffectSample's list hangs its text 40pt in).
     const indentLeft = lineLeftPt(line.resolved, line.firstLine);
     const origin = spinAboutCentre(
-      x + sh.insetLeftPt + indentLeft + lineOffset,
+      x + boundsLeft + indentLeft + lineOffset,
       textY + lineBaselineOffset(line, line.resolved),
       centreX,
       centreY,

@@ -1985,6 +1985,39 @@ describe('ppt shape types, flips and turns', () => {
     ]);
   });
 
+  it("stands a box's text in the middle across where its anchorText is a centred kind (41246-2)", async () => {
+    // msoanchorMiddleCentered (4): 41246-2's pyramid labels, left-aligned,
+    // stand in the middle of their bands, as LibreOffice reads them (its
+    // anchorCtr), where we set them at the left.
+    const box = (anchorText: number): PptBoxInput => ({
+      anchor: { x: 100, y: 100, w: 200, h: 80 },
+      text: 'Economiques',
+      props: [
+        [0x0081, 0],
+        [0x0082, 0],
+        [0x0083, 0],
+        [0x0084, 0],
+        [0x0087, anchorText],
+      ],
+    });
+    expect(shapeOf(box(4))?.text?.anchorCtr).toBe(true);
+    expect(shapeOf(box(1))?.text?.anchorCtr).toBeUndefined();
+    const span = async (anchorText: number): Promise<[number, number]> => {
+      const file = PdfFile.parse(
+        await Ream.parse(buildPpt([{ boxes: [box(anchorText)] }])).convert('pdf', { fonts }),
+      );
+      const runs = extractPageText(file, file.pages()[0]!).filter(
+        (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
+      );
+      return [Math.min(...runs.map((r) => r.x)), Math.max(...runs.map((r) => r.endX))];
+    };
+    const [left] = await span(1);
+    expect(left).toBeCloseTo(100, 0);
+    const [from, to] = await span(4);
+    expect((from + to) / 2).toBeCloseTo(200, 0);
+    expect(from).toBeGreaterThan(110);
+  });
+
   it("keeps a box's empty paragraphs, each a line as tall as its mark, and the one a final CR leaves", () => {
     // 41246-2's list keeps a gap of 8 or 10 pt between its pairs and a box set
     // at its foot ends on an empty line, as LibreOffice reads them; every empty

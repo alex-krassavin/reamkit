@@ -2034,6 +2034,14 @@ export interface ShapeTextBody {
   readonly insetBottom?: Pt;
   readonly anchor?: 't' | 'ctr' | 'b'; // vertical anchor
   /**
+   * §21.1.2.1.1 `a:bodyPr @anchorCtr` — the text's own bounds, as wide as its
+   * widest line, stand in the middle of the box, and each line is aligned
+   * within them: a left-aligned word in a wide box stands in its middle. A
+   * .ppt says so in its anchorText ([MS-ODRAW] MSOANCHOR, the *Centered
+   * kinds).
+   */
+  readonly anchorCtr?: boolean;
+  /**
    * §20.1.2.1.1 `a:bodyPr @wrap="none"` — the lines run as far as their words
    * do, whatever the box's width. A label placed where a page set it is sized
    * to the words it was measured from, and set in a face a little wider it
