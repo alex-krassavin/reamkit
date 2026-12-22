@@ -71,6 +71,12 @@ export interface DocumentSettings {
    */
   readonly compatibilityMode?: number;
   /**
+   * [MS-DOCX] `overrideTableStyleFontSizeAndJustification` — whether the size
+   * and the alignment of the default paragraph style go before a table style's
+   * whatever they are. Absent where the document does not say.
+   */
+  readonly overrideTableStyle?: boolean;
+  /**
    * ECMA-376 §17.15.1.25 — `w:defaultTabStop`: the interval of the automatic
    * tab stops a tab falls to once it is past every stop of its own paragraph,
    * in points. Absent where the document states none, which §17.15.1.25
@@ -143,6 +149,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let displayBackgroundShape = false;
   let gutterAtTop = false;
   let compatibilityMode: number | undefined;
+  let overrideTableStyle: boolean | undefined;
   let defaultTabStopPt: Pt | undefined;
   let themeFontLang: ThemeFontLanguages | undefined;
   let footnoteFormat: NumberingFormat | undefined;
@@ -195,6 +202,11 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
         else if (poIs(flag, 'w:compatSetting') && poAttr(flag, 'name') === 'compatibilityMode') {
           const n = Number(poAttr(flag, 'val'));
           if (Number.isFinite(n)) compatibilityMode = n;
+        } else if (
+          poIs(flag, 'w:compatSetting') &&
+          poAttr(flag, 'name') === 'overrideTableStyleFontSizeAndJustification'
+        ) {
+          overrideTableStyle = onOff(flag);
         }
       }
     }
@@ -207,6 +219,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true as const } : {}),
     ...(splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true as const } : {}),
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
+    ...(overrideTableStyle !== undefined ? { overrideTableStyle } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(themeFontLang !== undefined ? { themeFontLang } : {}),
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),

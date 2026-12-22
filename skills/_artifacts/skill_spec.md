@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A table's style against the default paragraph style — 2026-12-22, reamkit 1.38.0 (v1 after the rooms beside a drawing)
+
+- **Change, measured in Word for Mac** (22.12, our probes tjs, 30 documents, and
+  tjt, 4; no mode, 12, 14 and 15): [MS-DOCX]
+  `overrideTableStyleFontSizeAndJustification` is read. Where it is off, and it is
+  off up to mode 14 unless stated, the default paragraph style's **left alignment
+  and its 12 pt** give way in a table's cells to what the table's style states
+  and, where that states neither, to the document defaults'.
+  - Any other alignment or size of that style stands (both, centred; 10, 11 pt),
+    and so does what another paragraph style states, 12 pt left or not.
+  - A table style of borders and cell shading alone, or of nothing, changes
+    nothing. Any paragraph or run property makes it one that does: spacing, a
+    font, italic, a property of the style it is based on, or a bold first row,
+    for every row.
+  - Where neither the table style nor the defaults state a size, 12 pt stand.
+- **Skills:** none. No skill ranks a table's style.
+- **Checks:** `tests/table-styles.test.ts`, 17 cases. Word's PDFs: nothing off in
+  the 34 files.
+- **Corpus:** 2 of 1156 documents change, alike under all three profiles.
+  tdf118812_tableStyles-comprehensive.docx goes from 23.3 to 3.1 pt a word off
+  LibreOffice's; its last row stays off the page, as the widow rule has it. In
+  tdf118947_tableStyle.docx the 25 words that stood on another page than
+  LibreOffice's are 0.6 pt off them, and the document has one page and not two.
+- **Open:** LibreOffice does it for a paragraph that names no style only, not for
+  one in a style based on the default one; `'libreoffice'` follows Word. A region
+  that states cell properties alone is taken to state nothing (INFERRED). A
+  `.doc`'s table styles are not measured.
+
 ### Rooms beside a drawing: which a line takes, and its indents there — 2026-12-22, reamkit 1.38.0 (v1 after the line break that clears drawings)
 
 - **Change, measured in Word for Mac** (22.12, our probes sqk, sqj, sqi and sqh
@@ -1593,9 +1621,9 @@ what was done:
   is nearer, 3.2 to 2.65 pt. In our
   own layout the same three copies as before differ from their originals, by
   under 0.8 pt, and no page count does.
-- **Open:** up to mode 14 the alignment a table style states goes before one that
-  Normal states, for a paragraph whose style states none (tjc; 2 corpus
-  documents, tdf118947_tableStyle.docx and tdf118947_tableStyle2.docx).
+- Up to mode 14 the alignment a table style states goes before one that Normal
+  states (tjc). Done since: see "A table's style against the default paragraph
+  style", above.
 
 ### Pictures in SmartArt nodes — 2026-12-22, reamkit 1.38.0 (v1 after the drawings in a table's cells)
 

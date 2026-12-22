@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b7a5ac9021d080d7ddefdd481cce61d27e79c036e52d35c1f51fbea19a8c7e7d",
+      "fingerprint": "bc6394476def686a72e87ef5877ba2775475caa0a59711b8cc77ed781abd5931",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "951d280698c9eab438d606247d180c376655b91da7b9596c7c925998f3e75466",
+        "skills/_artifacts/skill_spec.md": "79e755cf1e7c8ea0b84c6f121b599a564d080974659bff5bff7e0246dac4447e",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "bed5a505780f7622fcbb16a29fb9f295aa5f5450fb3b97bee89f8a64a9865980",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1564212438d099d6953a82e04c4846fc2e75cbb0",
+      "head": "074c0df4ff0cc3b04b02dafd90bbd48a8c7d1d9d",
       "outcome": "updated",
-      "reason": "fix(word): a line takes the room beside a drawing that its own first word fits. A room counts when it is wider than 18pt",
+      "reason": "fix(word): the default paragraph style's left alignment and 12pt give way in a table's cells to what the table's style s",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 1564212438d099d6953a82e04c4846fc2e75cbb0"
+        "Changed: skills/_artifacts/skill_spec.md at 074c0df4ff0cc3b04b02dafd90bbd48a8c7d1d9d"
       ]
     }
   }

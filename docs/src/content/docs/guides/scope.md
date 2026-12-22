@@ -359,7 +359,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   from the cells' widths (`w:tcW`) and the table's own (`w:tblW`) as Word lays
   them out, not from the grid it last saved (`w:tblGrid`); a width may be
   written as a percentage (`"100%"`) or with a unit (`"2in"`). A table's own
-  cell margins beat its style's, side by side. A table in a text box
+  cell margins beat its style's, side by side. A default paragraph style that says
+  left and 12pt gives way to a table style's alignment and size, or to the document
+  defaults', up to compatibility mode 14 or where the document says so
+  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table in a text box
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.

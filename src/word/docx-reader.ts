@@ -158,7 +158,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
   const stylesData = pkg.getPart(STYLES_PART);
-  const styles = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
+  const sheet = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
+  // Word 2013 and later take the setting as on where it is not written.
+  const styles: StyleSheet =
+    (settings.overrideTableStyle ?? (settings.compatibilityMode ?? 0) >= 15)
+      ? sheet
+      : { ...sheet, tableStyleOverNormal: true };
   // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
   const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
     resolveRunProperties(run, paragraph, styles).hidden === true;

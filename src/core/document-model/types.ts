@@ -376,7 +376,9 @@ export interface ParagraphProperties {
    * by. It is not the paragraph's own formatting: the cascade puts it under the
    * paragraph's style (docDefaults < table style < numbering < paragraph style
    * < character style < direct), so it is carried apart from the direct
-   * properties rather than merged into them.
+   * properties rather than merged into them. Empty where that style states
+   * something of paragraphs or runs, but not for this cell (see
+   * `StyleSheet.tableStyleOverNormal`).
    */
   readonly tableStyle?: ParagraphProperties;
   /**
@@ -1343,6 +1345,19 @@ export interface StyleSheet {
   readonly defaultRunProperties: RunProperties;
   readonly defaultParagraphProperties: ParagraphProperties;
   readonly styles: ReadonlyMap<string, Style>;
+  /**
+   * [MS-DOCX] `overrideTableStyleFontSizeAndJustification` off, as it is in a
+   * document of Word 2010 and earlier that does not state it: the left alignment
+   * and the 12 pt of the default paragraph style give way in a table's cells to
+   * what the table's style states and, where that states neither, to the
+   * document defaults'. So they do under a style that states anything of
+   * paragraphs or runs, itself, by the one it is based on or for one of its
+   * regions; under one of borders and cell shading alone they stand. Word for
+   * Mac, our probes tjs (30 documents) and tjt (2), 22.12: any other alignment
+   * or size of that style goes before the table style's, as with the setting on,
+   * and so does what another paragraph style states.
+   */
+  readonly tableStyleOverNormal?: true;
   /**
    * §17.7.5 — what Word sets a Word package in where it leaves a half of
    * `w:docDefaults` out (no `w:rPrDefault` or no `w:pPrDefault`, or no styles

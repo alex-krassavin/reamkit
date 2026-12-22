@@ -404,3 +404,86 @@ describe('a row that claims a conditional format (§17.4.7 w:cnfStyle)', () => {
     expect(shadingOfRow1('')).toBeUndefined();
   });
 });
+
+// [MS-DOCX] overrideTableStyleFontSizeAndJustification — which of the default
+// paragraph style and the table's style says how a cell's text stands and how
+// big it is. Every row is what Word for Mac prints (our probe tjs).
+describe("a table style's alignment and size beside the default paragraph style's", () => {
+  const JC = (jc: string) => (jc ? `<w:pPr><w:jc w:val="${jc}"/></w:pPr>` : '');
+  const SZ = (halfPt: number) => (halfPt ? `<w:rPr><w:sz w:val="${String(halfPt)}"/></w:rPr>` : '');
+  interface Asked {
+    readonly mode?: number;
+    readonly override?: 0 | 1;
+    readonly normal: readonly [jc: string, halfPt: number];
+    readonly style?: 'Based' | 'Stated';
+    /** What the document defaults state, and what the table's style does. */
+    readonly defaults?: readonly [jc: string, halfPt: number];
+    readonly table?: string;
+  }
+  const RIGHT_8 = `${JC('right')}${SZ(16)}`;
+  /** The alignment and size of a cell's text, in a table styled right, 8 pt. */
+  const cellText = ({ mode = 14, override, normal, style, defaults, table }: Asked) => {
+    const uri = 'w:uri="http://schemas.microsoft.com/office/word"';
+    const docx = buildDocxFromBody(
+      '<w:tbl><w:tblPr><w:tblStyle w:val="Right8"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+        `<w:tr><w:tc><w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+      {
+        settingsXml:
+          `<w:compat><w:compatSetting w:name="compatibilityMode" ${uri} w:val="${String(mode)}"/>` +
+          (override === undefined
+            ? ''
+            : `<w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" ${uri} w:val="${String(override)}"/>`) +
+          '</w:compat>',
+        stylesXml:
+          `<w:docDefaults><w:rPrDefault>${SZ(defaults?.[1] ?? 0)}</w:rPrDefault><w:pPrDefault>${JC(defaults?.[0] ?? '')}</w:pPrDefault></w:docDefaults>` +
+          `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${JC(normal[0])}${SZ(normal[1])}</w:style>` +
+          '<w:style w:type="paragraph" w:styleId="Based"><w:name w:val="Based"/><w:basedOn w:val="Normal"/></w:style>' +
+          `<w:style w:type="paragraph" w:styleId="Stated"><w:name w:val="Stated"/><w:basedOn w:val="Normal"/>${JC('left')}${SZ(24)}</w:style>` +
+          `<w:style w:type="table" w:styleId="Right8"><w:name w:val="Right8"/>${table ?? RIGHT_8}</w:style>`,
+      },
+    );
+    const { paragraph } = firstTable(docx).rows[0]!.cells[0]!.content[0] as Extract<
+      ReturnType<typeof firstTable>['rows'][number]['cells'][number]['content'][number],
+      { kind: 'paragraph' }
+    >;
+    return [paragraph.properties.alignment, paragraph.runs[0]?.properties.fontSizePt];
+  };
+
+  it.each<[string, Asked, [string, number]]>([
+    ['left and 12 pt give way', { normal: ['left', 24] }, ['right', 8]],
+    ['…and where the setting is off', { normal: ['left', 24], override: 0 }, ['right', 8]],
+    ['…in mode 15 too', { normal: ['left', 24], override: 0, mode: 15 }, ['right', 8]],
+    ['…for a style based on it', { normal: ['left', 24], style: 'Based' }, ['right', 8]],
+    ['a style of its own does not', { normal: ['', 0], style: 'Stated' }, ['left', 12]],
+    ['nor does 11 pt', { normal: ['left', 22] }, ['right', 11]],
+    ['nor justified, 10 pt', { normal: ['both', 20] }, ['both', 10]],
+    ['nothing under the setting', { normal: ['left', 24], override: 1 }, ['left', 12]],
+    ['nothing in mode 15', { normal: ['left', 24], mode: 15 }, ['left', 12]],
+    ["the defaults' always do", { normal: ['', 0], override: 1, mode: 15 }, ['right', 8]],
+  ])('%s', (_name, asked, expected) => {
+    expect(cellText(asked)).toEqual(expected);
+  });
+
+  // …and what a table style that states neither leaves to the defaults.
+  const under = (table: string) =>
+    cellText({ normal: ['left', 24], defaults: ['center', 16], table });
+  it.each([
+    ['spacing', '<w:pPr><w:spacing w:after="0"/></w:pPr>'],
+    ['italic', '<w:rPr><w:i/></w:rPr>'],
+    ['a bold last column', '<w:tblStylePr w:type="lastCol"><w:rPr><w:b/></w:rPr></w:tblStylePr>'],
+  ])("the defaults' go before them under a style of %s", (_name, table) => {
+    expect(under(table)).toEqual(['center', 8]);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['borders', '<w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>'],
+    ['cell shading', '<w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DDDDDD"/></w:tcPr>'],
+  ])('and not under one of %s', (_name, table) => {
+    expect(under(table)).toEqual(['left', 12]);
+  });
+
+  it('keeps 12 pt where no layer below states a size', () => {
+    expect(cellText({ normal: ['left', 24], table: JC('right') })).toEqual(['right', 12]);
+  });
+});

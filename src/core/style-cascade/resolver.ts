@@ -20,6 +20,7 @@ import type {
   RunProperties,
   ScriptType,
   ShapeBlock,
+  Style,
   StyleSheet,
   TabStop,
 } from '@/core/document-model';
@@ -150,7 +151,14 @@ function computeRunProperties(
   const styleId = paragraphDirect.styleId ?? defaultParagraphStyleId(sheet);
   if (styleId) {
     const chain = resolveStyleChain(styleId, sheet);
-    acc = mergeRun(acc, chain.rPr);
+    const { fontSizePt, ...unsized } = chain.rPr;
+    const yields =
+      fontSizePt === 12 &&
+      paragraphDirect.tableStyle !== undefined &&
+      (paragraphDirect.inheritedRun?.fontSizePt ?? sheet.defaultRunProperties.fontSizePt) !==
+        undefined &&
+      yieldsToTableStyle(styleId, sheet, (style) => style.runProperties.fontSizePt);
+    acc = mergeRun(acc, yields ? unsized : chain.rPr);
   }
   if (runDirect.styleId) {
     const chain = resolveStyleChain(runDirect.styleId, sheet);
@@ -315,8 +323,13 @@ function computeParagraphProperties(
   // style, and reading none of it packed a seven-page deed into four.
   const styleId = paragraphDirect.styleId ?? defaultParagraphStyleId(sheet);
   if (styleId) {
-    const chain = resolveStyleChain(styleId, sheet);
-    acc = mergePar(acc, chain.pPr);
+    const { pPr } = resolveStyleChain(styleId, sheet);
+    const { alignment, ...unaligned } = pPr;
+    const yields =
+      alignment === 'left' &&
+      paragraphDirect.tableStyle !== undefined &&
+      yieldsToTableStyle(styleId, sheet, (style) => style.paragraphProperties.alignment);
+    acc = mergePar(acc, yields ? unaligned : pPr);
   }
   const merged = mergePar(acc, paragraphDirect);
   // §17.3.1.31 — a layer whose shading paints nothing took the style's away;
@@ -376,6 +389,33 @@ function defaultParagraphStyleId(sheet: StyleSheet): string | undefined {
   }
   defaultParagraphStyleCache.set(sheet, found);
   return found ?? undefined;
+}
+
+/**
+ * Whether what a paragraph's style says of a property is the default style's
+ * word, in a document where that gives way under a table's style (see
+ * `StyleSheet.tableStyleOverNormal`).
+ *
+ * @param styleId The paragraph's style.
+ * @param sheet   The document's styles.
+ * @param stated  What a style itself states of the property.
+ */
+function yieldsToTableStyle(
+  styleId: string,
+  sheet: StyleSheet,
+  stated: (style: Style) => unknown,
+): boolean {
+  if (sheet.tableStyleOverNormal !== true) return false;
+  const visited = new Set<string>();
+  let cursor: string | undefined = styleId;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const style = sheet.styles.get(cursor);
+    if (!style) return false;
+    if (stated(style) !== undefined) return cursor === defaultParagraphStyleId(sheet);
+    cursor = style.basedOn;
+  }
+  return false;
 }
 
 function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult {
