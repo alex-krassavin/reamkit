@@ -1,0 +1,231 @@
+import { readFileSync } from 'node:fs';
+
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildTinyPng } from './fixtures/build-png';
+import { flowRenderOptions } from '@/core/converter/project';
+import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+// §20.4.2.20 `wp:wrapTopAndBottom` — a drawing no text may stand beside, as
+// LibreOffice sets it (probes tab, tac, tad and tae in .git/wip-wsym/tab, 56
+// cases in compatibility modes 14 and 15; Word not measured). Here the lines are
+// exact 20 pt on a Letter page with 1-inch margins: the column runs from x 72
+// to 540, the text from y 72 to 720, 32 lines to the page.
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+  bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
+};
+const PNG = {
+  contentType: 'image/png',
+  bytes: buildTinyPng(4, 4, [48, 112, 208, 255]),
+  extension: 'png' as const,
+};
+const PAGE =
+  '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>';
+const emu = (n: number): string => String(Math.round(n * 12700));
+
+interface Picture {
+  readonly w?: number;
+  readonly h?: number;
+  /** Across: an offset or an alignment, and what from. */
+  readonly x?: number | 'left' | 'center' | 'right';
+  readonly xFrom?: string;
+  readonly y?: number;
+  readonly yFrom?: string;
+  /** The stand-off above and below. */
+  readonly off?: number;
+  readonly wrap?: 'TopAndBottom' | 'None' | 'Square';
+}
+const picture = (f: Picture = {}): string => {
+  const { w = 80, h = 40, x = 0, xFrom = 'column', y = 0, yFrom = 'paragraph', off = 0 } = f;
+  const { wrap = 'TopAndBottom' } = f;
+  const across =
+    typeof x === 'number' ? `<wp:posOffset>${emu(x)}</wp:posOffset>` : `<wp:align>${x}</wp:align>`;
+  return (
+    `<w:r><w:drawing><wp:anchor distT="${emu(off)}" distB="${emu(off)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+    `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${xFrom}">${across}</wp:positionH>` +
+    `<wp:positionV relativeFrom="${yFrom}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>` +
+    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' ? ' wrapText="bothSides"' : ''}/><wp:docPr id="1" name="P1"/>` +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
+    '<pic:nvPicPr><pic:cNvPr id="1" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr>` +
+    '</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+  );
+};
+const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const p = (inner: string, pPr = '', before = 0): string =>
+  `<w:p><w:pPr>${pPr}<w:spacing w:before="${String(before * 20)}" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr>${inner}</w:p>`;
+const lines = (key: string, n: number): string =>
+  Array.from({ length: n }, (_, i) => p(t(`${key}${String(i + 1)}`))).join('');
+const table = (...rows: ReadonlyArray<string>): string =>
+  '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+  rows
+    .map((r) => `<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${r}</w:tc></w:tr>`)
+    .join('') +
+  '</w:tbl>';
+
+/** How far under a line's top its baseline is: a plain line's at the page's top, 72 down. */
+let BASELINE = 0;
+beforeAll(() => {
+  BASELINE = Number(/\S+$/.exec(pagesOf(p(t('a')))[0]![0]!)![0]) - 72;
+});
+
+const modeXml = (mode: 14 | 15): string =>
+  `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`;
+
+/** What each page shows: a line as its text at its top, a picture as `[pic]` at its left and top. */
+function pagesOf(body: string, header?: string, mode?: 14 | 15): Array<Array<string>> {
+  const flow = Ream.parse(
+    buildDocxFromBody(
+      `${body}<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rId10"/>' : ''}${PAGE}</w:sectPr>`,
+      {
+        images: { rIdP: PNG },
+        ...(header ? { headerXml: header, headerImages: { rIdP: PNG } } : {}),
+        ...(mode ? { settingsXml: modeXml(mode) } : {}),
+      },
+    ),
+  ).flow;
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes(FONTS),
+    ...flowRenderOptions(flow),
+    layoutProfile: 'libreoffice',
+  });
+  return laid.pages.map((page) =>
+    page.commands
+      .flatMap((c) => {
+        const item = c as unknown as {
+          type: string;
+          line: { tokens: ReadonlyArray<{ kind: string; text?: string }> };
+          originX: number;
+          baselineY: number;
+          x: number;
+          y: number;
+        };
+        if (item.type === 'image') {
+          return [
+            { y: item.y, s: `[pic] ${String(Math.round(item.x))} ${String(Math.round(item.y))}` },
+          ];
+        }
+        if (item.type !== 'line') return [];
+        // In a cell the picture is a line of its own.
+        if (item.line.tokens.some((k) => k.kind === 'image')) {
+          return [{ y: item.baselineY - 40, s: `[pic] ${String(Math.round(item.originX))}` }];
+        }
+        const text = item.line.tokens
+          .map((k) => k.text ?? '')
+          .join('')
+          .trim();
+        const top = item.baselineY - BASELINE;
+        return text ? [{ y: top, s: `${text} ${String(Math.round(top * 10) / 10)}` }] : [];
+      })
+      .sort((a, b) => a.y - b.y)
+      .map((r) => r.s),
+  );
+}
+
+describe('a drawing wrapped top and bottom (§20.4.2.20)', () => {
+  it('stands where its anchor says across the column, the text below it', () => {
+    expect(pagesOf(p(picture({ x: 200 }) + t('a')) + p(t('b')))).toEqual([
+      ['[pic] 272 72', 'a 112', 'b 132'],
+    ]);
+    expect(pagesOf(p(picture({ x: 'right' }) + t('a')))).toEqual([['[pic] 460 72', 'a 112']]);
+    expect(pagesOf(p(picture({ x: 100, xFrom: 'page' }) + t('a')))).toEqual([
+      ['[pic] 100 72', 'a 112'],
+    ]);
+  });
+
+  it('leaves the lines above it where they are, and sends one that would touch it below', () => {
+    const body = p(picture({ y: 30 }) + t('a')) + lines('b', 3);
+    expect(pagesOf(body)).toEqual([['a 72', '[pic] 72 102', 'b1 142', 'b2 162', 'b3 182']]);
+    // Its stand-off counts: 10 pt above and below.
+    const off = p(picture({ y: 30, off: 10 }) + t('a')) + lines('b', 2);
+    expect(pagesOf(off)).toEqual([['a 72', '[pic] 72 102', 'b1 152', 'b2 172']]);
+  });
+
+  it('keeps the space before a paragraph it moves, under it', () => {
+    const body = p(picture({ y: 25 }) + t('a')) + p(t('b'), '', 12);
+    expect(pagesOf(body)).toEqual([['a 72', '[pic] 72 97', 'b 149']]);
+  });
+
+  it('moves nothing where it stands off the column', () => {
+    const body = p(picture({ w: 40, x: 10, xFrom: 'page' }) + t('a'));
+    expect(pagesOf(body)).toEqual([['[pic] 10 72', 'a 72']]);
+  });
+
+  it('moves the lines set before its paragraph that it reaches up to', () => {
+    const body = lines('a', 2) + p(picture({ y: -15 }) + t('b')) + p(t('c'));
+    expect(pagesOf(body)).toEqual([['a1 72', '[pic] 72 97', 'a2 137', 'b 157', 'c 177']]);
+  });
+
+  it('goes on to the next page with a paragraph that finds no room under it', () => {
+    const body = lines('a', 30) + p(picture() + t('b')) + p(t('c'));
+    expect(pagesOf(body)[1]).toEqual(['[pic] 72 72', 'b 112', 'c 132']);
+    // Under a line of its paragraph it stays, and the text goes on overleaf.
+    const under = lines('a', 30) + p(picture({ y: 20 }) + t('b')) + p(t('c'));
+    const [first, second] = pagesOf(under);
+    expect(first!.slice(-2)).toEqual(['b 672', '[pic] 72 692']);
+    expect(second).toEqual(['c 72']);
+  });
+
+  it('leaves no line of its paragraph alone above it at the foot of a page', () => {
+    // Three lines, the first of which has room above the picture.
+    const three = Array.from({ length: 3 }, () => 'word '.repeat(17).trim()).join(' ');
+    const words = (page: ReadonlyArray<string>): number =>
+      page.filter((s) => s.startsWith('word')).length;
+    const at = (pPr: string): Array<Array<string>> =>
+      pagesOf(lines('a', 30) + p(picture({ y: 20 }) + t(three), pPr));
+    expect(at('').map(words)).toEqual([0, 3]);
+    expect(at('')[1]!.map((s) => s.replace(/word /g, ''))).toEqual([
+      '72',
+      '[pic] 72 92',
+      '132',
+      '152',
+    ]);
+    expect(at('<w:widowControl w:val="0"/>').map(words)).toEqual([1, 2]);
+  });
+
+  it('stays between the margins in mode 15, where the text places it and wraps around it', () => {
+    const up = (f: Picture): string => p(t('a')) + p(picture({ y: -60, ...f }) + t('b'));
+    expect(pagesOf(up({}), undefined, 14)).toEqual([['[pic] 72 32', 'a 72', 'b 92']]);
+    expect(pagesOf(up({}), undefined, 15)).toEqual([['[pic] 72 72', 'a 112', 'b 132']]);
+    expect(pagesOf(up({ yFrom: 'line' }), undefined, 15)[0]![0]).toBe('[pic] 72 72');
+    expect(pagesOf(up({ wrap: 'Square', x: 300 }), undefined, 15)[0]).toContain('[pic] 372 72');
+    // …not one the text runs through, nor one placed from the page or its margins.
+    expect(pagesOf(up({ wrap: 'None' }), undefined, 15)[0]![0]).toBe('[pic] 72 32');
+    expect(pagesOf(up({ yFrom: 'margin' }), undefined, 15)[0]![0]).toBe('[pic] 72 12');
+    // At the foot of the page it ends on the bottom margin: 720.
+    const down = lines('a', 28) + p(picture({ y: 80 }) + t('b'));
+    expect(pagesOf(down, undefined, 14)[0]!.at(-1)).toBe('[pic] 72 712');
+    expect(pagesOf(down, undefined, 15)[0]!.at(-1)).toBe('[pic] 72 680');
+  });
+
+  it('stands over a whole table, not between its rows', () => {
+    const body =
+      p(picture({ y: 45 }) + t('a')) + table(...['r', 's', 'u'].map((k) => p(t(k)))) + p(t('z'));
+    expect(pagesOf(body)).toEqual([['a 72', '[pic] 72 117', 'r 157', 's 177', 'u 197', 'z 217']]);
+  });
+
+  it('stands across a table cell as its anchor says', () => {
+    const at = (x: number | 'right'): string | undefined =>
+      pagesOf(table(p(picture({ w: 40, x }) + t('a'))))[0]![0];
+    expect(at(30)).toBe('[pic] 102');
+    // A cell 200 pt wide.
+    expect(at('right')).toBe('[pic] 232');
+  });
+
+  it('sends the text of a header below it', () => {
+    const [page] = pagesOf(p(t('body')), p(picture({ x: 200 }) + t('h')));
+    expect(page!.slice(0, 2)).toEqual(['[pic] 272 36', 'h 76']);
+  });
+
+  it('leaves the page break of the cell paragraph it is anchored in standing', () => {
+    const body =
+      p(t('a')) + table(p(picture({ w: 40 }) + t('b'), '<w:pageBreakBefore/>')) + p(t('c'));
+    expect(pagesOf(body)).toEqual([['a 72'], ['[pic] 72', 'b 112', 'c 132']]);
+  });
+});

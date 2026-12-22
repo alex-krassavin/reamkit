@@ -450,7 +450,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   which Word reads beside no other wrap) for watermarks/stamps/text boxes, and
   side wrapping (`square`/`tight`/`through`) where the body text flows around
   the exclusion area, on **both sides** of it where the drawing leaves room,
-  each line holding what its indents and the drawing's stand-off leave. A
+  each line holding what its indents and the drawing's stand-off leave. Text
+  wrapped **above and below** a drawing (`topAndBottom`) leaves it the lines it
+  would touch, wherever across the column it stands. In compatibility mode 15 a
+  drawing the text wraps around, placed from its paragraph or line, stays between
+  the page's top and bottom margins, as in LibreOffice. A
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
   **anchored inside a table cell** is placed against the cell (or against the
   page, where `layoutInCell` is off), and a picture's **washout**

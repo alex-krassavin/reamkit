@@ -34,6 +34,7 @@ const FONT_TABLE_TYPE_OVERRIDE =
   '<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>';
 const REL_FONT_TABLE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable';
+const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
 const CHART_CT = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 const chartOverride = (n: number): string =>
@@ -293,6 +294,23 @@ ${f.xml}
   }
 
   const docRels: Array<string> = [];
+  // Ream reads these parts at their fixed paths; Word and LibreOffice only
+  // where the document names them. Unnamed, a probe built here was set in
+  // their defaults, whatever styles and settings it stated.
+  const named: ReadonlyArray<readonly [string, string | undefined]> = [
+    ['styles', options.stylesXml],
+    ['numbering', options.numberingXml],
+    ['settings', options.settingsXml],
+    ['footnotes', options.footnotesXml],
+    ['endnotes', options.endnotesXml],
+    ['comments', options.commentsXml],
+  ];
+  for (const [part, xml] of named) {
+    if (!xml) continue;
+    docRels.push(
+      `<Relationship Id="rIdPart_${part}" Type="${REL_BASE}/${part}" Target="${part}.xml"/>`,
+    );
+  }
   for (const h of headerSlots) {
     docRels.push(`<Relationship Id="${h.rId}" Type="${REL_HEADER}" Target="header${h.idx}.xml"/>`);
   }

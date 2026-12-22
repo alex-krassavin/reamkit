@@ -3042,9 +3042,11 @@ export interface SectionProperties {
 }
 
 /**
- * §20.4.2.3 `wp:anchor` — a floating drawing's placement. v1 honours
- * out-of-flow placement for wrap `'none'` (incl. `behindDoc`); the side-wrapping
- * modes (square/tight/through) and `topAndBottom` stay in flow as blocks.
+ * §20.4.2.3 `wp:anchor` — a floating drawing's placement: out of the text's
+ * flow, at the place its anchor names. The text runs over or under it (wrap
+ * `'none'`), beside it (square/tight/through), or above and below it
+ * (`topAndBottom`, which inside a table's cell takes its height from the
+ * cell's flow).
  */
 export interface FloatAnchor {
   /**

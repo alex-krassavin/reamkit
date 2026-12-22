@@ -1666,6 +1666,60 @@ the leaning italic (cs1). The builder that repeats a row by language is
     `w:tblPr` and `w:sectPr` in the schema's order.
   - Not opened in Word: Word takes no file until its alert is cleared.
 
+### Drawings wrapped top and bottom at their anchor — 2026-12-22, reamkit 1.38.0 (v1 after a `.doc`'s pictures in their lines)
+
+- **Change:** a drawing no text may stand beside (§20.4.2.20
+  `wp:wrapTopAndBottom`, VML's `topAndBottom`, a `.doc`'s wrap 1) stands where
+  its anchor says. It was a block of the text's flow, at the column's left, its
+  offsets and alignment read and unused. Picture, shape and chart alike:
+  - The lines above it stay. A line that would touch it, or its stand-off
+    above or below, goes under it with its paragraph's space before; a table
+    goes under it whole if any of its rows would touch it. Wholly off the
+    column it moves nothing.
+  - One that reaches up over lines, or a table, already set moves those below
+    it and stays (the passes that pin a text frame, `FramePins`).
+  - With no room for a line under it at the page's foot, it goes to the next
+    page with its paragraph, and so it does where widow control leaves none of
+    that paragraph's lines above it. Under lines that stay it stays too, in the
+    bottom margin if it reaches so far, and the text goes on overleaf.
+  - In compatibility mode 15 a drawing placed from its paragraph or its line
+    stays between the page's top and bottom margins, however far its offset
+    reaches, and so does one the text wraps around at its sides; one the text
+    runs through, or placed from the page or a margin, stands where it says.
+  - In a table's cell it is as tall as before in the cell's flow, and as far
+    across it as its anchor says. In a header or footer, where it stood at its
+    anchor already, the text goes below it.
+  - `w:pageBreakBefore` of a cell's first paragraph counts under a drawing
+    anchored in that paragraph, which hid it.
+- **Inferred, not measured:** all of it under 'word' and 'ream'. The rules are
+  LibreOffice's. The probes tab, tac, tad and tae (56 cases, modes 14 and 15)
+  wait for Word.
+- **Not changed:** LibreOffice leaves a paragraph beside such a drawing where
+  its indent starts it past the drawing's right edge (tad 9); here it goes
+  below. In mode 15 it moves one placed from the top margin's own box into the
+  text area (tae 14), and in mode 14 keeps one that would stand off the page
+  whole at its foot (tae 18); neither is done here. A line pushed under a frame or a side-wrapped drawing may still stand
+  in the bottom margin, as LibreOffice has tdf104394_lostTextbox.docx.
+- **Skills:** none.
+- **Found on the way:** `tests/fixtures/build-docx.ts` never named the styles,
+  numbering, settings, notes and comments it writes in the document's
+  relationships. Ream reads them at their fixed paths; Word and LibreOffice do
+  not see them at all. The first run of these probes, and the probe ip of the
+  entry below, were measured in LibreOffice that way, without their styles or
+  modes. The parts are named now, and every probe was measured again: widow
+  control and mode 15's margins came of it.
+- **Checks:**
+  - `tests/wrap-top-and-bottom.test.ts`, 12 cases, each failing before.
+  - The four probes against LibreOffice, by the place of every word and
+    picture: all agree but tad 9, tae 14 and tae 18, and cell text, which
+    stands 5.4 pt further left here and did before.
+  - The 1156 corpus documents in the three profiles: 11 change, all towards
+    LibreOffice. Six by the anchor (shape-theme-preservation, strict, tdf123873,
+    fdo78658, tdf105875_VmlShapeRotationWithFlip, tdf124398_groupshapeChart,
+    the last 1 page as there, where it was 2); five by mode 15's margins, their
+    drawings wrapped at the sides (tdf115719, tdf115719b in both folders,
+    tdf123243, tdf60351).
+
 ### A `.doc`'s pictures in their lines — 2026-12-22, reamkit 1.38.0 (v1 after what a converted `.docx` keeps)
 
 - **Change:** an inline picture of a `.doc` stands in the line its character is
@@ -1683,8 +1737,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
     the old placement written down, and now has the new.
   - Our probe ip saved as `.doc` by LibreOffice, 14 cases (text on either side,
     a wrapped line, three pictures together, tabs, a centred one, cells): every
-    picture is in the line and at the place LibreOffice gives it. A list item's
-    is tested alone, for the numbers did not survive the export.
+    picture is in the line and at the place LibreOffice gives it.
   - The 25 `.doc` files here: 53446.doc alone has pictures beside text, 4 of
     them. Its two footer logos share a line, within 0.2 pt of LibreOffice on
     every page, and it is 9 pages as LibreOffice's, where it was 10.
