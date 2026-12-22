@@ -343,6 +343,8 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(info ? { info } : {}),
     ...(language ? { language } : {}),
     ...(settings.doNotExpandShiftReturn ? { doNotExpandShiftReturn: true } : {}),
+    ...(settings.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
+    ...(settings.splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true } : {}),
     // §17.2.1 / §17.15.1.28 — the page background is a colour AND a flag: Word
     // keeps the colour in every document that ever had one and prints it only
     // when `w:displayBackgroundShape` is set.

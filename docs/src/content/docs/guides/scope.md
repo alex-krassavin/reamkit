@@ -356,7 +356,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   pair for the even and the odd pages, `w:evenAndOddHeaders`, and a first page
   of its own), **multi-column layout** (`w:cols`), and **lines that run down the
   sheet** (§17.6.20 `w:textDirection` `tbRl` / `btLr` — the text turned a
-  quarter, the header and footer left across the sheet, as Word sets them).
+  quarter, the header and footer left across the sheet, as Word sets them). A
+  continuous section goes on under the one before it, whose columns it evens
+  out; up to compatibility mode 14 it starts a new page where that page holds a
+  footnote, as in Word.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
   and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and

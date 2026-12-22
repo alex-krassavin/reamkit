@@ -542,8 +542,11 @@ describe('Headers and footers in rendered PDF', () => {
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
       '</w:sectPr></w:pPr><w:r><w:t>HEAD</w:t></w:r></w:p>' +
       items +
-      '<w:sectPr><w:type w:val="continuous"/><w:cols w:num="3" w:space="720"/>' +
-      '<w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
+      '<w:cols w:num="3" w:space="720"/></w:sectPr></w:pPr></w:p>' +
+      '<w:p><w:r><w:t>TAIL</w:t></w:r></w:p>' +
+      '<w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
     // One page, and the six entries stand in three columns of two rather than

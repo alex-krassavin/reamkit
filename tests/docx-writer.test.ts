@@ -1588,19 +1588,22 @@ describe('the settings a document is set by (§17.15.1)', () => {
       '<w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>',
       {
         settingsXml:
-          '<w:gutterAtTop/><w:evenAndOddHeaders/><w:compat><w:doNotExpandShiftReturn/></w:compat>',
+          '<w:gutterAtTop/><w:evenAndOddHeaders/><w:compat><w:doNotExpandShiftReturn/>' +
+          '<w:footnoteLayoutLikeWW8/><w:splitPgBreakAndParaMark/></w:compat>',
       },
     );
     const written = writeDocx(readDocx(source).doc).bytes;
     const settings = OpcPackage.open(written).getPart('word/settings.xml');
     expect(settings).toBeDefined();
     expect(decode(settings!)).toMatch(
-      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><\/w:compat>/u,
+      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><w:footnoteLayoutLikeWW8\/><w:splitPgBreakAndParaMark\/><\/w:compat>/u,
     );
     const again = readDocx(written).doc;
     expect(again.sections.every((s) => s.properties.evenAndOddHeaders === true)).toBe(true);
     expect(again.gutterAtTop).toBe(true);
     expect(again.doNotExpandShiftReturn).toBe(true);
+    expect(again.footnoteLayoutLikeWW8).toBe(true);
+    expect(again.splitPgBreakAndParaMark).toBe(true);
   });
 
   it('keeps the version of Word the document is laid out for, last in w:compat', () => {

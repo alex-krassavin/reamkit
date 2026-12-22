@@ -1060,6 +1060,17 @@ export interface StyledRenderOptions {
    */
   readonly doNotExpandShiftReturn?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:footnoteLayoutLikeWW8` — when set, a page's footnotes
+   * keep a continuous section on it (see {@link SectionRules}).
+   */
+  readonly footnoteLayoutLikeWW8?: boolean;
+  /**
+   * ECMA-376 §17.15.3 `w:splitPgBreakAndParaMark` — when set, the mark of a
+   * paragraph that ends in a page break opens the next page (see
+   * {@link splitBreakMarks}).
+   */
+  readonly splitPgBreakAndParaMark?: boolean;
+  /**
    * ECMA-376 §17.2.1 `w:background` — the colour every page is painted before
    * anything else is drawn on it. Absent ⇒ the paper's own white.
    */
@@ -1114,8 +1125,11 @@ export interface StyledRenderOptions {
 // Re-exported from the document model (moved there so FlowDoc can carry it).
 export type { DocumentInfo } from '@/core/document-model';
 
-/** §17.6.4 — how heavy Word draws the rule between columns. */
-const COLUMN_SEPARATOR_PT = 0.5;
+/**
+ * §17.6.4 — how heavy the rule between columns is, which the format does not
+ * say: four of Word for Mac's 0.24 pt dots, and LibreOffice's hairline.
+ */
+const COLUMN_SEPARATOR_PT = { word: 0.96, libreOffice: 0.1 };
 
 /** A4 page width in points (the page-geometry fallback). */
 export const A4_WIDTH = 595;
@@ -1449,6 +1463,8 @@ interface ParagraphBlock {
   readonly source?: Paragraph;
   /** §17.11.23 — the rules its first line draws: a separator's in the text flow. */
   readonly rules?: ReadonlyArray<ParagraphRule>;
+  /** §17.6.17 — a section's break, whose line no page's end moves on (see {@link sectionMark}). */
+  readonly staysPut?: true;
 }
 
 type MergeRole = 'standalone' | 'start' | 'middle' | 'end';
@@ -3344,7 +3360,7 @@ function layoutOnce(
       ends: sectionList.map((s) => s.endIndex),
     },
   );
-  const numberedBody = noteAssigned.body;
+  const numberedBody = splitBreakMarks(noteAssigned.body, options);
   const numberedHeadersFooters = applyNumberingToHeadersFooters(
     options.headersFooters,
     options.numbering,
@@ -3380,10 +3396,14 @@ function layoutOnce(
       sectionIdx++;
     }
     const ctx = sectionCtxs[sectionIdx]!;
+    const from = sectionIdx === 0 ? 0 : sectionCtxs[sectionIdx - 1]!.endIndex;
+    const mark =
+      idx === ctx.endIndex - 1 ? sectionMark(numberedBody, from, idx, options) : undefined;
+    const set = mark?.element ?? el;
     // §17.6.20 — a drawing anchored in a section whose lines run down the
     // sheet stands on the SHEET, upright, while the body it belongs to is laid
     // out in the text's frame and turned: its anchor is restated in the frame.
-    const own = ctx.sheet ? floatIntoFrame(el, ctx.sheet) : el;
+    const own = ctx.sheet ? floatIntoFrame(set, ctx.sheet) : set;
     const width = ctx.columns ? ctx.columns[0]!.widthPt : ctx.contentWidth;
     const box: RelativeBox = {
       pageWidthPt: ctx.pageWidth,
@@ -3397,7 +3417,7 @@ function layoutOnce(
     if (group)
       return layoutFrameBlock(group, ctx.options ?? options, fontResources, imageResources, width);
     if (bodyFrames.continued.has(idx)) return emptyBlock(options);
-    return layoutBodyElement(
+    const block = layoutBodyElement(
       own,
       ctx.options ?? options,
       fontResources,
@@ -3407,6 +3427,7 @@ function layoutOnce(
       box,
       true,
     );
+    return mark?.staysPut && block.kind === 'paragraph' ? { ...block, staysPut: true } : block;
   });
 
   // §17.3.1.9 — read nowhere, every item of ComplexNumberedLists.docx stood
@@ -3679,6 +3700,7 @@ function layoutOnce(
       tail,
       noteFit,
       framePins,
+      sectionRules(options),
     );
     return { pages, structBuilder, bookmarks, outlineMarks };
   };
@@ -4288,6 +4310,7 @@ function layoutBandSet(
  * @param collapse Whether paragraph spacing collapses (Word documents).
  * @param usedPt   What the first column holds already, on a page the band
  *                 began on before (it goes on from the page before).
+ * @param beforePt The space over the first block, where it is not the block's own.
  * @returns The per-column height, or 0 when the band should just fill: a
  *          column break says where its columns end (see
  *          {@link balancedBandHeight}), or it does not fit the page.
@@ -4298,12 +4321,13 @@ function balancedColumnHeight(
   roomPt: number,
   collapse: boolean,
   usedPt = 0,
+  beforePt?: number,
 ): number {
   if (colCount < 2 || roomPt <= 0) return 0;
   if (balancedBandHeight(blocks, collapse) <= 0) return 0;
   // A band taller than its columns can hold spills whatever we do; filling
   // column after column is what it did before and is no worse.
-  const height = leastFillHeight(bandCutsOf(blocks, collapse), colCount, roomPt, usedPt);
+  const height = leastFillHeight(bandCutsOf(blocks, collapse, beforePt), colCount, roomPt, usedPt);
   return height === undefined ? 0 : height + 0.005;
 }
 
@@ -4372,9 +4396,14 @@ function leastFillHeight(
  *
  * @param blocks   The band's blocks.
  * @param collapse Whether paragraph spacing collapses.
+ * @param beforePt The space over the first block, where it is not the block's own.
  * @returns The heights, ascending.
  */
-function bandCutsOf(blocks: ReadonlyArray<LaidOutBlock>, collapse: boolean): Array<number> {
+function bandCutsOf(
+  blocks: ReadonlyArray<LaidOutBlock>,
+  collapse: boolean,
+  beforePt?: number,
+): Array<number> {
   const cuts = [0];
   const spacing = new SpacingStack(collapse);
   let top = 0;
@@ -4386,7 +4415,8 @@ function bandCutsOf(blocks: ReadonlyArray<LaidOutBlock>, collapse: boolean): Arr
       cuts.push(top);
       continue;
     }
-    top += spacing.open(b.spacingBeforePt);
+    const before = spacing.open(b.spacingBeforePt);
+    top += i === 0 && beforePt !== undefined ? beforePt : before;
     const p = b.resolved;
     const n = b.lines.length;
     const heights = b.lines.map((line) => computeLineHeight(line, p));
@@ -4455,14 +4485,18 @@ function sharedAfter(block: {
  * none, where it sets eight lines with no break four and four; LibreOffice
  * balances what follows the break. Balanced, the break that ends a section's
  * last paragraph found its line already pushed into the last column, and
- * opened a page of its own (tdf103975_notPageBreakB.docx).
+ * opened a page of its own (tdf103975_notPageBreakB.docx). A page break in it
+ * leaves its columns uneven too, in Word and LibreOffice (our probe csjs, 22.12).
  *
  * @param blocks   The band's laid-out blocks.
  * @param collapse Whether paragraph spacing collapses (Word documents).
  * @returns The height to share among the columns, in points.
  */
 function balancedBandHeight(blocks: ReadonlyArray<LaidOutBlock>, collapse: boolean): number {
-  const broken = blocks.some((b) => b.kind === 'paragraph' && (b.columnBreakLines?.size ?? 0) > 0);
+  const broken = blocks.some(
+    (b) =>
+      b.kind === 'paragraph' && (b.columnBreakLines?.size ?? 0) + (b.pageBreakLines?.size ?? 0) > 0,
+  );
   return broken ? 0 : blocksHeight(blocks, collapse);
 }
 
@@ -4620,6 +4654,120 @@ function frameGroups(elements: ReadonlyArray<BodyElement>): {
     i = j;
   }
   return { starts, continued };
+}
+
+/**
+ * §17.6.17 — a section's last paragraph where it holds nothing but the break:
+ * how Word and LibreOffice set it (our probes csh, csi, csq, csr and cst,
+ * 22.12). Under another paragraph or a table it is the break alone, a run with
+ * no text in it no more than none: no line, no spacing, no rule, nor (in Word)
+ * a page of its own for its `w:pageBreakBefore`. It is a line as the whole of
+ * its section, in Word 2013 on under a table too, and in Word 2013 on and
+ * LibreOffice where a drawing is anchored in it: one Word never moves to the
+ * next page for want of room, nor rules, nor, in Word 2013 on, spaces before.
+ *
+ * @param body    The document's body.
+ * @param from    Where its section begins.
+ * @param at      The section's last element.
+ * @param options The layout's options.
+ * @returns The element to lay out, and whether it stays on its page whatever
+ *          the room; undefined for any other element.
+ */
+function sectionMark(
+  body: ReadonlyArray<BodyElement>,
+  from: number,
+  at: number,
+  options: StyledRenderOptions,
+): { readonly element: BodyElement; readonly staysPut?: true } | undefined {
+  const el = body[at]!;
+  if (options.typesetBy !== 'word' || el.kind !== 'paragraph') return undefined;
+  const { paragraph } = el;
+  const { sectionBreak, ...properties } = paragraph.properties;
+  if (sectionBreak !== true || !paragraph.runs.every(holdsNothing)) return undefined;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const inMode15 = !byLibreOffice && (options.compatibilityMode ?? 0) >= 15;
+  let above = at - 1;
+  while (above >= from && isAnchoredElement(body[above]!)) above--;
+  const drawn = above < at - 1 && (byLibreOffice || inMode15);
+  const underTable = above >= from && body[above]!.kind === 'table' && inMode15;
+  // Stated empty, or its style's would stand.
+  const unruled = { borders: {} };
+  if (above >= from && !underTable && !drawn) {
+    const bare = {
+      ...paragraph.properties,
+      ...unruled,
+      ...(byLibreOffice ? {} : { pageBreakBefore: false }),
+    };
+    return { element: { ...el, paragraph: { ...paragraph, properties: bare, runs: [] } } };
+  }
+  if (byLibreOffice) return { element: { ...el, paragraph: { ...paragraph, properties } } };
+  const { spacingBeforeAuto: _auto, ...spaced } = properties;
+  const line = inMode15 ? { ...spaced, spacingBefore: pt(0) } : properties;
+  return {
+    element: { ...el, paragraph: { ...paragraph, properties: { ...line, ...unruled } } },
+    staysPut: true,
+  };
+}
+
+/**
+ * §17.15.3 `w:splitPgBreakAndParaMark` — the mark of a paragraph that ends in
+ * a page break as a line of its own at the head of the next page, which a .doc
+ * always has: Word for Mac in mode 14 and with none stated, the setting
+ * unread in mode 15 (our probes csjs14 and csjs15, 22.12, the first as Word
+ * sets it saved as .doc). LibreOffice reads it in every mode, but not for the
+ * last paragraph of a section.
+ *
+ * @param body    The document's body.
+ * @param options The layout's options.
+ * @returns The body, those paragraphs with the line they end in.
+ */
+function splitBreakMarks(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): ReadonlyArray<BodyElement> {
+  if (options.splitPgBreakAndParaMark !== true) return body;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  if (!byLibreOffice && (options.compatibilityMode ?? 0) >= 15) return body;
+  return body.map((el) => {
+    if (el.kind !== 'paragraph') return el;
+    const { properties, runs } = el.paragraph;
+    if (byLibreOffice && properties.sectionBreak === true) return el;
+    if (runs.filter((run) => !holdsNothing(run)).at(-1)?.pageBreak !== true) return el;
+    const mark: Run = { text: '\u200b', properties: properties.runProperties ?? {} };
+    return { ...el, paragraph: { ...el.paragraph, runs: [...runs, mark] } };
+  });
+}
+
+/** What a run may state and still hold nothing: its text's looks, its links, the comments over it. */
+const EMPTY_RUN_KEYS: ReadonlySet<string> = new Set<keyof Run>([
+  'native',
+  'text',
+  'properties',
+  'href',
+  'anchor',
+  'commentRangeRefs',
+]);
+
+/** Whether a run draws nothing and refers to nothing: Word drops it as it opens a document. */
+function holdsNothing(run: Run): boolean {
+  if (run.text !== '') return false;
+  return Object.entries(run).every(
+    ([key, value]) => value === undefined || EMPTY_RUN_KEYS.has(key),
+  );
+}
+
+/** Whether a body element is a drawing anchored out of the text's flow. */
+function isAnchoredElement(el: BodyElement): boolean {
+  switch (el.kind) {
+    case 'image':
+      return isOutOfFlowFloat(el.image.float);
+    case 'chart':
+      return isOutOfFlowFloat(el.chart.float);
+    case 'shape':
+      return isOutOfFlowFloat(el.shape.float);
+    default:
+      return false;
+  }
 }
 
 /** A block that occupies no space at all — the tail of a frame group. */
@@ -17487,7 +17635,7 @@ class PageAssembler {
    * it a paragraph right below may share — nothing once the cursor has moved
    * on, to a new column or page or past a table.
    */
-  private spacingMark:
+  spacingMark:
     | { readonly y: number; readonly page: ReadonlyArray<PageItem>; readonly shared: number }
     | undefined = undefined;
 
@@ -17496,6 +17644,12 @@ class PageAssembler {
    * document's first included), whose space before Word keeps at the top.
    */
   sectionStart = true;
+  /** Whether the next block opens a continuous section on a page begun before it. */
+  bandStart = false;
+  /** The space before spent at the top of the band in hand, on this page. */
+  bandBeforePt = 0;
+  /** How the page bears a continuous section (see {@link SectionRules}). */
+  sectionRules: SectionRules = {};
   /**
    * Whether a paragraph that breaks to a new page by its own
    * `w:pageBreakBefore` keeps its space before there — Word 2010 and earlier
@@ -17516,13 +17670,28 @@ class PageAssembler {
    * @param beforePt     A block's own space before.
    * @param opensSection Whether the block is the first of a section on a page of its own.
    * @param ownBreak     Whether the block broke to this page by its own `w:pageBreakBefore`.
+   * @param opensBand    Whether it is the first of a continuous section, which stands under the
+   *                     one before it as a paragraph under another (Word for Mac and LibreOffice).
    * @returns The room to open above it.
    */
-  openBefore(beforePt: number, opensSection = false, ownBreak = false): number {
-    const mark = this.spacingMark;
+  openBefore(beforePt: number, opensSection = false, ownBreak = false, opensBand = false): number {
+    const before = this.beforeOver(beforePt, opensSection, ownBreak, opensBand);
     this.spacingMark = undefined;
+    if (opensSection || opensBand) this.bandBeforePt = before;
+    return before;
+  }
+
+  /** What {@link openBefore} opens, without opening it. */
+  private beforeOver(
+    beforePt: number,
+    opensSection: boolean,
+    ownBreak: boolean,
+    opensBand: boolean,
+  ): number {
+    const mark = this.spacingMark;
     if (!this.collapseSpacing) return beforePt;
-    if (!this.colHasContent()) {
+    const underAnother = opensBand && (this.sectionRules.byWord || this.pageHasContent());
+    if (!this.colHasContent() && !underAnother) {
       return opensSection || (ownBreak && this.keepsBeforeAtOwnBreak) ? beforePt : 0;
     }
     if (!mark || mark.page !== this.current || mark.y !== this.cursorY) return beforePt;
@@ -17589,7 +17758,17 @@ class PageAssembler {
    * takes the whole of the second, in mode 14 and 15). Each page takes some of
    * the note, so the text does come.
    */
-  mayLeaveColumn = (): boolean => this.colHasContent() || this.pageNotes.length > 0;
+  mayLeaveColumn = (): boolean => this.colInUse() || this.pageNotes.length > 0;
+  /**
+   * Whether the column in hand is not a page's whole one: it holds something,
+   * or it begins under another section's text, so that what it has no room for
+   * finds more on the next page. Asked only whether it held something, the
+   * first line of a continuous section begun at a page's foot stood in the
+   * margin under it.
+   */
+  colInUse = (): boolean => this.colHasContent() || this.bandBeganLow();
+  /** Whether the band in hand began under another section's text (see {@link colInUse}). */
+  bandBeganLow = (): boolean => this.bandTopY < this.pageTopY() - 1e-6 && this.pageHasContent();
   /**
    * Whether this page has ANYTHING on it — including drawings, which is the
    * whole point: a page carrying only floats has an empty `current`, so a page
@@ -17633,6 +17812,7 @@ class PageAssembler {
         this.flowBase += this.colStartY - this.cursorY;
       } else {
         this.current.push(...this.renderNotesBand());
+        this.notesInColumns ||= this.pageNotes.length > 0;
         this.pageNotes = [];
         this.noteReserve = 0;
       }
@@ -17751,10 +17931,16 @@ class PageAssembler {
    *
    * @param next The section to continue into.
    */
-  startBandSection = (next: SectionRenderCtx, band: ReadonlyArray<LaidOutBlock>): void => {
+  startBandSection = (next: SectionRenderCtx): void => {
+    this.bandRules.push(...this.columnSeparatorItems());
     this.secIdx++;
     this.ctx = next;
-    if (!this.pageHasContent()) this.firstSection = next.index;
+    this.bandStart = true;
+    this.bandNoted = false;
+    if (!this.pageHasContent()) {
+      this.firstSection = next.index;
+      this.pageStartCtx = next;
+    }
     this.restartPageNumbers(next);
     this.colIdx = 0;
     this.colStartLen = this.current.length;
@@ -17770,15 +17956,22 @@ class PageAssembler {
       this.bandLowY ?? this.cursorY,
       next.pageHeight - next.marginTop,
     );
+    // Its first paragraph shares the space after the last one above it, though
+    // a longer column ended lower (Word for Mac: five lines in two columns, 12
+    // after the last, 24 before the next: 12 under the longer column).
+    const mark = this.spacingMark;
+    if (this.sectionRules.byWord && mark?.page === this.current) {
+      this.spacingMark = { ...mark, y: this.cursorY };
+    }
     this.bandLowY = undefined;
     this.bandTopY = this.cursorY;
     this.colStartY = this.cursorY;
     this.flowCuts = [0];
     this.flowBase = 0;
-    // §17.6.4 — balance the band when it has columns to share and its content
-    // fits them. A band too tall for the page fills column after column as
-    // before; there is nothing to even out when it will spill anyway.
-    this.beginBalancedBand(band);
+    // …and not in the even columns the band before may have had.
+    this.balanceHeightPt = 0;
+    this.balanceBottomY = undefined;
+    this.bandBeforePt = 0;
   };
 
   /**
@@ -17795,8 +17988,25 @@ class PageAssembler {
     const colCount = this.ctx.columns?.length ?? 1;
     const top = usedPt > 0 ? this.colStartY : this.cursorY;
     const room = top - (this.pageMargins().bottom + this.noteReserve);
-    const share =
-      colCount > 1 ? balancedColumnHeight(band, colCount, room, this.collapseSpacing, usedPt) : 0;
+    // The space the band opens with, which its first column holds: spent
+    // already, or the first paragraph's still to come.
+    const first = band[0];
+    const before =
+      usedPt > 0
+        ? this.bandBeforePt
+        : first?.kind === 'paragraph'
+          ? this.beforeOver(first.spacingBeforePt, this.sectionStart, false, this.bandStart)
+          : 0;
+    const apart = this.sectionRules.evensUnderBefore ? before : 0;
+    const even = balancedColumnHeight(
+      band,
+      colCount,
+      room - apart,
+      this.collapseSpacing,
+      Math.max(0, usedPt - apart),
+      usedPt > 0 ? undefined : before - apart,
+    );
+    const share = even > 0 ? even + apart : 0;
     this.balanceHeightPt = share;
     this.balanceBottomY = share > 0 ? top - share : undefined;
   };
@@ -17984,6 +18194,12 @@ class PageAssembler {
    */
   pageNotes: Array<PageNote> = [];
   noteReserve = 0;
+  /** Whether a column before the one in hand has footnotes under it. */
+  notesInColumns = false;
+  /** Whether the band in hand has footnotes on this page. */
+  bandNoted = false;
+  /** Whether the page in hand holds a footnote, or a part of one. */
+  pageHoldsNotes = (): boolean => this.notesInColumns || this.pageNotes.length > 0;
   readonly placedNotes = new Set<string>();
   /**
    * §17.11 — the notes, or the parts of them, this page's band could not hold,
@@ -18083,24 +18299,36 @@ class PageAssembler {
   };
 
   /** Whether this page's notes stand in one band across it (see {@link wideNoteBand}). */
-  notesAcross = (): boolean => this.wideNoteBand && this.ctx.columns !== undefined;
+  notesAcross = (): boolean =>
+    this.wideNoteBand &&
+    (this.ctx.columns !== undefined || this.pageStartCtx.columns !== undefined);
+
+  /**
+   * The section whose margins and columns the footnotes stand in: the one that
+   * refers to them, or in mode 15 the one the page began in — Word for Mac (our
+   * probe cse, 22.12), a section of two columns and one indented half an inch
+   * after it: the second's note in the first's second column.
+   */
+  noteCtx = (): SectionRenderCtx => (this.wideNoteBand ? this.pageStartCtx : this.ctx);
 
   /** The columns the band's notes are set in, x from the left margin. */
   noteColumns = (): ReadonlyArray<{ readonly xOffsetPt: number; readonly widthPt: number }> => {
-    if (!this.notesAcross()) {
-      return [{ xOffsetPt: this.colLeft() - this.ctx.marginLeft, widthPt: this.colWidth() }];
+    const ctx = this.noteCtx();
+    if (!this.wideNoteBand) {
+      return [{ xOffsetPt: this.colLeft() - ctx.marginLeft, widthPt: this.colWidth() }];
     }
-    const cols = this.ctx.properties.columns;
-    const count = this.ctx.properties.footnoteColumns ?? cols?.count ?? 1;
-    if (count === this.ctx.columns!.length) return this.ctx.columns!;
+    if (!ctx.columns) return [{ xOffsetPt: 0, widthPt: ctx.contentWidth }];
+    const cols = ctx.properties.columns;
+    const count = ctx.properties.footnoteColumns ?? cols?.count ?? 1;
+    if (count === ctx.columns.length) return ctx.columns;
     const across =
       count > 1 && cols
         ? buildColumnGeometry(
             { count, spacePt: cols.explicit?.[0]?.spacePt ?? cols.spacePt },
-            this.ctx.contentWidth,
+            ctx.contentWidth,
           )
         : undefined;
-    return across ?? [{ xOffsetPt: 0, widthPt: this.ctx.contentWidth }];
+    return across ?? [{ xOffsetPt: 0, widthPt: ctx.contentWidth }];
   };
 
   /** The width the band's notes are laid out at. */
@@ -18111,7 +18339,8 @@ class PageAssembler {
    * page's where the band runs across it (Word for Mac, mode 15: its rule is
    * 144 pt long under three columns of 132).
    */
-  separatorWidth = (): number => (this.notesAcross() ? this.ctx.contentWidth : this.colWidth());
+  separatorWidth = (): number =>
+    this.wideNoteBand ? this.noteCtx().contentWidth : this.colWidth();
 
   /**
    * §17.11 — `pieces` set in the band's columns as Word sets them: the least
@@ -18452,6 +18681,21 @@ class PageAssembler {
     return out;
   };
 
+  /** Open the band just started with its first paragraph's space, above every column of it. */
+  openBand = (beforePt: number): void => {
+    this.cursorY -= this.openBefore(beforePt, false, false, true);
+    this.bandStart = false;
+    this.bandTopY = this.cursorY;
+    this.colStartY = this.cursorY;
+  };
+
+  /** Whether a block of the body refers to a footnote no page holds yet. */
+  blockHoldsNote = (block: LaidOutBlock): boolean =>
+    this.notes !== undefined &&
+    (block.kind === 'paragraph'
+      ? block.lines.some((line) => this.lineFootnotes(line).length > 0)
+      : block.kind === 'table' && block.rows.some((row) => this.rowFootnotes(row).length > 0));
+
   /** The height of the separator this column's (or page's) band opens with. */
   separatorHeight = (): number =>
     this.notes?.separator(this.ctx, this.bandSeparatorKind(), this.separatorWidth()).heightPt ?? 0;
@@ -18714,6 +18958,7 @@ class PageAssembler {
     }
     const [head, tail] = splitNote(note, cut);
     this.pageNotes.push(head);
+    this.bandNoted = true;
     this.noteReserve += head.heightPt;
     if (tail) this.carriedNotes.push(tail);
   };
@@ -18860,8 +19105,7 @@ class PageAssembler {
     // §17.6.4 — under the column it belongs to, at that column's width: Word
     // gives each column a band of its own; or across the page, the notes in
     // columns of their own (see wideNoteBand).
-    const across = this.notesAcross();
-    const left = across ? this.ctx.marginLeft : this.colLeft();
+    const left = this.wideNoteBand ? this.noteCtx().marginLeft : this.colLeft();
     const width = this.separatorWidth();
     const sep = this.notes?.separator(this.ctx, this.bandSeparatorKind(), width);
     if (sep) {
@@ -18895,7 +19139,7 @@ class PageAssembler {
     const { columns: held } = this.balancedNotes(this.pageNotes.sort((a, b) => a.n - b.n));
     for (const [c, column] of held.entries()) {
       const geometry = columns[c] ?? columns[0]!;
-      const x = this.ctx.marginLeft + geometry.xOffsetPt;
+      const x = this.noteCtx().marginLeft + geometry.xOffsetPt;
       let cursor = notesTop;
       for (const note of column) {
         let structId: number | undefined;
@@ -18993,7 +19237,7 @@ class PageAssembler {
         // §17.2.1 — the page background is under everything, paper and all.
         ...onSheet(this.pageBackgroundItems()),
         ...onSheet(this.pageBorderItems()),
-        ...onSheet(this.columnSeparatorItems()),
+        ...onSheet([...this.bandRules, ...this.columnSeparatorItems()]),
         ...(header.drawFor?.(bandPage) ?? header.commands),
         // §20.4.2.3 — what the page puts behind its content paints before all
         // of it, in this order, rather than riding the passes where every
@@ -19026,6 +19270,9 @@ class PageAssembler {
     this.lastLineFootYUp = undefined;
     this.dropCaps = [];
     this.pageNotes = [];
+    this.notesInColumns = false;
+    this.bandNoted = false;
+    this.bandRules = [];
     this.noteReserve = 0;
     this.noteFloor = this.noteFit?.floors.get(this.pages.length) ?? 0;
     this.pageColsLowY = undefined;
@@ -19048,6 +19295,7 @@ class PageAssembler {
     this.bandLowY = undefined;
     this.balanceBottomY = undefined;
     this.balanceHeightPt = 0;
+    this.bandBeforePt = 0;
     this.balanceCheck = true;
     this.pageStartCtx = this.ctx;
     this.bodyClosed = false;
@@ -19116,32 +19364,28 @@ class PageAssembler {
   leadOverhangPt = 0;
 
   /**
-   * §17.6.4 `w:cols w:sep` — the rule down the middle of every gutter, run the
-   * height of the text area. multi-column-separator-with-line.docx asks for one
-   * and we drew its two columns with nothing between them.
+   * §17.6.4 `w:cols w:sep` — the rules between the columns of the band in
+   * hand, in the middle of each gutter, from the band's top to the foot of its
+   * longest column: a page that several sections share has each one's own, and
+   * a page of one column after a page of two has none. Word for Mac rules a
+   * gutter only beside a column with text in it, LibreOffice each of them (our
+   * probe css, 22.12), but none of a section of the type nextColumn, which is
+   * read as nextPage here (n652364.docx).
    *
-   * @returns One border item per gutter, or none when the section asks for no rule.
+   * @returns One border item per gutter ruled; none when the section asks for no rule.
    */
   columnSeparatorItems = (): Array<PageItem> => {
-    // The section the page STARTED in: a continuous break can hand the same
-    // page to a section with a different column setup part-way down, and the
-    // rules belong to the one that owns the page's top.
-    const ctx = this.pageStartCtx;
+    const ctx = this.ctx;
     const cols = ctx.columns;
-    if (!cols || cols.length < 2 || ctx.properties.columns?.separator !== true) return [];
-    // As far down as the page's own content reaches, not to the bottom margin:
-    // a rule the height of the text area under one line of text is a rule down
-    // an empty page.
-    let deepest = ctx.marginTop;
-    for (const item of this.current) {
-      const bottom =
-        item.type === 'line' ? item.baselineY : item.type === 'shape' ? 0 : item.y + item.height;
-      if (bottom > deepest) deepest = bottom;
-    }
-    const height = Math.min(deepest, ctx.pageHeight - ctx.marginBottom) - ctx.marginTop;
+    if (!cols || ctx.properties.columns?.separator !== true) return [];
+    const top = this.bandTopY;
+    // Where each column has footnotes of its own under it, they are its foot.
+    const foot = this.pageHoldsNotes() && !this.notesAcross() ? this.pageMargins().bottom : top;
+    const height = top - Math.min(this.cursorY, this.bandLowY ?? this.cursorY, foot);
     if (height <= 0) return [];
     const out: Array<PageItem> = [];
-    for (let i = 1; i < cols.length; i++) {
+    const last = this.sectionRules.byWord ? this.colIdx : cols.length - 1;
+    for (let i = 1; i <= last; i++) {
       const left = cols[i - 1]!;
       const right = cols[i]!;
       const x = ctx.marginLeft + (left.xOffsetPt + left.widthPt + right.xOffsetPt) / 2;
@@ -19149,17 +19393,20 @@ class PageAssembler {
         type: 'border',
         side: 'left',
         x: pt(x),
-        y: pt(ctx.marginTop),
+        y: pt(ctx.pageHeight - top),
         width: pt(0),
         height: pt(height),
-        borderSizePt: COLUMN_SEPARATOR_PT,
+        borderSizePt: this.sectionRules.separatorPt ?? COLUMN_SEPARATOR_PT.word,
         borderColorHex: '000000',
       });
     }
     return out;
   };
 
-  /** The section context the CURRENT page began in (see {@link columnSeparatorItems}). */
+  /** The rules between the columns of the bands above the one in hand (see {@link columnSeparatorItems}). */
+  bandRules: Array<PageItem> = [];
+
+  /** The section the page in hand began in, whose footnotes' band it has in mode 15 (see {@link noteCtx}). */
   pageStartCtx: SectionRenderCtx;
 
   /**
@@ -19634,6 +19881,9 @@ function paginateSections(
   noteFit?: NoteFit,
   // §17.3.1.11 — the text frames the passes before pinned (FramePins).
   framePins?: FramePins,
+  // §17.6.22 — how a page with footnotes or a page break bears a continuous
+  // section (SectionRules).
+  sections: SectionRules = {},
 ): Array<LaidOutPage> {
   if (sectionCtxs.length === 0) return [];
   const asm = new PageAssembler(sectionCtxs, builder, notes, bookmarkPositions, backgroundImage);
@@ -19645,6 +19895,7 @@ function paginateSections(
   asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
   asm.carriesUnderSeparator = (compatibilityMode ?? 0) >= 15;
   asm.leadTakesNoRoom = (compatibilityMode ?? 0) >= 15;
+  asm.sectionRules = sections;
   asm.noteFit = noteFit;
   asm.noteFloor = noteFit?.floors.get(0) ?? 0;
 
@@ -19689,7 +19940,25 @@ function paginateSections(
     const own = head?.heightPt ?? 0;
     if (usedPt + own + heightsFrom[fromBlock]! - heightsFrom[end]! > room * colCount) return;
     const rest = blocks.slice(fromBlock, end);
-    asm.beginBalancedBand(head ? [head, ...rest] : rest, usedPt);
+    const band = head ? [head, ...rest] : rest;
+    // …nor where a footnote on the page sends what follows on to the next one,
+    // which ends the band as the page's foot does (Word for Mac, mode 14: four
+    // lines in two columns, the third with a note, stand in the first).
+    if (notesEndPage(band)) return;
+    asm.beginBalancedBand(band, usedPt);
+  };
+  /**
+   * §17.6.22 — whether the page in hand, with footnotes on it or none, ends
+   * where the section does, a continuous one after it (SectionRules).
+   *
+   * @param toCome The section's blocks still to be set on it.
+   * @returns True when the next section begins on a page of its own.
+   */
+  const notesEndPage = (toCome: ReadonlyArray<LaidOutBlock> = []): boolean => {
+    if (sections.notesEndPage === undefined) return false;
+    const ofBand = sections.notesEndPage === 'columns';
+    if (ofBand && (asm.ctx.columns?.length ?? 1) < 2) return false;
+    return (ofBand ? asm.bandNoted : asm.pageHoldsNotes()) || toCome.some(asm.blockHoldsNote);
   };
   balanceIfEndsContinuous(0);
   asm.balanceCheck = false;
@@ -19721,16 +19990,31 @@ function paginateSections(
       // where LibreOffice fits the lot on one. Word makes the break a page
       // break anyway when the paper changes, since a page has one size.
       // …and a page has one direction for its lines (§17.6.20).
-      const staysOnPage =
+      const onSamePaper =
         next.continuous &&
         next.pageWidth === asm.ctx.pageWidth &&
         next.pageHeight === asm.ctx.pageHeight &&
         (next.sheet === undefined) === (asm.ctx.sheet === undefined);
-      if (staysOnPage) {
-        // §17.6.4 — the band's whole height, so a multi-column one can be
-        // balanced: every block from here to the section's end.
-        const end = Math.min(next.endIndex, blocks.length);
-        asm.startBandSection(next, blocks.slice(blockIdx, end));
+      // §17.3.3.1 — a page break that ends the section's last paragraph and
+      // the page the next one begins are one break, not a blank page between.
+      if (sections.breaksOnce && (!onSamePaper || sections.dropsLastBreak)) {
+        asm.pendingPageBreak = false;
+      }
+      // …and Word up to 2010 makes it one where the page holds a footnote,
+      // though a section of its break alone stays with what it stands under.
+      const opened = blocks[blockIdx];
+      const breakAlone =
+        next.endIndex === blockIdx + 1 && opened?.kind === 'paragraph' && opened.staysPut === true;
+      if (onSamePaper && (breakAlone || !notesEndPage())) {
+        asm.startBandSection(next);
+        if (sections.overColumns && next.columns && opened?.kind === 'paragraph') {
+          asm.openBand(opened.spacingBeforePt);
+        }
+        // §17.6.4 — a band of columns is evened out where a continuous break
+        // ends it, not a next-page one or the document's end (Word for Mac in
+        // mode 14 and 15, and LibreOffice: four lines in two columns stand in
+        // the first).
+        balanceIfEndsContinuous(blockIdx);
         asm.balanceCheck = false;
         continue;
       }
@@ -19761,6 +20045,7 @@ function paginateSections(
       }
       asm.secIdx++;
       asm.ctx = sectionCtxs[asm.secIdx]!;
+      asm.pageStartCtx = asm.ctx;
       asm.firstSection = asm.ctx.index;
       asm.restartPageNumbers(asm.ctx);
       asm.pageInSection = 0;
@@ -19780,7 +20065,11 @@ function paginateSections(
     // off, placed after it, is still the section's first.
     const opensSection = asm.sectionStart;
     const anchored = 'float' in block && isOutOfFlowFloat(block.float);
-    if (!anchored) asm.sectionStart = false;
+    const opensBand = asm.bandStart;
+    if (!anchored) {
+      asm.sectionStart = false;
+      asm.bandStart = false;
+    }
     // A forced page break (w:br w:type="page") carried by the previous block:
     // start this block on a fresh page.
     if (asm.pendingPageBreak) {
@@ -19824,8 +20113,8 @@ function paginateSections(
       asm.pageHasContent();
     if (drawingBreak) asm.flushPage();
     const openDrawing = (drawing: DrawingBlock): void => {
-      const columnInUse = asm.colHasContent();
-      asm.cursorY -= asm.openBefore(drawing.spacingBeforePt, opensSection, drawingBreak);
+      const columnInUse = asm.colInUse();
+      asm.cursorY -= asm.openBefore(drawing.spacingBeforePt, opensSection, drawingBreak, opensBand);
       const kept = drawing.keepNext
         ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord)
         : undefined;
@@ -19836,7 +20125,7 @@ function paginateSections(
         kept > asm.cursorY - asm.bottomLimit()
       ) {
         asm.advanceColumn();
-      } else if (asm.cursorY - drawing.heightPt < asm.bottomLimit() && asm.colHasContent()) {
+      } else if (asm.cursorY - drawing.heightPt < asm.bottomLimit() && asm.colInUse()) {
         asm.advanceColumn();
       }
     };
@@ -19852,7 +20141,7 @@ function paginateSections(
       ) {
         asm.flushPage();
       }
-      const columnInUse = asm.colHasContent();
+      const columnInUse = asm.colInUse();
       // …and HTML's automatic space before is not given to the document's
       // first paragraph: Word for Mac starts one at 72.00 in modes 14 and 15,
       // where a stated 24pt starts at 95.45.
@@ -19865,7 +20154,16 @@ function paginateSections(
       // of the page it moves to with the first note, as a section's first
       // paragraph does (Word for Mac).
       const opensNotes = tail !== undefined && blockIdx === tail.start;
-      asm.cursorY -= asm.openBefore(beforePt, opensSection || opensNotes, ownBreak);
+      // In LibreOffice a section's break alone parts no spacing: the space
+      // after what stands over it is shared with the next section's first
+      // paragraph, where Word adds the two up (our probe csm, 22.12).
+      const sharedOver =
+        sections.sharesOverBreak && block.lines.length === 0 && block.resolved.sectionBreak === true
+          ? asm.spacingMark
+          : undefined;
+      asm.cursorY -= asm.openBefore(beforePt, opensSection || opensNotes, ownBreak, opensBand);
+      // …and so does a continuous section's that goes on to the next page.
+      const keepsBefore = opensNotes || (opensBand && sections.byWord === true);
       // §17.3.1.14/15 — a paragraph that keeps its lines together, or keeps with
       // the start of the next, goes whole to the next column where this one
       // cannot hold what it keeps: a heading is not left at the foot of a page
@@ -19881,7 +20179,7 @@ function paginateSections(
         kept > asm.cursorY - asm.bottomLimit()
       ) {
         asm.advanceColumn();
-        if (opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
+        if (keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
       }
       // Float text wrapping: when the paragraph overlaps an exclusion, re-wrap
       // it with per-line widths (the source paragraph re-lays at the column
@@ -20048,14 +20346,14 @@ function paginateSections(
         openedHere = undefined;
         shadePart();
         asm.advanceColumn();
-        if (lineIdx === 0 && opensNotes) asm.cursorY -= asm.openBefore(beforePt, true);
+        if (lineIdx === 0 && keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
         openPart();
       };
       // Whether the paragraph's first line in this column opened it, and the
       // line before which the lines widow control holds under one whose note
       // went on end (see heldLinesEnd).
       let openedHere: boolean | undefined;
-      let heldUntil = -1;
+      let heldUntil = pb.staysPut ? 1 : -1;
       let columnEnd = keptColumnEnd(0);
       let structId: number | undefined;
       let markerLblId: number | undefined;
@@ -20127,13 +20425,13 @@ function paginateSections(
         // On until a column holds it: a note carried on that fills the page it
         // goes on to leaves no room on that one either (see mayLeaveColumn).
         // Each page takes some of the note, and one it does not open holds
-        // the line as before.
+        // the line as before. Nor does any column of a band begun too low.
         let moved = false;
         const held = lineIdx < heldUntil;
         while (
           !held &&
           asm.cursorY - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
-          (moved ? asm.pageNotes.length > 0 : asm.mayLeaveColumn())
+          (moved ? asm.pageNotes.length > 0 || asm.bandBeganLow() : asm.mayLeaveColumn())
         ) {
           advanceBefore(lineIdx);
           moved = true;
@@ -20350,6 +20648,7 @@ function paginateSections(
       }
       asm.cursorY -= pb.spacingAfterPt;
       asm.closeAfter(pb.spacingAfterPt);
+      if (sharedOver) asm.spacingMark = sharedOver;
       if (pb.pageBreakAfter) asm.pendingPageBreak = true;
     } else if (block.kind === 'image') {
       const figId = builder ? createFigure(builder, block.altText, 'Image') : undefined;
@@ -20704,7 +21003,7 @@ function paginateSections(
             ));
         const chunksFor = (roomPt: number): Array<RowLayout> => {
           if (row.heightPt <= roomPt) return [row];
-          if (asm.colHasContent() && roomPt > 0 && !movesWhole(roomPt)) {
+          if (asm.colInUse() && roomPt > 0 && !movesWhole(roomPt)) {
             const beneath =
               underHeading !== undefined ? brokenAt(row, roomPt, underHeading) : undefined;
             const pieces = beneath?.every((piece, i) => i === 0 || piece.heightPt <= underHeading!)
@@ -21862,6 +22161,78 @@ function splitRowIntoChunks(
   // of a page) lost its height rule, its cells' bottom margins and its last
   // paragraph's space after — 15.24pt for a 34pt exact row (issue #139).
   return out.length > 1 ? out : [row];
+}
+
+/**
+ * §17.6.22 — how a Word document bears a continuous section begun on a page
+ * that other things end, by the version of Word it is laid out for
+ * ([MS-DOCX] `compatibilityMode`; our probes csa to csd, 22.12).
+ */
+interface SectionRules {
+  /**
+   * The section begins on the next page where this one holds a footnote or a
+   * part of one: Word up to 2010 (mode 14 and none), whatever the sections'
+   * columns, margins and numbering. Under `w:footnoteLayoutLikeWW8` only a
+   * section of several columns ends so, with a note of its own (`'columns'`). Word 2013 on (mode 15)
+   * and LibreOffice go on beneath the text, over the notes.
+   */
+  readonly notesEndPage?: 'always' | 'columns';
+  /**
+   * A page break that ends the last paragraph of the section before is none:
+   * Word for Mac of a document of Word up to 2010 (mode 14, and none stated).
+   * In mode 15, and in LibreOffice, the section begins on the page after it;
+   * and so Word 2007 itself had it, by the `w:lastRenderedPageBreak`s it left
+   * in 090716_Studentische_Arbeit_VWS.docx, so that only 'word' drops it.
+   */
+  readonly dropsLastBreak?: true;
+  /** Before a section on a new page it is none in any Word, nor in LibreOffice. */
+  readonly breaksOnce?: true;
+  /**
+   * Whether Word sets the document, of any version. Its section's first
+   * paragraph keeps its space before at the top of a page it goes on to, and
+   * shares the space after the last one whichever column that ends; and a band
+   * has a separator only beside a column with text in it. LibreOffice drops
+   * the space, shares nothing over another column, and rules every gutter.
+   */
+  readonly byWord?: true;
+  /**
+   * Even columns are as tall as they would be with no space before the first
+   * paragraph, and that space: Word up to 2010. Later ones count it as the
+   * first column's text (five lines with 24 before them in two columns stand
+   * three and two, or two and three).
+   */
+  readonly evensUnderBefore?: true;
+  /** That space stands above every column, not over the first alone: LibreOffice. */
+  readonly overColumns?: true;
+  /** …and shares the space after the text above over a paragraph of the break alone: ibid. */
+  readonly sharesOverBreak?: true;
+  /** How heavy the rule between columns is, where not as Word draws it. */
+  readonly separatorPt?: number;
+}
+
+/**
+ * The {@link SectionRules} a document is laid out by.
+ *
+ * @param options The layout's options.
+ * @returns The rules that hold: none where the document is not a Word one.
+ */
+function sectionRules(options: StyledRenderOptions): SectionRules {
+  if (options.typesetBy !== 'word') return {};
+  if (options.layoutProfile === 'libreoffice')
+    return {
+      breaksOnce: true,
+      overColumns: true,
+      sharesOverBreak: true,
+      separatorPt: COLUMN_SEPARATOR_PT.libreOffice,
+    };
+  if ((options.compatibilityMode ?? 0) >= 15) return { byWord: true, breaksOnce: true };
+  return {
+    byWord: true,
+    breaksOnce: true,
+    notesEndPage: options.footnoteLayoutLikeWW8 === true ? 'columns' : 'always',
+    ...(options.layoutProfile === 'word' ? { dropsLastBreak: true } : {}),
+    evensUnderBefore: true,
+  };
 }
 
 /**

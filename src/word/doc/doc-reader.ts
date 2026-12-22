@@ -701,8 +701,17 @@ function groupTables(
     } else {
       const p = paras[i++]!;
       out.push(...mapParagraph(p, resources, markers));
-      if (p.sectionEnd !== undefined)
+      if (p.sectionEnd !== undefined) {
+        // Its mark is the break itself, a line only where one is due (see the
+        // layout's sectionMark), as a .docx paragraph's that holds `w:sectPr`.
+        const el = out[out.length - 1];
+        if (el?.kind === 'paragraph') {
+          const { paragraph } = el;
+          const properties = { ...paragraph.properties, sectionBreak: true };
+          out[out.length - 1] = { ...el, paragraph: { ...paragraph, properties } };
+        }
         sectionEnds.push({ section: p.sectionEnd, endIndex: out.length });
+      }
     }
   }
   return out;

@@ -592,7 +592,8 @@ export function writeDocx(flow: FlowDoc): WriteResult {
  * `w:gutterAtTop` (§17.15.1.49), the automatic tab stops' interval
  * `w:defaultTabStop` (§17.15.1.25), `w:evenAndOddHeaders` (§17.15.1.36, which a
  * section carries in the model), and inside `w:compat` §17.15.3.4's
- * `w:doNotExpandShiftReturn` before the version of Word the document is laid
+ * `w:doNotExpandShiftReturn`, `w:footnoteLayoutLikeWW8` and
+ * `w:splitPgBreakAndParaMark` before the version of Word the document is laid
  * out for ([MS-DOCX] `w:compatSetting` `compatibilityMode`), which CT_Compat
  * keeps last.
  *
@@ -639,6 +640,8 @@ function settingsXml(
   notePr('endnote', flow.endnoteFormat, writesSeparators(flow.endnotes, flow.endnoteSeparators));
   const compat = [
     ...(flow.doNotExpandShiftReturn === true ? ['<w:doNotExpandShiftReturn/>'] : []),
+    ...(flow.footnoteLayoutLikeWW8 === true ? ['<w:footnoteLayoutLikeWW8/>'] : []),
+    ...(flow.splitPgBreakAndParaMark === true ? ['<w:splitPgBreakAndParaMark/>'] : []),
     ...(flow.compatibilityMode !== undefined
       ? [
           '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word"' +

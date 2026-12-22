@@ -61,6 +61,8 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.fontTable ? { fontTable: flow.fontTable } : {}),
     ...(flow.language ? { language: flow.language } : {}),
     ...(flow.doNotExpandShiftReturn ? { doNotExpandShiftReturn: true } : {}),
+    ...(flow.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
+    ...(flow.splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true } : {}),
     ...(flow.pageBackgroundColorHex ? { pageBackgroundColorHex: flow.pageBackgroundColorHex } : {}),
     ...(flow.pageBackgroundFill ? { pageBackgroundFill: flow.pageBackgroundFill } : {}),
     ...(flow.gutterAtTop ? { gutterAtTop: true } : {}),

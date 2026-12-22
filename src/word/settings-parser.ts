@@ -43,6 +43,16 @@ export interface DocumentSettings {
    */
   readonly doNotExpandShiftReturn: boolean;
   /**
+   * ECMA-376 §17.15.3 — `w:compat/w:footnoteLayoutLikeWW8`: footnotes set as
+   * Word 6 to 97 set them, which keep a continuous section on their page.
+   */
+  readonly footnoteLayoutLikeWW8?: true;
+  /**
+   * ECMA-376 §17.15.3 — `w:compat/w:splitPgBreakAndParaMark`: the mark of a
+   * paragraph that ends in a page break stands on the page after it.
+   */
+  readonly splitPgBreakAndParaMark?: true;
+  /**
    * ECMA-376 §17.15.1.28 — `w:displayBackgroundShape`. The page background
    * (§17.2.1 `w:background`) is drawn only when this is set; without it Word
    * keeps the colour but prints white.
@@ -128,6 +138,8 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
 
   let evenAndOddHeaders = false;
   let doNotExpandShiftReturn = false;
+  let footnoteLayoutLikeWW8 = false;
+  let splitPgBreakAndParaMark = false;
   let displayBackgroundShape = false;
   let gutterAtTop = false;
   let compatibilityMode: number | undefined;
@@ -178,6 +190,8 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     } else if (poIs(child, 'w:compat')) {
       for (const flag of poChildren(child)) {
         if (poIs(flag, 'w:doNotExpandShiftReturn')) doNotExpandShiftReturn = onOff(flag);
+        else if (poIs(flag, 'w:footnoteLayoutLikeWW8')) footnoteLayoutLikeWW8 = onOff(flag);
+        else if (poIs(flag, 'w:splitPgBreakAndParaMark')) splitPgBreakAndParaMark = onOff(flag);
         else if (poIs(flag, 'w:compatSetting') && poAttr(flag, 'name') === 'compatibilityMode') {
           const n = Number(poAttr(flag, 'val'));
           if (Number.isFinite(n)) compatibilityMode = n;
@@ -190,6 +204,8 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     doNotExpandShiftReturn,
     displayBackgroundShape,
     gutterAtTop,
+    ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true as const } : {}),
+    ...(splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true as const } : {}),
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(themeFontLang !== undefined ? { themeFontLang } : {}),

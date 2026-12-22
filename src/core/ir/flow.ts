@@ -183,6 +183,18 @@ export interface FlowDoc {
    */
   readonly doNotExpandShiftReturn?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:footnoteLayoutLikeWW8` — footnotes laid out as Word 6
+   * to 97 did: a continuous section begun on a page that holds one stays on
+   * it, where Word up to 2010 starts it on the next.
+   */
+  readonly footnoteLayoutLikeWW8?: boolean;
+  /**
+   * ECMA-376 §17.15.3 `w:splitPgBreakAndParaMark` — the mark of a paragraph
+   * that ends in a page break stands on the page after it, a line of its own,
+   * in Word up to 2010; without the setting it stays with the break.
+   */
+  readonly splitPgBreakAndParaMark?: boolean;
+  /**
    * ECMA-376 §17.2.1 `w:background` — the colour every page is painted, when
    * the document asks for one AND §17.15.1.28 `w:displayBackgroundShape` says
    * to draw it.

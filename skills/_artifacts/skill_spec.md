@@ -1333,7 +1333,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   document with such a field is laid out with the stored results, and again
   with the numbers worked out wherever one is another, four times at most. One
   whose stored results are right is laid out once, as is one with no such field
-  outside its headers and footers.
+  outside its headers and footers. Timed on a made document of 521 pages: no
+  field or a right one, as before (x1.00); a wrong one, two passes and
+  x1.6; a real one of 179 pages with a wrong `NUMPAGES` put in, x1.4. All 113
+  corpus documents with a page field take one pass.
 - **`PAGEREF` stays stored:** 97 of the 150 stored in 23 corpus documents that
   have a bookmark for them are the page Ream lays it on, all of them in 15
   files; the other 53 are in four files, 39 of them in FDO77715.docx. Word's PDF of the probes had each brought up to date in the text and
@@ -1365,8 +1368,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
     measured in a `.docx`.
   - LibreOffice counts pages in the page's numerals ("vi" of six), Ream in
     digits.
-  - Word starts a continuous section on a new page after a footnote (pg2);
-    Ream does not.
 
 ### Table rows under repeated heading rows — 2026-12-22, reamkit 1.38.0 (v1 after the page fields)
 
@@ -1411,6 +1412,71 @@ the leaning italic (cs1). The builder that repeats a row by language is
     of the 52 cases that differ. A heading of 50 lines runs down its page
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
+
+### Continuous sections, their columns and breaks — 2026-12-22, reamkit 1.38.0 (v1 after the table rows)
+
+- **Change:** where one section ends and the next begins on the same page
+  (§17.6.22 `continuous`) follows Word by compatibility mode, and LibreOffice
+  under `'libreoffice'`. Measured with sections of numbered one-line paragraphs
+  in modes 14, 15 and none stated (our probes csa to cst, css, csl and csw):
+  - **After a footnote.** Up to mode 14 and with none stated, a continuous
+    section begins on a new page when the page holds a footnote or a part of
+    one, whatever its columns, margins or numbering; the columns that end
+    there are not evened. Not after an endnote, nor for a footnote on an earlier page.
+    Mode 15 and LibreOffice stay on the page. Under
+    `w:footnoteLayoutLikeWW8` only a section of several columns with a
+    footnote of its own ends it.
+  - **Columns** are evened only where a continuous break ends them. A space
+    before the first paragraph is added after evening up to mode 14, counted
+    as the first column's text in mode 15, and set over all columns by
+    LibreOffice. A band no line of which fits the page's foot moves on whole.
+  - **The rule between columns** (`w:sep`) stands beside its own band alone.
+    A section's first page was ruled by the columns of the section before it.
+    Word rules a gutter only beside a column with text.
+  - **Footnotes on a page two sections share** stand at the margins and in the
+    columns of the section the page began in, in mode 15; up to mode 14 at
+    their own section's.
+  - **A page break ending a section** leaves no blank page before a section on
+    a new page. Before a continuous one Word for Mac drops it up to mode 14;
+    Word 2007 honoured it (the saved breaks of
+    090716_Studentische_Arbeit_VWS.docx), so only `'word'` drops it.
+  - **The paragraph of the break alone** is no line under text, and up to mode
+    14 and in LibreOffice none under a table; in mode 15 it is one there. As
+    the whole of its section it is one in all. Word never moves that line to
+    another page nor rules it, and mode 15 drops its space before.
+    LibreOffice shares the spacing over and under it, Word adds the two. A
+    `.doc`'s section mark is read alike. One that holds an equation, a picture,
+    a check box or a note's mark is a paragraph like any other.
+  - **`w:splitPgBreakAndParaMark`** is read and written: up to mode 14 the mark
+    of a paragraph that ends in a page break is a line on the next page;
+    unread in mode 15.
+- **Skills:** none. No skill says where a section starts.
+- **Checks:**
+  - `tests/continuous-sections.test.ts`, 25 cases, 21 of which fail on
+    56b4781, and one more in `tests/doc-reader.test.ts`. One case of `tests/section.test.ts` is
+    restated: its columns had no continuous break after them.
+  - 42 probe documents, 653 cases: 627 as Word's. Of the 26 others, two in
+    each csa are a note with no `w:footnoteRef`, which Ream numbers, and one
+    each in csc15, csj15 and csjs15 is text Word prints twice; the rest are
+    under "Open". Five `.doc` copies saved by Word differ in the same and in
+    their columns.
+  - LibreOffice, 19 documents, 275 cases: 201 agree. 39 of the 74 others are
+    in the sets with tables, which it stands 5.4 pt further right.
+  - Corpus (1156 Word documents, with the table rows above): 41 change under
+    `'word'` and `'ream'`, 40 under `'libreoffice'`. Page counts:
+    fdo74605.docx 3 to 2 and n780843b.docx 5 to 4, both LibreOffice's; and
+    090716 6 to 3 under `'word'` alone. No other moves with the sections.
+- **Open:**
+  - `w:pos beneathText`, `w:noColumnBalance` and section type `nextColumn` are
+    not read. LibreOffice draws no rule between the columns of a `nextColumn`
+    section; Ream now does in n652364.docx under `'libreoffice'`.
+  - A `.doc`'s section columns and its own footnote-layout bit are not read,
+    and its note separator is a line shorter than Word's.
+  - A table row is not split between even columns, as mode 15 splits it.
+  - A column break alone in a section's last paragraph up to mode 14, a line
+    break alone in the break's paragraph, and two notes' places under
+    `w:footnoteLayoutLikeWW8` (csw14 c3 and c21), stand a line or a page off.
+  - Hidden text (`w:vanish`) is printed.
 
 ### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
 

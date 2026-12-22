@@ -897,6 +897,23 @@ describe('doc reader: page and column breaks', () => {
     expect(pageTexts(doc)).toEqual([['Latin'], ['Second']]);
   });
 
+  it('reads a section mark alone in its paragraph as the break, not a line', () => {
+    // "one", a paragraph of the section mark alone, then "two" in a section
+    // that runs on. Word: "two" on the line under "one" (our probe csi, 22.12,
+    // saved as .doc).
+    const doc = readDoc(
+      buildDoc([{ text: `one\r${PB}two\r`, compressed: false }], {
+        sections: [{ length: 5 }, { length: 4, bkc: 0 }],
+      }),
+    ).doc;
+    expect(paragraphs(doc).map((el) => el.paragraph.properties.sectionBreak === true)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(pageTexts(doc)).toEqual([['one', 'two']]);
+  });
+
   it('ends the paragraph at a section mark, and breaks no page there', () => {
     // "one", the first section's mark, then "two" in a section that runs on
     // (sprmSBkc 0). Word: one page, "two" on the line under "one".
