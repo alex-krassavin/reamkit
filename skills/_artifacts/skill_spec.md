@@ -1415,6 +1415,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Bold, italic and underline from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 042773c)
+
+- **Change:** a run of a `.ppt` that states no weight, slant or underline takes its master's for its text
+  type and level. They were left out, as though "off" and "not stated" could not be told apart; the mask
+  of a run's or a level's TextCFException (`CFMasks`, §2.9.15) says which bits of its `CFStyle` (§2.9.16)
+  are stated, so a run that states "off" stays plain, and so does a centred title whose own style says it.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/ppt-reader.test.ts` (three new tests, all fail on the old code). Two of the 12 corpus
+  decks change: the titles of all 30 slides of 23884_defense_FINAL_OOimport_edit.ppt are bold, and the second
+  level of 37625.ppt is italic on 14 slides. 413 words had a weight or a slant other than LibreOffice
+  26.8's there, and none has now.
+- **Open:** a type its master leaves out (a centred body, say) takes the weight of the type it varies, as
+  it takes its size; no corpus deck shows whether PowerPoint does.
+
 ### Turned and mirrored groups, and the words of a flipped box — 2026-12-23, reamkit 1.39.0 (v1 after d618a45)
 
 - **Change:** a group's turn and flips (§20.1.7.5) were read on no slide and no sheet, so what it holds

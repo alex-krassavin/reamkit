@@ -1588,7 +1588,7 @@ function parseFontCollection(docData: Uint8Array): Array<string> {
   return out;
 }
 
-// §2.9.42 TextMasterStyleAtom — one per text type (the recInstance), holding a
+// §2.9.35 TextMasterStyleAtom — one per text type (the recInstance), holding a
 /**
  * §2.9.3 — the DECK's own text styles, from the document's text info.
  *
@@ -2839,12 +2839,7 @@ function buildStyledParagraphs(
   const endParagraph = (end: number): void => {
     pushRun();
     const meta = paraProps?.[paraStart];
-    // What the run did not state, the master's style for this level does —
-    // size and alignment. Not bold / italic / underline, which are stated as OFF
-    // as often as they are omitted and cannot be told apart here; and not
-    // colour, whose ColorIndexStruct may name a scheme slot this does not yet
-    // resolve — inheriting it painted 41071's title navy where every reader
-    // draws it black.
+    // What the run did not state, the master's style for this level does.
     const lvl = defaults?.(meta?.level ?? 0);
     const align = meta?.align ?? lvl?.align;
     const rtl = meta?.rtl ?? lvl?.rtl;
@@ -2943,8 +2938,13 @@ function buildStyledParagraphs(
   return paras;
 }
 
-// A run + the size its level's master style fills in.
+// A run + what its level's master style fills in. Its weight, slant and
+// underline too: 23884's titles state none and are bold by their master, as
+// LibreOffice 26.8 sets them, and a run that states "off" stays plain.
 function inherit(run: PptRun, lvl: LevelStyle): PptRun {
+  const bold = run.bold ?? lvl.bold;
+  const italic = run.italic ?? lvl.italic;
+  const underline = run.underline ?? lvl.underline;
   const sizePt = run.sizePt ?? lvl.sizePt;
   const colorHex = run.colorHex ?? lvl.colorHex;
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
@@ -2952,6 +2952,9 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const symbolFontFamily = run.symbolFontFamily ?? lvl.symbolFontFamily;
   return {
     ...run,
+    ...(bold !== undefined ? { bold } : {}),
+    ...(italic !== undefined ? { italic } : {}),
+    ...(underline !== undefined ? { underline } : {}),
     ...(symbolFontFamily !== undefined ? { symbolFontFamily } : {}),
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
@@ -2964,9 +2967,9 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
   if (!props) return { text };
   return {
     text,
-    ...(props.bold ? { bold: true } : {}),
-    ...(props.italic ? { italic: true } : {}),
-    ...(props.underline ? { underline: true } : {}),
+    ...(props.bold !== undefined ? { bold: props.bold } : {}),
+    ...(props.italic !== undefined ? { italic: props.italic } : {}),
+    ...(props.underline !== undefined ? { underline: props.underline } : {}),
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
     ...(props.colorHex ? { colorHex: props.colorHex } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
@@ -2981,9 +2984,9 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return (
-    !!a.bold === !!b.bold &&
-    !!a.italic === !!b.italic &&
-    !!a.underline === !!b.underline &&
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
     a.sizePt === b.sizePt &&
     a.colorHex === b.colorHex &&
     a.fontFamily === b.fontFamily &&
@@ -3266,9 +3269,10 @@ function readCfException(
   if ((mask & 0x00003eb7) !== 0) {
     const style = u16(data, off);
     off += 2;
-    if ((mask & 0x1) !== 0 && (style & 0x1) !== 0) props.bold = true;
-    if ((mask & 0x2) !== 0 && (style & 0x2) !== 0) props.italic = true;
-    if ((mask & 0x4) !== 0 && (style & 0x4) !== 0) props.underline = true;
+    // A bit of the mask says its bit of the style is stated, off as well as on.
+    if ((mask & 0x1) !== 0) props.bold = (style & 0x1) !== 0;
+    if ((mask & 0x2) !== 0) props.italic = (style & 0x2) !== 0;
+    if ((mask & 0x4) !== 0) props.underline = (style & 0x4) !== 0;
   }
   if ((mask & 0x00010000) !== 0) {
     props.fontRef = u16(data, off); // an index into the deck's font collection

@@ -887,7 +887,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   A slide's **title and body come from the document's own slide list**, not from the
   shape that draws them: the placeholder holds an `OutlineTextRefAtom` naming which
   of the slide's texts is its, so each lands in the rectangle the file states for it.
-  Their **size, colour, typeface and bullet come from the master** — the
+  Their **size, weight, slant, underline, colour, typeface and bullet come from the master** — the
   `TextMasterStyleAtom` for that text type and indent level — because a run usually
   states none of them; a run that does states only where it differs. A colour may be
   a literal sRGB or a slot in the slide's colour scheme, and the typeface is an index

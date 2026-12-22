@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
-import type { PptBoxInput } from './fixtures/build-ppt';
+import type { PptBoxInput, PptStyleRun } from './fixtures/build-ppt';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { PptRun } from '@/pptx/ppt/ppt-text';
 
@@ -940,6 +940,76 @@ describe('ppt master text styles (PPT-11)', () => {
     const slide = extractPptContent(deck()).slides[0]!;
     const sizes = slide.shapes.map((s) => s.paragraphs?.map((p) => p.runs[0]?.sizePt));
     expect(sizes).toEqual([[44], [32, 32]]);
+  });
+
+  // §2.9.14 — a style's mask says which of its bits are stated, off as well as
+  // on. 23884's titles say nothing of their weight and are bold by their master.
+  const weighed = (
+    texts: ReadonlyArray<{ textType: number; text: string; charRuns?: ReadonlyArray<PptStyleRun> }>,
+    textStyles: ReadonlyArray<{
+      textType: number;
+      sizesPt: ReadonlyArray<number>;
+      styleBits: ReadonlyArray<{ mask: number; on: number } | undefined>;
+    }>,
+  ): Array<Array<[string, boolean, boolean, boolean]>> =>
+    extractPptContent(
+      buildPpt(
+        texts.map((t) => ({ masterIndex: 0, ...t })),
+        { masters: [{ colorScheme: Array<string>(8).fill('000000'), textStyles }] },
+      ),
+    ).slides.map((s) =>
+      s.shapes[0]!.paragraphs!.flatMap((p) =>
+        p.runs.map((r): [string, boolean, boolean, boolean] => [
+          r.text,
+          r.bold === true,
+          r.italic === true,
+          r.underline === true,
+        ]),
+      ),
+    );
+
+  it('gives a run the weight, slant and underline its master states', () => {
+    expect(
+      weighed(
+        [
+          { textType: 0, text: 'Title' },
+          { textType: 1, text: 'Body' },
+        ],
+        [
+          { textType: 0, sizesPt: [44], styleBits: [{ mask: 1, on: 1 }] },
+          { textType: 1, sizesPt: [32], styleBits: [{ mask: 7, on: 6 }] },
+        ],
+      ),
+    ).toEqual([[['Title', true, false, false]], [['Body', false, true, true]]]);
+  });
+
+  it('…and keeps plain the run that states them off', () => {
+    const [title] = weighed(
+      [
+        {
+          textType: 0,
+          text: 'On off',
+          charRuns: [{ length: 3 }, { length: 3, bold: false, italic: false, underline: false }],
+        },
+      ],
+      [{ textType: 0, sizesPt: [44], styleBits: [{ mask: 7, on: 7 }] }],
+    );
+    expect(title).toEqual([
+      ['On ', true, true, true],
+      ['off', false, false, false],
+    ]);
+  });
+
+  it('…and a centred title plain where its own style says so', () => {
+    // 23884's master: the title bold, the centred title stated not to be.
+    const styles = (on: number) => [
+      { textType: 0, sizesPt: [44], styleBits: [{ mask: 1, on: 1 }] },
+      { textType: 6, sizesPt: [44], styleBits: [{ mask: 1, on }] },
+    ];
+    expect(weighed([{ textType: 6, text: 'A' }], styles(0))).toEqual([
+      [['A', false, false, false]],
+    ]);
+    expect(weighed([{ textType: 6, text: 'A' }], styles(1))).toEqual([[['A', true, false, false]]]);
   });
 
   it('takes the centre-title variant from the plain title style it varies', () => {

@@ -96,6 +96,7 @@ const MASTER_UNITS_PER_INCH = 576;
 // A run of character formatting in a StyleTextPropAtom, over `length` characters.
 export interface PptStyleRun {
   readonly length: number;
+  // Stated off as well as on: false sets the mask's bit and not the style's.
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
@@ -357,9 +358,14 @@ export interface BuildPptOptions {
       readonly bulletChars?: ReadonlyArray<number>;
       /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
       readonly textDirections?: ReadonlyArray<number>;
+      /** A §2.9.16 CFStyle per level: the bits it states, and those that are on. */
+      readonly styleBits?: PptStyleBits;
     }>;
   }>;
 }
+
+/** Per level, the CFStyle bits stated and those on: 1 bold, 2 italic, 4 underline. */
+type PptStyleBits = ReadonlyArray<{ readonly mask: number; readonly on: number } | undefined>;
 
 /** TextMasterStyleAtoms: per text type, the font size of each indent level. */
 type PptDeckStyles = ReadonlyArray<{
@@ -374,6 +380,8 @@ type PptDeckStyles = ReadonlyArray<{
   readonly bulletChars?: ReadonlyArray<number>;
   /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
   readonly textDirections?: ReadonlyArray<number>;
+  /** A §2.9.16 CFStyle per level: the bits it states, and those that are on. */
+  readonly styleBits?: PptStyleBits;
 }>;
 
 // Build an 8-byte record header + data. A container uses recVer 0xF (low nibble);
@@ -507,17 +515,17 @@ function buildStyleTextProp(
     u32(r.length + (i === charRuns.length - 1 ? 1 : 0)); // count (+ phantom terminator)
     let mask = 0;
     let style = 0;
-    if (r.bold) {
+    if (r.bold !== undefined) {
       mask |= 0x1;
-      style |= 0x1;
+      if (r.bold) style |= 0x1;
     }
-    if (r.italic) {
+    if (r.italic !== undefined) {
       mask |= 0x2;
-      style |= 0x2;
+      if (r.italic) style |= 0x2;
     }
-    if (r.underline) {
+    if (r.underline !== undefined) {
       mask |= 0x4;
-      style |= 0x4;
+      if (r.underline) style |= 0x4;
     }
     const hasStyle = (mask & 0x3eb7) !== 0;
     if (r.sizePt) mask |= 0x00020000; // size bit
@@ -679,6 +687,7 @@ export function buildPpt(
             st.fontRef,
             st.bulletChars,
             st.textDirections,
+            st.styleBits,
           ),
         ),
         ...(m.boxes ?? []).map(buildShapeContainer),
@@ -1071,7 +1080,14 @@ function environment(
   }
   for (const st of deckTextStyles)
     parts.push(
-      textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars, st.textDirections),
+      textMasterStyleAtom(
+        st.textType,
+        st.sizesPt,
+        st.fontRef,
+        st.bulletChars,
+        st.textDirections,
+        st.styleBits,
+      ),
     );
   if (languages) {
     // A TextSIException alone: the mask, spellInfo, then lang and altLang.
@@ -1090,6 +1106,7 @@ function textMasterStyleAtom(
   fontRefs?: number | ReadonlyArray<number | undefined>,
   bulletChars?: ReadonlyArray<number>,
   textDirections?: ReadonlyArray<number>,
+  styleBits?: PptStyleBits,
 ): Uint8Array {
   const parts: Array<Uint8Array> = [];
   const head = new Uint8Array(2);
@@ -1117,15 +1134,18 @@ function textMasterStyleAtom(
     );
     if (bulletChar !== undefined) pv.setUint16(4, bulletChar, true);
     if (direction !== undefined) pv.setUint16(pf.length - 2, direction, true);
-    const cf = new Uint8Array(fontRef === undefined ? 6 : 8);
+    const bits = styleBits?.[index];
+    // TextCFExceptionMask: size, the typeface when one is named, and the style's
+    // own bits. The style comes first, then the typeface, then the size.
+    const fields = [...(bits ? [bits.on] : []), ...(fontRef === undefined ? [] : [fontRef]), size];
+    const cf = new Uint8Array(4 + 2 * fields.length);
     const cv = new DataView(cf.buffer);
-    // TextCFExceptionMask: size, and the typeface when one is named.
-    cv.setUint32(0, fontRef === undefined ? 0x00020000 : 0x00030000, true);
-    if (fontRef === undefined) cv.setUint16(4, size, true);
-    else {
-      cv.setUint16(4, fontRef, true); // fontRef comes before the size
-      cv.setUint16(6, size, true);
-    }
+    cv.setUint32(
+      0,
+      0x00020000 | (fontRef === undefined ? 0 : 0x00010000) | (bits?.mask ?? 0),
+      true,
+    );
+    fields.forEach((v, i) => cv.setUint16(4 + 2 * i, v, true));
     parts.push(level, pf, cf);
   }
   return rec(RT_TEXT_MASTER_STYLE_ATOM, textType, false, concat(parts));
