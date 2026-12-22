@@ -1415,6 +1415,53 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text along an arch, a circle or a button — 2026-12-23, reamkit 1.39.0 (v1 after 816e4fd)
+
+- **Change:** WordArt of the presets `textArchUp`, `textArchDown`, `textCircle` and `textButton`
+  stands along its path in PDF and SVG, in a .docx and on a slide, and so do the VML text paths
+  144 to 147. It was set straight, in lines that wrapped at the box.
+- **Word** (measured in Word for Mac, letter by letter; probes arcb15, arcd15, arce15, arcg15
+  and arch15):
+  - The path is an ellipse in the box less its insets. Its angles are the ellipse's parameter.
+    An arch runs from its `adj` to that angle's mirror over the box's middle line, a circle on
+    to it clockwise, once round from its left; a button's two arches never pass its sides.
+  - Text and path are made smaller together by `m / (m + S)`: `m` is the greater half axis, `S`
+    the ink of all lines of the tallest band. From one line's path to the next it is 0.35 of the
+    first one's ink and 0.65 of the other's. The last line stands on the path over the top and
+    round a circle, the first under the foot; a button's middle lines about its centre.
+  - The path runs 0.35 of a letter's own line height over the foot of that line. A letter keeps
+    its shape and is turned as the path runs at its middle. A line longer than its path is made
+    smaller; none wraps. Spacing, indents and `fromWordArt` change nothing; justified is centred.
+- **PowerPoint** (its own thumbnails in tdf116350-texteffects.pptx and
+  tdf125573_FontWorkScaleX.pptx): the stated size on the whole box's ellipse, so the letters
+  stand outside it; lines a line height apart; `fromWordArt="1"` sets the text as large as fills
+  the path, whatever its size. Sheets are set the same way.
+- **LibreOffice** (its PDFs of arcb15, arce15 and arch15): the same, with lines a size apart, the
+  first of them on the path and the others below, and the middle of the ink on the path.
+- **Reading it back:** every word of bent text, on the envelopes too, is bracketed with its
+  `ActualText`, since its letters are set one by one. Poppler reads whole words so, where it read
+  letters. MuPDF and Apple's PDFKit still part them where the curve is tight.
+- **INFERRED:** that the last line of a slide's arch stands on its path, and how high a slide's
+  letters stand over it, is Word's rule. A button's arch from an angle past its right side stops
+  there, as one from past its left does (arcg15, case 17).
+- **VML 144 to 147** fill their path, from the angle in `adj`, as PowerPoint sets converted
+  WordArt and LibreOffice sets these. Word for Mac prints the bare path of such a shape in black
+  and no letter (arcv15): not followed.
+- **Not followed:**
+  - In about a third of Word's lines everything along the path stands at 0.978 of its distance
+    from the path's start. No pattern was found. Such a line, centred on an arch over a box of
+    300 × 160 pt, is 3 to 4 pt before the middle in Word, and set to the right it ends 7 to 8 pt
+    early. At sizes that are no multiple of 6 pt Word's letters are up to 1.2 % larger or smaller.
+  - Word sets a circle that begins at exactly 0° about one letter further back (arch15, 9, 10).
+  - LibreOffice's own ways with letter spacing, mixed sizes and the foot of a button.
+- **Not done:** the `Pour` forms (VML 148 to 151), whose letters are bent, are set straight.
+- **Counted:** seven corpus files look different, each looked at beside LibreOffice's page or
+  PowerPoint's thumbnail: tdf116350-texteffects, tdf125573_FontWorkScaleX,
+  tdf149588_transparentSolidFill and tdf157529 (.pptx), FDO78590, Tdf147485 and WordArt (.docx).
+  No other of 1156 Word files, 496 decks and 654 sheets does. tdf114848.pptx's envelopes read
+  back as words.
+- **Checks:** `tests/text-on-path.test.ts`.
+
 ### The words of a master and of a layout — 2026-12-23, reamkit 1.39.0 (v1 after 816e4fd)
 
 - **Change:** a plain box on a master or a layout is set in the deck's default text style
@@ -2396,9 +2443,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   DrawingML preset of its name. Word for Mac draws no letters for these: it prints the shape's
   bare path.
 - **Not done:**
-  - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
-    the old types 144 to 151, are set straight.
-  - A type's `adj` is not read.
+  - The `Pour` forms of the arches, circle and button, which are the old types 148 to 151, are
+    set straight. (The plain ones are done: the entry on text along a path.)
+  - A type's `adj` is read for the types 144 to 147 only.
   - WordArt in a line of words stands above them, as every shape in a line does.
 - **Counted:** 25 of 1156 corpus files change, the same under each profile. 15 look different,
   each looked at beside LibreOffice's page; no file is refused by `strict` that was not before.

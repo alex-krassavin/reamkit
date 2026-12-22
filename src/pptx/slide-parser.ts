@@ -47,7 +47,7 @@ import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
-import { textWarp } from '@/core/drawingml/text-warp';
+import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
@@ -1224,7 +1224,11 @@ export function parseTxBody(
       : poAttr(autofit, UNFITTED) === '1'
         ? true
         : 'in stand-in';
-  const warp = bodyPr ? textWarp(bodyPr) : undefined;
+  // Old WordArt that follows a path is set as large as fills it, whatever size
+  // its runs state (tdf125573_FontWorkScaleX.pptx, in PowerPoint's own thumbnail).
+  const bent = bodyPr ? textWarp(bodyPr) : undefined;
+  const old = ['1', 'true'].includes((bodyPr && poAttr(bodyPr, 'fromWordArt')) ?? '');
+  const warp = bent && old && followsPath(bent.preset) ? { ...bent, fillsPath: true } : bent;
   // §20.1.10.83 `vert` — text set along the box's long axis. The docx side has
   // read this for as long as it has had text boxes; the slide side never did,
   // and shape-text-rotate.pptx's word lay flat across a pentagon that both

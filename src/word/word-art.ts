@@ -4,7 +4,7 @@
 
 import type { Pt } from '@/core/ir';
 import type { RunProperties, ShapeLine, ShapeTextBody } from '@/core/document-model';
-import { isTextWarp } from '@/core/drawingml/text-warp';
+import { followsPath, isTextWarp } from '@/core/drawingml/text-warp';
 import { pt } from '@/core/ir';
 
 /** The words a text path draws, and how. */
@@ -17,6 +17,8 @@ export interface TextPath {
   readonly trimmed: boolean;
   /** `o:spt`, [MS-ODRAW] MSOSPT: the shape type whose curve they follow. */
   readonly shapeType?: number;
+  /** Where on its ellipse an arch, a circle or a button begins, in degrees; the type's own where not said. */
+  readonly startDeg?: number;
 }
 
 /** What the letters are drawn in: the shape's own fill and outline. */
@@ -86,7 +88,7 @@ export function textPathBody(
         runs: [{ text, properties }],
       },
     })),
-    warp: { preset: warpOf(path.shapeType) },
+    warp: warpOf(path),
     ...(path.trimmed ? none : {}),
   };
 }
@@ -100,10 +102,21 @@ export function isTextPathType(shapeType: number): boolean {
  * The curve a text path bends its words through: the shape types 136 to 175 are
  * DrawingML's text warps under other numbers. One that Ream has no curve for is
  * set flat, stretched to its box.
+ *
+ * An arch, a circle and a button have the words fill their path (`@fitpath`).
+ * Word for Mac draws the bare path of one and none of its words (our probe
+ * arcv15); they are set as PowerPoint sets such WordArt converted to DrawingML,
+ * which is how LibreOffice draws these too.
  */
-function warpOf(shapeType: number | undefined): string {
+function warpOf({ shapeType, startDeg }: TextPath): NonNullable<ShapeTextBody['warp']> {
   const preset = shapeType !== undefined ? WARP_OF_SHAPE_TYPE.get(shapeType) : undefined;
-  return preset !== undefined && isTextWarp(preset) ? preset : 'textPlain';
+  if (preset === undefined || !isTextWarp(preset)) return { preset: 'textPlain' };
+  if (!followsPath(preset)) return { preset };
+  return {
+    preset,
+    ...(startDeg !== undefined ? { adjust: Math.round(startDeg * 60000) } : {}),
+    fillsPath: true,
+  };
 }
 
 const WARP_OF_SHAPE_TYPE: ReadonlyMap<number, string> = new Map([
@@ -115,6 +128,10 @@ const WARP_OF_SHAPE_TYPE: ReadonlyMap<number, string> = new Map([
   [141, 'textChevronInverted'],
   [142, 'textRingInside'],
   [143, 'textRingOutside'],
+  [144, 'textArchUp'],
+  [145, 'textArchDown'],
+  [146, 'textCircle'],
+  [147, 'textButton'],
   [152, 'textCurveUp'],
   [153, 'textCurveDown'],
   [154, 'textCascadeUp'],

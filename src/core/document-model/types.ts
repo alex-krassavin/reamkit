@@ -2286,8 +2286,16 @@ export interface ShapeTextBody {
    * size its runs state stops deciding how large it is drawn. `textNoShape` is
    * not carried: it is the enumeration's "no warp" member, and a body under it
    * is an ordinary text box.
+   *
+   * An arch, a circle and a button (`followsPath`) stretch nothing: their text
+   * is set along a path at its own size, or at one that fills the path where
+   * `fillsPath` says so, as old WordArt was.
    */
-  readonly warp?: { readonly preset: string; readonly adjust?: number };
+  readonly warp?: {
+    readonly preset: string;
+    readonly adjust?: number;
+    readonly fillsPath?: boolean;
+  };
   /**
    * §20.1.10.42 `a:normAutofit` — the text SHRINKS to fit the box, and only
    * shrinks: a size that already fits is left alone. `true` is for text nobody

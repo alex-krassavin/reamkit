@@ -38,7 +38,13 @@ import type { PdfEncryptOptions } from '@/pdf/encryption';
 import type { PlacedScreen } from '@/pdf/dot-screen';
 import { pt } from '@/core/ir';
 import { preparePdfEncryption } from '@/pdf/encryption';
-import { metafileItems, pageItemBounds, pageLayers, paintPlan } from '@/layout/page-doc';
+import {
+  metafileItems,
+  pageItemBounds,
+  pageLayers,
+  paintPlan,
+  tokenStretch,
+} from '@/layout/page-doc';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
@@ -55,7 +61,7 @@ import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-gr
 import { buildGradientAlphaMask, buildGradientPattern, shapeBbox } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
 import { mirroredCharacter } from '@/core/bidi/char-types';
-import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
+import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
 import { languageTag } from '@/core/language-tag';
 import { embedTtfFont } from '@/pdf/cid-font';
@@ -1334,8 +1340,7 @@ function emitPageContent(
   };
   /** A run's letter spacing, in the text space `Tz` scales (§9.4.4). */
   const spacingOf = (tok: TextToken): number => {
-    const tz =
-      Math.round((tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1) * 1000) / 10;
+    const tz = Math.round(tokenStretch(tok) * 1000) / 10;
     return (tok.resolvedRun.letterSpacingPt ?? 0) / (tz > 0 ? tz / 100 : 1);
   };
   /**
@@ -1437,7 +1442,7 @@ function emitPageContent(
     // drawn when the substitute has no condensed cut, and how a run the
     // document sets narrower than its face (§17.3.2.43) is drawn. Layout
     // measured through the same fraction, so the glyphs and the line agree.
-    const scale = (tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1);
+    const scale = tokenStretch(tok);
     // To a tenth of a percent, not a whole one: Cambria's Cyrillic is borrowed
     // squeezed to 89.4 %, and drawn at 89 % it ran past what was measured.
     const tz = Math.round(scale * 1000) / 10;
@@ -1960,7 +1965,10 @@ function emitPageContent(
     // that matches again ("कर्कशश"). LibreOffice escapes MuPDF by giving no
     // Unicode value to any glyph of a cluster but the first, which PDF/A-2u
     // (§6.2.11.7.2) and PDF/UA (§7.21.7) forbid.
-    const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>) => {
+    //
+    // WordArt's words are bracketed too (`apart`): each of their letters is set
+    // on its own, turned or leant, and poppler reads every one for a word.
+    const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>, apart = false) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
       // …and so is a word drawn as boxes, whose glyphs name no character, and
@@ -1984,7 +1992,7 @@ function emitPageContent(
         t.tab !== true &&
         (written(t) !== undefined ||
           (!t.isSpace &&
-            (t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t))));
+            (apart || t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t))));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;
@@ -2228,7 +2236,7 @@ function emitPageContent(
       const placeGlyph = (m: readonly [number, number, number, number, number, number]) =>
         `${formatNumber(m[0])} ${formatNumber(-m[1])} ${formatNumber(m[2])} ` +
         `${formatNumber(-m[3])} ${formatNumber(m[4])} ${formatNumber(H - m[5])} Tm`;
-      const at = actualText(line.tokens);
+      const at = actualText(line.tokens, true);
       let cursor: number = originX;
       for (let ti = 0; ti < line.tokens.length; ti++) {
         const tok = line.tokens[ti]!;
@@ -2237,18 +2245,19 @@ function emitPageContent(
           continue;
         }
         switchFontIfNeeded(tok);
+        const baseline = cmd.baselineY + warpDrop(warp, tok.font.parsed, tok.fontSizePt);
+        if (at.open[ti]) out.push(at.open[ti] ?? '');
         // The scripts of India go onto the curve as the shaper set them, glyph
         // by glyph in its order, and the word stays bracketed with the text it
         // was written as.
         if (tok.font.measure.clustered(tok.text)) {
-          if (at.open[ti]) out.push(at.open[ti] ?? '');
           const glyphs = warpGlyphRun(
             warp,
             tok.font.measure.glyphRun(tok.text),
             cursor,
             tok.widthPt,
             tok.fontSizePt / tok.font.parsed.unitsPerEm,
-            cmd.baselineY,
+            baseline,
           );
           // A syllable a run boundary cut: each glyph in its first character's colour.
           const colours = tok.charColorsHex;
@@ -2270,16 +2279,13 @@ function emitPageContent(
         // was measured at, so the block still ends where the layout said.
         const chars = [...tok.text];
         const raw = chars.map((c) => tok.font.measure.textWidthPt(c, tok.fontSizePt));
-        const total = raw.reduce((a, b) => a + b, 0);
-        const k = total > 0 ? tok.widthPt / total : 1;
-        for (let i = 0; i < chars.length; i++) {
-          const adv = raw[i]! * k;
-          const m = warpGlyphMatrix(warp, cursor, adv, cmd.baselineY);
-          cursor += adv;
-          if (!m) continue;
+        warpLetters(warp, raw, tokenStretch(tok), cursor, tok.widthPt, baseline).forEach((m, i) => {
+          if (!m) return;
           out.push(placeGlyph(m));
           out.push(shown(tok.font, tok.font.measure.showText(chars[i]!)));
-        }
+        });
+        if (at.close[ti]) out.push('EMC');
+        cursor += tok.widthPt;
       }
       return;
     }

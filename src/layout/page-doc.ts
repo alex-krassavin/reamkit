@@ -10,6 +10,7 @@
 // boxes inside a Line) and styling magnitudes (font/stroke sizes) stay plain
 // numbers — they are not page-frame coordinates.
 
+import type { WarpPath } from '@/core/drawingml/text-warp';
 import type {
   BorderStyle,
   ImageCrop,
@@ -95,6 +96,11 @@ export interface SyntheticFace {
    * squeeze decides where the line breaks, not just how it looks.
    */
   readonly widthScale?: number;
+}
+
+/** How wide a word's letters are set, as a share of their face's own width. */
+export function tokenStretch(tok: TextToken): number {
+  return (tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1);
 }
 
 /** A run of text on a {@link Line}: the string plus its resolved font, size, width and link/tagging state. */
@@ -723,6 +729,8 @@ export interface TextLineWarp {
   readonly srcHeight: Pt;
   /** Which band of a stack the line stands in, from the top. */
   readonly band?: number;
+  /** The path its letters are set along, where the preset bends none of them. */
+  readonly path?: WarpPath;
   /** How far the shape is turned, in degrees clockwise, and the point it turns about. */
   readonly turn?: { readonly deg: number; readonly x: number; readonly y: number };
 }

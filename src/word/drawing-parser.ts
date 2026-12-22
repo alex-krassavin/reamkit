@@ -1734,6 +1734,8 @@ function vmlWordArtBody(
   const alpha = fill.kind === 'none' ? 0 : fill.alpha;
   const trim = poAttr(textpath, 'trim');
   const spt = /_t(\d+)$/u.exec(poAttr(shape, 'type') ?? '')?.[1];
+  // §14.1.2.19 `@adj` — an angle here, in 65536ths of a degree.
+  const adj = Number.parseInt(poAttr(shape, 'adj') ?? '', 10);
   return textPathBody(
     {
       string: poAttr(textpath, 'string') ?? '',
@@ -1742,6 +1744,7 @@ function vmlWordArtBody(
       italic: styleValue(style, 'font-style')?.toLowerCase() === 'italic',
       trimmed: trim === 't' || trim === 'true',
       ...(spt !== undefined ? { shapeType: Number(spt) } : {}),
+      ...(Number.isFinite(adj) ? { startDeg: adj / 65536 } : {}),
     },
     {
       ...(colorHex ? { colorHex } : {}),

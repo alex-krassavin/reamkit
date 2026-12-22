@@ -538,8 +538,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   and mirrored, in every type of header, with the fill, the opacity and the
   outline the shape states. An old one's gradient is drawn in its mean colour,
   and a picture its letters are filled with in black, as Word prints them. An old
-  shape type is bent as the DrawingML preset of its name. The arches, circles and
-  buttons (`textArchUp` and its like, `o:spt` 144 to 151) are set straight.
+  shape type is bent as the DrawingML preset of its name. On an arch, a circle or
+  a button (`textArchUp` and its like, `o:spt` 144 to 147) the letters keep their
+  shape and stand along the path: a .docx's as Word sets them, made smaller until
+  they fit in the box, an old one's as large as fills the path. The `Pour` forms
+  (`o:spt` 148 to 151) are set straight.
 - **Metafiles** — EMF (MS-EMF) and WMF (MS-WMF), the format Word writes for
   anything it draws itself: an embedded workbook's preview, a legacy clipart,
   an ActiveX control's face, an equation. The records are played through their
@@ -871,7 +874,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   none to take draws nothing.
 - **WordArt** (`a:prstTxWarp`) — the text bent through the preset curve its body
   names and stretched onto the shape's box: thirty envelope presets and the two
-  rings, each glyph placed on its own along the curve.
+  rings, each glyph placed on its own along the curve. Along an arch, a circle or
+  a button's three lines the letters keep their size and shape; converted old
+  WordArt (`fromWordArt`) fills its path. The `Pour` forms are set straight.
 - **Tables** (`a:tbl`) — the style the table names in `tableStyles.xml` with the
   parts it switches on (header row, banding, first/last column), composed under
   the cell's own `a:tcPr` fill, `a:noFill` and four rules; row heights from

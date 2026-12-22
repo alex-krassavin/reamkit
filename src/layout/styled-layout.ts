@@ -122,9 +122,10 @@ import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
 import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
 import type { LineReach } from '@/layout/box-cut';
+import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
-import { buriesWords, pageItemBounds, underItsDrawings } from '@/layout/page-doc';
+import { buriesWords, pageItemBounds, tokenStretch, underItsDrawings } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
@@ -274,7 +275,7 @@ import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-stri
 import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
-import { textWarpBands } from '@/core/drawingml/text-warp';
+import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -1382,6 +1383,9 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
     readonly inkBelowPt: number;
     /** How far in from the block's left and right edges its ink stands, where the warp counts from there. */
     readonly inkSides?: { readonly left: number; readonly right: number };
+    /** Whose way the text is set along the preset's path in, and whether it is to fill it. */
+    readonly pathBy?: PathSetter;
+    readonly fillsPath?: boolean;
   };
   /**
    * A chart inside the text box, by the index of the (token-less) line that
@@ -7596,7 +7600,8 @@ function layoutShapeBlock(
   //
   // Word does break one at the size it states, a word by its letters, and then
   // stretches the lines (copies of our probes wart, wars and wmk); VML's states
-  // no size of its own there. LibreOffice sets it on one line.
+  // no size of its own there. LibreOffice sets it on one line. Neither breaks a
+  // line that follows a path, however long: it is set smaller (arce15, 12–16).
   const warp = text?.warp;
   const sideways = (vertical !== undefined) !== crosswise;
   // A box whose text does not wrap is laid out twice in a document: here on one
@@ -7610,7 +7615,11 @@ function layoutShapeBlock(
     !(byLibreOffice && (shape.vml === true || sideways || warp !== undefined));
   const unbroken =
     (text?.noWrap === true && options.typesetBy !== 'word') ||
-    (warp !== undefined && (options.typesetBy !== 'word' || shape.vml === true || byLibreOffice));
+    (warp !== undefined &&
+      (options.typesetBy !== 'word' ||
+        shape.vml === true ||
+        byLibreOffice ||
+        followsPath(warp.preset)));
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
     const innerWidth = unwrapped
@@ -8100,6 +8109,16 @@ function layoutShapeBlock(
             inkAbovePt: warpInk.above,
             inkBelowPt: warpInk.below,
             ...(warpInk.sides ? { inkSides: warpInk.sides } : {}),
+            ...(followsPath(warp.preset)
+              ? {
+                  pathBy: byLibreOffice
+                    ? ('libreoffice' as const)
+                    : options.typesetBy === 'word' && shape.vml !== true
+                      ? ('word' as const)
+                      : ('powerpoint' as const),
+                  ...(warp.fillsPath === true ? { fillsPath: true } : {}),
+                }
+              : {}),
           },
         }
       : {}),
@@ -9705,10 +9724,60 @@ function emitWarpedText(
   figId: number | undefined,
   turnDeg: number,
 ): void {
-  const boxX = x + sh.insetLeftPt;
-  const boxY = pageHeight - (bottomYUp + sh.heightPt) + sh.insetTopPt;
-  const boxWidth = Math.max(1, sh.widthPt - sh.insetLeftPt - sh.insetRightPt);
-  const boxHeight = Math.max(1, sh.heightPt - sh.insetTopPt - sh.insetBottomPt);
+  const turn =
+    turnDeg !== 0
+      ? {
+          turn: {
+            deg: -turnDeg,
+            x: x + sh.widthPt / 2,
+            y: pageHeight - bottomYUp - sh.heightPt / 2,
+          },
+        }
+      : {};
+  const struct = figId !== undefined ? { structId: figId } : {};
+  // Only Word takes a box's insets off it for text that follows a path.
+  const whole = warp.pathBy !== undefined && warp.pathBy !== 'word';
+  const inset = whole
+    ? { left: 0, top: 0, right: 0, bottom: 0 }
+    : {
+        left: sh.insetLeftPt,
+        top: sh.insetTopPt,
+        right: sh.insetRightPt,
+        bottom: sh.insetBottomPt,
+      };
+  const boxX = x + inset.left;
+  const boxY = pageHeight - (bottomYUp + sh.heightPt) + inset.top;
+  const boxWidth = Math.max(1, sh.widthPt - inset.left - inset.right);
+  const boxHeight = Math.max(1, sh.heightPt - inset.top - inset.bottom);
+  if (warp.pathBy !== undefined) {
+    const lines = sh.textLines.map(pathLine);
+    warpPaths(warp, warp.pathBy, boxWidth, boxHeight, lines).forEach((path, i) => {
+      const line = sh.textLines[i]!;
+      if (!path) return;
+      sink.push({
+        type: 'line',
+        line,
+        originX: pt(boxX),
+        baselineY: pt(boxY),
+        warp: {
+          preset: warp.preset,
+          ...(warp.adjust !== undefined ? { adjust: warp.adjust } : {}),
+          boxX: pt(boxX),
+          boxY: pt(boxY),
+          boxWidth: pt(boxWidth),
+          boxHeight: pt(boxHeight),
+          srcX: pt(boxX),
+          srcWidth: pt(Math.max(1, line.contentWidthPt)),
+          srcTop: pt(boxY),
+          srcHeight: pt(Math.max(1, line.maxFontSizePt)),
+          path,
+          ...turn,
+        },
+        ...struct,
+      });
+    });
+    return;
+  }
   // The block is as wide as its widest line; a shorter one sits inside it by
   // its own alignment, so a centred second line stays centred once bent.
   const blockWidth = Math.max(1, ...sh.textLines.map((l) => l.contentWidthPt));
@@ -9757,17 +9826,9 @@ function emitWarpedText(
         srcTop: pt(srcTop),
         srcHeight: pt(srcHeight),
         ...(bands[i]! > 0 ? { band: bands[i]! } : {}),
-        ...(turnDeg !== 0
-          ? {
-              turn: {
-                deg: -turnDeg,
-                x: x + sh.widthPt / 2,
-                y: pageHeight - bottomYUp - sh.heightPt / 2,
-              },
-            }
-          : {}),
+        ...turn,
       },
-      ...(figId !== undefined ? { structId: figId } : {}),
+      ...struct,
     });
   });
 }
@@ -17095,6 +17156,38 @@ function lineInk(line: Line): { above: number; below: number } {
     below = Math.max(below, ink.below - rise);
   }
   return { above, below };
+}
+
+/**
+ * A line of WordArt as its path measures it: by the ink of its letters, and not
+ * by their bearings or the blanks at its ends. A justified one is centred
+ * (arce15, case 28).
+ */
+function pathLine(line: Line): PathLine {
+  let above = -Infinity;
+  let below = -Infinity;
+  let from = Infinity;
+  let to = -Infinity;
+  let pen = 0;
+  for (const tok of line.tokens) {
+    if (tok.kind === 'text' && !tok.isSpace) {
+      const ink = tok.font.measure.textInkPt(tok.text, tok.fontSizePt);
+      const stretch = tokenStretch(tok);
+      const spaced = tok.resolvedRun.letterSpacingPt ?? 0;
+      above = Math.max(above, ink.above);
+      below = Math.max(below, ink.below);
+      from = Math.min(from, pen + ink.left * stretch);
+      to = Math.max(to, pen + tok.widthPt - spaced - ink.right * stretch);
+    }
+    pen += tok.widthPt;
+  }
+  const { alignment } = line.resolved;
+  return {
+    ...(Number.isFinite(above) ? { ink: { above, below, from, to } } : {}),
+    align: alignment === 'left' || alignment === 'right' ? alignment : 'center',
+    sizePt: line.maxFontSizePt,
+    heightPt: line.metricHeightPt ?? line.maxFontSizePt * 1.2,
+  };
 }
 
 /**

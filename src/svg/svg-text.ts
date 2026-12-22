@@ -31,11 +31,11 @@ import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
-import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
+import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
-import { metafileItems } from '@/layout/page-doc';
+import { metafileItems, tokenStretch } from '@/layout/page-doc';
 import {
   computeJustifyExtra,
   italicShear,
@@ -287,7 +287,7 @@ function emitTextToken(
   const size = tok.fontSizePt;
   // §9.3.3's horizontal scaling: a condensed face drawn from a regular one, and
   // a run the document sets narrower than its face (§17.3.2.43).
-  const scale = (tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1);
+  const scale = tokenStretch(tok);
   const slant = italicShear(tok.synthetic);
   const rise = tok.risePt ?? 0;
   const reversed = tok.bidiLevel % 2 === 1;
@@ -574,6 +574,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       continue;
     }
     const size = tok.fontSizePt;
+    const baseline = item.baselineY + warpDrop(warp, tok.font.parsed, size);
     // The line round the letters is as wide as it is stated, however far they
     // are stretched (ISO 32000-1 §9.3.6 has it in the page's units).
     const { textOutline } = tok.resolvedRun;
@@ -600,7 +601,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
         cursor,
         tok.widthPt,
         size / tok.font.parsed.unitsPerEm,
-        item.baselineY,
+        baseline,
       );
       // A syllable a run boundary cut: each glyph in its first character's colour.
       const colours = tok.charColorsHex;
@@ -615,12 +616,11 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
     }
     const chars = [...tok.text];
     const raw = chars.map((c) => tok.font.measure.textWidthPt(c, size));
-    const total = raw.reduce((a, b) => a + b, 0);
-    const k = total > 0 ? tok.widthPt / total : 1;
+    const stretch = tokenStretch(tok);
+    const places = warpLetters(warp, raw, stretch, cursor, tok.widthPt, baseline);
+    cursor += tok.widthPt;
     for (let i = 0; i < chars.length; i++) {
-      const adv = raw[i]! * k;
-      const m = warpGlyphMatrix(warp, cursor, adv, item.baselineY);
-      cursor += adv;
+      const m = places[i];
       if (!m) continue;
       const run = tok.font.measure.glyphRun(chars[i]!);
       const upem = tok.font.parsed.unitsPerEm;
@@ -632,7 +632,8 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
         pen += (run.advances[g] ?? 0) / upem;
       }
       if (uses.length === 0) continue;
-      out.push(group(m, uses.join('')));
+      const [a, b, ...rest] = m;
+      out.push(group([a * stretch, b * stretch, ...rest], uses.join('')));
     }
   }
 }
