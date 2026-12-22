@@ -76,6 +76,7 @@ import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FaceFamily, FaceOutlines, FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
+import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
@@ -1518,10 +1519,36 @@ function emitBlock(
   }
 }
 
-// §21.2 — a chart block as an inline w:drawing referencing a serialized chart
-// part (the shared chart-serializer, also used by the xlsx writer). Returns ''
-// when the chart data is missing (the caller already drops the block).
+// §21.2 — a chart block as an inline w:drawing. Returns '' when the chart data
+// is missing (the caller already drops the block).
 function chartBlockXml(
+  chart: ChartBlock,
+  state: WriteState,
+  scope: PartScope,
+  losses: Array<Loss>,
+): string {
+  const graphic = chartGraphicXml(chart, state, scope, losses);
+  if (graphic === '') return '';
+  const cx = Math.round(chart.width * EMU_PER_PT);
+  const cy = Math.round(chart.height * EMU_PER_PT);
+  const id = ++state.drawingSeq;
+  const descr = chart.altText ? ` descr="${escapeAttr(chart.altText)}"` : '';
+  return (
+    '<w:drawing>' +
+    '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+    ' distT="0" distB="0" distL="0" distR="0">' +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:docPr id="${id}" name="Chart ${id}"${descr}/>` +
+    `${graphic}</wp:inline></w:drawing>`
+  );
+}
+
+/**
+ * The `a:graphic` a chart is drawn by, naming the chart part it is written to
+ * (the shared chart-serializer, also used by the xlsx writer); '' when the
+ * document carries no chart of that name.
+ */
+function chartGraphicXml(
   chart: ChartBlock,
   state: WriteState,
   scope: PartScope,
@@ -1546,21 +1573,12 @@ function chartBlockXml(
     target: `charts/chart${cid}.xml`,
     targetMode: 'Internal',
   });
-  const cx = Math.round(chart.width * EMU_PER_PT);
-  const cy = Math.round(chart.height * EMU_PER_PT);
-  const id = ++state.drawingSeq;
-  const descr = chart.altText ? ` descr="${escapeAttr(chart.altText)}"` : '';
   return (
-    '<w:drawing>' +
-    '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
-    ' distT="0" distB="0" distL="0" distR="0">' +
-    `<wp:extent cx="${cx}" cy="${cy}"/>` +
-    `<wp:docPr id="${id}" name="Chart ${id}"${descr}/>` +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">' +
     '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"' +
     ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="${relId}"/>` +
-    '</a:graphicData></a:graphic></wp:inline></w:drawing>'
+    '</a:graphicData></a:graphic>'
   );
 }
 
@@ -1849,7 +1867,8 @@ function groupXml(
 
 /**
  * One member of a group: a group of its own, a picture (`pic:pic`, a shape
- * whose fill is the picture — how the reader brings one in), or a shape.
+ * whose fill is the picture — how the reader brings one in), a chart
+ * (`wpg:graphicFrame`, a shape that frames one: {@link framedChart}), or a shape.
  */
 function memberXml(
   member: ShapeGroupChild,
@@ -1864,6 +1883,18 @@ function memberXml(
   const cy = Math.round(s.height * EMU_PER_PT);
   if (s.children !== undefined && s.children.length > 0) {
     return groupXml('wpg:grpSp', s.children, { x, y, cx, cy }, losses, state, scope);
+  }
+  const chart = framedChart(s);
+  if (chart) {
+    const graphic = chartGraphicXml(chart, state, scope, losses);
+    if (graphic === '') return '';
+    const frame = ++state.drawingSeq;
+    const descr = chart.altText ? ` descr="${escapeAttr(chart.altText)}"` : '';
+    return (
+      `<wpg:graphicFrame><wpg:cNvPr id="${frame}" name="Chart ${frame}"${descr}/><wpg:cNvFrPr/>` +
+      `<wpg:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></wpg:xfrm>` +
+      `${graphic}</wpg:graphicFrame>`
+    );
   }
   const id = ++state.drawingSeq;
   if (s.fill.kind !== 'picture') {

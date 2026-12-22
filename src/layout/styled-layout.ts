@@ -120,6 +120,7 @@ import type { PageFieldPlace } from '@/core/numbering/page-fields';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
+import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
@@ -7253,6 +7254,7 @@ function layoutShapeBlock(
           tokens: [],
           contentWidthPt: laid.widthPt,
           maxFontSizePt: laid.heightPt,
+          ...ownHeight(laid.heightPt),
           availableWidthPt: innerWidth,
           firstLine: true,
           resolved: resolveParagraphProperties(el.chart.paragraphProperties, options.styles),
@@ -7272,6 +7274,7 @@ function layoutShapeBlock(
           tokens: [],
           contentWidthPt: laid.widthPt,
           maxFontSizePt: laid.heightPt,
+          ...ownHeight(laid.heightPt),
           availableWidthPt: innerWidth,
           firstLine: true,
           resolved: resolveParagraphProperties(el.shape.paragraphProperties, options.styles),
@@ -7291,9 +7294,7 @@ function layoutShapeBlock(
           tokens: [],
           contentWidthPt: laid.totalWidthPt,
           maxFontSizePt: laid.heightPt,
-          // The table's own height, exactly: a line stands 1.2× its font size
-          // and a table stands as tall as its rows.
-          metricHeightPt: laid.heightPt,
+          ...ownHeight(laid.heightPt),
           availableWidthPt: innerWidth,
           firstLine: true,
           resolved: resolveParagraphProperties({}, options.styles),
@@ -7493,11 +7494,7 @@ function layoutShapeBlock(
   const scale = shape.width > 0 ? widthPt / shape.width : 1;
   const children = (shape.children ?? []).map((child) => ({
     laid: layoutShapeBlock(
-      {
-        ...child.shape,
-        width: pt(child.shape.width * scale),
-        height: pt(child.shape.height * scale),
-      },
+      shapeAtSize(child.shape, pt(child.shape.width * scale), pt(child.shape.height * scale)),
       options,
       fontResources,
       imageResources,
@@ -15667,6 +15664,16 @@ function fontLeadingPt(
   const desc = vm.useTypoMetrics ? vm.typoDescent : parsed.descender;
   const gap = vm.useTypoMetrics ? vm.typoLineGap : parsed.lineGap;
   return { ascentPt: asc * s, descentPt: -desc * s, lineGapPt: gap * s };
+}
+
+/**
+ * The height of a line that holds a chart, a drawing or a table in place of
+ * words: what it holds, exactly. A line stands 1.2× its font size, and Word's
+ * "Multiple" spacing adds lines of text to it; counted so, a chart in a text box
+ * stood a fifth of its height under the box's top, and its foot past the box's.
+ */
+function ownHeight(heightPt: number): Pick<Line, 'metricHeightPt' | 'metricTextHeightPt'> {
+  return { metricHeightPt: heightPt, metricTextHeightPt: 0 };
 }
 
 function computeLineHeight(line: Line, p: ResolvedParagraphProperties): number {

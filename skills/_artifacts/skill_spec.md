@@ -1413,6 +1413,38 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A chart among the shapes of a group — 2026-12-22, reamkit 1.38.0 (v1 after the theme overrides)
+
+- **Change:** a group holds graphic frames beside its shapes (§20.5.2.17), and a
+  chart stands in one. In a `.docx` (`wpg:graphicFrame`, and a canvas's) and an
+  `.xlsx` (`xdr:graphicFrame`) it was passed over; in a `.pptx` it was read
+  already. It is a member at its place in the group now, and a `.docx` is written
+  with it as one. A sheet's group gives its pictures too, and what it holds is
+  painted in the order it is written, charts, pictures and shapes alike.
+- **In a text box:** a chart, a drawing or a table that stands for a line there is
+  as tall as itself. The line was 1.2 times as tall, and by the paragraph's
+  spacing more, with the chart at its foot: over a fifth of its height too low.
+- **A canvas of shapes** (§20.3 `lc:lockedCanvas`) is brought from the space it was
+  copied with to the size of its frame once, at every depth. The space's corner
+  was taken off twice, and the members of a group in it kept their old size.
+- **Counted:** one document has a chart in a group, twice over
+  (tdf124398_groupshapeChart.docx, tdf124398.docx); no deck or workbook has. Of 1156
+  Word documents 20 have a table, a chart or a drawing in a text box and 10 a
+  canvas; 10 of them change. chart-size.docx and fdo78474.docx have their charts in
+  their boxes, and the five canvases stand where LibreOffice sets them:
+  fdo78658.docx's in its frame, and tdf143476_lockedCanvas_image_line.docx's
+  picture and line on the page, which was blank.
+- **Not measured:** LibreOffice draws no chart for tdf124398_groupshapeChart.docx,
+  and Word has not been asked, so its chart stands where the file's offsets put it
+  and nothing more is known. A chart or a picture in a sheet's group has no file:
+  the tests are all there is. A picture turned in a sheet's group is turned in its
+  own `a:xfrm`, as the standard has it, not swapped as an anchor's is.
+- **Not read:** a SmartArt diagram in a group of a `.docx` or an `.xlsx`; a group
+  that says it is hidden; a connector (`xdr:cxnSp`) on a sheet, grouped or not.
+- **Skills:** none speaks of groups. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-in-group.test.ts`, 10 cases, 8 of which fail without it;
+  the deck's and the hidden chart's hold already.
+
 ### A chart in the theme it brought along — 2026-12-22, reamkit 1.38.0 (v1 after the data labels)
 
 - **Change:** a chart pasted with its source formatting keeps the theme it was

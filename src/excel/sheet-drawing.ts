@@ -9,11 +9,13 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
+import type { SheetBox } from '@/excel/drawing-group';
 
 import { quarterTurns } from '@/core/drawingml/shape-render';
 import { emuToPt } from '@/core/ir';
 import { poChildren, poIsLocal, poTag } from '@/core/po-helpers';
 import { parseXml } from '@/pptx/pptx-reader';
+import { groupMembers } from '@/excel/drawing-group';
 import {
   DEFAULT_ROW_TWIPS,
   TWIPS_PER_EXCEL_CHAR,
@@ -121,18 +123,35 @@ export function isSheetAnchor(node: PoNode): boolean {
  * other way up.
  *
  * @param drawingXml The drawing part bytes.
- * @returns The places, by local anchor name.
+ * @returns The anchors and their places, by local anchor name.
  */
-export function anchorOrder(drawingXml: Uint8Array): Map<string, Array<number>> {
-  const order = new Map<string, Array<number>>();
+function anchorOrder(drawingXml: Uint8Array): Map<string, Array<{ place: number; node: PoNode }>> {
+  const order = new Map<string, Array<{ place: number; node: PoNode }>>();
   const wsDr = parseXml(drawingXml).find((n) => poIsLocal(n, 'wsDr'));
   let place = 0;
   for (const child of poChildren(wsDr)) {
     if (!isSheetAnchor(child)) continue;
-    const kind = poTag(child)!.split(':').pop()!;
-    order.set(kind, [...(order.get(kind) ?? []), place++]);
+    const kind = localName(child);
+    order.set(kind, [...(order.get(kind) ?? []), { place: place++, node: child }]);
   }
   return order;
+}
+
+/** An element's name without its prefix. */
+function localName(node: PoNode): string {
+  return (poTag(node) ?? '').split(':').pop()!;
+}
+
+/** An object of a group, in the form the anchors of this module are read in. */
+function asRecord(node: PoNode): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries((node[':@'] ?? {}) as Record<string, unknown>)) {
+    out[`@_${name.replace(/^@_(?:[^:]*:)?/, '')}`] = value;
+  }
+  for (const child of poChildren(node)) {
+    if (poTag(child) !== undefined) out[localName(child)] = asRecord(child);
+  }
+  return out;
 }
 
 /**
@@ -169,16 +188,54 @@ export function parseSheetDrawing(
   const charts: Array<SheetChartRef> = [];
   const pictures: Array<SheetPicture> = [];
   const places = anchorOrder(drawingXml);
+  // One chart or picture, in the box it stands in; anything else is not ours.
+  const place = (
+    holder: Record<string, unknown>,
+    box: SheetBox,
+    order: number,
+    screenOnly: { readonly screenOnly?: true },
+    anchored: boolean,
+  ): void => {
+    const chartRelId = chartRelIdOf(holder);
+    const picRelId = chartRelId ? undefined : picRelIdOf(holder);
+    const relId = chartRelId ?? picRelId;
+    if (relId === undefined) return;
+    // §20.1.2.2.8 `cNvPr@hidden` — the object says it is not to be shown.
+    if (isHiddenDrawing(holder, chartRelId ? 'graphicFrame' : 'pic')) return;
+    const path = partPathOf(relId);
+    if (!path) return;
+    if (chartRelId) {
+      charts.push({ chartPartPath: path, ...box, order, ...screenOnly });
+      return;
+    }
+    // §20.1.7.6 — a turned picture stands in its anchor as a turned
+    // shape does (sheet-shape-parser): about the anchor's centre, the
+    // anchor being its frame turned back by the quarter its turn rounds
+    // to. Excel's PDF of our probe x8e draws a picture turned 38° at its
+    // full size in its anchor, one turned 90° along an anchor twice as
+    // tall as wide, and a 180° turn and a flipH mirrored. Read for the
+    // anchor alone, tdf169496_hidden_graphic.xlsx's airplane, turned 180°,
+    // flew up the page where both references fly it down. A group's picture
+    // has no anchor: its `a:xfrm` is the frame itself, before it is turned.
+    const turn = pictureTransform(holder);
+    const swapped = anchored && quarterTurns(turn.rotation60k ?? 0) % 2 === 1;
+    const w = swapped ? box.heightPt : box.widthPt;
+    const h = swapped ? box.widthPt : box.heightPt;
+    pictures.push({
+      imagePartPath: path,
+      widthPt: w,
+      heightPt: h,
+      xPt: box.xPt + (box.widthPt - w) / 2,
+      yPt: box.yPt + (box.heightPt - h) / 2,
+      order,
+      ...screenOnly,
+      ...turn,
+    });
+  };
   for (const kind of ANCHOR_KINDS) {
     for (const [k, anchor] of asArray(rootObj[kind]).entries()) {
       if (!anchor || typeof anchor !== 'object') continue;
       const a = anchor as Record<string, unknown>;
-      const chartRelId = chartRelIdOf(a);
-      const picRelId = chartRelId ? undefined : picRelIdOf(a);
-      if (!chartRelId && !picRelId) continue;
-      // §20.1.2.2.8 `cNvPr@hidden` — the object says it is not to be shown.
-      if (isHiddenDrawing(a, chartRelId ? 'graphicFrame' : 'pic')) continue;
-
       const from = cellMarker(a['from']);
       let widthPt = 0;
       let heightPt = 0;
@@ -195,7 +252,8 @@ export function parseSheetDrawing(
         heightPt = emuToPt(num(e['@_cy']) ?? 0);
       }
       if (widthPt <= 0 || heightPt <= 0) continue;
-      const order = places.get(kind)?.[k] ?? Number.MAX_SAFE_INTEGER;
+      const ordered = places.get(kind)?.[k];
+      const order = ordered?.place ?? Number.MAX_SAFE_INTEGER;
       // The anchor's own origin: every track before it, plus its offset into
       // the one it starts in. §20.5.2.1 `absoluteAnchor` names no cell at all —
       // it carries the position outright, in EMU from the grid origin
@@ -217,44 +275,13 @@ export function parseSheetDrawing(
       if (!onTheSheet(xPt, yPt)) continue;
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
 
-      if (chartRelId) {
-        const path = partPathOf(chartRelId);
-        if (path) {
-          charts.push({
-            chartPartPath: path,
-            widthPt,
-            heightPt,
-            xPt,
-            yPt,
-            order,
-            ...screenOnly,
-          });
-        }
-      } else if (picRelId) {
-        const path = partPathOf(picRelId);
-        if (path) {
-          // §20.1.7.6 — a turned picture stands in its anchor as a turned
-          // shape does (sheet-shape-parser): about the anchor's centre, the
-          // anchor being its frame turned back by the quarter its turn rounds
-          // to. Excel's PDF of our probe x8e draws a picture turned 38° at its
-          // full size in its anchor, one turned 90° along an anchor twice as
-          // tall as wide, and a 180° turn and a flipH mirrored. Read for the
-          // anchor alone, tdf169496_hidden_graphic.xlsx's airplane, turned 180°,
-          // flew up the page where both references fly it down.
-          const turn = pictureTransform(a);
-          const swapped = quarterTurns(turn.rotation60k ?? 0) % 2 === 1;
-          const w = swapped ? heightPt : widthPt;
-          const h = swapped ? widthPt : heightPt;
-          pictures.push({
-            imagePartPath: path,
-            widthPt: w,
-            heightPt: h,
-            xPt: xPt + (widthPt - w) / 2,
-            yPt: yPt + (heightPt - h) / 2,
-            order,
-            ...screenOnly,
-            ...turn,
-          });
+      const box = { xPt, yPt, widthPt, heightPt };
+      place(a, box, order, screenOnly, true);
+      // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
+      if (ordered) {
+        for (const member of groupMembers(ordered.node, box, order)) {
+          const node = { [localName(member.node)]: asRecord(member.node) };
+          place(node, member.box, member.order, screenOnly, false);
         }
       }
     }

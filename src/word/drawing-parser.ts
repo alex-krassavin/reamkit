@@ -31,6 +31,7 @@ import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { emuToPt, pt } from '@/core/ir';
+import { chartFrame } from '@/core/document-model/chart-frame';
 import { mergeRunPartial } from '@/core/style-cascade';
 import {
   poAttr,
@@ -121,6 +122,17 @@ export interface ThemeStyles {
   readonly fills?: ReadonlyArray<PoNode>;
   readonly bgFills?: ReadonlyArray<PoNode>;
   readonly effects?: ReadonlyArray<PoNode>;
+}
+
+/** What the members of a drawing group are read with: {@link parseDrawing}'s own arguments. */
+interface MemberReading {
+  readonly resolveColor: ColorResolver;
+  readonly parseBody: ParseBody | undefined;
+  readonly resolveImage: ((relId: string) => ResourceId | undefined) | undefined;
+  readonly resolveChartPart: ((relId: string) => string | undefined) | undefined;
+  readonly themeLineWidths: ReadonlyArray<number> | undefined;
+  readonly themeStyles: ThemeStyles | undefined;
+  readonly parseDrawingText: ParseDrawingText | undefined;
 }
 
 /**
@@ -500,18 +512,18 @@ export function parseDrawing(
     return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
   }
 
+  const reading: MemberReading = {
+    resolveColor,
+    parseBody,
+    resolveImage,
+    resolveChartPart,
+    themeLineWidths,
+    themeStyles,
+    parseDrawingText,
+  };
+
   if (graphicData && uri === WPG_URI) {
-    const data = parseWgp(
-      graphicData,
-      extentCx,
-      extentCy,
-      resolveColor,
-      parseBody,
-      resolveImage,
-      themeLineWidths,
-      themeStyles,
-      parseDrawingText,
-    );
+    const data = parseWgp(graphicData, extentCx, extentCy, reading);
     if (!data) return null;
     return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
   }
@@ -520,17 +532,7 @@ export function parseDrawing(
   // `a:` namespace. fdo43641.docx draws its rectangle and arrow inside one and
   // we rendered an empty page.
   if (graphicData && isDrawingMlUri(uri, 'lockedCanvas')) {
-    const data = parseLockedCanvas(
-      graphicData,
-      extentCx,
-      extentCy,
-      resolveColor,
-      parseBody,
-      resolveImage,
-      themeLineWidths,
-      themeStyles,
-      parseDrawingText,
-    );
+    const data = parseLockedCanvas(graphicData, extentCx, extentCy, reading);
     if (!data) return null;
     return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
   }
@@ -541,15 +543,7 @@ export function parseDrawing(
   if (graphicData && uri === WPC_URI) {
     const canvas = expandMcChildren(poChildren(graphicData)).find((c) => poIsLocal(c, 'wpc'));
     if (!canvas || extentCx === undefined || extentCy === undefined) return null;
-    const children = groupChildren(
-      canvas,
-      resolveColor,
-      parseBody,
-      resolveImage,
-      themeLineWidths,
-      themeStyles,
-      parseDrawingText,
-    );
+    const children = groupChildren(canvas, reading);
     const data: ShapeData = {
       width: emuToPt(extentCx),
       height: emuToPt(extentCy),
@@ -1789,46 +1783,27 @@ function parseLockedCanvas(
   graphicData: PoNode,
   extentCx: number | undefined,
   extentCy: number | undefined,
-  resolveColor: ColorResolver,
-  parseBody?: ParseBody,
-  resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
-  themeStyles?: ThemeStyles,
-  parseDrawingText?: ParseDrawingText,
+  reading: MemberReading,
 ): ShapeData | null {
   const canvas = expandMcChildren(poChildren(graphicData)).find((c) =>
     poIsLocal(c, 'lockedCanvas'),
   );
   if (!canvas) return null;
-  const raw = groupChildren(
-    canvas,
-    resolveColor,
-    parseBody,
-    resolveImage,
-    themeLineWidths,
-    themeStyles,
-    parseDrawingText,
-  );
   if (extentCx === undefined || extentCy === undefined) return null;
   // §20.1.7.5 — when the canvas states the space its members are written in
   // (`a:chOff`/`a:chExt`), that space maps onto the frame the document gives
   // it. fdo76249.docx writes its logo in a box 5.8× the frame, and drawn at
   // face value the statue alone filled half the page.
-  const space = canvasChildSpace(canvas);
+  const size = canvasSize(canvas);
   let children: Array<ShapeGroupChild>;
-  if (space) {
-    const sx = emuToPt(extentCx) / space.w;
-    const sy = emuToPt(extentCy) / space.h;
-    children = raw.map((c) => ({
-      shape: { ...c.shape, width: pt(c.shape.width * sx), height: pt(c.shape.height * sy) },
-      xPt: pt((c.xPt - space.x) * sx),
-      yPt: pt((c.yPt - space.y) * sy),
-    }));
+  if (size) {
+    children = groupChildren(canvas, reading, { x: extentCx / size.cx, y: extentCy / size.cy });
   } else {
     // The members keep the offsets of the document they were copied from, and
     // a canvas that states no child space is drawn from its OWN corner: what
     // Word and LibreOffice both do with fdo43641.docx, whose rectangle would
     // otherwise sit 22pt above the frame it belongs in.
+    const raw = groupChildren(canvas, reading);
     const origin = contentOrigin(raw);
     children = raw.map((c) => ({ ...c, xPt: pt(c.xPt - origin.x), yPt: pt(c.yPt - origin.y) }));
   }
@@ -1841,49 +1816,30 @@ function parseLockedCanvas(
   };
 }
 
-// `a:grpSpPr/a:xfrm` on a locked canvas: the box its members are written in,
-// in POINTS. Undefined when the canvas states none — then the members keep the
-// size and the offsets they were copied with.
-function canvasChildSpace(
-  canvas: PoNode,
-): { x: number; y: number; w: number; h: number } | undefined {
-  const grpSpPr = poChildren(canvas).find((c) => poIsLocal(c, 'grpSpPr'));
-  const xfrm = grpSpPr ? poChildren(grpSpPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const chOff = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chOff')) : undefined;
-  const chExt = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chExt')) : undefined;
-  const cx = chExt ? poIntAttr(chExt, 'cx') : undefined;
-  const cy = chExt ? poIntAttr(chExt, 'cy') : undefined;
-  if (cx === undefined || cy === undefined || cx <= 0 || cy <= 0) return undefined;
-  return {
-    x: emuToPt((chOff ? poIntAttr(chOff, 'x') : undefined) ?? 0),
-    y: emuToPt((chOff ? poIntAttr(chOff, 'y') : undefined) ?? 0),
-    w: emuToPt(cx),
-    h: emuToPt(cy),
+// `a:grpSpPr/a:xfrm` on a locked canvas: its size, in EMU, before the document
+// gives it another. Undefined when the canvas does not say what space its
+// members are written in — then they keep the size they were copied with.
+function canvasSize(canvas: PoNode): { cx: number; cy: number } | undefined {
+  const xfrm = memberTransform(canvas);
+  const size = (tag: string): { cx: number; cy: number } | undefined => {
+    const node = xfrm ? poChildren(xfrm).find((c) => poIs(c, tag)) : undefined;
+    const cx = node ? poIntAttr(node, 'cx') : undefined;
+    const cy = node ? poIntAttr(node, 'cy') : undefined;
+    return cx !== undefined && cy !== undefined && cx > 0 && cy > 0 ? { cx, cy } : undefined;
   };
+  const space = size('a:chExt');
+  return space ? (size('a:ext') ?? space) : undefined;
 }
 
 function parseWgp(
   graphicData: PoNode,
   extentCx: number | undefined,
   extentCy: number | undefined,
-  resolveColor: ColorResolver,
-  parseBody?: ParseBody,
-  resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
-  themeStyles?: ThemeStyles,
-  parseDrawingText?: ParseDrawingText,
+  reading: MemberReading,
 ): ShapeData | null {
   const wgp = expandMcChildren(poChildren(graphicData)).find((c) => poIs(c, 'wpg:wgp'));
   if (!wgp) return null;
-  const children = groupChildren(
-    wgp,
-    resolveColor,
-    parseBody,
-    resolveImage,
-    themeLineWidths,
-    themeStyles,
-    parseDrawingText,
-  );
+  const children = groupChildren(wgp, reading);
   const grpSpPr = poChildren(wgp).find((c) => poIs(c, 'wpg:grpSpPr'));
   const ext = grpSpPr
     ? poChildren(poChildren(grpSpPr).find((c) => poIs(c, 'a:xfrm')) ?? grpSpPr).find((c) =>
@@ -1914,12 +1870,7 @@ function parseWgp(
 // its two rectangles to a third of a point and the page came out blank.
 function groupChildren(
   wgp: PoNode,
-  resolveColor: ColorResolver,
-  parseBody: ParseBody | undefined,
-  resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
-  themeStyles?: ThemeStyles,
-  parseDrawingText?: ParseDrawingText,
+  reading: MemberReading,
   unitScale: { readonly x: number; readonly y: number } = { x: 1, y: 1 },
 ): Array<ShapeGroupChild> {
   // A locked canvas (§20.3) spells its children in the plain DrawingML
@@ -1955,42 +1906,14 @@ function groupChildren(
 
   const out: Array<ShapeGroupChild> = [];
   for (const child of expandMcChildren(poChildren(wgp))) {
-    const nested = poIsLocal(child, 'grpSp');
-    const picture = poIsLocal(child, 'pic');
     if (!isGroupMember(child)) continue;
-    const spPr = poChildren(child).find((c) => poIsLocal(c, nested ? 'grpSpPr' : 'spPr'));
-    const childXfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
+    const childXfrm = memberTransform(child);
     const cOff = childXfrm ? poChildren(childXfrm).find((c) => poIs(c, 'a:off')) : undefined;
     const cExt = childXfrm ? poChildren(childXfrm).find((c) => poIs(c, 'a:ext')) : undefined;
     const cx = cExt ? poIntAttr(cExt, 'cx') : undefined;
     const cy = cExt ? poIntAttr(cExt, 'cy') : undefined;
     if (cx === undefined || cy === undefined) continue;
-    const data = nested
-      ? parseNestedGroup(
-          child,
-          cx * sx,
-          cy * sy,
-          resolveColor,
-          parseBody,
-          resolveImage,
-          themeLineWidths,
-          themeStyles,
-          parseDrawingText,
-          { x: sx, y: sy },
-        )
-      : picture
-        ? parseGroupPicture(child, cx, cy, resolveImage)
-        : parseWspNode(
-            child,
-            cx,
-            cy,
-            resolveColor,
-            parseBody,
-            resolveImage,
-            themeLineWidths,
-            themeStyles,
-            parseDrawingText,
-          );
+    const data = parseMember(child, cx, cy, reading, { x: sx, y: sy });
     if (!data) continue;
     const x = (poIntAttr(cOff, 'x') ?? 0) - chOff.x;
     const y = (poIntAttr(cOff, 'y') ?? 0) - chOff.y;
@@ -2036,7 +1959,56 @@ function contentOrigin(children: ReadonlyArray<ShapeGroupChild>): { x: number; y
   return { x: Number.isFinite(minX) ? minX : 0, y: Number.isFinite(minY) ? minY : 0 };
 }
 
-/** A node that is a group MEMBER: a shape, a connector, a picture, or a nested group. */
+/**
+ * One member of a group: a group of its own, a picture, a chart, or a shape.
+ *
+ * @param member  The member's node.
+ * @param cx      Its width in the group's child space.
+ * @param cy      Its height there.
+ * @param reading What the document's drawings are read with.
+ * @param scale   EMU per unit of the group's child space.
+ * @returns The member, or null where there is nothing of it to draw.
+ */
+function parseMember(
+  member: PoNode,
+  cx: number,
+  cy: number,
+  reading: MemberReading,
+  scale: { readonly x: number; readonly y: number },
+): ShapeData | null {
+  if (poIsLocal(member, 'grpSp')) {
+    return parseNestedGroup(member, cx * scale.x, cy * scale.y, reading, scale);
+  }
+  if (poIsLocal(member, 'pic')) return parseGroupPicture(member, cx, cy, reading.resolveImage);
+  if (poIsLocal(member, 'graphicFrame')) {
+    return parseGroupChart(member, cx * scale.x, cy * scale.y, reading.resolveChartPart);
+  }
+  return parseWspNode(
+    member,
+    cx,
+    cy,
+    reading.resolveColor,
+    reading.parseBody,
+    reading.resolveImage,
+    reading.themeLineWidths,
+    reading.themeStyles,
+    reading.parseDrawingText,
+  );
+}
+
+/**
+ * §20.1.7.6 `a:xfrm` — where a member stands in its group. A shape, a picture
+ * and a group state it among their properties, a graphic frame on its own.
+ */
+function memberTransform(member: PoNode): PoNode | undefined {
+  if (poIsLocal(member, 'graphicFrame')) {
+    return poChildren(member).find((c) => poIsLocal(c, 'xfrm'));
+  }
+  const spPr = poChildren(member).find((c) => poIsLocal(c, 'spPr') || poIsLocal(c, 'grpSpPr'));
+  return spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
+}
+
+/** A node that is a group MEMBER: a shape, a connector, a picture, a chart, or a nested group. */
 function isGroupMember(node: PoNode): boolean {
   return (
     poIsLocal(node, 'wsp') ||
@@ -2044,7 +2016,8 @@ function isGroupMember(node: PoNode): boolean {
     // `a:cxnSp` is a connector: a shape whose geometry is a line.
     poIsLocal(node, 'cxnSp') ||
     poIsLocal(node, 'grpSp') ||
-    poIsLocal(node, 'pic')
+    poIsLocal(node, 'pic') ||
+    poIsLocal(node, 'graphicFrame')
   );
 }
 
@@ -2063,8 +2036,7 @@ function memberOrigin(wgp: PoNode, fallback: { x: number; y: number }): { x: num
     // Members only — the group's OWN `grpSpPr` sits among them and its
     // transform is the one we are trying to work around.
     if (!isGroupMember(child)) continue;
-    const spPr = poChildren(child).find((c) => poIsLocal(c, 'spPr') || poIsLocal(c, 'grpSpPr'));
-    const xfrm = poChildren(spPr).find((c) => poIs(c, 'a:xfrm'));
+    const xfrm = memberTransform(child);
     const off = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:off')) : undefined;
     const x = poIntAttr(off, 'x');
     const y = poIntAttr(off, 'y');
@@ -2083,24 +2055,10 @@ function parseNestedGroup(
   grpSp: PoNode,
   widthEmu: number,
   heightEmu: number,
-  resolveColor: ColorResolver,
-  parseBody: ParseBody | undefined,
-  resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
-  themeStyles?: ThemeStyles,
-  parseDrawingText?: ParseDrawingText,
-  unitScale?: { readonly x: number; readonly y: number },
+  reading: MemberReading,
+  unitScale: { readonly x: number; readonly y: number },
 ): ShapeData {
-  const children = groupChildren(
-    grpSp,
-    resolveColor,
-    parseBody,
-    resolveImage,
-    themeLineWidths,
-    themeStyles,
-    parseDrawingText,
-    unitScale,
-  );
+  const children = groupChildren(grpSp, reading, unitScale);
   return {
     width: emuToPt(widthEmu),
     height: emuToPt(heightEmu),
@@ -2129,6 +2087,31 @@ function parseGroupPicture(
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'picture', imageResource: resource },
   };
+}
+
+// §21.2 — a chart among the shapes of a group, in a graphic frame of its own.
+// Passed over, tdf124398_groupshapeChart.docx kept the caption under its chart
+// and lost the chart. A frame of anything else has nothing here to draw.
+function parseGroupChart(
+  frame: PoNode,
+  widthEmu: number,
+  heightEmu: number,
+  resolveChartPart: ((relId: string) => string | undefined) | undefined,
+): ShapeData | null {
+  const data = poFindDescendant(frame, 'a:graphicData');
+  if (!data || !isDrawingMlUri(poAttr(data, 'uri'), 'chart')) return null;
+  const chart = poFindDescendant(data, 'c:chart');
+  const relId = chart ? poAttr(chart, 'id') : undefined; // r:id
+  if (relId === undefined || relId === '') return null;
+  const named = poChildren(frame).find((c) => poIsLocal(c, 'cNvPr'));
+  const altText = (poAttr(named, 'descr') ?? poAttr(named, 'title'))?.trim();
+  return chartFrame({
+    chartRelId: resolveChartPart?.(relId) ?? relId,
+    width: emuToPt(widthEmu),
+    height: emuToPt(heightEmu),
+    paragraphProperties: {},
+    ...(altText ? { altText } : {}),
+  });
 }
 
 function parseWsp(

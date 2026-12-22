@@ -513,7 +513,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   three-quarter-point line where the shape leaves them unsaid) and **text boxes**
   (the story their `lTxid` names among the text boxes' text, set in by the box's
   insets, a chain of linked boxes running one into the next), with **groups**
-  laying their members out in the group's own coordinates. **Fields** resolve to their cached
+  laying their members, a chart among them, out in the group's own coordinates. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION`, which count the
   pages, restarting and in the numerals each section asks for. Each section's
@@ -677,7 +677,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   (reusing the DrawingML shape readers). All three anchor kinds place a drawing:
   `twoCellAnchor`, `oneCellAnchor` and `absoluteAnchor`, counted in the grid's own
   column unit, a hidden row or column taking no room; a group (`xdr:grpSp`) maps its
-  children through the group's own coordinate space. On paper each page shows the
+  children, charts and pictures as well as shapes, through the group's own coordinate space. On paper each page shows the
   part of every drawing over its own rows and columns, cut off where they end — a
   chart across a page break prints in two pieces, a drawing in the print titles
   repeats, nothing outside the print area prints, and the rows a drawing reaches

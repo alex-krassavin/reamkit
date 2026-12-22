@@ -19,6 +19,7 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
+import type { SheetBox } from '@/excel/drawing-group';
 
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
@@ -41,6 +42,7 @@ import {
   parseXfrm,
   shadowFromOuterShdw,
 } from '@/word/drawing-parser';
+import { groupMembers } from '@/excel/drawing-group';
 import {
   isSheetAnchor,
   makeColWidthPt,
@@ -234,13 +236,15 @@ export function parseSheetShapes(
     // §20.5.2.17 — an anchor may frame a GROUP rather than a shape, and the
     // walk looked for a direct `xdr:sp` only: groupShape.xlsx nests two groups
     // over three rectangles and we drew none of them.
-    const placed: Array<{ sp: PoNode; box: AnchorBox }> = [];
+    const placed: Array<{ sp: PoNode; box: AnchorBox; order: number }> = [];
     const direct = poChildren(anchor).find((c) => poIs(c, 'xdr:sp'));
-    if (direct) placed.push({ sp: direct, box: anchored });
-    for (const group of poChildren(anchor).filter((c) => poIs(c, 'xdr:grpSp'))) {
-      collectGrouped(group, anchored, placed);
+    if (direct) placed.push({ sp: direct, box: anchored, order });
+    for (const member of groupMembers(anchor, anchored, order)) {
+      if (!poIs(member.node, 'xdr:sp')) continue;
+      const box = { ...member.box, anchorRow: anchored.anchorRow };
+      placed.push({ sp: member.node, box, order: member.order });
     }
-    for (const { sp, box } of placed) {
+    for (const { sp, box, order: place } of placed) {
       if (isHiddenDrawing(sp, 'xdr:nvSpPr')) continue;
 
       const shape = buildShape(
@@ -254,7 +258,7 @@ export function parseSheetShapes(
         themeFonts,
       );
       if (!shape) continue;
-      shapes.push({ shape, order, screenOnly: !printing });
+      shapes.push({ shape, order: place, screenOnly: !printing });
     }
   }
   for (const s of shapes) {
@@ -419,60 +423,6 @@ function diagramBox(sp: PoNode, frame: AnchorBox): AnchorBox | undefined {
     xPt: frame.xPt + emuToPt(poIntAttr(off, 'x') ?? 0),
     yPt: frame.yPt + emuToPt(poIntAttr(off, 'y') ?? 0),
   };
-}
-
-/**
- * Place a group's children inside the box the group itself occupies.
- *
- * §20.5.2.17 `xdr:grpSp` — a group gives its children a coordinate space of its
- * own: `a:xfrm/a:chOff` + `a:chExt` name that space, and each child's own
- * `a:xfrm` is a rectangle inside it. Mapping the rectangle onto the group's box
- * places the child; a nested group recurses through the same map.
- *
- * @param group The `xdr:grpSp` element.
- * @param box   The box the group occupies on the page.
- * @param out   Collects each `xdr:sp` with the box it lands in.
- */
-function collectGrouped(
-  group: PoNode,
-  box: AnchorBox,
-  out: Array<{ sp: PoNode; box: AnchorBox }>,
-): void {
-  const grpPr = poChildren(group).find((c) => poIs(c, 'xdr:grpSpPr'));
-  const xfrm = grpPr ? poChildren(grpPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const chOff = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chOff')) : undefined;
-  const chExt = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chExt')) : undefined;
-  const ox = chOff ? (poIntAttr(chOff, 'x') ?? 0) : 0;
-  const oy = chOff ? (poIntAttr(chOff, 'y') ?? 0) : 0;
-  const cw = chExt ? (poIntAttr(chExt, 'cx') ?? 0) : 0;
-  const ch = chExt ? (poIntAttr(chExt, 'cy') ?? 0) : 0;
-  if (!(cw > 0) || !(ch > 0)) return;
-  const place = (node: PoNode, prTag: string): AnchorBox | undefined => {
-    const pr = poChildren(node).find((c) => poIs(c, prTag));
-    const x = pr ? poChildren(pr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-    const off = x ? poChildren(x).find((c) => poIs(c, 'a:off')) : undefined;
-    const ext = x ? poChildren(x).find((c) => poIs(c, 'a:ext')) : undefined;
-    if (!off || !ext) return undefined;
-    const w = ((poIntAttr(ext, 'cx') ?? 0) / cw) * box.widthPt;
-    const h = ((poIntAttr(ext, 'cy') ?? 0) / ch) * box.heightPt;
-    if (!(w > 0) || !(h > 0)) return undefined;
-    return {
-      widthPt: w,
-      heightPt: h,
-      anchorRow: box.anchorRow,
-      xPt: box.xPt + (((poIntAttr(off, 'x') ?? 0) - ox) / cw) * box.widthPt,
-      yPt: box.yPt + (((poIntAttr(off, 'y') ?? 0) - oy) / ch) * box.heightPt,
-    };
-  };
-  for (const child of poChildren(group)) {
-    if (poIs(child, 'xdr:sp')) {
-      const b = place(child, 'xdr:spPr');
-      if (b) out.push({ sp: child, box: b });
-    } else if (poIs(child, 'xdr:grpSp')) {
-      const b = place(child, 'xdr:grpSpPr');
-      if (b) collectGrouped(child, b, out);
-    }
-  }
 }
 
 /**
@@ -719,13 +669,8 @@ function withStyleTextFont(
   };
 }
 
-export interface AnchorBox {
-  readonly widthPt: number;
-  readonly heightPt: number;
+export interface AnchorBox extends SheetBox {
   readonly anchorRow: number;
-  /** Distance from the sheet's top-left corner to the shape's, in points. */
-  readonly xPt: number;
-  readonly yPt: number;
 }
 
 // The shape's size from its anchor: full tracks in [from..to) plus the offset
