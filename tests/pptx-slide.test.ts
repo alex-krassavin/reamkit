@@ -260,6 +260,37 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     });
   });
 
+  // PowerPoint's thumbnails of KEY02.pptx and with_japanese.pptx: a line a break
+  // leaves empty is as tall as the break, and one that ends its paragraph has a
+  // line under it as tall as the mark. The first was 14.4 pt whatever its size,
+  // the second none, and a break that opens its paragraph was lost.
+  it('leaves a line where a break has no words before or after it', async () => {
+    const br = (sz: number): string => `<a:br><a:rPr sz="${sz}"/></a:br>`;
+    const word = (text: string): string => `<a:r><a:rPr sz="1000"/><a:t>${text}</a:t></a:r>`;
+    const top = async (inner: string, bodyPr = '<a:bodyPr/>'): Promise<number> => {
+      const deck = buildPptx([
+        '<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="3657600" cy="1828800"/></a:xfrm>' +
+          `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody>${bodyPr}` +
+          `<a:p>${inner}</a:p></p:txBody></p:sp>`,
+      ]);
+      const pdf = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts: FONTS }));
+      return extractPageText(pdf, pdf.pages()[0]!).find((r) => /Last/.test(r.text))!.y;
+    };
+    const alone = await top(word('Last'));
+    // 1.2 of 10 pt for the words, of the breaks' own size for each empty line.
+    expect(alone - (await top(br(2000) + word('Last')))).toBeCloseTo(24, 1);
+    expect(alone - (await top(word('One') + br(1000) + br(3000) + word('Last')))).toBeCloseTo(
+      48,
+      1,
+    );
+    // At the foot of its box the text stands higher by the line under it.
+    const foot = '<a:bodyPr anchor="b"/>';
+    const mark = '<a:endParaRPr sz="2000"/>';
+    expect(
+      (await top(word('Last') + br(1000) + mark, foot)) - (await top(word('Last') + mark, foot)),
+    ).toBeCloseTo(24, 1);
+  });
+
   // PowerPoint anchors a box's text by its lines and the space between its
   // paragraphs, not the space after the last: a 20 pt line centred or set at
   // the foot stands where it stands with 11.5 pt after it or none, alone or

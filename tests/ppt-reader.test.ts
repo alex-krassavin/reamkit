@@ -1769,6 +1769,15 @@ describe('ppt tab stops and line breaks', () => {
     expect(p?.runs.map((r) => r.text).join('')).toBe('package a;\npublic class B {');
   });
 
+  it('gives the line after a break at the end the size of the mark', () => {
+    const text = 'One\v';
+    const sizes = [
+      { length: 4, sizePt: 12 },
+      { length: 1, sizePt: 30 },
+    ];
+    expect(paragraphOf({ text, charRuns: sizes })?.properties.runProperties?.fontSizePt).toBe(30);
+  });
+
   it('never starts a first line outside its box', () => {
     const run = { length: 3, leftMargin: 40, indent: -80 };
     const { indentLeft, indentFirstLine } =

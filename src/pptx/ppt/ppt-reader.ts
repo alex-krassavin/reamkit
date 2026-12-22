@@ -270,23 +270,22 @@ function pushSlide(
 }
 
 function flowParagraph(para: PptParagraph): BodyElement {
-  // An empty paragraph is a line as tall as its mark, and draws no bullet.
-  if (paragraphText(para).length === 0) {
-    const mark = para.mark ? toRun(para.mark).properties : undefined;
-    return {
-      kind: 'paragraph',
-      paragraph: {
-        properties: {
-          ...toParaProperties(para, false),
-          ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
-        },
-        runs: [],
-      },
-    };
-  }
+  const text = paragraphText(para);
+  // The mark has a line to itself in an empty paragraph, which draws no bullet,
+  // and after a line break at the end: a line as tall as the mark.
+  const mark =
+    para.mark && (text.length === 0 || text.endsWith('\n'))
+      ? toRun(para.mark).properties
+      : undefined;
   return {
     kind: 'paragraph',
-    paragraph: { properties: toParaProperties(para, false), runs: bulletedRuns(para) },
+    paragraph: {
+      properties: {
+        ...toParaProperties(para, false),
+        ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
+      },
+      runs: text.length === 0 ? [] : bulletedRuns(para),
+    },
   };
 }
 

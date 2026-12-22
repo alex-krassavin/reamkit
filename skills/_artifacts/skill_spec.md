@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The lines a break leaves empty on a slide — 2026-12-23, reamkit 1.39.0 (v1 after d74d72f)
+
+- **Change:** a line that a break (`a:br`, §21.1.2.2.1; 0x0B in a `.ppt`) leaves empty is as tall as the break's
+  own size makes it. It was 14.4 pt whatever that size, in every format but Word's. On a slide, a break at the
+  end of a paragraph now leaves a line under it, as tall as the paragraph's mark (`a:endParaRPr`, §21.1.2.2.3),
+  and one that opens a `.pptx` paragraph is kept; both were lost.
+- **Seen in PowerPoint's own thumbnails:** KEY02.pptx's title keeps a full line between its two breaks, and
+  with_japanese.pptx's box, whose last paragraphs end in a break, has a line after each. In a `.ppt` it is so in
+  LibreOffice; PowerPoint is not asked.
+- **Skills, docs:** none.
+- **Checks:** `tests/pptx-slide.test.ts` and `tests/ppt-reader.test.ts` (two new tests, both fail on the old
+  code). Of 496 corpus decks 19 change: the moved words are nearer to LibreOffice's on 17 pages and further on
+  one (41246-2.ppt's slide 9, where a line breaks elsewhere for its face). No Word file (1133) changes, and no
+  workbook (654): none has such a line with its size stated and room to move.
+- **Open:**
+  - Whether the line after a trailing break takes the mark's size or the break's: the thumbnail's two are 11
+    and 10 pt and cannot tell. The mark's, as in Word and LibreOffice.
+  - Whether Excel leaves a line after a cell's trailing break. Ream leaves none, as before.
+
 ### First lines, bullets and tabs of a slide — 2026-12-23, reamkit 1.39.0 (v1 after 83a8fc8)
 
 - **Measured in PowerPoint for Mac** (probes i10a and i10b: 43 boxes, each line's and each tabbed character's
@@ -1447,8 +1466,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
     in LibreOffice. PowerPoint is not asked. That an old deck means it so is seen from 23884_defense…ppt, whose
     author typed a blank after every bullet without an indent.
   - Whether a paragraph's own `a:tabLst` replaces an inherited one whole, as Ream and LibreOffice have it.
-  - A line that a break leaves empty is 14.4 pt whatever its size, and a break that ends or opens a paragraph
-    leaves none. PowerPoint's thumbnails of KEY02.pptx and with_japanese.pptx show both.
 
 ### A slide's text at the size PowerPoint settled on — 2026-12-23, reamkit 1.39.0 (v1 after 9675af6)
 

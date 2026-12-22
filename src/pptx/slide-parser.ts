@@ -1383,8 +1383,16 @@ function parseSlideParagraph(
     // where every reader has "Max size / (65 pt)".
     if (poIs(child, 'a:br')) {
       const last = runs[runs.length - 1];
-      if (last?.math) runs.push({ text: '\n', properties: defaults });
-      else if (last) runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+      if (last && !last.math && /[^\n]$/.test(last.text)) {
+        runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+        continue;
+      }
+      // With no words before it, it is all its line has, and the line is as
+      // tall as the break: PowerPoint leaves a line of 54 pt between the two of
+      // KEY02's title. One that opens its paragraph was lost.
+      const rPr = poChildren(child).find((c) => poIs(c, 'a:rPr'));
+      const own = rPr ? rPrToRunProps(rPr, colors, themeFonts) : {};
+      runs.push({ text: '\n', properties: settleRunProps(layerRunProps(defaults, own)) });
       continue;
     }
     if (poIs(child, 'a14:m')) {
@@ -1466,7 +1474,9 @@ function parseSlideParagraph(
   // layout's 12pt default rather than the size its level gives it — and a deck
   // that spaces its bullets with blank lines set them a third too close
   // (GeomLec1).
-  const markProps: RunProperties | undefined = empty ? mark : undefined;
+  // …and so does the line a break at the paragraph's end leaves to the mark.
+  const markProps: RunProperties | undefined =
+    empty || runs[runs.length - 1]!.text.endsWith('\n') ? mark : undefined;
   // The size of the paragraph's TEXT, not its bullet's: a bullet three times
   // the size of its 18 pt text took 20 % before as 12.96 pt where PowerPoint
   // leaves 4.32, with the bullet or without (probe i8m).

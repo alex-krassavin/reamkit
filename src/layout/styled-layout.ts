@@ -12817,10 +12817,13 @@ function layoutParagraphBlock(
     options.typesetBy === 'powerpoint',
   );
   const leading = paragraphLeading(paragraph.properties, options);
-  // Measured in Word only (docx and .doc alike): what a slide's or a cell's
-  // trailing break leaves is its own application's business.
+  // Measured in Word (docx and .doc alike), and in PowerPoint, whose thumbnail
+  // of with_japanese.pptx has the lines after its breaks. What a cell's
+  // trailing break leaves is Excel's business.
   const markLine =
-    options.typesetBy === 'word'
+    options.typesetBy === 'word' ||
+    options.typesetBy === 'powerpoint' ||
+    options.markersStand === false
       ? (width: number): Line => emptyLine(paragraph, options, resolved, Math.max(width, 0))
       : undefined;
   const breaking = wordBreakingOf(options, inShape);
@@ -15855,9 +15858,6 @@ function lineFromRange(
   resolved: ResolvedParagraphProperties,
   leading: LineLeading,
   allowEmpty = false,
-  // Whether a line a soft break leaves empty is measured by that break's run
-  // (Word's way, see below) rather than by a default size.
-  emptyByBreak = false,
   tabs?: TabOrigin,
 ): Line | null {
   const [st, et] = lineSpan(entries, start, breakIdx, isFirst);
@@ -15934,13 +15934,14 @@ function lineFromRange(
   // a 13.45pt one; "P17", a 12pt break and a 24pt one stand 13.45, 27.2 and
   // 13.45pt tall; and a 24pt break after 12pt text leaves that line 12pt
   // (Courier New, probes in .git/wip-br-tabs). Measured at a default 12pt
-  // instead, every such line came out 14.4pt whatever the text around it.
+  // instead, every such line came out 14.4pt whatever the text around it. In
+  // PowerPoint too: its thumbnail of KEY02.pptx has a line of 54pt there.
   //
   // Word's spaces are the space, the en, em and four-per-em spaces and the
   // ideographic space. Every other blank stands on its line as a character
   // does, at its own size: a 72pt no-break space lifts a line of 12pt Arial
   // to 82.8pt (see WORD_LINE_BLANKS). PowerPoint's lines are not measured.
-  const sizer = emptyByBreak && lineTokens.length === 0 ? entries[breakIdx]?.breakToken : undefined;
+  const sizer = lineTokens.length === 0 ? entries[breakIdx]?.breakToken : undefined;
   const measured = sizer ? [sizer] : lineTokens;
   const blank = (t: Token): boolean =>
     t.isSpace &&
@@ -16446,7 +16447,6 @@ function wrap(
         resolved,
         leading,
         !last,
-        markLine !== undefined,
         lineWidths?.tabs?.[Math.min(lineIdx, widths.length - 1)],
       );
       // §17.3.3.1 — a `w:br` (or §17.3.3.4 `w:cr`) at the very end of a
