@@ -100,6 +100,7 @@ import {
   lineBorder,
   tableStyleFlags,
   tableStyleId,
+  textFace,
   withCellStyle,
   withoutFill,
 } from '@/pptx/table-style';
@@ -410,13 +411,13 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
   // outline and nothing at all.
   const style = poChildren(sp).find((c) => poIs(c, 'p:style'));
   const txBody = poChildren(sp).find((c) => poIs(c, 'p:txBody'));
-  // The style's colour is read BEFORE the text, because it belongs UNDER the
-  // run's own and OVER the deck's default: themes.pptx's green box asks for
+  // What the style gives the text is read BEFORE it, because it belongs UNDER
+  // the run's own and OVER the deck's default: themes.pptx's green box asks for
   // `lt1`, and stamped on afterwards it lost to the `tx1` every run inherits
   // from `p:defaultTextStyle` — white text drawn black on green.
-  const styleColor = style ? styleRefFontColor(style, colors) : undefined;
+  const styleRun = style ? styleTextProps(style, colors, ctx.themeFonts) : undefined;
   const text = txBody
-    ? parseTxBody(txBody, ph, ctx.cascade, colors, ctx.resolveHyperlink, styleColor, ctx.themeFonts)
+    ? parseTxBody(txBody, ph, ctx.cascade, colors, ctx.resolveHyperlink, styleRun, ctx.themeFonts)
     : undefined;
 
   // Geometry/fill/stroke from p:spPr via the shared DrawingML readers, resolving
@@ -1163,6 +1164,29 @@ function txBodyParagraphs(
 }
 
 /**
+ * §20.1.4.2.14 `a:fontRef` — what a shape's style gives its words: the theme
+ * font it names, and the colour. customGeo.pptx's callouts name the minor one,
+ * Calibri, where the deck's default text style says Arial, and in Arial
+ * "Standards" is wider than the callout drawn round it.
+ *
+ * @param style  The shape's `p:style`.
+ * @param colors The deck's colour resolver.
+ * @param fonts  The theme's two faces.
+ */
+function styleTextProps(
+  style: PoNode,
+  colors: ColorResolver,
+  fonts: ThemeFonts | undefined,
+): RunProperties {
+  const colorHex = styleRefFontColor(style, colors);
+  const face = textFace(style, fonts);
+  return {
+    ...(colorHex !== undefined ? { colorHex } : {}),
+    ...(face !== undefined ? { fontFamily: { ascii: face, hAnsi: face } } : {}),
+  };
+}
+
+/**
  * `p:txBody` → {@link ShapeTextBody}. `a:bodyPr` carries the insets and the
  * vertical anchor (PX6: anchor `t`/`ctr`/`b`). Exported for sheet shapes
  * (E-SHEET W2) — like SmartArt, they pass no placeholder cascade, so runs use
@@ -1173,6 +1197,9 @@ function txBodyParagraphs(
  * @param cascade     The placeholder cascade supplying inherited run defaults.
  * @param colors      The colour resolver for run colours.
  * @param resolveLink A run hyperlink resolver, or `undefined`.
+ * @param styleRun    What the shape's `p:style` gives its text, over what the
+ *                    cascade supplies.
+ * @param themeFonts  The deck's two faces, which a typeface may name.
  * @returns The text body, or `undefined` when it holds no paragraphs.
  */
 export function parseTxBody(
@@ -1181,18 +1208,10 @@ export function parseTxBody(
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
   resolveLink: LinkResolver,
-  styleColor?: string,
+  styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): ShapeTextBody | undefined {
-  const content = txBodyParagraphs(
-    txBody,
-    ph,
-    cascade,
-    colors,
-    resolveLink,
-    styleColor !== undefined ? { colorHex: styleColor } : undefined,
-    themeFonts,
-  );
+  const content = txBodyParagraphs(txBody, ph, cascade, colors, resolveLink, styleRun, themeFonts);
   if (content.length === 0) return undefined;
 
   const bodyPr = poChildren(txBody).find((c) => poIs(c, 'a:bodyPr'));

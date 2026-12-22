@@ -1415,6 +1415,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The theme font a shape's style names — 2026-12-23, reamkit 1.39.0 (v1 after 1a49e11)
+
+- **Change:** the words of a shape on a slide are set in the theme font its style names (`p:style/a:fontRef@idx`,
+  §20.1.4.2.14: `major` or `minor`), over the deck's default text style and under the shape's own list style
+  and its runs. Only the reference's colour was taken: customGeo.pptx's default style says Arial and its
+  callouts, title banners and boxes name the minor font, Calibri, and 23 of their lines broke in the wrong place.
+- **Skills, docs:** none; `scope.md` speaks of a shape's style already.
+- **Checks:** `tests/pptx-slide.test.ts` (one new test). One of 496 corpus decks changes, on 16 slides: every
+  moved word stands nearer to LibreOffice's (94 of them on slide 25 from 41 pt to 0.3).
+- **Assumed:** that PowerPoint puts the reference's font where it puts its colour. Measured are the colour
+  (probe i8o) and the font in a table cell (i6c).
+
 ### The width of a glyph on a slide — 2026-12-23, reamkit 1.39.0 (v1 after the kerning)
 
 - **Change:** each glyph on a slide, `.pptx` or `.ppt`, is measured at a whole number of eighths of a point (1/576

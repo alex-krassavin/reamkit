@@ -382,12 +382,12 @@ function textColor(txStyle: PoNode, colors: ColorResolver): string | undefined {
 }
 
 /**
- * The face a part sets its text in: `a:fontRef@idx` names one of the theme's two
+ * The face a part, or a shape's style, sets its text in: `a:fontRef@idx` names one of the theme's two
  * (`none` neither), `a:font` spells one out by its Latin typeface. PowerPoint
  * sets a cell in it over a face the master's text style names (probe i6c:
  * Calibri, the minor font, where otherStyle says Georgia).
  */
-function textFace(txStyle: PoNode, fonts: ThemeFonts | undefined): string | undefined {
+export function textFace(txStyle: PoNode, fonts: ThemeFonts | undefined): string | undefined {
   const ref = poChildren(txStyle).find((c) => poIs(c, 'a:fontRef'));
   const idx = ref ? poAttr(ref, 'idx') : undefined;
   if (idx === 'major' || idx === 'minor') return fonts?.[idx].latin || undefined;

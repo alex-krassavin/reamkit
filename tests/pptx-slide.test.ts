@@ -940,6 +940,35 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     expect(firstShapeRun(doc)?.properties.colorHex).toBe('FFFFFF');
   });
 
+  // …and so does the theme font it names: customGeo.pptx's callouts name the
+  // minor one, Calibri, over a default text style in Arial.
+  it("sets a styled shape's text in the theme font its style names", () => {
+    const face = (fontRef: string, rPr = ''): string | undefined => {
+      const shape =
+        `<p:sp><p:nvSpPr><p:cNvPr id="5" name="Callout"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+        `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2971800" cy="1752600"/></a:xfrm>` +
+        `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+        `<p:style>${fontRef}</p:style>` +
+        `<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en">${rPr}</a:rPr><a:t>words</a:t></a:r></a:p>` +
+        `</p:txBody></p:sp>`;
+      const deck = buildPptx([shape], {
+        layoutMaster: {
+          themeFonts:
+            `<a:fontScheme name="t"><a:majorFont><a:latin typeface="Cambria"/></a:majorFont>` +
+            `<a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme>`,
+        },
+        defaultTextStyle: `<a:lvl1pPr><a:defRPr sz="1800"><a:latin typeface="Arial"/></a:defRPr></a:lvl1pPr>`,
+      });
+      return firstShapeRun(Ream.parse(deck))?.properties.fontFamily?.ascii;
+    };
+    const white = '<a:srgbClr val="FFFFFF"/>';
+    expect(face(`<a:fontRef idx="minor">${white}</a:fontRef>`)).toBe('Calibri');
+    expect(face('<a:fontRef idx="major"/>')).toBe('Cambria');
+    expect(face(`<a:fontRef idx="none">${white}</a:fontRef>`)).toBe('Arial');
+    // The run's own is nearer.
+    expect(face('<a:fontRef idx="minor"/>', '<a:latin typeface="Georgia"/>')).toBe('Georgia');
+  });
+
   it("lets a run's own a:rPr override the master default size", () => {
     const pptx = buildPptx([titlePlaceholder('Big', 6000)], {
       layoutMaster: { layoutSpTree: LAYOUT_TITLE, txStyles: TX_STYLES },
