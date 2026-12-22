@@ -1576,6 +1576,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     `w:tblPr` and `w:sectPr` in the schema's order.
   - Not opened in Word: Word takes no file until its alert is cleared.
 
+### A `.doc`'s pictures in their lines — 2026-12-22, reamkit 1.38.0 (v1 after what a converted `.docx` keeps)
+
+- **Change:** an inline picture of a `.doc` stands in the line its character is
+  in, as a `.docx` one's does. The reader gave every picture as a block after
+  its paragraph's text, so a picture between two words stood under them, and
+  two in one paragraph stood one under the other. A picture alone in its
+  paragraph is a block still. Beside text, in a list item, or two or more
+  together, each is a run of the line, hidden with its character.
+- **Not changed:** an inline shape, which no line can hold here, still follows
+  its paragraph's text. A picture raised or lowered by `w:position` stands on
+  the baseline, in a `.docx` too.
+- **Skills:** none.
+- **Checks:**
+  - `tests/doc-reader.test.ts`, 1 case more. `tests/hidden-text.test.ts` had
+    the old placement written down, and now has the new.
+  - Our probe ip saved as `.doc` by LibreOffice, 14 cases (text on either side,
+    a wrapped line, three pictures together, tabs, a centred one, cells): every
+    picture is in the line and at the place LibreOffice gives it. A list item's
+    is tested alone, for the numbers did not survive the export.
+  - The 25 `.doc` files here: 53446.doc alone has pictures beside text, 4 of
+    them. Its two footer logos share a line, within 0.2 pt of LibreOffice on
+    every page, and it is 9 pages as LibreOffice's, where it was 10.
+
 ### Hidden text — 2026-12-22, reamkit 1.38.0 (v1 after the shared pages)
 
 - **Change:** hidden text (§17.3.2.41 `w:vanish`, a `.doc`'s sprmCFVanish) was
@@ -1629,8 +1652,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
     a paragraph that has no other text shown (tdf119800.docx), which would lose
     it; `w:webHidden` hides outside a table of contents; `w:specVanish` on text
     joins; the numbers in a separator's heading are counted apart.
-  - A `.doc`'s picture in line stands after its paragraph's text, hidden mark
-    or not.
 
 ### Pages that sections share — 2026-12-22, reamkit 1.38.0 (v1 after the continuous sections)
 

@@ -403,7 +403,10 @@ describe('hidden text in a .doc (sprmCFVanish)', () => {
       .flatMap((c) => {
         if (c.type === 'image') return ['<pic>'];
         if (c.type !== 'line') return [];
-        return [c.line.tokens.map((t) => (t.kind === 'text' ? t.text : ' ')).join('')];
+        const shown = { image: '<pic>' } as Partial<Record<string, string>>;
+        return [
+          c.line.tokens.map((t) => (t.kind === 'text' ? t.text : (shown[t.kind] ?? ' '))).join(''),
+        ];
       })
       .join('|');
   };
@@ -462,7 +465,7 @@ describe('hidden text in a .doc (sprmCFVanish)', () => {
       print('aa\x01\r', [{ length: 2 }, { length: 1, picOffset: 0, vanish }, { length: 1 }], {
         data,
       });
-    expect(picture(false)).toBe('aa|<pic>');
+    expect(picture(false)).toBe('aa<pic>');
     expect(picture(true)).toBe('aa');
   });
 

@@ -562,6 +562,48 @@ describe('doc reader (DOC-1)', () => {
     expect(img!.image.height).toBe(36); // 720 twips / 20
   });
 
+  it('sets an inline picture in the line its character stands in', () => {
+    // As a .docx's: a picture alone is its paragraph; beside text, in a list
+    // item or two together, each is a run of the line. After the text, as they
+    // were, 53446.doc's two footer logos stood one under the other, and its
+    // nine pages took ten.
+    const picture = { length: 1, picOffset: 0 };
+    const doc = readDoc(
+      buildDoc(
+        [{ text: `ab${PIC}cd\r${PIC}\t${PIC}\r${PIC}${PIC}\r${PIC}\r${PIC}\r`, compressed: false }],
+        {
+          formatRuns: [
+            ...[{ length: 2 }, picture, { length: 3 }], // ab▣cd¶
+            ...[picture, { length: 1 }, picture, { length: 1 }], // ▣ tab ▣¶
+            ...[picture, picture, { length: 1 }], // ▣▣¶
+            ...[picture, { length: 1 }], // ▣¶
+            ...[picture, { length: 1 }], // a list item's ▣¶
+          ],
+          paraRuns: [
+            ...[{ length: 6 }, { length: 4 }, { length: 3 }, { length: 2 }],
+            { length: 2, listIlfo: 1, listIlvl: 0 },
+          ],
+          data: buildPicf(PNG_1x1, 1440, 720),
+        },
+      ),
+    ).doc;
+    const lines = doc.body.map((el) =>
+      el.kind === 'paragraph'
+        ? el.paragraph.runs.map((r) =>
+            r.inlineImage ? `[${r.inlineImage.width}x${r.inlineImage.height}]` : r.text,
+          )
+        : el.kind,
+    );
+    expect(lines.slice(0, 4)).toEqual([
+      ['ab', '[72x36]', 'cd'],
+      ['[72x36]', '\t', '[72x36]'],
+      ['[72x36]', '[72x36]'],
+      'image',
+    ]);
+    expect(lines[4]).toHaveLength(2); // the marker, then the picture
+    expect(lines[4]?.[1]).toBe('[72x36]');
+  });
+
   it('reads an inline metafile from the OfficeArt BLIP its PICF holds', () => {
     // 53379.doc's crest and flow diagram: PICF mm = MM_SHAPE, an
     // OfficeArtInlineSpContainer whose FBSE carries a deflated WMF BLIP.

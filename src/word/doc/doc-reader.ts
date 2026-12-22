@@ -32,6 +32,7 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
+  InlineImage,
   NoteNumberRestart,
   NoteSeparatorKind,
   Numbering,
@@ -1159,9 +1160,10 @@ function isBlank(p: DocParagraph): boolean {
   );
 }
 
-// A paragraph → its text paragraph (if it has text or a break) followed by an
-// image block per embedded picture. A picture occupies its own run, so a
-// picture-only paragraph yields just the image(s).
+// A paragraph → its text paragraph, each inline picture in the line where its
+// character stands. As the docx reader gives one, a picture alone in its
+// paragraph is a block, and that paragraph: two of them share a line, which
+// blocks could not.
 function mapParagraph(
   p: DocParagraph,
   resources: ResourceStore,
@@ -1169,6 +1171,7 @@ function mapParagraph(
 ): Array<BodyElement> {
   const out: Array<BodyElement> = [];
   const textRuns = p.runs.filter((r) => r.picture === undefined && r.shape === undefined);
+  const inline = p.runs.filter((r) => r.picture !== undefined && !r.picture.float);
   const ilvl = p.props.listIlvl ?? 0;
   const isList = (p.props.listIlfo ?? 0) > 0;
   // The paragraph mark's properties, which the paragraph carries as a .docx
@@ -1190,8 +1193,10 @@ function mapParagraph(
     r.endnoteRef !== undefined ||
     r.noteNumber === true ||
     r.noteSeparator !== undefined;
-  if (textRuns.some(holds) || isList) {
-    const runs: Array<Run> = textRuns.map((r) => ({
+  const asLine = textRuns.some(holds) || isList || inline.length > 1;
+  if (asLine) {
+    const lineRuns = p.runs.filter((r) => textRuns.includes(r) || inline.includes(r));
+    const runs: Array<Run> = lineRuns.map((r) => ({
       text: r.text,
       properties: toRunProperties(r.props),
       ...(r.pageBreak ? { pageBreak: true } : {}),
@@ -1207,6 +1212,7 @@ function mapParagraph(
       ...(r.writtenAs !== undefined && r.text !== '' ? { writtenAs: r.writtenAs } : {}),
       ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
       ...(r.literalSoftHyphen ? { literalSoftHyphen: true as const } : {}),
+      ...(r.picture ? { inlineImage: pictureOf(r.picture, resources) } : {}),
     }));
     // A paragraph that ends in a page or column break has its mark set on a
     // line of its own at the head of the next page or column, in Word's .doc
@@ -1215,7 +1221,7 @@ function mapParagraph(
     // but a break makes a page of its own. Word's .docx keeps the mark with the
     // break, which is what the layout does, so the line the mark makes is set
     // here.
-    const last = textRuns[textRuns.length - 1];
+    const last = lineRuns[lineRuns.length - 1];
     if (last?.pageBreak || last?.columnBreak) {
       runs.push({ text: ZERO_WIDTH_SPACE, properties: mark ?? {} });
     }
@@ -1278,8 +1284,9 @@ function mapParagraph(
   }
   // A floating picture or shape comes before the paragraph it is anchored in,
   // as the docx reader gives one: it places itself against that paragraph, and
-  // the paragraph's lines wrap round it. An inline picture or shape follows the
-  // text, in its paragraph's properties: alone in it, it is that paragraph.
+  // the paragraph's lines wrap round it. An inline picture alone in it is that
+  // paragraph, in its properties, and an inline shape, which no line can hold
+  // here, follows the text in them.
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
     const hidden = r.props.hidden ? { hidden: true as const } : {};
@@ -1290,6 +1297,7 @@ function mapParagraph(
         ? { ...paraProps(), runProperties: { ...mark, hidden: true } }
         : paraProps();
     if (r.picture) {
+      if (asLine && !r.picture.float) continue; // …it stands in the line above
       const { image } = imageBlock(r.picture, resources, r.picture.float ? {} : own());
       (r.picture.float ? floats : out).push({ kind: 'image', image: { ...image, ...hidden } });
     } else if (r.shape) {
@@ -1308,15 +1316,22 @@ function mapParagraph(
   return [...floats, ...out];
 }
 
+// A picture's bytes and the size it is drawn at.
+function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
+  return {
+    resource: resources.put(pic.bytes),
+    width: twipsToPt(pic.widthTwips),
+    height: twipsToPt(pic.heightTwips),
+  };
+}
+
 function imageBlock(
   pic: DocPicture,
   resources: ResourceStore,
   paragraphProperties: ParagraphProperties,
 ): Extract<BodyElement, { kind: 'image' }> {
   const image: ImageBlock = {
-    resource: resources.put(pic.bytes),
-    width: twipsToPt(pic.widthTwips),
-    height: twipsToPt(pic.heightTwips),
+    ...pictureOf(pic, resources),
     paragraphProperties,
     ...(pic.float ? { float: toFloatAnchor(pic.float) } : {}),
   };
