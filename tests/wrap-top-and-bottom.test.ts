@@ -12,8 +12,8 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 // §20.4.2.20 `wp:wrapTopAndBottom` — a drawing no text may stand beside, as
 // Word for Mac and LibreOffice set it (probes tab, tac, tad and tae in
 // .git/wip-wsym/tab, 56 cases in compatibility modes 14 and 15, and sqa and sqg
-// in .git/wip-wsym/sqw). Here the lines are
-// exact 20 pt on a Letter page with 1-inch margins: the column runs from x 72
+// in .git/wip-wsym/sqw), and what one wrapped at its sides (§20.4.2.17/18) has
+// in common with it (sqa, sqm, sqn and sqp). Here the lines are exact 20 pt on a Letter page with 1-inch margins: the column runs from x 72
 // to 540, the text from y 72 to 720, 32 lines to the page.
 
 const FONTS = {
@@ -39,7 +39,7 @@ interface Picture {
   readonly yFrom?: string;
   /** The stand-off above and below. */
   readonly off?: number;
-  readonly wrap?: 'TopAndBottom' | 'None' | 'Square';
+  readonly wrap?: 'TopAndBottom' | 'None' | 'Square' | 'Tight';
 }
 const picture = (f: Picture = {}): string => {
   const { w = 80, h = 40, x = 0, xFrom = 'column', y = 0, yFrom = 'paragraph', off = 0 } = f;
@@ -50,7 +50,7 @@ const picture = (f: Picture = {}): string => {
     `<w:r><w:drawing><wp:anchor distT="${emu(off)}" distB="${emu(off)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
     `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${xFrom}">${across}</wp:positionH>` +
     `<wp:positionV relativeFrom="${yFrom}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>` +
-    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' ? ' wrapText="bothSides"' : ''}/><wp:docPr id="1" name="P1"/>` +
+    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' || wrap === 'Tight' ? ' wrapText="bothSides"' : ''}/><wp:docPr id="1" name="P1"/>` +
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
     '<pic:nvPicPr><pic:cNvPr id="1" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
     '<pic:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
@@ -79,10 +79,23 @@ beforeAll(() => {
   }
 });
 
+/** By the top of each, the lines as {@link pagesOf} gives them. */
+const byTop = (a: string, b: string): number => topOf(a) - topOf(b);
+const topOf = (row: string): number =>
+  Number(
+    row
+      .replace(/ >\d+$/, '')
+      .split(' ')
+      .at(-1),
+  );
+
 const modeXml = (mode: 14 | 15): string =>
   `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`;
 
-/** What each page shows: a line as its text at its top, a picture as `[pic]` at its left and top. */
+/**
+ * What each page shows: a line as its text at its top, and where it starts if
+ * not at the margin; a picture as `[pic]` at its left and top.
+ */
 function pagesOf(
   body: string,
   header?: string,
@@ -130,7 +143,8 @@ function pagesOf(
           .join('')
           .trim();
         const top = item.baselineY - BASELINE[layoutProfile];
-        return text ? [{ y: top, s: `${text} ${String(Math.round(top * 10) / 10)}` }] : [];
+        const across = item.originX > 73 ? ` >${String(Math.round(item.originX))}` : '';
+        return text ? [{ y: top, s: `${text} ${String(Math.round(top * 10) / 10)}${across}` }] : [];
       })
       .sort((a, b) => a.y - b.y)
       .map((r) => r.s),
@@ -314,5 +328,183 @@ describe('a heading kept with a paragraph that a drawing is anchored in (§17.3.
       const [, second] = pagesOf(body, undefined, 15, profile);
       expect(second!.filter((s) => !s.startsWith('[pic]'))).toEqual(['h 72', 'b 92']);
     }
+  });
+});
+
+describe('lines set before a drawing the text wraps at its sides (§20.4.2.17, probes sqa, sqp)', () => {
+  const beside = (f: Picture = {}): string => picture({ wrap: 'Square', ...f });
+
+  it('stand beside it where it reaches them, and it stays where it stood', () => {
+    // One line over it reached, and two; the one above them is not.
+    const body = (y: number): string =>
+      p(t('a')) + p(t('b')) + p(t('c')) + p(beside({ y }) + t('d')) + p(t('e'));
+    for (const profile of ['word', 'libreoffice'] as const) {
+      expect(pagesOf(body(-10), undefined, 15, profile)).toEqual([
+        ['a 72', 'b 92', '[pic] 72 122', 'c 112 >152', 'd 132 >152', 'e 152 >152'].sort(byTop),
+      ]);
+      expect(pagesOf(body(-30), undefined, 15, profile)).toEqual([
+        ['a 72', 'b 92 >152', '[pic] 72 102', 'c 112 >152', 'd 132 >152', 'e 152'].sort(byTop),
+      ]);
+    }
+  });
+
+  it('are reached by its stand-off as by itself', () => {
+    const body = p(t('a')) + p(beside({ off: 9 }) + t('b')) + p(t('c'));
+    expect(pagesOf(body, undefined, 15, 'word')).toEqual([
+      ['a 72 >152', 'b 92 >152', '[pic] 72 92', 'c 112 >152'],
+    ]);
+  });
+
+  it('are broken anew to the room they have, and push its paragraph down, not it', () => {
+    // A line of 460 pt in 468: beside the picture it takes a second.
+    const long = 'word '.repeat(17).trim();
+    const [page] = pagesOf(p(t(long)) + p(beside({ y: -10, h: 60 }) + t('b')), undefined, 15);
+    const rows = page!.map((r) => r.replace(/^(word ?)+/, 'words '));
+    expect(rows).toEqual(['words 72 >152', '[pic] 72 82', 'words 92 >152', 'b 112 >152']);
+  });
+
+  it('have the space after a paragraph of them up to mode 14, but beside a tight one', () => {
+    const body = (wrap: 'Square' | 'Tight'): string =>
+      p(t('a'), '', 0, 12) + p(beside({ y: -8, wrap }) + t('b'));
+    const first = (wrap: 'Square' | 'Tight', mode: 14 | 15): string =>
+      pagesOf(body(wrap), undefined, mode, 'word')[0]!.find((r) => r.startsWith('a'))!;
+    expect(first('Square', 14)).toBe('a 72 >152');
+    expect(first('Square', 15)).toBe('a 72');
+    expect(first('Tight', 14)).toBe('a 72');
+  });
+
+  it('stand beside one on every page, however many pages have one', () => {
+    // More of them than the pagination runs again: each page has its own pin.
+    const body = Array.from({ length: 20 }, (_, i) => {
+      const k = String(i);
+      return (
+        p(t(`a${k}`), i > 0 ? '<w:pageBreakBefore/>' : '') + p(beside({ y: -10 }) + t(`b${k}`))
+      );
+    }).join('');
+    expect(pagesOf(body, undefined, 15, 'word')).toEqual(
+      Array.from({ length: 20 }, (_, i) => [
+        `a${String(i)} 72 >152`,
+        '[pic] 72 82',
+        `b${String(i)} 92 >152`,
+      ]),
+    );
+  });
+
+  it('move the pages after them, whose own drawings are set again where they come', () => {
+    // Beside the first picture the paragraph over it takes a line more, and one
+    // line goes on to the second page: the second picture stands a line lower.
+    const long = 'word '.repeat(15).trim();
+    const second = (before: string): ReadonlyArray<string> =>
+      pagesOf(
+        p(t(long)) +
+          p(before + t('b')) +
+          lines('c', 30) +
+          p(t('d')) +
+          p(beside({ y: -10 }) + t('e')) +
+          p(t('f')),
+        undefined,
+        15,
+        'word',
+      )[1]!;
+    expect(second('')).toEqual(['d 72 >152', '[pic] 72 82', 'e 92 >152', 'f 112 >152']);
+    expect(second(beside({ y: -10, h: 30 }))).toEqual([
+      'c30 72',
+      'd 92 >152',
+      '[pic] 72 102',
+      'e 112 >152',
+      'f 132 >152',
+    ]);
+  });
+});
+
+describe('drawings with text at their sides, at a page’s foot and beside each other (probes sqr, sqs)', () => {
+  const beside = (f: Picture = {}): string => picture({ wrap: 'Square', ...f });
+  /** Each page's rows, those of `lines` left out. */
+  const rest = (pages: ReadonlyArray<ReadonlyArray<string>>): Array<Array<string>> =>
+    pages.map((page) => page.filter((r) => !/^x\d+ /.test(r)));
+
+  it('take their paragraph to the next page where they would rise over lines in mode 15', () => {
+    // 30 lines to y 672, a picture 100 pt tall on the 31st: it passes 720.
+    const body = lines('x', 30) + p(beside({ h: 100 }) + t('a')) + p(t('b'));
+    const [first, second] = pagesOf(body, undefined, 15, 'word');
+    expect(first).toHaveLength(30);
+    expect(second).toEqual(['a 72 >152', '[pic] 72 72', 'b 92 >152']);
+    // LibreOffice holds it on the page, over the lines, …
+    const held = pagesOf(body, undefined, 15);
+    expect(rest(held)).toEqual([['[pic] 72 620', 'a 672 >152', 'b 692 >152']]);
+    expect(held[0]!.filter((r) => r.startsWith('x') && r.endsWith('>152'))).toHaveLength(3);
+    // …unless they have no room beside it.
+    const wide = lines('x', 30) + p(beside({ w: 460, h: 100 }) + t('a'));
+    for (const profile of ['word', 'libreoffice'] as const) {
+      expect(rest(pagesOf(wide, undefined, 15, profile))).toEqual([[], ['[pic] 72 72', 'a 172']]);
+    }
+    // Up to mode 14 it hangs off the text area.
+    expect(rest(pagesOf(body, undefined, 14, 'word'))).toEqual([
+      ['a 672 >152', '[pic] 72 672', 'b 692 >152'],
+    ]);
+  });
+
+  it('take it along in LibreOffice too where it has four drawings, one behind the text', () => {
+    // tdf115719.docx: two boxes with 100 pt between them, and two shapes more.
+    const two = beside({ w: 150, h: 100 }) + beside({ w: 218, x: 250, h: 100 });
+    const more = picture({ wrap: 'None', x: 10 }).replace('behindDoc="0"', 'behindDoc="1"');
+    const wide = two.replaceAll('distL="0" distR="0"', `distL="${emu(25)}" distR="${emu(25)}"`);
+    const pages = (inner: string): number =>
+      pagesOf(lines('x', 30) + p(inner + t('a')), undefined, 15).length;
+    expect(pages(wide)).toBe(1);
+    expect(pages(wide + picture({ wrap: 'None', x: 20 }) + more)).toBe(2);
+  });
+
+  it('hang below the margin up to mode 14 with a word in the 21 pt between two of them', () => {
+    // Our probe sqt, case 1: the paragraph went overleaf with both.
+    const two = beside({ w: 215, h: 100 }) + beside({ w: 232, x: 236, h: 100 });
+    const [first, second] = pagesOf(lines('x', 30) + p(two + t('a')), undefined, 14, 'word');
+    expect(first).toContain('a 672 >287');
+    expect(first).toContain('[pic] 72 672');
+    expect(second).toBeUndefined();
+  });
+
+  it('are held on the page where they stand clear of the lines before, by mode', () => {
+    const body = lines('x', 5) + p(beside({ h: 100, y: 700 }) + t('a')) + p(t('b'));
+    for (const profile of ['word', 'libreoffice'] as const) {
+      // In mode 15 over the bottom margin; before that on the paper.
+      expect(rest(pagesOf(body, undefined, 15, profile))).toEqual([
+        ['a 172', 'b 192', '[pic] 72 620'],
+      ]);
+      expect(rest(pagesOf(body, undefined, 14, profile))).toEqual([
+        ['a 172', 'b 192', '[pic] 72 692'],
+      ]);
+    }
+  });
+
+  it('leave a line the room between two of them', () => {
+    const two = (gap: number): string =>
+      p(beside({ w: 150 }) + beside({ w: 318 - gap, x: 150 + gap }) + t('a')) + p(t('b'));
+    expect(pagesOf(two(100), undefined, 15, 'word')).toEqual([
+      ['a 72 >222', '[pic] 72 72', '[pic] 322 72', 'b 92 >222'],
+    ]);
+    // None is left between these.
+    expect(pagesOf(two(10), undefined, 15, 'word')).toEqual([
+      ['[pic] 72 72', '[pic] 232 72', 'a 112', 'b 132'],
+    ]);
+  });
+
+  it('leave a room under half an inch to a paragraph whose words all fit in it', () => {
+    const at = (words: string): ReadonlyArray<string> =>
+      pagesOf(p(beside({ w: 440 }) + t(words)), undefined, 15, 'word')[0]!;
+    expect(at('ab cd')).toEqual(['ab 72 >512', '[pic] 72 72', 'cd 92 >512']);
+    expect(at('ab longer')).toEqual(['[pic] 72 72', 'ab longer 112']);
+  });
+
+  it('narrow no line of their paragraph on the next page', () => {
+    const words = 'word '.repeat(80).trim();
+    const [, second] = pagesOf(
+      lines('x', 30) + p(beside({ w: 300, h: 48 }) + t(words), '<w:widowControl w:val="0"/>'),
+      undefined,
+      15,
+      'word',
+    );
+    // 468 pt hold at least 15 of them, the 168 beside the picture 6 at most.
+    expect(second![0]!.match(/word/g)!.length).toBeGreaterThanOrEqual(15);
   });
 });

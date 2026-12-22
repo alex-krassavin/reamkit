@@ -1415,6 +1415,59 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Lines beside the drawings they meet — 2026-12-22, reamkit 1.38.0 (v1 after the untyped VML wrap)
+
+- **Change, measured in Word for Mac** (22.12, our probes sqa, sqp, sqr, sqs and
+  sqt in modes 14 and 15, sqm and sqn in 14; LibreOffice's PDFs of the same):
+  - **A drawing with text at its sides** (§20.4.2.17–19: square, tight, through)
+    that reaches lines set before its paragraph has those lines beside it, and
+    stays where it stood. They ran through it. The lines are broken anew, so its
+    paragraph may move down and not the drawing. Its stand-off reaches too.
+  - Up to mode 14 the space after a paragraph's last line is of that line, and
+    the drawing's top is rounded to a twip, as for one wrapped top and bottom;
+    but for a tight one neither that space nor its stand-off above and below
+    counts.
+  - **At a page's foot, in mode 15:** one placed from its paragraph that would
+    pass the bottom margin is moved up to it, as before; where it would rise over
+    lines set before it for that, its paragraph goes to the next page with it,
+    and the headings kept with that. A text box counts by the height it has
+    grown to (sqt). LibreOffice moves it up over those lines unless they have no
+    room beside it, or the paragraph has four drawings and more, one behind the
+    text; `'libreoffice'` does so.
+  - **Up to mode 14** it hangs below the margin, but never off the paper: its
+    foot stops on the edge (tae 18, sqs 1 and 2), wrapped top and bottom too.
+  - **Several drawings beside one line** leave it the room all of them leave.
+    Only the first counted, and a line between two ran over the second.
+  - **A room under 36 pt** is used by a paragraph whose every word fits in it,
+    down to 20 pt.
+  - A paragraph that begins beside a drawing and goes on overleaf has full lines
+    there, and a line moved below one drawing is as wide as the next one lets it.
+- **How:** the passes that pin a text frame (`FramePins`) pin such a drawing too,
+  the first of each page at a time. They pinned one in the whole document, eight
+  at most. A pin holds only while its page begins as it did when it was measured.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:**
+  - `tests/wrap-top-and-bottom.test.ts`, 13 cases more.
+  - Word's PDFs, word by word: sqa, sqg, sqp, sqm, sqn, sqt, sqr15 and
+    sqs15 have nothing off.
+  - The corpus' 1156 Word documents, before and after: 8 change under `'word'`, 7
+    under `'ream'` and 6 under `'libreoffice'`. There all six stand as
+    LibreOffice's or nearer: tdf115719.docx and both tdf115719b.docx have its two
+    pages, and had one. They have two under `'word'` as well, by the rule for a
+    page's foot; tdf115719.docx holds the break Word itself saved in the
+    paragraph of the two boxes (`w:lastRenderedPageBreak`).
+  - tdf123243.docx has two pages under `'word'` and `'ream'`, by the same rule,
+    and one in LibreOffice, whose own test asks for one. What Word does with it
+    is not known: no corpus document goes to Word.
+- **Open:**
+  - Up to mode 14 Word breaks a word apart by letters in a room too narrow for it
+    (sqr 3, 6, 11, 12 and 15; sqs 10 to 12, 18 and 19); here the line goes below.
+  - In mode 15 it asks of each line whether its own next word fits; here all of
+    the paragraph's words have to, or the room be 36 pt.
+  - A paragraph beside three rooms or more has the two widest.
+  - In a table's cell, a header or a footer the lines before a drawing are not
+    set around it. Not measured.
+
 ### A VML shape whose wrap names no type — 2026-12-22, reamkit 1.38.0 (v1 after 0729e8b)
 
 - **Change:** a `w10:wrap` with no `@type` wraps nothing. It was read as square.
@@ -1548,8 +1601,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     line under a drawing that stood over it.
 - **Open:**
   - A drawing as tall as the page: Word keeps the line on the page, over it (tae
-    17). One far below the page: it stops 10 pt above the paper's edge in mode 14
-    (tae 18).
+    17). One far below the page (tae 18) is held on the paper in mode 14, its
+    foot on the edge: see the entry above.
 
 ### Charts in a written workbook, held by their cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden objects)
 
@@ -2205,8 +2258,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Not changed:** LibreOffice leaves a paragraph beside such a drawing where
   its indent starts it past the drawing's right edge (tad 9); here it goes
   below. In mode 15 it moves one placed from the top margin's own box into the
-  text area (tae 14), and in mode 14 keeps one that would stand off the page
-  whole at its foot (tae 18); neither is done here. A line pushed under a frame or a side-wrapped drawing may still stand
+  text area (tae 14), which is not done here. A line pushed under a frame or a side-wrapped drawing may still stand
   in the bottom margin, as LibreOffice has tdf104394_lostTextbox.docx.
 - **Skills:** none.
 - **Found on the way:** `tests/fixtures/build-docx.ts` never named the styles,
