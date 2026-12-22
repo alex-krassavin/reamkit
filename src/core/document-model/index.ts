@@ -96,6 +96,7 @@ export type {
   RunProperties,
   ScriptType,
   LatinForm,
+  PlainColor,
   TextOutline,
   Ligatures,
   RowConditionalFormat,

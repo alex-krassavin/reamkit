@@ -3676,7 +3676,9 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.36 — the style separator's mark, after the language.
   if (r.specVanish === true) out.push('<w:specVanish/>');
   // [MS-DOCX] `w14:textOutline` — a line drawn round the glyphs themselves.
-  if (r.textOutline !== undefined) {
+  if (r.textOutline?.widthPt === 0) {
+    out.push('<w14:textOutline w14:w="0"><w14:noFill/></w14:textOutline>');
+  } else if (r.textOutline !== undefined) {
     const { colorHex, widthPt } = r.textOutline;
     out.push(
       `<w14:textOutline w14:w="${String(Math.round(widthPt * EMU_PER_PT))}" w14:cap="flat" w14:cmpd="sng" w14:algn="ctr">` +

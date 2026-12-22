@@ -1415,6 +1415,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The fill and the outline of letters (w14:textFill, w14:textOutline) — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
+
+- **Change:** both are read. Ream wrote them and did not read them, so a copy of a watermark
+  drawn by its outline alone (tdf114308.docx) came back blank.
+- **Measured in Word for Mac** (probes tof15, tof14 and tof12, 25 cases each: alike in
+  compatibility modes 15, 14 and 12):
+  - The fill is drawn over the run's `w:color`; underlines take it too. A `w:color` nearer the
+    run than the fill's style wins over it, and then the letters are solid.
+  - `w14:alpha` is how much shows through. `w14:noFill` draws no letters, only their outline.
+  - An outline of no `w14:w`, of 0 or of `w14:noFill` is none, and turns a style's off. One that
+    names no fill is black. A `w:color` leaves a style's outline standing.
+- **'libreoffice'** draws as LibreOffice 26.8 does on the same probe, all 25 alike: no outline,
+  the letters in `w:color`, and of the fill only how much shows through. WordArt it draws by both.
+- **Differs from Word:** a gradient is drawn in its mean colour, a dashed outline solid, and an
+  outline the page shows through in the paler colour it has on white, also in a written copy.
+- **White letters with a shadow or a glow** show by that alone in Word (tofs15). Ream draws
+  neither, so they get an edge 0.4 pt wide in its colour; the width is Ream's own.
+- **INFERRED:** that a nearer `w:color` makes letters solid was measured over a solid fill only,
+  not over a transparent one or none.
+- **Not read:** `w14:glow` and `w14:shadow` but for that edge, `w14:reflection`, `w14:props3d`.
+- **A PDF's** text outline of width 0 is the thinnest line there is, and is kept 0.1 pt wide.
+- **Checks:** `tests/text-effects.test.ts`, 12 cases.
+- **Counted:** 8 of 1156 corpus files change under 'word' and 'ream', 2 under 'libreoffice';
+  none has a new loss. bib-chernigovka's title is orange now, as the file says; it was black.
+
 ### WordArt and watermarks of a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
 
 - **Change:** a shape of a .doc that is a text path ([MS-ODRAW] §2.3.22) is drawn as VML's is:
@@ -1729,7 +1754,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Not done:**
   - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
     the old types 144 to 151, are set straight.
-  - A type's `adj` is not read, nor are `w14:textFill` and `w14:textOutline`.
+  - A type's `adj` is not read.
   - WordArt in a line of words stands above them, as every shape in a line does.
 - **Counted:** 25 of 1156 corpus files change, the same under each profile. 15 look different,
   each looked at beside LibreOffice's page; no file is refused by `strict` that was not before.

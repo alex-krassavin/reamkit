@@ -139,6 +139,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ? {
         ...themeFontsForLanguages(parseThemeFonts(themeData), settings.themeFontLang),
         tokenFaces: wordTokenFaces(pkg, fontTable),
+        resolveColor,
       }
     : undefined;
   const themeStyles = themeData

@@ -7,7 +7,8 @@ import type {
   UnderlineStyle,
   VerticalAlign,
 } from '@/core/document-model';
-import type { ThemeFonts } from '@/core/drawingml/theme-parser';
+import type { WordThemeFonts } from '@/word/theme-fonts';
+import { defaultColorResolver } from '@/core/drawingml/colors';
 import { halfPtToPt, twipsToPt } from '@/core/ir';
 
 import {
@@ -18,6 +19,7 @@ import {
   parseHalfPointAttr,
   parseToggle,
 } from '@/word/xml-helpers';
+import { readShadowEdge, readTextFill, readTextOutline } from '@/word/text-effects';
 import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
@@ -106,7 +108,7 @@ export const HIGHLIGHT_COLORS: ReadonlyMap<string, string> = new Map([
  *                   by slot rather than by name (§17.3.2.26 `w:asciiTheme`).
  * @returns The parsed properties; an empty object when `rPr` is absent.
  */
-export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunProperties {
+export function parseRunProperties(rPr: unknown, themeFonts?: WordThemeFonts): RunProperties {
   const el = foldRepeatedProperties(rPr);
   if (!el) return {};
 
@@ -266,6 +268,24 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (Number.isFinite(n) && n >= 0) out.kerningMinPt = halfPtToPt(n);
   }
 
+  // [MS-DOCX] `w14:textFill`, `w14:textOutline` — the letters' own fill, which
+  // Word draws them in whatever `w:color` says, and the line round them.
+  const resolveColor = themeFonts?.resolveColor ?? defaultColorResolver;
+  const fill = readTextFill(el['w14:textFill'], resolveColor);
+  if (fill?.alpha !== undefined) out.textAlpha = fill.alpha;
+  if (fill?.colorHex !== undefined) {
+    const { colorHex, colorAuto } = out;
+    out.plainColor = {
+      ...(colorHex !== undefined ? { colorHex } : {}),
+      ...(colorAuto === true ? { colorAuto } : {}),
+    };
+    out.colorHex = fill.colorHex;
+    delete out.colorAuto;
+  }
+  const stated = readTextOutline(el['w14:textOutline'], resolveColor);
+  const outline = readShadowEdge(el, fill, stated, resolveColor) ?? stated;
+  if (outline) out.textOutline = outline;
+
   // [MS-DOCX] `w14:ligatures` — which of the face's ligatures the run is set
   // with; the attribute is the Word 2010 namespace's own `w14:val`.
   if ('w14:ligatures' in el) {
@@ -318,7 +338,7 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
   return out;
 }
 
-function parseFontFamily(node: unknown, themeFonts?: ThemeFonts): FontFamilyMap | undefined {
+function parseFontFamily(node: unknown, themeFonts?: WordThemeFonts): FontFamilyMap | undefined {
   const ff: Mutable<FontFamilyMap> = {};
   // §17.3.2.26 — each slot may be spelled out or pointed at in the theme, and
   // the pointer wins when a document states both (see rFontsSlotFont). A

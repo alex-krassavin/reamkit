@@ -446,6 +446,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   const scriptRise = override.verticalAlign !== undefined ? override.scriptRise : base.scriptRise;
   const scriptType = override.scriptType ?? base.scriptType;
   const latinForm = override.latinForm ?? base.latinForm;
+  const textOutline = override.textOutline ?? base.textOutline;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
@@ -478,6 +479,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.colorHex !== undefined ? override.colorAuto : base.colorAuto) === true
       ? { colorAuto: true }
       : {}),
+    ...textFillOver(base, override),
     fontFamily,
     ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
     ...(hint === 'eastAsia' || hint === 'cs' ? { fontHint: hint } : {}),
@@ -516,12 +518,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.highlightColorHex ?? base.highlightColorHex) !== undefined
       ? { highlightColorHex: override.highlightColorHex ?? base.highlightColorHex }
       : {}),
-    ...((override.textOutline ?? base.textOutline) !== undefined
-      ? { textOutline: override.textOutline ?? base.textOutline }
-      : {}),
-    ...((override.textAlpha ?? base.textAlpha) !== undefined
-      ? { textAlpha: override.textAlpha ?? base.textAlpha }
-      : {}),
+    ...(textOutline !== undefined && textOutline.widthPt > 0 ? { textOutline } : {}),
     ...((override.letterSpacingPt ?? base.letterSpacingPt) !== undefined
       ? { letterSpacingPt: override.letterSpacingPt ?? base.letterSpacingPt }
       : {}),
@@ -666,6 +663,11 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
     const { colorAuto: _auto, ...rest } = out;
     out = rest;
   }
+  // …and so are a colour and the fill that was in its place.
+  if (out.textAlpha !== undefined || out.plainColor !== undefined) {
+    const { textAlpha: _alpha, plainColor: _plain, ...rest } = out;
+    out = { ...rest, ...textFillOver(base, override) };
+  }
   // So are a size and whether it is the root's: a list level's `w:sz` over a
   // resolved mark that states none is a stated size.
   if (
@@ -678,6 +680,34 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
   }
   const fontFamily = mergeFontFamily(base.fontFamily, override.fontFamily);
   return fontFamily === undefined || fontFamily === out.fontFamily ? out : { ...out, fontFamily };
+}
+
+// [MS-DOCX] `w14:textFill` — the letters' fill is drawn over their `w:color`, but
+// a `w:color` nearer the run is over a fill further off: a run stated red in a
+// style that fills green is red in Word, and one that states neither is green
+// (our probe tof15, 20 to 22).
+function textFillOver(
+  base: RunProperties,
+  override: RunProperties,
+): Pick<RunProperties, 'textAlpha' | 'plainColor'> {
+  const colored = override.colorHex !== undefined;
+  const textAlpha = override.textAlpha ?? (colored ? undefined : base.textAlpha);
+  const { colorHex, colorAuto } = base;
+  const under =
+    base.plainColor ??
+    (colorHex !== undefined ? { colorHex, ...(colorAuto === true ? { colorAuto } : {}) } : {});
+  const plainColor =
+    override.plainColor === undefined
+      ? colored
+        ? undefined
+        : base.plainColor
+      : override.plainColor.colorHex !== undefined
+        ? override.plainColor
+        : under;
+  return {
+    ...(textAlpha !== undefined ? { textAlpha } : {}),
+    ...(plainColor !== undefined ? { plainColor } : {}),
+  };
 }
 
 // §17.3.2.26 — the four slots of `w:rFonts` are four properties, and a layer

@@ -455,6 +455,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   where a note the page cannot hold whole takes the rest of it below the
   least body that keeps its line, and the endnotes stand apart under the
   body's balanced columns.
+- **Text effects** — the fill of a run's letters (`w14:textFill`), over its text
+  colour, with its transparency, and the line round them (`w14:textOutline`), as
+  Word prints them; letters may have the line alone. A gradient is drawn in its
+  mean colour and a dashed line solid. Glow, shadow, reflection and 3-D are not
+  drawn.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from

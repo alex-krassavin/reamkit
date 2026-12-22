@@ -392,8 +392,30 @@ function makeFiller(
     return out;
   };
 
+  // Of a run's text effects LibreOffice draws one, how far the page shows
+  // through it, and that in its `w:color`: neither the fill's colour nor the
+  // line round the letters, nor letters without a fill as such (our probe tof15
+  // in LibreOffice 26.8). WordArt it does draw by them.
+  let inWordArt = false;
+  const plainRuns = new WeakMap<RunProperties, RunProperties>();
+  const plainRun = (props: RunProperties): RunProperties => {
+    const { textOutline, textAlpha, plainColor, ...rest } = props;
+    if (textOutline === undefined && textAlpha === undefined && plainColor === undefined) {
+      return props;
+    }
+    const hit = plainRuns.get(props);
+    if (hit) return hit;
+    const out: RunProperties = {
+      ...rest,
+      ...(textAlpha !== undefined && textAlpha > 0 ? { textAlpha } : {}),
+      ...plainColor,
+    };
+    plainRuns.set(props, out);
+    return out;
+  };
+
   const fillRun = (props: RunProperties): RunProperties => {
-    if (codesOnly) return props;
+    if (codesOnly) return libreOffice && !inWordArt ? plainRun(props) : props;
     const hit = filledRuns.get(props);
     if (hit) return hit;
     const family = filledFamily(props.fontFamily);
@@ -605,7 +627,10 @@ function makeFiller(
 
   function visitShape(shape: ShapeBlock): ShapeBlock {
     const text = shape.text;
+    const outer = inWordArt;
+    inWordArt = text?.warp !== undefined;
     const content = text ? body(text.content) : undefined;
+    inWordArt = outer;
     const children = shape.children
       ? mapShared(shape.children, (child) => {
           const next = visitShape(child.shape);

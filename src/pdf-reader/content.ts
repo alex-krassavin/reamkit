@@ -511,6 +511,9 @@ const FALLBACK_FONT: ContentFont = {
 /** Below this a baseline is upright: a rounded matrix is not a turned one. */
 const UPRIGHT_TOLERANCE_DEG = 0.5;
 
+// The width a pen of none is given: as thin as a page shows.
+const HAIRLINE_PT = 0.1;
+
 interface TextState {
   /** §8.6.8 — the space `sc` / `scn` give components in. */
   fillSpace: ColorSpaceInfo | undefined;
@@ -916,7 +919,8 @@ export function interpretContent(
       ...(strokesText(state.renderMode)
         ? {
             outlineHex: state.strokeColor,
-            outlineWidthPt: ctmLineWidth(),
+            // §8.4.3.2 — a pen of no width draws the thinnest line there is.
+            outlineWidthPt: ctmLineWidth() || HAIRLINE_PT,
           }
         : {}),
       ...(state.font.bold ? { bold: true } : {}),

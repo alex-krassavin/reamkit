@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "fac95e15ef350582e5b7bc7ee0f26c88547e72b5a27e102a9765968795c2ee84",
+      "fingerprint": "bd0ff9c1dc7126f54fdf3464838478a934a394748b800a51bc98292b340d9ce3",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
@@ -66,24 +66,24 @@
         "src/core/fonts/remote-fonts.ts": "f7c1436054e75f76b9a6a2b083db60653358de494f1ccff862322c7ab77a7dc8",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
-        "src/core/style-cascade/word-default-font.ts": "8685af822381ba8871c790823ff73910db840b35d5aae6aed07c96be0176c803",
+        "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/layout/undrawn.ts": "561371ab571eec0e45eeeea24cf2fdc57eb5b92f096f4edf14e21c46cf1df54b"
       },
-      "head": "938add7f4f2c2f2c041a1eb3bf524947f3c99dbb",
+      "head": "1293046a0fc11b211693e05d8f1f43a81a457928",
       "outcome": "updated",
-      "reason": "The change is described in skill_spec.md and scope.md; convert-documents still holds",
+      "reason": "The fill and outline of letters are read; scope guide and spec say so",
       "evidence": [
-        "Changed: src/core/fonts/remote-fonts.ts, src/core/style-cascade/word-default-font.ts, src/layout/undrawn.ts at 938add7f4f2c2f2c041a1eb3bf524947f3c99dbb"
+        "Changed: src/core/style-cascade/word-default-font.ts at 1293046a0fc11b211693e05d8f1f43a81a457928"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "739ea184977951043007eb02f12cd89bc324856386a9ea6f76be9850a6303443",
+      "fingerprint": "8baf133fd83fbf3973a69829b6fb5fae8207d1621a706aba943be7020a0e7c0a",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "dfe2d916ba4bd8f83b2fd391aee239f4dc31e6b9fc1d897dca96db7b5a00419d",
+        "skills/_artifacts/skill_spec.md": "02ee7918ae4b05976ada22cd2fbae8fbca630066efe70e19612677e70e167f47",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -100,7 +100,7 @@
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "8685af822381ba8871c790823ff73910db840b35d5aae6aed07c96be0176c803",
+        "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "561371ab571eec0e45eeeea24cf2fdc57eb5b92f096f4edf14e21c46cf1df54b",
         "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "9fdcb824a2d8aa918f3fff6d1c1815581091fffc",
+      "head": "1293046a0fc11b211693e05d8f1f43a81a457928",
       "outcome": "updated",
-      "reason": "A .doc's WordArt and watermarks are drawn; scope guide and spec say so",
+      "reason": "The fill and outline of letters are read; scope guide and spec say so",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 9fdcb824a2d8aa918f3fff6d1c1815581091fffc"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/style-cascade/word-default-font.ts at 1293046a0fc11b211693e05d8f1f43a81a457928"
       ]
     }
   }

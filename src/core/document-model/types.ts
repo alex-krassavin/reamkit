@@ -155,6 +155,12 @@ export interface RunProperties {
    * `resolveAutoTextColors`); a stated 000000 stays black whatever is behind.
    */
   readonly colorAuto?: boolean;
+  /**
+   * §17.3.2.6 `w:color`, where `w14:textFill` ([MS-DOCX]) fills the letters in
+   * another: Word draws them in the fill, which is `colorHex` then, and
+   * LibreOffice in this. Empty where the layer states no `w:color`.
+   */
+  readonly plainColor?: PlainColor;
   readonly fontFamily?: FontFamilyMap;
   /**
    * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
@@ -310,7 +316,16 @@ export interface RunProperties {
   readonly textAlpha?: number;
 }
 
-/** A line drawn round a run's glyphs: its colour and how wide the pen is. */
+/** The colour a run has but for its text effects (see {@link RunProperties.plainColor}). */
+export interface PlainColor {
+  readonly colorHex?: string;
+  readonly colorAuto?: boolean;
+}
+
+/**
+ * A line drawn round a run's glyphs: its colour and how wide the pen is. One of
+ * no width is no line, which is how a run turns its style's off.
+ */
 export interface TextOutline {
   readonly colorHex: string;
   readonly widthPt: Pt;
