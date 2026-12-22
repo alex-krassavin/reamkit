@@ -811,13 +811,13 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **Graphics & math**
 - DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors).
-- Charts — bar/column, line, pie/doughnut, area, scatter, stacked. A value axis Excel
+- Charts — bar/column, line, stock, pie/doughnut, area, scatter, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
   reversed one keeps its values at its start, and the labels of a crowded one are
   turned before any is left out; an axis in dates (`c:dateAx`) spaces its points by
   date, in the base unit the file states; tick marks and minor gridlines are drawn as
-  stated; no step cuts the value axis into more than 500 intervals, and its labels are
+  stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed.

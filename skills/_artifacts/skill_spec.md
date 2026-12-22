@@ -1413,6 +1413,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Stock charts — 2026-12-22, reamkit 1.38.0 (v1 after the value axis' step)
+
+- **Change:** `c:stockChart` was a kind of chart Ream did not know, and a reader
+  saw an empty box without so much as its title. It is a line chart whose series
+  have no lines, and is drawn as one, with what its series draw together:
+  `c:hiLowLines`, `c:upDownBars` and `c:dropLines`, which a line chart may have
+  too. An `.xls` says the same by CrtLine (ids 0 and 1) and DropBar. All are
+  written back, a stock chart as one where it has three series or four.
+- **Counted:** one file of the corpus has any of them, chartex.docx, a chart of
+  high, low and close on an axis of dates with its lines stated; it is the one
+  file that changes. No `.xls` here has either record.
+- **Not measured,** Excel and Word not being free (probe stk1, 20 charts, passes
+  its checks and waits): where nothing is stated, the lines black and as wide as
+  the theme's first, an up bar F9F9F9 and a down one 3F3F3F (LibreOffice's
+  reading of the standard's chart style 2, whatever style the chart names); a
+  bar where opening and close are equal, drawn as an up one of no height; none
+  where either is missing; lines under filled bars; a drop line from below the
+  axis as well as from above.
+- **Not read:** an area chart's drop lines, a stacked bar chart's series lines.
+- **Skills:** none names the kinds of chart. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-stock.test.ts` and a case of
+  `tests/xls-chart-format.test.ts`, which fail without it; written charts of the
+  82 files and of stk1 valid against the schema, not opened in Excel.
+
 ### The step of a value axis goes by its labels — 2026-12-22, reamkit 1.38.0 (v1 after the tick marks)
 
 - **Change:** how finely an automatic value axis is cut went by the chart's own
@@ -1517,7 +1541,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
     all by `midCat`: tdf82824.docx, StructuredRefs-lots-with-lookups.xlsx,
     WithTwoCharts.xlsx and WithThreeCharts.xlsx. No page shows a date axis with
     uneven dates; that is seen in dat1 alone.
-- **Open:** a stock chart is not drawn (chartex.docx's is on a date axis);
+- **Open:** a stock chart was not drawn then (it is since, see its entry);
   minor time units are read by nothing and not written.
 
 ### A chart whose one category cell is empty draws all its points — 2026-12-22

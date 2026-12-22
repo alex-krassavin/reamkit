@@ -13,9 +13,11 @@ import type {
   ChartAxisMarks,
   ChartDataPoint,
   ChartDateAxis,
+  ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartSeries,
+  ChartSurface,
   ChartTextStyle,
   ChartTextStyles,
   ChartTickMark,
@@ -28,6 +30,7 @@ import type { WorksheetCell, XlsxFont } from '@/core/spreadsheet-model';
 import type { ChartCell, ChartCellColumn } from '@/core/drawingml/chart-caches';
 import {
   AUTO_BAR_OUTLINE,
+  AUTO_RULE,
   autoFillColor,
   autoMinorGrid,
   autoRule,
@@ -45,7 +48,7 @@ import { numberFormatCode } from '@/core/number-format';
 import { ChartCells, referenceTo } from '@/excel/chart-cells';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
-import { pointsPerSeries } from '@/core/drawingml/chart-parser';
+import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -133,6 +136,8 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x101a: 'area',
   0x101b: 'scatter',
 };
+const REC_CRTLINE = 0x101c;
+const REC_DROPBAR = 0x103d;
 const REC_BAR = 0x1017;
 const REC_LINE = 0x1018;
 const REC_PIE = 0x1019;
@@ -396,6 +401,7 @@ export function parseBiffChart(
     if (cell) return cell.formatCode === 'General' ? undefined : cell.formatCode;
     return formatCode(ai ? u16(ai.data, 4) : undefined);
   };
+  const lineGroups = groups.flatMap((g) => (g.type === 'line' ? lineGroupOf(g, formats) : []));
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   return {
     type,
@@ -410,6 +416,7 @@ export function parseBiffChart(
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
     hasLegend: legendNode !== undefined || tableKeys,
     ...(groups.some((g) => g.type === 'line') ? { lineMarkers: true } : {}),
+    ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(type === 'scatter' ? { scatterStyle: 'lineMarker' } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
@@ -523,6 +530,55 @@ function plottedSeries(
     })
     .sort((a, b) => a.place - b.place || a.iss - b.iss || a.index - b.index);
 }
+
+/**
+ * The lines and bars a line group's series draw together: §2.4.68 CrtLine, its
+ * id 0 for drop lines and 1 for high-low lines, each before the LineFormat it is
+ * ruled by, and §2.4.92 DropBar, the first of a group its up bars and the second
+ * its down bars. A stock chart is a line group with these; the stream has no
+ * other name for it. No file of ours has either record.
+ */
+function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLineGroup> {
+  const { streams } = formatRecords(group.kids);
+  const auto: AutoLine = {
+    old: AUTO_RULE,
+    themed: { colorHex: '000000', widthPt: host.theme.lineWidths[0] ?? 0.75 },
+  };
+  const ruled = (id: number): ChartLineStyle | undefined => {
+    const at = group.kids.findIndex((n) => n.type === REC_CRTLINE && u16(n.data, 0) === id);
+    if (at < 0) return undefined;
+    return lineOf({ ...formatRecords(group.kids.slice(at + 1, at + 2)), streams }, auto, host, id);
+  };
+  const dropLine = ruled(LINE_DROP);
+  const highLowLine = ruled(LINE_HIGH_LOW);
+  const bars = group.kids.filter((n) => n.type === REC_DROPBAR);
+  const barOf = (node: ChartNode, old: string, themed: string): ChartSurface => {
+    const f = formatRecords(node.kids);
+    const fill = fillOf(f, f.streams.size > 0 ? themed : old, host);
+    return { ...(fill !== 'none' ? { fillHex: fill } : {}), line: lineOf(f, auto, host) };
+  };
+  const [up, down] = bars;
+  if (!dropLine && !highLowLine && !(up && down)) return [];
+  return [
+    {
+      ...(group.secondary ? { secondaryAxis: true as const } : {}),
+      ...(dropLine ? { dropLine } : {}),
+      ...(highLowLine ? { highLowLine } : {}),
+      ...(up && down
+        ? {
+            upDownBars: {
+              gapPercent: Math.min(500, u16(up.data, 0)),
+              up: barOf(up, 'FFFFFF', AUTO_UP_BAR),
+              down: barOf(down, '000000', AUTO_DOWN_BAR),
+            },
+          }
+        : {}),
+    },
+  ];
+}
+
+const LINE_DROP = 0;
+const LINE_HIGH_LOW = 1;
 
 /** How a group's bars, lines or areas stand together, and a pie's turn and hole. */
 function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {

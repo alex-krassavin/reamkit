@@ -2430,6 +2430,32 @@ export interface ChartSurface {
 }
 
 /**
+ * §21.2.2.218 `c:upDownBars` — a bar at each category from the value of a line
+ * group's first series to its last's: a stock chart's opening and closing price.
+ */
+export interface ChartUpDownBars {
+  /** `c:gapWidth` — the gap between two bars, in percent of one's width; absent, 150. */
+  readonly gapPercent?: number;
+  /** `c:upBars` — the bars whose last value is the higher. */
+  readonly up: ChartSurface;
+  /** `c:downBars` — the bars whose last value is the lower. */
+  readonly down: ChartSurface;
+}
+
+/** What a chart's line series on one pair of axes draw together, beside their own lines. */
+export interface ChartLineGroup {
+  /** The group on the secondary axes; absent, on the primary ones. */
+  readonly secondaryAxis?: true;
+  /** §21.2.2.198 `c:stockChart` — the group is written as one again. */
+  readonly stock?: true;
+  /** §21.2.2.53 `c:dropLines` — from the highest value of each category to its axis. */
+  readonly dropLine?: ChartLineStyle;
+  /** §21.2.2.80 `c:hiLowLines` — from the highest value of each category to the lowest. */
+  readonly highLowLine?: ChartLineStyle;
+  readonly upDownBars?: ChartUpDownBars;
+}
+
+/**
  * §21.2.2.216 `c:txPr`, §21.2.2.156 `c:rich` — how one kind of a chart's text
  * is set: the element's own run properties over the chart's (`c:chartSpace/
  * c:txPr`) over the application's defaults, theme tokens resolved.
@@ -2679,6 +2705,8 @@ export interface Chart {
    * their data points. WithChart.xlsx asks for them and we drew bare lines.
    */
   readonly lineMarkers?: boolean;
+  /** The lines and bars its line series draw together, group by group. */
+  readonly lineGroups?: ReadonlyArray<ChartLineGroup>;
   /**
    * §21.2.2.42 `c:dispBlanksAs` — how a line's points with no value plot: the
    * line broken there (`gap`), or drawn on across them (`span`). Absent ⇒

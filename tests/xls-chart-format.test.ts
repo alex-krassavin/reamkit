@@ -80,6 +80,8 @@ interface Parts {
   readonly values?: Rec;
   /** The chart type record's own bytes. */
   readonly typeData?: ReadonlyArray<number>;
+  /** Records after the chart type's, in its ChartFormat. */
+  readonly group?: ReadonlyArray<Rec>;
   /** Records after the first axis group's. */
   readonly after?: ReadonlyArray<Rec>;
   /** The number format of its cells. */
@@ -92,6 +94,7 @@ const TYPES = { bar: 0x1017, line: 0x1018, pie: 0x1019, area: 0x101a, scatter: 0
  */
 const chartOf = (parts: Parts): Chart => {
   const { kind = 'bar', series = [[]], chart = [], axes = [], varied, after = [] } = parts;
+  const { group = [] } = parts;
   const typeData = Uint8Array.from(parts.typeData ?? new Array<number>(6).fill(0));
   const { values = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]! } = parts;
   const chartFormat = Uint8Array.of(...new Array<number>(16).fill(0), varied ? 1 : 0, 0, 0, 0);
@@ -101,7 +104,7 @@ const chartOf = (parts: Parts): Chart => {
       ...series.flatMap((formats) => block(rec(0x1003, new Uint8Array(12)), [values, ...formats])),
       ...block(rec(0x1041, new Uint8Array(18)), [
         ...axes,
-        ...block(rec(0x1014, chartFormat), [rec(TYPES[kind], typeData)]),
+        ...block(rec(0x1014, chartFormat), [rec(TYPES[kind], typeData), ...group]),
       ]),
       ...after,
     ]),
@@ -138,6 +141,35 @@ describe('the formats of an .xls chart', () => {
     // An automatic rule is a black hairline (12843-1.xls's gridlines; x9m).
     expect(chart.valAxisLine).toEqual({ colorHex: '000000', widthPt: 0.25 });
     expect(chart.gridLine).toEqual({ colorHex: 'FFCC00', widthPt: 1, dash: 'sysDash' });
+  });
+
+  it('reads the lines and bars a line group draws, automatic and stated', () => {
+    // §2.4.68 CrtLine, id 0 drop lines and 1 high-low; §2.4.92 DropBar, up then down.
+    const crtLine = (id: number, format: Rec): Array<Rec> => [
+      rec(0x101c, Uint8Array.of(...u16(id))),
+      format,
+    ];
+    const dropBar = (gap: number, ...body: ReadonlyArray<Rec>): Array<Rec> =>
+      block(rec(0x103d, Uint8Array.of(...u16(gap))), body);
+    const group = [
+      ...dropBar(120, AUTO_LINE, AUTO_AREA),
+      ...dropBar(120, lineFormat({ we: 0, icv: 0x0c }), areaFormat(0x0a)),
+      ...crtLine(0, AUTO_LINE),
+      ...crtLine(1, lineFormat({ we: 1, icv: 0x0a })),
+    ];
+    expect(chartOf({ kind: 'line', series: [[], []], group }).lineGroups).toEqual([
+      {
+        dropLine: { colorHex: '000000', widthPt: 0.25 },
+        highLowLine: { colorHex: 'FF0000', widthPt: 2 },
+        upDownBars: {
+          gapPercent: 120,
+          up: { fillHex: 'FFFFFF', line: { colorHex: '000000', widthPt: 0.25 } },
+          down: { fillHex: 'FF0000', line: { colorHex: '0000FF', widthPt: 1 } },
+        },
+      },
+    ]);
+    expect(chartOf({ kind: 'line' }).lineGroups).toBeUndefined();
+    expect(chartOf({ kind: 'bar', group }).lineGroups).toBeUndefined();
   });
 
   it('turns and thins its category labels as Tick and CatSerRange state', () => {

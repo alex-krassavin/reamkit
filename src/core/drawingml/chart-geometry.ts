@@ -2118,6 +2118,7 @@ export function buildBarScene(
     );
   }
   const { sink } = f;
+  pushLineGroups(chart, f);
   pushComboLines(chart, f, lineIdx, sink);
   return {
     rects: f.rects,
@@ -2331,6 +2332,91 @@ function pushComboLines(
     }
   }
 }
+
+/**
+ * What a chart's line series draw together at each category, under their own
+ * lines: drop lines, high-low lines, and over those the bars from the first
+ * series' value to the last's, which hide the lines behind them where filled.
+ * As the standard words them; none has been measured in Office.
+ */
+function pushLineGroups(chart: Chart, f: CartesianFrame): void {
+  for (const group of chart.lineGroups ?? []) {
+    const second = group.secondaryAxis === true;
+    const own = chart.series.filter(
+      (s) => (s.type ?? chart.type) === 'line' && (s.secondaryAxis === true) === second,
+    );
+    const plots = own.map((s) => pointPlots(chart, s));
+    const at = (second ? f.valueOffset2 : undefined) ?? f.valueOffset;
+    const { dropLine, highLowLine, upDownBars } = group;
+    const barW = Math.max(
+      f.slot / (1 + (upDownBars?.gapPercent ?? 150) / 100),
+      chart.dateAxis ? LEAST_BAR_PT : 0,
+    );
+    for (const c of f.inOrder) {
+      const offsets = own.map((s, i) =>
+        plots[i]!(c) === 'value' ? at(s.values[c] ?? 0) : undefined,
+      );
+      const plotted = offsets.filter((o) => o !== undefined);
+      if (plotted.length === 0) continue;
+      const x = f.x0 + f.alongOf(c);
+      const low = Math.min(...plotted);
+      const high = Math.max(...plotted);
+      const first = offsets[0];
+      const last = offsets.at(-1);
+      const bar =
+        upDownBars && own.length > 1 && first !== undefined && last !== undefined
+          ? {
+              look: last >= first ? upDownBars.up : upDownBars.down,
+              from: Math.min(first, last),
+              to: Math.max(first, last),
+            }
+          : undefined;
+      const rule = (line: ChartLineStyle | undefined, from: number, to: number): void => {
+        const stroke = line ? groupStroke(line) : null;
+        if (!stroke) return;
+        const parts = bar?.look.fillHex
+          ? [
+              [from, Math.min(to, bar.from)],
+              [Math.max(from, bar.to), to],
+            ]
+          : [[from, to]];
+        for (const [a, b] of parts) {
+          if (b! - a! < 1e-6) continue;
+          f.polylines.push({
+            points: [
+              [x, f.y0 + a!],
+              [x, f.y0 + b!],
+            ],
+            ...stroke,
+          });
+        }
+      };
+      rule(dropLine, Math.min(f.zeroOffset, low), Math.max(f.zeroOffset, high));
+      rule(highLowLine, low, high);
+      if (!bar) continue;
+      const { look, from, to } = bar;
+      const outline = look.line ? groupStroke(look.line) : null;
+      const rect: ChartRect = {
+        x: x - barW / 2,
+        y: f.y0 + from,
+        w: barW,
+        h: to - from,
+        ...(look.fillHex ? { fillHex: look.fillHex } : {}),
+        ...(outline
+          ? {
+              strokeHex: outline.strokeHex,
+              strokeWidthPt: outline.widthPt,
+              ...(outline.strokeDash ? { strokeDash: outline.strokeDash } : {}),
+            }
+          : {}),
+      };
+      f.rects.push(cutToPlot(rect, f));
+    }
+  }
+}
+
+const groupStroke = (style: ChartLineStyle): Omit<ChartPolyline, 'points'> | null =>
+  style.none ? null : ruleStroke({ colorHex: '000000', widthPt: 0.75, ...style });
 
 function centeredLabel(text: string, x: number, y: number, face: TextFace): ChartLabel {
   return { text, x, y, ...face, align: 'center' };
@@ -2998,6 +3084,7 @@ export function buildLineScene(
     dataRange: range,
     ...(lineFormat ? { formatValue: lineFormat } : {}),
   });
+  pushLineGroups(chart, f);
   // §21.2.2.106 — the group's `c:marker` switch says whether its series stamp
   // their points. WithChart.xlsx turns it on and we drew two bare lines.
   const { sink } = f;

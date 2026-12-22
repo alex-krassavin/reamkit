@@ -13,6 +13,7 @@ import type {
   ChartDataLabels,
   ChartDataPoint,
   ChartLabelPosition,
+  ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
@@ -79,6 +80,7 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:bar3DChart': 'bar',
   'c:lineChart': 'line',
   'c:line3DChart': 'line',
+  'c:stockChart': 'line',
   'c:pieChart': 'pie',
   'c:pie3DChart': 'pie',
   'c:doughnutChart': 'pie',
@@ -114,7 +116,7 @@ export function pointsPerSeries(seriesCount: number): number {
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
- * renders. Supports bar/column, line, pie/doughnut, area and scatter; other
+ * renders. Supports bar/column, line, stock, pie/doughnut, area and scatter; other
  * chart types parse with `type: 'unknown'` (the renderer reserves the box but
  * draws nothing). Categories are shared and taken from the first series carrying
  * them.
@@ -169,18 +171,23 @@ export function parseChart(
     autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
   const serNodes: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
+  const lineGroups: Array<ChartLineGroup> = [];
   let secondaryValAxId: string | undefined;
   // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
   // whether the group's series stamp their points at all. Each line group of a
-  // combo has its own, whichever group comes first.
+  // combo has its own, whichever group comes first. A stock chart has no such
+  // switch: each of its series says what it is marked with.
   const marksPoints = (g: PoNode): boolean =>
-    poIs(g, 'c:lineChart') && poVal(poChildren(g).find((c) => poIs(c, 'c:marker'))) === '1';
+    poIs(g, 'c:stockChart') ||
+    (poIs(g, 'c:lineChart') && poVal(poChildren(g).find((c) => poIs(c, 'c:marker'))) === '1');
   const lineMarkers = groups.some(marksPoints);
   for (const g of groups) {
     const groupType: ChartType = TYPE_OF_TAG[poTag(g)!] ?? 'unknown';
     const unmarked = lineMarkers && groupType === 'line' && !marksPoints(g);
     const own = groupAxIds(g).filter((id) => !primaryAxIds.has(id));
     const secondary = own.length > 0;
+    const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt);
+    if (lines) lineGroups.push(lines);
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
       serNodes.push(s);
       series.push({
@@ -559,6 +566,7 @@ export function parseChart(
     ...(secondaryValAxisTitle ? { secondaryValAxisTitle } : {}),
     ...(scatterStyle ? { scatterStyle } : {}),
     ...(lineMarkers ? { lineMarkers: true } : {}),
+    ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(catAxisLine ? { catAxisLine } : {}),
     ...(valAxisLine ? { valAxisLine } : {}),
     ...(secondaryValAxisLine ? { secondaryValAxisLine } : {}),
@@ -661,6 +669,61 @@ function seriesLineFactor(style: number): number {
 
 /** …in a chart of the default style. */
 export const AUTO_SERIES_LINE_FACTOR = 3;
+
+/**
+ * What fills a stock chart's up and down bars where the chart does not say: black
+ * at a tint of 5% and of 95%, as LibreOffice reads the standard's table of chart
+ * styles for style 2, and as Office takes a tint. Not seen in Office.
+ */
+export const AUTO_UP_BAR = 'F9F9F9';
+export const AUTO_DOWN_BAR = '3F3F3F';
+
+/** The lines and bars a line group's series draw together; undefined where it has none. */
+function lineGroupOf(
+  group: PoNode,
+  secondary: boolean,
+  resolveColor: ColorResolver,
+  autoLinePt = 0.75,
+): ChartLineGroup | undefined {
+  const stock = poIs(group, 'c:stockChart');
+  if (!stock && !poIs(group, 'c:lineChart')) return undefined;
+  const part = (tag: string, of = group): PoNode | undefined =>
+    poChildren(of).find((c) => poIs(c, tag));
+  const ruled = (node: PoNode | undefined): ChartLineStyle => {
+    const line = lineStyleOf(node, resolveColor);
+    return line?.none ? line : { colorHex: '000000', widthPt: autoLinePt, ...line };
+  };
+  const barOf = (node: PoNode | undefined, autoHex: string): ChartSurface => {
+    const spPr = node && part('c:spPr', node);
+    const fillHex =
+      spPr && part('a:noFill', spPr)
+        ? undefined
+        : ((spPr && frameFillOf(spPr, resolveColor)) ?? autoHex);
+    return { ...(fillHex ? { fillHex } : {}), line: ruled(node) };
+  };
+  const drop = part('c:dropLines');
+  const highLow = part('c:hiLowLines');
+  const bars = part('c:upDownBars');
+  const gapPercent = bars && poPercentAttr(part('c:gapWidth', bars), 'val', 1);
+  if (!stock && !drop && !highLow && !bars) return undefined;
+  return {
+    ...(secondary ? { secondaryAxis: true as const } : {}),
+    ...(stock ? { stock: true as const } : {}),
+    ...(drop ? { dropLine: ruled(drop) } : {}),
+    ...(highLow ? { highLowLine: ruled(highLow) } : {}),
+    ...(bars
+      ? {
+          upDownBars: {
+            ...(gapPercent !== undefined
+              ? { gapPercent: Math.min(500, Math.max(0, gapPercent)) }
+              : {}),
+            up: barOf(part('c:upBars', bars), AUTO_UP_BAR),
+            down: barOf(part('c:downBars', bars), AUTO_DOWN_BAR),
+          },
+        }
+      : {}),
+  };
+}
 
 /** `{ [role]: node }` when there is a node — the shape `ChartTextNodes` takes. */
 function withNode<TRole extends string>(

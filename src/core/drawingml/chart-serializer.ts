@@ -15,6 +15,7 @@ import type {
   ChartDataLabels,
   ChartDateAxis,
   ChartLabelPosition,
+  ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartSeries,
@@ -179,9 +180,15 @@ function groupXml(
   const stated = first ? chart.grouping : undefined;
   if (type === 'line' || type === 'area') {
     const grouping = `<c:grouping val="${stated && stated !== 'clustered' ? stated : 'standard'}"/>`;
-    return type === 'area'
-      ? `<c:areaChart>${grouping}${varied}${series}${labels}${axIds}</c:areaChart>`
-      : `<c:lineChart>${grouping}${varied}${series}${labels}` +
+    if (type === 'area') {
+      return `<c:areaChart>${grouping}${varied}${series}${labels}${axIds}</c:areaChart>`;
+    }
+    const own = chart.lineGroups?.find((g) => (g.secondaryAxis === true) === group.secondary);
+    const lines = own ? groupLinesXml(own) : '';
+    // A stock chart holds three series or four, and nothing else is one.
+    return own?.stock && (group.series.length === 3 || group.series.length === 4)
+      ? `<c:stockChart>${series}${labels}${lines}${axIds}</c:stockChart>`
+      : `<c:lineChart>${grouping}${varied}${series}${labels}${lines}` +
           `<c:marker val="${chart.lineMarkers ? 1 : 0}"/>${axIds}</c:lineChart>`;
   }
   // A chart of a kind we read none of keeps its place: bars, and none of them.
@@ -197,6 +204,22 @@ function groupXml(
   // Stacked bars lie in one column only where they overlap whole.
   const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
   return `<c:barChart>${head}<c:overlap val="${overlap}"/>${axIds}</c:barChart>`;
+}
+
+/** The lines and bars a line group's series draw together. */
+function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): string {
+  const lines = (tag: string, line: ChartLineStyle | undefined): string =>
+    line ? `<c:${tag}>${shapeXml(undefined, line, false)}</c:${tag}>` : '';
+  const bars = (tag: string, { fillHex, line }: ChartSurface): string =>
+    `<c:${tag}>${shapeXml(fillHex, line)}</c:${tag}>`;
+  return (
+    lines('dropLines', dropLine) +
+    lines('hiLowLines', highLowLine) +
+    (upDownBars
+      ? `<c:upDownBars><c:gapWidth val="${whole(upDownBars.gapPercent ?? 150, 0, 500)}"/>` +
+        `${bars('upBars', upDownBars.up)}${bars('downBars', upDownBars.down)}</c:upDownBars>`
+      : '')
+  );
 }
 
 function seriesXml(
