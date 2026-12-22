@@ -232,6 +232,21 @@ describe('an italic run marked w:rtl, under the word profile', () => {
     ]);
   });
 
+  it('keeps its italic under Hebrew, Yiddish, Syriac and Divehi, as Word does', () => {
+    // lang1 and lang3 (22.12): Arial Italic and Times New Roman Italic under
+    // these, a list's number too, the upright faces leaning under any other.
+    const italic = (lang: string): readonly [boolean, number | undefined] => {
+      const rPr = `<w:iCs/><w:rtl/><w:lang w:bidi="${lang}"/>`;
+      return leans(flowAsTypeset(docx([para(rPr, 'abc')]), 'word'))[0]!;
+    };
+    for (const lang of ['he-IL', 'he', 'yi', 'yi-Hebr', 'syr-SY', 'dv-MV']) {
+      expect(italic(lang), lang).toEqual([true, undefined]);
+    }
+    for (const lang of ['ar-SA', 'fa-IR', 'ur-PK', 'ug-CN', 'lad-IL', 'en-US', 'ja-JP']) {
+      expect(italic(lang), lang).toEqual([false, 0.34]);
+    }
+  });
+
   it('leans so in the PDF and the SVG, and as a faked italic leans under ream', async () => {
     const source = buildDocxFromBody(para('<w:iCs/><w:rtl/>', 'abc'));
     const content = async (layoutProfile: 'word' | 'ream'): Promise<string> => {

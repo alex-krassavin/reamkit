@@ -122,6 +122,17 @@ the 500-line limit.
 | ------------------ | ------------------------------------------ | ------------------------- |
 | brotli-dec-wasm    | `filters.BrotliDecode` for PDF input        | no (one line in convert-documents) |
 
+## Measuring Word by language
+
+A rule for a run marked `w:rtl` measured under one complex-script language
+(`w:lang w:bidi`) is a rule for that language only: its entry names the
+language, and the code does not apply it to others, until a probe repeats its
+rows under at least he-IL, ar-SA, fa-IR and no language. Word varied 22 of
+the 41 kinds of `w:rtl` case of our probe lang1 by language, and two rules
+measured under ar-SA alone were wrong under others: the solidus (4d49521) and
+the leaning italic (cs1). The builder that repeats a row by language is
+`make-lang.py`, and `read-lang.py` groups the languages Word sets alike.
+
 ## Coverage and batch history
 
 ### Batch 1 — 2026-11-30, reamkit 1.36.1 (v1 at 6ae139b)
@@ -1255,6 +1266,44 @@ the 500-line limit.
   scripting could not reach, and the user quit Word to clear them; what in
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
+
+### A right-to-left run's italic by its language, and every `w:rtl` rule checked by language — 2026-12-22, reamkit 1.38.0 (v1 after the open items)
+
+- **Change:** Word for Mac leans the upright faces for the italic of a run
+  marked `w:rtl` (`w:iCs`) under most complex-script languages, but under
+  Hebrew, Yiddish, Syriac and Divehi (he-IL, he, yi, yi-Hebr, syr-SY, dv-MV)
+  it sets it in the faces' own italic, Arial Italic and Times New Roman Bold
+  Italic, its Latin and digits too, and the number of a right-to-left
+  paragraph's list likewise. It leans under none stated, ar-SA, fa-IR, ur-PK,
+  ug-CN, ckb-IQ, lad-IL, en-US, fr-FR, th-TH and ja-JP (our probes lang1 and
+  lang3, 22.12). Ream leaned it under every language, from probes under ar-SA
+  alone (cs1, arw1). `wordLeansItalic` reads the run's language.
+- **The check:** the other rules for `w:rtl` runs, repeated under no
+  language, ar-SA, he-IL, fa-IR and en-US, hold as Ream has them:
+  - lang1, 41 kinds of case, 205 rows (the complex-script properties, `w:cs`
+    runs, numbers, signs, Arabic and Persian digits, separators, fullwidth
+    digits, mirrored brackets, stretches, embeddings, marks): 201 as Word's
+    in order, face, size and cut; the other four are one case (Open).
+  - lang2, 28 kinds of list number, 140 rows: all as Word's.
+  - The notes' marks and page numbers of nf1 to nf4 under fa-IR, en-US and no
+    language: 216 lines, all as Word's but nf1 row 4, the page field's
+    format, under each.
+  - The soft hyphen (shy13: he-IL, ar-SA, fa-IR, none): Word breaks alike
+    under all four, and Ream too. Ream's Hebrew lines are 0.8 % wider, so the
+    sweeps of shy9 to shy11 change part about 4 pt sooner than Word's.
+- **Skills:** none. No skill says which cut draws a right-to-left italic.
+- **Checks:**
+  - `tests/complex-script-properties.test.ts`, one case more, failing on
+    625931f: thirteen languages, own italic or leaning.
+  - lang3, 69 rows: each leans, or does not, as Word's.
+- **Open:**
+  - A number in an LRE embedding inside a `w:rtl` run ("12-34 ab" between
+    Hebrew): under every language of the five but he-IL Word draws its digits
+    and the Latin after them in the ascii face, Ream in the complex-script
+    one. No corpus document has one.
+  - Under Hebrew Word draws Arabic letters of an italic run as missing
+    glyphs, Arial Italic having none; Ream draws the letters.
+  - Pashto, Sindhi, Punjabi and Kashmiri italics are not measured; they lean.
 
 ### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
 

@@ -81,6 +81,24 @@ export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
 // w:cs alone is set in its italic faces, as a run marked neither is.
 const WORD_RTL_ITALIC_SHEAR = 0.34;
 
+/** The languages under which Word sets a right-to-left run's italic in its faces' own italic. */
+const OWN_ITALIC: ReadonlySet<string> = new Set(['he', 'iw', 'yi', 'ji', 'syr', 'dv']);
+
+/**
+ * Whether Word leans the upright faces for a right-to-left run's italic: under
+ * any complex-script language (`w:lang w:bidi`) but Hebrew, Yiddish, Syriac and
+ * Divehi, whose runs it sets in Arial Italic and Times New Roman Italic
+ * themselves, every character, a list's number too. It leans them under none
+ * stated, ar-SA, fa-IR, ur-PK, ug-CN, ckb-IQ, lad-IL, en-US, fr-FR, th-TH and
+ * ja-JP (our probes lang1 and lang3, 22.12).
+ *
+ * @param lang The run's complex-script language, if stated.
+ * @returns Whether its italic leans.
+ */
+function wordLeansItalic(lang: string | undefined): boolean {
+  return lang === undefined || !OWN_ITALIC.has(lang.split(/[-_]/)[0]!.toLowerCase());
+}
+
 /** The slots given {@link WORD_DEFAULT_FONT}; the East Asian one follows the language. */
 const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 
@@ -106,7 +124,7 @@ export type WordTemplateDefaults = StyleSheet['wordTemplate'];
  * changed and the same objects where nothing did; the input is not touched.
  *
  * An italic run marked right to left is set upright and leaning, as Word
- * draws it (`italicShear`), and a run marked right to left is split where its
+ * draws it under most languages (`italicShear`), and a run marked right to left is split where its
  * European numbers stand, which Word draws in its ascii face (see
  * `withWordRtlNumbers`). A list's bullet is bold and italic as its level
  * states, and a right-to-left paragraph's number is set as a run marked right
@@ -388,7 +406,7 @@ function makeFiller(
     }
     // Upright, leaning; its italic stated off twice over, so that the cascade,
     // which sets such a run's italic by its w:iCs, finds it so again.
-    if (out.rtl === true && out.italic === true) {
+    if (out.rtl === true && out.italic === true && wordLeansItalic(out.bidiLang)) {
       out = { ...out, italic: false, italicCs: false, italicShear: WORD_RTL_ITALIC_SHEAR };
     }
     filledRuns.set(props, out);

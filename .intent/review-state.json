@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a3473eb8d894fb58a09fc1ae96deed96467195d80d69570113e658e527a9bbd3",
+      "fingerprint": "770e3b9d914a3e5a92ef73e1d881b82a804212a14abf8e2c1e86b6570a707035",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
@@ -66,24 +66,24 @@
         "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
-        "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
+        "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b2b82a602393deac43ca60d575563f9698d46b46",
-      "outcome": "no-change",
-      "reason": "src/core/converter/project.ts changed in bcd114c only to carry the flow's internal markersStand flag (a .ppt bullet stands on no line) into the render options; supply-fonts documents fonts, font options and the font chain, none of which this touches, and its examples still compile.",
+      "head": "0fe98e2136d7c13b7c8bbdaeb12b4587259665e2",
+      "outcome": "updated",
+      "reason": "spec: a standing rule for measuring w:rtl rules by language, and an entry for the italic by language and the check of the other rules; no skill says which cut draws a right-to-left italic",
       "evidence": [
-        "git diff 70b4da0 bcd114c -- src/core/converter/project.ts: one line, ...(flow.markersStand === false ? { markersStand: false } : {}); intent maintainer check: 4 skill files validated, examples compile."
+        "Changed: src/core/style-cascade/word-default-font.ts at 0fe98e2136d7c13b7c8bbdaeb12b4587259665e2"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "77167f473e345156676526ab1517b8c954acf8b51af7581fc287e2bbe6f0b41d",
+      "fingerprint": "2c7522087a503cdbb6ccc2e255468eefba4c7dfbe611cc29dbc2d789537b528d",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "bdb9c2996740ad4c0837ca8be23cd70846d57057c354f0c0c787131eb2ff6ea5",
+        "skills/_artifacts/skill_spec.md": "a8907c50c4c1ba1257011d0fc5ba709d3e5f6ea6759dc8b47401001519e325b6",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -100,7 +100,7 @@
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "255635e02ac47ecdca8ded81274640396c19c6cd7688efc5b950c56d9f55a660",
+        "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
         "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "bc9b63ded096ffcc4629ba649fd75c673d746e33",
+      "head": "0fe98e2136d7c13b7c8bbdaeb12b4587259665e2",
       "outcome": "updated",
-      "reason": "spec: an entry for what stays open of the right-to-left work and why, answered items closed with their commits, and the .pptx East Asian face's entry corrected; no skill states any of it",
+      "reason": "spec: a standing rule for measuring w:rtl rules by language, and an entry for the italic by language and the check of the other rules; no skill says which cut draws a right-to-left italic",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at bc9b63ded096ffcc4629ba649fd75c673d746e33"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/style-cascade/word-default-font.ts at 0fe98e2136d7c13b7c8bbdaeb12b4587259665e2"
       ]
     }
   }
