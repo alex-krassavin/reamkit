@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The words of a master and of a layout — 2026-12-23, reamkit 1.39.0 (v1 after 816e4fd)
+
+- **Change:** a plain box on a master or a layout is set in the deck's default text style
+  (`p:defaultTextStyle`, §19.2.1.8) and the theme's typefaces, as one on a slide is. It took neither: its face
+  fell back to the document's, its size to 10 pt, and a level's margin, side and colour were lost.
+- **Assumed:** that PowerPoint reads a master's plain box as it does a slide's, which is what was measured
+  (probes i6 and i8). LibreOffice does.
+- **Skills, docs:** none.
+- **Checks:** `tests/pptx-slide.test.ts` (one new test, fails on the old code). Of 496 corpus decks 24 change;
+  words move in three of them, on four pages, all to LibreOffice's place: slide-sections.pptx from 31 pt off to
+  3, WithMaster.pptx from 29 to 2, bug65228.pptx from 316 to 1.
+- **Open:** a master's or a layout's own placeholders still show nothing on a slide, by design.
+
 ### The lines a break leaves empty on a slide — 2026-12-23, reamkit 1.39.0 (v1 after d74d72f)
 
 - **Change:** a line that a break (`a:br`, §21.1.2.2.1; 0x0B in a `.ppt`) leaves empty is as tall as the break's

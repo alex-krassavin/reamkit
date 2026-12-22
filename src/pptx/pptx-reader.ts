@@ -761,14 +761,16 @@ function slideStylesFor(
   // §20.1.4.1.16 — the two typefaces the deck names once; a slide refers to
   // them by token (`+mn-lt`), which is what most of its runs actually say.
   const themeFonts = theme ? parseThemeFonts(theme.data) : undefined;
-  const cascade = buildPlaceholderCascade(
-    layoutTree,
-    masterTree,
-    colors,
-    parseLevelStyles(deckDefaultTextStyle, colors, themeFonts),
-    themeFonts,
-    ownTextStyle,
-  );
+  const cascadeIn = (scheme: ColorResolver): PlaceholderCascade =>
+    buildPlaceholderCascade(
+      layoutTree,
+      masterTree,
+      scheme,
+      parseLevelStyles(deckDefaultTextStyle, scheme, themeFonts),
+      themeFonts,
+      ownTextStyle,
+    );
+  const cascade = cascadeIn(colors);
   const background =
     partBackground(
       layoutTree,
@@ -794,6 +796,9 @@ function slideStylesFor(
     charts,
     onLoss,
     slideSize,
+    // The words of a plain box take the deck's defaults on a master as they do
+    // on a slide, in the colours the master itself is drawn with.
+    cascade: inheritedColors === colors ? cascade : cascadeIn(inheritedColors),
     ...(themeFills ? { themeFills } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeFonts ? { themeFonts } : {}),
@@ -838,7 +843,9 @@ function partShapes(
   const spTree = cSld ? poChildren(cSld).find((c) => poIs(c, 'p:spTree')) : undefined;
   if (!spTree) return [];
   const ctx: SlideContext = {
+    cascade: deps.cascade,
     colors: deps.colors,
+    ...(deps.themeFonts ? { themeFonts: deps.themeFonts } : {}),
     ...(deps.themeFills ? { themeFills: deps.themeFills } : {}),
     ...(deps.themeLineWidths ? { themeLineWidths: deps.themeLineWidths } : {}),
     ...(deps.background ? { backgroundFill: deps.background } : {}),
@@ -864,9 +871,11 @@ function partShapes(
 /** What {@link partShapes} needs from the document being read. */
 interface PartDeps {
   readonly colors: ColorResolver;
+  /** What their words inherit: a plain box takes the deck's default text style. */
+  readonly cascade: PlaceholderCascade;
   readonly themeFills?: ThemeFillStyles;
   readonly themeLineWidths?: ReadonlyArray<number>;
-  /** The theme's typefaces, for the text of their charts. */
+  /** The theme's typefaces, for their words and the text of their charts. */
   readonly themeFonts?: ThemeFonts;
   /** The background these shapes sit on, for a `useBgFill` one among them. */
   readonly background?: ShapeFill;

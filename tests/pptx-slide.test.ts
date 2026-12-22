@@ -2956,6 +2956,40 @@ describe("pptx inherited shapes — the deck's own decoration (E-PPTX PX5d)", ()
     expect(fills(doc)).toEqual(['445566', '111111', '445566', '111111']);
   });
 
+  // A plain box on a master is written in the deck's default text style, as one
+  // on a slide is: WithMaster.pptx's words came out in Arimo, bug65228.pptx's
+  // footer in 10 pt black where its layout has it at 12 in the theme's grey.
+  it("sets the words of a master and of a layout in the deck's default text style", () => {
+    const caption = (words: string): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="9" name="Caption"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="457200"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en"/>` +
+      `<a:t>${words}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const doc = Ream.parse(
+      buildPptx([''], {
+        layoutMaster: {
+          masterSpTree: caption('of the master'),
+          layoutSpTree: caption('of the layout'),
+          themeFonts:
+            `<a:fontScheme name="t"><a:majorFont><a:latin typeface="Georgia"/></a:majorFont>` +
+            `<a:minorFont><a:latin typeface="Verdana"/></a:minorFont></a:fontScheme>`,
+        },
+        defaultTextStyle:
+          `<a:lvl1pPr algn="ctr"><a:defRPr sz="2600"><a:solidFill><a:srgbClr val="336699"/>` +
+          `</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr>`,
+      }),
+    );
+    const paragraphs = doc.flow.body
+      .flatMap((e) => (e.kind === 'shape' ? (e.shape.text?.content ?? []) : []))
+      .flatMap((e) => (e.kind === 'paragraph' ? [e.paragraph] : []));
+    expect(paragraphs.map((p) => p.runs[0]?.text)).toEqual(['of the master', 'of the layout']);
+    for (const p of paragraphs) {
+      expect(p.properties.alignment).toBe('center');
+      expect(p.runs[0]?.properties).toMatchObject({ fontSizePt: 26, colorHex: '336699' });
+      expect(p.runs[0]?.properties.fontFamily?.ascii).toBe('Verdana');
+    }
+  });
+
   // The backdrop layer paints in its own order, which the emitter once wrote as
   // "the first token at a point" — enough for a metafile's label and nothing
   // like a sentence. WithMaster.pptx printed "This" for its master's caption.
