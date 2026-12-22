@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "8ea821e45318acfd2f07a60e7efaebb7a796d9e6a6ded680a42fb907f2f54ab9",
+      "fingerprint": "e27ea72a9663c2114fb5c0a596ba08fde8ae807d73db9be18036f2628ba0bd96",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "93a440df01c696222e8bbd082752260f92aef97aef23f5f27e883fe6cb27d329",
+        "skills/_artifacts/skill_spec.md": "59b8dddd9a14626bbf336c3e02e151ad9e29fb6b61bbaa037fb883caabe8d6af",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "5240846f5f5387322d011f93915415c1f31921f3",
+      "head": "9337a173782e88db5dc849c16b112235cb7408d4",
       "outcome": "updated",
-      "reason": "PDF/A-1 without transparency, and two-tone pictures in Apple's viewers: skill pdf-compliance and scope.md say what becomes of see-through things and JPEG 2000",
+      "reason": "Spec entry for tables that do not fit their page; the packaged skills state no rule for them",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, skills/pdf-compliance/SKILL.md at 5240846f5f5387322d011f93915415c1f31921f3"
+        "Changed: skills/_artifacts/skill_spec.md at 9337a173782e88db5dc849c16b112235cb7408d4"
       ]
     }
   }

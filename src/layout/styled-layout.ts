@@ -1583,6 +1583,11 @@ interface CellLayout {
    */
   readonly lineBoxes?: ReadonlyMap<number, BorderBox>;
   /**
+   * §17.3.1.33 — the part of {@link lineGaps} that is the paragraph's own space
+   * before, which it keeps at the top of a page a break carries it onto.
+   */
+  readonly lineBefores?: ReadonlyMap<number, number>;
+  /**
    * §17.3.1.44 — for each line, the paragraph it belongs to when that one is
    * under widow control (its ordinal in the cell), -1 otherwise: a row broken
    * at the page's foot leaves no such paragraph a lone line on either side
@@ -1748,6 +1753,11 @@ interface TableBlock {
   readonly headingHoldsRoom?: true;
   /** §20.5 — the drawings over a spreadsheet grid, printed with it. */
   readonly overlay?: OverlayLaidOut;
+  /**
+   * The table, in a cell, goes on on the next page, and its last row here closes
+   * it (cutTableInCell): as a Word table's does, or as another's.
+   */
+  readonly cutBelow?: 'word' | 'other';
 }
 
 /**
@@ -3016,6 +3026,8 @@ interface FramePin {
   /** What that page began with (see {@link FramePins.starts}). */
   readonly start: string | undefined;
   readonly topYUp: number;
+  /** The height of what stands there of a table broken over pages. */
+  readonly heightPt?: number;
   readonly room: PageAssembler['exclusions'][number];
 }
 
@@ -18351,6 +18363,7 @@ function layoutTableRow(
     cursorX += widthPt;
     colIdx += span;
   }
+  if (options.typesetBy === 'word') cells.splice(0, cells.length, ...withRowMargins(cells));
   const bands =
     options.typesetBy === 'word' ? withBorderBands(cells, rowIdx === rowCount - 1) : undefined;
   const bandSpread = bands && (bands.topPt > 0 || bands.bottomPt > 0) ? bands : undefined;
@@ -18451,6 +18464,33 @@ function withBorderBands(
     topPt,
     bottomPt,
   };
+}
+
+/**
+ * §17.4.67 `w:tcMar` — a row's cells as Word sets them: every one stands under
+ * the widest top margin among them and over the widest bottom one, whatever its
+ * own (Word for Mac in modes 14 and 15 and LibreOffice alike, our probes tcm I
+ * and tff V: one line with 10pt over and under it beside three lines with none
+ * makes a row of 80pt, the first lines of both on one baseline). A cell merged
+ * into the one above has no text to stand so.
+ *
+ * @param cells The row's laid-out cells, their borders' room not in them yet.
+ * @returns The cells, their padding the row's.
+ */
+function withRowMargins(cells: ReadonlyArray<CellLayout>): Array<CellLayout> {
+  const holds = (c: CellLayout): boolean => c.mergeRole !== 'middle' && c.mergeRole !== 'end';
+  const topPt = Math.max(0, ...cells.filter(holds).map((c) => c.padTopPt));
+  const bottomPt = Math.max(0, ...cells.filter(holds).map((c) => c.padBottomPt));
+  return cells.map((c) =>
+    !holds(c) || (c.padTopPt === topPt && c.padBottomPt === bottomPt)
+      ? c
+      : {
+          ...c,
+          padTopPt: topPt,
+          padBottomPt: bottomPt,
+          totalHeightPt: c.totalHeightPt + topPt - c.padTopPt + bottomPt - c.padBottomPt,
+        },
+  );
 }
 
 /**
@@ -18669,6 +18709,7 @@ function layoutTableCell(
   let afterPt = 0;
   // §17.3.1.24 — the box each line's paragraph makes, by line (see BorderBox).
   const lineBoxes = new Map<number, BorderBox>();
+  const lineBefores = new Map<number, number>();
   const collapse = collapsesSpacing(options);
   const openParagraph = (spacingBeforePt: number, roomPt = 0): void => {
     // Word's, the larger of the two (see SpacingStack).
@@ -18679,6 +18720,7 @@ function layoutTableCell(
     pendingGapPt = 0;
     pendingRoomPt = 0;
     if (gap <= 0) return;
+    if (spacingBeforePt > 0) lineBefores.set(lines.length, spacingBeforePt);
     lineGaps.set(lines.length, (lineGaps.get(lines.length) ?? 0) + gap);
     contentHeightPt += gap;
   };
@@ -18930,6 +18972,7 @@ function layoutTableCell(
     lines,
     ...(lineGaps.size > 0 ? { lineGaps } : {}),
     ...(lineBoxes.size > 0 ? { lineBoxes } : {}),
+    ...(lineBefores.size > 0 ? { lineBefores } : {}),
     ...(widowParas.some((w) => w >= 0) ? { widowParas } : {}),
     ...(afterPt > 0 ? { afterPt } : {}),
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
@@ -19476,6 +19519,7 @@ class PageAssembler {
 
   /** Overflow step: next column on this page, or a fresh page after the last. */
   advanceColumn = (): void => {
+    this.pieceFootYUp = undefined;
     if (this.ctx.columns && this.colIdx + 1 < this.ctx.columns.length) {
       // §17.11 — the column's footnotes stand under it, and the next column's
       // band opens with what they carried on, as a page's does (Word for Mac);
@@ -20284,7 +20328,14 @@ class PageAssembler {
     return Math.max(limit, this.pageMargins().bottom + this.noteReserve + reserve + need);
   };
 
+  /**
+   * §17.4.58 — the foot (y-up) under the piece of a floating table that begins
+   * on this page, where that is not the text area's (see `standFloating`).
+   */
+  pieceFootYUp: number | undefined = undefined;
+
   bottomLimit = (): number =>
+    this.pieceFootYUp ??
     Math.max(
       this.pageMargins().bottom + Math.max(this.noteReserve, this.noteFloor) - this.leadOverhangPt,
       this.balanceBottomY ?? Number.NEGATIVE_INFINITY,
@@ -21456,6 +21507,7 @@ class PageAssembler {
    * @param ranOver The text goes on to the next page for want of room, not by a break.
    */
   flushPage = (force = false, ranOver = false): void => {
+    this.pieceFootYUp = undefined;
     // A page counts as used when it holds drawn items OR when something consumed
     // vertical space on it. Testing only for items discarded pages made of empty
     // rows — and, because the early return also skips the cursor reset below,
@@ -22177,6 +22229,7 @@ function paginateSections(
   asm.framePins = framePins;
   asm.claimPinnedFrames();
   asm.outlineMarks = outlineMarks;
+  const cut: TableCut = { word: typesetByWord, libreOffice: sections.byLibreOffice === true };
   asm.collapseSpacing = typesetByWord;
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
   asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
@@ -22584,6 +22637,161 @@ function paginateSections(
         sink: PageAssembler.zSink(layer, float.zOrder),
         pinned: pin !== undefined,
       };
+    };
+    /**
+     * §17.4.58 `w:tblpPr` — where a floating table of a Word document begins,
+     * and how much of it stands there, the page turned first where it goes on
+     * to the next. Word for Mac, our probes tfl, tff, tfh and tcm (23.12), in
+     * modes 14 and 15:
+     *
+     * - One placed from the page or the margin is measured by the room from
+     *   its anchor to the foot of the text area: what that holds of it, whole
+     *   or in part, is what stands here, wherever it is placed, and the paper
+     *   holds that: 280pt of rows stated 140pt down a page of 400 begin 120
+     *   down it. Aligned, it is that part that is aligned.
+     * - Up to mode 14 that part stands here whole, over the bottom margin too.
+     *   In mode 15 it is broken again at the foot of the text area.
+     * - In mode 15 one that has to be broken and would stand over what comes
+     *   before it goes on to the next page, and so does one, whole or not, no
+     *   row of which has room at its place; there it stands there all the
+     *   same. Up to mode 14 the text before it goes round it (FramePins).
+     * - One placed from the text stands where it says, and is broken at the
+     *   foot of the text area in every mode. Up to mode 14 a first row that has
+     *   no room over it stands on the paper alone.
+     * - Mode 15 breaks a w:cantSplit row of it as any other.
+     *
+     * LibreOffice holds nothing on the paper, breaks at the paper's foot up to
+     * mode 14 and at the text area's in 15, and sets the text before it round
+     * it in both; what it loses past the foot stands as in Word here.
+     *
+     * @param table The table.
+     * @param float Its anchor.
+     * @returns Its first piece's place.
+     */
+    const standFloating = (table: TableBlock, float: PlacedFloat): FloatingStand => {
+      const legacy = (compatibilityMode ?? 0) < 15;
+      const byLibreOffice = sections.byLibreOffice === true;
+      const from = float.posV?.relativeFrom ?? 'paragraph';
+      const inText = from === 'paragraph' || from === 'line';
+      const first = table.rows[0];
+      const loose = !asm.framePins || asm.framePins.last || asm.framePins.loose.has(table);
+      for (;;) {
+        asm.beginsWith(() => String(blockIdx));
+        const pin = asm.framePins?.pinned.get(table);
+        if (pin?.page === asm.pages.length && asm.framePins?.starts.get(pin.page) === pin.start) {
+          const heightPt = pin.heightPt ?? table.heightPt;
+          const whole = heightPt >= table.heightPt - 1e-6;
+          const footYUp = pin.topYUp - heightPt;
+          return {
+            topYUp: pin.topYUp,
+            heightPt,
+            whole,
+            footYUp,
+            rows: table.rows,
+            pinned: true,
+            alone: false,
+          };
+        }
+        const mayMove = asm.mayLeaveColumn() || asm.pageHasContent();
+        const bodyFoot = asm.bottomLimit();
+        const roomPt = asm.cursorY - bodyFoot;
+        const splits = !legacy && !byLibreOffice && table.rows.some((r) => r.cantSplit);
+        const rows = splits
+          ? table.rows.map((r) => (r.cantSplit ? { ...r, cantSplit: false } : r))
+          : table.rows;
+        const frame = asm.floatFrame();
+        const placed = (h: number): number => floatTopYUpIn(frame, float, h);
+        const onPaper = (h: number): number => Math.min(frame.pageTopYUp, Math.max(placed(h), h));
+        let heightPt = inText ? table.heightPt : heightInRoom(rows, table.heightPt, roomPt, cut);
+        // A first row this room does not hold is measured whole in mode 15,
+        // where a page would hold it: six lines with room for three go on to
+        // the next page rather than stand 20pt over the line before.
+        const headPt = first?.heightPt ?? 0;
+        if (!legacy && !byLibreOffice && !inText && headPt > roomPt) {
+          if (headPt <= asm.ctx.pageContentHeight) heightPt = headPt;
+        }
+        if (heightPt <= 0 && !mayMove) heightPt = Math.min(headPt, roomPt);
+        let topYUp = inText || byLibreOffice ? placed(heightPt) : onPaper(heightPt);
+        let footYUp = bodyFoot;
+        if (legacy && !inText) footYUp = byLibreOffice ? 0 : topYUp - heightPt;
+        else if (!inText && !byLibreOffice) footYUp = Math.max(bodyFoot, topYUp - heightPt);
+        // Whether its first row, or a piece of it, has room at its place.
+        const begins = (): boolean => {
+          const under = topYUp - footYUp - (first ? pageBottomRoom(rows[0]!) : 0);
+          if (headPt <= under + 1e-6) return true;
+          const row = rows[0];
+          if (!row || under <= 0) return false;
+          // On a page of its own its least height does not keep it whole.
+          if (row.cantSplit || row.exactHeight) return false;
+          if (mayMove && rowMovesWhole(row, under, cut)) return false;
+          return brokenAt(row, under, asm.ctx.pageContentHeight, cut) !== undefined;
+        };
+        const whole = topYUp - table.heightPt >= footYUp - 1e-6;
+        const lastFoot = asm.lastFootYUp;
+        const over = lastFoot !== undefined && asm.reachOf(float, topYUp) > lastFoot + 0.01;
+        const inRoom = table.heightPt <= roomPt + 1e-6;
+        const overlaps =
+          over && (legacy || byLibreOffice || inRoom)
+            ? loose &&
+              asm.reachesLinesSet(
+                float,
+                asm.floatX(float, table.totalWidthPt),
+                topYUp,
+                table.totalWidthPt,
+                Math.min(heightPt, topYUp - footYUp),
+              )
+            : over;
+        let stands = whole || (heightPt > 0 && begins());
+        if (!stands) {
+          // Its first row stands all the same, where it is allowed to.
+          const low = Math.max(topYUp, headPt);
+          const alone = byLibreOffice || (legacy && inText);
+          if (alone || !mayMove) {
+            topYUp = Math.min(low, frame.pageTopYUp);
+            footYUp = topYUp - headPt;
+            heightPt = headPt;
+            stands = true;
+          }
+        }
+        if ((stands && !overlaps) || !mayMove) {
+          const piece = Math.min(heightPt, topYUp - footYUp);
+          return {
+            topYUp,
+            heightPt: whole ? table.heightPt : piece,
+            whole: whole || (rows.length === 1 && headPt <= topYUp - footYUp + 1e-6),
+            footYUp,
+            rows,
+            pinned: false,
+            alone: !mayMove,
+          };
+        }
+        if (asm.framePins?.pinned.has(table) === true) asm.framePins.strays.add(table);
+        asm.advanceColumn();
+      }
+    };
+    // …and the room its first piece keeps the text out of, which the text
+    // before it goes round from the next pass on.
+    const claimPiece = (
+      table: TableBlock,
+      float: PlacedFloat,
+      stand: FloatingStand,
+      heightPt: number,
+    ): void => {
+      if (float.wrap === 'none' || stand.pinned) return;
+      const x = asm.floatX(float, table.totalWidthPt);
+      const { topYUp } = stand;
+      asm.excludeFloat(float, x, topYUp, table.totalWidthPt, heightPt, true);
+      const pins = asm.framePins;
+      if (!pins || pins.loose.has(table)) return;
+      if (!asm.reachesLinesSet(float, x, topYUp, table.totalWidthPt, heightPt)) return;
+      pins.wants.push({
+        block: table,
+        page: asm.pages.length,
+        start: pins.starts.get(asm.pages.length),
+        topYUp,
+        heightPt,
+        room: { ...asm.exclusions[asm.exclusions.length - 1]! },
+      });
     };
     // …and the room it keeps the text out of, claimed once it is drawn.
     const claimRoom = (
@@ -23291,24 +23499,27 @@ function paginateSections(
           ),
         0,
       );
-      // §17.4.58 — a FLOATING table stands at its own anchor, whole, and the
-      // flow runs past it. fdo77887.docx anchors a form to the top of the page
-      // and we laid it out in the flow, where its first row alone is taller
-      // than the space left and pushed the whole page down to the next one.
-      // …but only when it FITS the page it is anchored to. A float is emitted
-      // whole, and a table taller than the page would lose every row past the
-      // bottom edge; laid out in the flow it is merely in the wrong place, and
-      // all of it is there. Word and LibreOffice break a floating table across
-      // pages, which the float sinks have no way to express.
-      const anchorY = isOutOfFlowFloat(block.float)
-        ? asm.floatTopYUp(block.float, block.heightPt)
-        : 0;
-      if (isOutOfFlowFloat(block.float) && anchorY - block.heightPt >= asm.ctx.marginBottom) {
-        const fx = asm.floatX(block.float, block.totalWidthPt);
+      // §17.4.58 — a FLOATING table stands at its own anchor, and the flow runs
+      // past it. One of a Word document that does not fit there is broken over
+      // pages from there (standFloating). Any other is emitted whole where it
+      // fits the page, and is laid out in the flow where it does not: merely in
+      // the wrong place, with all of it there. So is Word's in columns, which
+      // Word breaks nowhere and loses past the foot (our probe tfl Y).
+      const float = isOutOfFlowFloat(block.float) ? block.float : undefined;
+      const stand =
+        float && typesetByWord && (asm.ctx.columns?.length ?? 1) < 2
+          ? standFloating(block, float)
+          : undefined;
+      const anchorY = stand?.topYUp ?? (float ? asm.floatTopYUp(float, block.heightPt) : 0);
+      const standsWhole = stand
+        ? stand.whole
+        : float !== undefined && anchorY - block.heightPt >= asm.ctx.marginBottom;
+      if (float && standsWhole) {
+        const fx = asm.floatX(float, block.totalWidthPt);
         const fy = anchorY;
         const sink = PageAssembler.zSink(
-          block.float.behind ? asm.floatsBehind : asm.floatsFront,
-          block.float.zOrder,
+          float.behind ? asm.floatsBehind : asm.floatsFront,
+          float.zOrder,
         );
         let rowY = fy;
         for (const [ri, row] of block.rows.entries()) {
@@ -23338,11 +23549,24 @@ function paginateSections(
           // Its notes stand at the foot of the page it is anchored on.
           asm.placeNotes(asm.rowFootnotes(row));
         }
-        if (block.float.wrap !== 'none') {
-          asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt, true);
+        if (stand) claimPiece(block, float, stand, block.heightPt);
+        else if (float.wrap !== 'none') {
+          asm.excludeFloat(float, fx, fy, block.totalWidthPt, block.heightPt, true);
         }
         continue;
       }
+      // One broken over pages: the first piece from its place, under what the
+      // page holds, the rest from the top of each page after.
+      const pages = stand ? asm.pages.length : undefined;
+      const anchorYUp = asm.cursorY;
+      const footBefore = asm.lastFootYUp;
+      if (float && stand) {
+        claimPiece(block, float, stand, stand.heightPt);
+        asm.cursorY = stand.topYUp;
+        asm.pieceFootYUp = stand.footYUp;
+      }
+      const tableLeft = (): number =>
+        float && stand ? asm.floatX(float, block.totalWidthPt) : asm.colLeft() + block.xOffsetPt;
       // Leading header rows (w:tblHeader / _xlnm.Print_Titles) repeat at the top
       // of every continuation page. Only the maximal leading prefix repeats —
       // a header flagged mid-table is not a repeating title.
@@ -23364,7 +23588,11 @@ function paginateSections(
         if (next.breakBefore) return true;
         const room = under - pageBottomRoom(next);
         if (next.heightPt <= room) return false;
-        return room <= 0 || rowMovesWhole(next, room) || brokenAt(next, room, room) === undefined;
+        return (
+          room <= 0 ||
+          rowMovesWhole(next, room, cut) ||
+          brokenAt(next, room, room, cut) === undefined
+        );
       };
       const headingHolds = (): boolean =>
         block.headingKept !== 'withinPage' || headerHeightPt <= asm.ctx.pageContentHeight;
@@ -23388,11 +23616,11 @@ function paginateSections(
         const h = whole ? block.heightPt : (block.rows[0]?.heightPt ?? 0);
         asm.cursorY = asm.clearOf(asm.cursorY, h);
       };
-      beginClear();
+      if (!stand) beginClear();
       // §17.6.4 — in the column it stands in: a table that runs on to the
       // next column of a section goes on at that column's left, not over the
       // first's (Word for Mac: rows 52 on at x 324 in two columns of 216).
-      let tableX = asm.colLeft() + block.xOffsetPt;
+      let tableX = tableLeft();
       // §20.5 — the drawings over a spreadsheet grid go down the pages with
       // it (TableBlock.overlay), each page showing what lies over its rows.
       const sheetView = block.overlay ? new SheetView(block.overlay, tableX, builder) : undefined;
@@ -23400,9 +23628,11 @@ function paginateSections(
       // when a break comes before the next (emitPageBottomEdge).
       let lastPiece: RowLayout | undefined;
       for (let ri = 0; ri < block.rows.length; ri++) {
-        const row = block.rows[ri]!;
+        const row = (stand?.rows ?? block.rows)[ri]!;
+        // A floating table's first row stands where standFloating has it.
+        const atPlace = stand !== undefined && ri === 0;
         asm.beginsWith(() => `${String(blockIdx)}:${String(ri)}`);
-        if (ri > 0 && sections.drawingsUpTo2010) {
+        if (ri > 0 && !stand && sections.drawingsUpTo2010) {
           asm.cursorY = asm.clearOf(asm.cursorY, row.heightPt);
         }
         const isLeadingHeader = ri < headerRows.length;
@@ -23450,7 +23680,10 @@ function paginateSections(
         // never broke — picture.xlsx's coin ran over three page-columns and
         // the last two landed on one page, side by side.
         const opensOwnPage =
-          row.breakBefore === true && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
+          row.breakBefore === true &&
+          !atPlace &&
+          (ri === 0 || !isLeadingHeader) &&
+          asm.pageHasContent();
         const room = opensOwnPage ? 0 : asm.cursorY - asm.bottomLimit() - closePt;
         const fullPage = asm.ctx.pageContentHeight;
         const page = fullPage - closePt;
@@ -23468,23 +23701,24 @@ function paginateSections(
         // taller than the room under them, which Word sets without them.
         const movesWhole = (roomPt: number): boolean =>
           (typesetByWord && isLeadingHeader && headingHolds()) ||
-          (rowMovesWhole(row, roomPt) &&
+          (rowMovesWhole(row, roomPt, cut) &&
+            !(atPlace && stand.alone && !row.cantSplit && !row.exactHeight) &&
             !(
               block.headingKept === 'withinPage' &&
               row.cantSplit === true &&
               underHeading !== undefined &&
               row.heightPt > underHeading &&
               roomPt >= underHeading - 1e-6 &&
-              !rowMovesWhole({ ...row, cantSplit: false }, roomPt)
+              !rowMovesWhole({ ...row, cantSplit: false }, roomPt, cut)
             ));
         const chunksFor = (roomPt: number): Array<RowLayout> => {
           if (row.heightPt <= roomPt) return [row];
-          if (asm.colInUse() && roomPt > 0 && !movesWhole(roomPt)) {
+          if ((atPlace || asm.colInUse()) && roomPt > 0 && !movesWhole(roomPt)) {
             const beneath =
-              underHeading !== undefined ? brokenAt(row, roomPt, underHeading) : undefined;
+              underHeading !== undefined ? brokenAt(row, roomPt, underHeading, cut) : undefined;
             const pieces = beneath?.every((piece, i) => i === 0 || piece.heightPt <= underHeading!)
               ? beneath
-              : brokenAt(row, roomPt, restPage);
+              : brokenAt(row, roomPt, restPage, cut);
             if (pieces) return pieces;
           }
           // It goes on to the next page whole, and is broken there where it is
@@ -23495,7 +23729,7 @@ function paginateSections(
             underHeading > 0 &&
             !movesWhole(underHeading)
           ) {
-            const pieces = brokenAt(row, underHeading, underHeading);
+            const pieces = brokenAt(row, underHeading, underHeading, cut);
             if (pieces) return pieces;
           }
           if (row.heightPt <= fullPage) return [row];
@@ -23506,7 +23740,7 @@ function paginateSections(
               [clipRowToHeight(row, fullPage)]
             : // Taller than any page: chunked whatever the row says, because
               // the alternative is losing everything past the first page.
-              splitRowIntoChunks(row, page, restPage);
+              splitRowIntoChunks(row, page, restPage, cut);
         };
         let chunks = chunksFor(room);
         // §17.11 — a footnote stands at the foot of the page its reference
@@ -23570,9 +23804,9 @@ function paginateSections(
         // and 15: a four-line row with a note of 60 lines on its second line
         // breaks after that line). Across the page (mode 15) the columns run on.
         if (asm.notes && !asm.notesAcross() && !opensOwnPage) {
-          const cut = cutUnderCarriedNote(chunks[0]!);
-          if (cut !== undefined) {
-            const recut = chunksFor(cut + 0.01);
+          const under = cutUnderCarriedNote(chunks[0]!);
+          if (under !== undefined) {
+            const recut = chunksFor(under + 0.01);
             if (recut.length > 1) chunks = recut;
           }
         }
@@ -23596,6 +23830,7 @@ function paginateSections(
                 ci === 0 &&
                 headingHolds() &&
                 headingMovesOn())) &&
+            !(atPlace && ci === 0) &&
             asm.mayLeaveColumn();
           // Whether the row opens the page it goes on, and the header row
           // repeated over it there, if one is.
@@ -23616,7 +23851,7 @@ function paginateSections(
             while (asm.pageNotes.length > 0 && !asm.colHasContent() && overflows()) {
               asm.advanceColumn();
             }
-            tableX = asm.colLeft() + block.xOffsetPt;
+            tableX = tableLeft();
             if (ri === 0 && ci === 0) beginClear();
             // Re-emit the header rows on the fresh page (visual repetition →
             // artifacts, no structIds), but only when the breaking row is not
@@ -23713,7 +23948,18 @@ function paginateSections(
         }
       }
       sheetView?.show(asm, true);
-      if (headingLeftOut && block.headingHoldsRoom) {
+      if (float && stand) {
+        // The text after it stands on the page it ends on, from that page's
+        // top, beside its last piece.
+        asm.pieceFootYUp = undefined;
+        const turned = asm.pages.length !== pages;
+        const top = turned ? asm.colStartY : anchorYUp;
+        if (turned && float.wrap !== 'none') {
+          asm.excludeFloat(float, tableX, top, block.totalWidthPt, top - asm.cursorY, true);
+        }
+        asm.cursorY = top;
+        asm.lastFootYUp = turned ? undefined : footBefore;
+      } else if (headingLeftOut && block.headingHoldsRoom) {
         asm.cursorY = Math.min(asm.cursorY, asm.bottomLimit());
       }
     }
@@ -24175,6 +24421,11 @@ function emitRowChunk(
           );
           textY -= nrow.heightPt;
         }
+        const last = nt.block.rows[nt.block.rows.length - 1];
+        if (nt.block.cutBelow && last) {
+          const close = nt.block.cutBelow === 'word' ? emitPageBottomEdge : emitRowBottomEdge;
+          close(out, last, nestedX + nt.block.xOffsetPt, textY, pageHeight);
+        }
       }
       // §20.4.2.4 `layoutInCell` — a drawing anchored in the cell. Its COLUMN
       // is the cell's content box and its paragraph is the line it hangs off;
@@ -24424,39 +24675,170 @@ function emitRowChunk(
   }
 }
 
+/** Who sets a table a page break cuts, and so how its pieces are edged and what they keep. */
+interface TableCut {
+  /** A Word document's table, edged on every page as one of its own (§17.4.66). */
+  readonly word: boolean;
+  /** LibreOffice sets it. */
+  readonly libreOffice: boolean;
+}
+
+/** One thing a cell stacks: a line, or a table in it (§17.4.38). */
+type StackedInCell =
+  | {
+      readonly kind: 'line';
+      readonly line: Line;
+      readonly gapPt: number;
+      /** What of the gap it keeps atop a page it is carried onto. */
+      readonly topGapPt: number;
+      readonly para: number;
+      readonly box?: BorderBox;
+    }
+  | { readonly kind: 'table'; readonly block: TableBlock };
+
+/** A cell's lines and tables, top to bottom. */
+function stackOfCell(cell: CellLayout): Array<StackedInCell> {
+  const stack: Array<StackedInCell> = [];
+  const tablesBefore = (n: number): void => {
+    for (const nested of cell.nestedTables ?? []) {
+      if (nested.afterLine === n) stack.push({ kind: 'table', block: nested.block });
+    }
+  };
+  for (const [i, line] of cell.lines.entries()) {
+    tablesBefore(i);
+    const box = cell.lineBoxes?.get(i);
+    stack.push({
+      kind: 'line',
+      line,
+      gapPt: cell.lineGaps?.get(i) ?? 0,
+      // §17.3.1.33 — the space after the paragraph above stays on the page
+      // before; its own space before goes with it (Word for Mac and
+      // LibreOffice, our probe tcm H: 10pt before every line of a row, the first
+      // on each page 10pt under the row's top). §17.3.1.24 — and so does the
+      // room a box's top rule takes over the line, as in the body.
+      topGapPt: line.firstLine ? (cell.lineBefores?.get(i) ?? 0) + (box?.topPt ?? 0) : 0,
+      para: cell.widowParas?.[i] ?? -1,
+      ...(box ? { box } : {}),
+    });
+  }
+  tablesBefore(cell.lines.length);
+  return stack;
+}
+
+/**
+ * The part of a table standing in a cell that a page has room for, and what
+ * goes on to the next: whole rows, and a piece of the row the room ends in
+ * where that one may break (Word for Mac and LibreOffice, our probes ntb14 and
+ * ntb15: thirty rows in one outer row go 10, 15 and 5 to the page, a nested row
+ * of eight lines two and six, and a w:cantSplit one goes on whole). The table's
+ * part on each page is closed and opened again as an outer table's is. Its
+ * heading rows are not repeated in Word; LibreOffice repeats them.
+ *
+ * @param block  The table, laid out.
+ * @param roomPt The room for it here.
+ * @param restPt The room for it on each page after.
+ * @param force  Whether something of it stands here even where nothing fits.
+ * @param how    Who sets the table.
+ * @returns The part for this page, unless none fits, and the rest, if any.
+ */
+function cutTableInCell(
+  block: TableBlock,
+  roomPt: number,
+  restPt: number,
+  force: boolean,
+  how: TableCut,
+): { taken?: TableBlock; rest?: TableBlock } {
+  const closing = (row: RowLayout): number => (how.word ? pageBottomRoom(row) : 0);
+  const rest = [...block.rows];
+  const taken: Array<RowLayout> = [];
+  let used = 0;
+  while (rest.length > 0) {
+    const row = rest[0]!;
+    if (used + row.heightPt + (rest.length > 1 ? closing(row) : 0) <= roomPt + 1e-6) {
+      taken.push(row);
+      used += row.heightPt;
+      rest.shift();
+      continue;
+    }
+    const room = roomPt - used - closing(row);
+    const restRoom = restPt - closing(row) - (how.word ? pageTopRoom(row) : 0);
+    let pieces =
+      room > 0 && !rowMovesWhole(row, room, how) ? brokenAt(row, room, restRoom, how) : undefined;
+    if (!pieces && force && taken.length === 0) {
+      pieces = row.exactHeight
+        ? [clipRowToHeight(row, Math.max(room, 0))]
+        : splitRowIntoChunks(row, room, restRoom, how);
+    }
+    if (pieces) {
+      const [first, ...others] = pieces;
+      taken.push(first!);
+      used += first!.heightPt;
+      rest.splice(0, 1, ...others);
+    }
+    break;
+  }
+  if (rest.length === 0) return { taken: block };
+  if (taken.length === 0) return { rest: block };
+  const last = taken[taken.length - 1]!;
+  const heads: Array<RowLayout> = [];
+  if (how.libreOffice && !rest[0]!.isHeader) {
+    for (const row of block.rows) {
+      if (row.isHeader !== true) break;
+      heads.push(row);
+    }
+    const headsPt = heads.reduce((sum, row) => sum + row.heightPt, 0);
+    // Not where a page would hold nothing under them.
+    if (taken.length <= heads.length || headsPt + rest[0]!.heightPt > restPt) heads.length = 0;
+  }
+  const onPage = (row: RowLayout, header?: RowLayout): RowLayout =>
+    how.word ? withVerticalsOnPage(rowOnCarriedPage(row, header), header, block.colCount) : row;
+  const opened = [
+    ...heads.map((row, i) => (i === 0 ? onPage(row) : row)),
+    onPage(rest[0]!, heads[heads.length - 1]),
+    ...rest.slice(1),
+  ];
+  return {
+    taken: {
+      ...block,
+      rows: taken,
+      heightPt: used + closing(last),
+      cutBelow: how.word ? 'word' : 'other',
+    },
+    rest: {
+      ...block,
+      rows: opened,
+      heightPt: opened.reduce((sum, row) => sum + row.heightPt, 0),
+    },
+  };
+}
+
 // Slice an oversized row into vertical chunks, each ≤ capacity. Each chunk is
 // shaped like a normal RowLayout so the emit code doesn't have to special-case
 // it. Convention:
-//   - first chunk keeps padTop and the top border, and the top's band
-//   - last chunk keeps padBottom and the bottom border, and the bottom's band
-//   - middle chunks have no top/bottom padding or borders (a Word table gives
-//     them the edges of the pages they are on: rowOnCarriedPage,
-//     emitPageBottomEdge)
+//   - every chunk keeps the cells' own top and bottom margins, as Word and
+//     LibreOffice give a cell its margins on each page its row runs over (our
+//     probe tcm, A to D and K: 10pt over and under the lines of each page)
+//   - first chunk keeps the top border, and the top's band; last chunk the
+//     bottom border, and the bottom's band
+//   - the others have no top or bottom borders (a Word table gives them the
+//     edges of the pages they are on: rowOnCarriedPage, emitPageBottomEdge)
 // Left/right borders and shading are kept on every chunk.
 function splitRowIntoChunks(
   row: RowLayout,
   capacity: number,
-  restCapacity = capacity,
+  restCapacity: number,
+  how: TableCut,
 ): Array<RowLayout> {
-  // A cell containing a nested table is not split across pages — the nested
-  // layout would be duplicated into every chunk. Keep such a row whole.
-  if (row.cells.some((c) => c.nestedTables && c.nestedTables.length > 0)) return [row];
-  type QueuedLine = { line: Line; gapPt: number; para: number; box?: BorderBox };
-  type Queue = { remaining: Array<QueuedLine>; template: CellLayout };
+  type Queue = { remaining: Array<StackedInCell>; template: CellLayout; linesTaken: number };
   const queues: Array<Queue> = row.cells.map((c) => ({
-    remaining: c.lines.map((line, i) => {
-      const box = c.lineBoxes?.get(i);
-      return {
-        line,
-        gapPt: c.lineGaps?.get(i) ?? 0,
-        para: c.widowParas?.[i] ?? -1,
-        ...(box ? { box } : {}),
-      };
-    }),
+    remaining: stackOfCell(c),
     template: c,
+    linesTaken: 0,
   }));
+  const bandTopPt = row.borderBands?.topPt ?? 0;
+  const bandBottomPt = row.borderBands?.bottomPt ?? 0;
 
-  const anyHasLines = () =>
+  const anyLeft = (): boolean =>
     queues.some((q) =>
       q.template.mergeRole === 'middle' || q.template.mergeRole === 'end'
         ? false
@@ -24467,7 +24849,7 @@ function splitRowIntoChunks(
   let isFirst = true;
   // Cap iterations as a safety net — a malformed input shouldn't hang the renderer.
   let safety = 1000;
-  while (anyHasLines() && safety-- > 0) {
+  while (anyLeft() && safety-- > 0) {
     const chunkCells: Array<CellLayout> = [];
     let chunkHeight = 0;
     // A cell the break cuts that keeps none of its lines here (see below).
@@ -24480,34 +24862,50 @@ function splitRowIntoChunks(
         chunkCells.push(tpl);
         continue;
       }
-      const padTop = isFirst ? tpl.padTopPt : 0;
-      const capacityForLines = Math.max(0, (isFirst ? capacity : restCapacity) - padTop);
+      // The band of the row's top rule is on its first page alone, and that of
+      // the bottom one kept for it on each: any page may be the last.
+      const padTop = isFirst ? tpl.padTopPt : tpl.padTopPt - bandTopPt;
+      const padBottom = tpl.padBottomPt - bandBottomPt;
+      const roomForLines = (isFirst ? capacity : restCapacity) - padTop - tpl.padBottomPt;
+      const capacityForLines = Math.max(0, roomForLines);
       const taken: Array<{ line: Line; gapPt: number; box?: BorderBox }> = [];
+      const tables: Array<{ block: TableBlock; afterLine: number }> = [];
       // What each taken line came off the queue as, and the height it took.
-      const took: Array<{ item: QueuedLine; heightPt: number }> = [];
+      const took: Array<{ item: StackedInCell; heightPt: number }> = [];
       let takenHeight = 0;
       while (q.remaining.length > 0) {
         const next = q.remaining[0]!;
+        if (next.kind === 'table') {
+          const { taken: part, rest } = cutTableInCell(
+            next.block,
+            capacityForLines - takenHeight,
+            Math.max(0, restCapacity - (tpl.padTopPt - bandTopPt) - tpl.padBottomPt),
+            took.length === 0,
+            how,
+          );
+          if (part) {
+            tables.push({ block: part, afterLine: taken.length });
+            took.push({ item: next, heightPt: part.heightPt });
+            takenHeight += part.heightPt;
+          }
+          q.remaining.splice(0, 1, ...(rest ? [{ kind: 'table' as const, block: rest }] : []));
+          if (rest) break;
+          continue;
+        }
         // §17.3.1.33 — the gap the line's paragraph keeps from the one above is
         // height the page has to give it too. Counted nowhere, a chunk measured
         // 518pt where its own lines needed 713 and ran off the bottom of the
         // page (table-row-data-displayed-twice.docx).
-        // …except at the top of a page the row is carried onto, where the gap
-        // goes, as it does above a paragraph a page break carries over: Word
-        // sets the third line of a three-paragraph row broken after its
-        // second at the top margin, 57.75pt down, where every row starts.
-        // §17.3.1.24 — but not the room a box's top rule takes over the line,
-        // which goes with it as in the body (see BorderBox).
-        const gapPt =
-          !isFirst && taken.length === 0
-            ? next.line.firstLine
-              ? (next.box?.topPt ?? 0)
-              : 0
-            : next.gapPt;
+        // …except at the top of a page the row is carried onto, where the space
+        // after the paragraph above goes, as it does over a paragraph a page
+        // break carries over: Word sets the third line of a three-paragraph row
+        // broken after its second at the top margin, 57.75pt down, where every
+        // row starts (see StackedInCell.topGapPt for what stays).
+        const gapPt = !isFirst && took.length === 0 ? next.topGapPt : next.gapPt;
         const lh = computeLineHeight(next.line, next.line.resolved) + gapPt;
         // Always take at least one line per chunk to guarantee forward progress
         // even when a single line is taller than capacity.
-        if (taken.length > 0 && takenHeight + lh > capacityForLines) break;
+        if (took.length > 0 && takenHeight + lh > capacityForLines) break;
         taken.push({ line: next.line, gapPt, ...(next.box ? { box: next.box } : {}) });
         took.push({ item: next, heightPt: lh });
         takenHeight += lh;
@@ -24520,13 +24918,15 @@ function splitRowIntoChunks(
       // with room for three break two and two, with room for one move whole;
       // see layoutTableCell for the modes before). Not where the piece would
       // be left empty past the first, so the row still moves on.
-      const cutPara = q.remaining[0]?.para ?? -1;
-      if (cutPara >= 0 && took.length > 0 && took[took.length - 1]!.item.para === cutPara) {
+      const paraOf = (item: StackedInCell | undefined): number =>
+        item?.kind === 'line' ? item.para : -1;
+      const cutPara = paraOf(q.remaining[0]);
+      if (cutPara >= 0 && took.length > 0 && paraOf(took[took.length - 1]!.item) === cutPara) {
         let before = 0;
-        while (before < took.length && took[took.length - 1 - before]!.item.para === cutPara)
+        while (before < took.length && paraOf(took[took.length - 1 - before]!.item) === cutPara)
           before++;
         let after = 0;
-        while (after < q.remaining.length && q.remaining[after]!.para === cutPara) after++;
+        while (after < q.remaining.length && paraOf(q.remaining[after]) === cutPara) after++;
         const back = before < 2 ? before : after < 2 ? (before >= 3 ? 1 : before) : 0;
         if (back > 0 && (isFirst || back < took.length)) {
           for (let k = 0; k < back; k++) {
@@ -24535,7 +24935,7 @@ function splitRowIntoChunks(
             takenHeight -= t.heightPt;
             q.remaining.unshift(t.item);
           }
-          if (taken.length === 0) cutBare = true;
+          if (took.length === 0) cutBare = true;
         }
       }
       // §17.3.1.33 — the space after the cell's last paragraph goes where that
@@ -24544,7 +24944,7 @@ function splitRowIntoChunks(
       // from the third line of a broken row to the next row's first, which is
       // the line, its 8pt after and the 0.5pt rule. What the page has no room
       // for it loses, as it does under a paragraph at the foot of a page.
-      if (taken.length > 0 && q.remaining.length === 0 && tpl.afterPt) {
+      if (took.length > 0 && q.remaining.length === 0 && tpl.afterPt) {
         takenHeight += Math.min(tpl.afterPt, Math.max(0, capacityForLines - takenHeight));
       }
       // §17.3.1.24 — and the room under a box that ends in the piece, which the
@@ -24556,11 +24956,12 @@ function splitRowIntoChunks(
           Math.max(0, capacityForLines - takenHeight),
         );
       }
-      const cellHeight = padTop + takenHeight;
+      const cellHeight = padTop + takenHeight + padBottom;
       const gaps = new Map<number, number>();
       const boxes = new Map<number, BorderBox>();
-      const to = tpl.lines.length - q.remaining.length;
-      const from = to - taken.length;
+      const from = q.linesTaken;
+      const to = from + taken.length;
+      q.linesTaken = to;
       taken.forEach((t, li) => {
         if (t.gapPt > 0) gaps.set(li, t.gapPt);
         if (t.box) boxes.set(li, t.box);
@@ -24570,20 +24971,29 @@ function splitRowIntoChunks(
       // goes with the line its paragraph opens with, one past the last line with
       // the last. All of them went to the first chunk, by the whole cell's
       // numbers, and one anchored past the break was painted on no page.
-      const ends = q.remaining.length === 0 && (isFirst || taken.length > 0);
+      const ends = q.remaining.length === 0 && (isFirst || took.length > 0);
       const floats = (tpl.floats ?? []).flatMap((f) =>
         f.afterLine >= from && (f.afterLine < to || ends)
           ? [{ ...f, afterLine: f.afterLine - from }]
           : [],
       );
-      const { lineGaps: _g, lineBoxes: _b, widowParas: _w, floats: _f, ...restOfCell } = tpl;
+      const {
+        lineGaps: _g,
+        lineBoxes: _b,
+        lineBefores: _s,
+        widowParas: _w,
+        floats: _f,
+        nestedTables: _n,
+        ...restOfCell
+      } = tpl;
       const chunkCell: CellLayout = {
         ...restOfCell,
         ...(boxes.size > 0 ? { lineBoxes: boxes } : {}),
         ...(floats.length > 0 ? { floats } : {}),
         ...(gaps.size > 0 ? { lineGaps: gaps } : {}),
+        ...(tables.length > 0 ? { nestedTables: tables } : {}),
         padTopPt: padTop,
-        padBottomPt: 0,
+        padBottomPt: padBottom,
         lines: taken.map((t) => t.line),
         contentHeightPt: takenHeight,
         totalHeightPt: cellHeight,
@@ -24592,9 +25002,9 @@ function splitRowIntoChunks(
       if (cellHeight > chunkHeight) chunkHeight = cellHeight;
     }
 
-    const isLast = !anyHasLines();
+    const isLast = !anyLeft();
     if (isLast) {
-      // Apply padBottom to all real cells; recompute chunkHeight.
+      // The bottom's band is under the last piece; recompute chunkHeight.
       for (let i = 0; i < chunkCells.length; i++) {
         const tpl = queues[i]!.template;
         if (tpl.mergeRole === 'middle' || tpl.mergeRole === 'end') continue;
@@ -24610,10 +25020,11 @@ function splitRowIntoChunks(
       // §17.4.81 — the part of a row that a page break carries over is still a
       // row of at least its minimum height. A 34pt-minimum row of three lines,
       // broken after two, ends 34.8pt below the top margin in Word where its
-      // third line alone (22.95pt) would end. (LibreOffice gives that part its
-      // lines' 23pt; Word is followed.)
-      if (!isFirst && row.minHeightPt !== undefined) {
-        chunkHeight = Math.max(chunkHeight, Math.min(row.minHeightPt, restCapacity));
+      // third line alone (22.95pt) would end. LibreOffice gives that part its
+      // lines' 23pt.
+      if (!isFirst && row.minHeightPt !== undefined && !how.libreOffice) {
+        // …less the first piece's top rule: this one's comes with it (rowOnCarriedPage).
+        chunkHeight = Math.max(chunkHeight, Math.min(row.minHeightPt - bandTopPt, restCapacity));
       }
     }
 
@@ -24642,11 +25053,17 @@ function splitRowIntoChunks(
     // bottom (withBorderBands), and their rules stand in it there. Word, a
     // row of sixty lines broken across a page under a 1.5pt rule: the rule
     // from 123.12pt to 124.56, the band's middle, not astride its top.
-    const topPt = isFirst ? (row.borderBands?.topPt ?? 0) : 0;
-    const bottomPt = isLast ? (row.borderBands?.bottomPt ?? 0) : 0;
+    const topPt = isFirst ? bandTopPt : 0;
+    const bottomPt = isLast ? bandBottomPt : 0;
     out.push({
       heightPt: chunkHeight,
-      cells: chunkCells,
+      // §17.4.83 — in Word each piece's text hangs from its top, whatever the
+      // cell's alignment (our probes tcm M and ntb V); LibreOffice aligns it in
+      // the piece.
+      cells:
+        how.word && !how.libreOffice
+          ? chunkCells.map(({ verticalAlign: _v, ...cell }): CellLayout => cell)
+          : chunkCells,
       columnXOffsets: row.columnXOffsets,
       rowIdx: row.rowIdx,
       rowCount: row.rowCount,
@@ -24801,11 +25218,68 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
  * @param row    The row laid out.
  * @param roomPt The room for the first piece.
  * @param restPt The room for each piece after it.
+ * @param how    Who sets the table.
  * @returns The pieces, two or more, or undefined.
  */
-function brokenAt(row: RowLayout, roomPt: number, restPt: number): Array<RowLayout> | undefined {
-  const pieces = splitRowIntoChunks(row, roomPt, restPt);
+function brokenAt(
+  row: RowLayout,
+  roomPt: number,
+  restPt: number,
+  how: TableCut,
+): Array<RowLayout> | undefined {
+  const pieces = splitRowIntoChunks(row, roomPt, restPt, how);
   return pieces.length > 1 && pieces[0]!.heightPt <= roomPt + 1e-6 ? pieces : undefined;
+}
+
+/** Where a floating table of a Word document begins (see `standFloating`). */
+interface FloatingStand {
+  readonly topYUp: number;
+  /** The height of what stands there of it. */
+  readonly heightPt: number;
+  /** Whether that is all of it. */
+  readonly whole: boolean;
+  /** The foot the piece is broken at, y-up. */
+  readonly footYUp: number;
+  /** Its rows, as they may be broken. */
+  readonly rows: ReadonlyArray<RowLayout>;
+  /** Whether an earlier pass set it there, its room claimed from the page's top. */
+  readonly pinned: boolean;
+  /** Whether it has nowhere to go on to: a page of its own. */
+  readonly alone: boolean;
+}
+
+/**
+ * How much of a table a room holds: all of it, or its first rows and the piece
+ * of the next that goes with them, with the rule that closes them.
+ *
+ * @param rows    The table's rows.
+ * @param tablePt The height of them all.
+ * @param roomPt  The room.
+ * @param how     Who sets the table.
+ * @returns The height, 0 where it holds none of it.
+ */
+function heightInRoom(
+  rows: ReadonlyArray<RowLayout>,
+  tablePt: number,
+  roomPt: number,
+  how: TableCut,
+): number {
+  if (tablePt <= roomPt + 1e-6) return tablePt;
+  let used = 0;
+  let closing = 0;
+  for (const row of rows) {
+    const under = roomPt - used - pageBottomRoom(row);
+    if (row.heightPt > under + 1e-6) {
+      const piece =
+        under > 0 && !rowMovesWhole(row, under, how)
+          ? brokenAt(row, under, Number.POSITIVE_INFINITY, how)?.[0]
+          : undefined;
+      return piece ? used + piece.heightPt + pageBottomRoom(piece) : used + closing;
+    }
+    used += row.heightPt;
+    closing = pageBottomRoom(row);
+  }
+  return used;
 }
 
 /**
@@ -24821,13 +25295,16 @@ function brokenAt(row: RowLayout, roomPt: number, restPt: number): Array<RowLayo
  *   100pt-minimum row of six lines moves whole with 52pt left, two lines'
  *   worth, while a 34pt-minimum row of three breaks with 48.6pt left.
  *
+ * LibreOffice breaks an `atLeast` row wherever a line fits (our probe tml).
+ *
  * @param row  The row laid out.
  * @param room The room left on the page, in points.
+ * @param how  Who sets the table.
  * @returns True when the row may not be broken here.
  */
-function rowMovesWhole(row: RowLayout, room: number): boolean {
+function rowMovesWhole(row: RowLayout, room: number, how: TableCut): boolean {
   if (row.cantSplit || row.exactHeight) return true;
-  return row.minHeightPt !== undefined && room < row.minHeightPt;
+  return !how.libreOffice && row.minHeightPt !== undefined && room < row.minHeightPt;
 }
 
 /**

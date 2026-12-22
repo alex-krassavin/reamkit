@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+
+import { cell, layPages, lines, row, rows, table } from './fixtures/table-pages';
+import type { LayoutProfile } from '@/layout/styled-layout';
+
+// §17.4.58 `w:tblpPr` — a floating table that does not fit where it stands. The
+// places are those of Word for Mac's own print of our probes tfl, tff and tfh,
+// and of LibreOffice's of the same files (23.12): sixteen lines of 20 pt to a
+// page, its text 40 to 360 pt down a paper of 400.
+
+const PAGE = 'w:vertAnchor="page"';
+const at = (vert: string, y: number | string): string =>
+  '<w:tblpPr w:leftFromText="140" w:rightFromText="140" w:horzAnchor="margin" w:tblpX="1" ' +
+  `${vert} ${typeof y === 'number' ? `w:tblpY="${String(y * 20)}"` : `w:tblpYSpec="${y}"`}/>`;
+const page = (y: number | string): string => at(PAGE, y);
+const text = (y: number): string => at('w:vertAnchor="text"', y);
+
+interface Case {
+  /** The lines before the table, and after it. */
+  readonly over?: number;
+  readonly after?: number;
+  readonly place: string;
+  readonly content: string;
+  readonly mode?: number;
+  readonly profile?: LayoutProfile;
+  readonly widthPt?: number;
+}
+const laid = ({ over = 1, after = 2, place, content, widthPt = 150, ...how }: Case) =>
+  layPages(
+    lines('b', over) + table(content, { widths: [widthPt], tblPr: place }) + lines('a', after),
+    how,
+  ).pages;
+const one = (count: number, trPr = ''): string => row(cell(lines('r', count)), trPr);
+const exact = (pts: number): string => `<w:trHeight w:val="${String(pts * 20)}" w:hRule="exact"/>`;
+const least = (pts: number): string => `<w:trHeight w:val="${String(pts * 20)}"/>`;
+const WHOLE = '<w:cantSplit/>';
+
+describe('a floating table that does not fit its page', () => {
+  it('goes on over the next, and the text after it beside its last piece', () => {
+    for (const mode of [14, 15]) {
+      expect(laid({ over: 5, place: text(0), content: rows('r', 14), mode })).toEqual([
+        'b1-5@56 r1-11@156',
+        'r12-14@56 a1-2@56',
+      ]);
+    }
+  });
+
+  it('is as tall, up to mode 14, as the room from its anchor, and the paper holds that', () => {
+    const long = { place: page(140), content: rows('r', 30) };
+    // 300 pt from the anchor to the foot: 100 to 400 down the paper.
+    expect(laid({ ...long, mode: 14 })).toEqual(['b1@56 r1-15@116', 'r16-30@56 a1-2@56']);
+    // From mode 15 it begins there too, and is broken again over the margin.
+    expect(laid(long)).toEqual(['b1@56 r1-13@116', 'r14-29@56', 'r30@56 a1@56 a2@76']);
+    // LibreOffice holds nothing on the paper.
+    expect(laid({ ...long, profile: 'libreoffice' })[0]).toMatch(/r1-11@15\d/);
+  });
+
+  it('is held on the paper by its own height where it is less', () => {
+    const short = { place: page(370), content: rows('r', 5) };
+    expect(laid({ ...short, mode: 14 })).toEqual(['b1@56 a1-2@76 r1-5@316']);
+    expect(laid(short)).toEqual(['b1@56 r1-3@316', 'r4-5@56 a1-2@56']);
+  });
+
+  it('is aligned by the part of it that stands there', () => {
+    const at60 = laid({ place: at('w:vertAnchor="margin"', 'bottom'), content: rows('r', 30) });
+    expect(at60).toEqual(['b1@56 r1-15@76', 'r16-30@56 a1-2@56']);
+  });
+
+  it('goes to the next page, in mode 15, where it would stand over the text before it', () => {
+    const over = { over: 14, place: page(140), content: rows('r', 14) };
+    expect(laid(over)).toEqual(['b1-14@56', 'r1-12@136', 'r13-14@56 a1-2@56']);
+    // …and the distance it keeps from the text counts, be it beside the column.
+    const near = page(110).replace('w:vertAnchor', 'w:topFromText="400" w:vertAnchor');
+    expect(laid({ over: 3, place: near, content: rows('r', 14) })[0]).toBe('b1-3@56');
+    const beside = page(100)
+      .replace('margin" w:tblpX="1"', 'page" w:tblpX="20"')
+      .replace('w:rightFromText="140"', '');
+    expect(laid({ over: 9, place: beside, content: rows('r', 14), widthPt: 36 })).toEqual([
+      'b1-9@56',
+      'r1-13@116',
+      'r14@56 a1-2@56',
+    ]);
+  });
+
+  it('has the text before it go round what stands there, up to mode 14', () => {
+    const [first, second] = laid({
+      over: 13,
+      place: page(210),
+      content: rows('r', 6),
+      mode: 14,
+    });
+    // Three rows, 210 to 270: the lines beside them stand 153 pt in.
+    expect(first).toBe('b1-8@56 b9-12@216 r1-3@226 b13@296');
+    expect(second).toBe('r4-6@56 a1-2@56');
+  });
+
+  it('that fits stands over the text before it, which goes round it', () => {
+    for (const mode of [14, 15]) {
+      expect(laid({ over: 9, place: page(210), content: rows('r', 4), mode })).toEqual([
+        'b1-8@56 b9@216 r1-4@226 a1-2@236',
+      ]);
+    }
+  });
+
+  it('with no room for its first row goes to the next page, and stands there all the same', () => {
+    const low = { over: 3, place: page(365), content: rows('r', 1) };
+    expect(laid(low)).toEqual(['b1-3@56', 'a1-2@56 r1@381']);
+    // Up to mode 14 it stands in the margin.
+    expect(laid({ ...low, mode: 14 })).toEqual(['b1-3@56 a1-2@116 r1@381']);
+    expect(laid({ ...low, place: text(290) })).toEqual(['b1-3@56', 'a1-2@56 r1@346']);
+    expect(laid({ ...low, place: text(290), mode: 14 })).toEqual(['b1-3@56 a1-2@116 r1@396']);
+    // One further down than the paper is held on it, the rest on the next page.
+    expect(laid({ ...low, place: text(300), content: rows('r', 5), mode: 14 })).toEqual([
+      'b1-3@56 r1@396',
+      'r2-5@56 a1-2@56',
+    ]);
+  });
+
+  it('breaks inside a row, from mode 15 even one that may not', () => {
+    const three = (trPr = ''): string =>
+      ['r', 's', 't'].map((x) => row(cell(lines(x, 8)), trPr)).join('');
+    const place = page(140);
+    const cut = ['b1@56 r1-8@116 s1-5@276', 's6-8@56 t1-8@116 a1-2@56'];
+    const sorted = cut.map((p) => p.split(' ').sort().join(' '));
+    const got = (c: Partial<Case>): Array<string> =>
+      laid({ place, content: three(), ...c }).map((p) => p.split(' ').sort().join(' '));
+    expect(got({})).toEqual(sorted);
+    expect(got({ content: three(WHOLE) })).toEqual(sorted);
+    expect(got({ content: three(WHOLE), mode: 14 })).toEqual([
+      'b1@56 r1-8@156',
+      'a1-2@56 s1-8@56 t1-8@216',
+    ]);
+  });
+
+  it('goes on to a page of its own for a least height, which that page need not hold', () => {
+    expect(laid({ place: page(140), content: one(30, least(300)) })).toEqual([
+      'b1@56',
+      'r1-14@96',
+      'r15-30@56 a1-2@56',
+    ]);
+  });
+
+  it('is broken at the head of a page that holds nothing else', () => {
+    expect(laid({ over: 0, place: text(0), content: rows('r', 20) })).toEqual([
+      'r1-16@56',
+      'r17-20@56 a1-2@56',
+    ]);
+  });
+});

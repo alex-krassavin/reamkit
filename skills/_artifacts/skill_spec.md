@@ -1415,6 +1415,47 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Tables that do not fit their page — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
+
+- **Change:** a floating table (`w:tblpPr`) that does not fit where it stands is broken over pages from
+  its place, and a row that holds a table in a cell is broken inside that table. The first was laid out
+  in the flow instead, at the wrong place; the second was never broken and ran off the foot of the
+  paper, its text lost with nothing said: fdo77887.docx, a form of one outer row with 74 names in a
+  table in it, lost ten names, the date and the line to sign on.
+- **Measured in Word** (Word for Mac; our probes tfl, tff, tfh, ntb and tcm, 112 cases, each in
+  compatibility modes 14 and 15; sixteen lines of 20 pt to the page). Floating tables:
+  - The table goes on at the top of the text area of each next page, under its heading rows. What
+    follows its anchor stands on the page it ends on, from the top, beside its last piece.
+  - Placed from the page or the margin, it is measured by the room from its anchor to the foot of the
+    text area. What that holds of it, whole or in part, is what is aligned, and the paper holds it: 280 pt
+    of rows stated 140 pt down a paper of 400 begin at 120. Up to mode 14 that piece stands whole, over
+    the bottom margin too; in mode 15 it is broken again at the foot of the text area.
+  - In mode 15 it goes to the next page where it has to be broken and would stand over the text before
+    its anchor, its distance from the text counted, and where its first row has no room at its place. On a
+    page of its own it stands there all the same. One that fits, and any up to mode 14, has the text
+    before it go round it (`FramePins`, as for drawings).
+  - Placed from the text it stands where it says, held nowhere, and is broken at the foot of the text
+    area. Up to mode 14 a first row with no room over that foot stands on the paper alone.
+  - Mode 15 breaks a `w:cantSplit` row of a broken floating table as any other; mode 14 does not.
+- **Rows broken over pages, every table** (LibreOffice alike but where said):
+  - A table in a cell breaks between its rows, and inside one that may break; each part is closed and
+    opened as an outer table's. Its heading rows are not repeated (LibreOffice repeats them).
+  - A cell's top and bottom margins are kept on every page the row crosses, and so is a paragraph's own
+    space before. The text of each piece hangs from its top, whatever `w:vAlign` says (LibreOffice
+    aligns it in the piece). LibreOffice breaks a row of an "at least" height wherever a line fits.
+  - **The cells of a row share their margins:** each stands under the widest top margin among them and
+    over the widest bottom one, broken or not (tcm I, tff V). Ream gave each cell its own.
+- **LibreOffice** holds nothing on the paper and breaks at the text area's foot in mode 15, the
+  paper's in 14. It loses rows that begin past that; 'libreoffice' shows them.
+- **Not followed, so that nothing is lost:** in a section of several columns Word does not break a floating
+  table and loses what runs past the foot (tfl Y); Ream lays such a one out in the flow.
+- **Open:** the text of the paragraph kept with the anchor's (`w:keepNext`) stays when the table moves on;
+  a line that ends exactly at a table's top is set beside it by Word and above it by Ream.
+- **Compared:** 1156 Word files, 14 change ('ream' and 'libreoffice' 15), each looked at beside
+  LibreOffice's page; all stand nearer to it. The page count changes in two, fdo77887.docx 3 to 2 and
+  60329.docx 4 to 3, both LibreOffice's; drawing.docx, 20 pages in one row, has LibreOffice's pages.
+- **Checks:** `tests/floating-table-pages.test.ts` and `tests/broken-rows.test.ts`.
+
 ### A two-tone picture in Apple's viewers — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 - **Change:** a picture in two tones (`a:duotone`, §20.1.8.23) or in greys (`a:grayscl`) is a mask
