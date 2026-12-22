@@ -91,7 +91,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
   const drawingParts: Array<OpcPart> = []; // drawingN.xml + chartN.xml (WT1)
   const worksheetRels: Array<OpcPartRelationships> = [];
   const drawingRels: Array<OpcPartRelationships> = [];
-  const sheetEntries: Array<{ name: string; sheetId: number; rid: string }> = [];
+  const sheetEntries: Array<Parameters<typeof workbookXml>[0][number]> = [];
   const workbookRels: Array<Relationship> = [];
   let tableCounter = 0;
   let drawingCounter = 0;
@@ -138,7 +138,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       contentType: CT_WORKSHEET,
     });
     workbookRels.push(rel(rid, REL_WORKSHEET, `worksheets/sheet${idx}.xml`));
-    sheetEntries.push({ name: s.name, sheetId: idx, rid });
+    sheetEntries.push({ name: s.name, sheetId: idx, rid, hidden: s.hidden === true });
   });
 
   // Shared strings + styles come after the sheets in the relationship list.
@@ -278,12 +278,17 @@ function chartAnchorXml(ref: SheetChartRef, chartRelId: string, index: number): 
 // ── workbook.xml ───────────────────────────────────────────────────────────
 
 function workbookXml(
-  sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string }>,
+  sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string; hidden: boolean }>,
   definedNames: ReadonlyArray<DefinedName>,
   date1904: boolean,
 ): string {
   const sheetTags = sheets
-    .map((s) => `<sheet name="${escapeAttr(s.name)}" sheetId="${s.sheetId}" r:id="${s.rid}"/>`)
+    .map(
+      (s) =>
+        `<sheet name="${escapeAttr(s.name)}" sheetId="${s.sheetId}"${
+          s.hidden ? ' state="hidden"' : ''
+        } r:id="${s.rid}"/>`,
+    )
     .join('');
   const definedNamesXml =
     definedNames.length > 0
@@ -322,15 +327,15 @@ function worksheetXml(
     grid.columns.length > 0
       ? `<cols>${grid.columns
           .map(
-            (c) => `<col min="${c.min}" max="${c.max}" width="${c.widthChars}" customWidth="1"/>`,
+            (c) =>
+              `<col min="${c.min}" max="${c.max}" width="${c.widthChars}" customWidth="1"${
+                c.hidden ? ' hidden="1"' : ''
+              }/>`,
           )
           .join('')}</cols>`
       : '';
 
-  const heightByRow = new Map<number, { heightPt: number; customHeight: boolean }>();
-  for (const rh of grid.rowHeights) {
-    heightByRow.set(rh.row, { heightPt: rh.heightPt, customHeight: rh.customHeight });
-  }
+  const heightByRow = new Map(grid.rowHeights.map((rh) => [rh.row, rh]));
 
   // Group cells by row, ascending; cells within a row ascending by column.
   const cellsByRow = new Map<number, Array<WorksheetCell>>();
@@ -349,10 +354,13 @@ function worksheetXml(
     .map((r) => {
       const cells = (cellsByRow.get(r) ?? []).slice().sort((a, b) => a.column - b.column);
       const h = heightByRow.get(r);
-      const heightAttrs = h
-        ? ` ht="${h.heightPt}"${h.customHeight ? ' customHeight="1"' : ''}`
-        : '';
-      return `<row r="${r + 1}"${heightAttrs}>${cells.map(cellXml).join('')}</row>`;
+      // A hidden row that states no height is read as one of 0.
+      const heightAttrs =
+        h && (h.heightPt > 0 || !h.hidden)
+          ? ` ht="${h.heightPt}"${h.customHeight ? ' customHeight="1"' : ''}`
+          : '';
+      const hidden = h?.hidden ? ' hidden="1"' : '';
+      return `<row r="${r + 1}"${heightAttrs}${hidden}>${cells.map(cellXml).join('')}</row>`;
     })
     .join('');
 

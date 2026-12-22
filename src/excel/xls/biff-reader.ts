@@ -169,7 +169,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   }
 
   let date1904 = false;
-  const boundSheets: Array<{ name: string; offset: number; type: number }> = [];
+  const boundSheets: Array<ReturnType<typeof parseBoundSheet>> = [];
   let sharedStrings: ReadonlyArray<string> = [];
   const lblRecords: Array<Uint8Array> = []; // defined names (Lbl), resolved after the loop
   // The SupBooks that link this workbook to itself, by their place, and the
@@ -267,6 +267,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
       tab,
       sheet: {
         name: bs.name,
+        ...(bs.hidden ? { hidden: true } : {}),
         grid,
         ...(images.length > 0 ? { images } : {}),
         ...(charts.length > 0 ? { charts } : {}),
@@ -433,7 +434,7 @@ function parseExternSheet(data: Uint8Array): Array<{ book: number; tab: number }
 function readChartSheet(
   wb: Uint8Array,
   view: DataView,
-  bs: { readonly name: string; readonly offset: number },
+  bs: { readonly name: string; readonly offset: number; readonly hidden: boolean },
   sharedStrings: ReadonlyArray<string>,
   chartData: Map<string, Chart>,
   chartHost: BiffChartHost,
@@ -452,6 +453,7 @@ function readChartSheet(
   const print = parsePrintModel(records);
   return {
     name: bs.name,
+    ...(bs.hidden ? { hidden: true } : {}),
     grid: {
       cells: [],
       maxRow: -1,
@@ -468,12 +470,19 @@ function readChartSheet(
 }
 
 // §2.4.28 BoundSheet8 — lbPlyPos (the sheet substream's BOF offset), the sheet
-// type, then a ShortXLUnicodeString name.
-function parseBoundSheet(data: Uint8Array): { name: string; offset: number; type: number } {
+// type, then a ShortXLUnicodeString name. A sheet whose hsState is not 0 is
+// hidden, by its author or by a macro, and is not printed.
+function parseBoundSheet(data: Uint8Array): {
+  name: string;
+  offset: number;
+  type: number;
+  hidden: boolean;
+} {
   const offset = readU32(data, 0);
-  const type = data[5] ?? 0; // grbit: byte 4 = visibility, byte 5 = dt (sheet type)
+  const hidden = ((data[4] ?? 0) & 0x03) !== 0; // hsState
+  const type = data[5] ?? 0; // dt, the sheet type
   const name = readShortString(data, 6);
-  return { name, offset, type };
+  return { name, offset, type, hidden };
 }
 
 // A worksheet substream → its grid + any embedded pictures. Only value-bearing
@@ -594,20 +603,29 @@ function readSheet(
         const colFirst = readU16(d, 0);
         const colLast = readU16(d, 2);
         const widthChars = readU16(d, 4) / 256; // §coldx: 1/256 of a character
-        columns.push({ min: colFirst + 1, max: colLast + 1, widthChars });
+        const hidden = d.length >= 10 && (readU16(d, 8) & 0x01) !== 0; // fHidden
+        columns.push({
+          min: colFirst + 1,
+          max: colLast + 1,
+          widthChars,
+          ...(hidden ? { hidden } : {}),
+        });
         break;
       }
       case REC.ROW: {
         // §2.4.221 Row: miyRw (low 15 bits) is the height in twips; option-flag bit
-        // 0x40 (fUnsynced) marks a row whose height was set, not auto-fit. Only such
-        // rows are recorded — a default-height row keeps the sheet default.
+        // 0x40 (fUnsynced) marks a row whose height was set, not auto-fit, and 0x20
+        // (fDyZero) a hidden one, which is not printed. Only such rows are
+        // recorded — a default-height row keeps the sheet default.
         if (d.length >= 14 && rowHeights.length < MAX_ROW_HEIGHTS) {
-          const custom = (readU16(d, 12) & 0x40) !== 0;
-          if (custom) {
+          const customHeight = (readU16(d, 12) & 0x40) !== 0;
+          const hidden = (readU16(d, 12) & 0x20) !== 0;
+          if (customHeight || hidden) {
             rowHeights.push({
               row: readU16(d, 0),
               heightPt: (readU16(d, 6) & 0x7fff) / 20,
-              customHeight: true,
+              customHeight,
+              ...(hidden ? { hidden } : {}),
             });
           }
         }

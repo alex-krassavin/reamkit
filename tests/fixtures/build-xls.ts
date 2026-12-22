@@ -432,12 +432,12 @@ function dateModeData(date1904: boolean): Uint8Array {
   return d;
 }
 
-function boundSheetData(name: string, chart = false): Uint8Array {
+function boundSheetData(name: string, chart = false, hsState = 0): Uint8Array {
   const nm = ascii(name);
   const d = new Uint8Array(6 + 2 + nm.length);
   const v = new DataView(d.buffer);
   v.setUint32(0, 0, true); // lbPlyPos — patched later
-  d[4] = 0; // visibility
+  d[4] = hsState; // 0 visible, 1 hidden, 2 very hidden
   d[5] = chart ? 2 : 0; // dt = chart sheet / worksheet
   d[6] = name.length; // cch
   d[7] = 0; // flags: compressed
@@ -953,18 +953,37 @@ export function condFmt12Rec(opts: {
 // === View records (frozen panes + row heights) — XLS-VIEW =====================
 
 // Row (0x0208): row index + miyRw height in twips; option-flag bit 0x40 (fUnsynced)
-// marks a manually-set (custom) height — only such rows are read back.
+// marks a manually-set (custom) height and 0x20 (fDyZero) a hidden row — only
+// such rows are read back.
 export function rowRec(opts: {
   readonly row: number;
   readonly heightPt: number;
   readonly custom?: boolean;
+  readonly hidden?: boolean;
 }): Uint8Array {
   const d = new Uint8Array(16);
   const v = new DataView(d.buffer);
   v.setUint16(0, opts.row, true); // rw
   v.setUint16(6, Math.round(opts.heightPt * 20) & 0x7fff, true); // miyRw (twips)
-  v.setUint16(12, opts.custom ? 0x40 : 0, true); // option flags (fUnsynced)
+  v.setUint16(12, (opts.custom ? 0x40 : 0) | (opts.hidden ? 0x20 : 0), true); // option flags
   return rec(0x0208, d);
+}
+
+// ColInfo (0x007D): a span of columns, their width in characters, and — bit 0x01
+// of the option flags (fHidden) — whether they are hidden.
+export function colInfoRec(opts: {
+  readonly first: number;
+  readonly last: number;
+  readonly widthChars: number;
+  readonly hidden?: boolean;
+}): Uint8Array {
+  const d = new Uint8Array(12);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, opts.first, true);
+  v.setUint16(2, opts.last, true);
+  v.setUint16(4, Math.round(opts.widthChars * 256), true); // coldx
+  v.setUint16(8, opts.hidden ? 0x01 : 0, true);
+  return rec(0x007d, d);
 }
 
 // Window2 (0x023E): the sheet window option flags — bit 0x08 (fFrozen) tells the
@@ -991,6 +1010,8 @@ export interface XlsSheetInput {
   readonly records: ReadonlyArray<Uint8Array>;
   /** A chart sheet (BoundSheet8 dt 2): its substream's BOF says dt 0x20. */
   readonly chart?: boolean;
+  /** BoundSheet8's hsState: 1 hidden, 2 very hidden (by a macro). */
+  readonly hsState?: 1 | 2;
 }
 
 // Assemble the full Workbook stream and wrap it in a CFB → `.xls` bytes.
@@ -1018,7 +1039,7 @@ export function buildWorkbookStream(opts: {
   // are known. Records are wrapped (length-prefixed) only AFTER patching, since
   // rec() copies the data. The EOF and the (pre-wrapped) style records bracket
   // the unwrapped globals records.
-  const boundData = opts.sheets.map((s) => boundSheetData(s.name, s.chart === true));
+  const boundData = opts.sheets.map((s) => boundSheetData(s.name, s.chart === true, s.hsState));
   const globalRecs: Array<{ type: number; data: Uint8Array }> = [
     { type: 0x0809, data: bofData(0x0005) },
   ];
