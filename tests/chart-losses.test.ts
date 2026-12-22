@@ -1,6 +1,8 @@
 // What a chart holds that no page shows is said, in the report and under `strict`:
 // a chart of a kind we do not draw, and what is drawn over a chart we do.
 
+import { readFileSync } from 'node:fs';
+
 import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
@@ -299,12 +301,13 @@ describe("what a workbook's pages leave out", () => {
     said(losses).filter((loss) => loss === LOST).length;
 
   it('is told once by every target', async () => {
-    for (const to of ['html', 'md', 'docx', 'xlsx'] as const) {
+    const fontBytes = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
+    for (const to of ['html', 'md', 'docx', 'xlsx', 'pdf', 'svg'] as const) {
       // The .xlsx writer writes what was read, and says itself what it could not.
       const times = to === 'xlsx' ? 0 : 1;
-      const byReam = await Ream.parse(book).convertWithReport(to);
+      const byReam = await Ream.parse(book).convertWithReport(to, { fontBytes });
       expect(timesTold(byReam.losses), to).toBe(times);
-      const byConverter = await createConverter().convert(book, { to });
+      const byConverter = await createConverter().convert(book, { to, fontBytes });
       expect(timesTold(byConverter.losses), `${to}, by the converter`).toBe(times);
     }
   });

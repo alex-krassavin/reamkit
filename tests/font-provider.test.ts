@@ -582,7 +582,9 @@ describe('facade × font chain', () => {
     const viaFonts = await facade(docx, {
       fonts: { regular: ROBOTO, bold: ROBOTO_BOLD, italic: ROBOTO, boldItalic: ROBOTO_BOLD },
     });
-    expect(viaChain.losses).toEqual([]);
+    // No substitution is told of; the kana no face here holds are, either way.
+    expect(viaChain.losses).toEqual(viaFonts.losses);
+    expect(viaChain.losses.map((l) => l.feature)).toEqual(['text']);
     expect(Buffer.from(viaChain.bytes).equals(Buffer.from(viaFonts.bytes))).toBe(true);
   });
 

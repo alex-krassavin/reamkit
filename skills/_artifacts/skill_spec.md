@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### createConverter lays out as Ream does — 2026-12-22, reamkit 1.38.0 (v1 after the losses of charts and formulas)
+
+- **Change:** `createConverter().convert` to PDF and to SVG goes through
+  `Ream.parse(bytes, { readers }).convertWithReport`, for every source. The facade had a
+  way of its own to PDF: a workbook went to `convertXlsxToPdf` or to its own renderer, and
+  all else to `convertDocxToPdf`, which read a deck, a .doc, a .ppt and a PDF as a .docx.
+  - A deck came out as one blank page, and nothing was said. A .doc, a .ppt and a PDF threw.
+  - The reader's losses were told for no source, so `strict` stopped at none of them.
+  - Without fonts given, a workbook was set in one family whatever its cells named, and
+    text of a script the family lacks (Han, Hangul, Arabic) was drawn as boxes.
+  - Without fonts given, `to: 'svg'` threw. It fetches them now, as the PDF does.
+- **Moved:** the reader registry, `toFlowDoc` and `SourceDoc` stand in
+  `src/core/converter/readers.ts`, which `Ream` and the facade share, so that no import but
+  a type's runs in a circle. `facade.ts` exports them as before.
+- **Left as they are:** `convertDocxToPdf` and `convertXlsxToPdf`, internal since 1.0, which
+  the tests drive. The flowed targets and `xlsx` still go from reader to writer in the
+  facade.
+- **Seen:** the two give the same bytes and the same losses for files of all seven formats,
+  to PDF and to SVG, with fonts given, under `'word'`, and with fonts fetched. Of 1133 Word
+  files and 654 workbooks converted to PDF by the facade without fonts, 43 .docx, 387 .xlsx
+  and 12 .xls change, 12 .doc convert that threw, and none throws that did not. Pages of
+  twelve were looked at beside LibreOffice's: the families and the scripts are the change.
+- **Skills:** `convert-documents` counted `createConverter` among the exports that keep
+  formats out of a bundle. It never did: it holds every reader and writer.
+- **Open:** the facade takes no `password`. A protected package is refused, as before.
+- **Checks:** `tests/facade.test.ts` (one case a format, the losses, `strict`, the caller's
+  sink and readers, an SVG without fonts), `tests/chart-losses.test.ts` (each target tells a
+  loss once, PDF and SVG too) and `tests/font-provider.test.ts` (kana no face holds are told
+  of); 10 cases fail without the change.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
@@ -1446,10 +1476,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   objects, 3 for a cap of the projection, and tdf128207.docx (surface), tdf131553.pptx
   (formula in a node), tdf149985.pptx (shapes over a chart), chart-prop.docx (bar shapes)
   and tdf124398_groupshapeChart.docx (logarithmic axis).
-- **Found on the way, not done:** `createConverter().convert` to PDF hands every source that
-  is no workbook to the .docx converter: a deck comes out blank, a .doc, a .ppt and a PDF
-  throw, and the reader's losses are not told. An embedded object on a sheet has a preview
-  that is not drawn. SmartArt in a header or a note is not drawn, and nothing says so.
+- **Found on the way:** `createConverter().convert` to PDF handed every source that is no
+  workbook to the .docx converter; done since, see the entry above. Not done: an embedded
+  object on a sheet has a preview that is not drawn. SmartArt in a header or a note is not drawn, and nothing says so.
 - **Skills:** `convert-documents` says what a workbook's report holds.
 - **Checks:** `tests/chart-losses.test.ts`, 19 cases, of which 14 fail without the change.
 

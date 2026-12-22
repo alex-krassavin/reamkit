@@ -255,10 +255,11 @@ a picture with no words. Run OCR before Ream when scans are expected.
 
 ### MEDIUM: Importing `Ream` where bundle size matters
 
-`Ream` pulls in every reader and writer. The per-format exports (`readDocx`,
-`readXlsx`, `writeHtml`, `writeMarkdown`, `writeDocx`, `writeSvg`, `createConverter`)
-keep unused formats out of a bundle, but they are `@experimental` and may change
-in a minor release; prefer `Ream` unless the bundle budget forces otherwise.
+`Ream` pulls in every reader and writer, and so does `createConverter`. The
+per-format exports (`readDocx`, `readXlsx`, `writeHtml`, `writeMarkdown`,
+`writeDocx`, `writeSvg`) keep unused formats out of a bundle, but they are
+`@experimental` and may change in a minor release; prefer `Ream` unless the
+bundle budget forces otherwise.
 
 ## Completion
 

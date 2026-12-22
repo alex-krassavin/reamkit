@@ -16,7 +16,8 @@
 // It keeps the source bytes for the two source-touching features only:
 // substitute-font auto-detection (docx) and PDF/A-3 `embedSource`.
 
-import type { ConvertResult, SourceDoc } from '@/core/converter/facade';
+import type { ConvertResult } from '@/core/converter/facade';
+import type { SourceDoc } from '@/core/converter/readers';
 import type { FontBytesByVariant } from '@/core/font';
 import type { FamilyKey, FetchLike, SubstituteKey } from '@/core/fonts';
 import type { FontProvider } from '@/core/fonts/provider';
@@ -26,7 +27,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { StreamFilters } from '@/pdf-reader/document';
 import type { SignatureOptions, StyledRenderOptions } from '@/pdf';
-import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/facade';
+import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/readers';
 import {
   flowAsTypeset,
   flowRenderOptions,
