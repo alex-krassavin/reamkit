@@ -2241,7 +2241,7 @@ export interface ShapeBlock {
  * alongside the body (mirroring image bytes), so {@link ChartBlock} only carries
  * the ref.
  */
-export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'unknown';
+export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
 export interface ChartDataPoint {
@@ -2665,6 +2665,12 @@ export interface Chart {
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
   readonly doughnut?: boolean; // c:doughnutChart (a pie with a central hole)
+  /**
+   * §21.2.2.154 `c:radarStyle` — how a radar chart shows its series: a line round the
+   * centre (`standard`), one marked at its points (`marker`), or the area
+   * inside it (`filled`). Absent, as the first.
+   */
+  readonly radarStyle?: 'standard' | 'marker' | 'filled';
   /**
    * §21.2.2.140 `c:pie3DChart` with §21.2.2.228 `c:view3D` — a pie drawn as a
    * tilted disc: `rotX` the elevation in degrees (90 looks straight down),

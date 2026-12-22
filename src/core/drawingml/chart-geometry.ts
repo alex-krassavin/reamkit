@@ -19,6 +19,7 @@ import type {
   ChartTextStyle,
   ChartTextStyles,
   ChartTickMark,
+  ChartType,
   ShapeDash,
 } from '@/core/document-model';
 
@@ -808,12 +809,12 @@ function buildLegendBlock(
     const colorHex = seriesColor(s, i, chart.seriesColorCycle);
     const type = s.type ?? chart.type;
     const name = legendSeriesName(s, i);
-    if (type !== 'line' && type !== 'scatter') return { name, colorHex, outline: barOutline(s) };
+    if (!drawsLines(chart, type)) return { name, colorHex, outline: barOutline(s) };
     // The key stands for what the series LOOKS like: its line at its own width
     // and dash, its marker in the middle, or the marker alone where the line
     // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
     // x9h draws them.
-    const marks = type === 'line' ? chart.lineMarkers : scatterMarks(chart);
+    const marks = type === 'scatter' ? scatterMarks(chart) : chart.lineMarkers;
     return {
       name,
       colorHex,
@@ -1183,6 +1184,25 @@ function pushBoxGridlines(
   }
 }
 
+/** §21.2.2.145 — the plot rectangle's own fill and rule; undefined where it has neither. */
+function plotGround(
+  { plotFillHex, plotLine }: Chart,
+  box: Pick<ChartRect, 'x' | 'y' | 'w' | 'h'>,
+): ChartRect | undefined {
+  if (!plotFillHex && !plotLine?.colorHex) return undefined;
+  return {
+    ...box,
+    ...(plotFillHex ? { fillHex: plotFillHex } : {}),
+    ...(plotLine?.colorHex
+      ? {
+          strokeHex: plotLine.colorHex,
+          strokeWidthPt: plotLine.widthPt ?? 0.75,
+          ...(plotLine.dash ? { strokeDash: plotLine.dash } : {}),
+        }
+      : {}),
+  };
+}
+
 function buildFrame(
   chart: Chart,
   wPt: number,
@@ -1465,23 +1485,7 @@ function buildFrame(
   // §21.2.2.145 — the plot rectangle's own fill and rule, drawn UNDER the
   // gridlines and the data. Chart_Plot_BorderLine_Style.docx rules its plot in
   // a heavy orange dash-dot and we drew nothing around it at all.
-  const plotBackground: ChartRect | undefined =
-    (chart.plotFillHex ?? chart.plotLine?.colorHex)
-      ? {
-          x: boxX0,
-          y: boxY0,
-          w: boxW,
-          h: boxH,
-          ...(chart.plotFillHex ? { fillHex: chart.plotFillHex } : {}),
-          ...(chart.plotLine?.colorHex
-            ? {
-                strokeHex: chart.plotLine.colorHex,
-                strokeWidthPt: chart.plotLine.widthPt ?? 0.75,
-                ...(chart.plotLine.dash ? { strokeDash: chart.plotLine.dash } : {}),
-              }
-            : {}),
-        }
-      : undefined;
+  const plotBackground = plotGround(chart, { x: boxX0, y: boxY0, w: boxW, h: boxH });
 
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
@@ -2623,6 +2627,12 @@ export function joinsPoints(chart: Chart, series: ChartSeries): boolean {
   if (chart.type !== 'scatter') return true;
   const style = chart.scatterStyle ?? 'marker';
   return style === 'line' || style === 'lineMarker' || style.startsWith('smooth');
+}
+
+/** Whether a chart's series of `type` are lines, marked at their points: a filled radar's are areas. */
+export function drawsLines(chart: Chart, type: ChartType): boolean {
+  if (type === 'radar') return chart.radarStyle !== 'filled';
+  return type === 'line' || type === 'scatter';
 }
 
 /** Whether a series plots as a line rather than as a bar of its own cluster. */
@@ -3863,6 +3873,236 @@ export function buildPieScene(
   return { rects, polylines, wedges, labels, ...(polygons.length > 0 ? { polygons } : {}) };
 }
 
+// ─── radar chart ────────────────────────────────────────────────────────────
+// How a radar's labels stand, in shares of their size, and how far off the
+// chart's edge the farthest of them is: read off Excel for Mac's prints of our
+// probes x9l and x9m, four categories in 10 pt.
+const RADAR_MARGIN_PT = 5.3;
+/** Between a spoke's end and its category's line: up or down, and across. */
+const SPOKE_LABEL_RISE = 0.36;
+const SPOKE_LABEL_GAP = 0.275;
+/** How far under the middle of that line its baseline lies. */
+const SPOKE_LABEL_DROP = 0.311;
+/** Between the upright spoke and the values beside it. */
+const SPOKE_VALUE_GAP = 1.05;
+
+/**
+ * §21.2.2.153 — lay out a radar {@link Chart} into a {@link ChartScene}: a spoke for each
+ * category, the first of them upright and the rest clockwise, each series a line
+ * round them through its values, or the area inside it, and the value axis'
+ * gridlines rings from spoke to spoke. Its values are labelled up the first
+ * spoke, and every spoke is ruled as the value axis is: Excel for Mac's prints of
+ * our probes x9l, x9m and x9n, where no axis has its tick marks. They lack their
+ * points' markers too, as those of the line charts beside them do: the legend has
+ * them, and they are drawn here.
+ *
+ * @param chart   The radar chart.
+ * @param wPt     Frame width in points.
+ * @param hPt     Frame height in points.
+ * @param measure Text measurer used to size labels and the legend.
+ * @returns The positioned scene primitives.
+ */
+export function buildRadarScene(
+  chart: Chart,
+  wPt: number,
+  hPt: number,
+  measure: MeasureText,
+): ChartScene {
+  const rects: Array<ChartRect> = [];
+  const polylines: Array<ChartPolyline> = [];
+  const gridlines: Array<ChartPolyline> = [];
+  const polygons: Array<ChartPolygon> = [];
+  const labels: Array<ChartLabel> = [];
+  const sink: MarkerSink = { marks: [], wedges: [] };
+  const title = titleLines(chart, wPt, measure);
+  const legend = buildLegendBlock(chart, wPt, hPt, measure);
+  const catFace = faceOf(chart, 'catAxis');
+  const valFace = faceOf(chart, 'valAxis');
+
+  const count = catCount(chart);
+  const turn = ((chart.catAxisReversed ? 1 : -1) * 2 * Math.PI) / Math.max(1, count);
+  const spokes = Array.from({ length: count }, (_, c) => {
+    const [cos, sin] = onCircle(0, 0, 1, Math.PI / 2 + c * turn);
+    return { cos: Math.abs(cos) < 1e-9 ? 0 : cos, sin };
+  });
+  const named = chart.catAxisDeleted !== true && chart.catTickLabelPos !== 'none';
+  const nameOf = (c: number): string =>
+    chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
+
+  // The room its author gave the plot, or what the title and the legend leave;
+  // and the circle that fits it with its categories' names round it.
+  const box = chart.plotBox;
+  const room = box
+    ? { x: box.x * wPt, y: (1 - box.y - box.h) * hPt, w: box.w * wPt, h: box.h * hPt }
+    : {
+        x: legend.leftWidth,
+        y: legend.bottomHeight,
+        w: wPt - legend.leftWidth - legend.rightWidth,
+        h: hPt - legend.bottomHeight - legend.topHeight - titleHeight(title, chart),
+      };
+  const cx = room.x + room.w / 2;
+  const cy = room.y + room.h / 2;
+  const widest = Math.max(1, Math.min(room.w, room.h) / 2);
+  const line = lineHeight(catFace.sizePt);
+  const rise = SPOKE_LABEL_RISE * catFace.sizePt;
+  const gap = SPOKE_LABEL_GAP * catFace.sizePt;
+  const margin = box ? 0 : named ? RADAR_MARGIN_PT : PLOT_MARGIN_PT;
+  const widthOf = (text: string): number => widthIn(measure, text, catFace);
+  // A name too long for the room beside a radar half as large wraps at its spaces.
+  const names = (named ? spokes : []).map(({ cos }, c) => {
+    const free = room.w / 2 - margin - gap - (Math.abs(cos) * widest) / 2;
+    return wrapAtSpaces(nameOf(c), cos === 0 ? 2 * free : free, widthOf);
+  });
+  let r = widest;
+  if (!box?.inner) {
+    r -= margin;
+    for (const [c, lines] of names.entries()) {
+      const [across, up] = [Math.abs(spokes[c]!.cos), Math.abs(spokes[c]!.sin)];
+      const width = lines.reduce((w, text) => Math.max(w, widthOf(text)), 0);
+      const half = (lines.length * line) / 2;
+      if (across > 0.05) r = Math.min(r, (room.w / 2 - margin - gap - width) / across);
+      if (up > 0.05) r = Math.min(r, (room.h / 2 - margin - half) / up - rise - half);
+    }
+    r = Math.max(r, widest * 0.4);
+  }
+  // Of the spokes, those at least so far apart at their ends: every one, or every Nth.
+  const spacedBy = (apartPt: number): ReadonlyArray<number> => {
+    const every = Math.ceil((count * apartPt) / (2 * Math.PI * r));
+    return Array.from({ length: Math.ceil(count / every) }, (_, k) => k * every);
+  };
+  const ruledSpokes = spacedBy(1);
+
+  const [lo, hi] = extentOf(chart.series.flatMap((s) => plottedValues(chart, s))) ?? [0, 1];
+  const scale = axisScale(chart, lo, hi, intervalsThatFit(r, valFace.sizePt, false), 0.05);
+  const reach = (v: number): number => r * Math.min(1, Math.max(0, fractionOf(v, scale)));
+  const along = (c: number, off: number): readonly [number, number] => {
+    const { cos, sin } = spokes[c]!;
+    return [cx + cos * off, cy + sin * off];
+  };
+
+  const pushRings = (rule: Omit<ChartPolyline, 'points'>, offsets: ReadonlyArray<number>): void => {
+    if (count < 2) return;
+    for (const off of offsets) {
+      if (off <= 0) continue;
+      const ring = ruledSpokes.map((c) => along(c, off));
+      gridlines.push({ points: [...ring, ring[0]!], ...rule });
+    }
+  };
+  const units = valueUnits(scale, chart.valAxisMarks, reach);
+  const minorGrid = chart.valAxisMarks?.minorGridLine;
+  if (minorGrid && !minorGrid.none) pushRings(minorGridStroke(minorGrid), betweenMajors(units));
+  if (!chart.gridLine?.none) pushRings(gridStroke(chart.gridLine), units.major);
+  const spokeRule = axisStroke(chart.valAxisLine);
+  if (spokeRule) {
+    for (const c of ruledSpokes) {
+      polylines.push({ points: [[cx, cy], along(c, r)], ...spokeRule });
+    }
+  }
+
+  const size = [wPt, hPt] as const;
+  for (const [order, series] of chart.series.entries()) {
+    const color = seriesColor(series, order, chart.seriesColorCycle);
+    const plots = pointPlots(chart, series);
+    const pointAt = (c: number): readonly [number, number] =>
+      along(c, reach(series.values[c] ?? 0));
+    const label = (c: number): void => {
+      const { cos, sin } = spokes[c]!;
+      const position = positionOf(chart, series, c);
+      // Away from the centre, unless they say: where Office sets them is not measured.
+      const outward =
+        Math.abs(sin) >= Math.abs(cos) ? (sin > 0 ? 'above' : 'below') : cos > 0 ? 'right' : 'left';
+      const side = (position && POINT_LABEL_SIDES[position]) ?? outward;
+      const spot: LabelSpot = { at: pointAt(c), side, gap: POINT_LABEL_GAP };
+      pushPointLabel({ labels, polylines }, chart, { series, order, idx: c }, spot, size, measure);
+    };
+    if (!drawsLines(chart, 'radar')) {
+      // An area is cut to the centre where a point has no value.
+      const shown = spokes.map((_, c) => c).filter((c) => plots(c) !== 'past');
+      const points = shown.map((c) => (plots(c) === 'value' ? pointAt(c) : ([cx, cy] as const)));
+      const ruled = series.line?.none ? undefined : series.line?.colorHex;
+      if (points.length > 2) {
+        polygons.push({
+          points: ruled ? [...points, points[0]!] : points,
+          fillHex: color,
+          ...(ruled ? { strokeHex: ruled, widthPt: series.line?.widthPt ?? 0.75 } : {}),
+        });
+      }
+      for (const c of shown) if (plots(c) === 'value') label(c);
+      continue;
+    }
+    // Round from the first point it misses, or from the first and back to it.
+    const missed = spokes.findIndex((_, c) => plots(c) === 'gap');
+    const round = spokes.map((_, k) => (missed + 1 + k) % count);
+    const runs = lineRuns(chart, series, round);
+    for (const run of runs) {
+      const points = run.map(pointAt);
+      for (const [k, c] of run.entries()) {
+        const [x, y] = points[k]!;
+        if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), order, x, y, color);
+        label(c);
+      }
+      if (series.line?.none && !series.pointLines) continue;
+      if (points.length > 1) {
+        const closed = missed < 0 && points.length > 2;
+        polylines.push(
+          ...joinedPoints(
+            chart,
+            series,
+            closed ? [...points, points[0]!] : points,
+            closed ? [...run, run[0]!] : run,
+            color,
+          ),
+        );
+      } else if (runs.length === 1) {
+        const [x, y] = points[0]!;
+        rects.push({ x: x - 1.5, y: y - 1.5, w: 3, h: 3, fillHex: color });
+      }
+    }
+  }
+
+  if (chart.valAxisDeleted !== true && chart.valTickLabelPos !== 'none') {
+    const write = chartValueFormatter(chart) ?? formatTick;
+    ticks(scale).forEach((v, i) => {
+      labels.push({
+        text: write(v),
+        x: cx - SPOKE_VALUE_GAP * valFace.sizePt,
+        y: cy + units.major[i]! - LABEL_BASELINE_DROP * valFace.sizePt,
+        ...valFace,
+        align: 'right',
+      });
+    });
+  }
+  for (const c of named ? spacedBy(line) : []) {
+    const lines = names[c]!;
+    const { cos, sin } = spokes[c]!;
+    const [x] = along(c, r);
+    const middle = cy + sin * (r + rise + (lines.length * line) / 2);
+    const first = middle + ((lines.length - 1) * line) / 2 - SPOKE_LABEL_DROP * catFace.sizePt;
+    lines.forEach((text, k) => {
+      if (!text) return;
+      labels.push({
+        text,
+        x: x + Math.sign(cos) * gap,
+        y: first - k * line,
+        ...catFace,
+        align: cos > 0 ? 'left' : cos < 0 ? 'right' : 'center',
+      });
+    });
+  }
+  pushChartTitle(labels, title, wPt, hPt, chart, measure);
+  legend.emit({ rects, labels, polylines, ...sink });
+  const plotBackground = plotGround(chart, { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r });
+  return {
+    rects,
+    polylines,
+    gridlines,
+    ...(plotBackground ? { plotBackground } : {}),
+    ...sink,
+    labels,
+    polygons,
+  };
+}
+
 /**
  * The parts of an arc from `from` to `to` (radians, `from` < `to`) that lie
  * on the disc's front half — below its centre in the y-up frame, where sin
@@ -4264,7 +4504,9 @@ export function buildChartScene(
   if (chart.type === 'unknown') return null;
   // With no value to plot, every cell of them hidden or the cells out of reach,
   // Excel for Mac prints the frame alone (our probe x9x): no axis, no category.
-  const plotted = chart.catAxisReversed ? withReversedCategories(chart) : chart;
+  // A radar's run round it, and it turns them the other way itself.
+  const reversed = chart.catAxisReversed && chart.type !== 'radar';
+  const plotted = reversed ? withReversedCategories(chart) : chart;
   const scene = chart.series.some((s) => s.values.length > 0)
     ? buildTypedScene(plotted, wPt, hPt, measure)
     : EMPTY_SCENE;
@@ -4355,6 +4597,7 @@ function buildTypedScene(
   if (chart.type === 'pie') return buildPieScene(chart, wPt, hPt, measure);
   if (chart.type === 'area') return buildAreaScene(chart, wPt, hPt, measure);
   if (chart.type === 'scatter') return buildScatterScene(chart, wPt, hPt, measure);
+  if (chart.type === 'radar') return buildRadarScene(chart, wPt, hPt, measure);
   return null;
 }
 

@@ -136,6 +136,8 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x1019: 'pie',
   0x101a: 'area',
   0x101b: 'scatter',
+  0x103e: 'radar',
+  0x1040: 'radar',
 };
 const REC_CRTLINE = 0x101c;
 const REC_DROPBAR = 0x103d;
@@ -143,6 +145,10 @@ const REC_BAR = 0x1017;
 const REC_LINE = 0x1018;
 const REC_PIE = 0x1019;
 const REC_AREA = 0x101a;
+const REC_RADAR = 0x103e;
+const REC_RADARAREA = 0x1040;
+// MS-XLS Radar's and RadarArea's fRdrAxLab: the categories are named round it.
+const RADAR_NAMES_CATEGORIES = 0x01;
 const REC_CHART = 0x1002;
 const REC_SERIES = 0x1003;
 const REC_AI = 0x1051;
@@ -371,7 +377,13 @@ export function parseBiffChart(
       ...(blanks.length > 0 ? { blanks } : {}),
       ...(notAvailable.length > 0 ? { notAvailable } : {}),
       ...(name ? { name } : {}),
-      ...paintOf(formatOf(index, group), groupType, varied ? values.length : 0, formats),
+      ...paintOf(
+        formatOf(index, group),
+        groupType,
+        group?.typeRecord?.type !== REC_RADARAREA,
+        varied ? values.length : 0,
+        formats,
+      ),
     });
   }
   if (series.length === 0) return undefined;
@@ -416,7 +428,9 @@ export function parseBiffChart(
     // A chart has a legend only where it writes a Legend record: so Excel for
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
     hasLegend: legendNode !== undefined || tableKeys,
-    ...(groups.some((g) => g.type === 'line') ? { lineMarkers: true } : {}),
+    ...(groups.some((g) => g.type === 'line' || g.typeRecord?.type === REC_RADAR)
+      ? { lineMarkers: true }
+      : {}),
     ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(type === 'scatter' ? { scatterStyle: 'lineMarker' } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
@@ -605,6 +619,12 @@ function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {
     };
   }
   if (type === REC_LINE || type === REC_AREA) return stackedBy(u16(data, 0));
+  if (type === REC_RADAR || type === REC_RADARAREA) {
+    return {
+      radarStyle: type === REC_RADAR ? 'marker' : 'filled',
+      ...((u16(data, 0) & RADAR_NAMES_CATEGORIES) === 0 ? { catTickLabelPos: 'none' } : {}),
+    };
+  }
   if (type !== REC_PIE) return {};
   const angle = u16(data, 0);
   return {
@@ -794,14 +814,18 @@ function seriesFormats(
   };
 }
 
-/** How a series of `type` is painted; `variedPoints`, how many of its points vary in colour. */
+/**
+ * How a series of `type` is painted; `isOpen`, whether a radar's is a line and no
+ * area; `variedPoints`, how many of its points vary in colour.
+ */
 function paintOf(
   { whole, iss, points }: SeriesFormats,
   type: ChartType,
+  isOpen: boolean,
   variedPoints: number,
   host: FormatHost,
 ): Partial<ChartSeries> {
-  if (type === 'line' || type === 'scatter') {
+  if (type === 'line' || type === 'scatter' || (type === 'radar' && isOpen)) {
     const auto = autoSeriesLine(iss, host);
     const line = lineOf(whole, auto, host);
     const marker = markerOf(whole, iss, host);

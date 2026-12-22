@@ -70,7 +70,7 @@ const frame = (...body: ReadonlyArray<Rec>): Array<Rec> =>
 const PLOT_AREA = rec(0x1035, new Uint8Array(0));
 
 interface Parts {
-  readonly kind?: 'bar' | 'line' | 'pie' | 'area' | 'scatter';
+  readonly kind?: keyof typeof TYPES;
   /** Each series' records after its values: its DataFormats. */
   readonly series?: ReadonlyArray<ReadonlyArray<Rec>>;
   readonly chart?: ReadonlyArray<Rec>;
@@ -87,7 +87,15 @@ interface Parts {
   /** The number format of its cells. */
   readonly cellFormat?: string;
 }
-const TYPES = { bar: 0x1017, line: 0x1018, pie: 0x1019, area: 0x101a, scatter: 0x101b };
+const TYPES = {
+  bar: 0x1017,
+  line: 0x1018,
+  pie: 0x1019,
+  area: 0x101a,
+  scatter: 0x101b,
+  radar: 0x103e,
+  radarArea: 0x1040,
+};
 /**
  * A chart substream shaped as Excel writes one, each series over A1:A3, which
  * holds 7, 8 and 9; B1:B3 holds 1, 4 and 6.
@@ -170,6 +178,25 @@ describe('the formats of an .xls chart', () => {
     ]);
     expect(chartOf({ kind: 'line' }).lineGroups).toBeUndefined();
     expect(chartOf({ kind: 'bar', group }).lineGroups).toBeUndefined();
+  });
+
+  it('reads a radar, its lines marked, and a filled one, its areas filled (§2.4.212, §2.4.213)', () => {
+    const [formats, NAMED] = [
+      [lineFormat({ we: 1, icv: 0x0a }), areaFormat(0x0c)],
+      [1, 0, 0, 0],
+    ];
+    const of = (kind: 'radar' | 'radarArea', typeData = NAMED) =>
+      chartOf({ kind, typeData, series: [dataFormat(formats)] });
+    const lines = of('radar');
+    expect(lines).toMatchObject({ type: 'radar', radarStyle: 'marker', lineMarkers: true });
+    expect(lines.catTickLabelPos).toBeUndefined();
+    expect(lines.series[0]).toMatchObject({ colorHex: 'FF0000', line: { widthPt: 2 } });
+    const areas = of('radarArea');
+    expect(areas).toMatchObject({ type: 'radar', radarStyle: 'filled' });
+    expect(areas.lineMarkers).toBeUndefined();
+    expect(areas.series[0]).toMatchObject({ colorHex: '0000FF' });
+    // fRdrAxLab clear: its categories are not named.
+    expect(of('radar', [0, 0, 0, 0]).catTickLabelPos).toBe('none');
   });
 
   it('turns and thins its category labels as Tick and CatSerRange state', () => {

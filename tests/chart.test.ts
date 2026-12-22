@@ -417,8 +417,8 @@ describe('parseChart', () => {
   });
 
   it('returns unknown type for an unsupported chart group', () => {
-    const radar = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:radarChart/></c:plotArea></c:chart></c:chartSpace>`;
-    expect(parseChart(enc.encode(radar), defaultColorResolver)!.type).toBe('unknown');
+    const surface = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:surfaceChart/></c:plotArea></c:chart></c:chartSpace>`;
+    expect(parseChart(enc.encode(surface), defaultColorResolver)!.type).toBe('unknown');
   });
 
   it('reads a scatter chart from c:xVal / c:yVal', () => {

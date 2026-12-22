@@ -1413,6 +1413,37 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Radar charts — 2026-12-22, reamkit 1.38.0 (v1 after the grouped charts)
+
+- **Change:** a radar chart (§21.2.2.153 `c:radarChart`) was an empty box. It is
+  read in all three formats, and from an `.xls` (`Radar`, `RadarArea`), drawn and
+  written back: each series a line round the spokes, marked where
+  §21.2.2.154 `c:radarStyle` says `marker`, or the area inside it for `filled`.
+- **Measured** in Excel for Mac's prints of our probes x9l, x9m and x9n, four
+  categories in 10 pt: the first category at the top and the rest clockwise; the
+  gridlines rings from spoke to spoke; every spoke ruled as the value axis is, over
+  the areas and under the lines, and no tick marks on any, though the probe asks for
+  them; the values up the first spoke, 10.5 pt to its left; the names 3.6 pt over and
+  under a spoke's end and 2.75 pt beside it, the farthest 5.3 pt from the chart's
+  edge. Ours stand within 0.3 pt of that, and the middle 1.5 pt to the right of
+  Excel's, by the width we give a legend.
+- **A deliberate difference:** those prints have no markers on the radar's points,
+  though its legend has them. The line charts beside it lost theirs in the same way,
+  so it is taken for a fault of the print, and the markers are drawn.
+- **Counted:** 2 of the corpus' 82 files with a chart have a radar: chartex.docx (five
+  dates) and radar-chart.pptx (four quarters). No `.xls` has one: the two records are
+  tested on our probes and our own tests alone.
+- **Not measured:** more categories than four, where a name begins at its spoke's end
+  as LibreOffice has it; other sizes, the shares above being taken as shares of the
+  size; where a point's data label stands (away from the middle here); a name that
+  has no room, which wraps at its spaces here; categories in reverse, which run
+  anticlockwise here; whether a point without a value cuts an area to the middle.
+  Word and PowerPoint are taken to draw as Excel does. LibreOffice sets the values to
+  the right of the spoke and marks the axes.
+- **Skills:** none lists the kinds of chart. `scope.md` does, and names it now.
+- **Checks:** `tests/chart-radar.test.ts`, 11 cases, and one in
+  `tests/xls-chart-format.test.ts`; none can pass without it.
+
 ### A chart among the shapes of a group — 2026-12-22, reamkit 1.38.0 (v1 after the theme overrides)
 
 - **Change:** a group holds graphic frames beside its shapes (§20.5.2.17), and a

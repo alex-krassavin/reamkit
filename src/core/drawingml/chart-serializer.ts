@@ -32,6 +32,7 @@ import {
   GRID_RULE,
   MINOR_GRID_RULE,
   drawnMarker,
+  drawsLines,
   joinsPoints,
   labelTextOf,
   labelsOf,
@@ -181,6 +182,10 @@ function groupXml(
     const style = `<c:scatterStyle val="${chart.scatterStyle ?? 'marker'}"/>`;
     return `<c:scatterChart>${style}${varied}${series}${labels}${axIds}</c:scatterChart>`;
   }
+  if (type === 'radar') {
+    const style = `<c:radarStyle val="${chart.radarStyle ?? 'standard'}"/>`;
+    return `<c:radarChart>${style}${varied}${series}${labels}${axIds}</c:radarChart>`;
+  }
   // What the first group says of its stacking is the chart's; the others stand unstacked.
   const stated = first ? chart.grouping : undefined;
   if (type === 'line' || type === 'area') {
@@ -235,7 +240,7 @@ function seriesXml(
   cells: ChartCellSource | undefined,
 ): string {
   const { type } = group;
-  const lined = type === 'line' || type === 'scatter';
+  const lined = drawsLines(chart, type);
   const scatter = type === 'scatter';
   // The turn of colours is the file's, by its theme or its colour part, and the
   // part written here has neither beside it.
@@ -307,8 +312,8 @@ function seriesXml(
         : ''
       : categoriesXml(chart, at(chart.categoriesRef), at(s.valuesRef))) +
     (scatter ? `<c:yVal>${values}</c:yVal>` : `<c:val>${values}</c:val>`) +
-    // Office smooths a line that does not say.
-    (lined
+    // Office smooths a line that does not say; a radar's never is.
+    (lined && type !== 'radar'
       ? `<c:smooth val="${scatter && /^smooth/.test(chart.scatterStyle ?? '') ? 1 : 0}"/>`
       : '') +
     '</c:ser>'

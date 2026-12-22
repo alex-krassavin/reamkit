@@ -92,6 +92,7 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:areaChart': 'area',
   'c:area3DChart': 'area',
   'c:scatterChart': 'scatter',
+  'c:radarChart': 'radar',
 };
 
 /**
@@ -204,6 +205,7 @@ export function parseChart(
   // switch: each of its series says what it is marked with.
   const marksPoints = (g: PoNode): boolean =>
     poIs(g, 'c:stockChart') ||
+    (poIs(g, 'c:radarChart') && radarStyleOf(g) === 'marker') ||
     (poIs(g, 'c:lineChart') && poVal(poChildren(g).find((c) => poIs(c, 'c:marker'))) === '1');
   const lineMarkers = groups.some(marksPoints);
   for (const g of groups) {
@@ -292,6 +294,7 @@ export function parseChart(
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
   const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
+  const radarStyle = type === 'radar' ? radarStyleOf(group!) : undefined;
   // §21.2.2.140/§21.2.2.228 — a 3-D pie is a tilted disc, by its view's
   // elevation and turn; Excel writes `rotX="30"` for the one it inserts, and
   // that is its view where the part states none.
@@ -430,10 +433,9 @@ export function parseChart(
   const gridLine = ruled(gridlinesOf(valRoleAx, resolveColor));
   const xGridLine = isScatter ? ruled(gridlinesOf(bottomAxNode, resolveColor)) : undefined;
   // §21.2.2.100 — a category axis rules its categories only where it has major
-  // gridlines of its own; Excel prints x8n's at each boundary between them. A
-  // radar's would be spokes, which we do not draw.
+  // gridlines of its own; Excel prints x8n's at each boundary between them.
   const catGrid =
-    !isScatter && catRoleAx && !poChildren(plotArea).some((c) => poIs(c, 'c:radarChart'))
+    !isScatter && catRoleAx
       ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
       : undefined;
   const catGridLine = catGrid ? (ruled(lineStyleOf(catGrid, resolveColor)) ?? {}) : undefined;
@@ -611,6 +613,7 @@ export function parseChart(
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true } : {}),
+    ...(radarStyle ? { radarStyle } : {}),
     ...(pie3D ? { pie3D } : {}),
     ...(bar3D ? { bar3D } : {}),
     ...(floor ? { floor } : {}),
@@ -2132,6 +2135,14 @@ export function chartHostOf(
     office2007: by2007,
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
   };
+}
+
+const RADAR_STYLES = new Set(['standard', 'marker', 'filled']);
+
+/** §21.2.2.154 `c:radarStyle` of a radar group: `standard` where it states none, or none there is. */
+function radarStyleOf(group: PoNode): NonNullable<Chart['radarStyle']> {
+  const style = poVal(poChildren(group).find((c) => poIs(c, 'c:radarStyle')));
+  return RADAR_STYLES.has(style ?? '') ? (style as NonNullable<Chart['radarStyle']>) : 'standard';
 }
 
 const SCATTER_STYLES = new Set(['none', 'line', 'lineMarker', 'marker', 'smooth', 'smoothMarker']);
