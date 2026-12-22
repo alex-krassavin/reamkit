@@ -199,6 +199,22 @@ describe('the formats of an .xls chart', () => {
     expect(of('radar', [0, 0, 0, 0]).catTickLabelPos).toBe('none');
   });
 
+  it('rules the spokes of a radar as Excel does, and turns its value axis round', () => {
+    const GRID = axisLine(1, AUTO_LINE);
+    const RED = axisLine(0, lineFormat({ we: 1, icv: 0x0a }));
+    // §2.4.341 ValueRange, all of it automatic; fReversed is its flag 0x40.
+    const range = (flags: number): Rec =>
+      rec(0x101f, Uint8Array.of(...new Array<number>(40).fill(0), ...u16(flags)));
+    const of = (cat: ReadonlyArray<Rec>, val: ReadonlyArray<Rec>) =>
+      chartOf({ kind: 'radar', typeData: [1, 0, 0, 0], axes: [...axis(0, cat), ...axis(1, val)] });
+    const auto = axisLine(0, AUTO_LINE);
+    expect(of(auto, auto).radarSpokes).toBeUndefined();
+    expect(of([...auto, ...GRID], auto).radarSpokes).toBe(true);
+    expect(of(auto, RED).radarSpokes).toBe(true);
+    expect(of(auto, [range(0x1f), ...auto]).valAxisReversed).toBeUndefined();
+    expect(of(auto, [range(0x5f), ...auto]).valAxisReversed).toBe(true);
+  });
+
   it('turns and thins its category labels as Tick and CatSerRange state', () => {
     const tick = (flags: number, trot: number): Rec =>
       rec(

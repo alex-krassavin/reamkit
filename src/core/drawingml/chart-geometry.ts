@@ -29,6 +29,7 @@ import {
   LABEL_MARGIN_PT,
   PLOT_MARGIN_PT,
   baselineOffset,
+  cutToLines,
   fitAxisNames,
   lineAscent,
   lineDepth,
@@ -38,6 +39,7 @@ import {
   sideGap,
   sideMargin,
   wrapAtSpaces,
+  wrapWithin,
 } from '@/core/drawingml/chart-axis-labels';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
@@ -3874,27 +3876,69 @@ export function buildPieScene(
 }
 
 // ─── radar chart ────────────────────────────────────────────────────────────
-// How a radar's labels stand, in shares of their size, and how far off the
-// chart's edge the farthest of them is: read off Excel for Mac's prints of our
-// probes x9l and x9m, four categories in 10 pt.
-const RADAR_MARGIN_PT = 5.3;
-/** Between a spoke's end and its category's line: up or down, and across. */
-const SPOKE_LABEL_RISE = 0.36;
-const SPOKE_LABEL_GAP = 0.275;
-/** How far under the middle of that line its baseline lies. */
-const SPOKE_LABEL_DROP = 0.311;
-/** Between the upright spoke and the values beside it. */
-const SPOKE_VALUE_GAP = 1.05;
+// What Excel for Mac's prints of our probes rad1, rad2 and rad3 measure of a radar:
+// 133 of them, in names of 7, 10 and 14 pt.
+/** Between the edge of the chart and the name nearest it: 5.2 pt off one of 10. */
+const radarMarginPt = (sizePt: number): number => 2.05 + 0.318 * sizePt;
+/** How far out along its spoke a name stands, of the radius: the near side of its middle… */
+const NAME_REACH = 1.04;
+/** …or, on an upright spoke, this far short of the nearest of its lines. */
+const NAME_RISE_PT = 0.9;
+/** What a circle keeps for that, whatever its radius. */
+const NAME_GAP_PT = 2.76;
+/** The names that ask for room over and under the circle: up to some 55° off the upright. */
+const NAME_OVER = 0.57;
+/** What a circle keeps of its width beside the widest name, over that and the margin. */
+const NAME_ROOM_PT = 3;
+/** How far under the middle of a line its baseline lies, of its size. */
+const NAME_DROP = 0.308;
+/** Between the upright spoke and the values beside it, of their size. */
+const SPOKE_VALUE_GAP = 1.014;
+/** How far out from its point the middle of a data label stands, of the radius. */
+const RADAR_LABEL_REACH = 0.2;
+
+/**
+ * What of a line lies inside a box: Excel for Mac runs a radar's line on to a
+ * value past the axis' end, and cuts it at the square round the circle.
+ */
+function cutToBox(
+  points: ReadonlyArray<readonly [number, number]>,
+  [x0, y0, x1, y1]: readonly [number, number, number, number],
+): Array<Array<readonly [number, number]>> {
+  const runs: Array<Array<readonly [number, number]>> = [];
+  for (let i = 1; i < points.length; i++) {
+    const [[ax, ay], [bx, by]] = [points[i - 1]!, points[i]!];
+    let [from, to] = [0, 1];
+    for (const [step, room] of [
+      [ax - bx, ax - x0],
+      [bx - ax, x1 - ax],
+      [ay - by, ay - y0],
+      [by - ay, y1 - ay],
+    ] as const) {
+      if (step === 0 ? room < 0 : false) to = -1;
+      else if (step < 0) from = Math.max(from, room / step);
+      else if (step > 0) to = Math.min(to, room / step);
+    }
+    if (from > to) continue;
+    const at = (t: number): readonly [number, number] => [ax + (bx - ax) * t, ay + (by - ay) * t];
+    const run = runs.at(-1);
+    if (from === 0 && run?.at(-1) === points[i - 1]) run!.push(to === 1 ? points[i]! : at(to));
+    else runs.push([from === 0 ? points[i - 1]! : at(from), to === 1 ? points[i]! : at(to)]);
+  }
+  return runs;
+}
 
 /**
  * §21.2.2.153 — lay out a radar {@link Chart} into a {@link ChartScene}: a spoke for each
  * category, the first of them upright and the rest clockwise, each series a line
  * round them through its values, or the area inside it, and the value axis'
  * gridlines rings from spoke to spoke. Its values are labelled up the first
- * spoke, and every spoke is ruled as the value axis is: Excel for Mac's prints of
- * our probes x9l, x9m and x9n, where no axis has its tick marks. They lack their
- * points' markers too, as those of the line charts beside them do: the legend has
- * them, and they are drawn here.
+ * spoke, and its tick marks cross every one. The spokes themselves are ruled only
+ * where {@link Chart.radarSpokes} says so. A name takes a quarter of the chart's
+ * width, and the lines that the circle has room for, the last ending in "…" where
+ * more are cut. Excel for Mac's prints of our probes rad1, rad2 and rad3, the 129
+ * without a legend; they lack their points' markers, as those of the line charts
+ * beside them do: the legend has them, and they are drawn here.
  *
  * @param chart   The radar chart.
  * @param wPt     Frame width in points.
@@ -3944,37 +3988,77 @@ export function buildRadarScene(
   const cy = room.y + room.h / 2;
   const widest = Math.max(1, Math.min(room.w, room.h) / 2);
   const line = lineHeight(catFace.sizePt);
-  const rise = SPOKE_LABEL_RISE * catFace.sizePt;
-  const gap = SPOKE_LABEL_GAP * catFace.sizePt;
-  const margin = box ? 0 : named ? RADAR_MARGIN_PT : PLOT_MARGIN_PT;
+  const margin = box ? 0 : named ? radarMarginPt(catFace.sizePt) : PLOT_MARGIN_PT;
   const widthOf = (text: string): number => widthIn(measure, text, catFace);
-  // A name too long for the room beside a radar half as large wraps at its spaces.
-  const names = (named ? spokes : []).map(({ cos }, c) => {
-    const free = room.w / 2 - margin - gap - (Math.abs(cos) * widest) / 2;
-    return wrapAtSpaces(nameOf(c), cos === 0 ? 2 * free : free, widthOf);
-  });
-  let r = widest;
-  if (!box?.inner) {
-    r -= margin;
-    for (const [c, lines] of names.entries()) {
-      const [across, up] = [Math.abs(spokes[c]!.cos), Math.abs(spokes[c]!.sin)];
-      const width = lines.reduce((w, text) => Math.max(w, widthOf(text)), 0);
-      const half = (lines.length * line) / 2;
-      if (across > 0.05) r = Math.min(r, (room.w / 2 - margin - gap - width) / across);
-      if (up > 0.05) r = Math.min(r, (room.h / 2 - margin - half) / up - rise - half);
-    }
-    r = Math.max(r, widest * 0.4);
-  }
-  // Of the spokes, those at least so far apart at their ends: every one, or every Nth.
-  const spacedBy = (apartPt: number): ReadonlyArray<number> => {
-    const every = Math.ceil((count * apartPt) / (2 * Math.PI * r));
+  const nameRoom = Math.max(line, (room.w - (box ? 0 : 22)) / 4);
+  // Of the spokes, those at least so far apart at the end of a radius: every Nth.
+  const spacedBy = (apartPt: number, radius: number, step = 1): ReadonlyArray<number> => {
+    const every = Math.max(1, Math.ceil((count * apartPt) / (2 * Math.PI * radius * step))) * step;
     return Array.from({ length: Math.ceil(count / every) }, (_, k) => k * every);
   };
-  const ruledSpokes = spacedBy(1);
+  const namedSpokes = named ? spacedBy(line, widest) : [];
+  const nameStep = namedSpokes[1] ?? 1;
+  const whole = namedSpokes.map((c) => wrapWithin(nameOf(c), nameRoom, widthOf));
+  // A cut name's "…" hangs past the width it is placed by.
+  const placedWidth = (lines: ReadonlyArray<string>): number =>
+    lines.reduce((w, text) => Math.max(w, widthOf(text.replace(/…$/, ''))), 0);
+  // The circle that leaves its upright names the room of so many lines, and the one
+  // that leaves its widest name room beside it.
+  const free = room.h / 2 - margin;
+  const under = (count: number): number => free - NAME_GAP_PT - NAME_RISE_PT - count * line;
+  const beside = (lines: ReadonlyArray<ReadonlyArray<string>>): number => {
+    let wide = widest - margin;
+    for (const [k, name] of lines.entries()) {
+      const { cos, sin } = spokes[namedSpokes[k]!]!;
+      if (cos === 0) continue;
+      wide = Math.min(wide, room.w / 2 - margin - NAME_GAP_PT - NAME_ROOM_PT - placedWidth(name));
+      const up = Math.abs(sin);
+      if (up > 0.05) wide = Math.min(wide, (free - (name.length * line) / 2) / up - NAME_GAP_PT);
+    }
+    return wide;
+  };
+  // Excel holds the lines of one name to four radii over the number of them.
+  const held = (radius: number): number => Math.max(1, Math.floor((4 * radius) / (count * line)));
+  const cutTo = (most: number): ReadonlyArray<ReadonlyArray<string>> =>
+    whole.map((lines) =>
+      lines.length > most ? cutToLines(lines, most, nameRoom, widthOf) : lines,
+    );
+  const tallest = (is: (up: number) => boolean): number =>
+    Math.max(
+      1,
+      ...whole.filter((_, k) => is(Math.abs(spokes[namedSpokes[k]!]!.sin))).map((l) => l.length),
+    );
+  const least = widest * 0.4;
+  const circle = (): { r: number; names: ReadonlyArray<ReadonlyArray<string>> } => {
+    if (box?.inner) return { r: widest, names: cutTo(held(widest)) };
+    if (whole.length === 0) return { r: Math.max(least, widest - margin), names: whole };
+    // Names too long for the circle that one line leaves are cut for it, and it stays
+    // where it is their width that sets it; the others have the room they ask for.
+    const most = held(under(1));
+    const cut = tallest(() => true) > most;
+    const asked = cut ? 1 : tallest((up) => up === 1);
+    const wide = Math.max(least, beside(cutTo(most)));
+    if (wide <= under(asked)) return { r: wide, names: cut ? cutTo(held(wide)) : whole };
+    let over = Math.min(
+      most,
+      tallest((up) => up > NAME_OVER),
+    );
+    while (over > 1 && under(over) < least) over--;
+    const r = Math.max(least, Math.min(wide, under(over)));
+    return { r, names: cutTo(held(r)) };
+  };
+  const { r, names } = circle();
+  const ruledSpokes = spacedBy(1, r);
 
   const [lo, hi] = extentOf(chart.series.flatMap((s) => plottedValues(chart, s))) ?? [0, 1];
-  const scale = axisScale(chart, lo, hi, intervalsThatFit(r, valFace.sizePt, false), 0.05);
-  const reach = (v: number): number => r * Math.min(1, Math.max(0, fractionOf(v, scale)));
+  // Its axis ends at the first step at its largest value or past it, with no room over
+  // that, and has the steps that would fit a circle with no names round it.
+  const scale = axisScale(chart, lo, hi, intervalsThatFit(widest, valFace.sizePt, false), 0);
+  // How far out a value stands, which may be past the circle's edge.
+  const reach = (v: number): number => {
+    const share = fractionOf(v, scale);
+    return r * Math.max(0, chart.valAxisReversed ? 1 - share : share);
+  };
   const along = (c: number, off: number): readonly [number, number] => {
     const { cos, sin } = spokes[c]!;
     return [cx + cos * off, cy + sin * off];
@@ -3994,9 +4078,28 @@ export function buildRadarScene(
   if (!chart.gridLine?.none) pushRings(gridStroke(chart.gridLine), units.major);
   const spokeRule = axisStroke(chart.valAxisLine);
   if (spokeRule) {
-    for (const c of ruledSpokes) {
-      polylines.push({ points: [[cx, cy], along(c, r)], ...spokeRule });
+    if (chart.radarSpokes) {
+      for (const c of ruledSpokes) {
+        polylines.push({ points: [[cx, cy], along(c, r)], ...spokeRule });
+      }
     }
+    // A mark stands out on the side of the upright spoke its values are on.
+    const mark = (side: ChartTickMark | undefined, lengthPt: number, at: AxisUnits['major']) => {
+      if (!side) return;
+      const marked = spacedBy(lengthPt, r);
+      for (const off of at.filter((o) => o > 0)) {
+        for (const c of marked) {
+          const { cos, sin } = spokes[c]!;
+          const [x, y] = along(c, off);
+          const aside = (by: number): readonly [number, number] => [x - sin * by, y + cos * by];
+          const ends = [side === 'in' ? 0 : lengthPt, side === 'out' ? 0 : -lengthPt];
+          polylines.push({ points: ends.map(aside), ...spokeRule });
+        }
+      }
+    };
+    const major = MARK_LENGTH * valFace.sizePt;
+    mark(chart.valAxisMarks?.minor, major * MINOR_MARK_SHARE, units.minor);
+    mark(chart.valAxisMarks?.major, major, units.major);
   }
 
   const size = [wPt, hPt] as const;
@@ -4005,20 +4108,17 @@ export function buildRadarScene(
     const plots = pointPlots(chart, series);
     const pointAt = (c: number): readonly [number, number] =>
       along(c, reach(series.values[c] ?? 0));
+    const heldAt = (c: number): readonly [number, number] =>
+      along(c, Math.min(r, reach(series.values[c] ?? 0)));
     const label = (c: number): void => {
-      const { cos, sin } = spokes[c]!;
-      const position = positionOf(chart, series, c);
-      // Away from the centre, unless they say: where Office sets them is not measured.
-      const outward =
-        Math.abs(sin) >= Math.abs(cos) ? (sin > 0 ? 'above' : 'below') : cos > 0 ? 'right' : 'left';
-      const side = (position && POINT_LABEL_SIDES[position]) ?? outward;
-      const spot: LabelSpot = { at: pointAt(c), side, gap: POINT_LABEL_GAP };
+      const off = Math.min(r, reach(series.values[c] ?? 0)) + RADAR_LABEL_REACH * r;
+      const spot: LabelSpot = { at: along(c, off), side: 'centre', gap: 0 };
       pushPointLabel({ labels, polylines }, chart, { series, order, idx: c }, spot, size, measure);
     };
     if (!drawsLines(chart, 'radar')) {
       // An area is cut to the centre where a point has no value.
       const shown = spokes.map((_, c) => c).filter((c) => plots(c) !== 'past');
-      const points = shown.map((c) => (plots(c) === 'value' ? pointAt(c) : ([cx, cy] as const)));
+      const points = shown.map((c) => (plots(c) === 'value' ? heldAt(c) : ([cx, cy] as const)));
       const ruled = series.line?.none ? undefined : series.line?.colorHex;
       if (points.length > 2) {
         polygons.push({
@@ -4038,21 +4138,26 @@ export function buildRadarScene(
       const points = run.map(pointAt);
       for (const [k, c] of run.entries()) {
         const [x, y] = points[k]!;
-        if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), order, x, y, color);
+        const inside = Math.abs(x - cx) <= r + 0.01 && Math.abs(y - cy) <= r + 0.01;
+        if (chart.lineMarkers && inside)
+          pushMarker(sink, chart, markedAt(series, c), order, x, y, color);
         label(c);
       }
       if (series.line?.none && !series.pointLines) continue;
       if (points.length > 1) {
         const closed = missed < 0 && points.length > 2;
-        polylines.push(
-          ...joinedPoints(
-            chart,
-            series,
-            closed ? [...points, points[0]!] : points,
-            closed ? [...run, run[0]!] : run,
-            color,
-          ),
+        const pieces = joinedPoints(
+          chart,
+          series,
+          closed ? [...points, points[0]!] : points,
+          closed ? [...run, run[0]!] : run,
+          color,
         );
+        const square = [cx - r - 0.01, cy - r - 0.01, cx + r + 0.01, cy + r + 0.01] as const;
+        for (const piece of pieces) {
+          const cut = cutToBox(piece.points, square);
+          polylines.push(...cut.map((kept) => ({ ...piece, points: kept })));
+        }
       } else if (runs.length === 1) {
         const [x, y] = points[0]!;
         rects.push({ x: x - 1.5, y: y - 1.5, w: 3, h: 3, fillHex: color });
@@ -4072,20 +4177,22 @@ export function buildRadarScene(
       });
     });
   }
-  for (const c of named ? spacedBy(line) : []) {
-    const lines = names[c]!;
+  for (const c of named ? spacedBy(line, r, nameStep) : []) {
+    const lines = names[c / nameStep]!;
     const { cos, sin } = spokes[c]!;
-    const [x] = along(c, r);
-    const middle = cy + sin * (r + rise + (lines.length * line) / 2);
-    const first = middle + ((lines.length - 1) * line) / 2 - SPOKE_LABEL_DROP * catFace.sizePt;
+    const [x, y] = along(c, NAME_REACH * r);
+    // Its lines are centred on the widest of them.
+    const half = cos === 0 ? 0 : placedWidth(lines) / 2;
+    const middle = cos === 0 ? y + Math.sign(sin) * (NAME_RISE_PT + (lines.length * line) / 2) : y;
+    const first = middle + ((lines.length - 1) * line) / 2 - NAME_DROP * catFace.sizePt;
     lines.forEach((text, k) => {
       if (!text) return;
       labels.push({
         text,
-        x: x + Math.sign(cos) * gap,
+        x: x + Math.sign(cos) * half + (text.endsWith('…') ? widthOf('…') / 2 : 0),
         y: first - k * line,
         ...catFace,
-        align: cos > 0 ? 'left' : cos < 0 ? 'right' : 'center',
+        align: 'center',
       });
     });
   }

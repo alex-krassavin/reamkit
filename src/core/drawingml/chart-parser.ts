@@ -439,6 +439,9 @@ export function parseChart(
       ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
       : undefined;
   const catGridLine = catGrid ? (ruled(lineStyleOf(catGrid, resolveColor)) ?? {}) : undefined;
+  const radarSpokes =
+    type === 'radar' &&
+    (catGrid !== undefined || lineStyleOf(valRoleAx, resolveColor)?.colorHex !== undefined);
   const crossBetween =
     !isScatter && valRoleAx
       ? poVal(poChildren(valRoleAx).find((c) => poIs(c, 'c:crossBetween')))
@@ -614,6 +617,10 @@ export function parseChart(
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true } : {}),
     ...(radarStyle ? { radarStyle } : {}),
+    ...(radarSpokes ? { radarSpokes } : {}),
+    ...(type === 'radar' && axisOrientation(valRoleAx) === 'maxMin'
+      ? { valAxisReversed: true }
+      : {}),
     ...(pie3D ? { pie3D } : {}),
     ...(bar3D ? { bar3D } : {}),
     ...(floor ? { floor } : {}),

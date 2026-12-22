@@ -535,6 +535,8 @@ interface AxisXml {
   readonly linked?: boolean;
   readonly labels?: 'low' | 'high' | 'none' | undefined;
   readonly line?: ChartLineStyle | undefined;
+  /** Whether its line's colour is left to the application. */
+  readonly uncoloured?: boolean;
   /** Its tick marks and minor gridlines; `undefined`, none. */
   readonly marks?: ChartAxisMarks | undefined;
   readonly text?: ChartTextStyle | undefined;
@@ -548,6 +550,11 @@ interface AxisXml {
   readonly dates?: ChartDateAxis | undefined;
   readonly crossing?: 'min' | 'max' | number | undefined;
   readonly between?: 'between' | 'midCat';
+}
+
+function axisLineOf({ line, uncoloured }: AxisXml): ChartLineStyle {
+  if (!uncoloured || line?.none) return { ...AXIS_RULE, ...line };
+  return line?.widthPt === undefined ? {} : { widthPt: line.widthPt };
 }
 
 function axisXml(ax: AxisXml): string {
@@ -578,7 +585,7 @@ function axisXml(ax: AxisXml): string {
     `<c:minorTickMark val="${marks?.minor ?? 'none'}"/>` +
     `<c:tickLblPos val="${ax.labels ?? 'nextTo'}"/>` +
     // Office rules in black an axis, or a gridline, that says nothing of its line.
-    shapeXml(undefined, ax.deleted ? undefined : { ...AXIS_RULE, ...ax.line }, false) +
+    shapeXml(undefined, ax.deleted ? undefined : axisLineOf(ax), false) +
     textXml(ax.text, ax.angleDeg) +
     `<c:crossAx val="${ax.crosses}"/>` +
     (typeof ax.crossing === 'number'
@@ -665,7 +672,10 @@ function axesXml(chart: Chart, secondary: boolean): string {
     titlePlace: chart.placements?.valAxisTitle,
     numberFormat: chart.numberFormat,
     labels: chart.valTickLabelPos,
+    reversed: chart.valAxisReversed,
     line: chart.valAxisLine,
+    // An axis of a radar that states a colour rules its spokes.
+    uncoloured: chart.type === 'radar' && !chart.radarSpokes,
     marks: chart.valAxisMarks,
     text: text?.valAxis,
     crossing: chart.valAxisCrosses,

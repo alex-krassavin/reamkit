@@ -88,7 +88,8 @@ export function forEachChartText(
   const isPie = chart.type === 'pie';
   say('title', chart.title);
   if (!isPie) {
-    say('catAxis', ...chart.categories, ...datesNamed(chart), NUMERALS);
+    // A name with no room for the whole of it is cut, and ends in "…".
+    say('catAxis', ...chart.categories, ...datesNamed(chart), NUMERALS, '…');
     for (const level of chart.categoryGroups ?? []) {
       say('catAxis', ...level.map((group) => group.label));
     }

@@ -2678,6 +2678,12 @@ export interface Chart {
    */
   readonly radarStyle?: 'standard' | 'marker' | 'filled';
   /**
+   * Whether a radar's spokes are ruled, in its value axis' own line: Excel for Mac
+   * rules them only where the category axis has major gridlines, whatever line
+   * those state, or the value axis states a colour (our probes rad1 and rad2).
+   */
+  readonly radarSpokes?: boolean;
+  /**
    * §21.2.2.140 `c:pie3DChart` with §21.2.2.228 `c:view3D` — a pie drawn as a
    * tilted disc: `rotX` the elevation in degrees (90 looks straight down),
    * `rotY` how far its first slice is turned clockwise from twelve o'clock.
@@ -2750,6 +2756,8 @@ export interface Chart {
    * and we printed the ranking upside down).
    */
   readonly catAxisReversed?: boolean;
+  /** The same of a radar's value axis: its largest value stands at the centre. */
+  readonly valAxisReversed?: boolean;
   /**
    * §21.2.2.33/§21.2.2.34 `c:catAx/c:crosses`, `c:crossesAt` — where along the
    * value axis the category axis lies, and so where bars grow from: at the

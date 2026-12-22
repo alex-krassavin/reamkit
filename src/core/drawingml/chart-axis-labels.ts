@@ -348,6 +348,53 @@ export function wrapAtSpaces(
   return out;
 }
 
+/** {@link wrapAtSpaces}, a word wider than the room broken in it too. */
+export function wrapWithin(
+  text: string,
+  room: number,
+  width: (t: string) => number,
+): Array<string> {
+  return wrapAtSpaces(text, room, width).flatMap((line) => {
+    if (width(line) <= room) return [line];
+    const out: Array<string> = [];
+    let cur = '';
+    for (const char of line) {
+      if (cur && width(cur + char) > room) {
+        out.push(cur);
+        cur = '';
+      }
+      cur += char;
+    }
+    return [...out, cur];
+  });
+}
+
+/**
+ * The first of a text's lines, the last of them ending in "…" where some are cut:
+ * at a word, as Excel for Mac cuts the names of our probe rad2.
+ *
+ * @param lines The lines, each within the room.
+ * @param most  How many to keep.
+ * @param room  The width the last may take with its "…".
+ * @param width The measurer.
+ * @returns The lines kept.
+ */
+export function cutToLines(
+  lines: ReadonlyArray<string>,
+  most: number,
+  room: number,
+  width: (t: string) => number,
+): Array<string> {
+  if (lines.length <= most) return [...lines];
+  const kept = lines.slice(0, most);
+  let last = kept.pop()!;
+  while (width(`${last}…`) > room && last.length > 1) {
+    const word = last.lastIndexOf(' ');
+    last = word > 0 ? last.slice(0, word) : [...last].slice(0, -1).join('');
+  }
+  return [...kept, `${last}…`];
+}
+
 /** `text`, or as much of it as fits `room` with an ellipsis after it. */
 function cutTo(text: string, room: number, width: (t: string) => number): string {
   if (width(text) <= room) return text;

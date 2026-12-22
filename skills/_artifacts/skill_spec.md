@@ -1415,6 +1415,48 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Radar charts, as Excel sets them out — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside the drawings they meet)
+
+- **Change, measured in Excel for Mac** from our probes rad1, rad2 and rad3: 133
+  radar charts of 120 to 480 pt, their text in 7, 10 and 14 pt Calibri.
+  - **Spokes** are ruled in the value axis' line, and only where the category axis
+    has major gridlines, whatever line those state, or the value axis states a colour;
+    a width alone rules none, nor does an axis hidden or deleted. Ours ruled them all.
+  - **Tick marks** cross every spoke, 0.3175 of the values' size to a side; `out` is
+    the side the values are written on, and there is none in the middle.
+  - **The value axis** ends at the first step at its largest value or past it, with no
+    twentieth over that, and has the steps a circle with no names round it would fit.
+  - **A name** stands with its near edge at 1.04 of the radius, its lines centred on
+    the widest of them; over and under the circle 0.9 pt from it. It takes a quarter
+    of the chart's width less 22 pt, a word wider than that broken in it, and as many
+    lines as four radii over the number of names hold, "…" ending the last where more
+    are cut.
+  - **The circle** gives way to the widest name beside it, or to the lines of the names
+    within some 55° of the upright, over it and under it. Names too long for the
+    circle that one line leaves are cut first, and it stays where their width sets it.
+  - **A data label** stands a fifth of the radius out from its point.
+  - **A value past a stated end** has the line run on, cut at the square round the
+    circle; one under the least stands in the middle.
+  - **Reversed values** have the largest in the middle.
+- **Agreement:** all 129 without a legend stand within 1.1 pt of Excel's print, the
+  names in its lines and cut where it cuts them. The 4 with a legend stand up to 13 pt
+  off by the room the legend takes, which is next.
+- **Also:** the "…" of a cut name was not among the letters its font is cut down to, in
+  any kind of chart, and was printed blank.
+- **Written back:** a radar whose value axis states no colour is written without one,
+  or Excel would rule its spokes. An `.xls` is read by the same rules (`AxisLine` 1 of
+  its category axis, the value axis' `LineFormat`, `ValueRange` fReversed).
+- **Counted:** both of the corpus' radars change: radar-chart.pptx has five steps for
+  two and its marks, chartex.docx its names closer in. LibreOffice scales both
+  otherwise. No other of the 82 files with a chart changes in pixels.
+- **Not measured:** minor tick marks on a radar; a filled area past a stated end, held
+  at the circle here; names of more than 24 categories, thinned here where they would
+  run into each other. Word and PowerPoint are taken to draw as Excel does. The
+  reversed value axis of any other chart is still read as if it were not.
+- **Skills:** none speaks of radars. `scope.md` says what rules their spokes.
+- **Checks:** `tests/chart-radar.test.ts`, 46 cases with Excel's own figures, and one in
+  `tests/xls-chart-format.test.ts`.
+
 ### Lines beside the drawings they meet — 2026-12-22, reamkit 1.38.0 (v1 after the untyped VML wrap)
 
 - **Change, measured in Word for Mac** (22.12, our probes sqa, sqp, sqr, sqs and

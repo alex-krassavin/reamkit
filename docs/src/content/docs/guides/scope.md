@@ -849,7 +849,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   reversed one keeps its values at its start, and the labels of a crowded one are
   turned before any is left out; an axis in dates (`c:dateAx`) spaces its points by
   date, in the base unit the file states; a radar chart's lines, markers or areas run
-  round its spokes, the first category at the top; tick marks and minor gridlines are drawn as
+  round the circle, the first category at the top, its spokes ruled where Excel rules
+  them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
   stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system

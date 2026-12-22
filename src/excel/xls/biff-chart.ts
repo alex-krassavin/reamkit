@@ -929,9 +929,12 @@ function plotAreaOf(axisGroup: ReadonlyArray<ChartNode>, host: FormatHost): Part
 /** One axis of a chart's axis group, as its Axis record's block states it. */
 interface BiffAxis {
   readonly line: ChartLineStyle;
+  /** Whether that line states a colour of its own. */
+  readonly coloured: boolean;
   readonly deleted: boolean;
   /** Its major gridlines, `none` where it writes no AxisLine for them. */
   readonly grid: ChartLineStyle;
+  readonly gridded: boolean;
   /** §2.4.39 CatSerRange: how the value axis crosses it, and whether it runs backwards. */
   readonly categories?: {
     readonly crossBetween: 'between' | 'midCat';
@@ -945,6 +948,7 @@ interface BiffAxis {
     readonly majorUnit?: number;
     readonly minorUnit?: number;
     readonly crossedAt?: 'max' | number;
+    readonly reversed?: boolean;
   };
   /** Its tick marks and minor gridlines. */
   readonly marks?: ChartAxisMarks;
@@ -964,6 +968,9 @@ interface AxisFormats {
   readonly secondary: string | undefined;
   readonly formatCode: (id: number | undefined) => string | undefined;
 }
+
+/** An automatic line that says nothing, to tell what a line states itself. */
+const UNSTATED: AutoLine = { old: {}, themed: {} };
 
 function axisOf(
   axisGroup: ReadonlyArray<ChartNode>,
@@ -1009,7 +1016,9 @@ function axisOf(
   const labelStep = labelStepOf(range, dataOf(REC_CATLAB));
   return {
     line: lineOf(own ?? { streams }, auto, host, LINE_AXIS),
+    coloured: lineOf(own ?? { streams }, UNSTATED, host, LINE_AXIS).colorHex !== undefined,
     deleted,
+    gridded: grid !== undefined,
     grid: grid ? lineOf(grid, auto, host, LINE_MAJOR_GRIDLINES) : { none: true },
     ...(range && range.length >= 8
       ? {
@@ -1092,6 +1101,7 @@ function valueAxisRange(data: Uint8Array | undefined): BiffAxis['values'] {
     ...(majorUnit !== undefined && majorUnit > 0 ? { majorUnit } : {}),
     ...(minorUnit !== undefined && minorUnit > 0 ? { minorUnit } : {}),
     ...(crossedAt !== undefined ? { crossedAt } : {}),
+    ...((flags & 0x40) !== 0 ? { reversed: true } : {}),
   };
 }
 
@@ -1142,6 +1152,8 @@ function axesOf(
     ...(cat?.categories && type !== 'scatter' ? { crossBetween: cat.categories.crossBetween } : {}),
     ...(val ? { valAxisLine: val.line, gridLine: val.grid } : {}),
     ...(val?.deleted ? { valAxisDeleted: true } : {}),
+    ...(type === 'radar' && (val?.coloured || cat?.gridded) ? { radarSpokes: true } : {}),
+    ...(type === 'radar' && ends?.reversed ? { valAxisReversed: true } : {}),
   };
 }
 
