@@ -1820,9 +1820,10 @@ export interface TableProperties {
   readonly layout?: 'auto' | 'fixed';
   readonly defaultCellMargins?: CellMargins;
   /**
-   * `false` where Word lays a table out without its first cell's margin
-   * standing out past the indent even in a document of Word 2010 and earlier:
-   * one whose package has no default table style to fall under.
+   * `false` where Word keeps a table that states no indent within the column
+   * even in a document of Word 2010 and earlier, where others stand out of it
+   * by their first cell's margin: one whose style, or the package's default
+   * one, states no indent either, not even 0, or that falls under none.
    */
   readonly legacyOutdent?: boolean;
   readonly borders?: CellBorders;
@@ -1839,6 +1840,13 @@ export interface TableProperties {
    * Centers or right-aligns a table narrower than the content width; absent ⇒ left.
    */
   readonly alignment?: 'left' | 'center' | 'right';
+  /**
+   * §17.4.1 `w:bidiVisual` — the table reads from right to left. Its rows hold
+   * the cells as they are drawn, the leftmost first, whatever this says; it
+   * tells which side the table begins at: Word stands it at the right, takes
+   * {@link indentPt} from there, and turns {@link alignment} round.
+   */
+  readonly rightToLeft?: boolean;
   /**
    * §17.4.65 `w:tblInd` — how far the table's leading edge stands in from the
    * text margin. Distinct from {@link alignment}, which shares out the slack a

@@ -114,7 +114,7 @@ import type { StructNode, StructType } from '@/pdf/struct-tree';
 
 import type { MetaPicture, PictureText, TextRun } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
-import type { FloatFrame } from '@/layout/float-position';
+import type { FloatFrame, PlacedFloat } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { PageFieldPlace } from '@/core/numbering/page-fields';
@@ -287,7 +287,7 @@ import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
 import { BAND_PAGE_INSET_PT, floatTopYUpIn, floatXIn } from '@/layout/float-position';
 import { undrawnLoss } from '@/layout/undrawn';
-import { wordColumnWidths } from '@/layout/word-table-columns';
+import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 
 /**
  * PDF/A conformance string: part 1 (ISO 19005-1, PDF 1.4) / 2 (ISO 19005-2) / 3
@@ -1097,7 +1097,7 @@ export interface StyledRenderOptions {
   /**
    * [MS-DOCX] `compatibilityMode` — the version of Word whose layout the
    * document asks for; a Word document that states none is an older Word's
-   * (see {@link legacyTableOutdent}).
+   * (see {@link tableXOffset}).
    */
   readonly compatibilityMode?: number;
   /**
@@ -1696,7 +1696,7 @@ interface OverlayLaidOut {
 interface TableBlock {
   readonly kind: 'table';
   /** §17.4.58 `w:tblpPr` — present when the table floats at an anchor. */
-  readonly float?: FloatAnchor;
+  readonly float?: PlacedFloat;
   readonly rows: ReadonlyArray<RowLayout>;
   readonly heightPt: number;
   readonly totalWidthPt: number;
@@ -7583,7 +7583,14 @@ function layoutShapeBlock(
       // holding one table. Skipped, tdf102466.docx's whole first page — its
       // title, its subtitle and its logo — came out blank.
       if (el.kind === 'table') {
-        const laid = layoutTableBlock(el.table, options, fontResources, imageResources, innerWidth);
+        const laid = layoutTableBlock(
+          el.table,
+          options,
+          fontResources,
+          imageResources,
+          innerWidth,
+          'box',
+        );
         const line: Line = {
           tokens: [],
           contentWidthPt: laid.totalWidthPt,
@@ -16663,14 +16670,33 @@ function mergedStatedHeights(
   );
 }
 
+/**
+ * §17.4.52 `w:tblLayout` — a table in a cell of another is laid out as that one
+ * is, whatever it states: Word for Mac, our probe tcc in modes 14 and 15. In a
+ * `fixed` one its cells' widths stand, else its grid, past the cell's edge and
+ * through the words in them; in an autofit one a `fixed` table of 290 pt drew
+ * 239.3 in a cell of as much.
+ */
+function laidOutAs(table: Table, outer: TableProperties): Table {
+  const { layout, ...properties } = table.properties;
+  if (layout === outer.layout) return table;
+  return {
+    ...table,
+    properties: { ...properties, ...(outer.layout ? { layout: outer.layout } : {}) },
+  };
+}
+
 function layoutTableBlock(
   table: Table,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
+  stands: TableStand = 'page',
+  outer?: TableProperties,
 ): TableBlock {
-  const columnWidthsPt = computeColumnWidths(table, options, fontResources, contentWidth);
+  if (outer) table = laidOutAs(table, outer);
+  const columnWidthsPt = computeColumnWidths(table, options, fontResources, contentWidth, stands);
   // Vertical-merge roles are resolved by the readers (CellProperties.merge);
   // standalone cells carry no marker.
   const mergeRoles: Array<Array<MergeRole>> = table.rows.map((r) =>
@@ -16729,19 +16755,13 @@ function layoutTableBlock(
   growRowsForMerges(rows);
   const heightPt = rows.reduce((s, r) => s + r.heightPt, 0);
   const totalWidthPt = columnWidthsPt.reduce((s, w) => s + w, 0);
-  // §17.4.65 — the table's own indent from the text margin, before the slack a
-  // narrow table's alignment shares out.
-  const xOffsetPt =
-    (table.properties.indentPt ?? 0) +
-    tableXOffset(table.properties.alignment, contentWidth, totalWidthPt) -
-    legacyTableOutdent(table, rows, options) +
-    tableBorderShift(table, rows, options);
+  const xOffsetPt = tableXOffset(table, rows, contentWidth, totalWidthPt, options, stands);
   const overlay = table.overlay
     ? layoutOverlay(table.overlay, options, fontResources, imageResources, contentWidth)
     : undefined;
   return {
     kind: 'table',
-    ...(table.properties.float ? { float: table.properties.float } : {}),
+    ...(table.properties.float ? { float: tableFloat(table, rows, options) } : {}),
     rows,
     heightPt,
     totalWidthPt,
@@ -16757,9 +16777,10 @@ function layoutTableBlock(
  * first cell opens with states `w:pageBreakBefore`, itself or by its style.
  * Word for Mac, in mode 14 and 15: the row goes on to the next page, under the
  * heading rows repeated there, whichever row of the table it is; stated by a
- * later paragraph of the cell, by another cell's first or inside a nested
- * table, it breaks nothing (our probe tpb, 22.12). LibreOffice breaks before
- * the table's first row alone.
+ * later paragraph of the cell, by another cell's first or by a table after the
+ * cell's first paragraph, it breaks nothing (our probe tpb). A table that opens
+ * the cell opens the row with its own first paragraph (nst 25–27, tbx 8–10).
+ * LibreOffice breaks before the table's first row alone.
  *
  * @param row     The row.
  * @param index   Its index in the table.
@@ -16771,6 +16792,10 @@ function rowOpensPage(row: TableRow, index: number, options: StyledRenderOptions
   if (index > 0 && options.layoutProfile === 'libreoffice') return false;
   // A drawing anchored in the paragraph stands before it in the model.
   const first = row.cells[0]?.content.find((el) => !isAnchoredElement(el));
+  if (first?.kind === 'table') {
+    const inner = first.table.rows[0];
+    return inner !== undefined && rowOpensPage(inner, 0, options);
+  }
   return (
     first?.kind === 'paragraph' &&
     resolveParagraphProperties(first.paragraph.properties, options.styles).pageBreakBefore
@@ -16909,63 +16934,209 @@ function growRowsForMerges(rows: Array<RowLayout>): void {
   }
 }
 
+/** Where a table stands: in the page's own column, in a text box, or in a cell of another table. */
+type TableStand = 'page' | 'box' | 'cell';
+
 /**
- * [MS-DOCX] `compatibilityMode` — how far a table stands out past its indent
- * in a document laid out as Word 2010 and earlier lay it out. There the
- * indent places the first cell's TEXT, not the table's edge, so the table
- * stands out by that cell's left margin. Measured in Word for Mac: with
- * first-cell margins of 5.4, 15 and 20pt, the text stands at the margin in a
- * document of mode 14 and in one that states no mode, and 5.4, 15 and 20pt in
- * at mode 15. A 36pt `w:tblInd` puts the text 36pt in, not 41.4. A centred
- * table does not move. Only a Word document's table moves; a spreadsheet has
- * no such history. The text stands its inset in, half its border where that
- * is more than its margin (borderedCellInset): with no margins and a 3 pt
- * edge the table stands out 1.5pt, its rule at 69–72 (fn-brm).
+ * §17.4.28 `w:jc` and §17.4.51 `w:tblInd` — how far in from the left edge of
+ * its room a table stands. Of a table that is not a Word document's, the indent
+ * and what the alignment takes of the room it leaves. A Word document's is
+ * placed as Word for Mac places it (our probes nst, nsb and nsc, 88 cases in
+ * modes 14 and 15 each, and fn-cm, fn-brm):
+ *
+ * - Its indent counts from the side it begins at, and only where it is aligned
+ *   to that side: a centred or right-aligned table has none. In a cell an
+ *   indent out of the cell is none too.
+ * - One wider than its room is centred on it all the same, and hangs out of it
+ *   on both sides, or on the left alone where it is right-aligned.
+ *   n780563.docx centres one of 20 in on a box of 559 pt.
+ * - `w:bidiVisual` turns it round: it begins at the right, and `right` stands
+ *   it at the left.
+ * - In a document of Word 2010 and earlier the side's edge is where its cells'
+ *   TEXT stands, so the table hangs out of the page, or of a box, by the
+ *   margin of its first cell: 5.4, 15 and 20 pt for margins of as much. A
+ *   36 pt indent puts the text 36 pt in, not 41.4. It does where it states an
+ *   indent, be it 0, or its style does, as Word's Normal Table always has;
+ *   under a style that states none, or under none at all, it stays in the
+ *   column (tcl, tcm, tcn, tck).
+ *   Right-aligned it hangs out of the page by the margin of its last cell,
+ *   whatever the styles, but not out of a box.
+ * - From mode 15 the edge is where the border's outer side stands, so the
+ *   table moves in by half its first cell's border: a 0.5 pt edge is drawn at
+ *   72–72.48 and a 3 pt one at 72–74.88 on a 72 pt margin. Right-aligned it
+ *   moves in by half its last cell's on the page and in a cell, but not in a
+ *   box. In a cell a table does that in every mode, and never hangs out. One
+ *   that begins at the right goes half a border further left on the page.
+ *
+ * LibreOffice goes by the same rules but for four: it does not turn a
+ * `w:bidiVisual` table round, a right-aligned table neither hangs out nor moves
+ * in, and that holds in a cell too; and what lets a table stand out is an
+ * indent, its own or that of a style it names itself, be it 0. One with neither
+ * hangs out by half its first cell's border (tcg 7–14).
  *
  * @param table   The table.
- * @param rows    Its laid-out rows, the first cell's margin resolved.
- * @param options Render options: whose document, and which mode.
- * @returns The points to move the table left by, 0 where it stays.
+ * @param rows    Its laid-out rows, the first cell's margin and borders resolved.
+ * @param roomPt  The width of the column, the box or the cell it stands in.
+ * @param widthPt The table's width.
+ * @param options Render options: whose document, which mode, and how it is laid out.
+ * @param stands  Where the table stands.
+ * @returns The points from the left edge of the room to the table's.
  */
-function legacyTableOutdent(
+function tableXOffset(
   table: Table,
   rows: ReadonlyArray<RowLayout>,
+  roomPt: number,
+  widthPt: number,
   options: StyledRenderOptions,
+  stands: TableStand,
 ): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return 0;
-  if (table.properties.legacyOutdent === false) return 0;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
-  const first = rows[0];
-  // A row that starts some columns in (§17.4.14 `w:gridBefore`) has no cell
-  // at the table's edge to line up.
-  if (!first || first.columnXOffsets[0] !== 0) return 0;
-  return first.cells[0]?.padLeftPt ?? 0;
+  const slackPt = roomPt - widthPt;
+  const { alignment = 'left', indentPt, float } = table.properties;
+  if (options.typesetBy === 'word' && float) {
+    // In a cell a floating table goes across it as its place says. On the page
+    // it stands at its anchor, and this counts for nothing (see tableFloat).
+    if (stands !== 'cell') return 0;
+    const at = tableFloat(table, rows, options, stands);
+    return floatXIn(roomFrame(roomPt), at, widthPt);
+  }
+  if (options.typesetBy !== 'word') {
+    const slack = Math.max(0, slackPt);
+    return (
+      (indentPt ?? 0) + (alignment === 'left' ? 0 : alignment === 'center' ? slack / 2 : slack)
+    );
+  }
+  if (alignment === 'center') return slackPt / 2;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const turned = table.properties.rightToLeft === true && !byLibreOffice;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  const begins = alignment === 'left';
+  const cell = edgeCell(rows[0], begins === turned ? widthPt : 0);
+  const halfRule = borderWeight(begins === turned ? cell?.borders.right : cell?.borders.left) / 2;
+  const margin = (begins === turned ? cell?.padRightPt : cell?.padLeftPt) ?? 0;
+  let inPt: number;
+  if (begins) {
+    const states =
+      indentPt !== undefined || (!byLibreOffice && table.properties.legacyOutdent !== false);
+    inPt =
+      stands === 'cell'
+        ? Math.max(0, indentPt ?? 0) + halfRule
+        : (indentPt ?? 0) +
+          (inMode15 ? halfRule : states ? -margin : byLibreOffice ? -halfRule : 0);
+  } else if (byLibreOffice || stands === 'box') {
+    inPt = 0;
+  } else if (inMode15) {
+    inPt = halfRule;
+  } else {
+    inPt = stands === 'page' ? -margin : 0;
+  }
+  const fromRight = begins === turned;
+  const further = turned && inMode15 && stands === 'page' ? halfRule : 0;
+  return (fromRight ? slackPt - inPt : inPt) - further;
 }
 
 /**
- * [MS-DOCX] `compatibilityMode` 15 — how far right a table stands of its
- * indent in a document laid out as Word 2013 and later lay it out: by half its
- * first cell's left border, so that the border's outer edge, not its middle,
- * stands at the indent. Word for Mac draws a 0.5 pt edge at 72–72.48 and a
- * 3 pt one at 72–74.88 on a 72 pt margin, every vertical edge of the table
- * moved with it (fn-cm cA, cJ, cK); in a document of mode 14 or none it draws
- * them about the grid line (cF, cL).
+ * §17.4.58 `w:tblpPr` — the anchor of a floating table, with what the table
+ * stands past the boxes the anchor names. Word for Mac, our probes tce, tcf
+ * and tcd 16–22, modes 14 and 15:
  *
- * @param table   The table.
- * @param rows    Its laid-out rows, the first cell's borders resolved.
- * @param options Render options: whose document, and which mode.
- * @returns The points to move the table right by, 0 where it stays.
+ * - A table aligned right or in the middle (§17.4.28) is so aligned in the box
+ *   its anchor names, whatever `w:tblpX` or `w:tblpXSpec` says.
+ * - In a document of Word 2010 and earlier it is its cells' text that stands in
+ *   the box, as on the page: the table hangs out of it by the margin of its
+ *   first cell at the left, whether offset or aligned there, and of its last at
+ *   the right. An indent moves one that is offset. From mode 15 its rules'
+ *   outer sides stand in the box, and an indent does nothing.
+ * - In a cell of another table the box is the cell's text, in every mode, and
+ *   the table hangs out of nothing.
+ * - One that runs from the right (`w:bidiVisual`) hangs out at the right alone,
+ *   and aligned right it stands at the left.
+ *
+ * LibreOffice reads neither the alignment nor the indent. It hangs an offset
+ * table out as Word does, in a cell too, and by half its rule where it has one;
+ * one aligned to a side keeps to it by the distance text keeps from it there,
+ * `inside` and `outside` standing it at the left.
+ *
+ * @param table   The table, floating.
+ * @param rows    Its laid-out rows.
+ * @param options Render options: whose document, which mode, and how it is laid out.
+ * @param stands  Whether it stands in a cell of another table.
  */
-function tableBorderShift(
+function tableFloat(
   table: Table,
   rows: ReadonlyArray<RowLayout>,
   options: StyledRenderOptions,
-): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return 0;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
-  const first = rows[0];
-  if (!first || first.columnXOffsets[0] !== 0) return 0;
-  return borderWeight(first.cells[0]?.borders.left) / 2;
+  stands: TableStand = 'page',
+): PlacedFloat {
+  const { alignment, indentPt, rightToLeft } = table.properties;
+  const float = table.properties.float!;
+  if (options.typesetBy !== 'word') return float;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  const head = rows[0]?.cells[0];
+  const tail = rows[0]?.cells[rows[0].cells.length - 1];
+  const [halfLeft, halfRight] = [
+    borderWeight(head?.borders.left) / 2,
+    borderWeight(tail?.borders.right) / 2,
+  ];
+  const [padLeft, padRight] = [head?.padLeftPt ?? 0, tail?.padRightPt ?? 0];
+  if (options.layoutProfile === 'libreoffice') {
+    const { leftPt = 0, rightPt = 0 } = float.wrapDist ?? {};
+    const { align: side, relativeFrom = 'column' } = float.posH ?? {};
+    if (side === 'center') return float;
+    if (side !== undefined) {
+      const posH = { relativeFrom, align: side === 'right' ? side : ('left' as const) };
+      return { ...float, posH, past: { leftPt: -leftPt, rightPt: -rightPt } };
+    }
+    return { ...float, past: { leftPt: halfLeft + (inMode15 ? 0 : padLeft), rightPt: 0 } };
+  }
+  const side: 'left' | 'center' | 'right' | undefined =
+    alignment !== 'center' && alignment !== 'right'
+      ? undefined
+      : alignment === 'right' && rightToLeft
+        ? 'left'
+        : alignment;
+  const posH: FloatAnchor['posH'] = side
+    ? { relativeFrom: float.posH?.relativeFrom ?? 'column', align: side }
+    : !inMode15 && indentPt !== undefined && float.posH?.offsetPt !== undefined
+      ? { ...float.posH, offsetPt: pt(float.posH.offsetPt + indentPt) }
+      : float.posH;
+  const past = inMode15
+    ? { leftPt: -halfLeft, rightPt: -halfRight }
+    : stands === 'cell'
+      ? { leftPt: 0, rightPt: 0 }
+      : { leftPt: rightToLeft ? 0 : padLeft, rightPt: padRight };
+  return { ...float, ...(posH ? { posH } : {}), past };
+}
+
+/** A cell's text area as the only box an anchor in it can name, across. */
+function roomFrame(widthPt: number): FloatFrame {
+  return {
+    pageLeft: 0,
+    pageWidth: widthPt,
+    pageTopYUp: 0,
+    pageBottomYUp: 0,
+    marginLeft: 0,
+    contentWidth: widthPt,
+    marginTopYUp: 0,
+    marginBottomYUp: 0,
+    columnLeft: 0,
+    columnWidth: widthPt,
+    anchorY: 0,
+  };
+}
+
+/**
+ * The cell of a table's first row that stands at one of the table's edges. A
+ * row that starts some columns in, or ends some short (§17.4.15 `w:gridBefore`,
+ * §17.4.14 `w:gridAfter`), has none there to line up.
+ *
+ * @param first  The row.
+ * @param edgePt The edge, from the table's left one: 0, or its width.
+ */
+function edgeCell(first: RowLayout | undefined, edgePt: number): CellLayout | undefined {
+  return first?.cells.find((cell, i) => {
+    const left = first.columnXOffsets[i] ?? 0;
+    return Math.abs((edgePt === 0 ? left : left + cell.widthPt) - edgePt) < 0.01;
+  });
 }
 
 /**
@@ -16975,10 +17146,10 @@ function tableBorderShift(
  * 0.5 pt alike (fn-cm cJ, cK); a 0.5 pt edge keeps text its 0.5 pt margin in
  * (cA), and 0.25 pt with none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt
  * (cB, cE). On both sides, and below mode 15 too, where the rules stand about
- * the grid lines (see tableBorderShift): with no margins a 3 pt edge keeps
+ * the grid lines (see tableXOffset): with no margins a 3 pt edge keeps
  * text 1.5 pt in and a 0.75 pt one 0.375 pt, in mode 14 and with no mode
  * alike (fn-brm), and a table that stands out stands out by that much
- * (legacyTableOutdent).
+ * (tableXOffset).
  *
  * @param marginPt The cell's margin on that side.
  * @param border   The border on that edge.
@@ -16994,18 +17165,6 @@ function borderedCellInset(
   return Math.max(marginPt, borderWeight(border) / 2);
 }
 
-// ECMA-376 §17.4.27 (w:jc) — horizontal placement of a table narrower than the
-// content width. Left (default) ⇒ 0; center ⇒ half the slack; right ⇒ all of it.
-function tableXOffset(
-  alignment: TableProperties['alignment'],
-  contentWidth: number,
-  totalWidthPt: number,
-): number {
-  const slack = contentWidth - totalWidthPt;
-  if (slack <= 0 || !alignment || alignment === 'left') return 0;
-  return alignment === 'center' ? slack / 2 : slack;
-}
-
 // ECMA-376 Part 1 §17.4.20 — tblLayout.
 //   "fixed"     → use tblGrid widths verbatim (scaled to tblW if set)
 //   "auto"|absent → auto-fit: column widths derived from cell content widths;
@@ -17015,13 +17174,9 @@ function computeColumnWidths(
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
+  stands: TableStand,
 ): Array<number> {
-  let colCount = table.grid.length;
-  for (const row of table.rows) {
-    let rowCols = row.properties.gridBefore ?? 0;
-    for (const cell of row.cells) rowCols += Math.max(1, cell.properties.colSpan ?? 1);
-    if (rowCols > colCount) colCount = rowCols;
-  }
+  const colCount = tableColumnCount(table);
   if (colCount === 0) return [];
 
   // A Word document's table is laid out as Word lays it out on opening the
@@ -17029,20 +17184,23 @@ function computeColumnWidths(
   // grid standing only where it is what the cells declare (see
   // word-table-columns).
   if (options.typesetBy === 'word') {
-    const reach = legacyCellReach(table, options);
-    const availablePt = contentWidth + reach.left + reach.right;
+    const room = wordTableRoom(table, contentWidth, options, stands);
+    // LibreOffice lays a table out at the grid it reads, whatever its cells ask
+    // for, as long as the rows use as many columns (tcc, tca 10–13 and 23).
+    if (
+      options.layoutProfile === 'libreoffice' &&
+      table.grid.length === colCount &&
+      table.grid.every((w) => w > 0)
+    ) {
+      return gridWidthsScaled(table, room.availablePt, colCount);
+    }
     return (
       wordColumnWidths(table, {
         colCount,
-        availablePt,
-        // A table that does not stand out by its first cell's margin (no
-        // default table style) reaches past the column by the last's alone.
-        ...(table.properties.legacyOutdent === false && reach.left > 0
-          ? { limitPt: availablePt - reach.left }
-          : {}),
+        ...room,
         padding: (cell) => cellPadding(table, cell),
         content: (cell) => cellContentWidths(cell, options, fontResources, contentWidth),
-      }) ?? gridWidthsScaled(table, availablePt, colCount)
+      }) ?? gridWidthsScaled(table, room.availablePt, colCount)
     );
   }
 
@@ -17102,40 +17260,61 @@ function computeColumnWidths(
 }
 
 /**
- * [MS-DOCX] `compatibilityMode` — how much wider than the text column a table
- * may be in a document laid out as Word 2010 and earlier lay it out. There the
- * cells' TEXT spans the column: the table stands out by its first cell's left
- * margin (see {@link legacyTableOutdent}) and reaches past the right one by
- * its last cell's right margin. Measured in Word for Mac, modes 14 and none
- * alike: a 100% table was 534.1pt on a 523.3pt column with 5.4pt margins, a
- * 50% one 267.05pt; with 20pt and 40pt margins at the two ends 583.3pt and
- * 291.65pt; an autofit table of 5in+5in stopped at 534.1pt. A table stated in
- * points did not change. At mode 15 every one of them measured the column
- * alone. With no default table style, where the table does not stand out
- * (see legacyTableOutdent), a percentage still measures both margins past
- * the column, but an autofit table stops where it would have: its right edge
- * the column's plus the last margin (fn-reach: 100% of a 468pt column with
- * 20pt and 40pt margins drew 528pt at 72–600 with no style and at 52–580
- * under Normal Table; an autofit one 508pt at 72–580 and 528pt at 52–580).
+ * [MS-DOCX] `compatibilityMode` — the width a Word table's percentages are
+ * shares of, and the most a table of no stated width takes, in the room it
+ * stands in: Word for Mac, our probes fn-reach, tca, tcb and tcd.
+ *
+ * In a document of Word 2010 and earlier the cells' TEXT spans the column, so
+ * both measure the margins of the first and the last cell past it: a 100 %
+ * table was 534.1 pt on a column of 523.3 with margins of 5.4, and 583.3 with
+ * margins of 20 and 40, whatever its alignment, floating or not, on the page
+ * and in a box. From mode 15 they measure the column alone, and in a cell of
+ * another table they do in every mode.
+ *
+ * A table of no stated width ends where the column does (its last cell's text
+ * does, up to mode 14; the outer side of its rules, from 15), and so takes the
+ * less the further in it is indented, and the more it is indented out. Its
+ * saved grid gives way to that: one of 508 pt, 40 pt wider than the column,
+ * drew 468 in mode 15, 432 behind an indent of 36, 488 with one of −20 and
+ * 465 between rules of 3 pt. Where no default table style lets it stand out
+ * (see {@link tableXOffset}) it begins at the column and is that much less.
+ *
+ * LibreOffice keeps the grid it reads, however wide.
  *
  * @param table   The table.
- * @param options Render options: whose document, and which mode.
- * @returns The points a percentage and the page's limit measure past the
- *          column on each side, 0 where the table stands at it.
+ * @param roomPt  The width of the column, the box or the cell it stands in.
+ * @param options Render options: which mode, and how it is laid out.
+ * @param stands  Where the table stands.
  */
-function legacyCellReach(
+function wordTableRoom(
   table: Table,
+  roomPt: number,
   options: StyledRenderOptions,
-): { readonly left: number; readonly right: number } {
-  const none = { left: 0, right: 0 };
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return none;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return none;
+  stands: TableStand,
+): { readonly availablePt: number; readonly limitPt: number } {
+  const { alignment = 'left', float, indentPt, legacyOutdent } = table.properties;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
   const first = table.rows[0];
-  if (!first || (first.properties.gridBefore ?? 0) > 0) return none;
-  const head = first.cells[0];
-  const tail = first.cells[first.cells.length - 1];
-  if (!head || !tail) return none;
-  return { left: cellPadding(table, head).left, right: cellPadding(table, tail).right };
+  const head = first?.cells[0];
+  const tail = first?.cells[first.cells.length - 1];
+  const begins = alignment === 'left';
+  const indent = !begins || (float && inMode15) ? 0 : (indentPt ?? 0);
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const limit = (most: number): number => (byLibreOffice ? Infinity : Math.max(0, most));
+  if (stands === 'cell' || inMode15 || !head || !tail || (first.properties.gridBefore ?? 0) > 0) {
+    const rules = !inMode15
+      ? 0
+      : (borderWeight(head?.properties.borders?.left ?? table.properties.borders?.left) +
+          borderWeight(tail?.properties.borders?.right ?? table.properties.borders?.right)) /
+        2;
+    const inPt = stands === 'cell' ? Math.max(0, indent) : indent;
+    return { availablePt: roomPt, limitPt: limit(roomPt - rules - inPt) };
+  }
+  const [left, right] = [cellPadding(table, head).left, cellPadding(table, tail).right];
+  // LibreOffice measures the column alone (tcd 1–11).
+  const availablePt = byLibreOffice ? roomPt : roomPt + left + right;
+  const stays = begins && !float && legacyOutdent === false && indentPt === undefined;
+  return { availablePt, limitPt: limit(availablePt - (stays ? left : 0) - indent) };
 }
 
 /** A cell's left and right margins: its own, else the table's, else Word's 0.08in. */
@@ -17150,6 +17329,34 @@ function cellPadding(table: Table, cell: TableCell): { left: number; right: numb
       table.properties.defaultCellMargins?.right ??
       DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT,
   };
+}
+
+/**
+ * Whether an element of a Word table's cell is the empty paragraph that only
+ * closes the cell after a table in it: §17.4.65 `w:tc` has to end in one. It
+ * takes no height in Word for Mac, modes 14 and 15 alike, whatever spacing,
+ * size, exact line, borders, shading or number it states. One with a space, a
+ * break or a hidden word in it, one a drawing is anchored in, and one after
+ * another empty paragraph have their line, and so has one that closes a text
+ * box (our probe nsd). LibreOffice does the same, but keeps a numbered one.
+ *
+ * @param content The cell's content.
+ * @param index   The element's index in it.
+ * @param options The layout's options.
+ */
+function closesAfterTable(
+  content: TableCell['content'],
+  index: number,
+  options: StyledRenderOptions,
+): boolean {
+  if (options.typesetBy !== 'word' || index === 0 || index !== content.length - 1) return false;
+  const el = content[index]!;
+  return (
+    content[index - 1]!.kind === 'table' &&
+    el.kind === 'paragraph' &&
+    el.paragraph.runs.length === 0 &&
+    !(options.layoutProfile === 'libreoffice' && el.paragraph.properties.numbering !== undefined)
+  );
 }
 
 /**
@@ -17180,7 +17387,12 @@ function cellContentWidths(
     if (el.kind === 'paragraph') {
       ({ minPt: lo, maxPt: hi } = paragraphContentWidths(el.paragraph, options, fontResources));
     } else if (el.kind === 'table') {
-      lo = hi = nestedTableWidth(el.table, options, fontResources, contentWidth);
+      ({ minPt: lo, maxPt: hi } = nestedTableWidths(
+        el.table,
+        options,
+        fontResources,
+        contentWidth,
+      ));
     } else {
       const block = el.kind === 'image' ? el.image : el.kind === 'shape' ? el.shape : el.chart;
       if (!block.float) lo = hi = block.width;
@@ -17310,29 +17522,56 @@ function hyphenPieces(text: string): Array<{ text: string; breakAfter: boolean }
 // Nested tables measured for the autofit of the table they stand in, per
 // layout (the font resources are one layout's), so a deep nest is not
 // re-measured at every level.
-const nestedWidths = new WeakMap<ReadonlyMap<string, FontResource>, WeakMap<Table, number>>();
+const nestedWidths = new WeakMap<
+  ReadonlyMap<string, FontResource>,
+  WeakMap<Table, CellContentWidths>
+>();
 
 /**
- * How much of a cell a table nested in it takes: the width of its columns
- * plus its indent. A table sized as a share of its cell fits whatever it gets,
- * so it asks for nothing (Word: a 2in fixed table in an autofit cell made the
- * column 2in and its margins).
+ * How much of an autofit table's cell a table nested in it takes, its indent
+ * too: one of a stated width that width, and one of none from the narrowest its
+ * own words allow to what its cells ask for. Word gave a cell of 5000 twips no
+ * more for a table of 5800 in it, nor for one whose words run on past it, but
+ * grew it to hold one stated 5800 wide, and one whose longest word would not
+ * fit (tcc 12–17). A table sized as a share of its cell fits whatever it gets,
+ * so it asks for nothing.
  */
-function nestedTableWidth(
+function nestedTableWidths(
   table: Table,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
-): number {
-  if (table.properties.float || table.properties.widthType === 'pct') return 0;
+): CellContentWidths {
+  if (table.properties.float || table.properties.widthType === 'pct') return { minPt: 0, maxPt: 0 };
   let cache = nestedWidths.get(fontResources);
   if (!cache) nestedWidths.set(fontResources, (cache = new WeakMap()));
   const hit = cache.get(table);
   if (hit !== undefined) return hit;
-  const widths = computeColumnWidths(table, options, fontResources, contentWidth);
-  const w = widths.reduce((s, v) => s + v, 0) + Math.max(0, table.properties.indentPt ?? 0);
-  cache.set(table, w);
-  return w;
+  const { layout: _layout, ...properties } = table.properties;
+  const fitted: Table = { ...table, properties };
+  const columns = tableColumnCount(table);
+  const { minPt, maxPt } = tableContentWidths(fitted, {
+    colCount: columns,
+    availablePt: contentWidth,
+    limitPt: Infinity,
+    padding: (cell) => cellPadding(table, cell),
+    content: (cell) => cellContentWidths(cell, options, fontResources, contentWidth),
+  });
+  const indent = Math.max(0, table.properties.indentPt ?? 0);
+  const widths = { minPt: minPt + indent, maxPt: maxPt + indent };
+  cache.set(table, widths);
+  return widths;
+}
+
+/** How many columns a table's rows use, at least its grid's. */
+function tableColumnCount(table: Table): number {
+  let count = table.grid.length;
+  for (const row of table.rows) {
+    let columns = row.properties.gridBefore ?? 0;
+    for (const cell of row.cells) columns += Math.max(1, cell.properties.colSpan ?? 1);
+    if (columns > count) count = columns;
+  }
+  return count;
 }
 
 // Recover the integer twips behind a Pt grid column. Grid ratios and sums were
@@ -18079,6 +18318,7 @@ function layoutTableCell(
     );
     const boxes = borderBoxes(paraBlocks);
     for (const [elIdx, el] of cell.content.entries()) {
+      if (closesAfterTable(cell.content, elIdx, options)) break;
       const above = abovePara;
       abovePara = undefined;
       if (el.kind === 'paragraph') {
@@ -18165,6 +18405,8 @@ function layoutTableCell(
           fontResources,
           imageResources,
           innerWidth,
+          'cell',
+          options.typesetBy === 'word' ? tableProps : undefined,
         );
         // Where it sits among the cell's lines: fdo53985.docx opens a cell
         // with a nested table and follows it with a paragraph, and drawing
@@ -19180,6 +19422,8 @@ class PageAssembler {
     clears?: boolean;
     /** The text hugs its outline (see {@link hugsText}). */
     hugged?: boolean;
+    /** A floating table's. */
+    table?: boolean;
   }> = [];
   /**
    * §17.3.1.11 — the drop caps on this page, each with the items its letter
@@ -19243,7 +19487,14 @@ class PageAssembler {
    * Claim the area a side-wrapping float keeps to itself: its own box grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
    */
-  excludeFloat = (f: FloatAnchor, x: number, topYUp: number, w: number, h: number): void => {
+  excludeFloat = (
+    f: FloatAnchor,
+    x: number,
+    topYUp: number,
+    w: number,
+    h: number,
+    table = false,
+  ): void => {
     const d = f.wrapDist;
     // §17.18.104 `notBeside` — the band is the whole COLUMN, however narrow the
     // frame is: what the mode forbids is text beside it, not text near it.
@@ -19262,6 +19513,7 @@ class PageAssembler {
       ...(f.textFrame ? { textFrame: true } : {}),
       ...(clearsText(f) ? { clears: true } : {}),
       ...(hugsText(f) ? { hugged: true } : {}),
+      ...(table ? { table } : {}),
     });
   };
   /**
@@ -19664,6 +19916,7 @@ class PageAssembler {
         textFrame?: boolean;
         clears?: boolean;
         hugged?: boolean;
+        table?: boolean;
       }
     | undefined => {
     const cl = this.colLeft();
@@ -19839,10 +20092,14 @@ class PageAssembler {
 
   /**
    * Whether a line beside drawings is broken inside a word too wide for the
-   * room: Word up to mode 14, unless the text hugs one of them.
+   * room: Word up to mode 14, unless the text hugs one of them or it is a
+   * floating table (tcd 16: the word goes below that one).
    */
-  cutsWords = (beside: ReadonlyArray<{ readonly hugged?: boolean }>): boolean =>
-    this.sectionRules.cutsWordsBeside === true && !beside.some((e) => e.hugged === true);
+  cutsWords = (
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
+  ): boolean =>
+    this.sectionRules.cutsWordsBeside === true &&
+    !beside.some((e) => e.hugged === true || e.table === true);
 
   /**
    * Whether a line may stand in a room beside drawings: one wider than the
@@ -19850,7 +20107,7 @@ class PageAssembler {
    */
   roomFits = (
     room: { readonly width: number; readonly xOffset: number },
-    beside: ReadonlyArray<{ readonly hugged?: boolean }>,
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
   ): boolean => {
     const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
     const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
@@ -22676,7 +22933,7 @@ function paginateSections(
           asm.placeNotes(asm.rowFootnotes(row));
         }
         if (block.float.wrap !== 'none') {
-          asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt);
+          asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt, true);
         }
         continue;
       }
@@ -23502,7 +23759,7 @@ function emitRowChunk(
           emitRowChunk(
             out,
             nrow,
-            nestedX,
+            nestedX + nt.block.xOffsetPt,
             textY,
             pageHeight,
             nt.block.colCount,

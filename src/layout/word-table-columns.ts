@@ -39,10 +39,10 @@ export interface WordColumnsContext {
    */
   readonly availablePt: number;
   /**
-   * The most an autofit table may take, where that is not `availablePt`:
-   * before Word 2013 its right edge stops at the column's plus its last
-   * cell's right margin, and it reaches the first cell's left margin past the
-   * column only where it stands out by it (see legacyCellReach).
+   * The most an autofit table of no stated width may take, where that is not
+   * `availablePt`: less where it is indented, and more where the document lets
+   * it stand out of the column (see wordTableRoom). Its saved grid gives way
+   * to it too.
    */
   readonly limitPt?: number;
   /** A cell's left and right margins, resolved. */
@@ -129,20 +129,21 @@ interface Span {
   readonly max: number;
 }
 
-/**
- * The column widths of a Word table, by Word's rules for its layout mode.
- *
- * @param table The table.
- * @param ctx   The column count, the width to measure against, and the cells'
- *              margins and content.
- * @returns The width of each column in points, or `undefined` where the
- *          table's grid is already what its cells declare and stands as it is.
- */
-export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<number> | undefined {
+/** What a table's rows ask of its columns. */
+interface ColumnClaims {
+  /** How many columns the rows divide. */
+  readonly live: number;
+  readonly cols: Array<Column>;
+  /** The spanning cells. */
+  readonly spans: ReadonlyArray<Span>;
+  /** Every cell, spanning or not, for checking the grid against. */
+  readonly claims: ReadonlyArray<Span>;
+}
+
+/** What the cells of a table ask of its columns: their widths and their content's. */
+function readColumns(table: Table, ctx: WordColumnsContext): ColumnClaims {
   const n = ctx.colCount;
   const fixed = table.properties.layout === 'fixed';
-  const grid = (i: number): number => table.grid[i] ?? 0;
-
   // How far the rows that actually divide the table reach. A grid column past
   // that is Word's own bookkeeping, touched only by a caption row spanning the
   // lot: fdo38414.docx carries a twelfth of an inch of it, and giving it width
@@ -204,8 +205,55 @@ export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<n
       at += span;
     }
   }
+  return { live, cols, spans, claims };
+}
 
-  if (!fixed && gridIsDeclared(claims, live, table)) return undefined;
+/**
+ * How narrow and how wide the content of a table nested in an autofit one asks
+ * its cell to be. One of a stated width asks for that; one of none is as
+ * narrow as its columns' longest words, and as wide as its columns stand.
+ *
+ * @param table The nested table.
+ * @param ctx   As for {@link wordColumnWidths}.
+ */
+export function tableContentWidths(table: Table, ctx: WordColumnsContext): CellContentWidths {
+  const total = (widths: ReadonlyArray<number>): number => widths.reduce((sum, w) => sum + w, 0);
+  const stated = statedWidth(table, ctx.availablePt);
+  const widest = wordColumnWidths(table, ctx);
+  const maxPt = widest ? total(widest) : (stated ?? total(table.grid));
+  if (stated !== undefined) return { minPt: maxPt, maxPt };
+  const { live, cols, spans } = readColumns(table, ctx);
+  const least = cols.map((c, i) => (i < live ? c.min : 0));
+  for (const s of spans) {
+    const short = s.min - total(least.slice(s.start, s.end));
+    if (short > 0) least[s.end - 1]! += short;
+  }
+  const minPt = total(least);
+  return { minPt, maxPt: Math.max(minPt, maxPt) };
+}
+
+/**
+ * The column widths of a Word table, by Word's rules for its layout mode.
+ *
+ * @param table The table.
+ * @param ctx   The column count, the width to measure against, and the cells'
+ *              margins and content.
+ * @returns The width of each column in points, or `undefined` where the
+ *          table's grid is already what its cells declare and stands as it is.
+ */
+export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<number> | undefined {
+  const n = ctx.colCount;
+  const fixed = table.properties.layout === 'fixed';
+  const grid = (i: number): number => table.grid[i] ?? 0;
+  const { live, cols, spans, claims } = readColumns(table, ctx);
+
+  // The grid Word saved stands, but not past the room the table has where it
+  // states no width: a 20 in one in a box of 300 pt drew 300 (tbw 11).
+  const stated = statedWidth(table, ctx.availablePt);
+  const limitPt = ctx.limitPt ?? ctx.availablePt;
+  const gridPt = table.grid.reduce((sum, w) => sum + w, 0);
+  const holds = stated !== undefined || gridPt <= limitPt + 0.5;
+  if (!fixed && holds && gridIsDeclared(claims, live, table)) return undefined;
 
   // A spanning cell whose columns all but one are sized sizes that one too:
   // 2in across two columns, one of them 1in, makes the other 1in.
@@ -259,7 +307,6 @@ export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<n
   });
 
   // A spanning cell's own width is a floor under the columns it covers.
-  const stated = statedWidth(table, ctx.availablePt);
   for (const s of spans) {
     if (s.declared?.kind !== 'abs' && !(s.declared?.kind === 'pct' && stated !== undefined)) {
       continue;
@@ -298,13 +345,13 @@ export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<n
     for (let i = 0; i < live; i++) {
       if (isPct(i)) tableW = Math.max(tableW, cols[i]!.min / cols[i]!.pct);
     }
-    if (!fixed) tableW = Math.min(tableW, ctx.limitPt ?? ctx.availablePt);
+    if (!fixed) tableW = Math.min(tableW, limitPt);
   }
   // No column goes under its minimum, whatever the table asked for: two 12 M
   // words in a 2in autofit table made it 234.9pt. Except past the text column
   // in autofit: there the words break (two 400pt words in a table of no width
   // and in a 6in one drew 261.4pt each).
-  const limit = fixed ? Infinity : Math.max(ctx.limitPt ?? ctx.availablePt, stated ?? 0);
+  const limit = fixed ? Infinity : Math.max(limitPt, stated ?? 0);
   tableW = Math.max(tableW, Math.min(sumMin, limit));
 
   const out = new Array<number>(n).fill(0);

@@ -68,21 +68,25 @@ interface FoldedTableStyle {
   readonly conditions: ReadonlyMap<TableStyleConditionType, TableStyleLayer>;
   readonly rowBandSize: number;
   readonly colBandSize: number;
+  /** Whether it is Word's built-in "Normal Table", or is based on it. */
+  readonly normalTable: boolean;
 }
 
 function applyTableStyle(table: Table, sheet: StyleSheet): void {
   // §17.7.4.17 — a table that names no style takes the one marked
   // `w:default="1"`: under a default "Plain Grid" stating 200 twips Word insets
   // its text 10pt, and under one stating none, 0pt (cell margin probes cE, cO).
-  const styleId = table.properties.styleId ?? defaultTableStyleId(sheet);
+  // So does one that names a style the package has not (tci 1 and 3, tck).
+  const { styleId: stated } = table.properties;
+  const named = stated !== undefined && sheet.styles.get(stated)?.type === 'table';
+  const styleId = named ? stated : defaultTableStyleId(sheet);
   if (!styleId) {
     // With no default table style at all — none in the styles part, one that is
     // not marked default, or no styles part — Word insets the text 10 twips
     // left and right and none top and bottom: 0.48pt on its grid where its own
     // "Normal Table" gives 5.4pt (probes cA, cH, cP, cQ, cR). Nor does such a
-    // table stand out past its indent in a document of Word 2010 and earlier,
-    // by those margins or by ones of its own (cM, cS, cT, cV), where under any
-    // default style it stands out by its first cell's (cL, cU, cW, cX).
+    // table stand out of the column in a document of Word 2010 and earlier, by
+    // those margins or by ones of its own (cM, cS, cT, cV).
     const tp = table.properties as {
       defaultCellMargins?: TableStyleLayer['cellMargins'];
       legacyOutdent?: boolean;
@@ -103,6 +107,7 @@ function applyTableStyle(table: Table, sheet: StyleSheet): void {
     borders?: CellBorders;
     defaultCellMargins?: TableStyleLayer['cellMargins'];
     indentPt?: TableStyleLayer['indentPt'];
+    legacyOutdent?: boolean;
   };
   // §17.7.6 — the table's OWN `w:tblBorders` outrank the style's conditional
   // regions too, so which sides it states has to be known before they are
@@ -131,8 +136,13 @@ function applyTableStyle(table: Table, sheet: StyleSheet): void {
   // it or inherits it: one that names none does not take the default's.
   const { indentPt } = folded.base;
   if (tp.indentPt === undefined && indentPt !== undefined) {
-    if (indentPt !== 0 || table.properties.styleId !== undefined) tp.indentPt = indentPt;
+    if (indentPt !== 0 || named) tp.indentPt = indentPt;
   }
+  // In Word an indent of 0 does count: a table stands out of the column where
+  // its style states one or inherits it, and Word's own Normal Table always
+  // has. Under a style that states none, with margins or without, it does not
+  // (tcl 1, 3 and 10, tcn; tcl 4, 6, 7, 11 and 13 and tcm).
+  if (indentPt === undefined && !folded.normalTable) tp.legacyOutdent = false;
 
   const look = table.properties.look ?? {};
   const setsText =
@@ -419,7 +429,8 @@ function foldTableStyleChain(styleId: string, sheet: StyleSheet): FoldedTableSty
   // margins at all: a table style based on nothing that states none insets
   // its text by 0pt in Word, not by the 5.4pt it would inherit (style-cellmar
   // probes t06, t07, v02, v03).
-  let base: TableStyleLayer = chain.some(isNormalTable) ? {} : { cellMargins: NO_MARGINS };
+  const normalTable = chain.some(isNormalTable);
+  let base: TableStyleLayer = normalTable ? {} : { cellMargins: NO_MARGINS };
   const conditions = new Map<TableStyleConditionType, TableStyleLayer>();
   // §17.7.6.7 / §17.7.6.5 — a style that states no band size, here or up its
   // chain, bands NOTHING in Word 16.114: neither the shading nor the margins
@@ -449,7 +460,7 @@ function foldTableStyleChain(styleId: string, sheet: StyleSheet): FoldedTableSty
     if (style.rowBandSize !== undefined) rowBandSize = style.rowBandSize;
     if (style.colBandSize !== undefined) colBandSize = style.colBandSize;
   }
-  return { base, conditions, rowBandSize, colBandSize };
+  return { base, conditions, rowBandSize, colBandSize, normalTable };
 }
 
 // §17.7.4.9 — Word knows its built-in styles by name, and its "Normal Table"

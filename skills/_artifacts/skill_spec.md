@@ -1415,6 +1415,62 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
+
+- **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,
+  tbw, tbz, tca to tcg and tck to tcn, modes 14 and 15; LibreOffice's PDFs of the
+  same). In mode 15 a table's edges are its rules' outer sides, up to mode 14 its
+  cells' text:
+  - **Up to mode 14 a table hangs out of the column by its first cell's margin
+    only where it, or the style that applies to it, states an indent**, 0
+    included, as Word's own "Normal Table" does. It was wherever a default style
+    was. A `w:tblStyle` that names no style of the file is the default one.
+  - **Alignment.** A centred or right-aligned table has no indent. One wider than
+    its room spills on both sides, a right-aligned one to the left. In a cell, a
+    text box and a header the same as on the page; nothing hangs out there.
+  - **`w:bidiVisual`** begins at the right and counts its indent from there.
+    LibreOffice does not turn the table round.
+  - **Room of an automatic width:** from where the table begins to the column's
+    right edge, up to mode 14 a last cell's margin past it, both margins where it
+    is centred, right-aligned or floats. The saved grid gives way to that.
+  - **100 %** is the column in mode 15 and the column and both margins up to 14,
+    whatever the alignment; an indent moves the table and takes nothing off it.
+    In a cell it is the cell's inner width.
+  - **A table in a cell takes the outer one's layout:** in a fixed one its cells'
+    widths, else its grid, past the cell if they are wider; in an autofit one its
+    text decides within the cell, even where it says it is fixed. Only a stated
+    width or a long word makes the outer cell wider.
+  - **A floating table (`w:tblpPr`):** up to mode 14 its cells' text stands in the
+    box it is placed by and an indent adds to `tblpX`; in 15 its rules do and the
+    indent is not read. Its own `w:jc` centre or right goes before `tblpX` and
+    `tblpXSpec`. `inside` and `outside` go by the page's parity. In a cell it is
+    placed within the cell's text. Text fills both sides of it, and a word wider
+    than the room goes below.
+  - **The empty paragraph that ends a cell after a table** has no height; a space,
+    a break, a hidden run or an anchored drawing in it keeps it. A
+    `w:pageBreakBefore` on the first paragraph of a table that opens a cell breaks
+    before the row.
+- **`'libreoffice'`**: the saved grid stays, percentages are of the column alone, a
+  floating table's own alignment and indent are not read, `inside` and `outside`
+  are the left, and the text's distance stands between a floating table and the
+  edge it is placed by.
+- **Written:** a `.docx` copy keeps `w:bidiVisual`, and states the margins and the
+  indent of a table whose style states none (`TableApart`, `TableInset`,
+  `TableInsetApart`). HTML gives such a table `dir="rtl"`.
+- **Skills:** none. `scope.md` says where a table stands and what holds its width.
+- **Checks:** `tests/word-table-stand.test.ts`, 16 cases, and
+  `tests/word-table-room.test.ts`, 11, on Word's own numbers. Against Word's PDFs
+  nothing is off in those probes but nsd 10, 11 and 21 and tbz 20.
+- **Corpus:** of 1156 files 72 change under `'word'` (41 nearer to LibreOffice's pages, 11
+  further) and `'ream'`, 124 under `'libreoffice'` (82 nearer, 12 further). The
+  further ones of `'word'` were looked at: Word's rule there is another than
+  LibreOffice's. None is newly refused by `strict`.
+- **Open:** a float's `tblpXSpec="right"` stands 0.7 pt short in a cell, and a
+  right-to-left table in a text box 0.7 pt too far right. LibreOffice cuts a
+  nested table at its cell; `'libreoffice'` does not. `w:gridBefore` and
+  `w:gridAfter` of a right-to-left table are not swapped. A `.doc`'s table
+  alignment (sprmTJc) and direction (sprmTFBiDi) are not read.
+
 ### Turned, mirrored and bent shapes of .ppt, .doc and VML — 2026-12-22, reamkit 1.39.0 (v1 after 14329fa)
 
 - **Change, the turn:** a shape of a .ppt or a .doc that is mirrored on one axis turns the

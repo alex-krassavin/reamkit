@@ -83,9 +83,37 @@ describe('a table in a document of Word 2010 and earlier', () => {
     expect(firstCellX(table(), NORMAL, '')).toBeCloseTo(72.5, 2);
   });
 
-  it('stands out by its first cell’s margin under any default style (cX, cU)', () => {
-    expect(firstCellX(table(mar(300)), NORMAL + plainGrid(), '')).toBeCloseTo(72, 2);
-    expect(firstCellX(table(), NORMAL + plainGrid(mar(200)), '')).toBeCloseTo(72, 2);
+  const ZERO = '<w:tblInd w:w="0" w:type="dxa"/>';
+  it('stands out by its first cell’s margin where its style states an indent (cX, cU, cL)', () => {
+    expect(firstCellX(table(mar(300)), NORMAL + plainGrid(ZERO), '')).toBeCloseTo(72, 2);
+    expect(firstCellX(table(), NORMAL + plainGrid(ZERO + mar(200)), '')).toBeCloseTo(72, 2);
+    // Word's own Normal Table has one, whatever it states (tcm).
+    const bare = NORMAL_TABLE_STYLE.replace(/<w:tblPr>.*<\/w:tblPr>/u, '');
+    expect(firstCellX(table(), NORMAL + bare, '')).toBeCloseTo(72, 2);
+  });
+
+  it('stays in the column under a style that states none, the default one or not (tcn, tcl)', () => {
+    expect(firstCellX(table(mar(108)), NORMAL + plainGrid(), '')).toBeCloseTo(77.4, 2);
+    const own = (inner: string, on = ''): string =>
+      NORMAL +
+      NORMAL_TABLE_STYLE +
+      `<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/>${on}<w:tblPr>${inner}</w:tblPr></w:style>`;
+    const styled = (tblPr = ''): string =>
+      table(tblPr).replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="Own"/>');
+    expect(firstCellX(styled(), own(mar(108)), '')).toBeCloseTo(77.4, 2); // tcl 3
+    expect(firstCellX(styled(mar(108)), own(''), '')).toBeCloseTo(77.4, 2); // tcl 1
+    expect(firstCellX(styled(), own(ZERO + mar(108)), '')).toBeCloseTo(72, 2); // tcl 4
+    const based = '<w:basedOn w:val="TableNormal"/>';
+    expect(firstCellX(styled(), own('', based), '')).toBeCloseTo(72, 2); // tcl 6
+    expect(firstCellX(styled(ZERO), own(mar(108)), '')).toBeCloseTo(72, 2); // tcl 7
+  });
+
+  it('takes the default style where it names one the package has not (tci, tck)', () => {
+    const lost = table().replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="Lost"/>');
+    expect(firstCellX(lost, NORMAL + NORMAL_TABLE_STYLE)).toBeCloseTo(77.4, 2);
+    expect(firstCellX(lost, NORMAL + NORMAL_TABLE_STYLE, '')).toBeCloseTo(72, 2);
+    expect(firstCellX(lost, NORMAL)).toBeCloseTo(72.5, 2);
+    expect(firstCellX(lost, NORMAL, '')).toBeCloseTo(72.5, 2);
   });
 });
 

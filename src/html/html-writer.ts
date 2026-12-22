@@ -1114,8 +1114,10 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     css.push(`width:${fmt(table.grid.reduce((sum, w) => sum + w, 0))}pt`);
   }
   if (fixed) css.push('table-layout:fixed');
-  if (table.properties.alignment === 'center') css.push('margin-left:auto;margin-right:auto');
-  else if (table.properties.alignment === 'right') css.push('margin-left:auto');
+  // §17.4.1 — a table that reads from right to left begins at the right.
+  const { alignment, rightToLeft } = table.properties;
+  if (alignment === 'center') css.push('margin-left:auto;margin-right:auto');
+  else if ((alignment === 'right') !== (rightToLeft === true)) css.push('margin-left:auto');
   out.push(`<table${css.length > 0 ? ` style="${css.join(';')}"` : ''}>`);
 
   if (table.grid.length > 0) {

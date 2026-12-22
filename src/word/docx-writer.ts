@@ -345,8 +345,10 @@ interface WriteState {
   readonly styles: ReadonlyMap<string, WrittenStyle>;
   // The table written last, and whether it names a style (see `standsApart`).
   tableBefore?: { readonly xml: string; readonly table: Table; readonly styled: boolean };
-  // Some table names one.
-  tablesApart: boolean;
+  // Whether the package gets Word's "Normal Table", and the styles written
+  // beside it that some table names (see `WRITTEN_TABLE_STYLES`).
+  readonly normalTable: boolean;
+  readonly tableStyles: Set<WrittenTableStyle>;
   // The kinds of note whose own numbers name a character style.
   readonly noteMarks: Set<'footnote' | 'endnote'>;
 }
@@ -451,7 +453,8 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       paragraph: flow.styles.wordTemplate?.paragraph !== undefined,
     },
     styles,
-    tablesApart: false,
+    normalTable: hasNormalTable(flow),
+    tableStyles: new Set(),
     noteMarks: new Set(),
   };
   const docScope = newScope();
@@ -1055,14 +1058,44 @@ const NORMAL_TABLE_STYLE =
   `<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>${NORMAL_TABLE_MARGINS}</w:tblPr></w:style>`;
 
 /**
- * A table style for a table to stand apart from the one before (`standsApart`).
- * It repeats "Normal Table"'s margins instead of being based on it: LibreOffice
- * sets the text of a table whose style has an indent of 0 at the margin in a
- * document of Word 2010 and earlier, and the table may be one that had none.
+ * The table styles written beside "Normal Table", each with the name it has:
+ *
+ * - "Table Apart" is for a table to stand apart from the one before
+ *   (`standsApart`), and is as Normal Table, or empty where there is none.
+ * - "Table Inset" is for one that Word keeps within the column in a document of
+ *   Word 2010 and earlier (`legacyOutdent`), where Normal Table's stand out of
+ *   it. It states no indent, which is what tells the two apart, and the second
+ *   is for such a table that has to stand apart too.
  */
-const tableApartStyle = (asNormal: boolean): string =>
-  '<w:style w:type="table" w:customStyle="1" w:styleId="TableApart"><w:name w:val="Table Apart"/>' +
-  `<w:uiPriority w:val="99"/>${asNormal ? `<w:tblPr>${NORMAL_TABLE_MARGINS}</w:tblPr>` : ''}</w:style>`;
+const WRITTEN_TABLE_STYLES = {
+  TableApart: 'Table Apart',
+  TableInset: 'Table Inset',
+  TableInsetApart: 'Table Inset Apart',
+} as const;
+type WrittenTableStyle = keyof typeof WRITTEN_TABLE_STYLES;
+
+const writtenTableStyleXml = (id: WrittenTableStyle, asNormal: boolean): string =>
+  `<w:style w:type="table" w:customStyle="1" w:styleId="${id}">` +
+  `<w:name w:val="${WRITTEN_TABLE_STYLES[id]}"/><w:uiPriority w:val="99"/>` +
+  (asNormal && id === 'TableApart'
+    ? `<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>${NORMAL_TABLE_MARGINS}</w:tblPr>`
+    : '') +
+  '</w:style>';
+
+/**
+ * Whether the package gets Word's "Normal Table": not where every table of the
+ * document stays within the column (`legacyOutdent`), as in a package that has
+ * no such style.
+ */
+function hasNormalTable(flow: FlowDoc): boolean {
+  const tables = (stays: boolean) => (v: object) => {
+    const { rows, grid, properties } = v as Partial<Table>;
+    return (
+      Array.isArray(rows) && Array.isArray(grid) && (properties?.legacyOutdent === false) === stays
+    );
+  };
+  return someWithin(flow, tables(false)) || !someWithin(flow, tables(true));
+}
 
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
@@ -1092,7 +1125,8 @@ function stylesXml(
     | 'normal'
     | 'template'
     | 'styles'
-    | 'tablesApart'
+    | 'normalTable'
+    | 'tableStyles'
     | 'noteMarks'
   >,
   flow: FlowDoc,
@@ -1142,10 +1176,6 @@ function stylesXml(
         `${run ? `<w:rPr>${styleRunXml(run)}</w:rPr>` : ''}</w:style>`,
     )
     .join('');
-  const noNormalTable = someWithin(
-    flow,
-    (v) => (v as { legacyOutdent?: unknown }).legacyOutdent === false,
-  );
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
@@ -1157,10 +1187,8 @@ function stylesXml(
     named +
     [...state.noteMarks].map(noteMarkStyleXml).join('') +
     lineNumberStyleXml(flow) +
-    // …but a document whose own package has no such style: Word sets its tables
-    // without it, and says so in the model (`legacyOutdent`).
-    (noNormalTable ? '' : NORMAL_TABLE_STYLE) +
-    (state.tablesApart ? tableApartStyle(!noNormalTable) : '') +
+    (state.normalTable ? NORMAL_TABLE_STYLE : '') +
+    [...state.tableStyles].map((id) => writtenTableStyleXml(id, state.normalTable)).join('') +
     '</w:styles>'
   );
 }
@@ -1956,8 +1984,16 @@ function emitBlock(
     // is nothing to draw, and no table Word writes.
     if (el.table.rows.length > 0) {
       const styled = standsApart(out, el.table, state);
-      state.tablesApart ||= styled;
-      const xml = tableXml(el.table, losses, state, scope, styled);
+      const inset = state.normalTable && el.table.properties.legacyOutdent === false;
+      const style = inset
+        ? styled
+          ? 'TableInsetApart'
+          : 'TableInset'
+        : styled
+          ? 'TableApart'
+          : undefined;
+      if (style) state.tableStyles.add(style);
+      const xml = tableXml(el.table, losses, state, scope, style);
       state.tableBefore = { xml, table: el.table, styled };
       out.push(xml);
     }
@@ -2881,7 +2917,7 @@ function mediaRelId(resource: ResourceId, state: WriteState, scope: PartScope): 
 }
 
 /**
- * Whether the table to write names the style {@link tableApartStyle} writes. Two `w:tbl` one
+ * Whether the table to write names a style to stand apart ({@link WRITTEN_TABLE_STYLES}). Two `w:tbl` one
  * right after the other are one table to Word and to LibreOffice, unless their
  * styles differ ([MS-DOC] 2.4.3). The styles themselves are not written: what
  * they give is on the cells. So of tables that stood apart every second names an
@@ -2906,11 +2942,20 @@ function tableXml(
   losses: Array<Loss>,
   state: WriteState,
   scope: PartScope,
-  styled = false,
+  style?: WrittenTableStyle,
 ): string {
+  // §17.4.1 — of a table that reads from right to left the file holds the cell
+  // drawn rightmost first, the model the leftmost.
+  if (table.properties.rightToLeft) {
+    table = {
+      ...table,
+      grid: [...table.grid].reverse(),
+      rows: table.rows.map((row) => ({ ...row, cells: [...row.cells].reverse() })),
+    };
+  }
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  return `<w:tbl>${tblPrXml(table.properties, styled)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl>${tblPrXml(table.properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /**
@@ -2923,10 +2968,11 @@ function tableXml(
  * an alignment). One reconstructed from a PDF's glyph positions carries none of
  * it, so `Ream.parse(pdf).convert('docx')` wrote a document Word turned away.
  */
-function tblPrXml(p: TableProperties, styled = false): string {
+function tblPrXml(p: TableProperties, style?: WrittenTableStyle): string {
   const out: Array<string> = [];
-  if (styled) out.push('<w:tblStyle w:val="TableApart"/>');
+  if (style) out.push(`<w:tblStyle w:val="${style}"/>`);
   if (p.float) out.push(tblpPrXml(p.float));
+  if (p.rightToLeft) out.push('<w:bidiVisual/>');
   if (p.widthType !== undefined) {
     const w =
       p.widthType === 'pct'

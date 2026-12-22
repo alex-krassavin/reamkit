@@ -362,7 +362,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   cell margins beat its style's, side by side. A default paragraph style that says
   left and 12pt gives way to a table style's alignment and size, or to the document
   defaults', up to compatibility mode 14 or where the document says so
-  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table in a text box
+  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table stands where
+  Word stands it: its rules at the column's edge in compatibility mode 15, its
+  cells' text there up to mode 14, where it or its style states an indent. One of
+  an automatic width ends at the column's other edge, one in a cell takes the outer
+  table's layout, and one read from right to left (`w:bidiVisual`) begins at the
+  right. A table in a text box
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
