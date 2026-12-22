@@ -6558,3 +6558,14 @@ what was done:
   Cambria Math. No further guidance changes with the bump.
 - **Checks:** the gate on the release commit, `tests/skills` among it, and
   `intent maintainer check`.
+
+### Release 1.39.0 — 2026-12-22
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.38.0 to
+  1.39.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above. The scope guide now says of a `nextColumn`
+  section what b224134 measured: the next column in every mode. No skill says
+  otherwise, so none changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.

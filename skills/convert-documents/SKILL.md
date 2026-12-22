@@ -13,7 +13,7 @@ metadata:
     handle encrypted input, and read the loss report or refuse lossy output.
   type: core
   library: reamkit
-  library_version: '1.38.0'
+  library_version: '1.39.0'
 sources:
   - src/index.ts
   - src/core/converter/ream.ts

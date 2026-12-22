@@ -3,6 +3,469 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.39.0
+
+A release about Word documents again, and the charts, workbooks and decks
+beside them. Charts draw much more of what they hold, and stock and radar
+charts are drawn at all. Arabic letters join, brackets face the text they
+enclose, and right-to-left text is ordered as Word orders it. Sections,
+drawings, borders and page numbers stand where Word prints them, and a
+document written as `.docx` keeps what was read.
+
+Read **Changed** before you upgrade: `createConverter` lays out PDF and SVG
+as `Ream` does, `strict` refuses more files, and hidden text is no longer
+printed. Where a bullet says a rule is Word's, Excel's or PowerPoint's, it
+was measured there, on files of our own, unless the bullet or the scope
+guide says otherwise. It names the `layoutProfile` where a rule is limited
+to one.
+
+### Added
+
+- **Charts draw more of what they hold**, and it is written back to `.docx`
+  and `.xlsx`. Set as Excel prints it; Word and PowerPoint are taken to do
+  the same.
+  - Stock and radar charts, each an empty frame before, with the high-low
+    lines, drop lines and up and down bars a line chart may have too. The
+    colours of one that states none follow LibreOffice.
+  - Data labels say what their switches ask, or the words their author
+    typed, and stand on the side they name or where they were moved. Outside
+    a pie a label was its point's value alone, and a scatter, an area and a
+    line over bars had none. An `.xls` chart's labels are still not read.
+  - Tick marks and minor gridlines. Every axis was a bare line.
+  - An axis in dates (`c:dateAx`) spaces its points by date; they stood one
+    slot apart. The unit and step of one that states none are not measured.
+  - A title or a legend stands where its author dragged it, and a chart
+    pasted with its source formatting keeps its own colours, fonts and line
+    widths (`a:themeOverride`).
+  - A chart inside a group of shapes of a `.docx` or an `.xlsx`, which was
+    passed over. No program was asked about its place.
+
+- **Emoji.** An emoji no other face draws (😀 🎉 🧡) was its font's missing
+  glyph. It is now set in Noto Emoji, in black and white, fetched as the
+  other Noto faces are (from `@expo-google-fonts/noto-emoji`, through
+  `fontFetch` where one is given) and only for a document that holds one.
+  `ScriptKey` gains `'emoji'`, and a `fontProviders` chain is asked for it.
+  A flag, a skin tone, a keycap or a family is one picture, never cut in
+  two. Under `layoutProfile: 'word'` an emoji is an em wide wherever Word
+  draws it in Apple Color Emoji.
+
+- **Sections in the next column** (`w:type` `nextColumn`, and its like in a
+  `.doc`) begin there, after a section of as many columns on the same paper,
+  and are written back. They were read and written as `nextPage`. On its
+  later pages such a section's columns are still as wide as the section's
+  before it; under `'libreoffice'`, up to mode 14, it is a page of one
+  column. A `.doc`'s section columns are read; its text stood in one.
+
+- **A line break that clears drawings** (`w:br w:clear`) goes on below them,
+  or in the next room that reaches the edge it names. It was read as any
+  other break.
+
+- **Underlines of every kind Word names** are read from a `.docx` and a
+  `.doc`, written back, and drawn with Word's dashes and waves. `words`, the
+  long and dot-dash kinds, the heavy dash and the heavy and double waves
+  were no underline, or a single rule from a `.doc`. In a deck, a sheet's
+  shape or a text box, an underline takes its own kind and colour
+  (`a:uFill`); every one was a single rule in the text's colour.
+
+- **Lines, arrows and connectors on a sheet** (`xdr:cxnSp`) are drawn. They
+  were not read. Curved connectors, and elbows of four and five legs, were
+  rectangles in every format. No program was asked about either.
+
+- **Chart sheets of an `.xls`** were left out without a word. Each is a page
+  of its own, as Excel prints it.
+
+- **Japanese era dates in workbooks.** The codes `g` to `ggg`, `e` and `ee`
+  were printed as letters. They print the era and its year in a Japanese
+  locale, and the year alone in any other, as in Excel.
+
+### Changed
+
+- **`createConverter().convert` lays out PDF and SVG as `Ream` does.** It
+  had a way of its own, and gave wrong output without saying so:
+  - **An `.xls` converted to PDF with `encrypt` came out unencrypted**, and
+    one with `signature` unsigned: of the page options it took only `pdfA`,
+    `info` and `section`. Convert again any such file that has to be
+    protected. An `.xlsx` and a `.docx` were encrypted as asked.
+  - To PDF, a `.pptx` came out as one blank page, with no loss. A `.doc`, a
+    `.ppt` or a PDF was refused with an error.
+  - The losses of reading the source were not reported, so `strict` let them
+    pass.
+  - Without fonts given, a workbook was set in one family whatever its cells
+    name, and Han, Hangul and Arabic came out as boxes. SVG without fonts
+    was refused.
+
+  Both now give the same bytes and the same losses, for all seven formats.
+  The output changes for callers who give no fonts, since each family and
+  script is fetched. The converter still takes no password.
+
+- **`strict: true` refuses more files, because more is reported.** All of
+  this was left out or drawn plainer without a word:
+  - Charts: a surface, bubble, pie-of-pie or bar-of-pie chart, whose frame
+    stays empty; trend lines, error bars, a data table, the series lines of
+    a stacked chart, the drop lines of an area chart, and shapes drawn over
+    a chart. Reported as `degraded`: a 3-D line or area chart drawn flat,
+    cylinders and cones as boxes, a logarithmic axis as linear, an `.xls`
+    bubble chart as a scatter.
+  - A chart whose part cannot be read, a sheet's chart of a kind new in
+    Office 2016, a sheet's SmartArt with no cached drawing, and a formula in
+    a drawing's text that no picture stands for.
+  - In a workbook: cell notes the page setup does not print, embedded
+    objects, and a grid clipped at its limits. Only `readXlsx` told of them.
+    One cell note is enough to refuse a workbook, though Excel does not
+    print it either. A metafile picture on a sheet that is drawn is no
+    longer reported.
+  - In a `.docx` Ream writes: a spreadsheet's data bars, icons and
+    sparklines, letters stacked in a cell, a picture fill repeated at a
+    stated size, an embedded font named and not embedded, and a picture
+    whose bytes are missing.
+
+- **What an author hid is not shown.**
+  - Hidden text (`w:vanish`, and a `.doc`'s) was printed, and stood in the
+    PDF's text layer, in SVG, HTML and Markdown. It is left out of all of
+    them, as Word leaves it out of print, whether a run, a paragraph mark or
+    a style hides it. A hidden item still counts in its list, a note whose
+    reference is hidden is still printed, and a paragraph whose mark alone
+    is hidden runs on into the next. No loss is reported. A `.docx` written
+    from the document keeps the text, still hidden.
+  - A shape, picture, chart or group hidden in the Selection Pane is left
+    out in every Office format, and an `.xls` no longer prints its cell
+    notes over the cells. In a `.docx`, a hidden picture or chart that
+    stands in the line is printed and a hidden group there leaves its room
+    blank, as Word has them. Excel and PowerPoint were not asked. A `.docx`
+    written from the document does not hold what was left out.
+
+- **A paragraph's direction is what its file states.** In every format, a
+  paragraph that began with a Hebrew or Arabic letter was set right to left.
+  A `.docx`, `.doc`, `.pptx` or `.ppt` paragraph now runs left to right,
+  flush left, unless it says otherwise, as Word and PowerPoint set it. What
+  a deck or a `.doc` says of it was not read, and is now. A sheet's cell
+  with no reading order, and text read back from a PDF, still go by the
+  first letter.
+
+- **Word files that leave their defaults out, under
+  `layoutProfile: 'word'`.** Where a package writes no `w:rPrDefault`,
+  unnamed text is set as Word's own template sets it: the theme's minor
+  font, Aptos with no theme, at 12pt. It was Times New Roman 10pt, which
+  still holds under an empty one. With no `w:pPrDefault`, a paragraph that
+  states no spacing has 8pt after it and lines of 278/240. Other fonts may
+  be fetched.
+
+### Fixed
+
+- **Charts written to `.xlsx` and `.docx`.** Every series named cells of a
+  `Sheet1` the file need not have, a scatter lacked the `c:scatterStyle` its
+  schema requires, and a combination was written as bars. A chart in an
+  `.xlsx` now names the cells it was read from, or states its values, as it
+  does in a `.docx`; it keeps the lines, markers and axes it was read with,
+  and is checked against the schema. In an `.xlsx` it is held by its cells
+  again: each was placed in points, too narrow and off its cells in Excel.
+  Workbooks written this way open in Excel with their charts' values right.
+
+- **The columns of a section on a new page all begin at its own top
+  margin.** Past the first, they began at that of the section before, and so
+  did the rule between them.
+
+- **Drawings that were missing.**
+  - A chart in a table cell of a Word document was not drawn at all. A
+    picture or a shape anchored in a cell, past the line where a page breaks
+    the row, was on no page, and so was one in a turned cell ahead of its
+    words. How Word sets drawings in cells is not measured.
+  - Pictures in SmartArt nodes were empty on a slide, and in any diagram
+    Ream lays out itself. So was a sheet's shape filled with a picture.
+
+- **Text that was missing.** The runs inside `w:dir` and `w:bdo` never
+  reached the page. They are set in the direction these name, except under
+  `'libreoffice'`: LibreOffice ignores it. A footnote whose custom mark is
+  only a blank was printed nowhere.
+
+- **Page numbers are real wherever they stand.** `PAGE` and `NUMPAGES` in
+  the text, a table, a text box or a note, and in a header's table or text
+  box, printed the result the file stores: "1" for Word's "56". They print
+  the real number, in the numerals of their section or their switch
+  (`\* roman`), and so do `SECTIONPAGES` and `SECTION`, except under
+  `'libreoffice'`. A locked field in the text and `PAGEREF` still print what
+  is stored. A document whose stored numbers are wrong is laid out again, up
+  to four times.
+
+- **Sections begin, end and share a page where Word has them.** Under
+  `'libreoffice'` they follow LibreOffice.
+  - A page a continuous section shares keeps the header, footer, margins,
+    borders and numerals of the section it began in. It had the last one's.
+  - Up to compatibility mode 14, a continuous section goes to a new page
+    where the page holds a footnote; in mode 15 it stays.
+  - Columns are evened only where a continuous break ends them, and the rule
+    between them stands beside its own columns alone.
+  - A page break that ends a section leaves no blank page before one on a
+    new page.
+
+- **Text and drawings stand together as Word sets them.** Under
+  `'libreoffice'` they follow LibreOffice.
+  - A drawing wrapped top and bottom stood at the column's left, in the
+    flow. It stands at its anchor, and lines and tables go below it.
+  - Lines before a drawing's paragraph that the drawing reaches ran through
+    it. They are set beside it, and several drawings beside a line leave it
+    the room all of them leave.
+  - A line takes a room beside a drawing where it is wider than 18pt and
+    holds the line's first word; 36pt was asked for. Text begins there at
+    the room's edge or its indent, not at the sum of both.
+  - A VML shape whose `w10:wrap` names no type lets the text run through it.
+    It was wrapped as a square.
+  - A heading kept with the next paragraph stays with one a drawing is
+    anchored in.
+  - Words that a later filled shape, picture or shading covers are covered,
+    in Word files, decks and sheets. They came out on top. PowerPoint and
+    Excel are taken to paint as Word does.
+
+- **Tables in Word documents.**
+  - A row that runs on under repeated heading rows leaves room for them. A
+    page could stand empty but for a line.
+  - `w:pageBreakBefore` begins a page at any row whose first cell opens with
+    it, except under `'libreoffice'`, which keeps to the table's first.
+  - Up to mode 14, or where the document asks for it, a default paragraph
+    style's left alignment and 12pt give way in a table to the table's
+    style. `overrideTableStyleFontSizeAndJustification` is now read.
+  - A cell's text keeps clear of a border thicker than its margins below
+    mode 15 too.
+
+- **Notes.** A section's `w:numStart` and `w:numRestart`, and a `.doc`'s,
+  are read and written. A numeral format named in the settings part alone is
+  not followed, as in Word; it was. A count that starts again on each page
+  is not followed yet. Between two footnotes stands the larger of their
+  spaces, not both, and a `.doc`'s notes open with the file's own separator.
+
+- **Automatic spacing a style asks for**, as Word's "Normal (Web)" does, was
+  none. It is 14pt, but not between the items of a list or at a table cell's
+  top and foot.
+
+- **Borders in Word's special patterns.** A 3-D, waved or hatched rule was
+  one solid line, and a table's or a page's compound rule a double. Each is
+  drawn line by line, in greys or in strokes, at Word's depth, and crossings
+  in a table meet as Word's do. The pieces Word adds at the corners of a
+  wave are not drawn, nor a coloured 3-D rule's shades. A paragraph's dashes
+  grow with the rule. A `w:between` rule with no other rule is drawn. A
+  `.doc`'s are drawn as a `.docx`'s, and a written `.docx` names the pattern
+  the file named.
+
+- **Page borders** hang from the line their space puts them on, not astride
+  it, and meet at the corners as Word draws them. `w:shadow` and `w:display`
+  are followed, dashes grow with the rule (except under `'libreoffice'`),
+  and a `.doc`'s page borders are read.
+
+- **A line may break at a soft hyphen**, and draws a hyphen there. It was
+  dropped, and a word too wide for its line was cut between two letters.
+  This holds in Hebrew and Arabic too, and for a `.doc`'s optional hyphens.
+  Under `'word'` a U+00AD typed in the text is always drawn and breaks
+  nothing, as in Word.
+
+- **Frames, drop caps and text boxes.**
+  - A frame's words are cut to the frame, so an exact frame's overflow no
+    longer runs over the text below it. A line that begins at a drop cap's
+    foot stands at the margin.
+  - Text in some twenty more preset shapes stands in the shape's own text
+    rectangle, not its whole box; a box that grows to its text grows by it,
+    and a flip mirrors it. A line in a text box or a turned cell keeps its
+    paragraph's indents.
+
+- **Condensed and expanded text** (`w:w`) in a `.docx` was drawn at its full
+  width. It is read and laid out at its share.
+
+- **Small capitals and form checkboxes, under `layoutProfile: 'word'`,** are
+  set as Word sets them: small letters at four fifths to the half point, on
+  the line of the full size, and a checkbox as a drawn square at its
+  `w:size`.
+
+- **An inline picture of a `.doc` stands in its line.** It followed its
+  paragraph's text. An inline shape still does.
+
+- **Arabic letters join.** In Noto Sans Arabic, the face Ream fetches, every
+  letter was drawn in its isolated form. Each now takes the form its
+  neighbours give it, lam and alef are one ligature, and the PDF reads back
+  as written. A face you supply that has neither single substitutions nor
+  presentation forms still draws its letters apart, and vowel marks are not
+  moved to their anchors.
+
+- **Right-to-left text is ordered as Unicode asks**, in every profile.
+  - Brackets, quotation marks and paired signs face the text they enclose.
+    The text layer keeps them as written.
+  - Mathematical operators, arrows and shapes take the direction around
+    them. They counted as left-to-right letters.
+  - Latin after Hebrew marked `w:rtl` in a right-to-left paragraph stands at
+    the line's end, not beside its start.
+  - A run's shading, underline and strike lie under its own letters, not its
+    neighbour's.
+
+- **Runs marked `w:rtl` or `w:cs` take their own bold, italic and size**
+  (`w:bCs`, `w:iCs`, `w:szCs`), which were not read: every character in
+  them, at 10pt where no size is stated. They took the Latin ones. Under
+  `'libreoffice'` this goes by each character's script.
+
+- **Under `layoutProfile: 'word'`, right-to-left runs are set as Word sets
+  them.**
+  - Each stretch of runs that agree in `w:rtl` is ordered on its own, and so
+    is a list's number.
+  - Numbers follow the run's language (`w:lang w:bidi`, now read). Under
+    Arabic, or where none is stated, "4-5" is drawn "5-4" and the parts of a
+    date with slashes stand in reverse; under Hebrew both stay whole. Digits
+    take the run's Latin font, except under Hebrew and Yiddish.
+  - An italic is the upright face leaning, except under Hebrew, Yiddish,
+    Syriac and Divehi, which have the true italic.
+  - List numbers, bullets, note marks and page numbers take Word's font,
+    size, bold and side.
+  - Direction marks and embeddings are neither drawn nor measured, and an
+    isolate isolates nothing.
+
+- **Hebrew and Arabic are as wide as in the font named.** The stand-ins draw
+  Hebrew 13% wider than Times New Roman and 8% wider than Arial, and Arabic
+  a fifth wider than Arial and narrower than Courier New. Text in these
+  fonts is scaled to their widths, in every profile.
+
+- **Under `layoutProfile: 'word'`, symbols stand on the line of the face
+  Word draws them in.** A symbol, a currency sign or a fraction the run's
+  font lacks stood on the line of the face Ream drew it in. MS Gothic and
+  faces like it draw each sign in the middle of its cell, and a list marker
+  follows its level's `w:hint`.
+
+- **Han is drawn in the forms of the font named**, Japanese, Chinese or
+  Korean, before the run's language is asked. A `.pptx`'s and a `.ppt`'s
+  East Asian fonts are read, and the languages of a `.ppt` and an `.xls`.
+
+- **No boxes where nothing should show.** A variation selector, a word
+  joiner or a tag that no face has takes no room. Under `'ream'` and
+  `'libreoffice'` a character no face draws reads back from the PDF as
+  itself, not as U+FFFD.
+
+- **`layoutProfile: 'libreoffice'` follows LibreOffice further.** Each
+  character of a Word document is set by its own script and a paragraph
+  ordered by its own direction, whatever `w:rtl` its runs state. The line
+  over the notes is LibreOffice's own. A symbol font's code reads back as
+  the code.
+
+- **Shapes as their definitions draw them.** A cube, a decision, a
+  terminator, a rectangular callout, a folded corner and a smiley face were
+  plain rectangles, and the slants, shafts and corners of arrows, trapezoids
+  and polygons were measured on the wrong side. A cube's, a bevel's and a
+  can's faces are shaded as in Word. Each preset dash is its own pattern.
+  Upright text in a shape turned a quarter is set level.
+
+- **SmartArt's words** stand in the rectangle the diagram states, in the
+  theme's font, on slides and in documents. They stood in the middle of
+  their node, or under the ring inside it. LibreOffice was the only
+  reference.
+
+- **A chart is set as Office sets it.**
+  - A chart's text in a `.docx` or `.pptx` takes the size, weight, colour
+    and font it states; all of it was grey, 9pt and 13pt. What is unsaid is
+    10pt black in the theme's font, as in Word, and in PowerPoint by
+    analogy. Chinese, Japanese and Korean text is no longer boxes.
+  - A series is drawn at its own width and dash, with the marker it names;
+    every line was 1.5pt and solid. Axes, gridlines and frames take the
+    theme's width and Office's greys.
+  - Category labels that do not fit are turned before any is left out, and a
+    value axis is cut into steps by its own length and its labels' size.
+  - A series plots its cells' values, not the text they print: "$1,000" and
+    "50%" plotted as 0. Hidden cells are left out, an empty one is a gap, a
+    zero or a bridge as the chart says, values written in the chart itself
+    are read, and a category axis prints dates, not serial numbers.
+
+- **An `.xls` chart is drawn from its own records.** Its lines, fills,
+  markers, titles, legend, number formats, stacking and second axis are
+  read, and it stands in its anchor. It took an `.xlsx`'s defaults, at a
+  fixed size where the flow had reached.
+
+- **A sheet's drawings print as Excel prints them.**
+  - They are painted in the order the file writes them, not kind by kind.
+  - A picture is turned and mirrored as it states, a turned drawing prints
+    on every page it spans, and a sheet fitted to its page shrinks its
+    drawings' text and outlines too.
+  - A text box sets its text in the theme's font, on each font's own line,
+    and cuts it, or ends it in "…", where it says so. The sheet prints down
+    to the box's last line.
+  - A sheet with no cells prints its drawings, and one with no values its
+    filled and ruled cells.
+
+- **Hidden rows, columns and sheets of an `.xls` are not printed.** All
+  were. An `.xlsx` written from either format keeps them hidden, and the
+  sheet's default column width and row height; both were lost.
+
+- **Formats and direction in workbooks.** A cell formatted as a month alone
+  (`mmm`) printed the letters. A `x16r2:formatCode16` is read before the
+  `formatCode` beside it, as in Excel. An `.xls`'s reading order is read,
+  and a General cell keeps the side of its first letter whatever the order.
+
+- **A deck's text takes its styles as PowerPoint gives them.**
+  - A text box starts from the deck's default text style, a placeholder from
+    the master's, and either from PowerPoint's own where the deck states
+    none.
+  - A shape's or a cell's own `a:lstStyle`, a paragraph's `marR` and a run's
+    `a:highlight` are read. Spacing in points replaces an inherited fraction
+    of a line, and a level that states no indent has none, not half an inch
+    a level.
+  - An empty paragraph draws no bullet, takes no number and stands at its
+    mark's size.
+  - A bullet takes the colour, size and font its nearest level gives it, an
+    ordinary font's as LibreOffice draws it. "••" is one dot, and a large
+    bullet no longer pushes its line down.
+  - Text centred in its box, or at its foot, leaves out the space after the
+    last paragraph.
+
+- **A slide's tables are set as PowerPoint sets them.** Cells keep their
+  margins and their anchor, in the theme's minor font. A style's rules stand
+  on the edges of the part they belong to, its bands and fills are laid as
+  PowerPoint lays them, and a rule takes its own dash. A turned or stacked
+  cell breaks its lines at the height of its rows, and a word too wide for a
+  cell is cut. Medium Style 1 and Light Style 1 - Accent 1, which decks name
+  without defining, are known.
+
+- **A `.ppt` reads its text boxes and styles**, as LibreOffice reads them. A
+  box has its own insets, anchor, turn and no-wrap; every one was wrapped,
+  level and at the top. Empty paragraphs are kept, a level starts from the
+  one above it, a half or quarter body takes the body's bullets, a box's
+  ruler sets its margins, and a bullet has its own font and size.
+
+- **A document written as `.docx` keeps what was read.** The writer left
+  out, and did not say so:
+  - contextual spacing, complex-script bold, italic and size, a list level's
+    tabs and formatting, the default languages, the document grid, `w:ptab`,
+    `w:sym`, form checkboxes, and a page number with no stored result;
+  - a floating table's place, page borders, line numbers, the gutter, the
+    rule between columns, the background, picture bullets, the font table,
+    the theme, and the title, author and dates;
+  - a drawing's anchor, line, fill, shadow, arrowheads and linked boxes.
+
+  In LibreOffice most copies now lay out as their originals; three, with a
+  floating table, lists and page borders, were printed in Word too, and
+  match. An `.xlsx` is still written without pictures, shapes, comments,
+  hyperlinks, headers, footers and the formats of whole columns and rows,
+  and no loss says so.
+
+- **Text after a picture or a cut line keeps its own weight in the PDF.** A
+  line after a picture, a formula, a turned line or a clipped cell could
+  take the bold stroke or the letter width of a run before it.
+
+- **Also in Word documents:** line numbers stand 9pt from the text in a
+  section of several columns, not 18; `w:start` counts the lines passed over
+  before the first number; a chart in a note, an equation's size and the
+  curves of Word's WordArt are read.
+
+### Internals
+
+- The bidi class and mirror of every character come from a table generated
+  from ICU 79.1 (Unicode 18.0) by `scripts/build-bidi-table.ts`, and the
+  emoji no fetched face draws from `scripts/build-emoji-gap.ts`.
+- `Ream` and `createConverter` share one list of readers
+  (`src/core/converter/readers.ts`).
+- The skills and the scope guide say what is read, drawn, written and left
+  out now, and that `createConverter` brings every reader and writer into a
+  bundle.
+- The tests check written charts against the chart schema, and none
+  downloads Noto Emoji. A timing test of a chart's point overrides no longer
+  reads a clock.
+- The model gains, among others, `RunProperties.hidden`, `boldCs`,
+  `italicCs`, `fontSizeCsPt` and `bidiLang`, `Run.clearBreak`,
+  `'nextColumn'` as a `sectionStart`, nine underline styles, `Chart.undrawn`
+  and the `'radar'` chart type. `Run.field` can be `SECTIONPAGES` or
+  `SECTION`.
+
 ## 1.38.0
 
 A release about Word documents, old and new, set where Word sets them. The

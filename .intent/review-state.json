@@ -3,61 +3,61 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "ec93727518df21b4a8219dc2315bf118d3601132f38da22b2cbd79d305a7953e",
+      "fingerprint": "4e8abf5f26e83f3509de8f9d6816050097fb5ae2b25f6f685f897389f232a3e4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "bed5a505780f7622fcbb16a29fb9f295aa5f5450fb3b97bee89f8a64a9865980",
+        "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "createConverter's PDF and SVG go through Ream; convert-documents no longer lists it among the exports that spare a bundle",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/convert-documents/SKILL.md, src/core/converter/ream.ts at 1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae"
+        "Changed: skills/convert-documents/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "315146ffc868143110fd0ac828f2a4f190c8942e87107407a0c8bc24cdc1d2b6",
+      "fingerprint": "c109df80f46d74d87e02cb750f157b06e4b0294cd964c3918f74c71140a4a9b6",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
+        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
       },
-      "head": "1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "createConverter's PDF and SVG go through Ream; convert-documents no longer lists it among the exports that spare a bundle",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae"
+        "Changed: skills/documents-to-markdown/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "1f7c31718c34e4c143a24c9c1b2d80a8d1cb373c1e4df2201f19cee1c3816a5c",
+      "fingerprint": "7c3435842715eca35677e843ac9b4e7cfc2a44c395a64f6ebe8a53228720c194",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
+        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "createConverter's PDF and SVG go through Ream; convert-documents no longer lists it among the exports that spare a bundle",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae"
+        "Changed: skills/pdf-compliance/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "5c876990d051d245a522d37de8fc522f80b573e5f95e59acfe174ead2b066fb2",
+      "fingerprint": "8ddda0568b81271df4cd96f3632eeb7d1e9167afe4eab08b98405ad7d93a83b8",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
+        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "createConverter's PDF and SVG go through Ream; convert-documents no longer lists it among the exports that spare a bundle",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts at 1b3a4fc1d966dfadb8ab835a77df8d70e7c85dae"
+        "Changed: skills/supply-fonts/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "bc6394476def686a72e87ef5877ba2775475caa0a59711b8cc77ed781abd5931",
+      "fingerprint": "0b066e25d91c53e47e20fcb471d74073fbc8d845412f8bd368d82babf1fc6658",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "79e755cf1e7c8ea0b84c6f121b599a564d080974659bff5bff7e0246dac4447e",
-        "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
-        "skills/convert-documents/SKILL.md": "bed5a505780f7622fcbb16a29fb9f295aa5f5450fb3b97bee89f8a64a9865980",
-        "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
-        "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
+        "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
+        "skills/_artifacts/skill_spec.md": "7ea173b35451c292ae4e040d647e5ebecb29af8efeb23d38ee044657b842d2ea",
+        "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
+        "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
+        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
+        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
+        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "074c0df4ff0cc3b04b02dafd90bbd48a8c7d1d9d",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "fix(word): the default paragraph style's left alignment and 12pt give way in a table's cells to what the table's style s",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 074c0df4ff0cc3b04b02dafd90bbd48a8c7d1d9d"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     }
   }
