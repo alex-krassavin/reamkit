@@ -694,12 +694,6 @@ describe('a GIF picture', () => {
     const prepared = prepareImage(gif(true));
     expect([...unzlibSync(prepared.smaskData!)]).toEqual([255, 0, 0, 255]);
   });
-
-  it('paints the see-through pixels white when PDF/A-1 forbids the mask', () => {
-    const prepared = prepareImage(gif(true), { flattenAlpha: true });
-    expect(prepared.smaskData).toBeUndefined();
-    expect([...unzlibSync(prepared.data)].slice(3, 6)).toEqual([255, 255, 255]);
-  });
 });
 
 describe('a washed picture (§14.1.2.10 @gain/@blacklevel)', () => {

@@ -54,7 +54,10 @@ const { bytes: pdf, losses } = await doc.convertWithReport('pdf', { pdfA: 'PDF/A
 const pdfa = await doc.convert('pdf', { pdfA: 'PDF/A-2b' });
 ```
 
-- Part 1 (`PDF/A-1a`, `PDF/A-1b`): PDF 1.4, transparency flattened.
+- Part 1 (`PDF/A-1a`, `PDF/A-1b`): PDF 1.4, transparency flattened. Where a
+  see-through shape, shadow or picture lies over other content it becomes fine
+  dots, reported as `degraded` under `pdf.archival` with its pages; a JPEG 2000
+  picture is left out, reported as `dropped`.
 - Part 2 (`2a`, `2b`, `2u`): PDF 1.7, transparency kept. The usual choice.
 - Part 3 (`3a`, `3b`, `3u`): part 2 plus embedded files.
 - Level `a` adds the tagged logical structure (headings, tables, lists, figure

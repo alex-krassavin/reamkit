@@ -1415,6 +1415,45 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### PDF/A-1 without transparency — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+
+- **Why:** a file that says it is PDF/A-1 may hold no opacity below 1 and no soft mask (ISO 19005-1
+  §6.4). Ours kept both for everything but a picture's own mask: of 1703 corpus files written as
+  PDF/A-1a 98 failed veraPDF on that alone. None does now.
+- **Change:** `src/pdf/flat-transparency.ts` goes through a page in the order it is painted in and
+  makes each see-through thing solid, by what lies under it (`page-ground.ts`):
+  - Over one colour the two are mixed, and nothing is told: the page looks the same. This holds for
+    fills, lines, words, shadows, gradients that fade, soft masks, washes and duotones.
+  - Over anything else a fill, a shadow and a picture become a screen of dots, 300 to the inch, in
+    the colour itself (`dot-screen.ts`): a one-bit image mask, which lets what is under it show. A
+    line and a word take the colour they have over the mean of what is there. Each kind is a
+    `degraded` loss of `pdf.archival`, once a document, with its pages.
+  - A half of a see-through line lies on the shape's own fill, and has a colour of its own.
+  - A JPEG 2000, which PDF/A-1 does not allow, is left out: `dropped`, `images.jp2`.
+- **A picture's soft mask** was laid on white whatever it stood on. It is mixed with the ground it
+  has, or cut in dots.
+- **Gradients** were one flat colour in every PDF/A. They are shadings in all three parts, and in
+  parts 2 and 3 a gradient that fades and a duotone keep their soft masks.
+- **Two patterns of dots:** two screens of one pattern fall on each other, and the lower would not
+  show. A shadow's silhouettes are rings, one round the other, since a viewer that shows the page
+  small makes each screen a tone, and two of them darker than either.
+- **A JPEG** keeps its data; its colour space states the mix, as a wash's does, so `mutool draw`
+  shows it right only with `-M 0`. The mean under a line or a word reads a baseline JPEG
+  (`src/core/jpeg.ts`, moved from the PDF reader); a progressive one counts as a middle grey.
+- **Counted:** the 247 corpus files with a see-through colour, as PDF/A-1b: all pass veraPDF, where
+  157 did; 39 have a loss. Each page was compared with the same page of the plain PDF by its tone
+  in blocks of 6 pt, and the thirty with the largest difference looked at. No plain PDF of 1735
+  corpus files changes by a byte.
+- **Drawn by** poppler, MuPDF and Apple's Quartz: in Quartz the dots can be seen on a dark ground
+  when the page is shown small.
+- **Checks:** `tests/pdfa-1-transparency.test.ts`, 13 cases, 10 of which fail without the change,
+  and a slide of `tests/verapdf.test.ts` with every kind of see-through thing, as PDF/A-1a and -1b.
+- **What still fails** in the same 1703 files as PDF/A-1a, 15 of them: a font without `ToUnicode`
+  (13), a `CIDSet` that is missing (3), glyph widths (2), a language that is no tag (1), an array
+  of more than 8191 elements (1).
+- **Not done:** a brightness and contrast in PDF/A-2 and -3 stays a veil. The opacity of a slide's
+  words is mixed over white when the deck is read, in every output, whatever they stand on.
+
 ### A drawing in front of the text hides what stands under it — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 - **Change:** a Word document's drawing in front of the text (`behindDoc="0"`, a VML shape with a
@@ -1575,8 +1614,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   while the last one names a header of its own.
 - **Checks:** `tests/deleted-marks.test.ts`, 29 cases, most of them built as a .docx and as a .doc;
   21 fail without the change.
-- **Not measured:** a .doc in Word. Its rules are the .docx's; LibreOffice's .doc of delm15 states
-  a part of the marks, and those cases come out as Word prints the .docx.
+- **A .doc in Word:** one is printed, delh15d.doc, LibreOffice's copy of delh15. All six cases come
+  out as ours do, words and places. The copy states the deleted marks but not that the table's rows
+  are deleted, so the text before the table keeps its own look there. A .doc whose table states it,
+  as 53446.doc's does, goes by the .docx's rule and is not measured.
 - **Not done:** a deleted mark at the end of a table's cell inside another cell, in a .doc.
 
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)

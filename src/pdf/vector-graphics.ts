@@ -58,6 +58,38 @@ function shadowBbox(
     : undefined;
 }
 
+/**
+ * How far one layer of a shape's blurred shadow is grown (see
+ * {@link shadowBlurLayers}): about the silhouette's own centre, from half the
+ * blur inside it to half outside, the first layer the smallest.
+ *
+ * @param shape The shape.
+ * @param layer The layer, from 0.
+ * @returns The matrix to put before the shape's own, or `undefined` for a
+ *   shadow of one layer, which is the shape's size.
+ */
+export function shadowGrowth(
+  shape: VectorShape,
+  layer: number,
+): readonly [number, number, number, number, number, number] | undefined {
+  const { shadow } = shape;
+  if (!shadow) return undefined;
+  const { count } = shadowBlurLayers(shadow);
+  const bbox = count > 1 ? shadowBbox(shape) : undefined;
+  if (!bbox) return undefined;
+  const [a, b, c, d] = shape.transform;
+  // In the shape's local units.
+  const local = shadow.blurPt / (Math.sqrt(Math.abs(a * d - b * c)) || 1);
+  const grow = -local / 2 + ((layer + 0.5) * local) / count;
+  const halfW = Math.max((bbox.maxX - bbox.minX) / 2, 1e-6);
+  const halfH = Math.max((bbox.maxY - bbox.minY) / 2, 1e-6);
+  const cx = (bbox.minX + bbox.maxX) / 2;
+  const cy = (bbox.minY + bbox.maxY) / 2;
+  const sx = Math.max((halfW + grow) / halfW, 0);
+  const sy = Math.max((halfH + grow) / halfH, 0);
+  return [sx, 0, 0, sy, cx * (1 - sx), cy * (1 - sy)];
+}
+
 /** The operators that set a stroke's pen: its width, ends, corners, dashes and colour. */
 function penOf(stroke: StrokeStyle): Array<string> {
   const [r, g, b] = hexToRgb01(stroke.colorHex);
@@ -108,8 +140,6 @@ export function emitVectorShape(
     // fraction of the shadow's transparency: where they overlap the colour
     // builds back up to what the shadow asked for, and the rim fades out over
     // the radius. PDF has no blur operator short of a soft-masked image.
-    const bbox = shadowBbox(shape);
-    const scale = Math.sqrt(Math.abs(a * d - b * c)) || 1;
     const { count } = shadowBlurLayers(shadow);
     for (let i = 0; i < count; i++) {
       out.push('q');
@@ -120,19 +150,8 @@ export function emitVectorShape(
         `${num(a)} ${num(b)} ${num(c)} ${num(d)} ` +
           `${num(e + shadow.dxPt)} ${num(f - shadow.dyPt)} cm`,
       );
-      if (count > 1 && bbox) {
-        // Grow the silhouette about its own centre, from half the blur inside
-        // to half outside, in the shape's local units.
-        const local = shadow.blurPt / scale;
-        const grow = -local / 2 + ((i + 0.5) * local) / count;
-        const halfW = Math.max((bbox.maxX - bbox.minX) / 2, 1e-6);
-        const halfH = Math.max((bbox.maxY - bbox.minY) / 2, 1e-6);
-        const cx = (bbox.minX + bbox.maxX) / 2;
-        const cy = (bbox.minY + bbox.maxY) / 2;
-        const sx = Math.max((halfW + grow) / halfW, 0);
-        const sy = Math.max((halfH + grow) / halfH, 0);
-        out.push(`${num(sx)} 0 0 ${num(sy)} ${num(cx * (1 - sx))} ${num(cy * (1 - sy))} cm`);
-      }
+      const grown = shadowGrowth(shape, i);
+      if (grown) out.push(`${grown.map(num).join(' ')} cm`);
       out.push(`${num(sr)} ${num(sg)} ${num(sb)} rg`);
       let shadowEvenodd = false;
       for (const path of shape.paths) {
@@ -207,6 +226,10 @@ export function emitVectorShape(
     out.push(...outline, 'S');
   } else {
     out.push(...outline, paintOp(filled, stroke !== undefined, evenodd));
+  }
+  if (stroke?.insideHex !== undefined) {
+    out.push(...outline, evenodd ? 'W* n' : 'W n');
+    out.push(...penOf({ ...stroke, colorHex: stroke.insideHex }), ...outline, 'S');
   }
   out.push('Q');
   return out;

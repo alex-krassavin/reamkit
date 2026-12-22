@@ -510,8 +510,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
   tall a line of the cell, and goes to the next page whole. A picture's **washout**
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
-  its colours in PDF and SVG by the rule Word prints them by; in PDF/A, and for a
-  JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
+  its colours in PDF and SVG by the rule Word prints them by; in PDF/A-2 and -3, and
+  for a JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
@@ -1031,6 +1031,12 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **PDF / compliance**
 - PDF/A-1, -2, -3 at levels a / b / u — all formally **veraPDF-validated**.
+- **PDF/A-1 has no transparency.** What a document has see-through is mixed with the
+  colour under it, where that is one colour. Over several, or over words or a picture,
+  a see-through fill, shadow or picture is drawn as a screen of fine dots, and a
+  see-through line or word in the colour it has there on the whole; the loss report
+  names the pages. A JPEG 2000 picture, which that part does not allow, is left out
+  and reported. PDF/A-2 and -3 keep both as they are.
 - **PDF/UA-1** (ISO 14289-1) — veraPDF-validated, alone or combined with PDF/A-2a
   in a single file.
 - Tagged PDF — logical structure tree, headings, tables, lists (with `Lbl`

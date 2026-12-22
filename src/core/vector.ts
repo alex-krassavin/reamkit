@@ -53,6 +53,11 @@ export interface StrokeStyle {
   readonly dash?: ReadonlyArray<number>;
   /** How opaque the line is, `0..1`, apart from the fill's; absent is opaque. */
   readonly alpha?: number;
+  /**
+   * The colour of the half of the line that lies on the shape's own fill, where
+   * a see-through line is painted solid (PDF/A-1) and comes out in two.
+   */
+  readonly insideHex?: string;
 }
 
 /**

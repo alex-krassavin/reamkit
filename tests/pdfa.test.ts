@@ -175,7 +175,7 @@ describe('PDF/A-1b end-to-end', () => {
     expect(normal).toContain('/SMask');
     expect(pdfa).not.toContain('/SMask');
     // The image XObject is still drawn.
-    expect(pdfa).toMatch(/\/Im\d+ Do/);
+    expect(pdfa).toMatch(/\/Im\w+ Do/);
   });
 
   it('subset fonts use a tag prefix (required by PDF/A)', () => {

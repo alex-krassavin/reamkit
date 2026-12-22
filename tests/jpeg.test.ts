@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { prepareImage } from '@/core/images';
 import { PdfFile } from '@/pdf-reader/document';
 import { decodePdfImage } from '@/pdf-reader/image-decode';
-import { decodeJpeg } from '@/pdf-reader/jpeg';
+import { decodeJpeg } from '@/core/jpeg';
 import { name, stream } from '@/pdf/objects';
 
 const seg = (marker: number, body: ReadonlyArray<number>): Array<number> => [

@@ -8,13 +8,13 @@
 
 import type { PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
-import type { EmbedImageOptions, PreparedImage } from '@/core/images';
+import type { ColourStep, PreparedImage } from '@/core/images';
 import { name, stream } from '@/pdf/objects';
 import { prepareImage } from '@/core/images';
 
 // Compatibility re-exports — the decode experts moved to core/images.
 export { detectImageFormat, prepareImage } from '@/core/images';
-export type { EmbedImageOptions, ImageFormat, PreparedImage } from '@/core/images';
+export type { ImageFormat, PreparedImage } from '@/core/images';
 
 /** A reference to an embedded image XObject plus its pixel dimensions. */
 export interface EmbeddedImage {
@@ -53,6 +53,23 @@ export function addImage(doc: PdfDocument, prepared: PreparedImage): EmbeddedIma
       ),
     );
   }
+  const { stencil } = prepared;
+  const stencilRef = stencil
+    ? doc.add(
+        stream(
+          {
+            Type: name('XObject'),
+            Subtype: name('Image'),
+            ImageMask: true,
+            Width: stencil.widthPx,
+            Height: stencil.heightPx,
+            BitsPerComponent: 1,
+            Filter: name('FlateDecode'),
+          },
+          stencil.data,
+        ),
+      )
+    : undefined;
   const entries: Record<string, unknown> = {
     Type: name('XObject'),
     Subtype: name('Image'),
@@ -62,7 +79,9 @@ export function addImage(doc: PdfDocument, prepared: PreparedImage): EmbeddedIma
       ? {
           ColorSpace: prepared.line
             ? lineColorSpace(doc, prepared.colorSpace, prepared.line)
-            : name(prepared.colorSpace),
+            : prepared.steps
+              ? stepsColorSpace(doc, prepared.colorSpace, prepared.steps)
+              : name(prepared.colorSpace),
         }
       : {}),
     ...(prepared.bitsPerComponent !== undefined
@@ -71,6 +90,7 @@ export function addImage(doc: PdfDocument, prepared: PreparedImage): EmbeddedIma
     Filter: name(prepared.filter),
   };
   if (smaskRef) entries['SMask'] = smaskRef;
+  if (stencilRef) entries['Mask'] = stencilRef;
   const ref = doc.add(stream(entries as Parameters<typeof stream>[0], prepared.data));
   return { ref, widthPx: prepared.widthPx, heightPx: prepared.heightPx };
 }
@@ -110,17 +130,48 @@ function lineColorSpace(
 }
 
 /**
+ * The colour space that puts an image's samples through steps (see
+ * {@link ColourStep}): its own channels, and a calculator function (ISO 32000-1
+ * §7.10.5) that turns them into red, green and blue.
+ *
+ * @param doc   The document, for the function's object.
+ * @param space The space the samples are in.
+ * @param steps The steps, one after the other.
+ * @returns The `/ColorSpace` value.
+ */
+function stepsColorSpace(
+  doc: PdfDocument,
+  space: 'DeviceGray' | 'DeviceRGB',
+  steps: ReadonlyArray<ColourStep>,
+): Array<PdfValue> {
+  const channels = space === 'DeviceGray' ? ['Gray'] : ['Red', 'Green', 'Blue'];
+  const number = (n: number): string => String(Math.round(n * 10000) / 10000);
+  // On the stack: red, green and blue, and above them the channels made so far.
+  const channel = ([r, g, b, k]: ColourStep[number], made: number): string =>
+    `${String(2 + made)} index ${number(r)} mul ` +
+    `${String(2 + made)} index ${number(g)} mul add ` +
+    `${String(1 + made)} index ${number(b)} mul add ${number(k)} add ` +
+    'dup 0 lt { pop 0 } if dup 1 gt { pop 1 } if';
+  const program = [
+    ...(channels.length === 1 ? ['dup dup'] : []),
+    ...steps.map((step) => `${step.map(channel).join(' ')} 6 3 roll pop pop pop`),
+  ].join(' ');
+  const fn = doc.add(
+    stream(
+      { FunctionType: 4, Domain: channels.flatMap(() => [0, 1]), Range: [0, 1, 0, 1, 0, 1] },
+      new TextEncoder().encode(`{ ${program} }`),
+    ),
+  );
+  return [name('DeviceN'), channels.map((c) => name(`Ream${c}`)), name('DeviceRGB'), fn];
+}
+
+/**
  * Decode raw image `bytes` and embed them in one step — a convenience over
  * `prepareImage` + {@link addImage}.
  *
- * @param bytes   The raw image file bytes (PNG/JPEG/…).
- * @param options Decode/embed options.
+ * @param bytes The raw image file bytes (PNG/JPEG/…).
  * @returns The image reference and its pixel dimensions.
  */
-export function embedImage(
-  doc: PdfDocument,
-  bytes: Uint8Array,
-  options: EmbedImageOptions = {},
-): EmbeddedImage {
-  return addImage(doc, prepareImage(bytes, options));
+export function embedImage(doc: PdfDocument, bytes: Uint8Array): EmbeddedImage {
+  return addImage(doc, prepareImage(bytes));
 }

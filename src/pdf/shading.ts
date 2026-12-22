@@ -5,9 +5,8 @@
 // path — handled like an ordinary non-stroking colour (`/Pattern cs /Pn scn`).
 //
 // The colour ramp is an exact stitching function (type 3 of type-2 exponential
-// segments), so the stops round-trip without sampling. DeviceRGB is used, so the
-// caller must keep the solid-colour fallback for PDF/A (where a device colour
-// space needs the OutputIntent).
+// segments), so the stops round-trip without sampling. DeviceRGB is used, as
+// everywhere in the file: in PDF/A the OutputIntent says what it means.
 
 import type { ShapeGradient, VectorShape } from '@/core/vector';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';

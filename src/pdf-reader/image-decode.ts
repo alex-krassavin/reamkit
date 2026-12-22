@@ -24,13 +24,13 @@ import { ascii85Decode, asciiHexDecode, runLengthDecode } from './stream-filters
 import { labToSrgb } from './cie-color';
 import { readFunction } from './function';
 import { decodeJbig2 } from './jbig2';
-import { decodeJpeg } from './jpeg';
 import { reversePredictor } from './predictor';
 import type { PdfFunction } from './function';
 import type { PngColor } from '@/core/png-encode';
 import type { PdfDict, PdfValue } from '@/pdf/objects';
 
 import type { PdfFile } from './document';
+import { decodeJpeg } from '@/core/jpeg';
 import { encodePng } from '@/core/png-encode';
 import { lzwDecodeMsb } from '@/core/lzw';
 import { PDF_NULL, PdfHexString, PdfName, PdfStream } from '@/pdf/objects';

@@ -210,14 +210,15 @@ describe('gradient fills (E-PDF EP16)', () => {
     expect(new TextDecoder('latin1').decode(plain)).not.toContain('/Luminosity');
   });
 
-  it('keeps the solid fallback under PDF/A (no shading pattern)', async () => {
-    const pdf = await Ream.parse(gradientDocx()).convert('pdf', {
-      fonts: FONTS,
-      pdfA: 'PDF/A-2b',
-    });
-    const file = PdfFile.parse(pdf);
-    const page = file.pages()[0]!;
-    const patterns: PdfValue = file.get(page.resources!, 'Pattern');
-    expect(patterns instanceof Map).toBe(false); // no /Pattern resource
-  });
+  it.each(['PDF/A-1b', 'PDF/A-2b', 'PDF/A-3b'] as const)(
+    'is the same shading pattern under %s',
+    async (pdfA) => {
+      const pdf = await Ream.parse(gradientDocx()).convert('pdf', { fonts: FONTS, pdfA });
+      const file = PdfFile.parse(pdf);
+      const page = file.pages()[0]!;
+      const patterns: PdfValue = file.get(page.resources!, 'Pattern');
+      expect(patterns instanceof Map).toBe(true);
+      expect(new TextDecoder('latin1').decode(pdf)).toContain('/ShadingType 2');
+    },
+  );
 });

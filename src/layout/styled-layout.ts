@@ -1043,7 +1043,8 @@ export interface StyledRenderOptions {
    * When set, emit a PDF/A-conformant file: an OutputIntent with an embedded
    * sRGB ICC profile, document XMP `/Metadata` (the pdfaid identifier), `/ID`,
    * and subset-tagged fonts with a `/CIDSet`. The profile picks the rest:
-   *   part 1 → PDF 1.4 + flattened image alpha (no transparency);
+   *   part 1 → PDF 1.4 without transparency: what is see-through is mixed with
+   *     the one colour under it, or drawn as fine dots over several (a loss);
    *   part 2/3 → PDF 1.7 + preserved transparency (image `/SMask` + page group);
    *   part 3 → may carry embedded associated files (see `attachments`);
    *   level a → tagged (logical structure); b → visual; u → b + Unicode mapping.
@@ -8953,8 +8954,6 @@ function collectImageResources(
   for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   for (const comment of options.comments?.values() ?? []) visit(comment.content);
 
-  // Only PDF/A-1 forbids transparency; PDF/A-2/3 keep the image soft mask.
-  const flattenAlpha = options.pdfA ? parsePdfAProfile(options.pdfA).part === 1 : false;
   let counter = 0;
   for (const resourceId of seen) {
     const bytes = options.resources.get(resourceId);
@@ -8979,7 +8978,7 @@ function collectImageResources(
         if (prim.kind !== 'image') continue;
         let blitted: PreparedImage;
         try {
-          blitted = prepareImage(prim.png, { flattenAlpha });
+          blitted = prepareImage(prim.png);
         } catch {
           metafileImages.push('');
           continue;
@@ -9001,7 +9000,7 @@ function collectImageResources(
     }
     let prepared: PreparedImage;
     try {
-      prepared = prepareImage(bytes, { flattenAlpha });
+      prepared = prepareImage(bytes);
     } catch {
       continue;
     }
@@ -21781,9 +21780,8 @@ class PageAssembler {
           type: 'shape',
           shape: {
             paths: [rectAtPath(0, 0, w, h)],
-            // The flat approximation stays beside the gradient: PDF/A has no
-            // device colour space for a shading pattern to live in, and the
-            // writers that know only solid fills read this one.
+            // The flat approximation stays beside the gradient, for what knows
+            // only solid fills.
             fillColorHex: gradientToSolid(fill.gradient),
             fillGradient: fill.gradient,
             transform: flipTransform([1, 0, 0, 1, 0, 0], h),
@@ -23968,8 +23966,8 @@ function emitRowChunk(
           type: 'shape',
           shape: {
             paths: [rectAtPath(0, 0, barWidth, barHeightPt)],
-            // The solid approximation writers without gradients paint (and the
-            // one PDF/A falls back to) is the bar's own colour.
+            // The solid approximation writers without gradients paint is the
+            // bar's own colour.
             fillColorHex: cell.dataBar.colorHex,
             ...(cell.dataBar.solid
               ? {}

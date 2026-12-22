@@ -281,6 +281,11 @@ export interface ImageToken {
   readonly outline?: PictureOutline;
   /** §20.1.8.40 — the drop shadow under the picture, when it casts one. */
   readonly shadow?: ShapeShadow;
+  /**
+   * The one colour that shadow falls on, where the file may hold no
+   * transparency (PDF/A-1) and the shadow is painted in the mix of the two.
+   */
+  readonly shadowGroundHex?: string;
   /** §14.1.2.10 — the contrast/brightness wash the picture is drawn through. */
   readonly wash?: { readonly gain: number; readonly black: number };
   /**
@@ -810,6 +815,11 @@ export interface ShapeItem extends PageItemBase {
   readonly shape: VectorShape;
   /** The part of the page the shape shows in, when the text box it stands in cuts it off. */
   readonly clip?: PageWindow;
+  /**
+   * Which of two patterns a see-through fill's dots have, in a file that may
+   * hold no transparency (PDF/A-1); see `DotScreens`.
+   */
+  readonly dots?: 0 | 1;
 }
 
 /** A positioned item on a laid-out page: a text line, border, fill, image, or vector shape. */

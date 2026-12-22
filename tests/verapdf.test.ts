@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
+import { Ream } from '@/core/converter/ream';
 import { convertDocxToPdfSync } from '@/core/converter';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -123,6 +125,47 @@ function translucentDocx(): Uint8Array {
   );
 }
 
+// A slide with every kind of see-through thing over others: PDF/A-1 has none of
+// it, and paints them in what they come to there, or as dots.
+function translucentPptx(): Uint8Array {
+  const hue = (hex: string, alpha: number): string =>
+    `<a:srgbClr val="${hex}"><a:alpha val="${alpha * 1000}"/></a:srgbClr>`;
+  const shape = (x: number, props: string): string =>
+    '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Shape" descr="A shape"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>' +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${x}"/><a:ext cx="1270000" cy="1270000"/></a:xfrm>` +
+    `<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>${props}</p:spPr>` +
+    '<p:txBody><a:bodyPr/><a:p><a:r><a:t>Words</a:t></a:r></a:p></p:txBody></p:sp>';
+  const picture =
+    '<p:pic><p:nvPicPr><p:cNvPr id="3" name="Pic" descr="A square"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>' +
+    '<p:blipFill><a:blip r:embed="rId9"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
+    '<p:spPr><a:xfrm><a:off x="900000" y="900000"/><a:ext cx="1270000" cy="1270000"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+  return buildPptx(
+    [
+      shape(0, `<a:solidFill>${hue('0000FF', 100)}</a:solidFill>`) +
+        shape(
+          300000,
+          `<a:solidFill>${hue('FF0000', 40)}</a:solidFill>` +
+            `<a:ln w="38100"><a:solidFill>${hue('00FF00', 60)}</a:solidFill></a:ln>` +
+            `<a:effectLst><a:outerShdw blurRad="63500" dist="63500">${hue('000000', 40)}</a:outerShdw></a:effectLst>`,
+        ) +
+        shape(
+          600000,
+          `<a:gradFill><a:gsLst><a:gs pos="0">${hue('FF00FF', 100)}</a:gs>` +
+            `<a:gs pos="100000">${hue('FF00FF', 0)}</a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>`,
+        ) +
+        picture,
+    ],
+    {
+      media: { 'ppt/media/a.png': buildTinyPng(4, 4, [200, 50, 50, 128]) },
+      slideRels: [
+        '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" ' +
+          'Target="../media/a.png"/>',
+      ],
+    },
+  );
+}
+
 // Each check starts a JVM — seconds apiece, more on a busy machine, and one test
 // runs two — so the suite gets more than a test's default five seconds.
 describe.skipIf(!VP)('veraPDF formal conformance', { timeout: 60_000 }, () => {
@@ -164,6 +207,17 @@ describe.skipIf(!VP)('veraPDF formal conformance', { timeout: 60_000 }, () => {
   it('validates a translucent-image document as PDF/A-2b (transparency kept)', () => {
     const pdf = convertDocxToPdfSync(translucentDocx(), { fonts: FONTS, pdfA: 'PDF/A-2b' });
     expect(validate(VP!, pdf, '2b')).toMatch(/^PASS/);
+  });
+
+  it('validates a slide full of see-through things as PDF/A-1b and PDF/A-1a', async () => {
+    for (const flavour of ['1b', '1a'] as const) {
+      const pdf = await Ream.parse(translucentPptx()).convert('pdf', {
+        fonts: FONTS,
+        pdfA: `PDF/A-${flavour}`,
+        language: 'en-US',
+      });
+      expect(validate(VP!, pdf, flavour)).toMatch(/^PASS/);
+    }
   });
 
   it('validates a rich tagged document as PDF/A-2a', () => {

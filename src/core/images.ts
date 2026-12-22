@@ -142,14 +142,13 @@ export function knockOutColor(bytes: Uint8Array, hex: string): Uint8Array | unde
   return encodePng(w, h, 'rgba', out);
 }
 
-/** Options controlling how {@link prepareImage} emits an image. */
-export interface EmbedImageOptions {
-  /**
-   * PDF/A-1 forbids transparency (soft masks). When true, PNG alpha is
-   * composited onto an opaque white background and no `/SMask` is emitted.
-   */
-  readonly flattenAlpha?: boolean;
-}
+/**
+ * A step from one colour to another: the new red, green and blue, each as its
+ * shares of the old red, green and blue and a constant, all 0…1. What goes past
+ * 0 or 1 is cut off there.
+ */
+export type ColourStep = readonly [ColourRow, ColourRow, ColourRow];
+type ColourRow = readonly [red: number, green: number, blue: number, constant: number];
 
 /**
  * The ready-to-emit result of decoding and validating one image, from the
@@ -183,6 +182,17 @@ export interface PreparedImage {
    * offset` cut off at 0 and 1: a picture washed out, brighter or darker.
    */
   readonly line?: { readonly slope: number; readonly offset: number };
+  /** What the colours go through before they are drawn, one step after the other. */
+  readonly steps?: ReadonlyArray<ColourStep>;
+  /**
+   * The pixels that are drawn at all, one bit each, 0 for those that are
+   * (ISO 32000-1 §8.9.6.3), Flate-compressed, at a size of its own.
+   */
+  readonly stencil?: {
+    readonly widthPx: number;
+    readonly heightPx: number;
+    readonly data: Uint8Array;
+  };
   readonly data: Uint8Array;
   /** PNG alpha channel, already FlateDecode-compressed (DeviceGray, 8 bpc). */
   readonly smaskData?: Uint8Array;
@@ -203,14 +213,14 @@ export interface PreparedImage {
  *
  * @throws Error when the format is unrecognized, unsupported, or corrupt.
  */
-export function prepareImage(bytes: Uint8Array, options: EmbedImageOptions = {}): PreparedImage {
+export function prepareImage(bytes: Uint8Array): PreparedImage {
   const format = detectImageFormat(bytes);
   if (format === 'jpeg') return prepareJpeg(bytes);
-  if (format === 'png') return preparePng(bytes, options);
+  if (format === 'png') return preparePng(bytes);
   if (format === 'jpeg2000') return prepareJpeg2000(bytes);
-  if (format === 'gif') return prepareGif(bytes, options);
-  if (format === 'tiff') return prepareTiff(bytes, options);
-  if (format === 'bmp') return prepareBmp(bytes, options);
+  if (format === 'gif') return prepareGif(bytes);
+  if (format === 'tiff') return prepareTiff(bytes);
+  if (format === 'bmp') return prepareBmp(bytes);
   throw new Error('Unsupported image format');
 }
 
@@ -368,11 +378,10 @@ function readJpegInfo(bytes: Uint8Array): JpegInfo {
  * documents) draw nothing at all without this.
  *
  * @param bytes   The GIF file.
- * @param options Emit options (PDF/A-1 forbids the soft mask).
  * @returns The prepared image.
  * @throws Error when the file is truncated or holds no image.
  */
-function prepareGif(bytes: Uint8Array, options: EmbedImageOptions = {}): PreparedImage {
+function prepareGif(bytes: Uint8Array): PreparedImage {
   const frame = decodeGif(bytes);
   const rgb = new Uint8Array(frame.width * frame.height * 3);
   const alpha =
@@ -385,17 +394,6 @@ function prepareGif(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepare
     rgb[i * 3 + 2] = frame.palette[p + 2] ?? 0;
     if (alpha) alpha[i] = idx === frame.transparentIndex ? 0 : 255;
   }
-  // PDF/A-1 forbids transparency: composite the see-through pixels onto white
-  // rather than dropping the mask and painting them black.
-  if (alpha && options.flattenAlpha) {
-    for (let i = 0; i < alpha.length; i++) {
-      if (alpha[i] === 0) {
-        rgb[i * 3] = 255;
-        rgb[i * 3 + 1] = 255;
-        rgb[i * 3 + 2] = 255;
-      }
-    }
-  }
   return {
     format: 'gif',
     mimeType: 'image/gif',
@@ -405,7 +403,7 @@ function prepareGif(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepare
     bitsPerComponent: 8,
     filter: 'FlateDecode',
     data: zlibSync(rgb),
-    ...(alpha && !options.flattenAlpha ? { smaskData: zlibSync(alpha) } : {}),
+    ...(alpha ? { smaskData: zlibSync(alpha) } : {}),
   };
 }
 
@@ -414,23 +412,11 @@ function prepareGif(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepare
 // GIF and PNG paths take. CMYK becomes RGB on the way: PDF paints DeviceCMYK
 // natively, but only an OutputIntent for a CMYK device makes one valid PDF/A,
 // and every profile this writer emits is sRGB.
-function prepareTiff(bytes: Uint8Array, options: EmbedImageOptions = {}): PreparedImage {
+function prepareTiff(bytes: Uint8Array): PreparedImage {
   const img = decodeTiff(bytes);
   const channels = img.channels === 4 ? 3 : img.channels;
   const data = img.channels === 4 ? cmykToRgb(img.data) : img.data.slice();
   const alpha = img.alpha;
-  // PDF/A-1 forbids transparency: composite the see-through pixels onto white
-  // rather than dropping the mask and painting them black.
-  if (alpha && options.flattenAlpha) {
-    for (let i = 0; i < alpha.length; i++) {
-      if (alpha[i] === 255) continue;
-      const a = alpha[i]! / 255;
-      for (let c = 0; c < channels; c++) {
-        const at = i * channels + c;
-        data[at] = Math.round(data[at]! * a + 255 * (1 - a));
-      }
-    }
-  }
   return {
     format: 'tiff',
     mimeType: 'image/tiff',
@@ -440,7 +426,7 @@ function prepareTiff(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepar
     bitsPerComponent: 8,
     filter: 'FlateDecode',
     data: zlibSync(data),
-    ...(alpha && !options.flattenAlpha ? { smaskData: zlibSync(alpha.slice()) } : {}),
+    ...(alpha ? { smaskData: zlibSync(alpha.slice()) } : {}),
   };
 }
 
@@ -448,22 +434,10 @@ function prepareTiff(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepar
 // route TIFF does: decoded here to samples and embedded Flate-compressed. The
 // `.ppt` and `.xls` picture stores are why it is worth having — a `BlipDIB`
 // record carries one of these, and until now every such picture was dropped.
-function prepareBmp(bytes: Uint8Array, options: EmbedImageOptions = {}): PreparedImage {
+function prepareBmp(bytes: Uint8Array): PreparedImage {
   const img = decodeBmp(bytes);
   const data = img.data.slice();
   const alpha = img.alpha;
-  // PDF/A-1 forbids transparency: composite the see-through pixels onto white
-  // rather than dropping the mask and painting them black.
-  if (alpha && options.flattenAlpha) {
-    for (let i = 0; i < alpha.length; i++) {
-      if (alpha[i] === 255) continue;
-      const a = alpha[i]! / 255;
-      for (let c = 0; c < 3; c++) {
-        const at = i * 3 + c;
-        data[at] = Math.round(data[at]! * a + 255 * (1 - a));
-      }
-    }
-  }
   return {
     format: 'bmp',
     mimeType: 'image/bmp',
@@ -473,7 +447,7 @@ function prepareBmp(bytes: Uint8Array, options: EmbedImageOptions = {}): Prepare
     bitsPerComponent: 8,
     filter: 'FlateDecode',
     data: zlibSync(data),
-    ...(alpha && !options.flattenAlpha ? { smaskData: zlibSync(alpha.slice()) } : {}),
+    ...(alpha ? { smaskData: zlibSync(alpha.slice()) } : {}),
     ...(img.dpiX !== undefined && img.dpiY !== undefined ? { dpiX: img.dpiX, dpiY: img.dpiY } : {}),
   };
 }
@@ -662,11 +636,8 @@ interface DecodedPng {
   readonly dpiY?: number;
 }
 
-function preparePng(bytes: Uint8Array, options: EmbedImageOptions = {}): PreparedImage {
-  let decoded = decodePng(bytes);
-  if (options.flattenAlpha && decoded.smaskRaw) {
-    decoded = flattenAlphaOnWhite(decoded);
-  }
+function preparePng(bytes: Uint8Array): PreparedImage {
+  const decoded = decodePng(bytes);
   return {
     format: 'png',
     mimeType: 'image/png',
@@ -880,32 +851,6 @@ function sampleAt(line: Uint8Array, i: number, bitDepth: number): number {
   const byte = line[Math.floor(i / per)] ?? 0;
   const shift = 8 - bitDepth * ((i % per) + 1);
   return (byte >> shift) & ((1 << bitDepth) - 1);
-}
-
-// Composite a decoded image with an alpha channel onto an opaque white
-// background: out = src·α + 255·(1−α). Produces an alpha-free image suitable
-// for PDF/A-1 (which bans soft masks). Operates per colour channel.
-function flattenAlphaOnWhite(decoded: DecodedPng): DecodedPng {
-  const alpha = decoded.smaskRaw;
-  if (!alpha) return decoded;
-  const channels = decoded.colorSpace === 'DeviceRGB' ? 3 : 1;
-  const pixelCount = decoded.width * decoded.height;
-  const out = new Uint8Array(pixelCount * channels);
-  for (let i = 0; i < pixelCount; i++) {
-    const a = alpha[i]! / 255;
-    for (let c = 0; c < channels; c++) {
-      const src = decoded.raw[i * channels + c]!;
-      out[i * channels + c] = Math.round(src * a + 255 * (1 - a));
-    }
-  }
-  return {
-    width: decoded.width,
-    height: decoded.height,
-    raw: out,
-    colorSpace: decoded.colorSpace,
-    bitsPerComponent: decoded.bitsPerComponent,
-    // smaskRaw intentionally dropped.
-  };
 }
 
 function splitChannels(

@@ -21,6 +21,7 @@ import type {
   Line,
   MathToken,
   PageItem,
+  ShapeItem,
   TextLineItem,
   TextToken,
 } from '@/layout/page-doc';
@@ -34,9 +35,10 @@ import type {
 import type { VectorShape } from '@/core/vector';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
+import type { PlacedScreen } from '@/pdf/dot-screen';
 import { pt } from '@/core/ir';
 import { preparePdfEncryption } from '@/pdf/encryption';
-import { metafileItems, pageLayers, paintPlan } from '@/layout/page-doc';
+import { metafileItems, pageItemBounds, pageLayers, paintPlan } from '@/layout/page-doc';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
@@ -59,6 +61,10 @@ import { embedTtfFont } from '@/pdf/cid-font';
 import { embedAssociatedFile } from '@/pdf/embedded-file';
 import { buildSrgbIccProfile } from '@/pdf/icc-profile';
 import { addImage } from '@/pdf/image-xobject';
+import { blendHex } from '@/core/drawingml/flat-fill';
+import { DotScreens } from '@/pdf/dot-screen';
+import { flattenTransparency } from '@/pdf/flat-transparency';
+import { gradientField } from '@/pdf/page-ground';
 import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/objects';
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
@@ -96,7 +102,7 @@ function washItems(
 // options — never the layout options (oop-design §4.1: the seam must not leak).
 type EmitOptions = Pick<
   StyledRenderOptions,
-  'attachments' | 'info' | 'language' | 'outline' | 'pdfUA' | 'signaturePlaceholder'
+  'attachments' | 'info' | 'language' | 'losses' | 'outline' | 'pdfUA' | 'signaturePlaceholder'
 >;
 
 /**
@@ -151,8 +157,13 @@ function assembleStyledPdf(
   options: EmitOptions,
   doc: PdfDocument,
 ): { catalogRef: PdfRef; infoRef: PdfRef | undefined; buildOptions: BuildOptions } {
+  const isPdfA1 = laidOut.pdf.pdfaProfile?.part === 1;
   // PDF/A (ISO 19005-2 §6.2.4.4) wants each ink of such a space described.
-  const laid = laidOut.pdf.pdfaProfile ? laidOut : washPictures(laidOut);
+  const laid = isPdfA1
+    ? flattenTransparency(laidOut, options.losses)
+    : laidOut.pdf.pdfaProfile
+      ? laidOut
+      : washPictures(laidOut);
   const { pages: renderedPages } = laid;
   // The PDF-only companion (oop-design A13): logical structure, fallback page
   // geometry, PDF/A apparatus. The PageDoc proper stays writer-neutral.
@@ -198,46 +209,44 @@ function assembleStyledPdf(
     const r = embeddedImages.get(resourceId);
     if (r) imageRefByName.set(res.resourceName, r);
   }
-  // EP16b — gradient-fill shapes become shading patterns. PDF/A keeps the solid
-  // fallback (a DeviceRGB shading would need OutputIntent juggling). The map is
-  // keyed by VectorShape identity, which the per-page paintPlan preserves.
+  // EP16b — gradient-fill shapes become shading patterns, in PDF/A too: their
+  // DeviceRGB is the OutputIntent's (ISO 19005-1 §6.2.3.3). The map is keyed by
+  // VectorShape identity, which the per-page paintPlan preserves.
   const gradientNames = new Map<VectorShape, string>();
   const gradientMaskNames = new Map<VectorShape, string>();
   const patternEntries: Record<string, PdfValue> = {};
   const extGStateEntries: Record<string, PdfValue> = {};
-  if (!pdfaProfile) {
-    for (const page of renderedPages) {
-      const ph = page.height;
-      const plan = paintPlan(page.commands);
-      const shapesNeedingPatterns = [
-        ...plan.shapes,
-        ...[...plan.behind, ...plan.pictures.flat(), ...plan.ordered.flat()].filter(
-          (i) => i.type === 'shape',
-        ),
-      ];
-      for (const item of shapesNeedingPatterns) {
-        const gradient = item.shape.fillGradient;
-        if (!gradient) continue;
-        const bbox = shapeBbox(item.shape);
-        if (!bbox) continue;
-        // The emitted CTM is the stored top-left transform conjugated with the
-        // page flip (the same matrix emitVectorShape builds); the pattern
-        // /Matrix must match it so the shading maps onto the painted path.
-        const t = item.shape.transform;
-        const ctm = [t[0], -t[1], t[2], -t[3], t[4], ph - t[5]] as const;
-        const nm = `Sh${gradientNames.size}`;
-        patternEntries[nm] = ref(buildGradientPattern(doc, gradient, bbox, ctm).id);
-        gradientNames.set(item.shape, nm);
-        // §11.6.5.2 — a gradient whose stops fade out is painted through a
-        // luminosity mask of the same sweep (see buildGradientAlphaMask).
-        const mask = buildGradientAlphaMask(doc, gradient, bbox, ctm);
-        if (mask) {
-          const gs = `GSm${gradientMaskNames.size}`;
-          gradientMaskNames.set(item.shape, gs);
-          extGStateEntries[gs] = dict({
-            SMask: dict({ S: name('Luminosity'), G: ref(mask.id), BC: [0] }),
-          });
-        }
+  for (const page of renderedPages) {
+    const ph = page.height;
+    const plan = paintPlan(page.commands);
+    const shapesNeedingPatterns = [
+      ...plan.shapes,
+      ...[...plan.behind, ...plan.pictures.flat(), ...plan.ordered.flat()].filter(
+        (i) => i.type === 'shape',
+      ),
+    ];
+    for (const item of shapesNeedingPatterns) {
+      const gradient = item.shape.fillGradient;
+      if (!gradient) continue;
+      const bbox = shapeBbox(item.shape);
+      if (!bbox) continue;
+      // The emitted CTM is the stored top-left transform conjugated with the
+      // page flip (the same matrix emitVectorShape builds); the pattern
+      // /Matrix must match it so the shading maps onto the painted path.
+      const t = item.shape.transform;
+      const ctm = [t[0], -t[1], t[2], -t[3], t[4], ph - t[5]] as const;
+      const nm = `Sh${gradientNames.size}`;
+      patternEntries[nm] = ref(buildGradientPattern(doc, gradient, bbox, ctm).id);
+      gradientNames.set(item.shape, nm);
+      // §11.6.5.2 — a gradient whose stops fade out is painted through a
+      // luminosity mask of the same sweep (see buildGradientAlphaMask).
+      const mask = isPdfA1 ? undefined : buildGradientAlphaMask(doc, gradient, bbox, ctm);
+      if (mask) {
+        const gs = `GSm${gradientMaskNames.size}`;
+        gradientMaskNames.set(item.shape, gs);
+        extGStateEntries[gs] = dict({
+          SMask: dict({ S: name('Luminosity'), G: ref(mask.id), BC: [0] }),
+        });
       }
     }
   }
@@ -249,7 +258,7 @@ function assembleStyledPdf(
   // and recolouring one would mean decoding it.
   const duotoneStates = new Map<string, string>();
   const wantDuotone = (item: ImageItem, pageHeight: number): string | undefined => {
-    if (!item.duotone || item.imageResourceName === '' || pdfaProfile) return undefined;
+    if (!item.duotone || item.imageResourceName === '') return undefined;
     // The mask form is placed by its own matrix, so a picture drawn twice in
     // two places needs two of them.
     const key = [
@@ -295,7 +304,8 @@ function assembleStyledPdf(
   const alphaStateNames = new Map<number, string>();
   const textAlphaNames = new Map<number, string>();
   const wantAlpha = (alpha: number | undefined): void => {
-    if (alpha === undefined || alpha >= 1) return;
+    // PDF/A-1 has no opacity: what is left see-through there is drawn as dots.
+    if (alpha === undefined || alpha >= 1 || isPdfA1) return;
     const key = Math.round(alpha * 1000) / 1000;
     if (alphaStateNames.has(key)) return;
     const nm = `GSa${alphaStateNames.size}`;
@@ -359,6 +369,14 @@ function assembleStyledPdf(
     ...(Object.keys(extGStateEntries).length > 0 ? { ExtGState: dict(extGStateEntries) } : {}),
   });
 
+  const pageXObjects = xobjectResourceDict ?? new Map<string, PdfValue>();
+  const screens = isPdfA1
+    ? new DotScreens(doc, (resourceName, screenRef) => {
+        pageXObjects.set(resourceName, ref(screenRef.id));
+        resourcesDict.set('XObject', pageXObjects);
+      })
+    : undefined;
+
   // PDF/A: build the sRGB ICC stream once — reused by the catalog OutputIntent
   // and, for PDF/A-2/3, the page transparency-group blend colour space.
   let pdfaIccRef: PdfRef | undefined;
@@ -400,6 +418,7 @@ function assembleStyledPdf(
       wantDuotone,
       gradientMaskNames,
       mirrorCids,
+      screens,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
     const pageEntries: Record<string, PdfValue> = {
@@ -1194,6 +1213,7 @@ function emitPageContent(
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
   mirrorCids?: ReadonlyMap<FontResource, ReadonlyMap<number, number>>,
+  screens?: DotScreens,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
   const links: Array<LinkRegion> = [];
@@ -1454,21 +1474,41 @@ function emitPageContent(
       const sy = baselineY + (bx?.dyPt ?? 0) - shdw.dyPt;
       const sw = bx?.widthPt ?? tok.widthPt;
       const sh = bx?.heightPt ?? tok.heightPt;
-      out.push('q');
-      if (state) out.push(`/${state} gs`);
-      out.push(`${formatNumber(shr)} ${formatNumber(shg)} ${formatNumber(shb)} rg`);
       // §20.1.8.40 `blurRad` — the soft edge, as boxes growing through the
       // blur's width at a fraction of the transparency each (see
       // shadowBlurLayers).
-      for (let i = 0; i < layers.count; i++) {
+      const boxOf = (i: number): { x: number; y: number; w: number; h: number } => {
         const grow =
           layers.count > 1 ? -shdw.blurPt / 2 + ((i + 0.5) * shdw.blurPt) / layers.count : 0;
-        out.push(
-          `${formatNumber(sx - grow)} ${formatNumber(sy - grow)} ` +
-            `${formatNumber(Math.max(sw + 2 * grow, 0))} ` +
-            `${formatNumber(Math.max(sh + 2 * grow, 0))} re`,
-        );
-        out.push('f');
+        return {
+          x: sx - grow,
+          y: sy - grow,
+          w: Math.max(sw + 2 * grow, 0),
+          h: Math.max(sh + 2 * grow, 0),
+        };
+      };
+      const rect = (b: ReturnType<typeof boxOf>): string =>
+        `${formatNumber(b.x)} ${formatNumber(b.y)} ${formatNumber(b.w)} ${formatNumber(b.h)} re`;
+      out.push('q');
+      if (state) out.push(`/${state} gs`);
+      out.push(`${formatNumber(shr)} ${formatNumber(shg)} ${formatNumber(shb)} rg`);
+      if (screens && layers.alpha < 1) {
+        // The largest first, each in all it adds up to with those before it:
+        // solid, or in dots, where each but the smallest is a ring round the next.
+        for (let i = layers.count - 1; i >= 0; i--) {
+          const built = 1 - Math.pow(1 - layers.alpha, layers.count - i);
+          const b = boxOf(i);
+          if (tok.shadowGroundHex !== undefined) {
+            const [r, g, bl] = hexToRgb01(blendHex(shdw.colorHex, tok.shadowGroundHex, built));
+            out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`, rect(b), 'f');
+          } else {
+            const box = { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h };
+            out.push('q', rect(b), ...(i > 0 ? [rect(boxOf(i - 1)), 'W* n'] : ['W n']));
+            out.push(...placeScreen(screens.over(built, box, 0)), 'Q');
+          }
+        }
+      } else {
+        for (let i = 0; i < layers.count; i++) out.push(rect(boxOf(i)), 'f');
       }
       out.push('Q');
     }
@@ -2337,37 +2377,43 @@ function emitPageContent(
       if (inBT) out.push('ET');
     }
   };
+  const emitShape = (item: ShapeItem): void => {
+    // The stored transform targets the top-left page frame; conjugating with
+    // the page flip (an involution — same operation layout applied) recovers
+    // the y-up CTM. The linear part negates exactly; only f re-rounds.
+    const t = item.shape.transform;
+    const shape: VectorShape = {
+      ...item.shape,
+      transform: [t[0], -t[1], t[2], -t[3], t[4], H - t[5]],
+    };
+    const { fillAlpha, shadow, stroke } = shape;
+    const stateOf = (alpha: number | undefined): string | undefined =>
+      alpha !== undefined && alpha < 1
+        ? alphaStateNames?.get(Math.round(alpha * 1000) / 1000)
+        : undefined;
+    const pattern = gradientNames?.get(item.shape);
+    if (item.clip) out.push('q', clipOp(item.clip, H));
+    const ops =
+      (screens && emitScreened(item, shape, pattern, page, screens)) ??
+      // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
+      // in the shape pass and inside a picture alike: tdf128596's is 50% black
+      // under a nearly transparent tile, and left out it came out solid black.
+      emitVectorShape(
+        shape,
+        pattern,
+        shadow && stateOf(shadowBlurLayers(shadow).alpha),
+        gradientMaskNames?.get(item.shape) ?? stateOf(fillAlpha),
+        stateOf(stroke?.alpha),
+      );
+    for (const op of ops) out.push(op);
+    if (item.clip) out.push('Q');
+  };
   // One item of a run that paints in its own order — a picture's primitives, or
   // what the page puts behind its content. Text is set the way an inline
   // metafile's is: one run at a point.
   const emitInOrder = (item: PageItem): void => {
     if (item.type === 'shape') {
-      if (item.clip) out.push('q', clipOp(item.clip, H));
-      const t = item.shape.transform;
-      const fillAlpha = item.shape.fillAlpha;
-      // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
-      // and the state that carries it has to be named here as it is in the
-      // shape pass. Left out, a shape that paints inside a PICTURE cast its
-      // shadow at full strength: tdf128596's is 50% black under a nearly
-      // transparent tile, and it came out solid black.
-      const layer = item.shape.shadow ? shadowBlurLayers(item.shape.shadow) : undefined;
-      for (const op of emitVectorShape(
-        { ...item.shape, transform: [t[0], -t[1], t[2], -t[3], t[4], H - t[5]] },
-        gradientNames?.get(item.shape),
-        layer && layer.alpha < 1
-          ? alphaStateNames?.get(Math.round(layer.alpha * 1000) / 1000)
-          : undefined,
-        gradientMaskNames?.get(item.shape) ??
-          (fillAlpha !== undefined && fillAlpha < 1
-            ? alphaStateNames?.get(Math.round(fillAlpha * 1000) / 1000)
-            : undefined),
-        item.shape.stroke?.alpha !== undefined
-          ? alphaStateNames?.get(Math.round(item.shape.stroke.alpha * 1000) / 1000)
-          : undefined,
-      )) {
-        out.push(op);
-      }
-      if (item.clip) out.push('Q');
+      emitShape(item);
       return;
     }
     if (item.type === 'image') {
@@ -2572,40 +2618,7 @@ function emitPageContent(
   // its Figure structId → /Figure marked content (contiguous chart shapes share
   // one MCID); decorative shapes fall back to a bare artifact.
   const shapes = plan.shapes;
-  emitTaggedRuns(out, shapes, tagging, (sh) => {
-    // The stored transform targets the top-left page frame; conjugating with
-    // the page flip (an involution — same operation layout applied) recovers
-    // the y-up CTM. The linear part negates exactly; only f re-rounds.
-    const t = sh.shape.transform;
-    const shape: VectorShape = {
-      ...sh.shape,
-      transform: [t[0], -t[1], t[2], -t[3], t[4], H - t[5]],
-    };
-    const shadowLayer = sh.shape.shadow ? shadowBlurLayers(sh.shape.shadow) : undefined;
-    const alphaState =
-      shadowLayer && shadowLayer.alpha < 1
-        ? alphaStateNames?.get(Math.round(shadowLayer.alpha * 1000) / 1000)
-        : undefined;
-    const fillAlpha = sh.shape.fillAlpha;
-    const fillAlphaState =
-      gradientMaskNames?.get(sh.shape) ??
-      (fillAlpha !== undefined && fillAlpha < 1
-        ? alphaStateNames?.get(Math.round(fillAlpha * 1000) / 1000)
-        : undefined);
-    if (sh.clip) out.push('q', clipOp(sh.clip, H));
-    for (const op of emitVectorShape(
-      shape,
-      gradientNames?.get(sh.shape),
-      alphaState,
-      fillAlphaState,
-      shape.stroke?.alpha !== undefined
-        ? alphaStateNames?.get(Math.round(shape.stroke.alpha * 1000) / 1000)
-        : undefined,
-    )) {
-      out.push(op);
-    }
-    if (sh.clip) out.push('Q');
-  });
+  emitTaggedRuns(out, shapes, tagging, emitShape);
 
   // A PICTURE paints in its OWN order: a metafile writes a label, lays a panel
   // over it and writes the label again as its own shadow, so the buried copy
@@ -2625,6 +2638,62 @@ function emitPageContent(
   emitLinesPass();
 
   return { content: encoder.encode(out.join('\n')), links };
+}
+
+/**
+ * A shape's fill that lets something through, painted as dots (PDF/A-1): its
+ * colour or its gradient through a one-bit mask, cut to its outline.
+ *
+ * @param item    The shape as it lies on the page.
+ * @param shape   The same, its transform in the page's y-up frame.
+ * @param pattern Its gradient's pattern name, when it has one.
+ * @param page    The page.
+ * @param screens The document's screens.
+ * @returns The operators, or `undefined` for a shape that is solid.
+ */
+function emitScreened(
+  item: ShapeItem,
+  shape: VectorShape,
+  pattern: string | undefined,
+  page: LaidOutPage,
+  screens: DotScreens,
+): Array<string> | undefined {
+  const { fillAlpha = 1, fillColorHex, fillGradient } = shape;
+  const fading = fillGradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
+  if (fillAlpha >= 1 && !fading) return undefined;
+  const bounds = pageItemBounds(item);
+  const box = {
+    x0: Math.max(0, bounds.x0),
+    y0: Math.max(0, page.height - bounds.y1),
+    x1: Math.min(page.width, bounds.x1),
+    y1: Math.min(page.height, page.height - bounds.y0),
+  };
+  if (box.x0 >= box.x1 || box.y0 >= box.y1) return [];
+  const field = fading ? gradientField(item.shape, fillGradient) : undefined;
+  const screen = field
+    ? screens.varying(box, (x, y) => field(x, page.height - y).alpha, item.dots ?? 0)
+    : screens.over(fillAlpha, box, item.dots ?? 0);
+  const [r, g, b] = hexToRgb01(fillColorHex ?? '000000');
+  return [
+    'q',
+    ...emitClipPath(shape.paths, shape.transform),
+    pattern !== undefined
+      ? `/Pattern cs /${pattern} scn`
+      : `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
+    ...placeScreen(screen),
+    'Q',
+  ];
+}
+
+/** The operators that draw a screen in the colour that is set, and leave the frame as it was. */
+function placeScreen(screen: PlacedScreen): Array<string> {
+  const { resourceName, x, y, width, height } = screen;
+  return [
+    'q',
+    `${formatNumber(width)} 0 0 ${formatNumber(height)} ${formatNumber(x)} ${formatNumber(y)} cm`,
+    `/${resourceName} Do`,
+    'Q',
+  ];
 }
 
 /** The opacities of a line's letters that let something through, or are not filled at all. */
