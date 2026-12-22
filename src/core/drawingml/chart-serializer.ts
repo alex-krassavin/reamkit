@@ -33,7 +33,10 @@ import {
   MINOR_GRID_RULE,
   drawnMarker,
   joinsPoints,
+  labelTextOf,
+  labelsOf,
   markedAt,
+  pointLabelText,
   scatterMarks,
   seriesColor,
   seriesStroke,
@@ -164,8 +167,7 @@ function groupXml(
   const { type } = group;
   const ids = group.secondary ? SECONDARY : PRIMARY;
   const series = group.series.map((s) => seriesXml(chart, group, first, s, cells)).join('');
-  // The labels are the first group's, as they are read of it.
-  const labels = first ? labelsXml(chart, type) : '';
+  const labels = labelsXml(chart, type);
   const axIds = `<c:axId val="${ids.cat}"/><c:axId val="${ids.val}"/>`;
   const varied = `<c:varyColors val="${type === 'pie' ? 1 : 0}"/>`;
   if (type === 'pie') {
@@ -298,7 +300,7 @@ function seriesXml(
       ? `<c:explosion val="${whole(s.explosion, 0, 400)}"/>`
       : '') +
     dPts +
-    (first ? ownLabelsXml(chart, type, s) : '') +
+    ownLabelsXml(chart, type, s, index) +
     (scatter
       ? s.xValues
         ? `<c:xVal>${numbersXml({ blanks: s.blanks }, s.xValues, at(s.xValuesRef) && s.xValuesRef)}</c:xVal>`
@@ -421,13 +423,19 @@ function labelPositions(chart: Chart, type: ChartType): ReadonlyArray<ChartLabel
 }
 
 /** What the chart's labels show, whole: an element left out is one Office may show. */
-function labelSwitches(chart: Chart, type: ChartType, own?: ChartLabelPosition): string {
-  const l: ChartDataLabels = chart.dataLabels ?? {};
+function labelSwitches(
+  chart: Chart,
+  type: ChartType,
+  shown = chart.dataLabels,
+  style = chart.text?.dataLabels,
+  own?: ChartLabelPosition,
+): string {
+  const l: ChartDataLabels = shown ?? {};
   const position = own ?? l.position;
   const flag = (tag: string, on: boolean | undefined): string => `<c:${tag} val="${on ? 1 : 0}"/>`;
   return (
     (l.numberFormat ? `<c:numFmt formatCode="${esc(l.numberFormat)}" sourceLinked="0"/>` : '') +
-    textXml(chart.text?.dataLabels) +
+    textXml(style) +
     (position && labelPositions(chart, type).includes(position)
       ? `<c:dLblPos val="${position}"/>`
       : '') +
@@ -443,32 +451,54 @@ function labelSwitches(chart: Chart, type: ChartType, own?: ChartLabelPosition):
 
 const showsLabels = (chart: Chart): boolean => chart.showValues === true || !!chart.dataLabels;
 
-const leaderLines = (chart: Chart, type: ChartType): string =>
-  type === 'pie' && chart.dataLabels?.showLeaderLines !== undefined
-    ? `<c:showLeaderLines val="${chart.dataLabels.showLeaderLines ? 1 : 0}"/>`
-    : '';
+/**
+ * Whether labels are tied to their points, and by what line: as the standard has
+ * it for a pie, and for every other chart as Office 2013 keeps it.
+ */
+function leaderLines(type: ChartType, shown: ChartDataLabels | undefined): string {
+  if (shown?.showLeaderLines === undefined) return '';
+  const ruled = shapeXml(undefined, shown.leaderLine, false);
+  const lines = (prefix: string): string =>
+    `<${prefix}:showLeaderLines val="${shown.showLeaderLines ? 1 : 0}"/>` +
+    (ruled ? `<${prefix}:leaderLines>${ruled}</${prefix}:leaderLines>` : '');
+  if (type === 'pie') return lines('c');
+  return (
+    '<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" ' +
+    `xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart">${lines('c15')}</c:ext></c:extLst>`
+  );
+}
 
 const labelsXml = (chart: Chart, type: ChartType): string =>
   showsLabels(chart)
-    ? `<c:dLbls>${labelSwitches(chart, type)}${leaderLines(chart, type)}</c:dLbls>`
+    ? `<c:dLbls>${labelSwitches(chart, type)}${leaderLines(type, chart.dataLabels)}</c:dLbls>`
     : '';
 
-/** The labels a series words or places itself, each over what the chart's show. */
-function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries): string {
-  const texts = new Map(s.pointLabels?.map((p) => [p.idx, p.text]));
+/** The labels a series words or places itself, each over what it, or the chart, shows. */
+function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries, order: number): string {
+  const typed = new Set(s.pointLabels?.map((p) => p.idx));
   const places = new Map(s.pointLabelPlacements?.map((p) => [p.idx, p]));
-  const own = [...new Set([...texts.keys(), ...places.keys()])].sort((a, b) => a - b);
-  if (own.length === 0) return '';
+  const styled = [...(s.pointLabelText ?? []), ...(s.pointDataLabels ?? [])].map((p) => p.idx);
+  const own = [...new Set([...typed, ...places.keys(), ...styled])].sort((a, b) => a - b);
+  if (own.length === 0 && !s.dataLabels && !s.labelText) return '';
+  const shown = s.dataLabels ?? chart.dataLabels;
   const labels = own.map((idx) => {
-    const text = texts.get(idx);
+    // A field is written as the words it prints.
+    const text = typed.has(idx) ? pointLabelText(chart, { series: s, order, idx }) : undefined;
+    if (text === '') return `<c:dLbl><c:idx val="${idx}"/><c:delete val="1"/></c:dLbl>`;
     const place = places.get(idx);
+    const style = labelTextOf(chart, s, idx);
+    // Words of its own stand where its value would: one that shows nothing may
+    // not be drawn at all.
+    const l = labelsOf(chart, s, idx) ?? {};
+    const says = [l.showVal ?? chart.showValues, l.showCatName, l.showSerName, l.showPercent];
+    const switches = text !== undefined && !says.some(Boolean) ? { ...l, showVal: true } : l;
     return (
       `<c:dLbl><c:idx val="${idx}"/>${placementXml(place)}` +
-      (text === undefined ? '' : richXml(text, chart.text?.dataLabels)) +
-      `${labelSwitches(chart, type, place?.position)}</c:dLbl>`
+      (text === undefined ? '' : richXml(text, style)) +
+      `${labelSwitches(chart, type, switches, style, place?.position)}</c:dLbl>`
     );
   });
-  return `<c:dLbls>${labels.join('')}${labelSwitches(chart, type)}${leaderLines(chart, type)}</c:dLbls>`;
+  return `<c:dLbls>${labels.join('')}${labelSwitches(chart, type, shown, s.labelText)}${leaderLines(type, shown)}</c:dLbls>`;
 }
 
 // ── the axes ───────────────────────────────────────────────────────────────
@@ -785,8 +815,15 @@ const textXml = (style: ChartTextStyle | undefined, angleDeg?: number): string =
 
 const richXml = (text: string, style: ChartTextStyle | undefined, body = '<a:bodyPr/>'): string =>
   `<c:tx><c:rich>${body}<a:lstStyle/>` +
-  `<a:p><a:pPr>${runXml('a:defRPr', style)}</a:pPr>` +
-  `<a:r>${runXml('a:rPr', style)}<a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx>`;
+  text
+    .split('\n')
+    .map(
+      (line) =>
+        `<a:p><a:pPr>${runXml('a:defRPr', style)}</a:pPr>` +
+        `<a:r>${runXml('a:rPr', style)}<a:t>${esc(line)}</a:t></a:r></a:p>`,
+    )
+    .join('') +
+  '</c:rich></c:tx>';
 
 function titleXml(
   title: string | undefined,

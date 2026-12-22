@@ -2,9 +2,14 @@
 // is fetched for and a font's subset keeps. A character left out of it comes
 // out blank or as a box, with nothing on the page to say so.
 
-import type { Chart, ChartTextStyle, ChartTextStyles } from '@/core/document-model';
+import type {
+  Chart,
+  ChartLabelField,
+  ChartTextStyle,
+  ChartTextStyles,
+} from '@/core/document-model';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
-import { formatterOf, legendSeriesName } from '@/core/drawingml/chart-geometry';
+import { formatterOf, labelsAnything, legendSeriesName } from '@/core/drawingml/chart-geometry';
 
 /** What General writes: 1E+09, -3.5E-07, 20%. */
 const NUMERALS = '0123456789.,-+E%() ';
@@ -22,6 +27,21 @@ const FORMAT_SAMPLES: ReadonlyArray<number> = [
   ...Array.from({ length: 12 }, (_, month) => 45306.75 + month * 30.4),
   ...Array.from({ length: 7 }, (_, day) => 45306.25 + day),
 ];
+
+/** Every style a chart's text is set in: each of its parts', and its labels' own. */
+export function chartTextStylesOf(chart: Chart): Array<ChartTextStyle> {
+  const roles = Object.values(chart.text ?? {}) as Array<ChartTextStyle | undefined>;
+  return [...roles, ...labelStylesOf(chart)].filter((style) => style !== undefined);
+}
+
+/** What the labels set otherwise than the chart's are set in. */
+const labelStylesOf = (chart: Chart): Array<ChartTextStyle | undefined> =>
+  chart.series.flatMap((s) => [s.labelText, ...(s.pointLabelText ?? [])]);
+
+/** The field a part of a typed label is, where it is one. */
+const fieldOf = (
+  part: string | { readonly field: ChartLabelField },
+): ChartLabelField | undefined => (typeof part === 'string' ? undefined : part.field);
 
 /** What an axis of dates may call its days, months or years: not its categories' names alone. */
 function datesNamed(chart: Chart): Array<string> {
@@ -46,8 +66,18 @@ export function forEachChartText(
   chart: Chart,
   read: (text: string, style: ChartTextStyle | undefined) => void,
 ): void {
+  // Which face a text is drawn in is all that is asked of its style here.
+  const labelStyles = [
+    ...new Map(
+      [chart.text?.dataLabels, ...labelStylesOf(chart)].map((style) => [
+        [style?.family, style?.eastAsia, style?.eastAsianLang].join('|'),
+        style,
+      ]),
+    ).values(),
+  ];
   const say = (role: keyof ChartTextStyles, ...texts: ReadonlyArray<string | undefined>): void => {
-    for (const text of texts) if (text) read(text, chart.text?.[role]);
+    const styles = role === 'dataLabels' ? labelStyles : [chart.text?.[role]];
+    for (const text of texts) if (text) for (const style of styles) read(text, style);
   };
   const format = (role: keyof ChartTextStyles, code: string | undefined): void => {
     const made = formatterOf(code);
@@ -64,11 +94,20 @@ export function forEachChartText(
     }
   }
   if (chart.hasLegend) say('legend', ...(isPie ? chart.categories : names), NUMERALS);
-  say('dataLabels', NUMERALS, chart.dataLabels?.separator);
-  if (chart.dataLabels?.showSerName) say('dataLabels', ...names);
-  if (chart.dataLabels?.showCatName) say('dataLabels', ...chart.categories);
-  for (const series of chart.series) {
-    say('dataLabels', ...(series.pointLabels ?? []).map((label) => label.text));
+  say('dataLabels', NUMERALS);
+  const typed = chart.series.flatMap((series) => series.pointLabels ?? []);
+  say('dataLabels', ...typed.map((label) => label.text));
+  const fields = new Set(typed.flatMap((label) => label.parts ?? []).map(fieldOf));
+  const switches = [
+    chart.dataLabels,
+    ...chart.series.flatMap((series) => [series.dataLabels, ...(series.pointDataLabels ?? [])]),
+  ];
+  for (const labels of switches) say('dataLabels', labels?.separator);
+  if (fields.has('seriesName') || switches.some((labels) => labels?.showSerName)) {
+    say('dataLabels', ...names);
+  }
+  if (fields.has('categoryName') || switches.some((labels) => labels?.showCatName)) {
+    say('dataLabels', ...chart.categories);
   }
   say('valAxis', NUMERALS);
   say('secondaryValAxis', NUMERALS);
@@ -78,6 +117,12 @@ export function forEachChartText(
   format('valAxis', chart.numberFormat);
   format('catAxis', chart.xNumberFormat);
   format('secondaryValAxis', chart.secondaryNumberFormat);
-  format('dataLabels', chart.numberFormat);
-  format('dataLabels', chart.dataLabels?.numberFormat);
+  // A label's number is in the labels' own format, or in that of its cell.
+  const labelled = labelsAnything(chart) ? chart.series : [];
+  const codes = labelled.flatMap((series) => [
+    series.numberFormat,
+    ...(series.pointNumberFormats ?? []).map((point) => point.formatCode),
+  ]);
+  const own = switches.map((labels) => labels?.numberFormat);
+  for (const code of new Set([chart.numberFormat, ...own, ...codes])) format('dataLabels', code);
 }

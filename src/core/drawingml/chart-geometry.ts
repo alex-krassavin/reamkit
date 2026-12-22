@@ -8,11 +8,15 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartDataLabels,
+  ChartLabelField,
+  ChartLabelPosition,
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
   ChartPlacement,
   ChartSeries,
+  ChartTextStyle,
   ChartTextStyles,
   ChartTickMark,
   ShapeDash,
@@ -188,11 +192,30 @@ interface TextFace extends ChartFont {
  * and greys this module has always drawn in, in the document's face.
  */
 function faceOf(chart: Chart, role: keyof ChartTextStyles): TextFace {
-  const own = chart.text?.[role];
   const title = role === 'title';
+  return faceIn(
+    chart.text?.[role],
+    title ? CHART_TITLE_PT : CHART_LABEL_PT,
+    title ? TITLE_COLOR : LABEL_COLOR,
+  );
+}
+
+/** The face a point's data label is set in: its own, its series' or the chart's. */
+const labelFace = (chart: Chart, series: ChartSeries, idx: number): TextFace =>
+  faceIn(labelTextOf(chart, series, idx), CHART_LABEL_PT, LABEL_COLOR);
+
+/** What a point's data label is set in, as the file has it. */
+export const labelTextOf = (
+  chart: Chart,
+  series: ChartSeries,
+  idx: number,
+): ChartTextStyle | undefined =>
+  atPoint(series.pointLabelText, idx) ?? series.labelText ?? chart.text?.dataLabels;
+
+function faceIn(own: ChartTextStyle | undefined, sizePt: number, colorHex: string): TextFace {
   return {
-    sizePt: own?.sizePt ?? (title ? CHART_TITLE_PT : CHART_LABEL_PT),
-    colorHex: own?.colorHex ?? (title ? TITLE_COLOR : LABEL_COLOR),
+    sizePt: own?.sizePt ?? sizePt,
+    colorHex: own?.colorHex ?? colorHex,
     ...(own?.family ? { family: own.family } : {}),
     ...(own?.eastAsia ? { eastAsia: own.eastAsia } : {}),
     ...(own?.eastAsianLang ? { eastAsianLang: own.eastAsianLang } : {}),
@@ -1809,6 +1832,20 @@ const pctLabel = (v: number): string => `${Math.round(v * 100)}%`;
 /** The characters Excel gives a number in General, its sign apart: as many as a cell. */
 const GENERAL_LABEL_CHARS = 11;
 
+/** What a point's label shows: its own switches, its series' or the chart's. */
+export const labelsOf = (
+  chart: Chart,
+  series: ChartSeries,
+  idx: number,
+): ChartDataLabels | undefined =>
+  atPoint(series.pointDataLabels, idx) ?? series.dataLabels ?? chart.dataLabels;
+
+/** Whether any point of a chart may have a label. */
+export const labelsAnything = (chart: Chart): boolean =>
+  chart.showValues === true ||
+  chart.dataLabels !== undefined ||
+  chart.series.some((s) => s.dataLabels ?? s.pointDataLabels ?? s.pointLabels);
+
 /**
  * A point's value as its data label prints it (c:dLbls/showVal): in the labels'
  * own number format, else in the format of the cell it came from, never in the
@@ -1818,7 +1855,7 @@ const GENERAL_LABEL_CHARS = 11;
  */
 function fmtDataLabel(chart: Chart, series: ChartSeries, c: number, v: number): string {
   const code =
-    chart.dataLabels?.numberFormat ??
+    labelsOf(chart, series, c)?.numberFormat ??
     atPoint(series.pointNumberFormats, c)?.formatCode ??
     series.numberFormat ??
     (series.secondaryAxis ? chart.secondaryNumberFormat : chart.numberFormat);
@@ -1946,39 +1983,249 @@ function wholePercents(values: ReadonlyArray<number>, total: number): Array<numb
   return out;
 }
 
+/** The x of a scatter's point: its place in the series, where it states none. */
+const xOf = (s: ChartSeries, i: number): number => s.xValues?.[i] ?? i + 1;
+
+/** A point, as its label names it. */
+interface LabelledPoint {
+  readonly series: ChartSeries;
+  /** Which of the chart's series that is. */
+  readonly order: number;
+  readonly idx: number;
+  /** Its share of the series, where the chart is one of shares and has it worked out. */
+  readonly percentage?: string;
+}
+
+/** What one field of a label prints of its point. */
+function labelWord(chart: Chart, point: LabelledPoint, field: ChartLabelField): string {
+  const { series, order, idx } = point;
+  const general = (v: number): string =>
+    generalToWidth(String(v), (t) => t.replace('-', '').length <= GENERAL_LABEL_CHARS);
+  switch (field) {
+    case 'seriesName':
+      return series.name ?? legendSeriesName(series, order);
+    case 'categoryName':
+      // Of a scatter's point, its x.
+      return chart.type === 'scatter'
+        ? general(xOf(series, idx))
+        : (chart.categories[idx] ?? String(idx + 1));
+    case 'xValue':
+      return general(xOf(series, idx));
+    case 'percentage': {
+      if (point.percentage !== undefined) return point.percentage;
+      const sizes = series.values.map(Math.abs);
+      const total = sizes.reduce((sum, v) => sum + v, 0);
+      return total > 0 ? `${String(wholePercents(sizes, total)[idx] ?? 0)}%` : '';
+    }
+    default:
+      return fmtDataLabel(chart, series, idx, series.values[idx] ?? 0);
+  }
+}
+
 /**
- * §21.2.2.49 — the text a slice's data label shows: the parts the chart's
- * switches turn on, in Excel's order — series name, category name, value,
- * percentage — joined by its separator, ", " where it states none. The
- * labels' own number format is the value's where the value is shown, and the
- * percentage's where only that is; a percentage is otherwise whole.
- * LIBRE_OFFICE-100610-0.pptx's five pies show the 4, 6, 3 and 6 they ask for,
- * 45540_classic_Footer.xlsx its functions' names over their shares, and a pie
- * whose labels show nothing — or that has none — shows nothing, as Excel's.
+ * §21.2.2.49 — the text of a point's data label: what its author typed, its
+ * fields filled in, or the parts its series' switches turn on, in Excel's order —
+ * series name, category name, value, percentage — joined by its separator, ", "
+ * where it states none. LIBRE_OFFICE-100610-0.pptx's five pies show the 4, 6, 3
+ * and 6 they ask for, 45540_classic_Footer.xlsx its functions' names over their
+ * shares, and a pie whose labels show nothing — or that has none — shows nothing,
+ * as Excel's.
  *
- * @returns The label, or undefined when the chart labels nothing.
+ * @returns The label; undefined, or empty, where the point has none.
  */
-function sliceLabel(
+export function pointLabelText(chart: Chart, point: LabelledPoint): string | undefined {
+  const word = (field: ChartLabelField): string => labelWord(chart, point, field);
+  const typed = atPoint(point.series.pointLabels, point.idx);
+  if (typed) {
+    return typed.parts
+      ? typed.parts.map((part) => (typeof part === 'string' ? part : word(part.field))).join('')
+      : typed.text;
+  }
+  const labels = labelsOf(chart, point.series, point.idx);
+  const parts: Array<string> = [];
+  if (labels?.showSerName) parts.push(word('seriesName'));
+  if (labels?.showCatName) parts.push(word('categoryName'));
+  if (labels?.showVal ?? chart.showValues) parts.push(word('value'));
+  // Only a pie has shares.
+  if (labels?.showPercent && chart.type === 'pie') parts.push(word('percentage'));
+  return parts.length > 0 ? parts.join(labels?.separator ?? ', ') : undefined;
+}
+
+/** Where a data label stands: at a point, or at the end of its bar, and on which side. */
+interface LabelSpot {
+  readonly at: readonly [number, number];
+  readonly side: 'above' | 'below' | 'left' | 'right' | 'centre';
+  /** How far off the box round its text stands. */
+  readonly gap: number;
+  /** How far under the middle its baseline lies, of its size: see LABEL_BASELINE_DROP. */
+  readonly drop?: number;
+}
+
+/** The room Office keeps between a data label's text and its box, across and up. */
+const LABEL_INSET_PT = [3, 1.5] as const;
+/**
+ * How far a data label's box stands off the point of a line or a scatter, and off
+ * the end of a column. In Excel for Mac's prints of our probes x9v and x9w, their
+ * labels in 10 pt, the text begins 9.6 pt to the right of its point, and its line
+ * ends 4.3 pt over its column, or under one below zero. In other sizes and on the
+ * other sides the same is assumed, not measured. Beside a lying bar the text
+ * begins 3 pt off, as it does beside a 3-D one: a flat one is not measured.
+ */
+const POINT_LABEL_GAP = 6.6;
+const BAR_LABEL_GAP = 2.8;
+/** How far under the middle of its bar a label's baseline lies, of its size: as there… */
+const LABEL_BASELINE_DROP = 0.387;
+/** …and in 3-D. */
+const LABEL_BASELINE_DROP_3D = 0.35;
+
+/**
+ * Print a point's label where the chart has it, or where its author moved it to;
+ * and there, where its series asks for such lines, tie it back to its point.
+ */
+function pushPointLabel(
+  {
+    labels,
+    polylines,
+  }: {
+    readonly labels: Array<ChartLabel>;
+    readonly polylines: Array<ChartPolyline>;
+  },
+  chart: Chart,
+  point: LabelledPoint,
+  { at: [x, y], side, gap, drop = LABEL_BASELINE_DROP }: LabelSpot,
+  [wPt, hPt]: readonly [number, number],
+  measure: MeasureText,
+): void {
+  const text = pointLabelText(chart, point);
+  if (!text) return;
+  const face = labelFace(chart, point.series, point.idx);
+  const rows = text.split('\n');
+  const pitch = lineHeight(face.sizePt);
+  const last = (rows.length - 1) * pitch;
+  const [across, up] = [gap + LABEL_INSET_PT[0], gap + LABEL_INSET_PT[1]];
+  const ascent = lineAscent(face.sizePt);
+  const first =
+    side === 'above'
+      ? y + up + (pitch - ascent) + last
+      : side === 'below'
+        ? y - up - ascent
+        : y + last / 2 - drop * face.sizePt;
+  const lines = rows.map(
+    (row, k): ChartLabel => ({
+      text: row,
+      x: side === 'right' ? x + across : side === 'left' ? x - across : x,
+      y: first - k * pitch,
+      ...face,
+      align: side === 'right' ? 'left' : side === 'left' ? 'right' : 'center',
+    }),
+  );
+  const place = atPoint(point.series.pointLabelPlacements, point.idx);
+  if (!place?.x && !place?.y) {
+    labels.push(...lines);
+    return;
+  }
+  const moved = movedText(lines, place, wPt, hPt, measure);
+  labels.push(...moved);
+  const shown = labelsOf(chart, point.series, point.idx);
+  if (!shown?.showLeaderLines) return;
+  const box = textBox(moved, measure);
+  const to = [
+    Math.min(Math.max(x, box.left), box.left + box.width),
+    Math.min(Math.max(y, box.top - box.height), box.top),
+  ] as const;
+  // One that would be no longer than a label's own distance is not drawn.
+  if (Math.hypot(to[0] - x, to[1] - y) <= across) return;
+  polylines.push(...leaderLine(shown, [[x, y], to]));
+}
+
+/** `c:leaderLines` — a line from a point to its label, as the labels state it. */
+function leaderLine(
+  labels: ChartDataLabels | undefined,
+  points: ChartPolyline['points'],
+): Array<ChartPolyline> {
+  const { colorHex, widthPt, none, dash } = labels?.leaderLine ?? {};
+  if (none) return [];
+  return [
+    {
+      points,
+      strokeHex: colorHex ?? LABEL_COLOR,
+      widthPt: widthPt ?? 0.75,
+      ...(dash && dash !== 'solid' ? { strokeDash: dash } : {}),
+    },
+  ];
+}
+
+/**
+ * §21.2.2.48 — where a bar's label stands: past its end, or in the middle of a
+ * stack's, unless its own `c:dLblPos` or its series' has it inside the end, at
+ * the base or in the middle.
+ *
+ * @param bar The bar: where along the chart it is, and where it starts and ends.
+ */
+function barLabelSpot(
+  position: ChartLabelPosition | undefined,
+  bar: { readonly across: number; readonly base: number; readonly end: number },
+  { horizontal, stacked }: { readonly horizontal: boolean; readonly stacked: boolean },
+): LabelSpot {
+  const point = (along: number): readonly [number, number] =>
+    horizontal ? [along, bar.across] : [bar.across, along];
+  const forth = bar.end >= bar.base;
+  const [out, back] = horizontal ? (['right', 'left'] as const) : (['above', 'below'] as const);
+  const gap = horizontal ? 0 : BAR_LABEL_GAP;
+  if (position === 'inEnd') return { at: point(bar.end), side: forth ? back : out, gap };
+  if (position === 'inBase') return { at: point(bar.base), side: forth ? out : back, gap };
+  if (position === 'ctr' || stacked) {
+    return { at: point((bar.base + bar.end) / 2), side: 'centre', gap };
+  }
+  return { at: point(bar.end), side: forth ? out : back, gap };
+}
+
+/** §21.2.2.48 — the side of its point a line's or a scatter's label stands on: the right. */
+const POINT_LABEL_SIDES: Partial<Record<ChartLabelPosition, LabelSpot['side']>> = {
+  t: 'above',
+  b: 'below',
+  l: 'left',
+  ctr: 'centre',
+};
+
+/** Where a point's own label says it stands, or its series' labels do. */
+const positionOf = (
   chart: Chart,
   series: ChartSeries,
-  i: number,
-  v: number,
-  total: number,
-  percent: number,
-): string | undefined {
-  const dl = chart.dataLabels;
-  if (!dl) return undefined;
-  // A share of General format is a whole percentage.
-  const general = dl.numberFormat?.trim().toLowerCase() === 'general';
-  const own = general ? undefined : formatterOf(dl.numberFormat);
-  const parts: Array<string> = [];
-  if (dl.showSerName) parts.push(series.name ?? legendSeriesName(series, 0));
-  if (dl.showCatName) parts.push(chart.categories[i] ?? String(i + 1));
-  if (dl.showVal) parts.push(fmtDataLabel(chart, series, i, v));
-  if (dl.showPercent) {
-    parts.push(own && !dl.showVal ? own(v / total) : `${String(percent)}%`);
+  idx: number,
+): ChartLabelPosition | undefined =>
+  atPoint(series.pointLabelPlacements, idx)?.position ?? labelsOf(chart, series, idx)?.position;
+
+/**
+ * The labels of a line's or a scatter's points.
+ *
+ * @param order  Which of the chart's series they are of.
+ * @param run    Which of its points each is…
+ * @param points …and where that stands.
+ */
+function pushPointLabels(
+  into: { readonly labels: Array<ChartLabel>; readonly polylines: Array<ChartPolyline> },
+  chart: Chart,
+  order: number,
+  run: ReadonlyArray<number>,
+  points: ReadonlyArray<readonly [number, number]>,
+  size: readonly [number, number],
+  measure: MeasureText,
+): void {
+  const series = chart.series[order]!;
+  for (const [k, at] of points.entries()) {
+    const idx = run[k]!;
+    const position = positionOf(chart, series, idx);
+    const side = (position && POINT_LABEL_SIDES[position]) ?? 'right';
+    pushPointLabel(
+      into,
+      chart,
+      { series, order, idx },
+      { at, side, gap: POINT_LABEL_GAP },
+      size,
+      measure,
+    );
   }
-  return parts.length > 0 ? parts.join(dl.separator ?? ', ') : undefined;
 }
 
 // ─── bar / column chart (clustered, stacked, percentStacked) ────────────────
@@ -2080,7 +2327,13 @@ export function buildBarScene(
     if (f.depth) boxes.push({ rect, lift });
     else f.rects.push(cutToPlot(rect, f));
   };
-  const values: Array<{ label: ChartLabel; lift: readonly [number, number] }> = [];
+  const values: Array<{
+    readonly point: LabelledPoint;
+    readonly spot: LabelSpot;
+    readonly lift: readonly [number, number];
+  }> = [];
+  const drop = f.depth ? { drop: LABEL_BASELINE_DROP_3D } : {};
+  const labelled = labelsAnything(chart);
   const plots = chart.series.map((series) => pointPlots(chart, series));
 
   if (stacked) {
@@ -2106,23 +2359,20 @@ export function buildBarScene(
         if (horizontal)
           put({ x: f.x0 + lo, y: along, w: span, h: barW, fillHex: color, ...outline });
         else put({ x: along, y: f.y0 + lo, w: barW, h: span, fillHex: color, ...outline });
-        if (chart.showValues && span > faceOf(chart, 'dataLabels').sizePt) {
-          const raw = series.values[c] ?? 0;
-          const face = faceOf(chart, 'dataLabels');
+        // A label the chart sets itself is left out of a bar too thin for it.
+        const own =
+          atPoint(series.pointLabels, c) !== undefined ||
+          atPoint(series.pointDataLabels, c) !== undefined ||
+          atPoint(series.pointLabelPlacements, c) !== undefined;
+        if (labelled && (own || span > labelFace(chart, series, c).sizePt)) {
+          const from = horizontal ? f.x0 : f.y0;
+          const bar = { across: along + barW / 2, base: from + o0, end: from + o1 };
           values.push({
-            label: horizontal
-              ? centeredLabel(
-                  fmtDataLabel(chart, series, c, raw),
-                  f.x0 + lo + span / 2,
-                  f.depth ? along + barW / 2 - face.sizePt * 0.35 : along + barW * 0.3,
-                  face,
-                )
-              : centeredLabel(
-                  fmtDataLabel(chart, series, c, raw),
-                  along + barW / 2,
-                  f.y0 + lo + span / 2 - 3,
-                  face,
-                ),
+            point: { series, order: s, idx: c },
+            spot: {
+              ...barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked }),
+              ...drop,
+            },
             lift: [0, 0],
           });
         }
@@ -2150,41 +2400,22 @@ export function buildBarScene(
           const by = f.y0 + f.zeroOffset + Math.min(0, len);
           put({ x: along, y: by, w: barW, h: Math.abs(len), fillHex: color, ...outline });
         }
-        if (chart.showValues) {
-          const raw = series.values[c] ?? 0;
-          const txt = fmtDataLabel(chart, series, c, raw);
-          const face = faceOf(chart, 'dataLabels');
-          if (horizontal) {
-            const end = f.x0 + f.zeroOffset + len;
-            values.push({
-              label: {
-                text: txt,
-                x: end + (len >= 0 ? 3 : -3),
-                // Beside a 3-D bar Excel's PDF centres it on the bar's front:
-                // lower, it falls on the top of the bar below.
-                y: f.depth ? along + barW / 2 - face.sizePt * 0.35 : along + barW * 0.25,
-                ...face,
-                align: len >= 0 ? 'left' : 'right',
-              },
-              // Past a 3-D bar's end, halfway across its side (Excel's PDF).
-              lift: [len >= 0 ? 0.5 : 0, 0],
-            });
-          } else {
-            const end = f.y0 + f.zeroOffset + len;
-            // Over a 3-D column Excel's PDF centres it on the far edge of the
-            // column's top, over its front.
-            const above = f.depth ? end - face.sizePt * 0.35 : end + 2;
-            values.push({
-              label: centeredLabel(
-                txt,
-                along + barW * 0.45,
-                len >= 0 ? above : end - face.sizePt,
-                face,
-              ),
-              lift: [0, len >= 0 ? 1 : 0],
-            });
-          }
-        }
+        if (!labelled) continue;
+        const base = (horizontal ? f.x0 : f.y0) + f.zeroOffset;
+        const bar = { across: along + barW / 2, base, end: base + len };
+        const spot = barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked });
+        // Past a 3-D bar's end a label stands halfway across its side, and over a
+        // 3-D column on the far edge of its top (Excel's PDF).
+        const over = f.depth && !horizontal && len >= 0;
+        values.push({
+          point: { series, order: s, idx: c },
+          spot: {
+            ...spot,
+            ...(over ? { side: 'centre' } : {}),
+            ...drop,
+          },
+          lift: len < 0 ? [0, 0] : horizontal ? [0.5, 0] : [0, 1],
+        });
       }
     }
   }
@@ -2214,20 +2445,16 @@ export function buildBarScene(
       f.rects.push(front);
     }
   }
-  for (const { label, lift } of values) {
-    f.labels.push(
-      f.depth
-        ? {
-            ...label,
-            x: label.x + shift.dx + lift[0] * own.dx,
-            y: label.y + shift.dy + lift[1] * own.dy,
-          }
-        : label,
-    );
+  for (const { point, spot, lift } of values) {
+    const at = [
+      spot.at[0] + shift.dx + lift[0] * own.dx,
+      spot.at[1] + shift.dy + lift[1] * own.dy,
+    ] as const;
+    pushPointLabel(f, chart, point, { ...spot, at }, [wPt, hPt], measure);
   }
   const { sink } = f;
   pushLineGroups(chart, f);
-  pushComboLines(chart, f, lineIdx, sink);
+  pushComboLines(chart, f, lineIdx, sink, [wPt, hPt], measure);
   return {
     rects: f.rects,
     polylines: f.polylines,
@@ -2413,6 +2640,8 @@ function pushComboLines(
   f: CartesianFrame,
   lineIdx: ReadonlyArray<number>,
   sink: MarkerSink,
+  size: readonly [number, number],
+  measure: MeasureText,
 ): void {
   for (const s of lineIdx) {
     const series = chart.series[s]!;
@@ -2429,6 +2658,7 @@ function pushComboLines(
           pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
         });
       }
+      pushPointLabels(f, chart, s, run, pts, size, measure);
       if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
         f.polylines.push(...joinedPoints(chart, series, pts, run, color));
@@ -2599,6 +2829,21 @@ export function buildAreaScene(
   const xAt = (c: number): number => f.x0 + f.alongOf(c);
   const polygons: Array<ChartPolygon> = [];
   const every = f.inOrder;
+  // Excel for Mac prints an area's labels halfway up it, over their categories
+  // (probe x9w).
+  const labelBand = (
+    order: number,
+    run: ReadonlyArray<number>,
+    top: ReadonlyArray<number>,
+    base: ReadonlyArray<number>,
+  ): void => {
+    for (const idx of run) {
+      const middle = (f.valueOffset(top[idx] ?? 0) + f.valueOffset(base[idx] ?? 0)) / 2;
+      const spot: LabelSpot = { at: [xAt(idx), f.y0 + middle], side: 'centre', gap: 0 };
+      const point = { series: chart.series[order]!, order, idx };
+      pushPointLabel(f, chart, point, spot, [wPt, hPt], measure);
+    }
+  };
 
   if (stacked) {
     const cum = new Array<number>(nCats).fill(0);
@@ -2622,6 +2867,7 @@ export function buildAreaScene(
           series.line,
         ),
       );
+      labelBand(s, every, top, base);
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
     }
   } else {
@@ -2634,6 +2880,7 @@ export function buildAreaScene(
       const color = seriesColor(series, s, chart.seriesColorCycle);
       for (const run of areaRuns(chart, series, every)) {
         polygons.push(...areaBand(run, top, base, f, xAt, color, series.line));
+        labelBand(s, run, top, base);
       }
     }
   }
@@ -2685,7 +2932,6 @@ function scatterScene(
   const xs: Array<number> = [];
   const ys: Array<number> = [];
   // A series of no x values stands its points at 1, 2, 3 (our probe x9y).
-  const xOf = (s: ChartSeries, i: number): number => s.xValues?.[i] ?? i + 1;
   for (const s of chart.series) {
     const plots = pointPlots(chart, s);
     for (let i = 0; i < s.values.length; i++) {
@@ -2864,6 +3110,7 @@ function scatterScene(
           pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
         });
       }
+      pushPointLabels({ labels, polylines }, chart, s, run, pts, [wPt, hPt], measure);
       if (joinsPoints(chart, series) && pts.length >= 2) {
         polylines.push(...joinedPoints(chart, series, pts, run, color));
       }
@@ -3194,16 +3441,8 @@ export function buildLineScene(
         const y = f.y0 + at(series.values[c] ?? 0);
         pts.push([x, y]);
         if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), s, x, y, color);
-        if (chart.showValues)
-          f.labels.push(
-            centeredLabel(
-              fmtDataLabel(chart, series, c, series.values[c] ?? 0),
-              x,
-              y + 3,
-              faceOf(chart, 'dataLabels'),
-            ),
-          );
       }
+      pushPointLabels(f, chart, s, run, pts, [wPt, hPt], measure);
       // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
       if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
@@ -3541,8 +3780,6 @@ export function buildPieScene(
   }
 
   const polylines: Array<ChartPolyline> = [];
-  const face = faceOf(chart, 'dataLabels');
-  const lineH = face.sizePt * 1.2;
   const placed = boxes.map((box) => ({ box, ...positionOf(box, r) }));
   // Labels set outside the pie that would run into each other are stacked
   // apart, top down, as Excel's best fit spreads the names of a run of thin
@@ -3590,16 +3827,15 @@ export function buildPieScene(
       const tx = Math.min(Math.max(ex, bx - box.width / 2), bx + box.width / 2);
       const ty = Math.min(Math.max(ey, by - box.height / 2), by + box.height / 2);
       if (Math.hypot(tx - ex, ty - ey) > 3) {
-        polylines.push({
-          points: [
+        polylines.push(
+          ...leaderLine(chart.dataLabels, [
             [ex, ey],
             [tx, ty],
-          ],
-          strokeHex: LABEL_COLOR,
-          widthPt: 0.75,
-        });
+          ]),
+        );
       }
     }
+    const { face } = box;
     // White on the slice where the reader resolved no colour; the chart's own
     // colour off it, on a ring, or for a label the author typed.
     const colorHex =
@@ -3607,14 +3843,14 @@ export function buildPieScene(
       moved !== undefined ||
       box.custom ||
       chart.doughnut ||
-      chart.text?.dataLabels?.colorHex
+      labelTextOf(chart, series, box.index)?.colorHex
         ? face.colorHex
         : 'FFFFFF';
     box.lines.forEach((line, k) => {
       labels.push({
         text: line,
         x: bx,
-        y: by - face.sizePt / 3 + ((box.lines.length - 1) / 2 - k) * lineH,
+        y: by - face.sizePt / 3 + ((box.lines.length - 1) / 2 - k) * face.sizePt * 1.2,
         ...face,
         colorHex,
         align: 'center',
@@ -3682,6 +3918,7 @@ interface PieLabelBox {
   readonly lines: ReadonlyArray<string>;
   readonly width: number;
   readonly height: number;
+  readonly face: TextFace;
   /** Inside the slice — at its middle, its centre or its end — or outside it. */
   readonly where: 'in' | 'ctr' | 'end' | 'out';
   readonly placement?: { readonly x?: number; readonly y?: number; readonly edge?: boolean };
@@ -3706,24 +3943,33 @@ function pieLabelBoxes(
   wPt: number,
   measure: MeasureText,
 ): Array<PieLabelBox> {
-  const face = faceOf(chart, 'dataLabels');
-  const lineH = face.sizePt * 1.2;
   const percents = wholePercents(values, total);
-  const widest = (lines: ReadonlyArray<string>): number =>
-    lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0);
   const out: Array<PieLabelBox> = [];
   for (let i = 0; i < values.length; i++) {
     const v = values[i] ?? 0;
     if (v <= 0) continue;
     // A label the author typed wins over the one we would compute — see
     // ChartSeries.pointLabels — and the one we compute says what the chart's
-    // switches ask for (sliceLabel), or nothing at all.
-    const custom = atPoint(series.pointLabels, i)?.text;
+    // switches ask for, or nothing at all (pointLabelText).
+    const custom = atPoint(series.pointLabels, i);
     const sign = (series.values[i] ?? 0) < 0 ? -1 : 1;
-    const text = custom ?? sliceLabel(chart, series, i, sign * v, total, sign * (percents[i] ?? 0));
-    if (text === undefined || text.length === 0) continue;
+    const shown = labelsOf(chart, series, i);
+    const general = shown?.numberFormat?.trim().toLowerCase() === 'general';
+    const share = general ? undefined : formatterOf(shown?.numberFormat);
+    // A share is in the labels' own format where they show no value, which it is
+    // then of, and else a whole percentage, as one of General format is.
+    const percentage =
+      share && !shown?.showVal
+        ? share((sign * v) / total)
+        : `${String(sign * (percents[i] ?? 0))}%`;
+    const text = pointLabelText(chart, { series, order: 0, idx: i, percentage });
+    if (!text) continue;
+    const face = labelFace(chart, series, i);
+    const lineH = face.sizePt * 1.2;
+    const widest = (lines: ReadonlyArray<string>): number =>
+      lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0);
     const placement = atPoint(series.pointLabelPlacements, i);
-    const position = placement?.position ?? chart.dataLabels?.position ?? 'bestFit';
+    const position = placement?.position ?? shown?.position ?? 'bestFit';
     const sweep = Math.abs(sweeps[i] ?? 0);
     const mid = (starts[i] ?? 0) - sweep / 2;
     // A separator may break the label into lines (`c:separator` "\n").
@@ -3777,6 +4023,7 @@ function pieLabelBoxes(
       lines,
       width,
       height: lines.length * lineH,
+      face,
       where,
       ...(placement && (placement.x !== undefined || placement.y !== undefined)
         ? {
@@ -4081,6 +4328,12 @@ function withReversedCategories(chart: Chart): Chart {
         : {}),
       ...(s.pointLabels
         ? { pointLabels: s.pointLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointDataLabels
+        ? { pointDataLabels: s.pointDataLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointLabelText
+        ? { pointLabelText: s.pointLabelText.map((p) => ({ ...p, idx: flip(p.idx) })) }
         : {}),
       ...(s.pointLabelPlacements
         ? {

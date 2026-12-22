@@ -69,19 +69,7 @@ export function chartTextStyles(
   defaults: ChartTextDefaults,
 ): ChartTextStyles {
   const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
-  // §21.2.2.87 `c:lang` — the language of the application that saved the chart.
-  const lang =
-    eastAsianLangOf(poAttr(child(nodes.chartSpace, 'c:lang'), 'val')) ?? defaults.eastAsianLang;
-  const base: ChartTextStyle = {
-    ...(defaults.family ? { family: defaults.family } : {}),
-    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
-    sizePt: OFFICE_CHART_TEXT_PT,
-    colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
-  };
-  const space = {
-    ...base,
-    ...bodyStyle(child(nodes.chartSpace, 'c:txPr'), ctx),
-  };
+  const space = spaceStyle(nodes.chartSpace, resolveColor, ctx, defaults);
   const titled = { ...space, bold: space.bold ?? true };
   const ofTitle = (title: PoNode | undefined): ChartTextStyle => ({
     ...titled,
@@ -105,8 +93,60 @@ export function chartTextStyles(
 }
 
 /**
+ * What one series' data labels are set in: its own text over its group's, and
+ * for each label that states one, its own over that.
+ *
+ * @param chartSpace The chart's root, whose text stands under every label's.
+ * @param owners     The `c:dLbls` they take it from, the nearest last.
+ * @param own        The series' own `c:dLbl`s, by point index.
+ */
+export function seriesLabelStyles(
+  chartSpace: PoNode | undefined,
+  owners: ReadonlyArray<PoNode | undefined>,
+  own: ReadonlyArray<{ readonly idx: number; readonly dLbl: PoNode }>,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): {
+  readonly all: ChartTextStyle;
+  readonly points: ReadonlyArray<ChartTextStyle & { readonly idx: number }>;
+} {
+  const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
+  const all = owners.reduce<ChartTextStyle>(
+    (style, owner) => ({ ...style, ...bodyStyle(child(owner, 'c:txPr'), ctx) }),
+    spaceStyle(chartSpace, resolveColor, ctx, defaults),
+  );
+  const points = own.flatMap(({ idx, dLbl }) => {
+    const { eastAsianLang, ...style } = titleStyle(dLbl, ctx);
+    if (Object.keys(style).length === 0) return [];
+    return [{ ...all, ...style, ...(eastAsianLang !== undefined ? { eastAsianLang } : {}), idx }];
+  });
+  return { all, points };
+}
+
+/** What stands under every text of a chart: its own over the host's defaults. */
+function spaceStyle(
+  chartSpace: PoNode | undefined,
+  resolveColor: ColorResolver,
+  ctx: ReadContext,
+  defaults: ChartTextDefaults,
+): ChartTextStyle {
+  // §21.2.2.87 `c:lang` — the language of the application that saved the chart.
+  const lang =
+    eastAsianLangOf(poAttr(child(chartSpace, 'c:lang'), 'val')) ?? defaults.eastAsianLang;
+  const base: ChartTextStyle = {
+    ...(defaults.family ? { family: defaults.family } : {}),
+    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
+    sizePt: OFFICE_CHART_TEXT_PT,
+    colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
+  };
+  return { ...base, ...bodyStyle(child(chartSpace, 'c:txPr'), ctx) };
+}
+
+/**
  * A title's text: its `c:txPr`, then the rich text's paragraph defaults, then
- * the first run's own properties — Excel keeps one style for a whole title.
+ * the first run's own properties — Excel keeps one style for a whole title. A
+ * data label with words of its own holds them alike, in runs or in fields.
  */
 function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   if (!title) return {};
@@ -115,7 +155,7 @@ function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle
     ? poChildren(rich)
         .filter((c) => poIs(c, 'a:p'))
         .flatMap((p) => poChildren(p))
-        .find((c) => poIs(c, 'a:r'))
+        .find((c) => poIs(c, 'a:r') || poIs(c, 'a:fld'))
     : undefined;
   return {
     ...bodyStyle(child(title, 'c:txPr'), ctx),

@@ -834,8 +834,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   `c:explosion`. Each rule was measured on Excel's own PDF.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
   10pt in its text colour, its titles bold, under the chart's and each element's own
-  `c:txPr`; a pie's data labels say what their switches ask, inside their slices or
-  outside and tied back, as Excel places them; bars are as wide as `gapWidth` and
+  `c:txPr`; data labels say what their switches ask, or what their author typed, in
+  the text style of their series or their own, and stand where Excel sets them or
+  where they were moved to, tied back where the chart asks for it: a pie's in or
+  beside its slices, a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and
   `c:overlap` leave them; gridlines are drawn only where an axis has them, a deleted
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level

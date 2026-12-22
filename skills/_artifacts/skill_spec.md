@@ -1413,6 +1413,48 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Data labels as their author has them — 2026-12-22, reamkit 1.38.0 (v1 after the placed titles and legends)
+
+- **Change:** outside a pie, a data label was its point's value and nothing else,
+  over every series or none, in the text of the first series' labels, close over
+  its bar or its point; a scatter, an area and a line drawn over bars had none.
+  One path now sets every chart's labels, a pie's words among them:
+  - **What it says:** series, category, value and share as its switches ask,
+    joined by its separator; the words its author typed, its fields filled in
+    (`a:fld` VALUE, CATEGORYNAME, SERIESNAME, PERCENTAGE, XVALUE, YVALUE) or read
+    from the cells the series names for them (CELLRANGE, `c15:datalabelsRange`);
+    nothing, where it was deleted. Each series' switches are its own, and so are
+    a single point's (`c:dLbl`), which is how one point of a line is named.
+  - **Where it stands:** `c:dLblPos`, and its `c:manualLayout` from there, with
+    the line `c15:showLeaderLines` and `c15:leaderLines` ask for.
+  - **Its text:** its series' `c:txPr` and its own.
+  - All of it is written back. A field is written as the words it prints, and
+    loses its link. A typed label whose switches are all off is written with its
+    value on: with none it might not be drawn, which has not been tried.
+- **From Excel,** its prints of our probes x9v and x9w, labels in 10 pt: the text
+  begins 9.6 pt to the right of a line's or a scatter's point, its baseline
+  3.87 pt under it; a line's box ends 4.3 pt over a column and begins as far under
+  one below zero; in a stack and on an area it is centred, over the category and
+  halfway up.
+- **Counted:** 6 of the 82 files with a chart look different: tdf114821.pptx
+  ("90.0", "70B" and two moved labels), tdf149985.pptx (growth over three years,
+  which was missing), tdf134553.xlsx (names beside values, three moved and tied
+  back), 5864.pptx (two moved), and with it two more whose labels stand higher
+  over their columns, 4.8 pt in 10 pt.
+- **Not measured,** Excel, Word and PowerPoint not being free: other sizes than
+  10 pt, the other sides of a point, the inside of a bar's end and its base, a
+  lying bar's end (3 pt, as in 3-D), how far a label must be moved before its line
+  is drawn, a label wider than its room (Ream does not wrap one outside a pie).
+- **Not read:** CELLREF fields' cells (their cached words are printed), a legend
+  key in a label, a label's own fill and outline, runs of several styles in one
+  label (the first run's is taken), an `.xls` chart's data labels.
+- **Schema:** the written charts are valid but for `c15:leaderLines` beside
+  `c15:showLeaderLines` in one `c:ext`: the standard's schema has room for one
+  element there, and Office writes two (tdf114821.pptx, tdf134553.xlsx). Not opened
+  in Excel.
+- **Skills:** none speaks of a chart's labels. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-labels.test.ts`, whose 15 cases all fail without it.
+
 ### Titles and legends where their author put them — 2026-12-22, reamkit 1.38.0 (v1 after the automatic spacing)
 
 - **Change:** the `c:manualLayout` of a chart's title, its axes' titles and its
@@ -1443,6 +1485,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/chart-placement.test.ts` and four cases of
   `tests/xls-chart-format.test.ts`, 13 of whose cases fail without it; the
   written charts of the 82 files valid against the schema, not opened in Excel.
+
 ### Automatic spacing a style asks for — 2026-12-22, reamkit 1.38.0 (v1 after the drawings wrapped top and bottom)
 
 - **Change:** `w:beforeAutospacing` and `w:afterAutospacing` stated by a style,

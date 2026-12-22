@@ -266,7 +266,7 @@ import { PathBuilder, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
-import { forEachChartText } from '@/core/drawingml/chart-strings';
+import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
 import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import {
@@ -7970,7 +7970,7 @@ function chartFontKey(font: ChartFont | undefined): string {
  * naming none is drawn in.
  */
 function chartFonts(chart: Chart): ReadonlyArray<ChartFont | undefined> {
-  const styles = Object.values(chart.text ?? {}).filter((s) => s !== undefined);
+  const styles = chartTextStylesOf(chart);
   if (styles.length === 0) return [undefined];
   return [...new Map(styles.map((style) => [chartFontKey(style), style])).values()];
 }

@@ -2314,9 +2314,23 @@ export interface ChartSeries {
    * the chart computes, by point index. Excel and Calc print it verbatim: it
    * is the only place a label like "Промышленные потребители; 22,7млрд.кВтч;
    * 67,3%" exists, and generating one from the value instead loses the whole
-   * sentence.
+   * sentence. An empty text is a label its author deleted.
    */
-  readonly pointLabels?: ReadonlyArray<{ readonly idx: number; readonly text: string }>;
+  readonly pointLabels?: ReadonlyArray<ChartPointLabel>;
+  /**
+   * §21.2.2.49 `c:ser/c:dLbls` — what this series' labels show, over what the
+   * chart's do: on every series, where they do not all show the same.
+   */
+  readonly dataLabels?: ChartDataLabels;
+  /**
+   * §21.2.2.47 `c:dLbl` — what one point's label shows, where that is not what
+   * the rest do: how a chart names a single point of a line.
+   */
+  readonly pointDataLabels?: ReadonlyArray<ChartDataLabels & { readonly idx: number }>;
+  /** What this series' labels are set in, where not in {@link ChartTextStyles.dataLabels}. */
+  readonly labelText?: ChartTextStyle;
+  /** …and those of its labels that are set otherwise than the rest, by point index. */
+  readonly pointLabelText?: ReadonlyArray<ChartTextStyle & { readonly idx: number }>;
   /**
    * §21.2.2.47 `c:dLbl` — where one point's label stands, when the point says:
    * its own `c:dLblPos`, and the place it was dragged to.
@@ -2550,6 +2564,24 @@ export type ChartLabelPosition =
   | 'r'
   | 't';
 
+/** What of its point a field in a data label prints: the `type` of its `a:fld`. */
+export type ChartLabelField =
+  | 'value'
+  | 'categoryName'
+  | 'seriesName'
+  | 'percentage'
+  | 'xValue'
+  | 'yValue';
+
+/** A data label with words of its own. */
+export interface ChartPointLabel {
+  readonly idx: number;
+  /** What it says, as the file keeps it. */
+  readonly text: string;
+  /** The same in its parts, where some are fields and follow what the chart plots. */
+  readonly parts?: ReadonlyArray<string | { readonly field: ChartLabelField }>;
+}
+
 /**
  * §21.2.2.49 `c:dLbls` — what a chart's data labels show and how their parts
  * are joined: the chart group's switches, the first series' own over them.
@@ -2565,8 +2597,14 @@ export interface ChartDataLabels {
   readonly numberFormat?: string;
   /** §21.2.2.48 `c:dLblPos` — where the labels stand. */
   readonly position?: ChartLabelPosition;
-  /** §21.2.2.183 `c:showLeaderLines` — a label set off its slice is tied back to it. */
+  /**
+   * §21.2.2.183 `c:showLeaderLines` — a label set off its slice is tied back to
+   * it; and, as Office 2013 has it for every other chart (`c15:showLeaderLines`),
+   * one moved away from its point.
+   */
   readonly showLeaderLines?: boolean;
+  /** How those lines are drawn (`c:leaderLines`), where the labels say. */
+  readonly leaderLine?: ChartLineStyle;
 }
 
 /** §21.2.3.49 ST_TimeUnit — what a date axis counts in. */

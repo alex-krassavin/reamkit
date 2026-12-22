@@ -12,12 +12,14 @@ import type {
   ChartAxisMarks,
   ChartDataLabels,
   ChartDataPoint,
+  ChartLabelField,
   ChartLabelPosition,
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
   ChartPlacements,
+  ChartPointLabel,
   ChartSeries,
   ChartSurface,
   ChartTickMark,
@@ -41,7 +43,7 @@ import {
 import { withCellCaches } from '@/core/drawingml/chart-caches';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
-import { chartTextStyles } from '@/core/drawingml/chart-text';
+import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
@@ -173,6 +175,7 @@ export function parseChart(
   const autoSeriesLinePt =
     autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
   const serNodes: Array<PoNode> = [];
+  const serGroups: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
   const lineGroups: Array<ChartLineGroup> = [];
   let secondaryValAxId: string | undefined;
@@ -193,6 +196,7 @@ export function parseChart(
     if (lines) lineGroups.push(lines);
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
       serNodes.push(s);
+      serGroups.push(g);
       series.push({
         ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt),
         ...(groupType === type ? {} : { type: groupType }),
@@ -235,7 +239,7 @@ export function parseChart(
       )
     : undefined;
   // §21.2.2.40 `c:delete` — an axis the author hid is not drawn.
-  const secondaryDeleted = isDeletedAxis(secondaryValAx);
+  const secondaryDeleted = isDeleted(secondaryValAx);
   const secondaryTitleNode =
     secondaryValAx && !secondaryDeleted
       ? poChildren(secondaryValAx).find((c) => poIs(c, 'c:title'))
@@ -337,7 +341,19 @@ export function parseChart(
   const firstSliceAngle = Number.isFinite(firstSliceRaw) ? firstSliceRaw : undefined;
   const showValues = group ? chartShowsValues(group) : false;
   const firstSerNode = group ? poChildren(group).find((c) => poIs(c, 'c:ser')) : undefined;
-  const dataLabels = dataLabelsOf(group, firstSerNode);
+  const dataLabels = dataLabelsOf(group, firstSerNode, resolveColor);
+  // Where its series do not all show the same, each says what it shows.
+  const seriesLabels = serNodes.map((ser, i) => dataLabelsOf(serGroups[i], ser, resolveColor));
+  for (const [i, ser] of serNodes.entries()) {
+    const points = pointDataLabels(ser, seriesLabels[i], resolveColor);
+    if (points.length > 0) series[i] = { ...series[i]!, pointDataLabels: points };
+  }
+  const shown = seriesLabels.map((labels) => JSON.stringify({ ...NO_LABELS, ...labels }));
+  if (shown.some((labels) => labels !== shown[0])) {
+    for (const [i, labels] of seriesLabels.entries()) {
+      series[i] = { ...series[i]!, dataLabels: { ...NO_LABELS, ...labels } };
+    }
+  }
   const catAxNode = poChildren(plotArea).find((c) => poIs(c, 'c:catAx'));
   const valAxNode = poChildren(plotArea).find((c) => poIs(c, 'c:valAx'));
   // §21.2.2.10 `c:axPos` — an axis line and its gridlines are geometry, so bind
@@ -371,14 +387,14 @@ export function parseChart(
   // §21.2.2.40 `c:delete` — an axis its author deleted draws neither its rule
   // nor its labels, and keeps no room for them: LIBRE_OFFICE-100610-0.pptx
   // deletes both axes of its five bar charts, and we labelled them all.
-  const catAxisDeleted = isDeletedAxis(catRoleAx);
-  const valAxisDeleted = isDeletedAxis(valRoleAx);
+  const catAxisDeleted = isDeleted(catRoleAx);
+  const valAxisDeleted = isDeleted(valRoleAx);
   // A rule that states no colour or no width takes the automatic one's.
   const ruled = (line: ChartLineStyle | undefined): ChartLineStyle | undefined =>
     line?.none || !autoRules ? line : { ...autoRules.axis, ...line };
   const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined => {
     if (!ax) return undefined;
-    return isDeletedAxis(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
+    return isDeleted(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
   };
   const catAxisLine = ruleOf(catRoleAx);
   const valAxisLine = ruleOf(valRoleAx);
@@ -480,6 +496,10 @@ export function parseChart(
   // asked for it. The labels belong to the axis that DRAWS them: a scatter's
   // horizontal value axis labels as the category axis does elsewhere.
   const firstSer = serNodes[0];
+  const hostText: ChartTextDefaults = {
+    ...textDefaults,
+    ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
+  };
   const textStyles = chartTextStyles(
     {
       ...(chartSpace ? { chartSpace } : {}),
@@ -493,18 +513,34 @@ export function parseChart(
       ...withNode('secondaryValAxis', secondaryValAx),
       ...withNode(
         'dataLabels',
-        (firstSer ? poChildren(firstSer).find((c) => poIs(c, 'c:dLbls')) : undefined) ??
-          (group ? poChildren(group).find((c) => poIs(c, 'c:dLbls')) : undefined),
+        labelsNode(firstSer) ?? labelsNode(group) ?? serNodes.map(labelsNode).find(Boolean),
       ),
     },
     resolveColor,
     (fill) => colorFromSolidFill(fill, resolveColor),
-    {
-      ...textDefaults,
-      ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
-    },
+    hostText,
   );
   const text = textDefaults ? textStyles : undefined;
+  if (textDefaults) {
+    const common = JSON.stringify(textStyles.dataLabels);
+    for (const [i, ser] of serNodes.entries()) {
+      const owners = [labelsNode(serGroups[i]), labelsNode(ser)];
+      if (!owners.some(Boolean)) continue;
+      const { all, points } = seriesLabelStyles(
+        chartSpace,
+        owners,
+        ownLabels(ser),
+        resolveColor,
+        (fill) => colorFromSolidFill(fill, resolveColor),
+        hostText,
+      );
+      series[i] = {
+        ...series[i]!,
+        ...(JSON.stringify(all) !== common ? { labelText: all } : {}),
+        ...(points.length > 0 ? { pointLabelText: points } : {}),
+      };
+    }
+  }
 
   const title = chartTitle(chart, series);
   const upright = barDir === 'bar' ? 'cat' : 'val';
@@ -882,11 +918,6 @@ function seriesName(ser: PoNode): string | undefined {
 }
 
 /**
- * §21.2.2.49 — the labels the author typed, by point index. A `<c:dLbl>` with
- * its own `<c:tx><c:rich>` replaces whatever the chart would have computed for
- * that point, and it is the only place that text exists.
- */
-/**
  * §21.2.2.104 — the plot area's box where the author sized it: `edge` mode,
  * every one of x, y, w and h stated, each a fraction of the chart.
  */
@@ -915,18 +946,83 @@ function explosionOf(owner: PoNode): number | undefined {
   return Number.isFinite(v) && v >= 0 ? Math.min(v, 400) : undefined;
 }
 
-function customDataLabels(ser: PoNode): Array<{ idx: number; text: string }> {
+/** §21.2.2.47 `c:dLbl` — a series' own labels, each with the point it is of. */
+function ownLabels(ser: PoNode): Array<{ readonly idx: number; readonly dLbl: PoNode }> {
   const dLbls = poChildren(ser).find((c) => poIs(c, 'c:dLbls'));
   if (!dLbls) return [];
-  const out: Array<{ idx: number; text: string }> = [];
-  for (const dLbl of poChildren(dLbls)) {
-    if (!poIs(dLbl, 'c:dLbl')) continue;
-    const idxNode = poChildren(dLbl).find((c) => poIs(c, 'c:idx'));
+  return poChildren(dLbls)
+    .filter((c) => poIs(c, 'c:dLbl'))
+    .map((dLbl) => {
+      const idx = poChildren(dLbl).find((c) => poIs(c, 'c:idx'));
+      return { idx: (idx && poIntAttr(idx, 'val')) ?? 0, dLbl };
+    });
+}
+
+/** What Office 2013 calls the fields of a data label, and what they print. */
+const LABEL_FIELDS: Readonly<Record<string, ChartLabelField>> = {
+  VALUE: 'value',
+  CATEGORYNAME: 'categoryName',
+  SERIESNAME: 'seriesName',
+  PERCENTAGE: 'percentage',
+  XVALUE: 'xValue',
+  YVALUE: 'yValue',
+};
+
+/**
+ * §21.2.2.49 — the labels the author typed, by point index, and those they
+ * deleted, which say nothing. A `<c:dLbl>` with its own `<c:tx><c:rich>` replaces
+ * whatever the chart would have computed for that point, and it is the only
+ * place that text exists. What it holds of the cells its series names for its
+ * labels (`c15:datalabelsRange`) it keeps under a name in brackets, and the text
+ * itself beside the series' values: tdf149985.pptx's growth over each year.
+ */
+function customDataLabels(ser: PoNode): Array<ChartPointLabel> {
+  const range = poFindDescendant(ser, 'c15:dlblRangeCache');
+  const ofCells = new Map(range ? pointsIn(range).map((p) => [p.idx, p.v]) : []);
+  const out: Array<ChartPointLabel> = [];
+  for (const { idx, dLbl } of ownLabels(ser)) {
+    if (isDeleted(dLbl)) {
+      out.push({ idx, text: '' });
+      continue;
+    }
     const tx = poChildren(dLbl).find((c) => poIs(c, 'c:tx'));
-    if (!tx) continue;
-    const text = collectAT(tx).trim();
-    if (text.length === 0) continue;
-    out.push({ idx: idxNode ? (poIntAttr(idxNode, 'val') ?? 0) : 0, text });
+    const rich = tx && poChildren(tx).find((c) => poIs(c, 'c:rich'));
+    if (!rich) {
+      const cached = tx && readPts(tx)[0]?.v.trim();
+      if (cached) out.push({ idx, text: cached });
+      continue;
+    }
+    let text = '';
+    const parts: Array<Exclude<ChartPointLabel['parts'], undefined>[number]> = [];
+    const say = (words: string): void => {
+      text += words;
+      const last = parts.at(-1);
+      if (typeof last === 'string') parts[parts.length - 1] = last + words;
+      else if (words !== '') parts.push(words);
+    };
+    for (const [k, p] of poChildren(rich)
+      .filter((c) => poIs(c, 'a:p'))
+      .entries()) {
+      if (k > 0) say('\n');
+      for (const run of poChildren(p)) {
+        if (poIs(run, 'a:br')) say('\n');
+        else if (poIs(run, 'a:r')) say(collectAT(run));
+        else if (poIs(run, 'a:fld')) {
+          const kind = poAttr(run, 'type')?.toUpperCase() ?? '';
+          const field = LABEL_FIELDS[kind];
+          if (kind === 'CELLRANGE') say(ofCells.get(idx) ?? '');
+          else if (field) {
+            parts.push({ field });
+            text += collectAT(run);
+          } else say(collectAT(run));
+        }
+      }
+    }
+    const isField = parts.some((part) => typeof part !== 'string');
+    // A label of nothing but the cells says nothing where its own is empty.
+    if (text.trim() !== '' || range) {
+      out.push({ idx, text: text.trim(), ...(isField ? { parts } : {}) });
+    }
   }
   return out;
 }
@@ -1219,7 +1315,7 @@ function axisMarksOf(
     return Number.isFinite(v) && v > least ? v : undefined;
   };
   // A deleted axis is its gridlines alone.
-  const shown = !isDeletedAxis(ax);
+  const shown = !isDeleted(ax);
   const major = shown ? side('c:majorTickMark') : undefined;
   const minor = shown ? side('c:minorTickMark') : undefined;
   const minorUnit = above(0, 'c:minorUnit');
@@ -1292,9 +1388,9 @@ function surfaceOf(
   return { ...(fillHex ? { fillHex } : {}), ...(line ? { line } : {}) };
 }
 
-/** §21.2.2.40 — whether the author deleted an axis. */
-function isDeletedAxis(ax: PoNode | undefined): boolean {
-  const del = ax ? poVal(poChildren(ax).find((c) => poIs(c, 'c:delete'))) : undefined;
+/** §21.2.2.40 — whether the author deleted an axis or a data label. */
+function isDeleted(owner: PoNode | undefined): boolean {
+  const del = owner ? poVal(poChildren(owner).find((c) => poIs(c, 'c:delete'))) : undefined;
   return del === '1' || del === 'true';
 }
 
@@ -1433,56 +1529,99 @@ function dLblsShowVal(dLbls: PoNode | undefined): boolean {
   return v === '1' || v === 'true';
 }
 
+/** §21.2.2.49 — an element's own `c:dLbls`. */
+const labelsNode = (owner: PoNode | undefined): PoNode | undefined =>
+  owner && poChildren(owner).find((c) => poIs(c, 'c:dLbls'));
+
 /**
- * §21.2.2.49 — what a chart's data labels show: its group's `c:dLbls` with the
- * first series' own over it. `c:delete` shows nothing; a chart with no
- * `c:dLbls` anywhere has no labels, which is not a chart that shows its
- * percentages — Excel prints nothing on such a pie.
+ * §21.2.2.49 — what a series' data labels show: its group's `c:dLbls` with its
+ * own over it. `c:delete` shows nothing; one with no `c:dLbls` anywhere has no
+ * labels, which is not one that shows its percentages — Excel prints nothing on
+ * such a pie.
  *
- * @param group     The chart group (`c:pieChart`, …).
- * @param firstSer  Its first series.
- * @returns The switches, or undefined for a chart without data labels.
+ * @param group The chart group (`c:pieChart`, …).
+ * @param ser   The series.
+ * @returns The switches, or undefined for a series without data labels.
  */
 function dataLabelsOf(
   group: PoNode | undefined,
-  firstSer: PoNode | undefined,
+  ser: PoNode | undefined,
+  resolveColor: ColorResolver,
 ): ChartDataLabels | undefined {
-  const own = (owner: PoNode | undefined): PoNode | undefined =>
-    owner ? poChildren(owner).find((c) => poIs(c, 'c:dLbls')) : undefined;
-  const groupLabels = own(group);
-  const seriesLabels = own(firstSer);
+  const groupLabels = labelsNode(group);
+  const seriesLabels = labelsNode(ser);
   if (!groupLabels && !seriesLabels) return undefined;
-  const read = (dLbls: PoNode | undefined): ChartDataLabels => {
-    if (!dLbls) return {};
-    const kids = poChildren(dLbls);
-    const deleted = poVal(kids.find((c) => poIs(c, 'c:delete')));
-    if (deleted === '1' || deleted === 'true') {
-      return { showVal: false, showCatName: false, showSerName: false, showPercent: false };
-    }
-    const flag = (tag: string): Partial<Record<string, boolean>> => {
-      const v = poVal(kids.find((c) => poIs(c, tag)));
-      return v === undefined ? {} : { [tag.slice(2)]: v === '1' || v === 'true' };
-    };
-    const separatorNode = kids.find((c) => poIs(c, 'c:separator'));
-    const numFmt = kids.find((c) => poIs(c, 'c:numFmt'));
-    const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
-    const linked = numFmt ? poAttr(numFmt, 'sourceLinked') : undefined;
-    const position = labelPosition(kids);
-    return {
-      ...flag('c:showVal'),
-      ...flag('c:showCatName'),
-      ...flag('c:showSerName'),
-      ...flag('c:showPercent'),
-      ...flag('c:showLeaderLines'),
-      ...(position ? { position } : {}),
-      ...(separatorNode ? { separator: poText(separatorNode) } : {}),
-      ...(code && code.trim() !== '' && linked !== '1' && linked !== 'true'
-        ? { numberFormat: code }
-        : {}),
-    };
-  };
-  return { ...read(groupLabels), ...read(seriesLabels) };
+  return { ...shownBy(groupLabels, resolveColor), ...shownBy(seriesLabels, resolveColor) };
 }
+
+/** What one `c:dLbls` or `c:dLbl` says its labels show. */
+function shownBy(dLbls: PoNode | undefined, resolveColor: ColorResolver): ChartDataLabels {
+  if (!dLbls) return {};
+  const kids = poChildren(dLbls);
+  if (isDeleted(dLbls)) return NO_LABELS;
+  const flag = (tag: string): Partial<Record<string, boolean>> => {
+    const v = poVal(kids.find((c) => poIs(c, tag)));
+    return v === undefined ? {} : { [tag.slice(2)]: v === '1' || v === 'true' };
+  };
+  const separatorNode = kids.find((c) => poIs(c, 'c:separator'));
+  const numFmt = kids.find((c) => poIs(c, 'c:numFmt'));
+  const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
+  const linked = numFmt ? poAttr(numFmt, 'sourceLinked') : undefined;
+  const position = labelPosition(kids);
+  // A pie's lines are the standard's; every other chart's came with Office
+  // 2013, which keeps them apart and `c:showLeaderLines` at 0 beside them.
+  const ext = kids.find((c) => poIs(c, 'c:extLst'));
+  const newer = poToggle(poFindDescendant(ext, 'c15:showLeaderLines'));
+  const lines =
+    poFindDescendant(ext, 'c15:leaderLines') ?? kids.find((c) => poIs(c, 'c:leaderLines'));
+  const leaderLine = lineStyleOf(lines, resolveColor);
+  return {
+    ...flag('c:showVal'),
+    ...flag('c:showCatName'),
+    ...flag('c:showSerName'),
+    ...flag('c:showPercent'),
+    ...flag('c:showLeaderLines'),
+    ...(newer ? { showLeaderLines: true } : {}),
+    ...(leaderLine ? { leaderLine } : {}),
+    ...(position ? { position } : {}),
+    ...(separatorNode ? { separator: poText(separatorNode) } : {}),
+    ...(code && code.trim() !== '' && linked !== '1' && linked !== 'true'
+      ? { numberFormat: code }
+      : {}),
+  };
+}
+
+/**
+ * §21.2.2.47 — the labels of a series that show other than the rest of it. One
+ * with words of its own is not among them: those are what it shows.
+ */
+function pointDataLabels(
+  ser: PoNode,
+  shown: ChartDataLabels | undefined,
+  resolveColor: ColorResolver,
+): NonNullable<ChartSeries['pointDataLabels']> {
+  const typed = new Set(customDataLabels(ser).map((label) => label.idx));
+  const words = (l: ChartDataLabels): string =>
+    JSON.stringify([
+      ...[l.showSerName, l.showCatName, l.showVal, l.showPercent].map(Boolean),
+      l.separator,
+      l.numberFormat,
+    ]);
+  const rest = { ...NO_LABELS, ...shown };
+  return ownLabels(ser).flatMap(({ idx, dLbl }) => {
+    if (typed.has(idx)) return [];
+    const own = { ...rest, ...shownBy(dLbl, resolveColor) };
+    return words(own) === words(rest) ? [] : [{ ...own, idx }];
+  });
+}
+
+/** The labels of a series that has none. */
+const NO_LABELS: ChartDataLabels = {
+  showVal: false,
+  showCatName: false,
+  showSerName: false,
+  showPercent: false,
+};
 
 const LABEL_POSITIONS: ReadonlySet<string> = new Set([
   'bestFit',
@@ -1508,23 +1647,12 @@ function labelPosition(kids: ReadonlyArray<PoNode>): ChartLabelPosition | undefi
  * (45544.xlsx sets every one of its slices' names out by hand).
  */
 function labelPlacements(ser: PoNode): NonNullable<ChartSeries['pointLabelPlacements']> {
-  const dLbls = poChildren(ser).find((c) => poIs(c, 'c:dLbls'));
-  if (!dLbls) return [];
-  const out: Array<NonNullable<ChartSeries['pointLabelPlacements']>[number]> = [];
-  for (const dLbl of poChildren(dLbls)) {
-    if (!poIs(dLbl, 'c:dLbl')) continue;
-    const kids = poChildren(dLbl);
-    const idx =
-      poIntAttr(
-        kids.find((c) => poIs(c, 'c:idx')),
-        'val',
-      ) ?? 0;
-    const position = labelPosition(kids);
+  return ownLabels(ser).flatMap(({ idx, dLbl }) => {
+    const position = labelPosition(poChildren(dLbl));
     const place = placementOf(dLbl);
-    if (position === undefined && !place) continue;
-    out.push({ idx, ...(position ? { position } : {}), ...place });
-  }
-  return out;
+    if (position === undefined && !place) return [];
+    return [{ idx, ...(position ? { position } : {}), ...place }];
+  });
 }
 
 function chartShowsValues(group: PoNode): boolean {
@@ -1564,7 +1692,11 @@ function pointSource(container: PoNode): PoNode | undefined {
 // Read c:pt entries from the cache or literal inside a c:cat / c:val / c:tx.
 function readPts(container: PoNode): Array<{ idx: number; v: string }> {
   const cache = pointSource(container);
-  if (!cache) return [];
+  return cache ? pointsIn(cache) : [];
+}
+
+/** The points a cache holds, each with its index. */
+function pointsIn(cache: PoNode): Array<{ idx: number; v: string }> {
   const out: Array<{ idx: number; v: string }> = [];
   for (const pt of poChildren(cache)) {
     if (!poIs(pt, 'c:pt')) continue;

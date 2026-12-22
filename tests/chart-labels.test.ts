@@ -1,0 +1,286 @@
+// §21.2.2.49 c:dLbls — what a data label says and where it stands, on every kind of
+// chart. The places in 10 pt are Excel for Mac's, from its prints of our probes x9v
+// and x9w; the other sides of a point are taken from them, not measured.
+
+import { describe, expect, it } from 'vitest';
+
+import type { Chart } from '@/core/document-model';
+import type { ChartLabel, ChartScene } from '@/core/drawingml/chart-geometry';
+import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
+import { defaultColorResolver } from '@/core/drawingml/colors';
+import { parseChart } from '@/core/drawingml/chart-parser';
+
+const NS =
+  'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+const C15 = 'xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"';
+const read = (xml: string): Chart =>
+  parseChart(new TextEncoder().encode(xml), defaultColorResolver, undefined, {})!;
+
+const width = (t: string, sizePt = 10): number => t.length * sizePt * 0.5;
+const SIZE = [400, 200] as const;
+const sceneOf = (chart: Chart): ChartScene => buildChartScene(chart, ...SIZE, width)!;
+
+type Shows = Partial<Record<'Val' | 'CatName' | 'SerName' | 'Percent', 0 | 1>>;
+const shows = (flags: Shows): string =>
+  (['Val', 'CatName', 'SerName', 'Percent'] as const)
+    .map((k) => `<c:show${k} val="${flags[k] ?? 0}"/>`)
+    .join('');
+const at = (x: number, y: number): string =>
+  `<c:layout><c:manualLayout><c:x val="${x}"/><c:y val="${y}"/></c:manualLayout></c:layout>`;
+const rich = (paragraphs: string): string =>
+  `<c:tx><c:rich><a:bodyPr/>${paragraphs}</c:rich></c:tx>`;
+const run = (text: string, rPr = ''): string => `<a:r>${rPr}<a:t>${text}</a:t></a:r>`;
+const field = (type: string): string =>
+  `<a:fld id="{0}" type="${type}"><a:t>[${type}]</a:t></a:fld>`;
+const own = (idx: number, rest: string): string => `<c:dLbl><c:idx val="${idx}"/>${rest}</c:dLbl>`;
+const colored = (hex: string): string =>
+  `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` +
+  '</a:defRPr></a:pPr></a:p></c:txPr>';
+
+interface Series {
+  readonly name?: string;
+  readonly values: ReadonlyArray<number>;
+  /** What stands in its `c:dLbls`, if it has one. */
+  readonly labels?: string;
+  readonly more?: string;
+}
+const points = (tag: string, values: ReadonlyArray<number | string>): string =>
+  `<c:${tag}><c:${tag === 'cat' ? 'str' : 'num'}Lit><c:ptCount val="${values.length}"/>` +
+  `${values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}` +
+  `</c:${tag === 'cat' ? 'str' : 'num'}Lit></c:${tag}>`;
+const seriesXml = ({ name = 'One', values, labels, more = '' }: Series, k: number, xy = false) =>
+  `<c:ser><c:idx val="${k}"/><c:order val="${k}"/><c:tx><c:v>${name}</c:v></c:tx>` +
+  (labels === undefined ? '' : `<c:dLbls>${labels}</c:dLbls>`) +
+  (xy
+    ? points(
+        'xVal',
+        values.map((_, i) => i + 0.5),
+      ) + points('yVal', values)
+    : points(
+        'cat',
+        values.map((_, i) => `C${i}`),
+      ) + points('val', values)) +
+  `${more}</c:ser>`;
+const AXES =
+  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+const group = (kind: string, head: string, series: ReadonlyArray<Series>, first = 0): string =>
+  `<c:${kind}>${head}${series.map((s, k) => seriesXml(s, first + k, kind === 'scatterChart')).join('')}` +
+  `<c:axId val="1"/><c:axId val="2"/></c:${kind}>`;
+const chartOf = (...groups: ReadonlyArray<string>): Chart =>
+  read(
+    `<c:chartSpace ${NS}><c:chart><c:plotArea>${groups.join('')}${AXES}</c:plotArea></c:chart></c:chartSpace>`,
+  );
+const COLUMN = '<c:barDir val="col"/><c:grouping val="clustered"/>';
+const STACK = '<c:barDir val="col"/><c:grouping val="stacked"/><c:overlap val="100"/>';
+const columns = (...series: ReadonlyArray<Series>): Chart =>
+  chartOf(group('barChart', COLUMN, series));
+
+const find = (scene: ChartScene, text: string): ChartLabel =>
+  scene.labels.find((l) => l.text === text)!;
+const VALUE = shows({ Val: 1 });
+/** The filled rects of the first series, in the order of its points. */
+const barsOf = (scene: ChartScene) => scene.rects.filter((r) => r.fillHex === '4472C4');
+
+describe('a data label stands where Excel sets it', () => {
+  it('ends 4.3 pt over its column, and begins 4.3 pt under one below zero', () => {
+    const scene = sceneOf(columns({ values: [41, -23], labels: VALUE }));
+    const [up, down] = barsOf(scene);
+    const over = find(scene, '41');
+    expect(over.align).toBe('center');
+    expect(over.x).toBeCloseTo(up!.x + up!.w / 2, 5);
+    // The descent of Carlito's line in 10 pt: 1.2207 less 0.9707 of the size.
+    expect(over.y - 2.5 - (up!.y + up!.h)).toBeCloseTo(4.3, 2);
+    const under = find(scene, '-23');
+    expect(down!.y - (under.y + 9.707)).toBeCloseTo(4.3, 2);
+  });
+
+  it('begins 9.6 pt to the right of the point of a line and of a scatter', () => {
+    for (const kind of ['lineChart', 'scatterChart']) {
+      const joined = kind === 'lineChart' ? '' : '<c:scatterStyle val="lineMarker"/>';
+      const scene = sceneOf(chartOf(group(kind, joined, [{ values: [3, 41], labels: VALUE }])));
+      const [x, y] = scene.polylines.find((p) => p.strokeHex === '4472C4')!.points[1]!;
+      const label = find(scene, '41');
+      expect([kind, label.align]).toEqual([kind, 'left']);
+      expect(label.x - x).toBeCloseTo(9.6, 5);
+      expect(y - label.y).toBeCloseTo(3.87, 5);
+    }
+  });
+
+  it('stands in the middle of a stacked column and of an area', () => {
+    const stack = sceneOf(
+      chartOf(
+        group('barChart', STACK, [{ values: [40] }, { name: 'Two', values: [31], labels: VALUE }]),
+      ),
+    );
+    const bar = stack.rects.find((r) => r.fillHex === 'ED7D31')!;
+    expect(find(stack, '31').y).toBeCloseTo(bar.y + bar.h / 2 - 3.87, 5);
+    // The first has none of its own.
+    expect(stack.labels.filter((l) => l.text === '40' && l.align === 'center')).toEqual([]);
+
+    const area = sceneOf(chartOf(group('areaChart', '', [{ values: [41, 41], labels: VALUE }])));
+    const ys = area.polygons![0]!.points.map((p) => p[1]);
+    const middle = (Math.min(...ys) + Math.max(...ys)) / 2;
+    expect(area.labels.filter((l) => l.text === '41').map((l) => l.y + 3.87)).toEqual([
+      expect.closeTo(middle, 5),
+      expect.closeTo(middle, 5),
+    ]);
+  });
+
+  it('stands on the side of its point its position names', () => {
+    const y = (pos: string, values: ReadonlyArray<number>, kind = 'barChart'): number => {
+      const labels = `<c:dLblPos val="${pos}"/>${VALUE}`;
+      const scene = sceneOf(
+        chartOf(group(kind, kind === 'barChart' ? COLUMN : '', [{ values, labels }])),
+      );
+      return find(scene, String(values[0])).y;
+    };
+    const values = [41, 13];
+    const bar = barsOf(sceneOf(columns({ values })))[0]!;
+    expect(y('inEnd', values)).toBeLessThan(bar.y + bar.h);
+    expect(y('inEnd', values)).toBeGreaterThan(y('ctr', values));
+    expect(y('ctr', values)).toBeCloseTo(bar.y + bar.h / 2 - 3.87, 5);
+    expect(y('inBase', values)).toBeGreaterThan(bar.y);
+    expect(y('inBase', values)).toBeLessThan(y('ctr', values));
+    expect(y('t', values, 'lineChart')).toBeGreaterThan(y('r', values, 'lineChart'));
+    expect(y('b', values, 'lineChart')).toBeLessThan(y('r', values, 'lineChart'));
+  });
+});
+
+describe('a data label says what its author has it say', () => {
+  const words = (chart: Chart): Array<string> =>
+    sceneOf(chart)
+      .labels.filter((l) => l.colorHex === 'C00000')
+      .map((l) => l.text);
+  const RED = colored('C00000');
+
+  it('names its series and its category beside its value, over as many lines as it breaks into', () => {
+    const labels = `${RED}${shows({ Val: 1, CatName: 1, SerName: 1 })}<c:separator>\n</c:separator>`;
+    const scene = sceneOf(chartOf(group('lineChart', '', [{ values: [3, 41], labels }])));
+    const [one, two, three] = scene.labels.filter((l) => l.colorHex === 'C00000').slice(3);
+    expect([one!.text, two!.text, three!.text]).toEqual(['One', 'C1', '41']);
+    expect(one!.y - two!.y).toBeCloseTo(12.207, 5);
+    expect(two!.y - three!.y).toBeCloseTo(12.207, 5);
+  });
+
+  it('fills in its fields, and takes the cells its series names for its labels', () => {
+    const range =
+      `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" ${C15}><c15:datalabelsRange>` +
+      '<c15:dlblRangeCache><c:ptCount val="3"/><c:pt idx="1"><c:v>19.8%</c:v></c:pt>' +
+      '</c15:dlblRangeCache></c15:datalabelsRange></c:ext></c:extLst>';
+    const labels =
+      own(0, rich(`<a:p>${field('VALUE')}${run('B')}</a:p>`)) +
+      own(1, rich(`<a:p>${field('CELLRANGE')}</a:p>`)) +
+      own(2, rich(`<a:p>${field('CELLRANGE')}</a:p>`)) +
+      RED +
+      shows({});
+    // The third names an empty cell, and says nothing.
+    expect(words(columns({ values: [70, 5, 6], labels, more: range }))).toEqual(['70B', '19.8%']);
+  });
+
+  it('is not there where its author deleted it', () => {
+    const labels = own(1, '<c:delete val="1"/>') + RED + VALUE;
+    expect(words(columns({ values: [70, 5, 6], labels }))).toEqual(['70', '6']);
+  });
+
+  it('is there for one point alone, where only that one shows anything', () => {
+    const labels = own(2, RED + shows({ SerName: 1, Val: 1 })) + shows({});
+    expect(words(chartOf(group('lineChart', '', [{ values: [7, 5, 6], labels }])))).toEqual([
+      'One, 6',
+    ]);
+  });
+
+  it('is there for the series that has labels, on whatever it is drawn as', () => {
+    const chart = chartOf(
+      group('barChart', COLUMN, [{ values: [70, 5] }]),
+      group('lineChart', '', [{ name: 'Two', values: [31, 32], labels: RED + VALUE }], 1),
+    );
+    expect(words(chart)).toEqual(['31', '32']);
+  });
+
+  it('is in its own colour, over its series’', () => {
+    const blue = '<a:rPr sz="1800"><a:solidFill><a:srgbClr val="0000C0"/></a:solidFill></a:rPr>';
+    const labels = own(0, rich(`<a:p>${run('most', blue)}</a:p>`)) + RED + VALUE;
+    const scene = sceneOf(columns({ values: [70, 5] }, { name: 'Two', values: [31, 32], labels }));
+    expect(find(scene, 'most')).toMatchObject({ colorHex: '0000C0', sizePt: 18 });
+    expect(find(scene, '32')).toMatchObject({ colorHex: 'C00000' });
+  });
+});
+
+describe('a data label its author moved', () => {
+  const LINES =
+    `<c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}" ${C15}>` +
+    '<c15:showLeaderLines val="1"/><c15:leaderLines><c:spPr><a:ln w="19050"><a:solidFill>' +
+    '<a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr></c15:leaderLines></c:ext></c:extLst>';
+  const moved = (lines = ''): Chart =>
+    chartOf(
+      group('lineChart', '', [
+        { values: [3, 41, 17], labels: own(1, at(0.1, 0.25) + VALUE) + VALUE + lines },
+      ]),
+    );
+  const still = find(
+    sceneOf(chartOf(group('lineChart', '', [{ values: [3, 41, 17], labels: VALUE }]))),
+    '41',
+  );
+
+  it('stands as far from its place as the file says, and is tied to its point by the line it states', () => {
+    const scene = sceneOf(moved(LINES));
+    const label = find(scene, '41');
+    expect(label.x - still.x).toBeCloseTo(40, 5);
+    expect(still.y - label.y).toBeCloseTo(50, 5);
+    const line = scene.polylines.find((p) => p.strokeHex === 'FF0000')!;
+    expect(line.widthPt).toBeCloseTo(1.5, 5);
+    // From the point, which its label stood 9.6 pt off, to the label's near corner.
+    expect(line.points[0]![0]).toBeCloseTo(still.x - 9.6, 5);
+    expect(line.points[1]![0]).toBeCloseTo(label.x - 1.35, 0);
+    // The others stand at their points and need none.
+    expect(scene.polylines.filter((p) => p.strokeHex === 'FF0000')).toHaveLength(1);
+  });
+
+  it('is tied to nothing where its series asks for no such lines', () => {
+    expect(sceneOf(moved()).polylines).toHaveLength(sceneOf(moved(LINES)).polylines.length - 1);
+  });
+});
+
+describe('the labels of a chart are written as they were read', () => {
+  const again = (chart: Chart): Chart => read(chartSpaceXml(chart));
+
+  it('with their words, their places, their lines and what each shows', () => {
+    const labels =
+      own(0, '<c:delete val="1"/>') +
+      own(1, at(0.1, 0.25) + rich(`<a:p>${run('north')}</a:p><a:p>${run('south')}</a:p>`) + VALUE) +
+      own(2, colored('00C000') + shows({ CatName: 1 })) +
+      colored('C00000') +
+      '<c:dLblPos val="t"/>' +
+      VALUE;
+    const chart = chartOf(
+      group('barChart', COLUMN, [{ values: [70, 5, 9, 2] }]),
+      group('lineChart', '', [{ name: 'Two', values: [31, 32, 33, 34], labels }], 1),
+    );
+    const { labels: before } = sceneOf(chart);
+    expect(before.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['north', 'south', 'C2', '34']),
+    );
+    expect(sceneOf(again(chart)).labels).toEqual(before);
+  });
+
+  it('and one with words of its own shows something, or it might not be drawn', () => {
+    const labels = own(0, rich(`<a:p>${run('most')}</a:p>`) + shows({})) + shows({});
+    const xml = chartSpaceXml(columns({ values: [70, 5], labels }));
+    const label = /<c:dLbl>.*?<\/c:dLbl>/su.exec(xml)![0];
+    expect(label).toContain('<a:t>most</a:t>');
+    expect(label).toContain('<c:showVal val="1"/>');
+  });
+});
+
+it('every word a label may print is handed on for its font, in every style labels have', () => {
+  const labels = own(1, `${colored('00C000')}${shows({ SerName: 1 })}`) + shows({});
+  const chart = columns({ name: 'Ряд', values: [70, 5], labels });
+  const seen: Array<string> = [];
+  forEachChartText({ ...chart, hasLegend: false }, (text) => seen.push(text));
+  expect(seen).toContain('Ряд');
+  expect(chartTextStylesOf(chart).map((s) => s.colorHex)).toContain('00C000');
+});
