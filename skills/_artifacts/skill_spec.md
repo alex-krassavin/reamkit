@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A list that links to a list style — 2026-12-22, reamkit 1.38.0 (v1 after 2ff6bcf)
+
+- **Change:** a list of a list style has its numbers, its bullets and its indents. Word
+  writes it as a `w:abstractNum` with no levels, only the style's name
+  (`w:numStyleLink`, §17.9.22); the levels are with the definition that says it is the
+  style's (`w:styleLink`, §17.9.28). Neither was read, in any version, so its items came out
+  as plain paragraphs at the margin, and nothing reported it.
+- **Measured** in Word for Mac, our probe num1 (54 items in 12 lists; every one as Word has it):
+  - Word goes by `w:styleLink` alone. The numbering style need not be in the document, and
+    the `w:num` it names counts for nothing: neither another definition that one names, nor
+    a level it redefines or a start it states.
+  - Two `w:num` of one linked definition count on together. Two definitions linked to the
+    same style count apart, and apart from the style's own.
+  - `w:startOverride` and `w:lvlOverride` of a `w:num` on a linked definition hold as on any
+    other. Levels a linked definition states beside its link give way to the style's.
+  - A link that finds no definition of the style numbers nothing, though the style names a
+    list.
+- **Not measured:** a definition with levels of its own whose link finds nothing, or leads
+  back to itself, keeps them. No `.doc` of the corpus has a list style of its own, so
+  whether Word fills the levels of such a list there is open; Ream reads the levels the file
+  has.
+- **Written:** a `.docx` copy has the levels in each definition, and so the same numbers; it
+  does not keep the link to the style.
+- **Counted:** 3 of 1133 corpus files change. tdf120394.docx and tdf128245.docx now have the
+  numbers and indents of LibreOffice's pages, looked at side by side. 2120112713.docx looks
+  as before: its level is hidden text (`w:vanish`), and LibreOffice prints its "(1)".
+- **Checks:** `tests/list-style.test.ts`, 10 cases, of which 9 fail without the change.
+
 ### A formula in the text of a drawing — 2026-12-22, reamkit 1.38.0 (v1 after how a formula is set)
 
 - **Change:** a formula among the runs of a drawing's text (`a14:m`) is read and set as a

@@ -375,8 +375,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
   Rec. 601 luma below 59.77 of 255.
-- Lists and numbering (`abstractNum`, level overrides), multi-level. A bullet
-  set in a symbol face — Symbol, Wingdings — is the character the face draws;
+- Lists and numbering (`abstractNum`, level overrides, lists that link to a list
+  style), multi-level. A bullet set in a symbol face — Symbol, Wingdings — is the
+  character the face draws;
   items that ask for contextual spacing (§17.3.1.9 `w:contextualSpacing`) stand
   line to line in the body, a table cell, a header or a footnote alike; and the
   tab after a marker, like any tab past a paragraph's own stops, falls on the
