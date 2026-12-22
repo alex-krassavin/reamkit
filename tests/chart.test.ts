@@ -773,6 +773,38 @@ describe('line chart', () => {
     expect(text).toContain(' l\n'); // polyline segments
     expect(text).toMatch(/<[0-9A-F]+> Tj/); // axis/category labels
   });
+
+  // Our probe x9f: one series 3, (empty), 2, 6, (empty), (empty) in three
+  // charts. Excel for Mac draws c–d where the chart says gap, a–c–d where it
+  // says span, and all six with the empty ones at 0 where it says zero.
+  const blanksChart = (mode: string): string =>
+    `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>` +
+    `<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:numCache><c:ptCount val="6"/>` +
+    `<c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="2"><c:v>2</c:v></c:pt><c:pt idx="3"><c:v>6</c:v></c:pt>` +
+    `</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
+    `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+    `</c:plotArea>${mode ? `<c:dispBlanksAs val="${mode}"/>` : ''}</c:chart></c:chartSpace>`;
+
+  it('breaks a line at its empty points, or runs it past them, as c:dispBlanksAs says (§21.2.2.42)', () => {
+    const measure = (t: string, sz: number) => t.length * sz * 0.5;
+    const runs = (mode: string) =>
+      buildChartScene(
+        parseChart(enc.encode(blanksChart(mode)), defaultColorResolver)!,
+        400,
+        300,
+        measure,
+      )!
+        .polylines.filter((p) => p.widthPt === 1.5)
+        .map((p) => p.points.length);
+    expect(runs('gap')).toEqual([2]);
+    expect(runs('span')).toEqual([3]);
+    expect(runs('zero')).toEqual([6]);
+    // Not stated, the schema's zero: Excel saves our probe x9e so (mdBlank 1).
+    expect(runs('')).toEqual([6]);
+    const gap = parseChart(enc.encode(blanksChart('gap')), defaultColorResolver)!;
+    expect(gap.dispBlanksAs).toBe('gap');
+    expect(gap.series[0]!.blanks).toEqual([1, 4, 5]);
+  });
 });
 
 const PIE_CHART = `<c:chartSpace ${C_NS}><c:chart>

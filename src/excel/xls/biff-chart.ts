@@ -71,6 +71,10 @@ const REC_AREAFORMAT = 0x100a;
 const REC_GELFRAME = 0x1066;
 const REC_CRTLAYOUT12 = 0x089d;
 const REC_CATSERRANGE = 0x1020;
+const REC_SHTPROPS = 0x1044;
+// MS-XLS §2.4.261 ShtProps's mdBlank: empty cells not plotted, plotted as
+// zero, or interpolated (§21.2.2.42's gap, zero and span).
+const BLANKS_AS: ReadonlyArray<'gap' | 'span' | undefined> = ['gap', undefined, 'span'];
 // MS-ODRAW fillType (0x0180) and fillColor (0x0181), in GelFrame's OPT1.
 const PROP_FILL_TYPE = 0x0180;
 const PROP_FILL_COLOR = 0x0181;
@@ -134,6 +138,7 @@ export function parseBiffChart(
   let legendDepth: number | undefined;
   let legendPos: 'b' | 'r' | 't' | 'l' | undefined;
   let crossBetween: 'between' | 'midCat' | undefined;
+  let dispBlanksAs: 'gap' | 'span' | undefined;
   let frameFill: BiffFill | undefined;
   let plotFill: BiffFill | undefined;
   const seriesFills = new Map<number, BiffFill>();
@@ -197,6 +202,9 @@ export function parseBiffChart(
         fillOf([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff].map(hex2).join(''));
         break;
       }
+      case REC_SHTPROPS:
+        if (rec.data.length >= 3) dispBlanksAs = BLANKS_AS[rec.data[2]!];
+        break;
       case REC_CATSERRANGE:
         // §2.4.39 fBetween: the value axis crosses this axis between its tick
         // marks (1) or on them (0), where its gridlines fall.
@@ -298,6 +306,9 @@ export function parseBiffChart(
     const n = Number(cell.rawValue);
     return Number.isFinite(n) ? n : 0;
   };
+  // An empty cell: no value at all, where text or an error still plots as 0.
+  const emptyAt = (range: Range, r: number, c: number): boolean =>
+    !cellsOf(range).has(r * COLS + c);
   const textAt = (range: Range, r: number, c: number): string => {
     const cell = cellsOf(range).get(r * COLS + c);
     if (!cell) return '';
@@ -310,17 +321,26 @@ export function parseBiffChart(
   const series: Array<ChartSeries> = [];
   for (const [i, acc] of accs.entries()) {
     const { values: valueRange, categories: categoryRange, nameRef } = acc;
-    const values =
-      valueRange && acc.literal !== true
-        ? rangeCells(valueRange).map(([r, c]) => numAt(valueRange, r, c))
-        : Array.from(cached.get(i) ?? [], (n: number | undefined) => n ?? 0);
+    const fromCells = valueRange && acc.literal !== true ? rangeCells(valueRange) : undefined;
+    const values = fromCells
+      ? fromCells.map(([r, c]) => numAt(valueRange!, r, c))
+      : Array.from(cached.get(i) ?? [], (n: number | undefined) => n ?? 0);
+    const blanks =
+      dispBlanksAs && fromCells
+        ? fromCells.flatMap(([r, c], k) => (emptyAt(valueRange!, r, c) ? [k] : []))
+        : [];
     if (categoryRange && categories.length === 0) {
       categories = rangeCells(categoryRange).map(([r, c]) => textAt(categoryRange, r, c));
     }
     const name = acc.nameText ?? (nameRef ? textAt(nameRef, nameRef.r0, nameRef.c0) : undefined);
     const fill = seriesFills.get(i);
     const colorHex = fill !== undefined && fill !== 'none' && fill !== 'auto' ? fill : undefined;
-    series.push({ values, ...(name ? { name } : {}), ...(colorHex ? { colorHex } : {}) });
+    series.push({
+      values,
+      ...(blanks.length > 0 ? { blanks } : {}),
+      ...(name ? { name } : {}),
+      ...(colorHex ? { colorHex } : {}),
+    });
   }
   if (series.every((s) => s.values.length === 0)) return undefined;
 
@@ -333,6 +353,7 @@ export function parseBiffChart(
     categories,
     series,
     hasLegend,
+    ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(hasLegend && legendPos ? { legendPos } : {}),
     ...(frameFillHex ? { frameFillHex } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),

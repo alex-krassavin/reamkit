@@ -2206,6 +2206,12 @@ export interface ChartSeries {
    */
   readonly secondaryAxis?: boolean;
   readonly values: ReadonlyArray<number>; // c:val/c:yVal numCache (idx-ordered, gaps → 0)
+  /**
+   * The points of {@link ChartSeries.values} that have no value — a cell left
+   * empty, a point the cache leaves out — held there as 0. Read only where the
+   * chart's {@link Chart.dispBlanksAs} says how such points plot.
+   */
+  readonly blanks?: ReadonlyArray<number>;
   readonly xValues?: ReadonlyArray<number>; // c:xVal numCache (scatter — paired with values)
   readonly colorHex?: string; // c:spPr solidFill
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
@@ -2508,6 +2514,14 @@ export interface Chart {
    * their data points. WithChart.xlsx asks for them and we drew bare lines.
    */
   readonly lineMarkers?: boolean;
+  /**
+   * §21.2.2.42 `c:dispBlanksAs` — how a line's points with no value plot: the
+   * line broken there (`gap`), or drawn on across them (`span`). Absent ⇒
+   * `zero`, the schema's default, where they plot as 0. A BIFF8 chart says the
+   * same in its ShtProps's mdBlank (MS-XLS §2.4.261): 12843-1.xls's chart
+   * sheets say gap, and every line of them fell to 0 past its last month.
+   */
+  readonly dispBlanksAs?: 'gap' | 'span';
   /** §21.2.2.196 — the category axis's own rule. */
   readonly catAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the value axis's own rule. */

@@ -15,6 +15,7 @@ import {
   labelSstRec,
   nameRec,
   numberRec,
+  rec,
   selfSupBookRec,
   setupRec,
 } from './fixtures/build-xls';
@@ -179,6 +180,40 @@ describe('xls chart sheets', () => {
       readXlsToSheetDoc(book(page)).sheets[1]!.grid.pageSetup?.orientation;
     expect(orientation([])).toBe('landscape');
     expect(orientation([setupRec({ paperSize: 9 })])).toBe('portrait');
+  });
+
+  it('plots empty cells as ShtProps mdBlank says (MS-XLS §2.4.261)', () => {
+    // 12843-1.xls's chart sheets say 0, not plotted: every line ran on to 0
+    // past its seventh month. Excel saves our probe x9f's gap, span and zero
+    // charts as 0, 2 and 1.
+    const shtProps = (mdBlank: number) => rec(0x1044, Uint8Array.of(0x1b, 0, mdBlank, 0));
+    const read = (mdBlank: number) => {
+      const doc = readXlsToSheetDoc(
+        buildXls({
+          globalRecords: [selfSupBookRec(2), externSheetRec([0])],
+          sheets: [
+            { name: 'Data', records: [numberRec(0, 0, 3), numberRec(0, 2, 2), numberRec(0, 3, 6)] },
+            {
+              name: 'Chart1',
+              chart: true,
+              records: [
+                shtProps(mdBlank),
+                ...chartRecords({
+                  kind: 'line',
+                  values: { r0: 0, r1: 0, c0: 0, c1: 5, ixti: 0 },
+                }).slice(1, -1),
+              ],
+            },
+          ],
+        }),
+      );
+      return doc.chartData?.get(doc.sheets[1]!.charts![0]!.chartPartPath);
+    };
+    expect(read(0)).toMatchObject({ dispBlanksAs: 'gap', series: [{ blanks: [1, 4, 5] }] });
+    expect(read(2)).toMatchObject({ dispBlanksAs: 'span', series: [{ blanks: [1, 4, 5] }] });
+    const zero = read(1);
+    expect(zero?.dispBlanksAs).toBeUndefined();
+    expect(zero?.series[0]).toEqual({ values: [3, 0, 2, 6, 0, 0] });
   });
 
   it('keeps a sheet-scoped name on its own sheet past a chart sheet', () => {

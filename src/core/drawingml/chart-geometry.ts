@@ -1841,6 +1841,35 @@ export function legendSeriesName(series: ChartSeries, index: number): string {
   return series.name && series.name.length > 0 ? series.name : `Series${index + 1}`;
 }
 
+/**
+ * §21.2.2.42 — a line's runs of plotted points, by category. One run of every
+ * point where the chart plots a point with no value as 0 (`zero`, the
+ * default); where it says `gap` the line breaks at each such point, and where
+ * `span` it runs on past them. A category past the series' last value has none
+ * either: 12843-1.xls's lines end at their seventh month of twelve.
+ */
+function lineRuns(chart: Chart, series: ChartSeries, nCats: number): Array<Array<number>> {
+  const all = Array.from({ length: nCats }, (_, c) => c);
+  if (!chart.dispBlanksAs) return [all];
+  const blank = new Set(series.blanks);
+  const runs: Array<Array<number>> = [[]];
+  for (const c of all) {
+    if (blank.has(c) || c >= series.values.length) {
+      if (chart.dispBlanksAs === 'gap' && runs.at(-1)!.length > 0) runs.push([]);
+      continue;
+    }
+    runs.at(-1)!.push(c);
+  }
+  return runs.filter((r) => r.length > 0);
+}
+
+/** The values a line chart's scale spans: its points that plot. */
+function plottedValues(chart: Chart, series: ChartSeries): Array<number> {
+  if (!chart.dispBlanksAs) return [...series.values];
+  const blank = new Set(series.blanks);
+  return series.values.filter((_, c) => !blank.has(c));
+}
+
 /** Whether a series plots as a line rather than as a bar of its own cluster. */
 function isLineLike(series: ChartSeries): boolean {
   return series.type === 'line' || series.type === 'scatter';
@@ -1855,14 +1884,17 @@ function pushComboLines(chart: Chart, f: CartesianFrame, lineIdx: ReadonlyArray<
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
     const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
-    const pts: Array<readonly [number, number]> = [];
-    for (let c = 0; c < f.nCats; c++) {
-      pts.push([f.x0 + c * f.slot + f.slot / 2, f.y0 + at(series.values[c] ?? 0)]);
-    }
-    if (pts.length >= 2) f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
-    else if (pts.length === 1) {
-      const [px, py] = pts[0]!;
-      f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
+    const runs = lineRuns(chart, series, f.nCats);
+    for (const run of runs) {
+      const pts = run.map((c): readonly [number, number] => [
+        f.x0 + c * f.slot + f.slot / 2,
+        f.y0 + at(series.values[c] ?? 0),
+      ]);
+      if (pts.length >= 2) f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
+      else if (pts.length === 1 && runs.length === 1) {
+        const [px, py] = pts[0]!;
+        f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
+      }
     }
   }
 }
@@ -2182,7 +2214,7 @@ export function buildLineScene(
   // The data's own extent: whether the axis reaches down to zero is the
   // scale's to decide, by Excel's rule (niceScale) — chartex.docx's 1.8…5
   // line chart runs 0…6, as both references draw it, and 93…97 from 91.
-  const allVals = chart.series.flatMap((s) => s.values);
+  const allVals = chart.series.flatMap((s) => plottedValues(chart, s));
   const range = extentOf(allVals) ?? [0, 1];
   // …and the axis's own number format applies here exactly as it does to a bar
   // chart's: 123233_charts.xlsx labels every one of its four charts in currency
@@ -2198,28 +2230,31 @@ export function buildLineScene(
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
-    const pts: Array<readonly [number, number]> = [];
-    for (let c = 0; c < f.nCats; c++) {
-      const x = f.x0 + c * f.slot + f.slot / 2;
-      const y = f.y0 + f.valueOffset(series.values[c] ?? 0);
-      pts.push([x, y]);
-      if (chart.lineMarkers) pushMarker(f.rects, wedges, series.marker, x, y, color);
-      if (chart.showValues)
-        f.labels.push(
-          centeredLabel(
-            fmtDataLabel(chart, series.values[c] ?? 0),
-            x,
-            y + 3,
-            faceOf(chart, 'dataLabels'),
-          ),
-        );
-    }
-    if (pts.length >= 2) {
-      f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
-    } else if (pts.length === 1) {
-      // A single data point: a small marker so it is visible.
-      const [px, py] = pts[0]!;
-      f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
+    const runs = lineRuns(chart, series, f.nCats);
+    for (const run of runs) {
+      const pts: Array<readonly [number, number]> = [];
+      for (const c of run) {
+        const x = f.x0 + c * f.slot + f.slot / 2;
+        const y = f.y0 + f.valueOffset(series.values[c] ?? 0);
+        pts.push([x, y]);
+        if (chart.lineMarkers) pushMarker(f.rects, wedges, series.marker, x, y, color);
+        if (chart.showValues)
+          f.labels.push(
+            centeredLabel(
+              fmtDataLabel(chart, series.values[c] ?? 0),
+              x,
+              y + 3,
+              faceOf(chart, 'dataLabels'),
+            ),
+          );
+      }
+      if (pts.length >= 2) {
+        f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
+      } else if (pts.length === 1 && runs.length === 1) {
+        // A single data point: a small marker so it is visible.
+        const [px, py] = pts[0]!;
+        f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
+      }
     }
   }
   return {

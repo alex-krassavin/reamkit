@@ -171,6 +171,15 @@ export function parseChart(
       );
     }
   }
+  // §21.2.2.42 — where the chart breaks or spans its lines at the points the
+  // caches leave out, each series keeps which those are.
+  const dispBlanksAs = blanksAsOf(chart);
+  if (dispBlanksAs) {
+    for (const [i, s] of series.entries()) {
+      const blanks = missingPoints(serNodes[i]!, s.values.length);
+      if (blanks.length > 0) series[i] = { ...s, blanks };
+    }
+  }
   const secondaryValAx = secondaryValAxId
     ? poChildren(plotArea).find(
         (c) =>
@@ -466,6 +475,7 @@ export function parseChart(
     ...(categoriesRef ? { categoriesRef } : {}),
     ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
     series,
+    ...(dispBlanksAs ? { dispBlanksAs } : {}),
     hasLegend: legend !== undefined,
     ...(isLegendPos(legendPos) ? { legendPos } : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
@@ -1184,6 +1194,26 @@ function denseNumbers(container: PoNode, most: number): Array<number> {
     if (Number.isFinite(n) && isPointIndex(p.idx) && p.idx < length) arr[p.idx] = n;
   }
   return arr;
+}
+
+/**
+ * §21.2.2.42 `c:dispBlanksAs` — `gap` or `span`, or undefined for `zero` (the
+ * schema's default, and what Excel writes for a chart that does not say).
+ */
+function blanksAsOf(chart: PoNode): 'gap' | 'span' | undefined {
+  const v = poVal(poChildren(chart).find((c) => poIs(c, 'c:dispBlanksAs')));
+  return v === 'gap' || v === 'span' ? v : undefined;
+}
+
+/** The points below `length` a series' value cache holds no number for. */
+function missingPoints(ser: PoNode, length: number): Array<number> {
+  const valNode =
+    poChildren(ser).find((c) => poIs(c, 'c:val')) ?? poChildren(ser).find((c) => poIs(c, 'c:yVal'));
+  const held = new Set<number>();
+  for (const p of valNode ? readPts(valNode) : []) {
+    if (p.v.trim() !== '' && Number.isFinite(Number(p.v))) held.add(p.idx);
+  }
+  return Array.from({ length }, (_, i) => i).filter((i) => !held.has(i));
 }
 
 /** A cache's texts by point index, gaps empty, at most `most` of them. */
