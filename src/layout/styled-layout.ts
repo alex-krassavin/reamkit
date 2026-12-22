@@ -7893,30 +7893,68 @@ function layoutShapeBlock(
   // shrinks. Unlike `@fitshape` this text WRAPS, so the width to beat is the
   // widest line the breaker actually made, not the paragraph unbroken — and a
   // word too long to break is what leaves a line over the edge. The height is
-  // the one just measured. Both are re-measured on the next pass, and since
-  // the factor is never above 1 the passes settle downwards.
+  // the one just measured.
   if (
-    text?.shrinkToFit === true &&
+    text &&
+    (text.shrinkToFit === true ||
+      (text.shrinkToFit === 'in stand-in' && !setInItsOwnFaces(text, options))) &&
     warp === undefined &&
-    textLines.length > 0 &&
-    fitPass < MAX_FIT_PASSES
+    textLines.length > 0
   ) {
     const acrossW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const acrossH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
     const [innerW, innerH] = crosswise ? [acrossH, acrossW] : [acrossW, acrossH];
-    const widest = textLines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0);
-    const k = Math.min(1, innerW / Math.max(1, widest), innerH / Math.max(1, textHeightPt));
-    if (Number.isFinite(k) && k > 0.05 && k < 0.98) {
-      return layoutShapeBlock(
-        { ...shape, text: scaleTextBody(text, k) },
-        options,
-        fontResources,
-        imageResources,
-        contentWidth,
-        maxHeight,
-        box,
-        fitPass + 1,
+    /** How much smaller lines of this width and height would have to be to fit. */
+    const roomFor = (lines: ReadonlyArray<Line>, high: number): number =>
+      Math.min(
+        1,
+        innerW /
+          Math.max(
+            1,
+            lines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0),
+          ),
+        innerH / Math.max(1, high),
       );
+    const guess = roomFor(
+      textLines,
+      textHeightPt - (options.typesetBy === 'powerpoint' ? trailingAfterPt : 0),
+    );
+    if (Number.isFinite(guess) && guess > 0.05 && guess < 0.98) {
+      // Smaller words take fewer lines, so the guess is a size that fits and
+      // often far from the largest that does: a title of three lines went to
+      // 71 % where 92 % sets it on two. The largest is looked for above it.
+      const { shrinkToFit: _done, ...settled } = text;
+      const at = (scale: number): ShapeBlockLaidOut =>
+        layoutShapeBlock(
+          { ...shape, text: scaleTextBody(settled, scale) },
+          options,
+          fontResources,
+          imageResources,
+          contentWidth,
+          maxHeight,
+          box,
+          fitPass + 1,
+        );
+      // A word cut by its letters has found no line that holds it.
+      const cut = (line: Line): boolean =>
+        line.tokens.some((token) => token.kind === 'text' && token.isPiece === true);
+      const fits = (laid: ShapeBlockLaidOut): boolean =>
+        roomFor(laid.textLines, laid.textHeightPt - (laid.textTrailPt ?? 0)) > 0.995 &&
+        !laid.textLines.some(cut);
+      let low = guess;
+      let best = at(low);
+      for (let pass = 0; pass < MAX_FIT_PASSES && !fits(best); pass++) {
+        low *= Math.max(0.5, roomFor(best.textLines, best.textHeightPt - (best.textTrailPt ?? 0)));
+        best = at(low);
+      }
+      let high = 1;
+      while (high - low > 0.01) {
+        const middle = (low + high) / 2;
+        const laid = at(middle);
+        if (fits(laid)) [low, best] = [middle, laid];
+        else high = middle;
+      }
+      return best;
     }
   }
   // A box that cuts its text keeps the lines whose foot stands within it, and

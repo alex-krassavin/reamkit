@@ -44,6 +44,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
+import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { textWarp } from '@/core/drawingml/text-warp';
@@ -1195,9 +1196,7 @@ export function parseTxBody(
   const bodyPr = poChildren(txBody).find((c) => poIs(c, 'a:bodyPr'));
   // §21.1.2.1.2 `a:normAutofit` — the shrink PowerPoint already worked out and
   // wrote down: `@fontScale` is the percentage every run is set at, and
-  // `@lnSpcReduction` the percentage taken off the line spacing. A bare
-  // `<a:normAutofit/>` states the rule and no result — that shrink is ours to
-  // compute, and until we do there is nothing to apply.
+  // `@lnSpcReduction` the percentage taken off the line spacing.
   const fitted = fitToBody(content, bodyPr);
   const lIns = bodyPr ? poIntAttr(bodyPr, 'lIns') : undefined;
   const tIns = bodyPr ? poIntAttr(bodyPr, 'tIns') : undefined;
@@ -1208,10 +1207,21 @@ export function parseTxBody(
   // `noWrap` as an unbounded inner width; nothing fed it from a slide.
   const wrap = bodyPr ? poAttr(bodyPr, 'wrap') : undefined;
   const a = bodyPr ? poAttr(bodyPr, 'anchor') : undefined;
-  // §20.1.10.42 — a `normAutofit` that carries no scale of its own is a box
-  // whose text has never been fitted; the layout measures it and shrinks it.
+  // §20.1.10.42 — a `normAutofit` states what PowerPoint settled on, and an
+  // attribute it leaves out is its default: no scale is 100 %, which is how it
+  // writes text that fits at the size it states. customGeo.pptx's slide 41
+  // gives up a tenth of its line spacing and none of its size. Of the slides of
+  // the corpus whose text we measured a little too tall and set smaller, all
+  // had it right (the thumbnail of GeomLec1.pptx, LibreOffice for the others).
+  // Only a diagram we laid out ourselves is text nobody has fitted. Text at a
+  // stated scale is left there, whatever its face.
   const autofit = bodyPr ? poChildren(bodyPr).find((c) => poIs(c, 'a:normAutofit')) : undefined;
-  const shrink = autofit !== undefined && poPercentAttr(autofit, 'fontScale', 1000) === undefined;
+  const shrinkToFit: ShapeTextBody['shrinkToFit'] =
+    autofit === undefined || poPercentAttr(autofit, 'fontScale', 1000) !== undefined
+      ? undefined
+      : poAttr(autofit, UNFITTED) === '1'
+        ? true
+        : 'in stand-in';
   const warp = bodyPr ? textWarp(bodyPr) : undefined;
   // §20.1.10.83 `vert` — text set along the box's long axis. The docx side has
   // read this for as long as it has had text boxes; the slide side never did,
@@ -1241,7 +1251,7 @@ export function parseTxBody(
     ...(vertical ? { vertical } : {}),
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),
-    ...(shrink ? { shrinkToFit: true } : {}),
+    ...(shrinkToFit !== undefined ? { shrinkToFit } : {}),
     ...(warp ? { warp } : {}),
   };
 }

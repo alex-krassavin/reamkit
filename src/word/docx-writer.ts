@@ -2923,7 +2923,7 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
       : '') +
     (text.autoFit === true
       ? '<a:spAutoFit/>'
-      : text.shrinkToFit === true
+      : text.shrinkToFit !== undefined && text.shrinkToFit !== false
         ? '<a:normAutofit/>'
         : '');
   return (

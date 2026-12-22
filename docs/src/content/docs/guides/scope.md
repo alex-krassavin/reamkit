@@ -21,8 +21,9 @@ style the deck states once, layout/master placeholders and the decoration they
 carry, backgrounds (solid, gradient, picture or theme reference), pictures with
 their recolouring, shapes (geometry/fill/stroke/gradient), DrawingML tables with
 the style they name, embedded charts and objects, theme colours through the
-deck's colour map, grouped shapes and run hyperlinks; text set to shrink is
-measured and shrunk to fit its box, and a SmartArt is laid out from its own
+deck's colour map, grouped shapes and run hyperlinks; text set to shrink stands
+at the size PowerPoint settled on, and is fitted to its box again only in a font
+stood in for by one of other widths; and a SmartArt is laid out from its own
 parts whether or not the file cached a drawing. Not read (a graceful loss):
 alpha/roman list numbering.
 PDF input handles classic and modern compressed files

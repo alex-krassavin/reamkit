@@ -457,8 +457,7 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     expect(fitted?.runs[0]?.properties.fontSizePt).toBeCloseTo(20, 5);
     expect(fitted?.properties.spacingLine).toBeCloseTo(9.6, 5);
     expect(fitted?.properties.spacingLineRule).toBe('auto');
-    // A bare normAutofit states the RULE and no result — that shrink is ours to
-    // compute, and until we do there is nothing to apply.
+    // A bare normAutofit says that the text fits at the size it states.
     expect(
       fittedPara('<a:bodyPr><a:normAutofit/></a:bodyPr>')?.runs[0]?.properties.fontSizePt,
     ).toBe(32);
@@ -3978,24 +3977,25 @@ describe('SmartArt diagrams (E-SMARTART SA0)', () => {
 });
 
 // §20.1.10.42 `a:normAutofit` — the text shrinks until it fits the box it is
-// in. PowerPoint usually writes the scale it settled on into `@fontScale` and
-// that is applied at parse; a box that arrives WITHOUT one has never been
-// fitted, and every box of a diagram laid out from its layout part is such a
-// box. Unfitted, "Automatically shrinked text" at the layout's stated 65pt
-// stood three lines deep and half a box wide outside the box that names it.
+// in. PowerPoint writes down what it settled on, and what it leaves out is the
+// default: no `@fontScale` is 100 %, the text fits as stated. So a slide's text
+// is fitted by us only in a face stood in for, whose wider letters may not.
 describe('a shape whose text shrinks to fit it', () => {
   // A 2in × 0.6in box holding more 65pt words than it can possibly take.
-  const boxed = (bodyPr: string): string =>
+  const boxed = (bodyPr: string, face = ''): string =>
     `<p:sp><p:spPr>` +
     `<a:xfrm><a:off x="914400" y="914400"/><a:ext cx="1828800" cy="548640"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
-    `<p:txBody>${bodyPr}<a:p><a:r><a:rPr sz="6500"/>` +
+    `<p:txBody>${bodyPr}<a:p><a:r><a:rPr sz="6500">${face}</a:rPr>` +
     `<a:t>Automatically shrinked text</a:t></a:r></a:p></p:txBody></p:sp>`;
+
+  // A face no font on hand has the widths of.
+  const STAND_IN = '<a:latin typeface="Lucida Sans Unicode"/>';
 
   // The largest size the page sets: the deck's own empty placeholder text sets
   // the default 11pt beside it, which is not what this box is about.
-  const sizeOf = async (bodyPr: string): Promise<number> => {
-    const pdf = await Ream.parse(buildPptx([boxed(bodyPr)])).convert('pdf', { fonts: FONTS });
+  const sizeOf = async (bodyPr: string, face = ''): Promise<number> => {
+    const pdf = await Ream.parse(buildPptx([boxed(bodyPr, face)])).convert('pdf', { fonts: FONTS });
     const sizes = [...latin1.decode(pdf).matchAll(/\/[A-Za-z0-9]+ ([\d.]+) Tf/gu)].map((m) =>
       Number(m[1]),
     );
@@ -4006,10 +4006,48 @@ describe('a shape whose text shrinks to fit it', () => {
     expect(await sizeOf('<a:bodyPr/>')).toBe(65);
   });
 
-  it('brings it down to what the box holds with one', async () => {
-    const size = await sizeOf('<a:bodyPr><a:normAutofit/></a:bodyPr>');
+  // customGeo.pptx's slide 41 gives up a tenth of its line spacing and none of
+  // its 28 pt; measured again, it came out at 25. Five slides of three decks
+  // and the title of GeomLec1.pptx, whose own thumbnail has it at full size,
+  // state neither.
+  it('takes PowerPoint at its word where it states no scale', async () => {
+    expect(await sizeOf('<a:bodyPr><a:normAutofit/></a:bodyPr>')).toBe(65);
+    expect(await sizeOf('<a:bodyPr><a:normAutofit lnSpcReduction="10000"/></a:bodyPr>')).toBe(65);
+  });
+
+  it('fits text in a stand-in face to what the box holds', async () => {
+    const size = await sizeOf('<a:bodyPr><a:normAutofit/></a:bodyPr>', STAND_IN);
     expect(size).toBeLessThan(65);
     expect(size).toBeGreaterThan(0);
+  });
+
+  it('counts a word cut by its letters as one that does not fit', async () => {
+    // "Automatically" is 380 pt wide at 65 pt; the box, now three inches tall,
+    // has 130 across, and room for the word's pieces at twice the size.
+    const tall = (face: string): string =>
+      boxed('<a:bodyPr><a:normAutofit/></a:bodyPr>', face).replace('cy="548640"', 'cy="2743200"');
+    const pdf = await Ream.parse(buildPptx([tall(STAND_IN)])).convert('pdf', { fonts: FONTS });
+    const size = Math.max(
+      ...[...latin1.decode(pdf).matchAll(/\/[A-Za-z0-9]+ ([\d.]+) Tf/gu)].map((m) => Number(m[1])),
+    );
+    expect(size).toBeGreaterThan(18);
+    expect(size).toBeLessThan(24);
+  });
+
+  it('sets it no smaller than it must', async () => {
+    // Four lines of 40 pt words stand in a box of three: at 75 % they take two
+    // lines, and at 90 % three that fit.
+    const title =
+      `<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="3657600" cy="1828800"/>` +
+      `</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:p><a:r><a:rPr sz="4000">${STAND_IN}</a:rPr>` +
+      `<a:t>Foundations of the whole of plane geometry</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const pdf = await Ream.parse(buildPptx([title])).convert('pdf', { fonts: FONTS });
+    const size = Math.max(
+      ...[...latin1.decode(pdf).matchAll(/\/[A-Za-z0-9]+ ([\d.]+) Tf/gu)].map((m) => Number(m[1])),
+    );
+    expect(size).toBeGreaterThan(34);
+    expect(size).toBeLessThan(40);
   });
 
   // The blank lines shrink with the words: an empty paragraph is as tall as
@@ -4022,7 +4060,8 @@ describe('a shape whose text shrinks to fit it', () => {
       `<a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="2743200"/></a:xfrm>` +
       `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
       `<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr>` +
-      `${blank}${blank}${blank}<a:p><a:r><a:rPr sz="6500"/><a:t>Shrinked</a:t></a:r></a:p>` +
+      `${blank}${blank}${blank}<a:p><a:r><a:rPr sz="6500">${STAND_IN}</a:rPr>` +
+      `<a:t>Shrinked</a:t></a:r></a:p>` +
       `</p:txBody></p:sp>`;
     const sizeIn = async (blank: string): Promise<number> => {
       const pdf = await Ream.parse(buildPptx([lines(blank)])).convert('pdf', { fonts: FONTS });
@@ -4032,7 +4071,9 @@ describe('a shape whose text shrinks to fit it', () => {
       return Math.max(...sizes);
     };
     const empty = await sizeIn('<a:p><a:endParaRPr sz="6500"/></a:p>');
-    const lettered = await sizeIn('<a:p><a:r><a:rPr sz="6500"/><a:t>x</a:t></a:r></a:p>');
+    const lettered = await sizeIn(
+      `<a:p><a:r><a:rPr sz="6500">${STAND_IN}</a:rPr><a:t>x</a:t></a:r></a:p>`,
+    );
     expect(lettered).toBeLessThan(65);
     expect(empty).toBeCloseTo(lettered, 0);
   });

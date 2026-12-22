@@ -1415,6 +1415,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A slide's text at the size PowerPoint settled on — 2026-12-23, reamkit 1.39.0 (v1 after 9675af6)
+
+- **Change:** `a:normAutofit` (§20.1.10.42) without a `fontScale` means 100 %, its default: PowerPoint fitted
+  the text and it stands at the size it states, with `lnSpcReduction` alone or with neither. Ream measured
+  such text again and set it smaller. It fits text itself only
+  - in a diagram it laid out, which nobody has fitted (an attribute of ours in the drawing it writes), and
+  - in a slide's box whose text names a face that has no twin of its widths on hand, and no `fontScale`.
+  There it now finds the largest size that fits, to a hundredth; the first guess had been kept, and a title
+  of three lines went to 71 % where 92 % sets it on two. A word cut by its letters counts as not fitting.
+- **Evidence:** the stored pairs of the corpus: PowerPoint's titles state 90 % and no reduction (15 of 15), its
+  bodies go 100/10, 92.5/10, 92.5/20, 85/20, 77.5/20 and on down, so "no scale, 10 % off the lines" is its
+  first step and "neither" the step before it. GeomLec1.pptx's own thumbnail shows its title, which states
+  neither, at full size. On seven slides of four other decks LibreOffice 26.8 has the size stated, or near it.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/pptx-slide.test.ts` (three new tests; two fail on the old code, the third holds the new
+  search to whole words). Eight of 496 corpus decks change; the moved words are nearer to LibreOffice's on nine
+  pages and further on four. Of the lines broken anew it breaks 13 elsewhere, 20 before. No document with a
+  diagram changes, nor any of 654 workbooks.
+- **Open:**
+  - Text that overruns its box in a file that states no scale and no producer (subtitle-animation-save.pptx)
+    is set as stated. That PowerPoint shows it so until it is edited is assumed.
+  - tdf98603.pptx's Hebrew title takes two lines where PowerPoint's thumbnail has one: the complex-script
+    face of a slide's text (`a:cs`, the theme's `Hebr` font) is read nowhere, and the stand-in is wider.
+
 ### Paragraph spacing, bullet colours and centred texts from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 6ea4650)
 
 - **Change:** the paragraph reader of a `.ppt` keeps what a level or a paragraph states apart from what it

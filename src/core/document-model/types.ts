@@ -2278,12 +2278,14 @@ export interface ShapeTextBody {
   readonly warp?: { readonly preset: string; readonly adjust?: number };
   /**
    * §20.1.10.42 `a:normAutofit` — the text SHRINKS to fit the box, and only
-   * shrinks: a size that already fits is left alone. PowerPoint writes the
-   * scale it settled on into `@fontScale` and that is applied at parse; this
-   * is for the text that arrives without one, which is every box of a diagram
-   * laid out from its layout part rather than from a cached drawing.
+   * shrinks: a size that already fits is left alone. `true` is for text nobody
+   * has fitted, every box of a diagram laid out from its layout part rather
+   * than from a cached drawing. A slide's text is `'in stand-in'`: PowerPoint
+   * fitted it and wrote down what it settled on, applied at parse, so it is
+   * fitted again only where a face that is not on hand is stood in for by one
+   * of other widths, in which it may need more lines.
    */
-  readonly shrinkToFit?: boolean;
+  readonly shrinkToFit?: boolean | 'in stand-in';
   /**
    * `wps:txbx @id` / `wps:linkedTxbx @id @seq` — the chain of boxes this one
    * belongs to. Text that overruns a box continues in the next of its chain;

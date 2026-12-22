@@ -11,6 +11,13 @@ import { poAttr, poAttrs, poChildren, poIs, poTag, poText } from '@/core/po-help
 import { pointPaint } from '@/core/drawingml/diagram/colors';
 import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 
+/**
+ * An attribute of our own on `a:normAutofit`, for the reader of the drawing we
+ * write: this text has never been fitted, where an autofit in a file states what
+ * PowerPoint settled on.
+ */
+export const UNFITTED = 'unfitted';
+
 const NS =
   'xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ' +
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
@@ -182,9 +189,9 @@ function bodyXml(node: LaidNode, textFill?: string): string {
     }
     if (runs !== '') paragraphs.push(`<a:p>${paraPr(node, p)}${runs}</a:p>`);
   }
-  // §20.1.10.42 — a `normAutofit` carrying no scale of its own asks the layout,
-  // which has the glyphs, to measure this text and shrink it until it fits.
-  // Nothing here can: the stated 65pt of "Automatically shrinked text" stood
+  // §20.1.10.42 — a `normAutofit` marked as unfitted asks the layout, which has
+  // the glyphs, to measure this text and shrink it until it fits. (Unmarked, it
+  // is a file's, and says that the text fits as stated.) Nothing here can: the stated 65pt of "Automatically shrinked text" stood
   // three lines deep and half a box wide outside the box it names.
   const anchor = node.anchor === undefined ? 'ctr' : esc(node.anchor);
   const side = (name: string, pt: number | undefined): string =>
@@ -192,7 +199,7 @@ function bodyXml(node: LaidNode, textFill?: string): string {
   const insets = side('lIns', node.marginLeftPt) + side('rIns', node.marginRightPt);
   const body =
     `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}${insets}>` +
-    `<a:normAutofit/></a:bodyPr><a:lstStyle/>`;
+    `<a:normAutofit ${UNFITTED}="1"/></a:bodyPr><a:lstStyle/>`;
   return paragraphs.length > 0 ? body + paragraphs.join('') : `${body}<a:p/>`;
 }
 

@@ -509,7 +509,7 @@ describe('the drawing part the engine writes', () => {
     expect(sizesIn(xml)).toEqual([65, 40, 40]);
     // The stated size is a maximum; the shrink needs glyphs, so every box asks
     // for it rather than guessing here.
-    expect(xml.match(/<a:normAutofit\/>/gu)).toHaveLength(2);
+    expect(xml.match(/<a:normAutofit unfitted="1"\/>/gu)).toHaveLength(2);
   });
 
   it('carries a break inside a paragraph rather than running the halves together', () => {
