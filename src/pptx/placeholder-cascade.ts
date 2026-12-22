@@ -28,7 +28,7 @@ import type { Pt } from '@/core/ir';
 import { emuToPt, pt } from '@/core/ir';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { poAttr, poChildren, poIntAttr, poIs, poPercentAttr } from '@/core/po-helpers';
-import { parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
+import { layerRunProps, parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
 
 /**
  * The placeholder cascade (PX2): the resolver a slide parser consults whenever a
@@ -492,7 +492,7 @@ function mergeLevels(base: LevelStyle, next: LevelStyle): LevelStyle {
       ? { ...inherited, ...next.spacingPct }
       : undefined;
   return {
-    run: { ...base.run, ...next.run },
+    run: layerRunProps(base.run, next.run),
     paragraph: { ...base.paragraph, ...next.paragraph },
     ...(bullet ? { bullet } : {}),
     ...(spacingPct ? { spacingPct } : {}),

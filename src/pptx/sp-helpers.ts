@@ -121,6 +121,20 @@ export function rPrToRunProps(
     latin ? poAttr(latin, 'typeface')?.trim() : undefined,
     themeFonts,
   );
+  // §21.1.2.3.3 `a:ea` — the face of the run's East Asian text, a property of
+  // its own: PowerPoint reads SimSun off a run that names it beside Arial,
+  // keeps the level's MS Mincho under a run that names only its Latin face,
+  // resolves `+mn-ea` and `+mj-ea` through the theme, and reads an EMPTY one
+  // as no face at all, over the level's (our probe pea). Empty is kept as ''
+  // until the run is settled, so it clears what the layers under it name.
+  const eaNode = poChildren(rPr).find((c) => poIs(c, 'a:ea'));
+  const eaTypeface = eaNode ? poAttr(eaNode, 'typeface')?.trim() : undefined;
+  const eastAsia =
+    eaTypeface === undefined ? undefined : (resolveThemeFont(eaTypeface, themeFonts) ?? '');
+  const fontFamily = {
+    ...(typeface ? { ascii: typeface, hAnsi: typeface } : {}),
+    ...(eastAsia !== undefined ? { eastAsia } : {}),
+  };
   // A run states these to turn them OFF as much as on: the body style of
   // 45541_Header's master is bold and every slide's own runs say `b="0"`, so
   // read as "bold when true, silent otherwise" the whole deck came out bold.
@@ -161,10 +175,41 @@ export function rPrToRunProps(
     // ascii slot alone, the text of a .docx's own shapes took its Cyrillic
     // from the document's defaults: tdf143476_lockedCanvas_position.docx set
     // the "ЮНЫЕ" of its Monotype Corsiva WordArt in Calibri.
-    ...(typeface ? { fontFamily: { ascii: typeface, hAnsi: typeface } } : {}),
+    ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
   };
+}
+
+/**
+ * One layer of DrawingML run properties over another, as PowerPoint inherits
+ * them: each property the higher layer states wins, and each of the run's
+ * faces on its own. A run that names only its `a:latin` keeps the East Asian
+ * face its level names (our probe pea), where the faces replaced as a whole
+ * would drop it.
+ *
+ * @param base The lower layer.
+ * @param next The higher layer.
+ * @returns The two as one layer, faces still unsettled ({@link settleRunProps}).
+ */
+export function layerRunProps(base: RunProperties, next: RunProperties): RunProperties {
+  const merged = { ...base, ...next };
+  if (!base.fontFamily || !next.fontFamily) return merged;
+  return { ...merged, fontFamily: { ...base.fontFamily, ...next.fontFamily } };
+}
+
+/**
+ * A run's properties with the faces an empty `a:ea` cleared taken out: the
+ * empty name only stands between the layers, and the run has no such face.
+ *
+ * @param props The run's properties, every layer laid.
+ * @returns The same properties, the cleared face gone.
+ */
+export function settleRunProps(props: RunProperties): RunProperties {
+  if (props.fontFamily?.eastAsia !== '') return props;
+  const { eastAsia: _cleared, ...faces } = props.fontFamily;
+  const { fontFamily: _faces, ...rest } = props;
+  return Object.keys(faces).length > 0 ? { ...rest, fontFamily: faces } : rest;
 }
 
 /**

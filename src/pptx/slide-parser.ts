@@ -78,7 +78,14 @@ import {
   spacingFractions,
   spacingFromLineFraction,
 } from '@/pptx/placeholder-cascade';
-import { boxFromXfrm, parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
+import {
+  boxFromXfrm,
+  layerRunProps,
+  parsePh,
+  parseXfrmBox,
+  rPrToRunProps,
+  settleRunProps,
+} from '@/pptx/sp-helpers';
 import {
   cellStyle,
   cellTextProps,
@@ -1269,10 +1276,11 @@ function parseSlideParagraph(
 ): Paragraph {
   const pPr = poChildren(aP).find((c) => poIs(c, 'a:pPr'));
   const level = (pPr ? poIntAttr(pPr, 'lvl') : undefined) ?? 0;
-  const defaults: RunProperties = {
-    ...(cascade ? cascade.defaultsFor(ph, level) : {}),
-    ...styleRun,
-  };
+  // Each face is a property of its own, here as in the levels: a style that
+  // names a Latin face leaves the East Asian one where it was (probe pea).
+  const defaults: RunProperties = settleRunProps(
+    layerRunProps(cascade ? cascade.defaultsFor(ph, level) : {}, styleRun ?? {}),
+  );
   // What the deck, the master and the prototypes say this paragraph looks like
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
@@ -1320,7 +1328,7 @@ function parseSlideParagraph(
   // pushed the last of them off the slide.
   const endRPr = poChildren(aP).find((c) => poIs(c, 'a:endParaRPr'));
   const mark: RunProperties = endRPr
-    ? { ...defaults, ...rPrToRunProps(endRPr, colors, themeFonts) }
+    ? settleRunProps(layerRunProps(defaults, rPrToRunProps(endRPr, colors, themeFonts)))
     : (runs[runs.length - 1]?.properties ?? marks.previous ?? defaults);
   marks.previous = mark;
   const empty = runs.length === 0;
@@ -1517,7 +1525,7 @@ function parseSlideRun(
   const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
   return {
     text,
-    properties: { ...defaults, ...rPrToRunProps(rPr, colors, themeFonts) },
+    properties: settleRunProps(layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts))),
     ...(href ? { href } : {}),
   };
 }

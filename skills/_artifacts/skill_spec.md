@@ -1256,6 +1256,48 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A `.pptx` run's East Asian face, each face inherited on its own — 2026-12-22, reamkit 1.38.0 (v1 after the `.ppt` East Asian face)
+
+- **Change:** a DrawingML run's `a:ea` (§21.1.2.3.3) is read as the face
+  of its East Asian text, the run's `eastAsia` slot, in a `.pptx` and in the
+  shapes, charts and canvases of `.xlsx` and `.docx` that share its reader;
+  and the slot inherits on its own through the deck's default, the master's
+  family style, the prototypes, a shape's own list, its style and the run.
+  PowerPoint for Mac reads our probe pea so (22.12, `east asian name` of
+  each run's font): a run naming only `a:latin` Arial keeps the master
+  level's MS Mincho; its own SimSun wins; a text box naming only Malgun
+  Gothic takes its Latin face, Calibri, from the deck default's `+mn-lt`;
+  `+mn-ea` and `+mj-ea` are the theme's; and an EMPTY `a:ea` reads back
+  empty, over the level's MS Mincho. The levels had merged their run
+  properties whole, so a run naming a Latin face would have dropped the
+  level's East Asian one: they now lay the faces slot by slot
+  (`layerRunProps`), and an empty `a:ea` clears the slot until the run is
+  settled (`settleRunProps`). A `.pptx` run's East Asian face name now picks
+  the face its Han is drawn in, ahead of its language, as its `.ppt` and
+  `.docx` twins' do.
+- **Skills:** supply-fonts (the Han paragraph names the run's East Asian
+  font for every format already; nothing to change).
+- **Checks:**
+  - `tests/font-scripts.test.ts`: pea's six runs read as PowerPoint reads
+    them; SimSun tagged ja-JP and MS Mincho tagged zh-CN drawn in SC and JP.
+    Both fail without the change.
+  - The corpus: 481 files name a non-empty `a:ea` outside their theme
+    (439 `.pptx`, 25 `.xlsx`, 17 `.docx`); in 66 a run gets an East Asian
+    face, East Asian text in two (bug64693, with_japanese). The 66 under
+    `'word'`, `'ream'` and `'libreoffice'`: with_japanese's PDF changes in
+    all three and draws the same pixels (its Japanese subset loses a glyph);
+    under `'word'` bug64693's 公司辅助色, a label of its third master
+    standing past the slide's right edge, moves 1.4 pt down, its line now
+    Microsoft YaHei's.
+- **Open:**
+  - A table style's face (`a:fontRef` of `a:tcTxStyle`) still replaces the
+    run's faces whole; what PowerPoint keeps of a level's East Asian face
+    in a styled cell is not measured.
+  - An `a:ea` token whose theme slot is empty is read as an empty face,
+    as the empty name is; PowerPoint then picks a face by the theme's
+    `a:font script` entries and the run's language, which Ream does not.
+  - `a:cs` is not read.
+
 ### A `.ppt` run's East Asian face, and the deck's languages — 2026-12-21, reamkit 1.38.0 (v1 after the era codes and formatCode16)
 
 - **Change:** the `.ppt` reader reads a run's `oldEAFontRef` (MS-PPT
@@ -1281,7 +1323,7 @@ the 500-line limit.
 - **Open:**
   - A `.pptx` run's `a:ea` is not read (`sp-helpers.ts` reads `a:latin`
     alone), so a `.pptx` run's East Asian face name says nothing, where its
-    `.ppt` twin's now does.
+    `.ppt` twin's now does. Closed by the entry above (2026-12-22).
   - `newEAFontRef` (0x01000000) and `csFontRef` (0x02000000), which follow
     the run's `pp10ext` word, are not read, nor are `ansiFontRef` and
     `symbolFontRef`; LibreOffice 26.8 reads none of them. Ten of the 12
