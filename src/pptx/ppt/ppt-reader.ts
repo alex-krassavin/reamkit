@@ -27,6 +27,7 @@ import type {
   RunProperties,
   ShapeBlock,
   ShapeFill,
+  ShapeTransform,
   UnderlineStyle,
 } from '@/core/document-model';
 import type { DocumentReader, ReadOptions, ReadResult } from '@/core/ir/adapters';
@@ -45,6 +46,7 @@ import type {
 } from '@/pptx/ppt/ppt-text';
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
+import { isTurned } from '@/core/drawingml/group-turn';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
@@ -53,7 +55,6 @@ import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
   isLineShapeType,
-  isQuarterTurned,
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
@@ -64,7 +65,7 @@ import {
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
-import { extractPptContent, paragraphText } from '@/pptx/ppt/ppt-text';
+import { extractPptContent, paragraphText, turnedBox } from '@/pptx/ppt/ppt-text';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -196,9 +197,11 @@ function buildBody(
           floats.push(positionedAutoShape(shape.rectPt, shape.autoShape, resources));
         }
         if (shape.image) {
-          const block = positionedImage(shape.rectPt, shape.image, resources);
+          const block = positionedImage(shape.rectPt, shape.image, resources, turnOf(shape));
           if (block) floats.push(block);
         }
+        // …turned with the box, but not by a flip: 41246-2's pyramid is of
+        // trapezoids flipped top to bottom, their words upright.
         if (shape.paragraphs?.some((p) => paragraphText(p).length > 0)) {
           floats.push(
             positionedTextShape(
@@ -207,7 +210,7 @@ function buildBody(
               shape.wordArt === true,
               shape.textInsetsPt,
               shape.noWrap === true,
-              shape.rotationDeg,
+              turnOf({ rotationDeg: shape.rotationDeg ?? 0 }),
               shape.textAnchor,
             ),
           );
@@ -395,16 +398,15 @@ function positionedTextShape(
   centred = false,
   insets?: PptShape['textInsetsPt'],
   noWrap = false,
-  rotationDeg?: number,
+  transform: ShapeTransform = {},
   textAnchor?: number,
 ): BodyElement {
-  const own = ownRect(rect, rotationDeg);
-  const rotation60k = rotation60kOf(rotationDeg);
+  const own = turnedBox(rect, transform);
   const shape: ShapeBlock = {
     float: floatAt(own),
     width: pt(own.w),
     height: pt(own.h),
-    ...(rotation60k !== 0 ? { transform: { rotation60k } } : {}),
+    ...(isTurned(transform) ? { transform } : {}),
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'none' },
     text: {
@@ -437,39 +439,33 @@ function positionedImage(
   rect: PptRect,
   image: PptImage,
   resources: ResourceStore,
+  transform: ShapeTransform,
 ): BodyElement | undefined {
   // A raster must decode before it is placed; a METAFILE has no pixels to
   // count — it is a drawing program, and the anchor already says how big to
   // draw it. Gated on pixels, every EMF/WMF on a slide vanished.
   if (!isMetafile(image.bytes) && !imagePixelSize(image.bytes)) return undefined;
+  const own = turnedBox(rect, transform);
   const block: ImageBlock = {
-    float: floatAt(rect),
+    float: floatAt(own),
     resource: resources.put(drawnBytes(image)),
-    width: pt(rect.w),
-    height: pt(rect.h),
+    width: pt(own.w),
+    height: pt(own.h),
+    ...transform,
     ...(image.crop ? { crop: image.crop } : {}),
     paragraphProperties: {},
   };
   return { kind: 'image', image: block };
 }
 
-// [MS-ODRAW] — a shape turned through a quarter is anchored by its turned box:
-// its own is that one with width and height swapped, about the centre.
-function ownRect(anchor: PptRect, rotationDeg: number | undefined): PptRect {
-  return isQuarterTurned(rotationDeg !== undefined ? Math.round(rotationDeg * 65536) : undefined)
-    ? {
-        x: anchor.x + (anchor.w - anchor.h) / 2,
-        y: anchor.y + (anchor.h - anchor.w) / 2,
-        w: anchor.h,
-        h: anchor.w,
-      }
-    : anchor;
-}
-
-// A rotation in degrees clockwise → DrawingML's 60000ths, in [0, 21600000).
-function rotation60kOf(rotationDeg: number | undefined): number {
-  const rot = Math.round((rotationDeg ?? 0) * 60000) % 21600000;
-  return rot < 0 ? rot + 21600000 : rot;
+// How a shape is mirrored and turned, in DrawingML's terms.
+function turnOf(shape: Pick<PptShape, 'rotationDeg' | 'flipH' | 'flipV'>): ShapeTransform {
+  const turn = Math.round((shape.rotationDeg ?? 0) * 60000) % 21600000;
+  return {
+    ...(turn !== 0 ? { rotation60k: turn < 0 ? turn + 21600000 : turn } : {}),
+    ...(shape.flipH ? { flipH: true } : {}),
+    ...(shape.flipV ? { flipV: true } : {}),
+  };
 }
 
 // A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
@@ -479,8 +475,8 @@ function positionedAutoShape(
   auto: PptAutoShape,
   resources: ResourceStore,
 ): BodyElement {
-  const rect = ownRect(anchor, auto.rotationDeg);
-  const rotation60k = rotation60kOf(auto.rotationDeg);
+  const transform = turnOf(auto);
+  const rect = turnedBox(anchor, transform);
   // A line, an arc or a connector is a stroke with no area to fill.
   const line = isLineShapeType(auto.shapeType);
   // MS-ODRAW §2.3.7.1 — a shaded fill is two colours and a direction, which is
@@ -530,15 +526,7 @@ function positionedAutoShape(
         },
     fill,
     ...(auto.line ? { line: shapeLineOf(auto.line) } : {}),
-    ...(rotation60k !== 0 || auto.flipH || auto.flipV
-      ? {
-          transform: {
-            ...(rotation60k !== 0 ? { rotation60k } : {}),
-            ...(auto.flipH ? { flipH: true } : {}),
-            ...(auto.flipV ? { flipV: true } : {}),
-          },
-        }
-      : {}),
+    ...(isTurned(transform) ? { transform } : {}),
     paragraphProperties: {},
   };
   return { kind: 'shape', shape };

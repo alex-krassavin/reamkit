@@ -2905,6 +2905,7 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
   const vert = text.vertical ? ` vert="${text.vertical}"` : '';
   const upright = text.upright === true ? ' upright="1"' : '';
   const centred = text.anchorCtr === true ? ' anchorCtr="1"' : '';
+  const turned = text.rotation60k !== undefined ? ` rot="${String(text.rotation60k)}"` : '';
   // `@vertOverflow` / `@horzOverflow` — the text that stops at its box.
   const clip = text.overflowClip;
   const clipped =
@@ -2927,6 +2928,7 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
         : '');
   return (
     '<wps:bodyPr' +
+    turned +
     clipped +
     vert +
     wrap +

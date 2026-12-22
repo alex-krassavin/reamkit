@@ -770,7 +770,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:
   `twoCellAnchor`, `oneCellAnchor` and `absoluteAnchor`, counted in the grid's own
   column unit, a hidden row or column taking no room; a group (`xdr:grpSp`) maps its
-  children, charts and pictures as well as shapes, through the group's own coordinate space. On paper each page shows the
+  children, charts and pictures as well as shapes, through the group's own coordinate space,
+  and turns and mirrors them with itself. On paper each page shows the
   part of every drawing over its own rows and columns, cut off where they end — a
   chart across a page break prints in two pieces, a drawing in the print titles
   repeats, nothing outside the print area prints, and the rows a drawing reaches
@@ -827,7 +828,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **PresentationML (§19)**
 - Each slide is a page at the deck size (`p:sldSz`); shapes are floating content
-  positioned from their `a:xfrm`, turned and mirrored by its `@rot`/`@flip`.
+  positioned from their `a:xfrm`, turned and mirrored by its `@rot`/`@flip`. The words
+  turn with their box, half a turn more in one flipped top to bottom, and by the
+  turn of their own it gives them (`a:bodyPr rot`); mirrored words there are none.
 - Text boxes (`p:sp`) — runs (size, bold/italic/underline stated either way,
   colour, latin font, `cap`), paragraph alignment, the body vertical anchor,
   bullets and per-level indents. Raised and lowered text (`baseline`) stands as far
@@ -874,7 +877,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   names, and a picture put into a node is drawn in it.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
-  mapped through their child transform.
+  mapped through their child transform, turned and mirrored as one piece.
 - Run hyperlinks (`a:hlinkClick`) → clickable PDF annotations / HTML `<a>`.
 - **Legacy `.ppt`** (PowerPoint 97–2003) — the binary `PowerPoint Document` stream
   inside the OLE2/CFB container, reached through the Current User → UserEditAtom →
@@ -905,7 +908,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 
   Shapes are placed by their slide anchor; a **grouped** shape by the ChildAnchor its
   group resolves, which is what makes a `.ppt` table — a group of cell rectangles —
-  read as one. Each carries its fill: a literal or scheme colour, a shade, or a
+  read as one, and turned and mirrored with its group. Each carries its fill: a literal or scheme colour, a shade, or a
   **picture, stretched or tiled**, including a picture stored inline on the shape
   rather than in the deck's picture stream. An autoshape is drawn as the DrawingML
   preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
@@ -1050,8 +1053,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   see-through line or word in the colour it has there on the whole; the loss report
   names the pages. A JPEG 2000 picture, which that part does not allow, is left out
   and reported. PDF/A-2 and -3 keep both as they are.
-- A character no font has is drawn as the font's own box, and in PDF/A and PDF/UA its text
-  reads U+FFFD, the replacement character.
+- A character no font has is drawn as the font's own box. In PDF/A and PDF/UA the box stands
+  for U+FFFD, the replacement character, and the words keep the character itself beside it
+  (`ActualText`), so a search and a copy still find it. Under `layoutProfile: 'word'` they
+  read U+FFFD, as in the PDF Word makes.
 - **PDF/UA-1** (ISO 14289-1) — veraPDF-validated, alone or combined with PDF/A-2a
   in a single file.
 - Tagged PDF — logical structure tree, headings, tables, lists (with `Lbl`

@@ -9,14 +9,15 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
+import type { ShapeTransform } from '@/core/document-model';
 import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
 
-import { quarterTurns } from '@/core/drawingml/shape-render';
+import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
 import { poChildren, poIsLocal, poTag } from '@/core/po-helpers';
 import { parseXml } from '@/pptx/pptx-reader';
-import { groupMembers } from '@/excel/drawing-group';
+import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   DEFAULT_ROW_TWIPS,
   TWIPS_PER_EXCEL_CHAR,
@@ -76,8 +77,8 @@ export interface SheetPicture {
   /** §20.1.7.6 `a:xfrm @rot` — the picture's turn about its centre (1/60000°, clockwise). */
   readonly rotation60k?: number;
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
-  readonly flipH?: true;
-  readonly flipV?: true;
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
 }
 
 /** Both kinds of anchored frame the drawing yields, each in document order. */
@@ -236,7 +237,7 @@ export function parseSheetDrawing(
     box: SheetBox,
     order: number,
     screenOnly: { readonly screenOnly?: true },
-    anchored: boolean,
+    groupTurn?: ShapeTransform,
     anchor?: SheetCellAnchor | 'absolute',
   ): void => {
     if (!(box.widthPt > 0 && box.heightPt > 0)) return;
@@ -267,19 +268,13 @@ export function parseSheetDrawing(
     // anchor alone, tdf169496_hidden_graphic.xlsx's airplane, turned 180°,
     // flew up the page where both references fly it down. A group's picture
     // has no anchor: its `a:xfrm` is the frame itself, before it is turned.
-    const turn = pictureTransform(holder);
-    const swapped = anchored && quarterTurns(turn.rotation60k ?? 0) % 2 === 1;
-    const w = swapped ? box.heightPt : box.widthPt;
-    const h = swapped ? box.widthPt : box.heightPt;
+    const own = pictureTransform(holder);
     pictures.push({
       imagePartPath: path,
-      widthPt: w,
-      heightPt: h,
-      xPt: box.xPt + (box.widthPt - w) / 2,
-      yPt: box.yPt + (box.heightPt - h) / 2,
+      ...(groupTurn ? box : unanchored(box, own)),
       order,
       ...screenOnly,
-      ...turn,
+      ...(groupTurn && isTurned(groupTurn) ? turnWithin(groupTurn, own) : own),
     });
   };
   for (const kind of ANCHOR_KINDS) {
@@ -326,12 +321,12 @@ export function parseSheetDrawing(
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
 
       const box = { xPt, yPt, widthPt, heightPt };
-      place(a, box, order, screenOnly, true, cellAnchor(kind, a, from));
+      place(a, box, order, screenOnly, undefined, cellAnchor(kind, a, from));
       // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
       if (ordered) {
         for (const member of groupMembers(ordered.node, box, order)) {
           const node = { [localName(member.node)]: asRecord(member.node) };
-          place(node, member.box, member.order, screenOnly, false);
+          place(node, member.box, member.order, screenOnly, member.groupTurn);
         }
       }
     }

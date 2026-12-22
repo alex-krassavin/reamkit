@@ -1445,6 +1445,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly anchor: 't' | 'ctr' | 'b';
   /** §21.1.2.1.1 — the text's bounds stand in the middle of the box across. */
   readonly anchorCtr?: true;
+  /** §21.1.2.1.1 `@rot` — a turn of the words alone, on top of the box's. */
+  readonly textRotation60k?: number;
   /** §20.1.10.83 — text set along the box's long axis. */
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
@@ -1454,12 +1456,6 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    * it, in the text rectangle as the box is turned: a VML box's (tch 1–12).
    */
   readonly verticalTurnsUpright?: true;
-  /**
-   * §20.1.7.6 — the words turn as Word turns them in a flipped box: half a
-   * turn more where it is flipped top to bottom, none for a flip side to
-   * side; where unset, a flipped box keeps them level.
-   */
-  readonly flipVTurnsText?: boolean;
   readonly altText?: string;
 }
 
@@ -8069,9 +8065,9 @@ function layoutShapeBlock(
     // §14.1.2.19 — LibreOffice reads no `v-text-anchor` (our probes tbx 26, 27).
     anchor: byLibreOffice && shape.vml === true ? 't' : (text?.anchor ?? 't'),
     ...(text?.anchorCtr === true ? { anchorCtr: true as const } : {}),
+    ...(text?.rotation60k ? { textRotation60k: text.rotation60k } : {}),
     ...(upright ? { upright } : {}),
     ...(upright && vertical && shape.vml === true ? { verticalTurnsUpright: true } : {}),
-    ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
     ...anchored(
@@ -9207,11 +9203,12 @@ function emitShapeText(
   // not at all for a flip side to side (fn-pt sA–sI: a right triangle flipped
   // top to bottom reads upside down; turned a half and flipped so, level, as
   // rot180-flipv.docx sets "Flip Vertical"; turned three quarters and flipped
-  // so, on its side). Elsewhere a flipped box keeps its words level.
-  const wordFlips = sh.flipVTurnsText === true;
-  const level = sh.upright === true || (!wordFlips && (sh.flipH || sh.flipV));
-  const turn = (sh.rotation60k || 0) / 60000 + (wordFlips && sh.flipV ? 180 : 0);
-  const turnDeg = level ? 0 : -(turn >= 360 ? turn - 360 : turn);
+  // so, on its side). PowerPoint for Mac does the same with a right triangle
+  // flipped each way (our probe i10b, D4 and D5), and Excel for Mac with every
+  // box of our probe grp3, turned, flipped and in groups that are.
+  const boxTurn = sh.upright ? 0 : (sh.rotation60k || 0) / 60000 + (sh.flipV ? 180 : 0);
+  const turn = (((boxTurn + (sh.textRotation60k ?? 0) / 60000) % 360) + 360) % 360;
+  const turnDeg = turn === 0 ? 0 : -turn;
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
   const from = sink.length;

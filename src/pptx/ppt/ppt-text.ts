@@ -28,6 +28,9 @@
 // mirroring the `.doc`/`.xls` readers.
 
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
+import type { ShapeTransform } from '@/core/document-model';
+
+import { carriedByGroup, isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
@@ -42,6 +45,7 @@ import {
   connectorBends,
   isFilledByDefault,
   isLineShapeType,
+  isQuarterTurned,
   optComplex,
   optProperty,
   readFillAlpha,
@@ -465,6 +469,9 @@ export interface PptShape {
    * the plot it labels.
    */
   readonly rotationDeg?: number;
+  /** §2.2.40 — the shape is mirrored, its picture with it. */
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
   readonly paragraphs?: ReadonlyArray<PptParagraph>;
   readonly image?: PptImage;
   readonly autoShape?: PptAutoShape;
@@ -1424,9 +1431,11 @@ function collectShapeContainers(
             ? [gtext]
             : paragraphs
           : undefined;
-      const flipH = (fspFlags & FSP_FLAG_FLIP_H) !== 0;
-      const flipV = (fspFlags & FSP_FLAG_FLIP_V) !== 0;
-      const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
+      const own = artTransform(rotation, fspFlags);
+      const placed = rectPt && group ? inTurnedGroup(rectPt, own, group) : undefined;
+      if (placed) ({ rectPt } = placed);
+      const { flipH = false, flipV = false, rotation60k = 0 } = placed?.transform ?? own;
+      const rotationDeg = rotation60k / 60000;
       // A decorative autoshape: an anchored shape with a preset type (or its own
       // freeform geometry — PPT-7), a literal fill or line colour, and no
       // text/picture — and not a group / patriarch / background shape.
@@ -1475,6 +1484,8 @@ function collectShapeContainers(
           ...(noWrap ? { noWrap: true } : {}),
           ...(textAnchor !== undefined ? { textAnchor } : {}),
           ...(rotationDeg !== 0 ? { rotationDeg } : {}),
+          ...(flipH ? { flipH } : {}),
+          ...(flipV ? { flipV } : {}),
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),
@@ -2093,10 +2104,12 @@ interface MasterContext {
   readonly documentStyles: Map<number, Array<LevelStyle>>;
 }
 
-// Where a group sits on the slide, and the coordinate space its children's
+// Where a group sits on the slide as it lies unturned about its centre, how it
+// and the groups round it are turned, and the coordinate space its children's
 // ChildAnchors are measured in.
 interface GroupFrame {
   readonly rect: PptRect;
+  readonly transform: ShapeTransform;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -2126,6 +2139,8 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
   if (!sp) return undefined;
   let box: { x: number; y: number; w: number; h: number } | undefined;
   let rect: PptRect | undefined;
+  let rotation: number | undefined;
+  let flags = 0;
   for (const child of records(sp.data)) {
     if (child.type === FBT_SPGR && child.data.length >= 16) {
       const x = i32(child.data, 0);
@@ -2140,10 +2155,68 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
     // fraction of their spacing and running off the slide.
     else if (child.type === FBT_CHILD_ANCHOR && parent !== undefined && rect === undefined) {
       rect = childRect(child.data, parent);
+    } else if (child.type === FBT_FSP && child.data.length >= 8) flags = u32(child.data, 4);
+    else if (child.type === FBT_OPT) {
+      rotation = optProperty(child.data, child.instance, PROP_ROTATION);
     }
   }
   if (!box || !rect || box.w < 0 || box.h < 0) return undefined;
-  return { rect, ...box };
+  const own = artTransform(rotation, flags);
+  const placed = parent ? inTurnedGroup(rect, own, parent) : undefined;
+  const transform = placed?.transform ?? own;
+  return { rect: turnedBox(placed?.rectPt ?? rect, transform), transform, ...box };
+}
+
+// How a shape is mirrored and turned, as DrawingML counts it.
+function artTransform(rotation: number | undefined, fspFlags: number): ShapeTransform {
+  const flipH = (fspFlags & FSP_FLAG_FLIP_H) !== 0;
+  const flipV = (fspFlags & FSP_FLAG_FLIP_V) !== 0;
+  const degrees = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
+  return {
+    ...(degrees !== 0 ? { rotation60k: degrees * 60000 } : {}),
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
+  };
+}
+
+/**
+ * [MS-ODRAW] §2.3.18.5 — a shape turned nearer to a quarter than to none is
+ * anchored by its box as it lies on its side: that box's own is the anchor with
+ * its width and height swapped about the centre, and the other way round.
+ *
+ * @param rect      The anchor, or the box.
+ * @param transform How the shape is turned.
+ * @returns The one of the two that was not given.
+ */
+export function turnedBox(rect: PptRect, transform: ShapeTransform): PptRect {
+  if (!isQuarterTurned(Math.round(((transform.rotation60k ?? 0) / 60000) * 65536))) return rect;
+  return {
+    x: rect.x + (rect.w - rect.h) / 2,
+    y: rect.y + (rect.h - rect.w) / 2,
+    w: rect.h,
+    h: rect.w,
+  };
+}
+
+// A member of a group that is turned or mirrored: it goes round the group's
+// centre and is turned with it. The satellites of 23884's slide 8 are groups
+// turned a few degrees each, and lay level. Nothing where the group is neither.
+function inTurnedGroup(
+  anchor: PptRect,
+  own: ShapeTransform,
+  group: GroupFrame,
+): { readonly rectPt: PptRect; readonly transform: ShapeTransform } | undefined {
+  if (!isTurned(group.transform)) return undefined;
+  const box = turnedBox(anchor, own);
+  const { rect } = group;
+  const centre = carriedByGroup(
+    group.transform,
+    { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
+    { x: box.x + box.w / 2, y: box.y + box.h / 2 },
+  );
+  const transform = turnWithin(group.transform, own);
+  const moved = { x: centre.x - box.w / 2, y: centre.y - box.h / 2, w: box.w, h: box.h };
+  return { rectPt: turnedBox(moved, transform), transform };
 }
 
 // §2.2.39 OfficeArtChildAnchor — four LONGs in the group's space → the slide

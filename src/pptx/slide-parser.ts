@@ -29,6 +29,7 @@ import type {
   ShapeGeometry,
   ShapeLine,
   ShapeTextBody,
+  ShapeTransform,
   Table,
   TableCell,
   TableRow,
@@ -42,6 +43,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { textWarp } from '@/core/drawingml/text-warp';
@@ -183,9 +185,18 @@ const RECT_GEOMETRY: ShapeGeometry = { kind: 'preset', preset: 'rect', adjust: n
 
 // A group transform maps a child-space EMU box to slide-space EMU (PX5c): a
 // p:grpSp positions its children in its own coordinate frame (a:chOff/a:chExt),
-// which scales + offsets onto the group's slide box (a:off/a:ext).
-type GroupTransform = (box: ShapeBoxEmu) => ShapeBoxEmu;
-const IDENTITY_TRANSFORM: GroupTransform = (box) => box;
+// which scales + offsets onto the group's slide box (a:off/a:ext). `spin` is the
+// turn of what stands in the box, which is its frame before it is turned.
+type GroupTransform = (box: ShapeBoxEmu, spin?: ShapeTransform) => ShapeBoxEmu;
+
+/** What the groups a shape stands in do to it. */
+interface GroupFrame {
+  /** Maps a box of the group's own space to the slide, its centre where the group's turn takes it. */
+  readonly place: GroupTransform;
+  /** The turn and flips of the groups, all together. */
+  readonly turn: ShapeTransform;
+}
+const NO_GROUP: GroupFrame = { place: (box) => box, turn: {} };
 
 /**
  * Walk a shape container (`p:spTree` or a `p:grpSp`), turning each `p:sp` into a
@@ -195,13 +206,13 @@ const IDENTITY_TRANSFORM: GroupTransform = (box) => box;
  *
  * @param container The shape container node.
  * @param ctx       The per-slide parsing context.
- * @param transform Maps child-space boxes to the slide (identity at the top level).
+ * @param group     The group the container is; none at the top level.
  * @returns The container's shapes as positioned {@link BodyElement}s.
  */
 export function parseSlideShapes(
   container: PoNode,
   ctx: SlideContext = {},
-  transform: GroupTransform = IDENTITY_TRANSFORM,
+  group: GroupFrame = NO_GROUP,
   skipPlaceholders = false,
 ): Array<BodyElement> {
   const out: Array<BodyElement> = [];
@@ -219,7 +230,7 @@ export function parseSlideShapes(
     // PowerPoint's line and arrow tools is one, and skipped it left a diagram's
     // boxes with nothing between them.
     if (poIs(child, 'p:sp') || poIs(child, 'p:cxnSp')) {
-      const shape = parseSp(child, ctx, transform);
+      const shape = parseSp(child, ctx, group);
       if (shape) out.push({ kind: 'shape', shape });
     } else if (poIs(child, 'p:pic')) {
       // §19.3.1.37 — a picture may name a GEOMETRY of its own, and then it is
@@ -228,19 +239,17 @@ export function parseSlideShapes(
       // already draws one, so the picture is handed to it rather than given a
       // clip of its own. Drawn as a plain rectangle the ellipse was square.
       const clipped = pictureAsShape(child);
-      const shape = clipped ? parseSp(clipped, ctx, transform) : undefined;
+      const shape = clipped ? parseSp(clipped, ctx, group) : undefined;
       if (shape) {
         out.push({ kind: 'shape', shape });
       } else {
-        const image = parsePic(child, ctx, transform);
+        const image = parsePic(child, ctx, group);
         if (image) out.push({ kind: 'image', image });
       }
     } else if (poIs(child, 'p:graphicFrame')) {
-      out.push(...parseGraphicFrame(child, ctx, transform));
+      out.push(...parseGraphicFrame(child, ctx, group.place));
     } else if (poIs(child, 'p:grpSp')) {
-      out.push(
-        ...parseSlideShapes(child, ctx, composeGroupTransform(child, transform), skipPlaceholders),
-      );
+      out.push(...parseSlideShapes(child, ctx, frameWithin(child, group), skipPlaceholders));
     }
   }
   return out;
@@ -309,9 +318,18 @@ function isPlaceholder(shape: PoNode): boolean {
   return nvPr !== undefined && poChildren(nvPr).some((c) => poIs(c, 'p:ph'));
 }
 
-// p:grpSpPr/a:xfrm → a child→slide transform composed under the parent's. No (or
-// degenerate) xfrm leaves the parent transform unchanged.
-function composeGroupTransform(grpSp: PoNode, parent: GroupTransform): GroupTransform {
+/**
+ * What a `p:grpSp` does to its members, under what the groups around it do.
+ * `a:chOff`/`a:chExt` name the space the members are written in, `a:off`/`a:ext`
+ * the box it fills, and the turn and the flips take the box round its centre.
+ * Read for the box alone, the seventeen pairs of bars group-rot.pptx sets round
+ * a ring all stood upright.
+ *
+ * @param grpSp  The group.
+ * @param parent The groups around it.
+ * @returns The frame; the parent's where the group states no box.
+ */
+function frameWithin(grpSp: PoNode, parent: GroupFrame): GroupFrame {
   const grpSpPr = poChildren(grpSp).find((c) => poIs(c, 'p:grpSpPr'));
   const xfrm = grpSpPr ? poChildren(grpSpPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
   if (!xfrm) return parent;
@@ -319,24 +337,33 @@ function composeGroupTransform(grpSp: PoNode, parent: GroupTransform): GroupTran
   const ext = poChildren(xfrm).find((c) => poIs(c, 'a:ext'));
   const chOff = poChildren(xfrm).find((c) => poIs(c, 'a:chOff'));
   const chExt = poChildren(xfrm).find((c) => poIs(c, 'a:chExt'));
-  const extCx = ext ? poIntAttr(ext, 'cx') : undefined;
-  const extCy = ext ? poIntAttr(ext, 'cy') : undefined;
-  const chExtCx = chExt ? poIntAttr(chExt, 'cx') : undefined;
-  const chExtCy = chExt ? poIntAttr(chExt, 'cy') : undefined;
-  if (!extCx || !extCy || !chExtCx || !chExtCy) return parent;
+  const [extCx, extCy, chExtCx, chExtCy] = [ext, chExt].flatMap((n) =>
+    (['cx', 'cy'] as const).map((k) => (n ? (poIntAttr(n, k) ?? 0) : 0)),
+  ) as [number, number, number, number];
+  if (extCx + extCy <= 0 || chExtCx + chExtCy <= 0) return parent;
   const offX = (off ? poIntAttr(off, 'x') : undefined) ?? 0;
   const offY = (off ? poIntAttr(off, 'y') : undefined) ?? 0;
   const chOffX = (chOff ? poIntAttr(chOff, 'x') : undefined) ?? 0;
   const chOffY = (chOff ? poIntAttr(chOff, 'y') : undefined) ?? 0;
-  const sx = extCx / chExtCx;
-  const sy = extCy / chExtCy;
-  return (box) =>
-    parent({
-      x: offX + (box.x - chOffX) * sx,
-      y: offY + (box.y - chOffY) * sy,
-      cx: box.cx * sx,
-      cy: box.cy * sy,
-    });
+  // A group of lines all one way has no breadth, and neither has its space.
+  const sx = chExtCx > 0 ? extCx / chExtCx : 1;
+  const sy = chExtCy > 0 ? extCy / chExtCy : 1;
+  const own = parseXfrm(xfrm);
+  const centre = { x: offX + extCx / 2, y: offY + extCy / 2 };
+  return {
+    place: (box, spin = {}) => {
+      const { across, down } = scaleOf(spin, sx, sy);
+      const [cx, cy] = [box.cx * across, box.cy * down];
+      const x = offX + (box.x + box.cx / 2 - chOffX) * sx;
+      const y = offY + (box.y + box.cy / 2 - chOffY) * sy;
+      const to = isTurned(own) ? carriedByGroup(own, centre, { x, y }) : { x, y };
+      return parent.place(
+        { x: to.x - cx / 2, y: to.y - cy / 2, cx, cy },
+        isTurned(own) ? turnWithin(own, spin) : spin,
+      );
+    },
+    turn: turnWithin(parent.turn, own),
+  };
 }
 
 // A page-absolute float anchor at the shape's EMU offset (the slide is the page).
@@ -348,18 +375,30 @@ function floatAt(box: ShapeBoxEmu): FloatAnchor {
   };
 }
 
+/** A shape's own turn and flips under those of the groups it stands in. */
+function turnedBy(group: GroupFrame, own: ShapeTransform): ShapeTransform {
+  return isTurned(group.turn) ? turnWithin(group.turn, own) : own;
+}
+
 // p:sp or p:cxnSp → a floating shape: its geometry, fill and stroke (PX3), plus a text body
 // (PX1/PX2). The box comes from the shape's own a:xfrm, else (for a placeholder)
 // the cascade. Undefined when there is no geometry, or the shape is entirely
 // invisible (no fill, no stroke, no text).
-function parseSp(sp: PoNode, ctx: SlideContext, transform: GroupTransform): ShapeBlock | undefined {
+function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock | undefined {
   const ph = parsePh(sp);
   const colors = ctx.colors ?? defaultColorResolver;
   const spPr = poChildren(sp).find((c) => poIs(c, 'p:spPr'));
   let own: ShapeBoxEmu | undefined = parseXfrmBox(spPr);
   if (!own && ph && ctx.cascade) own = ctx.cascade.geometryFor(ph);
   if (!own) return undefined;
-  const box = transform(own);
+  // §20.1.7.6 — a shape may be turned or mirrored in its box, and a slide says
+  // so on the same `a:xfrm` its position comes from. Unread, the blue triangle
+  // ArtisticEffectSample's layout stands on its side (`rot="5400000"`) pointed
+  // up instead of right.
+  const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
+  const ownSpin = xfrm ? parseXfrm(xfrm) : {};
+  const box = group.place(own, ownSpin);
+  const spin = turnedBy(group, ownSpin);
 
   // §20.1.4.2.10/§20.1.4.2.19/§20.1.4.2.14 — a shape drawn from a gallery keeps
   // its fill, its outline and the colour of its TEXT in `p:style` and carries
@@ -448,13 +487,6 @@ function parseSp(sp: PoNode, ctx: SlideContext, transform: GroupTransform): Shap
   const visibleLine = line !== undefined && line.fill !== 'none';
   if (!text && styled.kind === 'none' && !visibleLine) return undefined;
 
-  // §20.1.7.6 — a shape may be turned or mirrored in its box, and a slide says
-  // so on the same `a:xfrm` its position comes from. Unread, the blue triangle
-  // ArtisticEffectSample's layout stands on its side (`rot="5400000"`) pointed
-  // up instead of right.
-  const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const spin = xfrm ? parseXfrm(xfrm) : undefined;
-
   return {
     float: floatAt(box),
     width: emuToPt(box.cx),
@@ -463,7 +495,7 @@ function parseSp(sp: PoNode, ctx: SlideContext, transform: GroupTransform): Shap
     fill: styled,
     ...(line ? { line } : {}),
     ...(shadow ? { shadow } : {}),
-    ...(spin && Object.keys(spin).length > 0 ? { transform: spin } : {}),
+    ...(Object.keys(spin).length > 0 ? { transform: spin } : {}),
     ...(text ? { text } : {}),
     paragraphProperties: {},
   };
@@ -533,7 +565,7 @@ function parseGraphicFrame(
     if (!oleObj) return [];
     const pic = poChildren(oleObj).find((c) => poIs(c, 'p:pic'));
     if (pic) {
-      const image = parsePic(pic, ctx, transform);
+      const image = parsePic(pic, ctx, { place: transform, turn: {} });
       return image ? [{ kind: 'image', image }] : [];
     }
     const spid = poAttr(oleObj, 'spid');
@@ -1023,17 +1055,18 @@ export function parseGeometry(spPr: PoNode | undefined): ShapeGeometry {
 // or — for a picture that fills a PLACEHOLDER — from the layout, exactly as a
 // shape's does. customshape-bitmapfill-srcrect.pptx is one `p:pic` with an empty
 // `p:spPr` and it drew nothing at all.
-function parsePic(
-  pic: PoNode,
-  ctx: SlideContext,
-  transform: GroupTransform,
-): ImageBlock | undefined {
+function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): ImageBlock | undefined {
   const spPr = poChildren(pic).find((c) => poIs(c, 'p:spPr'));
   const ph = parsePh(pic);
   let own = parseXfrmBox(spPr);
   if (!own && ph && ctx.cascade) own = ctx.cascade.geometryFor(ph);
   if (!own) return undefined;
-  const box = transform(own);
+  // §20.1.7.6 — a picture turns and mirrors in its frame exactly as a shape
+  // does, and states it in the same `a:xfrm`.
+  const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
+  const ownSpin = xfrm ? parseXfrm(xfrm) : {};
+  const box = group.place(own, ownSpin);
+  const spin = turnedBy(group, ownSpin);
 
   const blipFill = poChildren(pic).find((c) => poIs(c, 'p:blipFill'));
   const blip = blipFill ? poChildren(blipFill).find((c) => poIs(c, 'a:blip')) : undefined;
@@ -1054,10 +1087,6 @@ function parsePic(
   // six cuts of the same logo came out as the whole logo squeezed into a frame
   // shaped for a corner of it.
   const crop = parseSrcRect(blipFill ? poFindDescendant(blipFill, 'a:srcRect') : undefined);
-  // §20.1.7.6 — a picture turns and mirrors in its frame exactly as a shape
-  // does, and states it in the same `a:xfrm`.
-  const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const rot = xfrm ? poIntAttr(xfrm, 'rot') : undefined;
 
   const altText = picAltText(pic);
   return {
@@ -1066,9 +1095,9 @@ function parsePic(
     ...(colorChange ? { colorChange } : {}),
     ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
     ...(crop ? { crop } : {}),
-    ...(rot !== undefined && rot !== 0 ? { rotation60k: rot } : {}),
-    ...(poAttr(xfrm, 'flipH') === '1' ? { flipH: true } : {}),
-    ...(poAttr(xfrm, 'flipV') === '1' ? { flipV: true } : {}),
+    ...(spin.rotation60k ? { rotation60k: spin.rotation60k } : {}),
+    ...(spin.flipH ? { flipH: true } : {}),
+    ...(spin.flipV ? { flipV: true } : {}),
     width: emuToPt(box.cx),
     height: emuToPt(box.cy),
     paragraphProperties: {},
@@ -1194,6 +1223,8 @@ export function parseTxBody(
     v === 'vert270' ? 'vert270' : v !== undefined && v !== 'horz' ? 'vert' : undefined;
   // §20.1.10.55 — the words stay level however far the shape is turned.
   const upright = bodyPr ? poAttr(bodyPr, 'upright') === '1' : false;
+  const anchorCtr = ['1', 'true'].includes((bodyPr && poAttr(bodyPr, 'anchorCtr')) ?? '');
+  const rotation60k = ((bodyPr && poIntAttr(bodyPr, 'rot')) ?? 0) % FULL_TURN_60K;
   // A placeholder that states no anchor of its own sits where its prototype
   // says: a master title anchored `ctr` centres the slide's title in its box.
   const anchor: ShapeTextBody['anchor'] | undefined =
@@ -1205,6 +1236,8 @@ export function parseTxBody(
     ...(rIns !== undefined ? { insetRight: emuToPt(rIns) } : {}),
     ...(bIns !== undefined ? { insetBottom: emuToPt(bIns) } : {}),
     ...(anchor ? { anchor } : {}),
+    ...(anchorCtr ? { anchorCtr } : {}),
+    ...(rotation60k !== 0 ? { rotation60k } : {}),
     ...(vertical ? { vertical } : {}),
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),

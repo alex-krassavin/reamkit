@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Turned and mirrored groups, and the words of a flipped box — 2026-12-23, reamkit 1.39.0 (v1 after d618a45)
+
+- **Change:** a group's turn and flips (§20.1.7.5) were read on no slide and no sheet, so what it holds
+  lay unturned at its place: group-rot.pptx's seventeen pairs of bars, set round a ring, all stood
+  upright. A member goes round the group's centre and takes its turn and flips on top of its own
+  (`src/core/drawingml/group-turn.ts`), in `.pptx`, `.ppt` and `.xlsx`, pictures and nested groups too.
+  A `.ppt`'s picture is turned and mirrored as its shape says, and a slide's group with no breadth
+  or no height keeps what it holds (tdf136830.pptx's "ABC").
+- **Measured in Excel for Mac** (probe grp3, 15 cases, words 8 pt):
+  - The anchor of a group turned 45° to 135° holds it on its side, as a shape's does; a member has
+    its own frame in `a:xfrm`, whatever its turn. Ream swapped the frame of a member turned a
+    quarter, and of a diagram's shape in a sheet.
+  - A group that scales its two sides differently takes a member that lies on its side by the side it
+    lies on (`scaleOf`). PowerPoint does too: sample_pptx_grouping_issues.pptx has its own thumbnail,
+    with domes where LibreOffice draws half of them under the base.
+  - A flipped box's words are turned half a turn by a flip top to bottom and not at all by one side to
+    side, on top of the box's turn, as in Word (fn-pt) and PowerPoint (i10b, D4 and D5). A sheet's
+    flipped box had its words level, whatever its turn.
+- **`.ppt`:** a box's words turn with it and not with a flip: 41246-2.ppt's pyramid is of trapezoids
+  flipped top to bottom, and its words are upright in LibreOffice. Not confirmed in PowerPoint.
+- **`a:bodyPr`** (§21.1.2.1.1): `rot`, a turn of the words' own on top of the box's, and `anchorCtr`,
+  the text as one block in the middle, are read on slides; a `.docx` copy writes `rot`.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/turned-groups.test.ts` (14 of 15 fail on the old code; the fifteenth holds a `.ppt`'s
+  words level). A slide of 25 boxes flipped, turned and in flipped and turned groups has every word the
+  way LibreOffice turns it. Corpus: 24 of 496 decks change, none of 654 workbooks and 1133 Word files;
+  the pages looked at beside LibreOffice are nearer to it, or to PowerPoint's thumbnail.
+- **Open:** Word's turned DrawingML group; a layout's `anchorCtr` or `rot` for its placeholders;
+  PowerPoint itself for a flipped box in a turned group (LibreOffice agrees).
+
 ### What else kept a file from being the PDF/A it says it is — 2026-12-23, reamkit 1.39.0 (v1 after beae6f3)
 
 - **Counted:** 15 of 1703 corpus files failed veraPDF as PDF/A-1a once nothing in them was
@@ -1423,7 +1453,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   know what it stands for (ISO 19005-1 §6.3.8), and PDF/A-2 and PDF/UA-1 allow no glyph 0 at all
   (ISO 19005-2 §6.2.11.8, ISO 14289-1 §7.21.8). In these files the box is drawn by a spare glyph of
   the font (`spareGlyph`, `subsetTtf`'s `missingAt`), which `ToUnicode` maps to U+FFFD. The page
-  looks the same, and a PDF that claims none of them keeps glyph 0.
+  looks the same, and a PDF that claims none of them keeps glyph 0. The words round it state the
+  character the file has as `/ActualText`, in PDF/A as in every PDF, so pdftotext finds it; under
+  `'word'` alone they read U+FFFD, as Word's own PDF does.
 - **A language that is no tag** (1 file): Office adds a sorting order to a locale's name,
   "es-ES_tradnl", and LibreOffice writes "en_US". `languageTag` (`src/core/language-tag.ts`) makes a
   tag of both, for `/Lang` in every PDF and for `lang` in HTML; what is none is left out.

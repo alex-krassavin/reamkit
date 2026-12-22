@@ -14,6 +14,7 @@ import type {
   ShapeLine,
   ShapeShadow,
   ShapeTextBody,
+  ShapeTransform,
 } from '@/core/document-model';
 import type { Loss, ResourceId } from '@/core/ir';
 import type { ColorResolver } from '@/core/drawingml/colors';
@@ -25,7 +26,7 @@ import type { SheetBox } from '@/excel/drawing-group';
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
-import { quarterTurns } from '@/core/drawingml/shape-render';
+import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import {
   poAttr,
   poChildren,
@@ -44,7 +45,7 @@ import {
   parseXfrm,
   shadowFromOuterShdw,
 } from '@/word/drawing-parser';
-import { groupMembers } from '@/excel/drawing-group';
+import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   isSheetAnchor,
   makeColWidthPt,
@@ -87,6 +88,9 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  *
  * @param sp     The shape element.
  * @param box    The box it occupies on the page.
+ * @param within How `box` holds it: `'anchor'`, as a sheet's anchor holds a
+ *               turned shape, or the turn of the groups round it, `box` being
+ *               its own frame (`a:xfrm`) then.
  * @param ns     Which namespace its own children carry.
  * @param colors The theme colour resolver.
  * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
@@ -98,6 +102,7 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
 function buildShape(
   sp: PoNode,
   box: AnchorBox,
+  within: ShapeTransform | 'anchor',
   ns: ShapeNs,
   colors: ColorResolver,
   themeLineWidths: ReadonlyArray<number>,
@@ -121,7 +126,8 @@ function buildShape(
   // tdf135828_Shape_Rect.xlsx points an `upArrow` up and to the right with
   // `rot="4616172"` (76.9°), and we drew it squashed across the page.
   const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const transform = xfrm ? parseXfrm(xfrm) : undefined;
+  const own = xfrm ? parseXfrm(xfrm) : {};
+  const transform = within !== 'anchor' && isTurned(within) ? turnWithin(within, own) : own;
   // A turned shape's anchor is its frame turned back by the quarter its turn
   // rounds to: Excel swaps it about its centre from 45° to just short of 135°
   // and from 225° to just short of 315°, and reads nothing else — `a:off` and
@@ -132,11 +138,7 @@ function buildShape(
   // where Excel's points right along the cells. Excel writes the two to agree:
   // tdf135828_Shape_Rect.xlsx's `upArrow`, turned 76.9°, is 23.25 × 156 pt in
   // its `a:ext` and anchored 156 × 23.25 pt.
-  const swapped = quarterTurns(transform?.rotation60k ?? 0) % 2 === 1;
-  const widthPt = swapped ? box.heightPt : box.widthPt;
-  const heightPt = swapped ? box.widthPt : box.heightPt;
-  const xPt = box.xPt + (box.widthPt - widthPt) / 2;
-  const yPt = box.yPt + (box.heightPt - heightPt) / 2;
+  const { xPt, yPt, widthPt, heightPt } = within === 'anchor' ? unanchored(box, own) : box;
   const spFill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
   const fill = spFill.kind === 'none' ? styleFill(sp, ns, colors, themeFillStyles) : spFill;
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
@@ -193,7 +195,7 @@ function buildShape(
     height: pt(heightPt),
     geometry,
     fill,
-    ...(transform && Object.keys(transform).length > 0 ? { transform } : {}),
+    ...(Object.keys(transform).length > 0 ? { transform } : {}),
     ...(line ? { line } : {}),
     ...(text ? { text } : {}),
     ...(shadow ? { shadow } : {}),
@@ -258,21 +260,28 @@ export function parseSheetShapes(
     // §20.5.2.17 — an anchor may frame a GROUP rather than a shape, and the
     // walk looked for a direct `xdr:sp` only: groupShape.xlsx nests two groups
     // over three rectangles and we drew none of them.
-    const placed: Array<{ sp: PoNode; box: AnchorBox; order: number }> = [];
+    const placed: Array<{
+      sp: PoNode;
+      box: AnchorBox;
+      within: ShapeTransform | 'anchor';
+      order: number;
+    }> = [];
     const direct = poChildren(anchor).find(isSheetShape);
     // §20.1.2.2.8 — POI writes one white rectangle per cell comment under the
     // name `_xssf_cell_comment` and marks it hidden; read without the flag,
     // 51850.xlsx grew a 494 × 677pt outlined box across both its pages.
-    if (direct && !isHiddenObject(direct)) placed.push({ sp: direct, box: anchored, order });
+    if (direct && !isHiddenObject(direct))
+      placed.push({ sp: direct, box: anchored, within: 'anchor', order });
     for (const member of groupMembers(anchor, anchored, order)) {
       if (!isSheetShape(member.node)) continue;
       const box = { ...member.box, anchorRow: anchored.anchorRow };
-      placed.push({ sp: member.node, box, order: member.order });
+      placed.push({ sp: member.node, box, within: member.groupTurn, order: member.order });
     }
-    for (const { sp, box, order: place } of placed) {
+    for (const { sp, box, within, order: place } of placed) {
       const shape = buildShape(
         sp,
         box,
+        within,
         'xdr',
         colors,
         themeLineWidths,
@@ -377,6 +386,7 @@ export function parseDiagramShapes(
     const shape = buildShape(
       sp,
       box,
+      {},
       'dsp',
       colors,
       themeLineWidths,
