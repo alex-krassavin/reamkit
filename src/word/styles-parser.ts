@@ -80,7 +80,7 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
   if (rPr) defaultRunProperties = parseRunProperties(rPr['w:rPr'], themeFonts);
   defaultRunProperties = withComplexScriptSize(defaultRunProperties, rPrDef === undefined);
   const pPr = asElement(pPrDef);
-  if (pPr) defaultParagraphProperties = parseParagraphProperties(pPr['w:pPr'], 0, themeFonts);
+  if (pPr) defaultParagraphProperties = parseParagraphProperties(pPr['w:pPr'], themeFonts);
   const wordTemplate = wordTemplateDefaults(themeFonts, rPrDef === undefined, pPrDef === undefined);
 
   const styles = new Map<string, Style>();
@@ -97,7 +97,7 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
     const isDefault = getAttr(el, 'default') === '1';
     const styleName = getVal(el['w:name']);
     const builtIn = type === 'paragraph' ? builtInHeadingLevel(styleName) : undefined;
-    const paragraphProperties = parseParagraphProperties(el['w:pPr'], 0, themeFonts);
+    const paragraphProperties = parseParagraphProperties(el['w:pPr'], themeFonts);
 
     const style: Style = {
       id,
@@ -329,7 +329,7 @@ function parseTableStyleLayer(
       : undefined;
   const shading = parseFlatShading(tcPr ? tcPr['w:shd'] : undefined);
   const runProperties = parseRunProperties(el['w:rPr'], themeFonts);
-  const paragraphProperties = parseParagraphProperties(el['w:pPr'], 0, themeFonts);
+  const paragraphProperties = parseParagraphProperties(el['w:pPr'], themeFonts);
 
   const layer: TableStyleLayer = {
     ...(borders ? { borders } : {}),

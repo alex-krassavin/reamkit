@@ -1413,6 +1413,37 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Automatic spacing a style asks for — 2026-12-22, reamkit 1.38.0 (v1 after the drawings wrapped top and bottom)
+
+- **Change:** `w:beforeAutospacing` and `w:afterAutospacing` stated by a style,
+  the defaults, a table style or a list level are 14 pt, as those stated by the
+  paragraph are. They were read as 0, so every paragraph in Word's own "Normal
+  (Web)" stood against the next.
+  - The flag and the length beside it are inherited apart (§17.3.1.33): a length
+    stated over an inherited flag is ignored, and "0" turns the flag off and
+    leaves the paragraph's length, or its style's. A `.docx` Ream writes states
+    both.
+  - Between two items of one list none stands, nor over a table cell's first
+    paragraph, nor under its last unless that is a list's item. Before, a list
+    and a cell that asked for it on the paragraph kept it there.
+- **Inferred, not measured:** that Word does so in lists and cells. These are
+  LibreOffice's (our probes as and at, 22 cases in modes 14 and 15; both wait for
+  Word). Two cases go by the standard's words and not by LibreOffice, which
+  leaves nothing in either: a length on the paragraph over its style's flag (as
+  5), and the style's own length where a paragraph turns the flag off (at 13).
+- **Not changed:** two footnotes, each automatic, stand 28 pt apart where
+  LibreOffice has 14, for it drops the space after a note's last paragraph,
+  stated or automatic (tdf104354_firstParaInSection.docx takes a second page).
+  fdo74357.docx has nothing in LibreOffice between such a paragraph and the
+  table after it, 14 pt here; our probe of the same has 14 in both.
+- **Skills:** none.
+- **Checks:**
+  - `tests/auto-spacing.test.ts`, 3 cases more, each failing before.
+  - The 98 corpus documents that state either flag: 22 change. Against
+    LibreOffice, by the place of every word: 11 closer, 8 as far as before, one
+    of them 1 page as there where it was 3 (fdo76316), drawing.docx 20 pages as
+    there where it was 18, and the two above further off.
+
 ### Stock charts — 2026-12-22, reamkit 1.38.0 (v1 after the value axis' step)
 
 - **Change:** `c:stockChart` was a kind of chart Ream did not know, and a reader
@@ -1640,7 +1671,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Read and still not written**, by documents of the corpus:
   - Paragraphs and runs: a theme font the document leaves empty (105: which East
     Asian face then stands in); an automatic space that comes to 0 pt (16: the
-    copy states the 0); the colour of an underline that is not drawn (3); a list
+    copy states the 0; such a space is no longer 0, see above); the colour of an underline that is not drawn (3); a list
     number's ligatures (2); an equation's size, which the reader does not read
     off the equation either; the document's language where the source has no
     `w:docDefaults` to state it in (3).

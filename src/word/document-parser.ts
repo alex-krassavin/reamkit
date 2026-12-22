@@ -187,12 +187,6 @@ export interface ParseContext {
    */
   readonly openCommentRanges?: Set<string>;
   /**
-   * §17.3.1.1/§17.3.1.3 — what `w:beforeAutospacing`/`w:afterAutospacing`
-   * resolve to: HTML's 14pt for a Word document, nothing (the default) where
-   * the caller gives none.
-   */
-  readonly autoSpacingPt?: number;
-  /**
    * §17.3.2.41 — whether a run is hidden text, its own `w:vanish` and its and
    * its paragraph's styles' taken together: asked of a run that holds a
    * drawing, which leaves the run as a block of its own. Absent ⇒ its own alone.
@@ -868,7 +862,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
     parseBodyElements(children, ctx);
   const pPrNode = poChildren(p).find((c) => poIs(c, 'w:pPr'));
   const paragraphProperties = pPrNode
-    ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.autoSpacingPt, ctx.themeFonts)
+    ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.themeFonts)
     : {};
   // §17.3.2.41 — a hidden drawing leaves its paragraph behind, a line as tall
   // as its mark, where the mark shows; and where the mark is hidden, the
@@ -1055,11 +1049,7 @@ function parseParagraph(
     }
   }
   const pPr = poChildren(p).find((c) => poIs(c, 'w:pPr'));
-  let properties = parseParagraphProperties(
-    pPr ? poElementToFlat(pPr) : undefined,
-    ctx.autoSpacingPt,
-    ctx.themeFonts,
-  );
+  let properties = parseParagraphProperties(pPr ? poElementToFlat(pPr) : undefined, ctx.themeFonts);
   // §17.6.17 — a `w:sectPr` in the paragraph mark makes this paragraph the last
   // of its section, and the mark itself the break. An otherwise empty one is
   // therefore not a blank line: fdo73596_RunInStyle brackets its index with two

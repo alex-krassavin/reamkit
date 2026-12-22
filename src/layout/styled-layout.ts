@@ -2120,15 +2120,15 @@ function commentTailBlocks(
   ];
 }
 
-/** Which of the spaces between two paragraphs `w:contextualSpacing` drops. */
-interface ContextualDrop {
+/** Which of the spaces between two paragraphs go (see {@link droppedSpaces}). */
+interface DroppedSpaces {
   /** The upper paragraph's space after. */
   readonly after: boolean;
   /** The lower paragraph's space before. */
   readonly before: boolean;
 }
 
-const KEEP_BOTH: ContextualDrop = { after: false, before: false };
+const KEEP_BOTH: DroppedSpaces = { after: false, before: false };
 
 /**
  * §17.3.1.9 `w:contextualSpacing` — which of the spaces between two paragraphs
@@ -2147,28 +2147,41 @@ const KEEP_BOTH: ContextualDrop = { after: false, before: false };
  * Normal); the readers fold the styles into the body before layout, so that
  * pair still reads as two styles here.
  *
+ * §17.3.1.1/§17.3.1.3 — nor does an automatic space stand between two items of
+ * one list: the upper one's goes, and the lower one's under it where both are
+ * automatic. Two lists keep theirs. LibreOffice's (our probe at); Word not
+ * measured.
+ *
  * @param above The upper paragraph, laid out.
  * @param below The lower one.
  * @returns Which of the two spaces go.
  */
-function contextualDrop(above: ParagraphBlock, below: ParagraphBlock): ContextualDrop {
+function droppedSpaces(above: ParagraphBlock, below: ParagraphBlock): DroppedSpaces {
+  const list = above.resolved.numbering?.numId;
+  if (
+    list !== undefined &&
+    list === below.resolved.numbering?.numId &&
+    above.resolved.spacingAfterAuto !== undefined
+  ) {
+    return { after: true, before: below.resolved.spacingBeforeAuto !== undefined };
+  }
   if (!above.resolved.contextualSpacing && !below.resolved.contextualSpacing) return KEEP_BOTH;
   if (above.source?.properties.styleId !== below.source?.properties.styleId) return KEEP_BOTH;
   return { after: above.resolved.contextualSpacing, before: below.resolved.contextualSpacing };
 }
 
 /**
- * §17.3.1.9 — drop the spaces `w:contextualSpacing` takes out between each
- * two paragraphs that stand next to each other in a run of blocks.
+ * Drop the spaces that go between each two paragraphs that stand next to each
+ * other in a run of blocks (see {@link droppedSpaces}).
  *
  * @param blocks The blocks in order, replaced in place.
  */
-function dropContextualSpacing(blocks: Array<LaidOutBlock>): void {
+function dropSpacesBetween(blocks: Array<LaidOutBlock>): void {
   for (let i = 0; i + 1 < blocks.length; i++) {
     const here = blocks[i]!;
     const next = blocks[i + 1]!;
     if (here.kind !== 'paragraph' || next.kind !== 'paragraph') continue;
-    const drop = contextualDrop(here, next);
+    const drop = droppedSpaces(here, next);
     if (drop.after) blocks[i] = { ...here, spacingAfterPt: 0 };
     if (drop.before) blocks[i + 1] = { ...next, spacingBeforePt: 0 };
   }
@@ -3507,7 +3520,7 @@ function layoutOnce(
 
   // §17.3.1.9 — read nowhere, every item of ComplexNumberedLists.docx stood
   // ten points from the next.
-  dropContextualSpacing(blocks);
+  dropSpacesBetween(blocks);
   boxBorderedParagraphs(blocks);
 
   flowLinkedTextBoxes(blocks);
@@ -3543,7 +3556,7 @@ function layoutOnce(
                   sectionCtx.pageContentHeight,
                 ),
               );
-              dropContextualSpacing(noteBlocks);
+              dropSpacesBetween(noteBlocks);
               boxBorderedParagraphs(noteBlocks);
               const spacing = new SpacingStack(collapsesSpacing(sectionCtx.options ?? options));
               const heightPt = noteBlocks.reduce((sum, b) => {
@@ -4853,8 +4866,9 @@ function sectionMark(
     return { element: { ...el, paragraph: { ...paragraph, properties: bare, runs: [] } } };
   }
   if (byLibreOffice) return { element: { ...el, paragraph: { ...paragraph, properties } } };
-  const { spacingBeforeAuto: _auto, ...spaced } = properties;
-  const line = inMode15 ? { ...spaced, spacingBefore: pt(0) } : properties;
+  const line = inMode15
+    ? { ...properties, spacingBefore: pt(0), spacingBeforeAuto: false as const }
+    : properties;
   return {
     element: { ...el, paragraph: { ...paragraph, properties: { ...line, ...unruled } } },
     staysPut: true,
@@ -6712,7 +6726,7 @@ function laidOutBlocksFor(
       box,
     );
   });
-  dropContextualSpacing(blocks);
+  dropSpacesBetween(blocks);
   // §17.3.1.24 — a header's or footer's bordered paragraphs make their boxes as
   // the body's do (fn-bdr2 hG–hJ).
   boxBorderedParagraphs(blocks);
@@ -17293,13 +17307,21 @@ function layoutTableCell(
         const markOnly =
           cell.properties.hideMark === true && el.paragraph.runs.every((r) => r.text === '');
         // §17.3.1.9 — a list in a cell sits together as it does in the body
-        // (see contextualDrop). Applied to the body alone, the items of a list
+        // (see droppedSpaces). Applied to the body alone, the items of a list
         // set in a borderless one-cell table — a common way to lay out a form —
         // each stood 8pt from the next where Word and LibreOffice set none.
-        const drop = above ? contextualDrop(above, block) : KEEP_BOTH;
+        const drop = above ? droppedSpaces(above, block) : KEEP_BOTH;
         if (drop.after) pendingGapPt = 0;
         const box = markOnly ? undefined : boxes[elIdx];
-        if (!markOnly) openParagraph(drop.before ? 0 : block.spacingBeforePt, box?.topPt);
+        // An automatic space stands neither over a cell's first paragraph nor
+        // under its last, unless that one is a list's item (LibreOffice, our
+        // probes as and at; Word not measured).
+        const opens = elIdx === 0 && block.resolved.spacingBeforeAuto !== undefined;
+        const closes =
+          elIdx === cell.content.length - 1 &&
+          block.resolved.spacingAfterAuto !== undefined &&
+          block.resolved.numbering === undefined;
+        if (!markOnly) openParagraph(drop.before || opens ? 0 : block.spacingBeforePt, box?.topPt);
         // A heading in a cell opens an outline item as one in the body does:
         // Word gives it its level (a Heading 1 in a cell reads as level 1) and
         // LibreOffice bookmarks it. Its first line carries the item to the
@@ -17319,7 +17341,7 @@ function layoutTableCell(
         // tdf119054.docx's 18pt-after headings made a 685pt cell 991pt tall,
         // more than the page it fits on, and the row was split where no reader
         // splits it.
-        if (!markOnly) pendingGapPt = block.spacingAfterPt;
+        if (!markOnly) pendingGapPt = closes ? 0 : block.spacingAfterPt;
         if (box) pendingRoomPt = box.bottomPt;
         abovePara = block;
       } else if (el.kind === 'table') {

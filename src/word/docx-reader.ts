@@ -58,7 +58,6 @@ import {
   EMPTY_NUMBERING,
   EMPTY_SECTION,
   EMPTY_SETTINGS,
-  HTML_AUTO_SPACING_PT,
   applyAuthorIds,
   bodyIndexForBlock,
   loadEmbeddedFonts,
@@ -164,7 +163,6 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const ctx: ParseContext = {
     resolveColor,
     isHiddenRun,
-    autoSpacingPt: HTML_AUTO_SPACING_PT,
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...(themeFonts ? { themeFonts } : {}),

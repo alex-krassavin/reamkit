@@ -85,7 +85,6 @@ import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
-import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import {
   EMPTY_STYLE_SHEET,
@@ -2964,20 +2963,22 @@ function indXml(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperti
 
 function spacingXml(p: ResolvedParagraphProperties, template: boolean): string {
   const attrs: Array<string> = [];
-  if (stated(p.spacingBefore) && p.spacingBefore !== DEFAULT_PARA.spacingBefore) {
-    attrs.push(`w:before="${twips(p.spacingBefore)}"`);
+  // §17.3.1.3/§17.3.1.1 — an automatic space goes back as its flag, beside the
+  // length it stands over: the length alone read as a stated one, and Word
+  // gives that to a document's first paragraph.
+  const before = p.spacingBeforeStated ?? p.spacingBefore;
+  const after = p.spacingAfterStated ?? p.spacingAfter;
+  if (stated(before) && before !== DEFAULT_PARA.spacingBefore) {
+    attrs.push(`w:before="${twips(before)}"`);
   }
   // In a package that leaves its paragraph defaults to Word's template, what a
   // layer states is written though it is the default, and what none does is not.
   const afterStated = template
     ? p.spacingAfterDefault !== true
-    : p.spacingAfter !== DEFAULT_PARA.spacingAfter;
-  if (stated(p.spacingAfter) && afterStated) attrs.push(`w:after="${twips(p.spacingAfter)}"`);
-  // §17.3.1.3/§17.3.1.1 — an automatic space goes back as its flag beside the
-  // length, which a reader that honours the flag ignores: the length alone
-  // read as a stated one, and Word gives that to a document's first paragraph.
-  if (p.spacingBeforeAuto === HTML_AUTO_SPACING_PT) attrs.push('w:beforeAutospacing="1"');
-  if (p.spacingAfterAuto === HTML_AUTO_SPACING_PT) attrs.push('w:afterAutospacing="1"');
+    : after !== DEFAULT_PARA.spacingAfter;
+  if (stated(after) && afterStated) attrs.push(`w:after="${twips(after)}"`);
+  if (p.spacingBeforeAuto !== undefined) attrs.push('w:beforeAutospacing="1"');
+  if (p.spacingAfterAuto !== undefined) attrs.push('w:afterAutospacing="1"');
   // A line below zero is written too: Word's own files hold them.
   const lineStated = template
     ? p.spacingLineDefault !== true

@@ -31,18 +31,19 @@ const LINE_RULES = new Set<'auto' | 'exact' | 'atLeast'>(['auto', 'exact', 'atLe
 
 /**
  * §17.3.1.1/§17.3.1.3 — the gap `w:*Autospacing` asks the consumer for:
- * HTML's 14pt, in every compatibility mode. Word for Mac stands two such
- * paragraphs 14.02pt apart in modes 14, 15 and none alike; LibreOffice leaves
- * nothing for a document that states a mode, which is where the earlier
- * reading of "nothing from Word 2007 on" came from.
+ * HTML's 14pt, in every compatibility mode, whichever layer asks. Word for Mac
+ * stands two such paragraphs 14.02pt apart in modes 14, 15 and none alike, and
+ * so does LibreOffice in 14 and 15, where a style asks too (our probe as).
  */
 export const HTML_AUTO_SPACING_PT = 14;
 
 // The autospacing flags are ST_OnOff ATTRIBUTES of `w:spacing`, not toggle
-// elements: absent means "not asked for", never "on".
-function isAutospacing(node: unknown, name: string): boolean {
+// elements: absent leaves what the styles below say, and "0", which Word writes
+// on a paragraph taken out of such a style's spacing, turns it off.
+function autospacing(node: unknown, name: string): Pt | false | undefined {
   const v = getAttr(node, name);
-  return v !== undefined && v !== 'false' && v !== '0' && v !== 'off';
+  if (v === undefined) return undefined;
+  return v !== 'false' && v !== '0' && v !== 'off' && pt(HTML_AUTO_SPACING_PT);
 }
 
 const X_ALIGNS = new Set(['left', 'center', 'right', 'inside', 'outside']);
@@ -120,14 +121,10 @@ function parseFramePr(node: unknown): FrameProperties | undefined {
  *
  * @param pPr The `w:pPr` element in flat (fast-xml-parser) shape, or anything
  *   non-element (yielding an empty result).
- * @param autoSpacingPt What `w:beforeAutospacing`/`w:afterAutospacing` resolve
- *   to — {@link HTML_AUTO_SPACING_PT} for a Word document, 0 (the default)
- *   where the caller has no automatic spacing to give.
  * @returns The extracted properties; an empty object when `pPr` is absent.
  */
 export function parseParagraphProperties(
   pPr: unknown,
-  autoSpacingPt = 0,
   themeFonts?: ThemeFonts,
 ): ParagraphProperties {
   const el = foldRepeatedProperties(pPr);
@@ -161,8 +158,10 @@ export function parseParagraphProperties(
     // …and it is a property of its OWN: a style based on one that asks for
     // autospacing inherits the flag even when it states a `w:before` beside it,
     // so the two travel separately and the cascade decides which wins.
-    if (isAutospacing(node, 'beforeAutospacing')) out.spacingBeforeAuto = pt(autoSpacingPt);
-    if (isAutospacing(node, 'afterAutospacing')) out.spacingAfterAuto = pt(autoSpacingPt);
+    const beforeAuto = autospacing(node, 'beforeAutospacing');
+    const afterAuto = autospacing(node, 'afterAutospacing');
+    if (beforeAuto !== undefined) out.spacingBeforeAuto = beforeAuto;
+    if (afterAuto !== undefined) out.spacingAfterAuto = afterAuto;
     if (before !== undefined) out.spacingBefore = twipsToPt(before);
     if (after !== undefined) out.spacingAfter = twipsToPt(after);
     if (line !== undefined) out.spacingLine = twipsToPt(line);

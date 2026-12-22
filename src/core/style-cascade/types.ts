@@ -134,12 +134,16 @@ export interface ResolvedParagraphProperties {
    * Word does not give it to the document's first paragraph.
    */
   readonly spacingBeforeAuto?: Pt;
+  /** The `w:before` the automatic space stands over: what is left where a layer turns it off. */
+  readonly spacingBeforeStated?: Pt;
   readonly spacingAfter: Pt;
   /**
    * §17.3.1.1 `w:afterAutospacing` — present, and equal to
    * {@link spacingAfter}, where the space after is the automatic (HTML) one.
    */
   readonly spacingAfterAuto?: Pt;
+  /** The `w:after` the automatic space stands over (see {@link spacingBeforeStated}). */
+  readonly spacingAfterStated?: Pt;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
   /**

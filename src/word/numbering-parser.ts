@@ -277,7 +277,7 @@ function parseLevel(
     ...(isLegal ? { isLegal: true } : {}),
     ...(suffix ? { suffix } : {}),
     ...(picBullet ? { picBullet } : {}),
-    paragraphProperties: parseParagraphProperties(lvlEl['w:pPr'], 0, themeFonts),
+    paragraphProperties: parseParagraphProperties(lvlEl['w:pPr'], themeFonts),
     runProperties: parseRunProperties(lvlEl['w:rPr'], themeFonts),
   };
 }

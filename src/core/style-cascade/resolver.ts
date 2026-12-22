@@ -544,26 +544,23 @@ function mergePar(
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;
-  // Whether the space before (after) is the automatic one: the layer that
-  // decides it asked for it.
-  const beforeAuto =
-    override.spacingBeforeAuto ??
-    (override.spacingBefore === undefined ? base.spacingBeforeAuto : undefined);
-  const afterAuto =
-    override.spacingAfterAuto ??
-    (override.spacingAfter === undefined ? base.spacingAfterAuto : undefined);
+  // §17.3.1.33 — the automatic space before (after) and the stated one beside it
+  // are inherited apart, and the automatic one beats the stated whichever layer
+  // each comes from, until a layer turns it off.
+  const beforeAuto = (override.spacingBeforeAuto ?? base.spacingBeforeAuto) || undefined;
+  const afterAuto = (override.spacingAfterAuto ?? base.spacingAfterAuto) || undefined;
+  const before = override.spacingBefore ?? base.spacingBeforeStated ?? base.spacingBefore;
+  const after = override.spacingAfter ?? base.spacingAfterStated ?? base.spacingAfter;
   // Whether the space after (the line spacing) is still the root's: the layer
   // that states it says, as for a run's size.
-  const afterStated = (override.spacingAfterAuto ?? override.spacingAfter) !== undefined;
+  const afterStated = (override.spacingAfterAuto || override.spacingAfter) !== undefined;
   const afterDefault = afterStated ? override.spacingAfterDefault : base.spacingAfterDefault;
   const lineDefault =
     override.spacingLine !== undefined ? override.spacingLineDefault : base.spacingLineDefault;
   return {
     alignment: override.alignment ?? base.alignment,
-    // §17.3.1.1/§17.3.1.3 — an autospacing flag at this layer beats the length
-    // beside it and anything inherited.
-    spacingBefore: override.spacingBeforeAuto ?? override.spacingBefore ?? base.spacingBefore,
-    spacingAfter: override.spacingAfterAuto ?? override.spacingAfter ?? base.spacingAfter,
+    spacingBefore: beforeAuto ?? before,
+    spacingAfter: afterAuto ?? after,
     spacingLine: override.spacingLine ?? base.spacingLine,
     spacingLineRule: override.spacingLineRule ?? base.spacingLineRule,
     indentLeft: override.indentLeft ?? base.indentLeft,
@@ -587,8 +584,10 @@ function mergePar(
     ...(sectionBreak !== undefined ? { sectionBreak } : {}),
     ...(textDirection !== undefined ? { textDirection } : {}),
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
-    ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),
-    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto } : {}),
+    ...(beforeAuto !== undefined
+      ? { spacingBeforeAuto: beforeAuto, spacingBeforeStated: before }
+      : {}),
+    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto, spacingAfterStated: after } : {}),
     ...(afterDefault === true ? { spacingAfterDefault: true } : {}),
     ...(lineDefault === true ? { spacingLineDefault: true } : {}),
   };

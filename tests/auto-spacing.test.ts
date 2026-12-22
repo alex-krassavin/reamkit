@@ -83,6 +83,58 @@ describe('automatic paragraph spacing (§17.3.1.1/§17.3.1.3)', () => {
     ).toBeCloseTo(72 + 24, 3);
   });
 
+  // LibreOffice, our probes as and at (22 cases in modes 14 and 15); Word not
+  // measured. The gaps between the paragraphs A, B, C and D of a page, over a
+  // line's own height.
+  const LIST =
+    '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>' +
+    '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num>';
+  const STYLES =
+    '<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>' +
+    `<w:style w:type="paragraph" w:styleId="Web"><w:name w:val="Normal (Web)"/><w:pPr><w:spacing ${AUTO}/></w:pPr></w:style>` +
+    '<w:style w:type="paragraph" w:styleId="Kid"><w:name w:val="Kid"/><w:basedOn w:val="Web"/><w:pPr><w:spacing w:before="600" w:after="600"/></w:pPr></w:style>';
+  const styled = (text: string, id?: string, rest = ''): string =>
+    `<w:p><w:pPr>${id ? `<w:pStyle w:val="${id}"/>` : ''}${rest}${RPR}</w:pPr><w:r>${RPR}<w:t>${text}</w:t></w:r></w:p>`;
+  const item = (n: number): string =>
+    `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${String(n)}"/></w:numPr>`;
+  const gaps = (body: string): ReadonlyArray<number> => {
+    const docx = buildDocxFromBody(body + SECTION, {
+      settingsXml: mode(15),
+      stylesXml: STYLES,
+      numberingXml: LIST,
+    });
+    const page = laidOut(Ream.parse(docx).flow);
+    const at = ['A', 'B', 'C', 'D'].map((t) => baseline(page, t));
+    return at.slice(1).map((y, i) => Math.round((y - at[i]! - LINE) * 10) / 10);
+  };
+
+  it('counts where a style asks for it, and the style’s styles inherit it', () => {
+    const between = (b: string, c: string): ReadonlyArray<number> =>
+      gaps(styled('A') + b + c + styled('D'));
+    expect(between(styled('B', 'Web'), styled('C', 'Web'))).toEqual([14, 14, 14]);
+    // §17.3.1.33 — lengths a style states beside a flag it inherits are ignored…
+    expect(between(styled('B', 'Kid'), styled('C', 'Kid'))).toEqual([14, 14, 14]);
+    // …and a paragraph's own are what is left where it turns the flag off, or
+    // the style's: 5 pt.
+    const off = '<w:spacing w:before="0" w:beforeAutospacing="0" w:afterAutospacing="0"/>';
+    expect(between(styled('B', 'Web', off), styled('C'))).toEqual([0, 5, 0]);
+  });
+
+  it('does not stand between two items of one list', () => {
+    const items = (b: number, c: number): ReadonlyArray<number> =>
+      gaps(styled('A') + styled('B', 'Web', item(b)) + styled('C', 'Web', item(c)) + styled('D'));
+    expect(items(1, 1)).toEqual([14, 0, 14]);
+    expect(items(1, 2)).toEqual([14, 14, 14]);
+  });
+
+  it('stands neither over a cell’s first paragraph nor under its last', () => {
+    const cell = (inner: string): string =>
+      '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>' +
+      `<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>${inner}</w:tc></w:tr></w:tbl>`;
+    const body = styled('A') + cell(styled('B', 'Web') + styled('C', 'Web')) + styled('D');
+    expect(gaps(body)).toEqual([0, 14, 0]);
+  });
+
   it('stays automatic through a .docx of Ream’s own', () => {
     // Written back as the 14pt alone, the space read as a stated one, and the
     // document's first paragraph came down by it (bug59058's every page).
