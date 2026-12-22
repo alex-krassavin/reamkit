@@ -1413,6 +1413,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A chart in the theme it brought along — 2026-12-22, reamkit 1.38.0 (v1 after the data labels)
+
+- **Change:** a chart pasted with its source formatting keeps the theme it was
+  made in in a part of its own (§20.1.6.12 `a:themeOverride`), and what its text
+  and background colours stand for in `c:clrMapOvr`. Neither was read, and the
+  chart took the colours, the faces and the line widths of the file it stands in.
+  Each of the three schemes an override states is the chart's now, in a `.docx`,
+  a `.pptx` and an `.xlsx`, whose readers read a chart through one function; one it
+  does not state is the file's.
+- **Counted:** 3 of the 82 files with a chart have such a part. tdf149985.pptx's
+  columns are the greens of its source and 5864.pptx's fourth chart is in the
+  Office 2007 accents and Calibri; StructuredRefs-lots-with-lookups.xlsx's repeats
+  its workbook's colours. chart_pt_color_bg1.pptx has a map alone: its slice,
+  black by the slide's turned map, is grey, as in LibreOffice.
+- **Inferred:** an override without `c:clrMapOvr` beside it is read by the
+  standard's plain map; the automatic greys of an `.xlsx` chart still go by the
+  workbook's theme version. Office always writes the map, so neither has a file.
+- **Not read:** the theme override of a slide or a layout. 60810.pptx's 18th slide
+  has the corpus' one, which repeats its deck's colours. A written chart has its
+  colours and faces resolved, and no override.
+- **Skills:** none speaks of a chart's theme. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-theme.test.ts`, whose 5 cases all fail without it.
+
 ### Data labels as their author has them — 2026-12-22, reamkit 1.38.0 (v1 after the placed titles and legends)
 
 - **Change:** outside a pie, a data label was its point's value and nothing else,

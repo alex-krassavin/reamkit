@@ -53,11 +53,8 @@ import {
 import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { langOfCharset } from '@/core/fonts/scripts';
-import {
-  OLD_THEME_RULE_GREY,
-  parseChart,
-  withChartColorStyle,
-} from '@/core/drawingml/chart-parser';
+import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -659,15 +656,14 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     workbookPrinter(sharedStrings, styles, date1904),
     date1904,
   );
+  const around = { resolveColor, textDefaults: chartText, host: { ...chartHost, cells } };
   const unread = new Set<string>();
   for (const path of new Set(
     sheetsOut.flatMap((sheet) => (sheet.charts ?? []).map((c) => c.chartPartPath)),
   )) {
     const xml = pkg.getPart(path);
-    const parsed = xml
-      ? parseChart(xml, resolveColor, undefined, chartText, { ...chartHost, cells })
-      : null;
-    if (parsed) chartData.set(path, withChartColorStyle(parsed, pkg, path, resolveColor));
+    const parsed = xml ? parseChartPart(pkg, path, xml, around) : null;
+    if (parsed) chartData.set(path, parsed);
     else unread.add(path);
   }
   // A frame whose part is no chart we read stands for nothing.

@@ -834,7 +834,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   `c:explosion`. Each rule was measured on Excel's own PDF.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
   10pt in its text colour, its titles bold, under the chart's and each element's own
-  `c:txPr`; data labels say what their switches ask, or what their author typed, in
+  `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own
+  colour map, is in its colours, faces and lines, in a document or a deck as well;
+  data labels say what their switches ask, or what their author typed, in
   the text style of their series or their own, and stand where Excel sets them or
   where they were moved to, tied back where the chart asks for it: a pie's in or
   beside its slices, a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and

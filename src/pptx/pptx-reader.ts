@@ -28,7 +28,8 @@ import type { FontRegistry } from '@/core/font';
 import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
-import { chartHostOf, parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
   DEFAULT_THEME_PALETTE,
@@ -588,18 +589,18 @@ function makeSlideChartResolver(
     // A picture the chart paints itself with is named through the CHART part's
     // own relationships, not the slide's (chart-texture-bg.pptx).
     const chart = resolved
-      ? parseChart(
+      ? parseChartPart(
+          pkg,
+          resolved.path,
           resolved.data,
-          colors,
+          { resolveColor: colors, textDefaults, host },
           makeSlideImageResolver(pkg, resolved.path, resources),
-          textDefaults,
-          host,
         )
       : null;
     let key: string | undefined;
     if (chart && resolved) {
       key = `${slidePath}!${relId}`;
-      charts.set(key, withChartColorStyle(chart, pkg, resolved.path, colors));
+      charts.set(key, chart);
     }
     cache.set(relId, key);
     return key;

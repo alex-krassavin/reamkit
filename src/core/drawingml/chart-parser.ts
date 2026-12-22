@@ -118,6 +118,23 @@ export function pointsPerSeries(seriesCount: number): number {
 }
 
 /**
+ * `c:clrMapOvr` — what a chart's text and background colours stand for, where it
+ * says so itself: on a slide whose own map has light text on dark, one that maps
+ * `tx1` to `dk1` stays as it was made. Its accents are the theme's whatever it says.
+ */
+function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorResolver {
+  const map = poFindByPath(tree, ['c:chartSpace', 'c:clrMapOvr']);
+  if (!map) return colors;
+  const slots = new Map(
+    ['bg1', 'tx1', 'bg2', 'tx2'].map((name) => [name, poAttr(map, name)] as const),
+  );
+  return (raw) => {
+    const slot = 'scheme' in raw ? slots.get(raw.scheme) : undefined;
+    return colors(slot === undefined ? raw : { ...raw, scheme: slot });
+  };
+}
+
+/**
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
@@ -127,7 +144,8 @@ export function pointsPerSeries(seriesCount: number): number {
  * them.
  *
  * @param chartXml     The raw chart1.xml part bytes.
- * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @param hostColors   Maps a DrawingML colour reference to a 6-hex string, as the
+ *                     file around the chart does.
  * @param resolveImage Maps a blip's relationship id to its image resource.
  * @param textDefaults The host's defaults for chart text; given, the chart's
  *                     text is resolved role by role ({@link Chart.text}).
@@ -137,7 +155,7 @@ export function pointsPerSeries(seriesCount: number): number {
  */
 export function parseChart(
   chartXml: Uint8Array,
-  resolveColor: ColorResolver,
+  hostColors: ColorResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
   textDefaults?: ChartTextDefaults,
   host: ChartHost = {},
@@ -148,6 +166,7 @@ export function parseChart(
   if (!chart) return null;
   const plotArea = poChildren(chart).find((c) => poIs(c, 'c:plotArea'));
   if (!plotArea) return null;
+  const resolveColor = inItsOwnMap(tree, hostColors);
 
   // §21.2.2.145 — a plot area holds a SEQUENCE of chart groups, not one. A combo
   // writes `c:barChart` and `c:lineChart` beside each other, and taking the first

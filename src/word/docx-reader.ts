@@ -21,7 +21,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId } from '@/core/ir';
 import type { CoreProperties } from '@/core/opc';
 import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } from '@/word';
-import type { ChartHost } from '@/core/drawingml/chart-parser';
+import type { ChartSurroundings } from '@/core/drawingml/chart-part';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
@@ -42,7 +42,8 @@ import {
 } from '@/core/style-cascade';
 
 import { FEATURES, ResourceStore } from '@/core/ir';
-import { chartHostOf, parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -277,18 +278,17 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
 
   const headersFooters = loadHeadersFootersForSections(pkg, sections, ctx, resources, main.path);
   const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
-  const charts = loadCharts(
-    pkg,
+  // The text a chart leaves unsaid is in the theme's minor font, as Excel's
+  // is; a document without a theme has Office 2023's (our probe wc2b).
+  const chartText: ChartTextDefaults = {
+    ...(themeFonts ? { themeFonts } : {}),
+    family: themeFonts?.minor.latin ?? 'Aptos',
+  };
+  const charts = loadCharts(pkg, chartOwningParts(pkg, sections, main.path), {
     resolveColor,
-    chartOwningParts(pkg, sections, main.path),
-    chartHost,
-    // The text a chart leaves unsaid is in the theme's minor font, as Excel's
-    // is; a document without a theme has Office 2023's (our probe wc2b).
-    {
-      ...(themeFonts ? { themeFonts } : {}),
-      family: themeFonts?.minor.latin ?? 'Aptos',
-    },
-  );
+    textDefaults: chartText,
+    host: chartHost,
+  });
   // The document's own embedded fonts (de-obfuscated). A run whose w:ascii
   // matches one renders with the real font instead of a substitute.
   const embeddedFonts = loadEmbeddedFonts(pkg);
@@ -657,10 +657,8 @@ function makeHyperlinkResolver(
 // its local r:id onto it (see makeChartResolver).
 function loadCharts(
   pkg: OpcPackage,
-  resolveColor: ColorResolver,
   parts: ReadonlyArray<string>,
-  host: ChartHost,
-  textDefaults: ChartTextDefaults,
+  around: ChartSurroundings,
 ): ReadonlyMap<string, Chart> {
   const out = new Map<string, Chart>();
   for (const part of parts) {
@@ -668,9 +666,8 @@ function loadCharts(
       if (!isOoxmlRel(rel.type, 'chart')) continue;
       const resolved = pkg.resolveRelatedPart(part, rel);
       if (!resolved || out.has(resolved.path)) continue;
-      const chart = parseChart(resolved.data, resolveColor, undefined, textDefaults, host);
-      if (chart)
-        out.set(resolved.path, withChartColorStyle(chart, pkg, resolved.path, resolveColor));
+      const chart = parseChartPart(pkg, resolved.path, resolved.data, around);
+      if (chart) out.set(resolved.path, chart);
     }
   }
   return out;
