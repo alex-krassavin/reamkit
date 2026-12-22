@@ -7208,6 +7208,7 @@ function endInEllipsis(line: Line): Line {
     listMarker: _marker,
     listMarkerSpace: _markerSpace,
     columnBreak: _column,
+    clearBreak: _clear,
     pageBreak: _page,
     tab: _tab,
     gap: _gap,
@@ -13323,6 +13324,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
           ...(plan.run.listMarker ? { listMarker: true } : {}),
           ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
+          ...(plan.run.clearBreak ? { clearBreak: plan.run.clearBreak } : {}),
           ...(highlight ? { highlight: true } : {}),
           resolvedRun: plan.resolvedRun,
           font: piece.face.font,
@@ -13676,6 +13678,7 @@ function tokenizePlansBidi(
         ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
         ...(plan.run.listMarker ? { listMarker: true } : {}),
         ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
+        ...(plan.run.clearBreak ? { clearBreak: plan.run.clearBreak } : {}),
         ...((plan.run.commentRangeRefs?.length ?? 0) > 0 ? { highlight: true } : {}),
         resolvedRun: plan.resolvedRun,
         font: curFace.font,
@@ -15515,8 +15518,13 @@ function wrap(
         const own = blankSide ? { ...squeezedLine, blankSide } : squeezedLine;
         const refs = [...pending, ...after];
         pending = [];
-        const shiftReturn = noExpandShiftReturn && entries[breakIdx]?.softBreak;
-        const noted = refs.length > 0 ? { ...own, noteRefs: refs } : own;
+        const ends = entries[breakIdx];
+        const shiftReturn = noExpandShiftReturn && ends?.softBreak;
+        const at = ends?.breakToken;
+        const ended = ends?.softBreak
+          ? { ...own, endsAtBreak: (at?.kind === 'text' && at.clearBreak) || ('none' as const) }
+          : own;
+        const noted = refs.length > 0 ? { ...ended, noteRefs: refs } : ended;
         out.push(shiftReturn ? { ...noted, noJustify: true } : noted);
       } else {
         takeNotes(after);
@@ -18681,6 +18689,8 @@ class PageAssembler {
     meetsAfter?: boolean;
     /** No text may stand beside it (see {@link clearsText}). */
     clears?: boolean;
+    /** The text hugs its outline (see {@link hugsText}). */
+    hugged?: boolean;
   }> = [];
   /**
    * §17.3.1.11 — the drop caps on this page, each with the items its letter
@@ -18762,6 +18772,7 @@ class PageAssembler {
       ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
       ...(f.textFrame ? { textFrame: true } : {}),
       ...(clearsText(f) ? { clears: true } : {}),
+      ...(hugsText(f) ? { hugged: true } : {}),
     });
   };
   /**
@@ -19358,6 +19369,71 @@ class PageAssembler {
   };
 
   /**
+   * §17.3.3.1 — where the line after one that ends at a break stands, or
+   * undefined where it goes on as after any other: in the stretch beyond a
+   * drawing with text at both its sides, or on the next line.
+   *
+   * Word for Mac (our probes clr and cls): `left`, from a stretch that begins
+   * at the column's left edge, and `right`, from one that ends at its right
+   * edge, are such breaks as any; else the text goes on where a line begins at
+   * that edge or ends at it. `all` goes on where no drawing stands beside the
+   * line. Past one the text hugs it goes down line by line, after mode 14.
+   * LibreOffice begins a line at every break, below the drawings to the left of
+   * the stretch, to its right, or all of them.
+   *
+   * @param ends  The break the line ends at.
+   * @param yFoot The line's foot, y-up.
+   * @param h     The next line's height.
+   * @param at    The stretch the line stands in.
+   */
+  topAfterBreak = (
+    ends: NonNullable<Line['endsAtBreak']>,
+    yFoot: number,
+    h: number,
+    at: { readonly width: number; readonly xOffset: number },
+  ): number | undefined => {
+    if (this.exclusions.length === 0) return undefined;
+    const full = this.colWidth();
+    const begins = at.xOffset <= 0.01;
+    const reaches = at.xOffset + at.width >= full - 0.01;
+    const byWord = this.sectionRules.byWord === true;
+    if (byWord && (ends === 'none' || (ends === 'left' && begins) || (ends === 'right' && reaches)))
+      return undefined;
+    if (ends === 'none') return yFoot;
+    const cl = this.colLeft();
+    let y = yFoot;
+    for (let guard = 0; guard < 200; guard++) {
+      const beside = this.exclusions.filter(
+        (e) =>
+          e.dropCap !== true &&
+          y - h < e.topYUp &&
+          y > e.bottomYUp + 0.01 &&
+          e.x1 > cl &&
+          e.x0 < cl + full &&
+          (byWord ||
+            ends === 'all' ||
+            (ends === 'left' ? e.x1 - cl <= at.xOffset + 0.01 : e.x0 - cl >= at.xOffset)),
+      );
+      if (beside.length === 0) return y;
+      if (byWord && ends !== 'all') {
+        const g = this.lineGeometryAt(y, h);
+        if (
+          g.blockedUntilYUp === undefined &&
+          (ends === 'left' ? g.xOffset <= 0.01 : g.xOffset + g.width >= full - 0.01)
+        ) {
+          return y;
+        }
+      }
+      const byLine =
+        byWord &&
+        this.sectionRules.drawingsUpTo2010 !== true &&
+        beside.some((e) => e.hugged === true);
+      y = byLine ? y - h : Math.max(...beside.map((e) => e.bottomYUp));
+    }
+    return y;
+  };
+
+  /**
    * Estimated per-line widths for a paragraph starting at `startY`: narrowed
    * while lines (estimated at the first line's height) overlap an exclusion, then
    * one full width Knuth-Plass reuses for the tail. `undefined` when nothing
@@ -19393,6 +19469,11 @@ class PageAssembler {
     const sides = new Map<number, 'near' | 'far'>();
     let narrowed = false;
     let y = startY;
+    // Where the line after the last one begins, if a break there says so.
+    const afterBreak = (at: { width: number; xOffset: number }): number | undefined => {
+      const ends = block.lines[widths.length - 1]?.endsAtBreak;
+      return ends === undefined ? undefined : this.topAfterBreak(ends, y - h0, h0, at);
+    };
     for (let i = 0; i < 200; i++) {
       // The rest goes on to the next column, where nothing is known to stand.
       if (i > 0 && y - h0 < this.bottomLimit() - 0.01) {
@@ -19408,10 +19489,22 @@ class PageAssembler {
       }
       if (g.frameSides) sides.set(widths.length, 'near');
       widths.push(hold(g.width, g.xOffset, widths.length === 0));
+      const broken = afterBreak(g);
+      if (broken !== undefined) {
+        narrowed ||= g.width < this.colWidth();
+        y = broken;
+        continue;
+      }
       // The pair is the same baseline's other half: both widths, one step down.
       if (g.pair) {
         if (g.frameSides) sides.set(widths.length, 'far');
         widths.push(hold(g.pair.width, g.pair.xOffset, false));
+        const beyond = afterBreak(g.pair);
+        if (beyond !== undefined) {
+          narrowed = true;
+          y = beyond;
+          continue;
+        }
       }
       if (g.width < this.colWidth()) narrowed = true;
       // The scan stops at the first full-width line PAST the float — stopping
@@ -21287,8 +21380,16 @@ function paginateSections(
       asm.leastRoom =
         typesetByWord && asm.exclusions.length > 0 ? leastRoomOf(pb.lines) : MIN_WRAP_WIDTH;
       if (reflowParagraph && pb.source && asm.exclusions.length > 0) {
-        const widths = asm.lineWidthsFor(pb, asm.cursorY);
+        let widths = asm.lineWidthsFor(pb, asm.cursorY);
         if (widths) pb = reflowParagraph(pb.source, colW, widths);
+        // …and again after each break that goes on below a drawing (§17.3.3.1),
+        // for which line it ends the widths before it settle.
+        for (let n = pb.lines.filter((l) => l.endsAtBreak !== undefined).length; n > 0; n--) {
+          const settled = pb.source ? asm.lineWidthsFor(pb, asm.cursorY) : undefined;
+          if (!settled || settled.every((w, i) => w === widths?.[i])) break;
+          widths = settled;
+          pb = reflowParagraph(pb.source!, colW, widths);
+        }
         // …and once more where a drawing reaches into the space after it, which
         // is of its last line.
         const last = pb.lines.length - 1;
@@ -21612,6 +21713,17 @@ function paginateSections(
         ) {
           pairPending = geometry.pair.xOffset;
         }
+        // §17.3.3.1 — a break that goes on below the drawings beside its line.
+        const next = pb.lines[lineIdx + 1];
+        const below =
+          line.endsAtBreak !== undefined && geometry && next
+            ? asm.topAfterBreak(
+                line.endsAtBreak,
+                asm.cursorY,
+                computeLineHeight(next, pb.resolved),
+                pairedNow !== undefined || farOnly ? (geometry.pair ?? geometry) : geometry,
+              )
+            : undefined;
         const originX = asm.colLeft() + indentLeft + offset + exclusionShift;
         if (markerLblId !== undefined && line === firstLine) {
           // Marker glyphs → Lbl, the rest of the line → P. Both segments keep
@@ -21662,6 +21774,10 @@ function paginateSections(
               fillColorHex: rule.colorHex,
             });
           }
+        }
+        if (below !== undefined) {
+          pairPending = undefined;
+          asm.cursorY = below;
         }
       }
       // §17.3.1.24 — the bottom rule stands its space under the last line,

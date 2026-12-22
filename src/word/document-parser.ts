@@ -1585,6 +1585,7 @@ function parseRun(
   let text = '';
   let pageBreak = false;
   let columnBreak = false;
+  let clearBreak: Run['clearBreak'];
   let inlineImage: InlineImage | undefined;
   let liftedDrawing = false;
   let fldChar: 'begin' | 'separate' | 'end' | undefined;
@@ -1640,6 +1641,7 @@ function parseRun(
         ...(liftedDrawing ? { liftedDrawing: true } : {}),
         ...(pageBreak ? { pageBreak: true } : {}),
         ...(columnBreak ? { columnBreak: true } : {}),
+        ...(clearBreak !== undefined ? { clearBreak } : {}),
         ...(footnoteRef !== undefined ? { footnoteRef } : {}),
         ...(endnoteRef !== undefined ? { endnoteRef } : {}),
         ...(customMark && (footnoteRef ?? endnoteRef) !== undefined ? { customMark: true } : {}),
@@ -1655,6 +1657,7 @@ function parseRun(
     text = '';
     pageBreak = false;
     columnBreak = false;
+    clearBreak = undefined;
     inlineImage = undefined;
     liftedDrawing = false;
     footnoteRef = undefined;
@@ -1746,11 +1749,14 @@ function parseRun(
       // the next column; either way the line ends here, and any other break
       // type (textWrapping/none) is a soft line break within the text flow.
       const breakType = poAttr(child, 'type');
-      const forced = cuts && (breakType === 'page' || breakType === 'column');
+      const clear = breakType === 'page' || breakType === 'column' ? '' : poAttr(child, 'clear');
+      const clears = clear === 'left' || clear === 'right' || clear === 'all';
+      const forced = cuts && (breakType === 'page' || breakType === 'column' || clears);
       if (forced) cut(false);
       if (breakType === 'page') pageBreak = true;
       else {
         if (breakType === 'column') columnBreak = true;
+        if (cuts && clears) clearBreak = clear;
         text += '\n';
       }
       if (forced) cut(false);

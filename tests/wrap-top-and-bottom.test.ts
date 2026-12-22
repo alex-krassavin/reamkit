@@ -7,7 +7,10 @@ import { buildTinyPng } from './fixtures/build-png';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
+import { OpcPackage } from '@/core/opc';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { readDocx } from '@/word/docx-reader';
+import { writeDocx } from '@/word/docx-writer';
 
 // §20.4.2.20 `wp:wrapTopAndBottom` — a drawing no text may stand beside, as
 // Word for Mac and LibreOffice set it (probes tab, tac, tad and tae in
@@ -506,5 +509,81 @@ describe('drawings with text at their sides, at a page’s foot and beside each 
     );
     // 468 pt hold at least 15 of them, the 168 beside the picture 6 at most.
     expect(second![0]!.match(/word/g)!.length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+// §17.3.3.1 `w:br @w:clear` — our probes clr and cls, printed by Word for Mac
+// and by LibreOffice. The lines here are 20 pt, the column 468.
+describe('a line break that goes on below the drawings beside its line', () => {
+  const br = (clear?: string): string =>
+    `<w:r><w:br${clear === undefined ? '' : ` w:type="textWrapping" w:clear="${clear}"`}/></w:r>`;
+  const left = (h = 60): string => picture({ wrap: 'Square', w: 100, h });
+  const right = (h = 60): string => picture({ wrap: 'Square', w: 100, h, x: 368 });
+  const middle = picture({ wrap: 'Square', w: 100, h: 60, x: 184 });
+  /** Where the line after the break stands, and the paragraph after it. */
+  const after = (
+    pictures: string,
+    clear?: string,
+    mode: 14 | 15 = 15,
+    profile: 'word' | 'libreoffice' = 'word',
+  ): Array<string> => {
+    const body = p(pictures + t('a') + br(clear) + t('b')) + p(t('z'));
+    return pagesOf(body, undefined, mode, profile)[0]!.filter((r) => /^[bz] /.test(r));
+  };
+
+  it('clears the side it names, or both', () => {
+    for (const profile of ['word', 'libreoffice'] as const) {
+      const to = (pictures: string, clear?: string) => after(pictures, clear, 15, profile);
+      expect(to(left(), 'left')).toEqual(['b 132', 'z 152']);
+      expect(to(left(), 'right')).toEqual(['b 92 >172', 'z 112 >172']);
+      expect(to(left(), 'all')).toEqual(['b 132', 'z 152']);
+      expect(to(left())).toEqual(['b 92 >172', 'z 112 >172']);
+      expect(to(right(), 'left')).toEqual(['b 92', 'z 112']);
+      expect(to(right(), 'right')).toEqual(['b 132', 'z 152']);
+      expect(to(left() + right(100), 'left')).toEqual(['b 132', 'z 152']);
+      expect(to(left() + right(100), 'right')).toEqual(['b 172', 'z 192']);
+      expect(to(left(100) + right(), 'right')).toEqual(['b 132 >172', 'z 152 >172']);
+      expect(to(left() + right(100), 'all')).toEqual(['b 172', 'z 192']);
+      expect(to(middle, 'right')).toEqual(['b 132', 'z 152']);
+      expect(to('', 'all')).toEqual(['b 92', 'z 112']);
+    }
+  });
+
+  it('goes on beyond a drawing in the middle in Word, on the next line in LibreOffice', () => {
+    for (const clear of [undefined, 'left']) {
+      expect(after(middle, clear)).toEqual(['b 72 >356', 'z 92']);
+      expect(after(middle, clear, 15, 'libreoffice')).toEqual(['b 92', 'z 112']);
+    }
+  });
+
+  it('goes down by whole lines past a drawing the text hugs, after mode 14', () => {
+    const tight = picture({ wrap: 'Tight', w: 100, h: 50 });
+    expect(after(tight, 'all', 15)).toEqual(['b 132', 'z 152']);
+    expect(after(tight, 'all', 14)).toEqual(['b 122', 'z 142']);
+  });
+
+  it('leaves the line it opens empty where it ends its paragraph', () => {
+    const body = p(left() + t('a') + br('all')) + p(t('z'));
+    expect(pagesOf(body, undefined, 15, 'word')[0]).toContain('z 152');
+  });
+
+  it('is written back as it was read', () => {
+    const read = readDocx(buildDocxFromBody(p(t('a') + br('left') + t('b') + br() + t('c'))));
+    const [first] = read.doc.body;
+    const runs = first?.kind === 'paragraph' ? first.paragraph.runs : [];
+    expect(runs.map((r) => [r.text, r.clearBreak])).toEqual([
+      ['a', undefined],
+      ['\n', 'left'],
+      ['b', undefined],
+      ['\n', undefined],
+      ['c', undefined],
+    ]);
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(read.doc).bytes).getPart('word/document.xml'),
+    );
+    expect(xml.match(/<w:br[^>]*>/g)).toEqual([
+      '<w:br w:type="textWrapping" w:clear="left"/>',
+      '<w:br/>',
+    ]);
   });
 });

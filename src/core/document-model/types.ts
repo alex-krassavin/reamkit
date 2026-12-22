@@ -964,6 +964,12 @@ export interface Run {
    * NEXT column of the section (or, past the last, on the next page).
    */
   readonly columnBreak?: boolean;
+  /**
+   * §17.3.3.1 `w:br @w:clear` — the run is a line break (its text the newline)
+   * that goes on below the drawings beside the line: `all` of them, or on to
+   * the next stretch of text no drawing keeps from the `left` or `right` edge.
+   */
+  readonly clearBreak?: 'left' | 'right' | 'all';
 }
 
 /** ECMA-376 Part 1 §17.3.1 — a paragraph: its {@link ParagraphProperties} and runs. */

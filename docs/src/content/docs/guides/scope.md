@@ -473,7 +473,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   drawing the text wraps around, placed from its paragraph or line, stays between
   the page's top and bottom margins; one with text at its sides that would stand
   over earlier lines for that goes to the next page with its paragraph, as in
-  Word (in LibreOffice, only where those lines have no room beside it). A
+  Word (in LibreOffice, only where those lines have no room beside it). A line
+  break that clears drawings (`w:br w:clear`) goes on below them, or in the next
+  room that reaches the edge it names. A
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
   **anchored inside a table cell** is placed against the cell (or against the
   page, where `layoutInCell` is off), on the page its paragraph is on where the row

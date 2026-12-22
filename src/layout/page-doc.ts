@@ -145,6 +145,8 @@ export interface TextToken {
    * follows it belongs in the next column.
    */
   readonly columnBreak?: true;
+  /** §17.3.3.1 — the token is a line break that clears drawings (`Run.clearBreak`). */
+  readonly clearBreak?: 'left' | 'right' | 'all';
   /**
    * §17.16.5.20 — the token is a form checkbox, which Word draws itself and
    * which shows no text: a square in a cell as wide as the token, reaching
@@ -381,6 +383,11 @@ export interface Line {
    * its natural width (as the paragraph's own last line is left).
    */
   readonly noJustify?: boolean;
+  /**
+   * §17.3.3.1 — the line ends at a line break, and what that asks of the
+   * drawings beside it (`Run.clearBreak`).
+   */
+  readonly endsAtBreak?: 'none' | 'left' | 'right' | 'all';
   /**
    * §17.3.1.11 — a side of a text frame by this line stands blank, as Word
    * leaves one the next word does not fit: `near`, the side its baseline opens

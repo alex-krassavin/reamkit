@@ -3398,7 +3398,11 @@ function runXml(
   // every address, verse and signature read and written again ran its lines
   // together. A run the reader marked as a column break breaks to the next
   // column there instead.
-  const lineBreak = run.columnBreak ? '<w:br w:type="column"/>' : '<w:br/>';
+  const lineBreak = run.columnBreak
+    ? '<w:br w:type="column"/>'
+    : run.clearBreak
+      ? `<w:br w:type="textWrapping" w:clear="${run.clearBreak}"/>`
+      : '<w:br/>';
   // §17.3.3.29 — and so is an optional hyphen: the reader reads `w:softHyphen`
   // as U+00AD, and written back inside `w:t` that is a hyphen Word draws
   // wherever it stands. Only one the text had typed is written there again

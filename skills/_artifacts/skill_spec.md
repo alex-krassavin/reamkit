@@ -1415,6 +1415,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A line break that clears drawings — 2026-12-22, reamkit 1.38.0 (v1 after createConverter laid out as Ream does)
+
+- **Change:** `w:br w:clear` (§17.3.3.1) is read, laid out and written. It was a
+  line break as any other. Measured in Word for Mac (22.12, our probes clr and cls,
+  modes 14 and 15; LibreOffice's PDFs of the same):
+  - `all` goes on where no drawing stands beside the line. `left` goes on in the
+    next stretch that begins at the column's left edge and `right` in the next
+    that ends at its right edge; from such a stretch each is a break as any.
+  - Past a drawing the text hugs it goes down line by line, after mode 14.
+  - LibreOffice begins a line at every break, below the drawings to the left of
+    the stretch, to its right, or all of them; `'libreoffice'` does so.
+- **Skills:** none names it. `scope.md` does.
+- **Checks:** `tests/wrap-top-and-bottom.test.ts`, 5 cases. Word's PDFs, word by
+  word: clr14 has nothing off, clr15 1, cls14 8 and cls15 9.
+- **Corpus:** 2 of 1156 documents change, nearer to LibreOffice's: FDO76248.docx
+  from 25.1 to 1.8 pt a word (`'word'`), clearing-break.docx from 48.8 to 0.6.
+- **Open:** a paragraph of a text frame that states `w:pageBreakBefore` opens no
+  page here, and does in Word (the 8 and 9 of cls); a justified line before a
+  break is spread otherwise in mode 15 (clr15 23, cls15 8).
+
 ### createConverter lays out as Ream does — 2026-12-22, reamkit 1.38.0 (v1 after the losses of charts and formulas)
 
 - **Change:** `createConverter().convert` to PDF and to SVG goes through
