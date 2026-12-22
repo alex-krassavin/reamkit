@@ -1276,8 +1276,9 @@ function parseSlideParagraph(
 ): Paragraph {
   const pPr = poChildren(aP).find((c) => poIs(c, 'a:pPr'));
   const level = (pPr ? poIntAttr(pPr, 'lvl') : undefined) ?? 0;
-  // Each face is a property of its own, here as in the levels: a style that
-  // names a Latin face leaves the East Asian one where it was (probe pea).
+  // Each face is a property of its own in the levels (probe pea), and so here:
+  // a style that names a Latin face leaves the East Asian one where it was, by
+  // analogy, not measured.
   const defaults: RunProperties = settleRunProps(
     layerRunProps(cascade ? cascade.defaultsFor(ph, level) : {}, styleRun ?? {}),
   );

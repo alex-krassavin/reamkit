@@ -1256,6 +1256,51 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
+
+- **Change:** none to what Ream draws. Two items measured in Word, and the
+  rest of the list with the reason each is left:
+  - **A page field's format (measured, not built).** Word sets a `PAGE` or
+    `NUMPAGES` result it updates by the field, not by the stored result's
+    run: a `w:fldSimple`'s in the paragraph style's properties (not the
+    document's defaults, nor the mark's), a complex field's in those of its
+    begin mark and code (alike in the probe), and only with `\* MERGEFORMAT` in the stored
+    result's (our probe opf, 10 rows in the text; a header or footer is not
+    measured). Ream keeps the stored result's run. None of the 123 page
+    fields of the 1102 `.docx` checked differs in the two: Word writes the
+    result so itself.
+  - **A page field in the text (seen in opf).** Ream numbers page fields in
+    headers and footers and prints the stored result of one in the text,
+    "1" where Word updates it to "56". Not part of this work.
+  - **FORMCHECKBOX with `w:position` (measured, not built).** The box's side
+    and its advance grow by a raise and shrink by a lowering: at 12 pt the
+    cell is 13.80, at a raise of 3, 6, 12 and 24 pt 16.80, 19.80, 25.80 and
+    37.80, at a lowering of 3 and 6 pt 10.80 and 7.80, and at one of 12,
+    1.80 with nothing drawn. It stands on its raised or lowered baseline; a
+    raise makes the line taller by the raise, a lowering no deeper (our
+    probe opc). No corpus document has one.
+  - **`w:bdo` and `w:dir` around `w:rtl` runs.** No one rule fits the rows
+    of emb2 and emb4; one corpus page has the element (tdf119143). An LRO's
+    remaining difference (emb1) is the blank Word's text layer writes and
+    the stand-in face's Hebrew widths, not the order.
+  - **FORMCHECKBOX in a `.doc`.** No corpus `.doc` has one to check against.
+  - **Isolates in Times New Roman and Tahoma.** Word draws those faces' own
+    dashed boxes; Ream's stand-ins have no such glyph and draw a blank of
+    Word's width.
+  - **A lone skin tone.** Word draws U+FFFD, Ream Noto Emoji's swatch. No
+    corpus page has one.
+  - **Right-to-left scripts outside the BMP** (Adlam, Phoenician,
+    Kharoshthi). They open no bidi path in a paragraph that states no
+    direction. No corpus page has one.
+  - **`.ppt` `newEAFontRef` and `csFontRef`.** LibreOffice reads neither, so
+    there is nothing to check a reading against.
+  - **A Traditional Chinese face.** Noto Sans TC would be a download, which
+    is the maintainer's to allow.
+- **Skills:** none.
+- **Checks:** opf and opc read from Word's PDFs (`read-op.py`,
+  `read-cb.py`); the page fields counted by `fld-scan.py`, which finds opf's
+  six rows that differ.
+
 ### A Thai or Hindi level's number set as a `thaiLetters` one's — 2026-12-22, reamkit 1.38.0 (v1 after the solidus by language)
 
 - **Change:** Word for Mac sets the number of a level written in
@@ -1346,7 +1391,8 @@ the 500-line limit.
 
 - **Change:** a DrawingML run's `a:ea` (§21.1.2.3.3) is read as the face
   of its East Asian text, the run's `eastAsia` slot, in a `.pptx` and in the
-  shapes, charts and canvases of `.xlsx` and `.docx` that share its reader;
+  shapes and canvases of `.xlsx` and `.docx` that share its reader (a
+  chart's text has a reader of its own, which reads `a:latin` alone);
   and the slot inherits on its own through the deck's default, the master's
   family style, the prototypes, a shape's own list, its style and the run.
   PowerPoint for Mac reads our probe pea so (22.12, `east asian name` of
@@ -1371,17 +1417,17 @@ the 500-line limit.
     (439 `.pptx`, 25 `.xlsx`, 17 `.docx`); in 66 a run gets an East Asian
     face, East Asian text in two (bug64693, with_japanese). The 66 under
     `'word'`, `'ream'` and `'libreoffice'`: with_japanese's PDF changes in
-    all three and draws the same pixels (its Japanese subset loses a glyph);
+    all three and draws the same pixels at 150 dpi;
     under `'word'` bug64693's 公司辅助色, a label of its third master
     standing past the slide's right edge, moves 1.4 pt down, its line now
     Microsoft YaHei's.
 - **Open:**
-  - A table style's face (`a:fontRef` of `a:tcTxStyle`) still replaces the
-    run's faces whole; what PowerPoint keeps of a level's East Asian face
-    in a styled cell is not measured.
-  - An `a:ea` token whose theme slot is empty is read as an empty face,
-    as the empty name is; PowerPoint then picks a face by the theme's
-    `a:font script` entries and the run's language, which Ream does not.
+  - A table style's or a shape style's face is laid over the level's slot by
+    slot too, by analogy: what PowerPoint keeps of a level's East Asian face
+    under one is not measured.
+  - An `a:ea` token whose theme slot is empty is read as an empty face, as
+    the empty name is. Which face PowerPoint then draws the text in is not
+    measured; Ream does not read the theme's `a:font script` entries.
   - `a:cs` is not read.
 
 ### A `.ppt` run's East Asian face, and the deck's languages — 2026-12-21, reamkit 1.38.0 (v1 after the era codes and formatCode16)
@@ -1737,7 +1783,7 @@ the 500-line limit.
     stand-in's, a blank 0.8 em wide, read back as the code.
   - Word sets an RLO's Latin in a run without `w:rtl` of a `w:bidi`
     paragraph as written (emb1 rows 10 and 30, "abcdefg"), where it turns it
-    in a left-to-right one; Ream turns it in both.
+    in a left-to-right one; Ream turns it in both. Closed (491adb6).
   - `w:dir` and `w:bdo`, the embedding and the override as a .docx writes
     them around runs, are not read: their runs never reach the page.
     tdf119143.docx loses its paragraph after "أن" in every profile.
@@ -2378,8 +2424,8 @@ the 500-line limit.
     count; their boxes drawn at Word's size and upright in italic runs,
     checkboxes.docx's text box as wide as its wider line.
 - **Open:** Word makes a box raised by `w:position` taller by the raise
-  (19.80pt for a 6pt raise at 12pt), which Ream does not; .doc checkboxes
-  are not read as fields.
+  (19.80pt for a 6pt raise at 12pt), which Ream does not (the rule: what
+  stays open, above); .doc checkboxes are not read as fields.
 
 ### Small capitals as Word sets them — 2026-12-20, reamkit 1.38.0 (v1 d2bf31c)
 
@@ -2455,6 +2501,7 @@ the 500-line limit.
     left-to-right paragraph under a mark marked `w:rtl` "3.س.45" is bold and
     italic at the complex-script size where "3.س." is regular at the Latin
     one: Word seems to read the number by what ends it. Not modelled.
+    Closed: it reads it by the script its level writes (43becf8).
 
 ### A section's note numbering: its start and its restart — 2026-12-20, reamkit 1.38.0 (v1 494f9ea)
 
@@ -2544,10 +2591,11 @@ the 500-line limit.
     runs not marked splits them in Word; Ream's levels join it to them, as
     before (nf3 row 6). Closed by the stretches set apart (113fa96).
   - A `w:fldSimple` `PAGE` result Word updates in the document's default
-    font, not its run's; Ream keeps the run's (nf1 row 4).
+    font, not its run's; Ream keeps the run's (nf1 row 4). Measured
+    2026-12-22: the paragraph style's (what stays open, above).
   - `w:numStart` of `w:footnotePr` and `w:endnotePr` is not read: Word
     numbers nf1's notes from 12 and 34, Ream from 1. Closed: a section's is
-    read (`settings-parser.ts`), and nf1's notes are numbered as Word's.
+    read (9d0a55d), and nf1's notes are numbered as Word's.
   - Marks of the author's own (`w:customMarkFollows`) and marks in other
     numerals than decimal are not measured.
 
@@ -3008,9 +3056,9 @@ the 500-line limit.
   - A `w:rtl` run takes `w:bCs`, `w:iCs` and `w:szCs`, and Word ignores
     `w:b`, `w:i` and `w:sz` for it (arw1: `w:b` alone draws regular, `w:bCs`
     alone bold, `w:szCs` 40 with `w:sz` 28 draws 20 pt). Ream reads only
-    `w:b`, `w:i` and `w:sz`. Reported as its own item.
+    `w:b`, `w:i` and `w:sz`. Reported as its own item. Closed (4aec547).
   - Word's slant for an italic run's Arabic is 0.34 of the size, Ream's
-    synthetic italic 0.213.
+    synthetic italic 0.213. Closed (4aec547).
   - Other faces Word draws Arabic in (Tahoma, Segoe UI, Simplified Arabic,
     Traditional Arabic, Arabic Typesetting) are not scaled: the corpus has
     no Arabic in them.
@@ -3144,6 +3192,7 @@ the 500-line limit.
 - **Open:**
   - A slide shape's own `a:lstStyle` is not applied at all, for any
     property; its levels' `rtl` is lost with the rest (rd2 box 2, 1/3).
+    Closed (235f78c).
   - `.ppt`: the `textDirection` values and the alignment as a side come from
     the `.pptx` model and from LibreOffice's writer (rtl="1" → 1, rtl="0" →
     0); PowerPoint for Mac would not open a LibreOffice `.ppt` headless, so
@@ -3151,7 +3200,7 @@ the 500-line limit.
     wrote itself (rd4) it reads back left to right where the `.pptx` left the
     direction unset.
   - `marR` is not read from a slide paragraph in either direction; in an rtl
-    paragraph PowerPoint puts it at the left (rd3).
+    paragraph PowerPoint puts it at the left (rd3). Closed (1e354e6).
   - SmartArt text and chart text still take their first strong letter's
     direction.
 
