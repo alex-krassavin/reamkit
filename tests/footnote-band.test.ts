@@ -414,6 +414,57 @@ describe('the footnote band (§17.11) as Word sets it', () => {
   });
 });
 
+describe('the notes of a band, one under another, in Word', () => {
+  // Our probes two and au in modes 14 and 15: where the rule stands over notes
+  // of a line of 20 pt each, by their space before and after in points.
+  const over = (...notes: ReadonlyArray<readonly [before: number, after: number]>): number =>
+    rulesOf(
+      layoutOf(
+        notes.map((_, i) => p(t('Ref.') + ref(i + 1))).join(''),
+        separators() +
+          notes
+            .map(([before, after], i) =>
+              note(i + 1, ['The note.'], WOFF + exact(400, before * 20, after * 20)),
+            )
+            .join(''),
+      ),
+      0,
+    )[0]!.y;
+
+  it('are parted by the larger of the space after and the space before', () => {
+    const bare = over([0, 0], [0, 0]);
+    expect(bare - over([0, 10], [0, 0])).toBeCloseTo(10, 5);
+    expect(bare - over([0, 10], [20, 0])).toBeCloseTo(20, 5);
+    expect(bare - over([0, 20], [10, 0])).toBeCloseTo(20, 5);
+    // …each two on their own: a third note's line, 10 pt and 20.
+    expect(bare - over([0, 10], [10, 10], [20, 0])).toBeCloseTo(20 + 30, 5);
+  });
+
+  it('keep the space after the last of them', () => {
+    expect(over([0, 0]) - over([0, 20])).toBeCloseTo(20, 5);
+    expect(over([0, 0], [0, 0]) - over([0, 0], [0, 20])).toBeCloseTo(20, 5);
+  });
+
+  it('are bare where they hold no number of their own, but in LibreOffice', () => {
+    const own = `<w:footnote w:id="1">${p(t('Bare.'))}</w:footnote>`;
+    const docx = buildDocxFromBody(p(t('Text') + ref(1)) + SECT, { footnotesXml: own });
+    const { flow } = Ream.parse(docx);
+    const noteIn = (layoutProfile: 'word' | 'ream' | 'libreoffice'): string =>
+      pageTexts(
+        layoutStyledDocument(flow.body, {
+          registry: FontRegistry.fromBytes(FONTS),
+          ...flowRenderOptions(flow),
+          layoutProfile,
+        }),
+      )[0]!
+        .split('\n')
+        .find((line) => line.includes('Bare.'))!;
+    expect(noteIn('word')).toBe('Bare.');
+    expect(noteIn('ream')).toBe('Bare.');
+    expect(noteIn('libreoffice')).toBe('1 Bare.');
+  });
+});
+
 describe('the line over the notes under the libreoffice profile', () => {
   const normal = (halfPoints: number, pPr = ''): string =>
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +

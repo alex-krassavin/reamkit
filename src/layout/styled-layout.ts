@@ -1814,6 +1814,8 @@ export interface LaidOutPdfDocument extends LaidOutDocument {
 // §17.6.8 — how far a line number stands off the text when the section states
 // no `w:distance`: Word's own quarter inch.
 const LINE_NUMBER_GAP_PT = 18;
+/** …and in a section of several columns, as Word for Mac prints our probe pgb (22.12). */
+const COLUMN_LINE_NUMBER_GAP_PT = 9;
 
 // Float text wrapping: the floor below which line narrowing stops. The gap
 // between a float and the text beside it is the float's own stand-off
@@ -2155,22 +2157,25 @@ const KEEP_BOTH: DroppedSpaces = { after: false, before: false };
  * pair still reads as two styles here.
  *
  * §17.3.1.1/§17.3.1.3 — nor does an automatic space stand between two items of
- * one list: the upper one's goes, and the lower one's under it where both are
- * automatic. Two lists keep theirs. LibreOffice's (our probe at); Word not
- * measured.
+ * one list, the upper one's or the lower one's. Two lists keep theirs. (Word
+ * for Mac's PDFs of our probe at, 22.12. LibreOffice keeps the lower one's
+ * under an item whose own space after is not automatic.)
  *
- * @param above The upper paragraph, laid out.
- * @param below The lower one.
+ * @param above         The upper paragraph, laid out.
+ * @param below         The lower one.
+ * @param byLibreOffice Whether LibreOffice sets the document.
  * @returns Which of the two spaces go.
  */
-function droppedSpaces(above: ParagraphBlock, below: ParagraphBlock): DroppedSpaces {
+function droppedSpaces(
+  above: ParagraphBlock,
+  below: ParagraphBlock,
+  byLibreOffice: boolean,
+): DroppedSpaces {
   const list = above.resolved.numbering?.numId;
-  if (
-    list !== undefined &&
-    list === below.resolved.numbering?.numId &&
-    above.resolved.spacingAfterAuto !== undefined
-  ) {
-    return { after: true, before: below.resolved.spacingBeforeAuto !== undefined };
+  if (list !== undefined && list === below.resolved.numbering?.numId) {
+    const after = above.resolved.spacingAfterAuto !== undefined;
+    const before = below.resolved.spacingBeforeAuto !== undefined && (after || !byLibreOffice);
+    if (after || before) return { after, before };
   }
   if (!above.resolved.contextualSpacing && !below.resolved.contextualSpacing) return KEEP_BOTH;
   if (above.source?.properties.styleId !== below.source?.properties.styleId) return KEEP_BOTH;
@@ -2181,14 +2186,15 @@ function droppedSpaces(above: ParagraphBlock, below: ParagraphBlock): DroppedSpa
  * Drop the spaces that go between each two paragraphs that stand next to each
  * other in a run of blocks (see {@link droppedSpaces}).
  *
- * @param blocks The blocks in order, replaced in place.
+ * @param blocks  The blocks in order, replaced in place.
+ * @param options The layout's options.
  */
-function dropSpacesBetween(blocks: Array<LaidOutBlock>): void {
+function dropSpacesBetween(blocks: Array<LaidOutBlock>, options: StyledRenderOptions): void {
   for (let i = 0; i + 1 < blocks.length; i++) {
     const here = blocks[i]!;
     const next = blocks[i + 1]!;
     if (here.kind !== 'paragraph' || next.kind !== 'paragraph') continue;
-    const drop = droppedSpaces(here, next);
+    const drop = droppedSpaces(here, next, options.layoutProfile === 'libreoffice');
     if (drop.after) blocks[i] = { ...here, spacingAfterPt: 0 };
     if (drop.before) blocks[i + 1] = { ...next, spacingBeforePt: 0 };
   }
@@ -2534,18 +2540,22 @@ interface PageNote {
   readonly heightPt: number;
   /** Under `'libreoffice'`, the space after its last paragraph, not of its height (see {@link noteGap}). */
   readonly afterPt?: number;
+  /** In Word, that space, which is of its height and which the next note's space before shares. */
+  readonly sharedAfterPt?: number;
 }
 
 /**
- * The room between two notes of a band beyond their heights. LibreOffice keeps
- * the larger of the space after the one and the space before the next, and
- * none after the last note of a page, stated or automatic (our probes two and
- * au).
+ * The room between two notes of a band beyond their heights: less than none
+ * where they share some. Word and LibreOffice keep the larger of the space
+ * after the one and the space before the next, stated or automatic; after the
+ * last note of a page Word keeps its space, and LibreOffice none (our probes
+ * two and au, 22.12).
  */
 function noteGap(above: PageNote | undefined, below: PageNote): number {
-  if (above?.afterPt === undefined) return 0;
   const first = below.blocks[0];
-  return Math.max(0, above.afterPt - (first?.kind === 'paragraph' ? first.spacingBeforePt : 0));
+  const before = first?.kind === 'paragraph' ? first.spacingBeforePt : 0;
+  if (above?.afterPt !== undefined) return Math.max(0, above.afterPt - before);
+  return -Math.min(above?.sharedAfterPt ?? 0, before);
 }
 
 /** The height `notes` take one under another, under `above` where the band holds one already. */
@@ -2564,7 +2574,7 @@ interface NotePlan {
     ctx: SectionRenderCtx,
     id: string,
     width: number,
-  ) => Pick<PageNote, 'blocks' | 'heightPt' | 'afterPt'> | undefined;
+  ) => Pick<PageNote, 'blocks' | 'heightPt' | 'afterPt' | 'sharedAfterPt'> | undefined;
   /** The band's separator of a kind, laid out at a column's width. */
   readonly separator: (
     ctx: SectionRenderCtx,
@@ -3594,7 +3604,7 @@ function layoutOnce(
 
   // §17.3.1.9 — read nowhere, every item of ComplexNumberedLists.docx stood
   // ten points from the next.
-  dropSpacesBetween(blocks);
+  dropSpacesBetween(blocks, options);
   boxBorderedParagraphs(blocks);
 
   flowLinkedTextBoxes(blocks);
@@ -3620,17 +3630,18 @@ function layoutOnce(
             const label = noteAssigned.labels.footnote.get(id);
             let laid: ReturnType<NotePlan['layout']> = undefined;
             if (content && label !== undefined && !noteAssigned.deferredFootnotes.includes(id)) {
-              const noteBlocks = substituteNoteNumber(content, label).map((el) =>
-                layoutBodyElement(
-                  el,
-                  sectionCtx.options ?? options,
-                  fontResources,
-                  imageResources,
-                  width,
-                  sectionCtx.pageContentHeight,
-                ),
+              const noteBlocks = substituteNoteNumber(content, label, addsNoteNumber(options)).map(
+                (el) =>
+                  layoutBodyElement(
+                    el,
+                    sectionCtx.options ?? options,
+                    fontResources,
+                    imageResources,
+                    width,
+                    sectionCtx.pageContentHeight,
+                  ),
               );
-              dropSpacesBetween(noteBlocks);
+              dropSpacesBetween(noteBlocks, options);
               boxBorderedParagraphs(noteBlocks);
               const spacing = new SpacingStack(collapsesSpacing(sectionCtx.options ?? options));
               const heightPt = noteBlocks.reduce((sum, b) => {
@@ -3644,7 +3655,11 @@ function layoutOnce(
               laid =
                 options.layoutProfile === 'libreoffice'
                   ? { blocks: noteBlocks, heightPt: heightPt - afterPt, afterPt }
-                  : { blocks: noteBlocks, heightPt };
+                  : {
+                      blocks: noteBlocks,
+                      heightPt,
+                      ...(collapsesSpacing(options) ? { sharedAfterPt: afterPt } : {}),
+                    };
             }
             byId.set(key, laid);
             return laid;
@@ -3770,7 +3785,7 @@ function layoutOnce(
       };
     }
     for (const note of tailNotes.sort((a, b) => a.n - b.n)) {
-      for (const el of substituteNoteNumber(note.content, note.label)) {
+      for (const el of substituteNoteNumber(note.content, note.label, addsNoteNumber(options))) {
         blocks.push(
           layoutBodyElement(
             el,
@@ -4751,6 +4766,15 @@ class SpacingStack {
   close(spacingPt: number): void {
     this.shared = spacingPt;
   }
+}
+
+/**
+ * §17.11.6/§17.11.13 — whether a note that holds no number of its own is given
+ * one: not in Word, which prints such a note bare (our probes au and csa,
+ * 22.12); LibreOffice numbers it.
+ */
+function addsNoteNumber(options: StyledRenderOptions): boolean {
+  return options.typesetBy !== 'word' || options.layoutProfile === 'libreoffice';
 }
 
 /** Whether a layout stacks paragraph spacing as Word does (see {@link SpacingStack}). */
@@ -6850,7 +6874,7 @@ function laidOutBlocksFor(
       box,
     );
   });
-  dropSpacesBetween(blocks);
+  dropSpacesBetween(blocks, options);
   // §17.3.1.24 — a header's or footer's bordered paragraphs make their boxes as
   // the body's do (fn-bdr2 hG–hJ).
   boxBorderedParagraphs(blocks);
@@ -17425,7 +17449,9 @@ function layoutTableCell(
         // (see droppedSpaces). Applied to the body alone, the items of a list
         // set in a borderless one-cell table — a common way to lay out a form —
         // each stood 8pt from the next where Word and LibreOffice set none.
-        const drop = above ? droppedSpaces(above, block) : KEEP_BOTH;
+        const drop = above
+          ? droppedSpaces(above, block, options.layoutProfile === 'libreoffice')
+          : KEEP_BOTH;
         if (drop.after) pendingGapPt = 0;
         const box = markOnly ? undefined : boxes[elIdx];
         // An automatic space stands neither over a cell's first paragraph nor
@@ -18197,10 +18223,12 @@ class PageAssembler {
   };
 
   /**
-   * §17.6.8 — the running line count for the margin numbers. Reset by the
-   * section's own `w:restart` rule.
+   * §17.6.8 — the number of the last line counted for the margin numbers;
+   * unset where the section's own `w:restart` has the count begin again. One
+   * that goes on, goes on from the section before, on a new page too, whatever
+   * start it states (Word for Mac's PDF of our probe pgb, 22.12).
    */
-  lineNumber = 0;
+  lineNumber: number | undefined;
 
   /**
    * §17.6.8 — the margin number for the body line just placed, if the section
@@ -18215,8 +18243,8 @@ class PageAssembler {
   emitLineNumber = (baselineY: number, line: Line): void => {
     const ln = this.ctx.properties.lineNumbering;
     if (!ln) return;
-    this.lineNumber++;
-    const n = ln.start + this.lineNumber - 1;
+    const n = (this.lineNumber ?? ln.start - 1) + 1;
+    this.lineNumber = n;
     if (n % ln.countBy !== 0) return;
     // The number is set in the line's own first font, so a line of nothing but
     // a picture carries none.
@@ -18247,10 +18275,16 @@ class PageAssembler {
     this.current.push({
       type: 'line',
       line: numbered,
-      originX: pt(this.colLeft() - (ln.distancePt ?? LINE_NUMBER_GAP_PT) - widthPt),
+      originX: pt(this.colLeft() - (ln.distancePt ?? this.lineNumberGap()) - widthPt),
       baselineY: pt(baselineY),
     });
   };
+
+  /** How far from its text a line's number ends where the section states no distance. */
+  lineNumberGap = (): number =>
+    this.sectionRules.byWord === true && (this.ctx.columns?.length ?? 1) > 1
+      ? COLUMN_LINE_NUMBER_GAP_PT
+      : LINE_NUMBER_GAP_PT;
 
   /**
    * The number the page in hand opened with, where a continuous section that
@@ -18294,7 +18328,7 @@ class PageAssembler {
     }
     // §17.6.8 — a section that restarts its line count does so here too.
     if ((next.properties.lineNumbering?.restart ?? 'newPage') !== 'continuous') {
-      this.lineNumber = 0;
+      this.lineNumber = undefined;
     }
   };
 
@@ -18503,6 +18537,18 @@ class PageAssembler {
     }
   };
   /**
+   * How far up the room of a float reaches, its top at `topYUp`: by its
+   * stand-off, from the nearest whole twip above where the document's
+   * drawings stand on one (see SectionRules.drawingsUpTo2010).
+   */
+  reachOf = (f: FloatAnchor, topYUp: number): number => {
+    const top = topYUp + (f.wrapDist?.topPt ?? 0);
+    if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame) return top;
+    const { pageHeight } = this.ctx;
+    const onTwip = pageHeight - Math.round((pageHeight - top) * 20) / 20;
+    return onTwip > top + 2e-4 ? onTwip : top;
+  };
+  /**
    * Claim the area a side-wrapping float keeps to itself: its own box grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
    */
@@ -18514,7 +18560,7 @@ class PageAssembler {
     this.exclusions.push({
       x0: wide ? this.colLeft() : x - (d?.leftPt ?? 0),
       x1: wide ? this.colLeft() + this.colWidth() : x + w + (d?.rightPt ?? 0),
-      topYUp: topYUp + (d?.topPt ?? 0),
+      topYUp: this.reachOf(f, topYUp),
       bottomYUp: topYUp - h - (d?.bottomPt ?? 0),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
       ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
@@ -18941,12 +18987,14 @@ class PageAssembler {
    * reach what stands in this column already.
    */
   reachesLinesSet = (f: FloatAnchor, x: number, topYUp: number, w: number, h: number): boolean => {
-    const { topPt = 0, bottomPt = 0, leftPt = 0, rightPt = 0 } = f.wrapDist ?? {};
+    const { bottomPt = 0, leftPt = 0, rightPt = 0 } = f.wrapDist ?? {};
     const cl = this.colLeft();
     if (this.lastFootYUp === undefined) return false;
+    const slack = this.sectionRules.drawingsUpTo2010 === true ? 1e-4 : 0.01;
     if (x + w + rightPt <= cl || x - leftPt >= cl + this.colWidth()) return false;
     return (
-      this.lastFootYUp < topYUp + topPt - 0.01 && topYUp - h - bottomPt < this.colStartY - 0.01
+      this.lastFootYUp < this.reachOf(f, topYUp) - slack &&
+      topYUp - h - bottomPt < this.colStartY - 0.01
     );
   };
 
@@ -19556,11 +19604,12 @@ class PageAssembler {
     let carrying = this.carriedNotes.length > 0;
     let pieces: ReadonlyArray<PageNote> = this.pageNotes;
     const counted = new Set<string>();
+    const skips = this.sectionRules.drawingsUpTo2010 === true && !pb.resolved.keepLines;
     for (let i = from; i < pb.lines.length; i++) {
       if (i > from && (pb.columnBreakLines?.has(i) || pb.pageBreakLines?.has(i))) return i;
       const line = pb.lines[i]!;
       const h = computeLineHeight(line, pb.resolved);
-      y = this.clearOf(y, h);
+      if (!skips) y = this.clearOf(y, h);
       const notes = this.lineFootnotes(line).filter((x) => !counted.has(x.id));
       const first = notes[0];
       const need =
@@ -19789,8 +19838,8 @@ class PageAssembler {
       (opensNext ? next.properties.pageNumberStart : undefined) ?? this.pageNumber + 1;
     // §17.6.8 — the count starts again on each page unless the section says
     // otherwise.
-    if ((this.ctx.properties.lineNumbering?.restart ?? 'newPage') === 'newPage') {
-      this.lineNumber = 0;
+    if ((next.properties.lineNumbering?.restart ?? 'newPage') === 'newPage') {
+      this.lineNumber = undefined;
     }
     this.pageStartCtx = next;
     this.cursorY = this.pageTopY();
@@ -20311,7 +20360,10 @@ function keptTogetherHeight(
   const first = blocks[from];
   const own = asKeptParagraph(first);
   if (first === undefined || own === undefined) return undefined;
-  const before = asKeptParagraph(blocks[from - 1]);
+  // The drawings anchored in a paragraph, set before it, part it from nothing.
+  let over = from - 1;
+  while (over > 0 && standsAtAnchor(blocks[over]!)) over--;
+  const before = asKeptParagraph(blocks[over]);
   const inChain =
     before !== undefined && before.keepNext && !before.pageBreakAfter && !own.breaksBefore;
   const keepsNext = own.keepNext && !inChain;
@@ -20320,6 +20372,7 @@ function keptTogetherHeight(
   let current = own;
   for (let i = from + 1; keepsNext && current.keepNext && !current.pageBreakAfter; i++) {
     const next = i < end ? blocks[i] : undefined;
+    if (next !== undefined && standsAtAnchor(next)) continue;
     if (next?.kind === 'paragraph') {
       if (next.resolved.pageBreakBefore || next.pageBreakBefore) break;
       height += collapse
@@ -20543,6 +20596,9 @@ function paginateSections(
       // while keeping it on the rest. Only when the section has produced no
       // page yet, though: past that an empty tail is an empty tail, and the
       // page it would make is thrown away rather than printed blank.
+      // The page is the section's that ends, and the count of the lines the
+      // next one's to begin again or go on with (restartPageNumbers).
+      const { lineNumber } = asm;
       if (asm.pageHasContent() || asm.pageInSection === 0) asm.flushPage(true);
       else asm.dropPage();
       // §17.6.22 — `oddPage` and `evenPage` name the SHEET the next section
@@ -20564,6 +20620,7 @@ function paginateSections(
       asm.ctx = sectionCtxs[asm.secIdx]!;
       asm.pageStartCtx = asm.ctx;
       asm.firstSection = asm.ctx.index;
+      asm.lineNumber = lineNumber;
       asm.restartPageNumbers(asm.ctx);
       asm.pageInSection = 0;
       // Every column from the section's own top margin: the page was begun at
@@ -20633,8 +20690,8 @@ function paginateSections(
       asm.pageHasContent();
     if (drawingBreak) asm.flushPage();
     // §20.4.2.20 — a block that would touch a drawing no text may stand beside
-    // begins below it, its space before under the drawing (LibreOffice, our
-    // probe tad; Word not measured).
+    // begins below it, its space before under the drawing (Word and
+    // LibreOffice, our probe tad).
     const stepClear = (h: number, before: number): void => {
       const clear = asm.clearOf(asm.cursorY, h);
       if (clear !== asm.cursorY) asm.cursorY = clear - before;
@@ -20664,16 +20721,16 @@ function paginateSections(
      * drawings before it that no text may stand beside have moved it down. It
      * goes on to the next column then, and they with it, as they do where
      * widow control leaves none of its lines here; while its first lines stand
-     * above them they stay, in the bottom margin if they reach it (LibreOffice,
-     * our probe tac; Word not measured).
+     * above them they stay, in the bottom margin if they reach it (Word and
+     * LibreOffice, our probe tac).
      */
-    const leavesWithParagraph = (): boolean => {
-      let owner = blockIdx;
+    const leavesWithParagraph = (from = blockIdx): boolean => {
+      let owner = from;
       while (owner < asm.ctx.endIndex && standsAtAnchor(blocks[owner]!)) owner++;
       const para = owner < asm.ctx.endIndex ? blocks[owner] : undefined;
       if (para?.kind !== 'paragraph' || !para.lines[0]) return false;
       const own = asm.exclusions.length;
-      for (const b of blocks.slice(blockIdx, owner)) {
+      for (const b of blocks.slice(from, owner)) {
         if (b.kind === 'paragraph' || b.kind === 'table' || !b.float || !clearsText(b.float)) {
           continue;
         }
@@ -20681,14 +20738,40 @@ function paginateSections(
         asm.excludeFloat(b.float, asm.floatX(b.float, b.widthPt), top, b.widthPt, b.heightPt);
       }
       const h = computeLineHeight(para.lines[0], para.resolved);
-      const from = asm.cursorY - para.spacingBeforePt;
-      const clear = asm.clearOf(from, h);
-      const top = clear === from ? from : clear - para.spacingBeforePt;
+      const start = asm.cursorY - para.spacingBeforePt;
+      const clear = asm.clearOf(start, h);
+      const top = clear === start ? start : clear - para.spacingBeforePt;
       const moved = asm.keptColumnEnd(para, 0, top) === 0;
       asm.exclusions.length = own;
       if (moved) return true;
       const kept = keptTogetherHeight(blocks, owner, keepEnd(owner), typesetByWord);
       return top - (kept ?? h) < asm.bottomLimit() - 0.01;
+    };
+    /**
+     * §17.3.1.14 — whether the paragraph in hand, its top at the cursor, heads
+     * or is a chain kept with a paragraph that leaves the column for its
+     * drawings: it goes with it in Word (our probe sqg15, 22.12), and stays in
+     * LibreOffice.
+     */
+    const keepsWithLeaving = (): boolean => {
+      if (sections.byWord !== true) return false;
+      const top = asm.cursorY;
+      let leaves = false;
+      for (let i = blockIdx; i < asm.ctx.endIndex - 1; i++) {
+        const here = blocks[i]!;
+        const next = blocks[i + 1]!;
+        if (here.kind !== 'paragraph' || !here.resolved.keepNext || here.pageBreakAfter) break;
+        asm.cursorY -= here.heightPt;
+        if (standsAtAnchor(next)) {
+          asm.cursorY -= here.spacingAfterPt;
+          leaves = leavesWithParagraph(i + 1);
+          break;
+        }
+        if (next.kind !== 'paragraph') break;
+        asm.cursorY -= Math.max(here.spacingAfterPt, next.spacingBeforePt);
+      }
+      asm.cursorY = top;
+      return leaves;
     };
     // An anchored drawing: where it stands, and the layer it is drawn in.
     const placeAtAnchor = (drawing: DrawingBlock, float: FloatAnchor) => {
@@ -20805,8 +20888,17 @@ function paginateSections(
           ? asm.spacingMark
           : undefined;
       const before = asm.openBefore(beforePt, opensSection || opensNotes, ownBreak, opensBand);
+      // The space after it, for its last line beside a drawing.
+      const afterMet = sections.drawingsUpTo2010 === true ? block.spacingAfterPt : 0;
+      // …under which the space before that the top of a page takes is back in
+      // Word (our probe tab, 22.12).
+      const underDrawing =
+        sections.byWord === true && !asm.colHasContent() ? Math.max(before, beforePt) : before;
       asm.cursorY -= before;
-      if (block.lines[0]) stepClear(computeLineHeight(block.lines[0], block.resolved), before);
+      if (block.lines[0]) {
+        const only = block.lines.length === 1 ? afterMet : 0;
+        stepClear(computeLineHeight(block.lines[0], block.resolved) + only, underDrawing);
+      }
       // …and so does a continuous section's that goes on to the next page.
       const keepsBefore = opensNotes || (opensBand && sections.byWord === true);
       // §17.3.1.14/15 — a paragraph that keeps its lines together, or keeps with
@@ -20821,7 +20913,7 @@ function paginateSections(
         kept !== undefined &&
         columnInUse &&
         asm.passedFloats() &&
-        kept > asm.cursorY - asm.bottomLimit()
+        (kept > asm.cursorY - asm.bottomLimit() || keepsWithLeaving())
       ) {
         asm.advanceColumn();
         if (keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
@@ -21023,6 +21115,7 @@ function paginateSections(
           columnEnd = keptColumnEnd(lineIdx);
         }
         const h = computeLineHeight(line, pb.resolved);
+        const touches = h + (lineIdx === pb.lines.length - 1 ? afterMet : 0);
         let newNotes = asm.lineFootnotes(line);
         // §17.11 — the line whose note the page could not make room for, once
         // the columns before it gave theirs, begins the next page (NoteFit).
@@ -21042,7 +21135,7 @@ function paginateSections(
         const held = lineIdx < heldUntil;
         while (
           !held &&
-          asm.clearOf(asm.cursorY, h) - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
+          asm.clearOf(asm.cursorY, touches) - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
           (moved ? asm.pageNotes.length > 0 || asm.bandBeganLow() : asm.mayLeaveColumn())
         ) {
           advanceBefore(lineIdx);
@@ -21115,7 +21208,7 @@ function paginateSections(
         const farOnly = line.blankSide === 'near';
         if (pairedNow === undefined) {
           // A float that leaves no room beside it pushes the line under itself.
-          asm.cursorY = asm.lineTopFrom(asm.cursorY, h);
+          asm.cursorY = asm.lineTopFrom(asm.clearOf(asm.cursorY, touches), h);
           asm.cursorY -= h;
           // §17.11 — a column may end under this line, as widow control and
           // keeping the lines together let it (see flowCuts).
@@ -21140,7 +21233,7 @@ function paginateSections(
             : undefined;
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
         asm.lastLineFootYUp = asm.cursorY;
-        asm.lastFootYUp = asm.cursorY;
+        asm.lastFootYUp = asm.cursorY - (touches - h);
         const exclusionShift =
           pairedNow ?? (farOnly ? geometry?.pair?.xOffset : undefined) ?? geometry?.xOffset ?? 0;
         // …and if the float here leaves room on both sides, the NEXT line fills
@@ -21468,10 +21561,12 @@ function paginateSections(
       // split paragraph.
       const tableNode = builder ? builder.create('Table', builder.root) : undefined;
       // §20.4.2.20 — a table any row of which would touch a drawing no text may
-      // stand beside begins below it, whole (LibreOffice, our probe tac), or by
-      // its first row where no page holds it.
+      // stand beside begins below it, whole (Word and LibreOffice, our probe
+      // tac), or by its first row where no page holds it or Word up to 2010
+      // sets each on its own.
       const beginClear = (): void => {
-        const whole = block.heightPt <= asm.ctx.pageContentHeight;
+        const whole =
+          sections.drawingsUpTo2010 !== true && block.heightPt <= asm.ctx.pageContentHeight;
         const h = whole ? block.heightPt : (block.rows[0]?.heightPt ?? 0);
         asm.cursorY = asm.clearOf(asm.cursorY, h);
       };
@@ -21488,6 +21583,9 @@ function paginateSections(
       let lastPiece: RowLayout | undefined;
       for (let ri = 0; ri < block.rows.length; ri++) {
         const row = block.rows[ri]!;
+        if (ri > 0 && sections.drawingsUpTo2010) {
+          asm.cursorY = asm.clearOf(asm.cursorY, row.heightPt);
+        }
         const isLeadingHeader = ri < headerRows.length;
         let cellStructIds: Array<number | undefined> | undefined;
         let lineStructIds: Map<Line, number> | undefined;
@@ -22799,6 +22897,19 @@ interface SectionRules {
   readonly leadingBreakIsOwn?: true;
   /** How heavy the rule between columns is, where not as Word draws it. */
   readonly separatorPt?: number;
+  /**
+   * How a drawing no text may stand beside moves the text of Word up to 2010
+   * (our probes tac14, tad14, sqa14, sqg14, sqm and sqn, 22.12):
+   *
+   * - The space after a paragraph's last line is of that line: a drawing that
+   *   reaches into it moves the line below itself.
+   * - The drawing's top is a whole number of twips, to the nearest, and the
+   *   lines' feet are not: one whose top only meets a line may reach into it.
+   * - Widow control counts as if no drawing pushed the lines down, and may
+   *   leave one alone over a drawing at the foot of a page.
+   * - A table goes past it row by row, not whole.
+   */
+  readonly drawingsUpTo2010?: true;
 }
 
 /**
@@ -22828,6 +22939,7 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
     notesEndPage: options.footnoteLayoutLikeWW8 === true ? 'columns' : 'always',
     ...(options.layoutProfile === 'word' ? { dropsLastBreak: true } : {}),
     evensUnderBefore: true,
+    drawingsUpTo2010: true,
   };
 }
 

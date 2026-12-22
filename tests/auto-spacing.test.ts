@@ -43,10 +43,11 @@ function parsed(body: string, settingsXml?: string): FlowDoc {
   return Ream.parse(docx).flow;
 }
 
-function laidOut(flow: FlowDoc): ReadonlyArray<PageItem> {
+function laidOut(flow: FlowDoc, profile?: 'libreoffice'): ReadonlyArray<PageItem> {
   return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
+    ...(profile ? { layoutProfile: profile } : {}),
   }).pages[0]!.commands;
 }
 
@@ -83,8 +84,8 @@ describe('automatic paragraph spacing (§17.3.1.1/§17.3.1.3)', () => {
     ).toBeCloseTo(72 + 24, 3);
   });
 
-  // LibreOffice, our probes as and at (22 cases in modes 14 and 15); Word not
-  // measured. The gaps between the paragraphs A, B, C and D of a page, over a
+  // Word for Mac and LibreOffice, our probes as and at (22 cases in modes 14
+  // and 15). The gaps between the paragraphs A, B, C and D of a page, over a
   // line's own height.
   const LIST =
     '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>' +
@@ -97,13 +98,13 @@ describe('automatic paragraph spacing (§17.3.1.1/§17.3.1.3)', () => {
     `<w:p><w:pPr>${id ? `<w:pStyle w:val="${id}"/>` : ''}${rest}${RPR}</w:pPr><w:r>${RPR}<w:t>${text}</w:t></w:r></w:p>`;
   const item = (n: number): string =>
     `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${String(n)}"/></w:numPr>`;
-  const gaps = (body: string): ReadonlyArray<number> => {
+  const gaps = (body: string, profile?: 'libreoffice'): ReadonlyArray<number> => {
     const docx = buildDocxFromBody(body + SECTION, {
       settingsXml: mode(15),
       stylesXml: STYLES,
       numberingXml: LIST,
     });
-    const page = laidOut(Ream.parse(docx).flow);
+    const page = laidOut(Ream.parse(docx).flow, profile);
     const at = ['A', 'B', 'C', 'D'].map((t) => baseline(page, t));
     return at.slice(1).map((y, i) => Math.round((y - at[i]! - LINE) * 10) / 10);
   };
@@ -125,6 +126,16 @@ describe('automatic paragraph spacing (§17.3.1.1/§17.3.1.3)', () => {
       gaps(styled('A') + styled('B', 'Web', item(b)) + styled('C', 'Web', item(c)) + styled('D'));
     expect(items(1, 1)).toEqual([14, 0, 14]);
     expect(items(1, 2)).toEqual([14, 14, 14]);
+  });
+
+  it('nor over an item under a plain one of its list, but in LibreOffice', () => {
+    // Word, our probe at, case 4: A, B a plain item, C an automatic one.
+    const body =
+      styled('A') + styled('B', undefined, item(1)) + styled('C', 'Web', item(1)) + styled('D');
+    expect(gaps(body)).toEqual([0, 0, 14]);
+    // Its own lines are another height.
+    const [plain, ...rest] = gaps(body, 'libreoffice');
+    expect(rest.map((g) => Math.round((g - plain!) * 10) / 10)).toEqual([14, 14]);
   });
 
   it('stands neither over a cell’s first paragraph nor under its last', () => {

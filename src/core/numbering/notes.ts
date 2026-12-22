@@ -186,12 +186,14 @@ export class NoteCount {
  *
  * @param content The note's content.
  * @param label   The note's label (see {@link NoteCount.take}).
+ * @param adds    Whether a note without the placeholder is led by the label.
  * @returns The content with the label in place; the input when there is
  *          nothing to print.
  */
 export function substituteNoteNumber(
   content: ReadonlyArray<BodyElement>,
   label: string,
+  adds = true,
 ): ReadonlyArray<BodyElement> {
   const hasPlaceholder = content.some(
     (el) => el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.noteNumber),
@@ -215,7 +217,7 @@ export function substituteNoteNumber(
       },
     };
   });
-  if (hasPlaceholder || out.length === 0 || label === '') return out;
+  if (hasPlaceholder || !adds || out.length === 0 || label === '') return out;
   const first = out[0]!;
   if (first.kind !== 'paragraph') return out;
   return [

@@ -708,6 +708,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   numbers in Normal's Calibri (11 pt beside 20 pt lines, 10.5 pt beside
   SimSun 14 pt ones); the four other numbered documents and every document
   under the default profile are unchanged.
+- **Since** (22.12, our probe pgb): in a section of several columns the numbers
+  end 9 pt from the text, not 18.
 - **Remaining work:** Word's numbering of a line holding only a picture,
   and of lines in a frame or a text box, is not measured.
 
@@ -1413,6 +1415,54 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Drawings, notes, lists and line numbers as Word prints them — 2026-12-22, reamkit 1.38.0 (v1 after the charts held by their cells)
+
+- **Change, measured in Word for Mac** where the rule was LibreOffice's or a
+  guess; `'libreoffice'` keeps its own:
+  - **A drawing wrapped top and bottom, up to mode 14** (probes tac14, tad14,
+    sqa14, sqg14, sqm and sqn):
+    - The space after a paragraph's last line is of that line: a drawing that
+      reaches into it moves the line below itself.
+    - Widow control does not see the push of a drawing, and may leave one line
+      over it at a page's foot. A paragraph that keeps its lines together does.
+    - A table goes past it row by row; in mode 15 whole.
+    - The drawing's top is rounded to the nearest twip and the lines' feet are
+      not, so one whose top only meets a line reaches into it about every other
+      time: 48 line heights and 20 stacks of lines, all as computed.
+  - **In mode 15** a paragraph at the top of a page keeps its space before under
+    such a drawing (tab15 c14), and a heading kept with a paragraph that goes to
+    the next page for its drawing goes with it (sqg15 c9).
+  - **A heading kept with the next paragraph** (§17.3.1.14) is kept with one a
+    drawing is anchored in, however it is wrapped and in every profile. The count
+    stopped at the drawing, and the heading stayed at the page's foot.
+  - **Footnotes and endnotes:** between two footnotes of a page stands the larger
+    of the space after and the space before, not both (two, au). The last keeps
+    its space after. A note that holds no `w:footnoteRef` or `w:endnoteRef`
+    prints no number (au, csa).
+  - **An automatic space** goes from between two items of one list on each side
+    alone: under a plain item too (at 4).
+  - **Line numbers** (pgb): 9 pt from the text in a section of several columns,
+    18 in one; and a section that counts on (`w:restart="continuous"`) goes on
+    from the page before, where the count began again at a new page.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:**
+  - 13 cases more in `tests/wrap-top-and-bottom.test.ts`,
+    `tests/footnote-band.test.ts`, `tests/auto-spacing.test.ts` and
+    `tests/line-numbers.test.ts`.
+  - Word's PDFs, word by word: tab, tac, tad, as, at, sqg (modes 14 and 15) and
+    pgb have nothing off, two 22 of 22 cases.
+  - Copies `convert('docx')` makes of our probes flt, lst and pgb open in Word
+    and print as their sources do, all 950 words of them.
+  - Corpus (1156 Word documents): 3 change under 'word' and 'ream', none under
+    `'libreoffice'`. bug59058.docx is 52 pages under 'word', as in LibreOffice,
+    and was 53, and tdf104354_firstParaInSection.docx has its two notes 14 pt
+    closer, both by the space between notes; shape-theme-preservation.docx has a
+    line under a drawing that stood over it.
+- **Open:**
+  - A drawing as tall as the page: Word keeps the line on the page, over it (tae
+    17). One far below the page: it stops 10 pt above the paper's edge in mode 14
+    (tae 18).
+
 ### Charts in a written workbook, held by their cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden objects)
 
 - **Change:** a written `.xlsx` holds a chart by the cells it was held by:
@@ -1659,9 +1709,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - Between two items of one list none stands, nor over a table cell's first
     paragraph, nor under its last unless that is a list's item. Before, a list
     and a cell that asked for it on the paragraph kept it there.
-- **Inferred, not measured:** that Word does so in lists and cells. These are
-  LibreOffice's (our probes as and at, 22 cases in modes 14 and 15; both wait for
-  Word). Two cases go by the standard's words and not by LibreOffice, which
+- **Measured in Word** (22.12, our probes as and at, 22 cases in modes 14 and 15):
+  all as here but one, corrected in "Drawings, notes, lists and line numbers as
+  Word prints them". Two cases go by the standard's words and not by LibreOffice, which
   leaves nothing in either: a length on the paragraph over its style's flag (as
   5), and the style's own length where a paragraph turns the flag off (at 13).
 - **Not changed:** two footnotes, each automatic, stood 28 pt apart where
@@ -2020,9 +2070,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Settled:** in mode 15 no paragraph keeps its space before after a page break,
   by `w:pageBreakBefore` or `w:br`, alone or joined to the paragraph before by a
   hidden mark: 13 cases, Ream and LibreOffice alike (our probe pbs).
-- **Not measured:** what Word leaves between two footnotes, and under the last.
-  Under 'word' both spaces count and so does the last, as before; our probe two
-  (22 cases) waits for Word.
+- **Measured in Word since** (our probes two and au): the larger of the two
+  spaces between notes, as here, and the last note's own, unlike here.
 - **Known:** a page the endnotes fill has LibreOffice's leftover room above its
   line, up to 4.6 pt; and a document with no fonts stated at all is in Carlito
   there, whose line is 0.8 pt taller than Ream's.
@@ -2059,9 +2108,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
     anchor already, the text goes below it.
   - `w:pageBreakBefore` of a cell's first paragraph counts under a drawing
     anchored in that paragraph, which hid it.
-- **Inferred, not measured:** all of it under 'word' and 'ream'. The rules are
-  LibreOffice's. The probes tab, tac, tad and tae (56 cases, modes 14 and 15)
-  wait for Word.
+- **Measured in Word** (22.12, tab, tac, tad and tae, 56 cases in modes 14 and
+  15): LibreOffice's rules are Word's in mode 15 but for the space before at a
+  page's top; up to mode 14 four differ. See "Drawings, notes, lists and line
+  numbers as Word prints them".
 - **Not changed:** LibreOffice leaves a paragraph beside such a drawing where
   its indent starts it past the drawing's right edge (tad 9); here it goes
   below. In mode 15 it moves one placed from the top margin's own box into the

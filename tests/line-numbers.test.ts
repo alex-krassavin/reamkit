@@ -144,6 +144,55 @@ describe('which lines are numbered', () => {
   });
 });
 
+// Word for Mac's PDF of our probe pgb.
+describe('line numbers from one section to the next', () => {
+  const sect = (lnNumType: string, columns = ''): string =>
+    `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>${lnNumType}${columns}</w:sectPr>`;
+  const text = (n: number): string => '<w:p><w:r><w:t>text</w:t></w:r></w:p>'.repeat(n);
+  /** What stands in the margin of each page: a number, and where it ends. */
+  const numbers = (first: string, last: string): Array<Array<readonly [string, number]>> => {
+    const docx = buildDocxFromBody(
+      `${text(4)}<w:p><w:pPr>${first}</w:pPr><w:r><w:t>text</w:t></w:r></w:p>${text(3)}${last}`,
+    );
+    const { flow } = Ream.parse(docx);
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ regular: font('Arimo-Regular') }),
+      registriesByFamily: REGISTRIES,
+      ...flowRenderOptions(flow),
+      layoutProfile: 'word',
+    });
+    return laid.pages.map((page) =>
+      page.commands.flatMap((c) => {
+        const t = c.type === 'line' ? c.line.tokens[0] : undefined;
+        if (c.type !== 'line' || t?.kind !== 'text' || t.text === 'text') return [];
+        return [[t.text, Math.round((c.originX + t.widthPt) * 10) / 10] as const];
+      }),
+    );
+  };
+  const by1 = (rest = ''): string => `<w:lnNumType w:countBy="1"${rest}/>`;
+
+  it('go on over a new page where the next one does not count anew, whatever its start', () => {
+    const [, second] = numbers(sect(by1()), sect(by1(' w:start="20" w:restart="continuous"')));
+    expect(second!.map(([n]) => n)).toEqual(['6', '7', '8']);
+    const [, anew] = numbers(sect(by1()), sect(by1(' w:restart="newSection"')));
+    expect(anew!.map(([n]) => n)).toEqual(['1', '2', '3']);
+  });
+
+  it('stand 9pt from the text of a section of several columns, not 18', () => {
+    const [first, second] = numbers(
+      sect(by1()),
+      sect(by1(' w:restart="continuous"'), '<w:cols w:num="2" w:space="720"/>'),
+    );
+    expect(first![0]).toEqual(['1', 72 - 18]);
+    expect(second![0]).toEqual(['6', 72 - 9]);
+    const [, stated] = numbers(
+      sect(by1()),
+      sect(by1(' w:distance="200"'), '<w:cols w:num="2" w:space="720"/>'),
+    );
+    expect(stated![0]).toEqual(['1', 72 - 10]);
+  });
+});
+
 describe("line numbers under 'word'", () => {
   it('are set in the default paragraph style, not in the line they number', () => {
     const sheet = styles(

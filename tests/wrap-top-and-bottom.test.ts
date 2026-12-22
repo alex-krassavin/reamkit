@@ -10,8 +10,9 @@ import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 // §20.4.2.20 `wp:wrapTopAndBottom` — a drawing no text may stand beside, as
-// LibreOffice sets it (probes tab, tac, tad and tae in .git/wip-wsym/tab, 56
-// cases in compatibility modes 14 and 15; Word not measured). Here the lines are
+// Word for Mac and LibreOffice set it (probes tab, tac, tad and tae in
+// .git/wip-wsym/tab, 56 cases in compatibility modes 14 and 15, and sqa and sqg
+// in .git/wip-wsym/sqw). Here the lines are
 // exact 20 pt on a Letter page with 1-inch margins: the column runs from x 72
 // to 540, the text from y 72 to 720, 32 lines to the page.
 
@@ -58,8 +59,8 @@ const picture = (f: Picture = {}): string => {
   );
 };
 const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
-const p = (inner: string, pPr = '', before = 0): string =>
-  `<w:p><w:pPr>${pPr}<w:spacing w:before="${String(before * 20)}" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr>${inner}</w:p>`;
+const p = (inner: string, pPr = '', before = 0, after = 0): string =>
+  `<w:p><w:pPr>${pPr}<w:spacing w:before="${String(before * 20)}" w:after="${String(after * 20)}" w:line="400" w:lineRule="exact"/></w:pPr>${inner}</w:p>`;
 const lines = (key: string, n: number): string =>
   Array.from({ length: n }, (_, i) => p(t(`${key}${String(i + 1)}`))).join('');
 const table = (...rows: ReadonlyArray<string>): string =>
@@ -70,16 +71,24 @@ const table = (...rows: ReadonlyArray<string>): string =>
   '</w:tbl>';
 
 /** How far under a line's top its baseline is: a plain line's at the page's top, 72 down. */
-let BASELINE = 0;
+const BASELINE = { word: 0, libreoffice: 0 };
 beforeAll(() => {
-  BASELINE = Number(/\S+$/.exec(pagesOf(p(t('a')))[0]![0]!)![0]) - 72;
+  for (const profile of ['word', 'libreoffice'] as const) {
+    const [page] = pagesOf(p(t('a')), undefined, undefined, profile);
+    BASELINE[profile] = Number(/\S+$/.exec(page![0]!)![0]) - 72;
+  }
 });
 
 const modeXml = (mode: 14 | 15): string =>
   `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`;
 
 /** What each page shows: a line as its text at its top, a picture as `[pic]` at its left and top. */
-function pagesOf(body: string, header?: string, mode?: 14 | 15): Array<Array<string>> {
+function pagesOf(
+  body: string,
+  header?: string,
+  mode?: 14 | 15,
+  layoutProfile: 'libreoffice' | 'word' = 'libreoffice',
+): Array<Array<string>> {
   const flow = Ream.parse(
     buildDocxFromBody(
       `${body}<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rId10"/>' : ''}${PAGE}</w:sectPr>`,
@@ -93,7 +102,7 @@ function pagesOf(body: string, header?: string, mode?: 14 | 15): Array<Array<str
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
-    layoutProfile: 'libreoffice',
+    layoutProfile,
   });
   return laid.pages.map((page) =>
     page.commands
@@ -120,7 +129,7 @@ function pagesOf(body: string, header?: string, mode?: 14 | 15): Array<Array<str
           .map((k) => k.text ?? '')
           .join('')
           .trim();
-        const top = item.baselineY - BASELINE;
+        const top = item.baselineY - BASELINE[layoutProfile];
         return text ? [{ y: top, s: `${text} ${String(Math.round(top * 10) / 10)}` }] : [];
       })
       .sort((a, b) => a.y - b.y)
@@ -227,5 +236,83 @@ describe('a drawing wrapped top and bottom (§20.4.2.20)', () => {
     const body =
       p(t('a')) + table(p(picture({ w: 40 }) + t('b'), '<w:pageBreakBefore/>')) + p(t('c'));
     expect(pagesOf(body)).toEqual([['a 72'], ['[pic] 72', 'b 112', 'c 132']]);
+  });
+});
+
+describe('a drawing wrapped top and bottom in Word (probes tab, tac, tad, sqa and sqg)', () => {
+  const word = (body: string, mode: 14 | 15): Array<Array<string>> =>
+    pagesOf(body, undefined, mode, 'word');
+
+  it('keeps the space before under it at the top of a page, which mode 15 drops', () => {
+    const top = (inner: string): string =>
+      p(t('a')) + p(inner + t('b'), '<w:pageBreakBefore/>', 12) + p(t('c'));
+    expect(word(top(''), 15)[1]).toEqual(['b 72', 'c 92']);
+    expect(word(top(picture()), 15)[1]).toEqual(['[pic] 72 72', 'b 124', 'c 144']);
+    // Not in LibreOffice.
+    expect(pagesOf(top(picture()), undefined, 15)[1]).toEqual(['[pic] 72 72', 'b 112', 'c 132']);
+  });
+
+  it('moves a line whose space after it reaches up to mode 14, not in mode 15', () => {
+    const over = p(t('a'), '', 0, 12) + p(picture({ y: -8 }) + t('b'));
+    expect(word(over, 14)).toEqual([['[pic] 72 96', 'a 136', 'b 168']]);
+    expect(word(over, 15)).toEqual([['a 72', '[pic] 72 96', 'b 136']]);
+    // Its own paragraph's too.
+    const own = p(picture({ y: 25 }) + t('a'), '', 0, 12) + p(t('b'));
+    expect(word(own, 14)).toEqual([['[pic] 72 97', 'a 137', 'b 169']]);
+    expect(word(own, 15)).toEqual([['a 72', '[pic] 72 97', 'b 137']]);
+  });
+
+  it('stands on a whole twip up to mode 14, and reaches into a line that ends a little below one', () => {
+    // Lines of 20.02 pt, 400.4 twips, and of 20.03, 400.6: the drawing under
+    // the first stands on 400, over its foot, and under the second on 401.
+    const line = (multiple: number): string =>
+      `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${String(multiple)}" w:lineRule="auto"/></w:pPr>${t('a')}</w:p>`;
+    const moved = (mode: 14 | 15): Array<boolean> =>
+      Array.from({ length: 24 }, (_, i) => {
+        const [page] = word(line(240 + i) + p(picture() + t('b')), mode);
+        return page![0]!.startsWith('[pic]');
+      });
+    expect(new Set(moved(14))).toEqual(new Set([true, false]));
+    expect(new Set(moved(15))).toEqual(new Set([false]));
+  });
+
+  const three = [t('word'), t('word'), t('word')].join('<w:r><w:br/></w:r>');
+  const words = (page: ReadonlyArray<string>): number =>
+    page.filter((s) => s.startsWith('word')).length;
+
+  it('leaves a line of its paragraph alone above it at the foot of a page up to mode 14', () => {
+    const at = (y: number, pPr = ''): string => lines('a', 29) + p(picture({ y }) + three, pPr);
+    expect(word(at(20), 14).map(words)).toEqual([1, 2]);
+    expect(word(at(20), 15).map(words)).toEqual([0, 3]);
+    // …but not of one that keeps its lines together.
+    expect(word(at(20, '<w:keepLines/>'), 14).map(words)).toEqual([0, 3]);
+  });
+
+  it('takes the heading kept with its paragraph to the next page with it in mode 15', () => {
+    const at = (inner: string): string =>
+      lines('a', 28) + p(t('h'), '<w:keepNext/>') + p(inner + three);
+    const headingOn = (pages: ReadonlyArray<ReadonlyArray<string>>): number =>
+      pages.findIndex((page) => page.some((s) => s.startsWith('h ')));
+    expect(headingOn(word(at(picture({ y: 20 })), 15))).toBe(1);
+    expect(headingOn(word(at(picture({ y: 20 })), 14))).toBe(0);
+    expect(headingOn(pagesOf(at(picture({ y: 20 })), undefined, 15))).toBe(0);
+  });
+
+  it('is passed by a table row by row up to mode 14, whole in mode 15', () => {
+    const body =
+      p(picture({ y: 65 }) + t('a')) + table(p(t('r')), p(t('s')), p(t('u'))) + p(t('b'));
+    expect(word(body, 14)).toEqual([['a 72', 'r 92', 's 112', '[pic] 72 137', 'u 177', 'b 197']]);
+    expect(word(body, 15)).toEqual([['a 72', '[pic] 72 137', 'r 177', 's 197', 'u 217', 'b 237']]);
+  });
+});
+
+describe('a heading kept with a paragraph that a drawing is anchored in (§17.3.1.14)', () => {
+  it('goes with it to the next page, wherever the drawing stands', () => {
+    for (const profile of ['word', 'libreoffice'] as const) {
+      const body =
+        lines('a', 31) + p(t('h'), '<w:keepNext/>') + p(picture({ wrap: 'None', x: 300 }) + t('b'));
+      const [, second] = pagesOf(body, undefined, 15, profile);
+      expect(second!.filter((s) => !s.startsWith('[pic]'))).toEqual(['h 72', 'b 92']);
+    }
   });
 });
