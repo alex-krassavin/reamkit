@@ -1415,6 +1415,64 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### How a formula is set — 2026-12-22, reamkit 1.38.0 (v1 after the table's style)
+
+- **Change:** an OfficeMath formula is set as Word sets it, and not with proportions of our
+  own. What a file says and we did not read changed what a formula said: every bracket but
+  `(`, `[` and `{` was drawn as a bar, so ⌊x⌋ and ⟨x⟩ read as |x|; integrals but ∫ and ∮,
+  and the letters of a named alphabet, as an empty box or a plain letter.
+  - **Characters:** a typed hyphen is a minus, an apostrophe a prime, an asterisk ∗
+    (Unicode Technical Note 28, 3.12 and 4.1), but not in `m:nor` text. `m:sty` and `m:scr`
+    say which letters slant, are bold or of another alphabet (`m:rPr`, §22.1.2.91).
+  - **Signs:** each pair of brackets has its own path, and so has each accent, arrow, brace
+    and integral. One with no path is its own glyph, and never a bar.
+  - **Read for the first time:** `m:borderBox`, `m:phant`, a fraction's `lin` and `skw`, a
+    group character on the line (`m:vertJc`), `&` in an equation array, `m:oMathPara` and
+    its `m:jc`, the formula's colour, size and face from its runs.
+  - **A long formula** is broken into lines; it ran off the page.
+- **Measured** in Word for Mac, Cambria Math at 24 pt, probes fml1 and fml2 (180 and 109
+  formulas); in ems of the formula. All sizes scale with it, which was not tested at another.
+  - Room is Note 28's: 4/18 about an operator, 5/18 about a relation, 3/18 after a comma and
+    between a function and its argument, none in scripts and in a fraction within a line.
+    Beside the note: × has an operator's room, `/ | ¬` none, `!` 3/18 before a letter, a
+    fraction and dots 3/18 beside a letter.
+  - Scripts are 0.73 of the size, theirs 0.58. In a line of text so are a fraction's parts,
+    and limits stand beside ∑ whatever `m:limLoc` says; on a line of its own ∑ and ∫ are
+    twice as tall, and a fraction's parts are full size with ordinary signs in them.
+  - The axis is 0.287, a rule 0.06. A superscript stands 0.37 up (0.30 under a root), a
+    subscript 0.20 down; at a tall base 0.217 within its top and 0.157 past its foot. A
+    fraction's parts +0.59/−0.50, and +0.76/−0.67 on a line of its own.
+  - Brackets are as tall as nine tenths of the text, or all of it but half an em: 0.925,
+    1.21 or 1.645 where a twelfth more would do, and then as asked; angles 1.15 of that.
+    Roots 0.96, 1.245, 2.23 and 3.335.
+  - Lines of a matrix and an array are 1.1724 apart, columns an em. A part left empty keeps
+    0.918 and prints nothing.
+  - A line is as tall as the ink and 0.1465 over it, where that is more than the face's own;
+    a spacing of more lines adds lines of the face alone.
+  - In a text a line ends after an operator. On a line of its own the next begins with it,
+    an inch in, and the whole is centred as one.
+- **Not measured, and so marked in the code:** a stack without a rule, ∏ and the other
+  operators on a line of their own; less rise in a denominator (The TeXbook's); a root
+  taller than 3.335; other sizes and faces than Cambria Math 24.
+- **As drawn:** letters come from the family that stands in for Cambria Math and signs from
+  our paths, so a formula is some percent narrower than Word's, and a long one may take a
+  line less. No widths of Cambria Math's glyphs are kept. Of the 81 lines of both probes 80
+  stand within 2.2 pt of Word's down the page, on the same pages; the last comes after two
+  long formulas that are a line shorter here each.
+- **LibreOffice's profile:** it sets every formula as on a line of its own, and so do we.
+- **Written `.docx`:** `m:sPre` had its base before the scripts, which the schema does not
+  allow (all versions so far); alphabets, `m:nor`, slanted fractions, frames, phantoms,
+  `m:oMathPara`, face and colour are kept. The 369 formulas of the corpus and of both probes,
+  written back, are valid against shared-math.xsd.
+- **Checks:** `tests/math-setting.test.ts`, 107 cases, one a pair of brackets; the reading,
+  the writing and what is measured above.
+- **Corpus:** of 1735 files the 28 `.docx` with a formula change, all looked at beside
+  LibreOffice's pages; pages and errors stay.
+- **Open:** the document's `m:mathPr` (`m:brkBin`, `m:wrapIndent`, `m:naryLim`, `m:intLim`),
+  a matrix's own gaps and alignment, `m:argSz` and `m:grow` off are not read; `lim` without
+  `m:sty` slants, as the file has it, where LibreOffice sets it upright by its name; several
+  `m:oMath` of one `m:oMathPara` are written each in its own.
+
 ### A table's style against the default paragraph style — 2026-12-22, reamkit 1.38.0 (v1 after the rooms beside a drawing)
 
 - **Change, measured in Word for Mac** (22.12, our probes tjs, 30 documents, and

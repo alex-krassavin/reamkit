@@ -3295,17 +3295,29 @@ function runXml(
   ptabs: Array<string | undefined> = [],
 ): string {
   // §22 — a math run is an <m:oMath> (the m: namespace declared here), not a
-  // w:r: hidden (§17.3.2.41) and its size are said by each run in it.
+  // w:r: hidden (§17.3.2.41), its face, colour and size are said by each run in it.
   if (run.math !== undefined) {
     const { hidden, fontSizePt, fontSizeDefault } = run.properties as ResolvedRunProperties;
+    // A band's run comes with what it states alone, and may state no colour.
+    const { fontFamily, colorAuto, colorHex } = run.properties;
+    const face = fontFamily?.ascii ?? 'Cambria Math';
     const nowhere = state.sizeStatedNowhere;
     const sized = nowhere ? fontSizeDefault !== true : fontSizePt !== DEFAULT_RUN.fontSizePt;
     const half = Math.round(fontSizePt * 2);
     const inner =
+      rFontsXml({ ascii: face, hAnsi: face }, state) +
       (hidden === true ? '<w:vanish/>' : '') +
+      (colorHex === undefined || colorAuto === true || colorHex === DEFAULT_RUN.colorHex
+        ? ''
+        : `<w:color w:val="${colorHex}"/>`) +
       (sized && stated(half) ? `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>` : '');
     const math = omathXml(run.math, inner !== '' ? `<w:rPr>${inner}</w:rPr>` : '');
-    return `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${math}</m:oMath>`;
+    const ns = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+    if (run.mathPara === undefined) return `<m:oMath ${ns}>${math}</m:oMath>`;
+    return (
+      `<m:oMathPara ${ns}><m:oMathParaPr><m:jc m:val="${run.mathPara}"/></m:oMathParaPr>` +
+      `<m:oMath>${math}</m:oMath></m:oMathPara>`
+    );
   }
   const rPr = rPrXml(run.properties as ResolvedRunProperties, state);
   if (run.inlineImage !== undefined) {

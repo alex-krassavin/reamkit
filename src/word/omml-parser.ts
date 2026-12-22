@@ -5,7 +5,7 @@
 // (m:f). Unrecognised constructs degrade by recursing into their content so any
 // literal symbols still appear.
 
-import type { MathFraction, MathNode, MathRun } from '@/core/document-model';
+import type { MathFraction, MathNode, MathRun, Run, RunProperties } from '@/core/document-model';
 import type { PoNode } from '@/core/po-helpers';
 import {
   poChildren,
@@ -29,6 +29,42 @@ export function parseOMath(oMath: PoNode): MathNode {
   return { type: 'row', children: parseMathSeq(poChildren(oMath)) };
 }
 
+/**
+ * An `m:oMath` as a run of its paragraph. Each `m:r` in it may state properties
+ * of its own (§22.1.2.87); the formula is set as one, so it takes those that all
+ * its runs state alike: hidden, a size, a colour. Its face is the one they name,
+ * else Cambria Math, which Office sets a formula in that names none.
+ *
+ * @param oMath   The `m:oMath` PoNode.
+ * @param propsOf The properties an `m:r` states, in the part's own markup.
+ */
+export function parseMathRun(oMath: PoNode, propsOf: (r: PoNode) => RunProperties): Run {
+  const stated = poDescendants(oMath, 'm:r').map(propsOf);
+  const shared = <T>(of: (props: RunProperties) => T | undefined): T | undefined => {
+    const first = stated[0] && of(stated[0]);
+    return stated.every((props) => of(props) === first) ? first : undefined;
+  };
+  const hidden = shared((props) => props.hidden);
+  const fontSizePt = shared((props) => props.fontSizePt);
+  const colorHex = shared((props) => props.colorHex);
+  const face = shared((props) => props.fontFamily?.ascii) ?? 'Cambria Math';
+  return {
+    text: '',
+    properties: {
+      fontFamily: { ascii: face, hAnsi: face },
+      ...(hidden === true ? { hidden } : {}),
+      ...(fontSizePt !== undefined ? { fontSizePt } : {}),
+      ...(colorHex !== undefined ? { colorHex } : {}),
+    },
+    math: parseOMath(oMath),
+  };
+}
+
+/** Every element of a tag under a node, however deep, in document order. */
+function poDescendants(node: PoNode, tag: string): Array<PoNode> {
+  return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);
+}
+
 // Parse a sequence of sibling elements into content nodes (skipping property
 // elements and nulls).
 function parseMathSeq(children: ReadonlyArray<PoNode>): Array<MathNode> {
@@ -43,7 +79,7 @@ function parseMathSeq(children: ReadonlyArray<PoNode>): Array<MathNode> {
 function parseMathNode(node: PoNode): MathNode | null {
   switch (poTag(node)) {
     case 'm:r':
-      return parseMathRun(node);
+      return parseSymbols(node);
     case 'm:f':
       return parseFraction(node);
     case 'm:sSup':
@@ -92,6 +128,10 @@ function parseMathNode(node: PoNode): MathNode | null {
       return parseBar(node);
     case 'm:groupChr':
       return parseGroupChr(node);
+    case 'm:borderBox':
+      return parseBorderBox(node);
+    case 'm:phant':
+      return parsePhantom(node);
     // Property elements carry no content.
     case 'm:rPr':
     case 'm:fPr':
@@ -117,41 +157,47 @@ export function childRow(parent: PoNode, tag: string): MathNode {
   return { type: 'row', children: el ? parseMathSeq(poChildren(el)) : [] };
 }
 
-function parseMathRun(r: PoNode): MathRun {
+function parseSymbols(r: PoNode): MathRun {
   let text = '';
   for (const c of poChildren(r)) {
     if (poIs(c, 'm:t')) text += poText(c);
   }
   const rPr = poChildren(r).find((c) => poIs(c, 'm:rPr'));
-  let italic = false;
-  let bold = false;
-  let nor = false;
-  if (rPr) {
-    // m:sty: p (plain/upright) | b (bold) | i (italic) | bi (bold-italic).
-    const sty = poVal(poChildren(rPr).find((c) => poIs(c, 'm:sty')));
-    if (sty === 'i') italic = true;
-    else if (sty === 'b') bold = true;
-    else if (sty === 'bi') {
-      italic = true;
-      bold = true;
-    } else if (sty === 'p') nor = true;
-    if (poChildren(rPr).some((c) => poIs(c, 'm:nor'))) nor = true;
-  }
+  // m:sty: p (upright) | b (bold, upright) | i (italic, the default) | bi. What
+  // is no letter stands upright in any of them.
+  const pr = rPr ? poChildren(rPr) : [];
+  const sty = poVal(pr.find((c) => poIs(c, 'm:sty')));
+  // m:scr: the alphabet of its letters, roman where none is named.
+  const scr = poVal(pr.find((c) => poIs(c, 'm:scr')));
   return {
     type: 'run',
     text,
-    ...(italic ? { italic: true } : {}),
-    ...(bold ? { bold: true } : {}),
-    ...(nor ? { nor: true } : {}),
+    ...(sty === 'p' || sty === 'b' ? { italic: false } : {}),
+    ...(sty === 'b' || sty === 'bi' ? { bold: true } : {}),
+    ...(pr.some((c) => poIs(c, 'm:nor')) ? { nor: true } : {}),
+    ...(isMathScript(scr) ? { script: scr } : {}),
   };
 }
+
+const isMathScript = (v: string | undefined): v is NonNullable<MathRun['script']> =>
+  v === 'script' ||
+  v === 'fraktur' ||
+  v === 'double-struck' ||
+  v === 'sans-serif' ||
+  v === 'monospace';
 
 function parseFraction(f: PoNode): MathFraction {
   const num = childRow(f, 'm:num');
   const den = childRow(f, 'm:den');
   const fPr = poChildren(f).find((c) => poIs(c, 'm:fPr'));
   const fType = fPr ? poVal(poChildren(fPr).find((c) => poIs(c, 'm:type'))) : undefined;
-  return { type: 'fraction', num, den, ...(fType === 'noBar' ? { barless: true } : {}) };
+  return {
+    type: 'fraction',
+    num,
+    den,
+    ...(fType === 'noBar' ? { barless: true } : {}),
+    ...(fType === 'lin' || fType === 'skw' ? { slanted: fType } : {}),
+  };
 }
 
 // m:sSup / m:sSub / m:sSubSup — base (m:e) with sub/sup scripts.
@@ -194,8 +240,11 @@ function parseNary(node: PoNode): MathNode {
 // m:d — delimiters (m:dPr/m:begChr,m:endChr,m:sepChr) around one or more m:e.
 function parseDelimiter(node: PoNode): MathNode {
   const dPr = poChildren(node).find((c) => poIs(c, 'm:dPr'));
-  const chrVal = (tag: string): string | undefined =>
-    dPr ? poVal(poChildren(dPr).find((c) => poIs(c, tag))) : undefined;
+  // An element that names no character says there is none.
+  const chrVal = (tag: string): string | undefined => {
+    const el = dPr && poChildren(dPr).find((c) => poIs(c, tag));
+    return el ? (poVal(el) ?? '') : undefined;
+  };
   const beg = chrVal('m:begChr');
   const end = chrVal('m:endChr');
   const sep = chrVal('m:sepChr');
@@ -248,11 +297,52 @@ function parseGroupChr(node: PoNode): MathNode {
   const gPr = poChildren(node).find((c) => poIs(c, 'm:groupChrPr'));
   const chr = gPr ? poVal(poChildren(gPr).find((c) => poIs(c, 'm:chr'))) : undefined;
   const pos = gPr ? poVal(poChildren(gPr).find((c) => poIs(c, 'm:pos'))) : undefined;
+  // m:vertJc: 'top' where it is absent, 'bot' where it names no value.
+  const vertJc = gPr && poChildren(gPr).find((c) => poIs(c, 'm:vertJc'));
+  const side = pos === 'top' ? 'top' : 'bot';
   return {
     type: 'groupChr',
     char: chr ?? '⏟', // ⏟ bottom brace
     base: childRow(node, 'm:e'),
-    pos: pos === 'top' ? 'top' : 'bot',
+    pos: side,
+    ...((vertJc ? (poVal(vertJc) ?? 'bot') : 'top') === side ? { onChar: true } : {}),
+  };
+}
+
+/** Whether a property of an element's `m:…Pr` is on; its presence alone turns it on. */
+function mathFlag(pr: PoNode | undefined, tag: string): boolean | undefined {
+  const el = pr && poChildren(pr).find((c) => poIs(c, tag));
+  return el && poToggle(el) !== false;
+}
+
+// m:borderBox (§22.1.2.12 m:borderBoxPr) — a frame whose sides may each be left
+// out, and strokes through what it holds.
+function parseBorderBox(node: PoNode): MathNode {
+  const pr = poChildren(node).find((c) => poIs(c, 'm:borderBoxPr'));
+  const sides = { top: 'm:hideTop', bot: 'm:hideBot', left: 'm:hideLeft', right: 'm:hideRight' };
+  const strokes = { h: 'm:strikeH', v: 'm:strikeV', bltr: 'm:strikeBLTR', tlbr: 'm:strikeTLBR' };
+  const on = <TKey extends string>(tags: Readonly<Record<TKey, string>>): Array<TKey> =>
+    (Object.keys(tags) as Array<TKey>).filter((key) => mathFlag(pr, tags[key]) === true);
+  const open = on(sides);
+  const strikes = on(strokes);
+  return {
+    type: 'borderBox',
+    base: childRow(node, 'm:e'),
+    ...(open.length > 0 ? { open } : {}),
+    ...(strikes.length > 0 ? { strikes } : {}),
+  };
+}
+
+// m:phant (§22.1.2.82 m:phantPr) — room without its text, or text without room.
+function parsePhantom(node: PoNode): MathNode {
+  const pr = poChildren(node).find((c) => poIs(c, 'm:phantPr'));
+  const tags = { width: 'm:zeroWid', ascent: 'm:zeroAsc', descent: 'm:zeroDesc' } as const;
+  const zero = (['width', 'ascent', 'descent'] as const).filter((key) => mathFlag(pr, tags[key]));
+  return {
+    type: 'phantom',
+    base: childRow(node, 'm:e'),
+    ...(mathFlag(pr, 'm:show') === false ? { hidden: true } : {}),
+    ...(zero.length > 0 ? { zero } : {}),
   };
 }
 

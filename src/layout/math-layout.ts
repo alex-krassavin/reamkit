@@ -13,19 +13,36 @@
 import type {
   MathAccent,
   MathBar,
+  MathBorderBox,
   MathDelimiter,
   MathEqArray,
+  MathFraction,
   MathFunc,
   MathGroupChr,
   MathLimit,
   MathMatrix,
   MathNary,
   MathNode,
+  MathPhantom,
   MathRadical,
   MathRun,
   MathScript,
 } from '@/core/document-model';
 import type { PathSegment } from '@/core/vector';
+import type { MathKind } from '@/layout/math-spacing';
+import { mathChars } from '@/core/document-model/math-text';
+import { isMathSign, mathKind, mathRoom } from '@/layout/math-spacing';
+import {
+  AXIS,
+  RULE,
+  accentMark,
+  bigOperator,
+  bracketHeight,
+  bracketSign,
+  isBar,
+  rootSign,
+  spanMark,
+} from '@/layout/math-shapes';
 
 /** Font variant a math glyph renders in (drives the auto-italic of letters). */
 export type MathVariant = 'regular' | 'italic' | 'bold' | 'boldItalic';
@@ -81,19 +98,99 @@ export interface MathBox {
 /** Injected text-measure: the advance width of `text` at `sizePt` in `variant`. */
 export type MeasureMath = (text: string, sizePt: number, variant: MathVariant) => number;
 
-/** Layout context threaded through {@link layoutMath} — currently just the em size. */
+/** How a formula is set. */
 export interface MathCtx {
+  /** The size of its characters, in points. */
   readonly sizePt: number;
+  /**
+   * Whether it stands on a line of its own (`m:oMathPara`): its sums and integrals are
+   * large, with their limits over and under a sum, and the parts of a fraction are as
+   * large as the formula. In a line of text they are the size of a script.
+   */
+  readonly own?: boolean;
 }
 
-// Metrics as fractions of the em (font size). Loosely TeX-inspired.
-const ASCENT = 0.72; // ordinary symbol ascent
-const DESCENT = 0.2; // ordinary symbol descent
-const AXIS = 0.26; // math axis height (where fraction bars sit)
-const BAR_THICK = 0.045; // fraction rule thickness
-const FRAC_GAP = 0.15; // gap between rule and num/den
-const FRAC_PAD = 0.12; // horizontal padding around a fraction
-const SCRIPT_SIZE = 0.7; // sub/superscript size relative to base
+/** The setting of a part of a formula. */
+interface MathStyle extends Required<MathCtx> {
+  /** The size of the formula itself. */
+  readonly fullPt: number;
+  /** How many times smaller it has become: a script, and a script's script. */
+  readonly level: number;
+  /** Whether operators are large here: in a formula of its own, not in a fraction's part. */
+  readonly large: boolean;
+  /** Whether an ampersand is a point the lines of an array are aligned at. */
+  readonly aligned: boolean;
+  /** Whether something is over it, as a root's rule is: what is raised rises less. */
+  readonly cramped: boolean;
+}
+
+/** The sizes of a formula, its scripts and theirs, which grow no smaller. */
+const LEVELS = [1, 0.73, 0.58] as const;
+
+/** The setting of a script, a limit, or a part of a fraction in a line of text. */
+function smaller(style: MathStyle, by = 1): MathStyle {
+  const level = Math.min(style.level + by, 2);
+  return { ...style, level, large: false, sizePt: style.fullPt * LEVELS[level]! };
+}
+
+/** A place a formula too long for its line may be broken at. */
+interface MathBreak {
+  /** How many of the items stand before it. */
+  readonly items: number;
+  /** Where what stands before it ends, and where what follows begins. */
+  readonly end: number;
+  readonly start: number;
+  /** What reaches how far between the place before this one and this one. */
+  readonly reach: MathReach;
+}
+
+/** How far a stretch reaches over the baseline and under it. */
+interface MathReach {
+  readonly ascent: number;
+  readonly descent: number;
+}
+
+const reachOf = (...of: ReadonlyArray<MathReach>): MathReach => ({
+  ascent: Math.max(0, ...of.map((box) => box.ascent)),
+  descent: Math.max(0, ...of.map((box) => box.descent)),
+});
+
+/** A part of a row, and the kind of its last character. */
+interface MathPart extends MathBox {
+  readonly last?: MathKind;
+  readonly breaks?: ReadonlyArray<MathBreak>;
+  /** The reach of what stands after the last of them. */
+  readonly rest?: MathReach;
+  /** Where its points of alignment are. */
+  readonly marks?: ReadonlyArray<number>;
+}
+
+// What Word for Mac prints, in ems: Cambria Math of 24pt (probes fml1 and fml2).
+/** The least step from a line of an array or a matrix to the next: Cambria Math's own line. */
+const ROW_STEP = 1.1724;
+/** The room after an operator with limits, and between a function and what it is of. */
+const THIN = 3 / 18;
+/** How wide a part left empty is: Word shows a dotted box there, and prints its room. */
+const EMPTY_WIDTH = 0.918;
+
+/**
+ * How far the ink of a character reaches over the baseline and under it, in ems, by the
+ * kind of its shape: with ascender or without, with descender or without.
+ */
+function inkOf(ch: string): readonly [ascent: number, descent: number] {
+  if (/[acemnorsuvwxz\u03b1\u03b5\u03b9\u03ba\u03bd\u03bf\u03c0\u03c3-\u03c5\u03c9:]/u.test(ch))
+    return [0.48, 0.01];
+  if (/[gpqy\u03b3\u03b7\u03bc\u03c1\u03c2\u03c7]/u.test(ch)) return [0.48, 0.22];
+  if (/[fj\u03b2\u03b6\u03be\u03c6\u03c8]/u.test(ch)) return [0.7, 0.22];
+  if (/[\dt]/u.test(ch)) return [0.64, 0.01];
+  if (/[A-Zbdhikl\u0391-\u03a9\u03b4\u03b8\u03bb!?\u2032-\u2034\u221e]/u.test(ch))
+    return [0.7, 0.01];
+  if (/[,;.\u2026]/u.test(ch))
+    return [ch === ';' ? 0.48 : 0.12, ch === ',' || ch === ';' ? 0.14 : 0.01];
+  if (/[=\u2212\u2248\u223c\u22ef]/u.test(ch)) return [0.42, 0];
+  if (isMathSign(ch)) return [0.6, 0.04];
+  return ch === ' ' ? [0, 0] : [0.72, 0.2];
+}
 
 /** Decompose a {@link MathVariant} into its independent bold / italic flags. */
 export function variantStyle(v: MathVariant): { bold: boolean; italic: boolean } {
@@ -111,10 +208,19 @@ function isAutoItalic(ch: string): boolean {
   return /[A-Za-z]/.test(ch) || (ch >= 'α' && ch <= 'ω') || (ch >= 'Α' && ch <= 'Ω');
 }
 
-function runCharVariant(ch: string, run: MathRun): MathVariant {
-  const bold = run.bold ?? false;
-  const italic = run.nor ? false : (run.italic ?? isAutoItalic(ch));
-  return variantOf(italic, bold);
+// The characters of a run as they are drawn: a letter of Unicode's mathematical
+// alphabets says its own weight and slant, any other has the run's. Letters alone
+// slant.
+function runChars(
+  run: MathRun,
+): ReadonlyArray<{ readonly text: string; readonly variant: MathVariant }> {
+  return mathChars(run).map(({ text, italic, bold }) => ({
+    text,
+    variant: variantOf(
+      italic ?? (!run.nor && run.italic !== false && isAutoItalic(text)),
+      bold ?? run.bold ?? false,
+    ),
+  }));
 }
 
 /**
@@ -130,6 +236,55 @@ function runCharVariant(ch: string, run: MathRun): MathVariant {
  * @returns The positioned box; constructs added in later milestones render empty.
  */
 export function layoutMath(node: MathNode, ctx: MathCtx, measure: MeasureMath): MathBox {
+  const { width, ascent, descent, items } = layoutNode(node, styleOf(ctx), measure);
+  return { width, ascent, descent, items };
+}
+
+const styleOf = ({ sizePt, own = false }: MathCtx): MathStyle => ({
+  sizePt,
+  own,
+  fullPt: sizePt,
+  level: 0,
+  large: own,
+  aligned: false,
+  cramped: false,
+});
+
+/** A stretch of a formula a line may end after, and the room before the next. */
+export interface MathPiece extends MathBox {
+  readonly roomAfter: number;
+}
+
+/**
+ * A formula in the stretches it may be broken into: after an operator or a relation in a
+ * line of text, before one on a line of its own, and never within a part of it.
+ *
+ * @param node    The formula.
+ * @param ctx     How it is set.
+ * @param measure What a text is wide.
+ */
+export function layoutMathPieces(
+  node: MathNode,
+  ctx: MathCtx,
+  measure: MeasureMath,
+): ReadonlyArray<MathPiece> {
+  const style = styleOf(ctx);
+  const { breaks = [], rest, ...box } = layoutNode(node, style, measure);
+  const cuts = breaks.filter((b) => b.items > 0 && b.items < box.items.length);
+  return [...cuts, undefined].map((cut, k) => {
+    const from = cuts[k - 1];
+    const x = from?.start ?? 0;
+    return {
+      width: (cut?.end ?? box.width) - x,
+      ...(cut?.reach ?? rest ?? reachOf(box)),
+      items: shiftItems(box.items.slice(from?.items ?? 0, cut?.items), -x, 0),
+      roomAfter: cut ? cut.start - cut.end : 0,
+    };
+  });
+}
+
+/** The box of a part, each kind of which has its own way of being set. */
+function layoutNode(node: MathNode, ctx: MathStyle, measure: MeasureMath): MathPart {
   switch (node.type) {
     case 'run':
       return layoutRun(node, ctx, measure);
@@ -155,6 +310,10 @@ export function layoutMath(node: MathNode, ctx: MathCtx, measure: MeasureMath): 
       return layoutEqArray(node, ctx, measure);
     case 'accent':
       return layoutAccent(node, ctx, measure);
+    case 'borderBox':
+      return layoutBorderBox(node, ctx, measure);
+    case 'phantom':
+      return layoutPhantom(node, ctx, measure);
     case 'bar':
       return layoutBar(node, ctx, measure);
     case 'groupChr':
@@ -167,731 +326,687 @@ export function layoutMath(node: MathNode, ctx: MathCtx, measure: MeasureMath): 
 
 const emptyBox = (): MathBox => ({ width: 0, ascent: 0, descent: 0, items: [] });
 
-// Binary operators and relations take medium space on each side (math spacing).
-const MATH_BINARY = new Set(['+', '−', '-', '±', '∓', '×', '÷', '⋅', '∗', '⊕', '⊗', '∘']);
-const MATH_RELATION = new Set([
-  '=',
-  '≠',
-  '<',
-  '>',
-  '≤',
-  '≥',
-  '≈',
-  '≡',
-  '≅',
-  '∝',
-  '→',
-  '←',
-  '↔',
-  '∈',
-  '∉',
-  '⊂',
-  '⊃',
-  '⊆',
-  '⊇',
-  '≪',
-  '≫',
-]);
-
-// Interior binary operators / relations are spaced; a leading sign (−x) is
-// unary and gets no space.
-function isSpacedOp(ch: string, i: number, n: number): boolean {
-  return (MATH_BINARY.has(ch) || MATH_RELATION.has(ch)) && i > 0 && i < n - 1;
-}
-
-function layoutRun(run: MathRun, ctx: MathCtx, measure: MeasureMath): MathBox {
+function layoutRun(
+  run: MathRun,
+  ctx: MathStyle,
+  measure: MeasureMath,
+  before?: MathKind,
+): MathPart {
   const size = ctx.sizePt;
-  const chars = [...run.text];
+  const chars = runChars(run);
   if (chars.length === 0) return emptyBox();
-  const med = 0.2 * size;
+  let last = before;
+  // The kind of each character, and the room before it.
+  const set = chars.map(({ text }, k): { readonly kind?: MathKind; readonly room: number } => {
+    // A typed space is as wide as it is, and leaves the room beside it alone; a point of
+    // alignment is not drawn.
+    if (text === ' ' || (ctx.aligned && text === '&')) return { room: 0 };
+    const kind = run.nor ? 'ord' : mathKind(text, last, chars[k - 1]?.text, chars[k + 1]?.text);
+    const room = ctx.level > 0 ? 0 : mathRoom(last, kind) * size;
+    last = kind;
+    return { kind, room };
+  });
   const items: Array<MathDrawItem> = [];
+  const breaks: Array<MathBreak> = [];
+  const marks: Array<number> = [];
   let x = 0;
-  let i = 0;
-  while (i < chars.length) {
-    const v = runCharVariant(chars[i]!, run);
-    if (isSpacedOp(chars[i]!, i, chars.length)) {
-      x += med;
-      items.push({ kind: 'glyph', x, y: 0, text: chars[i]!, variant: v, sizePt: size });
-      x += measure(chars[i]!, size, v) + med;
-      i++;
-      continue;
+  // Where the stretch after the last place to break at begins, and its reach.
+  let from = 0;
+  const inks = chars.map(({ text }): MathReach => {
+    const [over, under] = ctx.aligned && text === '&' ? [0, 0] : inkOf(text);
+    return { ascent: over * size, descent: under * size };
+  });
+  let kindBefore = before;
+  // Neighbours in one face with no room between them are one text.
+  let text = '';
+  const flush = (variant: MathVariant): void => {
+    if (text === '') return;
+    items.push({ kind: 'glyph', x, y: 0, text, variant, sizePt: size });
+    x += measure(text, size, variant);
+    text = '';
+  };
+  const breaksAt = (kind: MathKind | undefined): boolean => kind === 'binary' || kind === 'rel';
+  chars.forEach(({ text: ch, variant }, k) => {
+    const { kind, room } = set[k]!;
+    if (ctx.aligned && ch === '&') {
+      if (k > 0) flush(chars[k - 1]!.variant);
+      marks.push(x);
+      return;
     }
-    // Group consecutive non-operator characters of the same variant.
-    let seg = '';
-    let j = i;
-    while (
-      j < chars.length &&
-      runCharVariant(chars[j]!, run) === v &&
-      !isSpacedOp(chars[j]!, j, chars.length)
-    ) {
-      seg += chars[j];
-      j++;
+    if (k > 0 && (room > 0 || variant !== chars[k - 1]!.variant)) flush(chars[k - 1]!.variant);
+    // On a line of its own a formula is broken before an operator, in a text after it.
+    if (room > 0 && breaksAt(ctx.own ? kind : kindBefore)) {
+      breaks.push({
+        items: items.length,
+        end: x,
+        start: x + room,
+        reach: reachOf(...inks.slice(from, k)),
+      });
+      from = k;
     }
-    items.push({ kind: 'glyph', x, y: 0, text: seg, variant: v, sizePt: size });
-    x += measure(seg, size, v);
-    i = j;
-  }
-  return { width: x, ascent: size * ASCENT, descent: size * DESCENT, items };
+    kindBefore = kind ?? kindBefore;
+    x += room;
+    text += ch;
+  });
+  flush(chars[chars.length - 1]!.variant);
+  return {
+    width: x,
+    ...reachOf(...inks),
+    items,
+    breaks,
+    rest: reachOf(...inks.slice(from)),
+    marks,
+    ...(last ? { last } : {}),
+  };
 }
 
 function layoutRow(
   node: { readonly children: ReadonlyArray<MathNode> },
-  ctx: MathCtx,
+  ctx: MathStyle,
   measure: MeasureMath,
-): MathBox {
+  before?: MathKind,
+): MathPart {
   let x = 0;
-  let ascent = 0;
-  let descent = 0;
+  let last = before;
+  let rest: MathReach = { ascent: 0, descent: 0 };
   const items: Array<MathDrawItem> = [];
+  const breaks: Array<MathBreak> = [];
+  const marks: Array<number> = [];
   for (const child of node.children) {
-    const box = layoutMath(child, ctx, measure);
+    const box = layoutPart(child, ctx, measure, last);
+    last = box.last ?? last;
+    for (const b of box.breaks ?? []) {
+      breaks.push({
+        items: items.length + b.items,
+        end: x + b.end,
+        start: x + b.start,
+        reach: reachOf(rest, b.reach),
+      });
+      rest = { ascent: 0, descent: 0 };
+    }
+    rest = reachOf(rest, box.rest ?? box);
+    for (const mark of box.marks ?? []) marks.push(x + mark);
     for (const it of shiftItems(box.items, x, 0)) items.push(it);
     x += box.width;
-    ascent = Math.max(ascent, box.ascent);
-    descent = Math.max(descent, box.descent);
   }
-  return { width: x, ascent, descent, items };
+  return {
+    width: x,
+    ...reachOf(rest, ...breaks.map((b) => b.reach)),
+    items,
+    breaks,
+    rest,
+    marks,
+    ...(last ? { last } : {}),
+  };
 }
 
-function layoutFraction(
-  node: { readonly num: MathNode; readonly den: MathNode; readonly barless?: boolean },
-  ctx: MathCtx,
+// A part of a row where it stands: the characters of a run look at what is
+// beside them; any other part is an operand, but for an operator with a script,
+// a limit or a text over it, which stays one.
+function layoutPart(
+  node: MathNode,
+  ctx: MathStyle,
+  measure: MeasureMath,
+  before: MathKind | undefined,
+): MathPart {
+  if (node.type === 'run') return layoutRun(node, ctx, measure, before);
+  if (node.type === 'row') return layoutRow(node, ctx, measure, before);
+  const { width, ascent, descent, items } = layoutNode(node, { ...ctx, aligned: false }, measure);
+  const box: MathBox = { width, ascent, descent, items };
+  if (items.length === 0 && width === 0) return box;
+  const sign = operatorOf(node);
+  const kind = sign
+    ? mathKind(sign, before, undefined, undefined)
+    : node.type === 'fraction' && !node.slanted
+      ? 'inner'
+      : 'ord';
+  const room = ctx.level > 0 ? 0 : mathRoom(before, kind) * ctx.sizePt;
+  if (room === 0) return { ...box, last: kind };
+  return {
+    ...box,
+    width: room + width,
+    items: shiftItems(items, room, 0),
+    last: kind,
+    // The room of an operator beside it is a place to break the line as one within a run.
+    ...(!ctx.own && (before === 'binary' || before === 'rel')
+      ? { breaks: [{ items: 0, end: 0, start: room, reach: { ascent: 0, descent: 0 } }] }
+      : {}),
+  };
+}
+
+/** A part of a construct: a row of its own, or, left empty, the room of a placeholder. */
+function layoutArgument(node: MathNode, ctx: MathStyle, measure: MeasureMath): MathPart {
+  if (node.type === 'row' && node.children.length === 0)
+    return { width: EMPTY_WIDTH * ctx.sizePt, ascent: 0.79 * ctx.sizePt, descent: 0, items: [] };
+  return layoutNode(node, { ...ctx, aligned: false }, measure);
+}
+
+function operatorOf(node: MathNode): string | undefined {
+  switch (node.type) {
+    case 'groupChr':
+      return mathKind(node.char, 'ord', undefined, undefined) === 'rel' ? node.char : undefined;
+    case 'script':
+    case 'limit':
+    case 'accent':
+    case 'bar':
+      return operatorOf(node.base);
+    case 'row':
+      return node.children.length === 1 ? operatorOf(node.children[0]!) : undefined;
+    case 'run': {
+      const [only, more] = mathChars(node);
+      return only && !more && !node.nor ? only.text : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+// How far the parts of a fraction stand from the baseline, and the least gap to its
+// rule: on a line of its own, and in a line of text or in another fraction. The last two
+// are a stack without a rule, and the least gap between its parts.
+const FRACTION = { up: 0.59, down: 0.5, gap: 0.06, stackUp: 0.46, stackDown: 0.38, stackGap: 0.18 };
+// Without a rule on a line of its own: not measured.
+const LARGE_FRACTION = {
+  up: 0.76,
+  down: 0.67,
+  gap: 0.12,
+  stackUp: 0.76,
+  stackDown: 0.67,
+  stackGap: 0.42,
+};
+
+function layoutFraction(node: MathFraction, ctx: MathStyle, measure: MeasureMath): MathBox {
+  if (node.slanted) return layoutSlanted(node, node.slanted, ctx, measure);
+  const size = ctx.sizePt;
+  const part = ctx.own ? { ...ctx, large: false } : smaller(ctx);
+  const num = layoutArgument(node.num, part, measure);
+  // Under a rule as under a root's: The TeXbook's, measured under a root alone.
+  const den = layoutArgument(node.den, { ...part, cramped: true }, measure);
+  const width = Math.max(num.width, den.width);
+  const at = ctx.large ? LARGE_FRACTION : FRACTION;
+  const [axis, rule] = [AXIS * size, RULE * size];
+  let up: number;
+  let down: number;
+  if (node.barless) {
+    [up, down] = [at.stackUp * size, at.stackDown * size];
+    const lacks = at.stackGap * size - (up - num.descent - (den.ascent - down));
+    if (lacks > 0) [up, down] = [up + lacks / 2, down + lacks / 2];
+  } else {
+    up = Math.max(at.up * size, axis + rule / 2 + at.gap * size + num.descent);
+    down = Math.max(at.down * size, den.ascent + at.gap * size + rule / 2 - axis);
+  }
+  return {
+    width,
+    ascent: Math.max(up + num.ascent, axis),
+    descent: Math.max(down + den.descent, -axis),
+    items: [
+      ...shiftItems(num.items, (width - num.width) / 2, up),
+      ...shiftItems(den.items, (width - den.width) / 2, -down),
+      ...(node.barless
+        ? []
+        : [{ kind: 'rule' as const, x: 0, y: axis - rule / 2, w: width, h: Math.max(rule, 0.5) }]),
+    ],
+  };
+}
+
+// A fraction set along a solidus: on the line, or the first part raised and the second
+// lowered, and both reaching over the solidus' ends.
+function layoutSlanted(
+  node: MathFraction,
+  type: 'lin' | 'skw',
+  ctx: MathStyle,
   measure: MeasureMath,
 ): MathBox {
   const size = ctx.sizePt;
-  const numBox = layoutMath(node.num, ctx, measure);
-  const denBox = layoutMath(node.den, ctx, measure);
-  const pad = FRAC_PAD * size;
-  const width = Math.max(numBox.width, denBox.width) + 2 * pad;
-  const barThick = Math.max(BAR_THICK * size, 0.5);
-  const axis = AXIS * size;
-  const gap = FRAC_GAP * size;
+  const num = layoutArgument(node.num, ctx, measure);
+  const den = layoutArgument(node.den, ctx, measure);
+  const skewed = type === 'skw';
+  const [up, down] = skewed ? [0.33 * size, 0.45 * size] : [0, 0];
+  const ascent = Math.max(num.ascent + up, den.ascent - down, 0.745 * size);
+  const descent = Math.max(num.descent - up, den.descent + down, 0.165 * size);
+  const [top, foot] = skewed ? [ascent - 0.05 * size, 0.08 * size - descent] : [ascent, -descent];
+  const lean = Math.min(0.48 * (top - foot), 0.9 * size);
+  const beside = skewed ? -0.055 * size : 0.04 * size;
+  const x = num.width + beside;
+  return {
+    width: x + lean + beside + den.width,
+    ascent,
+    descent,
+    items: [
+      ...shiftItems(num.items, 0, up),
+      {
+        kind: 'path',
+        segments: [
+          { op: 'move', x, y: foot },
+          { op: 'line', x: x + lean, y: top },
+        ],
+        strokeWidthPt: Math.max(RULE * size, 0.5),
+      },
+      ...shiftItems(den.items, x + lean + beside, -down),
+    ],
+  };
+}
 
-  const items: Array<MathDrawItem> = [];
-  const numBaseY = axis + barThick / 2 + gap + numBox.descent;
-  const numX = (width - numBox.width) / 2;
-  for (const it of shiftItems(numBox.items, numX, numBaseY)) items.push(it);
-
-  const denBaseY = axis - barThick / 2 - gap - denBox.ascent;
-  const denX = (width - denBox.width) / 2;
-  for (const it of shiftItems(denBox.items, denX, denBaseY)) items.push(it);
-
-  if (!node.barless) {
-    items.push({ kind: 'rule', x: pad * 0.5, y: axis - barThick / 2, w: width - pad, h: barThick });
+/**
+ * How far a base's scripts stand from its baseline, in points: over a letter always the
+ * same; at anything taller, a little within its top and past its foot. Where both would
+ * come closer to each other than a seventh of an em, each gives way by half.
+ */
+function scriptShifts(
+  base: { readonly ascent: number; readonly descent: number; readonly letter: boolean },
+  sup: MathBox | undefined,
+  sub: MathBox | undefined,
+  { sizePt: size, cramped }: MathStyle,
+): { readonly up: number; readonly down: number } {
+  let up = (cramped ? 0.3 : 0.37) * size;
+  let down = 0.2 * size;
+  if (!base.letter) {
+    up = Math.max(up, base.ascent - 0.217 * size);
+    down = Math.max(down, base.descent + 0.157 * size);
   }
-  const ascent = numBaseY + numBox.ascent;
-  const descent = -(denBaseY - denBox.descent);
-  return { width, ascent, descent, items };
+  if (sup && sub) {
+    const lacks = 0.147 * size - (up - sup.descent - (sub.ascent - down));
+    if (lacks > 0) return { up: up + lacks / 2, down: down + lacks / 2 };
+  }
+  return { up, down };
+}
+
+/** Whether a base takes its scripts as a letter does: letters, and brackets no larger. */
+function isLetter(node: MathNode, box: MathBox, size: number): boolean {
+  if (node.type === 'run') return true;
+  if (node.type === 'row')
+    return node.children.length === 1 && isLetter(node.children[0]!, box, size);
+  return node.type === 'delimiter' && box.ascent <= 0.8 * size && box.descent <= 0.26 * size;
 }
 
 // m:sSup / m:sSub / m:sSubSup / m:sPre — a base with sub/superscripts.
-function layoutScript(node: MathScript, ctx: MathCtx, measure: MeasureMath): MathBox {
+function layoutScript(node: MathScript, ctx: MathStyle, measure: MeasureMath): MathBox {
   const size = ctx.sizePt;
-  const scriptSize = size * SCRIPT_SIZE;
-  const baseBox = layoutMath(node.base, ctx, measure);
-  const supBox = node.sup ? layoutMath(node.sup, { sizePt: scriptSize }, measure) : undefined;
-  const subBox = node.sub ? layoutMath(node.sub, { sizePt: scriptSize }, measure) : undefined;
-  const kern = 0.05 * size;
-  const scriptW = Math.max(supBox?.width ?? 0, subBox?.width ?? 0);
-
-  const baseX = node.pre ? scriptW + kern : 0;
-  const scriptX = node.pre ? 0 : baseBox.width + kern;
-
-  const items: Array<MathDrawItem> = [...shiftItems(baseBox.items, baseX, 0)];
-  let ascent = baseBox.ascent;
-  let descent = baseBox.descent;
-
-  if (supBox) {
-    const supShift = Math.max(baseBox.ascent - 0.25 * scriptSize, 0.45 * size);
-    for (const it of shiftItems(supBox.items, scriptX, supShift)) items.push(it);
-    ascent = Math.max(ascent, supShift + supBox.ascent);
-  }
-  if (subBox) {
-    const subShift = Math.max(baseBox.descent + 0.2 * scriptSize, 0.18 * size);
-    for (const it of shiftItems(subBox.items, scriptX, -subShift)) items.push(it);
-    descent = Math.max(descent, subShift + subBox.descent);
-  }
-  return { width: baseBox.width + kern + scriptW, ascent, descent, items };
-}
-
-// m:rad — radical. The surd (√) is drawn as a stroked path sized to the
-// radicand, with the vinculum (overbar) extending across it.
-function layoutRadical(node: MathRadical, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const size = ctx.sizePt;
-  const radBox = layoutMath(node.radicand, ctx, measure);
-  const rule = Math.max(0.05 * size, 0.6);
-  const gap = 0.12 * size;
-  const radAsc = radBox.ascent;
-  const radDesc = radBox.descent;
-  const radH = radAsc + radDesc;
-  const barY = radAsc + gap;
-  const surdW = Math.max(0.5 * size, radH * 0.45);
-  const bottom = -radDesc - rule * 0.5;
-  const pad = 0.12 * size;
-
-  const items: Array<MathDrawItem> = [];
-  let degW = 0;
-  if (node.degree) {
-    const degBox = layoutMath(node.degree, { sizePt: size * 0.5 }, measure);
-    degW = degBox.width;
-    for (const it of shiftItems(degBox.items, 0, barY * 0.35)) items.push(it);
-  }
-  const surdX = degW;
-  const startY = barY - radH * 0.5;
-  const surd: Array<PathSegment> = [
-    { op: 'move', x: surdX, y: startY },
-    { op: 'line', x: surdX + surdW * 0.45, y: bottom },
-    { op: 'line', x: surdX + surdW * 0.85, y: barY },
-    { op: 'line', x: surdX + surdW + radBox.width + pad, y: barY },
-  ];
-  items.push({ kind: 'path', segments: surd, strokeWidthPt: Math.max(rule, 0.8) });
-  for (const it of shiftItems(radBox.items, surdX + surdW, 0)) items.push(it);
-
+  const base = layoutArgument(node.base, ctx, measure);
+  const sup = node.sup && layoutArgument(node.sup, smaller(ctx), measure);
+  const sub = node.sub && layoutArgument(node.sub, smaller(ctx), measure);
+  const letter = isLetter(node.base, base, size);
+  const { up, down } = scriptShifts({ ...base, letter }, sup, sub, ctx);
+  // A letter leans into the room of what is raised beside it.
+  const kern = !node.pre && letter && node.base.type !== 'delimiter' ? 0.05 * size : 0;
+  const scripts = Math.max(sup ? kern + sup.width : 0, sub?.width ?? 0);
+  const baseX = node.pre ? scripts : 0;
+  const x = node.pre ? 0 : base.width;
   return {
-    width: degW + surdW + radBox.width + pad,
-    ascent: barY + rule,
-    descent: radDesc + rule,
-    items,
+    width: base.width + scripts + (node.pre ? 0 : 0.04 * size),
+    ascent: Math.max(base.ascent, sup ? up + sup.ascent : 0, sub ? sub.ascent - down : 0),
+    descent: Math.max(base.descent, sub ? down + sub.descent : 0, sup ? sup.descent - up : 0),
+    items: [
+      ...shiftItems(base.items, baseX, 0),
+      ...(sup ? shiftItems(sup.items, x + kern, up) : []),
+      ...(sub ? shiftItems(sub.items, x, -down) : []),
+    ],
   };
 }
 
-// Big operators drawn as vector paths (so no math font is needed). Sum-like
-// operators default to limits under/over; integrals to sub/super scripts.
-const NARY_AXIS = 0.28; // visual centre above the baseline (× em)
+// m:rad — a root, whose degree stands on the sign's shoulder.
+function layoutRadical(node: MathRadical, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const size = ctx.sizePt;
+  const inside = layoutArgument(node.radicand, { ...ctx, cramped: true }, measure);
+  const sign = rootSign(inside, size);
+  const degree = node.degree && layoutNode(node.degree, smaller(ctx, 2), measure);
+  const x = degree ? Math.max(0, degree.width - 0.238 * size) : 0;
+  const up = 0.655 * sign.height - sign.descent;
+  return {
+    width: x + sign.width,
+    ascent: Math.max(sign.ascent + 0.05 * size, degree ? up + degree.ascent : 0),
+    descent: Math.max(sign.descent, inside.descent),
+    items: [
+      ...(degree ? shiftItems(degree.items, 0.075 * size, up) : []),
+      ...shiftItems(sign.items, x, 0),
+      ...shiftItems(inside.items, x + sign.insideX, 0),
+    ],
+  };
+}
+
+/** How far over the top of a base, and under its foot, the text set there is. */
+function limitShifts(
+  base: { readonly ascent: number; readonly descent: number },
+  over: MathBox | undefined,
+  under: MathBox | undefined,
+  size: number,
+): { readonly up: number; readonly down: number } {
+  return {
+    up: base.ascent + 0.25 * size + (over?.descent ?? 0),
+    down: base.descent + Math.max(0.6 * size, (under?.ascent ?? 0) + 0.1 * size),
+  };
+}
+
+/** The operators whose limits stand over and under them, where the file does not say. */
 const SUM_LIKE = new Set(['∑', '∏', '∐', '⋃', '⋂', '⋁', '⋀', '⨀', '⨁', '⨂']);
 
-function layoutBigOp(op: string, size: number, measure: MeasureMath): MathBox {
-  const axisC = NARY_AXIS * size;
-  if (op === '∑') {
-    const half = size * 0.75;
-    const top = axisC + half;
-    const bot = axisC - half;
-    const w = size * 0.85;
-    const segs: Array<PathSegment> = [
-      { op: 'move', x: w, y: top },
-      { op: 'line', x: 0, y: top },
-      { op: 'line', x: w * 0.52, y: axisC },
-      { op: 'line', x: 0, y: bot },
-      { op: 'line', x: w, y: bot },
-    ];
-    return bigOpBox(w + size * 0.08, top, bot, segs, Math.max(size * 0.075, 1));
-  }
-  if (op === '∏') {
-    const half = size * 0.75;
-    const top = axisC + half;
-    const bot = axisC - half;
-    const w = size * 0.9;
-    const segs: Array<PathSegment> = [
-      { op: 'move', x: 0, y: top },
-      { op: 'line', x: w, y: top },
-      { op: 'move', x: w * 0.22, y: top },
-      { op: 'line', x: w * 0.22, y: bot },
-      { op: 'move', x: w * 0.78, y: top },
-      { op: 'line', x: w * 0.78, y: bot },
-    ];
-    return bigOpBox(w + size * 0.08, top, bot, segs, Math.max(size * 0.08, 1));
-  }
-  if (op === '∫' || op === '∮') {
-    const half = size * 0.95;
-    const top = axisC + half;
-    const bot = axisC - half;
-    const w = size * 0.5;
-    const segs: Array<PathSegment> = [
-      { op: 'move', x: w * 0.72, y: top },
-      { op: 'cubic', x1: w * 0.2, y1: top, x2: w * 0.78, y2: axisC, x: w * 0.42, y: axisC },
-      { op: 'cubic', x1: w * 0.06, y1: axisC, x2: w * 0.64, y2: bot, x: w * 0.12, y: bot },
-    ];
-    return bigOpBox(w + size * 0.06, top, bot, segs, Math.max(size * 0.06, 0.9));
-  }
-  // Fallback: an enlarged glyph for less common operators.
-  const opSize = size * 1.4;
-  return {
-    width: measure(op, opSize, 'regular'),
-    ascent: opSize * ASCENT,
-    descent: opSize * DESCENT,
-    items: [{ kind: 'glyph', x: 0, y: 0, text: op, variant: 'regular', sizePt: opSize }],
-  };
-}
-
-function bigOpBox(
-  width: number,
-  top: number,
-  bot: number,
-  segments: Array<PathSegment>,
-  strokeWidthPt: number,
-): MathBox {
-  return { width, ascent: top, descent: -bot, items: [{ kind: 'path', segments, strokeWidthPt }] };
-}
-
-function layoutNary(node: MathNary, ctx: MathCtx, measure: MeasureMath): MathBox {
+function layoutNary(node: MathNary, ctx: MathStyle, measure: MeasureMath): MathBox {
   const size = ctx.sizePt;
-  const opBox = layoutBigOp(node.op, size, measure);
-  const scriptSize = size * SCRIPT_SIZE;
-  const subBox = node.sub ? layoutMath(node.sub, { sizePt: scriptSize }, measure) : undefined;
-  const supBox = node.sup ? layoutMath(node.sup, { sizePt: scriptSize }, measure) : undefined;
-  const bodyBox = layoutMath(node.body, ctx, measure);
-  const undOvr = node.limLoc === 'undOvr' || (node.limLoc === undefined && SUM_LIKE.has(node.op));
-
-  const items: Array<MathDrawItem> = [];
-  let ascent = opBox.ascent;
-  let descent = opBox.descent;
-  let opGroupW: number;
-
-  if (undOvr) {
-    const stackW = Math.max(opBox.width, subBox?.width ?? 0, supBox?.width ?? 0);
-    for (const it of shiftItems(opBox.items, (stackW - opBox.width) / 2, 0)) items.push(it);
-    const gap = 0.06 * size;
-    if (supBox) {
-      const supY = opBox.ascent + gap + supBox.descent;
-      for (const it of shiftItems(supBox.items, (stackW - supBox.width) / 2, supY)) items.push(it);
-      ascent = Math.max(ascent, supY + supBox.ascent);
-    }
-    if (subBox) {
-      const subY = -(opBox.descent + gap + subBox.ascent);
-      for (const it of shiftItems(subBox.items, (stackW - subBox.width) / 2, subY)) items.push(it);
-      descent = Math.max(descent, -(subY - subBox.descent));
-    }
-    opGroupW = stackW;
-  } else {
-    for (const it of opBox.items) items.push(it);
-    const scriptX = opBox.width + 0.02 * size;
-    let scriptW = 0;
-    if (supBox) {
-      const supY = opBox.ascent - 0.4 * scriptSize;
-      for (const it of shiftItems(supBox.items, scriptX, supY)) items.push(it);
-      ascent = Math.max(ascent, supY + supBox.ascent);
-      scriptW = Math.max(scriptW, supBox.width);
-    }
-    if (subBox) {
-      const subY = -opBox.descent + 0.2 * scriptSize - subBox.ascent;
-      for (const it of shiftItems(subBox.items, scriptX, subY)) items.push(it);
-      descent = Math.max(descent, -(subY - subBox.descent));
-      scriptW = Math.max(scriptW, subBox.width);
-    }
-    opGroupW = opBox.width + 0.02 * size + scriptW;
-  }
-
-  const bodyX = opGroupW + 0.12 * size;
-  for (const it of shiftItems(bodyBox.items, bodyX, 0)) items.push(it);
+  const op = bigOperator(node.op, size, ctx.large, measure);
+  const sub = node.sub && layoutArgument(node.sub, smaller(ctx), measure);
+  const sup = node.sup && layoutArgument(node.sup, smaller(ctx), measure);
+  const body = layoutArgument(node.body, ctx, measure);
+  // In a line of text limits stand beside their operator, whatever is asked for.
+  const stacked =
+    ctx.large && (node.limLoc === 'undOvr' || (node.limLoc === undefined && SUM_LIKE.has(node.op)));
+  const { up, down } = stacked
+    ? limitShifts(op, sup, sub, size)
+    : scriptShifts({ ...op, letter: !ctx.large && !op.integral }, sup, sub, ctx);
+  // An integral leans: its upper limit stands further right than its lower one.
+  const [supX, subX] = stacked
+    ? [(op.width + op.lean - (sup?.width ?? 0)) / 2, (op.width - op.lean - (sub?.width ?? 0)) / 2]
+    : [op.width, op.width - op.lean];
+  const left = Math.min(0, sup ? supX : 0, sub ? subX : 0);
+  const right = Math.max(op.width, sup ? supX + sup.width : 0, sub ? subX + sub.width : 0);
+  const bodyX = right - left + THIN * size;
   return {
-    width: bodyX + bodyBox.width,
-    ascent: Math.max(ascent, bodyBox.ascent),
-    descent: Math.max(descent, bodyBox.descent),
-    items,
+    width: bodyX + body.width,
+    ascent: Math.max(op.ascent, body.ascent, sup ? up + sup.ascent : 0),
+    descent: Math.max(op.descent, body.descent, sub ? down + sub.descent : 0),
+    items: [
+      ...shiftItems(op.items, -left, 0),
+      ...(sup ? shiftItems(sup.items, supX - left, up) : []),
+      ...(sub ? shiftItems(sub.items, subX - left, -down) : []),
+      ...shiftItems(body.items, bodyX, 0),
+    ],
   };
 }
 
 // m:func — a function name then a thin space then its argument.
-function layoutFunc(node: MathFunc, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const nameBox = layoutMath(node.name, ctx, measure);
-  const bodyBox = layoutMath(node.body, ctx, measure);
-  const sp = 0.16 * ctx.sizePt;
-  const items: Array<MathDrawItem> = [
-    ...nameBox.items,
-    ...shiftItems(bodyBox.items, nameBox.width + sp, 0),
-  ];
+function layoutFunc(node: MathFunc, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const name = layoutArgument(node.name, ctx, measure);
+  const body = layoutArgument(node.body, ctx, measure);
+  const x = name.width + THIN * ctx.sizePt;
   return {
-    width: nameBox.width + sp + bodyBox.width,
-    ascent: Math.max(nameBox.ascent, bodyBox.ascent),
-    descent: Math.max(nameBox.descent, bodyBox.descent),
-    items,
+    width: x + body.width,
+    ascent: Math.max(name.ascent, body.ascent),
+    descent: Math.max(name.descent, body.descent),
+    items: [...name.items, ...shiftItems(body.items, x, 0)],
   };
 }
 
 // m:limLow / m:limUpp — a limit centred below/above the base.
-function layoutLimit(node: MathLimit, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const size = ctx.sizePt;
-  const baseBox = layoutMath(node.base, ctx, measure);
-  const limBox = layoutMath(node.lim, { sizePt: size * SCRIPT_SIZE }, measure);
-  const w = Math.max(baseBox.width, limBox.width);
-  const items: Array<MathDrawItem> = [...shiftItems(baseBox.items, (w - baseBox.width) / 2, 0)];
-  const gap = 0.08 * size;
-  let ascent = baseBox.ascent;
-  let descent = baseBox.descent;
-  if (node.pos === 'low') {
-    const limY = -(baseBox.descent + gap + limBox.ascent);
-    for (const it of shiftItems(limBox.items, (w - limBox.width) / 2, limY)) items.push(it);
-    descent = -(limY - limBox.descent);
-  } else {
-    const limY = baseBox.ascent + gap + limBox.descent;
-    for (const it of shiftItems(limBox.items, (w - limBox.width) / 2, limY)) items.push(it);
-    ascent = limY + limBox.ascent;
-  }
-  return { width: w, ascent, descent, items };
-}
-
-// A stretchy delimiter drawn as a path, sized to the content's ascent/descent.
-function bracketGlyph(
-  chr: string,
-  asc: number,
-  desc: number,
-  size: number,
-): { width: number; items: Array<MathDrawItem> } {
-  if (chr === '') return { width: 0, items: [] };
-  const margin = 0.1 * size;
-  const top = asc + margin;
-  const bot = -desc - margin;
-  const mid = (top + bot) / 2;
-  const stroke = Math.max(0.06 * size, 0.8);
-  const isOpen = '([{⟨〈⌊⌈'.includes(chr);
-  const path = (
-    segments: Array<PathSegment>,
-    width: number,
-  ): { width: number; items: Array<MathDrawItem> } => ({
-    width,
-    items: [{ kind: 'path', segments, strokeWidthPt: stroke }],
-  });
-
-  if (chr === '(' || chr === ')') {
-    const w = 0.32 * size;
-    const bulge = w * 0.85;
-    const x0 = isOpen ? w : 0;
-    const dir = isOpen ? -1 : 1;
-    return path(
-      [
-        { op: 'move', x: x0, y: top },
-        {
-          op: 'cubic',
-          x1: x0 + dir * bulge,
-          y1: mid + 0.45 * (top - mid),
-          x2: x0 + dir * bulge,
-          y2: mid - 0.45 * (top - mid),
-          x: x0,
-          y: bot,
-        },
-      ],
-      w,
-    );
-  }
-  if (chr === '[' || chr === ']') {
-    const w = 0.26 * size;
-    const xV = isOpen ? 0 : w;
-    const xA = isOpen ? w : 0;
-    return path(
-      [
-        { op: 'move', x: xA, y: top },
-        { op: 'line', x: xV, y: top },
-        { op: 'line', x: xV, y: bot },
-        { op: 'line', x: xA, y: bot },
-      ],
-      w,
-    );
-  }
-  if (chr === '{' || chr === '}') {
-    const w = 0.4 * size;
-    const dir = isOpen ? 1 : -1;
-    const xb = isOpen ? w : 0;
-    const tip = xb - dir * w;
-    return path(
-      [
-        { op: 'move', x: xb, y: top },
-        {
-          op: 'cubic',
-          x1: xb - dir * w * 0.5,
-          y1: top,
-          x2: xb - dir * w * 0.5,
-          y2: mid + 0.25 * (top - mid),
-          x: tip,
-          y: mid,
-        },
-        {
-          op: 'cubic',
-          x1: xb - dir * w * 0.5,
-          y1: mid - 0.25 * (top - mid),
-          x2: xb - dir * w * 0.5,
-          y2: bot,
-          x: xb,
-          y: bot,
-        },
-      ],
-      w,
-    );
-  }
-  if (chr === '⟨' || chr === '⟩' || chr === '〈' || chr === '〉') {
-    const w = 0.3 * size;
-    const xPoint = isOpen ? 0 : w;
-    const xOpen = isOpen ? w : 0;
-    return path(
-      [
-        { op: 'move', x: xOpen, y: top },
-        { op: 'line', x: xPoint, y: mid },
-        { op: 'line', x: xOpen, y: bot },
-      ],
-      w,
-    );
-  }
-  if (chr === '‖') {
-    const w = 0.3 * size;
-    return path(
-      [
-        { op: 'move', x: w * 0.3, y: top },
-        { op: 'line', x: w * 0.3, y: bot },
-        { op: 'move', x: w * 0.7, y: top },
-        { op: 'line', x: w * 0.7, y: bot },
-      ],
-      w,
-    );
-  }
-  // '|' and any other delimiter → a single vertical stroke.
-  const w = 0.18 * size;
-  return path(
-    [
-      { op: 'move', x: w / 2, y: top },
-      { op: 'line', x: w / 2, y: bot },
-    ],
-    w,
-  );
-}
-
-function layoutDelimiter(node: MathDelimiter, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const size = ctx.sizePt;
-  const inner: Array<MathDrawItem> = [];
-  let innerW = 0;
-  let innerAsc = 0;
-  let innerDesc = 0;
-  node.children.forEach((child, i) => {
-    if (i > 0 && node.sepChr) {
-      const sepBox = layoutMath({ type: 'run', text: node.sepChr, nor: true }, ctx, measure);
-      for (const it of shiftItems(sepBox.items, innerW, 0)) inner.push(it);
-      innerW += sepBox.width;
-      innerAsc = Math.max(innerAsc, sepBox.ascent);
-      innerDesc = Math.max(innerDesc, sepBox.descent);
-    }
-    const box = layoutMath(child, ctx, measure);
-    for (const it of shiftItems(box.items, innerW, 0)) inner.push(it);
-    innerW += box.width;
-    innerAsc = Math.max(innerAsc, box.ascent);
-    innerDesc = Math.max(innerDesc, box.descent);
-  });
-  innerAsc = Math.max(innerAsc, size * 0.6);
-  innerDesc = Math.max(innerDesc, size * 0.2);
-
-  const open = bracketGlyph(node.begChr, innerAsc, innerDesc, size);
-  const close = bracketGlyph(node.endChr, innerAsc, innerDesc, size);
-  const items: Array<MathDrawItem> = [...open.items];
-  for (const it of shiftItems(inner, open.width, 0)) items.push(it);
-  for (const it of shiftItems(close.items, open.width + innerW, 0)) items.push(it);
-  const margin = 0.1 * size;
+function layoutLimit(node: MathLimit, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const base = layoutArgument(node.base, ctx, measure);
+  const lim = layoutArgument(node.lim, smaller(ctx), measure);
+  const width = Math.max(base.width, lim.width);
+  const low = node.pos === 'low';
+  const { up, down } = limitShifts(base, lim, lim, ctx.sizePt);
+  const y = low ? -down : up;
   return {
-    width: open.width + innerW + close.width,
-    ascent: innerAsc + margin,
-    descent: innerDesc + margin,
-    items,
+    width,
+    ascent: Math.max(base.ascent, y + lim.ascent),
+    descent: Math.max(base.descent, lim.descent - y),
+    items: [
+      ...shiftItems(base.items, (width - base.width) / 2, 0),
+      ...shiftItems(lim.items, (width - lim.width) / 2, y),
+    ],
   };
 }
 
-function layoutMatrix(node: MathMatrix, ctx: MathCtx, measure: MeasureMath): MathBox {
+/** Whether a part is itself in brackets, and nothing else. */
+const isBracketed = (node: MathNode): boolean =>
+  node.type === 'delimiter' ||
+  (node.type === 'row' && node.children.length === 1 && isBracketed(node.children[0]!));
+
+function layoutDelimiter(node: MathDelimiter, ctx: MathStyle, measure: MeasureMath): MathBox {
   const size = ctx.sizePt;
-  const cells = node.rows.map((row) => row.map((cell) => layoutMath(cell, ctx, measure)));
-  const nCols = Math.max(0, ...cells.map((r) => r.length));
-  const colW = new Array<number>(nCols).fill(0);
-  const rowAsc: Array<number> = [];
-  const rowDesc: Array<number> = [];
-  cells.forEach((row, ri) => {
-    let a = 0;
-    let d = 0;
-    row.forEach((cb, ci) => {
-      colW[ci] = Math.max(colW[ci]!, cb.width);
-      a = Math.max(a, cb.ascent);
-      d = Math.max(d, cb.descent);
-    });
-    rowAsc[ri] = a;
-    rowDesc[ri] = d;
-  });
-  const colGap = 0.7 * size;
-  const rowGap = 0.35 * size;
-  const totalW = colW.reduce((s, w) => s + w, 0) + colGap * Math.max(0, nCols - 1);
-  const rowH = rowAsc.map((a, i) => a + rowDesc[i]!);
-  const totalH = rowH.reduce((s, h) => s + h, 0) + rowGap * Math.max(0, cells.length - 1);
-  const axis = AXIS * size;
+  const boxes = node.children.map((child) => layoutArgument(child, ctx, measure));
+  let ascent = Math.max(0, ...boxes.map((box) => box.ascent));
+  let descent = Math.max(0, ...boxes.map((box) => box.descent));
+  const height = bracketHeight(ascent, descent, size, node.children.some(isBracketed));
 
   const items: Array<MathDrawItem> = [];
-  let y = totalH / 2 + axis; // top of the matrix
-  cells.forEach((row, ri) => {
-    const baseline = y - rowAsc[ri]!;
-    let x = 0;
-    row.forEach((cb, ci) => {
-      const cellX = x + (colW[ci]! - cb.width) / 2;
-      for (const it of shiftItems(cb.items, cellX, baseline)) items.push(it);
-      x += colW[ci]! + colGap;
-    });
-    y -= rowH[ri]! + rowGap;
+  let x = 0;
+  const put = (box: MathBox): void => {
+    for (const it of shiftItems(box.items, x, 0)) items.push(it);
+    x += box.width;
+    ascent = Math.max(ascent, box.ascent);
+    descent = Math.max(descent, box.descent);
+  };
+  const room = (from: MathKind, to: MathKind): void => {
+    if (ctx.level === 0) x += mathRoom(from, to) * size;
+  };
+  const kindOf = (child: MathNode | undefined): MathKind =>
+    child?.type === 'fraction' ||
+    (child?.type === 'row' && child.children.length === 1 && child.children[0]!.type === 'fraction')
+      ? 'inner'
+      : 'ord';
+  // §22.1.2.95 m:sepChr — a bar where none is named. A bar grows with the brackets,
+  // any other separator is set as in a row: a comma has room after it.
+  const { sepChr = '\u2502' } = node;
+  put(bracketSign(node.begChr, height, size, measure));
+  boxes.forEach((box, k) => {
+    if (k > 0 && sepChr !== '') {
+      const kind = isBar(sepChr) ? 'ord' : mathKind(sepChr, 'ord', undefined, undefined);
+      room(kindOf(node.children[k - 1]), kind);
+      put(
+        isBar(sepChr)
+          ? bracketSign(sepChr, height, size, measure)
+          : layoutRun({ type: 'run', text: sepChr }, ctx, measure),
+      );
+      room(kind, kindOf(node.children[k]));
+    }
+    put(box);
   });
-  return { width: totalW, ascent: totalH / 2 + axis, descent: totalH / 2 - axis, items };
+  put(bracketSign(node.endChr, height, size, measure));
+  return { width: x, ascent, descent, items };
 }
 
-// m:eqArr — equations stacked vertically, left-aligned, the block centred on
-// the math axis (like a 1-column matrix but flush-left).
-function layoutEqArray(node: MathEqArray, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const size = ctx.sizePt;
-  const boxes = node.rows.map((r) => layoutMath(r, ctx, measure));
-  const width = Math.max(0, ...boxes.map((b) => b.width));
-  const rowGap = 0.5 * size;
-  const rowH = boxes.map((b) => b.ascent + b.descent);
-  const totalH = rowH.reduce((s, h) => s + h, 0) + rowGap * Math.max(0, boxes.length - 1);
-  const axis = AXIS * size;
-
-  const items: Array<MathDrawItem> = [];
-  let y = totalH / 2 + axis; // top of the block
-  boxes.forEach((b, i) => {
-    const baseline = y - b.ascent;
-    for (const it of shiftItems(b.items, 0, baseline)) items.push(it); // flush-left
-    y -= rowH[i]! + rowGap;
-  });
-  return { width, ascent: totalH / 2 + axis, descent: totalH / 2 - axis, items };
-}
-
-function layoutAccent(node: MathAccent, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const baseBox = layoutMath(node.base, ctx, measure);
-  const size = ctx.sizePt;
-  const y = baseBox.ascent + 0.04 * size;
-  const cx = baseBox.width / 2;
-  const items: Array<MathDrawItem> = [...baseBox.items];
-  const accH = drawAccent(node.char, cx, y, baseBox.width, size, items);
-  return { width: baseBox.width, ascent: y + accH, descent: baseBox.descent, items };
-}
-
-function drawAccent(
-  char: string,
-  cx: number,
-  y: number,
-  baseW: number,
+/**
+ * The lines of a matrix or an array about the axis: how far each stands over the
+ * baseline. A line follows another at a line of the face, or further where they would
+ * come closer than a third of an em.
+ */
+function stackRows(
+  rows: ReadonlyArray<{ readonly ascent: number; readonly descent: number }>,
   size: number,
-  items: Array<MathDrawItem>,
-): number {
-  const aw = Math.min(baseW * 0.85, 0.7 * size);
-  const stroke = Math.max(0.05 * size, 0.7);
-  const cp = char.codePointAt(0) ?? 0;
-  if (char === '^' || char === 'ˆ' || cp === 0x0302) {
-    const h = 0.18 * size;
-    items.push({
-      kind: 'path',
-      segments: [
-        { op: 'move', x: cx - aw / 2, y },
-        { op: 'line', x: cx, y: y + h },
-        { op: 'line', x: cx + aw / 2, y },
-      ],
-      strokeWidthPt: stroke,
-    });
-    return h;
-  }
-  if (char === '~' || char === '˜' || cp === 0x0303) {
-    const h = 0.12 * size;
-    items.push({
-      kind: 'path',
-      segments: [
-        { op: 'move', x: cx - aw / 2, y },
-        {
-          op: 'cubic',
-          x1: cx - aw * 0.25,
-          y1: y + h,
-          x2: cx - aw * 0.1,
-          y2: y - h * 0.4,
-          x: cx,
-          y: y + h * 0.3,
-        },
-        {
-          op: 'cubic',
-          x1: cx + aw * 0.1,
-          y1: y + h,
-          x2: cx + aw * 0.25,
-          y2: y - h * 0.4,
-          x: cx + aw / 2,
-          y,
-        },
-      ],
-      strokeWidthPt: stroke,
-    });
-    return h;
-  }
-  if (char === '→' || cp === 0x20d7) {
-    const sh = y + 0.06 * size;
-    const head = 0.06 * size;
-    items.push({
-      kind: 'path',
-      segments: [
-        { op: 'move', x: cx - aw / 2, y: sh },
-        { op: 'line', x: cx + aw / 2, y: sh },
-        { op: 'move', x: cx + aw / 2 - head, y: sh + head },
-        { op: 'line', x: cx + aw / 2, y: sh },
-        { op: 'line', x: cx + aw / 2 - head, y: sh - head },
-      ],
-      strokeWidthPt: stroke,
-    });
-    return 0.14 * size;
-  }
-  if (char === '.' || cp === 0x0307) {
-    const d = Math.max(0.07 * size, 1);
-    items.push({ kind: 'rule', x: cx - d / 2, y, w: d, h: d });
-    return 0.1 * size + d;
-  }
-  if (cp === 0x0308) {
-    const d = Math.max(0.07 * size, 1);
-    const off = 0.12 * size;
-    items.push({ kind: 'rule', x: cx - off - d / 2, y, w: d, h: d });
-    items.push({ kind: 'rule', x: cx + off - d / 2, y, w: d, h: d });
-    return 0.1 * size + d;
-  }
-  // bar / macron and any other accent → a horizontal rule.
-  items.push({ kind: 'rule', x: cx - aw / 2, y, w: aw, h: stroke });
-  return 0.08 * size;
+): { readonly at: ReadonlyArray<number>; readonly ascent: number; readonly descent: number } {
+  let y = 0;
+  const from = rows.map((row, k) => {
+    const above = rows[k - 1];
+    if (above) y -= Math.max(ROW_STEP * size, above.descent + row.ascent + 0.32 * size);
+    return y;
+  });
+  const top = rows[0]?.ascent ?? 0;
+  const foot = y - (rows[rows.length - 1]?.descent ?? 0);
+  const lift = AXIS * size - (top + foot) / 2;
+  return { at: from.map((row) => row + lift), ascent: top + lift, descent: -(foot + lift) };
 }
 
-function layoutBar(node: MathBar, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const baseBox = layoutMath(node.base, ctx, measure);
+// m:m — a matrix: its columns centred, an em apart.
+function layoutMatrix(node: MathMatrix, ctx: MathStyle, measure: MeasureMath): MathBox {
   const size = ctx.sizePt;
-  const rule = Math.max(0.05 * size, 0.6);
-  const gap = 0.08 * size;
-  const items: Array<MathDrawItem> = [...baseBox.items];
-  if (node.pos === 'top') {
-    const y = baseBox.ascent + gap;
-    items.push({ kind: 'rule', x: 0, y, w: baseBox.width, h: rule });
-    return { width: baseBox.width, ascent: y + rule, descent: baseBox.descent, items };
-  }
-  const y = -baseBox.descent - gap - rule;
-  items.push({ kind: 'rule', x: 0, y, w: baseBox.width, h: rule });
-  return { width: baseBox.width, ascent: baseBox.ascent, descent: -y, items };
+  const rows = node.rows.map((row) => row.map((cell) => layoutArgument(cell, ctx, measure)));
+  const widths: Array<number> = [];
+  for (const row of rows)
+    row.forEach((box, k) => (widths[k] = Math.max(widths[k] ?? 0, box.width)));
+  const lefts = widths.map((_, k) => widths.slice(0, k).reduce((sum, w) => sum + w + size, 0));
+  const { at, ...box } = stackRows(
+    rows.map((row) => reachOf(...row)),
+    size,
+  );
+  return {
+    ...box,
+    width: (lefts[lefts.length - 1] ?? 0) + (widths[widths.length - 1] ?? 0),
+    items: rows.flatMap((row, r) =>
+      row.flatMap((cell, k) =>
+        shiftItems(cell.items, lefts[k]! + (widths[k]! - cell.width) / 2, at[r]!),
+      ),
+    ),
+  };
 }
 
-function layoutGroupChr(node: MathGroupChr, ctx: MathCtx, measure: MeasureMath): MathBox {
-  const baseBox = layoutMath(node.base, ctx, measure);
+// m:eqArr — lines one under another, each centred, or, where they hold ampersands, set so
+// that the first of each line are above one another. What stands between that one and the
+// next is flushed left, what follows the next right, and so on by turns.
+function layoutEqArray(node: MathEqArray, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const rows = node.rows.map((row) =>
+    row.type === 'row' && row.children.length === 0
+      ? layoutArgument(row, ctx, measure)
+      : layoutNode(row, { ...ctx, aligned: true }, measure),
+  );
+  const { at, ...box } = stackRows(rows, ctx.sizePt);
+  // Each line's stretches between its points, and the column each stretch has.
+  const stops = rows.map((row) => [0, ...(row.marks ?? []), row.width]);
+  const columns: Array<number> = [];
+  for (const row of stops)
+    if (row.length > 2)
+      for (let k = 0; k + 1 < row.length; k++)
+        columns[k] = Math.max(columns[k] ?? 0, row[k + 1]! - row[k]!);
+  const total = columns.reduce((sum, w) => sum + w, 0);
+  const width = Math.max(total, ...rows.map((row) => row.width));
+  return {
+    ...box,
+    width,
+    items: rows.flatMap((row, r) => {
+      const points = stops[r]!;
+      if (points.length === 2) return shiftItems(row.items, (width - row.width) / 2, at[r]!);
+      // Where each stretch goes from where it was set.
+      let left = (width - total) / 2;
+      const moves = columns.slice(0, points.length - 1).map((column, k) => {
+        const own = points[k + 1]! - points[k]!;
+        const move = left + (k % 2 === 0 ? column - own : 0) - points[k]!;
+        left += column;
+        return move;
+      });
+      return row.items.flatMap((item) => {
+        const x = itemX(item);
+        const k = points.findIndex((stop, i) => i > 0 && x < stop - 1e-6);
+        return shiftItems([item], moves[(k < 0 ? points.length - 1 : k) - 1]!, at[r]!);
+      });
+    }),
+  };
+}
+
+/** Where an item begins. */
+function itemX(item: MathDrawItem): number {
+  if (item.kind !== 'path') return item.x;
+  return Math.min(...item.segments.flatMap((s) => (s.op === 'close' ? [] : [s.x])));
+}
+
+// §22.1.2.2 m:accPr — the mark over a base: as wide as the base where it is a
+// rule or an arrow, no wider than a letter where it is a letter's accent.
+function layoutAccent(node: MathAccent, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const base = layoutArgument(node.base, ctx, measure);
+  const mark = accentMark(node.char, base.width, ctx.sizePt, measure);
+  const y = base.ascent + (mark.gap ?? 0.05) * ctx.sizePt;
+  return {
+    width: base.width,
+    ascent: y + mark.height,
+    descent: base.descent,
+    items: [...base.items, ...shiftItems(mark.items, base.width / 2, y)],
+  };
+}
+
+function layoutBar(node: MathBar, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const base = layoutArgument(node.base, ctx, measure);
   const size = ctx.sizePt;
-  const gap = 0.06 * size;
-  const braceH = 0.18 * size;
-  const stroke = Math.max(0.05 * size, 0.7);
-  const w = baseBox.width;
-  const items: Array<MathDrawItem> = [...baseBox.items];
-  // A horizontal curly brace: two cubics meeting at a central tip.
-  const hbrace = (yBase: number, dir: number): Array<PathSegment> => [
-    { op: 'move', x: 0, y: yBase },
-    {
-      op: 'cubic',
-      x1: w * 0.1,
-      y1: yBase,
-      x2: w * 0.4,
-      y2: yBase,
-      x: w / 2 - 0.02 * size,
-      y: yBase + dir * braceH,
-    },
-    { op: 'move', x: w, y: yBase },
-    {
-      op: 'cubic',
-      x1: w * 0.9,
-      y1: yBase,
-      x2: w * 0.6,
-      y2: yBase,
-      x: w / 2 + 0.02 * size,
-      y: yBase + dir * braceH,
-    },
-  ];
-  if (node.pos === 'top') {
-    const yBase = baseBox.ascent + gap + braceH;
-    items.push({ kind: 'path', segments: hbrace(yBase, -1), strokeWidthPt: stroke });
-    return { width: w, ascent: yBase, descent: baseBox.descent, items };
+  const [rule, gap] = [Math.max(RULE * size, 0.5), 0.17 * size];
+  const over = node.pos === 'top';
+  const y = over ? base.ascent + gap : -base.descent - gap - rule;
+  return {
+    width: base.width,
+    ascent: over ? y + rule : base.ascent,
+    descent: over ? base.descent : -y,
+    items: [...base.items, { kind: 'rule', x: 0, y, w: base.width, h: rule }],
+  };
+}
+
+// m:borderBox — rules about the base at a little distance, and strokes from edge
+// to edge of the frame, drawn or not.
+function layoutBorderBox(node: MathBorderBox, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const base = layoutArgument(node.base, ctx, measure);
+  const size = ctx.sizePt;
+  const thick = Math.max(0.05 * size, 0.6);
+  const has = (side: 'top' | 'bot' | 'left' | 'right'): boolean => !node.open?.includes(side);
+  const pad = (side: 'top' | 'bot' | 'left' | 'right'): number => (has(side) ? 0.23 * size : 0);
+  const width = pad('left') + base.width + pad('right');
+  const top = base.ascent + pad('top');
+  const foot = -base.descent - pad('bot');
+  const rule = (x: number, y: number, w: number, h: number): MathDrawItem => ({
+    kind: 'rule',
+    x,
+    y,
+    w,
+    h,
+  });
+  const strokes = (node.strikes ?? []).map((stroke): MathDrawItem => {
+    if (stroke === 'h') return rule(0, (top + foot) / 2 - thick / 2, width, thick);
+    if (stroke === 'v') return rule(width / 2 - thick / 2, foot, thick, top - foot);
+    const [from, to] = stroke === 'bltr' ? [foot, top] : [top, foot];
+    return {
+      kind: 'path',
+      segments: [
+        { op: 'move', x: 0, y: from },
+        { op: 'line', x: width, y: to },
+      ],
+      strokeWidthPt: thick,
+    };
+  });
+  return {
+    width,
+    ascent: top,
+    descent: -foot,
+    items: [
+      ...shiftItems(base.items, pad('left'), 0),
+      ...(has('top') ? [rule(0, top - thick, width, thick)] : []),
+      ...(has('bot') ? [rule(0, foot, width, thick)] : []),
+      ...(has('left') ? [rule(0, foot, thick, top - foot)] : []),
+      ...(has('right') ? [rule(width - thick, foot, thick, top - foot)] : []),
+      ...strokes,
+    ],
+  };
+}
+
+// m:phant — the base's room without the base, or the base without some of its room.
+function layoutPhantom(node: MathPhantom, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const base = layoutArgument(node.base, ctx, measure);
+  const zero = new Set(node.zero);
+  return {
+    width: zero.has('width') ? 0 : base.width,
+    ascent: zero.has('ascent') ? 0 : base.ascent,
+    descent: zero.has('descent') ? 0 : base.descent,
+    items: node.hidden ? [] : base.items,
+  };
+}
+
+// §22.1.2.42 m:groupChrPr — m:pos puts the character over its base or under it,
+// and m:vertJc says which end of the two stands on the baseline: with the base's
+// (the default) the text stays on its line, with the character's own the
+// character does, as an arrow with a word over it.
+function layoutGroupChr(node: MathGroupChr, ctx: MathStyle, measure: MeasureMath): MathBox {
+  const size = ctx.sizePt;
+  const over = node.pos === 'top';
+  if (!node.onChar) {
+    const base = layoutArgument(node.base, ctx, measure);
+    const mark = spanMark(node.char, base.width, size, measure);
+    // An arrow stands as close under its text as over it, the others further off.
+    const under = isMathSign(node.char) ? 0.065 : 0.155;
+    const y = over ? base.ascent + 0.06 * size : -base.descent - under * size - mark.height;
+    return {
+      width: base.width,
+      ascent: Math.max(base.ascent, y + mark.height),
+      descent: Math.max(base.descent, -y),
+      items: [...base.items, ...shiftItems(mark.items, base.width / 2, y)],
+    };
   }
-  const yBase = -baseBox.descent - gap - braceH;
-  items.push({ kind: 'path', segments: hbrace(yBase, 1), strokeWidthPt: stroke });
-  return { width: w, ascent: baseBox.ascent, descent: -yBase, items };
+  // The character lies on the axis, where a relation of its own would, and its text is a
+  // script over it or under it.
+  const text = layoutArgument(node.base, smaller(ctx), measure);
+  const mark = spanMark(node.char, text.width, size, measure);
+  const y = AXIS * size - mark.height / 2;
+  const [top, foot] = [y + mark.height, -y];
+  // The same over an arrow, a double one and a sign that does not stretch.
+  const lift = over
+    ? -Math.max(0.58 * size, foot + 0.07 * size + text.ascent)
+    : Math.max(0.78 * size, top + 0.07 * size + text.descent);
+  return {
+    width: text.width,
+    ascent: Math.max(top, lift + text.ascent),
+    descent: Math.max(foot, text.descent - lift),
+    items: [...shiftItems(text.items, 0, lift), ...shiftItems(mark.items, text.width / 2, y)],
+  };
 }
 
 /** Translate every item in a box by `(dx, dy)`, returning shifted copies. */
@@ -928,78 +1043,9 @@ function shiftSegment(s: PathSegment, dx: number, dy: number): PathSegment {
 }
 
 /**
- * Flatten a math tree into `(variant, text)` glyph segments — used to subset the
- * right glyphs into the right font variant. Grows alongside {@link layoutMath}.
+ * What a formula draws with a face: the text of each of its glyph items and the
+ * variant it is set in, for the subset of that face.
  */
-export function mathGlyphSegments(node: MathNode): Array<{ variant: MathVariant; text: string }> {
-  const out: Array<{ variant: MathVariant; text: string }> = [];
-  const visit = (n: MathNode): void => {
-    switch (n.type) {
-      case 'run': {
-        const chars = [...n.text];
-        let i = 0;
-        while (i < chars.length) {
-          const v = runCharVariant(chars[i]!, n);
-          let seg = '';
-          let j = i;
-          while (j < chars.length && runCharVariant(chars[j]!, n) === v) {
-            seg += chars[j];
-            j++;
-          }
-          out.push({ variant: v, text: seg });
-          i = j;
-        }
-        break;
-      }
-      case 'row':
-        n.children.forEach(visit);
-        break;
-      case 'fraction':
-        visit(n.num);
-        visit(n.den);
-        break;
-      case 'script':
-        visit(n.base);
-        if (n.sub) visit(n.sub);
-        if (n.sup) visit(n.sup);
-        break;
-      case 'radical':
-        visit(n.radicand);
-        if (n.degree) visit(n.degree);
-        break;
-      case 'nary':
-        out.push({ variant: 'regular', text: n.op });
-        visit(n.body);
-        if (n.sub) visit(n.sub);
-        if (n.sup) visit(n.sup);
-        break;
-      case 'func':
-        visit(n.name);
-        visit(n.body);
-        break;
-      case 'limit':
-        visit(n.base);
-        visit(n.lim);
-        break;
-      case 'delimiter':
-        if (n.sepChr) out.push({ variant: 'regular', text: n.sepChr });
-        n.children.forEach(visit);
-        break;
-      case 'matrix':
-        n.rows.forEach((row) => row.forEach(visit));
-        break;
-      case 'eqArr':
-        n.rows.forEach(visit);
-        break;
-      case 'accent':
-      case 'bar':
-      case 'groupChr':
-        visit(n.base);
-        break;
-      default:
-        break;
-    }
-  };
-  visit(node);
-  return out;
+export function mathGlyphs(node: MathNode): ReadonlyArray<Pick<MathGlyphItem, 'text' | 'variant'>> {
+  return layoutMath(node, { sizePt: 1 }, () => 0).items.filter((it) => it.kind === 'glyph');
 }

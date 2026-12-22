@@ -188,7 +188,7 @@ export function computeJustifyExtra(line: Line): number {
   for (let i = 0; i <= last; i++) {
     const tok = line.tokens[i]!;
     contentWidthPt += tok.widthPt;
-    if (!tok.isSpace) continue;
+    if (tok.kind !== 'text' || !tok.isSpace) continue;
     spaces++;
     // What a squeezed line may give up is its spaces' share, not a tab's.
     if (tok.tab !== true) spaceWidthPt += tok.widthPt;

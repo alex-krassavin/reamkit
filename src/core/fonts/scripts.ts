@@ -21,6 +21,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
 import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { companionOf } from '@/core/fonts/remote-fonts';
+import { mathText } from '@/core/document-model/math-text';
 import { isEmojiGap } from '@/core/fonts/emoji-gap';
 import { emojiUnits, hasEmojiSequence, isTextPresentation } from '@/core/font/emoji-sequences';
 
@@ -761,7 +762,7 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
   const visit = (elements: ReadonlyArray<BodyElement>): void => {
     for (const el of elements) {
       if (el.kind === 'paragraph') {
-        for (const run of el.paragraph.runs) read(run.text, run);
+        for (const run of el.paragraph.runs) read(run.math ? mathText(run.math) : run.text, run);
       } else if (el.kind === 'table') {
         for (const row of el.table.rows) for (const cell of row.cells) visit(cell.content);
         // …and the drawings over a spreadsheet grid (TableOverlay).

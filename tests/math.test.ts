@@ -365,7 +365,7 @@ describe('math rendering (end-to-end)', () => {
   it('renders a summation with a drawn operator and limits', () => {
     const docx = buildDocxFromBody(`<w:p>${oMath(SUM)}</w:p>`);
     const text = asLatin1(convertDocxToPdfSync(docx, { fonts: FONTS }));
-    expect(text).toMatch(/\nS\nQ/); // the ∑ stroke
+    expect(text).toMatch(/ l\nh\nf\n/); // the ∑, a filled outline
     expect(text).toMatch(/<[0-9A-F]+> Tj/); // limit / body glyphs
   });
 });

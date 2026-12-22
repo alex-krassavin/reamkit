@@ -37,7 +37,7 @@ import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
 import { formulaLosses } from '@/core/drawingml/formula-losses';
-import { parseOMath } from '@/word/omml-parser';
+import { parseMathRun } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
@@ -1069,11 +1069,8 @@ function parseParagraph(
   // explicit alignment of its own.
   const mathPara = poChildren(p).find((c) => poIs(c, 'm:oMathPara'));
   if (mathPara && properties.alignment === undefined) {
-    const paraPr = poChildren(mathPara).find((c) => poIs(c, 'm:oMathParaPr'));
-    const jcNode = paraPr ? poChildren(paraPr).find((c) => poIs(c, 'm:jc')) : undefined;
-    const jcVal = poAttr(jcNode, 'val');
-    const alignment = jcVal === 'left' ? 'left' : jcVal === 'right' ? 'right' : 'center';
-    properties = { ...properties, alignment };
+    const side = mathParaSide(mathPara);
+    properties = { ...properties, alignment: side === 'centerGroup' ? 'center' : side };
   }
   // §17.3.3.15 — every `w:ptab` in the paragraph becomes a stop of its own, in
   // the order they appear: the tab that reaches it is an ordinary one, and the
@@ -1373,9 +1370,10 @@ function collectRuns(
       continue;
     }
     if (poIs(child, 'm:oMathPara')) {
+      const mathPara = mathParaSide(child);
       for (const om of poChildren(child)) {
         if (poIs(om, 'm:oMath')) {
-          out.push({ run: mathRun(om) });
+          out.push({ run: { ...mathRun(om), mathPara } });
         }
       }
       continue;
@@ -1428,30 +1426,24 @@ function collectRuns(
   }
 }
 
-/**
- * An `m:oMath` as a run: hidden (§17.3.2.41) where every run in it is, and in
- * the size its runs state (§22.1.2.87 lets each carry a `w:rPr`) where they all
- * state one.
- */
+/** The side an `m:oMathPara` states (`m:oMathParaPr`/`m:jc`), centred as a group by default. */
+function mathParaSide(mathPara: PoNode): NonNullable<Run['mathPara']> {
+  const paraPr = poChildren(mathPara).find((c) => poIs(c, 'm:oMathParaPr'));
+  const jc =
+    paraPr &&
+    poAttr(
+      poChildren(paraPr).find((c) => poIs(c, 'm:jc')),
+      'val',
+    );
+  return jc === 'left' || jc === 'right' || jc === 'center' ? jc : 'centerGroup';
+}
+
+/** An `m:oMath` as a run, hidden (§17.3.2.41) where every run in it is. */
 function mathRun(oMath: PoNode): Run {
-  const stated = poDescendants(oMath, 'm:r').map((r) => {
+  return parseMathRun(oMath, (r) => {
     const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
     return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
   });
-  const first = stated[0];
-  const hidden = first !== undefined && stated.every((r) => r.hidden === true);
-  const size = first?.fontSizePt;
-  const sized = size !== undefined && stated.every((r) => r.fontSizePt === size);
-  return {
-    text: '',
-    properties: { ...(hidden ? { hidden: true } : {}), ...(sized ? { fontSizePt: size } : {}) },
-    math: parseOMath(oMath),
-  };
-}
-
-/** Every element of a tag under a node, however deep, in document order. */
-function poDescendants(node: PoNode, tag: string): Array<PoNode> {
-  return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);
 }
 
 /** A `w:r`'s own properties. */

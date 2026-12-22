@@ -523,20 +523,20 @@ function emitMathToken(
       if (uses.length > 0) {
         out.push(
           `<g transform="matrix(${fmt(it.sizePt)} 0 0 ${fmt(-it.sizePt)} ` +
-            `${fmt(x + it.x)} ${fmt(baseline - it.y)})" fill="#000000">${uses.join('')}</g>`,
+            `${fmt(x + it.x)} ${fmt(baseline - it.y)})" fill="#${tok.colorHex}">${uses.join('')}</g>`,
         );
       }
     } else if (it.kind === 'rule') {
       out.push(
         `<rect x="${fmt(x + it.x)}" y="${fmt(baseline - it.y - it.h)}" width="${fmt(it.w)}" ` +
-          `height="${fmt(it.h)}" fill="#000000"/>`,
+          `height="${fmt(it.h)}" fill="#${tok.colorHex}"/>`,
       );
     } else {
       ctx.shape(out, {
         paths: [{ segments: it.segments }],
-        ...(it.fill === true ? { fillColorHex: '000000' } : {}),
+        ...(it.fill === true ? { fillColorHex: tok.colorHex } : {}),
         ...(it.strokeWidthPt !== undefined
-          ? { stroke: { colorHex: '000000', widthPt: it.strokeWidthPt } }
+          ? { stroke: { colorHex: tok.colorHex, widthPt: it.strokeWidthPt } }
           : {}),
         transform: [1, 0, 0, -1, x, baseline],
       });

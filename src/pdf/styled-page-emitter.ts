@@ -1487,6 +1487,7 @@ function emitPageContent(
   // Emit an inline math box: glyph items in text mode, rule/path items in
   // graphics mode. All positions are box-local, offset by the box origin.
   const emitMathToken = (tok: MathToken, originX: number, baselineY: number) => {
+    const colour = `${hexToRgb01(tok.colorHex).map(formatNumber).join(' ')} rg`;
     for (const it of tok.items) {
       if (it.kind === 'glyph') {
         if (!inBT) {
@@ -1505,9 +1506,9 @@ function emitPageContent(
           lastTc = 0;
         }
         plainGlyphs();
-        if (lastColor !== '000000') {
-          out.push('0 0 0 rg');
-          lastColor = '000000';
+        if (lastColor !== tok.colorHex) {
+          out.push(colour);
+          lastColor = tok.colorHex;
         }
         out.push(`1 0 0 1 ${formatNumber(originX + it.x)} ${formatNumber(baselineY + it.y)} Tm`);
         out.push(it.font.measure.showText(it.text));
@@ -1517,7 +1518,7 @@ function emitPageContent(
           inBT = false;
         }
         out.push('q');
-        out.push('0 0 0 rg');
+        out.push(colour);
         out.push(
           `${formatNumber(originX + it.x)} ${formatNumber(baselineY + it.y)} ${formatNumber(it.w)} ${formatNumber(it.h)} re`,
         );
@@ -1531,9 +1532,9 @@ function emitPageContent(
         }
         const shape: VectorShape = {
           paths: [{ segments: it.segments }],
-          ...(it.fill ? { fillColorHex: '000000' } : {}),
+          ...(it.fill ? { fillColorHex: tok.colorHex } : {}),
           ...(it.strokeWidthPt !== undefined
-            ? { stroke: { colorHex: '000000', widthPt: it.strokeWidthPt } }
+            ? { stroke: { colorHex: tok.colorHex, widthPt: it.strokeWidthPt } }
             : {}),
           transform: [1, 0, 0, 1, originX, baselineY],
         };

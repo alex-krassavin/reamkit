@@ -86,7 +86,7 @@ import type {
   ChartRect,
   ChartWedge,
 } from '@/core/drawingml/chart-geometry';
-import type { MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
+import type { MathCtx, MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
   BidiStretch,
   BorderItem,
@@ -96,6 +96,7 @@ import type {
   LaidOutDocument,
   LaidOutPage,
   Line,
+  MathToken,
   MetafileDrawing,
   OutlineSeed,
   PageItem,
@@ -269,7 +270,8 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
-import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
+import { TYPED_FOR } from '@/core/document-model/math-text';
+import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import {
   DEFAULT_INSET_LR_PT,
@@ -11617,18 +11619,20 @@ function collectFontResources(
     }
   };
 
-  // Inline math glyphs go to the variant the layout engine will use (italic for
-  // letters, etc.) so the correct subset is embedded.
-  const addMath = (node: MathNode) => {
-    for (const seg of mathGlyphSegments(node)) {
-      const { bold, italic } = variantStyle(seg.variant);
-      const { variant, parsed } = options.registry.resolveByStyle(bold, italic);
-      let bucket = used.get(variant);
-      if (!bucket) {
-        bucket = { parsed, gids: new Set<number>() };
-        used.set(variant, bucket);
+  // Inline math glyphs go to the faces the layout engine will draw them in
+  // (italic for letters, another where the formula's own lacks one: mathSpans).
+  const addMath = (node: MathNode, ascii: string | undefined) => {
+    for (const glyph of mathGlyphs(node)) {
+      for (const span of mathSpans(options, ascii, glyph.variant, glyph.text)) {
+        let bucket = used.get(span.fontKey);
+        if (!bucket) {
+          bucket = { parsed: span.parsed, gids: new Set<number>() };
+          used.set(span.fontKey, bucket);
+        }
+        for (const ch of span.text) {
+          bucket.gids.add(span.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+        }
       }
-      for (const ch of seg.text) bucket.gids.add(parsed.glyphForCodepoint(ch.codePointAt(0)!));
     }
   };
 
@@ -11665,7 +11669,12 @@ function collectFontResources(
         // of a subset that had only the lower-case letters in it.
         for (const run of displayCapsRuns(el.paragraph, options)) {
           if (run.math) {
-            addMath(run.math);
+            const { fontFamily } = resolveRunProperties(
+              run.properties,
+              el.paragraph.properties,
+              options.styles,
+            );
+            addMath(run.math, fontFamily.ascii);
             continue;
           }
           // Skip runs that carry an inline image only (no text glyphs needed).
@@ -12255,9 +12264,12 @@ function layoutParagraphBlock(
     contentWidth,
     baseDir,
   );
-  const tokens = pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak));
   const firstLineWidth = paragraphMaxWidth(resolved, contentWidth, true);
   const otherWidth = paragraphMaxWidth(resolved, contentWidth, false);
+  const tokens = ownFormulaLines(
+    pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak)),
+    otherWidth,
+  );
   const leading = paragraphLeading(paragraph.properties, options);
   // Measured in Word only (docx and .doc alike): what a slide's or a cell's
   // trailing break leaves is its own application's business.
@@ -12421,12 +12433,8 @@ interface RunPlan {
   readonly imageFlipV?: boolean;
   /** §20.4.2.6 — the picture's own rect inside the reserved (effect-extended) box. */
   readonly imageDrawBox?: ImageToken['drawBox'];
-  readonly math?: {
-    readonly items: ReadonlyArray<ResolvedMathItem>;
-    readonly widthPt: number;
-    readonly ascentPt: number;
-    readonly descentPt: number;
-  };
+  /** The formula, in the stretches it may be broken into and the room between them. */
+  readonly math?: ReadonlyArray<Omit<MathToken, 'bidiLevel' | 'bidiStretch'>>;
   /**
    * §17.16.5.20 — the run is a form checkbox Word draws itself, in a cell this
    * wide (see {@link formCheckBoxToken}).
@@ -12438,29 +12446,152 @@ interface RunPlan {
 // the emit phase needs no font lookup.
 function resolveMathItems(
   items: ReadonlyArray<MathDrawItem>,
-  fontFor: (v: MathVariant) => FontResource,
+  pieces: MathPieces,
 ): Array<ResolvedMathItem> {
-  return items.map((it): ResolvedMathItem => {
+  return items.flatMap((it): Array<ResolvedMathItem> => {
     if (it.kind === 'glyph') {
-      return {
-        kind: 'glyph',
-        x: it.x,
-        y: it.y,
-        text: it.text,
-        font: fontFor(it.variant),
-        sizePt: it.sizePt,
-      };
+      let { x } = it;
+      return pieces(it.text, it.variant).map((piece) => {
+        const at = x;
+        x += piece.font.measure.textWidthPt(piece.text, it.sizePt);
+        return { kind: 'glyph', x: at, y: it.y, ...piece, sizePt: it.sizePt };
+      });
     }
     if (it.kind === 'rule') {
-      return { kind: 'rule', x: it.x, y: it.y, w: it.w, h: it.h };
+      return [{ kind: 'rule', x: it.x, y: it.y, w: it.w, h: it.h }];
     }
-    return {
-      kind: 'path',
-      segments: it.segments,
-      ...(it.strokeWidthPt !== undefined ? { strokeWidthPt: it.strokeWidthPt } : {}),
-      ...(it.fill ? { fill: true } : {}),
-    };
+    return [
+      {
+        kind: 'path',
+        segments: it.segments,
+        ...(it.strokeWidthPt !== undefined ? { strokeWidthPt: it.strokeWidthPt } : {}),
+        ...(it.fill ? { fill: true } : {}),
+      },
+    ];
   });
+}
+
+/** What reaches over the baseline and under it where nothing is drawn. */
+const BLANK_REACH = { ascentPt: 0, descentPt: 0 };
+
+type FormulaPiece = NonNullable<RunPlan['math']>[number];
+
+/** Stretches of a formula set one after the other, as one, `indentPt` in from its left. */
+function joinedFormula(pieces: ReadonlyArray<FormulaPiece>, indentPt = 0): FormulaPiece {
+  let x = indentPt;
+  const items = pieces.flatMap((piece) => {
+    const at = x;
+    x += piece.widthPt;
+    return piece.items.map((it) => movedMathItem(it, at));
+  });
+  return {
+    ...pieces[0]!,
+    items,
+    widthPt: x,
+    ascentPt: Math.max(...pieces.map((p) => p.ascentPt)),
+    descentPt: Math.max(...pieces.map((p) => p.descentPt)),
+  };
+}
+
+function movedMathItem(it: ResolvedMathItem, dx: number): ResolvedMathItem {
+  if (it.kind !== 'path') return { ...it, x: it.x + dx };
+  const [moved] = shiftItems([{ kind: 'path', segments: it.segments }], dx, 0);
+  return moved?.kind === 'path' ? { ...it, segments: moved.segments } : it;
+}
+
+/**
+ * How far in the second and later lines of a formula begin: Word's own inch, or what a
+ * narrow line has left beside the widest stretch (which is ours; Word's is not measured).
+ */
+const FORMULA_WRAP_INDENT_PT = 72;
+
+/**
+ * The formulas on lines of their own, broken where they are wider than the line: each line
+ * takes as many stretches as fit, the later ones an inch in from the first. All of them
+ * are as wide as the widest with its indent, so that the paragraph aligns them as one:
+ * Word for Mac centres the group and not each line (probe fml2).
+ *
+ * @param tokens  The paragraph's tokens.
+ * @param widthPt The width of its lines.
+ */
+function ownFormulaLines(tokens: ReadonlyArray<Token>, widthPt: number): ReadonlyArray<Token> {
+  if (!tokens.some((t) => t.kind === 'math' && t.own)) return tokens;
+  const out: Array<Token> = [];
+  let formula: Array<MathToken> = [];
+  const flush = (): void => {
+    if (formula.length === 0) return;
+    const widest = Math.max(0, ...formula.slice(1).map((piece) => piece.widthPt));
+    const indent = Math.min(FORMULA_WRAP_INDENT_PT, Math.max(0, widthPt - widest));
+    const lines: Array<Array<MathToken>> = [[]];
+    let x = 0;
+    for (const piece of formula) {
+      const line = lines[lines.length - 1]!;
+      if (line.length > 0 && !piece.isSpace && x + piece.widthPt > widthPt + 0.01) {
+        lines.push([piece]);
+        x = indent + piece.widthPt;
+      } else {
+        line.push(piece);
+        x += piece.widthPt;
+      }
+    }
+    const set = lines.map((line, k) => {
+      while (line.length > 1 && line[line.length - 1]!.isSpace) line.pop();
+      return joinedFormula(line, k === 0 ? 0 : indent);
+    });
+    const group = Math.max(...set.map((line) => line.widthPt));
+    const { bidiLevel } = formula[0]!;
+    set.forEach((line, k) => {
+      const breakBefore = k > 0 ? { breakBefore: true as const } : {};
+      out.push({ ...line, widthPt: group, bidiLevel, ...breakBefore });
+    });
+    formula = [];
+  };
+  for (const t of tokens) {
+    if (t.kind === 'math' && t.own) formula.push(t);
+    else {
+      flush();
+      out.push(t);
+    }
+  }
+  flush();
+  return out;
+}
+
+/** A text of a formula cut into the stretches one face each draws. */
+type MathPieces = (
+  text: string,
+  variant: MathVariant,
+) => ReadonlyArray<{ readonly text: string; readonly font: FontResource }>;
+
+/**
+ * The faces a formula's text is drawn in: the family the formula names, in the
+ * weight and slant of the text, and for a character it lacks whichever face a
+ * run's falls to ({@link runFaces}). The same decision for the subset, the
+ * measure and the page. A slant or a weight the family has no face of is not
+ * made up: a formula's glyphs are drawn as their face has them.
+ */
+function mathSpans(
+  options: StyledRenderOptions,
+  ascii: string | undefined,
+  variant: MathVariant,
+  text: string,
+): ReadonlyArray<KeyedFace & { readonly text: string }> {
+  const { bold, italic } = variantStyle(variant);
+  const resolved: ResolvedRunProperties = {
+    ...DEFAULT_RESOLVED_RUN,
+    fontFamily: ascii === undefined ? {} : { ascii, hAnsi: ascii },
+    bold,
+    italic,
+  };
+  const { synthetic: _drawnPlain, ...primary } = runFontKeyAndParsed(options, ascii, bold, italic);
+  // A minus, a prime or an asterisk no face at hand has is drawn as it was typed.
+  const face = runFaces(options, resolved, primary, text);
+  const at = (ch: string): string => {
+    const typed = TYPED_FOR.get(ch);
+    if (typed === undefined) return ch;
+    return faceSpans(face, ch)[0]!.parsed.glyphForCodepoint(ch.codePointAt(0)!) === 0 ? typed : ch;
+  };
+  return faceSpans(face, [...text].map(at).join(''));
 }
 
 /**
@@ -12961,17 +13092,26 @@ function tokenizeParagraph(
         options.styles,
       );
       const sizePt = resolvedRun.fontSizePt;
-      const fontFor = (v: MathVariant): FontResource => {
-        const { bold, italic } = variantStyle(v);
-        const r = options.registry.resolveByStyle(bold, italic);
-        return (
-          fontResources.get(r.variant) ??
-          fontResources.get(options.registry.resolveByStyle(false, false).variant)!
-        );
-      };
-      const measure: MeasureMath = (text, sz, v) => fontFor(v).measure.textWidthPt(text, sz);
-      const box = layoutMath(run.math, { sizePt }, measure);
+      const pieces: MathPieces = (text, v) =>
+        mathSpans(options, resolvedRun.fontFamily.ascii, v, text).map((span) => ({
+          text: span.text,
+          font: lookupFont(fontResources, span.fontKey),
+        }));
+      const measure: MeasureMath = (text, sz, v) =>
+        pieces(text, v).reduce((sum, p) => sum + p.font.measure.textWidthPt(p.text, sz), 0);
+      // LibreOffice sets every formula as one on a line of its own.
+      const own = run.mathPara !== undefined;
+      const ctx: MathCtx = { sizePt, own: own || options.layoutProfile === 'libreoffice' };
+      const { ascii } = resolvedRun.fontFamily;
       const { variant } = options.registry.resolveByStyle(resolvedRun.bold, resolvedRun.italic);
+      const token = {
+        kind: 'math' as const,
+        colorHex: resolvedRun.colorHex,
+        font: pieces('x', 'regular')[0]!.font,
+        fontSizePt: sizePt,
+        ...(ascii === undefined ? {} : { family: ascii }),
+        ...(own ? { own: true as const } : {}),
+      };
       return {
         run,
         resolvedRun,
@@ -12981,12 +13121,20 @@ function tokenizeParagraph(
         imageWidthPt: 0,
         imageHeightPt: 0,
         imageResourceName: '',
-        math: {
-          items: resolveMathItems(box.items, fontFor),
-          widthPt: box.width,
-          ascentPt: box.ascent,
-          descentPt: box.descent,
-        },
+        math: layoutMathPieces(run.math, ctx, measure).flatMap((piece) => {
+          const { width, ascent, descent, roomAfter } = piece;
+          const set = {
+            ...token,
+            items: resolveMathItems(piece.items, pieces),
+            widthPt: width,
+            ascentPt: ascent,
+            descentPt: descent,
+            isSpace: false,
+          };
+          return roomAfter > 0
+            ? [set, { ...token, ...BLANK_REACH, items: [], widthPt: roomAfter, isSpace: true }]
+            : [set];
+        }),
       };
     }
     const resolvedRun = resolveRunProperties(run.properties, paragraph.properties, options.styles);
@@ -13299,15 +13447,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
       continue;
     }
     if (plan.math) {
-      tokens.push({
-        kind: 'math',
-        items: plan.math.items,
-        widthPt: plan.math.widthPt,
-        ascentPt: plan.math.ascentPt,
-        descentPt: plan.math.descentPt,
-        isSpace: false,
-        bidiLevel: 0,
-      });
+      for (const piece of plan.math) tokens.push({ ...piece, bidiLevel: 0 });
       continue;
     }
     if (plan.checkBox !== undefined) {
@@ -13621,16 +13761,9 @@ function tokenizePlansBidi(
       continue;
     }
     if (plan.math) {
-      tokens.push({
-        kind: 'math',
-        items: plan.math.items,
-        widthPt: plan.math.widthPt,
-        ascentPt: plan.math.ascentPt,
-        descentPt: plan.math.descentPt,
-        isSpace: false,
-        bidiLevel: realLevels[realIdx] ?? 0,
-        ...inStretch,
-      });
+      // Beside right-to-left words it goes as one: its stretches run left to right.
+      const bidiLevel = realLevels[realIdx] ?? 0;
+      tokens.push({ ...joinedFormula(plan.math), bidiLevel, ...inStretch });
       realIdx++;
       continue;
     }
@@ -14496,7 +14629,8 @@ function paragraphItemStream(
     // of them inside its table cells and every paragraph in there ran on with
     // a pair of them mid-sentence. The pair below — stretchy glue, then a
     // forced penalty — is the same one that ends a paragraph.
-    const breaks = tok.isSpace ? (tok.text.match(/\r\n|[\r\n]/gu)?.length ?? 0) : 0;
+    const breaks =
+      tok.isSpace && tok.kind === 'text' ? (tok.text.match(/\r\n|[\r\n]/gu)?.length ?? 0) : 0;
     if (breaks > 0) {
       // One break per newline, so the two the author typed leave the blank
       // line between paragraphs that they asked for.
@@ -14527,21 +14661,30 @@ function paragraphItemStream(
           token: null,
         });
       }
+      if (tok.kind === 'math' && tok.breakBefore) {
+        entries.push({
+          item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+          token: null,
+        });
+      }
       prevWasImage = tok.kind === 'image';
+      // The room within a formula is the same on every line.
+      const rigid = tok.kind === 'math';
       // Spaces are glue; images and math boxes are atomic (un-hyphenatable) boxes.
       entries.push({
         item: tok.isSpace
           ? {
               type: 'glue',
               width: tok.widthPt,
-              stretch: tok.widthPt * 0.6,
+              stretch: rigid ? 0 : tok.widthPt * 0.6,
               // A tab is a box, above, so Word squeezes only the spaces
               // between words.
-              shrink: !squeeze
-                ? 0
-                : breaking.shrinkJustified
-                  ? tok.widthPt * WORD_SPACE_SHRINK
-                  : tok.widthPt * GLUE_SHRINK_RATIO,
+              shrink:
+                !squeeze || rigid
+                  ? 0
+                  : breaking.shrinkJustified
+                    ? tok.widthPt * WORD_SPACE_SHRINK
+                    : tok.widthPt * GLUE_SHRINK_RATIO,
             }
           : { type: 'box', width: tok.widthPt },
         token: tok,
@@ -15123,7 +15266,11 @@ function lineFromRange(
   }
 
   const tokenLineSize = (t: Token): number =>
-    t.kind === 'text' ? (t.lineSizePt ?? t.fontSizePt) : t.kind === 'image' ? t.heightPt : 0;
+    t.kind === 'text'
+      ? (t.lineSizePt ?? t.fontSizePt)
+      : t.kind === 'image'
+        ? t.heightPt
+        : t.fontSizePt;
   let contentWidth = 0;
   let maxSize = 0;
   let mathAscent = 0;
@@ -15169,6 +15316,7 @@ function lineFromRange(
   const blank = (t: Token): boolean =>
     t.isSpace &&
     !(
+      t.kind === 'text' &&
       leading.blanksStand === true &&
       [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
     );
@@ -15182,8 +15330,28 @@ function lineFromRange(
     const sz = markerLess && isMarker(t) ? 0 : tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
-      mathAscent = Math.max(mathAscent, t.ascentPt);
+      mathAscent = Math.max(mathAscent, t.ascentPt + MATH_LEADING * t.fontSizePt);
       mathDescent = Math.max(mathDescent, t.descentPt);
+      if (useMetric) {
+        // A formula stands on the line of its face; what of it is taller adds to that.
+        const { parsed } = t.font;
+        const own = t.family !== undefined && leading.ownFace?.(t.family, parsed) === true;
+        const { family } = t;
+        const drawn =
+          family === undefined || leading.drawsFamily?.(family, parsed, false, false) !== false;
+        const m = fontLeadingPt(
+          parsed,
+          t.fontSizePt,
+          leading.model,
+          family,
+          own,
+          false,
+          false,
+          drawn,
+        );
+        textAscent = Math.max(textAscent, m.ascentPt + m.lineGapPt);
+        textDescent = Math.max(textDescent, m.descentPt);
+      }
     } else if (useMetric && t.kind === 'text') {
       // A character Word draws in Cambria Math stands on Cambria Math's line,
       // not on the run's family's, nor on its stand-in's, a third taller; an
@@ -15254,8 +15422,9 @@ function lineFromRange(
       : {}),
     ...(hasMetric
       ? {
-          metricHeightPt: Math.max(ascent, pictureHeight) + descent,
-          metricDescentPt: descent,
+          metricHeightPt:
+            Math.max(ascent, pictureHeight, mathAscent) + Math.max(descent, mathDescent),
+          metricDescentPt: Math.max(descent, mathDescent),
           metricTextHeightPt: textLine,
         }
       : {}),
@@ -16118,15 +16287,28 @@ function computeLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   return natural;
 }
 
+/**
+ * What Word leaves over a formula taller than its line, in ems of it: a line of a fraction
+ * or of a sum with its limits begins that far over their ink, in a text and on a line of
+ * its own alike (Word for Mac, Cambria Math of 24pt, probes fml1 and fml2). Under it there
+ * is none, and a spacing of more lines adds lines of the text alone.
+ */
+const MATH_LEADING = 0.1465;
+
 function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   const fontSize = line.maxFontSizePt || 12;
   // Natural single-line height: the faces' own line where the model reads
   // them, else Ream's flat 1.2×. The spacing rules below scale it.
   const natural = line.metricHeightPt ?? fontSize * 1.2;
-  // A math box straddles the baseline; the line must be at least tall enough to
-  // hold its full ascent+descent (plus a little leading).
-  const mathH = (line.mathAscentPt ?? 0) + (line.mathDescentPt ?? 0);
-  const mathNeed = mathH > 0 ? mathH * 1.05 : 0;
+  // A formula reaches over the baseline and under it, and the line with it, further than
+  // its text or not (the faces' own line, where the model reads them, counts it already).
+  const [mathAscent, mathDescent] = [line.mathAscentPt ?? 0, line.mathDescentPt ?? 0];
+  const mathNeed = mathAscent + mathDescent;
+  const flat = line.metricHeightPt === undefined && mathNeed > 0;
+  const grown = flat
+    ? Math.max(0, mathAscent - (natural - fontSize * 0.2)) +
+      Math.max(0, mathDescent - fontSize * 0.2)
+    : 0;
   // §17.3.1.33 — "exact" means exactly that, zero included: a line told to be
   // no tall is no tall. (Absent spacing resolves to 'auto', so this reads only
   // a height the document actually declared.)
@@ -16134,7 +16316,7 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
     return Math.max(p.spacingLine, mathNeed);
   }
   if (p.spacingLineRule === 'atLeast' && p.spacingLine > 0) {
-    return Math.max(natural, p.spacingLine, mathNeed);
+    return Math.max(natural + grown, p.spacingLine);
   }
   // "Multiple" spacing is defined in 240ths (240 twips = single). Recover the
   // integer twips before dividing — historically this divided the raw int, and
@@ -16148,7 +16330,7 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
     line.metricTextHeightPt === undefined
       ? natural * multiple
       : natural + (multiple - 1) * line.metricTextHeightPt;
-  return Math.max(scaled, mathNeed);
+  return scaled + grown;
 }
 
 function lineDescent(line: Line): number {

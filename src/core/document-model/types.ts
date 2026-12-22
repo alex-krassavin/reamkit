@@ -604,6 +604,8 @@ export type MathNode =
   | MathAccent
   | MathBar
   | MathGroupChr
+  | MathBorderBox
+  | MathPhantom
   | MathEqArray;
 
 /** A sequence of sibling nodes (`m:oMath`, `m:e`, `m:num`, `m:den`, `m:fName` …). */
@@ -619,9 +621,13 @@ export interface MathRow {
 export interface MathRun {
   readonly type: 'run';
   readonly text: string;
+  /** `false` ⇒ its letters stand upright (`m:sty` p or b); absent, they slant. */
   readonly italic?: boolean;
   readonly bold?: boolean;
+  /** `m:nor` — ordinary text: upright, its signs as typed, no room of an operator's. */
   readonly nor?: boolean;
+  /** `m:scr` — the alphabet its letters are of; absent, the ordinary one. */
+  readonly script?: 'script' | 'fraktur' | 'double-struck' | 'sans-serif' | 'monospace';
 }
 
 /** `m:f` — fraction. `barless` = `m:fPr/m:type val="noBar"`. */
@@ -630,6 +636,8 @@ export interface MathFraction {
   readonly num: MathNode;
   readonly den: MathNode;
   readonly barless?: boolean;
+  /** `m:type` lin: both parts on the line, a solidus between; skw: the first raised, the second lowered. */
+  readonly slanted?: 'lin' | 'skw';
 }
 
 /** `m:sSup` / `m:sSub` / `m:sSubSup` / `m:sPre` (pre-scripts). */
@@ -708,6 +716,28 @@ export interface MathGroupChr {
   readonly char: string;
   readonly base: MathNode;
   readonly pos: 'top' | 'bot';
+  /** `m:vertJc` on the character's own side: the character, not the base, is on the line. */
+  readonly onChar?: boolean;
+}
+
+/** `m:borderBox` — a frame about the base, and strokes through it. */
+export interface MathBorderBox {
+  readonly type: 'borderBox';
+  readonly base: MathNode;
+  /** The sides without a rule; absent, all four have one. */
+  readonly open?: ReadonlyArray<'top' | 'bot' | 'left' | 'right'>;
+  /** The strokes: across, upright, and from the foot or the top on the left to the right. */
+  readonly strikes?: ReadonlyArray<'h' | 'v' | 'bltr' | 'tlbr'>;
+}
+
+/** `m:phant` — a base that takes its room and may not be drawn, or the reverse. */
+export interface MathPhantom {
+  readonly type: 'phantom';
+  readonly base: MathNode;
+  /** `m:show` 0 — the base is not drawn. */
+  readonly hidden?: boolean;
+  /** The measures counted as nothing (`m:zeroWid`, `m:zeroAsc`, `m:zeroDesc`). */
+  readonly zero?: ReadonlyArray<'width' | 'ascent' | 'descent'>;
 }
 
 /**
@@ -956,6 +986,12 @@ export interface Run {
   readonly liftedDrawing?: true;
   /** When set, the run is an inline OfficeMath object; `text` is ignored. */
   readonly math?: MathNode;
+  /**
+   * The formula stands on a line of its own (`m:oMathPara`), at the side its
+   * `m:jc` states: `centerGroup` where it states none. Absent, it is set among
+   * the words of its line.
+   */
+  readonly mathPara?: 'left' | 'right' | 'center' | 'centerGroup';
   /**
    * ECMA-376 Part 1 §17.3.3.1 — `w:br w:type="page"`. A forced page break: the
    * paragraph's following content starts on a new page.

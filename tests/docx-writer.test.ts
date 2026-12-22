@@ -2337,7 +2337,8 @@ describe('what a Word document states is on its copy', () => {
     expect(sum!.runs[0]!.math).toBeDefined();
     expect(sum!.runs[0]!.properties.fontSizePt).toBe(20);
     expect(part(bytes, 'document.xml')).toContain(
-      '<m:f><m:fPr><m:ctrlPr><w:rPr><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr></m:fPr>',
+      '<m:f><m:fPr><m:ctrlPr><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>' +
+        '<w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr></m:fPr>',
     );
   });
 });

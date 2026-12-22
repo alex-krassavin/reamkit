@@ -884,8 +884,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level
   as stated.
-- OfficeMath — fractions, scripts, radicals, n-ary operators, functions, limits,
-  delimiters, matrices, accents; inline and display.
+- OfficeMath — fractions (stacked, slanted and on the line), scripts, radicals, n-ary
+  operators, functions, limits, brackets of every kind, matrices, equation arrays and
+  their points of alignment, accents, braces and arrows over a text, frames and phantoms,
+  the mathematical alphabets. A formula in a line of text and one on a line of its own are
+  set as Word sets each, at Word's sizes and spacing, and a long one goes on in the next
+  line. The letters come from the font that stands in for Cambria Math.
 
 **Typography**
 - Type0 + CIDFontType2 embedding with subsetting.

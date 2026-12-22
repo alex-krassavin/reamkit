@@ -343,10 +343,25 @@ export type ResolvedMathItem =
 export interface MathToken {
   readonly kind: 'math';
   readonly items: ReadonlyArray<ResolvedMathItem>;
+  /** The colour it is all drawn in, `RRGGBB`. */
+  readonly colorHex: string;
   readonly widthPt: number;
+  /** What it reaches over the baseline and under it. */
   readonly ascentPt: number;
   readonly descentPt: number;
-  readonly isSpace: false;
+  /** The face the formula names, whose line it stands on, and the formula's size. */
+  readonly font: FontResource;
+  readonly fontSizePt: number;
+  readonly family?: string;
+  /** Whether it is the room between two stretches of a formula, gone at a line's ends. */
+  readonly isSpace: boolean;
+  /**
+   * A stretch of a formula on a line of its own, which is broken into lines
+   * as a whole (see `ownFormulaLines`).
+   */
+  readonly own?: true;
+  /** Whether a line may begin with it though nothing blank stands before it. */
+  readonly breakBefore?: true;
   readonly bidiLevel: number;
   /** See {@link TextToken.bidiStretch}. */
   readonly bidiStretch?: BidiStretch;

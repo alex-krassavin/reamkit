@@ -19,6 +19,7 @@ import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
 import { chartTextStylesOf } from '@/core/drawingml/chart-strings';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
+import { mathText } from '@/core/document-model/math-text';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { wordLatinFromFace } from '@/core/fonts/word-bold';
 import { formatCounter } from '@/core/numbering/formats';
@@ -127,7 +128,7 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
         add(el.paragraph.properties.runProperties);
         for (const run of el.paragraph.runs) {
           add(run.properties);
-          read(run.text);
+          read(run.math ? mathText(run.math) : run.text);
         }
       } else if (el.kind === 'table') {
         for (const row of el.table.rows) for (const cell of row.cells) visit(cell.content);
