@@ -1415,6 +1415,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Covered words and words off the page, in every format — 2026-12-23, reamkit 1.39.0 (v1 after 28e056b)
+
+- **Change:** "covered text" and "text off the page" are told of decks, sheets and every other document that
+  is laid out on pages, with the message Word documents have. Only Word documents told them.
+- **Covered** is what is painted under a drawing: the order is that of the page's own paint plan
+  (`paintedInOrder`, `src/layout/page-doc.ts`), the one the PDF and SVG writers go by, so it needs no rule of
+  a format's own: a slide's shapes cover by their place in its tree, a sheet's drawings cover its cells.
+  - What a picture (a metafile, a chart) paints over its own words is the picture's, and no loss.
+  - A sheet's drawing is painted strip by strip where its rows are laid out taller than the sheet states
+    them; a strip hides in its own window only, and a word a cell or a window cuts is not counted here.
+  - Marks with nothing to see (the zero-width space of an empty slide) are no words.
+- **Compared:** 484 .pptx, 12 .ppt, 642 .xlsx and 12 .xls; the pages are as they were. 13 report covered
+  text, keyframes.pptx most: 313 words on 28 slides, texts stacked for an animation. 10 report words off the
+  page. LibreOffice hides the same words in most. Where it shows them Ream stands something wrong:
+  multicol.pptx (a second column), tdf136830.pptx, 41246-2.ppt (a curved arrow drawn as its box),
+  Vertiefungsvortrag_elektronik.pptx and 5864.pptx (text set elsewhere, the cause not looked for). Of 400 PDFs 2 report words off
+  the page, freeculture.pdf (a printer's bar code) and bug946506.pdf. The Word files' losses are as they were.
+- **Not told:** the text of a cell that its row's height or a filled neighbour cuts, as Excel cuts it.
+- **Checks:** `tests/covered-words.test.ts`, its last ten cases.
+
 ### Words cut off by a row, or off the paper, are a loss — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
 
 - **Change:** a Word document's words that no reader sees are told in two more cases, `dropped`, one a
@@ -1428,7 +1448,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Compared:** 1156 Word files. 7 report words off the paper: fdo78659.docx, fdo79008.docx,
   tdf112443.docx and 53379.doc, which LibreOffice cuts there too; tdf124604.docx (a number); and
   large-twips.docx and groupshape-sdt.docx, which LibreOffice shows, wholly or in part. None reports a row.
-- **Not yet:** decks and sheets, whose words under a drawing and off the page are not told.
 - **Checks:** `tests/floating-table-pages.test.ts`, its last three cases, and `tests/text-box-cut.test.ts`.
 
 ### Tables that do not fit their page — 2026-12-23, reamkit 1.39.0 (v1 after f124948)

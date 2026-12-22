@@ -1,17 +1,22 @@
 // The words a page holds that no reader sees: under a drawing in front of them,
 // or past the edge of the paper.
 //
-// A picture or a filled shape in front of a Word document's text covers it, on
-// Ream's page as on Word's, and a box or a table placed over the paper's edge
-// has the rest of its words off it. They stay in the PDF's text layer, as
-// Word's own PDF keeps them, but cannot be read, so the conversion says so.
+// A picture or a filled shape in front of a document's text covers it, on Ream's
+// page as on Word's, and so does one that comes after a text box on a slide or a
+// sheet; and a box or a table placed over the paper's edge has the rest of its
+// words off it. They stay in the PDF's text layer, as Word's own PDF keeps them,
+// but cannot be read, so the conversion says so.
 
 import type { Loss } from '@/core/ir';
 import type { PathSegment } from '@/core/vector';
 import type { LaidOutPage, PageItem, TextLineItem, Token } from '@/layout/page-doc';
+import { clipBounds, paintedInOrder } from '@/layout/page-doc';
 
 /** How many letters of the first covered line a loss quotes. */
 const QUOTED = 40;
+
+/** A token with nothing to see: blanks, and marks such as the zero-width space an empty slide holds. */
+const UNSEEN = /^[\s\p{Cc}\p{Default_Ignorable_Code_Point}]*$/u;
 
 interface Point {
   readonly x: number;
@@ -34,19 +39,25 @@ export function coveredLosses(
   isClear: (resourceName: string) => boolean,
 ): Array<Loss> {
   return pages.flatMap((page, i) => {
-    const covers = page.commands.flatMap((item, at) => {
-      const hides =
-        item.over === true || item.behind === true ? hidesPoint(item, isClear) : undefined;
-      return hides ? [{ item, at, hides }] : [];
+    const painted = paintedInOrder(page.commands);
+    const covers = painted.flatMap((item, at) => {
+      const hides = isDrawing(item) ? hidesPoint(item, isClear) : undefined;
+      if (!hides) return [];
+      // Of a drawing cut over the rows of a sheet, a piece hides in its own row.
+      const { window } = item;
+      return [{ item, at, hides: window ? (p: Point) => inBox(p, window) && hides(p) : hides }];
     });
     if (covers.length === 0) return [];
     let count = 0;
     let first: string | undefined;
-    for (const [at, line] of page.commands.entries()) {
+    for (const [at, line] of painted.entries()) {
       if (line.type !== 'line' || line.warp) continue;
-      const over = covers.filter((c) => paintsAfter(c.item, c.at, line, at));
+      // What a picture draws over its own words is the picture's.
+      const over = covers.filter(
+        (c) => c.at > at && (line.pictureId === undefined || c.item.pictureId !== line.pictureId),
+      );
       if (over.length === 0) continue;
-      const hidden = wordMiddles(line).filter((p) => over.some((c) => c.hides(p))).length;
+      const hidden = shownWords(line).filter((p) => over.some((c) => c.hides(p))).length;
       if (hidden === 0) continue;
       count += hidden;
       first ??= line.line.tokens.map(tokenText).join('').trim().slice(0, QUOTED);
@@ -82,7 +93,7 @@ export function offPaperLosses(pages: ReadonlyArray<LaidOutPage>): Array<Loss> {
     let first: string | undefined;
     for (const line of page.commands) {
       if (line.type !== 'line' || line.warp || line.cutAway !== undefined) continue;
-      const off = wordMiddles(line).filter((p) => !inBox(p, paper)).length;
+      const off = shownWords(line).filter((p) => !inBox(p, paper)).length;
       if (off === 0) continue;
       count += off;
       first ??= line.line.tokens.map(tokenText).join('').trim().slice(0, QUOTED);
@@ -103,16 +114,25 @@ export function offPaperLosses(pages: ReadonlyArray<LaidOutPage>): Array<Loss> {
   });
 }
 
-/** Whether a drawing paints after a line: what stands in front of the text, after all of the page's own. */
-function paintsAfter(
-  cover: PageItem,
-  coverAt: number,
-  line: TextLineItem,
-  lineAt: number,
-): boolean {
-  if (cover.over !== true) return line.behind === true && coverAt > lineAt;
-  // A line in front has its drawing's place; one with none stands over them all.
-  return line.over !== true || (line.z !== undefined && (cover.z ?? 0) > line.z);
+/** Whether an item is of a drawing, and not the page's own shading or a rule of it. */
+function isDrawing(item: PageItem): boolean {
+  if (item.type === 'line' || item.type === 'border') return false;
+  if (item.type !== 'fill') return true;
+  return item.over === true || item.behind === true || item.pictureId !== undefined;
+}
+
+/**
+ * The middles of the words of a line that its own cut lets through: that of a
+ * cell, or of the piece of a sheet's drawing a page has.
+ */
+function shownWords(line: TextLineItem): Array<Point> {
+  const { window } = line;
+  const clip = line.clip ? clipBounds(line.clip) : undefined;
+  return wordMiddles(line).filter(
+    (p) =>
+      (!window || inBox(p, window)) &&
+      (!clip || (p.x > clip.x0 && p.x < clip.x1 && p.y > clip.y0 && p.y < clip.y1)),
+  );
 }
 
 /** What a token of a line reads as: a formula its signs, a picture in the line nothing. */
@@ -132,7 +152,7 @@ function wordMiddles({ line, originX, baselineY, rotationDeg = 0 }: TextLineItem
   for (const t of line.tokens) {
     const mid = along + t.widthPt / 2;
     along += t.widthPt;
-    if (tokenText(t).trim() === '') continue;
+    if (UNSEEN.test(tokenText(t))) continue;
     out.push({ x: originX + mid * cos - up * sin, y: baselineY - mid * sin - up * cos });
   }
   return out;

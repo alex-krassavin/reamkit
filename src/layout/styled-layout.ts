@@ -4075,15 +4075,13 @@ function layoutOnce(
     const undrawn = undrawnLoss(pages);
     if (undrawn) options.losses.push(undrawn);
     options.losses.push(...cutAwayLosses(pages));
-    if (options.typesetBy === 'word') options.losses.push(...offPaperLosses(pages));
-    if (options.floatsOverText === 'drawings') {
-      const clear = new Set(
-        [...imageResources.values()]
-          .filter((r) => r.prepared?.smaskData !== undefined)
-          .map((r) => r.resourceName),
-      );
-      options.losses.push(...coveredLosses(pages, (name) => clear.has(name)));
-    }
+    options.losses.push(...offPaperLosses(pages));
+    const clear = new Set(
+      [...imageResources.values()]
+        .filter((r) => r.prepared?.smaskData !== undefined)
+        .map((r) => r.resourceName),
+    );
+    options.losses.push(...coveredLosses(pages, (name) => clear.has(name)));
   }
 
   return {

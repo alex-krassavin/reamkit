@@ -1083,6 +1083,31 @@ export function pageLayers(
   return out;
 }
 
+/**
+ * A page's items in the order they are painted, each layer pass by pass, as
+ * every writer paints them.
+ *
+ * @param commands The page's items, in the order the layout placed them.
+ * @returns The items, the first painted first.
+ */
+export function paintedInOrder(commands: ReadonlyArray<PageItem>): Array<PageItem> {
+  return pageLayers(commands).flatMap((layer) => {
+    const { behind, fills, images, borders, shapes, pictures, ordered, lines } = paintPlan(
+      layer.items,
+    );
+    return [
+      ...behind,
+      ...fills,
+      ...images,
+      ...borders,
+      ...shapes,
+      ...pictures.flat(),
+      ...ordered.flat(),
+      ...lines,
+    ];
+  });
+}
+
 /** The box a line's clip lies in, turned or not, top-left frame. */
 export function clipBounds(clip: NonNullable<TextLineItem['clip']>): {
   readonly x0: number;

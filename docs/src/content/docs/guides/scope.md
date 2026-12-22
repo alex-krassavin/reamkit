@@ -264,6 +264,15 @@ and row height, so the two line up whatever program opens them. Pictures, shapes
 comments, hyperlinks, headers and footers, and whole-column and whole-row formats are
 not written yet.
 
+**Words no reader sees** — a page laid out for PDF or SVG can hold words that do
+not show: under a shape or a picture drawn over them, past the edge of the paper
+or the slide, or cut off by a text box or a table row of a fixed height. The PDF
+keeps them in its text layer, where a search finds them, and each such page is
+reported as a loss (`covered text`, `text off the page`, `text box`, `table row`)
+that counts the words and quotes the first line, also where Word or PowerPoint
+hides the same words: Ream cannot tell whether the author meant it. `strict`
+refuses such a document.
+
 **Stream filters the reader does not implement (§7.4)** — a filter it cannot
 undo leaves that stream unread, and when the unread one is the cross-reference
 the whole document is missing. Rather than carry a decoder for every filter
@@ -369,7 +378,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   table's layout, and one read from right to left (`w:bidiVisual`) begins at the
   right. A table in a text box
   paints its shading and rules over the box's fill. A row of exact height keeps
-  it on every page and is never split. An "at least" row breaks only where its
+  it on every page and is never split; what it has no room for is cut off, and
+  reported. A row that holds a table breaks inside it. A floating table
+  (§17.4.57 `w:tblpPr`) that does not fit is broken over pages from its place, as
+  Word breaks it; in a section of several columns, where Word loses what runs past
+  the foot, it is laid out in the flow instead. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
   In compatibility mode 15 a row the page breaks leaves no paragraph under
   widow control a lone line on either side, moving whole where it must; up
