@@ -104,6 +104,17 @@ export interface VmlNote {
   readonly textAlign?: 'left' | 'center' | 'right';
 }
 
+/** The picture a shape shows (§14.1.2.11 `v:imagedata`): an embedded object's preview. */
+export interface VmlPicture {
+  /** `o:relid` — the relationship of the drawing part that leads to it. */
+  readonly relId: string;
+  /** What the shape is filled with behind it, and ruled with round it, where it says so. */
+  readonly fillHex?: string;
+  readonly line?: { readonly colorHex: string; readonly widthPt: number };
+  /** `<x:PrintObject>` cleared — on the sheet, not on its paper. */
+  readonly screenOnly?: true;
+}
+
 /** A parsed legacy VML drawing: its form controls plus every shape's box. */
 export interface VmlDrawing {
   readonly controls: ReadonlyArray<VmlFormControl>;
@@ -126,6 +137,10 @@ export interface VmlDrawing {
    * not be drawn either. One whose style hides it is with them.
    */
   readonly nonPrinting: ReadonlySet<string>;
+  /** Shape id → the picture it shows, for every shape that has one and is not hidden. */
+  readonly pictures: ReadonlyMap<string, VmlPicture>;
+  /** Shape ids whose style hides them. */
+  readonly hidden: ReadonlySet<string>;
 }
 
 const SPID_PREFIX = /^_x0000_s/;
@@ -181,6 +196,8 @@ export function parseVmlDrawing(data: Uint8Array): VmlDrawing {
   const boxes = new Map<string, VmlShapeBox>();
   const anchors = new Map<string, VmlAnchor>();
   const nonPrinting = new Set<string>();
+  const pictures = new Map<string, VmlPicture>();
+  const hiddenShapes = new Set<string>();
   for (const { shape, box } of shapesOf(root)) {
     // The shape id is `o:spid` when the producer writes one and the plain `id`
     // otherwise — button-form-control.xlsx spells it only the second way, and
@@ -203,6 +220,9 @@ export function parseVmlDrawing(data: Uint8Array): VmlDrawing {
     // A note is hidden until it is pointed at, and says otherwise in a word of
     // its own; anything else whose style hides it is not drawn at all.
     const hidden = objectType !== 'Note' && isHiddenVmlStyle(strAttr(shape, 'style'));
+    if (shapeId && hidden) hiddenShapes.add(shapeId);
+    const picture = shapeId && !hidden ? pictureOf(shape, prints) : undefined;
+    if (shapeId && picture) pictures.set(shapeId, picture);
     if (!prints || hidden) {
       if (shapeId) nonPrinting.add(shapeId);
       continue;
@@ -227,8 +247,31 @@ export function parseVmlDrawing(data: Uint8Array): VmlDrawing {
     if ('FirstButton' in client) control.firstButton = true;
     out.push(control);
   }
-  return { controls: out, notes, boxes, anchors, nonPrinting };
+  return { controls: out, notes, boxes, anchors, nonPrinting, pictures, hidden: hiddenShapes };
 }
+
+// The picture of a shape. Its type is a picture's frame, which has neither a
+// fill nor a line of its own: the shape has the ones it states.
+function pictureOf(shape: Record<string, unknown>, prints: boolean): VmlPicture | undefined {
+  const data = asObject(asArray(shape['imagedata'])[0]);
+  const relId = data ? (strAttr(data, 'relid') ?? strAttr(data, 'id')) : undefined;
+  if (relId === undefined) return undefined;
+  const says = (name: string): boolean => /^t(rue)?$/i.test(strAttr(shape, name) ?? '');
+  const fillHex = says('filled') ? vmlColorHex(strAttr(shape, 'fillcolor') ?? 'white') : undefined;
+  const colorHex = says('stroked')
+    ? vmlColorHex(strAttr(shape, 'strokecolor') ?? 'black')
+    : undefined;
+  const widthPt = cssLengthPt(strAttr(shape, 'strokeweight')) ?? PICTURE_LINE_PT;
+  return {
+    relId,
+    ...(fillHex ? { fillHex } : {}),
+    ...(colorHex ? { line: { colorHex, widthPt } } : {}),
+    ...(prints ? {} : { screenOnly: true as const }),
+  };
+}
+
+/** A pixel, as Excel writes the same line in the drawing part (bug64512_embed.xlsx). */
+const PICTURE_LINE_PT = 0.75;
 
 /** `<x:Anchor>`'s eight whole numbers, or undefined when it is not that. */
 function anchorOf(client: Record<string, unknown>): VmlAnchor | undefined {
@@ -305,8 +348,9 @@ function vmlColorHex(value: string | undefined): string | undefined {
       .join('')
       .toUpperCase();
   if (v.startsWith('infobackground')) return 'FFFFE1';
-  if (v.startsWith('infotext') || v.startsWith('black')) return '000000';
-  if (v.startsWith('white')) return 'FFFFFF';
+  // The system's text on its window: `windowText [64]`, `window [65]`.
+  if (/^(infotext|windowtext|black)/.test(v)) return '000000';
+  if (/^(window\b|white)/.test(v)) return 'FFFFFF';
   return undefined;
 }
 

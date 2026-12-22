@@ -759,6 +759,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   checked/value, group). A control persisted only to its binary `.bin`
   (MS-OFORMS) renders as its type without the caption — reading that property bag
   from the OLE/CFB stream is the remaining piece.
+- **Embedded objects** — a file embedded in a sheet or linked to it (`<oleObject>`)
+  shows the picture its program left of it, an icon with a caption or a page of the
+  file, on the cells the object names and among the sheet's drawings, with the ground
+  and the line its shape states. One the workbook keeps no picture of, or a picture
+  that cannot be read, is reported as a loss. A hidden one is left out, and one that
+  does not print is drawn in a window only.
 
 **PresentationML (§19)**
 - Each slide is a page at the deck size (`p:sldSz`); shapes are floating content

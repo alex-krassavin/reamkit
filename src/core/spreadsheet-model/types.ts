@@ -5,6 +5,8 @@
 // Cells keep their RAW stored value + a style index — resolution (shared
 // strings, number formats, the cascade) stays in the projection.
 
+import type { SheetCellAnchor } from '@/core/ir/sheet';
+
 /** ECMA-376 §18.3.1.4 — `<c t="...">` cell value type. */
 export type CellType = 'n' | 's' | 'str' | 'b' | 'd' | 'e' | 'inlineStr';
 
@@ -925,14 +927,23 @@ export interface FormControlRef {
 }
 
 /**
- * §18.3.* `<oleObjects><oleObject progId r:id>` — an embedded OLE / ActiveX
- * control (E-SHEET W10). `progId` (e.g. `Forms.CheckBox.1`) names the control
- * class; `relId` resolves to its `xl/activeX/activeXN.xml` part (the persisted
- * property bag). Raw form (the reader resolves `relId`); render-only.
+ * §18.3.1.59 `<oleObjects><oleObject progId r:id shapeId>` — an embedded file or
+ * an ActiveX control (E-SHEET W10). `progId` (e.g. `Forms.CheckBox.1`) names the
+ * class; `relId` resolves to a control's `xl/activeX/activeXN.xml` part (the
+ * persisted property bag) or to the file's own bytes, and a linked object has
+ * none; `shapeId` names the legacy shape that has its box and its preview.
+ * Since Excel 2010 the sheet says both itself (§18.3.1.56 `objectPr`): `anchor`,
+ * the cells it stands on, and `previewRelId`, its picture; and `print`, false for
+ * an object that stays on the screen. Raw form (the reader resolves all of it);
+ * render-only.
  */
 export interface OleObjectRef {
   readonly progId?: string;
-  readonly relId: string;
+  readonly relId?: string;
+  readonly shapeId?: string;
+  readonly anchor?: SheetCellAnchor;
+  readonly previewRelId?: string;
+  readonly print?: boolean;
 }
 
 /**

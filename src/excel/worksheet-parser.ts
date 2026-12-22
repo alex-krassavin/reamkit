@@ -49,6 +49,7 @@ import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { parseCellRef } from '@/excel/cell-reference';
 import { parseAreaRef } from '@/excel/defined-name-ref';
 import { decodeXstring } from '@/excel/escaped-text';
+import { cellMarker } from '@/excel/sheet-drawing';
 
 type MutableMerge = {
   -readonly [K in keyof MergedRange]: MergedRange[K];
@@ -1243,11 +1244,12 @@ function collectControls(
   }
 }
 
-// §18.3.* <oleObjects><oleObject progId r:id> — embedded OLE / ActiveX controls
-// (E-SHEET W10). Like form controls they are often wrapped in <mc:AlternateContent>
-// <mc:Choice Requires="x14">; removeNSPrefix strips the prefixes so each reads as
-// <oleObject progId id>. The relId resolves (in the reader) to the control's
-// activeX part (the property bag). Deduped by relId.
+// §18.3.1.60 <oleObjects><oleObject progId r:id shapeId> — embedded files and
+// ActiveX controls (E-SHEET W10). Like form controls they are often wrapped in
+// <mc:AlternateContent><mc:Choice Requires="x14">; removeNSPrefix strips the
+// prefixes so each reads as <oleObject progId id shapeId>. The reader resolves
+// the relId to a control's activeX part (the property bag) and the shapeId to
+// the legacy shape that shows the object. Deduped by the two of them.
 function parseOleObjects(ws: Record<string, unknown>): Array<OleObjectRef> {
   const out: Array<OleObjectRef> = [];
   const seen = new Set<string>();
@@ -1276,10 +1278,25 @@ function collectOleObjects(
     const obj = asObjectNode(o);
     if (!obj) continue;
     const relId = strAttr(obj, 'id');
-    if (!relId || seen.has(relId)) continue;
-    seen.add(relId);
+    const shapeId = strAttr(obj, 'shapeId');
+    const key = `${relId ?? ''}/${shapeId ?? ''}`;
+    if (key === '/' || seen.has(key)) continue;
+    seen.add(key);
     const progId = strAttr(obj, 'progId');
-    out.push({ relId, ...(progId ? { progId } : {}) });
+    const objectPr = asObjectNode(obj['objectPr']);
+    const previewRelId = objectPr ? strAttr(objectPr, 'id') : undefined;
+    const printAttr = objectPr ? strAttr(objectPr, 'print') : undefined;
+    const cells = asObjectNode(objectPr?.['anchor']);
+    const from = cellMarker(cells?.['from']);
+    const to = cellMarker(cells?.['to']);
+    out.push({
+      ...(relId ? { relId } : {}),
+      ...(progId ? { progId } : {}),
+      ...(shapeId ? { shapeId } : {}),
+      ...(from && to ? { anchor: { from, to } } : {}),
+      ...(previewRelId ? { previewRelId } : {}),
+      ...(printAttr === '0' || printAttr === 'false' ? { print: false } : {}),
+    });
   }
 }
 

@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The previews of a sheet's embedded objects — 2026-12-22, reamkit 1.39.0 (v1 after 81fc5a8)
+
+- **Change:** a file embedded in a sheet or linked to it (§18.3.1.59 `oleObject`) shows the
+  picture its program left of it. Nothing was drawn, and in WithEmbeded.xlsx a table of
+  numbers was missing from the page. The picture is the VML shape's own (§14.1.2.11
+  `v:imagedata`), else the part §18.3.1.56 `objectPr` names.
+- **Place:** the cells `objectPr`'s own `anchor` names, else the VML shape's `x:Anchor`.
+  Its offsets are pixels of the screen the file was saved on. That of bug64512_embed.xlsx had
+  240 to the inch, so read at 96 they come out 2.5 times too large; `anchor` has them right.
+- **Order:** with the hidden stand-in the drawing part keeps for the object (`xdr:sp` with
+  `a14:compatExt`), mostly inside an `mc:AlternateContent` round the whole anchor.
+- **Ground and line:** only as the VML shape states them. All nine objects of the corpus
+  state white and a black line of 0.75 pt. LibreOffice draws neither. This is the file's own
+  word and has not been compared with a print from Excel.
+- **Losses:** an object without a picture, or with one that cannot be read, is still reported
+  as dropped, so `strict` refuses it. A hidden one is left out and not reported, as other hidden
+  drawings are. One that does not print (`print="0"`, `x:PrintObject` False) shows in HTML and
+  SVG only.
+- **Counted:** 4 of 654 workbooks change: WithEmbeded.xlsx, 58325_db.xlsx, 58325_lt.xlsx and
+  bug64512_embed.xlsx, all pages looked at. `strict` refused these four for their objects
+  alone and now takes them. It newly refuses none.
+- **Checks:** `tests/embedded-objects.test.ts`; seven of its eight cases fail without the change.
+- **Not checked:** .xls. No file of the corpus holds an embedded object there.
+- **Found on the way, not done:** form controls and shown notes still take `x:Anchor`'s offsets
+  as pixels at 96 to the inch, so a file saved on a finer screen has them in the wrong place.
+  A metafile that draws past its box is not cut there: the caption of 58325_db.xlsx's third
+  object runs on below it.
+
 ### Several pictures in one paragraph, and words beside one in a run — 2026-12-22, reamkit 1.39.0 (v1 after 20e98b0)
 
 - **Change:** a paragraph of a .docx that holds nothing but several pictures, one of them an

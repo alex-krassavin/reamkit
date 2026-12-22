@@ -101,6 +101,15 @@ const parser = new XMLParser({
   parseTagValue: false,
 });
 
+// The part as it is written, elements in order and `mc:AlternateContent` whole,
+// where `parseXml` leaves the fallback in its place.
+const asWritten = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  preserveOrder: true,
+  maxNestedTags: 1000,
+});
+
 const TWIPS_PER_PT = 20;
 
 /** §20.5.2.1/.24/.33 — the three ways a drawing is anchored to the sheet. */
@@ -138,6 +147,36 @@ function anchorOrder(drawingXml: Uint8Array): Map<string, Array<{ place: number;
     order.set(kind, [...(order.get(kind) ?? []), { place: place++, node: child }]);
   }
   return order;
+}
+
+/**
+ * Where the drawing part keeps the place of a legacy shape among its own: a
+ * hidden `xdr:sp` that names it (`a14:compatExt spid`), as Excel writes one for
+ * every embedded object and control. Its anchor mostly stands inside an
+ * `mc:AlternateContent`, which {@link anchorOrder} passes over, so such a shape
+ * is placed right under the next of the anchors that are counted.
+ *
+ * @param drawingXml The drawing part bytes.
+ * @returns The places, by shape id without its `_x0000_s`.
+ */
+export function legacyShapePlaces(drawingXml: Uint8Array): ReadonlyMap<string, number> {
+  const places = new Map<string, number>();
+  const visit = (node: PoNode, place: number): void => {
+    if (poIsLocal(node, 'compatExt')) {
+      const spid = asRecord(node)['@_spid'];
+      if (typeof spid === 'string') places.set(spid.replace(/^_x0000_s/, ''), place);
+    }
+    for (const child of poChildren(node)) visit(child, place);
+  };
+  const nodes = asWritten.parse(new TextDecoder().decode(drawingXml)) as Array<PoNode>;
+  const wsDr = nodes.find((n) => poIsLocal(n, 'wsDr'));
+  let place = 0;
+  for (const child of poChildren(wsDr)) {
+    if (isSheetAnchor(child)) visit(child, place++);
+    // Over the last member of a group in the anchor before (see groupMembers).
+    else visit(child, place - 1e-6);
+  }
+  return places;
 }
 
 /** An element's name without its prefix. */
@@ -386,7 +425,7 @@ function chartRelIdOf(anchor: Record<string, unknown>): string | undefined {
 }
 
 // §20.5.2.24/.25 — <xdr:from>/<xdr:to>: col/colOff(EMU)/row/rowOff(EMU).
-function cellMarker(node: unknown): SheetCellPoint | undefined {
+export function cellMarker(node: unknown): SheetCellPoint | undefined {
   if (!node || typeof node !== 'object') return undefined;
   const m = node as Record<string, unknown>;
   const col = num(m['col']);
@@ -398,6 +437,29 @@ function cellMarker(node: unknown): SheetCellPoint | undefined {
     colOffPt: emuToPt(num(m['colOff']) ?? 0),
     rowOffPt: emuToPt(num(m['rowOff']) ?? 0),
   };
+}
+
+/**
+ * The box between an anchor's two corners.
+ *
+ * @param anchor      The cells it names; one without a far corner has no box.
+ * @param colWidthPt  The width of each column (makeColWidthPt).
+ * @param rowHeightPt The height of each row (makeRowHeightPt).
+ * @returns The box in points from the sheet's corner, or undefined for an empty one.
+ */
+export function anchorBox(
+  { from, to }: SheetCellAnchor,
+  colWidthPt: (col: number) => number,
+  rowHeightPt: (row: number) => number,
+): SheetBox | undefined {
+  if (!to) return undefined;
+  const box = {
+    xPt: spanPt(0, 0, from.col, from.colOffPt, colWidthPt),
+    yPt: spanPt(0, 0, from.row, from.rowOffPt, rowHeightPt),
+    widthPt: spanPt(from.col, from.colOffPt, to.col, to.colOffPt, colWidthPt),
+    heightPt: spanPt(from.row, from.rowOffPt, to.row, to.rowOffPt, rowHeightPt),
+  };
+  return box.widthPt > 0 && box.heightPt > 0 && onTheSheet(box.xPt, box.yPt) ? box : undefined;
 }
 
 // The cells an anchor names, as it names them.

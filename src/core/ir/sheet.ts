@@ -73,7 +73,8 @@ export interface SheetChartRef {
 
 /**
  * §20.5.2.1 xdr:pic — a picture anchored over a sheet's grid, sized from its
- * anchor. The bytes live in {@link SheetDoc.resources}; `resourceId` keys into
+ * anchor; or the preview of an embedded object (§18.3.1.59 `oleObject`), which the
+ * file keeps as one. The bytes live in {@link SheetDoc.resources}; `resourceId` keys into
  * it. The projection emits an ImageBlock per picture after the grid.
  */
 export interface SheetImageRef {
@@ -93,6 +94,9 @@ export interface SheetImageRef {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: true;
   readonly flipV?: true;
+  /** What is painted behind it and ruled round it: the preview of an embedded object. */
+  readonly fillHex?: string;
+  readonly outline?: { readonly colorHex: string; readonly widthPt: number };
   /** Its anchor's place among the sheet drawing's anchors (see {@link SheetChartRef.order}). */
   readonly order?: number;
 }
@@ -331,9 +335,9 @@ export interface SheetDoc {
    */
   readonly themePalette?: ReadonlyMap<string, string>;
   /**
-   * §18.3.* — how many embedded objects (`<oleObject progId="Package">` and the
-   * like) the workbook carries. They print as an icon and a caption in Excel
-   * and Calc, both of which live in a metafile; the projection reports them.
+   * §18.3.1.59 — how many embedded objects (`<oleObject progId="Package">` and the
+   * like) the workbook keeps no preview of. The others are among a sheet's
+   * `images`; the projection reports these.
    */
   readonly embeddedObjects?: number;
   /**
