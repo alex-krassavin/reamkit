@@ -27,7 +27,7 @@ import type { FontRegistry } from '@/core/font';
 import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
-import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartHostOf, parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
 import {
   DEFAULT_SCHEME_ALIAS,
   DEFAULT_THEME_PALETTE,
@@ -572,6 +572,7 @@ function makeSlideChartResolver(
   resources: ResourceStore,
   themeLineWidths: ReadonlyArray<number> | undefined,
 ): (relId: string) => string | undefined {
+  const host = chartHostOf(pkg, themeLineWidths);
   const cache = new Map<string, string | undefined>();
   return (relId) => {
     if (cache.has(relId)) return cache.get(relId);
@@ -585,7 +586,7 @@ function makeSlideChartResolver(
           colors,
           makeSlideImageResolver(pkg, resolved.path, resources),
           undefined,
-          themeLineWidths,
+          host,
         )
       : null;
     let key: string | undefined;

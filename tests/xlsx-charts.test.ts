@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
@@ -119,6 +120,23 @@ describe('charts on xlsx sheets (§20.5 SpreadsheetDrawingML)', () => {
     expect(chart?.series[0]?.values).toHaveLength(MOST_CHART_POINTS);
     expect(chart?.series[0]?.values.slice(0, 3)).toEqual([4, 9, 0]);
     expect(chart?.categories.slice(0, 3)).toEqual(['A', 'B', '']);
+  });
+
+  it.each([
+    ['4', '868686'],
+    ['7', '898989'],
+  ])('frames a chart that states no frame as Excel does, lastEdited %s', (lastEdited, frame) => {
+    // The themeless workbook takes Office 2023's first line style, 1 pt.
+    const parts = unzipSync(buildXlsx({ rows: ROWS, sheetChart: { chartXml: BAR_CHART } }));
+    const workbook = new TextDecoder().decode(parts['xl/workbook.xml']);
+    parts['xl/workbook.xml'] = new TextEncoder().encode(
+      workbook.replace(
+        '  <sheets>',
+        `  <fileVersion appName="xl" lastEdited="${lastEdited}"/>\n  <sheets>`,
+      ),
+    );
+    const chart = Ream.parse(zipSync(parts)).flow.charts?.get('xl/charts/chart1.xml');
+    expect(chart).toMatchObject({ frameLineHex: frame, frameLineWidthPt: 1 });
   });
 
   it('sheets without drawings are untouched', () => {

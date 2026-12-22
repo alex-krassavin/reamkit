@@ -60,6 +60,11 @@ export interface ParsedWorkbook {
   readonly date1904: boolean;
   /** §18.2.5 workbook defined names (print areas/titles, named ranges). */
   readonly definedNames: ReadonlyArray<DefinedName>;
+  /**
+   * Whether Excel 2007 saved the workbook last (`fileVersion/@lastEdited` 4):
+   * the automatic rules of its charts are a shade darker than a later one's.
+   */
+  readonly office2007: boolean;
 }
 
 /**
@@ -72,13 +77,20 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
   const tree = parser.parse(xml) as Record<string, unknown>;
   const workbook = tree['workbook'];
   if (!workbook || typeof workbook !== 'object') {
-    return { sheets: [], date1904: false, definedNames: [] };
+    return { sheets: [], date1904: false, definedNames: [], office2007: false };
   }
   const wbObj = workbook as Record<string, unknown>;
   const date1904 = parseDate1904(wbObj);
   const definedNames = parseDefinedNames(wbObj);
+  const version = wbObj['fileVersion'];
+  const office2007 =
+    typeof version === 'object' &&
+    version !== null &&
+    strAttr(version as Record<string, unknown>, 'lastEdited') === '4';
   const sheets = wbObj['sheets'];
-  if (!sheets || typeof sheets !== 'object') return { sheets: [], date1904, definedNames };
+  if (!sheets || typeof sheets !== 'object') {
+    return { sheets: [], date1904, definedNames, office2007 };
+  }
   const sheetRaw = (sheets as Record<string, unknown>)['sheet'];
   const items = Array.isArray(sheetRaw) ? sheetRaw : sheetRaw !== undefined ? [sheetRaw] : [];
   const out: Array<SheetReference> = [];
@@ -93,7 +105,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     const hidden = state === 'hidden' || state === 'veryHidden';
     out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
   }
-  return { sheets: out, date1904, definedNames };
+  return { sheets: out, date1904, definedNames, office2007 };
 }
 
 function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {

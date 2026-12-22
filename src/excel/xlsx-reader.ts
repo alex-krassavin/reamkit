@@ -38,6 +38,7 @@ import type { VmlAnchor, VmlNote, VmlShapeBox } from '@/excel/vml-drawing';
 import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
+import type { ChartHost } from '@/core/drawingml/chart-parser';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
@@ -154,7 +155,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames } = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, office2007 } = parseWorkbook(workbookData);
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -204,7 +205,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
   const themeLineWidths = buildThemeLineWidths(pkg, workbookRels);
-  const chartLineWidths = themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS;
+  const chartHost: ChartHost = {
+    themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
+    ...(office2007 ? { office2007Rule: '868686' } : {}),
+  };
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);
   const themeEffectStyles = buildThemeEffectStyles(pkg, workbookRels);
   // §21.2.2.216 — the text a chart leaves unsaid, as Excel sets it (chart-text):
@@ -285,7 +289,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           if (!chartData.has(ref.chartPartPath)) {
             const chartXml = pkg.getPart(ref.chartPartPath);
             const parsed = chartXml
-              ? parseChart(chartXml, resolveColor, undefined, chartText, chartLineWidths)
+              ? parseChart(chartXml, resolveColor, undefined, chartText, chartHost)
               : null;
             if (!parsed) continue;
             chartData.set(

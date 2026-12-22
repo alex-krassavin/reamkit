@@ -663,9 +663,7 @@ function pushGridTicks(
   labelled = true,
 ): void {
   // An axis without major gridlines rules nothing (§21.2.2.100).
-  const rule = grid?.none
-    ? undefined
-    : { strokeHex: grid?.colorHex ?? GRID_COLOR, widthPt: grid?.widthPt ?? 0.75 };
+  const rule = grid?.none ? undefined : gridStroke(grid);
   for (const v of tickVals) {
     if (axis === 'x') {
       const gx = at(v);
@@ -717,9 +715,24 @@ function pushGridTicks(
  * axis a 0.75pt #D9D9D9 hairline where we drew a 1pt #595959 one, and hides its
  * secondary axis's line entirely while keeping its labels.
  */
-function axisStroke(style: ChartLineStyle | undefined): { hex: string; widthPt: number } | null {
+function axisStroke(style: ChartLineStyle | undefined): Omit<ChartPolyline, 'points'> | null {
   if (style?.none) return null;
-  return { hex: style?.colorHex ?? AXIS_COLOR, widthPt: style?.widthPt ?? 1 };
+  return ruleStroke({ colorHex: AXIS_COLOR, widthPt: 1, ...style });
+}
+
+/** A gridline's rule, light and 0.75 pt wide where it states none. */
+function gridStroke(style: ChartLineStyle | undefined): Omit<ChartPolyline, 'points'> {
+  return ruleStroke({ colorHex: GRID_COLOR, widthPt: 0.75, ...style });
+}
+
+function ruleStroke(
+  style: ChartLineStyle & Required<Pick<ChartLineStyle, 'colorHex' | 'widthPt'>>,
+): Omit<ChartPolyline, 'points'> {
+  return {
+    strokeHex: style.colorHex,
+    widthPt: style.widthPt,
+    ...(style.dash && style.dash !== 'solid' ? { strokeDash: style.dash } : {}),
+  };
 }
 
 /**
@@ -749,8 +762,7 @@ function pushAxisLines(
         [x, y0 + up.dy],
         [x, y0 + plotH + up.dy],
       ],
-      strokeHex: val.hex,
-      widthPt: val.widthPt,
+      ...val,
     });
   }
   const cat = axisStroke(chart.catAxisLine);
@@ -760,8 +772,7 @@ function pushAxisLines(
         [x0, y],
         [x0 + plotW, y],
       ],
-      strokeHex: cat.hex,
-      widthPt: cat.widthPt,
+      ...cat,
     });
   }
 }
@@ -893,7 +904,7 @@ function pushBoxGridlines(
   horizontal: boolean,
 ): void {
   if (grid?.none) return;
-  const rule = { strokeHex: grid?.colorHex ?? GRID_COLOR, widthPt: grid?.widthPt ?? 0.75 };
+  const rule = gridStroke(grid);
   const { x0, y0, plotW, plotH } = f;
   for (const off of offsets) {
     if (horizontal) {
@@ -1203,7 +1214,7 @@ function buildFrame(
   // round a 3-D box.
   const catGrid = depth ? undefined : chart.catGridLine;
   if (catGrid && !catGrid.none && nCats > 0) {
-    const rule = { strokeHex: catGrid.colorHex ?? GRID_COLOR, widthPt: catGrid.widthPt ?? 0.75 };
+    const rule = gridStroke(catGrid);
     const catSlot = (horizontal ? plotH : plotW) / nCats;
     const onCategories = chart.crossBetween === 'midCat';
     for (let c = 0; c < nCats + (onCategories ? 0 : 1); c++) {
@@ -1255,8 +1266,7 @@ function buildFrame(
           [x0 + plotW, y0],
           [x0 + plotW, y0 + plotH],
         ],
-        strokeHex: sec.hex,
-        widthPt: sec.widthPt,
+        ...sec,
       });
     }
     if (chart.secondaryValAxisTitle) {

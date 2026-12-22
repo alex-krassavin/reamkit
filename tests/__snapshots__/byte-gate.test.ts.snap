@@ -60,6 +60,6 @@ exports[`byte gate: xlsx feature surface (E-SHEET SA0) > xlsx: row-breaks 1`] = 
 
 exports[`byte gate: xlsx feature surface (E-SHEET SA0) > xlsx: scale 1`] = `"2a2901534f44fffeeae8755343b49eab4e443967b8abd0539f02f923792102bd"`;
 
-exports[`byte gate: xlsx feature surface (E-SHEET SA0) > xlsx: sheet-chart 1`] = `"e1afa24a35c2864ba51edc28e1087eb1c91407e3f46dc3d5d4192de6df53b8d4"`;
+exports[`byte gate: xlsx feature surface (E-SHEET SA0) > xlsx: sheet-chart 1`] = `"997331d60064854cebc03311ebe820db809f59687fad4f4077399c12e1654b82"`;
 
 exports[`byte gate: xlsx feature surface (E-SHEET SA0) > xlsx: tracks 1`] = `"3440202bdc1187d665f5ef96b566b59a75258cc46398b72ba5ca432788addf02"`;

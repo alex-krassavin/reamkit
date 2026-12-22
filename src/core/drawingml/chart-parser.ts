@@ -111,8 +111,8 @@ export function pointsPerSeries(seriesCount: number): number {
  * @param resolveImage Maps a blip's relationship id to its image resource.
  * @param textDefaults The host's defaults for chart text; given, the chart's
  *                     text is resolved role by role ({@link Chart.text}).
- * @param themeLineWidths The theme's `a:lnStyleLst` widths in points, which
- *                     a rule stating none of its own is drawn at.
+ * @param host         What the file around the chart says of the rules the
+ *                     chart leaves automatic.
  * @returns The parsed chart, or `null` when there is no `c:chart` / `c:plotArea`.
  */
 export function parseChart(
@@ -120,7 +120,7 @@ export function parseChart(
   resolveColor: ColorResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
   textDefaults?: ChartTextDefaults,
-  themeLineWidths?: ReadonlyArray<number>,
+  host: ChartHost = {},
 ): Chart | null {
   const tree = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
   const chart = poFindByPath(tree, ['c:chartSpace', 'c:chart']);
@@ -149,7 +149,8 @@ export function parseChart(
   const most = pointsPerSeries(
     groups.reduce((n, g) => n + poChildren(g).filter((c) => poIs(c, 'c:ser')).length, 0),
   );
-  const autoLinePt = themeLineWidths?.[0];
+  const autoLinePt = host.themeLineWidths?.[0];
+  const autoRules = autoLinePt !== undefined ? automaticRules(tree, host, autoLinePt) : undefined;
   const autoSeriesLinePt =
     autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
   const serNodes: Array<PoNode> = [];
@@ -343,17 +344,24 @@ export function parseChart(
   // deletes both axes of its five bar charts, and we labelled them all.
   const catAxisDeleted = isDeletedAxis(catRoleAx);
   const valAxisDeleted = isDeletedAxis(valRoleAx);
-  const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined =>
-    isDeletedAxis(ax) ? { none: true } : lineStyleOf(ax, resolveColor);
+  // A rule that states no colour or no width takes the automatic one's.
+  const ruled = (line: ChartLineStyle | undefined): ChartLineStyle | undefined =>
+    line?.none || !autoRules ? line : { ...autoRules.axis, ...line };
+  const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined => {
+    if (!ax) return undefined;
+    return isDeletedAxis(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
+  };
   const catAxisLine = ruleOf(bottomAxNode);
   const valAxisLine = ruleOf(leftAxNode);
-  const secondaryValAxisLine = lineStyleOf(secondaryValAx, resolveColor);
+  const secondaryValAxisLine = secondaryValAx
+    ? ruled(lineStyleOf(secondaryValAx, resolveColor))
+    : undefined;
   // §21.2.2.100 — an axis rules the plot only where it has major gridlines:
   // tdf147586.pptx's has none and we ruled it anyway. They are the VALUE
   // axis's, which a horizontal bar chart lays along its foot — read off the
   // upright category axis, tdf128207.docx's mid-grey rules came out light.
-  const gridLine = gridlinesOf(valRoleAx, resolveColor);
-  const xGridLine = isScatter ? gridlinesOf(bottomAxNode, resolveColor) : undefined;
+  const gridLine = ruled(gridlinesOf(valRoleAx, resolveColor));
+  const xGridLine = isScatter ? ruled(gridlinesOf(bottomAxNode, resolveColor)) : undefined;
   // §21.2.2.100 — a category axis rules its categories only where it has major
   // gridlines of its own; Excel prints x8n's at each boundary between them. A
   // radar's would be spokes, which we do not draw.
@@ -361,7 +369,7 @@ export function parseChart(
     !isScatter && catRoleAx && !poChildren(plotArea).some((c) => poIs(c, 'c:radarChart'))
       ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
       : undefined;
-  const catGridLine = catGrid ? (lineStyleOf(catGrid, resolveColor) ?? {}) : undefined;
+  const catGridLine = catGrid ? (ruled(lineStyleOf(catGrid, resolveColor)) ?? {}) : undefined;
   const crossBetween =
     !isScatter && valRoleAx
       ? poVal(poChildren(valRoleAx).find((c) => poIs(c, 'c:crossBetween')))
@@ -413,7 +421,9 @@ export function parseChart(
     ? frameLine
       ? frameFillOf(frameLine, resolveColor)
       : undefined
-    : 'D9D9D9';
+    : (autoRules?.frame.colorHex ?? 'D9D9D9');
+  const frameLineWidthPt =
+    frameStyle?.widthPt ?? (spaceSpPr ? undefined : autoRules?.frame.widthPt);
   const numberFormat = isScatter ? formatCodeOf(leftAxNode) : valueFormatCode(plotArea);
 
   const legend = poChildren(chart).find((c) => poIs(c, 'c:legend'));
@@ -527,7 +537,7 @@ export function parseChart(
     ...(frameFillHex ? { frameFillHex } : {}),
     ...(frameFillImage ? { frameFillImage } : {}),
     ...(frameLineHex ? { frameLineHex } : {}),
-    ...(frameStyle?.widthPt !== undefined ? { frameLineWidthPt: frameStyle.widthPt } : {}),
+    ...(frameLineWidthPt !== undefined ? { frameLineWidthPt } : {}),
     ...(frameStyle?.dash ? { frameLineDash: frameStyle.dash } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
@@ -537,25 +547,50 @@ export function parseChart(
   };
 }
 
+/** The rules Office draws where a chart states none: its axes' and gridlines', and its frame's. */
+interface AutomaticRules {
+  readonly axis: ChartLineStyle;
+  readonly frame: ChartLineStyle;
+}
+
+/**
+ * The rule Office draws for an axis, its gridlines and the chart's frame where
+ * the chart gives them none, as Excel for Mac prints our probes x9h to x9k and
+ * Word for Mac our wc1: the theme's first line style wide, and grey in a file
+ * Office 2007 wrote and where the chart carries Office 2010's `c14:style`.
+ * With neither, the axes and gridlines are black and only the frame is grey.
+ */
+function automaticRules(
+  tree: ReadonlyArray<PoNode>,
+  host: ChartHost,
+  widthPt: number,
+): AutomaticRules {
+  const hasC14Style = styleNodes(tree).some((c) => poIs(c, 'c14:style'));
+  const colorHex = hasC14Style ? undefined : host.office2007Rule;
+  const grey = { colorHex: colorHex ?? AUTO_RULE_GREY, widthPt };
+  const axis = hasC14Style || colorHex ? grey : { colorHex: '000000', widthPt };
+  return { axis, frame: grey };
+}
+
 /**
  * The chart's style, 1 to 48 (`c:style`; Office 2010 on writes its own first,
  * `c14:style` 101 to 148, and the old one for those who cannot read it).
  * Absent, 2, the schema's default.
  */
 function chartStyle(tree: ReadonlyArray<PoNode>): number {
+  const [first] = styleNodes(tree);
+  const val = Number(first ? poVal(first) : undefined);
+  if (!first || !Number.isFinite(val)) return 2;
+  return poIs(first, 'c14:style') ? val - 100 : val;
+}
+
+/** A chart's `c:style` and `c14:style` elements, in the order it writes them. */
+function styleNodes(tree: ReadonlyArray<PoNode>): Array<PoNode> {
   const space = poFindByPath(tree, ['c:chartSpace']);
-  const children = space ? poChildren(space) : [];
-  const own = poVal(children.find((c) => poIs(c, 'c:style')));
-  if (own !== undefined) return Number(own);
-  for (const alternate of children.filter((c) => poIs(c, 'mc:AlternateContent'))) {
-    for (const branch of poChildren(alternate)) {
-      const c14 = poVal(poChildren(branch).find((c) => poIs(c, 'c14:style')));
-      if (c14 !== undefined) return Number(c14) - 100;
-      const old = poVal(poChildren(branch).find((c) => poIs(c, 'c:style')));
-      if (old !== undefined) return Number(old);
-    }
-  }
-  return 2;
+  const own = (space ? poChildren(space) : []).flatMap((c) =>
+    poIs(c, 'mc:AlternateContent') ? poChildren(c).flatMap((branch) => poChildren(branch)) : [c],
+  );
+  return own.filter((c) => poIs(c, 'c:style') || poIs(c, 'c14:style'));
 }
 
 /**
@@ -1430,6 +1465,40 @@ const ACCENT_SLOTS: ReadonlyArray<string> = [
   'accent5',
   'accent6',
 ];
+
+/** What the file a chart stands in says of the rules the chart leaves automatic. */
+export interface ChartHost {
+  /** The theme's `a:lnStyleLst` widths, in points. */
+  readonly themeLineWidths?: ReadonlyArray<number>;
+  /**
+   * The grey its automatic rules take where the file says Office 2007 wrote it:
+   * Excel rules such a workbook's charts in 868686, Word a document's in 898989.
+   */
+  readonly office2007Rule?: string;
+}
+
+const AUTO_RULE_GREY = '898989';
+
+/**
+ * What a document or a deck says of the rules its charts leave automatic: the
+ * widths of its theme's lines, and whether Office 2007 wrote it (`AppVersion`
+ * 12 in its extended properties; a workbook says so in its `fileVersion`).
+ *
+ * @param pkg             The document's package.
+ * @param themeLineWidths The theme's `a:lnStyleLst` widths, in points.
+ * @returns The host its charts are parsed for.
+ */
+export function chartHostOf(
+  pkg: OpcPackage,
+  themeLineWidths: ReadonlyArray<number> | undefined,
+): ChartHost {
+  const app = pkg.getPart('docProps/app.xml');
+  const by2007 = app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
+  return {
+    ...(themeLineWidths ? { themeLineWidths } : {}),
+    ...(by2007 ? { office2007Rule: AUTO_RULE_GREY } : {}),
+  };
+}
 
 const SCATTER_STYLES = new Set(['none', 'line', 'lineMarker', 'marker', 'smooth', 'smoothMarker']);
 

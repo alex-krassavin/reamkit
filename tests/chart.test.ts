@@ -866,8 +866,18 @@ describe('line chart', () => {
           `</c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>`,
       );
     const read = (xml: Uint8Array, widths?: ReadonlyArray<number>) =>
-      parseChart(xml, defaultColorResolver, undefined, undefined, widths)!;
+      parseChart(
+        xml,
+        defaultColorResolver,
+        undefined,
+        undefined,
+        widths ? { themeLineWidths: widths } : {},
+      )!;
     const styled = (n: number) => `<c:style val="${n}"/>`;
+    const C14 =
+      '<mc:AlternateContent><mc:Choice Requires="c14"><c14:style val="118"/></mc:Choice><mc:Fallback><c:style val="18"/></mc:Fallback></mc:AlternateContent>';
+    const VAL_AX =
+      '<c:axId val="2"/><c:majorGridlines><c:spPr><a:ln><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:crossAx val="1"/></c:valAx>';
 
     it.each([
       ['', 0.75, 2.25],
@@ -881,17 +891,40 @@ describe('line chart', () => {
       [styled(48), 0.75, 3.75],
       [styled(2), 0.5, 1.5],
       [styled(26), 0.5, 3.5],
-      [
-        '<mc:AlternateContent><mc:Choice Requires="c14"><c14:style val="118"/></mc:Choice><mc:Fallback><c:style val="18"/></mc:Fallback></mc:AlternateContent>',
-        0.5,
-        2.5,
-      ],
+      [C14, 0.5, 2.5],
     ])('draws a line with no width of its own as the style %s says', (style, first, wide) => {
       const chart = read(book(ser(0, [3, 5, 4]), style), [first, 2, 3]);
       expect([chart.autoLinePt, chart.autoSeriesLinePt]).toEqual([first, wide]);
       const scene = buildChartScene(chart, 400, 300, measure)!;
       // The plotted line and its key in the legend.
       expect(scene.polylines.filter((p) => p.widthPt === wide)).toHaveLength(2);
+    });
+
+    // Probes x9h to x9k: the axes, their gridlines and the chart's own frame.
+    it.each([
+      ['Office 2007 wrote it', '', true, '868686', '868686'],
+      ['the chart has a c14:style', C14, true, '898989', '898989'],
+      ['the chart has a c14:style', C14, false, '898989', '898989'],
+      ['neither', '', false, '000000', '898989'],
+    ])('rules automatic axes and gridlines where %s', (_, style, office2007, axis, frame) => {
+      const xml = new TextDecoder()
+        .decode(book(ser(0, [3, 5, 4]), style))
+        .replace('<c:axId val="2"/><c:crossAx val="1"/></c:valAx>', VAL_AX);
+      const chart = parseChart(enc.encode(xml), defaultColorResolver, undefined, undefined, {
+        themeLineWidths: [0.5, 1, 1.5],
+        ...(office2007 ? { office2007Rule: '868686' } : {}),
+      })!;
+      const scene = buildChartScene(chart, 400, 300, measure)!;
+      // The value axis states red alone and takes the theme's width.
+      expect(scene.polylines.filter((p) => p.strokeHex === 'FF0000')).toMatchObject([
+        { widthPt: 0.5 },
+      ]);
+      expect(scene.polylines.filter((p) => p.strokeHex === axis)).toMatchObject([{ widthPt: 0.5 }]);
+      expect(scene.gridlines!.length).toBeGreaterThan(3);
+      for (const g of scene.gridlines!) {
+        expect(g).toMatchObject({ strokeHex: axis, widthPt: 0.5, strokeDash: 'dash' });
+      }
+      expect(scene.background).toMatchObject({ strokeHex: frame, strokeWidthPt: 0.5 });
     });
 
     it('sizes an automatic marker by its line and one with a symbol at 5 pt', () => {

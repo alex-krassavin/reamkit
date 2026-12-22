@@ -2,6 +2,7 @@
 // keeps an inline chart drawing and a re-serialized word/charts/chartN.xml
 // carries the data (the shared chart-serializer, also used by the xlsx writer).
 
+import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
@@ -58,5 +59,33 @@ describe('docx chart write-back (WT3)', () => {
     expect(chart?.series[0]?.values).toEqual([10, 20, 15]);
     expect(chart?.series[0]?.name).toBe('2024');
     expect(flow.body.some((el) => el.kind === 'chart')).toBe(true);
+  });
+
+  // As Word for Mac prints our probe wc1: a document Office 2007 wrote ruled in
+  // grey, a later one's chart without a c14:style in black but for its frame.
+  it.each([
+    ['12.0000', '898989', '898989'],
+    ['16.0000', '000000', '898989'],
+  ])('rules a chart by the version its document says wrote it, %s', (version, axis, frame) => {
+    const ln = '<a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>';
+    const parts = unzipSync(
+      buildDocxFromBody(chartDrawing('rId50'), {
+        charts: { rId50: BAR_CHART },
+        themeXml:
+          '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements>' +
+          `<a:fmtScheme name="T"><a:fillStyleLst/><a:lnStyleLst>${ln.repeat(3)}</a:lnStyleLst><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme>` +
+          '</a:themeElements></a:theme>',
+      }),
+    );
+    parts['docProps/app.xml'] = new TextEncoder().encode(
+      `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><AppVersion>${version}</AppVersion></Properties>`,
+    );
+    const [chart] = Ream.parse(zipSync(parts)).flow.charts!.values();
+    expect(chart).toMatchObject({
+      catAxisLine: { colorHex: axis, widthPt: 0.75 },
+      valAxisLine: { colorHex: axis, widthPt: 0.75 },
+      frameLineHex: frame,
+      frameLineWidthPt: 0.75,
+    });
   });
 });
