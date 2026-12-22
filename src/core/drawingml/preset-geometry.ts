@@ -37,6 +37,63 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 const frac = (adjust: ReadonlyMap<string, number>, key: string, def: number): number =>
   (adjust.get(key) ?? def) / 100000;
 
+type Point = readonly [number, number];
+
+/**
+ * §20.1.10.55 `bentConnector2`…`5` and `curvedConnector2`…`5` — the path from a
+ * box's top left corner to its bottom right one in as many legs as the name
+ * counts, level and upright in turn, square at the corners or rounded through
+ * them. `adj1` and `adj3` say how far across the box the uprights stand and
+ * `adj2` how far down it the level between them, half way unless stated. None
+ * is held inside the box: a connector goes round a shape by standing outside it.
+ *
+ * @param preset The preset's name.
+ * @param w      The box's width.
+ * @param h      The box's height.
+ * @param adjust The adjust guides the shape states.
+ * @returns The open path, in the local y-up frame.
+ */
+function connectorPath(
+  preset: string,
+  w: number,
+  h: number,
+  adjust: ReadonlyMap<string, number>,
+): VectorPath {
+  const legs = Number(preset.slice(-1));
+  const x1 = legs === 2 ? w : frac(adjust, 'adj1', 50000) * w;
+  const y2 = legs < 4 ? h : frac(adjust, 'adj2', 50000) * h;
+  const x3 = legs === 5 ? frac(adjust, 'adj3', 50000) * w : w;
+  // Its ends and the corners between them, down from the top.
+  const all: ReadonlyArray<Point> = [
+    [0, 0],
+    [x1, 0],
+    [x1, y2],
+    [x3, y2],
+    [x3, h],
+    [w, h],
+  ];
+  const corners = all.slice(0, legs + 1);
+  const b = new PathBuilder().moveTo(0, h);
+  if (preset.startsWith('bent')) {
+    for (const [x, y] of corners.slice(1)) b.lineTo(x, h - y);
+    return b.build();
+  }
+  const between = (p: Point, q: Point): Point => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  // Rounded, each leg but the first and the last is passed through half way
+  // along, and each corner is a curve that leaves and arrives along its legs,
+  // reaching half of what is left to the corner.
+  let from = corners[0]!;
+  for (let i = 1; i < legs; i++) {
+    const corner = corners[i]!;
+    const to = i === legs - 1 ? corners[legs]! : between(corner, corners[i + 1]!);
+    const [ax, ay] = between(from, corner);
+    const [bx, by] = between(corner, to);
+    b.cubicTo(ax, h - ay, bx, h - by, to[0], h - to[1]);
+    from = to;
+  }
+  return b.build();
+}
+
 /** How far a shape's text rectangle stands in from each edge of its box, in points. */
 export interface TextRectInsets {
   readonly left: number;
@@ -647,16 +704,17 @@ export function presetPaths(
       // Box diagonal (top-left → bottom-right in y-down ⇒ (0,h)→(w,0) here).
       // Open path: a connector is stroked, never filled.
       return [new PathBuilder().moveTo(0, h).lineTo(w, 0).build()];
+    // VML's bent connector (`o:spt="34"`) is the preset's shape too:
+    // groupshape-child-rotation.docx joins its two boxes with one.
     case 'bentConnector2':
-      // §20.1.10.55 — one right-angle: along the top, then down the far side.
-      return [new PathBuilder().moveTo(0, h).lineTo(w, h).lineTo(w, 0).build()];
-    case 'bentConnector3': {
-      // …and two, with the upright standing where `adj1` puts it across the box
-      // (half way by default). VML's bent connector (`o:spt="34"`) is the same
-      // shape: groupshape-child-rotation.docx joins its two boxes with one.
-      const bx = clamp(frac(adjust, 'adj1', 50000), 0, 1) * w;
-      return [new PathBuilder().moveTo(0, h).lineTo(bx, h).lineTo(bx, 0).lineTo(w, 0).build()];
-    }
+    case 'bentConnector3':
+    case 'bentConnector4':
+    case 'bentConnector5':
+    case 'curvedConnector2':
+    case 'curvedConnector3':
+    case 'curvedConnector4':
+    case 'curvedConnector5':
+      return [connectorPath(preset, w, h, adjust)];
     case 'rightArrow':
       return [blockArrow(w, h, adjust, 'right')];
     case 'leftArrow':

@@ -27,6 +27,7 @@ import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { pageFieldCode } from '@/core/numbering/page-fields';
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { isWmf } from '@/core/metafile/wmf';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
@@ -3912,6 +3913,8 @@ function readDrawings(
   for (const { cp, at, plc } of anchors) {
     const shape = art?.shapes.get(u32(plc, at));
     const props = shape?.props;
+    // One its author has hidden is on no page, and is no drawing gone missing.
+    if (isHiddenArt(props?.get(ART_GROUP_SHAPE_BOOLS))) continue;
     const pib = props?.get(OPT_PIB);
     const width = i32(plc, at + 12) - i32(plc, at + 4);
     const height = i32(plc, at + 16) - i32(plc, at + 8);
@@ -4020,6 +4023,7 @@ function docShape(
     const children: Array<{ shape: DocShape; xTwips: number; yTwips: number }> = [];
     for (const spid of s.members) {
       const member = ctx.art.shapes.get(spid);
+      if (isHiddenArt(member?.props.get(ART_GROUP_SHAPE_BOOLS))) continue;
       const a = member?.childAnchor;
       if (!member || !a) {
         ctx.notRead.shapes++;

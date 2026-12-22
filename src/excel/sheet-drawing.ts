@@ -196,6 +196,7 @@ export function parseSheetDrawing(
     screenOnly: { readonly screenOnly?: true },
     anchored: boolean,
   ): void => {
+    if (!(box.widthPt > 0 && box.heightPt > 0)) return;
     const chartRelId = chartRelIdOf(holder);
     const picRelId = chartRelId ? undefined : picRelIdOf(holder);
     const relId = chartRelId ?? picRelId;

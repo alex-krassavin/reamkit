@@ -78,6 +78,32 @@ describe('a paragraph that is only a page break (§17.3.3.1)', () => {
   });
 });
 
+describe('a page break before the first words of a page', () => {
+  // The break is a line of the page it ends, whatever else is there: Word marks
+  // the words after one that opens tdf130814.docx as the second page's.
+  const leading = `<w:p><w:r>${RPR}<w:br w:type="page"/></w:r><w:r>${RPR}<w:t>two</w:t></w:r></w:p>`;
+
+  it('leaves the first page empty at the head of the document', () => {
+    const laid = pages(leading);
+    expect(laid).toHaveLength(2);
+    expect(texts(laid[1]!)).toEqual(['two']);
+    expect(firstLineTop(laid[1]!)).toBeCloseTo(72, 3);
+  });
+
+  it('leaves the page empty that another break opened', () => {
+    const laid = pages(para('one') + BREAK + leading);
+    expect(laid).toHaveLength(3);
+    expect(texts(laid[2]!)).toEqual(['two']);
+  });
+
+  it('makes no page more where the paragraph itself begins a page', () => {
+    // w:pageBreakBefore is no line: at the head of the document it does nothing.
+    expect(
+      pages(`<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>one</w:t></w:r></w:p>`),
+    ).toHaveLength(1);
+  });
+});
+
 describe('a page break among the words of a paragraph (§17.3.3.1)', () => {
   // Measured in Word for Mac by page counts and word positions: the break
   // happens where it stands in its run, and what follows it starts the next

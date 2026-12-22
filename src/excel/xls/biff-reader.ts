@@ -715,14 +715,15 @@ function readDrawings(
     if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
     const chart = parseBiffChart(sub, grid, sharedStrings, chartHost);
     if (chart) {
-      const path = `xls-chart-${chartData.size}`;
-      chartData.set(path, chart);
       // The chart's host shape is the container written just before its
       // substream: its anchor places the chart, and its place among the
       // drawing's containers is when Excel paints it. Placed nowhere, x8f's
       // chart was set 360 × 240 pt wherever the flow reached.
       const host = shapeBefore(drawing, drawingBytesBefore(records, chartAt));
       if (host) chartHosts.add(host.order);
+      if (host?.hidden === true) continue;
+      const path = `xls-chart-${chartData.size}`;
+      chartData.set(path, chart);
       const box = host?.anchor ? place(host.anchor) : undefined;
       charts.push({
         chartPartPath: path,
@@ -738,8 +739,13 @@ function readDrawings(
   // each text box's text from its TXO record, associated by order (XLS-7).
   const escherShapes = drawing.length > 0 ? parseSheetShapes(drawing) : [];
   const built = buildShapes(escherShapes, gatherTxoTexts(records), place);
-  // A chart's host shape draws nothing of its own: the chart stands in it.
-  const kept = escherShapes.flatMap((s, i) => (chartHosts.has(s.order) ? [] : [i]));
+  // A chart's host shape draws nothing of its own: the chart stands in it. And a
+  // shape that says it is hidden draws nothing at all: a cell's note is one
+  // until it is pointed at. It is left out here, not where the drawing is read,
+  // because its words count among the sheet's texts.
+  const kept = escherShapes.flatMap((s, i) =>
+    chartHosts.has(s.order) || s.hidden === true ? [] : [i],
+  );
   const shapes = kept.map((i) => built[i]!);
   // A sheet's drawings are painted in the order its MSODrawing writes their
   // containers, whatever their kind: Excel for Mac paints the BIFF8 it saves

@@ -324,11 +324,11 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             order: pic.order,
           });
         }
-        // §20.5.2.30 xdr:sp shapes (W2). The shared DrawingML readers need the
+        // xdr:sp shapes and xdr:cxnSp connectors (W2). The shared DrawingML readers need the
         // preserveOrder PoNode tree, so shapes parse the drawing a second time —
         // gated on a shape open tag (`:sp>`/`:sp `) so chart/picture-only drawings
         // skip it (xdr:spPr / xdr:grpSp do not match).
-        if (bytesInclude(drawing.data, ':sp>') || bytesInclude(drawing.data, ':sp ')) {
+        if ([':sp>', ':sp ', ':cxnSp>', ':cxnSp '].some((t) => bytesInclude(drawing.data, t))) {
           const parsed = parseSheetShapes(
             drawing.data,
             worksheet,

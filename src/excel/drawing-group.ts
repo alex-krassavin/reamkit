@@ -8,6 +8,8 @@
  */
 
 import type { PoNode } from '@/core/po-helpers';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { emuToPt } from '@/core/ir';
 import { poChildren, poIntAttr, poIs, poIsLocal } from '@/core/po-helpers';
 
 /** The box an object fills on the sheet, in points from the grid's top-left. */
@@ -33,12 +35,13 @@ export interface GroupMember {
  * @param anchor The anchor's node.
  * @param box    The box the anchor gives its group.
  * @param order  The anchor's place among the drawing's anchors.
- * @returns The objects; a member that states no box of its own is left out.
+ * @returns The objects; a hidden one, one of a hidden group, and a member that
+ *          states no box of its own are left out.
  */
 export function groupMembers(anchor: PoNode, box: SheetBox, order: number): Array<GroupMember> {
   const found: Array<{ node: PoNode; box: SheetBox }> = [];
   for (const group of poChildren(anchor)) {
-    if (poIs(group, 'xdr:grpSp')) collect(group, box, found);
+    if (poIs(group, 'xdr:grpSp') && !isHiddenObject(group)) collect(group, box, found);
   }
   return found.map((m, i) => ({ ...m, order: order + (i + 1) / (found.length + 1) }));
 }
@@ -47,10 +50,12 @@ function collect(group: PoNode, box: SheetBox, out: Array<{ node: PoNode; box: S
   const space = transformOf(group);
   const origin = point(space, 'a:chOff', 'x', 'y') ?? { x: 0, y: 0 };
   const size = point(space, 'a:chExt', 'cx', 'cy');
-  if (!size || !(size.x > 0) || !(size.y > 0)) return;
-  const sx = box.widthPt / size.x;
-  const sy = box.heightPt / size.y;
+  if (!size || !hasExtent(size.x, size.y)) return;
+  // A group of lines all one way has no breadth, and neither has its space.
+  const sx = size.x > 0 ? box.widthPt / size.x : emuToPt(1);
+  const sy = size.y > 0 ? box.heightPt / size.y : emuToPt(1);
   for (const node of poChildren(group)) {
+    if (isHiddenObject(node)) continue;
     const xfrm = transformOf(node);
     const off = point(xfrm, 'a:off', 'x', 'y');
     const ext = point(xfrm, 'a:ext', 'cx', 'cy');
@@ -61,10 +66,15 @@ function collect(group: PoNode, box: SheetBox, out: Array<{ node: PoNode; box: S
       widthPt: ext.x * sx,
       heightPt: ext.y * sy,
     };
-    if (!(at.widthPt > 0) || !(at.heightPt > 0)) continue;
+    if (!hasExtent(at.widthPt, at.heightPt)) continue;
     if (poIs(node, 'xdr:grpSp')) collect(node, at, out);
     else out.push({ node, box: at });
   }
+}
+
+/** Whether a box is one: a line that lies or stands has no breadth, but it has a length. */
+function hasExtent(width: number, height: number): boolean {
+  return width >= 0 && height >= 0 && width + height > 0;
 }
 
 /**

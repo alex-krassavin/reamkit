@@ -42,6 +42,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
@@ -206,6 +207,9 @@ export function parseSlideShapes(
     // the prompt PowerPoint shows while editing. Drawn as a shape it would put
     // "Click to edit Master title style" on every slide.
     if (skipPlaceholders && isPlaceholder(child)) continue;
+    // §20.1.2.2.8 — hidden in the Selection Pane, a group with all it holds.
+    // hidden_group_shape.pptx showed the group its author had hidden.
+    if (isHiddenObject(child)) continue;
     // §19.3.1.19 `p:cxnSp` — a connector is a shape without text: the same
     // `p:spPr` and `p:style`, so the same path draws it. Anything drawn with
     // PowerPoint's line and arrow tools is one, and skipped it left a diagram's

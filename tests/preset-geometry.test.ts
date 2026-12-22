@@ -672,3 +672,76 @@ describe('the preset outlines Word for Mac draws', () => {
     ]);
   });
 });
+
+describe('elbow and curved connectors (§20.1.10.55)', () => {
+  /** The path's points, counted down from the top as the standard counts them. */
+  const points = (preset: string, adjust: Record<string, number> = {}) => {
+    const [path, ...rest] = presetPaths(preset, W, H, new Map(Object.entries(adjust)))!;
+    expect(rest).toEqual([]);
+    return path!.segments.map((s: PathSegment) => {
+      if (s.op === 'cubic') return ['C', s.x1, H - s.y1, s.x2, H - s.y2, s.x, H - s.y];
+      return s.op === 'move' || s.op === 'line'
+        ? [s.op === 'move' ? 'M' : 'L', s.x, H - s.y]
+        : [s.op];
+    });
+  };
+
+  it('turn at right angles, once to four times', () => {
+    expect(points('bentConnector2')).toEqual([
+      ['M', 0, 0],
+      ['L', 100, 0],
+      ['L', 100, 60],
+    ]);
+    expect(points('bentConnector3', { adj1: 25000 })).toEqual([
+      ['M', 0, 0],
+      ['L', 25, 0],
+      ['L', 25, 60],
+      ['L', 100, 60],
+    ]);
+    expect(points('bentConnector4', { adj2: 25000 })).toEqual([
+      ['M', 0, 0],
+      ['L', 50, 0],
+      ['L', 50, 15],
+      ['L', 100, 15],
+      ['L', 100, 60],
+    ]);
+    expect(points('bentConnector5', { adj1: 20000, adj3: 80000 })).toEqual([
+      ['M', 0, 0],
+      ['L', 20, 0],
+      ['L', 20, 30],
+      ['L', 80, 30],
+      ['L', 80, 60],
+      ['L', 100, 60],
+    ]);
+  });
+
+  it('go round a shape outside their box', () => {
+    expect(points('bentConnector3', { adj1: -20000 })[1]).toEqual(['L', -20, 0]);
+    expect(points('bentConnector3', { adj1: 130000 })[1]).toEqual(['L', 130, 0]);
+  });
+
+  it('are rounded through their corners', () => {
+    expect(points('curvedConnector2')).toEqual([
+      ['M', 0, 0],
+      ['C', 50, 0, 100, 30, 100, 60],
+    ]);
+    expect(points('curvedConnector3')).toEqual([
+      ['M', 0, 0],
+      ['C', 25, 0, 50, 15, 50, 30],
+      ['C', 50, 45, 75, 60, 100, 60],
+    ]);
+    expect(points('curvedConnector4', { adj1: 40000, adj2: 80000 })).toEqual([
+      ['M', 0, 0],
+      ['C', 20, 0, 40, 12, 40, 24],
+      ['C', 40, 36, 55, 48, 70, 48],
+      ['C', 85, 48, 100, 54, 100, 60],
+    ]);
+    expect(points('curvedConnector5', { adj1: 20000, adj3: 80000 })).toEqual([
+      ['M', 0, 0],
+      ['C', 10, 0, 20, 7.5, 20, 15],
+      ['C', 20, 22.5, 35, 30, 50, 30],
+      ['C', 65, 30, 80, 37.5, 80, 45],
+      ['C', 80, 52.5, 90, 60, 100, 60],
+    ]);
+  });
+});

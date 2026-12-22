@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "fc879f52a9178c18b163ab616aa8c2fcff1ba07bae46fe0a71e9c6f315b837fe",
+      "fingerprint": "ff8ecaa7e6bd3fd30740c6d2fa1dc1b6a024baec673c8dc0c1f2c9b71e7d5e6e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "316df71c7b624909b57b771307cf5baed2aae1d49dc16125e4cccd8e7b3bcd3c",
+        "skills/_artifacts/skill_spec.md": "23a2129b47045040e40ffb4cfd39e466329acb8e4277f28bc37374c8d9ef4e33",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640",
+      "head": "6a2ea53c3a786be6c75aede94acf26ee1a1e32bd",
       "outcome": "updated",
-      "reason": "LibreOffice's line over the notes, the space between footnotes and after a page break; no skill names them",
+      "reason": "Hidden objects, sheet connectors and connector presets change rendering only; scope.md names them, no skill speaks of shapes",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640"
+        "Changed: skills/_artifacts/skill_spec.md at 6a2ea53c3a786be6c75aede94acf26ee1a1e32bd"
       ]
     }
   }

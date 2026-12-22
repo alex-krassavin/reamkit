@@ -20747,6 +20747,12 @@ function paginateSections(
         // section it opens has its first page there.
         if (!block.resolved.pageBreakBefore) asm.bandOpened = undefined;
         asm.flushPage();
+      } else if (!brokeAhead && block.pageBreakBefore && !block.resolved.pageBreakBefore) {
+        // …and at the top of a page it is that page's only line: Word marks
+        // tdf130814.docx's first words, behind nothing but a break and two
+        // hidden boxes, as the second page's.
+        asm.bandOpened = undefined;
+        asm.flushPage(true);
       }
       const columnInUse = asm.colInUse();
       // …and HTML's automatic space before is not given to the document's

@@ -13,6 +13,7 @@
 // shapeId>` names — so the caller can tell the two apart by that id.
 
 import { XMLParser } from 'fast-xml-parser';
+import { isHiddenVmlStyle } from '@/core/drawingml/hidden-object';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -122,7 +123,7 @@ export interface VmlDrawing {
    * Shape ids whose `<x:ClientData>` clears `<x:PrintObject>` — Excel's "Print
    * object" checkbox, the legacy spelling of §18.3.1.20 `<controlPr print>`.
    * Such a shape is on screen only, and the `<control>` that shares its id must
-   * not be drawn either.
+   * not be drawn either. One whose style hides it is with them.
    */
   readonly nonPrinting: ReadonlySet<string>;
 }
@@ -198,11 +199,14 @@ export function parseVmlDrawing(data: Uint8Array): VmlDrawing {
     // Excel's "Print object", the legacy spelling of §18.3.1.20's `print`.
     // Absent means print — only `False` takes the shape off the page.
     const prints = flatText(client['PrintObject'])?.toLowerCase() !== 'false';
-    if (!prints) {
+    const objectType = strAttr(client, 'ObjectType');
+    // A note is hidden until it is pointed at, and says otherwise in a word of
+    // its own; anything else whose style hides it is not drawn at all.
+    const hidden = objectType !== 'Note' && isHiddenVmlStyle(strAttr(shape, 'style'));
+    if (!prints || hidden) {
       if (shapeId) nonPrinting.add(shapeId);
       continue;
     }
-    const objectType = strAttr(client, 'ObjectType');
     if (objectType === 'Note') {
       const note = noteOf(shape, client, box);
       if (note) notes.push(note);

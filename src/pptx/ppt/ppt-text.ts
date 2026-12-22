@@ -28,6 +28,7 @@
 // mirroring the `.doc`/`.xls` readers.
 
 import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art';
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
@@ -77,6 +78,7 @@ const FBT_BSE = 0xf007;
 const FBT_SP_CONTAINER = 0xf004;
 const FBT_FSP = 0xf00a; // OfficeArtFSP — recInstance is the shape type, body has the flags
 const FBT_OPT = 0xf00b;
+const FBT_TERTIARY_OPT = 0xf122;
 const FBT_CLIENT_TEXTBOX = 0xf00d; // OfficeArtClientTextbox — holds the PPT text atoms
 const FBT_CLIENT_ANCHOR = 0xf010; // OfficeArtClientAnchor — the slide rectangle (PPT-4)
 const FBT_CLIENT_DATA = 0xf011; // OfficeArtClientData — holds the PlaceholderAtom
@@ -1067,6 +1069,8 @@ function collectShapeContainers(
   const scheme = env.scheme;
   if (depth > MAX_DEPTH) return;
   for (const r of records(d)) {
+    // What its author has hidden is not on the slide, a group with all it holds.
+    if (isHiddenContainer(r)) continue;
     if (r.type === FBT_SPGR_CONTAINER) {
       // A grouped shape has no anchor of its own — the GROUP does, and the
       // child's rectangle is in the group's coordinate space. A `.ppt` table IS
@@ -1877,6 +1881,21 @@ interface GroupFrame {
   readonly y: number;
   readonly w: number;
   readonly h: number;
+}
+
+// Whether a shape's container, or a group's, hides what it holds: a group's
+// first shape is its own, the one that states the space the others are in
+// (§2.2.38), and says so for all of them.
+function isHiddenContainer(r: PptRecord): boolean {
+  if (r.type !== FBT_SPGR_CONTAINER && r.type !== FBT_SP_CONTAINER) return false;
+  const ofGroup = r.type === FBT_SPGR_CONTAINER;
+  const sp = ofGroup ? findChild(r.data, (c) => c.type === FBT_SP_CONTAINER) : r.data;
+  if (!sp || (ofGroup && ![...records(sp)].some((c) => c.type === FBT_SPGR))) return false;
+  return [...records(sp)].some(
+    (c) =>
+      (c.type === FBT_OPT || c.type === FBT_TERTIARY_OPT) &&
+      isHiddenArt(optProperty(c.data, c.instance, ART_GROUP_SHAPE_BOOLS)),
+  );
 }
 
 // A group container's first SpContainer is the group shape itself: its FSPGR

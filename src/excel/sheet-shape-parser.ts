@@ -23,6 +23,7 @@ import type { SheetBox } from '@/excel/drawing-group';
 
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { quarterTurns } from '@/core/drawingml/shape-render';
 import {
   poAttr,
@@ -50,6 +51,15 @@ import {
   onTheSheet,
   printsWithSheet,
 } from '@/excel/sheet-drawing';
+
+/**
+ * Whether an object of a drawing is drawn as a shape. §20.5.2.13 `xdr:cxnSp` is
+ * a shape without text: the same `xdr:spPr` and `xdr:style`, its geometry a
+ * line. Every line and arrow drawn in Excel is one.
+ */
+function isSheetShape(node: PoNode): boolean {
+  return poIs(node, 'xdr:sp') || poIs(node, 'xdr:cxnSp');
+}
 
 interface SheetShape {
   readonly shape: ShapeBlock;
@@ -132,11 +142,14 @@ function buildShape(
   // carries the real outline, and taking the empty element at its word fenced
   // a gallery shape in black where both references draw the theme's own thin
   // accent rule.
+  // What it does declare goes over what the style says, a part at a time: an
+  // arrow drawn in Excel states its head there and leaves its colour and its
+  // width to the `a:lnRef`.
   const directLine = spPr ? parseLine(spPr, colors) : undefined;
-  const line =
-    directLine && Object.keys(directLine).length > 0
-      ? directLine
-      : styleLine(sp, ns, colors, themeLineWidths);
+  const stated = Object.entries(directLine ?? {}).filter(([, v]) => v !== undefined);
+  const lent = styleLine(sp, ns, colors, themeLineWidths);
+  const line: ShapeLine | undefined =
+    stated.length > 0 ? { ...lent, ...Object.fromEntries(stated) } : lent;
 
   // §20.1.4.2.14 `<xdr:style><a:fontRef>` carries the colour the shape's text
   // takes when its runs name none — for anything drawn from a gallery style
@@ -183,7 +196,7 @@ function buildShape(
 }
 
 /**
- * Parse a drawing's `xdr:sp` shape anchors (§20.5.2.30) into
+ * Parse a drawing's shapes (`xdr:sp`) and connectors (§20.5.2.13 `xdr:cxnSp`) into
  * {@link ShapeBlock}s (E-SHEET W2), in the order the drawing writes them, reusing the shared DrawingML geometry / fill /
  * line / text readers. A shape's box comes from its sheet anchor (from/to tracks),
  * not its `a:xfrm`. Returns `[]` when the drawing has no shapes (chart/picture-only),
@@ -237,16 +250,17 @@ export function parseSheetShapes(
     // walk looked for a direct `xdr:sp` only: groupShape.xlsx nests two groups
     // over three rectangles and we drew none of them.
     const placed: Array<{ sp: PoNode; box: AnchorBox; order: number }> = [];
-    const direct = poChildren(anchor).find((c) => poIs(c, 'xdr:sp'));
-    if (direct) placed.push({ sp: direct, box: anchored, order });
+    const direct = poChildren(anchor).find(isSheetShape);
+    // §20.1.2.2.8 — POI writes one white rectangle per cell comment under the
+    // name `_xssf_cell_comment` and marks it hidden; read without the flag,
+    // 51850.xlsx grew a 494 × 677pt outlined box across both its pages.
+    if (direct && !isHiddenObject(direct)) placed.push({ sp: direct, box: anchored, order });
     for (const member of groupMembers(anchor, anchored, order)) {
-      if (!poIs(member.node, 'xdr:sp')) continue;
+      if (!isSheetShape(member.node)) continue;
       const box = { ...member.box, anchorRow: anchored.anchorRow };
       placed.push({ sp: member.node, box, order: member.order });
     }
     for (const { sp, box, order: place } of placed) {
-      if (isHiddenDrawing(sp, 'xdr:nvSpPr')) continue;
-
       const shape = buildShape(
         sp,
         box,
@@ -423,25 +437,6 @@ function diagramBox(sp: PoNode, frame: AnchorBox): AnchorBox | undefined {
     xPt: frame.xPt + emuToPt(poIntAttr(off, 'x') ?? 0),
     yPt: frame.yPt + emuToPt(poIntAttr(off, 'y') ?? 0),
   };
-}
-
-/**
- * Whether a drawing says it is not to be shown.
- *
- * §20.1.2.2.8 `cNvPr@hidden` — "Specifies whether this DrawingML object shall
- * be displayed", default false. POI writes one white rectangle per cell comment
- * under the name `_xssf_cell_comment` and marks it hidden; read without the
- * flag, 51850.xlsx grew a 494 × 677pt outlined box across both its pages.
- *
- * @param node      The `xdr:sp` / `xdr:pic` / `xdr:graphicFrame` element.
- * @param nvPropTag Its non-visual properties wrapper.
- * @returns True when the object declares itself hidden.
- */
-function isHiddenDrawing(node: PoNode, nvPropTag: string): boolean {
-  const nv = poChildren(node).find((c) => poIs(c, nvPropTag));
-  const cNvPr = nv ? poChildren(nv).find((c) => poIs(c, 'xdr:cNvPr')) : undefined;
-  const hidden = cNvPr ? poAttr(cNvPr, 'hidden') : undefined;
-  return hidden === '1' || hidden === 'true';
 }
 
 /**
@@ -712,7 +707,7 @@ function anchorBoxAnywhere(
   const pos = absolutePos(anchor);
   const widthPt = emuToPt(poIntAttr(ext, 'cx') ?? 0);
   const heightPt = emuToPt(poIntAttr(ext, 'cy') ?? 0);
-  if (!(widthPt > 0 && heightPt > 0)) return undefined;
+  if (!(widthPt >= 0 && heightPt >= 0 && widthPt + heightPt > 0)) return undefined;
   return {
     widthPt,
     heightPt,

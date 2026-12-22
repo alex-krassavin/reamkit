@@ -683,7 +683,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Charts, **pictures and shapes** anchored to the sheet (the worksheet drawing part)
   stand where they are anchored, over the cells — a picture keeps its bytes; a shape
   its preset/custom geometry, fill, outline, text body and `a:xfrm` rotation/flips
-  (reusing the DrawingML shape readers). All three anchor kinds place a drawing:
+  (reusing the DrawingML shape readers); a line, an arrow or a connector (`xdr:cxnSp`)
+  its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:
   `twoCellAnchor`, `oneCellAnchor` and `absoluteAnchor`, counted in the grid's own
   column unit, a hidden row or column taking no room; a group (`xdr:grpSp`) maps its
   children, charts and pictures as well as shapes, through the group's own coordinate space. On paper each page shows the
@@ -824,7 +825,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   colour degrades gracefully.
 
 **Graphics & math**
-- DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors).
+- DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
+  and connectors, elbow and curved, inside their box or round it.
+- Hidden objects: a shape, a picture, a chart or a group that its author hid
+  (`hidden="1"`, VML's `visibility:hidden`, a legacy file's `fHidden`) is left out,
+  a group with all it holds, in all six Office formats.
 - Charts — bar/column, line, stock, pie/doughnut, area, scatter, radar, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a

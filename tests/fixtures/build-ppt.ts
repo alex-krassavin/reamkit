@@ -270,6 +270,8 @@ export interface PptGroupInput {
   };
   readonly box: readonly [number, number, number, number]; // x, y, right, bottom
   readonly boxes: ReadonlyArray<PptBoxInput>;
+  // Simple FOPT properties of the group's own shape, as [id, value].
+  readonly props?: ReadonlyArray<readonly [number, number]>;
   // A group INSIDE this one. It carries a ChildAnchor in this group's space
   // rather than a client anchor of its own, which is how PowerPoint nests them.
   readonly nested?: PptNestedGroupInput;
@@ -751,6 +753,7 @@ function buildGroupContainer(group: PptGroupInput): Uint8Array {
     concat([
       rec(FBT_SPGR, 1, false, box),
       rec(FBT_FSP, 0, false, new Uint8Array(8)),
+      ...(group.props ? [simpleOptRec(group.props)] : []),
       clientAnchorRec(group.anchor),
     ]),
   );
@@ -784,6 +787,17 @@ function buildNestedGroupContainer(group: PptNestedGroupInput): Uint8Array {
     ]),
   );
   return rec(FBT_SPGR_CONTAINER, 0, true, concat([head, ...group.boxes.map(buildShapeContainer)]));
+}
+
+// An OfficeArtFOPT of simple properties alone.
+function simpleOptRec(props: ReadonlyArray<readonly [number, number]>): Uint8Array {
+  const opt = new Uint8Array(props.length * 6);
+  const v = new DataView(opt.buffer);
+  props.forEach(([id, value], i) => {
+    v.setUint16(i * 6, id, true);
+    v.setUint32(i * 6 + 2, value >>> 0, true);
+  });
+  return rec(FBT_OPT, props.length, false, opt);
 }
 
 // An OfficeArtClientAnchor for a rectangle given in points.

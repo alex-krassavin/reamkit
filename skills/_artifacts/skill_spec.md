@@ -1413,6 +1413,55 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Hidden objects, and lines on a sheet — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts)
+
+- **Change:** an object its author hid is left out, a group with all it holds, in
+  all six Office formats: §20.1.2.2.8 `cNvPr@hidden` of a shape, a picture, a frame,
+  a connector or a group, on a slide, its layout and its master too; §20.4.2.5
+  `wp:docPr@hidden` of a whole drawing; VML's `visibility:hidden` (§14.1.2.19), a
+  sheet's control among them; and `fHidden` of a `.doc`, an `.xls` and a `.ppt`
+  ([MS-ODRAW] Group Shape Boolean Properties), where `fUsefHidden` states it. Only a
+  sheet's own shapes and pictures were asked before.
+- **An `.xls` cell note** is a hidden text box, and was printed over the cells:
+  15228.xls, pages 26, 31, 34 and 36. Its words still count among the sheet's texts,
+  or the box after it would have them.
+- **A break before a page's first words** (§17.3.3.1) leaves the page it ends, with
+  nothing else on it. The page was dropped, but for a drawing on it: tdf130814.docx
+  has a break after two hidden boxes and lost its first page with them.
+  fdo78907.docx and tdf123636_newlinePageBreak.docx have two pages now, as
+  LibreOffice has; Word's own `w:lastRenderedPageBreak` in tdf130814.docx stands
+  after its break. `w:pageBreakBefore` still makes no page at the head.
+- **Lines and arrows on a sheet** (§20.5.2.13 `xdr:cxnSp`), alone or in a group, were
+  not read. They are shapes without text: often of no height or no width, which an
+  anchor and a group allow now. A shape's own `a:ln` goes over the line its style
+  names a part at a time, since an arrow states its head there and no colour.
+- **Elbow and curved connectors** (§20.1.10.55 `bentConnector4`, `5` and
+  `curvedConnector2` to `5`) were drawn as rectangles, in every format. They take the
+  standard's paths, and one that goes round a shape leaves its box, where the
+  upright was held inside.
+- **Counted**, hidden: 3 documents by `docPr` and 5 by VML; 8 decks; 1 workbook with a
+  group, and 5 notes in one `.xls`; no `.doc` or `.ppt`. Of the 506 files compared 17
+  change by all of this: the ones named; hidden_group_shape.pptx, tdf147586.pptx,
+  tdf169496_hidden_graphic.pptx, tdf110440.xlsx, fdo79591.docx and tdf119201.docx,
+  which lose what is hidden; fdo77727.docx in its bytes alone; tdf114848, tdf149124,
+  tdf89449, cooper\_ and 5864.pptx, whose connectors were boxes or stopped at their
+  box's edge; and ConditionalFormattingSamples.xlsx, whose buttons' outlines are the
+  2 pt of their style, as LibreOffice has them, for 0.75. No corpus sheet has a
+  connector: the tests and one workbook of our own are all there is.
+- **Not measured:** no Office program has been asked. A hidden drawing gives up the
+  room it takes in the text (the corpus' take none); a member that says it is shown
+  is hidden with its group; a sheet's lines have not been seen in Excel. An adjust of
+  a VML connector is not read. A document converted to `.docx` does not keep what
+  was hidden.
+- **SmartArt in a group:** no `.docx` or `.xlsx` of the corpus has one, and there it is
+  still not read. The three decks that have one draw it: customGeo.pptx slide 14,
+  tdf148921.pptx, and 60810.pptx slide 22, which is itself hidden and was looked at
+  in a copy that shows it. LibreOffice scales tdf148921.pptx's by its group twice:
+  the diagram's own drawing is already in the size it has on the slide.
+- **Skills:** none speaks of shapes. `scope.md` does, and names these now.
+- **Checks:** `tests/hidden-shapes.test.ts`, `tests/sheet-connector.test.ts`, and new
+  cases in `page-break-paragraph` and `preset-geometry`: 20 fail without the change.
+
 ### Radar charts — 2026-12-22, reamkit 1.38.0 (v1 after the grouped charts)
 
 - **Change:** a radar chart (§21.2.2.153 `c:radarChart`) was an empty box. It is

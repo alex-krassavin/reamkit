@@ -620,14 +620,27 @@ export function msoDrawingShapesRec(
     // A grouped shape's ChildAnchor: [left, top, right, bottom] in the group's
     // coordinate space. Emitted INSTEAD of a ClientAnchor.
     childAnchor?: [number, number, number, number];
+    // [MS-ODRAW] Group Shape Boolean Properties, as stored (0x00020002 hides it).
+    groupShapeBools?: number;
   }>,
   // The group shape that opens the container: its coordinate space and the cells
   // it covers, so a child's ChildAnchor resolves (XLS-5).
   group?: {
     box: [number, number, number, number]; // x, y, right, bottom
     cells: [number, number, number, number]; // col1, row1, col2, row2
+    groupShapeBools?: number;
   },
 ): Uint8Array {
+  // An OfficeArtFOPT of simple properties, each an id and its value.
+  const opt = (props: ReadonlyArray<readonly [number, number]>): Uint8Array => {
+    const d = new Uint8Array(6 * props.length);
+    const v = new DataView(d.buffer);
+    props.forEach(([id, value], i) => {
+      v.setUint16(i * 6, id, true);
+      v.setUint32(i * 6 + 2, value >>> 0, true);
+    });
+    return escher(3, props.length, 0xf00b, d);
+  };
   const clientAnchor = (cells: [number, number, number, number]): Uint8Array => {
     const anc = new Uint8Array(18);
     const av = new DataView(anc.buffer);
@@ -639,13 +652,12 @@ export function msoDrawingShapesRec(
   };
   const sps = shapes.map((s) => {
     const children: Array<Uint8Array> = [escher(2, s.shapeType, 0xf00a, new Uint8Array(8))]; // Sp
+    const props: Array<readonly [number, number]> = [];
     if (s.fillRgb) {
-      const d = new Uint8Array(6);
-      const v = new DataView(d.buffer);
-      v.setUint16(0, 0x0181, true); // fillColor property id
-      v.setUint32(2, (s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)) >>> 0, true);
-      children.push(escher(3, 1, 0xf00b, d)); // OPT, 1 property
+      props.push([0x0181, s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)]); // fillColor
     }
+    if (s.groupShapeBools !== undefined) props.push([0x03bf, s.groupShapeBools]);
+    if (props.length > 0) children.push(opt(props));
     if (s.childAnchor) {
       const ca = new Uint8Array(16);
       const cv = new DataView(ca.buffer);
@@ -670,6 +682,7 @@ export function msoDrawingShapesRec(
         concat([
           escher(1, 0, 0xf009, box),
           escher(2, 0, 0xf00a, new Uint8Array(8)),
+          ...(group.groupShapeBools !== undefined ? [opt([[0x03bf, group.groupShapeBools]])] : []),
           clientAnchor(group.cells),
         ]),
       ),

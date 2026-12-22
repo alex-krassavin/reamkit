@@ -32,6 +32,7 @@ import { buildStroke } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
+import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { textWarp } from '@/core/drawingml/text-warp';
 import {
@@ -481,6 +482,9 @@ export function parseDrawing(
   // wp:docPr (a direct child of wp:inline/wp:anchor) carries the drawing's
   // alternate text: @descr preferred, then @title. Used for the Figure /Alt.
   const docPr = poChildren(anchor).find((c) => poIs(c, 'wp:docPr'));
+  // …and whether the drawing is shown at all: tdf119201.docx hides a white box
+  // the width of its page, and drawn it covered the text it lies over.
+  if (saysHidden(docPr)) return null;
   const descr = docPr ? poAttr(docPr, 'descr') : undefined;
   const title = docPr ? poAttr(docPr, 'title') : undefined;
   const altText = (descr ?? title)?.trim() || undefined;
@@ -652,6 +656,10 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
   // the picture inside it: fdo61343.docx groups a metafile with the text boxes
   // that label it, and the labels went with the group.
   const grouped = poChildren(node).some((c) => poIs(c, 'v:group'));
+  // §14.1.2.19 — `visibility:hidden` in the style of the drawing's own shape:
+  // tdf134902.docx's second header has its "Entwurf" watermark hidden.
+  const drawn = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
+  if (isHiddenVmlStyle(poAttr(drawn, 'style'))) return null;
   const imagedata = grouped ? undefined : poFindDescendant(node, 'v:imagedata');
   if (!imagedata) return parseVmlWordArt(node) ?? parseVmlShape(node, parseBody);
   // @r:id binds the embedded picture. An external @o:href/@r:href link we do
@@ -1067,7 +1075,7 @@ function parseVmlGroup(
   const children: Array<ShapeGroupChild> = [];
   for (const child of poChildren(group)) {
     const tag = poTag(child) ?? '';
-    if (!VML_SHAPE_TAGS.has(tag)) continue;
+    if (!VML_SHAPE_TAGS.has(tag) || isHiddenVmlStyle(poAttr(child, 'style'))) continue;
     // Inside a group the child's style is in the group's own coordinate units.
     // §14.1.2.10 — a LINE states its ends instead of a box, and inside a group
     // it usually states nothing else at all: groupshape-line.docx nests one two
@@ -1168,6 +1176,12 @@ const VML_SPT_PRESETS: Readonly<Record<string, string>> = {
   '32': 'line', // straight ARROW connector
   '33': 'bentConnector2',
   '34': 'bentConnector3',
+  '35': 'bentConnector4',
+  '36': 'bentConnector5',
+  '37': 'curvedConnector2',
+  '38': 'curvedConnector3',
+  '39': 'curvedConnector4',
+  '40': 'curvedConnector5',
   '56': 'pentagon',
   '58': 'star8',
   '59': 'star16',
@@ -1930,7 +1944,7 @@ function groupChildren(
 
   const out: Array<ShapeGroupChild> = [];
   for (const child of expandMcChildren(poChildren(wgp))) {
-    if (!isGroupMember(child)) continue;
+    if (!isGroupMember(child) || isHiddenObject(child)) continue;
     const childXfrm = memberTransform(child);
     const cOff = childXfrm ? poChildren(childXfrm).find((c) => poIs(c, 'a:off')) : undefined;
     const cExt = childXfrm ? poChildren(childXfrm).find((c) => poIs(c, 'a:ext')) : undefined;
