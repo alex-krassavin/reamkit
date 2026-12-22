@@ -3384,6 +3384,25 @@ export interface FloatAnchor {
     readonly rightPt: Pt;
   };
   /**
+   * §20.4.2.6 `wp:effectExtent` — how far the drawing's effects, or its turn,
+   * reach past each edge of its extent. `'turned'`: as far as its turn takes it,
+   * for a VML shape, which states none.
+   */
+  readonly effectExtent?:
+    | 'turned'
+    | {
+        readonly topPt: Pt;
+        readonly bottomPt: Pt;
+        readonly leftPt: Pt;
+        readonly rightPt: Pt;
+      };
+  /**
+   * The box the drawing is placed by lies on its side with it, whatever the
+   * version of Word: that of a .doc's drawing turned through a quarter. A
+   * .docx's does so from compatibility mode 14 on.
+   */
+  readonly boxTurns?: true;
+  /**
    * §17.3.1.11 `w:dropCap` — the float is a drop cap's frame. The text beside
    * it runs from its edge or from its paragraph's indent, whichever is
    * further, and a line whose top meets the frame's foot is beside it too.

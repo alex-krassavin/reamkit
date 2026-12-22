@@ -82,13 +82,148 @@ export interface FloatFrame {
  */
 export const BAND_PAGE_INSET_PT = 18;
 
+/** How far one box reaches past another on each side; less than nothing where it stops short. */
+export interface Reach {
+  readonly leftPt: number;
+  readonly topPt: number;
+  readonly rightPt: number;
+  readonly bottomPt: number;
+}
+
 /**
- * An anchor whose drawing stands past the boxes it names: a table's, which is
- * placed by its cells' text or by its rules (see tableFloat).
+ * An anchor as the layout places it, with the boxes of its drawing where they
+ * are not the extent (see {@link anchorOfDrawing}).
  */
 export interface PlacedFloat extends FloatAnchor {
-  /** How far past the box's left edge, and past its right one, the drawing may stand. */
+  /**
+   * How far past the left edge of the box the anchor names, and past its right
+   * one, the drawing may stand: a table's, which is placed by its cells' text or
+   * by its rules (see tableFloat).
+   */
   readonly past?: { readonly leftPt: number; readonly rightPt: number };
+  /** The box that is aligned and held on the page, past the extent. */
+  readonly box?: Reach;
+  /** The box the text keeps clear of, past the extent; the stand-off goes round it. */
+  readonly room?: Reach;
+  /** How far from the place its offsets name the extent stands. */
+  readonly shift?: { readonly leftPt: number; readonly topPt: number };
+}
+
+/** The drawing an anchor holds: its extent, unturned, and how it is turned. */
+export interface AnchoredDrawing {
+  readonly widthPt: number;
+  readonly heightPt: number;
+  /** §20.1.7.6 — its turn about its centre, in degrees. */
+  readonly turnDeg: number;
+  /** Whether it is a picture; LibreOffice places one by rules of its own. */
+  readonly picture?: boolean;
+}
+
+/** Whose rules place a drawing: [MS-DOCX] `compatibilityMode`, or LibreOffice's. */
+export interface AnchorRules {
+  readonly compatibilityMode?: number;
+  readonly byLibreOffice?: boolean;
+}
+
+/**
+ * §20.4.2.6 — an anchor with the boxes Word places its drawing by.
+ *
+ * Measured in Word for Mac in modes 12, 14 and 15, for pictures, shapes, groups
+ * and VML (our probes rwf, rwg, rwh and rwi, 23.12), and for a .doc's (rwf15d, rwi15d):
+ *
+ * - The box is the extent about its centre; from mode 14 on, and in a .doc, one
+ *   turned nearer to a quarter than to none (45° up to 135°, and the same past a
+ *   half) is the extent on its side.
+ * - `wp:effectExtent` is added to that box, whatever the turn really takes. A
+ *   VML shape and a .doc's state none, and have what their turn takes past the
+ *   box.
+ * - The box is what is aligned, what is held on the page and what the text
+ *   stands clear of. Text that hugs the drawing goes by its turned outline
+ *   instead, of which we take the bounds.
+ * - Offsets name the place of the EXTENT, not of the box. Up to mode 14 one of
+ *   a drawing aligned the other way names the place of its reach.
+ *
+ * LibreOffice lays the extent of a shape on its side in every mode, aligns by
+ * the turned bounds, never lets the text into their height, and takes no reach
+ * from a picture that is not turned.
+ *
+ * @param f       The anchor.
+ * @param drawing The drawing it holds.
+ * @param rules   Whose rules hold.
+ * @returns The anchor, with the boxes that are not the extent.
+ */
+export function anchorOfDrawing(
+  f: FloatAnchor,
+  drawing: AnchoredDrawing,
+  rules: AnchorRules,
+): PlacedFloat {
+  const { widthPt: w, heightPt: h, turnDeg, picture } = drawing;
+  const { byLibreOffice = false, compatibilityMode = 0 } = rules;
+  const halfTurn = ((turnDeg % 180) + 180) % 180;
+  if (halfTurn === 0 && f.effectExtent === undefined) return f;
+  const cos = Math.abs(Math.cos((halfTurn * Math.PI) / 180));
+  const sin = Math.abs(Math.sin((halfTurn * Math.PI) / 180));
+  // How far the bounds of the turned drawing reach past the extent.
+  const turnedX = (w * cos + h * sin - w) / 2;
+  const turnedY = (w * sin + h * cos - h) / 2;
+  const onSide =
+    halfTurn >= 45 &&
+    halfTurn < 135 &&
+    (compatibilityMode >= 14 || f.boxTurns === true || (byLibreOffice && picture !== true));
+  const sideX = onSide ? (h - w) / 2 : 0;
+  const sideY = -sideX;
+  const stated = byLibreOffice && picture === true && halfTurn === 0 ? undefined : f.effectExtent;
+  const reach: Reach =
+    stated === 'turned'
+      ? evenReach(Math.max(0, turnedX - sideX), Math.max(0, turnedY - sideY))
+      : (stated ?? evenReach(0, 0));
+  const box: Reach = {
+    leftPt: sideX + reach.leftPt,
+    topPt: sideY + reach.topPt,
+    rightPt: sideX + reach.rightPt,
+    bottomPt: sideY + reach.bottomPt,
+  };
+  const turned = evenReach(turnedX, turnedY);
+  const hugs = f.wrap === 'tight' || f.wrap === 'through';
+  if (byLibreOffice) {
+    const room = {
+      ...box,
+      topPt: Math.max(box.topPt, turnedY),
+      bottomPt: Math.max(box.bottomPt, turnedY),
+    };
+    return { ...f, box: turned, room: hugs ? turned : room };
+  }
+  const alignedH = f.posH?.align !== undefined;
+  const alignedV = f.posV?.align !== undefined && f.posV.relativeFrom !== 'paragraph';
+  const shifts = compatibilityMode < 15 && alignedH !== alignedV;
+  return {
+    ...f,
+    box,
+    room: hugs ? turned : box,
+    ...(shifts ? { shift: { leftPt: reach.leftPt, topPt: reach.topPt } } : {}),
+  };
+}
+
+/** The same reach on facing sides. */
+function evenReach(acrossPt: number, downPt: number): Reach {
+  return { leftPt: acrossPt, topPt: downPt, rightPt: acrossPt, bottomPt: downPt };
+}
+
+/**
+ * What the text keeps clear of round a drawing, past its extent: its room and
+ * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
+ *
+ * @param f The anchor.
+ * @returns How far that reaches past each edge.
+ */
+export function standOff(f: PlacedFloat): Reach {
+  const { room, wrapDist } = f;
+  return {
+    leftPt: (room?.leftPt ?? 0) + (wrapDist?.leftPt ?? 0),
+    topPt: (room?.topPt ?? 0) + (wrapDist?.topPt ?? 0),
+    rightPt: (room?.rightPt ?? 0) + (wrapDist?.rightPt ?? 0),
+    bottomPt: (room?.bottomPt ?? 0) + (wrapDist?.bottomPt ?? 0),
+  };
 }
 
 /** A box across the page: its left edge and its width. */
@@ -155,10 +290,11 @@ export function floatXIn(frame: FloatFrame, f: PlacedFloat, widthPt: number): nu
           ? 'left'
           : 'right'
         : h.align;
-  if (align === 'center') return base + (span - widthPt) / 2;
-  if (align === 'right') return base + span - widthPt;
-  if (align === 'left') return base;
-  return base + (h.offsetPt ?? 0);
+  const { leftPt = 0, rightPt = 0 } = f.box ?? {};
+  if (align === 'center') return base + (span - widthPt + leftPt - rightPt) / 2;
+  if (align === 'right') return base + span - widthPt - rightPt;
+  if (align === 'left') return base + leftPt;
+  return base + (h.offsetPt ?? 0) + (f.shift?.leftPt ?? 0);
 }
 
 /**
@@ -184,7 +320,7 @@ export function floatXIn(frame: FloatFrame, f: PlacedFloat, widthPt: number): nu
  * @param heightPt The drawing's height.
  * @returns The top edge, y-up.
  */
-export function floatTopYUpIn(frame: FloatFrame, f: FloatAnchor, heightPt = 0): number {
+export function floatTopYUpIn(frame: FloatFrame, f: PlacedFloat, heightPt = 0): number {
   const v = f.posV;
   if (!v) return frame.anchorY;
   const even = frame.evenPage === true;
@@ -211,11 +347,14 @@ export function floatTopYUpIn(frame: FloatFrame, f: FloatAnchor, heightPt = 0): 
                 : v.relativeFrom === 'line'
                   ? [frame.anchorY, frame.anchorY - (frame.anchorLineHeightPt ?? 0)]
                   : [frame.anchorY, frame.anchorY];
-  if (v.align === undefined || v.relativeFrom === 'paragraph') return top - (v.offsetPt ?? 0);
+  if (v.align === undefined || v.relativeFrom === 'paragraph') {
+    return top - (v.offsetPt ?? 0) - (f.shift?.topPt ?? 0);
+  }
+  const { topPt = 0, bottomPt = 0 } = f.box ?? {};
   const toTop = v.align === 'top' || v.align === (even ? 'outside' : 'inside');
   const toBottom = v.align === 'bottom' || v.align === (even ? 'inside' : 'outside');
   const edge = v.relativeFrom === 'page' && (v.align === 'inside' || v.align === 'outside');
-  if (toTop) return top - (edge ? (frame.pageInsetTopPt ?? 0) : 0);
-  if (toBottom) return bottom + heightPt + (edge ? (frame.pageInsetBottomPt ?? 0) : 0);
-  return bottom + (top - bottom + heightPt) / 2;
+  if (toTop) return top - topPt - (edge ? (frame.pageInsetTopPt ?? 0) : 0);
+  if (toBottom) return bottom + heightPt + bottomPt + (edge ? (frame.pageInsetBottomPt ?? 0) : 0);
+  return bottom + (top - bottom + heightPt + bottomPt - topPt) / 2;
 }

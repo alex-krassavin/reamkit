@@ -96,3 +96,6 @@ was overwritten in place.
   headers hold a text watermark each, one a picture's: in the first, even and
   odd header, turned, mirrored, with an opacity, with an outline and no fill),
   saved as `.doc` by LibreOffice. Used by `tests/doc-reader.test.ts`.
+- `F25-lo-turned-pictures.doc` — our own probe (a `.docx` of two pages: a picture
+  turned by 75°, aligned left, and one the text wraps around), saved as `.doc` by
+  LibreOffice. Used by `tests/turned-drawings.test.ts`.

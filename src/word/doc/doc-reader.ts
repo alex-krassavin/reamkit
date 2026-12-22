@@ -81,6 +81,7 @@ import type {
   DocRun,
   DocSection,
   DocShape,
+  DocSpin,
   DocTab,
   DocTableBorders,
   DocTc,
@@ -1352,7 +1353,16 @@ function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
     ...(pic.wash ? { wash: pic.wash } : {}),
+    ...(turn60k(pic) !== 0 ? { rotation60k: turn60k(pic) } : {}),
+    ...(pic.flipH ? { flipH: true } : {}),
+    ...(pic.flipV ? { flipV: true } : {}),
   };
+}
+
+/** §20.1.7.6 — a drawing's turn as DrawingML states one: clockwise, from 0 up to a full turn. */
+function turn60k(s: DocSpin): number {
+  const rot = Math.round((s.rotationDeg ?? 0) * 60000) % 21600000;
+  return rot < 0 ? rot + 21600000 : rot;
 }
 
 function imageBlock(
@@ -1373,8 +1383,7 @@ function imageBlock(
 // a text box's story as the text inside it, set in by its insets; a group as a
 // box its members stand in, each at its offset.
 function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers): ShapeBlock {
-  const rot = Math.round((s.rotationDeg ?? 0) * 60000) % 21600000;
-  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+  const rotation60k = turn60k(s);
   const transform =
     rotation60k !== 0 || s.flipH || s.flipV
       ? {
@@ -1568,6 +1577,9 @@ function toFloatAnchor(f: DocFloat): FloatAnchor {
     wrap,
     ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
     ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
+    // It states no reach, and its box lies on its side with it (our probes
+    // rwf15d and rwi15d, 23.12).
+    ...(f.turned ? { effectExtent: 'turned' as const, boxTurns: true as const } : {}),
     posH: {
       relativeFrom: relH,
       ...(alignH ? { align: alignH } : { offsetPt: twipsToPt(f.xTwips) }),

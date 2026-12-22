@@ -114,13 +114,13 @@ import type { StructNode, StructType } from '@/pdf/struct-tree';
 
 import type { MetaPicture, PictureText, TextRun } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
-import type { FloatFrame, PlacedFloat } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { PageFieldPlace } from '@/core/numbering/page-fields';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
+import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { buriesWords, pageItemBounds } from '@/layout/page-doc';
@@ -286,7 +286,13 @@ import {
 } from '@/core/drawingml/shape-render';
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
-import { BAND_PAGE_INSET_PT, floatTopYUpIn, floatXIn } from '@/layout/float-position';
+import {
+  BAND_PAGE_INSET_PT,
+  anchorOfDrawing,
+  floatTopYUpIn,
+  floatXIn,
+  standOff,
+} from '@/layout/float-position';
 import { cutAwayLoss, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
@@ -1245,7 +1251,7 @@ interface ChartBlockLaidOut extends StandsForParagraph {
    * picture, not a chart.
    */
   readonly figureRole?: string;
-  readonly float?: FloatAnchor;
+  readonly float?: PlacedFloat;
   readonly widthPt: number;
   readonly heightPt: number;
   readonly layout: ChartLayout;
@@ -1259,7 +1265,7 @@ interface ChartBlockLaidOut extends StandsForParagraph {
 
 interface ImageBlockLaidOut extends StandsForParagraph {
   readonly kind: 'image';
-  readonly float?: FloatAnchor;
+  readonly float?: PlacedFloat;
   readonly widthPt: number;
   readonly heightPt: number;
   readonly resolvedAlignment: 'left' | 'center' | 'right' | 'both' | 'distribute';
@@ -1301,7 +1307,7 @@ interface ImageBlockLaidOut extends StandsForParagraph {
 // shape's page position is known.
 interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly kind: 'shape';
-  readonly float?: FloatAnchor;
+  readonly float?: PlacedFloat;
   readonly widthPt: number;
   readonly heightPt: number;
   /** A text frame's rules and shading, painted at the box it settled on. */
@@ -7159,6 +7165,7 @@ function layoutImageBlock(
   const lineExtraPt = image.float ? 0 : pictureLineExtra(image.paragraphProperties, options);
   const res = image.resource ? imageResources?.get(image.resource) : undefined;
   const resolvedAlignment = image.paragraphProperties.alignment ?? 'left';
+  const turnDeg = (image.rotation60k ?? 0) / 60000;
   return {
     kind: 'image',
     widthPt,
@@ -7169,7 +7176,7 @@ function layoutImageBlock(
     ...(image.wash ? { wash: image.wash } : {}),
     ...(image.alpha !== undefined && image.alpha < 1 ? { alpha: image.alpha } : {}),
     ...(image.crop ? { crop: image.crop } : {}),
-    ...(image.rotation60k ? { rotationDeg: image.rotation60k / 60000 } : {}),
+    ...(turnDeg ? { rotationDeg: turnDeg } : {}),
     ...(image.flipH ? { flipH: true } : {}),
     ...(image.flipV ? { flipV: true } : {}),
     ...(drawInset ? { drawInset } : {}),
@@ -7177,7 +7184,25 @@ function layoutImageBlock(
     spacingAfterPt: (image.paragraphProperties.spacingAfter ?? 0) + lineExtraPt,
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(image.altText ? { altText: image.altText } : {}),
-    ...(image.float ? { float: image.float } : {}),
+    ...anchored(image.float, { widthPt, heightPt, turnDeg, picture: true }, options),
+  };
+}
+
+/** The anchor of a drawing laid out, where it has one (see {@link anchorOfDrawing}). */
+function anchored(
+  float: FloatAnchor | undefined,
+  drawing: AnchoredDrawing,
+  options: StyledRenderOptions | undefined,
+): { readonly float?: PlacedFloat } {
+  if (!float) return {};
+  if (options?.typesetBy !== 'word') return { float };
+  return {
+    float: anchorOfDrawing(float, drawing, {
+      ...(options.compatibilityMode !== undefined
+        ? { compatibilityMode: options.compatibilityMode }
+        : {}),
+      byLibreOffice: options.layoutProfile === 'libreoffice',
+    }),
   };
 }
 
@@ -8017,7 +8042,11 @@ function layoutShapeBlock(
     ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
-    ...(shape.float ? { float: shape.float } : {}),
+    ...anchored(
+      shape.float,
+      { widthPt, heightPt, turnDeg: (t?.rotation60k ?? 0) / 60000 },
+      options,
+    ),
   };
 }
 
@@ -8061,12 +8090,13 @@ function layoutMetafileBlock(
     paths: [rectPath(widthPt, heightPt)],
     stroke: { colorHex: outline.colorHex, widthPt: outline.widthPt },
   };
+  const turnDeg = (image.rotation60k ?? 0) / 60000;
   const layout = rotateDrawing(
     frame ? { ...drawing, shapes: [...drawing.shapes, frame] } : drawing,
     // §20.1.7.6 `a:xfrm @rot` — the drawing's own turn, clockwise. A chart
     // block has no rotation of its own, so the primitives take it: tdf103001
     // .docx leans two of its three cliparts and we stood all three upright.
-    (image.rotation60k ?? 0) / 60000,
+    turnDeg,
     widthPt / 2,
     heightPt / 2,
   );
@@ -8083,7 +8113,7 @@ function layoutMetafileBlock(
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     figureRole: 'Image',
     ...(image.altText ? { altText: image.altText } : {}),
-    ...(image.float ? { float: image.float } : {}),
+    ...anchored(image.float, { widthPt, heightPt, turnDeg, picture: true }, options),
   };
 }
 
@@ -8356,7 +8386,7 @@ function layoutChartBlock(
     spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(altText ? { altText } : {}),
-    ...(block.float ? { float: block.float } : {}),
+    ...anchored(block.float, { widthPt, heightPt, turnDeg: 0 }, options),
   };
 }
 
@@ -10103,9 +10133,9 @@ function drawBlocksSequentially(
     }
     return y;
   };
-  const claim = (float: FloatAnchor | undefined, x: number, top: number, b: DrawingBlock): void => {
+  const claim = (float: PlacedFloat | undefined, x: number, top: number, b: DrawingBlock): void => {
     if (!float || !clearsText(float)) return;
-    const { topPt = 0, bottomPt = 0, leftPt = 0, rightPt = 0 } = float.wrapDist ?? {};
+    const { topPt, bottomPt, leftPt, rightPt } = standOff(float);
     if (x + b.widthPt + rightPt <= startX || x - leftPt >= startX + contentWidth) return;
     cleared.push({ topYUp: top + topPt, bottomYUp: top - b.heightPt - bottomPt });
   };
@@ -10113,7 +10143,7 @@ function drawBlocksSequentially(
   // and its band has one column, its own text area. Its left edge and top, on
   // the page; undefined when the block is not anchored and flows instead.
   const anchoredAt = (
-    float: FloatAnchor | undefined,
+    float: PlacedFloat | undefined,
     widthPt: number,
     heightPt: number,
   ): { readonly x: number; readonly top: number } | undefined => {
@@ -19796,10 +19826,10 @@ class PageAssembler {
    * stand-off, from the nearest whole twip above where the document's
    * drawings stand on one (see SectionRules.drawingsUpTo2010).
    */
-  reachOf = (f: FloatAnchor, topYUp: number): number => {
-    const top = topYUp + (f.wrapDist?.topPt ?? 0);
+  reachOf = (f: PlacedFloat, topYUp: number): number => {
+    const top = topYUp + standOff(f).topPt;
     if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame) return top;
-    if (hugsText(f)) return topYUp;
+    if (hugsText(f)) return topYUp + (f.room?.topPt ?? 0);
     const { pageHeight } = this.ctx;
     const onTwip = pageHeight - Math.round((pageHeight - top) * 20) / 20;
     return onTwip > top + 2e-4 ? onTwip : top;
@@ -19808,29 +19838,31 @@ class PageAssembler {
   meetsAfter = (f: FloatAnchor): boolean =>
     this.sectionRules.drawingsUpTo2010 === true && f.textFrame !== true && !hugsText(f);
   /**
-   * Claim the area a side-wrapping float keeps to itself: its own box grown by
+   * Claim the area a side-wrapping float keeps to itself: its room grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
    */
   excludeFloat = (
-    f: FloatAnchor,
+    f: PlacedFloat,
     x: number,
     topYUp: number,
     w: number,
     h: number,
     table = false,
   ): void => {
-    const d = f.wrapDist;
+    const d = standOff(f);
     // §17.18.104 `notBeside` — the band is the whole COLUMN, however narrow the
     // frame is: what the mode forbids is text beside it, not text near it.
     const wide = f.wrap === 'notBeside';
     this.exclusions.push({
-      x0: wide ? this.colLeft() : x - (d?.leftPt ?? 0),
-      x1: wide ? this.colLeft() + this.colWidth() : x + w + (d?.rightPt ?? 0),
+      x0: wide ? this.colLeft() : x - d.leftPt,
+      x1: wide ? this.colLeft() + this.colWidth() : x + w + d.rightPt,
       topYUp: this.reachOf(f, topYUp),
       bottomYUp:
         topYUp -
         h -
-        (hugsText(f) && this.sectionRules.drawingsUpTo2010 === true ? 0 : (d?.bottomPt ?? 0)),
+        (hugsText(f) && this.sectionRules.drawingsUpTo2010 === true
+          ? (f.room?.bottomPt ?? 0)
+          : d.bottomPt),
       ...(this.meetsAfter(f) ? { meetsAfter: true } : {}),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
       ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
@@ -19868,27 +19900,31 @@ class PageAssembler {
     };
   };
   /** The float's left edge on the page, resolved from its horizontal anchor. */
-  floatX = (f: FloatAnchor, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
+  floatX = (f: PlacedFloat, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
   /**
    * The drawing's TOP in the y-up cursor frame. Paragraph/line-relative offsets
    * hang off the anchoring paragraph's current position.
    */
-  floatTopYUp = (f: FloatAnchor, heightPt = 0): number => {
+  floatTopYUp = (f: PlacedFloat, heightPt = 0): number => {
     const frame = this.floatFrame();
     const top = floatTopYUpIn(frame, f, heightPt);
     if (this.holdsWrapped === undefined || !wrappedInFlow(f)) return top;
-    if (this.holdsWrapped === 'paper') return Math.max(top, Math.min(heightPt, frame.pageTopYUp));
-    return Math.min(frame.marginTopYUp, Math.max(top, frame.marginBottomYUp + heightPt));
+    const onPaper = this.holdsWrapped === 'paper';
+    const highest = (onPaper ? frame.pageTopYUp : frame.marginTopYUp) - (f.box?.topPt ?? 0);
+    const lowest =
+      (onPaper ? frame.pageBottomYUp : frame.marginBottomYUp) + heightPt + (f.box?.bottomPt ?? 0);
+    return Math.min(highest, Math.max(top, lowest));
   };
   /**
    * Whether the float would pass the foot of the text area, is held in it (see
    * {@link holdsWrapped}), and stands over what ends at `footYUp` in this column
    * for that.
    */
-  risesOver = (f: FloatAnchor, widthPt: number, heightPt: number, footYUp: number): boolean => {
+  risesOver = (f: PlacedFloat, widthPt: number, heightPt: number, footYUp: number): boolean => {
     if (this.holdsWrapped !== 'text' || !wrappedInFlow(f)) return false;
     const frame = this.floatFrame();
-    if (floatTopYUpIn(frame, f, heightPt) - heightPt >= frame.marginBottomYUp - 0.01) return false;
+    const foot = floatTopYUpIn(frame, f, heightPt) - heightPt - (f.box?.bottomPt ?? 0);
+    if (foot >= frame.marginBottomYUp - 0.01) return false;
     const x = this.floatX(f, widthPt);
     if (x + widthPt <= this.colLeft() || x >= this.colLeft() + this.colWidth()) return false;
     return this.floatTopYUp(f, heightPt) > footYUp + 0.01;
@@ -20323,8 +20359,8 @@ class PageAssembler {
    * Whether a drawing the text wraps around, its top at `topYUp`, would reach
    * what stands in this column already.
    */
-  reachesLinesSet = (f: FloatAnchor, x: number, topYUp: number, w: number, h: number): boolean => {
-    const { bottomPt = 0, leftPt = 0, rightPt = 0 } = f.wrapDist ?? {};
+  reachesLinesSet = (f: PlacedFloat, x: number, topYUp: number, w: number, h: number): boolean => {
+    const { bottomPt, leftPt, rightPt } = standOff(f);
     const cl = this.colLeft();
     if (this.lastFootYUp === undefined) return false;
     const slack = this.sectionRules.drawingsUpTo2010 === true ? 1e-4 : 0.01;
@@ -22413,7 +22449,8 @@ function paginateSections(
         behind ||= b.float.behind === true;
         if (!wrapsAtSides(b.float)) continue;
         const { float, widthPt, heightPt } = b;
-        widths += widthPt + (float.wrapDist?.leftPt ?? 0) + (float.wrapDist?.rightPt ?? 0);
+        const { leftPt, rightPt } = standOff(float);
+        widths += widthPt + leftPt + rightPt;
         if (asm.risesOver(float, widthPt, heightPt, foot)) rises = true;
         const top = asm.floatTopYUp(float, heightPt);
         asm.excludeFloat(float, asm.floatX(float, widthPt), top, widthPt, heightPt);
@@ -22493,7 +22530,7 @@ function paginateSections(
         (!pins || pins.last || pins.loose.has(drawing)) &&
         asm.reachesLinesSet(float, x, topYUp, drawing.widthPt, drawing.heightPt)
       ) {
-        topYUp = (asm.lastFootYUp ?? topYUp) - (float.wrapDist?.topPt ?? 0);
+        topYUp = (asm.lastFootYUp ?? topYUp) - standOff(float).topPt;
       }
       const layer = float.behind ? asm.floatsBehind : asm.floatsFront;
       return {
@@ -22515,7 +22552,7 @@ function paginateSections(
       // One whose room lines already set reach into: the next pass sets them
       // around it (see FramePins).
       const foot = asm.lastLineFootYUp;
-      const reach = at.topYUp + (float.wrapDist?.topPt ?? 0);
+      const reach = at.topYUp + standOff(float).topPt;
       const wraps = clearsText(float) || (typesetByWord && wrapsAtSides(float));
       const reaches = wraps
         ? asm.reachesLinesSet(float, at.x, at.topYUp, widthPt, heightPt)

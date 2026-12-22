@@ -495,6 +495,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   break that clears drawings (`w:br w:clear`) goes on below them, or in the next
   room that reaches the edge it names. A
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
+  that is **turned**, or whose effects reach past its edges (`wp:effectExtent`),
+  is aligned, held on the page and wrapped around by the box Word gives it, which
+  in a `.docx` depends on the compatibility mode. The text goes past it in straight
+  steps, not along its slope. A drawing
   **anchored inside a table cell** is placed against the cell (or against the
   page, where `layoutInCell` is off), on the page its paragraph is on where the row
   breaks; a picture, a chart, a shape or a group alone in its paragraph there is as

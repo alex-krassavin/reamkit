@@ -1415,6 +1415,46 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The box a turned drawing is placed by, and `wp:effectExtent` — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+
+- **Change:** an anchored drawing that is turned, or that states a reach past its edges, is aligned,
+  held on the page and wrapped by the box Word gives it (`anchorOfDrawing`, `src/layout/float-position.ts`).
+  Its extent as it lies unturned was used for all three, so text ran under a turned picture.
+- **Measured in Word** (Word for Mac, modes 12, 14 and 15; our probes rwr, rwf, rwg, rwh and rwi:
+  pictures, shapes, groups and VML):
+  - The box is the extent about its centre. From mode 14 on a drawing turned by 45° up to, not
+    including, 135° (and the same past a half turn) has the extent on its side. Up to mode 12 it
+    never has.
+  - `wp:effectExtent` is added to that box as it is stated, whatever the turn takes. A VML shape
+    states none and has what its turn takes past the box, never less than nothing.
+  - `distT/B/L/R` go round that. Text that hugs a drawing (tight, through) goes by the bounds of
+    its turned outline, and the reach does not count.
+  - An offset names the place of the extent, not of the box. Up to mode 14, where one axis is
+    aligned and the other has an offset, the offset is moved by the reach.
+  - Up to mode 14 a wrapped drawing is held on the paper at its top edge as at its foot; from 15 on
+    the margins hold it.
+- **A .doc's** has the box on its side at every turn through a quarter and states no reach (rwf15d and
+  rwi15d, LibreOffice's copies of the probes, printed by Word). A picture of a .doc was drawn unturned
+  in the turned box; it has its own box, its turn and its flips now. The flips are INFERRED from the
+  shapes' rule.
+- **LibreOffice** lays a shape on its side in every mode and a picture from 14 on, aligns by the turned
+  bounds without the reach, never lets text into their height, and takes no reach from an unturned
+  picture. 'libreoffice' follows that. It lets a turned picture stand past the page (rwi 16, 17, 20);
+  that is not followed.
+- **VML margin areas:** `mso-position-horizontal-relative` left-, right-, inner- and outer-margin-area
+  and the vertical top-, bottom-, inner- and outer- ones were read as the column and the paragraph.
+- **The .docx writer** keeps a stated reach, and works one out for a turned drawing that states none.
+- **Compared:** 1156 Word files, 32 change under 'word' and 'ream' and 14 under 'libreoffice', no page
+  count among them. 22 look different, each looked at beside LibreOffice's page. By the place of their
+  words, tdf143475_rotatedWord2007image.docx goes from 157 pt off LibreOffice's to 0.2, tdf123622.docx
+  from 265 to 2.8 and tdf124594.docx from 67 to 0.4. position-and-rotation.docx and
+  tdf143219_ContourWrap_rotate.docx go further off: they wrap tight, the text ran through the drawing,
+  and now it clears the bounds where LibreOffice's follows the slope.
+- **Checks:** `tests/turned-drawings.test.ts`, 14 cases; each of 25 breaks of the rule fails one.
+- **Not done:** a turned DrawingML group (`wpg:grpSpPr/a:xfrm @rot`) is drawn unturned; text beside a
+  tight-wrapped drawing goes by its bounds, not along its outline (4 corpus files have an outline that
+  is no box); text goes round no drawing's sides in a table cell, a header or a footer.
+
 ### The picture of a slide's embedded object, by its shape's number — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)
 
 - **Change:** a `p:oleObj` names its VML shape by number (`@spid`, `_x0000_s1026`). The shape has

@@ -462,6 +462,8 @@ export interface DocFloat {
   readonly wrk: number;
   /** FSPA `fBelowText` — behind the text. */
   readonly belowText: boolean;
+  /** The drawing is turned about its centre. */
+  readonly turned?: true;
   /** OfficeArt `posh` — 0 absolute, 1 left, 2 centre, 3 right, 4 inside, 5 outside. */
   readonly posh?: number;
   /** OfficeArt `posrelh` — 0 the margin, 1 the page, 2 the column, 3 the character. */
@@ -483,8 +485,16 @@ export interface DocFloat {
   };
 }
 
-/** An embedded picture: the extracted image bytes and its display size (twips). */
-export interface DocPicture {
+/** How a drawing is mirrored in its box, and turned about its centre ([MS-ODRAW] FSP, `rotation`). */
+export interface DocSpin {
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
+  /** Clockwise as it is seen, in degrees. */
+  readonly rotationDeg?: number;
+}
+
+/** An embedded picture: the extracted image bytes and its display size (twips), before it is turned. */
+export interface DocPicture extends DocSpin {
   readonly bytes: Uint8Array;
   readonly widthTwips: number;
   readonly heightTwips: number;
@@ -3991,9 +4001,17 @@ function readDrawings(
       continue;
     }
     const flags = u16(plc, at + 20);
+    // A drawing turned through a quarter (45° to 135°, or 225° to 315°) is
+    // anchored by the box it fills once turned: its own box is that one's
+    // width and height swapped, about the same centre.
+    const onSide = isQuarterTurned(props.get(OPT_ROTATION));
+    const w = onSide ? height : width;
+    const h = onSide ? width : height;
+    const spin = spinOf(shape);
     const float: DocFloat = {
-      xTwips: i32(plc, at + 4),
-      yTwips: i32(plc, at + 8),
+      xTwips: i32(plc, at + 4) + (width - w) / 2,
+      yTwips: i32(plc, at + 8) + (height - h) / 2,
+      ...(spin.rotationDeg !== undefined ? { turned: true } : {}),
       bx: (flags >> 1) & 0x3,
       by: (flags >> 3) & 0x3,
       wr: (flags >> 5) & 0xf,
@@ -4020,38 +4038,36 @@ function readDrawings(
       floats.set(cp, {
         picture: {
           bytes,
-          widthTwips: width,
-          heightTwips: height,
+          widthTwips: w,
+          heightTwips: h,
+          ...spin,
           float,
           ...(wash ? { wash } : {}),
         },
       });
       continue;
     }
-    // A shape turned through a quarter (45° to 135°, or 225° to 315°) is
-    // anchored by the box it fills once turned: its own box is that one's
-    // width and height swapped, about the same centre.
-    const turned = isQuarterTurned(props.get(OPT_ROTATION));
-    const w = turned ? height : width;
-    const h = turned ? width : height;
     const drawn = shapeOf(shape, w, h, 0);
     if (!drawn) {
       notRead.shapes++; // a shape type with no geometry to draw it by
       continue;
     }
-    floats.set(cp, {
-      shape: {
-        ...drawn,
-        float: {
-          ...float,
-          xTwips: float.xTwips + (width - w) / 2,
-          yTwips: float.yTwips + (height - h) / 2,
-        },
-      },
-    });
+    floats.set(cp, { shape: { ...drawn, float } });
   }
   const any = notRead.textBoxes + notRead.shapes + notRead.pictures > 0;
   return { floats, notRead: any ? notRead : undefined };
+}
+
+function spinOf(s: ArtShape): DocSpin {
+  const flipH = (s.flags & FSP_FLIP_H) !== 0;
+  const flipV = (s.flags & FSP_FLIP_V) !== 0;
+  const rotation = (s.props.get(OPT_ROTATION) ?? 0) | 0;
+  const rotationDeg = turnAfterFlips(rotation / 65536, flipH, flipV);
+  return {
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
+    ...(rotationDeg !== 0 ? { rotationDeg } : {}),
+  };
 }
 
 // What building a shape needs from the document around it.
@@ -4080,18 +4096,7 @@ function docShape(
   ctx: ShapeContext,
 ): DocShape | undefined {
   const props = s.props;
-  const flipH = (s.flags & FSP_FLIP_H) !== 0;
-  const flipV = (s.flags & FSP_FLIP_V) !== 0;
-  const rotation = props.get(OPT_ROTATION);
-  const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
-  const placed = {
-    widthTwips,
-    heightTwips,
-    shapeType: s.type,
-    ...(flipH ? { flipH } : {}),
-    ...(flipV ? { flipV } : {}),
-    ...(rotationDeg !== 0 ? { rotationDeg } : {}),
-  };
+  const placed = { widthTwips, heightTwips, shapeType: s.type, ...spinOf(s) };
   if (s.members) {
     if (depth >= MAX_GROUP_DEPTH || !s.groupBox) return undefined;
     const [gl, gt, gr, gb] = s.groupBox;

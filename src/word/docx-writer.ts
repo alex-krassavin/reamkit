@@ -321,6 +321,9 @@ interface WriteState {
   // drawings stand before the paragraph they are anchored in, a page-opening
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
+  // A drawing turned through a quarter is placed by its extent on its side, as
+  // Word places one from compatibility mode 14 on (see `anchorOfDrawing`).
+  readonly boxesTurn: boolean;
   // The package's defaults do not state the model's own 11pt: some run or
   // paragraph mark of this Word document states its size nowhere (see
   // `sizeStatedNowhere`), its package leaves `w:rPrDefault` out, or states
@@ -431,6 +434,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     ...(flow.faceOutlines ? { faceOutlines: flow.faceOutlines } : {}),
     facesUsed: new Set(),
     zRanks: zRanksOf(flow),
+    boxesTurn: (flow.compatibilityMode ?? 0) >= 14,
     overlaid: new Set(),
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
@@ -2213,7 +2217,9 @@ function drawingFrame(
     pos('wp:positionH', float.posH, 'column') +
     pos('wp:positionV', float.posV, 'paragraph') +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
-    effectExtentXml(cx, cy, look.rotation60k) +
+    (typeof float.effectExtent === 'object'
+      ? statedExtentXml(float.effectExtent)
+      : effectExtentXml(cx, cy, look.rotation60k, state.boxesTurn)) +
     wrap +
     head +
     graphic +
@@ -2239,7 +2245,7 @@ function relativeSizeXml(r: RelativeSize | undefined): string {
   );
 }
 
-/** §20.4.2.6 — the space a picture in the line states around itself. */
+/** §20.4.2.6 — the space a drawing states around itself. */
 function statedExtentXml(e: ImageBlock['effectExtent']): string {
   if (!e) return '';
   const emu = (v: number): string => String(Math.round(v * EMU_PER_PT));
@@ -2259,8 +2265,20 @@ function statedExtentXml(e: ImageBlock['effectExtent']): string {
  * A box `w × h` turned by θ about its centre spans `|w·cosθ| + |h·sinθ|`
  * across and `|w·sinθ| + |h·cosθ|` down; half of each growth hangs off each
  * side. A turn that makes the box no wider hangs off by nothing.
+ *
+ * @param cx          The extent's width, in EMU.
+ * @param cy          The extent's height.
+ * @param rotation60k The turn, in 60000ths of a degree.
+ * @param boxTurns    The overhang is past the extent on its side, where the
+ *                    drawing is turned through a quarter.
+ * @returns The element.
  */
-function effectExtentXml(cx: number, cy: number, rotation60k: number | undefined): string {
+function effectExtentXml(
+  cx: number,
+  cy: number,
+  rotation60k: number | undefined,
+  boxTurns: boolean,
+): string {
   const none = '<wp:effectExtent l="0" t="0" r="0" b="0"/>';
   if (rotation60k === undefined || !Number.isFinite(rotation60k) || rotation60k % 21600000 === 0) {
     return none;
@@ -2270,8 +2288,10 @@ function effectExtentXml(cx: number, cy: number, rotation60k: number | undefined
   const s = Math.abs(Math.sin(rad));
   const overhang = (span: number, turned: number): number =>
     Math.max(0, Math.round((turned - span) / 2));
-  const h = overhang(cx, cx * c + cy * s);
-  const v = overhang(cy, cx * s + cy * c);
+  const halfTurn = ((rotation60k % 10800000) + 10800000) % 10800000;
+  const onSide = boxTurns && halfTurn >= 2700000 && halfTurn < 8100000;
+  const h = overhang(onSide ? cy : cx, cx * c + cy * s);
+  const v = overhang(onSide ? cx : cy, cx * s + cy * c);
   return h === 0 && v === 0
     ? none
     : `<wp:effectExtent l="${String(h)}" t="${String(v)}" r="${String(h)}" b="${String(v)}"/>`;

@@ -204,6 +204,23 @@ export type DrawingContent =
       readonly float?: FloatAnchor;
     };
 
+const NO_REACH = { leftPt: pt(0), topPt: pt(0), rightPt: pt(0), bottomPt: pt(0) };
+
+/**
+ * §20.4.2.6 `wp:effectExtent` — how far a drawing reaches past each edge of its
+ * extent.
+ *
+ * @param drawing The `wp:inline` or `wp:anchor` node.
+ * @returns The reach, or `undefined` where it states none.
+ */
+function parseEffectExtent(drawing: PoNode): InlineImage['effectExtent'] {
+  const effect = poChildren(drawing).find((c) => poIs(c, 'wp:effectExtent'));
+  const side = (name: string): Pt =>
+    emuToPt(effect ? Math.max(0, poIntAttr(effect, name) ?? 0) : 0);
+  const box = { leftPt: side('l'), topPt: side('t'), rightPt: side('r'), bottomPt: side('b') };
+  return Object.values(box).some((v) => v > 0) ? box : undefined;
+}
+
 // §20.4.2.3 — the anchor's placement: position children + wrap mode.
 function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
   if (!poIs(anchor, 'wp:anchor')) return undefined;
@@ -267,6 +284,10 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
     rightPt: dist('distR'),
   };
   const anyDist = Object.values(wrapDist).some((v) => v > 0);
+  // One that is turned keeps a reach of nothing too, which is not what its turn takes.
+  const xfrm = poFindDescendant(anchor, 'a:xfrm');
+  const effectExtent =
+    parseEffectExtent(anchor) ?? (xfrm && poIntAttr(xfrm, 'rot') ? NO_REACH : undefined);
   // §20.4.2.3 `@layoutInCell` — inside a table cell, the cell is the frame the
   // position is measured in. Turned off (tdf129888dml.docx) the object reaches
   // past the table to the page it names, which is how a page number ends up in
@@ -280,6 +301,7 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
     ...(behind ? { behind: true } : {}),
     ...(zOrder !== undefined ? { zOrder } : {}),
     ...(anyDist ? { wrapDist } : {}),
+    ...(effectExtent ? { effectExtent } : {}),
     ...(posH ? { posH: posH as NonNullable<FloatAnchor['posH']> } : {}),
     ...(posV ? { posV: posV as NonNullable<FloatAnchor['posV']> } : {}),
   };
@@ -616,13 +638,8 @@ export function parseDrawing(
     // effect-extent-inline.docx turns its cover 40° and states the 46pt the
     // corners need on each side, without which the picture sat 48pt to the
     // left of where Word and LibreOffice draw it, up into the top margin.
-    const effect = poIs(anchor, 'wp:inline')
-      ? poChildren(anchor).find((c) => poIs(c, 'wp:effectExtent'))
-      : undefined;
-    const side = (name: string): Pt =>
-      emuToPt(effect ? Math.max(0, poIntAttr(effect, name) ?? 0) : 0);
-    const box = { leftPt: side('l'), topPt: side('t'), rightPt: side('r'), bottomPt: side('b') };
-    const effectExtent = Object.values(box).some((v) => v > 0) ? box : undefined;
+    // An anchored one keeps it with its anchor.
+    const effectExtent = poIs(anchor, 'wp:inline') ? parseEffectExtent(anchor) : undefined;
     // §20.1.2.2.24 — Word's "Picture Border" is an `a:ln` on the picture's own
     // `pic:spPr`. tdf125657.docx frames its screenshot that way and we drew the
     // picture bare.
@@ -1828,6 +1845,26 @@ function vmlWrap(shape: PoNode | undefined): Pick<FloatAnchor, 'wrap' | 'wrapSid
   };
 }
 
+// §14.1.2.19 `mso-position-*-relative` — what a VML shape is placed from. The
+// margin areas are the bands beside, over and under the text (§20.4.3.4/.5).
+const VML_RELATIVE_H: Record<string, NonNullable<FloatAnchor['posH']>['relativeFrom']> = {
+  page: 'page',
+  margin: 'margin',
+  'left-margin-area': 'leftMargin',
+  'right-margin-area': 'rightMargin',
+  'inner-margin-area': 'insideMargin',
+  'outer-margin-area': 'outsideMargin',
+};
+const VML_RELATIVE_V: Record<string, NonNullable<FloatAnchor['posV']>['relativeFrom']> = {
+  page: 'page',
+  margin: 'margin',
+  line: 'line',
+  'top-margin-area': 'topMargin',
+  'bottom-margin-area': 'bottomMargin',
+  'inner-margin-area': 'insideMargin',
+  'outer-margin-area': 'outsideMargin',
+};
+
 function vmlFloat(
   style: string,
   zIndexAttr: number | undefined,
@@ -1878,6 +1915,11 @@ function vmlFloat(
       leftPt: pt(prop('mso-wrap-distance-left') ?? 9),
       rightPt: pt(prop('mso-wrap-distance-right') ?? 9),
     },
+    // It states no reach of its own, and Word gives a turned one what its turn
+    // takes (our probes rwf 20 and 21 and rwi 8 to 11).
+    ...(Number.parseFloat(styleValue(style, 'rotation') ?? '0') % 360
+      ? { effectExtent: 'turned' as const }
+      : {}),
     // §14.1.2.2 `o:allowincell` — VML's spelling of `layoutInCell`: off, the
     // shape is placed against the page it names rather than the cell it sits
     // in (tdf129888vml.docx rules the page edge from inside a cell).
@@ -1885,18 +1927,11 @@ function vmlFloat(
     ...(zIndex !== undefined && zIndex < 0 ? { behind: true } : {}),
     ...(zIndex !== undefined ? { zOrder: Math.abs(zIndex) } : {}),
     posH: {
-      relativeFrom: hRaw === 'page' ? 'page' : hRaw === 'margin' ? 'margin' : 'column',
+      relativeFrom: VML_RELATIVE_H[hRaw?.toLowerCase() ?? ''] ?? 'column',
       ...(align ? { align } : { offsetPt: pt(x) }),
     },
     posV: {
-      relativeFrom:
-        vRaw === 'page'
-          ? 'page'
-          : vRaw === 'margin'
-            ? 'margin'
-            : vRaw === 'line'
-              ? 'line'
-              : 'paragraph',
+      relativeFrom: VML_RELATIVE_V[vRaw?.toLowerCase() ?? ''] ?? 'paragraph',
       ...(vAlign ? { align: vAlign } : {}),
       offsetPt: pt(y),
     },
