@@ -376,7 +376,7 @@ export function resolveLineNumberRun(sheet: StyleSheet): ResolvedRunProperties {
 /** The id of the `w:default="1"` paragraph style, cached per sheet. */
 const defaultParagraphStyleCache = new WeakMap<StyleSheet, string | null>();
 
-function defaultParagraphStyleId(sheet: StyleSheet): string | undefined {
+export function defaultParagraphStyleId(sheet: StyleSheet): string | undefined {
   const hit = defaultParagraphStyleCache.get(sheet);
   if (hit !== undefined) return hit ?? undefined;
   // §17.7.4.17 — a document may mark several styles default, and the LAST one

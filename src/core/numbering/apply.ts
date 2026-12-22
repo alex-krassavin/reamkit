@@ -19,6 +19,7 @@ import type {
   StyleSheet,
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
+import { listIndents } from '@/core/numbering/indents';
 import { NumberingState, effectiveAbstract } from '@/core/numbering/state';
 import {
   mergeRunPartial,
@@ -63,7 +64,12 @@ export function applyNumbering(
     p.properties.numbering ??
     (styles ? resolveParagraphProperties(p.properties, styles).numbering : undefined);
 
-  const transformParagraph = (p: Paragraph): Paragraph => {
+  const transformParagraph = (paragraph: Paragraph): Paragraph => {
+    const indents = listIndents(paragraph.properties, numbering, styles);
+    const p: Paragraph =
+      Object.keys(indents).length === 0
+        ? paragraph
+        : { ...paragraph, properties: { ...paragraph.properties, ...indents } };
     // §17.6.17 — a paragraph whose mark carries the `w:sectPr` and nothing else
     // IS the section break; it is not an item of the list its properties name.
     // Numbered anyway it also took a counter, so section_break_numbering.docx's
@@ -176,11 +182,11 @@ export function applyNumbering(
         listMarkerSpace: true,
       });
     }
-    const newProps: ParagraphProperties = mergeIndentFromLevel(
-      p.properties,
-      level?.paragraphProperties,
-    );
-    return { ...p, properties: newProps, runs: [...markerRuns, ...p.runs] };
+    return {
+      ...p,
+      properties: withLevelTabs(p.properties, level?.paragraphProperties),
+      runs: [...markerRuns, ...p.runs],
+    };
   };
 
   const visit = (el: BodyElement): BodyElement => {
@@ -278,7 +284,7 @@ function latinForm(
   };
 }
 
-function mergeIndentFromLevel(
+function withLevelTabs(
   paragraphProps: ParagraphProperties,
   levelProps: ParagraphProperties | undefined,
 ): ParagraphProperties {
@@ -286,15 +292,6 @@ function mergeIndentFromLevel(
   const out: { -readonly [K in keyof ParagraphProperties]: ParagraphProperties[K] } = {
     ...paragraphProps,
   };
-  if (out.indentLeft === undefined && levelProps.indentLeft !== undefined) {
-    out.indentLeft = levelProps.indentLeft;
-  }
-  if (out.indentRight === undefined && levelProps.indentRight !== undefined) {
-    out.indentRight = levelProps.indentRight;
-  }
-  if (out.indentFirstLine === undefined && levelProps.indentFirstLine !== undefined) {
-    out.indentFirstLine = levelProps.indentFirstLine;
-  }
   // §17.9.6 — the level's stops are the paragraph's too: its `num` stop is
   // where the tab after the marker goes (§17.18.90). They join the ones the
   // paragraph inherits (see the cascade's `mergeTabs`), under the paragraph's

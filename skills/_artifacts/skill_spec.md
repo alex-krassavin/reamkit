@@ -1415,6 +1415,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A style's indent and its list's — 2026-12-23, reamkit 1.39.0 (v1 after d618a45)
+
+- **Change:** `src/core/numbering/indents.ts`. The level's indents beat every style's, whichever style named
+  the list; now Word's order holds. The layers are the paragraph's styles from the base up, then the paragraph
+  itself. One that names a list, or a level alone (`w:ilvl` without `w:numId`, Word's Heading 2 over Heading
+  1), takes the indents that level states, side by side; its own `w:ind` goes over them; a later layer's over
+  both. A side the level leaves unstated stays as the layers under it have it.
+- **`w:numId` 0** leaves no left and no first-line indent, not even a style's own, and the right one as it was;
+  an indent stated beside it or after it counts.
+- **Measured** in Word for Mac, modes 14 and 15 alike (probes lni, lnj and lnm, 65 cases): 64 as Word has
+  them. The other is two styles that name one level of one list. Word takes the first of them into the list; the
+  second has the level's indents and NO number (16 cases, its derived styles too). Ream numbers both. No corpus
+  file has two such styles, so it is left.
+- **A list's number is never cut:** where its line has no room at all, Word sets it whole ("5." 28 pt past the
+  margin, probe lnk f); it was cut like a word too wide, one character a line, and an empty item took three
+  lines. An item indented off the paper has its number off the paper in Word too (lnk a), and stays a loss.
+- **LibreOffice** differs in 9 cases: where a style states any side itself, it takes no side from the list, and
+  a level that states one side sets the others to 0. Not done under 'libreoffice'.
+- **Compared:** 1156 Word files, three profiles: one changes to the eye, tdf124604.docx, whose centred title
+  stood in a column 60 pt wide at the right margin and now stands as in LibreOffice.
+- **Not done:** the .doc reader has a rule of its own (`doc-text.ts`): the level over the style as a whole.
+- **Checks:** `tests/list-indents.test.ts`.
+
 ### A shape's own text area, on slides, on sheets and in a .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 012823d)
 
 - **Change:** the words of a preset shape are set in its text rectangle (§20.1.9.22, `presetTextRect`), not

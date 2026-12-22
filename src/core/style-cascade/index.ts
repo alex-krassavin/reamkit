@@ -5,6 +5,7 @@ export {
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
   resolveMarkProperties,
+  defaultParagraphStyleId,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,

@@ -15531,10 +15531,11 @@ function fillLeader(tab: TextToken, leader: string, widthPt: number): string {
  * @param anyCount Word's way: a piece is as many characters as fit, one at
  *                 the least, with no floor of {@link MIN_SPLIT_CHARS}.
  * @returns The pieces in order, or undefined when even one character overruns
- *          (nothing can be gained by splitting then).
+ *          (nothing can be gained by splitting then), and for a list's number:
+ *          Word sets it whole where its line has no room at all (probe lnk f).
  */
 function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Token> | undefined {
-  if (tok.kind !== 'text') return undefined;
+  if (tok.kind !== 'text' || tok.listMarker === true) return undefined;
   const chars = [...tok.text];
   // A break that leaves two or three characters to the line is not a line
   // break, it is shredding — and a box that narrow is usually a width nobody
@@ -15575,15 +15576,15 @@ function splitToWidth(tok: Token, widthPt: number, anyCount = false): Array<Toke
  * @param widthPt  The narrowest line the word may be set on.
  * @param anyCount Word's way: no floor of {@link MIN_SPLIT_CHARS} characters.
  * @returns The pieces in order, or undefined when the word stays whole: a
- *          single character, or (not Word's way) a line narrower than the
- *          floor's worth of them.
+ *          single character, a list's number (see {@link splitToWidth}), or (not
+ *          Word's way) a line narrower than the floor's worth of them.
  */
 function splitToCharacters(
   tok: Token,
   widthPt: number,
   anyCount: boolean,
 ): Array<Token> | undefined {
-  if (tok.kind !== 'text') return undefined;
+  if (tok.kind !== 'text' || tok.listMarker === true) return undefined;
   const clusters: Array<string> = [];
   // An emoji sequence is never cut: it is one picture.
   for (const ch of emojiUnits(tok.text)) {
