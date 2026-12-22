@@ -360,7 +360,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   continuous section goes on under the one before it, whose columns it evens
   out; up to compatibility mode 14 it starts a new page where that page holds a
   footnote, as in Word. The page they share has the header, footer and margins
-  of the section it began in.
+  of the section it began in. A `nextColumn` section with the columns of the
+  one before it begins in the next column up to mode 14, and on a new page in
+  mode 15 or where the columns differ.
 - **Hidden text** (§17.3.2.41 `w:vanish`, stated or by a style) is left out of
   the PDF, its text layer, SVG, HTML and Markdown: runs, whole paragraphs with
   their spacing and numbers, and table rows that say they are hidden
@@ -472,8 +474,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).
   **Page, column and line breaks** and a paragraph set to start a page break where
   Word breaks them. **Sections** come from the `PlcfSed`: each starts where it says
-  — a new page, an odd or even one, or the page in hand — on its own paper size,
-  inside its own margins and gutter. **Tables** are reconstructed too — the in-table paragraphs
+  — a new page, an odd or even one, the next column or the page in hand — on its
+  own paper size, inside its own margins and gutter, in its own columns with the
+  rule between them. **Tables** are reconstructed too — the in-table paragraphs
   (marked by the `fInTable` / `fTtp` PAPX flags, cells delimited by the `0x07`
   cell mark, a cell holding as many paragraphs as come before its mark) become a
   row-and-cell grid laid on the cell edges of every row, so a cell that spans
@@ -503,7 +506,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   `PlcfendRef` / `PlcfendTxt`): each reference where the text makes it, a note
   with a mark of its own printing the mark and taking no number, as Word numbers
   them, in the numerals the section names (`sprmSNfcFtnRef` / `sprmSNfcEdnRef`;
-  else 1, 2, 3 and i, ii, iii).
+  else 1, 2, 3 and i, ii, iii), under the separator the file keeps for them.
   **List items** (`sprmPIlfo` / `sprmPIlvl`) render with their resolved **number
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
   `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for,

@@ -169,8 +169,12 @@ describe('a section that opens on an odd or even sheet (§17.6.22)', () => {
   });
 
   it('writes the type back out, so a round trip keeps it', () => {
-    const flow = readDocx(threeSections('oddPage')).doc;
-    expect(flow.sections[1]?.properties.sectionStart).toBe('oddPage');
+    for (const type of ['oddPage', 'nextColumn', 'continuous']) {
+      const flow = readDocx(threeSections(type)).doc;
+      expect(flow.sections[1]?.properties.sectionStart).toBe(type);
+      const again = readDocx(writeDocx(flow).bytes).doc;
+      expect(again.sections[1]?.properties.sectionStart).toBe(type);
+    }
   });
 });
 

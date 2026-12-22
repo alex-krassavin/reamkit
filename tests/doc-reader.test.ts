@@ -977,6 +977,7 @@ describe('doc reader: sections', () => {
       bkc?: number;
       pageSizeTwips?: { width: number; height: number };
       marginsTwips?: DocSepMargins;
+      sprms?: Uint8Array;
     }>,
   ): FlowDoc => readDoc(buildDoc([{ text, compressed: false }], { sections })).doc;
 
@@ -1006,6 +1007,51 @@ describe('doc reader: sections', () => {
       { length: 6, bkc: 0 },
     ]);
     expect(pageTexts(doc)).toEqual([['one'], ['two', 'three']]);
+  });
+
+  it('reads its columns: how many, how far apart, how wide, and the rule between them', () => {
+    // [MS-DOC] §2.6.4 — sprmSCcolumns (one less than there are),
+    // sprmSDxaColumns, sprmSLBetween; and with sprmSFEvenlySpaced 0 each
+    // column's sprmSDxaColWidth and sprmSDxaColSpacing, its number first.
+    // Word for Mac prints our probes csi to cst so, saved as .doc from .docx.
+    const bytes = (hex: string): Uint8Array =>
+      Uint8Array.from(hex.match(/[0-9a-f]{2}/gu) ?? [], (b) => parseInt(b, 16));
+    const columns = (hex: string): unknown =>
+      sectioned(`one${PB}two\r`, [{ length: 4, sprms: bytes(hex) }, { length: 4 }]).sections[0]
+        ?.properties.columns;
+    expect(columns('')).toBeUndefined();
+    expect(columns('0b50 0000')).toBeUndefined();
+    // Half an inch between them where the section does not say.
+    expect(columns('0b50 0100')).toMatchObject({ count: 2, spacePt: 36 });
+    expect(columns('0b50 0200 0c90 e001 1930 01')).toMatchObject({
+      count: 3,
+      spacePt: 24,
+      separator: true,
+    });
+    expect(columns('0b50 0100 0530 00 03f2 00 100e 04f2 00 6801 03f2 01 0807')).toMatchObject({
+      count: 2,
+      explicit: [
+        { widthPt: 180, spacePt: 18 },
+        { widthPt: 90, spacePt: 0 },
+      ],
+    });
+    // More than the 44 there may be are no columns.
+    expect(columns('0b50 2c00')).toBeUndefined();
+  });
+
+  it('starts it in the next column where bkc is 1 and the columns are as many', () => {
+    const two = Uint8Array.of(0x0b, 0x50, 0x01, 0x00);
+    const text = `one${PB}two\r`;
+    const doc = sectioned(text, [
+      { length: 4, sprms: two },
+      { length: 4, bkc: 1, sprms: two },
+    ]);
+    expect(doc.sections[1]?.properties.sectionStart).toBe('nextColumn');
+    expect(pageTexts(doc)).toEqual([['one', 'two']]);
+    expect(pageTexts(sectioned(text, [{ length: 4 }, { length: 4, bkc: 1 }]))).toEqual([
+      ['one'],
+      ['two'],
+    ]);
   });
 
   it('gives each section its own page size', () => {

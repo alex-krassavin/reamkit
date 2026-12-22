@@ -2816,6 +2816,9 @@ export interface HeaderFooterReference {
 }
 
 /** §17.6.17 `w:sectPr` — a section's page setup, header/footer refs and columns. */
+/** §17.18.77 ST_SectionMark — where a section starts (see {@link SectionProperties.sectionStart}). */
+export type SectionStart = 'continuous' | 'nextPage' | 'nextColumn' | 'oddPage' | 'evenPage';
+
 /**
  * Where a section's footnotes or endnotes start their count again
  * (ST_RestartNumber): never (`continuous`), at the section (`eachSect`), or
@@ -2912,10 +2915,12 @@ export interface SectionProperties {
    * §17.6.22 `w:type` — where the section starts. `continuous` starts it on the
    * page already in hand rather than a fresh one; `nextPage` on the next sheet;
    * `oddPage` and `evenPage` on the next sheet of that PARITY, which means a
-   * blank one in between when the count falls wrong. (`nextColumn` is not
-   * distinguished from `nextPage`.)
+   * blank one in between when the count falls wrong. `nextColumn` starts it
+   * in the next column of the page in hand where the section before has as many
+   * columns, two or more, and Word 2010 or before wrote the document
+   * (compatibility mode 14 or less), and as `nextPage` does otherwise.
    */
-  readonly sectionStart?: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage';
+  readonly sectionStart?: SectionStart;
   /**
    * [MS-DOCX] `w15:footnoteColumns` — how many columns the footnotes of a
    * section of columns are set in, where Word lays them out in one band across

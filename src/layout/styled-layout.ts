@@ -3401,8 +3401,19 @@ function layoutOnce(
   );
 
   // Pre-compute per-section render context (geometry + header/footer bands).
-  const sectionCtxs: Array<SectionRenderCtx> = sectionList.map((s, i) =>
-    buildSectionContext(s, i, options, numberedHeadersFooters, fontResources, imageResources),
+  const sectionCtxs: Array<SectionRenderCtx> = sectionsLaidOut(sectionList, options).map(
+    (s, i) => ({
+      ...buildSectionContext(
+        s.section,
+        i,
+        options,
+        numberedHeadersFooters,
+        fontResources,
+        imageResources,
+      ),
+      ...(s.nextColumn ? { nextColumn: true } : {}),
+      ...(s.endsBalanced ? { endsBalanced: true } : {}),
+    }),
   );
 
   // Layout each body block within its owning section's content width.
@@ -3882,9 +3893,16 @@ export interface SectionRenderCtx {
   /**
    * §17.6.4 — the section's columns are balanced on its last page though no
    * continuous break ends it: the notes after the body set apart in columns
-   * (mode 15), which Word evens out as it does a band a continuous break ends.
+   * (mode 15), which Word evens out as it does a band a continuous break ends,
+   * and what LibreOffice has a column section follow (see sectionsLaidOut).
    */
   readonly endsBalanced?: boolean;
+  /**
+   * §17.6.22 — the section begins in the next column of the page in hand, and
+   * on a fresh page after the last one. Its columns are as many as those of the
+   * section before.
+   */
+  readonly nextColumn?: boolean;
   /**
    * The render options this section's content is laid out with: `options` plus
    * whatever the section itself decides for its text — today only §17.6.5's
@@ -3927,6 +3945,69 @@ function resolveSectionList(
     return [{ properties: options.section, endIndex: body.length }];
   }
   return [{ properties: { headers: [], footers: [] }, endIndex: body.length }];
+}
+
+/** A section as the pagination takes it (see {@link sectionsLaidOut}). */
+interface SectionLaidOut {
+  readonly section: Section;
+  readonly nextColumn?: boolean;
+  readonly endsBalanced?: boolean;
+}
+
+/**
+ * §17.6.22 — the sections, with what one of the type `nextColumn` comes to. It
+ * is a column break where the section before has as many columns, two or more,
+ * in a document of Word 2010 or before; Word 2013 on makes it a page break
+ * always, and so does any Word where the columns differ. (So the standard's
+ * words and the notes in LibreOffice's own reader have Word: no probe of ours
+ * has been through it yet.) LibreOffice means to break the column too, but
+ * what it prints is a page of its own in one column, of the page style of the
+ * section before — its margins, header and numbers — and that section's
+ * columns evened (our probe csx14, 22.12; n652364.docx).
+ *
+ * @param list    The document's sections.
+ * @param options The layout's options.
+ * @returns A section for each, the ones that break a column told apart.
+ */
+function sectionsLaidOut(
+  list: ReadonlyArray<Section>,
+  options: StyledRenderOptions,
+): ReadonlyArray<SectionLaidOut> {
+  const { nextColumn } = sectionRules(options);
+  const columnsOf = (i: number): number => list[i]?.properties.columns?.count ?? 1;
+  const breaksColumn = (i: number): boolean =>
+    i > 0 &&
+    list[i]?.properties.sectionStart === 'nextColumn' &&
+    columnsOf(i) > 1 &&
+    columnsOf(i) === columnsOf(i - 1);
+  if (nextColumn === undefined || !list.some((_, i) => breaksColumn(i))) {
+    return list.map((section) => ({ section }));
+  }
+  if (nextColumn === 'column') {
+    return list.map((section, i) => ({ section, nextColumn: breaksColumn(i) }));
+  }
+  const out: Array<SectionLaidOut> = [];
+  for (const [i, section] of list.entries()) {
+    const before = out[i - 1]?.section.properties;
+    out.push({
+      section:
+        before && breaksColumn(i)
+          ? { ...section, properties: onPageStyleOf(before, section.properties) }
+          : section,
+      endsBalanced: breaksColumn(i + 1),
+    });
+  }
+  return out;
+}
+
+// A section on a page of the style of the one before it, in one column.
+function onPageStyleOf(style: SectionProperties, own: SectionProperties): SectionProperties {
+  const { columns: _columns, pageNumberStart: _start, titlePg: _title, ...page } = style;
+  return {
+    ...page,
+    sectionStart: 'nextPage',
+    ...(own.lineNumbering ? { lineNumbering: own.lineNumbering } : {}),
+  };
 }
 
 function buildSectionContext(
@@ -17873,6 +17954,31 @@ class PageAssembler {
     }
   };
 
+  /** The sections before the one in hand that the first columns of its band are of, a column each. */
+  columnsBefore: Array<SectionRenderCtx> = [];
+
+  /**
+   * §17.6.22 — start a section in the next column of the page in hand, which
+   * stays the page of the section it began in, as a page that continuous
+   * sections share does.
+   *
+   * @param next The section, of as many columns as the one in hand.
+   * @returns False after the page's last column, and where its columns have no
+   *          room for text: it takes a page of its own there.
+   */
+  startColumnSection = (next: SectionRenderCtx): boolean => {
+    const here = this.ctx;
+    const count = here.columns?.length ?? 1;
+    if (this.colIdx + 1 >= count || next.columns?.length !== count) return false;
+    this.advanceColumn();
+    while (this.columnsBefore.length < this.colIdx) this.columnsBefore.push(here);
+    this.secIdx++;
+    this.ctx = next;
+    this.sectionStart = true;
+    this.restartPageNumbers(next);
+    return true;
+  };
+
   /**
    * §17.6.8 — the running line count for the margin numbers. Reset by the
    * section's own `w:restart` rule.
@@ -18015,6 +18121,7 @@ class PageAssembler {
       this.spacingMark = { ...mark, y: this.cursorY };
     }
     this.bandLowY = undefined;
+    this.columnsBefore = [];
     this.bandTopY = this.cursorY;
     this.colStartY = this.cursorY;
     this.flowCuts = [0];
@@ -19331,6 +19438,7 @@ class PageAssembler {
     this.notesInColumns = false;
     this.bandNoted = false;
     this.bandRules = [];
+    this.columnsBefore = [];
     this.noteReserve = 0;
     this.noteFloor = this.noteFit?.floors.get(this.pages.length) ?? 0;
     this.pageColsLowY = undefined;
@@ -19428,15 +19536,16 @@ class PageAssembler {
    * longest column: a page that several sections share has each one's own, and
    * a page of one column after a page of two has none. Word for Mac rules a
    * gutter only beside a column with text in it, LibreOffice each of them (our
-   * probe css, 22.12), but none of a section of the type nextColumn, which is
-   * read as nextPage here (n652364.docx).
+   * probe css, 22.12). Where a section begins in the next column (see
+   * {@link startColumnSection}), a gutter goes by the section on its right.
    *
    * @returns One border item per gutter ruled; none when the section asks for no rule.
    */
   columnSeparatorItems = (): Array<PageItem> => {
     const ctx = this.ctx;
     const cols = ctx.columns;
-    if (!cols || ctx.properties.columns?.separator !== true) return [];
+    const rulers = [...this.columnsBefore, ctx];
+    if (!cols || !rulers.some((c) => c.properties.columns?.separator === true)) return [];
     const top = this.bandTopY;
     // Where each column has footnotes of its own under it, they are its foot.
     const foot = this.pageHoldsNotes() && !this.notesAcross() ? this.pageMargins().bottom : top;
@@ -19445,9 +19554,11 @@ class PageAssembler {
     const out: Array<PageItem> = [];
     const last = this.sectionRules.byWord ? this.colIdx : cols.length - 1;
     for (let i = 1; i <= last; i++) {
-      const left = cols[i - 1]!;
-      const right = cols[i]!;
-      const x = ctx.marginLeft + (left.xOffsetPt + left.widthPt + right.xOffsetPt) / 2;
+      const of = this.columnsBefore[i] ?? ctx;
+      if (of.properties.columns?.separator !== true) continue;
+      const left = of.columns![i - 1]!;
+      const right = of.columns![i]!;
+      const x = of.marginLeft + (left.xOffsetPt + left.widthPt + right.xOffsetPt) / 2;
       out.push({
         type: 'border',
         side: 'left',
@@ -19621,6 +19732,7 @@ class PageAssembler {
    */
   dropPage = (): void => {
     this.current = [];
+    this.columnsBefore = [];
     this.floatsBehind = [];
     this.floatsFront = [];
     this.exclusions = [];
@@ -20056,11 +20168,16 @@ function paginateSections(
       // where LibreOffice fits the lot on one. Word makes the break a page
       // break anyway when the paper changes, since a page has one size.
       // …and a page has one direction for its lines (§17.6.20).
-      const onSamePaper =
-        next.continuous &&
+      const samePaper =
         next.pageWidth === asm.ctx.pageWidth &&
         next.pageHeight === asm.ctx.pageHeight &&
         (next.sheet === undefined) === (asm.ctx.sheet === undefined);
+      const onSamePaper = next.continuous && samePaper;
+      // §17.6.22 — one of the type `nextColumn` starts in the next column of it,
+      // where no page break ends the section before it.
+      if (next.nextColumn && samePaper && !asm.pendingPageBreak && asm.startColumnSection(next)) {
+        continue;
+      }
       // §17.3.3.1 — a page break that ends the section's last paragraph and
       // the page the next one begins are one break, not a blank page between.
       if (sections.breaksOnce && (!onSamePaper || sections.dropsLastBreak)) {
@@ -20115,7 +20232,11 @@ function paginateSections(
       asm.firstSection = asm.ctx.index;
       asm.restartPageNumbers(asm.ctx);
       asm.pageInSection = 0;
+      // Every column from the section's own top margin: the page was begun at
+      // that of the section before.
       asm.cursorY = asm.pageTopY();
+      asm.colStartY = asm.cursorY;
+      asm.bandTopY = asm.cursorY;
       asm.sectionStart = true;
       balanceIfEndsContinuous(blockIdx);
       asm.balanceCheck = false;
@@ -22270,6 +22391,11 @@ interface SectionRules {
    * three and two, or two and three).
    */
   readonly evensUnderBefore?: true;
+  /**
+   * What a section of the type `nextColumn` with the columns of the one before
+   * it comes to (see {@link sectionsLaidOut}); unset, a page break.
+   */
+  readonly nextColumn?: 'column' | 'pageOfOneColumn';
   /** That space stands above every column, not over the first alone: LibreOffice. */
   readonly overColumns?: true;
   /** …and shares the space after the text above over a paragraph of the break alone: ibid. */
@@ -22295,16 +22421,19 @@ interface SectionRules {
  */
 function sectionRules(options: StyledRenderOptions): SectionRules {
   if (options.typesetBy !== 'word') return {};
+  const upTo2010 = (options.compatibilityMode ?? 0) < 15;
   if (options.layoutProfile === 'libreoffice')
     return {
+      ...(upTo2010 ? { nextColumn: 'pageOfOneColumn' } : {}),
       breaksOnce: true,
       overColumns: true,
       sharesOverBreak: true,
       pagesByStyle: true,
       separatorPt: COLUMN_SEPARATOR_PT.libreOffice,
     };
-  if ((options.compatibilityMode ?? 0) >= 15) return { byWord: true, breaksOnce: true };
+  if (!upTo2010) return { byWord: true, breaksOnce: true };
   return {
+    nextColumn: 'column',
     byWord: true,
     breaksOnce: true,
     notesEndPage: options.footnoteLayoutLikeWW8 === true ? 'columns' : 'always',

@@ -22,7 +22,7 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
-import type { PageField } from '@/core/document-model/types';
+import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
@@ -71,6 +71,10 @@ const OFF_LCBPLCFHDD = 0xf6;
 const OFF_FCDOP = 0x192; // fibRgFcLcb97.fcDop — the document properties (Dop)
 const OFF_LCBDOP = 0x196;
 const DOP_DXATAB = 0x0a; // DopBase.dxaTab — the automatic tab stops' interval, in twips
+// Dop2000.copts, 508 bytes in, starts with the Copts80 a Word 97 file has too;
+// the byte after it holds fFtnLayoutLikeWW8, its second bit.
+const DOP_COPTS_LAYOUT = 512;
+const COPTS_FTN_LAYOUT_LIKE_WW8 = 0x02;
 const OFF_FCSTSHF = 0xa2; // fibRgFcLcb97.fcStshf — the style sheet (STSH)
 const OFF_LCBSTSHF = 0xa6;
 const OFF_FCSTTBFFFN = 0x112; // fibRgFcLcb97.fcSttbfFfn — the font table
@@ -148,6 +152,12 @@ const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
 const SPRM_C_SHD = 0xca71; // the run's shading, an SDHOperand: cb, then a Shd
 const SPRM_C_SHD80 = 0x4866; // the run's shading as Word 97 states it, a Shd80
 const PIC_CHAR = 0x01; // the special character a picture occupies in the text
+// The rule a page's notes open with, and the one where a note runs on from the
+// page before, each alone in the header story that is its separator.
+const NOTE_SEPARATORS: ReadonlyMap<number, NoteSeparatorKind> = new Map([
+  [0x03, 'separator'],
+  [0x04, 'continuationSeparator'],
+]);
 const NOTE_MARK = 0x02; // an automatically numbered note's reference, and its number in the note
 const DRAWN_OBJECT = 0x08; // the special character a drawn object (FSPA) is anchored at
 // The paragraph's justification: sprmPJc80 names the side of the page, left
@@ -223,6 +233,16 @@ const MAX_ROW_CELLS = 256; // a row's cell count is small; guard a crafted huge 
 const SPRM_P_ILVL = 0x260a; // list level (0–8)
 const SPRM_P_ILFO = 0x460b; // list-format override index (>0 ⇒ the paragraph is a list item)
 const SPRM_S_BKC = 0x3009; // where the section starts (bkc)
+// The section's columns (§2.6.4): how many, less one; the space between them
+// where they are even, which they are unless the section says otherwise; each
+// one's width and the space after it where they are not; and the rule between.
+const SPRM_S_C_COLUMNS = 0x500b;
+const SPRM_S_DXA_COLUMNS = 0x900c;
+const SPRM_S_F_EVENLY_SPACED = 0x3005;
+const SPRM_S_DXA_COL_WIDTH = 0xf203; // the column's index (u8), its width (twips)
+const SPRM_S_DXA_COL_SPACING = 0xf204; // the index of the column before the space, the space
+const SPRM_S_L_BETWEEN = 0x3019;
+const MAX_COLUMNS = 44; // sprmSCcolumns holds 43 at most
 const SPRM_S_F_TITLE_PAGE = 0x300a; // the section's first page has its own header/footer
 const SPRM_S_NFC_PGN = 0x300e; // the numerals of the section's page numbers (MSONFC)
 const SPRM_S_NFC_FTN_REF = 0x5040; // the numerals of the section's footnotes (MSONFC)
@@ -808,6 +828,8 @@ export interface DocRun {
   readonly symbolFont?: string;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
   readonly noteNumber?: true;
+  /** In a separator's story, the rule (its 0x03 or 0x04 character): a run with no text. */
+  readonly noteSeparator?: NoteSeparatorKind;
   /** The run is a U+00AD typed in the text, alone in a run (see `Run.literalSoftHyphen`). */
   readonly literalSoftHyphen?: true;
 }
@@ -836,6 +858,23 @@ export interface DocParagraph {
   readonly markerProps?: DocCharProps;
 }
 
+/** What a kind of note opens with: each separator's paragraphs (see {@link DocRun.noteSeparator}). */
+export type DocNoteSeparators = ReadonlyMap<NoteSeparatorKind, ReadonlyArray<DocParagraph>>;
+
+/** A section's columns (§2.6.4), in twips. */
+export interface DocColumns {
+  readonly count: number;
+  /** `sprmSDxaColumns` — the space between even columns; absent, the application's own. */
+  readonly spaceTwips?: number;
+  /**
+   * `sprmSDxaColWidth` / `sprmSDxaColSpacing` — each column's width and the
+   * space after it, where `sprmSFEvenlySpaced` says that they differ.
+   */
+  readonly uneven?: ReadonlyArray<{ readonly widthTwips: number; readonly spaceTwips: number }>;
+  /** `sprmSLBetween` — a rule stands between the columns. */
+  readonly ruled?: boolean;
+}
+
 /** One section of the main document (§2.8.26 PlcfSed): what its SEP says. */
 export interface DocSection {
   /**
@@ -848,6 +887,8 @@ export interface DocSection {
   readonly pageSize?: { readonly widthPt: number; readonly heightPt: number };
   /** `sprmSFTitlePage` — the first page shows the first-page header and footer. */
   readonly titlePage?: boolean;
+  /** `sprmSCcolumns` and its kin — the section's columns, where it has several. */
+  readonly columns?: DocColumns;
   /** The margins the SEP states, in twips; each absent one is Word's default. */
   readonly margins?: DocMargins;
   /**
@@ -996,8 +1037,13 @@ export interface DocContent {
    */
   readonly footnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
   readonly endnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
+  /** What the footnotes and the endnotes open with, where the file states it. */
+  readonly footnoteSeparators?: DocNoteSeparators;
+  readonly endnoteSeparators?: DocNoteSeparators;
   /** `Dop.fFacingPages` — even pages show the even header and footer. */
   readonly facingPages?: boolean;
+  /** Copts `fFtnLayoutLikeWW8` — footnotes are laid out as Word 97 did. */
+  readonly footnoteLayoutLikeWW8?: boolean;
   /**
    * `Dop.dxaTab` — the interval of the automatic tab stops, in twips: what a
    * .docx states as §17.15.1.25 `w:defaultTabStop`. Absent when the Dop is too
@@ -1150,6 +1196,12 @@ function readSections(
     const brc80: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
     const brc: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
     let pgbProp = 0;
+    let count = 1;
+    let space: number | undefined;
+    let even = true;
+    let ruled = false;
+    const colWidths = new Map<number, number>();
+    const colSpaces = new Map<number, number>();
     const margins: { -readonly [K in keyof DocMargins]: number } = {};
     // A margin past the largest page is no margin: it is left to the default.
     const margin = (key: keyof DocMargins, twips: number): void => {
@@ -1158,6 +1210,12 @@ function readSections(
     for (const { sprm, op, len } of sprms(grpprl)) {
       if (sprm === SPRM_S_BKC) bkc = grpprl[op];
       else if (sprm === SPRM_S_F_TITLE_PAGE) titlePage = grpprl[op] !== 0;
+      else if (sprm === SPRM_S_C_COLUMNS) count = u16(grpprl, op) + 1;
+      else if (sprm === SPRM_S_DXA_COLUMNS) space = u16(grpprl, op);
+      else if (sprm === SPRM_S_F_EVENLY_SPACED) even = grpprl[op] !== 0;
+      else if (sprm === SPRM_S_DXA_COL_WIDTH) colWidths.set(grpprl[op]!, u16(grpprl, op + 1));
+      else if (sprm === SPRM_S_DXA_COL_SPACING) colSpaces.set(grpprl[op]!, u16(grpprl, op + 1));
+      else if (sprm === SPRM_S_L_BETWEEN) ruled = grpprl[op] !== 0;
       else if (sprm === SPRM_S_NFC_PGN) nfcPgn = grpprl[op];
       else if (sprm === SPRM_S_NFC_FTN_REF) nfcFtn = u16(grpprl, op);
       else if (sprm === SPRM_S_NFC_EDN_REF) nfcEdn = u16(grpprl, op);
@@ -1192,11 +1250,28 @@ function readSections(
       if (line !== undefined && line !== 'none') pageBorders[side] = line;
     }
     grpfIhdt.push(hdrs);
+    // Uneven columns state a width each; one left out leaves them even.
+    const uneven = even
+      ? []
+      : Array.from({ length: Math.min(count, MAX_COLUMNS) }, (_, c) => ({
+          widthTwips: colWidths.get(c) ?? 0,
+          spaceTwips: colSpaces.get(c) ?? 0,
+        }));
+    const columns: DocColumns | undefined =
+      count > 1 && count <= MAX_COLUMNS
+        ? {
+            count,
+            ...(space !== undefined && space <= MAX_PAGE_TWIPS ? { spaceTwips: space } : {}),
+            ...(uneven.length > 0 && uneven.every((c) => c.widthTwips > 0) ? { uneven } : {}),
+            ...(ruled ? { ruled } : {}),
+          }
+        : undefined;
     const sane = xa >= 1 && ya >= 1 && xa <= MAX_PAGE_TWIPS && ya <= MAX_PAGE_TWIPS;
     sections.push({
       ...(bkc !== undefined ? { bkc } : {}),
       ...(sane ? { pageSize: { widthPt: xa / 20, heightPt: ya / 20 } } : {}),
       ...(titlePage ? { titlePage } : {}),
+      ...(columns ? { columns } : {}),
       ...(Object.keys(margins).length > 0 ? { margins } : {}),
       // The start is read only where the count starts again, as Word reads it.
       ...(restart ? { pageNumberStart: pgnStart } : {}),
@@ -1373,7 +1448,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
         new Map(),
         listTables,
         new Map(),
-        true,
+        'note',
       ),
     );
   const footnoteStories = noteStories(footnotes, ccpText);
@@ -1388,6 +1463,42 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     u32(wd, OFF_FCPLCFHDD),
     u32(wd, OFF_LCBPLCFHDD),
   );
+  // [MS-DOC] §2.8.22 — the first six header stories: the footnotes' separator,
+  // continuation separator and continuation notice, then the endnotes'. Each is
+  // a paragraph of its own style and size, closed by a mark that is no line, as
+  // a header's story is: Word for Mac sets the notes of its own .doc of our
+  // probe fn2 24.9 pt below the text, the line and space of its Normal, where
+  // the separator Word has for a file that states none is 12.5 pt.
+  const separatorsAt = (first: number): DocNoteSeparators | undefined => {
+    const out = new Map<NoteSeparatorKind, ReadonlyArray<DocParagraph>>();
+    for (const [i, kind] of [...NOTE_SEPARATORS.values()].entries()) {
+      const from = hddCps?.[first + i];
+      const to = hddCps?.[first + i + 1];
+      if (from === undefined || to === undefined || to <= from) continue;
+      const start = ccpText + u32(wd, OFF_CCPFTN);
+      const story = buildParagraphs(
+        wd,
+        pieces,
+        chpx,
+        papx,
+        start + from,
+        start + to,
+        picture,
+        new Map(),
+        styles,
+        fonts,
+        new Map(),
+        listTables,
+        new Map(),
+        'separator',
+      );
+      if (story[story.length - 1]?.runs.length === 0) story.pop(); // the closing mark
+      if (story.some((p) => p.runs.length > 0)) out.set(kind, story);
+    }
+    return out.size > 0 ? out : undefined;
+  };
+  const footnoteSeparators = footnoteStories.length > 0 ? separatorsAt(0) : undefined;
+  const endnoteSeparators = endnoteStories.length > 0 ? separatorsAt(3) : undefined;
   const headerFooters = extractHeaderFooters(
     wd,
     hddCps ? { start: ccpText + u32(wd, OFF_CCPFTN), cps: hddCps } : undefined,
@@ -1401,7 +1512,11 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     floats,
     listTables,
   );
-  const { facingPages, dxaTab } = readDop(table, u32(wd, OFF_FCDOP), u32(wd, OFF_LCBDOP));
+  const { facingPages, dxaTab, footnoteLayoutLikeWW8 } = readDop(
+    table,
+    u32(wd, OFF_FCDOP),
+    u32(wd, OFF_LCBDOP),
+  );
   const drawingsNotRead =
     inlineNotRead > 0
       ? {
@@ -1415,7 +1530,10 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(headerFooters ? { headerFooters } : {}),
     ...(footnoteStories.length > 0 ? { footnotes: footnoteStories } : {}),
     ...(endnoteStories.length > 0 ? { endnotes: endnoteStories } : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
     ...(facingPages ? { facingPages } : {}),
+    ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8 } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
@@ -1485,21 +1603,37 @@ function readNotes(
 
 // The Dop's facing pages (fFacingPages, its first bit), the interval of the
 // automatic tab stops ([MS-DOC] DopBase: dxaTab, the u16 after two 32-bit
-// words of bits and copts60, at byte 10) and, in a Word 6 file, the footnote
-// and endnote separators the Plcfhdd holds (grpfIhdt, its second byte). A
-// Word 6 Dop starts as Word 97's does.
+// words of bits and copts60, at byte 10), whether footnotes are laid out as
+// Word 97 did (Dop2000's Copts: fFtnLayoutLikeWW8, a .docx's
+// `w:footnoteLayoutLikeWW8`; no Dop of Word 97's own is that long) and, in a
+// Word 6 file, the footnote and endnote separators the Plcfhdd holds (grpfIhdt,
+// its second byte). A Word 6 Dop starts as Word 97's does.
 function readDop(
   table: Uint8Array,
   fc: number,
   lcb: number,
-): { facingPages: boolean; dxaTab?: number; grpfIhdt: number } {
+): {
+  facingPages: boolean;
+  dxaTab?: number;
+  footnoteLayoutLikeWW8: boolean;
+  grpfIhdt: number;
+} {
   const facingPages = lcb > 0 && fc < table.length && (table[fc]! & 0x01) !== 0;
   const dxaTab =
     lcb >= DOP_DXATAB + 2 && fc + DOP_DXATAB + 2 <= table.length
       ? u16(table, fc + DOP_DXATAB)
       : undefined;
   const grpfIhdt = lcb >= 2 && fc + 2 <= table.length ? table[fc + 1]! : 0;
-  return { facingPages, ...(dxaTab !== undefined ? { dxaTab } : {}), grpfIhdt };
+  const footnoteLayoutLikeWW8 =
+    lcb > DOP_COPTS_LAYOUT &&
+    fc + DOP_COPTS_LAYOUT < table.length &&
+    (table[fc + DOP_COPTS_LAYOUT]! & COPTS_FTN_LAYOUT_LIKE_WW8) !== 0;
+  return {
+    facingPages,
+    ...(dxaTab !== undefined ? { dxaTab } : {}),
+    footnoteLayoutLikeWW8,
+    grpfIhdt,
+  };
 }
 
 // A Word 6.0 or Word 95 file (doc-word6.ts): read the way a Word 97 file is,
@@ -3994,7 +4128,7 @@ function buildParagraphs(
   floats: ReadonlyMap<number, DocAnchored> = new Map(),
   listTables?: DocListTables,
   noteRefs: ReadonlyMap<number, DocNoteRef> = new Map(),
-  noteStory = false,
+  special: 'note' | 'separator' | undefined = undefined,
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
   const paragraphs: Array<DocParagraph> = [];
@@ -4265,10 +4399,17 @@ function buildParagraphs(
         continue;
       }
       // In a note, its 0x02 is where its number stands.
-      if (noteStory && code === NOTE_MARK) {
+      if (special === 'note' && code === NOTE_MARK) {
         flushRun();
         const from = lookupRun(chpx, fc);
         push({ text: '', props: from?.props ?? {}, noteNumber: true }, from);
+        continue;
+      }
+      const noteSeparator = special === 'separator' ? NOTE_SEPARATORS.get(code) : undefined;
+      if (noteSeparator) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        push({ text: '', props: from?.props ?? {}, noteSeparator }, from);
         continue;
       }
       // A picture occupies a special 0x01 character whose CHPX points (via
@@ -4400,6 +4541,7 @@ function plainText(run: DocRun): boolean {
     run.footnoteRef === undefined &&
     run.endnoteRef === undefined &&
     !run.noteNumber &&
+    !run.noteSeparator &&
     run.symbolsRead !== true &&
     run.literalSoftHyphen !== true
   );

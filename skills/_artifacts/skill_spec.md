@@ -1413,6 +1413,55 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Sections in the next column, and a `.doc`'s columns — 2026-12-22, reamkit 1.38.0 (v1 after the hidden text)
+
+- **Change:**
+  - **The section type `nextColumn`** (§17.6.22; a `.doc`'s `sprmSBkc` 1) is
+    held, written back and laid out. It was read as `nextPage`, and written as
+    that. In mode 15, and where the section before has another number of
+    columns or only one, it still begins on a new page. Up to mode 14, after a
+    section of as many columns, it begins in the next column, and on a new
+    page after the last one or after a page break. A gutter is ruled if the
+    section on its right asks for it.
+  - **Under `'libreoffice'`** such a section up to mode 14 is a page of its own
+    in one column, on the page style before it (margins, header, numbers, no
+    rule), and the columns before it are evened: our probe csx14. So
+    n652364.docx loses the rule LibreOffice does not draw.
+  - **A `.doc`'s section columns** are read (`sprmSCcolumns` and its kin, uneven
+    ones and the rule too); each such section stood in one column.
+  - **A `.doc`'s note separators** are read from their header stories, each a
+    paragraph of its own style. Word's own `.doc` of our probe fn2 has its first
+    endnote 24.9 pt under the text, where the built-in separator took 12.5.
+  - **`fFtnLayoutLikeWW8`** of a `.doc`'s Copts is read as the `.docx` element.
+  - **Fixed:** the columns of a section on a new page all begin at its own top
+    margin. Past the first, they began at that of the section before, and so
+    did the rule between them. 1.38.0 has the fault.
+- **Inferred, not measured in Word:** the whole of `nextColumn` under `'word'`
+  and `'ream'`. It follows the standard's words and the notes on Word in
+  LibreOffice's reader (`PropertyMap.cxx`, `CloseSectionGroup`): a page break
+  always in Word 2013 and later, and where the columns differ. No probe of it
+  has been through Word yet; csx14 and csx15 are ready. Whether a footnote on
+  the page sends it to a new page, as it does a continuous section, is not
+  known, nor whose the rule is. The Copts bit is by [MS-DOC] alone: the two
+  files here that state it show no effect.
+- **Skills:** none. No skill says where a section starts or how a `.doc` keeps
+  its columns.
+- **Checks:**
+  - `tests/continuous-sections.test.ts`, 6 cases more; `tests/doc-reader.test.ts`,
+    2; `tests/doc-word-files.test.ts`, 2; and the round trip in
+    `tests/section.test.ts` over three types.
+  - Six `.doc` copies of the section probes, saved by Word, 114 cases: 4
+    differ, where 24 did. Two are `beneathText`, two are under "Open" below.
+  - LibreOffice, csx14 and csx15, 50 cases: 47 as its own.
+  - Corpus (1156 Word documents): n652364.docx alone
+    changes in each profile. Under `'libreoffice'` its two pages are
+    LibreOffice's; under `'word'` and `'ream'` its two sections share one
+    page, 2 to 1, which no Word has confirmed.
+- **Open:**
+  - Under `'libreoffice'` a footnote of a section evened before a `nextColumn`
+    one stands under its column, not across the page (csx14 c15), and a table
+    row is not split between the even columns (csx14 c19).
+
 ### Hidden text — 2026-12-22, reamkit 1.38.0 (v1 after the shared pages)
 
 - **Change:** hidden text (§17.3.2.41 `w:vanish`, a `.doc`'s sprmCFVanish) was
@@ -1553,11 +1602,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
     fdo74605.docx 3 to 2 and n780843b.docx 5 to 4, both LibreOffice's; and
     090716 6 to 3 under `'word'` alone. No other moves with the sections.
 - **Open:**
-  - `w:pos beneathText`, `w:noColumnBalance` and section type `nextColumn` are
-    not read. LibreOffice draws no rule between the columns of a `nextColumn`
-    section; Ream now does in n652364.docx under `'libreoffice'`.
-  - A `.doc`'s section columns and its own footnote-layout bit are not read,
-    and its note separator is a line shorter than Word's.
+  - `w:pos beneathText` and `w:noColumnBalance` are not read. (The section
+    type `nextColumn`, a `.doc`'s section columns, its footnote-layout bit and
+    its note separators, listed here first, are read since: the entry above.)
   - A table row is not split between even columns, as mode 15 splits it.
   - A column break alone in a section's last paragraph up to mode 14, a line
     break alone in the break's paragraph, and two notes' places under

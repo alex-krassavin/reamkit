@@ -22,14 +22,19 @@ import type {
 import type { FlowDoc } from '@/core/ir/flow';
 
 import { pt } from '@/core/ir/units';
-import { flowAsTypeset } from '@/core/converter/project';
+import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
 import { OpcPackage } from '@/core/opc';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
 import { stBorderRule } from '@/word/st-border';
 
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
 const CM = String.fromCharCode(0x07); // table cell mark
 
 function load(name: string): ReturnType<typeof readDoc> {
@@ -1105,8 +1110,52 @@ describe('F19: footnotes and endnotes, as Word keeps them in a .doc', () => {
     expect([F19.doc.footnoteFormat, F19.doc.endnoteFormat]).toEqual([undefined, undefined]);
   });
 
+  it('reads what its notes open with, a paragraph of its own style and size', () => {
+    // Word for Mac sets the first endnote 49.9 pt under the last line of the
+    // text: that line's 24.95 and as much again for the separator, a paragraph
+    // of the document's Normal, where the one Word has for a file that states
+    // none is 12.5 pt tall.
+    for (const separators of [F19.doc.footnoteSeparators, F19.doc.endnoteSeparators]) {
+      for (const kind of ['separator', 'continuationSeparator'] as const) {
+        const story = allParagraphs(separators?.get(kind) ?? []);
+        expect(story.map((p) => p.runs.map((r) => r.noteSeparator))).toEqual([[kind]]);
+      }
+    }
+    const laid = layoutStyledDocument(F19.doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(F19.doc),
+      layoutProfile: 'word',
+    });
+    const at = (text: string): number =>
+      laid.pages[0]!.commands.flatMap((c) =>
+        c.type === 'line' &&
+        c.line.tokens
+          .map((t) => (t.kind === 'text' ? t.text : ''))
+          .join('')
+          .includes(text)
+          ? [c.baselineY]
+          : [],
+      )[0]!;
+    const step = at('Second endnote') - at('First endnote');
+    expect(at('First endnote') - at('Last line')).toBeCloseTo(2 * step, 1);
+  });
+
+  it('reads the bit that lays footnotes out as Word 97 did', () => {
+    // [MS-DOC] Copts fFtnLayoutLikeWW8: Word's own .doc of a .docx states it
+    // where the .docx has w:footnoteLayoutLikeWW8.
+    expect([F10, F11, F19].map((f) => f.doc.footnoteLayoutLikeWW8)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+  });
+
   it('keeps its notes through .docx', () => {
     const { again } = viaDocx(F19.doc);
+    expect([...(again.footnoteSeparators?.keys() ?? [])]).toEqual([
+      'separator',
+      'continuationSeparator',
+    ]);
     expect([...(again.footnotes?.keys() ?? [])]).toHaveLength(4);
     expect(noteText(again.footnotes?.get('2'))).toEqual(['* Custom-marked note.']);
     expect(noteText(again.endnotes?.get('2'))).toEqual(['# Second endnote:', '1.\tend item']);

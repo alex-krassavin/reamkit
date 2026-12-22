@@ -450,7 +450,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
   let footnoteColumns: number | undefined;
-  let sectionStart: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage' | undefined;
+  let sectionStart: SectionProperties['sectionStart'];
   let pageBorders: SectionProperties['pageBorders'];
   let gridLinePitchPt: Pt | undefined;
   let textDirection: SectionProperties['textDirection'];
@@ -562,11 +562,12 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       }
     } else if (poIs(child, 'w:type')) {
       // §17.6.22 ST_SectionMark. `continuous` keeps the page; `oddPage` and
-      // `evenPage` ask for a sheet of that parity, which the layout pads to;
-      // `nextColumn` is a page here as it is for a section of one column.
+      // `evenPage` ask for a sheet of that parity, which the layout pads to.
       const val = poAttr(child, 'val');
       sectionStart =
-        val === 'continuous' || val === 'oddPage' || val === 'evenPage' ? val : 'nextPage';
+        val === 'continuous' || val === 'nextColumn' || val === 'oddPage' || val === 'evenPage'
+          ? val
+          : 'nextPage';
     } else if (poIs(child, 'w:textDirection')) {
       // §17.6.20 — the section's lines run down the sheet, each to the left
       // of the one before. `lrTb`, the default, says nothing.

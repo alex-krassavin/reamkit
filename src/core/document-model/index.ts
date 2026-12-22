@@ -90,6 +90,7 @@ export type {
   FloatAnchor,
   SectionColumns,
   SectionProperties,
+  SectionStart,
   ShapeBlock,
   ShapeShadow,
   ShapeDash,

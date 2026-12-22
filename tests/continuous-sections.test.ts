@@ -44,6 +44,7 @@ interface Part {
   readonly lines: number;
   readonly cols?: number;
   readonly sep?: true;
+  readonly gutterPt?: number;
   /** The line that refers to a note. */
   readonly noteOn?: number;
   readonly endnoteOn?: number;
@@ -51,12 +52,14 @@ interface Part {
   /** The space after the last line. */
   readonly afterPt?: number;
   readonly leftPt?: number;
+  readonly topPt?: number;
   /** Runs after the last line's text. */
   readonly tail?: string;
   /** The break stands in a paragraph of its own, with these properties. */
   readonly mark?: string;
   readonly markRuns?: string;
   readonly nextPage?: true;
+  readonly nextColumn?: true;
   /** The lines stand in a table. */
   readonly inTable?: true;
 }
@@ -66,10 +69,10 @@ const reference = (kind: 'footnote' | 'endnote', id: number): string =>
   `<w:r><w:${kind}Reference w:id="${String(id)}"/></w:r>`;
 
 const sectPr = (part: Part): string =>
-  `<w:sectPr><w:type w:val="${part.nextPage ? 'nextPage' : 'continuous'}"/>` +
+  `<w:sectPr><w:type w:val="${part.nextPage ? 'nextPage' : part.nextColumn ? 'nextColumn' : 'continuous'}"/>` +
   '<w:pgSz w:w="12240" w:h="15840"/>' +
-  `<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="${String((part.leftPt ?? 72) * 20)}" w:header="720" w:footer="720" w:gutter="0"/>` +
-  `<w:cols w:num="${String(part.cols ?? 1)}"${part.sep ? ' w:sep="1"' : ''} w:space="720"/></w:sectPr>`;
+  `<w:pgMar w:top="${String((part.topPt ?? 72) * 20)}" w:right="1440" w:bottom="1440" w:left="${String((part.leftPt ?? 72) * 20)}" w:header="720" w:footer="720" w:gutter="0"/>` +
+  `<w:cols w:num="${String(part.cols ?? 1)}"${part.sep ? ' w:sep="1"' : ''} w:space="${String((part.gutterPt ?? 36) * 20)}"/></w:sectPr>`;
 
 function layoutOf(
   parts: ReadonlyArray<Part>,
@@ -282,9 +285,93 @@ describe('the columns of a section (§17.6.4)', () => {
     expect(rules([ruled], 'libreoffice')).toEqual([[[306, 72, 4 * LINE, 0.1]]]);
   });
 
+  it('all start at the top margin of the section that begins the page', () => {
+    // Past the first, they stood at that of the section before.
+    const parts: ReadonlyArray<Part> = [
+      { lines: 4, topPt: 100 },
+      { lines: 50, cols: 2, nextPage: true, sep: true },
+    ];
+    for (const mode of [15, 14] as const) {
+      expect(pagesOf(parts, mode)).toEqual(['a0-3@2', 'b0-45@0 b46-49@0/2']);
+    }
+    const rule = layoutOf(parts, 15, 'word', '').pages[1]!.commands.find(
+      (c) => c.type === 'border',
+    );
+    expect(rule).toMatchObject({ x: 306, y: 72, height: 46 * LINE });
+  });
+
   it('go on to the next page whole where not a line of them fits', () => {
     for (const mode of [15, 14] as const) {
       expect(pagesOf([{ lines: 46 }, TWO, A], mode)).toEqual(['a0-45@0', 'b0-1@0 b2-3@0/2 c0-3@2']);
+    }
+  });
+});
+
+describe('a section of the type nextColumn (§17.6.22)', () => {
+  const next: Part = { ...TWO, nextColumn: true };
+
+  it('is a page break in Word 2013 and after, and where the columns differ', () => {
+    for (const profile of ['word', 'ream', 'libreoffice'] as const) {
+      expect(pagesOf([TWO, next], 15, profile)).toEqual(['a0-3@0', 'b0-3@0']);
+      for (const mode of WORD_2010) {
+        expect(pagesOf([A, { ...A, nextColumn: true }], mode, profile)).toEqual([
+          'a0-3@0',
+          'b0-3@0',
+        ]);
+        expect(pagesOf([TWO, { ...A, nextColumn: true }], mode, profile)).toHaveLength(2);
+        expect(pagesOf([TWO, { ...next, cols: 3 }], mode, profile)).toHaveLength(2);
+      }
+    }
+  });
+
+  it('begins in the next column in Word up to 2010, on a new page after the last', () => {
+    for (const mode of WORD_2010) {
+      for (const profile of ['word', 'ream'] as const) {
+        expect(pagesOf([TWO, next], mode, profile)).toEqual(['a0-3@0 b0-3@0/2']);
+        // Under the band the columns are of, and the next section under the longer.
+        expect(pagesOf([A, TWO, { ...next, lines: 6 }, A], mode, profile)).toEqual([
+          'a0-3@0 b0-3@4 c0-5@4/2 d0-3@10',
+        ]);
+        expect(pagesOf([{ ...TWO, lines: 60 }, next], mode, profile)).toEqual([
+          'a0-45@0 a46-59@0/2',
+          'b0-3@0',
+        ]);
+        expect(pagesOf([TWO, { ...next, lines: 60 }], mode, profile)).toEqual([
+          'a0-3@0 b0-45@0/2',
+          'b46-59@0',
+        ]);
+      }
+      // A page break that ends the section before it has ended the page.
+      expect(pagesOf([{ ...TWO, tail: PAGE_BREAK }, next], mode)).toEqual(['a0-3@0', 'b0-3@0']);
+    }
+  });
+
+  it('has a rule on its left where it asks for one itself', () => {
+    const rules = (parts: ReadonlyArray<Part>): ReadonlyArray<ReadonlyArray<number>> =>
+      layoutOf(parts, 14, 'word', '').pages.flatMap((page) =>
+        page.commands.flatMap((c) =>
+          c.type === 'border' && c.side === 'left' ? [[c.x, c.y, c.height]] : [],
+        ),
+      );
+    expect(rules([TWO, { ...next, sep: true }])).toEqual([[306, 72, 4 * LINE]]);
+    expect(rules([{ ...TWO, sep: true }, next])).toEqual([]);
+  });
+
+  it('takes a page of its own where its columns leave no room for text', () => {
+    // Gutters wider than the page: it is set in one column, over the first.
+    expect(pagesOf([TWO, { ...next, gutterPt: 500 }], 14)).toEqual(['a0-3@0', 'b0-3@0']);
+  });
+
+  it('is a page of one column in LibreOffice, of the page style before it', () => {
+    // n652364.docx: no rule there, where the section asks for one.
+    const parts: ReadonlyArray<Part> = [TWO, { ...next, sep: true, leftPt: 108, topPt: 100 }, A];
+    for (const mode of WORD_2010) {
+      expect(pagesOf(parts, mode, 'libreoffice')).toEqual(['a0-1@0 a2-3@0/2', 'b0-3@0 c0-3@4']);
+      const page = layoutOf(parts, mode, 'libreoffice', '').pages[1]!;
+      expect(page.commands.some((c) => c.type === 'border')).toBe(false);
+      expect(page.commands.flatMap((c) => (c.type === 'line' ? [c.originX] : []))).toEqual(
+        Array.from({ length: 8 }, () => 72),
+      );
     }
   });
 });

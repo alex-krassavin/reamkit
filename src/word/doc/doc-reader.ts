@@ -33,6 +33,7 @@ import type {
   HeaderFooterType,
   ImageBlock,
   NoteNumberRestart,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   NumberingInstance,
@@ -44,6 +45,7 @@ import type {
   Run,
   RunProperties,
   Section,
+  SectionColumns,
   SectionProperties,
   ShapeBlock,
   ShapeFill,
@@ -62,12 +64,14 @@ import type {
   DocBorder,
   DocCellEdge,
   DocCharProps,
+  DocColumns,
   DocContent,
   DocDrawingsNotRead,
   DocFloat,
   DocListTables,
   DocLvl,
   DocMargins,
+  DocNoteSeparators,
   DocPageBorders,
   DocParaEdge,
   DocParaProps,
@@ -106,6 +110,7 @@ const CONTENT_WIDTH_PT = 468;
 // bullet per level + a quarter-inch indent per level.
 const LIST_BULLETS = ['•', '◦', '▪'];
 const LIST_INDENT_PT = 18;
+const DEFAULT_COLUMN_SPACE_TWIPS = 720; // what sprmSDxaColumns is taken for unstated
 
 // What each LVLF ixchFollow puts after the number text: 0 a tab, 1 a space,
 // 2 nothing.
@@ -567,6 +572,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(sec?.titlePage ? { titlePg: true } : {}),
       ...(content.facingPages ? { evenAndOddHeaders: true } : {}),
       ...(sectionStart ? { sectionStart } : {}),
+      ...(sec?.columns ? { columns: toColumns(sec.columns) } : {}),
       ...(sec?.pageNumberStart !== undefined ? { pageNumberStart: sec.pageNumberStart } : {}),
       ...(pageNumberFormat ? { pageNumberFormat } : {}),
       ...(footnoteFormat ? { footnoteFormat } : {}),
@@ -604,6 +610,8 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   const lastSection = sections[sections.length - 1]?.properties ?? section;
   const footnotes = noteBodies(content.footnotes, content.listTables, resources);
   const endnotes = noteBodies(content.endnotes, content.listTables, resources);
+  const footnoteSeparators = separatorBodies(content.footnoteSeparators, resources);
+  const endnoteSeparators = separatorBodies(content.endnoteSeparators, resources);
   const doc: FlowDoc = {
     kind: 'flow',
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
@@ -615,11 +623,14 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
     ...(footnotes ? { footnotes } : {}),
     ...(endnotes ? { endnotes } : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
     ...(lastSection.footnoteFormat ? { footnoteFormat: lastSection.footnoteFormat } : {}),
     ...(lastSection.endnoteFormat ? { endnoteFormat: lastSection.endnoteFormat } : {}),
     ...(content.defaultTabTwips !== undefined
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
+    ...(content.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
     ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
     directionStated: true,
@@ -656,6 +667,23 @@ function noteBodies(
     );
   });
   return notes;
+}
+
+// What a kind of note opens with, as a .docx's separators are read.
+function separatorBodies(
+  separators: DocNoteSeparators | undefined,
+  resources: ResourceStore,
+): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined {
+  if (!separators) return undefined;
+  return new Map(
+    [...separators].map(([kind, story]) => [
+      kind,
+      resolveBodyStyles(
+        groupTables(story, resources, createListMarkers(undefined), []),
+        EMPTY_STYLE_SHEET,
+      ),
+    ]),
+  );
 }
 
 // Where a section ends in the body: the index past the last element of the
@@ -1160,7 +1188,8 @@ function mapParagraph(
     r.field !== undefined ||
     r.footnoteRef !== undefined ||
     r.endnoteRef !== undefined ||
-    r.noteNumber === true;
+    r.noteNumber === true ||
+    r.noteSeparator !== undefined;
   if (textRuns.some(holds) || isList) {
     const runs: Array<Run> = textRuns.map((r) => ({
       text: r.text,
@@ -1173,6 +1202,7 @@ function mapParagraph(
       ...(r.endnoteRef !== undefined ? { endnoteRef: r.endnoteRef } : {}),
       ...(r.customMark ? { customMark: true } : {}),
       ...(r.noteNumber ? { noteNumber: true } : {}),
+      ...(r.noteSeparator ? { noteSeparator: r.noteSeparator } : {}),
       ...(r.symbolsRead && r.text !== '' ? { symbolsRead: true as const } : {}),
       ...(r.writtenAs !== undefined && r.text !== '' ? { writtenAs: r.writtenAs } : {}),
       ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
@@ -1807,12 +1837,32 @@ function toMargins(m: DocMargins | undefined): PageMargins {
   };
 }
 
+// A section's columns → the model's, as a .docx's `w:cols`: half an inch apart
+// where the section does not say.
+function toColumns(c: DocColumns): SectionColumns {
+  return {
+    count: c.count,
+    spacePt: twipsToPt(c.spaceTwips ?? DEFAULT_COLUMN_SPACE_TWIPS),
+    ...(c.uneven
+      ? {
+          explicit: c.uneven.map((col) => ({
+            widthPt: twipsToPt(col.widthTwips),
+            spacePt: twipsToPt(col.spaceTwips),
+          })),
+        }
+      : {}),
+    ...(c.ruled ? { separator: true } : {}),
+  };
+}
+
 // A section's `bkc` → where the model's section starts. A new column is a new
 // page, as for a section of one column; so is any code past the spec's.
 function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
   switch (bkc) {
     case 0:
       return 'continuous';
+    case 1:
+      return 'nextColumn';
     case 3:
       return 'evenPage';
     case 4:
