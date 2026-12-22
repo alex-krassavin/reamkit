@@ -30,7 +30,6 @@ import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
@@ -372,10 +371,7 @@ function parseSlide(
   // The deck's decoration paints UNDER everything the slide itself puts on the
   // page, whatever KIND each of them is (§19.3.1).
   out.push(...inheritedShapes.map(asBackdrop));
-  if (spTree) {
-    out.push(...parseSlideShapes(spTree, shapeCtx));
-    for (const loss of formulaLosses(spTree)) ctx.onLoss?.(loss);
-  }
+  if (spTree) out.push(...parseSlideShapes(spTree, shapeCtx));
   out.push(...parseSlideControls(cSld, shapeCtx));
   return inPaintOrder(out);
 }
@@ -902,7 +898,6 @@ function partShapes(
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
     onLoss: deps.onLoss,
   };
-  for (const loss of formulaLosses(spTree)) deps.onLoss(loss);
   return parseSlideShapes(spTree, ctx, undefined, true);
 }
 

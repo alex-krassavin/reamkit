@@ -1415,6 +1415,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A formula in the text of a drawing — 2026-12-22, reamkit 1.38.0 (v1 after how a formula is set)
+
+- **Change:** a formula among the runs of a drawing's text (`a14:m`) is read and set as a
+  document's is: on a slide, in a shape on a sheet, in the drawing PowerPoint caches of a
+  SmartArt and in one we lay out. It was left out, and reported.
+  - Its runs state size, colour and face in an `a:rPr`; what they do not state is the
+    text's own. A node we lay out gives it the node's size and colour. It shrinks with the
+    text of its box.
+  - One on a line of its own stands where its `m:jc` says, centred by default, unless the
+    paragraph states a side.
+  - Where the file offers a picture in its place (`mc:Fallback`), that is still what is
+    drawn: PowerPoint made it. Its words are then in no HTML and no Markdown.
+  - In a box narrower than a formula, its later lines begin less than an inch in, so that
+    the widest fits; that holds in a document too.
+- **Not measured:** all of this is Word's setting and the reading of the files. No formula
+  was printed from PowerPoint or Excel.
+- **Losses:** the reader's "formula(s) in the text of a drawing left out" is gone. HTML and
+  Markdown still report a formula they cannot write; a `.docx` keeps it, valid against
+  shared-math.xsd.
+- **Counted:** 1 of 1735 corpus files changes, tdf131553.pptx: "A = πr²" in white, on two
+  lines, in a hexagon that was empty; looked at beside LibreOffice's page, which has it in
+  black and squeezed into one line. The other deck with a formula, tdf129372.pptx, has a
+  picture in its place.
+- **Checks:** `tests/drawing-formula.test.ts`, 10 cases, of which 9 fail without the change. `tests/chart-losses.test.ts` no
+  longer expects the loss.
+
 ### How a formula is set — 2026-12-22, reamkit 1.38.0 (v1 after the table's style)
 
 - **Change:** an OfficeMath formula is set as Word sets it, and not with proportions of our

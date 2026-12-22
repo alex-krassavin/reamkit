@@ -891,7 +891,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   set as Word sets each, at Word's sizes and spacing, and a long one goes on in the next
   line. The letters come from the font that stands in for Cambria Math.
 
-**Typography**
+**Typography** A formula in the text of a slide, of a shape on a sheet or of
+  a SmartArt node is set the same way; where PowerPoint keeps a picture of the shape, it
+  is that picture that is drawn.
 - Type0 + CIDFontType2 embedding with subsetting.
 - Knuth–Plass line breaking, Liang hyphenation (en / ru). A paragraph whose every
   breaking leaves a line with nothing to stretch breaks first-fit, as PowerPoint and
@@ -1010,8 +1012,6 @@ yourself, or `{ images: 'drop' }` to omit them.
   bubble chart is drawn as a scatter, a 3-D line or area chart flat, a 3-D bar that is
   a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
   each.
-- **A formula in a drawing's text** (`a14:m`) is drawn from the picture its shape falls
-  back to; one with no such picture, as in a SmartArt node, is left out and reported.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

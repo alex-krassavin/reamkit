@@ -60,6 +60,32 @@ export function parseMathRun(oMath: PoNode, propsOf: (r: PoNode) => RunPropertie
   };
 }
 
+/**
+ * The runs an `m:oMath` or an `m:oMathPara` stands for among those of its paragraph: one a
+ * formula, and of a paragraph of formulas each says so and at which side it asks to stand.
+ * Nothing where the element is neither.
+ *
+ * @param node    The element.
+ * @param propsOf See {@link parseMathRun}.
+ */
+export function parseMathRuns(
+  node: PoNode,
+  propsOf: (r: PoNode) => RunProperties,
+): ReadonlyArray<Run> {
+  if (poIs(node, 'm:oMath')) return [parseMathRun(node, propsOf)];
+  if (!poIs(node, 'm:oMathPara')) return [];
+  const mathPara = mathParaSide(node);
+  return poChildrenWith(node, 'm:oMath').map((om) => ({ ...parseMathRun(om, propsOf), mathPara }));
+}
+
+/** The side an `m:oMathPara` states (`m:oMathParaPr`/`m:jc`), centred as a group by default. */
+export function mathParaSide(mathPara: PoNode): NonNullable<Run['mathPara']> {
+  const paraPr = poChildren(mathPara).find((c) => poIs(c, 'm:oMathParaPr'));
+  const jc = paraPr && poChildren(paraPr).find((c) => poIs(c, 'm:jc'));
+  const side = jc && poVal(jc);
+  return side === 'left' || side === 'right' || side === 'center' ? side : 'centerGroup';
+}
+
 /** Every element of a tag under a node, however deep, in document order. */
 function poDescendants(node: PoNode, tag: string): Array<PoNode> {
   return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);

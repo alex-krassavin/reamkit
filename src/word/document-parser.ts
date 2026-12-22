@@ -36,8 +36,7 @@ import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawi
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
-import { parseMathRun } from '@/word/omml-parser';
+import { mathParaSide, parseMathRuns } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
@@ -986,7 +985,6 @@ function blocksForDrawing(
       ctx.onLoss?.(noDiagramOverrideLoss());
       return null;
     }
-    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     const frame = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
     const nodes = parseDiagramNodes(
       diagram.spTree,
@@ -1365,17 +1363,9 @@ function collectRuns(
     }
     // OfficeMath: an inline equation (m:oMath) or a display paragraph
     // (m:oMathPara, holding one or more m:oMath) → math runs.
-    if (poIs(child, 'm:oMath')) {
-      out.push({ run: mathRun(child) });
-      continue;
-    }
-    if (poIs(child, 'm:oMathPara')) {
-      const mathPara = mathParaSide(child);
-      for (const om of poChildren(child)) {
-        if (poIs(om, 'm:oMath')) {
-          out.push({ run: { ...mathRun(om), mathPara } });
-        }
-      }
+    const formulas = parseMathRuns(child, mathRunProperties);
+    if (formulas.length > 0) {
+      out.push(...formulas.map((run) => ({ run })));
       continue;
     }
     const tag = elementTag(child);
@@ -1426,24 +1416,10 @@ function collectRuns(
   }
 }
 
-/** The side an `m:oMathPara` states (`m:oMathParaPr`/`m:jc`), centred as a group by default. */
-function mathParaSide(mathPara: PoNode): NonNullable<Run['mathPara']> {
-  const paraPr = poChildren(mathPara).find((c) => poIs(c, 'm:oMathParaPr'));
-  const jc =
-    paraPr &&
-    poAttr(
-      poChildren(paraPr).find((c) => poIs(c, 'm:jc')),
-      'val',
-    );
-  return jc === 'left' || jc === 'right' || jc === 'center' ? jc : 'centerGroup';
-}
-
-/** An `m:oMath` as a run, hidden (§17.3.2.41) where every run in it is. */
-function mathRun(oMath: PoNode): Run {
-  return parseMathRun(oMath, (r) => {
-    const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
-    return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
-  });
+/** What the `w:rPr` of an `m:r` states. */
+function mathRunProperties(r: PoNode): RunProperties {
+  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+  return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
 }
 
 /** A `w:r`'s own properties. */

@@ -47,7 +47,6 @@ import { textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
 import {
   poAttr,
   poChildren,
@@ -73,6 +72,7 @@ import {
   styleRefLine,
   withStatedDirection,
 } from '@/word/drawing-parser';
+import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
 import {
   lineSpacing,
   mergeBullet,
@@ -586,7 +586,6 @@ function parseGraphicFrame(
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
     if (drawn.length === 0) ctx.onLoss?.(noDiagramOverrideLoss());
-    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     return drawn.map((shape) => ({ kind: 'shape', shape }));
   }
   return [];
@@ -1289,7 +1288,7 @@ interface ParagraphMarks {
 // a:p → Paragraph. The outline level (a:pPr @lvl) selects the placeholder's
 // default run formatting; @algn sets the alignment; @marL/@indent (else the
 // level's) the indent; a:buChar/a:buAutoNum a materialized list marker
-// run (PX6). Runs come from a:r and a:fld (a text field's cached a:t).
+// run (PX6). Runs come from a:r, a:fld (a text field's cached a:t) and a14:m.
 function parseSlideParagraph(
   aP: PoNode,
   ph: PlaceholderRef | undefined,
@@ -1313,7 +1312,12 @@ function parseSlideParagraph(
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
   const algn = pPr ? poAttr(pPr, 'algn') : undefined;
-  const side = (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ?? inherited.alignment;
+  // A formula on a line of its own says where it stands where the paragraph does not, as
+  // in a document (not measured in PowerPoint).
+  const side =
+    (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ??
+    formulaSide(aP) ??
+    inherited.alignment;
   // §21.1.2.2.7 `@rtl` — the paragraph reads right to left only when it, or
   // the level it inherits from, says so. PowerPoint never guesses: Hebrew
   // without rtl="1" runs left to right, flush left (probe rd2). `algn` names a
@@ -1333,7 +1337,12 @@ function parseSlideParagraph(
     // where every reader has "Max size / (65 pt)".
     if (poIs(child, 'a:br')) {
       const last = runs[runs.length - 1];
-      if (last) runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+      if (last?.math) runs.push({ text: '\n', properties: defaults });
+      else if (last) runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+      continue;
+    }
+    if (poIs(child, 'a14:m')) {
+      runs.push(...drawingFormulas(child, defaults, colors, themeFonts));
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {

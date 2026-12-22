@@ -89,7 +89,6 @@ import {
   parseDiagramFrames,
   parseDiagramShapes,
   parseSheetShapes,
-  sheetFormulaLosses,
 } from '@/excel/sheet-shape-parser';
 
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -371,7 +370,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
               losses.push(noDiagramOverrideLoss(`sheet "${sheet.name}"`));
               return;
             }
-            losses.push(...sheetFormulaLosses(part.data, `sheet "${sheet.name}"`));
             const drawn = parseDiagramShapes(
               part.data,
               frame,
@@ -1315,7 +1313,6 @@ function unreadOf(
         where,
       }),
     ),
-    ...sheetFormulaLosses(drawing.data, where),
   ];
 }
 
