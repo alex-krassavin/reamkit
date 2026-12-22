@@ -1415,6 +1415,48 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Rooms beside a drawing: which a line takes, and its indents there — 2026-12-22, reamkit 1.38.0 (v1 after the line break that clears drawings)
+
+- **Change, measured in Word for Mac** (22.12, our probes sqk, sqj, sqi and sqh
+  in modes 14 and 15; LibreOffice's PDFs of the same). It replaces the rule of
+  36 and 20 pt of "Lines beside the drawings they meet", below:
+  - **A room counts when it is wider than 18 pt**, whatever the paragraph's
+    indents. Beside a drawing the text hugs (tight, through) one of 10 pt counts
+    too, up to mode 14, and one of 8 does not. LibreOffice takes one of 8 pt.
+  - **A line takes a room if its own first word fits**, else the room on the
+    drawing's other side, on the same baseline, else it goes below: to the foot
+    of a square drawing, past a hugged one by whole lines, and by whole lines up
+    to mode 14 where there were two rooms.
+  - **Up to mode 14 a word too wide for the one room beside a square drawing is
+    cut there by letters**, and goes on in full lines below. `'ream'` cuts none.
+  - **Indents.** Text beside a drawing begins at the room's start or its indent,
+    whichever is further in, and a first line's indent is added to that; it was
+    the sum of all. A hanging line in mode 15 begins at the indent less the hang
+    or at the room, with its tabs counted from the column; up to mode 14 at the
+    room and that sum, with its tabs counted from the room. LibreOffice moves the
+    whole paragraph by the room's start if it would begin before the room.
+- **tdf123243.docx is settled** (our probe tdh, its own geometry; nothing off in
+  141 words a mode): Word leaves its first line alone on page one in mode 15 and
+  sends both boxes to page two, as `'word'` does. Up to mode 14 they hang below
+  the margin. LibreOffice's one page is its own.
+- **How:** the breaker asks of a line whether it takes the width it is offered
+  (`passes`), and begins again from the line's first word at the next.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:** `tests/wrap-top-and-bottom.test.ts`. Word's PDFs, word by word:
+  nothing off in sqk, sqj, sqi and sqh (up to 951 words a file), nor in sqr and
+  sqs, which had 166 and 170 in mode 14; sqa, sqg, sqp, sqt, tac and tad as
+  before. LibreOffice's: 183 of 197 cases under `'libreoffice'`; the rest have a
+  word more or less in a line.
+- **Corpus:** 3 of 1156 documents change under `'word'`, 4 under `'ream'` and 8
+  under `'libreoffice'`; no page count does. floatingtbl_with_formula.docx goes
+  from 30.8 to 14.2 pt a word off LibreOffice's, fdo65718.docx (`'ream'`) from
+  28.4 to 3.9 and no document further. The indents alone change none: one document
+  has an indented line beside a drawing, and there it was right.
+- **Open, INFERRED:** the right indent in a room between two drawings (the nearer
+  edge of the two), right-to-left paragraphs, and a paragraph's own tab stops
+  beside a drawing. A text frame's lines keep the old sum. A paragraph beside
+  three rooms or more has the two widest.
+
 ### A line break that clears drawings — 2026-12-22, reamkit 1.38.0 (v1 after createConverter laid out as Ream does)
 
 - **Change:** `w:br w:clear` (§17.3.3.1) is read, laid out and written. It was a
@@ -1687,8 +1729,8 @@ what was done:
     foot stops on the edge (tae 18, sqs 1 and 2), wrapped top and bottom too.
   - **Several drawings beside one line** leave it the room all of them leave.
     Only the first counted, and a line between two ran over the second.
-  - **A room under 36 pt** is used by a paragraph whose every word fits in it,
-    down to 20 pt.
+  - A room under 36 pt was used by a paragraph whose every word fitted in it, down
+    to 20 pt. Replaced since: see "Rooms beside a drawing", above.
   - A paragraph that begins beside a drawing and goes on overleaf has full lines
     there, and a line moved below one drawing is as wide as the next one lets it.
 - **How:** the passes that pin a text frame (`FramePins`) pin such a drawing too,
@@ -1706,14 +1748,9 @@ what was done:
     page's foot; tdf115719.docx holds the break Word itself saved in the
     paragraph of the two boxes (`w:lastRenderedPageBreak`).
   - tdf123243.docx has two pages under `'word'` and `'ream'`, by the same rule,
-    and one in LibreOffice, whose own test asks for one. What Word does with it
-    is not known: no corpus document goes to Word.
+    and one in LibreOffice, whose own test asks for one. Word does as `'word'`
+    (our probe tdh; see "Rooms beside a drawing", above).
 - **Open:**
-  - Up to mode 14 Word breaks a word apart by letters in a room too narrow for it
-    (sqr 3, 6, 11, 12 and 15; sqs 10 to 12, 18 and 19); here the line goes below.
-  - In mode 15 it asks of each line whether its own next word fits; here all of
-    the paragraph's words have to, or the room be 36 pt.
-  - A paragraph beside three rooms or more has the two widest.
   - In a table's cell, a header or a footer the lines before a drawing are not
     set around it. Not measured.
 

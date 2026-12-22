@@ -95,16 +95,13 @@ const topOf = (row: string): number =>
 const modeXml = (mode: 14 | 15): string =>
   `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`;
 
-/**
- * What each page shows: a line as its text at its top, and where it starts if
- * not at the margin; a picture as `[pic]` at its left and top.
- */
-function pagesOf(
+/** A body as a document of a mode, laid out. */
+function laidOut(
   body: string,
-  header?: string,
   mode?: 14 | 15,
   layoutProfile: 'libreoffice' | 'word' = 'libreoffice',
-): Array<Array<string>> {
+  header?: string,
+): ReturnType<typeof layoutStyledDocument> {
   const flow = Ream.parse(
     buildDocxFromBody(
       `${body}<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rId10"/>' : ''}${PAGE}</w:sectPr>`,
@@ -115,11 +112,24 @@ function pagesOf(
       },
     ),
   ).flow;
-  const laid = layoutStyledDocument(flow.body, {
+  return layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
     layoutProfile,
   });
+}
+
+/**
+ * What each page shows: a line as its text at its top, and where it starts if
+ * not at the margin; a picture as `[pic]` at its left and top.
+ */
+function pagesOf(
+  body: string,
+  header?: string,
+  mode?: 14 | 15,
+  layoutProfile: 'libreoffice' | 'word' = 'libreoffice',
+): Array<Array<string>> {
+  const laid = laidOut(body, mode, layoutProfile, header);
   return laid.pages.map((page) =>
     page.commands
       .flatMap((c) => {
@@ -437,7 +447,7 @@ describe('drawings with text at their sides, at a page’s foot and beside each 
     expect(rest(held)).toEqual([['[pic] 72 620', 'a 672 >152', 'b 692 >152']]);
     expect(held[0]!.filter((r) => r.startsWith('x') && r.endsWith('>152'))).toHaveLength(3);
     // …unless they have no room beside it.
-    const wide = lines('x', 30) + p(beside({ w: 460, h: 100 }) + t('a'));
+    const wide = lines('x', 30) + p(beside({ w: 464, h: 100 }) + t('a'));
     for (const profile of ['word', 'libreoffice'] as const) {
       expect(rest(pagesOf(wide, undefined, 15, profile))).toEqual([[], ['[pic] 72 72', 'a 172']]);
     }
@@ -492,11 +502,74 @@ describe('drawings with text at their sides, at a page’s foot and beside each 
     ]);
   });
 
-  it('leave a room under half an inch to a paragraph whose words all fit in it', () => {
-    const at = (words: string): ReadonlyArray<string> =>
-      pagesOf(p(beside({ w: 440 }) + t(words)), undefined, 15, 'word')[0]!;
-    expect(at('ab cd')).toEqual(['ab 72 >512', '[pic] 72 72', 'cd 92 >512']);
-    expect(at('ab longer')).toEqual(['[pic] 72 72', 'ab longer 112']);
+  describe('and a room too narrow for a word (probes sqh, sqi, sqj, sqk, sqr and sqs)', () => {
+    /** The paragraph's lines beside a drawing 60 pt tall that leaves `room` at its right. */
+    const at = (
+      room: number,
+      words: string,
+      mode: 14 | 15,
+      {
+        profile = 'word',
+        wrap = 'Square',
+        x = 0,
+      }: {
+        profile?: 'word' | 'libreoffice';
+        wrap?: 'Square' | 'Tight';
+        x?: number;
+      } = {},
+    ): ReadonlyArray<string> =>
+      pagesOf(
+        p(picture({ wrap, x, w: 468 - x - room, h: 60 }) + t(words)),
+        undefined,
+        mode,
+        profile,
+      )[0]!.filter((r) => !r.startsWith('[pic]'));
+
+    it('take a word that fits in it, down to a quarter of an inch', () => {
+      expect(at(28, 'ab cd', 15)).toEqual(['ab 72 >512', 'cd 92 >512']);
+      expect(at(18.1, 'i i i i i i i', 15)).toEqual([
+        'i i i 72 >522',
+        'i i i 92 >522',
+        'i 112 >522',
+      ]);
+      expect(at(17.9, 'i i i i i i i', 15)).toEqual(['i i i i i i i 132']);
+      // Up to mode 14 less beside one the text hugs, in LibreOffice in all.
+      expect(at(12, 'i i', 14, { wrap: 'Tight' })).toEqual(['i i 72 >528']);
+      expect(at(12, 'i i', 15, { wrap: 'Tight' })).toEqual(['i i 132']);
+      expect(at(12, 'i i', 15, { profile: 'libreoffice' })).toEqual(['i i 72 >528']);
+    });
+
+    it('leave one that does not to the lines below the drawing, with all after it', () => {
+      for (const profile of ['word', 'libreoffice'] as const) {
+        expect(at(28, 'ab longer cd', 15, { profile })).toEqual(['ab 72 >512', 'longer cd 132']);
+      }
+      // Past one the text hugs by whole lines: 20 pt each here.
+      expect(at(28, 'longer cd', 14, { wrap: 'Tight' })).toEqual(['longer cd 132']);
+    });
+
+    it('break it by letters up to mode 14, and go on beside its last ones', () => {
+      expect(at(28, 'ab abcdefghijkl i cd', 14)).toEqual([
+        'ab 72 >512',
+        'abcd 92 >512',
+        'efghi 112 >512',
+        'jkl i cd 132',
+      ]);
+      // One that has a line to itself below is not broken there.
+      expect(at(28, 'ab ab ab longer', 14).slice(2)).toEqual(['ab 112 >512', 'longer 132']);
+      expect(at(28, 'ab abcdefghijkl', 14, { profile: 'libreoffice' })).toEqual([
+        'ab 72 >512',
+        'abcdefghijkl 132',
+      ]);
+    });
+
+    it('take the one at the other side of the drawing, and leave this one blank', () => {
+      for (const mode of [14, 15] as const) {
+        expect(at(200, 'longer words', mode, { x: 25 })).toEqual(['longer words 72 >340']);
+      }
+      // None of the two holds it: not broken up to mode 14 either.
+      expect(at(28, 'abcdefghijkl', 14, { x: 28 })).toEqual(['abcdefghijkl 132']);
+      expect(at(28, 'abcdefghijkl', 15, { x: 28 })).toEqual(['abcdefghijkl 132']);
+    });
   });
 
   it('narrow no line of their paragraph on the next page', () => {
@@ -509,6 +582,76 @@ describe('drawings with text at their sides, at a page’s foot and beside each 
     );
     // 468 pt hold at least 15 of them, the 168 beside the picture 6 at most.
     expect(second![0]!.match(/word/g)!.length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+// §17.3.1.12 — our probe sqh, 27 cases printed by Word for Mac in modes 14 and
+// 15 and by LibreOffice. The picture is 150 pt wide at the column's left edge,
+// so its room begins at 222; the lines are 20 pt.
+describe('an indent of lines beside a drawing', () => {
+  /** Where the first two lines beside the picture begin. */
+  const starts = (
+    ind: string,
+    mode: 14 | 15,
+    profile: 'word' | 'libreoffice' = 'word',
+  ): Array<number> => {
+    const body = p(
+      picture({ wrap: 'Square', w: 150, h: 60 }) + t('word '.repeat(60)),
+      `<w:ind ${ind}/>`,
+    );
+    return pagesOf(body, undefined, mode, profile)[0]!
+      .filter((r) => r.startsWith('word'))
+      .slice(0, 2)
+      .map((r) => Number(/>(\d+)$/.exec(r)?.[1] ?? 72));
+  };
+
+  it('counts from the column’s edge in Word: only what passes the drawing shows', () => {
+    for (const mode of [14, 15] as const) {
+      expect(starts('w:left="400"', mode)).toEqual([222, 222]);
+      expect(starts('w:left="4000"', mode)).toEqual([272, 272]);
+      expect(starts('w:left="-400"', mode)).toEqual([222, 222]);
+      // A first line's own comes on top.
+      expect(starts('w:left="720" w:firstLine="360"', mode)).toEqual([240, 222]);
+    }
+  });
+
+  it('hangs out from the left indent, up to mode 14 from where the room begins', () => {
+    expect(starts('w:left="720" w:hanging="360"', 15)).toEqual([222, 222]);
+    expect(starts('w:left="4000" w:hanging="360"', 15)).toEqual([254, 272]);
+    expect(starts('w:left="720" w:hanging="360"', 14)).toEqual([240, 222]);
+    expect(starts('w:left="4000" w:hanging="2000"', 14)).toEqual([322, 272]);
+  });
+
+  it('moves over by the drawing in LibreOffice, where the paragraph begins before its end', () => {
+    for (const mode of [14, 15] as const) {
+      expect(starts('w:left="400"', mode, 'libreoffice')).toEqual([242, 242]);
+      expect(starts('w:left="720" w:hanging="360"', mode, 'libreoffice')).toEqual([240, 258]);
+      expect(starts('w:left="4000" w:hanging="2000"', mode, 'libreoffice')).toEqual([322, 422]);
+      expect(starts('w:left="4000" w:hanging="360"', mode, 'libreoffice')).toEqual([254, 272]);
+      expect(starts('w:left="-400"', mode, 'libreoffice')).toEqual([222, 222]);
+    }
+  });
+
+  it('has the tab after a hanging mark go to a stop counted from the same place', () => {
+    const at = (ind: string, mode: 14 | 15, profile: 'word' | 'libreoffice' = 'word'): number => {
+      const body = p(
+        `${picture({ wrap: 'Square', w: 150, h: 60 })}${t('-')}<w:r><w:tab/></w:r>${t('x')}`,
+        `<w:ind ${ind}/>`,
+      );
+      const line = laidOut(body, mode, profile)
+        .pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c] : []))
+        .find((c) => c.line.tokens.some((token) => token.kind === 'text' && token.tab));
+      const tab = line!.line.tokens.findIndex((token) => token.kind === 'text' && token.tab);
+      const before = line!.line.tokens.slice(0, tab + 1).reduce((w, token) => w + token.widthPt, 0);
+      return Math.round(line!.originX + before);
+    };
+    // The grid of 36 pt from the column's edge, 72, or from the room's, 222.
+    expect(at('w:left="720" w:hanging="360"', 15)).toBe(252);
+    expect(at('w:left="720" w:hanging="360"', 14)).toBe(258);
+    expect(at('w:left="720" w:hanging="360"', 14, 'libreoffice')).toBe(258);
+    // The left indent is a stop where the mark stands before it.
+    expect(at('w:left="4000" w:hanging="360"', 15)).toBe(272);
+    expect(at('w:left="4000" w:hanging="360"', 14)).toBe(438);
   });
 });
 

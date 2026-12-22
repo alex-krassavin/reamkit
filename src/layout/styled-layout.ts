@@ -221,6 +221,7 @@ import {
   wordSegmentStretches,
 } from '@/core/bidi';
 import {
+  FORBIDDEN_BREAK,
   FORCED_BREAK,
   breakLines,
   cjkBreakBetween,
@@ -1817,30 +1818,33 @@ const LINE_NUMBER_GAP_PT = 18;
 /** …and in a section of several columns, as Word for Mac prints our probe pgb (22.12). */
 const COLUMN_LINE_NUMBER_GAP_PT = 9;
 
-// Float text wrapping: the floor below which line narrowing stops. The gap
-// between a float and the text beside it is the float's own stand-off
-// (`FloatAnchor.wrapDist`) and nothing more: beside a picture 0, 9 and 18pt
-// off, Word ends a justified line 0.15, 9.35 and 17.7pt short of it.
-const MIN_WRAP_WIDTH = 36;
-// …but a paragraph whose every word fits in less stands in less: Word for Mac
-// and LibreOffice set 21pt words between two pictures 21pt apart, and 27.5pt
-// ones in a room of 28 (our probes sqr and sqs). Narrower is not measured.
-const MIN_WORD_ROOM = 20;
+// Float text wrapping: the gap between a float and the text beside it is the
+// float's own stand-off (`FloatAnchor.wrapDist`) and nothing more: beside a
+// picture 0, 9 and 18pt off, Word ends a justified line 0.15, 9.35 and 17.7pt
+// short of it.
 
-/** The least room beside a drawing the paragraph's lines stand in. */
-function leastRoomOf(lines: ReadonlyArray<Line>): number {
+// §20.4.2.17 — beside a drawing Word sets no text in a quarter inch or less, as
+// beside a text frame: one-letter words fill a room of 19 pt and leave one of 17
+// (our probe sqi), words of six are broken in one of 18.1 and go below one of
+// 17.9 (sqj).
+const EMPTY_SIDE_PT = 18;
+// …but up to mode 14, beside a drawing the text hugs, it fills one of 10 pt and
+// leaves one of 8 (sqh, sqi).
+const HUGGED_EMPTY_SIDE_PT = 9;
+// LibreOffice fills one of 8 with the same words; narrower was not asked.
+const LIBREOFFICE_EMPTY_SIDE_PT = 7.9;
+
+/** A paragraph's widest word: what stands between two blanks, a picture too. */
+function widestWordOf(lines: ReadonlyArray<Line>): number {
   let widest = 0;
   for (const line of lines) {
     let word = 0;
     for (const token of line.tokens) {
-      // A picture or an equation is no word.
-      if (token.kind !== 'text') return MIN_WRAP_WIDTH;
-      word = token.text.trim() === '' ? 0 : word + token.widthPt;
+      word = token.kind === 'text' && token.text.trim() === '' ? 0 : word + token.widthPt;
       widest = Math.max(widest, word);
     }
   }
-  if (widest === 0) return MIN_WRAP_WIDTH;
-  return Math.min(MIN_WRAP_WIDTH, Math.max(MIN_WORD_ROOM, widest));
+  return widest;
 }
 
 // §17.3.1.11 — beside a text frame Word fills a side wider than a quarter inch
@@ -1851,13 +1855,42 @@ const FRAME_MIN_SIDE_PT = 18;
 
 /**
  * A paragraph's line widths beside a float, one per line, the last reused.
- * `sides` names the lines that are the two sides of a text frame on one
- * baseline — the near one, then the far one — either of which Word may leave
- * blank (see `greedyBreakLines`).
  */
 type LineWidths = ReadonlyArray<number> & {
-  readonly sides?: ReadonlyMap<number, 'near' | 'far'>;
+  /**
+   * The lines that stay blank where the first word does not fit them (see
+   * `greedyBreakLines`): the two sides of one baseline, the near one, then the
+   * far one, and the `only` one beside a drawing.
+   */
+  readonly sides?: ReadonlyMap<number, 'near' | 'far' | 'only'>;
+  /** The narrowest line on which a word too wide for it is broken by letters. */
+  readonly cutOver?: number;
+  /** Filled by the breaker: the lines left blank, and how wide their word is. */
+  readonly refused?: Map<number, number>;
+  /** Where the tabs of each line count from, by the paragraph's own indents (see {@link TabOrigin}). */
+  readonly tabs?: ReadonlyArray<TabOrigin>;
 };
+
+/** Where the tab stops of a line beside a drawing count from. */
+interface TabOrigin {
+  /** How far past its place by the indents the line begins, counted from there. */
+  readonly shiftPt: number;
+  /** How far in from the column's edge it is counted from. */
+  readonly fromPt: number;
+}
+
+/** The widths from the `n`th on, for what follows a break in the paragraph. */
+function widthsFrom(widths: LineWidths | undefined, n: number): LineWidths | undefined {
+  if (widths === undefined || n === 0) return widths;
+  const later = [...(widths.sides ?? [])].filter(([at]) => at >= n);
+  return Object.assign(widths.slice(n), {
+    ...(later.length > 0
+      ? { sides: new Map(later.map(([at, side]) => [at - n, side] as const)) }
+      : {}),
+    ...(widths.cutOver !== undefined ? { cutOver: widths.cutOver } : {}),
+    ...(widths.tabs !== undefined ? { tabs: widths.tabs.slice(n) } : {}),
+  });
+}
 
 // Out-of-flow floats: wrap none renders at its anchor with no text effect;
 // the side-wrapping modes additionally claim an exclusion rectangle the
@@ -12268,7 +12301,7 @@ function layoutParagraphBlock(
       // A continuation is not a first line: it keeps the body indent, not the
       // first-line one, and the float widths carry on where they left off.
       const width = i === 0 ? firstLineWidth : otherWidth;
-      const lines = runWrap(part.tokens, width, lineWidths?.slice(wrapped.length));
+      const lines = runWrap(part.tokens, width, widthsFrom(lineWidths, wrapped.length));
       // The line a break ends is a line, with nothing else on it or not: two
       // breaks in a row leave an empty one on the page between, and the mark
       // after a column break at the paragraph's end stands in the next column.
@@ -14143,6 +14176,34 @@ function rejoinHyphenPieces(tokens: ReadonlyArray<Token>): Array<Token> {
   return out;
 }
 
+/**
+ * The tokens of a line's entries, with the letters of a word cut for a narrow
+ * room beside a drawing set together again: the word itself where all of it is
+ * on the line.
+ */
+function rejoinLetters(entries: ReadonlyArray<StreamEntry>): Array<Token> {
+  const out: Array<Token> = [];
+  let open: { word: TextToken; from: number; text: string } | undefined;
+  const close = (): void => {
+    if (!open) return;
+    const { word, from, text } = open;
+    out.push(text === word.text ? word : tokenPiece(word, text, from, tokenTextWidth(word, text)));
+    open = undefined;
+  };
+  for (const { token, letterOf } of entries) {
+    if (token === null) continue;
+    if (letterOf && token.kind === 'text' && open?.word === letterOf.word) {
+      open.text += token.text;
+      continue;
+    }
+    close();
+    if (letterOf && token.kind === 'text') open = { ...letterOf, text: token.text };
+    else out.push(token);
+  }
+  close();
+  return out;
+}
+
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
 // U+3000, the ideographic space: one of the spaces Word sets small in small capitals.
@@ -14213,6 +14274,8 @@ interface StreamEntry {
    * a line. See {@link withUnitBreaks}.
    */
   readonly unitStart?: number;
+  /** The word this entry's token was cut from, and where in it (see {@link rejoinLetters}). */
+  readonly letterOf?: { readonly word: TextToken; readonly from: number };
 }
 
 // Tokens → the Knuth–Plass item stream: spaces become glue, images/math are
@@ -14231,7 +14294,13 @@ function paragraphItemStream(
   // the narrowest. A word wider than the WIDEST can never be placed, and has to
   // break inside itself — into pieces that fit the NARROWEST, the line they may
   // come to stand on.
-  lineWidthsPt?: { readonly widest: number; readonly narrowest: number },
+  // Beside a drawing a word may have to be cut that is wider than `cutOver`, the
+  // narrowest line it can come to: by letters, and only on a line it opens.
+  lineWidthsPt?: {
+    readonly widest: number;
+    readonly narrowest: number;
+    readonly cutOver?: number;
+  },
   // Whether a line's spaces may be squeezed to make it fit: only a justified
   // paragraph's are, since only its lines are drawn to the measure (see
   // `computeJustifyExtra`). Offered to a ragged line, the squeeze let the
@@ -14305,6 +14374,33 @@ function paragraphItemStream(
       // paragraph's start does the unit fill the line it is on. So such a word
       // may break after any character, but only on a line its unit opened.
       const widest = lineWidthsPt?.widest ?? 0;
+      const cutOver = lineWidthsPt?.cutOver;
+      const letters =
+        cutOver !== undefined && tok.widthPt > cutOver + 1e-6
+          ? splitToCharacters(tok, cutOver, true)
+          : undefined;
+      if (letters) {
+        let unitStart = entries.length;
+        while (unitStart > 0 && entries[unitStart - 1]!.item.type === 'box') unitStart--;
+        let from = 0;
+        for (const [ci, letter] of letters.entries()) {
+          if (letter.kind !== 'text') continue;
+          if (ci > 0) {
+            entries.push({
+              item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+              token: null,
+              unitStart,
+            });
+          }
+          entries.push({
+            item: { type: 'box', width: letter.widthPt },
+            token: letter,
+            letterOf: { word: tok, from },
+          });
+          from += [...letter.text].length;
+        }
+        return;
+      }
       const glued = entries.length > 0 && entries[entries.length - 1]!.item.type === 'box';
       const chunks =
         widest > 0 && tok.widthPt > (cutAnyWord ? widest + 0.01 : widest * 1.1)
@@ -14493,7 +14589,12 @@ function paragraphItemStream(
     pushWord(tok);
   }
   if (lineWidthsPt !== undefined && lineWidthsPt.widest > 0) {
-    entries.splice(0, entries.length, ...withWideUnitsCut(entries, lineWidthsPt, cutAnyWord));
+    const { cutOver, ...lines } = lineWidthsPt;
+    const cut =
+      cutOver === undefined
+        ? withWideUnitsCut(entries, lines, cutAnyWord)
+        : withWideUnitsCut(entries, { ...lines, widest: cutOver }, true);
+    entries.splice(0, entries.length, ...cut);
   }
 
   // Final glue + forced penalty — same convention as before.
@@ -14539,14 +14640,19 @@ const TAB_LEADER_CHARS: ReadonlyMap<string, string> = new Map([
  * @param resolved The paragraph's resolved properties: the stops and indents.
  * @param isFirst  Whether this is the paragraph's first line.
  * @param availableWidthPt The line's width, from where it starts.
+ * @param origin   Where its stops count from, beside a drawing.
  */
 function resolveTabs(
   tokens: Array<Token>,
   resolved: ResolvedParagraphProperties,
   isFirst: boolean,
   availableWidthPt: number,
+  origin?: TabOrigin,
 ): void {
-  let x = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
+  let x =
+    lineIndents(resolved).startPt +
+    (isFirst ? resolved.indentFirstLine : 0) +
+    (origin?.shiftPt ?? 0);
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (!tok) continue;
@@ -14575,7 +14681,15 @@ function resolveTabs(
       segment += next.widthPt;
       if (!next.isSpace) ink = segment;
     }
-    const { widthPt, stop } = tabAdvance(resolved, isFirst, availableWidthPt, x, ink, decimalAt);
+    const { widthPt, stop } = tabAdvance(
+      resolved,
+      isFirst,
+      availableWidthPt,
+      x,
+      ink,
+      decimalAt,
+      origin,
+    );
     const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
     const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, widthPt);
     tokens[i] = { ...tok, widthPt, text };
@@ -14599,6 +14713,7 @@ function resolveTabs(
  *                         the line's end, to the end of its ink: the spaces it
  *                         ends in hang past the stop.
  * @param decimalAt        How far into that text its first `.` stands, when it has one.
+ * @param origin           Where the line's stops count from, beside a drawing.
  * @returns The tab's width; the stop it reaches for, when it is one of the
  *          paragraph's own; whether the line reaches it at all — a left stop
  *          past the end of the column is one it never does; and how far, from
@@ -14611,6 +14726,7 @@ function tabAdvance(
   x: number,
   ink: number,
   decimalAt: number | undefined,
+  origin?: TabOrigin,
 ): { widthPt: number; stop: TabStop | undefined; reaches: boolean; runsToPt: number } {
   const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
   const stop = resolved.tabs.find((sp) => stopAt(sp) > x + 0.01);
@@ -14621,8 +14737,9 @@ function tabAdvance(
   // and sending the tab to the default half-inch grid instead put every
   // caption 18pt past where Word and LibreOffice place it.
   const { startPt, endPt } = lineIndents(resolved);
+  const bodyAt = startPt - (origin?.fromPt ?? 0);
   const hangingStop =
-    isFirst && resolved.indentFirstLine < 0 && startPt > x + 0.01 ? startPt : undefined;
+    isFirst && resolved.indentFirstLine < 0 && bodyAt > x + 0.01 ? bodyAt : undefined;
   const explicitAt = stop ? stopAt(stop) : undefined;
   // §17.15.1.25 — past every stop of its own, a tab falls to the document's
   // automatic grid, counted from the text margin, not the indent. Word lays
@@ -14637,7 +14754,8 @@ function tabAdvance(
       ? explicitAt
       : (hangingStop ?? gridAt);
   const alignment = stop?.alignment ?? 'left';
-  const lineEnd = startPt + (isFirst ? resolved.indentFirstLine : 0) + availableWidthPt;
+  const lineEnd =
+    startPt + (isFirst ? resolved.indentFirstLine : 0) + (origin?.shiftPt ?? 0) + availableWidthPt;
   // Where the column ends: the end indent keeps the line short of it, and a
   // stop of the paragraph's own may still be set beyond the indent.
   const columnEnd = lineEnd + Math.max(0, endPt);
@@ -14968,6 +15086,7 @@ function lineFromRange(
   // Whether a line a soft break leaves empty is measured by that break's run
   // (Word's way, see below) rather than by a default size.
   emptyByBreak = false,
+  tabs?: TabOrigin,
 ): Line | null {
   const [st, et] = lineSpan(entries, start, breakIdx, isFirst);
   // An empty range is a line with nothing on it. In the MIDDLE of a paragraph
@@ -14978,14 +15097,9 @@ function lineFromRange(
   // which `wrap` sets in the mark's size.
   if (st >= et && !allowEmpty) return null;
 
-  const pieces: Array<Token> = [];
-  for (let i = st; i < et; i++) {
-    const ft = entries[i]!.token;
-    if (ft) pieces.push(ft);
-  }
-  const lineTokens = rejoinHyphenPieces(pieces);
+  const lineTokens = rejoinHyphenPieces(rejoinLetters(entries.slice(st, et)));
 
-  resolveTabs(lineTokens, resolved, isFirst, availableWidthPt);
+  resolveTabs(lineTokens, resolved, isFirst, availableWidthPt, tabs);
 
   // If the chosen break is at a hyphenation penalty, fold the hyphen glyph
   // onto the last text token of the line — where the break left it no room,
@@ -15247,22 +15361,51 @@ function droppedSpacesAfter(
  * @param inner   The measure the lines are otherwise taken by, if any.
  * @returns The measure, or `inner` when no break of the stream is bound so.
  */
+/** How wide what a line opens with is, up to where it may first break. */
+function firstWordPt(entries: ReadonlyArray<StreamEntry>, from: number, to: number): number {
+  let width = 0;
+  for (let i = from; i < to; i++) {
+    const { item, unitStart } = entries[i]!;
+    if (item.type === 'box') width += item.width;
+    else if (
+      item.type === 'glue' ? width > 0 : unitStart === undefined && item.penalty < FORBIDDEN_BREAK
+    )
+      return width;
+  }
+  return width;
+}
+
 function withUnitBreaks(
   entries: ReadonlyArray<StreamEntry>,
   inner: LineMeasure | undefined,
 ): LineMeasure | undefined {
   if (!entries.some((e) => e.unitStart !== undefined)) return inner;
+  const inside = insideUnit(entries);
+  return (start, breakAt, line) =>
+    inside(start, breakAt, line) ? Infinity : inner?.(start, breakAt, line);
+}
+
+/**
+ * Whether a break is none on a line, being inside a word that did not open it,
+ * or on one that takes a word whole or not at all.
+ *
+ * @param entries The paragraph's stream.
+ * @param sides   The lines that may stay blank (see {@link LineWidths}).
+ */
+function insideUnit(
+  entries: ReadonlyArray<StreamEntry>,
+  sides?: LineWidths['sides'],
+): (start: number, breakAt: number, line: number) => boolean {
   return (start, breakAt, line) => {
     const unit = entries[breakAt]?.unitStart;
-    if (unit !== undefined && start < unit) return Infinity;
-    return inner?.(start, breakAt, line);
+    return unit !== undefined && (start < unit || sides?.has(line) === true);
   };
 }
 
 function tabbedLineWidth(
   entries: ReadonlyArray<StreamEntry>,
   resolved: ResolvedParagraphProperties,
-  widths: ReadonlyArray<number>,
+  widths: LineWidths,
 ): LineMeasure | undefined {
   // The items' widths summed as the breakers sum them (a tab's box is 0), and
   // where the tabs are.
@@ -15298,7 +15441,7 @@ function tabbedLineWidth(
     dots.push(dot);
   }
   return (start, breakAt, line) => {
-    const isFirst = line === 0;
+    const isFirst = start === 0;
     const [st, et] = lineSpan(entries, start, breakAt, isFirst, true);
     let k = 0;
     for (let hi = tabs.length; k < hi; ) {
@@ -15308,7 +15451,11 @@ function tabbedLineWidth(
     }
     if (k === tabs.length || tabs[k]! >= et) return undefined;
     const width = widths[Math.min(line, widths.length - 1)]!;
-    const x0 = lineIndents(resolved).startPt + (isFirst ? resolved.indentFirstLine : 0);
+    const origin = widths.tabs?.[Math.min(line, widths.length - 1)];
+    const x0 =
+      lineIndents(resolved).startPt +
+      (isFirst ? resolved.indentFirstLine : 0) +
+      (origin?.shiftPt ?? 0);
     let advanced = 0;
     let runsTo = x0 + width;
     for (; k < tabs.length && tabs[k]! < et; k++) {
@@ -15326,6 +15473,7 @@ function tabbedLineWidth(
         dot !== undefined && dot.at < next
           ? before[dot.at]! - before[t + 1]! + dot.offsetPt
           : undefined,
+        origin,
       );
       const tabTok = entries[t]!.token;
       const marker = tabTok?.kind === 'text' && tabTok.listMarker === true;
@@ -15378,17 +15526,21 @@ function wrap(
 ): Array<Line> {
   if (tokens.length === 0) return [];
 
-  const widths = lineWidths ?? [firstLineWidth, otherWidth];
+  const widths: LineWidths = lineWidths ?? [firstLineWidth, otherWidth];
   // The WIDEST line the paragraph will be broken to: a word that fits one of
   // them can be placed, and only a word too wide for all of them has to break
   // inside itself.
   const justified = resolved.alignment === 'both' || resolved.alignment === 'distribute';
   const widest = Math.max(0, ...widths);
   const narrowest = Math.min(widest, ...widths.filter((w) => w > 0));
+  const sides = lineWidths?.sides;
+  // Where a line takes a word whole or none, one too wide for every line is cut
+  // on the line it opens too, and not to the narrowest of them all.
+  const cutOver = lineWidths?.cutOver ?? (sides && breaking.cutAnyWord ? widest : undefined);
   const entries = paragraphItemStream(
     tokens,
     hyphenator,
-    { widest, narrowest },
+    { widest, narrowest, ...(cutOver !== undefined ? { cutOver } : {}) },
     justified,
     breaking,
     resolved.bidi === true,
@@ -15426,25 +15578,32 @@ function wrap(
   // measure. So an unrated answer is not used: such a paragraph breaks
   // first-fit, as PowerPoint and Word set it and the 'word' profile already
   // does. A paragraph total-fit can rate keeps every break it had.
-  const total = profile === 'ream' ? breakLines(items, widths, measure) : undefined;
+  // Nor does total-fit know of a line that may stay blank.
+  const total =
+    profile === 'ream' && sides === undefined && lineWidths?.cutOver === undefined
+      ? breakLines(items, widths, measure)
+      : undefined;
   // PT-1753 — Word 2013 and later fill a justified line with one more word
   // when squeezing its spaces makes it fit (see WORD_SPACE_SHRINK). Breaking
   // at the natural width, F17-justified-text.docx set each of its sixteen
   // items in four lines where Word sets three, and took two pages for one.
   const squeezed = breaking.shrinkJustified && justified;
-  // §17.3.1.11 — the sides of a text frame the first-fit pass left blank.
-  const sides = lineWidths?.sides;
-  const skipped = new Set<number>();
+  // The sides the first-fit pass left blank, and the width of their word.
+  const skipped = lineWidths?.refused ?? new Map<number, number>();
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
       : greedyBreakLines(items, widths, {
           shrink: squeezed,
           ...(measure ? { measure } : {}),
+          passes: insideUnit(entries, sides),
           ...(sides ? { sides: new Set(sides.keys()), skipped } : {}),
         });
 
-  const buildLines = (at: ReadonlyArray<number>, blank: ReadonlySet<number>): Array<Line> => {
+  const buildLines = (
+    at: ReadonlyArray<number>,
+    blank: { readonly has: (line: number) => boolean },
+  ): Array<Line> => {
     const out: Array<Line> = [];
     let start = 0;
     let isFirst = true;
@@ -15463,7 +15622,12 @@ function wrap(
       out[out.length - 1] = { ...last, noteRefs: [...(last.noteRefs ?? []), ...refs] };
     };
     for (const [i, breakIdx] of at.entries()) {
-      while (blank.has(lineIdx)) lineIdx++;
+      // Both sides of a baseline left blank are a line the text goes down by.
+      let blankAbove = 0;
+      while (blank.has(lineIdx)) {
+        if (sides?.get(lineIdx) === 'far' && blank.has(lineIdx - 1)) blankAbove++;
+        lineIdx++;
+      }
       const width = lineIdx < widths.length ? widths[lineIdx]! : widths[widths.length - 1]!;
       // A frame's side left blank: the line after a blank near side stands on
       // the far one at the same baseline, and a blank far side ends the
@@ -15485,6 +15649,7 @@ function wrap(
         leading,
         !last,
         markLine !== undefined,
+        lineWidths?.tabs?.[Math.min(lineIdx, widths.length - 1)],
       );
       // §17.3.3.1 — a `w:br` (or §17.3.3.4 `w:cr`) at the very end of a
       // paragraph still ends a line, and the paragraph mark stands on the
@@ -15515,7 +15680,12 @@ function wrap(
       const after = dropFootnoteRefs(entries, et, Math.min(breakIdx + 1, entries.length));
       if (line) {
         const squeezedLine = squeezed ? { ...line, spaceShrink: WORD_SPACE_SHRINK } : line;
-        const own = blankSide ? { ...squeezedLine, blankSide } : squeezedLine;
+        const own = {
+          ...squeezedLine,
+          ...(blankSide ? { blankSide } : {}),
+          ...(blankAbove > 0 ? { blankAbove } : {}),
+          ...(lineWidths ? { widthIdx: lineIdx, wordPt: firstWordPt(entries, st, et) } : {}),
+        };
         const refs = [...pending, ...after];
         pending = [];
         const ends = entries[breakIdx];
@@ -15563,7 +15733,10 @@ function wrap(
   const chosen = (ls: ReadonlyArray<Line>): number => ls.filter((l) => l.tokens.length > 0).length;
   if (profile === 'ream' && chosen(lines) === 1 && spill(lines) > 0.01) {
     const greedy = buildLines(
-      greedyBreakLines(items, widths, measure ? { measure } : {}),
+      greedyBreakLines(items, widths, {
+        ...(measure ? { measure } : {}),
+        passes: insideUnit(entries, sides),
+      }),
       new Set(),
     );
     if (chosen(greedy) > 1 && spill(greedy) < spill(lines) - 0.01) lines = greedy;
@@ -19174,6 +19347,7 @@ class PageAssembler {
         dropCap?: boolean;
         textFrame?: boolean;
         clears?: boolean;
+        hugged?: boolean;
       }
     | undefined => {
     const cl = this.colLeft();
@@ -19280,8 +19454,111 @@ class PageAssembler {
         (e.clears === true && e.bottomYUp >= this.cursorY - 0.01),
     );
 
-  /** The least room beside a drawing for the paragraph in hand (see {@link leastRoomOf}). */
-  leastRoom = MIN_WRAP_WIDTH;
+  /** What the line in hand opens with, for the rooms beside drawings to hold. */
+  opening: { wordPt: number; resolved: ResolvedParagraphProperties; first: boolean } | undefined;
+
+  /** Take a line in hand (see {@link opening}) for as long as `ask` runs. */
+  withOpening = <T>(line: Line, resolved: ResolvedParagraphProperties, ask: () => T): T => {
+    if (this.exclusions.length === 0) return ask();
+    let wordPt = line.wordPt ?? 0;
+    if (line.wordPt === undefined) {
+      for (const token of line.tokens) {
+        if (token.kind === 'text' && token.text.trim() === '' && token.tab !== true) break;
+        wordPt += token.widthPt;
+      }
+    }
+    this.opening = { wordPt, resolved, first: line.firstLine !== false };
+    const out = ask();
+    this.opening = undefined;
+    return out;
+  };
+
+  /**
+   * §17.3.1.12 — where a line begins in a room beside a drawing, from the
+   * column's left edge, and how wide it is.
+   *
+   * Word for Mac (our probe sqh, 27 cases in modes 14 and 15) counts an indent
+   * from the column's edge, drawing or none: a line in a room that begins beyond
+   * the left indent begins with the room. A first line's own indent comes on
+   * top; a hanging one is out from the left indent, no further than the room, but
+   * up to mode 14 counts from where the room begins, and that line's tabs with
+   * it. LibreOffice moves every line over by the room's start, unless the
+   * paragraph begins beyond it.
+   */
+  lineIn = (
+    room: { readonly width: number; readonly xOffset: number; readonly byIndent?: true },
+    p: ResolvedParagraphProperties,
+    first: boolean,
+  ): { start: number; width: number; tabs: TabOrigin } => {
+    const { width, xOffset } = room;
+    const extra = first ? p.indentFirstLine : 0;
+    const startExtra = p.bidi === true ? 0 : extra;
+    const own = p.indentLeft + startExtra;
+    let start = own;
+    let from = 0;
+    if (room.byIndent === true) start = own + xOffset;
+    else if (xOffset > 0) {
+      if (this.sectionRules.byLibreOffice === true) {
+        const begins = p.indentLeft + (p.bidi === true ? 0 : Math.min(0, p.indentFirstLine));
+        if (begins < xOffset) {
+          start = xOffset + Math.max(0, own);
+          from = xOffset;
+        }
+      } else if (startExtra < 0) {
+        const upTo2010 = this.sectionRules.drawingsUpTo2010 === true;
+        start = upTo2010 ? xOffset + Math.max(0, own) : Math.max(own, xOffset);
+        if (upTo2010) from = xOffset;
+      } else start = Math.max(p.indentLeft, xOffset) + startExtra;
+    }
+    const end =
+      room.byIndent === true
+        ? xOffset + width - p.indentRight
+        : Math.min(xOffset + width, this.colWidth() - p.indentRight);
+    return {
+      start,
+      width: end - start - (p.bidi === true ? extra : 0),
+      tabs: { shiftPt: room.byIndent === true ? 0 : start - from - own, fromPt: from },
+    };
+  };
+
+  /**
+   * Whether a line beside drawings is broken inside a word too wide for the
+   * room: Word up to mode 14, unless the text hugs one of them.
+   */
+  cutsWords = (beside: ReadonlyArray<{ readonly hugged?: boolean }>): boolean =>
+    this.sectionRules.cutsWordsBeside === true && !beside.some((e) => e.hugged === true);
+
+  /**
+   * Whether a line may stand in a room beside drawings: one wider than the
+   * renderer's least, in which its first word fits or is cut.
+   */
+  roomFits = (
+    room: { readonly width: number; readonly xOffset: number },
+    beside: ReadonlyArray<{ readonly hugged?: boolean }>,
+  ): boolean => {
+    const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
+    const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
+    const empty = hugged ? HUGGED_EMPTY_SIDE_PT : emptySidePt;
+    if (room.width <= empty + 1e-6) return false;
+    if (this.opening === undefined) return true;
+    const { wordPt, resolved, first } = this.opening;
+    const line = this.lineIn(room, resolved, first).width;
+    return this.cutsWords(beside) ? line > 0 : line >= wordPt - 1e-6;
+  };
+
+  /**
+   * Where a line that no room beside these drawings holds goes on: below the
+   * first of them to end, and past one the text hugs by whole lines.
+   */
+  belowDrawings = (
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly bottomYUp: number }>,
+    yTop: number,
+    h: number,
+  ): number => {
+    const end = Math.max(...beside.map((e) => e.bottomYUp));
+    if (h <= 0 || !beside.some((e) => e.hugged === true && e.bottomYUp === end)) return end;
+    return yTop - h * Math.max(1, Math.ceil((yTop - end) / h - 1e-6));
+  };
 
   /**
    * Per-line geometry beside an exclusion: the narrowed width and the x shift.
@@ -19300,9 +19577,15 @@ class PageAssembler {
      * §20.4.2.3 `wrapText="bothSides"` — the OTHER side of the float, filled at
      * the same baseline once this one is full.
      */
-    pair?: { width: number; xOffset: number };
-    /** The two sides are a text frame's: either may stand blank. */
-    frameSides?: true;
+    pair?: { width: number; xOffset: number; byIndent?: true };
+    /** The offset comes on top of the paragraph's indents (see {@link lineIn}). */
+    byIndent?: true;
+    /**
+     * How the room takes a word too wide for it: `blank`, it stays so (the two
+     * sides of a text frame, or of a drawing); `below`, the line goes below the
+     * drawing; `cut`, the word is broken by letters.
+     */
+    tooWide?: 'blank' | 'below' | 'cut';
   } => {
     const full = this.colWidth();
     const e = this.exclusionAt(yTop, h, after);
@@ -19315,18 +19598,22 @@ class PageAssembler {
       const rooms: Array<{ width: number; xOffset: number }> = [];
       let x = 0;
       for (const d of [...several].sort((a, b) => a.x0 - b.x0)) {
-        if (d.x0 - cl - x >= this.leastRoom) rooms.push({ width: d.x0 - cl - x, xOffset: x });
+        rooms.push({ width: d.x0 - cl - x, xOffset: x });
         x = Math.max(x, d.x1 - cl);
       }
-      if (full - x >= this.leastRoom) rooms.push({ width: full - x, xOffset: x });
-      const widest = [...rooms].sort((a, b) => b.width - a.width);
+      rooms.push({ width: full - x, xOffset: x });
+      const widest = rooms
+        .filter((room) => this.roomFits(room, several))
+        .sort((a, b) => b.width - a.width);
       if (!widest[0]) {
-        const ends = Math.max(...several.map((d) => d.bottomYUp));
-        return { width: full, xOffset: 0, blockedUntilYUp: ends };
+        const blockedUntilYUp = this.belowDrawings(several, yTop, h);
+        return { width: full, xOffset: 0, blockedUntilYUp };
       }
       const [near, far] = widest.slice(0, 2).sort((a, b) => a.xOffset - b.xOffset);
       const both = far !== undefined && several.every((d) => d.wrapBothSides === true);
-      return both ? { ...near!, pair: far } : widest[0];
+      return both
+        ? { ...near!, pair: far, tooWide: 'blank' }
+        : { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
     }
     const leftRoom = e.x0 - cl;
     // Right of a text frame that stands in from the column's left edge, Word
@@ -19334,38 +19621,39 @@ class PageAssembler {
     // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
     // the margin (fB, fD).
     const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
-    // A side text may fill: a drawing's of 36 pt or more, a frame's of more
-    // than a quarter inch.
-    const fills = (room: number): boolean =>
-      e.textFrame === true ? room > FRAME_MIN_SIDE_PT + 1e-6 : room >= this.leastRoom;
+    // A side text may fill.
+    const left = { width: leftRoom, xOffset: 0 };
+    const right = { width: rightRoom, xOffset: full - rightRoom };
+    const fills = (room: typeof left): boolean =>
+      e.textFrame === true ? room.width > FRAME_MIN_SIDE_PT + 1e-6 : this.roomFits(room, [e]);
+    const byIndent = e.textFrame === true ? { byIndent: true as const } : {};
+    const tooWide = this.cutsWords([e]) ? ('cut' as const) : ('below' as const);
     // A float as wide as the column leaves no side to flow down: the line
-    // belongs BELOW it, not squeezed into a 36pt gutter that would print on
-    // top of the drawing. effect-extent-line-width.docx anchors a text box
+    // belongs BELOW it, not squeezed into a gutter that would print on top of
+    // the drawing. effect-extent-line-width.docx anchors a text box
     // spanning the whole measure and carries the paragraph's tail underneath.
-    if (e.clears === true || !fills(Math.max(leftRoom, rightRoom))) {
-      return { width: full, xOffset: 0, blockedUntilYUp: e.bottomYUp };
+    if (e.clears === true || (!fills(left) && !fills(right))) {
+      const below = e.clears === true ? e.bottomYUp : this.belowDrawings([e], yTop, h);
+      return { width: full, xOffset: 0, blockedUntilYUp: below };
     }
     // Room on BOTH sides: the text fills the left gap and carries on in the
     // right one at the same baseline, which is what `bothSides` asks for and
     // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
     // the wider side alone left the narrow one blank.
-    if (fills(leftRoom) && fills(rightRoom) && e.wrapBothSides) {
-      return {
-        width: leftRoom,
-        xOffset: 0,
-        pair: { width: rightRoom, xOffset: full - rightRoom },
-        ...(e.textFrame === true ? { frameSides: true as const } : {}),
-      };
+    if (fills(left) && fills(right) && e.wrapBothSides) {
+      return { ...left, pair: { ...right, ...byIndent }, tooWide: 'blank' };
     }
     // Beside a drop cap the paragraph's indent counts from the column's edge,
     // and the frame only moves the line's start out to its own: under an
     // indent of 36 pt the lines beside a W 43.9 pt wide start at 43.9.
     if (e.dropCap === true && rightRoom >= leftRoom) {
       const shift = Math.max(0, full - rightRoom - Math.max(0, indentPt));
-      return { width: full - shift, xOffset: shift };
+      return { width: full - shift, xOffset: shift, byIndent: true };
     }
-    if (rightRoom >= leftRoom) return { width: rightRoom, xOffset: full - rightRoom };
-    return { width: leftRoom, xOffset: 0 };
+    const side = e.textFrame === true ? {} : { tooWide };
+    const wider = rightRoom >= leftRoom ? right : left;
+    const other = wider === right ? left : right;
+    return { ...(fills(wider) ? wider : other), ...byIndent, ...side };
   };
 
   /**
@@ -19445,50 +19733,65 @@ class PageAssembler {
     startY: number,
     after = 0,
     afterFrom = Infinity,
+    // The paragraph's widest word, and what the first word of a line found too
+    // wide for its room needs, by the line's place among these widths.
+    widestWord = 0,
+    words?: ReadonlyMap<number, number>,
   ): LineWidths | undefined => {
     if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
     const h0 = computeLineHeight(block.lines[0]!, block.resolved);
     if (h0 <= 0) return undefined;
-    // What a line holds is the room beside the float less the paragraph's own
-    // indents, which the placement adds to where the line starts: widths taken
-    // straight from the float set tdf60351.docx's first line, indented 18pt,
-    // 18pt into the picture beside it. On the float's left the line ends at
-    // the float or at the right indent, whichever comes first; on its right
-    // the right indent stands where it always does.
+    // What a line holds is the room beside the float less what the paragraph's
+    // indents take of it: widths taken straight from the float set
+    // tdf60351.docx's first line, indented 18pt, 18pt into the picture.
     const p = block.resolved;
     const full = this.colWidth();
-    const hold = (width: number, xOffset: number, first: boolean): number =>
-      Math.max(
-        1,
-        (xOffset > 0 ? width - p.indentRight : Math.min(width, full - p.indentRight)) -
-          p.indentLeft -
-          (first ? p.indentFirstLine : 0),
-      );
     const widths: Array<number> = [];
-    // A text frame's sides, by line: the near one of a baseline, and the far.
-    const sides = new Map<number, 'near' | 'far'>();
+    // The lines that may stay blank, and those a word is cut on.
+    const sides = new Map<number, 'near' | 'far' | 'only'>();
+    let cutOver = Infinity;
+    const tabs: Array<TabOrigin> = [];
+    // The paragraph's first line is the second of these where the side of a
+    // drawing it would open on stays blank.
+    const firstAt = block.lines[0]!.widthIdx ?? 0;
+    const put = (room: Parameters<typeof this.lineIn>[0]): void => {
+      const first = widths.length === 0 || widths.length === firstAt;
+      const line = this.lineIn(room, p, first);
+      widths.push(Math.max(1, line.width));
+      tabs.push(line.tabs);
+    };
+    const lineAt = new Map(block.lines.map((l, i) => [l.widthIdx ?? i, l]));
     let narrowed = false;
     let y = startY;
     // Where the line after the last one begins, if a break there says so.
     const afterBreak = (at: { width: number; xOffset: number }): number | undefined => {
-      const ends = block.lines[widths.length - 1]?.endsAtBreak;
+      const ends = lineAt.get(widths.length - 1)?.endsAtBreak;
       return ends === undefined ? undefined : this.topAfterBreak(ends, y - h0, h0, at);
     };
     for (let i = 0; i < 200; i++) {
       // The rest goes on to the next column, where nothing is known to stand.
       if (i > 0 && y - h0 < this.bottomLimit() - 0.01) {
-        widths.push(hold(full, 0, false));
+        put({ width: full, xOffset: 0 });
         break;
       }
       const under = widths.length >= afterFrom ? after : 0;
+      const wordPt = words?.get(widths.length);
+      if (wordPt !== undefined) {
+        this.opening = { wordPt, resolved: p, first: widths.length === 0 };
+      }
       const g = this.lineGeometryAt(y, h0, p.indentLeft, under);
+      this.opening = undefined;
       // A blocked line stands below the float, by what is beside it there.
       if (g.blockedUntilYUp !== undefined && g.blockedUntilYUp < y - 1e-6) {
         y = g.blockedUntilYUp;
         continue;
       }
-      if (g.frameSides) sides.set(widths.length, 'near');
-      widths.push(hold(g.width, g.xOffset, widths.length === 0));
+      const at = widths.length;
+      put(g);
+      if (g.tooWide !== undefined && !g.pair && widths[at]! < widestWord - 1e-6) {
+        if (g.tooWide === 'cut') cutOver = Math.min(cutOver, widths[at]!);
+        else sides.set(at, 'only');
+      }
       const broken = afterBreak(g);
       if (broken !== undefined) {
         narrowed ||= g.width < this.colWidth();
@@ -19497,8 +19800,11 @@ class PageAssembler {
       }
       // The pair is the same baseline's other half: both widths, one step down.
       if (g.pair) {
-        if (g.frameSides) sides.set(widths.length, 'far');
-        widths.push(hold(g.pair.width, g.pair.xOffset, false));
+        put(g.pair);
+        if (Math.min(widths[at]!, widths[at + 1]!) < widestWord - 1e-6) {
+          sides.set(at, 'near');
+          sides.set(at + 1, 'far');
+        }
         const beyond = afterBreak(g.pair);
         if (beyond !== undefined) {
           narrowed = true;
@@ -19514,7 +19820,53 @@ class PageAssembler {
       else if (narrowed) break;
       y -= h0;
     }
-    return narrowed ? (sides.size > 0 ? Object.assign(widths, { sides }) : widths) : undefined;
+    if (!narrowed) return undefined;
+    return Object.assign(widths, {
+      tabs,
+      ...(sides.size > 0 ? { sides, refused: new Map<number, number>() } : {}),
+      ...(cutOver < Infinity ? { cutOver } : {}),
+    });
+  };
+
+  /**
+   * Break a paragraph anew beside the drawings its lines meet, until each line
+   * stands where its first word lets it: a line the breaker left blank goes
+   * below the drawing, and with it all after it.
+   *
+   * @param block     The paragraph, broken to the column's width.
+   * @param reflow    Breaks it to the widths given.
+   * @param after     The space after it a drawing may reach into, if one does.
+   * @param afterFrom The first line that space is under.
+   * @returns The paragraph as it stands, and its widths; undefined where no
+   *          drawing narrows it.
+   */
+  brokenBeside = (
+    block: ParagraphBlock,
+    reflow: (widths: LineWidths) => ParagraphBlock,
+    after = 0,
+    afterFrom = Infinity,
+  ): { block: ParagraphBlock; widths: LineWidths } | undefined => {
+    const widest = widestWordOf(block.lines);
+    const words = new Map<number, number>();
+    let out: { block: ParagraphBlock; widths: LineWidths } | undefined;
+    for (let pass = 0; pass < 60; pass++) {
+      const from = out?.block ?? block;
+      const widths = this.lineWidthsFor(from, this.cursorY, after, afterFrom, widest, words);
+      // Every line of it below: it stands there as it was.
+      if (!widths) return undefined;
+      const last = out?.widths;
+      if (last?.length === widths.length && widths.every((w, i) => w === last[i])) break;
+      out = { block: reflow(widths), widths };
+      // The first line that found its room too narrow, or both of its rooms.
+      for (const [at, word] of [...(widths.refused ?? [])].sort(([a], [b]) => a - b)) {
+        const side = widths.sides?.get(at);
+        const both = side === 'near' && widths.refused?.has(at + 1) === true;
+        if (side !== 'only' && (!both || this.sectionRules.drawingsUpTo2010 === true)) continue;
+        words.set(at, word);
+        break;
+      }
+    }
+    return out;
   };
 
   /**
@@ -19950,7 +20302,11 @@ class PageAssembler {
     // Where the line will stand: under the floats that leave it no room, as
     // the line loop puts it…
     const first = pb.lines[from];
-    const start = first ? this.lineTopFrom(topYUp, computeLineHeight(first, pb.resolved)) : topYUp;
+    const start = first
+      ? this.withOpening(first, pb.resolved, () =>
+          this.lineTopFrom(topYUp, computeLineHeight(first, pb.resolved)),
+        )
+      : topYUp;
     // …and a float that stands wholly above it sets none of the lines left:
     // Word holds an orphan under a frame as under text (fn-fr9 nM).
     // …nor does one that begins below the last of them.
@@ -21130,16 +21486,13 @@ function paginateSections(
       }
       const h = computeLineHeight(para.lines[0], para.resolved);
       const start = asm.cursorY - para.spacingBeforePt;
-      // The room it takes beside them is its own (see `leastRoomOf`): two boxes
+      // The room it takes beside them is what its first word needs: two boxes
       // with 21pt between them stand with their paragraph's one short word
       // there, below the margin (our probe sqt, up to mode 14).
-      const room = asm.leastRoom;
-      if (typesetByWord) asm.leastRoom = leastRoomOf(para.lines);
-      const clear = asm.lineTopFrom(start, h);
+      const clear = asm.withOpening(para.lines[0], para.resolved, () => asm.lineTopFrom(start, h));
       const top = clear === start ? start : clear - para.spacingBeforePt;
       const stands = !clears && clear === start;
       const moved = !stands && asm.keptColumnEnd(para, 0, top) === 0;
-      asm.leastRoom = room;
       asm.exclusions.length = own;
       if (stands) return false;
       if (moved) return true;
@@ -21377,26 +21730,20 @@ function paginateSections(
         return `${String(blockIdx)}:${String(i)}:${words.join('')}`;
       };
       asm.beginsWith(() => lineOf(0));
-      asm.leastRoom =
-        typesetByWord && asm.exclusions.length > 0 ? leastRoomOf(pb.lines) : MIN_WRAP_WIDTH;
       if (reflowParagraph && pb.source && asm.exclusions.length > 0) {
-        let widths = asm.lineWidthsFor(pb, asm.cursorY);
-        if (widths) pb = reflowParagraph(pb.source, colW, widths);
-        // …and again after each break that goes on below a drawing (§17.3.3.1),
-        // for which line it ends the widths before it settle.
-        for (let n = pb.lines.filter((l) => l.endsAtBreak !== undefined).length; n > 0; n--) {
-          const settled = pb.source ? asm.lineWidthsFor(pb, asm.cursorY) : undefined;
-          if (!settled || settled.every((w, i) => w === widths?.[i])) break;
-          widths = settled;
-          pb = reflowParagraph(pb.source!, colW, widths);
-        }
+        const { source } = pb;
+        const reflow = (widths: LineWidths): ParagraphBlock =>
+          reflowParagraph(source, colW, widths);
+        const beside = asm.brokenBeside(pb, reflow);
+        if (beside) pb = beside.block;
         // …and once more where a drawing reaches into the space after it, which
         // is of its last line.
         const last = pb.lines.length - 1;
-        if (afterMet > 0 && pb.source) {
-          const under = asm.lineWidthsFor(pb, asm.cursorY, afterMet, last);
-          if (under && under[last] !== widths?.[last]) {
-            pb = reflowParagraph(pb.source, colW, under);
+        if (afterMet > 0) {
+          const at = pb.lines[last]?.widthIdx ?? last;
+          const under = asm.brokenBeside(pb, reflow, afterMet, at);
+          if (under && under.widths[at] !== beside?.widths[at]) {
+            pb = under.block;
             afterFrom = last;
           }
         }
@@ -21556,7 +21903,7 @@ function paginateSections(
       let firstLineOfBlock = true;
       // The x of the far side of a float, when the line before this one filled
       // the near side of it and left this one its other half.
-      let pairPending: number | undefined;
+      let pairPending: Parameters<typeof asm.lineIn>[0] | undefined;
       for (const [lineIdx, line] of pb.lines.entries()) {
         // §17.3.3.1 — the line after a page break starts the next page, from
         // whichever column of this one the break stands in…
@@ -21580,6 +21927,10 @@ function paginateSections(
           columnEnd = keptColumnEnd(lineIdx);
         }
         const h = computeLineHeight(line, pb.resolved);
+        // The baselines above it no word fits beside the drawings.
+        if (line.blankAbove !== undefined && asm.exclusions.length > 0) {
+          asm.cursorY -= line.blankAbove * h;
+        }
         const metAfter = lineIdx >= (afterFrom ?? pb.lines.length - 1) ? afterMet : 0;
         let newNotes = asm.lineFootnotes(line);
         // §17.11 — the line whose note the page could not make room for, once
@@ -21674,7 +22025,9 @@ function paginateSections(
         const farOnly = line.blankSide === 'near';
         if (pairedNow === undefined) {
           // A float that leaves no room beside it pushes the line under itself.
-          asm.cursorY = asm.lineTopFrom(asm.cursorY, h, metAfter);
+          asm.cursorY = asm.withOpening(line, pb.resolved, () =>
+            asm.lineTopFrom(asm.cursorY, h, metAfter),
+          );
           asm.cursorY -= h;
           // §17.11 — a column may end under this line, as widow control and
           // keeping the lines together let it (see flowCuts).
@@ -21700,8 +22053,7 @@ function paginateSections(
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
         asm.lastLineFootYUp = asm.cursorY;
         asm.footAt(asm.cursorY, metAfter);
-        const exclusionShift =
-          pairedNow ?? (farOnly ? geometry?.pair?.xOffset : undefined) ?? geometry?.xOffset ?? 0;
+        const room = pairedNow ?? (farOnly ? geometry?.pair : undefined) ?? geometry;
         // …and if the float here leaves room on both sides, the NEXT line fills
         // the other one at this same baseline — unless that side stands blank.
         if (
@@ -21709,9 +22061,12 @@ function paginateSections(
           !farOnly &&
           line.blankSide !== 'far' &&
           geometry?.pair &&
-          Math.abs(line.availableWidthPt - geometry.width) < 1
+          Math.abs(
+            line.availableWidthPt -
+              asm.lineIn(geometry, pb.resolved, line.firstLine !== false).width,
+          ) < 1
         ) {
-          pairPending = geometry.pair.xOffset;
+          pairPending = geometry.pair;
         }
         // §17.3.3.1 — a break that goes on below the drawings beside its line.
         const next = pb.lines[lineIdx + 1];
@@ -21724,7 +22079,10 @@ function paginateSections(
                 pairedNow !== undefined || farOnly ? (geometry.pair ?? geometry) : geometry,
               )
             : undefined;
-        const originX = asm.colLeft() + indentLeft + offset + exclusionShift;
+        const starts = room
+          ? asm.lineIn(room, pb.resolved, line.firstLine !== false).start
+          : lineLeftPt(pb.resolved, line.firstLine);
+        const originX = asm.colLeft() + starts + offset;
         if (markerLblId !== undefined && line === firstLine) {
           // Marker glyphs → Lbl, the rest of the line → P. Both segments keep
           // the original baseline; the body segment starts where the marker's
@@ -23409,6 +23767,17 @@ interface SectionRules {
    * - A table goes past it row by row, not whole.
    */
   readonly drawingsUpTo2010?: true;
+  /**
+   * Beside a drawing at its side a word too wide for the room is broken by
+   * letters: Word up to 2010 (our probes sqr14, sqs14, sqk14, sqj14 and sqi14,
+   * 22.12). Later versions, and LibreOffice in every document, set the line
+   * below the drawing; so does Ream's own profile, which breaks no word so.
+   */
+  readonly cutsWordsBeside?: true;
+  /** LibreOffice sets the document. */
+  readonly byLibreOffice?: true;
+  /** The widest room beside a drawing no line stands in, where not Word's quarter inch. */
+  readonly emptySidePt?: number;
 }
 
 /**
@@ -23422,12 +23791,14 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
   const upTo2010 = (options.compatibilityMode ?? 0) < 15;
   if (options.layoutProfile === 'libreoffice')
     return {
+      byLibreOffice: true,
       ...(upTo2010 ? { nextColumn: 'pageOfOneColumn' } : {}),
       breaksOnce: true,
       overColumns: true,
       sharesOverBreak: true,
       pagesByStyle: true,
       leadingBreakIsOwn: true,
+      emptySidePt: LIBREOFFICE_EMPTY_SIDE_PT,
       separatorPt: COLUMN_SEPARATOR_PT.libreOffice,
     };
   if (!upTo2010) return { nextColumn: 'column', byWord: true, breaksOnce: true };
@@ -23436,7 +23807,7 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
     byWord: true,
     breaksOnce: true,
     notesEndPage: options.footnoteLayoutLikeWW8 === true ? 'columns' : 'always',
-    ...(options.layoutProfile === 'word' ? { dropsLastBreak: true } : {}),
+    ...(options.layoutProfile === 'word' ? { dropsLastBreak: true, cutsWordsBeside: true } : {}),
     evensUnderBefore: true,
     drawingsUpTo2010: true,
   };

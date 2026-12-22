@@ -467,7 +467,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   side wrapping (`square`/`tight`/`through`) where the body text flows around
   the exclusion area, on **both sides** of it where the drawing leaves room and
   between two of them, each line holding what its indents and the drawings'
-  stand-off leave, the lines before the drawing's own paragraph included. Text
+  stand-off leave, the lines before the drawing's own paragraph included. A line
+  whose first word fits in no room beside them goes below; up to compatibility
+  mode 14 the word is cut in the one room beside a square drawing, as in Word. Text
   wrapped **above and below** a drawing (`topAndBottom`) leaves it the lines it
   would touch, wherever across the column it stands. In compatibility mode 15 a
   drawing the text wraps around, placed from its paragraph or line, stays between

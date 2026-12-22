@@ -395,6 +395,12 @@ export interface Line {
    * next line opens a baseline of its own.
    */
   readonly blankSide?: 'near' | 'far';
+  /** How many baselines above this line stay blank, no side of them wide enough for its word. */
+  readonly blankAbove?: number;
+  /** Which of the paragraph's widths beside a drawing the line has, blank ones counted. */
+  readonly widthIdx?: number;
+  /** …and how wide the word it opens with is. */
+  readonly wordPt?: number;
   /**
    * The share of their width this line's spaces may give up when it is pulled
    * in, where the breaker counted on Word's squeeze (see `WORD_SPACE_SHRINK`):
