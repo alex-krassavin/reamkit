@@ -19,6 +19,26 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { ResourceId, ResourceStore } from '@/core/ir/resources';
 
+/** `xdr:from` / `xdr:to` — a point on a sheet: a cell, 0-based, and how far into it. */
+export interface SheetCellPoint {
+  readonly col: number;
+  readonly colOffPt: number;
+  readonly row: number;
+  readonly rowOffPt: number;
+}
+
+/**
+ * The cells a drawing is held by. With `to` its far corner moves with the grid
+ * as well (`xdr:twoCellAnchor`); without, it starts in a cell and keeps its size
+ * (`xdr:oneCellAnchor`).
+ */
+export interface SheetCellAnchor {
+  readonly from: SheetCellPoint;
+  readonly to?: SheetCellPoint;
+  /** `twoCellAnchor@editAs` — what of it moves when the cells under it do; Excel's default is `twoCell`. */
+  readonly editAs?: 'twoCell' | 'oneCell' | 'absolute';
+}
+
 /**
  * §20.5 SpreadsheetDrawingML — a chart frame anchored over a sheet's grid,
  * already sized from its two-cell anchor. `chartPartPath` keys into
@@ -31,6 +51,13 @@ export interface SheetChartRef {
   /** Where the anchor puts it, in points from the grid's top-left. */
   readonly xPt?: number;
   readonly yPt?: number;
+  /**
+   * What it was anchored to: the cells it names, or `'absolute'` for a frame set
+   * in points from the sheet's corner (`xdr:absoluteAnchor`). A written .xlsx
+   * keeps the cells, whatever the place and size above say. Leave this out to
+   * place the frame by those: it is anchored to the cells under them.
+   */
+  readonly anchor?: SheetCellAnchor | 'absolute';
   /**
    * §20.5.2.3 `fPrintsWithSheet="0"` — on the sheet, not on its paper: a
    * window shows it, a print leaves it out.

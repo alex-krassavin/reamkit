@@ -1413,6 +1413,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Charts in a written workbook, held by their cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden objects)
+
+- **Change:** a written `.xlsx` holds a chart by the cells it was held by:
+  `xdr:twoCellAnchor` with its offsets and `editAs`, `xdr:oneCellAnchor`, or
+  `xdr:absoluteAnchor` where the file itself set it in points. Every one was written
+  as an absolute anchor. `SheetChartRef.anchor` carries it, from an `.xls` too. A
+  chart known by its place alone, a group's member or one a caller made, is held by
+  the cells under it, counted in the columns and rows the sheet is written with.
+- **Seen in Excel for Mac:** our probe x9y, written and opened there, had its charts a
+  quarter too narrow and off their cells. A sheet that states no column width has
+  wider columns there than the 64 pixels they are taken for here, and points do not
+  follow them. The new copy has not been opened yet.
+- **Found on the way:** §18.3.1.81 `sheetFormatPr` was not written at all, so every
+  column and row without a size of its own went back to 64 pixels by 15 pt. Its
+  widths, its height and `customHeight` are kept now.
+- **Counted:** in 45 corpus workbooks all 46 chart anchors come back as they were. Of
+  106 workbooks printed by us from the file and from its copy, 25 copies change, and
+  17 of those have every word where the original has it, which had none to two thirds;
+  none is further off. 10 copies still have another number of pages, for 14.
+- **Not written, and not reported either:** pictures, shapes, comments, hyperlinks,
+  headers and footers, printed headings, and the formats of whole columns and rows:
+  43 of 93 `.xlsx` lose one of them with an empty list of losses. `scope.md` says so.
+- **Skills:** none speaks of a workbook's anchors.
+- **Checks:** `tests/sheet-chart-anchor.test.ts`, 5 cases: 4 fail without the change.
+
 ### Hidden objects, and lines on a sheet — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts)
 
 - **Change:** an object its author hid is left out, a group with all it holds, in

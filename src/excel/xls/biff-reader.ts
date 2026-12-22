@@ -14,6 +14,8 @@
 import type { BodyElement, Chart, ShapeBlock } from '@/core/document-model';
 import type {
   Sheet,
+  SheetCellAnchor,
+  SheetCellPoint,
   SheetChartRef,
   SheetComment,
   SheetDoc,
@@ -729,7 +731,7 @@ function readDrawings(
         chartPartPath: path,
         widthPt: box?.widthPt ?? 360,
         heightPt: box?.heightPt ?? 240,
-        ...(box ? { xPt: box.xPt, yPt: box.yPt } : {}),
+        ...(box ? { xPt: box.xPt, yPt: box.yPt, anchor: box.cells } : {}),
         ...(host ? { order: host.order } : {}),
       });
     }
@@ -1859,6 +1861,8 @@ type AnchorPlacer = (anchor: EscherAnchor | undefined) => {
   yPt: number;
   widthPt: number;
   heightPt: number;
+  /** The same, by the cells it names; none where there is no anchor. */
+  cells?: SheetCellAnchor;
 };
 
 // A drawing's anchor counts CELLS — a column index plus an offset in 1024ths of
@@ -1885,6 +1889,12 @@ function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
     start: (i: number) => number,
     track: (i: number) => number,
   ): number => start(index) + (off / 1024) * track(index);
+  const cell = (col: number, dx: number, row: number, dy: number): SheetCellPoint => ({
+    col,
+    colOffPt: (dx / 1024) * colPt(col),
+    row,
+    rowOffPt: (dy / 1024) * rowPt(row),
+  });
   return (anchor) => {
     if (!anchor) return { xPt: 0, yPt: 0, widthPt: 96, heightPt: 72 };
     const x1 = at(anchor.col1, anchor.dx1, beforeCol, colPt);
@@ -1896,6 +1906,10 @@ function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
       yPt: y1,
       widthPt: Math.max(1, x2 - x1),
       heightPt: Math.max(1, y2 - y1),
+      cells: {
+        from: cell(anchor.col1, anchor.dx1, anchor.row1, anchor.dy1),
+        to: cell(anchor.col2, anchor.dx2, anchor.row2, anchor.dy2),
+      },
     };
   };
 }

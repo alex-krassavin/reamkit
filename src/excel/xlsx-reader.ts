@@ -300,6 +300,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             heightPt: ref.heightPt,
             xPt: ref.xPt,
             yPt: ref.yPt,
+            ...(ref.anchor ? { anchor: ref.anchor } : {}),
             ...(ref.screenOnly ? { screenOnly: true as const } : {}),
             order: ref.order,
           });

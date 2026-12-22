@@ -12,7 +12,14 @@
 // drawing + chart parts, re-serialized from the parsed Chart model (WT1).
 
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
-import type { Sheet, SheetChartRef, SheetDoc } from '@/core/ir/sheet';
+import type {
+  Sheet,
+  SheetCellAnchor,
+  SheetCellPoint,
+  SheetChartRef,
+  SheetDoc,
+} from '@/core/ir/sheet';
+import type { SheetBox } from '@/excel/drawing-group';
 import type { Loss } from '@/core/ir';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
@@ -41,6 +48,8 @@ import type {
 import { FEATURES } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { buildOpcPackage } from '@/core/opc';
+import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
+import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 
 const encoder = new TextEncoder();
@@ -229,6 +238,10 @@ function emitSheetCharts(
   const drawingPath = `xl/drawings/drawing${did}.xml`;
   const anchors: Array<string> = [];
   const dRels: Array<Relationship> = [];
+  const colWidthPt = makeColWidthPt(s.grid, columnUnitTwips(doc.styles));
+  const rowHeightPt = makeRowHeightPt(s.grid);
+  const cellsOf = (box: SheetBox): SheetCellAnchor | undefined =>
+    cellsUnder(box, colWidthPt, rowHeightPt);
   refs.forEach((ref, ci) => {
     const chart = doc.chartData?.get(ref.chartPartPath);
     if (!chart) {
@@ -254,7 +267,7 @@ function emitSheetCharts(
     });
     const cRel = `rIdChart${ci + 1}`;
     dRels.push(rel(cRel, REL_CHART, `../charts/chart${cid}.xml`));
-    anchors.push(chartAnchorXml(ref, cRel, ci));
+    anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf));
   });
   if (anchors.length === 0) return undefined;
 
@@ -271,22 +284,44 @@ function emitSheetCharts(
   return dRid;
 }
 
-// One chart frame where it stands on the sheet, in points from its corner, as
-// the anchor it was read from was resolved to. One that says no place is
-// anchored to the first column, below those before it.
-function chartAnchorXml(ref: SheetChartRef, chartRelId: string, index: number): string {
-  const cx = Math.round(ref.widthPt * EMU_PER_PT);
-  const cy = Math.round(ref.heightPt * EMU_PER_PT);
-  const placed = ref.xPt !== undefined && ref.yPt !== undefined;
-  const anchor = placed ? 'xdr:absoluteAnchor' : 'xdr:oneCellAnchor';
+// One chart frame where it stands on the sheet: held by the cells it was
+// anchored to, or by those under it where only its place is known. Written in
+// points instead, the charts of our probe x9y stood a quarter too narrow in
+// Excel for Mac and off their cells: its default column is wider than the 64
+// pixels it is taken for here. One that says no place is anchored to the first
+// column, below those before it.
+function chartAnchorXml(
+  ref: SheetChartRef,
+  chartRelId: string,
+  index: number,
+  cellsOf: (box: SheetBox) => SheetCellAnchor | undefined,
+): string {
+  const { widthPt, heightPt, xPt, yPt } = ref;
+  const cx = Math.round(widthPt * EMU_PER_PT);
+  const cy = Math.round(heightPt * EMU_PER_PT);
   const emu = (pt: number): number => Math.max(0, Math.round(pt * EMU_PER_PT));
+  const point = (tag: 'from' | 'to', at: SheetCellPoint): string =>
+    `<xdr:${tag}><xdr:col>${at.col}</xdr:col><xdr:colOff>${emu(at.colOffPt)}</xdr:colOff>` +
+    `<xdr:row>${at.row}</xdr:row><xdr:rowOff>${emu(at.rowOffPt)}</xdr:rowOff></xdr:${tag}>`;
+  const ext = `<xdr:ext cx="${cx}" cy="${cy}"/>`;
+  const placed = xPt !== undefined && yPt !== undefined;
+  const absolute = `<xdr:pos x="${emu(xPt ?? 0)}" y="${emu(yPt ?? 0)}"/>${ext}`;
+  const cells: SheetCellAnchor | undefined =
+    typeof ref.anchor === 'object'
+      ? ref.anchor
+      : !placed
+        ? { from: { col: 0, colOffPt: 0, row: index * 16, rowOffPt: 0 } }
+        : ref.anchor === 'absolute'
+          ? undefined
+          : cellsOf({ xPt, yPt, widthPt, heightPt });
+  const anchor = !cells
+    ? 'xdr:absoluteAnchor'
+    : cells.to
+      ? 'xdr:twoCellAnchor'
+      : 'xdr:oneCellAnchor';
   return (
-    `<${anchor}>` +
-    (placed
-      ? `<xdr:pos x="${emu(ref.xPt)}" y="${emu(ref.yPt)}"/>`
-      : `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff>` +
-        `<xdr:row>${index * 16}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`) +
-    `<xdr:ext cx="${cx}" cy="${cy}"/>` +
+    `<${anchor}${cells?.to && cells.editAs ? ` editAs="${cells.editAs}"` : ''}>` +
+    (cells ? point('from', cells.from) + (cells.to ? point('to', cells.to) : ext) : absolute) +
     '<xdr:graphicFrame macro="">' +
     `<xdr:nvGraphicFramePr><xdr:cNvPr id="${index + 2}" name="Chart ${index + 1}"/>` +
     '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
@@ -408,6 +443,7 @@ function worksheetXml(
     (grid.fitToPage ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '') +
     dimension +
     sheetViewsXml(grid.pane, grid.showGridLines, grid.rightToLeft) +
+    sheetFormatXml(grid) +
     colsXml +
     `<sheetData>${rowsXml}</sheetData>` +
     mergesXml +
@@ -454,6 +490,22 @@ function sheetViewsXml(
     (frozenRows > 0 ? ` ySplit="${frozenRows}"` : '') +
     ` topLeftCell="${topLeftCell}" activePane="${activePane}" state="frozen"`;
   return `<sheetViews><sheetView${grid} workbookViewId="0"><pane${attrs}/></sheetView></sheetViews>`;
+}
+
+// §18.3.1.81 `<sheetFormatPr>` — the width and height of every column and row
+// that states none, which are the cells the drawings over them are held by. The
+// element has to say a height: Excel's 15pt for Calibri 11, where none was read.
+function sheetFormatXml(grid: ParsedWorksheet): string {
+  const { baseColWidthChars: base, defaultColWidthChars: width, defaultRowHeightPt: height } = grid;
+  if (base === undefined && width === undefined && height === undefined) return '';
+  return (
+    '<sheetFormatPr' +
+    (base !== undefined ? ` baseColWidth="${base}"` : '') +
+    (width !== undefined ? ` defaultColWidth="${width}"` : '') +
+    ` defaultRowHeight="${height ?? 15}"` +
+    (grid.defaultRowHeightCustom ? ' customHeight="1"' : '') +
+    '/>'
+  );
 }
 
 // §18.5.1.2 xl/tables/tableN.xml. Its columns keep their names — a structured

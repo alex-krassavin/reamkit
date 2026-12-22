@@ -456,6 +456,7 @@ function parseNumericAttr(obj: Record<string, unknown>, key: string): number | u
  */
 function parseSheetFormatPr(ws: Record<string, unknown>): {
   defaultRowHeightPt?: number;
+  defaultRowHeightCustom?: true;
   defaultColWidthChars?: number;
   baseColWidthChars?: number;
 } {
@@ -467,6 +468,7 @@ function parseSheetFormatPr(ws: Record<string, unknown>): {
   const base = parseNumericAttr(obj, 'baseColWidth');
   return {
     ...(height !== undefined && height > 0 ? { defaultRowHeightPt: height } : {}),
+    ...(boolAttr(obj, 'customHeight') ? { defaultRowHeightCustom: true } : {}),
     ...(width !== undefined && width > 0 ? { defaultColWidthChars: width } : {}),
     ...(base !== undefined && base > 0 ? { baseColWidthChars: base } : {}),
   };

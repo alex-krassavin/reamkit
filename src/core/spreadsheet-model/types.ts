@@ -164,6 +164,8 @@ export interface ParsedWorksheet {
    * font, Calibri 11).
    */
   readonly defaultRowHeightPt?: number;
+  /** §18.3.1.81 `<sheetFormatPr customHeight>` — that height was set by hand, or is not the default font's own. */
+  readonly defaultRowHeightCustom?: true;
   /**
    * §18.3.1.81 `<sheetFormatPr defaultColWidth>` — the width, in characters, of
    * every column no `<col>` covers. Absent ⇒ derived from

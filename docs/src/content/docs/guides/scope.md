@@ -255,9 +255,14 @@ the page it belongs is written back as
 the `wp:anchor` that puts it there (§20.4.2.3) rather than flattened into the
 text flow. No image part the format cannot show goes into the package: JPEG
 2000 is not among the parts §15.2.14 admits, and is dropped with a loss that
-names it rather than written as a hole. The xlsx round-trip preserves the whole grid surface — cells, styles,
+names it rather than written as a hole. The xlsx round-trip preserves the grid — cells, styles,
 merges, the print model, conditional formatting, sparklines, tables and embedded
-charts — and is byte-stable across a read↔write loop.
+charts — and is byte-stable across a read↔write loop. A chart is written back into the
+cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under
+it where only its place in points is known, and a sheet keeps its default column width
+and row height, so the two line up whatever program opens them. Pictures, shapes,
+comments, hyperlinks, headers and footers, and whole-column and whole-row formats are
+not written yet.
 
 **Stream filters the reader does not implement (§7.4)** — a filter it cannot
 undo leaves that stream unread, and when the unread one is the cross-reference

@@ -9,6 +9,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
+import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
 
 import { quarterTurns } from '@/core/drawingml/shape-render';
@@ -42,6 +43,8 @@ export interface SheetChartRef {
    */
   readonly xPt: number;
   readonly yPt: number;
+  /** What it is anchored to; nothing of its own for a group's member. */
+  readonly anchor?: SheetCellAnchor | 'absolute';
   /** Its anchor's place among the drawing's anchors — see {@link anchorOrder}. */
   readonly order: number;
   /**
@@ -195,6 +198,7 @@ export function parseSheetDrawing(
     order: number,
     screenOnly: { readonly screenOnly?: true },
     anchored: boolean,
+    anchor?: SheetCellAnchor | 'absolute',
   ): void => {
     if (!(box.widthPt > 0 && box.heightPt > 0)) return;
     const chartRelId = chartRelIdOf(holder);
@@ -206,7 +210,13 @@ export function parseSheetDrawing(
     const path = partPathOf(relId);
     if (!path) return;
     if (chartRelId) {
-      charts.push({ chartPartPath: path, ...box, order, ...screenOnly });
+      charts.push({
+        chartPartPath: path,
+        ...box,
+        ...(anchor ? { anchor } : {}),
+        order,
+        ...screenOnly,
+      });
       return;
     }
     // §20.1.7.6 — a turned picture stands in its anchor as a turned
@@ -277,7 +287,7 @@ export function parseSheetDrawing(
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
 
       const box = { xPt, yPt, widthPt, heightPt };
-      place(a, box, order, screenOnly, true);
+      place(a, box, order, screenOnly, true, cellAnchor(kind, a, from));
       // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
       if (ordered) {
         for (const member of groupMembers(ordered.node, box, order)) {
@@ -375,15 +385,8 @@ function chartRelIdOf(anchor: Record<string, unknown>): string | undefined {
   return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
-interface CellMarker {
-  readonly col: number;
-  readonly colOffPt: number;
-  readonly row: number;
-  readonly rowOffPt: number;
-}
-
 // §20.5.2.24/.25 — <xdr:from>/<xdr:to>: col/colOff(EMU)/row/rowOff(EMU).
-function cellMarker(node: unknown): CellMarker | undefined {
+function cellMarker(node: unknown): SheetCellPoint | undefined {
   if (!node || typeof node !== 'object') return undefined;
   const m = node as Record<string, unknown>;
   const col = num(m['col']);
@@ -396,6 +399,65 @@ function cellMarker(node: unknown): CellMarker | undefined {
     rowOffPt: emuToPt(num(m['rowOff']) ?? 0),
   };
 }
+
+// The cells an anchor names, as it names them.
+function cellAnchor(
+  kind: (typeof ANCHOR_KINDS)[number],
+  a: Record<string, unknown>,
+  from: SheetCellPoint | undefined,
+): SheetCellAnchor | 'absolute' | undefined {
+  if (kind === 'absoluteAnchor') return 'absolute';
+  if (!from) return undefined;
+  const to = kind === 'twoCellAnchor' ? cellMarker(a['to']) : undefined;
+  if (!to) return { from };
+  const editAs = EDIT_AS.find((v) => v === a['@_editAs']);
+  return { from, to, ...(editAs ? { editAs } : {}) };
+}
+
+const EDIT_AS = ['twoCell', 'oneCell', 'absolute'] as const;
+
+/**
+ * The cells under a box, which is anchored to them from corner to corner.
+ *
+ * @param box         The box, in points from the sheet's corner.
+ * @param colWidthPt  The width of each column (makeColWidthPt).
+ * @param rowHeightPt The height of each row (makeRowHeightPt).
+ * @returns The anchor, or nothing where the box runs past the sheet's last cell.
+ */
+export function cellsUnder(
+  box: SheetBox,
+  colWidthPt: (col: number) => number,
+  rowHeightPt: (row: number) => number,
+): SheetCellAnchor | undefined {
+  // How many tracks lie wholly before a point, and how far into the next it is.
+  // A track of no room is passed over, as nothing stands in it.
+  const reach = (
+    pt: number,
+    trackPt: (index: number) => number,
+    count: number,
+  ): readonly [number, number] | undefined => {
+    let left = Math.max(0, pt);
+    for (let i = 0; i < count; i++) {
+      const track = trackPt(i);
+      if (left < track) return [i, left];
+      left -= track;
+    }
+    return undefined;
+  };
+  const x1 = reach(box.xPt, colWidthPt, MAX_COLUMNS);
+  const x2 = reach(box.xPt + box.widthPt, colWidthPt, MAX_COLUMNS);
+  const y1 = reach(box.yPt, rowHeightPt, MAX_ROWS);
+  const y2 = reach(box.yPt + box.heightPt, rowHeightPt, MAX_ROWS);
+  if (!x1 || !x2 || !y1 || !y2) return undefined;
+  return {
+    from: { col: x1[0], colOffPt: x1[1], row: y1[0], rowOffPt: y1[1] },
+    to: { col: x2[0], colOffPt: x2[1], row: y2[0], rowOffPt: y2[1] },
+  };
+}
+
+// The grid of a sheet: XFD1048576 is its last cell.
+const MAX_COLUMNS = 16384;
+const MAX_ROWS = 1048576;
 
 // Distance between two cell markers along one axis: full tracks in
 // [from..to) plus the offset difference.
