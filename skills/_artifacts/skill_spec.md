@@ -1415,6 +1415,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A word wider than its line on a slide — 2026-12-23, reamkit 1.39.0 (v1 after 1a49e11)
+
+- **Change:** a word wider than its line is cut after the last character that fits, in a shape as in a table
+  cell, in a `.pptx` and a `.ppt`, in every profile. In a shape it stood up to a tenth past its line, and a
+  short one any distance: "SUPPORT" on slide 22 of aascu.org's deck (id=5864), in a box 30 pt wide, ran off
+  the slide. The rule was measured for both (probes i8r, i8s) and built for the cell alone, because words
+  were cut then that PowerPoint keeps whole. They were too wide in ours: unkerned, off PowerPoint's grid of
+  eighths, and in the wrong face (the entries below).
+- **A box whose text is set smaller to fit** (a diagram laid out from its layout part, an autofit in a
+  stand-in face) keeps its words whole while the size is looked for. A word cut on its line had passed for
+  one that fits: "Backgro / und" in smartart-background.pptx.
+- **A diagram PowerPoint drew:** by the widths of Office's own fonts, 713 of the 714 words of the corpus'
+  cached drawings (Calibri and Arial, `.git/wip-fn-band` has the list's script) stand in their boxes, so
+  PowerPoint sizes them for that. The one left is "Knowledge" in customGeo.pptx, 0.24 pt wider than 80.63 pt
+  at a size nobody typed. A word there stands up to 0.5 % past its line; the half per cent is ours. LibreOffice
+  cuts that word, and so does Ream under `'libreoffice'`.
+- **Skills, docs:** `scope.md`, typography.
+- **Checks:** `tests/slide-long-words.test.ts` (all five fail before). Five of 496 corpus decks change, one
+  page each. In three LibreOffice cuts the word too, in one of them a letter earlier; it cuts "Background",
+  which we no longer do; keyframes.pptx's word is wide only in the face we stand in for its own. Of 1787 Word
+  files and workbooks none changes.
+- **Open:** whether PowerPoint today cuts "Knowledge" (probe list).
+
 ### The theme font a shape's style names — 2026-12-23, reamkit 1.39.0 (v1 after 1a49e11)
 
 - **Change:** the words of a shape on a slide are set in the theme font its style names (`p:style/a:fontRef@idx`,

@@ -109,10 +109,15 @@ describe('a line wider than the text area of its shape', () => {
   // PowerPoint's thumbnail of tdf113198.pptx has its label run out of an ellipse
   // as far on the left as on the right; Excel for Mac's print of our probe grp4
   // sets a sheet's so, and one aligned right with its end at the area's.
-  const wide = (algn: string, preset: string, wrap: string): { x: number; width: number } => {
+  const wide = (
+    algn: string,
+    preset: string,
+    wrap: string,
+    sidePt = 40,
+  ): { x: number; width: number } => {
     const { flow } = Ream.parse(
       buildPptx([
-        slideShape(preset, [100, 100, 40, 40], '', `<a:bodyPr wrap="${wrap}"/>`).replace(
+        slideShape(preset, [100, 100, sidePt, sidePt], '', `<a:bodyPr wrap="${wrap}"/>`).replace(
           '<a:p>',
           `<a:p><a:pPr algn="${algn}"/>`,
         ),
@@ -137,11 +142,15 @@ describe('a line wider than the text area of its shape', () => {
     expect(wide('l', 'ellipse', 'none').x).toBeCloseTo(100 + inside, 3);
   });
 
-  it('does so in a box that wraps, where a word has no room', () => {
-    // 40 pt less the insets and the corners of an ellipse leaves 13.9 pt.
-    const { x, width } = wide('ctr', 'ellipse', 'square');
-    expect(width).toBeGreaterThan(13.9);
-    expect(x + width / 2).toBeCloseTo(120, 3);
+  it('does so in a box that wraps, where a letter has no room', () => {
+    // 40 pt less the insets and the corners of an ellipse leaves 13.9 pt, and the
+    // word is cut to it; 24 pt leaves 2.6, narrower than any letter.
+    const cut = wide('ctr', 'ellipse', 'square');
+    expect(cut.width).toBeLessThanOrEqual(13.9);
+    expect(cut.x + cut.width / 2).toBeCloseTo(120, 3);
+    const letter = wide('ctr', 'ellipse', 'square', 24);
+    expect(letter.width).toBeGreaterThan(2.6);
+    expect(letter.x + letter.width / 2).toBeCloseTo(112, 3);
   });
 });
 

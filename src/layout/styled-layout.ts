@@ -456,8 +456,9 @@ const POWERPOINT_LEADING: LineLeading = { model: 'flat', markLinePt: 0, markerSt
 
 /**
  * The rules Word breaks a paragraph's lines by where Ream's own differ — kept
- * to a Word document (docx or .doc) set under the 'word' profile: a sheet's or
- * a slide's text there keeps the profile's first-fit and nothing more.
+ * to a Word document (docx or .doc) set under the 'word' profile — and those
+ * PowerPoint does, for a deck's text in every profile. A sheet's text keeps the
+ * profile's first-fit and nothing more.
  */
 interface WordBreaking {
   /**
@@ -466,6 +467,8 @@ interface WordBreaking {
    * tenth and six characters fit (see `splitToWidth`).
    */
   readonly cutAnyWord: boolean;
+  /** How far past its line a word may stand before it is cut, as a share of the line. */
+  readonly headroom: number;
   /**
    * [MS-DOCX] `compatibilityMode` 15 — a justified line takes one more word
    * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
@@ -484,24 +487,39 @@ interface WordBreaking {
 
 const NO_WORD_BREAKING: WordBreaking = {
   cutAnyWord: false,
+  headroom: 0.1,
   shrinkJustified: false,
   softHyphenByDirection: false,
 };
 
 /**
- * A deck's table cells, as PowerPoint breaks their text: a word wider than its
- * line is cut after the last character that fits, flat or turned, however
- * little it overruns — a 130.4 pt word on a 130 pt line leaves its "s" alone
- * on the next — and a word that follows another moves to a line of its own
- * first (probes i8r, i8s). Ream's own rule let a word stand up to a tenth past
- * the line before cutting it.
- *
- * PowerPoint cuts a shape's words the same way (i8s), but a shape keeps Ream's
- * rule for now, as a Word drawing's does (see `wordBreakingOf`): a diagram's
- * text is not shrunk as PowerPoint shrinks it, and cut instead it came apart a
- * letter a line — customGeo.pptx's "Topi / c" and "Languag / e".
+ * A deck's text, as PowerPoint breaks it: a word wider than its line is cut
+ * after the last character that fits, in a shape and in a cell, flat or turned,
+ * however little it overruns — a 130.4 pt word on a 130 pt line leaves its "s"
+ * alone on the next — and a word that follows another moves to a line of its
+ * own first (probes i8r, i8s). The vertical title of aascu.org's deck stands in
+ * a box 30 pt wide, a letter a line.
  */
-const POWERPOINT_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, cutAnyWord: true };
+const POWERPOINT_BREAKING: WordBreaking = {
+  ...NO_WORD_BREAKING,
+  cutAnyWord: true,
+  headroom: 0,
+};
+
+/**
+ * The text of a diagram PowerPoint drew. It sets the words of one so small that
+ * none is cut: of the 714 in the corpus' diagrams, by the widths of Office's own
+ * fonts, 713 stand in their boxes, and one, "Knowledge" in customGeo.pptx, is
+ * 0.3 % wider than its, in a size nobody typed. So a word there that is wider by
+ * a hair is one PowerPoint measured as fitting.
+ */
+const DIAGRAM_BREAKING: WordBreaking = { ...POWERPOINT_BREAKING, headroom: 0.005 };
+
+/**
+ * The text of a box that is being set smaller to fit: its words stay whole, and
+ * the widest of them is a line the size has to answer to.
+ */
+const FITTED_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, headroom: Number.POSITIVE_INFINITY };
 
 /**
  * How far Word 2013 and later squeeze a justified line's spaces to keep one
@@ -515,6 +533,17 @@ const POWERPOINT_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, cutAnyWord: tru
  * it beats breaking before it (see `squeezeBeatsStretch`).
  */
 export const WORD_SPACE_SHRINK = 0.25;
+
+/**
+ * What a paragraph in a shape is the text of: a text box, a diagram's node or
+ * another drawing the drawing engine sets, or either while it is `'fitted'`,
+ * set at the size its words stand whole at.
+ */
+type TextSetting = 'text box' | 'drawing' | 'fitted';
+
+/** The widest a word may be on a line before it is cut, in points. */
+const mostBefore = (breaking: WordBreaking, linePt: number): number =>
+  linePt * (1 + breaking.headroom) + (breaking.cutAnyWord ? 0.01 : 0);
 
 /**
  * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
@@ -532,14 +561,20 @@ export const WORD_SPACE_SHRINK = 0.25;
  */
 function wordBreakingOf(
   options: StyledRenderOptions,
-  inShape: 'text box' | 'drawing' | undefined,
+  inShape: TextSetting | undefined,
 ): WordBreaking {
-  if (options.typesetBy === 'powerpoint' && (options.layoutProfile ?? 'ream') === 'ream') {
-    return inShape ? NO_WORD_BREAKING : POWERPOINT_BREAKING;
+  if (setsSlides(options)) {
+    if (inShape === 'fitted') return FITTED_BREAKING;
+    // LibreOffice cuts a diagram's words as it does any other.
+    return inShape === 'drawing' && options.layoutProfile !== 'libreoffice'
+      ? DIAGRAM_BREAKING
+      : POWERPOINT_BREAKING;
   }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
+  const cutAnyWord = inShape !== 'drawing' && inShape !== 'fitted';
   return {
-    cutAnyWord: inShape !== 'drawing',
+    cutAnyWord,
+    headroom: cutAnyWord ? 0 : NO_WORD_BREAKING.headroom,
     shrinkJustified: (options.compatibilityMode ?? 0) >= 15,
     softHyphenByDirection: true,
   };
@@ -7416,6 +7451,8 @@ function layoutShapeBlock(
   box?: RelativeBox,
   // §14.1.2.22 — how many fit passes this call is already the result of.
   fitPass = 0,
+  // Whether the text is one of the sizes tried for a box that shrinks its own.
+  sized = false,
 ): ShapeBlockLaidOut {
   // A sheet's shape sets its own paragraphs on Excel's lines (probes x8o,
   // x8p), where the sheet's cells keep the flat line.
@@ -7496,6 +7533,11 @@ function layoutShapeBlock(
   const pp = shape.paragraphProperties;
 
   const text = shape.text;
+  // §20.1.10.42 `a:normAutofit` — whether the text is to be set as small as
+  // fits its box (see ShapeTextBody.shrinkToFit).
+  const shrinks =
+    text?.shrinkToFit === true ||
+    (text?.shrinkToFit === 'in stand-in' && !setInItsOwnFaces(text, options));
   // Word measures a box's insets from the inner edge of its outline, half the
   // line's width in from the box's: a 1 pt line sets the text 0.5 pt further in
   // on every side and a 6 pt one 3 pt, at every anchor and in an ellipse too,
@@ -7630,6 +7672,12 @@ function layoutShapeBlock(
         : sideways
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
           : Math.max(1, widthPt - insetLeftPt - insetRightPt);
+    const setting: TextSetting =
+      setsSlides(options) && (sized || shrinks)
+        ? 'fitted'
+        : text.insetFromEdge === true
+          ? 'drawing'
+          : 'text box';
     const spacing = new SpacingStack(collapsesSpacing(options));
     // The box's paragraphs laid out first, for the box a bordered one makes to
     // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
@@ -7645,7 +7693,7 @@ function layoutShapeBlock(
             innerWidth,
             undefined,
             false,
-            text.insetFromEdge === true ? 'drawing' : 'text box',
+            setting,
           )
         : undefined,
     );
@@ -7911,13 +7959,7 @@ function layoutShapeBlock(
   // widest line the breaker actually made, not the paragraph unbroken — and a
   // word too long to break is what leaves a line over the edge. The height is
   // the one just measured.
-  if (
-    text &&
-    (text.shrinkToFit === true ||
-      (text.shrinkToFit === 'in stand-in' && !setInItsOwnFaces(text, options))) &&
-    warp === undefined &&
-    textLines.length > 0
-  ) {
+  if (text && shrinks && warp === undefined && textLines.length > 0) {
     const acrossW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const acrossH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
     const [innerW, innerH] = crosswise ? [acrossH, acrossW] : [acrossW, acrossH];
@@ -7951,6 +7993,7 @@ function layoutShapeBlock(
           maxHeight,
           box,
           fitPass + 1,
+          true,
         );
       // A word cut by its letters has found no line that holds it.
       const cut = (line: Line): boolean =>
@@ -12872,7 +12915,7 @@ function layoutParagraphBlock(
   // on one line: "Latin", a break and "Second" in a cell read "LatinSecond".
   pageFlow = false,
   // What the paragraph is the text of, when it is a shape's (see `wordBreakingOf`).
-  inShape?: 'text box' | 'drawing',
+  inShape?: TextSetting,
 ): ParagraphBlock {
   const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so
@@ -15314,7 +15357,7 @@ function paragraphItemStream(
       }
       const glued = entries.length > 0 && entries[entries.length - 1]!.item.type === 'box';
       const chunks =
-        widest > 0 && tok.widthPt > (cutAnyWord ? widest + 0.01 : widest * 1.1)
+        widest > 0 && tok.widthPt > mostBefore(breaking, widest)
           ? glued
             ? splitToCharacters(tok, lineWidthsPt!.narrowest, cutAnyWord)
             : (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
@@ -15513,8 +15556,12 @@ function paragraphItemStream(
     const { cutOver, ...lines } = lineWidthsPt;
     const cut =
       cutOver === undefined
-        ? withWideUnitsCut(entries, lines, cutAnyWord)
-        : withWideUnitsCut(entries, { ...lines, widest: cutOver }, true);
+        ? withWideUnitsCut(entries, lines, breaking)
+        : withWideUnitsCut(
+            entries,
+            { ...lines, widest: cutOver },
+            { ...breaking, cutAnyWord: true, headroom: 0 },
+          );
     entries.splice(0, entries.length, ...cut);
   }
 
@@ -15863,15 +15910,17 @@ function splitToCharacters(
  * @param entries      The paragraph's item stream, without its closing pair.
  * @param lineWidthsPt The widest line the paragraph may be set on, and the
  *                     narrowest.
- * @param cutAnyWord   Word's rules: no headroom, and no floor under a cut.
+ * @param breaking     How far past its line a unit may stand, and whether a cut
+ *                     has a floor under it.
  * @returns The stream with each such unit cut.
  */
 function withWideUnitsCut(
   entries: ReadonlyArray<StreamEntry>,
   lineWidthsPt: { readonly widest: number; readonly narrowest: number },
-  cutAnyWord: boolean,
+  breaking: WordBreaking,
 ): Array<StreamEntry> {
-  const limit = cutAnyWord ? lineWidthsPt.widest + 0.01 : lineWidthsPt.widest * 1.1;
+  const { cutAnyWord } = breaking;
+  const limit = mostBefore(breaking, lineWidthsPt.widest);
   const inUnit = (e: StreamEntry): boolean => e.item.type === 'box' || e.unitStart !== undefined;
   const out: Array<StreamEntry> = [];
   for (let i = 0; i < entries.length; ) {
