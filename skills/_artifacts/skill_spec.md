@@ -1413,6 +1413,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The step of a value axis goes by its labels — 2026-12-22, reamkit 1.38.0 (v1 after the tick marks)
+
+- **Change:** how finely an automatic value axis is cut went by the chart's own
+  height or width, and by labels of 9 pt whatever their size. It now goes by the
+  axis' length and its labels' size, on a scatter's axes and a second one too.
+- **Measured** in Excel for Mac (our probe workbooks x9f to x9z): never over ten
+  intervals; an upright one takes 1.1 lines of its labels, as Excel takes 1.345
+  of their size and refuses 1.333. Every upright axis of the `.xlsx` ones has
+  Excel's ends and step now, but for chart 12 of x9l and chart 15 of x9y: their
+  legends lie over and under the plot, where Excel keeps more room than Ream.
+  The `.xls` ones differ where their labels are not 9 pt, a size Ream does not
+  read yet.
+- **Not measured closer:** a lying axis takes between 3 and 3.6 of its labels'
+  size, whatever they say; 3.3 is drawn. No probe's lying axis has long labels.
+- **Skills:** none says how a chart's axis is laid out. No change.
+- **Checks:** three cases of `tests/chart-geometry.test.ts`, which fail without
+  it. Corpus' 82 files with a chart: bar-chart.pptx, scatter-chart.pptx and
+  StructuredRefs-lots-with-lookups.xlsx, each cut half as finely.
+
 ### Tick marks and minor gridlines — 2026-12-22, reamkit 1.38.0 (v1 after the date axes)
 
 - **Change:** `c:majorTickMark`, `c:minorTickMark`, `c:minorUnit`,
@@ -1439,8 +1458,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
     or older, and none lies under a major one.
   Of the 36 charts of x9s, x9t and x9u, all but three have every one of Excel's
   marks within 0.6 pt: two are in 3-D, and one's plot, over names turned to 45°,
-  is 3.4 pt wider than Excel's. Five with labels of 12 pt or more
-  have marks Excel does not, their value axis being cut finer than Excel's.
+  is 3.4 pt wider than Excel's.
 - **Not measured:**
   - Word and PowerPoint, which are taken to do as Excel does;
   - an axis in dates that names one unit in several: minor marks at each unit;

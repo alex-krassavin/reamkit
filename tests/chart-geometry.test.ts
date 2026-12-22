@@ -1170,3 +1170,60 @@ describe('buildPieScene', () => {
     expect(ring.wedges).toHaveLength(5); // 4 slices + hole
   });
 });
+
+// Excel for Mac's PDFs of our probes x9s, x9t, x9v and x9y: an interval of an
+// upright axis is never under 1.1 lines of its labels, and never over ten to it.
+describe('how finely a value axis is cut', () => {
+  const width = (t: string, sizePt = 10): number => t.length * sizePt * 0.5;
+  const VALUES = [30, 45, 60, 90, 20, 70, 50, 40];
+  const stepOf = (sizePt: number, more: Partial<Chart> = {}, h = 195): number => {
+    const chart: Chart = {
+      type: 'bar',
+      categories: [...'abcdefgh'],
+      series: [{ name: 'S', values: VALUES }],
+      hasLegend: false,
+      text: { catAxis: { sizePt }, valAxis: { sizePt } },
+      ...more,
+    };
+    const ticks = buildChartScene(chart, 325, h, width)!
+      .labels.map((l) => Number(l.text))
+      .filter((v) => Number.isFinite(v));
+    const sorted = [...new Set(ticks)].sort((a, b) => a - b);
+    return sorted[1]! - sorted[0]!;
+  };
+
+  it('goes by the size of its labels', () => {
+    expect([6, 8, 9, 10, 12, 14, 18, 24].map((n) => stepOf(n))).toEqual([
+      10, 10, 10, 10, 20, 20, 20, 50,
+    ]);
+  });
+
+  it('goes by its own length, not the chart’s', () => {
+    // Ten intervals of 13.43pt, and 36.1pt under and over the plot.
+    expect(stepOf(10, {}, 171)).toBe(10);
+    expect(stepOf(10, {}, 170)).toBe(20);
+    expect(stepOf(10, { title: 'T' }, 171)).toBe(20);
+    expect(stepOf(10, { plotBox: { x: 0.1, y: 0.1, w: 0.8, h: 0.5, inner: true } })).toBe(20);
+  });
+
+  it('goes by it on both axes of a scatter, and on a second one', () => {
+    const scatter = (sizePt: number) =>
+      stepOf(sizePt, {
+        type: 'scatter',
+        categories: [],
+        xAxisMajorUnit: 50,
+        series: [{ name: 'S', values: VALUES, xValues: VALUES }],
+      });
+    expect([scatter(10), scatter(12), scatter(24)]).toEqual([10, 20, 50]);
+    const second = (sizePt: number) =>
+      stepOf(10, {
+        valAxisDeleted: true,
+        series: [
+          { name: 'S', values: VALUES },
+          { name: 'T', values: VALUES, secondaryAxis: true },
+        ],
+        text: { catAxis: { sizePt: 10 }, valAxis: { sizePt: 10 }, secondaryValAxis: { sizePt } },
+      });
+    expect([second(10), second(18)]).toEqual([10, 20]);
+  });
+});

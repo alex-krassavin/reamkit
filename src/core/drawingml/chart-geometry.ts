@@ -419,9 +419,7 @@ const secondaryEnds = (chart: Chart): AxisEnds => ({
  * @param chart      The chart, or the axis's own fixed ends and step.
  * @param dataMin    The smallest value to cover.
  * @param dataMax    The largest value to cover.
- * @param extentPt   The axis's length — how many ticks fit is a question
- *                   about the plot, not about the numbers.
- * @param horizontal Whether the axis lies along the foot.
+ * @param intervals  How many intervals it has room for ({@link intervalsThatFit}).
  * @param pad        How far past the data the automatic ends reach, as a
  *                   share of its reach ({@link paddedEnds}).
  * @returns The axis min/max and tick step.
@@ -430,8 +428,7 @@ function axisScale(
   chart: AxisEnds,
   dataMin: number,
   dataMax: number,
-  extentPt: number,
-  horizontal = false,
+  intervals: number,
   pad = 0.05,
 ): Scale {
   const fixedMin = chart.valAxisMin;
@@ -444,9 +441,7 @@ function axisScale(
     max: fixedMax ?? above(hi, step),
     step,
   });
-  const scale = rounded(
-    chart.valAxisMajorUnit ?? stepFor(lo, hi, intervalsThatFit(extentPt, horizontal)),
-  );
+  const scale = rounded(chart.valAxisMajorUnit ?? stepFor(lo, hi, intervals));
   if (intervalsOf(scale) <= MOST_INTERVALS) return scale;
   // A 500th of the span between the ends as they stood before rounding: a
   // step of 1E-320 rounds them out past the largest double.
@@ -569,6 +564,8 @@ interface FrameOpts {
   readonly depth?: FrameDepth;
   /** The value axis runs to the data's ends rounded out, and no further (a 3-D chart's). */
   readonly unpadded?: boolean;
+  /** How long the value axis came out, where that cuts it otherwise than the chart's size did. */
+  readonly axisPt?: number;
 }
 
 /**
@@ -1055,27 +1052,29 @@ function buildFrame(
   // The data's own extent: whether the axis reaches down to zero is the
   // scale's decision (niceScale), not the data's.
   const [dataMin, dataMax] = opts.dataRange ?? extentOf(allVals) ?? [0, 1];
-  const scale = opts.exactRange
-    ? {
-        min: dataMin,
-        max: dataMax,
-        step: stepFor(dataMin, dataMax, intervalsThatFit(horizontal ? wPt : hPt, horizontal)),
-      }
-    : axisScale(
-        chart,
-        dataMin,
-        dataMax,
-        horizontal ? wPt : hPt,
-        horizontal,
-        opts.unpadded ? 0 : 0.05,
-      );
+  const valFace = faceOf(chart, 'valAxis');
+  const val2Face = faceOf(chart, 'secondaryValAxis');
+  const scaleOver = (axisPt: number): Scale => {
+    const intervals = intervalsThatFit(axisPt, valFace.sizePt, horizontal);
+    return opts.exactRange
+      ? { min: dataMin, max: dataMax, step: stepFor(dataMin, dataMax, intervals) }
+      : axisScale(chart, dataMin, dataMax, intervals, opts.unpadded ? 0 : 0.05);
+  };
+  const extentPt = opts.axisPt ?? (horizontal ? wPt : hPt);
+  const scale = scaleOver(extentPt);
   const fmtVal = opts.formatValue ?? formatTick;
   const tickVals = ticks(scale);
   const vals2 = onSecondary.flatMap((s) => plottedValues(chart, s));
   const range2 = extentOf(vals2);
-  const scale2 = range2
-    ? axisScale(secondaryEnds(chart), range2[0], range2[1], hPt, false)
-    : undefined;
+  const scale2Over = (axisPt: number): Scale | undefined =>
+    range2 &&
+    axisScale(
+      secondaryEnds(chart),
+      range2[0],
+      range2[1],
+      intervalsThatFit(axisPt, val2Face.sizePt, false),
+    );
+  const scale2 = scale2Over(horizontal ? hPt : extentPt);
   const fmtVal2 = formatterOf(chart.secondaryNumberFormat) ?? formatTick;
   const tickVals2 = scale2 && !chart.secondaryValAxisDeleted ? ticks(scale2) : [];
 
@@ -1120,8 +1119,6 @@ function buildFrame(
     ((c: number): string =>
       chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1));
   const catFace = faceOf(chart, 'catAxis');
-  const valFace = faceOf(chart, 'valAxis');
-  const val2Face = faceOf(chart, 'secondaryValAxis');
   let widestCat = 0;
   for (const place of places.steps?.[0]?.at ?? places.inOrder)
     widestCat = Math.max(widestCat, widthIn(measure, catText(place), catFace));
@@ -1294,6 +1291,13 @@ function buildFrame(
   const y0 = boxY0 + Math.max(0, -(depth?.dy ?? 0));
   const plotW = Math.max(1, boxW - Math.abs(depth?.dx ?? 0));
   const plotH = Math.max(1, boxH - Math.abs(depth?.dy ?? 0));
+  // How finely the axis is cut goes by its own length, which is known only here.
+  const axisPt = horizontal ? plotW : plotH;
+  const stands =
+    scaleOver(axisPt).step === scale.step &&
+    (horizontal || scale2Over(axisPt)?.step === scale2?.step);
+  if (opts.axisPt === undefined && !stands)
+    return buildFrame(chart, wPt, hPt, measure, horizontal, { ...opts, axisPt });
   // The upright axis stands at the box's outer edge: its front, unless the
   // view turns the back further out — Excel's PDF of columns turned to 340°
   // labels their values up the back of the box, of bars their categories.
@@ -2468,6 +2472,17 @@ export function buildScatterScene(
   hPt: number,
   measure: MeasureText,
 ): ChartScene {
+  return scatterScene(chart, wPt, hPt, measure);
+}
+
+/** {@link buildScatterScene}, once more where the axes' own lengths, `axesPt`, cut them otherwise. */
+function scatterScene(
+  chart: Chart,
+  wPt: number,
+  hPt: number,
+  measure: MeasureText,
+  axesPt?: readonly [number, number],
+): ChartScene {
   const rects: Array<ChartRect> = [];
   const polylines: Array<ChartPolyline> = [];
   const gridlines: Array<ChartPolyline> = [];
@@ -2497,16 +2512,21 @@ export function buildScatterScene(
   const [yLo, yHi] = extentOf(ys) ?? [0, 1];
   // …and each axis takes the ends, step and number format its author fixed
   // (§21.2.2.157, §21.2.2.103, §21.2.2.121), the lying one its own.
-  const xScale = scatterScale(xLo, xHi, intervalsThatFit(wPt, true), {
-    min: chart.xAxisMin,
-    max: chart.xAxisMax,
-    unit: chart.xAxisMajorUnit,
-  });
-  const yScale = scatterScale(yLo, yHi, intervalsThatFit(hPt, false), {
-    min: chart.valAxisMin,
-    max: chart.valAxisMax,
-    unit: chart.valAxisMajorUnit,
-  });
+  const xFace = faceOf(chart, 'catAxis');
+  const yFace = faceOf(chart, 'valAxis');
+  const scalesOver = ([alongPt, upPt]: readonly [number, number]): readonly [Scale, Scale] => [
+    scatterScale(xLo, xHi, intervalsThatFit(alongPt, xFace.sizePt, true), {
+      min: chart.xAxisMin,
+      max: chart.xAxisMax,
+      unit: chart.xAxisMajorUnit,
+    }),
+    scatterScale(yLo, yHi, intervalsThatFit(upPt, yFace.sizePt, false), {
+      min: chart.valAxisMin,
+      max: chart.valAxisMax,
+      unit: chart.valAxisMajorUnit,
+    }),
+  ];
+  const [xScale, yScale] = scalesOver(axesPt ?? [wPt, hPt]);
   const xTicks = ticks(xScale);
   const yTicks = ticks(yScale);
   const fmtX = formatterOf(chart.xNumberFormat) ?? formatTick;
@@ -2514,8 +2534,6 @@ export function buildScatterScene(
 
   const title = titleLines(chart, wPt, measure);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
-  const xFace = faceOf(chart, 'catAxis');
-  const yFace = faceOf(chart, 'valAxis');
   // The axis titles, as a frame chart sets them: the upright axis's reading
   // bottom-to-top in the gutter outside its labels, the lying one's centred
   // under its own.
@@ -2563,6 +2581,12 @@ export function buildScatterScene(
     );
   const plotW = own?.plotW ?? Math.max(1, right - x0);
   const plotH = own?.plotH ?? Math.max(1, top - y0);
+  // How finely each axis is cut goes by its own length, as in a frame chart.
+  if (!axesPt) {
+    const [x, y] = scalesOver([plotW, plotH]);
+    if (x.step !== xScale.step || y.step !== yScale.step)
+      return scatterScene(chart, wPt, hPt, measure, [plotW, plotH]);
+  }
   const xAt = (v: number): number => x0 + fractionOf(v, xScale) * plotW;
   const yAt = (v: number): number => y0 + fractionOf(v, yScale) * plotH;
 
@@ -2680,17 +2704,14 @@ const labelShare = (pos: 'low' | 'high' | 'none' | undefined, crossing: number):
   pos === 'low' ? 0 : pos === 'high' ? 1 : crossing;
 
 /**
- * How many intervals an axis `extentPt` long has room to label: ten, Excel's
- * own most, unless its labels would run into each other first — one label
- * line apiece stacked up a vertical axis, a few digits' width apiece along a
- * horizontal one. Excel crams nine labels up a 150pt column chart rather than
- * step it more coarsely, so the room is all that limits it.
+ * How many intervals an axis `axisPt` long has room to label: ten, Excel's own
+ * most, unless its labels would run into each other first. Up an upright one
+ * each takes 1.1 lines: Excel's PDFs of our probes stand them 1.345 of their size
+ * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never
+ * 3, whatever they say; what is drawn lies between, not measured closer.
  */
-const intervalsThatFit = (extentPt: number, horizontal: boolean): number =>
-  Math.min(
-    10,
-    Math.max(2, Math.floor((extentPt * 0.75) / (CHART_LABEL_PT * (horizontal ? 3.5 : 1.4)))),
-  );
+const intervalsThatFit = (axisPt: number, sizePt: number, lies: boolean): number =>
+  Math.min(10, Math.max(2, Math.floor(axisPt / (lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt)))));
 
 /** §21.2.2.153 — the size of a marker that names a symbol and no `c:size`. */
 const MARKER_PT = 5;
