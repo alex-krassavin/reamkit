@@ -1415,6 +1415,59 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Copies nearer their originals in LibreOffice — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside drawings)
+
+Six copies stood further off in LibreOffice since the document's own size was
+written on Normal (see "The rest of a converted `.docx`, and its losses", below). Why, and
+what was done:
+
+- **tdf104061_tableSectionColumns.docx** (31.9 pt a word off, then 81.4, three
+  pages for two): 0.02 now, and two pages. Three causes:
+  - Two `w:tbl` one right after the other are one table to Word and LibreOffice
+    unless their styles differ ([MS-DOC] 2.4.3), and a copy names none. The second
+    of two that stood apart names an empty style now, "Table Apart".
+  - `w:gridAfter` and `w:wAfter` (§17.4.15, §17.4.85) were not written: the
+    columns a row leaves empty after its last cell. Its rows ran to the grid's end.
+    They are written where the row states them, and not of a row that merely
+    stops short: LibreOffice sets the two apart (gridbefore.docx).
+  - A row's own `w:jc` (§17.4.27) was not read. LibreOffice sets a row's
+    `w:gridBefore` otherwise where the row is centred. It is read and written; the
+    layout sets a row by its table's, as before.
+- **fdo68787.docx, fdo77725.docx, tdf123262_textFootnoteSeparators.docx** (2.2,
+  1.8 and 3.0 pt): 0.09, 0.02 and 0.00. LibreOffice sets a note's number in the
+  size of the note's paragraph style and raises it by the character style of its
+  mark, whatever the number's own run says. A copy named neither, so the number
+  stood on the line in Normal's 12 pt. A Word document's notes name their
+  paragraph style now, with its face and size, and a raised number "footnote
+  reference" or "endnote reference".
+- **tdf108350_noFontdefaults.docx**: exact since the faces no layer names.
+- **fdo78886.docx** (2.8, then 4.6): LibreOffice's own reading, and the copy is
+  right. The package's defaults centre every paragraph and its Normal says left;
+  in a table LibreOffice centres them all the same. Word for Mac sets them at the
+  left in modes 12, 14 and 15 (our probe tjc).
+- **Skills:** none. No skill speaks of what a copy holds beside its text.
+- **Checks:** `tests/docx-writer.test.ts`, 2 cases more, and
+  `tests/docx-footnotes-roundtrip.test.ts`, 2.
+- **Found on the way:** LibreOffice sets the text of a table at the margin, in a
+  document of Word 2010 and earlier, where the table states an indent of 0 or
+  names a style, whichever, that has it or inherits it (tdf123757.docx, and five
+  variants of its copy). Ours counted a style's own 0 and not one it took from
+  "Normal Table", so the text of such a copy stood 5.15 pt to the right. "Table
+  Apart" is not based on "Normal Table" for the same reason: it repeats its
+  margins instead.
+- **Corpus:** of 1113 documents copied, 99 copies change. In LibreOffice 31 of
+  them stand nearer their originals, 19 of these exactly where the originals'
+  words are, 65 as they stood, and 3 further off: tdf115557.docx (0.6 to 1.6 pt),
+  whose notes' numbers name a style of LibreOffice's own, "Footnote Characters";
+  tdf121441.docx (by 0.07); and tdf129912.docx, where one of several like symbols
+  is taken for another in the comparison: over the words found on both pages it
+  is nearer, 3.2 to 2.65 pt. In our
+  own layout the same three copies as before differ from their originals, by
+  under 0.8 pt, and no page count does.
+- **Open:** up to mode 14 the alignment a table style states goes before one that
+  Normal states, for a paragraph whose style states none (tjc; 2 corpus
+  documents, tdf118947_tableStyle.docx and tdf118947_tableStyle2.docx).
+
 ### Pictures in SmartArt nodes — 2026-12-22, reamkit 1.38.0 (v1 after the drawings in a table's cells)
 
 - **Change:** a picture put into a node of a diagram, which the entry on a diagram's words
@@ -2284,6 +2337,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Known:** tdf104061_tableSectionColumns.docx has three tables one right after
   another, and LibreOffice sets the copy's first in 12 pt where it states 10,
   though not once the other two are cut off: 3 pages where the original has 2.
+  (Both are put right in "Copies nearer their originals in LibreOffice", above.)
 - **Found and left:** `w:br w:clear` (§17.3.3.1), a break that goes on below what
   the text stands beside, is neither read nor written (FDO76248.docx,
   clearing-break.docx, drawing.docx: in LibreOffice the text after

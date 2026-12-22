@@ -77,7 +77,7 @@ import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/
 import type { ShapeGradient } from '@/core/vector';
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FaceFamily, FaceOutlines, FlowDoc } from '@/core/ir/flow';
-import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
+import type { Loss, Pt, ResourceId, ResourceStore } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
 import { framedChart } from '@/core/document-model/chart-frame';
 
@@ -343,12 +343,21 @@ interface WriteState {
   // The id each paragraph style is written under, where the document's
   // paragraphs name theirs (see `writtenStyles`); empty where they need not.
   readonly styles: ReadonlyMap<string, WrittenStyle>;
+  // The table written last, and whether it names a style (see `standsApart`).
+  tableBefore?: { readonly xml: string; readonly table: Table; readonly styled: boolean };
+  // Some table names one.
+  tablesApart: boolean;
+  // The kinds of note whose own numbers name a character style.
+  readonly noteMarks: Set<'footnote' | 'endnote'>;
 }
 
 /** A paragraph style as the package names it: its id and its §17.7.4.9 name. */
 interface WrittenStyle {
   readonly id: string;
   readonly name: string;
+  // The face and size of a note's paragraphs, by which LibreOffice sets the
+  // note's own number.
+  readonly run?: Pick<RunProperties, 'fontFamily' | 'fontSizePt'>;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -394,9 +403,14 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       ? normal.fontFamily
       : undefined;
   const normalSizePt = nowhere ? undefined : normal?.fontSizePt;
+  const styles = writtenStyles(flow, !nowhere, !someFaceStatedNowhere(flow));
+  const ofNotes = [...styles.values()].flatMap(({ run }) => (run ? [run] : []));
   const sizeStatedNowhere =
     flow.typesetBy === 'word' &&
     (nowhere ||
+      ofNotes.some(
+        ({ fontSizePt }) => (fontSizePt ?? DEFAULT_RUN.fontSizePt) !== DEFAULT_RUN.fontSizePt,
+      ) ||
       flow.styles.wordTemplate?.run !== undefined ||
       defaults.fontSizePt !== DEFAULT_RUN.fontSizePt ||
       (normalSizePt ?? DEFAULT_RUN.fontSizePt) !== DEFAULT_RUN.fontSizePt);
@@ -425,7 +439,9 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       : flow.styles.wordTemplate?.run !== undefined
         ? 12
         : (defaults.fontSizeCsPt ?? 10),
-    facesStated: (defaults.fontFamily ?? normalFaces) !== undefined,
+    facesStated:
+      (defaults.fontFamily ?? normalFaces) !== undefined ||
+      ofNotes.some(({ fontFamily }) => fontFamily !== undefined),
     normal: {
       ...(normalFaces ? { fontFamily: normalFaces } : {}),
       ...(normalSizePt !== undefined ? { fontSizePt: normalSizePt } : {}),
@@ -434,7 +450,9 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       run: flow.styles.wordTemplate?.run !== undefined,
       paragraph: flow.styles.wordTemplate?.paragraph !== undefined,
     },
-    styles: writtenStyles(flow),
+    styles,
+    tablesApart: false,
+    noteMarks: new Set(),
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -945,17 +963,38 @@ function someWithin(flow: FlowDoc, test: (v: object) => boolean): boolean {
  * the SAME style: with every paragraph in the default one, the last item of a
  * list lost its space from the text under it.
  *
- * @param flow The document.
+ * …and those of a Word document's notes, with their face and size: LibreOffice
+ * sets a note's number by them, whatever the number's own run states, and the
+ * copies of fdo68787.docx, fdo77725.docx and tdf123262_textFootnoteSeparators.docx
+ * had it in Normal's 12pt over notes of 10.
+ *
+ * @param flow  The document.
+ * @param sizes Whether a style may state a size (see `sizeStatedNowhere`).
+ * @param faces Whether it may state faces (see `someFaceStatedNowhere`).
  * @returns Its paragraph styles in use, by the id its paragraphs name them by.
  */
-function writtenStyles(flow: FlowDoc): ReadonlyMap<string, WrittenStyle> {
+function writtenStyles(
+  flow: FlowDoc,
+  sizes: boolean,
+  faces: boolean,
+): ReadonlyMap<string, WrittenStyle> {
   const out = new Map<string, WrittenStyle>();
   type Named = { readonly contextualSpacing?: unknown; readonly styleId?: unknown };
-  if (!someWithin(flow, (v) => (v as Named).contextualSpacing === true)) return out;
-  const used = new Set<string>();
+  const ofNotes = new Set<string>();
+  if (flow.typesetBy === 'word') {
+    for (const notes of [flow.footnotes, flow.endnotes]) {
+      for (const block of [...(notes?.values() ?? [])].flat()) {
+        const id = block.kind === 'paragraph' ? block.paragraph.properties.styleId : undefined;
+        if (id !== undefined) ofNotes.add(id);
+      }
+    }
+  }
+  const all = someWithin(flow, (v) => (v as Named).contextualSpacing === true);
+  if (!all && ofNotes.size === 0) return out;
+  const used = new Set(ofNotes);
   someWithin(flow, (v) => {
     const { styleId } = v as Named;
-    if (typeof styleId === 'string') used.add(styleId);
+    if (all && typeof styleId === 'string') used.add(styleId);
     return false;
   });
   // The two the package has of its own (see `stylesXml`).
@@ -974,9 +1013,32 @@ function writtenStyles(flow: FlowDoc): ReadonlyMap<string, WrittenStyle> {
     while (names.has(name.toLowerCase())) name += '_';
     ids.add(own);
     names.add(name.toLowerCase());
-    out.set(id, { id: own, name });
+    const { fontFamily, fontSizePt } = ofNotes.has(id) ? styleRun(flow, id) : {};
+    const run = {
+      ...(faces && fontFamily ? { fontFamily } : {}),
+      ...(sizes && fontSizePt !== undefined ? { fontSizePt } : {}),
+    };
+    out.set(id, { id: own, name, ...(Object.keys(run).length > 0 ? { run } : {}) });
   }
   return out;
+}
+
+/** The face and size a paragraph style gives, by itself or by those it is based on (§17.7.4.3). */
+function styleRun(flow: FlowDoc, id: string): { fontFamily?: FontFamilyMap; fontSizePt?: Pt } {
+  const chain: Array<RunProperties> = [];
+  const seen = new Set<string>();
+  for (let at: string | undefined = id; at !== undefined && !seen.has(at); ) {
+    seen.add(at);
+    const style = flow.styles.styles.get(at);
+    if (style?.runProperties) chain.unshift(style.runProperties);
+    at = style?.basedOn;
+  }
+  const fontFamily = chain.reduce<FontFamilyMap>((map, run) => ({ ...map, ...run.fontFamily }), {});
+  const fontSizePt = chain.reduce<Pt | undefined>((pt, run) => run.fontSizePt ?? pt, undefined);
+  return {
+    ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
+    ...(fontSizePt !== undefined ? { fontSizePt } : {}),
+  };
 }
 
 // §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
@@ -984,13 +1046,23 @@ function writtenStyles(flow: FlowDoc): ReadonlyMap<string, WrittenStyle> {
 // left and right, none top and bottom). Word knows the style by its name and
 // takes these values from it whatever the file says, so the name is what
 // counts (see foldTableStyleChain).
+const NORMAL_TABLE_MARGINS =
+  '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>';
 const NORMAL_TABLE_STYLE =
   '<w:style w:type="table" w:default="1" w:styleId="TableNormal">' +
   '<w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>' +
-  '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>' +
-  '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>' +
-  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>' +
-  '</w:tblCellMar></w:tblPr></w:style>';
+  `<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>${NORMAL_TABLE_MARGINS}</w:tblPr></w:style>`;
+
+/**
+ * A table style for a table to stand apart from the one before (`standsApart`).
+ * It repeats "Normal Table"'s margins instead of being based on it: LibreOffice
+ * sets the text of a table whose style has an indent of 0 at the margin in a
+ * document of Word 2010 and earlier, and the table may be one that had none.
+ */
+const tableApartStyle = (asNormal: boolean): string =>
+  '<w:style w:type="table" w:customStyle="1" w:styleId="TableApart"><w:name w:val="Table Apart"/>' +
+  `<w:uiPriority w:val="99"/>${asNormal ? `<w:tblPr>${NORMAL_TABLE_MARGINS}</w:tblPr>` : ''}</w:style>`;
 
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
@@ -1013,7 +1085,16 @@ const NORMAL_TABLE_STYLE =
  * it where the model and Word's own documents put it 5.4pt in.
  */
 function stylesXml(
-  state: Pick<WriteState, 'sizeStatedNowhere' | 'rootCsPt' | 'normal' | 'template' | 'styles'>,
+  state: Pick<
+    WriteState,
+    | 'sizeStatedNowhere'
+    | 'rootCsPt'
+    | 'normal'
+    | 'template'
+    | 'styles'
+    | 'tablesApart'
+    | 'noteMarks'
+  >,
   flow: FlowDoc,
 ): string {
   const defaults = flow.styles.defaultRunProperties;
@@ -1040,12 +1121,7 @@ function stylesXml(
   const normal = defaultParagraphRun(flow);
   const said = LANGUAGE_TAG.test(flow.language ?? '') ? { lang: flow.language! } : {};
   const lang = langXml(defaults) !== '' ? '' : langXml(normal ?? {}) || langXml(said);
-  const ofNormal =
-    (state.normal.fontFamily ? rawRFontsXml(state.normal.fontFamily) : '') +
-    (state.normal.fontSizePt !== undefined
-      ? `<w:sz w:val="${String(Math.round(state.normal.fontSizePt * 2))}"/>`
-      : '') +
-    lang;
+  const ofNormal = styleRunXml(state.normal) + lang;
   const normalRun = ofNormal !== '' ? `<w:rPr>${ofNormal}</w:rPr>` : '';
   const widowControl = DEFAULT_PARA.widowControl
     ? '<w:widowControl/>'
@@ -1060,11 +1136,16 @@ function stylesXml(
   const named = [...state.styles.values()]
     .filter((style) => style.id !== 'Normal')
     .map(
-      ({ id, name }) =>
+      ({ id, name, run }) =>
         `<w:style w:type="paragraph" w:styleId="${escapeAttr(id)}">` +
-        `<w:name w:val="${escapeAttr(name)}"/><w:basedOn w:val="Normal"/></w:style>`,
+        `<w:name w:val="${escapeAttr(name)}"/><w:basedOn w:val="Normal"/>` +
+        `${run ? `<w:rPr>${styleRunXml(run)}</w:rPr>` : ''}</w:style>`,
     )
     .join('');
+  const noNormalTable = someWithin(
+    flow,
+    (v) => (v as { legacyOutdent?: unknown }).legacyOutdent === false,
+  );
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
@@ -1074,13 +1155,38 @@ function stylesXml(
     '</w:docDefaults>' +
     `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${normalRun}</w:style>` +
     named +
+    [...state.noteMarks].map(noteMarkStyleXml).join('') +
     lineNumberStyleXml(flow) +
     // …but a document whose own package has no such style: Word sets its tables
     // without it, and says so in the model (`legacyOutdent`).
-    (someWithin(flow, (v) => (v as { legacyOutdent?: unknown }).legacyOutdent === false)
-      ? ''
-      : NORMAL_TABLE_STYLE) +
+    (noNormalTable ? '' : NORMAL_TABLE_STYLE) +
+    (state.tablesApart ? tableApartStyle(!noNormalTable) : '') +
     '</w:styles>'
+  );
+}
+
+/** Word's built-in character styles of a note's number, in the text and in the note. */
+const NOTE_MARK_STYLES = {
+  footnote: { id: 'FootnoteReference', name: 'footnote reference' },
+  endnote: { id: 'EndnoteReference', name: 'endnote reference' },
+} as const;
+
+/** One of them as the package states it: raised, and nothing more. */
+function noteMarkStyleXml(kind: 'footnote' | 'endnote'): string {
+  const { id, name } = NOTE_MARK_STYLES[kind];
+  return (
+    `<w:style w:type="character" w:styleId="${id}"><w:name w:val="${name}"/>` +
+    '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
+  );
+}
+
+/** §17.7.5.1 — the face and size a written paragraph style states. */
+function styleRunXml(run: Pick<RunProperties, 'fontFamily' | 'fontSizePt'>): string {
+  return (
+    (run.fontFamily ? rawRFontsXml(run.fontFamily) : '') +
+    (run.fontSizePt !== undefined
+      ? `<w:sz w:val="${String(Math.round(run.fontSizePt * 2))}"/>`
+      : '')
   );
 }
 
@@ -1830,7 +1936,13 @@ function emitBlock(
   if (el.kind === 'table') {
     // A table of no rows, all of them moved elsewhere (TC-table-DnD-move.docx),
     // is nothing to draw, and no table Word writes.
-    if (el.table.rows.length > 0) out.push(tableXml(el.table, losses, state, scope));
+    if (el.table.rows.length > 0) {
+      const styled = standsApart(out, el.table, state);
+      state.tablesApart ||= styled;
+      const xml = tableXml(el.table, losses, state, scope, styled);
+      state.tableBefore = { xml, table: el.table, styled };
+      out.push(xml);
+    }
     // The drawings over a spreadsheet grid float after it, where they stand on
     // the sheet (TableOverlay) — before the section closes.
     for (const drawing of el.table.overlay?.drawings ?? []) {
@@ -2751,12 +2863,37 @@ function mediaRelId(resource: ResourceId, state: WriteState, scope: PartScope): 
   return relId;
 }
 
+/**
+ * Whether the table to write names the style {@link tableApartStyle} writes. Two `w:tbl` one
+ * right after the other are one table to Word and to LibreOffice, unless their
+ * styles differ ([MS-DOC] 2.4.3). The styles themselves are not written: what
+ * they give is on the cells. So of tables that stood apart every second names an
+ * empty one: a Word document's, whose styles differ, and any other source's.
+ *
+ * @param out   What is written before it.
+ * @param table The table.
+ * @param state The state of the writing, which knows the table before.
+ */
+function standsApart(out: ReadonlyArray<string>, table: Table, state: WriteState): boolean {
+  const before = state.tableBefore;
+  if (!before || out[out.length - 1] !== before.xml) return false;
+  const joined =
+    state.typesetByWord && before.table.properties.styleId === table.properties.styleId;
+  return joined ? before.styled : !before.styled;
+}
+
 // §17.4 — w:tbl: properties, the column grid, then rows. Cell content recurses
 // through emitBlock, so nested tables and per-cell paragraphs round-trip.
-function tableXml(table: Table, losses: Array<Loss>, state: WriteState, scope: PartScope): string {
+function tableXml(
+  table: Table,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+  styled = false,
+): string {
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  return `<w:tbl>${tblPrXml(table.properties)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl>${tblPrXml(table.properties, styled)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /**
@@ -2769,8 +2906,9 @@ function tableXml(table: Table, losses: Array<Loss>, state: WriteState, scope: P
  * an alignment). One reconstructed from a PDF's glyph positions carries none of
  * it, so `Ream.parse(pdf).convert('docx')` wrote a document Word turned away.
  */
-function tblPrXml(p: TableProperties): string {
+function tblPrXml(p: TableProperties, styled = false): string {
   const out: Array<string> = [];
+  if (styled) out.push('<w:tblStyle w:val="TableApart"/>');
   if (p.float) out.push(tblpPrXml(p.float));
   if (p.widthType !== undefined) {
     const w =
@@ -2848,6 +2986,16 @@ function rowXml(
     trPr.push(`<w:gridBefore w:val="${String(before)}"/>`);
     trPr.push(`<w:wBefore w:w="${String(twips(widthPt))}" w:type="dxa"/>`);
   }
+  // §17.4.15, §17.4.85 — and those after its last one, where the row said so.
+  // Left unsaid, LibreOffice drew the row out to the grid's end:
+  // tdf104061_tableSectionColumns.docx's third table came back 16pt wider. Said
+  // of a row that did not, it moves the cells: gridbefore.docx's second row.
+  const after = row.properties.gridAfter ?? 0;
+  if (after > 0) {
+    const widthPt = grid.slice(Math.max(0, grid.length - after)).reduce((sum, w) => sum + w, 0);
+    trPr.push(`<w:gridAfter w:val="${String(after)}"/>`);
+    trPr.push(`<w:wAfter w:w="${String(twips(widthPt))}" w:type="dxa"/>`);
+  }
   if (row.properties.height !== undefined) {
     const rule = row.properties.heightRule ?? 'atLeast';
     trPr.push(`<w:trHeight w:val="${twips(row.properties.height)}" w:hRule="${rule}"/>`);
@@ -2856,6 +3004,7 @@ function rowXml(
   if (row.properties.cantSplit) trPr.push('<w:cantSplit/>');
   // §17.4.20 — the row's mark hidden, without which Word prints the empty row.
   if (row.properties.hidden) trPr.push('<w:hidden/>');
+  if (row.properties.alignment) trPr.push(`<w:jc w:val="${row.properties.alignment}"/>`);
   const trPrXml = trPr.length > 0 ? `<w:trPr>${trPr.join('')}</w:trPr>` : '';
   const cells = row.cells.map((cell) => cellXml(cell, losses, state, scope)).join('');
   return `<w:tr>${trPrXml}${cells}</w:tr>`;
@@ -3194,7 +3343,15 @@ function runXml(
     return `<w:r>${rPr}<w:endnoteReference${follows} w:id="${escapeAttr(run.endnoteRef)}"/>${mark ?? ''}</w:r>`;
   }
   if (run.noteNumber) {
-    return `<w:r>${rPr}<${scope.noteKind === 'endnote' ? 'w:endnoteRef' : 'w:footnoteRef'}/></w:r>`;
+    // §17.11.6, §17.11.13 — under Word's built-in style for it where it is raised:
+    // LibreOffice raises the number by that style alone, not by what the run says.
+    const kind = scope.noteKind === 'endnote' ? 'endnote' : 'footnote';
+    const raised = run.properties.verticalAlign === 'superscript';
+    if (raised) state.noteMarks.add(kind);
+    const styled = raised
+      ? rPr.replace(/^<w:rPr>/, `$&<w:rStyle w:val="${NOTE_MARK_STYLES[kind].id}"/>`)
+      : rPr;
+    return `<w:r>${styled}<w:${kind}Ref/></w:r>`;
   }
   // §17.11.23 — a separator's mark, its run's size the rule's weight.
   if (run.noteSeparator !== undefined) return `<w:r>${rPr}<w:${run.noteSeparator}/></w:r>`;

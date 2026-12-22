@@ -1676,6 +1676,18 @@ export interface RowProperties {
    */
   readonly gridBefore?: number;
   /**
+   * §17.4.15 `w:gridAfter` — how many grid columns the row says it leaves empty
+   * after its last cell. A row may also stop short and say nothing, which
+   * LibreOffice sets otherwise; the layout sets both alike.
+   */
+  readonly gridAfter?: number;
+  /**
+   * §17.4.27 `w:jc` — where the row stands across the page, where it says so
+   * itself. The layout sets it by its table's; a written `.docx` states it
+   * again, for LibreOffice sets such a row's `gridBefore` otherwise.
+   */
+  readonly alignment?: 'left' | 'center' | 'right';
+  /**
    * Force this row to begin a new page (xlsx manual `<rowBreaks>`). The renderer
    * flushes the page before the row, then repeats any leading header rows.
    */

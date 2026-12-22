@@ -1934,6 +1934,55 @@ describe('what a Word document states is on its copy', () => {
     expect(part(writeDocx(plain).bytes, 'document.xml')).not.toContain('w:pStyle');
   });
 
+  it('keeps two tables one after the other apart, by a style (§17.4.62)', () => {
+    const styles =
+      `${DEFAULTS}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>` +
+      '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style>';
+    const tbl = (style = ''): string =>
+      `<w:tbl><w:tblPr>${style && `<w:tblStyle w:val="${style}"/>`}<w:tblW w:w="3000" w:type="dxa"/></w:tblPr>` +
+      '<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>' +
+      `${p('cell')}</w:tc></w:tr></w:tbl>`;
+    /** Whether each table of the copy names the style. */
+    const named = (body: string, wordSet = true): Array<boolean> => {
+      const { typesetBy, ...rest } = readDocx(buildDocxFromBody(body, { stylesXml: styles })).doc;
+      const { bytes } = writeDocx(wordSet && typesetBy ? { ...rest, typesetBy } : rest);
+      const tables = part(bytes, 'document.xml').split('<w:tbl>').slice(1);
+      const out = tables.map((t) => t.startsWith('<w:tblPr><w:tblStyle w:val="TableApart"/>'));
+      const sheet = part(bytes, 'styles.xml');
+      expect(sheet.includes('w:styleId="TableApart"')).toBe(out.includes(true));
+      // Based on Normal Table it would give the table that style's indent of 0.
+      expect(sheet).not.toMatch(/"TableApart">(?:(?!<\/w:style>).)*<w:(?:basedOn|tblInd)/);
+      return out;
+    };
+    // tdf104061_tableSectionColumns.docx: LibreOffice made one table of the three.
+    expect(named(tbl() + tbl('TableGrid') + tbl() + p('x'))).toEqual([false, true, false]);
+    // One style, and Word itself takes them for one table.
+    expect(named(tbl('TableGrid') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
+    expect(named(tbl() + p('x') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
+    // Tables of any other source stood apart.
+    expect(named(tbl() + tbl() + p('x'), false)).toEqual([false, true]);
+  });
+
+  it('keeps the columns a row leaves empty after it, and its own alignment (§17.4.15)', () => {
+    const cell = (w: number): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${p('cell')}</w:tc>`;
+    const trPr =
+      '<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="500" w:type="dxa"/><w:gridAfter w:val="2"/>' +
+      '<w:wAfter w:w="1100" w:type="dxa"/><w:jc w:val="center"/></w:trPr>';
+    const body =
+      '<w:tbl><w:tblPr><w:tblW w:w="3600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="500"/>' +
+      '<w:gridCol w:w="2000"/><w:gridCol w:w="800"/><w:gridCol w:w="300"/></w:tblGrid>' +
+      `<w:tr>${trPr}${cell(2000)}</w:tr>` +
+      `<w:tr>${cell(500)}${cell(2000)}${cell(800)}${cell(300)}</w:tr></w:tbl>${p('x')}`;
+    const written = part(writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes, 'document.xml');
+    expect(written.match(/<w:trPr>.*?<\/w:trPr>/g)).toEqual([trPr]);
+    // A row that stops short and says nothing is left so: gridbefore.docx.
+    const short = body.replace(trPr, '');
+    expect(
+      part(writeDocx(readDocx(buildDocxFromBody(short)).doc).bytes, 'document.xml'),
+    ).not.toContain('<w:gridAfter');
+  });
+
   it('keeps the bold, the slant and the size of its complex script (§17.3.2.2)', () => {
     const forms = (doc: FlowDoc): Array<unknown> =>
       paragraphs(doc).map(({ runs: [r] }) => {
@@ -2347,7 +2396,7 @@ describe('what a document says once for all of it is on its copy', () => {
     expect(xml(table(0, {}))).not.toContain('<w:tbl>');
   });
 
-  it('states an indent of 0 a table’s own style gives, not the default table style’s (§17.4.65)', () => {
+  it('states an indent of 0 a table’s style has or inherits, not the default’s where it names none (§17.4.65)', () => {
     const style = (id: string, name: string, rest: string): string =>
       `<w:style w:type="table" ${rest}w:styleId="${id}"><w:name w:val="${name}"/>`;
     const ind = '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/></w:tblPr></w:style>';
@@ -2365,7 +2414,9 @@ describe('what a document says once for all of it is on its copy', () => {
       );
     };
     expect(written('Own')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
-    expect(written('Plain')).not.toContain('<w:tblInd');
+    // …as LibreOffice reads it: tdf123757.docx's first table inherits its 0.
+    expect(written('Plain')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
+    expect(written('TableNormal')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
     expect(written()).not.toContain('<w:tblInd');
   });
 

@@ -415,6 +415,14 @@ function parseRowProperties(trPr: PoNode | undefined): RowProperties {
   // first cell it landed under the row below's.
   const before = poIntAttr(poFirstChild(trPr, 'w:gridBefore'), 'val');
   if (before !== undefined && before > 0) out.gridBefore = before;
+  // §17.4.15 — and leave this many empty after the last one.
+  const after = poIntAttr(poFirstChild(trPr, 'w:gridAfter'), 'val');
+  if (after !== undefined && after > 0) out.gridAfter = after;
+  // §17.4.27 — `start` and `end` are the strict names of `left` and `right`.
+  const jc = poVal(poFirstChild(trPr, 'w:jc'));
+  if (jc === 'center') out.alignment = 'center';
+  else if (jc === 'left' || jc === 'start') out.alignment = 'left';
+  else if (jc === 'right' || jc === 'end') out.alignment = 'right';
   const cnf = parseRowConditional(poFirstChild(trPr, 'w:cnfStyle'));
   if (cnf) out.conditional = cnf;
   return out;

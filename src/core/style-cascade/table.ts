@@ -125,13 +125,13 @@ function applyTableStyle(table: Table, sheet: StyleSheet): void {
   if (folded.base.cellMargins) {
     tp.defaultCellMargins = { ...folded.base.cellMargins, ...definedOnly(directMargins ?? {}) };
   }
-  // §17.4.65 — an indent of 0 the default table style alone states is none: the
-  // table stands where it would, and LibreOffice sets the text of a document of
-  // Word 2010 and earlier at the margin only where the table, or a style it
-  // names, says 0.
+  // §17.4.65 — an indent of 0 is none, and the table stands where it would. But
+  // LibreOffice sets the text of a document of Word 2010 and earlier at the
+  // margin only where the table states 0 or names a style, whichever, that has
+  // it or inherits it: one that names none does not take the default's.
   const { indentPt } = folded.base;
   if (tp.indentPt === undefined && indentPt !== undefined) {
-    if (indentPt !== 0 || namedStyleIndents(styleId, sheet)) tp.indentPt = indentPt;
+    if (indentPt !== 0 || table.properties.styleId !== undefined) tp.indentPt = indentPt;
   }
 
   const look = table.properties.look ?? {};
@@ -473,19 +473,6 @@ function defaultTableStyleId(sheet: StyleSheet): string | undefined {
   }
   defaultTableStyleCache.set(sheet, found);
   return found ?? undefined;
-}
-
-// Whether a table style, or one it is based on short of the default table
-// style, states an indent.
-function namedStyleIndents(styleId: string, sheet: StyleSheet): boolean {
-  const seen = new Set<string>();
-  let style = sheet.styles.get(styleId);
-  while (style && !style.isDefault && !seen.has(style.id)) {
-    if (style.tableLayer?.indentPt !== undefined) return true;
-    seen.add(style.id);
-    style = style.basedOn !== undefined ? sheet.styles.get(style.basedOn) : undefined;
-  }
-  return false;
 }
 
 function isNormalTable(style: Style): boolean {
