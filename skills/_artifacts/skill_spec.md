@@ -1518,6 +1518,64 @@ the leaning italic (cs1). The builder that repeats a row by language is
     one stands under its column, not across the page (csx14 c15), and a table
     row is not split between the even columns (csx14 c19).
 
+### What a converted `.docx` keeps of its paragraphs and runs — 2026-12-22, reamkit 1.38.0 (v1 after the next column)
+
+- **Change:** `convert('docx')` writes what the model held and the writer left
+  out. Every corpus `.docx` was read, written and read again, and each property
+  of each paragraph, run and list level compared.
+  - **`w:contextualSpacing`** (56 documents). It goes by whether the paragraph
+    beside it is in the same style, so a document with such a paragraph names
+    its paragraphs' styles: bare ones, an id and a name, the formatting still on
+    the paragraphs. Without the names the last item of a list lost its space
+    from the text under it. A document with none names no style, as before.
+  - **`w:bCs`, `w:iCs`, `w:szCs`** (217 documents). They were written as copies
+    of the Latin bold, slant and size. A document of no Word origin has one of
+    each, and both are still written from it.
+  - **`w:snapToGrid`** with the section's `w:docGrid` (19 documents), **`w:textDirection`** of a
+    paragraph, **`w:hint="cs"`**, and a line spacing below zero.
+  - **`w:ptab`:** a tab to the middle or the far edge of the column was written
+    as a stop at 0. In a header or a footer the stops are stated beside it,
+    because LibreOffice takes the element for a plain tab. The headers of Excel
+    and PDF files converted to Word gain the same way.
+  - **A list level's** (82 documents) tab stops, complex-script forms, capitals, spacing,
+    kerning, East Asian face, hint, automatic colour and language; and its
+    `w:jc` stands after its `w:ind`, the schema's order.
+  - **`w:sym`** by font and code, **a form checkbox** as its field, and **a page
+    number whose field holds no result**, which was dropped.
+  - **The defaults** (§17.7.5): their languages are stated (154 documents). A half the source
+    leaves to Word's template is left out of the copy too, with the spacing a
+    paragraph does state written on it (66 documents). A source that has
+    `w:rPrDefault` and no size in it gets an empty one: with none, Word sets
+    12pt, not 10 (39 documents; our probe dn).
+- **Read and still not written**, by documents of the corpus:
+  - Paragraphs and runs: a theme font the document leaves empty (105: which East
+    Asian face then stands in); an automatic space that comes to 0 pt (16: the
+    copy states the 0); the colour of an underline that is not drawn (3); a list
+    number's ligatures (2); an equation's size, which the reader does not read
+    off the equation either; the document's language where the source has no
+    `w:docDefaults` to state it in (3).
+  - Not paragraph or run properties: a floating table's position (40), page
+    borders (17), the page's background (16), line numbering (6), `w:gridBefore`
+    (5), the gutter (4), picture bullets (4), the rule between columns (3); a
+    theme part, so a run in the template's font comes back in Aptos.
+  - The writer reports none of these as a loss.
+- **Found and left:** the `.doc` reader does not read `sprmPFContextualSpacing`.
+- **Skills:** none. No skill lists what a `.docx` copy keeps.
+- **Checks:**
+  - `tests/docx-writer.test.ts`, 8 cases more; `tests/contextual-spacing.test.ts`,
+    1. Each fails on the writer before.
+  - 1113 corpus `.docx` laid out under `'word'` beside their copies: 122 copies
+    differ from their originals, where 222 did; no copy is further off.
+    tdf131203.docx keeps its three pages, and the one still of another length is
+    tdf104061_tableSectionColumns.docx (2 to 5, `w:gridBefore`).
+  - LibreOffice, the 222 documents whose copy was off, original beside copy: 140
+    copies differ, where 180 did; 7 in pages, where 10 did. One is further off,
+    math-rad.docx by 1 pt: its line takes its height from the defaults, for
+    want of the equation's own size.
+  - All 1113 copies are well formed, with every `w:pPr`, `w:rPr`, `w:tcPr`,
+    `w:tblPr` and `w:sectPr` in the schema's order.
+  - Not opened in Word: Word takes no file until its alert is cleared.
+
 ### Hidden text — 2026-12-22, reamkit 1.38.0 (v1 after the shared pages)
 
 - **Change:** hidden text (§17.3.2.41 `w:vanish`, a `.doc`'s sprmCFVanish) was

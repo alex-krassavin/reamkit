@@ -7,6 +7,7 @@ import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { readDocx } from '@/word/docx-reader';
+import { writeDocx } from '@/word/docx-writer';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -73,5 +74,16 @@ describe('w:contextualSpacing (§17.3.1.9)', () => {
   it('drops it in a table cell just as in the body', () => {
     const at = baselines(buildDocxFromBody(run('b') + cell(run('t')) + '<w:p/>'));
     expect(gaps(at, names('t'))).toEqual(gaps(at, names('b')));
+  });
+
+  it('keeps the same gaps in the document converted to .docx', () => {
+    // The last item asks too, and is in another style than what follows it: a
+    // copy that named no styles set the text under the list against it.
+    const source = buildDocxFromBody(run('b') + cell(run('t')) + '<w:p/>', {
+      stylesXml: '<w:style w:type="paragraph" w:styleId="Other"><w:name w:val="Other"/></w:style>',
+    });
+    const copy = writeDocx(readDocx(source).doc).bytes;
+    expect(gaps(baselines(copy), names('b'))).toEqual(gaps(baselines(source), names('b')));
+    expect(gaps(baselines(copy), names('t'))).toEqual(gaps(baselines(source), names('t')));
   });
 });

@@ -4,12 +4,15 @@
 //
 // v1 contract (epics.md, variant A): the writer emits a DENORMALIZED but
 // valid document. FlowDoc's body carries RESOLVED properties (the stage-6
-// cascade is already collapsed), so what we write is direct formatting — no
-// named styles, only the defaults a property stated nowhere takes (see
-// `stylesXml`). The round-trip guarantee is therefore semantic, not textual:
+// cascade is already collapsed), so what we write is direct formatting — only
+// the defaults a property stated nowhere takes (see `stylesXml`), and the bare
+// names of the styles where a paragraph's spacing goes by them (see
+// `writtenStyles`). The round-trip guarantee is therefore semantic, not textual:
 // readDocx(writeDocx(flow)) yields an equivalent FlowDoc, never the original
-// bytes. Anything the writer does not serialize yet is reported as a loss,
-// exactly like the other writers.
+// bytes. A picture or a chart the package cannot carry is reported as a loss;
+// what else is not written yet (a floating table's position, page borders, line
+// numbering, a gutter, `w:gridBefore`, picture bullets, the page's background)
+// is not reported.
 //
 // Coverage (the docx-writer epic, D1–D7 + T1–T3): paragraphs and runs with
 // full formatting, page breaks, numbered lists, hyperlinks and bookmarks,
@@ -61,6 +64,7 @@ import type {
   ShapeLine,
   ShapeTextBody,
   ShapeTransform,
+  TabStop,
   Table,
   TableCell,
   TableProperties,
@@ -73,7 +77,7 @@ import type { FaceFamily, FaceOutlines, FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
 
-import { FEATURES } from '@/core/ir';
+import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
@@ -301,9 +305,23 @@ interface WriteState {
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
   // Some run or paragraph mark of this Word document states its size nowhere
-  // (see `sizeStatedNowhere`): the package's defaults state none either, and
-  // every size a run does state is written on it.
+  // (see `sizeStatedNowhere`), or its package leaves `w:rPrDefault` out: the
+  // package's defaults state none either, and every size a run does state is
+  // written on it.
   readonly sizeStatedNowhere: boolean;
+  // §17.7.5 — the halves of `w:docDefaults` the document's own package leaves
+  // out, which Word fills from its template (see `StyleSheet.wordTemplate`):
+  // left out of this one too, and what a paragraph does state is on it.
+  readonly template: { readonly run: boolean; readonly paragraph: boolean };
+  // The id each paragraph style is written under, where the document's
+  // paragraphs name theirs (see `writtenStyles`); empty where they need not.
+  readonly styles: ReadonlyMap<string, WrittenStyle>;
+}
+
+/** A paragraph style as the package names it: its id and its §17.7.4.9 name. */
+interface WrittenStyle {
+  readonly id: string;
+  readonly name: string;
 }
 
 // Per-PART relationship scope (OPC §9.3 — rIds are scoped to their owning
@@ -315,12 +333,15 @@ interface PartScope {
   // Set while emitting a footnotes/endnotes part, so a note-number run (WT2)
   // emits the right §17.11.13/.5 mark.
   noteKind?: 'footnote' | 'endnote';
+  // How wide the column is that a header's or a footer's paragraphs are set in
+  // (see `tabsXml`); nothing in any other part, and in a cell of theirs.
+  columnPt: number | undefined;
   // ResourceId → the rId allocated FOR THIS PART (distinct from the shared file).
   readonly relIdByResource: Map<ResourceId, string>;
 }
 
 function newScope(): PartScope {
-  return { rels: [], relSeq: 0, relIdByResource: new Map() };
+  return { rels: [], relSeq: 0, columnPt: undefined, relIdByResource: new Map() };
 }
 
 /**
@@ -356,7 +377,12 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
     typesetByWord: flow.typesetBy === 'word',
-    sizeStatedNowhere: sizeStatedNowhere(flow),
+    sizeStatedNowhere: flow.styles.wordTemplate?.run !== undefined || sizeStatedNowhere(flow),
+    template: {
+      run: flow.styles.wordTemplate?.run !== undefined,
+      paragraph: flow.styles.wordTemplate?.paragraph !== undefined,
+    },
+    styles: writtenStyles(flow),
   };
   const docScope = newScope();
   const extraParts: Array<OpcPart> = [];
@@ -535,7 +561,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
   // §17.7.5 — what a property stated nowhere is, stated (see `stylesXml`).
   const stylesPart = {
     path: STYLES_PART,
-    data: encoder.encode(stylesXml(state.sizeStatedNowhere)),
+    data: encoder.encode(stylesXml(state, flow.styles.defaultRunProperties)),
     contentType: STYLES_CONTENT_TYPE,
   };
   docScope.rels.push({
@@ -664,14 +690,62 @@ function settingsXml(
 // 'word'. Elsewhere such a size is the model's 11pt, which the defaults give.
 function sizeStatedNowhere(flow: FlowDoc): boolean {
   if (flow.typesetBy !== 'word') return false;
+  return someWithin(flow, (v) => (v as { fontSizeDefault?: unknown }).fontSizeDefault === true);
+}
+
+// Whether anything the package's parts hold — a paragraph, a run, their
+// properties — passes the test, asked of each object once.
+function someWithin(flow: FlowDoc, test: (v: object) => boolean): boolean {
   const seen = new Set<object>();
   const visit = (v: unknown): boolean => {
     if (typeof v !== 'object' || v === null || ArrayBuffer.isView(v) || seen.has(v)) return false;
     seen.add(v);
-    if ((v as { fontSizeDefault?: unknown }).fontSizeDefault === true) return true;
+    if (test(v)) return true;
     return (v instanceof Map ? [...v.values()] : Object.values(v)).some(visit);
   };
   return [flow.body, flow.headersFooters, flow.footnotes, flow.endnotes, flow.comments].some(visit);
+}
+
+/**
+ * The paragraph styles the package names, each by its own name and with
+ * nothing in it: what a style says is on the paragraphs (see the note at the
+ * top). None at all, but where a paragraph asks for §17.3.1.9
+ * `w:contextualSpacing`, which goes by whether the paragraph beside it is in
+ * the SAME style: with every paragraph in the default one, the last item of a
+ * list lost its space from the text under it.
+ *
+ * @param flow The document.
+ * @returns Its paragraph styles in use, by the id its paragraphs name them by.
+ */
+function writtenStyles(flow: FlowDoc): ReadonlyMap<string, WrittenStyle> {
+  const out = new Map<string, WrittenStyle>();
+  type Named = { readonly contextualSpacing?: unknown; readonly styleId?: unknown };
+  if (!someWithin(flow, (v) => (v as Named).contextualSpacing === true)) return out;
+  const used = new Set<string>();
+  someWithin(flow, (v) => {
+    const { styleId } = v as Named;
+    if (typeof styleId === 'string') used.add(styleId);
+    return false;
+  });
+  // The two the package has of its own (see `stylesXml`).
+  const ids = new Set(['Normal', 'TableNormal']);
+  const names = new Set(['normal', 'normal table']);
+  for (const id of used) {
+    const style = flow.styles.styles.get(id);
+    if (style?.type !== 'paragraph') continue;
+    if (style.isDefault) {
+      out.set(id, { id: 'Normal', name: 'Normal' });
+      continue;
+    }
+    let own = id;
+    while (ids.has(own)) own += '_';
+    let name = style.name ?? own;
+    while (names.has(name.toLowerCase())) name += '_';
+    ids.add(own);
+    names.add(name.toLowerCase());
+    out.set(id, { id: own, name });
+  }
+  return out;
 }
 
 // §17.7.4.17 — Word's built-in "Normal Table", as Word writes it into every
@@ -706,13 +780,21 @@ const NORMAL_TABLE_STYLE =
  * Word for Mac set such a table's text against its left rule, 0.48pt in from
  * it where the model and Word's own documents put it 5.4pt in.
  */
-function stylesXml(sizeNowhere: boolean): string {
+function stylesXml(
+  state: Pick<WriteState, 'sizeStatedNowhere' | 'template' | 'styles'>,
+  defaults: RunProperties,
+): string {
   const size = Math.round(DEFAULT_RUN.fontSizePt * 2);
   // …except the size, where the document's own runs state theirs nowhere: Word
   // sets those in its own 10pt (§17.3.2.38), which a size here states away.
-  const rPrDefault = sizeNowhere
+  // And the 10pt is Word's under a `w:rPrDefault` alone, an empty one too:
+  // where the package has none it sets them in its template's 12pt, so only a
+  // document whose own package has none is written without (our probe dn). The
+  // same holds of the paragraph half, whose template's spacing is 8pt after.
+  const sizes = state.sizeStatedNowhere ? '' : `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>`;
+  const rPrDefault = state.template.run
     ? ''
-    : `<w:rPrDefault><w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:rPrDefault>`;
+    : `<w:rPrDefault><w:rPr>${sizes}${langXml(defaults)}</w:rPr></w:rPrDefault>`;
   const widowControl = DEFAULT_PARA.widowControl
     ? '<w:widowControl/>'
     : '<w:widowControl w:val="0"/>';
@@ -720,14 +802,26 @@ function stylesXml(sizeNowhere: boolean): string {
     `<w:spacing w:before="${twips(DEFAULT_PARA.spacingBefore)}"` +
     ` w:after="${twips(DEFAULT_PARA.spacingAfter)}"` +
     ` w:line="${twips(DEFAULT_PARA.spacingLine)}" w:lineRule="${DEFAULT_PARA.spacingLineRule}"/>`;
+  const pPrDefault = state.template.paragraph
+    ? ''
+    : `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>`;
+  const named = [...state.styles.values()]
+    .filter((style) => style.id !== 'Normal')
+    .map(
+      ({ id, name }) =>
+        `<w:style w:type="paragraph" w:styleId="${escapeAttr(id)}">` +
+        `<w:name w:val="${escapeAttr(name)}"/><w:basedOn w:val="Normal"/></w:style>`,
+    )
+    .join('');
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:docDefaults>' +
     rPrDefault +
-    `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>` +
+    pPrDefault +
     '</w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    named +
     NORMAL_TABLE_STYLE +
     '</w:styles>'
   );
@@ -1081,6 +1175,8 @@ function emitHeadersFooters(
     const path = `word/${kind}${n}.xml`;
     const root = kind === 'header' ? 'w:hdr' : 'w:ftr';
     const scope = newScope();
+    const { pageSize, margins } = section;
+    if (pageSize && margins) scope.columnPt = pageSize.width - margins.left - margins.right;
     const inner: Array<string> = [];
     emitBlocks(inner, content, losses, state, scope);
     const bandXml = inner.join('');
@@ -2104,7 +2200,10 @@ function cellXml(
   scope: PartScope,
 ): string {
   const content: Array<string> = [];
+  const { columnPt } = scope;
+  scope.columnPt = undefined;
   emitBlocks(content, cell.content, losses, state, scope);
+  scope.columnPt = columnPt;
   // §17.4.66 — a w:tc must contain at least one block, ending in a paragraph.
   if (content.length === 0) content.push('<w:p/>');
   return `<w:tc>${tcPrXml(cell.properties)}${content.join('')}</w:tc>`;
@@ -2237,6 +2336,9 @@ function paragraphXml(
       (!run.listMarker || !state.numbered) &&
       (run.math !== undefined ||
         run.text !== '' ||
+        // §17.16.18 — a page number its field states no result for, which Word
+        // counts all the same: tdf131203.docx's feet came back with none.
+        run.field !== undefined ||
         run.inlineImage !== undefined ||
         run.pageBreak ||
         // §17.11 — a note reference / in-note number mark (WT2).
@@ -2258,12 +2360,13 @@ function paragraphXml(
   // w:hyperlink container (the reader stamped href/anchor onto every run
   // inside it; this is the inverse).
   const inner: Array<string> = [];
+  const ptabs = positionTabs({ ...p, runs: visible });
   let i = 0;
   while (i < visible.length) {
     const run = visible[i]!;
     const key = run.href ?? run.anchor;
     if (key === undefined) {
-      inner.push(runXml(run, state, scope));
+      inner.push(runXml(run, state, scope, ptabs));
       i++;
       continue;
     }
@@ -2271,7 +2374,7 @@ function paragraphXml(
     while (j < visible.length && (visible[j]!.href ?? visible[j]!.anchor) === key) j++;
     const group = visible
       .slice(i, j)
-      .map((r) => runXml(r, state, scope))
+      .map((r) => runXml(r, state, scope, ptabs))
       .join('');
     // A hyperlink whose runs are all empty still carries its target — give it a
     // single empty run so the link survives the round-trip rather than emitting
@@ -2305,12 +2408,14 @@ function paragraphXml(
   const { numbering, ...unlisted } = p.properties;
   const listed = numbering !== undefined && state.numbered;
   const props = numbering && !state.numbered ? unlisted : p.properties;
-  const levelIndents = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
+  const level = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
   const mark = p.properties.runProperties
     ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
     : '';
   const pPrInner =
-    pPrBody(props as ResolvedParagraphProperties, levelIndents) + mark + (closingSectPr ?? '');
+    pPrBody(props as ResolvedParagraphProperties, state, level, scope.columnPt) +
+    mark +
+    (closingSectPr ?? '');
   const pPr = pPrInner !== '' ? `<w:pPr>${pPrInner}</w:pPr>` : '';
   return `<w:p>${pPr}${bookmarks}${anchoredRuns}${inner.join('')}</w:p>`;
 }
@@ -2329,7 +2434,13 @@ function hyperlinkXml(run: Run, inner: string, _state: WriteState, scope: PartSc
 // §17.3.3.29 — the character the reader reads a `w:softHyphen` as.
 const SOFT_HYPHEN = '\u00AD';
 
-function runXml(run: Run, state: WriteState, scope: PartScope): string {
+function runXml(
+  run: Run,
+  state: WriteState,
+  scope: PartScope,
+  // What is left of the paragraph's `positionTabs`, each taken by its tab.
+  ptabs: Array<string | undefined> = [],
+): string {
   // §22 — a math run is an <m:oMath> (the m: namespace declared here), not a
   // w:r; its run properties do not apply (WT3).
   if (run.math !== undefined) {
@@ -2360,10 +2471,9 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   }
   // §17.11 — note references and the in-note number mark (WT2).
   // §17.11.14 — a custom mark follows its reference, in the same run.
+  const symbols = symbolsXml(run);
   const mark = run.customMark
-    ? run.text !== ''
-      ? `<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`
-      : ''
+    ? (symbols ?? (run.text !== '' ? `<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>` : ''))
     : undefined;
   const follows = mark !== undefined ? ' w:customMarkFollows="1"' : '';
   if (run.footnoteRef !== undefined) {
@@ -2392,7 +2502,7 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   // run's own properties. Inside `w:fldSimple` LibreOffice sets the result in
   // the paragraph's default size, and a receipt's "Page 1 of 2" came back with
   // its two numbers half as large again as the words around them.
-  if (run.field !== undefined && run.text !== '') {
+  if (run.field !== undefined) {
     const piece = (inner: string): string => `<w:r>${rPr}${inner}</w:r>`;
     const code = run.field + (run.fieldSwitches !== undefined ? ` ${run.fieldSwitches}` : '');
     const lock = run.fieldLocked === true ? ' w:fldLock="1"' : '';
@@ -2400,11 +2510,14 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
       piece(`<w:fldChar w:fldCharType="begin"${lock}/>`) +
       piece(`<w:instrText xml:space="preserve"> ${escapeXml(code)} </w:instrText>`) +
       piece('<w:fldChar w:fldCharType="separate"/>') +
-      piece(`<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`) +
+      (run.text !== '' ? piece(`<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`) : '') +
       piece('<w:fldChar w:fldCharType="end"/>') +
       brk
     );
   }
+  // §17.16.5.20 — a form checkbox is its field, which holds no text: written as
+  // the ☐ it reads as, it was a character of the run's face, and no box to tick.
+  if (run.formCheckBox !== undefined) return checkBoxXml(run.formCheckBox, rPr) + brk;
   if (run.text === '') return brk ? `<w:r>${rPr}${brk}</w:r>` : '';
   // §17.3.3.30 — a TAB is an ELEMENT, not a character: written inside `w:t` it
   // is whitespace, and Word draws it as nothing at all. The reconstruction of a
@@ -2426,16 +2539,51 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
     (run.literalSoftHyphen === true ? [line] : line.split(SOFT_HYPHEN))
       .map((part) => (part === '' ? '' : `<w:t xml:space="preserve">${escapeXml(part)}</w:t>`))
       .join('<w:softHyphen/>');
+  if (symbols !== undefined) return `<w:r>${rPr}${symbols}${brk}</w:r>`;
   const body = run.text
     .split('\t')
-    .map((piece) =>
-      piece
+    .map((piece, i) => {
+      const lines = piece
         .split('\n')
         .map((line) => (line === '' ? '' : texts(line)))
-        .join(lineBreak),
-    )
-    .join('<w:tab/>');
+        .join(lineBreak);
+      return i === 0 ? lines : `${ptabs.shift() ?? '<w:tab/>'}${lines}`;
+    })
+    .join('');
   return `<w:r>${rPr}${body}${brk}</w:r>`;
+}
+
+// §17.3.3.30 `w:sym` — a run read from a symbol font's codes goes back by them:
+// the Unicode characters it reads as may be none the run's own face has.
+function symbolsXml(run: Run): string | undefined {
+  const font = run.symbolFont ?? run.properties.fontFamily?.ascii;
+  if (run.writtenAs === undefined || font === undefined) return undefined;
+  return [...run.writtenAs]
+    .map((c) => {
+      const code = c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+      return `<w:sym w:font="${escapeAttr(font)}" w:char="${code}"/>`;
+    })
+    .join('');
+}
+
+// §17.16.5.20 FORMCHECKBOX, its state in the §17.16.17 `w:ffData` of the field's
+// opening character, as Word writes one with no name and no macro.
+function checkBoxXml(box: NonNullable<Run['formCheckBox']>, rPr: string): string {
+  const piece = (inner: string): string => `<w:r>${rPr}${inner}</w:r>`;
+  const size =
+    box.sizePt !== undefined
+      ? `<w:size w:val="${String(Math.round(box.sizePt * 2))}"/>`
+      : '<w:sizeAuto/>';
+  return (
+    piece(
+      '<w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val=""/><w:enabled/>' +
+        `<w:calcOnExit w:val="0"/><w:checkBox>${size}<w:default w:val="0"/>` +
+        `${box.checked ? '<w:checked/>' : ''}</w:checkBox></w:ffData></w:fldChar>`,
+    ) +
+    piece('<w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText>') +
+    piece('<w:fldChar w:fldCharType="separate"/>') +
+    piece('<w:fldChar w:fldCharType="end"/>')
+  );
 }
 
 // §17.3.2 — run properties as a delta from the resolved defaults.
@@ -2460,8 +2608,21 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // Hebrew, Thai) by its OWN weight, slant and size, and the run has one of
   // each: stated for Latin text alone, ArabicCIDTrueType.pdf's 36pt lines came
   // back at the reader's default ten.
-  if (states('bold')) out.push(toggle('w:b', r.bold), toggle('w:bCs', r.bold));
-  if (states('italic')) out.push(toggle('w:i', r.italic), toggle('w:iCs', r.italic));
+  //
+  // A document of Word's states both, and its run holds both (`boldCs`,
+  // `italicCs`, `fontSizeCsPt`; the last is stated at the root of every such
+  // cascade): a right-to-left run is SET in the second and keeps the first in
+  // `latinForm`. Written over by the first, the Hebrew of a bold Latin word
+  // came back bold, and the 11pt of a 9pt run's Arabic came back at 9.
+  const latin: Pick<RunProperties, 'bold' | 'italic' | 'fontSizePt' | 'fontSizeDefault'> =
+    r.latinForm ?? r;
+  const both = r.fontSizeCsPt !== undefined;
+  const cut = (tag: 'w:b' | 'w:i', on: boolean | undefined, cs: boolean | undefined): void => {
+    if (on === true) out.push(`<${tag}/>`);
+    if ((both ? cs : on) === true) out.push(`<${tag}Cs/>`);
+  };
+  cut('w:b', latin.bold, r.boldCs);
+  cut('w:i', latin.italic, r.italicCs);
   // §17.3.2.5/§17.3.2.33 — capitals and small capitals, between the slant and
   // the strike. Read and never written: tdf104354's heading, set in capitals,
   // and FDO77715's small capitals came back in the case they were typed in.
@@ -2503,12 +2664,17 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // In a package whose defaults state no size, every size a layer stated goes
   // on the run, 11pt included, and only one stated nowhere is left out. (A
   // band's runs come with raw properties, where a size nobody stated is absent.)
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  const statedSize = r.fontSizePt !== undefined && r.fontSizeDefault !== true;
-  if (state?.sizeStatedNowhere === true ? statedSize : states('fontSizePt')) {
-    // §17.3.2.38 w:sz — half-points.
-    const half = Math.round(r.fontSizePt * 2);
-    out.push(`<w:sz w:val="${half}"/>`, `<w:szCs w:val="${half}"/>`);
+  // §17.3.2.38 w:sz — half-points. And §17.3.2.39 w:szCs, where it is not the
+  // size the package's root gives it: the default stated there, or Word's own
+  // 10pt under a `w:rPrDefault` that states none and 12 without one.
+  const nowhere = state?.sizeStatedNowhere === true;
+  const size = latin.fontSizeDefault === true && nowhere ? undefined : latin.fontSizePt;
+  const sized = size !== undefined && (nowhere || size !== DEFAULT_RUN.fontSizePt);
+  if (sized) out.push(`<w:sz w:val="${Math.round(size * 2)}"/>`);
+  const rootCs = nowhere ? (state.template.run ? 12 : 10) : DEFAULT_RUN.fontSizePt;
+  const sizeCs = both ? r.fontSizeCsPt : sized ? size : undefined;
+  if (sizeCs !== undefined && (!both || sizeCs !== rootCs)) {
+    out.push(`<w:szCs w:val="${Math.round(sizeCs * 2)}"/>`);
   }
   out.push(...highlightXml(r.highlightColorHex));
   // §17.3.2.40 — `w:u @w:color`, the rule's own colour where it has one: a
@@ -2527,12 +2693,8 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.20 — the Latin language, and `@w:eastAsia` the East Asian one:
   // which drawing of a unified Han character the run is in. Left out, a
   // Japanese document's Han came back in the Chinese drawing.
-  const lang = [
-    ...(r.lang !== undefined ? [`w:val="${escapeAttr(r.lang)}"`] : []),
-    ...(r.eastAsianLang !== undefined ? [`w:eastAsia="${escapeAttr(r.eastAsianLang)}"`] : []),
-    ...(r.bidiLang !== undefined ? [`w:bidi="${escapeAttr(r.bidiLang)}"`] : []),
-  ];
-  if (lang.length > 0) out.push(`<w:lang ${lang.join(' ')}/>`);
+  const lang = langXml(r);
+  if (lang) out.push(lang);
   // §17.3.2.36 — the style separator's mark, after the language.
   if (r.specVanish === true) out.push('<w:specVanish/>');
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
@@ -2541,6 +2703,16 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
     out.push(`<w14:ligatures w14:val="${r.ligatures}"/>`);
   }
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
+}
+
+// §17.3.2.20 `w:lang` — the languages a run states, or a document's defaults.
+function langXml(r: RunProperties): string {
+  const lang = [
+    ...(r.lang !== undefined ? [`w:val="${escapeAttr(r.lang)}"`] : []),
+    ...(r.eastAsianLang !== undefined ? [`w:eastAsia="${escapeAttr(r.eastAsianLang)}"`] : []),
+    ...(r.bidiLang !== undefined ? [`w:bidi="${escapeAttr(r.bidiLang)}"`] : []),
+  ];
+  return lang.length > 0 ? `<w:lang ${lang.join(' ')}/>` : '';
 }
 
 // §17.3.2.40 `w:u` — the style, and the colour when the run states one.
@@ -2602,14 +2774,23 @@ function framePrXml(f: FrameProperties): string {
 }
 
 // INNER content of w:pPr (no wrapper, so a section break can be appended).
-function pPrBody(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperties): string {
+function pPrBody(
+  p: ResolvedParagraphProperties,
+  state: WriteState,
+  level?: ParagraphProperties,
+  columnPt?: number,
+): string {
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
-  // below is the schema's — keepNext, keepLines, pageBreakBefore, framePr,
-  // widowControl, numPr, pBdr, shd, tabs, bidi, spacing, ind, jc, outlineLvl — and it is not
+  // below is the schema's — pStyle, keepNext, keepLines, pageBreakBefore,
+  // framePr, widowControl, numPr, pBdr, shd, tabs, bidi, snapToGrid, spacing,
+  // ind, contextualSpacing, jc, textDirection, outlineLvl — and it is not
   // the order these were written in until now: `w:pBdr` and `w:tabs` were
   // appended after `w:jc`, which LibreOffice reads anyway and Word does not.
   const out: Array<string> = [];
+  // §17.3.1.27 — the style's name alone (see `writtenStyles`).
+  const style = p.styleId !== undefined ? state.styles.get(p.styleId) : undefined;
+  if (style) out.push(`<w:pStyle w:val="${escapeAttr(style.id)}"/>`);
   if (p.keepNext) out.push('<w:keepNext/>');
   if (p.keepLines) out.push('<w:keepLines/>');
   if (p.pageBreakBefore) out.push('<w:pageBreakBefore/>');
@@ -2638,36 +2819,94 @@ function pPrBody(p: ResolvedParagraphProperties, levelIndents?: ParagraphPropert
   // The header and footer path hands this raw properties rather than resolved
   // ones, so the field the type promises may not be there.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  const tabs = p.tabs ?? [];
-  if (tabs.length > 0) {
-    const stops = tabs
-      .map((t) => {
-        const pos = twips(t.positionPt);
-        const leader = t.leader !== undefined ? ` w:leader="${escapeAttr(t.leader)}"` : '';
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        return `<w:tab w:val="${escapeAttr(t.alignment ?? 'left')}" w:pos="${String(pos)}"${leader}/>`;
-      })
-      .join('');
-    out.push(`<w:tabs>${stops}</w:tabs>`);
-  }
+  const tabs = tabsXml(p.tabs ?? [], level?.tabs, columnPt);
+  if (tabs) out.push(tabs);
   // A drawing's carrier and a band's lines come with RAW properties, where a
   // direction nobody stated is absent — not the opposite of the default.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (p.bidi !== undefined && p.bidi !== DEFAULT_PARA.bidi) out.push(toggle('w:bidi', p.bidi));
-  const spacing = spacingXml(p);
+  // §17.3.1.32 — on is what a paragraph is that does not say.
+  if (p.snapToGrid === false) out.push('<w:snapToGrid w:val="0"/>');
+  const spacing = spacingXml(p, state.template.paragraph);
   if (spacing) out.push(spacing);
-  const ind = indXml(p, levelIndents);
+  const ind = indXml(p, level);
   if (ind) out.push(ind);
+  // §17.3.1.9 — a list's items sit together by it. Read and never written, a
+  // list converted came back with every item its style's 10pt off the next.
+  if (p.contextualSpacing) out.push('<w:contextualSpacing/>');
   if (JC.has(p.alignment) && p.alignment !== DEFAULT_PARA.alignment) {
     out.push(`<w:jc w:val="${p.alignment}"/>`);
   }
+  // §17.3.1.41 — a side tab's text, running up or down the page.
+  if (p.textDirection) out.push(`<w:textDirection w:val="${p.textDirection}"/>`);
   if (p.outlineLevel !== undefined) out.push(`<w:outlineLvl w:val="${p.outlineLevel}"/>`);
   return out.join('');
 }
 
-function pPrXml(p: ResolvedParagraphProperties): string {
-  const inner = pPrBody(p);
-  return inner !== '' ? `<w:pPr>${inner}</w:pPr>` : '';
+/**
+ * §17.3.1.38 `w:tabs` — a paragraph's stops, and §17.18.90 `clear` for the ones
+ * the list level it is an item of states and it has taken away. A stop that
+ * reaches for an edge of the column is written where its tab stands (see
+ * `positionTabs`), and Word goes by that alone. LibreOffice takes the tab for a
+ * plain one and goes by the stops, so in a header or a footer, whose column is
+ * known, the paragraph has one there as well, as Word's own Header style does.
+ */
+function tabsXml(
+  tabs: ReadonlyArray<TabStop>,
+  level: ReadonlyArray<TabStop> = [],
+  columnPt?: number,
+): string {
+  const own = tabs.filter((t) => t.relativeTo === undefined);
+  for (const { relativeTo, ...edge } of tabs) {
+    if (relativeTo === undefined || columnPt === undefined || !(columnPt > 0)) continue;
+    const at = relativeTo === 'center' ? columnPt / 2 : columnPt;
+    if (own.some((t) => Math.abs(t.positionPt - at) < 0.05)) continue;
+    own.push({ ...edge, positionPt: pt(at) });
+  }
+  const cleared = level.filter(
+    (t) => !own.some((o) => Math.abs(o.positionPt - t.positionPt) < 0.01),
+  );
+  const stops = [
+    ...cleared.map((t) => ({ pos: t.positionPt, xml: `<w:tab w:val="clear"` })),
+    ...own.map((t) => ({
+      pos: t.positionPt,
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      xml: `<w:tab w:val="${escapeAttr(t.alignment ?? 'left')}"`,
+      leader: t.leader,
+    })),
+  ]
+    .sort((a, b) => a.pos - b.pos)
+    .map((t) => {
+      const leader = 'leader' in t && t.leader !== undefined ? ` w:leader="${t.leader}"` : '';
+      return `${t.xml} w:pos="${String(twips(t.pos))}"${leader}/>`;
+    });
+  return stops.length > 0 ? `<w:tabs>${stops.join('')}</w:tabs>` : '';
+}
+
+/**
+ * §17.3.3.15 `w:ptab` — the paragraph's tabs that go to the middle or the far
+ * side of the column, as its text holds them: the reader gives each a stop of
+ * its own (`TabStop.relativeTo`), last in the list and in the order of the
+ * text. Written as a stop at 0, the date Word keeps against the right of a
+ * header came back hard against its left part. Every tab of the 21 paragraphs
+ * of the corpus that hold one is such a tab; where there are more tabs than
+ * such stops, the last ones are taken to be theirs.
+ *
+ * @param p The paragraph.
+ * @returns For each tab of its text in order, the `w:ptab`, or `undefined` for a plain one.
+ */
+function positionTabs(p: Paragraph): Array<string | undefined> {
+  const stops = (p.properties.tabs ?? []).filter((t) => t.relativeTo !== undefined);
+  if (stops.length === 0) return [];
+  const count = p.runs.reduce((n, run) => n + run.text.split('\t').length - 1, 0);
+  const plain = Math.max(0, count - stops.length);
+  return [
+    ...Array.from({ length: plain }, () => undefined),
+    ...stops.map(
+      (t) =>
+        `<w:ptab w:relativeTo="margin" w:alignment="${t.relativeTo!}" w:leader="${t.leader ?? 'none'}"/>`,
+    ),
+  ];
 }
 
 // A pPr with an optional mid-document section break (§17.6.17) appended — for
@@ -2681,7 +2920,7 @@ function pPrXml(p: ResolvedParagraphProperties): string {
 // to the line below it (7.27pt under 'word').
 function pPrWithSect(p: ParagraphProperties, state: WriteState, closingSectPr?: string): string {
   const mark = p.runProperties ? rPrXml(p.runProperties as ResolvedRunProperties, state) : '';
-  const inner = pPrBody(p as ResolvedParagraphProperties) + mark + (closingSectPr ?? '');
+  const inner = pPrBody(p as ResolvedParagraphProperties, state) + mark + (closingSectPr ?? '');
   return inner !== '' ? `<w:pPr>${inner}</w:pPr>` : '';
 }
 
@@ -2723,24 +2962,28 @@ function indXml(p: ResolvedParagraphProperties, levelIndents?: ParagraphProperti
   return attrs.length > 0 ? `<w:ind ${attrs.join(' ')}/>` : '';
 }
 
-function spacingXml(p: ResolvedParagraphProperties): string {
+function spacingXml(p: ResolvedParagraphProperties, template: boolean): string {
   const attrs: Array<string> = [];
   if (stated(p.spacingBefore) && p.spacingBefore !== DEFAULT_PARA.spacingBefore) {
     attrs.push(`w:before="${twips(p.spacingBefore)}"`);
   }
-  if (stated(p.spacingAfter) && p.spacingAfter !== DEFAULT_PARA.spacingAfter) {
-    attrs.push(`w:after="${twips(p.spacingAfter)}"`);
-  }
+  // In a package that leaves its paragraph defaults to Word's template, what a
+  // layer states is written though it is the default, and what none does is not.
+  const afterStated = template
+    ? p.spacingAfterDefault !== true
+    : p.spacingAfter !== DEFAULT_PARA.spacingAfter;
+  if (stated(p.spacingAfter) && afterStated) attrs.push(`w:after="${twips(p.spacingAfter)}"`);
   // §17.3.1.3/§17.3.1.1 — an automatic space goes back as its flag beside the
   // length, which a reader that honours the flag ignores: the length alone
   // read as a stated one, and Word gives that to a document's first paragraph.
   if (p.spacingBeforeAuto === HTML_AUTO_SPACING_PT) attrs.push('w:beforeAutospacing="1"');
   if (p.spacingAfterAuto === HTML_AUTO_SPACING_PT) attrs.push('w:afterAutospacing="1"');
-  if (
-    (p.spacingLineRule !== DEFAULT_PARA.spacingLineRule ||
-      p.spacingLine !== DEFAULT_PARA.spacingLine) &&
-    p.spacingLine > 0
-  ) {
+  // A line below zero is written too: Word's own files hold them.
+  const lineStated = template
+    ? p.spacingLineDefault !== true
+    : p.spacingLineRule !== DEFAULT_PARA.spacingLineRule ||
+      p.spacingLine !== DEFAULT_PARA.spacingLine;
+  if (lineStated && stated(p.spacingLine) && p.spacingLine !== 0) {
     // §17.3.1.33: 'auto' line spacing is in 240ths of a line, exact/atLeast
     // in twips — and the reader reads either as twips, so an 'auto' line is
     // twelve points a single line (see the HTML writer's `line-height`), and
@@ -2760,7 +3003,7 @@ function rFontsXml(
   state?: WriteState,
   hint?: RunProperties['fontHint'],
 ): string {
-  const hinted = hint === 'eastAsia' ? ' w:hint="eastAsia"' : '';
+  const hinted = hint !== undefined && hint !== 'default' ? ` w:hint="${hint}"` : '';
   // A band's runs come with RAW properties, and a run that names no face has
   // no font map at all: ZapfDingbats.pdf's foot threw here, and the whole
   // package with it.
@@ -2938,32 +3181,70 @@ function rawParaPrXml(p: ParagraphProperties): string {
     if (p.indentFirstLine < 0) attrs.push(`w:hanging="${twips(-p.indentFirstLine)}"`);
     else attrs.push(`w:firstLine="${twips(p.indentFirstLine)}"`);
   }
+  // §17.18.90 `num` — the stop the text after the number stands at, as Word
+  // spells it in a level.
+  const stops = (p.tabs ?? []).map((t) => {
+    const val = t.alignment === 'left' ? 'num' : t.alignment;
+    const leader = t.leader !== undefined ? ` w:leader="${t.leader}"` : '';
+    return `<w:tab w:val="${val}" w:pos="${String(twips(t.positionPt))}"${leader}/>`;
+  });
+  const tabs = stops.length > 0 ? `<w:tabs>${stops.join('')}</w:tabs>` : '';
   const ind = attrs.length > 0 ? `<w:ind ${attrs.join(' ')}/>` : '';
   const jc =
     p.alignment !== undefined && JC.has(p.alignment) ? `<w:jc w:val="${p.alignment}"/>` : '';
-  return ind || jc ? `<w:pPr>${jc}${ind}</w:pPr>` : '';
+  // §17.3.1.26 — the schema's order; see `pPrBody`.
+  const inner = tabs + ind + jc;
+  return inner !== '' ? `<w:pPr>${inner}</w:pPr>` : '';
 }
 
 function rawRunPrXml(r: RunProperties): string {
   // §17.3.2.28 — the schema's own order; see `rPrXml`.
   const out: Array<string> = [];
   const fonts =
-    r.fontFamily || r.fontHint === 'eastAsia' ? rawRFontsXml(r.fontFamily ?? {}, r.fontHint) : '';
+    r.fontFamily || r.fontHint !== undefined ? rawRFontsXml(r.fontFamily ?? {}, r.fontHint) : '';
   if (fonts) out.push(fonts);
-  if (r.bold !== undefined) out.push(toggle('w:b', r.bold));
-  if (r.italic !== undefined) out.push(toggle('w:i', r.italic));
-  if (r.strike !== undefined) out.push(toggle('w:strike', r.strike));
-  if (r.hidden !== undefined) out.push(toggle('w:vanish', r.hidden));
-  if (r.webHidden !== undefined) out.push(toggle('w:webHidden', r.webHidden));
-  if (r.colorHex !== undefined) out.push(`<w:color w:val="${r.colorHex}"/>`);
+  const flags: ReadonlyArray<readonly [string, boolean | undefined]> = [
+    ['w:b', r.bold],
+    ['w:bCs', r.boldCs],
+    ['w:i', r.italic],
+    ['w:iCs', r.italicCs],
+    ['w:caps', r.caps],
+    ['w:smallCaps', r.smallCaps],
+    ['w:strike', r.strike],
+    ['w:vanish', r.hidden],
+    ['w:webHidden', r.webHidden],
+  ];
+  for (const [tag, on] of flags) if (on !== undefined) out.push(toggle(tag, on));
+  if (r.colorHex !== undefined) {
+    out.push(`<w:color w:val="${r.colorAuto === true ? 'auto' : r.colorHex}"/>`);
+  }
+  if (r.letterSpacingPt !== undefined) {
+    out.push(`<w:spacing w:val="${String(Math.round(r.letterSpacingPt * 20))}"/>`);
+  }
+  if (r.widthScale !== undefined) {
+    out.push(
+      `<w:w w:val="${String(Math.min(600, Math.max(1, Math.round(r.widthScale * 100))))}"/>`,
+    );
+  }
+  if (r.kerningMinPt !== undefined) {
+    out.push(`<w:kern w:val="${String(Math.round(r.kerningMinPt * 2))}"/>`);
+  }
   if (r.raisePt !== undefined) {
     out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);
   }
   if (r.fontSizePt !== undefined) out.push(`<w:sz w:val="${Math.round(r.fontSizePt * 2)}"/>`);
+  if (r.fontSizeCsPt !== undefined) {
+    out.push(`<w:szCs w:val="${Math.round(r.fontSizeCsPt * 2)}"/>`);
+  }
   out.push(...highlightXml(r.highlightColorHex));
   if (r.underline !== undefined) out.push(underlineXml({ ...r, underline: r.underline }));
   if (r.shadingColorHex !== undefined) out.push(runShdXml(r.shadingColorHex));
   if (r.verticalAlign !== undefined) out.push(`<w:vertAlign w:val="${r.verticalAlign}"/>`);
+  if (r.rtl !== undefined) out.push(toggle('w:rtl', r.rtl));
+  if (r.complexScript !== undefined) out.push(toggle('w:cs', r.complexScript));
+  const lang = langXml(r);
+  if (lang) out.push(lang);
+  if (r.specVanish !== undefined) out.push(toggle('w:specVanish', r.specVanish));
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
 }
 
@@ -2971,8 +3252,9 @@ function rawRFontsXml(fonts: FontFamilyMap, hint?: RunProperties['fontHint']): s
   const attrs: Array<string> = [];
   if (fonts.ascii) attrs.push(`w:ascii="${escapeAttr(fonts.ascii)}"`);
   if (fonts.hAnsi) attrs.push(`w:hAnsi="${escapeAttr(fonts.hAnsi)}"`);
+  if (fonts.eastAsia) attrs.push(`w:eastAsia="${escapeAttr(fonts.eastAsia)}"`);
   if (fonts.cs) attrs.push(`w:cs="${escapeAttr(fonts.cs)}"`);
-  if (hint === 'eastAsia') attrs.push('w:hint="eastAsia"');
+  if (hint !== undefined) attrs.push(`w:hint="${hint}"`);
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
 }
 
@@ -3041,6 +3323,12 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   // §17.6.20 — which way the lines run, after the title-page toggle as
   // CT_SectPr orders them.
   if (s.textDirection) parts.push(`<w:textDirection w:val="${s.textDirection}"/>`);
+  // §17.6.5 — the grid the section's lines stand on, all but those of a
+  // paragraph that says `w:snapToGrid w:val="0"`. Left out, a page ruled at 18pt
+  // came back at its fonts' own line heights.
+  if (s.gridLinePitchPt !== undefined) {
+    parts.push(`<w:docGrid w:type="lines" w:linePitch="${twips(s.gridLinePitchPt)}"/>`);
+  }
   // [MS-DOCX] — the columns the footnotes are set in, last, as Word writes it.
   if (s.footnoteColumns !== undefined) {
     parts.push(`<w15:footnoteColumns w:val="${String(s.footnoteColumns)}"/>`);

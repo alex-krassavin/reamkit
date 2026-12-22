@@ -200,7 +200,7 @@ its SVG a picture of each sheet, whole (SpreadsheetML below) — `convert('md')`
 Markdown), `convert('docx')` (write WordprocessingML back out) and
 `convert('xlsx')` (write SpreadsheetML back out — spreadsheet input only). The writers are for normalization, sanitization,
 in-browser editing, and round-tripping. The docx round-trip is semantic, not
-byte-exact, but complete — text, tables, images, lists, links, headers/footers,
+byte-exact — text, tables, images, lists, links, headers/footers,
 multi-section geometry, footnotes/endnotes (with the separator paragraphs
 their band opens with, §17.11.11), charts and OfficeMath all write
 back, and so do a paragraph's tab stops (§17.3.1.38) and its own rules
@@ -217,7 +217,19 @@ section's page-number numerals (§17.6.12 `w:pgNumType`) and the way its lines r
 (§17.6.20 `w:textDirection`). The document's settings write back too — headers of
 its own for the even pages, a gutter at the head, `doNotExpandShiftReturn` and the
 compatibility mode (§17.15.1) — and the styles part states the defaults the
-writer leaves out, which Word would otherwise take from its own Normal template.
+writer leaves out, which Word would otherwise take from its own Normal template;
+a document that leaves them to that template itself is written without them.
+A list whose items sit together (§17.3.1.9 `w:contextualSpacing`) stays so: the
+paragraphs of such a document name their styles, which the rule goes by. So do a
+run's complex-script bold, slant and size (§17.3.2.2 `w:bCs`, `w:iCs`, `w:szCs`),
+the document grid and the paragraphs that stand off it (§17.6.5, §17.3.1.32), a
+tab to the middle or the far edge of the column (§17.3.3.15 `w:ptab`), a list
+level's own tab stops and run properties, a symbol by its font and code
+(§17.3.3.30 `w:sym`), a form checkbox as its field and the document's language.
+Not written back yet, and not reported as losses: a floating table's position,
+page borders, line numbering, a gutter, the rule between columns, the cells a
+row skips at its start (`w:gridBefore`), picture bullets, a page's background and
+an equation's own size.
 A picture keeps how it is drawn into its frame — its crop
 (§20.1.8.55 `a:srcRect`), its turn and mirror (§20.1.7.6 `a:xfrm`) and its
 opacity (`a:alphaModFix`) — so a cropped picture read from Word and saved again

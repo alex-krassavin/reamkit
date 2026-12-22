@@ -6,6 +6,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { ShapeTextBody } from '@/core/document-model';
 import { Ream } from '@/core/converter/ream';
 import { OpcPackage } from '@/core/opc';
+import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { writeDocx } from '@/word/docx-writer';
 import { readDocx } from '@/word/docx-reader';
@@ -1278,6 +1279,7 @@ describe('what a reader can actually draw', () => {
         },
       ],
       sections: [],
+      styles: EMPTY_STYLE_SHEET,
       resources: { images: new Map() },
     }) as unknown as FlowDoc;
 
@@ -1471,9 +1473,10 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
     // Without one, Word set every paragraph in its template's Normal: 8pt
     // after each, lines 1.08 apart, and the model's own 11pt runs in 12.
     // (A document no Word set: a size its runs state nowhere is that 11pt.)
-    const { typesetBy: _word, ...flow } = readDocx(
+    const { typesetBy: _word, ...read } = readDocx(
       buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'),
     ).doc;
+    const flow = { ...read, styles: EMPTY_STYLE_SHEET };
     const written = writeDocx(flow).bytes;
     const pkg = OpcPackage.open(written);
     const styles = decode(pkg.getPart('word/styles.xml')!);
@@ -1677,7 +1680,7 @@ describe('a document written for another program to read', () => {
       '<w:fldChar w:fldCharType="separate"/>',
       '<w:fldChar w:fldCharType="end"/>',
     ]) {
-      expect(xml).toContain(`<w:rPr><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr>${piece}`);
+      expect(xml).toContain(`<w:rPr><w:sz w:val="15"/></w:rPr>${piece}`);
     }
     // …and it reads back as the page number it is.
     const runs = readDocx(bytes).doc.body.flatMap((b) =>
@@ -1876,5 +1879,242 @@ describe('a document written for another program to read', () => {
       /<w:p><w:pPr><w:spacing w:line="1" w:lineRule="exact"\/><\/w:pPr><w:r><w:drawing>/u,
     );
     expect(FLOAT_CARRIER.spacingLineRule).toBe('exact');
+  });
+});
+
+describe('what a Word document states is on its copy', () => {
+  type Item = Extract<FlowDoc['body'][number], { kind: 'paragraph' }>['paragraph'];
+  const paragraphs = (doc: FlowDoc): Array<Item> =>
+    doc.body.flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
+  const part = (bytes: Uint8Array, name: string): string =>
+    decode(OpcPackage.open(bytes).getPart(`word/${name}`)!);
+  const p = (text: string, pPr = '', rPr = ''): string =>
+    `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+  const DEFAULTS =
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>' +
+    '<w:lang w:val="pl-PL" w:eastAsia="ja-JP" w:bidi="he-IL"/></w:rPr></w:rPrDefault>' +
+    '<w:pPrDefault/></w:docDefaults>';
+
+  it('names the styles where w:contextualSpacing goes by them (§17.3.1.9), and nowhere else', () => {
+    const styles =
+      `${DEFAULTS}<w:style w:type="paragraph" w:default="1" w:styleId="Standard"><w:name w:val="Normal"/></w:style>` +
+      '<w:style w:type="paragraph" w:styleId="Listenabsatz"><w:name w:val="List Paragraph"/>' +
+      '<w:pPr><w:spacing w:after="160"/><w:contextualSpacing/></w:pPr></w:style>' +
+      // An id the package has for a style of its own.
+      '<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Fancy"/></w:style>';
+    const list = '<w:pStyle w:val="Listenabsatz"/>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('one', list) +
+          p('two', list) +
+          p('body', '<w:pStyle w:val="Standard"/>') +
+          p('fancy', '<w:pStyle w:val="Normal"/>'),
+        { stylesXml: styles },
+      ),
+    ).doc;
+    const written = writeDocx(source).bytes;
+    const copy = paragraphs(readDocx(written).doc).map((q) => q.properties);
+    expect(copy.map((q) => q.contextualSpacing)).toEqual([true, true, false, false]);
+    expect(copy.map((q) => q.styleId)).toEqual([
+      'Listenabsatz',
+      'Listenabsatz',
+      'Normal',
+      'Normal_',
+    ]);
+    expect(copy.map((q) => q.spacingAfter)).toEqual([8, 8, 0, 0]);
+    expect(part(written, 'styles.xml')).toContain(
+      '<w:style w:type="paragraph" w:styleId="Listenabsatz"><w:name w:val="List Paragraph"/>' +
+        '<w:basedOn w:val="Normal"/></w:style>',
+    );
+    const plain = readDocx(
+      buildDocxFromBody(p('fancy', '<w:pStyle w:val="Normal"/>'), { stylesXml: styles }),
+    ).doc;
+    expect(part(writeDocx(plain).bytes, 'document.xml')).not.toContain('w:pStyle');
+  });
+
+  it('keeps the bold, the slant and the size of its complex script (§17.3.2.2)', () => {
+    const forms = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map(({ runs: [r] }) => {
+        const { bold, italic, fontSizePt, boldCs, italicCs, fontSizeCsPt, latinForm } =
+          r!.properties;
+        return { bold, italic, fontSizePt, boldCs, italicCs, fontSizeCsPt, latinForm };
+      });
+    const source = readDocx(
+      buildDocxFromBody(
+        p('latin', '', '<w:b/><w:sz w:val="18"/><w:szCs w:val="28"/>') +
+          p('both', '', '<w:bCs/><w:i/><w:sz w:val="18"/>') +
+          p('שלום', '', '<w:b/><w:iCs/><w:sz w:val="18"/><w:szCs w:val="28"/><w:rtl/>'),
+        { stylesXml: DEFAULTS },
+      ),
+    ).doc;
+    const [latin, both, rtl] = forms(source) as Array<Record<string, unknown>>;
+    expect(latin).toMatchObject({ bold: true, fontSizePt: 9, fontSizeCsPt: 14 });
+    expect(both).toMatchObject({ bold: false, boldCs: true, italic: true });
+    expect(rtl).toMatchObject({ bold: false, italic: true, fontSizePt: 14 });
+    expect(forms(readDocx(writeDocx(source).bytes).doc)).toEqual(forms(source));
+    // A document of another program states one of each, and the copy both.
+    const { fontSizeCsPt: _size, ...one } = paragraphs(source)[0]!.runs[0]!.properties;
+    const other: FlowDoc = {
+      ...source,
+      body: [
+        {
+          kind: 'paragraph',
+          paragraph: { properties: {}, runs: [{ text: 'x', properties: one }] },
+        },
+      ],
+    };
+    expect(part(writeDocx(other).bytes, 'document.xml')).toContain(
+      '<w:b/><w:bCs/><w:sz w:val="18"/><w:szCs w:val="18"/>',
+    );
+  });
+
+  it('keeps the document grid, who stands off it, and a side tab that reads upwards', () => {
+    const source = readDocx(
+      buildDocxFromBody(
+        p('on') +
+          p('off', '<w:snapToGrid w:val="0"/>') +
+          p('up', '<w:textDirection w:val="btLr"/>') +
+          p('tight', '<w:spacing w:line="-260" w:lineRule="auto"/>') +
+          '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:docGrid w:type="lines" w:linePitch="360"/></w:sectPr>',
+      ),
+    ).doc;
+    const copy = readDocx(writeDocx(source).bytes).doc;
+    expect(source.sections[0]?.properties.gridLinePitchPt).toBe(18);
+    expect(copy.sections[0]?.properties.gridLinePitchPt).toBe(18);
+    const of = paragraphs(copy).map((q) => q.properties);
+    expect(of.map((q) => q.snapToGrid)).toEqual([undefined, false, undefined, undefined]);
+    expect(of[2]?.textDirection).toBe('btLr');
+    expect(of[3]?.spacingLine).toBe(-13);
+  });
+
+  it('writes a tab to an edge of the column as the w:ptab it is (§17.3.3.15)', () => {
+    const header =
+      '<w:p><w:r><w:t>left</w:t></w:r>' +
+      '<w:r><w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/><w:t>mid</w:t></w:r>' +
+      '<w:r><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/><w:t>right</w:t></w:r></w:p>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('body') +
+          '<w:sectPr><w:headerReference w:type="default" r:id="rId10"/><w:pgSz w:w="12240" w:h="15840"/>' +
+          '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
+        { headerXml: header },
+      ),
+    ).doc;
+    const xml = part(writeDocx(source).bytes, 'header1.xml');
+    // …with a stop where each goes, for LibreOffice, which takes it for a tab.
+    expect(xml).toContain(
+      '<w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs>',
+    );
+    expect(xml).toMatch(
+      /left<\/w:t><\/w:r>.*w:alignment="center" w:leader="none"\/>.*mid<.*w:alignment="right" w:leader="none"\/>.*right</u,
+    );
+    expect(xml).not.toContain('<w:tab/>');
+    expect(xml).not.toContain('w:pos="0"');
+  });
+
+  it('keeps what a list level says of its number, in the order of the schema', () => {
+    const level =
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>' +
+      '<w:pPr><w:tabs><w:tab w:val="num" w:pos="720"/></w:tabs><w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/></w:pPr>' +
+      '<w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Batang" w:hint="default"/><w:bCs/><w:caps/>' +
+      '<w:color w:val="auto"/><w:spacing w:val="20"/><w:sz w:val="18"/><w:szCs w:val="28"/><w:lang w:val="pl-PL"/></w:rPr></w:lvl>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('kept', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>') +
+          p(
+            'taken away',
+            '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:tabs><w:tab w:val="clear" w:pos="720"/></w:tabs>',
+          ),
+        {
+          numberingXml: `<w:abstractNum w:abstractNumId="0">${level}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+        },
+      ),
+    ).doc;
+    const written = writeDocx(source).bytes;
+    const copy = readDocx(written).doc;
+    const first = (doc: FlowDoc): unknown => doc.numbering?.abstractNums.get('0')?.levels.get(0);
+    expect(first(copy)).toEqual(first(source));
+    expect(part(written, 'numbering.xml')).toMatch(/<w:tabs>.*<w:ind .*<w:jc /u);
+    const stops = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map((q) => q.properties.tabs?.map((t) => t.positionPt));
+    expect(stops(source)).toEqual([[36], []]);
+    expect(stops(copy)).toEqual(stops(source));
+  });
+
+  it('is in the language of the defaults (§17.3.2.20)', () => {
+    const source = readDocx(buildDocxFromBody(p('tekst'), { stylesXml: DEFAULTS })).doc;
+    expect(source.language).toBe('pl-PL');
+    const written = writeDocx(source).bytes;
+    expect(readDocx(written).doc.language).toBe('pl-PL');
+    expect(part(written, 'styles.xml')).toContain(
+      '<w:lang w:val="pl-PL" w:eastAsia="ja-JP" w:bidi="he-IL"/></w:rPr></w:rPrDefault>',
+    );
+  });
+
+  it('leaves out the half of the defaults its package left to Word (§17.7.5)', () => {
+    // Word fills a half that is not there from its template: 12pt, and 8pt
+    // after lines of 278/240. An empty w:rPrDefault is there, and is 10pt.
+    const halves = (stylesXml: string): [boolean, boolean, FlowDoc] => {
+      const source = readDocx(
+        buildDocxFromBody(p('plain') + p('stated', '<w:spacing w:after="0" w:line="240"/>'), {
+          stylesXml,
+        }),
+      ).doc;
+      const written = writeDocx(source).bytes;
+      const xml = part(written, 'styles.xml');
+      return [
+        xml.includes('<w:rPrDefault>'),
+        xml.includes('<w:pPrDefault>'),
+        readDocx(written).doc,
+      ];
+    };
+    const [run, paragraph, neither] = halves('<w:docDefaults/>');
+    expect([run, paragraph]).toEqual([false, false]);
+    expect(neither.styles.wordTemplate?.run?.fontSizePt).toBe(12);
+    const [plain, stated] = paragraphs(neither).map((q) => q.properties);
+    expect([plain?.spacingAfterDefault, plain?.spacingLineDefault]).toEqual([true, true]);
+    expect([stated?.spacingAfterDefault, stated?.spacingLineDefault]).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const [empty, both, unsized] = halves(
+      '<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault/></w:docDefaults>',
+    );
+    expect([empty, both]).toEqual([true, true]);
+    expect(unsized.styles.wordTemplate).toBeUndefined();
+    expect(paragraphs(unsized)[0]?.runs[0]?.properties).toMatchObject({
+      fontSizeDefault: true,
+      fontSizeCsPt: 10,
+    });
+  });
+
+  it('writes a symbol by its font and code, a checkbox as its field, and a page number with no result', () => {
+    const field = (code: string, data = ''): string =>
+      `<w:r><w:fldChar w:fldCharType="begin">${data}</w:fldChar></w:r><w:r><w:instrText> ${code} </w:instrText></w:r>` +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+    const box =
+      '<w:ffData><w:checkBox><w:size w:val="28"/><w:default w:val="1"/></w:checkBox></w:ffData>';
+    const source = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:sym w:font="Wingdings" w:char="F0E8"/></w:r></w:p>' +
+          `<w:p>${field('FORMCHECKBOX', box)}</w:p><w:p>${field('PAGE')}</w:p>`,
+      ),
+    ).doc;
+    const runs = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map((q) =>
+        q.runs.map(({ text, symbolFont, writtenAs, formCheckBox, field: page }) => ({
+          text,
+          symbolFont,
+          writtenAs,
+          formCheckBox,
+          page,
+        })),
+      );
+    expect(runs(source)).toMatchObject([
+      [{ symbolFont: 'Wingdings', writtenAs: '\uF0E8' }],
+      [{ formCheckBox: { checked: true, sizePt: 14 } }],
+      [{ text: '', page: 'PAGE' }],
+    ]);
+    expect(runs(readDocx(writeDocx(source).bytes).doc)).toEqual(runs(source));
   });
 });
