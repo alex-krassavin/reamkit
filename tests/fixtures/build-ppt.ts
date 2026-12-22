@@ -115,10 +115,9 @@ export interface PptStyleRun {
 }
 
 // A paragraph run in a StyleTextPropAtom, over `length` characters.
-export interface PptParaStyleRun {
-  readonly length: number;
+/** What a TextPFException (§2.9.20) states, of a paragraph or of a master's level. */
+export interface PptParaProps {
   readonly align?: number; // TextAlignmentEnum: 0 left, 1 center, 2 right, 3 justify, 4 distribute
-  readonly level?: number; // indent level 0–4
   // §2.9.20 bulletFlags.fHasBullet + bulletChar (the character, often a symbol
   // font's — Wingdings 0x6C is the filled circle).
   readonly hasBullet?: boolean;
@@ -127,15 +126,24 @@ export interface PptParaStyleRun {
   readonly bulletFontRef?: number;
   /** §2.9.20 bulletSize: 25–400 per cent of the first run's size, −4000 to −1 points. */
   readonly bulletSize?: number;
+  /** §2.9.20 bulletColor: 6-hex RGB or a scheme slot; with it fBulletHasColor, on. */
+  readonly bulletColor?: string | number;
+  /** §2.9.22 fBulletHasColor stated by itself, or as off. */
+  readonly bulletHasColor?: boolean;
   /** §2.9.20 leftMargin / indent, in MASTER UNITS — 576 to the inch, eight to the point. */
   readonly leftMargin?: number;
   readonly indent?: number;
-  /** §2.9.32 ParaSpacing — negative is master units, positive a percentage of the line. */
+  /** §2.2.20 ParaSpacing — negative is master units, positive a percentage of the line. */
   readonly lineSpacing?: number;
   readonly spaceBefore?: number;
   readonly spaceAfter?: number;
   /** §2.9.20 textDirection: 0 left to right, 1 right to left. */
   readonly textDirection?: number;
+}
+
+export interface PptParaStyleRun extends PptParaProps {
+  readonly length: number;
+  readonly level?: number; // indent level 0–4
 }
 
 export interface PptSlideInput {
@@ -360,6 +368,10 @@ export interface BuildPptOptions {
       readonly textDirections?: ReadonlyArray<number>;
       /** A §2.9.16 CFStyle per level: the bits it states, and those that are on. */
       readonly styleBits?: PptStyleBits;
+      /** What each level's TextPFException states besides. */
+      readonly paragraphs?: ReadonlyArray<PptParaProps | undefined>;
+      /** The colour of each level's text: 6-hex RGB or a scheme slot. */
+      readonly colors?: ReadonlyArray<string | number | undefined>;
     }>;
   }>;
 }
@@ -382,6 +394,10 @@ type PptDeckStyles = ReadonlyArray<{
   readonly textDirections?: ReadonlyArray<number>;
   /** A §2.9.16 CFStyle per level: the bits it states, and those that are on. */
   readonly styleBits?: PptStyleBits;
+  /** What each level's TextPFException states besides. */
+  readonly paragraphs?: ReadonlyArray<PptParaProps | undefined>;
+  /** The colour of each level's text: 6-hex RGB or a scheme slot. */
+  readonly colors?: ReadonlyArray<string | number | undefined>;
 }>;
 
 // Build an 8-byte record header + data. A container uses recVer 0xF (low nibble);
@@ -468,6 +484,55 @@ function buildSpecialInfo(
   return Uint8Array.from(out);
 }
 
+// §2.12.2 ColorIndexStruct: red, green, blue and 0xFE, or a slot of the scheme.
+function colorIndex(color: string | number): Array<number> {
+  if (typeof color === 'number') return [0, 0, 0, color];
+  return [...[0, 2, 4].map((i) => Number.parseInt(color.slice(i, i + 2), 16)), 0xfe];
+}
+
+// A TextPFException (§2.9.20): the mask, then its fields in the SPEC's byte
+// order, not bit order.
+function textPfException(r: PptParaProps): Array<number> {
+  const out: Array<number> = [];
+  const u16 = (v: number): void => void out.push(v & 0xff, (v >> 8) & 0xff);
+  const hasColor = r.bulletHasColor ?? (r.bulletColor !== undefined ? true : undefined);
+  const mask =
+    (r.align !== undefined ? 0x00000800 : 0) | // textAlignment bit
+    (r.hasBullet !== undefined ? 0x00000001 : 0) | // bulletFlags
+    (r.bulletFontRef !== undefined ? 0x00000012 : 0) | // bulletFlags.fBulletHasFont, bulletFontRef
+    (hasColor !== undefined ? 0x00000004 : 0) | // bulletFlags.fBulletHasColor
+    (r.bulletColor !== undefined ? 0x00000020 : 0) | // bulletColor
+    (r.bulletChar !== undefined ? 0x00000080 : 0) | // bulletChar
+    (r.bulletSize !== undefined ? 0x00000040 : 0) | // bulletSize
+    (r.leftMargin !== undefined ? 0x00000100 : 0) |
+    (r.indent !== undefined ? 0x00000400 : 0) |
+    (r.lineSpacing !== undefined ? 0x00001000 : 0) |
+    (r.spaceBefore !== undefined ? 0x00002000 : 0) |
+    (r.spaceAfter !== undefined ? 0x00004000 : 0) |
+    (r.textDirection !== undefined ? 0x00200000 : 0);
+  u16(mask & 0xffff);
+  u16(mask >>> 16);
+  if ((mask & 0x7) !== 0) {
+    u16(
+      (r.hasBullet === true ? 0x0001 : 0) |
+        (r.bulletFontRef !== undefined ? 0x0002 : 0) |
+        (hasColor === true ? 0x0004 : 0),
+    );
+  }
+  if (r.bulletChar !== undefined) u16(r.bulletChar);
+  if (r.bulletFontRef !== undefined) u16(r.bulletFontRef);
+  if (r.bulletSize !== undefined) u16(r.bulletSize);
+  if (r.bulletColor !== undefined) out.push(...colorIndex(r.bulletColor));
+  if (r.align !== undefined) u16(r.align);
+  if (r.lineSpacing !== undefined) u16(r.lineSpacing);
+  if (r.spaceBefore !== undefined) u16(r.spaceBefore);
+  if (r.spaceAfter !== undefined) u16(r.spaceAfter);
+  if (r.leftMargin !== undefined) u16(r.leftMargin);
+  if (r.indent !== undefined) u16(r.indent);
+  if (r.textDirection !== undefined) u16(r.textDirection);
+  return out;
+}
+
 // A StyleTextPropAtom body: the paragraph-run section then the character-run
 // section, in the on-disk field order ppt-text.ts reads back. The last run of each
 // section gets +1 for the phantom paragraph terminator (matching PowerPoint).
@@ -483,32 +548,7 @@ function buildStyleTextProp(
   paraRuns.forEach((r, i) => {
     u32(r.length + (i === paraRuns.length - 1 ? 1 : 0)); // count (+ phantom terminator)
     u16(r.level ?? 0); // indentLevel
-    const mask =
-      (r.align !== undefined ? 0x00000800 : 0) | // textAlignment bit
-      (r.hasBullet !== undefined ? 0x00000001 : 0) | // bulletFlags
-      (r.bulletFontRef !== undefined ? 0x00000012 : 0) | // bulletFlags.fBulletHasFont, bulletFontRef
-      (r.bulletChar !== undefined ? 0x00000080 : 0) | // bulletChar
-      (r.bulletSize !== undefined ? 0x00000040 : 0) | // bulletSize
-      (r.leftMargin !== undefined ? 0x00000100 : 0) |
-      (r.indent !== undefined ? 0x00000400 : 0) |
-      (r.lineSpacing !== undefined ? 0x00001000 : 0) |
-      (r.spaceBefore !== undefined ? 0x00002000 : 0) |
-      (r.spaceAfter !== undefined ? 0x00004000 : 0) |
-      (r.textDirection !== undefined ? 0x00200000 : 0);
-    u32(mask);
-    // The fields follow the mask in the SPEC's byte order, not bit order.
-    if (r.hasBullet !== undefined || r.bulletFontRef !== undefined)
-      u16((r.hasBullet === true ? 0x0001 : 0) | (r.bulletFontRef !== undefined ? 0x0002 : 0));
-    if (r.bulletChar !== undefined) u16(r.bulletChar);
-    if (r.bulletFontRef !== undefined) u16(r.bulletFontRef);
-    if (r.bulletSize !== undefined) u16(r.bulletSize & 0xffff);
-    if (r.align !== undefined) u16(r.align);
-    if (r.lineSpacing !== undefined) u16(r.lineSpacing);
-    if (r.spaceBefore !== undefined) u16(r.spaceBefore);
-    if (r.spaceAfter !== undefined) u16(r.spaceAfter);
-    if (r.leftMargin !== undefined) u16(r.leftMargin);
-    if (r.indent !== undefined) u16(r.indent);
-    if (r.textDirection !== undefined) u16(r.textDirection);
+    out.push(...textPfException(r));
   });
 
   charRuns.forEach((r, i) => {
@@ -688,6 +728,8 @@ export function buildPpt(
             st.bulletChars,
             st.textDirections,
             st.styleBits,
+            st.paragraphs,
+            st.colors,
           ),
         ),
         ...(m.boxes ?? []).map(buildShapeContainer),
@@ -1087,6 +1129,8 @@ function environment(
         st.bulletChars,
         st.textDirections,
         st.styleBits,
+        st.paragraphs,
+        st.colors,
       ),
     );
   if (languages) {
@@ -1107,6 +1151,8 @@ function textMasterStyleAtom(
   bulletChars?: ReadonlyArray<number>,
   textDirections?: ReadonlyArray<number>,
   styleBits?: PptStyleBits,
+  paragraphs?: ReadonlyArray<PptParaProps | undefined>,
+  colors?: ReadonlyArray<string | number | undefined>,
 ): Uint8Array {
   const parts: Array<Uint8Array> = [];
   const head = new Uint8Array(2);
@@ -1114,38 +1160,39 @@ function textMasterStyleAtom(
   parts.push(head);
   for (const size of sizesPt) {
     // A level: its own index (only on the types past `other`), then a
-    // TextPFException stating nothing and a TextCFException stating the size.
+    // TextPFException and a TextCFException stating the size.
     const level = new Uint8Array(textType >= 4 ? 2 : 0);
     const index = parts.length === 1 ? 0 : (parts.length - 1) / 3;
     const bulletChar = bulletChars?.[index];
     const direction = textDirections?.[index];
     const fontRef = typeof fontRefs === 'number' ? fontRefs : fontRefs?.[index];
-    // A TextPFException stating the bullet CHARACTER (mask bit 0x80) and nothing
-    // else — no fHasBullet flag, which is what a real master writes — and the
-    // level's direction (0x00200000) when one is given, after every other field.
-    const pf = new Uint8Array(
-      4 + (bulletChar === undefined ? 0 : 2) + (direction === undefined ? 0 : 2),
+    // A TextPFException stating the bullet CHARACTER (mask bit 0x80) and no
+    // fHasBullet flag, which is what a real master writes, the level's direction
+    // when one is given, and whatever else the test asks for.
+    const pf = Uint8Array.from(
+      textPfException({
+        ...(bulletChar !== undefined ? { bulletChar } : {}),
+        ...(direction !== undefined ? { textDirection: direction } : {}),
+        ...paragraphs?.[index],
+      }),
     );
-    const pv = new DataView(pf.buffer);
-    pv.setUint32(
-      0,
-      (bulletChar === undefined ? 0 : 0x00000080) | (direction === undefined ? 0 : 0x00200000),
-      true,
-    );
-    if (bulletChar !== undefined) pv.setUint16(4, bulletChar, true);
-    if (direction !== undefined) pv.setUint16(pf.length - 2, direction, true);
     const bits = styleBits?.[index];
     // TextCFExceptionMask: size, the typeface when one is named, and the style's
     // own bits. The style comes first, then the typeface, then the size.
     const fields = [...(bits ? [bits.on] : []), ...(fontRef === undefined ? [] : [fontRef]), size];
-    const cf = new Uint8Array(4 + 2 * fields.length);
+    const color = colors?.[index];
+    const cf = new Uint8Array(4 + 2 * fields.length + (color === undefined ? 0 : 4));
     const cv = new DataView(cf.buffer);
     cv.setUint32(
       0,
-      0x00020000 | (fontRef === undefined ? 0 : 0x00010000) | (bits?.mask ?? 0),
+      0x00020000 |
+        (color === undefined ? 0 : 0x00040000) |
+        (fontRef === undefined ? 0 : 0x00010000) |
+        (bits?.mask ?? 0),
       true,
     );
     fields.forEach((v, i) => cv.setUint16(4 + 2 * i, v, true));
+    if (color !== undefined) cf.set(colorIndex(color), cf.length - 4);
     parts.push(level, pf, cf);
   }
   return rec(RT_TEXT_MASTER_STYLE_ATOM, textType, false, concat(parts));

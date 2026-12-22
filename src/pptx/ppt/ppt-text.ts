@@ -36,6 +36,7 @@ import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { hanFaceOfLang } from '@/core/fonts/scripts';
+import { spacingFromLineFraction } from '@/pptx/placeholder-cascade';
 import { applyNumberFormat, excelSerialFromUtcParts } from '@/core/number-format';
 import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
@@ -302,15 +303,24 @@ export interface PptParagraph {
    */
   readonly bulletSize?: number;
   /**
+   * §2.9.20 bulletColor as 6-hex RGB, where §2.9.22 fBulletHasColor says the
+   * bullet has a colour of its own. Absent where it is its text's colour.
+   */
+  readonly bulletColorHex?: string;
+  /**
    * §2.9.20 `leftMargin` — where the paragraph's BODY sits, in points from the
    * text box's own left edge.
    */
   readonly leftMarginPt?: number;
   /** §2.9.20 `indent` — where its FIRST line starts. Left of the body ⇒ hanging. */
   readonly indentPt?: number;
-  /** §2.9.32 `lineSpacing`, as a PERCENTAGE of the line's height — 100 is single. */
+  /**
+   * §2.2.20 `lineSpacing` as stated: from 0 a PERCENTAGE of the line's height,
+   * 100 being single, and below 0 the line's height itself, in eighths of a
+   * point.
+   */
   readonly lineSpacing?: number;
-  /** §2.9.32 `spaceBefore` / `spaceAfter`, in points. */
+  /** §2.9.20 `spaceBefore` / `spaceAfter`, in points. */
   readonly spaceBeforePt?: number;
   readonly spaceAfterPt?: number;
   /**
@@ -1537,27 +1547,7 @@ function readTextInsets(data: Uint8Array, count: number): PptShape['textInsetsPt
  * inherits. A `.ppt` title is 44pt because its MASTER says so — the slide's own
  * StyleTextPropAtom usually states no size at all.
  */
-interface LevelStyle extends CharProps {
-  align?: number;
-  rtl?: boolean;
-  bullet?: string;
-  bulletOn?: boolean;
-  /** §2.9.20 bulletChar as stated, before any face reads it. */
-  bulletCode?: number;
-  /** §2.9.22 BulletFlags.fBulletHasFont — the bullet is in bulletFontRef's face. */
-  bulletHasFont?: boolean;
-  /** §2.9.20 bulletFontRef — an index into the deck's font collection. */
-  bulletFontRef?: number;
-  /** §2.9.22 BulletFlags.fBulletHasSize — the bullet is bulletSize's size. */
-  bulletHasSize?: boolean;
-  /** §2.9.20 bulletSize, as stated (see {@link PptParagraph.bulletSize}). */
-  bulletSize?: number;
-  leftMarginPt?: number;
-  indentPt?: number;
-  lineSpacing?: number;
-  spaceBeforePt?: number;
-  spaceAfterPt?: number;
-}
+type LevelStyle = CharProps & ParaProps;
 /** A master's defaults, by text type (TextHeaderAtom) and indent level. */
 type MasterDefaults = (textType: number, level: number) => LevelStyle | undefined;
 
@@ -1675,28 +1665,16 @@ function readMasterLevels(
   for (let i = 0; i < levels; i++) {
     off += prefix;
     if (off + 4 > d.length) break;
-    const pf = readPfException(d, off);
+    // No scheme: the SLIDE's resolves the colours (see masterDefaults).
+    const pf = readPfException(d, off, undefined);
     if (pf.off + 4 > d.length) break;
-    const cf = readCfException(d, pf.off, undefined, fonts); // the SLIDE's scheme resolves it
+    const cf = readCfException(d, pf.off, undefined, fonts);
     if (cf.off > d.length) break;
     off = cf.off;
     styles.push({
       ...levelBase(textType, styles[styles.length - 1]),
       ...cf.props,
-      ...(pf.align !== undefined ? { align: pf.align } : {}),
-      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
-      ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
-      ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
-      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
-      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
-      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
-      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
-      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
-      ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
-      ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
-      ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
-      ...(pf.spaceBeforePt !== undefined ? { spaceBeforePt: pf.spaceBeforePt } : {}),
-      ...(pf.spaceAfterPt !== undefined ? { spaceAfterPt: pf.spaceAfterPt } : {}),
+      ...pf.props,
     });
   }
   return { styles, off };
@@ -1706,21 +1684,16 @@ function readMasterLevels(
 // title / body style it is a VARIANT of. "Other" is not a variant of anything:
 // it is what a text box drawn on the slide gets, and lending it the outline's
 // style set 38256's four captions in the body's 32pt where every reader shows
-// the sizes they were typed at.
+// the sizes they were typed at. A variant takes WHATEVER its own style leaves
+// unsaid: colour, bullet, spacing and all. LibreOffice 26.8 reads the subtitles
+// and title of 37625, 41246-1 and 42474-2 that way, and gives 42474-2's authors
+// the body's bullet once the "no bullet" their own style states is taken out.
 const TEXT_TYPE_FALLBACK = new Map([
   [5, 1], // centreBody → body
   [6, 0], // centreTitle → title
   [7, 1], // halfBody → body
   [8, 1], // quarterBody → body
 ]);
-
-// Half- and quarter-sized body placeholders are the outline in a smaller box:
-// the body's style is theirs whole, its bullets, margins and spacing with it,
-// their own statements on top — LibreOffice 26.8's PPTStyleSheet builds
-// HalfBody and QuarterBody from a copy of Body. 2cade576's two-column slide 3
-// states only its sizes for them, and drew none of the body's dots, arrows and
-// indents. A centre body is the title slide's subtitle, not the outline.
-const TEXT_TYPE_WHOLE = new Set([7, 8]);
 
 // The lookup a slide uses: its own master first, then the master that one
 // follows, and within each the exact text type before the one it varies. Merged
@@ -1738,42 +1711,19 @@ function masterDefaults(
         const levels = t === undefined ? undefined : styles.get(t);
         const at = levels?.[Math.min(level, levels.length - 1)];
         if (!at) continue;
-        // A variant that the master does not define takes the plain style's
-        // METRICS, not its colour and not its bullet: 41071's subtitle is 36pt
-        // because its run says so, and black and unbulleted because no style
-        // claims it — lending the body style's navy and its dot there painted a
-        // title every reader draws as a plain black line.
-        // How a paragraph is SET goes with them — its margins and the space
-        // around it are the outline's own shape, not a metric. 119877's yellow
-        // caption and all four of 38256's captions are centreBodies their
-        // masters never define; lending them the outline's 8pt-before opened a
-        // gap between every line, and its 27pt hanging indent pushed the text
-        // out of the box it is drawn in. LibreOffice reads `algn="ctr"` and
-        // nothing else for every one of them.
-        const {
-          colorHex: _c,
-          colorIndex: _i,
-          bullet: _b,
-          bulletOn: _o,
-          bulletCode: _bc,
-          bulletHasFont: _bh,
-          bulletFontRef: _bf,
-          bulletHasSize: _bhs,
-          bulletSize: _bs,
-          spaceBeforePt: _sb,
-          spaceAfterPt: _sa,
-          lineSpacing: _ls,
-          leftMarginPt: _lm,
-          indentPt: _ip,
-          ...metrics
-        } = at;
-        const from = t === textType || TEXT_TYPE_WHOLE.has(textType) ? at : metrics;
-        merged = { ...from, ...merged }; // the nearer statement wins
+        merged = { ...at, ...merged }; // the nearer statement wins
       }
     }
-    if (!merged || merged.colorHex !== undefined || merged.colorIndex === undefined) return merged;
-    const slot = scheme?.[merged.colorIndex];
-    return slot === undefined ? merged : { ...merged, colorHex: slot };
+    // The slots its colours name are the SLIDE's scheme's, not the master's.
+    return (
+      merged && {
+        ...merged,
+        ...(merged.color !== undefined ? { color: inScheme(merged.color, scheme) } : {}),
+        ...(merged.bulletColor !== undefined
+          ? { bulletColor: inScheme(merged.bulletColor, scheme) }
+          : {}),
+      }
+    );
   };
 }
 
@@ -2738,8 +2688,6 @@ function readBlipBytes(pictures: Uint8Array, foDelay: number): Uint8Array | unde
 // One character run / paragraph run parsed out of a StyleTextPropAtom.
 /** The character formatting a TextCFException can state (PPT-2). */
 interface CharProps {
-  /** The scheme slot the colour named, when it named one rather than an sRGB. */
-  colorIndex?: number;
   /** The index into the deck's font collection this run's typeface came from. */
   fontRef?: number;
   fontFamily?: string;
@@ -2749,7 +2697,7 @@ interface CharProps {
   italic?: boolean;
   underline?: boolean;
   sizePt?: number;
-  colorHex?: string;
+  color?: PptColor;
   /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
   eastAsianLang?: string;
   /** The face of the run's symbol characters, by its `symbolFontRef`. */
@@ -2760,27 +2708,46 @@ interface CharProps {
 interface CharRun extends CharProps {
   count: number;
 }
-interface ParaRun {
-  count: number;
+/**
+ * A colour as a file states it: 6-hex RGB, or the number of the scheme slot it
+ * names, until the scheme of a slide says which colour that is.
+ */
+type PptColor = string | number;
+/**
+ * What a TextPFException states of a paragraph (§2.9.20). What its mask leaves
+ * out is absent, and is the master's to say.
+ */
+interface ParaProps {
   align?: number;
   rtl?: boolean;
-  level?: number;
   bullet?: string;
-  /** The paragraph states `fHasBullet` — true says draw one, false says do not. */
+  /** §2.9.22 fHasBullet — true says draw one, false says do not. */
   bulletOn?: boolean;
+  /** §2.9.20 bulletChar as stated, before any face reads it. */
   bulletCode?: number;
+  /** §2.9.22 fBulletHasFont — the bullet is in bulletFontRef's face. */
   bulletHasFont?: boolean;
+  /** §2.9.20 bulletFontRef — an index into the deck's font collection. */
   bulletFontRef?: number;
+  /** §2.9.22 fBulletHasColor — the bullet is in bulletColor. */
+  bulletHasColor?: boolean;
+  bulletColor?: PptColor;
+  /** §2.9.22 fBulletHasSize — the bullet is bulletSize's size. */
   bulletHasSize?: boolean;
+  /** §2.9.20 bulletSize, as stated (see {@link PptParagraph.bulletSize}). */
   bulletSize?: number;
   /** Where the paragraph's BODY sits, in points from the box's text edge. */
   leftMarginPt?: number;
   /** Where its FIRST line starts — left of the body when the bullet hangs. */
   indentPt?: number;
-  /** §2.9.32 — a PERCENTAGE of the line's height, 100 being one line. */
+  /** §2.2.20 ParaSpacing, each as stated (see {@link paraSpacingPt}). */
   lineSpacing?: number;
-  spaceBeforePt?: number;
-  spaceAfterPt?: number;
+  spaceBefore?: number;
+  spaceAfter?: number;
+}
+interface ParaRun extends ParaProps {
+  count: number;
+  level?: number;
 }
 
 /** The concatenated plain text of a paragraph's runs. */
@@ -2841,45 +2808,41 @@ function buildStyledParagraphs(
     const meta = paraProps?.[paraStart];
     // What the run did not state, the master's style for this level does.
     const lvl = defaults?.(meta?.level ?? 0);
-    const align = meta?.align ?? lvl?.align;
-    const rtl = meta?.rtl ?? lvl?.rtl;
+    const set: ParaProps = { ...lvl, ...meta };
+    const { align, rtl, leftMarginPt, indentPt, lineSpacing } = set;
     // The paragraph decides WHETHER it is bulleted; the master decides WITH
     // WHAT when the paragraph names no character of its own.
     // `fHasBullet` decides when it is stated; when nobody states it, a stated
     // CHARACTER is itself the statement — a master's second outline level names
     // its dash and no flag, and 23884's sub-points went unmarked.
-    const on = meta?.bulletOn ?? lvl?.bulletOn;
+    const on = set.bulletOn;
     // §2.9.22 fBulletHasFont — the character is read in the face its
     // bulletFontRef names, as LibreOffice 26.8 reads the 12 decks: Monotype
     // Sorts' 0xE4 is its arrow and Tahoma's 0x2D a hyphen, where we read both
     // as Wingdings' (2cade576, 41246-2).
-    const code = meta?.bulletCode ?? lvl?.bulletCode;
-    const hasFont = meta?.bulletHasFont ?? lvl?.bulletHasFont;
-    const fontRef = meta?.bulletFontRef ?? lvl?.bulletFontRef;
+    const { bulletCode: code, bulletHasFont: hasFont, bulletFontRef: fontRef } = set;
     const bulletFace =
       hasFont === true && fontRef !== undefined ? env?.fonts?.[fontRef] : undefined;
     const char =
-      code === undefined
-        ? (meta?.bullet ?? lvl?.bullet)
-        : bulletCharacterIn(code, hasFont, bulletFace || undefined);
+      code === undefined ? set.bullet : bulletCharacterIn(code, hasFont, bulletFace || undefined);
     const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
     // …at the size its bulletSize states, unless fBulletHasSize says it has
     // none: 41246-1's dots are 45% of their text and its dashes 75%, as
     // LibreOffice 26.8 draws them, where we drew every one at its text's size.
-    const hasSize = meta?.bulletHasSize ?? lvl?.bulletHasSize;
-    const sizeStated = meta?.bulletSize ?? lvl?.bulletSize;
+    const { bulletSize: sizeStated } = set;
     const bulletSize =
-      hasSize === false ||
+      set.bulletHasSize === false ||
       sizeStated === undefined ||
       sizeStated === 100 ||
       !validBulletSize(sizeStated)
         ? undefined
         : sizeStated;
-    const leftMarginPt = meta?.leftMarginPt ?? lvl?.leftMarginPt;
-    const indentPt = meta?.indentPt ?? lvl?.indentPt;
-    const lineSpacing = meta?.lineSpacing ?? lvl?.lineSpacing;
-    const spaceBeforePt = meta?.spaceBeforePt ?? lvl?.spaceBeforePt;
-    const spaceAfterPt = meta?.spaceAfterPt ?? lvl?.spaceAfterPt;
+    // …and in its own colour where fBulletHasColor says it has one: 37625's are
+    // blue and purple beside black words.
+    const bulletColorHex =
+      set.bulletHasColor === true && typeof set.bulletColor === 'string'
+        ? set.bulletColor
+        : undefined;
     // The empty paragraph a final CR leaves takes the last run of the text
     // before it, as LibreOffice reads it, not the run past the text.
     let lastRun: PptRun | undefined;
@@ -2888,9 +2851,15 @@ function buildStyledParagraphs(
     }
     const trailing = end === text.length && runs.length === 0 && lastRun !== undefined;
     const mark: PptRun = trailing ? { ...lastRun, text: '' } : toRun('', charProps?.[end]);
+    const full = lvl ? runs.map((r) => inherit(r, lvl)) : runs;
+    const fullMark = lvl && !trailing ? inherit(mark, lvl) : mark;
+    // A percentage is of the paragraph's own text, whatever size its level names.
+    const sizePt = (full[0] ?? fullMark).sizePt;
+    const spaceBeforePt = paraSpacingPt(set.spaceBefore, sizePt);
+    const spaceAfterPt = paraSpacingPt(set.spaceAfter, sizePt);
     paras.push({
-      runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
-      mark: lvl && !trailing ? inherit(mark, lvl) : mark,
+      runs: full,
+      mark: fullMark,
       ...(hasField ? { hasField } : {}),
       ...(lacksDate ? { lacksDate } : {}),
       ...(align !== undefined ? { align } : {}),
@@ -2901,6 +2870,7 @@ function buildStyledParagraphs(
         ? { bulletFont: bulletFace }
         : {}),
       ...(bullet !== undefined && bulletSize !== undefined ? { bulletSize } : {}),
+      ...(bullet !== undefined && bulletColorHex !== undefined ? { bulletColorHex } : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
       ...(indentPt !== undefined ? { indentPt } : {}),
       ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2946,7 +2916,7 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const italic = run.italic ?? lvl.italic;
   const underline = run.underline ?? lvl.underline;
   const sizePt = run.sizePt ?? lvl.sizePt;
-  const colorHex = run.colorHex ?? lvl.colorHex;
+  const colorHex = run.colorHex ?? (typeof lvl.color === 'string' ? lvl.color : undefined);
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
   const eastAsianFontFamily = run.eastAsianFontFamily ?? lvl.eastAsianFontFamily;
   const symbolFontFamily = run.symbolFontFamily ?? lvl.symbolFontFamily;
@@ -2971,7 +2941,7 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.italic !== undefined ? { italic: props.italic } : {}),
     ...(props.underline !== undefined ? { underline: props.underline } : {}),
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
-    ...(props.colorHex ? { colorHex: props.colorHex } : {}),
+    ...(typeof props.color === 'string' ? { colorHex: props.color } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
     ...(props.eastAsianFontFamily ? { eastAsianFontFamily: props.eastAsianFontFamily } : {}),
     ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
@@ -2988,7 +2958,7 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.italic === b.italic &&
     a.underline === b.underline &&
     a.sizePt === b.sizePt &&
-    a.colorHex === b.colorHex &&
+    a.color === b.color &&
     a.fontFamily === b.fontFamily &&
     a.eastAsianFontFamily === b.eastAsianFontFamily &&
     a.eastAsianLang === b.eastAsianLang &&
@@ -3041,25 +3011,12 @@ function parseStyleTextProp(
   while (consumed < target && off + 10 <= data.length) {
     const count = u32(data, off);
     const level = u16(data, off + 4);
-    const pf = readPfException(data, off + 6);
+    const pf = readPfException(data, off + 6, env?.scheme);
     off = pf.off;
     paraRuns.push({
       count,
       level,
-      ...(pf.align !== undefined ? { align: pf.align } : {}),
-      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
-      ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
-      ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
-      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
-      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
-      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
-      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
-      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
-      ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
-      ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
-      ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
-      ...(pf.spaceBeforePt !== undefined ? { spaceBeforePt: pf.spaceBeforePt } : {}),
-      ...(pf.spaceAfterPt !== undefined ? { spaceAfterPt: pf.spaceAfterPt } : {}),
+      ...pf.props,
     });
     consumed += count;
     if (count <= 0) break;
@@ -3081,15 +3038,34 @@ function parseStyleTextProp(
 }
 
 /**
- * §2.9.32 ParaSpacing → points, or `undefined` when the value is a percentage.
+ * §2.2.20 ParaSpacing before or after a paragraph → points. Below 0 it states a
+ * DISTANCE in master units, eight to the point; from 0 a percentage of the
+ * line's height, which PowerPoint takes of the paragraph's own size, as it does
+ * a slide's `a:spcPct` (see `spacingFromLineFraction`).
  *
- * Negative states a DISTANCE in master units, 576 to the inch. Positive states
- * a percentage of the line's height, which is not a distance this reader can
- * work out — the line has not been set yet — so it is left for the paragraph to
- * inherit nothing rather than guessed at.
+ * @param value  The spacing as stated, if it is.
+ * @param sizePt The size of the paragraph's first run, or of its mark.
  */
-function spacingPt(value: number): number | undefined {
-  return value < 0 ? -value / 8 : undefined;
+function paraSpacingPt(value: number | undefined, sizePt: number | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  return value < 0 ? -value / 8 : spacingFromLineFraction(value / 100, sizePt);
+}
+
+/**
+ * §2.12.2 ColorIndexStruct: red, green, blue, index. An index of 0xFE means the
+ * three bytes are the colour; 0 to 7 name a slot of the scheme, and read as "no
+ * colour" a run that says "the theme's text colour" fell through to whatever was
+ * under it — white-on-blue decks came out black on white. 0xFF states none.
+ */
+function readColorIndex(d: Uint8Array, off: number): PptColor | undefined {
+  const index = off + 4 <= d.length ? d[off + 3]! : 0xff;
+  if (index === 0xfe) return hex2(d[off]!) + hex2(d[off + 1]!) + hex2(d[off + 2]!);
+  return index < 8 ? index : undefined;
+}
+
+// The colour a scheme gives a slot; the slot itself where there is no scheme yet.
+function inScheme(color: PptColor, scheme: SchemeColors | undefined): PptColor {
+  return typeof color === 'number' ? (scheme?.[color] ?? color) : color;
 }
 
 // §2.9.20 TextPFException: a 4-byte mask then the fields whose bits it sets, in
@@ -3098,123 +3074,61 @@ function spacingPt(value: number): number | undefined {
 function readPfException(
   data: Uint8Array,
   start: number,
-): {
-  off: number;
-  align?: number;
-  rtl?: boolean;
-  bullet?: string;
-  bulletOn?: boolean;
-  bulletCode?: number;
-  bulletHasFont?: boolean;
-  bulletFontRef?: number;
-  bulletHasSize?: boolean;
-  bulletSize?: number;
-  leftMarginPt?: number;
-  indentPt?: number;
-  lineSpacing?: number;
-  spaceBeforePt?: number;
-  spaceAfterPt?: number;
-} {
+  scheme: SchemeColors | undefined,
+): { off: number; props: ParaProps } {
   const mask = u32(data, start);
   let off = start + 4;
-  let align: number | undefined;
-  let rtl: boolean | undefined;
-  let bulletOn: boolean | undefined;
-  let bullet: string | undefined;
-  let bulletCode: number | undefined;
-  let bulletHasFont: boolean | undefined;
-  let bulletFontRef: number | undefined;
-  let bulletHasSize: boolean | undefined;
-  let bulletSize: number | undefined;
-  let leftMarginPt: number | undefined;
-  let indentPt: number | undefined;
-  let lineSpacing: number | undefined;
-  let spaceBeforePt: number | undefined;
-  let spaceAfterPt: number | undefined;
+  const props: ParaProps = {};
+  const has = (bit: number): boolean => (mask & bit) !== 0;
+  const next = (read: (d: Uint8Array, at: number) => number): number => {
+    off += 2;
+    return read(data, off - 2);
+  };
   // §2.9.22 BulletFlags: each flag counts only where its own PFMasks bit
   // (§2.9.21) says the exception states it.
-  if ((mask & 0x0000000f) !== 0) {
-    const flags = u16(data, off);
-    if ((mask & 0x00000001) !== 0) bulletOn = (flags & 0x0001) !== 0; // fHasBullet
-    if ((mask & 0x00000002) !== 0) bulletHasFont = (flags & 0x0002) !== 0; // fBulletHasFont
-    if ((mask & 0x00000008) !== 0) bulletHasSize = (flags & 0x0008) !== 0; // fBulletHasSize
-    off += 2;
+  if (has(0x0000000f)) {
+    const flags = next(u16);
+    if (has(0x1)) props.bulletOn = (flags & 0x1) !== 0;
+    if (has(0x2)) props.bulletHasFont = (flags & 0x2) !== 0;
+    if (has(0x4)) props.bulletHasColor = (flags & 0x4) !== 0;
+    if (has(0x8)) props.bulletHasSize = (flags & 0x8) !== 0;
   }
-  if ((mask & 0x00000080) !== 0) {
-    bulletCode = u16(data, off);
-    bullet = bulletCharacter(bulletCode);
-    off += 2;
+  if (has(0x00000080)) {
+    props.bulletCode = next(u16);
+    const bullet = bulletCharacter(props.bulletCode);
+    if (bullet !== undefined) props.bullet = bullet;
   }
-  if ((mask & 0x00000010) !== 0) {
-    bulletFontRef = u16(data, off);
-    off += 2;
+  if (has(0x00000010)) props.bulletFontRef = next(u16);
+  if (has(0x00000040)) props.bulletSize = next(i16);
+  if (has(0x00000020)) {
+    const color = readColorIndex(data, off);
+    if (color !== undefined) props.bulletColor = inScheme(color, scheme);
+    off += 4;
   }
-  if ((mask & 0x00000040) !== 0) {
-    bulletSize = i16(data, off);
-    off += 2;
-  }
-  if ((mask & 0x00000020) !== 0) off += 4; // bulletColor
-  if ((mask & 0x00000800) !== 0) {
-    align = u16(data, off); // textAlignment
-    off += 2;
-  }
-  // §2.9.32 ParaSpacing — a SIGNED value with two readings. Negative is a
+  if (has(0x00000800)) props.align = next(u16); // textAlignment
+  // §2.2.20 ParaSpacing — a SIGNED value with two readings. Negative is a
   // distance in master units, eight to the point; positive is a percentage of
   // the line's height. Measured against LibreOffice on 41246-1.ppt: the
   // master's five body levels state -114, -91, -68, -46, -23 and LO writes
   // 14.26, 11.37, 8.50, 5.75 pt after them, and a lineSpacing of 95 becomes
   // 95 %.
-  if ((mask & 0x00001000) !== 0) {
-    lineSpacing = i16(data, off);
-    off += 2;
-  }
-  if ((mask & 0x00002000) !== 0) {
-    spaceBeforePt = spacingPt(i16(data, off));
-    off += 2;
-  }
-  if ((mask & 0x00004000) !== 0) {
-    spaceAfterPt = spacingPt(i16(data, off));
-    off += 2;
-  }
+  if (has(0x00001000)) props.lineSpacing = next(i16);
+  if (has(0x00002000)) props.spaceBefore = next(i16);
+  if (has(0x00004000)) props.spaceAfter = next(i16);
   // §2.9.20 — the indents are MASTER UNITS, 576 to the inch, so eight to the
   // point. `leftMargin` is where the paragraph's body sits and `indent` where
   // its FIRST line starts: a bullet hangs when the first line starts left of
   // the body, which is how every outline level in every deck is set.
-  if ((mask & 0x00000100) !== 0) {
-    leftMarginPt = u16(data, off) / 8;
-    off += 2;
-  }
-  if ((mask & 0x00000400) !== 0) {
-    indentPt = u16(data, off) / 8;
-    off += 2;
-  }
-  if ((mask & 0x00008000) !== 0) off += 2; // defaultTabSize
-  if ((mask & 0x00100000) !== 0) off += 2 + (off + 2 <= data.length ? u16(data, off) : 0) * 4; // tabStops
-  if ((mask & 0x00010000) !== 0) off += 2; // fontAlign
-  if ((mask & 0x000e0000) !== 0) off += 2; // wrapFlags (charWrap/wordWrap/overflow)
+  if (has(0x00000100)) props.leftMarginPt = next(i16) / 8;
+  if (has(0x00000400)) props.indentPt = next(i16) / 8;
+  if (has(0x00008000)) off += 2; // defaultTabSize
+  if (has(0x00100000)) off += 2 + (off + 2 <= data.length ? u16(data, off) : 0) * 4; // tabStops
+  if (has(0x00010000)) off += 2; // fontAlign
+  if (has(0x000e0000)) off += 2; // wrapFlags (charWrap/wordWrap/overflow)
   // §2.9.20 textDirection: 1 right to left, 0 left to right (what LibreOffice
   // writes for a:pPr rtl="1" and rtl="0").
-  if ((mask & 0x00200000) !== 0) {
-    rtl = u16(data, off) === 1;
-    off += 2;
-  }
-  return {
-    off,
-    ...(align !== undefined ? { align } : {}),
-    ...(rtl !== undefined ? { rtl } : {}),
-    ...(bullet !== undefined ? { bullet } : {}),
-    ...(bulletOn !== undefined ? { bulletOn } : {}),
-    ...(bulletCode !== undefined ? { bulletCode } : {}),
-    ...(bulletHasFont !== undefined ? { bulletHasFont } : {}),
-    ...(bulletFontRef !== undefined ? { bulletFontRef } : {}),
-    ...(bulletHasSize !== undefined ? { bulletHasSize } : {}),
-    ...(bulletSize !== undefined ? { bulletSize } : {}),
-    ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
-    ...(indentPt !== undefined ? { indentPt } : {}),
-    ...(lineSpacing !== undefined ? { lineSpacing } : {}),
-    ...(spaceBeforePt !== undefined ? { spaceBeforePt } : {}),
-    ...(spaceAfterPt !== undefined ? { spaceAfterPt } : {}),
-  };
+  if (has(0x00200000)) props.rtl = next(u16) === 1;
+  return { off, props };
 }
 
 // A bullet is stated as a CHARACTER, and most often as one from a symbol font:
@@ -3301,20 +3215,8 @@ function readCfException(
     if (sz > 0) props.sizePt = sz;
   }
   if ((mask & 0x00040000) !== 0) {
-    // §2.12.2 ColorIndexStruct: red, green, blue, index. 0xFE means the three
-    // bytes are the colour; 0x00–0x07 name a SCHEME slot, and read as "no
-    // colour" a run that says "the theme's text colour" fell through to whatever
-    // was under it — white-on-blue decks came out black on white.
-    const index = off + 4 <= data.length ? data[off + 3] : undefined;
-    if (index === 0xfe) {
-      props.colorHex = hex2(data[off]!) + hex2(data[off + 1]!) + hex2(data[off + 2]!);
-    } else if (index !== undefined && index < 8) {
-      // A master's style keeps the SLOT: which colour it is depends on the
-      // scheme of the slide the style is being applied to, not the master's.
-      props.colorIndex = index;
-      const slot = scheme?.[index];
-      if (slot !== undefined) props.colorHex = slot;
-    }
+    const color = readColorIndex(data, off);
+    if (color !== undefined) props.color = inScheme(color, scheme);
     off += 4;
   }
   if ((mask & 0x00080000) !== 0) {

@@ -1415,6 +1415,35 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Paragraph spacing, bullet colours and centred texts from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 6ea4650)
+
+- **Change:** the paragraph reader of a `.ppt` keeps what a level or a paragraph states apart from what it
+  leaves out (`ParaProps`), and looks the rest up in the master, as the run reader has since 012823d:
+  - Space before and after stated as a share of a line (`ParaSpacing`, §2.2.20) was read as none, so every
+    list stood solid. It is 1.2 times the size of the paragraph's own words times the share, the rule
+    measured in PowerPoint for `.pptx` (probe i8k). A line spacing below 0 is an exact height.
+  - A bullet has the colour its master or its paragraph states, while `fBulletHasColor` (§2.9.22) is on; it
+    took the text's. A colour that names a slot of the scheme is resolved by the slide's scheme, and a level
+    that names one is no longer overruled by a level above that states a colour outright.
+  - A centre body (text type 5) and a centre title (6) take whatever their own style leaves unsaid from the
+    body and the title, colour, bullet and all, as half and quarter bodies did. They took sizes and margins.
+  - Margins and indents are signed (§2.2.15).
+- **Already right** (1694 paragraphs of 11 corpus decks beside what LibreOffice 26.8 reads from them): space
+  after, line spacing, alignment, margins, indents, direction, and the bullet's character, size and face.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/ppt-reader.test.ts` (seven new tests and one changed; all eight fail on the old code). Six
+  of the 12 corpus decks change. On 41 pages the moved words stand nearer to LibreOffice's, on four further:
+  23884_defense_FINAL_OOimport_edit.ppt page 21, 37625.ppt page 3 and 41246-2.ppt page 11, whose text
+  LibreOffice shrinks to its box, and page 7 of the damaged 2cade576…ppt. Paragraphs whose space before
+  differs from LibreOffice's go from 485 to 24, bullets of another colour from 232 to 63.
+- **Open:**
+  - A paragraph with words of several sizes: Ream takes the first run's for the share, LibreOffice mostly
+    the last's (the 24 above). PowerPoint is not asked. LibreOffice's line is 1.25 of the size, not 1.2.
+  - Picture bullets (`TextMasterStyle9Atom` and `StyleTextProp9Atom`, §2.9.37 and §2.9.67) are drawn as the
+    character stated beside them: 62 of the 63 bullets, all in 37625.ppt.
+  - Tab stops and the default tab size; the document's own defaults (`TextPFExceptionAtom`, §2.9.19, in its
+    environment); an old deck's text fitted to its box.
+
 ### A style's indent and its list's — 2026-12-23, reamkit 1.39.0 (v1 after d618a45)
 
 - **Change:** `src/core/numbering/indents.ts`. The level's indents beat every style's, whichever style named
@@ -1456,13 +1485,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
 
 - **Change:** the words of a preset shape are set in its text rectangle (§20.1.9.22, `presetTextRect`), not
   across its whole box: inside an ellipse, below a triangle's apex, between a chevron's notch and its point.
-  Word documents had it. `homePlate` and `chevron` are new cases of it and reach Word too, where they are not
-  printed yet. A `.ppt`'s autoshape has it as insets, by the preset that draws its type; one with an outline
+  Word documents had it. `homePlate` and `chevron` are new cases of it and reach Word too. A `.ppt`'s autoshape has it as insets, by the preset that draws its type; one with an outline
   of its own, the binary trapezoid's among them, keeps its box.
 - **From PowerPoint for Mac** (probe i10b, 10 pt text, each line's place): roundRect, rtTriangle and the
   same flipped both ways, rightArrow, hexagon, chevron and homePlate start their lines where Ream does. A
   triangle flipped top to bottom has its rectangle mirrored and the words turned half round *in it*, so a
   turn of the words' own goes about the rectangle's middle, where Word's goes about the box's.
+- **From Word for Mac** (probe tfy15, mode 15, 13 shapes, insets 0): `homePlate` and `chevron`, their
+  adjustment unset, 25000 and 100000, have the same rectangles; every line has Ream's words and ends within
+  0.6 pt of it. A line wider than its shape begins at the shape's left edge there and runs out at the right
+  only, whatever its alignment, so the rule below is for slides and sheets.
 - **From Excel for Mac** (probes grp3 and grp4): the same rectangle, turned and flipped. A line wider than the
   area keeps its alignment: centred it runs out on both sides, aligned right it ends at the area's right,
   whether the box wraps or not. PowerPoint's thumbnail of tdf113198.pptx has its label so over an ellipse.

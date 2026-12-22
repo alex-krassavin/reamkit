@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
-import type { PptBoxInput, PptStyleRun } from './fixtures/build-ppt';
+import type { PptBoxInput, PptParaProps, PptParaStyleRun, PptStyleRun } from './fixtures/build-ppt';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { PptRun } from '@/pptx/ppt/ppt-text';
 
@@ -2069,8 +2069,9 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
   it('gives a half- or quarter-sized body the body’s bullet under its own size (2cade576)', () => {
     // A master's halfBody and quarterBody styles state only what differs from
     // the body's: 2cade576's two-column slide 3 states its sizes and drew none
-    // of the body's bullets. A centre body, the title slide's subtitle, still
-    // takes only the body's metrics.
+    // of the body's bullets. So does a centre body, the title slide's subtitle:
+    // with the "no bullet" 42474-2's states taken out of the file, LibreOffice
+    // 26.8 draws its body's bullet before both authors.
     const first = (textType: number) =>
       extractPptContent(
         buildPpt(
@@ -2096,8 +2097,133 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
           },
         ),
       ).slides[0]!.shapes[0]!.paragraphs![0]!;
-    expect([7, 8, 5].map((t) => first(t).bullet)).toEqual(['\u25cf', '\u25cf', undefined]);
+    expect([7, 8, 5].map((t) => first(t).bullet)).toEqual(['\u25cf', '\u25cf', '\u25cf']);
     expect([7, 8, 5].map((t) => first(t).runs[0]?.sizePt)).toEqual([20, 16, 20]);
+  });
+});
+
+describe('ppt paragraphs by their master (§2.9.20, §2.9.35)', () => {
+  const SCHEME = ['FFFFFF', '000000', '808080', '3333CC', 'BBE0E3', '40458C', '6F89F7', '99CC00'];
+  const BODY = 1;
+  type Style = NonNullable<
+    NonNullable<NonNullable<Parameters<typeof buildPpt>[1]>['masters']>[number]['textStyles']
+  >[number];
+  const deck = (
+    styles: ReadonlyArray<Style>,
+    text: {
+      readonly textType?: number;
+      readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
+      readonly charRuns?: ReadonlyArray<PptStyleRun>;
+    } = {},
+  ) =>
+    buildPpt(
+      [{ masterIndex: 0, followMasterScheme: true, text: 'Point', textType: BODY, ...text }],
+      {
+        masters: [{ colorScheme: SCHEME, textStyles: styles }],
+      },
+    );
+  const paragraph = (...args: Parameters<typeof deck>) =>
+    extractPptContent(deck(...args)).slides[0]!.shapes[0]!.paragraphs![0]!;
+  const properties = (...args: Parameters<typeof deck>) =>
+    readPpt(deck(...args)).doc.body.find((el) => el.kind === 'paragraph')!.paragraph;
+
+  it('spaces a paragraph by the share of a line its master states, of its own size', () => {
+    // 37625's body states 20 before at 28 pt, and stood solid.
+    const styles = [
+      { textType: BODY, sizesPt: [28], paragraphs: [{ spaceBefore: 20, spaceAfter: 50 }] },
+    ];
+    const own = paragraph(styles);
+    expect(own.spaceBeforePt).toBeCloseTo(28 * 1.2 * 0.2, 6);
+    expect(own.spaceAfterPt).toBeCloseTo(28 * 1.2 * 0.5, 6);
+    // Smaller words take a smaller space, as PowerPoint gives a slide's (i8k).
+    const small = paragraph(styles, { charRuns: [{ length: 5, sizePt: 18 }] });
+    expect(small.spaceBeforePt).toBeCloseTo(4.32, 6);
+    expect(properties(styles).properties.spacingBefore).toBeCloseTo(6.72, 6);
+  });
+
+  it('takes the paragraph’s own spacing before its master’s, as a share or a distance', () => {
+    const styles = [{ textType: BODY, sizesPt: [20], paragraphs: [{ spaceBefore: 20 }] }];
+    const before = (spaceBefore: number) =>
+      paragraph(styles, { paraRuns: [{ length: 5, spaceBefore }] }).spaceBeforePt;
+    expect(before(50)).toBeCloseTo(12, 6);
+    expect(before(0)).toBe(0);
+    expect(before(-64)).toBe(8);
+  });
+
+  it('sets lines at the height a negative line spacing states', () => {
+    const { spacingLine, spacingLineRule } = properties([
+      { textType: BODY, sizesPt: [20], paragraphs: [{ lineSpacing: -240 }] },
+    ]).properties;
+    expect([spacingLine, spacingLineRule]).toEqual([30, 'exact']);
+  });
+
+  it('draws a bullet in the colour its master gives it, by the slide’s scheme', () => {
+    const colour = (level: PptParaProps, own?: PptParaProps) =>
+      paragraph(
+        [
+          {
+            textType: BODY,
+            sizesPt: [20],
+            colors: ['000000'],
+            paragraphs: [{ bulletChar: 0x6c, ...level }],
+          },
+        ],
+        own ? { paraRuns: [{ length: 5, ...own }] } : {},
+      ).bulletColorHex;
+    expect(colour({ bulletColor: 6 })).toBe('6F89F7');
+    expect(colour({ bulletColor: 'FF0000' })).toBe('FF0000');
+    // Stated and switched off, by the level or by the paragraph: the text's.
+    expect(colour({ bulletColor: 6, bulletHasColor: false })).toBeUndefined();
+    expect(colour({ bulletColor: 6 }, { bulletHasColor: false })).toBeUndefined();
+    expect(colour({ bulletColor: 6 }, { bulletColor: 'FF0000' })).toBe('FF0000');
+    expect(colour({})).toBeUndefined();
+
+    const { runs } = properties([
+      {
+        textType: BODY,
+        sizesPt: [20],
+        colors: ['000000'],
+        paragraphs: [{ bulletChar: 0x6c, bulletColor: 6 }],
+      },
+    ]);
+    expect(runs.map((r) => r.properties.colorHex)).toEqual(['6F89F7', '000000']);
+  });
+
+  it('lets a level name a slot under a level that states a colour outright', () => {
+    // The level's own statement is the nearer one, whichever way each is made.
+    const colourAt = (colors: ReadonlyArray<string | number>) =>
+      paragraph([{ textType: BODY, sizesPt: [24, 20], colors }], {
+        paraRuns: [{ length: 5, level: 1 }],
+      }).runs[0]!.colorHex;
+    expect(colourAt(['FF0000', 3])).toBe('3333CC');
+    expect(colourAt([3, 'FF0000'])).toBe('FF0000');
+  });
+
+  it('gives a centre title and a centre body the rest of the plain style (42474-2)', () => {
+    const styles: ReadonlyArray<Style> = [
+      { textType: 0, sizesPt: [32], colors: [3], paragraphs: [{ align: 0, lineSpacing: 95 }] },
+      {
+        textType: BODY,
+        sizesPt: [28],
+        colors: [5],
+        paragraphs: [{ hasBullet: true, bulletChar: 0x6c, spaceBefore: 20, leftMargin: 216 }],
+      },
+      { textType: 5, sizesPt: [28], paragraphs: [{ hasBullet: false, align: 1, leftMargin: 0 }] },
+      { textType: 6, sizesPt: [32], paragraphs: [{ align: 1 }] },
+    ];
+    const title = paragraph(styles, { textType: 6 });
+    expect([title.runs[0]!.colorHex, title.align, title.lineSpacing]).toEqual(['3333CC', 1, 95]);
+    const body = paragraph(styles, { textType: 5 });
+    expect([body.runs[0]!.colorHex, body.align, body.bullet]).toEqual(['40458C', 1, undefined]);
+    expect(body.leftMarginPt).toBe(0);
+    expect(body.spaceBeforePt).toBeCloseTo(6.72, 6);
+  });
+
+  it('reads a margin left of the box, which is signed (§2.2.15)', () => {
+    const { indentPt } = paragraph([
+      { textType: BODY, sizesPt: [20], paragraphs: [{ leftMargin: 216, indent: -80 }] },
+    ]);
+    expect(indentPt).toBe(-10);
   });
 });
 

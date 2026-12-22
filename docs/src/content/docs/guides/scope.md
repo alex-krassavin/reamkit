@@ -895,12 +895,15 @@ yourself, or `{ images: 'drop' }` to omit them.
   of the slide's texts is its, so each lands in the rectangle the file states for it.
   Their **size, weight, slant, underline, colour, typeface and bullet come from the master** — the
   `TextMasterStyleAtom` for that text type and indent level — because a run usually
-  states none of them; a run that does states only where it differs. A colour may be
+  states none of them; a run that does states only where it differs. The space around a
+  paragraph, a distance or a share of its line, and the bullet's own colour come from there
+  too, and a centred title or subtitle takes from the plain title and body whatever its own
+  style leaves out. A colour may be
   a literal sRGB or a slot in the slide's colour scheme, and the typeface is an index
   into the deck's font collection, so a deck set in Times is measured in Times. A
   bullet is a character, translated out of the symbol face that states it, and it
-  **hangs** on the margins the paragraph or its master states — the body indent, the
-  first-line indent and the space set around each paragraph. A **slide number, a date or
+  **hangs** on the margins the paragraph or its master states — the body indent and the
+  first-line indent; a picture bullet is drawn as the character stated beside it. A **slide number, a date or
   a footer** in any text shows the slide's number, counted from the one the deck starts at,
   and the words the deck states. A date that follows the day the deck is opened is told from
   the `now` you pass (never the system clock), where its text is US English; otherwise it is

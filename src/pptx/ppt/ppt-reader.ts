@@ -320,6 +320,7 @@ function bulletedRuns(para: PptParagraph): Array<Run> {
       ? { fontFamily: { ...first.fontFamily, ascii: para.bulletFont, hAnsi: para.bulletFont } }
       : {}),
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
+    ...(para.bulletColorHex !== undefined ? { colorHex: para.bulletColorHex } : {}),
   };
   // The bullet sits at the paragraph's FIRST-LINE indent and its words at the
   // body indent, a TAB between them carrying the one to the other — that is
@@ -688,10 +689,13 @@ function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphPrope
     ...(firstPt !== undefined && firstPt !== 0 ? { indentFirstLine: pt(firstPt) } : {}),
     ...(p.spaceBeforePt !== undefined ? { spacingBefore: pt(p.spaceBeforePt) } : {}),
     ...(p.spaceAfterPt !== undefined ? { spacingAfter: pt(p.spaceAfterPt) } : {}),
-    // §2.9.32 — a percentage of the line's height, and the model's `auto` rule
-    // states the same thing as a multiple of the 12pt single line it counts in.
-    ...(p.lineSpacing !== undefined && p.lineSpacing > 0
-      ? { spacingLineRule: 'auto' as const, spacingLine: pt((p.lineSpacing / 100) * 12) }
+    // §2.2.20 — a percentage of the line's height, and the model's `auto` rule
+    // states the same thing as a multiple of the 12pt single line it counts in;
+    // or, below 0, the line's height in eighths of a point.
+    ...(p.lineSpacing !== undefined && p.lineSpacing !== 0
+      ? p.lineSpacing > 0
+        ? { spacingLineRule: 'auto' as const, spacingLine: pt((p.lineSpacing / 100) * 12) }
+        : { spacingLineRule: 'exact' as const, spacingLine: pt(-p.lineSpacing / 8) }
       : {}),
   };
 }
