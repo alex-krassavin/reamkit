@@ -4072,8 +4072,11 @@ function noteNumFmtXml(format: NumberingFormat): string {
 
 function levelXml(level: NumberingLevel, bulletId: number | undefined): string {
   const inner: Array<string> = [`<w:start w:val="${level.start}"/>`, numFmtXml(level.format)];
-  // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
-  // `w:pStyle` not written) in the schema's order.
+  // §17.9.11, then §17.9.4 legal numbering: after `w:numFmt` (and before and after the `w:pStyle`
+  // not written) in the schema's order.
+  if (level.restartAfter !== undefined) {
+    inner.push(`<w:lvlRestart w:val="${String(level.restartAfter)}"/>`);
+  }
   if (level.isLegal === true) inner.push('<w:isLgl/>');
   // §17.9.29 — between `w:numFmt` and `w:lvlText` in the schema's order; left
   // out, the marker re-reads with the default tab after it.

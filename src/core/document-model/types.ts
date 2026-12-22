@@ -1220,11 +1220,19 @@ export interface NumberingLevel {
    */
   readonly picBullet?: PictureBullet;
   /**
-   * §17.9.10 `w:isLgl` — every level of this level's marker is printed in
+   * §17.9.4 `w:isLgl` — every level of this level's marker is printed in
    * DECIMAL, whatever format the level it names asks for. Word calls it legal
    * numbering: "Sect I.01" becomes "Sect 1.01".
    */
   readonly isLegal?: boolean;
+  /**
+   * §17.9.11 `w:lvlRestart` — after which level this one starts again: a number `n` means
+   * after an item of the first `n` levels, and 0 that it counts on through the whole list.
+   * Unstated, it starts again after an item of any level further out; so it does at a
+   * number past those, which says nothing. A level an instance redefines
+   * (`levelOverrides`) may state one too, but the count goes by the definition's own.
+   */
+  readonly restartAfter?: number;
   /**
    * §17.9.29 `w:suff` — what separates the marker from the paragraph's text:
    * a tab (the default, and what an absent value means), one space, or

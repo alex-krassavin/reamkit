@@ -304,10 +304,13 @@ function parseLevel(
   const lvlText = getValVal(lvlEl['w:lvlText']) ?? '';
   const picId = getValVal(lvlEl['w:lvlPicBulletId']);
   const picBullet = picId !== undefined ? picBullets.get(picId) : undefined;
-  // §17.9.10 `w:isLgl` — legal numbering: every level of this level's marker
+  // §17.9.4 `w:isLgl` — legal numbering: every level of this level's marker
   // prints in decimal. listWithLgl.docx numbers its chapters in Roman and its
   // sections "Sect 1.01"; we wrote "Sect I.01".
   const isLegal = 'w:isLgl' in lvlEl && getValVal(lvlEl['w:isLgl']) !== '0';
+  // §17.9.11 `w:lvlRestart` — the levels after whose items this one starts again.
+  const restart = Number(getValVal(lvlEl['w:lvlRestart']) ?? NaN);
+  const restartAfter = Number.isInteger(restart) && restart >= 0 ? restart : undefined;
   // §17.9.29 `w:suff` — a tab follows the marker unless the level says a
   // space or nothing; the tab, and anything else, is left unstated.
   const suff = getValVal(lvlEl['w:suff']);
@@ -319,6 +322,7 @@ function parseLevel(
     format,
     lvlText,
     ...(isLegal ? { isLegal: true } : {}),
+    ...(restartAfter !== undefined ? { restartAfter } : {}),
     ...(suffix ? { suffix } : {}),
     ...(picBullet ? { picBullet } : {}),
     paragraphProperties: parseParagraphProperties(lvlEl['w:pPr'], themeFonts),

@@ -186,6 +186,7 @@ export interface DocListLevel {
   readonly indent2000?: boolean;
   readonly markerBold?: boolean;
   readonly legal?: boolean; // LVLF.fLegal
+  readonly restartLim?: number; // LVLF.ilvlRestartLim, with fNoRestart set
 }
 
 // One LFOLVL of a fixture LFO: `startAt` sets fStartAt with that iStartAt,
@@ -824,10 +825,11 @@ function lvlBytes(lvl: DocListLevel): Array<Uint8Array> {
   const lvlf = new Uint8Array(28);
   new DataView(lvlf.buffer).setInt32(0, lvl.iStartAt ?? 1, true);
   lvlf[4] = lvl.nfc;
-  lvlf[5] = lvl.legal ? 0x04 : 0x00; // fLegal
+  lvlf[5] = (lvl.legal ? 0x04 : 0x00) | (lvl.restartLim !== undefined ? 0x08 : 0x00); // fLegal, fNoRestart
   lvlf[15] = lvl.follow ?? 0; // ixchFollow
   lvlf[24] = chpx.length; // cbGrpprlChpx
   lvlf[25] = papx.length; // cbGrpprlPapx
+  lvlf[26] = lvl.restartLim ?? 0; // ilvlRestartLim
   const xst = new Uint8Array(2 + lvl.xst.length * 2);
   const xv = new DataView(xst.buffer);
   xv.setUint16(0, lvl.xst.length, true);

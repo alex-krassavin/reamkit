@@ -1002,6 +1002,11 @@ export interface DocLvl {
   readonly chars?: DocCharProps;
   /** `LVLF.fLegal` — the levels above this one are numbered in arabic digits. */
   readonly legal?: boolean;
+  /**
+   * `LVLF.ilvlRestartLim` where `fNoRestart` is set — the level starts again only after an
+   * item of a level under this one, counted from 0; at 0 it never does.
+   */
+  readonly restartAfter?: number;
 }
 
 /**
@@ -2192,8 +2197,8 @@ function readLfos(wd: Uint8Array, table: Uint8Array, fonts: ReadonlyArray<string
 }
 
 // One LVL = LVLF (28 bytes: iStartAt i32 @0, nfc u8 @4, the jc/fLegal/… bits
-// @5, ixchFollow u8 @15, cbGrpprlChpx @24, cbGrpprlPapx @25) + grpprlPapx +
-// grpprlChpx + the Xst number-text template (u16 cch then cch UTF-16LE code
+// @5, ixchFollow u8 @15, cbGrpprlChpx @24, cbGrpprlPapx @25, ilvlRestartLim @26)
+// + grpprlPapx + grpprlChpx + the Xst number-text template (u16 cch then cch UTF-16LE code
 // units). Returns the level + the next offset.
 function readLvl(
   d: Uint8Array,
@@ -2204,6 +2209,7 @@ function readLvl(
   const iStartAt = u32(d, off) | 0;
   const nfc = d[off + 4]!;
   const legal = (d[off + 5]! & 0x04) !== 0;
+  const noRestart = (d[off + 5]! & 0x08) !== 0;
   const follow = d[off + 15]!;
   const cbChpx = d[off + 24]!;
   const cbPapx = d[off + 25]!;
@@ -2232,6 +2238,7 @@ function readLvl(
       ...(Object.keys(para).length > 0 ? { para } : {}),
       ...(Object.keys(chars).length > 0 ? { chars } : {}),
       ...(legal ? { legal } : {}),
+      ...(noRestart ? { restartAfter: d[off + 26]! } : {}),
     },
     next: p,
   };

@@ -377,8 +377,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   Rec. 601 luma below 59.77 of 255.
 - Lists and numbering (`abstractNum`, level overrides, lists that link to a list
   style), multi-level. A bullet set in a symbol face — Symbol, Wingdings — is the
-  character the face draws;
-  items that ask for contextual spacing (§17.3.1.9 `w:contextualSpacing`) stand
+  character the face draws; a level starts again where `w:lvlRestart` says
+  (§17.9.11), and where that names the level just before it, itself or a deeper
+  one, Word prints no number and Ream keeps it; items that ask for contextual spacing (§17.3.1.9 `w:contextualSpacing`) stand
   line to line in the body, a table cell, a header or a footnote alike; and the
   tab after a marker, like any tab past a paragraph's own stops, falls on the
   document's grid (§17.15.1.25 `w:defaultTabStop`).

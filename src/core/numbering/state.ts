@@ -100,8 +100,13 @@ export class NumberingState {
       this.counters.set(instance.abstractNumId, arr);
     }
 
-    // Deeper levels reset whenever a shallower level advances.
-    for (let k = ref.ilvl + 1; k < arr.length; k++) arr[k] = undefined;
+    // Deeper levels start again whenever a shallower one advances, but for those that say
+    // they count on. Word goes by the definition's own word on that, whatever a level the
+    // instance redefines says or leaves out (MS-OI29500 on w:lvlRestart; our probe num2).
+    const own = numbering.abstractNums.get(instance.abstractNumId)?.levels;
+    for (let k = ref.ilvl + 1; k < arr.length; k++) {
+      if (startsAgain(k, own?.get(k)?.restartAfter, ref.ilvl)) arr[k] = undefined;
+    }
 
     // §17.9.28 — where THIS instance starts the level, if it says.
     const startAt = (i: number, fallback: number | undefined): number =>
@@ -122,6 +127,25 @@ export class NumberingState {
     const counts = arr.map((n, i) => n ?? startAt(i, abstractNum.levels.get(i)?.start));
     return formatLevelMarker(abstractNum, level, counts, fonts, lang);
   }
+}
+
+/**
+ * Whether a list level starts again after an item of a level further out.
+ *
+ * Word for Mac, our probes num2 and num3 (22.12): a level that names the first starts again
+ * after an item of that one and not of the second, one that says 0 never does. One that
+ * names the level just before it, itself or a deeper one prints no number at all there, in
+ * the plainest list, and its item stands at the margin. The standard has such a value say
+ * nothing, or what holds without it, and so it is read here, in every profile: a list is
+ * not to lose its numbers over it.
+ *
+ * @param ilvl         The level, counted from 0.
+ * @param restartAfter What it states (`NumberingLevel.restartAfter`), if it does.
+ * @param at           The level of the item, further out than `ilvl`.
+ * @returns Whether the count of `ilvl` begins anew.
+ */
+export function startsAgain(ilvl: number, restartAfter: number | undefined, at: number): boolean {
+  return at < Math.min(ilvl, restartAfter ?? ilvl);
 }
 
 /**
@@ -151,7 +175,7 @@ export function formatLevelMarker(
     const lvlIdx = Number(n) - 1;
     const level = abstractNum.levels.get(lvlIdx);
     const counter = counters[lvlIdx] ?? 0;
-    // §17.9.10 — a LEGAL level prints the levels ABOVE it in decimal, whatever
+    // §17.9.4 — a LEGAL level prints the levels ABOVE it in decimal, whatever
     // format each asks for, and keeps its own: listWithLgl.docx numbers its
     // chapters in Roman and its sections "Sect 1.01", not "Sect I.01".
     const legal = currentLevel.isLegal === true && lvlIdx !== currentLevel.ilvl;

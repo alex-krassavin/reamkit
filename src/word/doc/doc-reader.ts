@@ -90,7 +90,7 @@ import type {
 } from '@/word/doc/doc-text';
 
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
-import { formatCounter } from '@/core/numbering';
+import { formatCounter, startsAgain } from '@/core/numbering';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
@@ -240,7 +240,8 @@ interface ListMarker {
 // LFOs an item names (57603.doc has ten LFOs over its list -5) — items of two
 // LFOs over one list, alternating, are 1, 2, 3, 4 in Word, as two `w:num`s over
 // one `w:abstractNum` — every item a level further out starting the deeper
-// levels again, a bullet's too, and an LFO that starts a level again (LFOLVL
+// levels again, a bullet's too, but those the list says count on
+// (LVLF.fNoRestart), and an LFO that starts a level again (LFOLVL
 // fStartAt) doing so once, where it is first used, as a `w:startOverride`
 // does: 1, 2, then 5, 6 and on to 7 under the first LFO.
 //
@@ -254,7 +255,7 @@ function createListMarkers(tables: DocListTables | undefined) {
     marker(ilfo: number, ilvl: number, lang?: string): ListMarker | undefined {
       const r = resolve(ilfo, ilvl);
       if (!r) return undefined;
-      const { lsid, lvl } = r;
+      const { lsid, list, lvl } = r;
       const at = r.ilvl;
       // [MS-DOC] §2.9.150 ixchFollow — what parts the number from the text: a
       // tab, a space, or nothing. The note under 53379.doc's Table 6 asks for
@@ -272,7 +273,9 @@ function createListMarkers(tables: DocListTables | undefined) {
       } else {
         col[at] = col[at] === undefined ? (startOf(at) ?? 0) : col[at] + 1;
       }
-      for (let l = at + 1; l < col.length; l++) col[l] = undefined;
+      for (let l = at + 1; l < col.length; l++) {
+        if (startsAgain(l, list.levels[l]?.restartAfter, at)) col[l] = undefined;
+      }
       counters.set(lsid, col);
       if (blankLevel(lvl)) return { text: '', follow, ilvl: at };
       // A bullet / placeholder-less template renders literally.
@@ -373,6 +376,7 @@ function toNumberingLevel(lvl: DocLvl, ilvl: number): NumberingLevel {
     format: nfcFormat(lvl.nfc),
     lvlText,
     ...(lvl.legal ? { isLegal: true } : {}),
+    ...(lvl.restartAfter !== undefined ? { restartAfter: lvl.restartAfter } : {}),
     ...(suffix !== 'tab' ? { suffix } : {}),
     paragraphProperties,
     runProperties: lvl.chars ? toRunProperties(lvl.chars) : {},

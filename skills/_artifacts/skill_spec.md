@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### When a level of a list starts again — 2026-12-22, reamkit 1.38.0 (v1 after 34742f5)
+
+- **Change:** a list level that says after which levels it starts again (`w:lvlRestart`,
+  §17.9.11) is counted so. It was not read, in any version: such a level started again after
+  every item further out. A `.doc` says the same in its `LVLF` (`fNoRestart`,
+  `ilvlRestartLim`), and that is read too.
+- **Measured** in Word for Mac, our probe num2 (124 items in 11 lists):
+  - 0: the level never starts again. 1 on the third level: it starts again after an item of
+    the first level, and not of the second.
+  - The definition's own word holds. What the level of a `w:lvlOverride` says, or leaves
+    out, changes nothing; MS-OI29500 has it so too. `w:startOverride` still sets the count
+    once, which then goes on from there.
+  - **A deliberate difference:** a level that names the level just before it, itself or a
+    deeper one gets no number in Word. Its items stand at the margin, and a deeper level that
+    prints the number has nothing in its place ("d1..1"). Our probe num3 says the same with
+    that value alone in a plain list of two levels, and in one of nine. Yet the first of
+    these is what holds when nothing is stated, and the standard has a level past the item's
+    own say nothing. Ream numbers such a level as if it said nothing, in every
+    `layoutProfile`: a lost number is worse than one Word does not print.
+- **By the specification, not measured:** the `.doc` fields ([MS-DOC] LVLF). For a level an
+  LFO redefines we go by the list's own word there too, as in a `.docx`; [MS-DOC] would have
+  the redefined level's.
+- **Written:** a `.docx` copy states the value, of a `.docx` and of a `.doc`.
+- **Counted:** 0 of 1133 corpus files change. 8 `.docx` say 0 somewhere, and
+  NumberingWOverrides.docx and tdf124604.docx name a level, but in none does an item stand
+  where it would show. None has a value Word drops the number for.
+- **Checks:** `tests/list-restart.test.ts`, 9 cases, of which 7 fail without the change.
+
 ### A list that links to a list style — 2026-12-22, reamkit 1.38.0 (v1 after 2ff6bcf)
 
 - **Change:** a list of a list style has its numbers, its bullets and its indents. Word
