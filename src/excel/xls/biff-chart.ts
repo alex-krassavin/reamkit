@@ -21,6 +21,8 @@ interface Range {
   readonly r1: number;
   readonly c0: number;
   readonly c1: number;
+  /** A 3-D reference's index into the workbook's ExternSheet: the sheet it reads. */
+  readonly ixti?: number;
 }
 
 interface SeriesAcc {
@@ -92,6 +94,9 @@ const COLS = 16384;
  * @param cells         The host sheet's cells (the value source for AI ranges).
  * @param sharedStrings The workbook shared strings (for category / name text).
  * @param color         The workbook's palette: an icv to its colour.
+ * @param sheetCells    A 3-D reference's sheet: its ExternSheet index to that
+ *                      sheet's cells, or `undefined` where it names none read,
+ *                      when the host's cells stand.
  * @returns The chart, or `undefined` when there are no series to plot.
  */
 export function parseBiffChart(
@@ -99,6 +104,7 @@ export function parseBiffChart(
   cells: ReadonlyArray<WorksheetCell>,
   sharedStrings: ReadonlyArray<string>,
   color: (icv: number) => string | undefined = () => undefined,
+  sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined = () => undefined,
 ): Chart | undefined {
   let type: ChartType = 'unknown';
   let barDir: 'col' | 'bar' | undefined;
@@ -272,16 +278,28 @@ export function parseBiffChart(
 
   if (accs.length === 0) return undefined;
 
-  const byKey = new Map<number, WorksheetCell>();
-  for (const c of cells) byKey.set(c.row * COLS + c.column, c);
-  const numAt = (r: number, c: number): number => {
-    const cell = byKey.get(r * COLS + c);
+  // A range reads the sheet its 3-D reference names, as a chart sheet's every
+  // range does (12843-1.xls's seventeen read the sheets beside them), and the
+  // host sheet otherwise.
+  const keyed = new Map<ReadonlyArray<WorksheetCell>, Map<number, WorksheetCell>>();
+  const cellsOf = (range: Range): Map<number, WorksheetCell> => {
+    const source = (range.ixti !== undefined ? sheetCells(range.ixti) : undefined) ?? cells;
+    let byKey = keyed.get(source);
+    if (!byKey) {
+      byKey = new Map();
+      for (const c of source) byKey.set(c.row * COLS + c.column, c);
+      keyed.set(source, byKey);
+    }
+    return byKey;
+  };
+  const numAt = (range: Range, r: number, c: number): number => {
+    const cell = cellsOf(range).get(r * COLS + c);
     if (cell?.type !== 'n') return 0;
     const n = Number(cell.rawValue);
     return Number.isFinite(n) ? n : 0;
   };
-  const textAt = (r: number, c: number): string => {
-    const cell = byKey.get(r * COLS + c);
+  const textAt = (range: Range, r: number, c: number): string => {
+    const cell = cellsOf(range).get(r * COLS + c);
     if (!cell) return '';
     if (cell.type === 's') return sharedStrings[Number(cell.rawValue)] ?? '';
     if (cell.type === 'inlineStr') return cell.inlineText ?? '';
@@ -291,14 +309,15 @@ export function parseBiffChart(
   let categories: ReadonlyArray<string> = [];
   const series: Array<ChartSeries> = [];
   for (const [i, acc] of accs.entries()) {
+    const { values: valueRange, categories: categoryRange, nameRef } = acc;
     const values =
-      acc.values && acc.literal !== true
-        ? rangeCells(acc.values).map(([r, c]) => numAt(r, c))
+      valueRange && acc.literal !== true
+        ? rangeCells(valueRange).map(([r, c]) => numAt(valueRange, r, c))
         : Array.from(cached.get(i) ?? [], (n: number | undefined) => n ?? 0);
-    if (acc.categories && categories.length === 0) {
-      categories = rangeCells(acc.categories).map(([r, c]) => textAt(r, c));
+    if (categoryRange && categories.length === 0) {
+      categories = rangeCells(categoryRange).map(([r, c]) => textAt(categoryRange, r, c));
     }
-    const name = acc.nameText ?? (acc.nameRef ? textAt(acc.nameRef.r0, acc.nameRef.c0) : undefined);
+    const name = acc.nameText ?? (nameRef ? textAt(nameRef, nameRef.r0, nameRef.c0) : undefined);
     const fill = seriesFills.get(i);
     const colorHex = fill !== undefined && fill !== 'none' && fill !== 'auto' ? fill : undefined;
     series.push({ values, ...(name ? { name } : {}), ...(colorHex ? { colorHex } : {}) });
@@ -341,22 +360,31 @@ function rangeCells(range: Range): Array<[number, number]> {
   return out;
 }
 
-// Parse an AI formula's ptg into a single range. Handles ptgArea (0x05 class) and
-// ptgArea3d (0x1B class, which carries a leading ixti sheet index). Anything else
-// (a name, a multi-token formula) is unsupported → undefined.
+// Parse an AI formula's ptg into a single range: a PtgArea (0x05) or PtgRef
+// (0x04), or their 3-D forms PtgArea3d (0x1B) and PtgRef3d (0x1A), which lead
+// with the ixti of the sheet they read. A series name is a PtgRef3d to one cell
+// (12843-1.xls's are). Anything else (a name, a multi-token formula) is
+// unsupported → undefined.
 function parseAreaPtg(rgce: Uint8Array): Range | undefined {
   if (rgce.length < 1) return undefined;
   const base = rgce[0]! & 0x1f;
-  let off = 1;
-  if (base === 0x1b)
-    off = 3; // area3d: skip ixti (u16)
-  else if (base !== 0x05) return undefined;
-  if (off + 8 > rgce.length) return undefined;
+  const threeD = base === 0x1b || base === 0x1a;
+  const area = base === 0x1b || base === 0x05;
+  if (!threeD && !area && base !== 0x04) return undefined;
+  const off = threeD ? 3 : 1;
+  if (off + (area ? 8 : 4) > rgce.length) return undefined;
+  const sheet = threeD ? { ixti: u16(rgce, 1) } : {};
+  if (!area) {
+    const r = u16(rgce, off);
+    const c = u16(rgce, off + 2) & 0x3fff;
+    return { r0: r, r1: r, c0: c, c1: c, ...sheet };
+  }
   return {
     r0: u16(rgce, off),
     r1: u16(rgce, off + 2),
     c0: u16(rgce, off + 4) & 0x3fff,
     c1: u16(rgce, off + 6) & 0x3fff,
+    ...sheet,
   };
 }
 

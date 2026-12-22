@@ -432,13 +432,13 @@ function dateModeData(date1904: boolean): Uint8Array {
   return d;
 }
 
-function boundSheetData(name: string): Uint8Array {
+function boundSheetData(name: string, chart = false): Uint8Array {
   const nm = ascii(name);
   const d = new Uint8Array(6 + 2 + nm.length);
   const v = new DataView(d.buffer);
   v.setUint32(0, 0, true); // lbPlyPos — patched later
   d[4] = 0; // visibility
-  d[5] = 0; // dt = worksheet
+  d[5] = chart ? 2 : 0; // dt = chart sheet / worksheet
   d[6] = name.length; // cch
   d[7] = 0; // flags: compressed
   d.set(nm, 8);
@@ -509,6 +509,8 @@ interface ChartRange {
   r1: number;
   c0: number;
   c1: number;
+  /** The ExternSheet XTI the 3-D reference reads (0 when absent). */
+  ixti?: number;
 }
 
 // An AI record (0x1051) whose formula is a ptgArea3d over `range`.
@@ -516,7 +518,7 @@ function aiRec(id: number, range: ChartRange): Uint8Array {
   const rgce = new Uint8Array(11);
   const rv = new DataView(rgce.buffer);
   rgce[0] = 0x3b; // ptgArea3d
-  rv.setUint16(1, 0, true); // ixti
+  rv.setUint16(1, range.ixti ?? 0, true); // ixti
   rv.setUint16(3, range.r0, true);
   rv.setUint16(5, range.r1, true);
   rv.setUint16(7, range.c0, true);
@@ -528,6 +530,37 @@ function aiRec(id: number, range: ChartRange): Uint8Array {
   dv.setUint16(6, rgce.length, true); // cce
   d.set(rgce, 8);
   return rec(0x1051, d);
+}
+
+// The series-name AI (id 0) as Excel writes one read from a cell: a PtgRef3d.
+function nameRefRec(ref: { row: number; col: number; ixti?: number }): Uint8Array {
+  const d = new Uint8Array(8 + 7);
+  const dv = new DataView(d.buffer);
+  d[0] = 0; // id = series name
+  d[1] = 2; // rt = worksheet reference
+  dv.setUint16(6, 7, true); // cce
+  d[8] = 0x3a; // ptgRef3d
+  dv.setUint16(9, ref.ixti ?? 0, true);
+  dv.setUint16(11, ref.row, true);
+  dv.setUint16(13, ref.col, true);
+  return rec(0x1051, d);
+}
+
+// §2.4.271 SupBook linking the workbook to itself (cch 0x0401), and §2.4.106
+// ExternSheet's XTIs: each a SupBook index and a first and last sheet tab.
+export function selfSupBookRec(sheets: number): Uint8Array {
+  return rec(0x01ae, Uint8Array.of(sheets & 0xff, sheets >> 8, 0x01, 0x04));
+}
+export function externSheetRec(tabs: ReadonlyArray<number>): Uint8Array {
+  const d = new Uint8Array(2 + tabs.length * 6);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, tabs.length, true);
+  tabs.forEach((tab, i) => {
+    v.setUint16(2 + i * 6, 0, true);
+    v.setUint16(2 + i * 6 + 2, tab, true);
+    v.setUint16(2 + i * 6 + 4, tab, true);
+  });
+  return rec(0x0017, d);
 }
 
 function seriesTextRec(name: string): Uint8Array {
@@ -545,6 +578,7 @@ export function chartRecords(opts: {
   values: ChartRange;
   categories?: ChartRange;
   name?: string;
+  nameRef?: { row: number; col: number; ixti?: number };
 }): Array<Uint8Array> {
   const bof = new Uint8Array(16);
   const bv = new DataView(bof.buffer);
@@ -564,6 +598,7 @@ export function chartRecords(opts: {
     aiRec(1, opts.values),
   ];
   if (opts.categories) out.push(aiRec(2, opts.categories));
+  if (opts.nameRef) out.push(nameRefRec(opts.nameRef));
   if (opts.name) out.push(seriesTextRec(opts.name));
   out.push(rec(0x000a, new Uint8Array(0))); // chart EOF
   return out;
@@ -954,6 +989,8 @@ export function paneRec(opts: { readonly cols: number; readonly rows: number }):
 export interface XlsSheetInput {
   readonly name: string;
   readonly records: ReadonlyArray<Uint8Array>;
+  /** A chart sheet (BoundSheet8 dt 2): its substream's BOF says dt 0x20. */
+  readonly chart?: boolean;
 }
 
 // Assemble the full Workbook stream and wrap it in a CFB → `.xls` bytes.
@@ -981,7 +1018,7 @@ export function buildWorkbookStream(opts: {
   // are known. Records are wrapped (length-prefixed) only AFTER patching, since
   // rec() copies the data. The EOF and the (pre-wrapped) style records bracket
   // the unwrapped globals records.
-  const boundData = opts.sheets.map((s) => boundSheetData(s.name));
+  const boundData = opts.sheets.map((s) => boundSheetData(s.name, s.chart === true));
   const globalRecs: Array<{ type: number; data: Uint8Array }> = [
     { type: 0x0809, data: bofData(0x0005) },
   ];
@@ -998,7 +1035,11 @@ export function buildWorkbookStream(opts: {
   const globalsLen = globalRecs.reduce((n, r) => n + 4 + r.data.length, 0) + extraLen + eof.length;
 
   const sheetStreams = opts.sheets.map((s) =>
-    concat([rec(0x0809, bofData(0x0010)), ...s.records, rec(0x000a, new Uint8Array(0))]),
+    concat([
+      rec(0x0809, bofData(s.chart === true ? 0x0020 : 0x0010)),
+      ...s.records,
+      rec(0x000a, new Uint8Array(0)),
+    ]),
   );
 
   // Patch each BoundSheet8's lbPlyPos to its sheet substream's byte offset.
