@@ -243,11 +243,14 @@ interface DocBrcInput {
 // FSPA's (bx, by, wr …), the page and no wrap unless given. A text box's
 // `text` is its story, each paragraph ending in a CR, and gives it its lTxid.
 // A `group` is a box in its own coordinates and the members laid out in it.
+/** A property of a shape by its id: a number, or a string (a complex one). */
+export type DocShapeProp = readonly [number, number | string];
+
 export interface DocShapeInput {
   readonly cp: number;
   readonly rectTwips: readonly [number, number, number, number];
   readonly type: number;
-  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly props?: ReadonlyArray<DocShapeProp>;
   readonly fspFlags?: number;
   readonly fspaFlags?: number;
   readonly text?: string;
@@ -261,7 +264,7 @@ export interface DocShapeInput {
 export interface DocShapeMemberInput {
   readonly anchor: readonly [number, number, number, number];
   readonly type: number;
-  readonly props?: ReadonlyArray<readonly [number, number]>;
+  readonly props?: ReadonlyArray<DocShapeProp>;
   readonly fspFlags?: number;
   readonly text?: string;
 }
@@ -557,6 +560,28 @@ export function buildDoc(
   ]);
 }
 
+// An OfficeArtFOPT: a shape's properties.
+export function buildFopt(props: ReadonlyArray<DocShapeProp>): Uint8Array {
+  const fixed = new Uint8Array(props.length * 6);
+  const v = new DataView(fixed.buffer);
+  // A string is written after the array, in UTF-16 with its NUL: the property
+  // holds how long it is.
+  const strings: Array<Uint8Array> = [];
+  props.forEach(([id, value], i) => {
+    const complex = typeof value === 'string';
+    v.setUint16(i * 6, complex ? id | 0x8000 : id, true);
+    v.setUint32(i * 6 + 2, complex ? (value.length + 1) * 2 : value >>> 0, true);
+    if (complex) {
+      const units = new Uint8Array((value.length + 1) * 2);
+      const u = new DataView(units.buffer);
+      [...value].forEach((_, k) => u.setUint16(k * 2, value.charCodeAt(k), true));
+      strings.push(units);
+    }
+  });
+  const body = concatParts([fixed, ...strings]);
+  return artRecord(3, props.length, 0xf00b, body);
+}
+
 // The drawings of `shapes`: the PlcSpaMom (n+1 CPs, then n 26-byte FSPAs), the
 // OfficeArtContent (an empty drawing group, then drawing 0: a patriarch and
 // each shape, a group as an SpgrContainer of its own shape and its members'),
@@ -569,7 +594,7 @@ function buildDrawings(
   let nextSpid = 1026;
   const optFor = (
     spid: number,
-    props: ReadonlyArray<readonly [number, number]> | undefined,
+    props: ReadonlyArray<DocShapeProp> | undefined,
     text: string | undefined,
   ): Uint8Array => {
     const all = [...(props ?? [])];
@@ -577,13 +602,7 @@ function buildDrawings(
       stories.push({ text, spid });
       all.unshift([0x0080, stories.length << 16]); // lTxid: the story, counted from 1
     }
-    const body = new Uint8Array(all.length * 6);
-    const v = new DataView(body.buffer);
-    all.forEach(([id, value], i) => {
-      v.setUint16(i * 6, id, true);
-      v.setUint32(i * 6 + 2, value >>> 0, true);
-    });
-    return artRecord(3, all.length, 0xf00b, body);
+    return buildFopt(all);
   };
   const fsp = (type: number, spid: number, flags: number): Uint8Array => {
     const body = new Uint8Array(8);

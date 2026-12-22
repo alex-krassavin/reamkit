@@ -92,3 +92,7 @@ was overwritten in place.
   reads as the page too — and the ellipse as a freeform whose path is built
   from formulas, which the reader reports as not drawn. Used by
   `tests/doc-reader.test.ts`.
+- `F23-lo-watermarks.doc` — our own probe (a `.docx` of nine sections whose
+  headers hold a text watermark each, one a picture's: in the first, even and
+  odd header, turned, mirrored, with an opacity, with an outline and no fill),
+  saved as `.doc` by LibreOffice. Used by `tests/doc-reader.test.ts`.

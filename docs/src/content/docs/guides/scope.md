@@ -589,9 +589,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   where the level puts them (its indents over the style's, the paragraph's own
   over both); a markdown list nests by their levels.
   So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Comments, WordArt, a
-  shape's adjust handles, shadow and 3-D, a path built from shape formulas and
-  Mac PICT pictures are not read (re-save as `.docx` for full fidelity) — the
+  renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt and its text and
+  picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
+  handles, shadow and 3-D, a path built from shape formulas and Mac PICT pictures
+  are not read (re-save as `.docx` for full fidelity) — the
   drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
   older RC4 scheme, which is not the OOXML one above. A **Word 6.0 / Word 95**

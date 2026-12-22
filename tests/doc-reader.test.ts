@@ -9,8 +9,8 @@ import { readFileSync } from 'node:fs';
 import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { buildDoc, buildFramePicf, buildPicf } from './fixtures/build-doc';
-import type { DocSepMargins } from './fixtures/build-doc';
+import { buildDoc, buildFopt, buildFramePicf, buildPicf } from './fixtures/build-doc';
+import type { DocSepMargins, DocShapeInput, DocShapeProp } from './fixtures/build-doc';
 import type { BodyElement } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem } from '@/layout/page-doc';
@@ -2066,6 +2066,140 @@ describe('doc reader: text boxes and autoshapes', () => {
     expect(losses.find((l) => l.severity === 'dropped')?.detail).toContain(
       '1 shape that could not be drawn',
     );
+  });
+
+  // [MS-ODRAW] §2.3.22 — a text path. Word for Mac prints it as VML's of the same
+  // words (our probe wmkf1, a .doc by LibreOffice with its flags patched).
+  const art = (...props: ReadonlyArray<DocShapeProp>): DocShapeInput => ({
+    cp: 0,
+    rectTwips: [1440, 1440, 7440, 3440],
+    type: 136,
+    props: [[0x00c0, 'DRAFT'], [0x00c3, 0x10000], [0x00c5, 'Calibri'], ...props],
+  });
+  const readArt = (shape: DocShapeInput) => {
+    const { doc, losses } = readDoc(
+      buildDoc([{ text: `${DRAWN}\r`, compressed: false }], { shapes: [shape] }),
+    );
+    const [drawn] = shapesOf(doc);
+    const [first] = drawn?.text?.content ?? [];
+    const run = first?.kind === 'paragraph' ? first.paragraph.runs[0] : undefined;
+    return { drawn, run, losses };
+  };
+
+  it('reads WordArt: its words, stretched to its box, in its fill and line', () => {
+    const { drawn, run, losses } = readArt(
+      art([0x0181, 0xc0c0c0], [0x0182, 0x8000], [0x01c0, 0x800000], [0x01cb, 19050]),
+    );
+    expect(drawn).toMatchObject({ width: 300, height: 100, fill: { kind: 'none' }, vml: true });
+    expect(drawn?.line).toBeUndefined();
+    expect(drawn?.text?.warp).toEqual({ preset: 'textPlain' });
+    expect(run?.text).toBe('DRAFT');
+    expect(run?.properties).toMatchObject({
+      fontFamily: { ascii: 'Calibri' },
+      colorHex: 'C0C0C0',
+      textAlpha: 0.5,
+      textOutline: { colorHex: '000080', widthPt: 1.5 },
+    });
+    expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
+  });
+
+  it('goes by its flags, those it states: bold, italic, trimmed, and whether it is one', () => {
+    const plain = readArt(art());
+    expect(plain.run?.properties.bold).not.toBe(true);
+    expect(plain.drawn?.text?.insetLeft).toBeUndefined();
+    const stated = readArt(art([0x00ff, 0x02300230]));
+    expect(stated.run?.properties).toMatchObject({ bold: true, italic: true });
+    expect(stated.drawn?.text?.insetLeft).toBe(0);
+    // A value whose flag is not set is not stated.
+    expect(readArt(art([0x00ff, 0x0230])).run?.properties.bold).not.toBe(true);
+    expect(readArt(art([0x00ff, 0x40000000])).drawn?.text).toBeUndefined();
+    const rect = { ...art([0x00ff, 0x40004000]), type: 1 };
+    expect(readArt(rect).run?.text).toBe('DRAFT');
+  });
+
+  it('bends it by its type, fills it in no colour, and breaks its lines', () => {
+    expect(readArt({ ...art(), type: 156 }).drawn?.text?.warp?.preset).toBe('textWave1');
+    expect(readArt(art([0x01bf, 0x100000])).run?.properties.textAlpha).toBe(0);
+    const two = readArt({ ...art(), props: [[0x00c0, 'HEAD\rTWO']] });
+    expect(textOf(two.drawn?.text?.content)).toEqual(['HEAD', 'TWO']);
+  });
+
+  it('reads WordArt that stands in its line, and the washout of a picture there', () => {
+    // A PICF's shape with no picture of its own, as [MS-DOC] §2.9.192 has it:
+    // no Word file of ours holds one.
+    const inLineOf = (type: number, props: ReadonlyArray<DocShapeProp>, blip: Uint8Array) => {
+      const fsp = new Uint8Array(8);
+      new DataView(fsp.buffer).setUint32(0, 1026, true);
+      const sp = concatBytes(artRecord(2, type, 0xf00a, fsp), buildFopt(props));
+      const region = concatBytes(artRecord(0xf, 0, 0xf004, sp), blip);
+      const { doc, losses } = readDoc(
+        buildDoc([{ text: `${PIC}\r`, compressed: true }], {
+          formatRuns: [{ length: 1, picOffset: 0 }, { length: 1 }],
+          data: buildPicf(region, 6000, 2000),
+        }),
+      );
+      expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
+      return doc.body[0];
+    };
+    const drawn = inLineOf(136, [[0x00c0, 'HEAD']], new Uint8Array(0));
+    expect(drawn?.kind === 'shape' && drawn.shape).toMatchObject({ width: 300, height: 100 });
+    expect(drawn?.kind === 'shape' && textOf(drawn.shape.text?.content)).toEqual(['HEAD']);
+    expect(drawn?.kind === 'shape' && drawn.shape.float).toBeUndefined();
+    const picture = inLineOf(
+      75,
+      [
+        [0x0108, 0x4000],
+        [0x0109, 0x4000],
+      ],
+      PNG_1x1,
+    );
+    expect(picture?.kind === 'image' && picture.image.wash).toEqual({ gain: 0.25, black: 0.25 });
+  });
+
+  it("sets a shape beside a page's first words on that page, not on one more", () => {
+    const text = `Before\r\x13 SHAPE  \\* MERGEFORMAT \x14${DRAWN}\x01\x15beside\r`;
+    const at = text.indexOf('\x01');
+    const { doc } = readDoc(
+      buildDoc([{ text, compressed: false }], {
+        formatRuns: [{ length: at }, { length: 1, picOffset: 0 }, { length: text.length - at - 1 }],
+        paraRuns: [{ length: 7 }, { length: text.length - 7, pageBreakBefore: true }],
+        data: buildFramePicf(600, 600),
+        shapes: [{ ...art(), cp: text.indexOf(DRAWN) }],
+      }),
+    );
+    const breaks = doc.body.map((el) =>
+      el.kind === 'paragraph'
+        ? el.paragraph.properties.pageBreakBefore === true
+        : el.kind === 'shape' && el.shape.paragraphProperties.pageBreakBefore === true,
+    );
+    expect(doc.body.map((el) => el.kind)).toEqual(['paragraph', 'paragraph', 'shape']);
+    expect(breaks).toEqual([false, true, false]);
+  });
+
+  it('reads the watermarks of a .doc, in each header and behind its text', () => {
+    // F23: our probe wmk15 as LibreOffice writes it. Word prints each where the
+    // .docx has it, the picture washed out, and the text turned as VML's is.
+    const { doc } = readDoc(
+      new Uint8Array(readFileSync('tests/fixtures/doc/F23-lo-watermarks.doc')),
+    );
+    const header = (section: number, type: string): ReadonlyArray<BodyElement> => {
+      const ref = doc.sections[section]?.properties.headers.find((h) => h.type === type);
+      return doc.headersFooters?.get(ref?.relationshipId ?? '') ?? [];
+    };
+    const marks = (type: string): Array<string> =>
+      header(0, type).flatMap((el) =>
+        el.kind === 'shape' ? [textOf(el.shape.text?.content).join('|')] : [],
+      );
+    expect(['first', 'even', 'default'].map(marks)).toEqual([['FIRST'], ['EVEN'], ['ODD']]);
+    const picture = header(2, 'default').find((el) => el.kind === 'image');
+    const wash = picture?.kind === 'image' ? picture.image.wash : undefined;
+    expect(wash?.gain).toBeCloseTo(0.3, 3);
+    expect(wash?.black).toBeCloseTo(0.35, 2);
+    const turned = header(7, 'default').find((el) => el.kind === 'shape');
+    expect(turned?.kind === 'shape' && turned.shape).toMatchObject({
+      transform: { rotation60k: 330 * 60000, flipH: true },
+      float: { behind: true, wrap: 'none' },
+    });
   });
 });
 

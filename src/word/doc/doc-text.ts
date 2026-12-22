@@ -26,6 +26,7 @@ import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
+import type { TextPath } from '@/word/word-art';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { isWmf } from '@/core/metafile/wmf';
@@ -38,12 +39,14 @@ import {
   isFilledByDefault,
   isKnownShapeType,
   isQuarterTurned,
+  optComplex,
   readFillAlpha,
   readFreeformGeometry,
   readOfficeArtLine,
   shapeTypeGeometry,
   turnAfterFlips,
 } from '@/core/ole/office-art';
+import { isTextPathType } from '@/word/word-art';
 import { shadingFillHex } from '@/word/shading';
 import {
   DEFAULT_CHARSET,
@@ -481,6 +484,8 @@ export interface DocPicture {
   readonly heightTwips: number;
   /** Set when the picture floats: a drawn object anchored at a 0x08 character. */
   readonly float?: DocFloat;
+  /** The contrast and brightness it is drawn through; a watermark's washout. */
+  readonly wash?: { readonly gain: number; readonly black: number };
 }
 
 /**
@@ -528,6 +533,8 @@ export interface DocShape {
   readonly rotationDeg?: number;
   /** A text box's words. */
   readonly text?: DocShapeText;
+  /** The words the shape IS, where it is WordArt, a text watermark among it. */
+  readonly textPath?: TextPath;
   /** A group's members, each at its offset (twips) inside the group's box. */
   readonly children?: ReadonlyArray<{
     readonly shape: DocShape;
@@ -1089,8 +1096,8 @@ export interface DocContent {
   readonly word6?: true;
 }
 
-// The inline picture whose PICF stands at a Data-stream offset.
-type PictureSource = (fcPic: number) => DocPicture | undefined;
+// The inline picture, or shape, whose PICF stands at a Data-stream offset.
+type PictureSource = (fcPic: number) => DocAnchored | undefined;
 
 interface Piece {
   readonly cpStart: number;
@@ -3540,7 +3547,9 @@ function blipBytes(d: Uint8Array, rec: ArtRecord): Uint8Array | undefined {
   return readEscherBlip(rec.type, rec.inst, d.subarray(rec.body, rec.end));
 }
 
-function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined {
+// An inline picture, or the WordArt that stands in a line with no picture of it:
+// the PICF's shape is then a text path, drawn as one that floats is.
+function extractPicture(data: Uint8Array, fcPic: number): DocAnchored | undefined {
   if (fcPic < 0 || fcPic + 0x24 > data.length) return undefined;
   const lcb = u32(data, fcPic);
   const cbHeader = u16(data, fcPic + 4);
@@ -3549,13 +3558,29 @@ function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined
   const dyaGoal = u16(data, fcPic + 0x1e);
   const mx = u16(data, fcPic + 0x20) || 1000;
   const my = u16(data, fcPic + 0x22) || 1000;
-  const bytes = pictureBytes(data.subarray(fcPic + cbHeader, fcPic + lcb), u16(data, fcPic + 6));
-  if (!bytes) return undefined;
-  return {
-    bytes,
-    widthTwips: Math.round((dxaGoal * mx) / 1000),
-    heightTwips: Math.round((dyaGoal * my) / 1000),
-  };
+  const widthTwips = Math.round((dxaGoal * mx) / 1000);
+  const heightTwips = Math.round((dyaGoal * my) / 1000);
+  const region = data.subarray(fcPic + cbHeader, fcPic + lcb);
+  const mm = u16(data, fcPic + 6);
+  const container =
+    mm === MM_SHAPE || mm === MM_SHAPEFILE
+      ? artRecords(region, 0, region.length).next().value
+      : undefined;
+  const art =
+    container?.type === ART_SP_CONTAINER ? artShape(region, container, 0)?.shape : undefined;
+  const bytes = pictureBytes(region, mm);
+  if (bytes) {
+    const wash = art ? pictureWash(art.props) : undefined;
+    return { picture: { bytes, widthTwips, heightTwips, ...(wash ? { wash } : {}) } };
+  }
+  if (!art || !textPathOf(art)) return undefined;
+  const shape = docShape(art, widthTwips, heightTwips, 0, {
+    art: { shapes: new Map(), blips: [] },
+    story: () => undefined,
+    chained: new Set(),
+    notRead: { textBoxes: 0, shapes: 0, pictures: 0 },
+  });
+  return shape ? { shape } : undefined;
 }
 
 const IMAGE_MAGICS: ReadonlyArray<ReadonlyArray<number>> = [
@@ -3624,6 +3649,15 @@ const OPT_WRAP_TEXT = 0x0085; // 2: the lines do not wrap
 const WRAP_TEXT_NONE = 2;
 const OPT_ANCHOR_TEXT = 0x0087;
 const OPT_TEXT_FLOW = 0x0088; // txflTextFlow
+const OPT_GTEXT_STRING = 0x00c0; // a text path's words (gtextUNICODE)
+const OPT_GTEXT_FONT = 0x00c5; // …and the face they are in
+const OPT_GTEXT_BOOLS = 0x00ff; // its values below, each stated by a flag 16 bits up
+const GTEXT_ON = 0x4000; // fGtext: the shape is a text path
+const GTEXT_TRIMMED = 0x0200; // gtextFShrinkFit: its box is that of the letters' ink
+const GTEXT_BOLD = 0x0020;
+const GTEXT_ITALIC = 0x0010;
+const OPT_PICTURE_CONTRAST = 0x0108; // 16.16, 1 as it is
+const OPT_PICTURE_BRIGHTNESS = 0x0109; // 1/65536ths of the whole range, signed
 const OPT_VERTICES = 0x0145; // a freeform's pVertices
 const OPT_FILL_TYPE = 0x0180;
 const OPT_FILL_COLOR = 0x0181;
@@ -3731,59 +3765,11 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
       } else blips.push(undefined);
     }
   };
-  const rect = (rec: ArtRecord): ArtRect | undefined =>
-    rec.end - rec.body >= 16
-      ? [
-          i32(content, rec.body),
-          i32(content, rec.body + 4),
-          i32(content, rec.body + 8),
-          i32(content, rec.body + 12),
-        ]
-      : undefined;
   const readShape = (rec: ArtRecord, drawing: number): number | undefined => {
-    let spid: number | undefined;
-    let type = 0;
-    let flags = 0;
-    let opt: ArtShape['opt'];
-    let groupBox: ArtRect | undefined;
-    let childAnchor: ArtRect | undefined;
-    const props = new Map<number, number>();
-    for (const child of artRecords(content, rec.body, rec.end)) {
-      if (child.type === ART_FSP && child.end - child.body >= 8) {
-        spid = u32(content, child.body);
-        flags = u32(content, child.body + 4);
-        type = child.inst;
-      } else if (child.type === ART_FSPGR) {
-        groupBox = rect(child);
-      } else if (child.type === ART_CHILD_ANCHOR) {
-        childAnchor = rect(child);
-      } else if (
-        child.type === ART_FOPT ||
-        child.type === ART_SECONDARY_FOPT ||
-        child.type === ART_TERTIARY_FOPT
-      ) {
-        // recInstance properties of 6 bytes each: the id (complex and blip
-        // flags in its top bits) and the value; complex data follows them.
-        if (child.type === ART_FOPT) {
-          opt = { data: content.subarray(child.body, child.end), count: child.inst };
-        }
-        for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
-          const at = child.body + k * 6;
-          props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
-        }
-      }
-    }
-    if (spid === undefined || shapes.has(spid) || (flags & FSP_DELETED) !== 0) return undefined;
-    shapes.set(spid, {
-      type,
-      flags,
-      props,
-      ...(opt ? { opt } : {}),
-      drawing,
-      ...(groupBox ? { groupBox } : {}),
-      ...(childAnchor ? { childAnchor } : {}),
-    });
-    return spid;
+    const read = artShape(content, rec, drawing);
+    if (!read || shapes.has(read.spid) || (read.shape.flags & FSP_DELETED) !== 0) return undefined;
+    shapes.set(read.spid, read.shape);
+    return read.spid;
   };
   // The spids of the shapes and groups laid end to end in [start, end), a
   // group by its own shape's.
@@ -3820,6 +3806,69 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
     p = rec.end;
   }
   return { shapes, blips };
+}
+
+// One OfficeArtSpContainer: the shape in it, and the id it goes by.
+function artShape(
+  content: Uint8Array,
+  rec: ArtRecord,
+  drawing: number,
+): { readonly spid: number; readonly shape: ArtShape } | undefined {
+  let spid: number | undefined;
+  let type = 0;
+  let flags = 0;
+  let opt: ArtShape['opt'];
+  let groupBox: ArtRect | undefined;
+  let childAnchor: ArtRect | undefined;
+  const props = new Map<number, number>();
+  for (const child of artRecords(content, rec.body, rec.end)) {
+    if (child.type === ART_FSP && child.end - child.body >= 8) {
+      spid = u32(content, child.body);
+      flags = u32(content, child.body + 4);
+      type = child.inst;
+    } else if (child.type === ART_FSPGR) {
+      groupBox = artRect(content, child);
+    } else if (child.type === ART_CHILD_ANCHOR) {
+      childAnchor = artRect(content, child);
+    } else if (
+      child.type === ART_FOPT ||
+      child.type === ART_SECONDARY_FOPT ||
+      child.type === ART_TERTIARY_FOPT
+    ) {
+      // recInstance properties of 6 bytes each: the id (complex and blip
+      // flags in its top bits) and the value; complex data follows them.
+      if (child.type === ART_FOPT) {
+        opt = { data: content.subarray(child.body, child.end), count: child.inst };
+      }
+      for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
+        const at = child.body + k * 6;
+        props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
+      }
+    }
+  }
+  if (spid === undefined) return undefined;
+  return {
+    spid,
+    shape: {
+      type,
+      flags,
+      props,
+      ...(opt ? { opt } : {}),
+      drawing,
+      ...(groupBox ? { groupBox } : {}),
+      ...(childAnchor ? { childAnchor } : {}),
+    },
+  };
+}
+
+function artRect(content: Uint8Array, rec: ArtRecord): ArtRect | undefined {
+  if (rec.end - rec.body < 16) return undefined;
+  return [
+    i32(content, rec.body),
+    i32(content, rec.body + 4),
+    i32(content, rec.body + 8),
+    i32(content, rec.body + 12),
+  ];
 }
 
 // §2.8.24 PlcftxbxTxt — n+1 CPs and n 22-byte FTXBXS: story i runs from CP i
@@ -3937,7 +3986,16 @@ function readDrawings(
         notRead.pictures++; // a picture whose bytes are not there, or a PICT
         continue;
       }
-      floats.set(cp, { picture: { bytes, widthTwips: width, heightTwips: height, float } });
+      const wash = pictureWash(props);
+      floats.set(cp, {
+        picture: {
+          bytes,
+          widthTwips: width,
+          heightTwips: height,
+          float,
+          ...(wash ? { wash } : {}),
+        },
+      });
       continue;
     }
     // A shape turned through a quarter (45° to 135°, or 225° to 315°) is
@@ -4056,7 +4114,8 @@ function docShape(
   const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
   if (txid !== undefined && !text) ctx.notRead.textBoxes++;
   const known = isKnownShapeType(s.type);
-  if (!path && !known && txid === undefined) return undefined;
+  const textPath = textPathOf(s);
+  if (!path && !known && txid === undefined && !textPath) return undefined;
   const fillBools = props.get(OPT_FILL_BOOLS) ?? 0;
   const filled =
     (fillBools & FILL_USE_FILLED) === 0
@@ -4107,7 +4166,48 @@ function docShape(
         }
       : {}),
     ...(text ? { text } : {}),
+    ...(textPath ? { textPath } : {}),
   };
+}
+
+// [MS-ODRAW] §2.3.22 — the words of a shape that is a text path: WordArt, and
+// the watermark Word's own Design > Watermark puts in a header. One says so by
+// fGtext or by its shape type, whose default that is.
+function textPathOf(s: ArtShape): TextPath | undefined {
+  if (!s.opt) return undefined;
+  const bools = s.props.get(OPT_GTEXT_BOOLS) ?? 0;
+  const flag = (bit: number): boolean | undefined =>
+    (bools & (bit << 16)) === 0 ? undefined : (bools & bit) !== 0;
+  if (!(flag(GTEXT_ON) ?? isTextPathType(s.type))) return undefined;
+  const string = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_STRING));
+  if (string.trim() === '') return undefined;
+  const fontFamily = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_FONT));
+  return {
+    string,
+    ...(fontFamily !== '' ? { fontFamily } : {}),
+    bold: flag(GTEXT_BOLD) ?? false,
+    italic: flag(GTEXT_ITALIC) ?? false,
+    trimmed: flag(GTEXT_TRIMMED) ?? false,
+    shapeType: s.type,
+  };
+}
+
+/** A property's UTF-16 string, up to its NUL; empty where it has none. */
+function utf16Text(blob: Uint8Array | undefined): string {
+  let out = '';
+  for (let i = 0; blob && i + 1 < blob.length; i += 2) {
+    const unit = u16(blob, i);
+    if (unit === 0) break;
+    out += String.fromCharCode(unit);
+  }
+  return out;
+}
+
+/** The contrast and brightness a picture is drawn through, as VML's gain and black level. */
+function pictureWash(props: ReadonlyMap<number, number>): DocPicture['wash'] {
+  const gain = (props.get(OPT_PICTURE_CONTRAST) ?? 0x10000) / 65536;
+  const black = ((props.get(OPT_PICTURE_BRIGHTNESS) ?? 0) | 0) / 65536;
+  return Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01 ? undefined : { gain, black };
 }
 
 // A text box's words: the story its lTxid names (the story in its high word,
@@ -4466,7 +4566,7 @@ function buildParagraphs(
           props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
         if (pic) {
           flushRun();
-          push({ text: '', props: {}, picture: pic }, lookupRun(chpx, fc));
+          push({ text: '', props: {}, ...pic }, lookupRun(chpx, fc));
         }
         continue; // the 0x01 placeholder itself is not text
       }

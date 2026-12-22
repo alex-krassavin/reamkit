@@ -251,9 +251,7 @@ describe('legacy .doc files written by Word', () => {
     const detail = F10.losses[0]!.detail;
     expect(detail).toMatch(/floating pictures/);
     expect(detail).toMatch(/text boxes and autoshapes \(/);
-    expect(detail).toMatch(
-      /comments, WordArt and a shape's adjust handles, shadow and 3-D are not/,
-    );
+    expect(detail).toMatch(/comments and a shape's adjust handles, shadow and 3-D are not/);
     expect(detail).not.toMatch(/drawing shapes/);
   });
 

@@ -38,8 +38,9 @@ import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
-import { isTextWarp, textWarp } from '@/core/drawingml/text-warp';
+import { textWarp } from '@/core/drawingml/text-warp';
 import { connectorBends, isLineShapeType, turnAfterFlips } from '@/core/ole/office-art';
+import { textPathBody } from '@/word/word-art';
 import {
   poAttr,
   poAttrLocal,
@@ -1665,12 +1666,8 @@ const VML_ARROW_SIZES: ReadonlyMap<string, 'sm' | 'med' | 'lg'> = new Map([
 
 /**
  * §14.1.2.22 `v:textpath` — the words a piece of WordArt draws. The string is in
- * an attribute and not in the document's body, and its letters are stretched
- * across and down until they fill the box: Word for Mac draws "HEAD" 200 pt wide
- * and 40 high in a box of as much (our probe wart 1). Where `@trim` is not set, a
- * watermark's way, they fill what a text box's insets leave of it (wart 4 and 5,
- * wars 2 and 3); `@fitpath` changes nothing. A line with nothing in it takes no
- * room (wag 18 to 20).
+ * an attribute and not in the document's body (see {@link textPathBody});
+ * `@fitpath` changes nothing.
  *
  * Only a `v:shape` is WordArt: of a `v:rect` with a text path Word shows the box
  * and the words of its `v:textbox`, as LibreOffice does (wag 21 and 22).
@@ -1681,11 +1678,8 @@ const VML_ARROW_SIZES: ReadonlyMap<string, 'sm' | 'med' | 'lg'> = new Map([
  *              filled with a picture it prints black (wag 13 to 17).
  * @param line  Its outline, which goes round each letter: black and 0.75 pt wide
  *              where the shape states none (wars 13 to 15).
- * @param width  The shape's width, for a size of the right order: the stretch
- *               decides how large the letters are drawn, but Word breaks a line
- *               of DrawingML's WordArt that is too long at the size it states,
- *               and only then stretches it (the copies of wart and wars).
- * @param height Its height, likewise.
+ * @param width  The shape's width.
+ * @param height Its height.
  * @returns The text, or `undefined` when the shape holds no string.
  */
 function vmlWordArtBody(
@@ -1697,9 +1691,7 @@ function vmlWordArtBody(
 ): ShapeTextBody | undefined {
   if (!poIs(shape, 'v:shape')) return undefined;
   const textpath = poChildren(shape).find((c) => poIs(c, 'v:textpath'));
-  const string = textpath ? poAttr(textpath, 'string') : undefined;
-  const lines = (string ?? '').split(/\r\n|[\r\n]/u).filter((l) => l !== '');
-  if (textpath === undefined || lines.length === 0) return undefined;
+  if (textpath === undefined) return undefined;
   const style = poAttr(textpath, 'style') ?? '';
   const family = styleValue(style, 'font-family')?.replace(/^["']|["']$/gu, '');
   const weight = styleValue(style, 'font-weight')?.toLowerCase();
@@ -1713,91 +1705,26 @@ function vmlWordArtBody(
       ? meanOfStops(fill.gradient.stops.map((s) => ({ at: s.offset, colorHex: s.colorHex })))
       : (fill.colorHex ?? vmlColor(poAttr(shape, 'fillcolor')));
   const alpha = fill.kind === 'none' ? 0 : fill.alpha;
-  // No letter of a text face is wider than 1.2 em by much, bold or not, and a
-  // text box's default insets are 14.4 pt across.
-  const longest = Math.max(1, ...lines.map((l) => [...l].length));
-  const size = Math.min(height / lines.length, (width - 14.4) / (longest * 1.2));
-  const properties: RunProperties = {
-    fontSizePt: pt(Math.max(1, Math.floor(size * 2) / 2)),
-    ...(family
-      ? { fontFamily: { ascii: family, hAnsi: family, cs: family, eastAsia: family } }
-      : {}),
-    ...(weight === 'bold' || weight === '700' ? { bold: true } : {}),
-    ...(styleValue(style, 'font-style')?.toLowerCase() === 'italic' ? { italic: true } : {}),
-    ...(colorHex ? { colorHex } : {}),
-    ...(alpha !== undefined ? { textAlpha: alpha } : {}),
-    ...(line?.colorHex !== undefined
-      ? { textOutline: { colorHex: line.colorHex, widthPt: line.width ?? pt(0.75) } }
-      : {}),
-  };
   const trim = poAttr(textpath, 'trim');
-  const trimmed = trim === 't' || trim === 'true';
-  const none = { insetLeft: pt(0), insetRight: pt(0), insetTop: pt(0), insetBottom: pt(0) };
-  return {
-    content: lines.map((line) => ({
-      kind: 'paragraph' as const,
-      paragraph: {
-        // The lines stand one under the other, with no space of a paragraph's.
-        properties: {
-          alignment: 'center' as const,
-          spacingBefore: pt(0),
-          spacingAfter: pt(0),
-          spacingLine: pt(12),
-          spacingLineRule: 'auto' as const,
-        },
-        runs: [{ text: line, properties }],
-      },
-    })),
-    warp: { preset: vmlTextPathWarp(shape) },
-    ...(trimmed ? none : {}),
-  };
-}
-
-/**
- * The curve a VML text path bends its words through, by the shape type it names:
- * `o:spt` 136 to 175 are DrawingML's text warps under other numbers. One that
- * Ream has no curve for is set flat, stretched to its box.
- */
-function vmlTextPathWarp(shape: PoNode): string {
   const spt = /_t(\d+)$/u.exec(poAttr(shape, 'type') ?? '')?.[1];
-  const preset = spt !== undefined ? VML_SPT_WARPS[spt] : undefined;
-  return preset !== undefined && isTextWarp(preset) ? preset : 'textPlain';
+  return textPathBody(
+    {
+      string: poAttr(textpath, 'string') ?? '',
+      ...(family ? { fontFamily: family } : {}),
+      bold: weight === 'bold' || weight === '700',
+      italic: styleValue(style, 'font-style')?.toLowerCase() === 'italic',
+      trimmed: trim === 't' || trim === 'true',
+      ...(spt !== undefined ? { shapeType: Number(spt) } : {}),
+    },
+    {
+      ...(colorHex ? { colorHex } : {}),
+      ...(alpha !== undefined ? { alpha } : {}),
+      ...(line ? { line } : {}),
+    },
+    width,
+    height,
+  );
 }
-
-const VML_SPT_WARPS: Readonly<Record<string, string>> = {
-  '136': 'textPlain',
-  '137': 'textStop',
-  '138': 'textTriangle',
-  '139': 'textTriangleInverted',
-  '140': 'textChevron',
-  '141': 'textChevronInverted',
-  '142': 'textRingInside',
-  '143': 'textRingOutside',
-  '152': 'textCurveUp',
-  '153': 'textCurveDown',
-  '154': 'textCascadeUp',
-  '155': 'textCascadeDown',
-  '156': 'textWave1',
-  '157': 'textWave2',
-  '158': 'textDoubleWave1',
-  '159': 'textWave4',
-  '160': 'textInflate',
-  '161': 'textDeflate',
-  '162': 'textInflateBottom',
-  '163': 'textDeflateBottom',
-  '164': 'textInflateTop',
-  '165': 'textDeflateTop',
-  '166': 'textDeflateInflate',
-  '167': 'textDeflateInflateDeflate',
-  '168': 'textFadeRight',
-  '169': 'textFadeLeft',
-  '170': 'textFadeUp',
-  '171': 'textFadeDown',
-  '172': 'textSlantUp',
-  '173': 'textSlantDown',
-  '174': 'textCanUp',
-  '175': 'textCanDown',
-};
 
 // §14.1.2.20 `v:textbox` — the shape's own words, in a `w:txbxContent`.
 function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefined {

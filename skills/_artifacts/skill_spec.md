@@ -1415,6 +1415,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### WordArt and watermarks of a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
+
+- **Change:** a shape of a .doc that is a text path ([MS-ODRAW] §2.3.22) is drawn as VML's is:
+  the watermark of Word's Design > Watermark in each type of header, and WordArt on the page.
+  It was left out and reported as a loss. One reading serves both formats (`word-art.ts`).
+- **What is read:** the words, their face, bold and italic, whether the ink fills the box
+  (`gtextFShrinkFit`, VML's `trim`), the shape's fill, opacity and line, and the curve of its
+  type. A flag counts where its "use" bit is set; without one, types 136 to 175 are text paths.
+- **Pictures** of a .doc keep their contrast and brightness, so a picture watermark is as pale
+  as it says (`wash`).
+- **Measured in Word for Mac** (wmk15 and wart14 as .doc by LibreOffice, and wmkf1, the same with
+  its flags patched): place, size, turn, mirroring, colours and washout are the .docx's on every
+  page. A shape stored at 30 degrees and mirrored left to right prints 30 degrees the other
+  way (wmk15d page 9), as 47b69d3 has it; no other turn with a flip was printed from a .doc.
+- **Differs from Word:** with `gtextAlign` at 5, "word justify", Word sets the letters thin and
+  far apart. LibreOffice writes that value for all WordArt and draws the letters full, and so
+  does Ream. With 0, 1 and 2 Word draws them full too, whatever the other flags say.
+- **A shape beside its paragraph's words** no longer opens a second page where that paragraph
+  opens one (wart14 6).
+- **INFERRED:** WordArt that stands in its line with no SHAPE field round it is read from its
+  picture record (PICF, [MS-DOC] §2.9.192). No file of ours by Word holds one.
+- **Not done:** `gtextAlign`, letter spacing, vertical letters; a .doc's cropped pictures.
+- **Counted:** none of the corpus's 21 .doc files and none of the 25 .docx files with WordArt
+  changes; no .doc there holds any. **Checks:** `tests/doc-reader.test.ts`, 6 cases more, and
+  its fixture `F23-lo-watermarks.doc`.
+
 ### Windows, clips and pies of a WMF picture — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
 
 - **Clip:** a clip stays where it is on the page when the window moves on; it was held against the
@@ -1533,8 +1559,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   8, `tests/vml-text-box.test.ts`, 11, and `tests/word-drawing-scale.test.ts`, 6. Word's
   PDFs: nothing off in tbx, tch, tci, tcj, tct, tcu, tcv, rrs, wrn, wrl and wrc, but
   for a box of one space. Of the copies of the 145 files that change with this commit
-  or the one before it, laid out against their originals, none stands off by more
-  than half a point.
+  or the one before it, laid out against their originals, 142 stand within half a
+  point and the furthest 1.3 points off (fdo78658.docx, a locked canvas).
 - **Corpus:** of 1156 files 78 change under `'word'` (21 nearer to LibreOffice's pages, 5
   further), 79 under `'ream'`, 73 under `'libreoffice'` (25 nearer, 4 further). Text
   is newly cut, and `strict` refuses the file, in date_field_in_shape.docx,
@@ -1704,7 +1730,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
     the old types 144 to 151, are set straight.
   - A type's `adj` is not read, nor are `w14:textFill` and `w14:textOutline`.
-  - A .doc's WordArt is still reported as a loss.
   - WordArt in a line of words stands above them, as every shape in a line does.
 - **Counted:** 25 of 1156 corpus files change, the same under each profile. 15 look different,
   each looked at beside LibreOffice's page; no file is refused by `strict` that was not before.

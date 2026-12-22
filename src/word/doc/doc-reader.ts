@@ -86,6 +86,7 @@ import type {
   DocTc,
 } from '@/word/doc/doc-text';
 
+import type { TextPathPaint } from '@/word/word-art';
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { formatCounter, startsAgain } from '@/core/numbering';
 import { isCfb, openCfb } from '@/core/ole/cfb';
@@ -101,6 +102,8 @@ import {
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
+import { meanOfStops } from '@/core/drawingml/flat-fill';
+import { textPathBody } from '@/word/word-art';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
 
@@ -400,7 +403,7 @@ const DOC_TEXT_LOSS: Loss = {
   severity: 'degraded',
   feature: FEATURES.text,
   detail:
-    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing/borders/shading), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments, WordArt and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
+    "legacy .doc: the document text, run formatting (bold/italic/underline/size/colour/highlight/shading), paragraph formatting (alignment/indent/spacing/borders/shading), tables (with column widths, merged cells, cell borders, cell background shading, repeated header rows and row heights), inline and floating pictures (JPEG/PNG/GIF/BMP and EMF/WMF metafiles), text boxes and autoshapes (their geometry, fill, outline and arrowheads, and groups of them), fields, the section's headers/footers, footnotes and endnotes (with their custom marks and number formats) and list items (with their number format / bullet) are read; comments and a shape's adjust handles, shadow and 3-D are not (re-save as .docx for full fidelity)",
 };
 
 // The drawn objects of this document that were not read, named by kind, on a
@@ -465,8 +468,8 @@ const DOC_WORD6_LOSS: Loss = {
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
  * cell borders, horizontal and vertical merges, shading, header rows), inline and
  * floating pictures, text boxes and autoshapes, list items, the sections' page
- * setup, headers/footers, footnotes and endnotes. Comments, WordArt and shape
- * effects are not read, so a `degraded` {@link Loss} is reported — with a
+ * setup, headers/footers, footnotes and endnotes. Comments and shape effects are
+ * not read, so a `degraded` {@link Loss} is reported — with a
  * `dropped` one counting the drawn objects left out, if any — or a `dropped`
  * one for an encrypted file. A Word
  * 6.0/95 file is read the same way, but for its drawing objects, automatic
@@ -1298,10 +1301,16 @@ function mapParagraph(
     const hidden = r.props.hidden ? { hidden: true as const } : {};
     // A hidden one alone in its paragraph leaves that paragraph's line, and
     // beside its text nothing (see `withoutHiddenText`).
-    const own = (): ParagraphProperties =>
-      r.props.hidden && out.length > 0
-        ? { ...paraProps(), runProperties: { ...mark, hidden: true } }
-        : paraProps();
+    // The paragraph's page break is before its text, and not here once more.
+    const own = (): ParagraphProperties => {
+      const props = paraProps();
+      if (out.length === 0) return props;
+      return {
+        ...props,
+        ...(props.pageBreakBefore === true ? { pageBreakBefore: false } : {}),
+        ...(r.props.hidden ? { runProperties: { ...mark, hidden: true } } : {}),
+      };
+    };
     if (r.picture) {
       if (asLine && !r.picture.float) continue; // …it stands in the line above
       const { image } = imageBlock(r.picture, resources, r.picture.float ? {} : own());
@@ -1328,6 +1337,7 @@ function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
     resource: resources.put(pic.bytes),
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
+    ...(pic.wash ? { wash: pic.wash } : {}),
   };
 }
 
@@ -1385,6 +1395,24 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
               ...(s.fillAlpha !== undefined ? { alpha: s.fillAlpha } : {}),
             }
           : { kind: 'none' };
+  const width = twipsToPt(s.widthTwips);
+  const height = twipsToPt(s.heightTwips);
+  const letters = s.textPath
+    ? textPathBody(s.textPath, textPathPaint(s, fill), width, height)
+    : undefined;
+  if (letters) {
+    return {
+      ...(s.float ? { float: toFloatAnchor(s.float) } : {}),
+      width,
+      height,
+      geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
+      fill: { kind: 'none' },
+      ...(transform ? { transform } : {}),
+      text: letters,
+      vml: true,
+      paragraphProperties: {},
+    };
+  }
   const text = s.text;
   const body: ShapeTextBody | undefined = text
     ? {
@@ -1417,8 +1445,8 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
     : undefined;
   return {
     ...(s.float ? { float: toFloatAnchor(s.float) } : {}),
-    width: twipsToPt(s.widthTwips),
-    height: twipsToPt(s.heightTwips),
+    width,
+    height,
     ...(s.children
       ? {
           children: s.children.map((c) => ({
@@ -1440,6 +1468,22 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
     ...(transform ? { transform } : {}),
     ...(body ? { text: body } : {}),
     paragraphProperties: {},
+  };
+}
+
+// What a text path's letters are drawn in: the shape's fill, a gradient's mean
+// colour and black for a picture, as VML's are (see `vmlWordArtBody`), and its line.
+function textPathPaint(s: DocShape, fill: ShapeFill): TextPathPaint {
+  const colorHex = s.picture
+    ? '000000'
+    : fill.gradient
+      ? meanOfStops(fill.gradient.stops.map((x) => ({ at: x.offset, colorHex: x.colorHex })))
+      : fill.colorHex;
+  const alpha = fill.kind === 'none' ? 0 : fill.alpha;
+  return {
+    ...(colorHex ? { colorHex } : {}),
+    ...(alpha !== undefined ? { alpha } : {}),
+    ...(s.line ? { line: shapeLineOf(s.line) } : {}),
   };
 }
 
