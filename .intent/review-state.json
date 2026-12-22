@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "8baf133fd83fbf3973a69829b6fb5fae8207d1621a706aba943be7020a0e7c0a",
+      "fingerprint": "81cecd055b50f866312adb963989c48128bdd832dac97927a6d6dfe4807ce62e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "02ee7918ae4b05976ada22cd2fbae8fbca630066efe70e19612677e70e167f47",
+        "skills/_artifacts/skill_spec.md": "ae2b849cc99b417d26f1f87d4962d3342f885cc23d1701757d3dacfcf0854ab1",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1293046a0fc11b211693e05d8f1f43a81a457928",
+      "head": "7b290d43d21628e7610445075fb44de495161d88",
       "outcome": "updated",
-      "reason": "The fill and outline of letters are read; scope guide and spec say so",
+      "reason": "Scope page and spec: text and table rows a tracked change deleted are left out of a .doc; no skill describes it",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/core/style-cascade/word-default-font.ts at 1293046a0fc11b211693e05d8f1f43a81a457928"
+        "Changed: skills/_artifacts/skill_spec.md at 7b290d43d21628e7610445075fb44de495161d88"
       ]
     }
   }

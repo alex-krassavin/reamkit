@@ -247,6 +247,7 @@ const TO_WORD97: ReadonlyMap<number, number> = new Map([
   [51, 0x2431], // sprmPFWidowControl
   // Character.
   [73, 0xea08], // sprmCChs: fChsDiff, then the charset the run's bytes are in
+  [65, 0x0800], // sprmCFStrikeRM → sprmCFRMarkDel
   [75, 0x080a], // sprmCFOle2
   [80, 0x4a30], // sprmCIstd
   [85, 0x0835], // sprmCFBold

@@ -1415,6 +1415,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
+
+- **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
+  Word 6.0/95 file) printed as live text. 53446.doc, a contract, had "13,44430,000" in its table
+  for "30,000", and "09/1728/99" at its foot for "09/28/99". What a change inserted
+  (`sprmCFRMarkIns`) stays, as plain text.
+- **Where:** the text, tables, headers and footers, notes, text boxes; a picture, a drawing, a
+  note's reference (the note goes with it), a field or the part of its result an update replaced.
+  A field's marks go together, by its first mark: one left open would hide the text after it.
+- **Rows:** a table row goes with its own mark (the TTP's), or with every mark in it, and a table
+  with its last row. 53446.doc's deleted table carries the change on every mark, the TTPs' too;
+  LibreOffice leaves its empty grid.
+- **As the .docx reader does** with `w:del`, in both: nothing is reported, and a paragraph whose
+  mark was deleted still ends where it did, so one deleted whole leaves an empty paragraph, with
+  its number in a list. Word joins it to the next: open for both readers.
+- **Compared:** 1 of the 12 corpus .doc files changes. 53446.doc's words against LibreOffice's,
+  the whole document: one paragraph more in ours, "This proposal contemplates…", which carries no
+  deletion in the file, before the deleted table; "(1st)" and "(20th)" are one word in ours; the
+  tables break across pages elsewhere. No other word differs.
+- **Checks:** `tests/doc-deletions.test.ts`, 14 cases, all failing without the change.
+- **Not confirmed in Office:** nothing was printed for this change.
+
 ### The fill and the outline of letters (w14:textFill, w14:textOutline) — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
 
 - **Change:** both are read. Ream wrote them and did not read them, so a copy of a watermark

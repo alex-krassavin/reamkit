@@ -538,7 +538,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   that size, and a locked canvas is drawn as one picture, its words at the scale of
   its shapes and apart from the document's styles. A legacy VML box keeps its
   insets, its anchor, its vertical text and the size it is fitted to.
-- Tracked changes (`w:ins` / `w:del`).
+- Tracked changes (`w:ins` / `w:del`), read as accepted: what was inserted is text
+  like any other, what was deleted is left out, a table row too, and nothing is
+  reported. A paragraph whose mark was deleted still ends where it did.
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.
 - **Legacy `.doc`** (Word 97–2003, and Word 6.0/95) — the binary `WordDocument` stream inside the
@@ -593,7 +595,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   set in the paragraph mark's font with the level's own over it, and indented
   where the level puts them (its indents over the style's, the paragraph's own
   over both); a markdown list nests by their levels.
-  So an old `.doc`
+  **Tracked changes** are read as accepted, as in a `.docx`: deleted text
+  (`sprmCFRMarkDel`) and deleted table rows are left out. So an old `.doc`
   renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt and its text and
   picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
   handles, shadow and 3-D, a path built from shape formulas and Mac PICT pictures

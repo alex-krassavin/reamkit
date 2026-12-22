@@ -64,6 +64,8 @@ export interface DocFormatRun {
   readonly caps?: boolean | number; // sprmCFCaps
   readonly smallCaps?: boolean | number; // sprmCFSmallCaps
   readonly vanish?: boolean | number; // sprmCFVanish — hidden text
+  readonly deleted?: boolean | number; // sprmCFRMarkDel — a tracked change's deletion
+  readonly inserted?: boolean | number; // sprmCFRMarkIns — and its insertion
   readonly webHidden?: boolean; // sprmCFWebHidden
   readonly specVanish?: boolean; // sprmCFSpecVanish — a style separator's mark
   readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
@@ -1111,6 +1113,8 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.strike !== undefined) sprm(0x0837, toggle(run.strike)); // sprmCFStrike
   if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
   if (run.vanish !== undefined) sprm(0x083c, toggle(run.vanish)); // sprmCFVanish
+  if (run.deleted !== undefined) sprm(0x0800, toggle(run.deleted)); // sprmCFRMarkDel
+  if (run.inserted !== undefined) sprm(0x0801, toggle(run.inserted)); // sprmCFRMarkIns
   if (run.webHidden !== undefined) sprm(0x0811, toggle(run.webHidden)); // sprmCFWebHidden
   if (run.specVanish !== undefined) sprm(0x0818, toggle(run.specVanish)); // sprmCFSpecVanish
   if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps

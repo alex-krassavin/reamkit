@@ -734,7 +734,10 @@ function groupTables(
     if (paras[i]!.props.inTable) {
       const group: Array<DocParagraph> = [];
       while (i < paras.length && paras[i]!.props.inTable) group.push(paras[i++]!);
-      out.push({ kind: 'table', table: buildTable(group, resources, markers) });
+      const rows = tableRows(group);
+      if (rows.length > 0) {
+        out.push({ kind: 'table', table: buildTable(rows, resources, markers) });
+      }
     } else {
       const p = paras[i++]!;
       out.push(...mapParagraph(p, resources, markers));
@@ -754,29 +757,38 @@ function groupTables(
   return out;
 }
 
-// Split a run of in-table paragraphs into rows at each TTP (rowEnd). Each row
-// is laid on the table's grid by its OWN cell edges: a .doc states them per row
-// (each TTP's sprmTDefTable), and a row with fewer, wider cells — F10's
+// Split a run of in-table paragraphs into rows at each TTP (rowEnd), less those
+// a tracked change deleted: the row's own mark says so, as `w:trPr/w:del` does,
+// or every mark in it (see `isDeletedRow` of the .docx's tables).
+function tableRows(group: ReadonlyArray<DocParagraph>): Array<Array<DocParagraph>> {
+  const rows: Array<Array<DocParagraph>> = [];
+  let row: Array<DocParagraph> = [];
+  const close = (): void => {
+    const own = row.find((p) => p.props.rowEnd);
+    const marks = row.filter((p) => p !== own);
+    const emptied = marks.length > 0 && marks.every((p) => p.mark?.deleted);
+    if (!own?.mark?.deleted && !emptied) rows.push(row);
+    row = [];
+  };
+  for (const p of group) {
+    row.push(p);
+    if (p.props.rowEnd) close();
+  }
+  if (row.length > 0) close(); // no TTP
+  return rows;
+}
+
+// Each row is laid on the table's grid by its OWN cell edges: a .doc states them
+// per row (each TTP's sprmTDefTable), and a row with fewer, wider cells — F10's
 // "Итого", two cells over five columns — spans the columns its edges cover.
 // Per-cell borders come from the row's TC80s (DOC-7/DOC-11); vertical-merge
 // markers are resolved down each grid column into CellMerge roles. A default
 // thin border keeps an undescribed grid visible.
 function buildTable(
-  group: ReadonlyArray<DocParagraph>,
+  rowGroups: ReadonlyArray<ReadonlyArray<DocParagraph>>,
   resources: ResourceStore,
   markers: ListMarkers,
 ): Table {
-  const rowGroups: Array<Array<DocParagraph>> = [];
-  let rowParas: Array<DocParagraph> = [];
-  for (const p of group) {
-    rowParas.push(p);
-    if (p.props.rowEnd) {
-      rowGroups.push(rowParas);
-      rowParas = [];
-    }
-  }
-  if (rowParas.length > 0) rowGroups.push(rowParas); // no TTP
-
   // Each row's cells and the edges they use. A row with no definition of its
   // own (the last, when the table ends without a TTP) takes the one above's.
   // A definition that names more cells than the row has keeps the edges of

@@ -123,6 +123,7 @@ const CR = 0x0d; // paragraph mark
 
 // sprm opcodes (§2.6.1). Operand size is `SPRA_LEN[sprm >> 13]`; spra 6 is
 // variable (length-prefixed); other sprms are skipped by that size.
+const SPRM_C_FRMARK_DEL = 0x0800; // text a tracked change deleted (w:del)
 const SPRM_C_FBOLD = 0x0835;
 const SPRM_C_FITALIC = 0x0836;
 const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
@@ -406,6 +407,11 @@ export interface DocCharProps {
   readonly color?: string;
   /** `sprmCHighlight` — the highlighter's colour, a 6-hex RGB, or `'none'`. */
   readonly highlight?: string;
+  /**
+   * `sprmCFRMarkDel` — deleted by a tracked change (`w:del`). Such text is left
+   * out as the text is read; on a table row's mark it deletes the row.
+   */
+  readonly deleted?: boolean;
   /** `sprmCFStrike` — struck through. */
   readonly strike?: boolean;
   /** `sprmCFCaps` — shown in capitals, whatever the text stores. */
@@ -2807,6 +2813,7 @@ function decodeChpxGrpprl(
   style: DocCharProps = {},
   fonts: ReadonlyArray<string> = [],
 ): DocCharProps {
+  let deleted: boolean | undefined;
   let bold: boolean | undefined;
   let italic: boolean | undefined;
   let strike: boolean | undefined;
@@ -2859,6 +2866,9 @@ function decodeChpxGrpprl(
         break;
       case SPRM_C_FSTRIKE:
         strike = toggleBool(d[s.op]!, style.strike);
+        break;
+      case SPRM_C_FRMARK_DEL:
+        deleted = toggleBool(d[s.op]!, style.deleted);
         break;
       case SPRM_C_FCAPS:
         caps = toggleBool(d[s.op]!, style.caps);
@@ -2982,6 +2992,7 @@ function decodeChpxGrpprl(
   const lid = lid0 ?? lid0Of97;
   const lidEastAsia = lid1 ?? lid1Of97;
   return {
+    ...(deleted !== undefined ? { deleted } : {}),
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
     ...(strike !== undefined ? { strike } : {}),
@@ -4292,6 +4303,15 @@ function buildParagraphs(
   // Where the first letter of that code stands: a page field prints its number
   // in the formatting of it (see `pageFieldCode`).
   let codeFc: number | undefined;
+  // Whether each field open at this point was deleted, the outermost first.
+  const fieldGone: Array<boolean> = [];
+  // Whether a tracked change deleted the character at an FC. One CHPX covers
+  // many characters: the last one found is asked first.
+  let near: BteRun<DocCharProps> | undefined;
+  const deletedAt = (fc: number): boolean => {
+    if (!near || fc < near.fcStart || fc >= near.fcEnd) near = lookupRun(chpx, fc);
+    return near?.props.deleted === true;
+  };
   // The page field whose result is being read: its code, how deep it is, and
   // the paragraph and run its result starts at.
   let page:
@@ -4441,6 +4461,17 @@ function buildParagraphs(
           ? byteCode(wd, fc)
           : unitCode(wd, fc);
       if (code < 0) continue;
+      // What a tracked change deleted is left out, as a .docx's `w:del` is, and
+      // what one inserted is text like any other: read as live, 53446.doc's
+      // table set "13,444", deleted, before the "30,000" that replaced it, and
+      // printed "13,44430,000". It is the text and all that stands in it, a
+      // picture, a note's reference, a field. A field's marks go together, by
+      // its first: one left open would hide what follows. A mark that ends a
+      // paragraph ends it all the same, as a .docx's does.
+      let gone = deletedAt(fc);
+      if (code === FIELD_BEGIN) fieldGone.push(gone);
+      else if (code === FIELD_SEPARATOR) gone = fieldGone.at(-1) ?? false;
+      else if (code === FIELD_END) gone = fieldGone.pop() ?? false;
       // A CR ends a paragraph; a cell mark (0x07) ends a table cell (and, on the
       // TTP, a row); a section mark ends the section's last paragraph — all three
       // terminate the current paragraph. Word's PAPX runs end at a section mark,
@@ -4450,6 +4481,7 @@ function buildParagraphs(
         endParagraph(fc, code === CELL_MARK, sectionEnd);
         continue;
       }
+      if (gone) continue;
       // Field delimiters: enter the code, reach the separator (the result
       // follows), or end the field. The markers themselves are dropped.
       if (code === FIELD_BEGIN) {
