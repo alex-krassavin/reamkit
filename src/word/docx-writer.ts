@@ -3376,7 +3376,7 @@ function paragraphXml(
   // back at the default 11, and its two pages ran onto one.
   const { numbering, ...unlisted } = p.properties;
   const listed = numbering !== undefined && state.numbered;
-  const props = numbering && !state.numbered ? unlisted : p.properties;
+  const props = withBulletStop(p, numbering && !state.numbered ? unlisted : p.properties);
   const level = listed ? listLevelOf(state, numbering)?.paragraphProperties : undefined;
   const mark = p.properties.runProperties
     ? rPrXml(p.properties.runProperties as ResolvedRunProperties, state)
@@ -3842,7 +3842,7 @@ function pPrBody(
   // The header and footer path hands this raw properties rather than resolved
   // ones, so the field the type promises may not be there.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  const tabs = tabsXml(p.tabs ?? [], level?.tabs, columnPt);
+  const tabs = tabsXml(withAutomaticStops(p), level?.tabs, columnPt);
   if (tabs) out.push(tabs);
   // A drawing's carrier and a band's lines come with RAW properties, where a
   // direction nobody stated is absent — not the opposite of the default.
@@ -3864,6 +3864,45 @@ function pPrBody(
   if (p.textDirection) out.push(`<w:textDirection w:val="${p.textDirection}"/>`);
   if (p.outlineLevel !== undefined) out.push(`<w:outlineLvl w:val="${p.outlineLevel}"/>`);
   return out.join('');
+}
+
+/** The most stops Word takes on one paragraph, and the widest page it has. */
+const MOST_STOPS = 64;
+const WIDEST_PAGE_PT = 1584;
+
+/**
+ * A slide's bullet whose words begin elsewhere than at the paragraph's margin,
+ * where its indent reaches past the edge of the text: the stop the tab behind
+ * it goes to. At the margin the hanging indent is one (§17.3.1.12).
+ *
+ * @param p     The paragraph.
+ * @param props Its properties as they are to be written.
+ * @returns The properties, with that stop where it takes one.
+ */
+function withBulletStop(p: Paragraph, props: ParagraphProperties): ParagraphProperties {
+  const hang = p.runs.find((r) => r.listMarkerIndentPt !== undefined)?.listMarkerIndentPt ?? 0;
+  const left = props.indentLeft ?? 0;
+  const at = left + (props.indentFirstLine ?? 0) + hang;
+  if (hang <= 0 || Math.abs(at - left) < 0.05) return props;
+  const others = (props.tabs ?? []).filter((t) => t.positionPt > at + 0.05);
+  return { ...props, tabs: [{ positionPt: pt(at), alignment: 'left' }, ...others] };
+}
+
+/**
+ * A paragraph's stops, and after the last of them the automatic ones a slide's
+ * paragraph states a distance of its own for: Word has one distance for the
+ * whole document (§17.15.1.25).
+ */
+function withAutomaticStops(p: Partial<ResolvedParagraphProperties>): ReadonlyArray<TabStop> {
+  const { tabs = [], defaultTabStopPt: step } = p;
+  if (step === undefined || !(step > 0)) return tabs;
+  const last = tabs[tabs.length - 1]?.positionPt ?? 0;
+  const out = [...tabs];
+  for (let k = Math.floor(last / step) + 1; k * step <= WIDEST_PAGE_PT; k++) {
+    if (out.length === MOST_STOPS) break;
+    out.push({ positionPt: pt(k * step), alignment: 'left' });
+  }
+  return out;
 }
 
 /**

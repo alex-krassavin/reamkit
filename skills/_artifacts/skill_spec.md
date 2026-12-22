@@ -1415,6 +1415,41 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### First lines, bullets and tabs of a slide — 2026-12-23, reamkit 1.39.0 (v1 after 83a8fc8)
+
+- **Measured in PowerPoint for Mac** (probes i10a and i10b: 43 boxes, each line's and each tabbed character's
+  place), for `.pptx`:
+  - A first line begins at `marL` and `indent` together, but never left of the text area, at every alignment;
+    a centred one is centred from there. Ream took the sum as it stands.
+  - A bullet stands where the first line begins, and the words the length of a negative `indent` after it,
+    also where that is not `marL` (0/−27 and 13.5/−27 pt: 27 pt); with an `indent` of 0 right behind it. Ream
+    set two blanks there, or a tab to `marL`.
+  - A tab goes to the stops of `a:tabLst` (§21.1.2.2.14), then to the multiples of `defTabSz` (§21.1.2.2.7),
+    72 pt where nothing states it. All count from the text area's edge, not from `marL`; a hanging indent is
+    a stop. Ream drew every tab as a blank and read neither.
+- **In a `.ppt`** the same rules hold (not asked of PowerPoint). The default size and the stops come from the
+  paragraph (`TextPFException`, §2.9.20), the text's ruler (`TextRuler`, §2.9.30), then the master's level. A
+  paragraph's own stops count from its left margin where it states one (`TabStop`, §2.9.24). A tab and a
+  vertical tab (a line break) in the text were read as blanks.
+- **In every format:** a tab after a blank in one run was one blank with it, and drawn as a box; and a tab that
+  stands within 0.01 pt of an automatic stop goes on to the next, as at a stop of the paragraph's own.
+- **Model:** `ParagraphProperties.defaultTabStopPt`, set on a paragraph that has a tab, and
+  `Run.listMarkerIndentPt` on a slide's bullet. The `.docx` writer states a slide's automatic stops, and the
+  place of the words after a clamped bullet, as `w:tabs`.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/pptx-slide.test.ts` and `tests/ppt-reader.test.ts` (13 new tests; all fail on the old code).
+  Our pages of both probes stand as PowerPoint's in every case. Of 496 corpus decks 27 change: the moved words
+  are nearer to LibreOffice's on 69 pages and further on 15, where it stands an old deck's bullet off words the
+  file does not indent, shrinks the text or has another face. Of the lines broken anew it breaks 19 elsewhere,
+  48 before. Of 1133 Word files four change, each toward LibreOffice's; of 654 workbooks none.
+- **Open:**
+  - A bullet wider than its indent, and a bullet with a positive indent: the words follow right behind it, as
+    in LibreOffice. PowerPoint is not asked. That an old deck means it so is seen from 23884_defense…ppt, whose
+    author typed a blank after every bullet without an indent.
+  - Whether a paragraph's own `a:tabLst` replaces an inherited one whole, as Ream and LibreOffice have it.
+  - A line that a break leaves empty is 14.4 pt whatever its size, and a break that ends or opens a paragraph
+    leaves none. PowerPoint's thumbnails of KEY02.pptx and with_japanese.pptx show both.
+
 ### A slide's text at the size PowerPoint settled on — 2026-12-23, reamkit 1.39.0 (v1 after 9675af6)
 
 - **Change:** `a:normAutofit` (§20.1.10.42) without a `fontScale` means 100 %, its default: PowerPoint fitted

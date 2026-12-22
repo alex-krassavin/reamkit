@@ -17,7 +17,7 @@
 // trees; the slide parser consults it whenever a slide shape lacks its own
 // transform or formatting.
 
-import type { Alignment, ParagraphProperties, RunProperties } from '@/core/document-model';
+import type { Alignment, ParagraphProperties, RunProperties, TabStop } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
@@ -556,6 +556,7 @@ export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphPropert
   const marR = poIntAttr(lvlPr, 'marR');
   const indent = poIntAttr(lvlPr, 'indent');
   return {
+    ...tabProps(lvlPr),
     // The side the level names, and (§21.1.2.2.7 `@rtl`) the direction it
     // reads in; slide-parser turns the two into a paragraph's start and end.
     ...(algn !== undefined && ALGN[algn] ? { alignment: ALGN[algn] } : {}),
@@ -568,6 +569,47 @@ export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphPropert
     ...spacingPt(lvlPr, 'a:spcBef', 'spacingBefore'),
     ...spacingPt(lvlPr, 'a:spcAft', 'spacingAfter'),
     ...lineSpacing(lvlPr),
+  };
+}
+
+/** How far apart a slide's automatic tab stops are where nothing says: an inch (probe i10a C1). */
+export const DEFAULT_TAB_PT = pt(72);
+
+const TAB_ALIGN: Readonly<Record<string, TabStop['alignment']>> = {
+  l: 'left',
+  ctr: 'center',
+  r: 'right',
+  dec: 'decimal',
+};
+
+/**
+ * §21.1.2.2.14 `a:tabLst` and §21.1.2.2.7 `@defTabSz` — where a paragraph's
+ * tabs go: to the stops it lists, counted from the left of the text area and
+ * not from its margin, then to every multiple of the default size (probes i10a
+ * C1 to C9, i10b F1 to F3).
+ *
+ * @param pPr The paragraph properties (a level's or a paragraph's own).
+ * @returns What the node states of the two. A list, even an empty one, stands
+ *          in for an inherited one whole (as LibreOffice has it; not measured).
+ */
+export function tabProps(pPr: PoNode | undefined): ParagraphProperties {
+  if (!pPr) return {};
+  const size = poIntAttr(pPr, 'defTabSz');
+  const list = poChildren(pPr).find((c) => poIs(c, 'a:tabLst'));
+  const tabs = list
+    ? poChildren(list)
+        .filter((c) => poIs(c, 'a:tab'))
+        .map(
+          (c): TabStop => ({
+            positionPt: emuToPt(poIntAttr(c, 'pos') ?? 0),
+            alignment: TAB_ALIGN[poAttr(c, 'algn') ?? 'l'] ?? 'left',
+          }),
+        )
+        .sort((a, b) => a.positionPt - b.positionPt)
+    : undefined;
+  return {
+    ...(size !== undefined && size > 0 ? { defaultTabStopPt: emuToPt(size) } : {}),
+    ...(tabs ? { tabs } : {}),
   };
 }
 

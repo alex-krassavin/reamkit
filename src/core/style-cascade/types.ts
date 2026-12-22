@@ -220,9 +220,10 @@ export interface ResolvedParagraphProperties {
   readonly gridLinePitchPt?: Pt;
   /**
    * §17.15.1.25 — the interval of the document's automatic tab stops, in
-   * points. Not the paragraph's either: the document's settings own it, and
+   * points. Not a Word paragraph's either: the document's settings own it, and
    * the layout stamps it here, beside the grid, so a tab knows where the stops
-   * past the paragraph's own fall. Absent ⇒ half an inch.
+   * past the paragraph's own fall. A slide's paragraph states its own
+   * (§21.1.2.2.7 `defTabSz`). Absent ⇒ half an inch.
    */
   readonly defaultTabStopPt?: Pt;
 }

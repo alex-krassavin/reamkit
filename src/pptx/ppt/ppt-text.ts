@@ -323,12 +323,23 @@ export interface PptParagraph {
   /** §2.9.20 `spaceBefore` / `spaceAfter`, in points. */
   readonly spaceBeforePt?: number;
   readonly spaceAfterPt?: number;
+  /** §2.9.20 `defaultTabSize`, in points: how far apart the automatic stops are. */
+  readonly defaultTabPt?: number;
+  /** §2.9.23 `TabStops`, their places in points from the left of the box's text. */
+  readonly tabs?: ReadonlyArray<PptTabStop>;
   /**
    * §2.9.20 `textDirection` — the paragraph reads right to left. Stated by the
    * paragraph or its master's level; neither stating it, it reads left to right.
    */
   readonly rtl?: boolean;
 }
+/** §2.9.24 TabStop, in points from the left of the box's text. */
+export interface PptTabStop {
+  readonly positionPt: number;
+  readonly alignment: 'left' | 'center' | 'right' | 'decimal';
+}
+/** §2.13.32 TextTabTypeEnum. */
+const TAB_KINDS: ReadonlyArray<PptTabStop['alignment']> = ['left', 'center', 'right', 'decimal'];
 /**
  * An embedded picture referenced by a slide shape — the raw image bytes pulled
  * from the Pictures stream (PPT-3).
@@ -2212,21 +2223,26 @@ function clientTextboxParagraphs(
 }
 
 /**
- * §2.9.30 TextRuler — the margins a text box states for its own levels, in
- * points: by level, the left margin and the first line's indent, each where
- * the ruler states it.
+ * §2.9.30 TextRuler — the margins and tab stops a text box states for its own
+ * levels, in points: by level, the left margin and the first line's indent, and
+ * for all of them the stops and the default size, each where the ruler states
+ * it.
  *
  * @param d The TextRulerAtom's body.
- * @returns The margins by level, 0 to 4.
+ * @returns What it states by level, 0 to 4.
  */
-function readTextRuler(d: Uint8Array): Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> {
-  const out: Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> = [{}, {}, {}, {}, {}];
+function readTextRuler(
+  d: Uint8Array,
+): Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt' | 'defaultTabPt' | 'tabs'>> {
+  const out: ReturnType<typeof readTextRuler> = [{}, {}, {}, {}, {}];
   if (d.length < 4) return out;
   const mask = u32(d, 0);
   let off = 4;
   if (mask & 0x2) off += 2; // cLevels
-  if (mask & 0x1) off += 2; // defaultTabSize
-  if (mask & 0x4) off += 2 + (off + 2 <= d.length ? u16(d, off) : 0) * 4; // TabStops (§2.9.23)
+  const defaultTabPt = mask & 0x1 && off + 2 <= d.length ? u16(d, off) / 8 : undefined;
+  if (mask & 0x1) off += 2;
+  const stops = mask & 0x4 ? readTabStops(d, off) : undefined;
+  if (stops) off = stops.end;
   // MarginOrIndent: signed, in master units, eight to the point.
   const margin = (): number | undefined => {
     if (off + 2 > d.length) return undefined;
@@ -2240,13 +2256,39 @@ function readTextRuler(d: Uint8Array): Array<Pick<LevelStyle, 'leftMarginPt' | '
     out[level] = {
       ...(left !== undefined ? { leftMarginPt: left } : {}),
       ...(indent !== undefined ? { indentPt: indent } : {}),
+      ...(defaultTabPt !== undefined ? { defaultTabPt } : {}),
+      ...(stops ? { tabs: stops.tabs } : {}),
     };
   }
   return out;
 }
 
-// A text box's own ruler (§2.9.29) over the master's levels: the margins it
-// states for a level stand in for the master's, and a paragraph's own still
+/**
+ * §2.9.23 TabStops — a count, and for each stop its place in master units,
+ * eight to the point, and its §2.13.32 kind.
+ *
+ * @param d  The bytes.
+ * @param at Where the structure begins.
+ * @returns The stops from the left, and where the structure ends.
+ */
+function readTabStops(
+  d: Uint8Array,
+  at: number,
+): { readonly tabs: ReadonlyArray<PptTabStop>; readonly end: number } {
+  const count = at + 2 <= d.length ? u16(d, at) : 0;
+  const tabs: Array<PptTabStop> = [];
+  for (let i = 0; i < count && at + 6 + 4 * i <= d.length; i++) {
+    const kind = u16(d, at + 4 + 4 * i);
+    tabs.push({
+      positionPt: ((u16(d, at + 2 + 4 * i) << 16) >> 16) / 8,
+      alignment: TAB_KINDS[kind] ?? 'left',
+    });
+  }
+  return { tabs: tabs.sort((a, b) => a.positionPt - b.positionPt), end: at + 2 + 4 * count };
+}
+
+// A text box's own ruler (§2.9.29) over the master's levels: the margins and
+// stops it states for a level stand in for the master's, and a paragraph's own still
 // win over both. Unread, 42474-2's comparison list set its third level at
 // the master's 72 pt where the box's ruler, and LibreOffice, say 18.
 function ruledDefaults(d: Uint8Array, defaults?: MasterDefaults): MasterDefaults | undefined {
@@ -2256,8 +2298,7 @@ function ruledDefaults(d: Uint8Array, defaults?: MasterDefaults): MasterDefaults
   return (textType, level) => {
     const own = ruler[Math.min(level, 4)] ?? {};
     const master = defaults?.(textType, level);
-    if (own.leftMarginPt === undefined && own.indentPt === undefined) return master;
-    return { ...master, ...own };
+    return Object.keys(own).length === 0 ? master : { ...master, ...own };
   };
 }
 
@@ -2744,6 +2785,8 @@ interface ParaProps {
   lineSpacing?: number;
   spaceBefore?: number;
   spaceAfter?: number;
+  defaultTabPt?: number;
+  tabs?: ReadonlyArray<PptTabStop>;
 }
 interface ParaRun extends ParaProps {
   count: number;
@@ -2876,6 +2919,8 @@ function buildStyledParagraphs(
       ...(lineSpacing !== undefined ? { lineSpacing } : {}),
       ...(spaceBeforePt !== undefined ? { spaceBeforePt } : {}),
       ...(spaceAfterPt !== undefined ? { spaceAfterPt } : {}),
+      ...(set.defaultTabPt !== undefined ? { defaultTabPt: set.defaultTabPt } : {}),
+      ...(set.tabs !== undefined ? { tabs: set.tabs } : {}),
     });
     runs = [];
     hasField = false;
@@ -2898,7 +2943,11 @@ function buildStyledParagraphs(
       cur += shown ?? '';
       hasField = true;
       if (shown === undefined) lacksDate = true;
-    } else if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
+    } else if (c === 0x09) cur += '\t';
+    // A vertical tab is a line broken inside its paragraph, as LibreOffice reads
+    // all 27 of 41246-1's and 41246-2's. As a space it ran "}" on after "{".
+    else if (c === 0x0b) cur += '\n';
+    else if (c === 0x0a) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }
   // A CR that ends the text leaves an empty paragraph after it, as PowerPoint
@@ -3121,8 +3170,15 @@ function readPfException(
   // the body, which is how every outline level in every deck is set.
   if (has(0x00000100)) props.leftMarginPt = next(i16) / 8;
   if (has(0x00000400)) props.indentPt = next(i16) / 8;
-  if (has(0x00008000)) off += 2; // defaultTabSize
-  if (has(0x00100000)) off += 2 + (off + 2 <= data.length ? u16(data, off) : 0) * 4; // tabStops
+  if (has(0x00008000)) props.defaultTabPt = next(u16) / 8;
+  if (has(0x00100000)) {
+    // §2.9.24 TabStop: beside a leftMargin its place is counted from that
+    // margin. No deck of the corpus has a stop here; rulers hold them.
+    const { tabs, end } = readTabStops(data, off);
+    const from = props.leftMarginPt ?? 0;
+    props.tabs = tabs.map((t) => ({ ...t, positionPt: t.positionPt + from }));
+    off = end;
+  }
   if (has(0x00010000)) off += 2; // fontAlign
   if (has(0x000e0000)) off += 2; // wrapFlags (charWrap/wordWrap/overflow)
   // §2.9.20 textDirection: 1 right to left, 0 left to right (what LibreOffice

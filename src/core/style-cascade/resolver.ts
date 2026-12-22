@@ -587,6 +587,7 @@ function mergePar(
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;
+  const defaultTabStopPt = override.defaultTabStopPt ?? base.defaultTabStopPt;
   // §17.3.1.33 — the automatic space before (after) and the stated one beside it
   // are inherited apart, and the automatic one beats the stated whichever layer
   // each comes from, until a layer turns it off.
@@ -627,6 +628,7 @@ function mergePar(
     ...(sectionBreak !== undefined ? { sectionBreak } : {}),
     ...(textDirection !== undefined ? { textDirection } : {}),
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
+    ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(beforeAuto !== undefined
       ? { spacingBeforeAuto: beforeAuto, spacingBeforeStated: before }
       : {}),

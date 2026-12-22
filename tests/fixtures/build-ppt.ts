@@ -130,6 +130,9 @@ export interface PptParaProps {
   readonly bulletColor?: string | number;
   /** §2.9.22 fBulletHasColor stated by itself, or as off. */
   readonly bulletHasColor?: boolean;
+  /** §2.9.20 defaultTabSize, in master units, and §2.9.23 TabStops: places and §2.13.32 kinds. */
+  readonly defaultTabSize?: number;
+  readonly tabStops?: ReadonlyArray<readonly [at: number, kind: number]>;
   /** §2.9.20 leftMargin / indent, in MASTER UNITS — 576 to the inch, eight to the point. */
   readonly leftMargin?: number;
   readonly indent?: number;
@@ -227,6 +230,8 @@ export interface PptBoxInput {
     readonly left?: number;
     readonly indent?: number;
   }>;
+  /** What that ruler says of tabs: its defaultTabSize and its TabStops, in master units. */
+  readonly rulerTabs?: Pick<PptParaProps, 'defaultTabSize' | 'tabStops'>;
   // A client text box holding only an OutlineTextRefAtom at this 0-based index.
   readonly outlineRef?: number;
   readonly imageRef?: number; // a picture shape (1-based pib index)
@@ -509,6 +514,8 @@ function textPfException(r: PptParaProps): Array<number> {
     (r.lineSpacing !== undefined ? 0x00001000 : 0) |
     (r.spaceBefore !== undefined ? 0x00002000 : 0) |
     (r.spaceAfter !== undefined ? 0x00004000 : 0) |
+    (r.defaultTabSize !== undefined ? 0x00008000 : 0) |
+    (r.tabStops !== undefined ? 0x00100000 : 0) |
     (r.textDirection !== undefined ? 0x00200000 : 0);
   u16(mask & 0xffff);
   u16(mask >>> 16);
@@ -529,6 +536,8 @@ function textPfException(r: PptParaProps): Array<number> {
   if (r.spaceAfter !== undefined) u16(r.spaceAfter);
   if (r.leftMargin !== undefined) u16(r.leftMargin);
   if (r.indent !== undefined) u16(r.indent);
+  if (r.defaultTabSize !== undefined) u16(r.defaultTabSize);
+  if (r.tabStops !== undefined) [r.tabStops.length, ...r.tabStops.flat()].forEach(u16);
   if (r.textDirection !== undefined) u16(r.textDirection);
   return out;
 }
@@ -1023,7 +1032,8 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
             ),
           )
         : undefined;
-    const ruler = box.ruler ? textRulerAtom(box.ruler) : undefined;
+    const ruler =
+      box.ruler || box.rulerTabs ? textRulerAtom(box.ruler ?? [], box.rulerTabs) : undefined;
     parts.push(
       rec(
         FBT_CLIENT_TEXTBOX,
@@ -1198,17 +1208,22 @@ function textMasterStyleAtom(
   return rec(RT_TEXT_MASTER_STYLE_ATOM, textType, false, concat(parts));
 }
 
-// A TextRulerAtom (§2.9.29/§2.9.30): the mask, then leftMargin1, indent1,
-// leftMargin2, indent2… for the levels and fields given.
+// A TextRulerAtom (§2.9.29/§2.9.30): the mask, then defaultTabSize and the
+// TabStops, then leftMargin1, indent1, leftMargin2, indent2… for the levels and
+// fields given.
 function textRulerAtom(
   levels: ReadonlyArray<{
     readonly level: number;
     readonly left?: number;
     readonly indent?: number;
   }>,
+  { defaultTabSize, tabStops }: Pick<PptParaProps, 'defaultTabSize' | 'tabStops'> = {},
 ): Uint8Array {
-  let mask = 0;
-  const values: Array<number> = [];
+  let mask = (defaultTabSize !== undefined ? 0x1 : 0) | (tabStops !== undefined ? 0x4 : 0);
+  const values: Array<number> = [
+    ...(defaultTabSize !== undefined ? [defaultTabSize] : []),
+    ...(tabStops !== undefined ? [tabStops.length, ...tabStops.flat()] : []),
+  ];
   for (let level = 0; level < 5; level++) {
     const at = levels.find((l) => l.level === level);
     if (at?.left !== undefined) {

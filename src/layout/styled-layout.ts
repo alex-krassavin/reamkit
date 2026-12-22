@@ -12760,9 +12760,10 @@ function layoutParagraphBlock(
       ? { ...cascaded, gridLinePitchPt: options.gridLinePitchPt }
       : cascaded;
   // §17.15.1.25 — the document's automatic tab stops are stamped the same way:
-  // a setting of the whole document that every line's tabs fall back to.
+  // a setting of the whole document that every line's tabs fall back to. A
+  // slide's paragraph has its own.
   const baseResolved: ResolvedParagraphProperties =
-    options.defaultTabStopPt !== undefined
+    options.defaultTabStopPt !== undefined && onGrid.defaultTabStopPt === undefined
       ? { ...onGrid, defaultTabStopPt: options.defaultTabStopPt }
       : onGrid;
   // §17.6.17 — the paragraph mark IS the section break, so a paragraph that
@@ -14019,6 +14020,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
   // word, if the next run goes on with one.
   let shyBefore = false;
   for (const plan of plans) {
+    const opened = tokens.length;
     if (plan.isImage) {
       tokens.push({
         kind: 'image',
@@ -14121,6 +14123,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
     // …a run that is a soft hyphen and nothing else is one.
     if (shy.includes(plan.run.text.length)) shyBefore = true;
     if (plan.run.pageBreak) tokens.push(pageBreakToken(plan));
+    hangBullet(tokens, opened, plan);
   }
   return tokens;
 }
@@ -14160,7 +14163,11 @@ const MARKER_SPACE_EM = 569 / 2048;
  * the text; a space of each face would have ranged from 8.5 to 28.8. Nothing is
  * drawn in it, and a justified line does not stretch it.
  */
-function markerSpaceToken(plan: RunPlan, bidiLevel: number): TextToken {
+function markerSpaceToken(
+  plan: RunPlan,
+  bidiLevel: number,
+  widthPt = MARKER_SPACE_EM * plan.fontSizePt,
+): TextToken {
   return {
     kind: 'text',
     text: '',
@@ -14170,9 +14177,32 @@ function markerSpaceToken(plan: RunPlan, bidiLevel: number): TextToken {
     resolvedRun: plan.resolvedRun,
     font: plan.font,
     fontSizePt: plan.fontSizePt,
-    widthPt: MARKER_SPACE_EM * plan.fontSizePt,
+    widthPt,
     bidiLevel,
   };
+}
+
+/**
+ * Give the words after a slide's bullet the room `Run.listMarkerIndentPt`
+ * states: what the bullet leaves of it, in place of the blank or the tab its
+ * run ends in. PowerPoint begins them the indent's length from where the bullet
+ * begins, and right behind a bullet with no indent (probes i10a A7, i10b E1 to
+ * E6), and centres the three together. A tab went on to the next stop from a
+ * bullet as wide as its indent, half an inch away.
+ *
+ * @param tokens The paragraph's tokens so far, the bullet's last.
+ * @param from   The bullet's first token.
+ * @param plan   The bullet's run.
+ */
+function hangBullet(tokens: Array<Token>, from: number, plan: RunPlan): void {
+  const { listMarkerIndentPt } = plan.run;
+  if (listMarkerIndentPt === undefined || tokens.length <= from) return;
+  let level = tokens[tokens.length - 1]!.bidiLevel;
+  while (tokens.length > from && tokens[tokens.length - 1]!.isSpace) {
+    level = tokens.pop()!.bidiLevel;
+  }
+  const bullet = tokens.slice(from).reduce((width, t) => width + t.widthPt, 0);
+  tokens.push(markerSpaceToken(plan, level, Math.max(0, listMarkerIndentPt - bullet)));
 }
 
 /**
@@ -14329,6 +14359,7 @@ function tokenizePlansBidi(
   let shyBefore = false;
   for (let r = 0; r < plans.length; r++) {
     const plan = plans[r]!;
+    const opened = tokens.length;
     const stretch = stretches?.[r];
     const inStretch = stretch === undefined ? {} : { bidiStretch: stretch };
     if (plan.isImage) {
@@ -14506,6 +14537,7 @@ function tokenizePlansBidi(
     // …a run that is a soft hyphen and nothing else is one.
     if (shy.includes(plan.run.text.length)) shyBefore = true;
     if (plan.run.pageBreak) tokens.push(pageBreakToken(plan));
+    hangBullet(tokens, opened, plan);
   }
   return tokens;
 }
@@ -14942,8 +14974,8 @@ function tokenizeText(
   if (text.length === 0) return out;
   // §17.3.1.38 — a tab is not whitespace that happens to be wide: it advances
   // to a POSITION, so it gets a token of its own to be measured against the
-  // stops from wherever its line puts it.
-  const re = /(\t)|(\s+)|(\S+)/g;
+  // stops from wherever its line puts it, after a blank as after a word.
+  const re = /(\t)|([^\S\t]+)|(\S+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     if (m[1] !== undefined) out.push({ text: '', isSpace: true, tab: true, at: m.index });
@@ -15482,9 +15514,12 @@ function tabAdvance(
   // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
   // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
   // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
-  // grid: there both give a tab no width at all.
+  // grid: there both give a tab no width at all. A hair short of a stop of the
+  // grid is at it, as at one of the paragraph's own: "Boeing: " on a slide of
+  // 42474-2.ppt ends 0.009pt before one, and its two tabs reached no further
+  // than the first of the rows' above it.
   const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-  const gridAt = grid > 0 ? (Math.floor(x / grid) + 1) * grid : x;
+  const gridAt = grid > 0 ? (Math.floor((x + 0.01) / grid) + 1) * grid : x;
   const position =
     explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
       ? explicitAt

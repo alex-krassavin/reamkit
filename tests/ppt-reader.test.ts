@@ -1712,6 +1712,71 @@ describe('ppt text ruler', () => {
   });
 });
 
+// A text's tabs go to the stops its ruler, its master or itself states, and past
+// the last of them to every multiple of the default size: 23884's table of
+// positions has one stop at 67.5 pt and 13.5 after it. They were read as spaces.
+describe('ppt tab stops and line breaks', () => {
+  const paragraphOf = (
+    box: Partial<NonNullable<Parameters<typeof buildPpt>[0][number]['boxes']>[number]>,
+    options: Parameters<typeof buildPpt>[1] = {},
+  ) => {
+    const bytes = buildPpt(
+      [{ boxes: [{ anchor: { x: 10, y: 10, w: 300, h: 80 }, ...box }] }],
+      options,
+    );
+    const el = Ream.parse(bytes).flow.body.find((b) => b.kind === 'shape');
+    const first = el?.kind === 'shape' ? el.shape.text?.content[0] : undefined;
+    return first?.kind === 'paragraph' ? first.paragraph : undefined;
+  };
+
+  it('reads the stops and the default size of a ruler', () => {
+    const p = paragraphOf({
+      text: 'Known:\t\tReceived:',
+      rulerTabs: {
+        defaultTabSize: 108,
+        tabStops: [
+          [1200, 2],
+          [540, 0],
+        ],
+      },
+    });
+    expect(p?.runs.map((r) => r.text).join('')).toBe('Known:\t\tReceived:');
+    expect(p?.properties.defaultTabStopPt).toBe(13.5);
+    expect(p?.properties.tabs).toEqual([
+      { positionPt: 67.5, alignment: 'left' },
+      { positionPt: 150, alignment: 'right' },
+    ]);
+  });
+
+  it("goes by the master's default size, or an inch", () => {
+    expect(paragraphOf({ text: 'a\tb' })?.properties.defaultTabStopPt).toBe(72);
+    const paragraphs = [{ defaultTabSize: 283 }];
+    const master = { deckTextStyles: [{ textType: 4, sizesPt: [18], paragraphs }] };
+    expect(paragraphOf({ text: 'a\tb' }, master)?.properties.defaultTabStopPt).toBe(35.375);
+    // …and a text without a tab says nothing of them.
+    expect(paragraphOf({ text: 'a b' }, master)?.properties.defaultTabStopPt).toBeUndefined();
+  });
+
+  it("counts a paragraph's own stops from the margin it states beside them", () => {
+    const run = { length: 3, leftMargin: 80, indent: 80, tabStops: [[400, 1]] as const };
+    expect(paragraphOf({ text: 'a\tb', paraRuns: [run] })?.properties.tabs).toEqual([
+      { positionPt: 60, alignment: 'center' },
+    ]);
+  });
+
+  it('breaks a line where a vertical tab stands', () => {
+    const p = paragraphOf({ text: 'package a;\vpublic class B {' });
+    expect(p?.runs.map((r) => r.text).join('')).toBe('package a;\npublic class B {');
+  });
+
+  it('never starts a first line outside its box', () => {
+    const run = { length: 3, leftMargin: 40, indent: -80 };
+    const { indentLeft, indentFirstLine } =
+      paragraphOf({ text: 'abc', paraRuns: [run] })?.properties ?? {};
+    expect([indentLeft, indentFirstLine]).toEqual([5, -5]);
+  });
+});
+
 describe('ppt tile size (PPT-20)', () => {
   // MS-ODRAW §2.3.7.11/.12 — `fillWidth` / `fillHeight` state the size ONE copy
   // of a tiled fill occupies. Ignored, a shape that asks for a small repeat gets

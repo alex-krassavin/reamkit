@@ -850,7 +850,12 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Bullets** — a literal `a:buChar` (read out of the symbol face `a:buFont`
   names, so a Wingdings `l` is the circle it draws), an auto-numbered
   `a:buAutoNum`, or none; with the colour and size the level gives them
-  (`a:buClr`, `a:buSzPct`/`a:buSzPts`) and a tab out to the hanging indent.
+  (`a:buClr`, `a:buSzPct`/`a:buSzPts`). The words begin the hanging indent's length
+  after it, or right behind it where there is none; a first line never begins outside
+  the text area.
+- **Tabs** — to the paragraph's own stops (`a:tabLst`: left, centre, right, decimal),
+  then to every multiple of `defTabSz`, an inch where nothing states it, counted from
+  the text area's edge.
 - **The deck's decoration** — the shapes a master and its layouts carry are drawn
   under the slide's own content, unless the slide or the layout turns them off
   (`@showMasterSp`).
@@ -903,7 +908,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   into the deck's font collection, so a deck set in Times is measured in Times. A
   bullet is a character, translated out of the symbol face that states it, and it
   **hangs** on the margins the paragraph or its master states — the body indent and the
-  first-line indent; a picture bullet is drawn as the character stated beside it. A **slide number, a date or
+  first-line indent; a picture bullet is drawn as the character stated beside it. A **tab** goes to the stops
+  the text's own ruler, its paragraph or its master states, and a line break inside a paragraph
+  breaks the line. A **slide number, a date or
   a footer** in any text shows the slide's number, counted from the one the deck starts at,
   and the words the deck states. A date that follows the day the deck is opened is told from
   the `now` you pass (never the system clock), where its text is US English; otherwise it is

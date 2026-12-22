@@ -469,6 +469,12 @@ export interface ParagraphProperties {
    */
   readonly tabsCleared?: ReadonlyArray<Pt>;
   /**
+   * §21.1.2.2.7 `a:pPr@defTabSz` — a slide's paragraph: how far apart its
+   * automatic stops are, past the last of its {@link tabs}. A Word document
+   * states one distance for all of its paragraphs (`FlowDoc.defaultTabStopPt`).
+   */
+  readonly defaultTabStopPt?: Pt;
+  /**
    * §17.3.1.24 `w:pBdr` — rules drawn around the paragraph. `w:space` is the
    * gap each keeps from the text, carried on the {@link Border} as `spacePt`.
    */
@@ -882,6 +888,12 @@ export interface Run {
    * stretches it in a justified line.
    */
   readonly listMarkerSpace?: true;
+  /**
+   * On a slide's bullet: how far from its start the words after it begin, or
+   * right behind it where it is wider than that. The blank or the tab the run
+   * ends in, which is what a text format shows, is not measured.
+   */
+  readonly listMarkerIndentPt?: Pt;
   /**
    * §17.9.11 — a bullet level's `w:lvlText` as written, on its `listMarker`
    * run: the codes `text` reads in the fonts the marker names (a symbol face's

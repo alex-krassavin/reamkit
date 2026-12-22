@@ -78,11 +78,13 @@ import {
 } from '@/word/drawing-parser';
 import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
 import {
+  DEFAULT_TAB_PT,
   lineSpacing,
   mergeBullet,
   parseBullet,
   spacingFractions,
   spacingFromLineFraction,
+  tabProps,
 } from '@/pptx/placeholder-cascade';
 import {
   boxFromXfrm,
@@ -1426,7 +1428,15 @@ function parseSlideParagraph(
   // to right, where a centred line centres on what is left of the box, and
   // from the left of one read right to left (probes i8o, rd3). Never read.
   const marR = pPr ? poIntAttr(pPr, 'marR') : undefined;
-  const hanging = (indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0)) < 0;
+  // The first line begins at the margin and the indent together, but never
+  // outside the text area, at every alignment: PowerPoint sets a paragraph
+  // whose indent is -27 pt and whose margin is 0 or 13.5 pt from the edge on,
+  // and centres its first line where the rest are centred (probes i10a A1 to
+  // A9). Read as stated, "Poor grades" on a slide of aascu.org's summit deck
+  // stood 13 pt left of the middle of its box.
+  const hang = indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0);
+  const left = indentLeft ?? inherited.indentLeft ?? 0;
+  const first = pt(Math.max(hang, -left));
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.
   const bullet = mergeBullet(cascade?.bulletFor(ph, level), parseBullet(pPr, colors));
@@ -1442,12 +1452,12 @@ function parseSlideParagraph(
     // front of 18pt text and every line stood three times too tall.
     const base = runs[0]?.properties ?? mark;
     runs.unshift({
-      // §17.3.1.12 — a hanging indent is itself a tab stop, and the tab after
-      // the marker is what carries the text out to the body indent. Written as
-      // two spaces the words began wherever the dot happened to end.
-      text: marker + (hanging ? '\t' : '  '),
+      // The words begin the indent's length after the bullet does, or right
+      // behind it. What the run ends in is for the formats that lay nothing out.
+      text: marker + (hang < 0 ? '\t' : '  '),
       properties: bulletProps(base, bullet, themeFonts),
       listMarker: true,
+      listMarkerIndentPt: pt(Math.max(0, -hang)),
     });
   }
 
@@ -1462,15 +1472,21 @@ function parseSlideParagraph(
   // leaves 4.32, with the bullet or without (probe i8m).
   const text = runs.find((r) => r.listMarker !== true);
   const sizePt = (empty ? mark : text?.properties)?.fontSizePt ?? defaults.fontSizePt;
+  // Only a paragraph with a tab among its words says where its tabs go. An
+  // automatic stop stands every inch where nobody states a size (probe i10a C1).
+  const { tabs, defaultTabStopPt, ...rest } = { ...inherited, ...tabProps(pPr) };
+  const tabbed = runs.some((r) => r.listMarker !== true && r.text.includes('\t'));
 
   return {
     properties: {
-      ...inherited,
+      ...rest,
+      ...(tabbed ? { defaultTabStopPt: defaultTabStopPt ?? DEFAULT_TAB_PT } : {}),
+      ...(tabbed && tabs ? { tabs } : {}),
       ...(alignment ? { alignment } : {}),
       bidi: rtl,
       ...(indentLeft !== undefined ? { indentLeft } : {}),
       ...(marR !== undefined ? { indentRight: emuToPt(marR) } : {}),
-      ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
+      ...(indent !== undefined || first !== hang ? { indentFirstLine: first } : {}),
       // §21.1.2.2.5/.9/.10 — the paragraph's own line height and the space
       // around it, including the spelling that states a FRACTION of a line:
       // that fraction is of THIS paragraph's text, whose size is settled here.

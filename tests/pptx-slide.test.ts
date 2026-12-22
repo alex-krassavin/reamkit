@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
@@ -118,6 +119,145 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     expect(bulleted).toHaveLength(3);
     expect(bulleted[0]! - bulleted[1]!).toBeCloseTo(plain[0]! - plain[1]!, 2);
     expect(bulleted[1]! - bulleted[2]!).toBeCloseTo(plain[1]! - plain[2]!, 2);
+  });
+
+  // Where PowerPoint for Mac begins the lines of our probes i10a and i10b, in
+  // points from the left of the text area, 135.6 pt wide in these boxes.
+  describe('where a line and what follows a bullet or a tab begins', () => {
+    const LEFT = 72 + 7.2;
+    const lines = (
+      pPr: string,
+      text: string,
+      { inner = '', width = 150 }: { readonly inner?: string; readonly width?: number } = {},
+    ): ReadonlyArray<ReadonlyArray<{ text: string; x: number; end: number }>> => {
+      const deck = buildPptx([
+        `<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="${width * 12700}" cy="1828800"/>` +
+          '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/>' +
+          `<a:p><a:pPr${pPr}>${inner}</a:pPr><a:r><a:rPr sz="1000"/><a:t>${text}</a:t></a:r></a:p>` +
+          '</p:txBody></p:sp>',
+      ]);
+      const flow = Ream.parse(deck).flow;
+      const laid = layoutStyledDocument(flow.body, {
+        ...flowRenderOptions(flow),
+        registry: FontRegistry.fromBytes({ regular: FONTS.regular }),
+      });
+      return laid.pages[0]!.commands.flatMap((c) => {
+        if (c.type !== 'line') return [];
+        // The slide's own line, which its shapes hang from.
+        if (c.originX === 0) return [];
+        let x = c.originX - LEFT;
+        return [
+          c.line.tokens.map((t) => {
+            const at = { text: t.kind === 'text' ? t.text : '', x, end: x + t.widthPt };
+            x = at.end;
+            return at;
+          }),
+        ];
+      });
+    };
+    const LONG = 'The quick brown fox jumps over the lazy dog and runs back again';
+    const starts = (...args: Parameters<typeof lines>): Array<number> =>
+      lines(...args)
+        .slice(0, 2)
+        .map((l) => l.find((t) => /\S/.test(t.text))!.x);
+    const DOT = '<a:buFont typeface="Arial"/><a:buChar char="•"/>';
+    const after = (word: string, ...args: Parameters<typeof lines>): number =>
+      lines(...args)
+        .flat()
+        .find((t) => t.text === word)!.x;
+
+    it('begins a first line no further left than the text area', () => {
+      expect(starts(' indent="-342900"', LONG)).toEqual([0, 0].map((x) => expect.closeTo(x, 3)));
+      expect(starts(' marL="171450" indent="-342900"', LONG)).toEqual(
+        [0, 13.5].map((x) => expect.closeTo(x, 3)),
+      );
+      expect(starts(' marL="342900" indent="-342900"', LONG)).toEqual(
+        [0, 27].map((x) => expect.closeTo(x, 3)),
+      );
+    });
+
+    it('centres such a line where the ones under it are centred', () => {
+      const [first] = lines(' indent="-342900" algn="ctr"', 'Poor grades');
+      expect((first![0]!.x + first![first!.length - 1]!.end) / 2).toBeCloseTo(135.6 / 2, 3);
+    });
+
+    it("begins the words the indent's length after the bullet", () => {
+      const at = (pPr: string): number => after('The', pPr, LONG, { inner: DOT });
+      expect(at(' marL="0" indent="-342900"')).toBeCloseTo(27, 3);
+      expect(at(' marL="171450" indent="-342900"')).toBeCloseTo(27, 3);
+      expect(at(' marL="342900" indent="-342900"')).toBeCloseTo(27, 3);
+      expect(at(' marL="57150" indent="-57150"')).toBeCloseTo(4.5, 3);
+    });
+
+    it('begins them right behind a bullet with no indent, or as wide as it', () => {
+      for (const [pPr, inner] of [
+        [' marL="0" indent="0"', DOT],
+        [' marL="57150" indent="-57150"', `<a:buSzPct val="300000"/>${DOT}`],
+      ] as const) {
+        const [first] = lines(pPr, LONG, { inner });
+        const word = first!.findIndex((t) => t.text === 'The');
+        const bullet = first!.find((t) => t.text === '•')!;
+        expect(first![word]!.x).toBeCloseTo(bullet.end, 3);
+        expect(bullet.x).toBeCloseTo(0, 3);
+      }
+    });
+
+    it('sends a tab to the next inch, or to the next multiple of defTabSz', () => {
+      expect(after('A', '', '\tA')).toBeCloseTo(72, 3);
+      expect(after('A', ' marL="635000"', '\tA')).toBeCloseTo(72, 3);
+      expect(after('A', ' defTabSz="457200"', '\t\tA')).toBeCloseTo(72, 3);
+      // …after blanks too: they and the tab were one blank, drawn as a box.
+      expect(after('A', '', 'b  \t\tA', { width: 260 })).toBeCloseTo(144, 3);
+      expect(after('b', ' marL="0" indent="-342900"', '\tb', { inner: DOT })).toBeCloseTo(72, 3);
+    });
+
+    it('passes a stop the words end a hair before', () => {
+      const end = (word: string): number =>
+        lines('', word, { width: 400 })
+          .flat()
+          .find((k) => k.text === word)!.end;
+      // The next stop stands 0.005 pt past the word.
+      const size = Math.round((end('Boeing:') + 0.005) * 12700);
+      expect(after('A', ` defTabSz="${size}"`, 'Boeing:\tA', { width: 400 })).toBeCloseTo(
+        (2 * size) / 12700,
+        2,
+      );
+    });
+
+    it('sends a tab to the stops of a:tabLst, then to the default ones', () => {
+      const stops = (...list: ReadonlyArray<string>): { inner: string; width: number } => ({
+        inner: `<a:buNone/><a:tabLst>${list.map((a) => `<a:tab ${a}/>`).join('')}</a:tabLst>`,
+        width: 260,
+      });
+      const left = stops('pos="1270000" algn="l"');
+      expect(after('A', '', '\tA\tB', left)).toBeCloseTo(100, 3);
+      expect(after('B', '', '\tA\tB', left)).toBeCloseTo(144, 3);
+      const end = lines('', '\tRight', stops('pos="2540000" algn="r"')).flat();
+      expect(end[end.length - 1]!.end).toBeCloseTo(200, 3);
+      const mid = lines('', '\tMid', stops('pos="1270000" algn="ctr"')).flat();
+      expect((mid[mid.length - 1]!.x + mid[mid.length - 1]!.end) / 2).toBeCloseTo(100, 3);
+    });
+
+    it('writes them as stops of its own into a Word copy', async () => {
+      const copy = async (pPr: string, inner: string, text: string): Promise<string> => {
+        const deck = buildPptx([
+          '<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="3657600" cy="1828800"/></a:xfrm>' +
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/>' +
+            `<a:p><a:pPr${pPr}>${inner}</a:pPr><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`,
+        ]);
+        const xml = strFromU8(
+          unzipSync(await Ream.parse(deck).convert('docx'))['word/document.xml']!,
+        );
+        return /<w:tabs>.*?<\/w:tabs>/.exec(xml)?.[0] ?? '';
+      };
+      expect(
+        await copy('', '<a:tabLst><a:tab pos="1270000" algn="r"/></a:tabLst>', 'a\tb'),
+      ).toContain('<w:tab w:val="right" w:pos="2000"/><w:tab w:val="left" w:pos="2880"/>');
+      expect(await copy(' marL="171450" indent="-342900"', DOT, 'a')).toBe(
+        '<w:tabs><w:tab w:val="left" w:pos="540"/></w:tabs>',
+      );
+      expect(await copy(' marL="342900" indent="-342900"', DOT, 'a')).toBe('');
+    });
   });
 
   // PowerPoint anchors a box's text by its lines and the space between its

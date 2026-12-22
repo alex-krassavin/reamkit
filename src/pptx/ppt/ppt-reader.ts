@@ -53,6 +53,7 @@ import { DEFAULT_INSET_LR_PT, DEFAULT_INSET_TB_PT } from '@/core/drawingml/shape
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
+import { DEFAULT_TAB_PT } from '@/pptx/placeholder-cascade';
 import { textScript } from '@/pptx/sp-helpers';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
@@ -323,14 +324,19 @@ function bulletedRuns(para: PptParagraph): Array<Run> {
     ...(para.bulletColorHex !== undefined ? { colorHex: para.bulletColorHex } : {}),
   };
   // The bullet sits at the paragraph's FIRST-LINE indent and its words at the
-  // body indent, a TAB between them carrying the one to the other — that is
-  // what makes an outline hang, and the tab machinery already treats a hanging
-  // indent as a stop of its own. A paragraph with no hang has nowhere to tab
-  // to, so a space separates them.
-  const gap = hangs(para) ? '\t' : ' ';
+  // body indent, or right behind it where it reaches that far, as a .pptx's.
+  // The tab or the space is for the formats that lay nothing out.
+  const hang = hangOf(para);
+  const gap = hang > 0 ? '\t' : ' ';
   // A list marker, as a .pptx's bullet is: PowerPoint stands no line by it,
   // whatever its size (see `FlowDoc.markersStand`).
-  return [{ text: `${para.bullet}${gap}`, properties: rest, listMarker: true }, ...runs];
+  const marker = {
+    text: `${para.bullet}${gap}`,
+    properties: rest,
+    listMarker: true as const,
+    listMarkerIndentPt: pt(hang),
+  };
+  return [marker, ...runs];
 }
 
 // A slide's background → a page-sized shape behind the content. A picture
@@ -680,13 +686,19 @@ function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphPrope
   // that states none (nor inherits any from its master) falls back to a flat
   // indent per outline level.
   const leftPt = p.leftMarginPt ?? (level > 0 ? level * LEVEL_INDENT_PT : undefined);
-  const firstPt = p.indentPt !== undefined ? p.indentPt - (leftPt ?? 0) : undefined;
+  // …its first line never outside the box's text, as a .pptx's.
+  const firstPt = p.indentPt !== undefined ? Math.max(0, p.indentPt) - (leftPt ?? 0) : undefined;
+  const tabbed = p.runs.some((r) => r.text.includes('\t'));
   return {
     ...(breakBefore ? { pageBreakBefore: true } : {}),
     ...(alignment ? { alignment } : {}),
     bidi: rtl,
     ...(leftPt !== undefined ? { indentLeft: pt(leftPt) } : {}),
     ...(firstPt !== undefined && firstPt !== 0 ? { indentFirstLine: pt(firstPt) } : {}),
+    ...(tabbed ? { defaultTabStopPt: p.defaultTabPt ? pt(p.defaultTabPt) : DEFAULT_TAB_PT } : {}),
+    ...(tabbed && p.tabs
+      ? { tabs: p.tabs.map((t) => ({ ...t, positionPt: pt(t.positionPt) })) }
+      : {}),
     ...(p.spaceBeforePt !== undefined ? { spacingBefore: pt(p.spaceBeforePt) } : {}),
     ...(p.spaceAfterPt !== undefined ? { spacingAfter: pt(p.spaceAfterPt) } : {}),
     // §2.2.20 — a percentage of the line's height, and the model's `auto` rule
@@ -700,9 +712,11 @@ function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphPrope
   };
 }
 
-/** Whether the paragraph's first line starts LEFT of its body — a hanging bullet. */
-function hangs(p: PptParagraph): boolean {
-  return p.indentPt !== undefined && p.leftMarginPt !== undefined && p.indentPt < p.leftMarginPt;
+/** How far LEFT of its body the paragraph's first line starts, in points: a bullet's hang. */
+function hangOf(p: PptParagraph): number {
+  return p.indentPt !== undefined && p.leftMarginPt !== undefined
+    ? Math.max(0, p.leftMarginPt - p.indentPt)
+    : 0;
 }
 
 // PowerPoint TextAlignmentEnum → the document-model alignment (0 = left default).

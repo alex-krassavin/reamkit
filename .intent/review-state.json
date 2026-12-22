@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e1c999ab3476ecd9a38c7c7657ef22d3a5c8c7d2ef8ce752fd7bd2fad70aff07",
+      "fingerprint": "0c5b50a5138822ec743b2ac0f47c7ded7a7c4d875a8de5a69f796c3213938504",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "ebc1204cdf49a73b178295f4a4c7b3fad832e24f2dc5691ad12ed562453c4e09",
+        "skills/_artifacts/skill_spec.md": "a108e915b1d6d5daf4b52d4ebdaf1a4c3db329b51d38b39e05a6deb667bb8890",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "e9fa88450e4e980c5970006f166ee2830852f4e9",
+      "head": "0c797b0cf33d58b41fcd8f14cbeaaf7b237d584b",
       "outcome": "updated",
-      "reason": "The words a sheet's fixed row height cuts off are in the PDF's text layer; scope.md and the spec say so. No skill's task, API or option changes.",
+      "reason": "First lines, bullets and tab stops of a slide: scope.md and the spec entry say what is measured; no option or recipe of the skills changes",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/layout/undrawn.ts at e9fa88450e4e980c5970006f166ee2830852f4e9"
+        "Changed: skills/_artifacts/skill_spec.md at 0c797b0cf33d58b41fcd8f14cbeaaf7b237d584b"
       ]
     }
   }
