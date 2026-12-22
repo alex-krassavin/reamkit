@@ -901,6 +901,7 @@ function embedFontResources(
   // PDF/A-1 requires a /CIDSet; PDF/A-2/3 and non-PDF/A omit it.
   const cidSet = pdfaProfile?.part === 1;
   const mirrored = mirroredByFace(laid);
+  const apart = glyphsDrawnApart(laid);
   const out = new Map<string, EmbeddedFont>();
   for (const [variant, res] of laid.fontResources) {
     // A resource nothing draws from carries no glyphs and needs no program.
@@ -908,7 +909,7 @@ function embedFontResources(
     out.set(
       variant,
       embedTtfFont(doc, res.parsed, {
-        usedGids: res.gids,
+        usedGids: apart.has(res) ? new Set([...res.gids, ...apart.get(res)!]) : res.gids,
         cidSet,
         ...(res.glyphText ? { glyphText: res.glyphText } : {}),
         ...(res.glyphChars ? { glyphChars: res.glyphChars } : {}),
@@ -918,6 +919,43 @@ function embedFontResources(
         ...(mirrored.has(res) ? { mirrored: mirrored.get(res)! } : {}),
       }),
     );
+  }
+  return out;
+}
+
+/**
+ * The glyphs a face draws that the walk over the runs did not foresee. It takes
+ * a run's ligatures as whole words make them, and two things take a ligature
+ * apart later: a word cut to fit its line, and a warped line, whose letters are
+ * set one by one. Left out of the subset, the letter drew nothing.
+ */
+function glyphsDrawnApart(laid: LaidOutDocument): Map<FontResource, Set<number>> {
+  const out = new Map<FontResource, Set<number>>();
+  const reserve = (font: FontResource, gids: ReadonlyArray<number>): void => {
+    for (const gid of gids) {
+      if (font.gids.has(gid)) continue;
+      let set = out.get(font);
+      if (!set) out.set(font, (set = new Set()));
+      set.add(gid);
+    }
+  };
+  for (const page of laid.pages) {
+    for (const c of page.commands) {
+      if (c.type !== 'line') continue;
+      for (const tok of c.line.tokens) {
+        if (tok.kind !== 'text') continue;
+        const { font, text } = tok;
+        if (c.warp && !font.measure.clustered(text)) {
+          reserve(
+            font,
+            [...text].flatMap((ch) => font.measure.glyphRun(ch).gids),
+          );
+        } else if (tok.isPiece) {
+          const rtl = tok.bidiLevel % 2 !== 0;
+          reserve(font, (rtl ? font.measure.glyphRunRtl : font.measure.glyphRun)(text).gids);
+        }
+      }
+    }
   }
   return out;
 }

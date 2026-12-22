@@ -1415,6 +1415,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Letters taken out of a ligature — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
+
+- **Fault:** the glyphs a font is embedded with were gathered from whole words, where "fi" is one
+  glyph. Bent WordArt (`a:prstTxWarp`) sets a word letter by letter, and a word wider than its line
+  is cut, perhaps between the two; the "f" and the "i" drawn then were not in the font, and
+  nothing stood in their place. In every PDF, and nothing was reported.
+- **Change:** `glyphsDrawnApart` (`src/pdf/styled-page-emitter.ts`) adds the glyphs of such letters
+  before the font is cut down. A piece of a cut word is known by `TextToken.isPiece`.
+- **Compared:** of 1735 corpus files three decks change, tdf125573_FontWorkScaleX.pptx ("first
+  line"), ShapeTextInflateTop.pptx ("textInflateTop") and ShapePlusImage.pptx ("left aligned"),
+  each now with the letters LibreOffice shows.
+- **Checks:** `tests/letters-drawn-apart.test.ts`: a word of "fi" cut in eight narrow cells, and
+  "fi" bent; both fail without the change.
+
+### A two-tone picture on a canvas without alpha in Apple's engine — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+
 ### Covered words and words off the page, in every format — 2026-12-23, reamkit 1.39.0 (v1 after 28e056b)
 
 - **Change:** "covered text" and "text off the page" are told of decks, sheets and every other document that
@@ -1495,8 +1511,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
 
 - **Change:** a picture in two tones (`a:duotone`, §20.1.8.23) or in greys (`a:grayscl`) is a mask
   of its own light, drawn in a transparency group. That group blended in `DeviceGray`, and Apple's
-  PDF engine, which Preview and Safari use, paints no picture in such a group: the photo came out
-  as a flat box of the dark tone, black for a grey one. The group now blends in `DeviceRGB`.
+  PDF engine paints no picture in such a group where it draws on a canvas without an alpha channel
+  (a CoreGraphics bitmap, `noneSkipLast`): the photo came out as a flat box of the dark tone, black
+  for a grey one. On a canvas with alpha, in Quick Look and in PDFKit's thumbnails it was right.
+  Preview and Safari were not looked at. The group now blends in `DeviceRGB`, right on both.
 - **Compared:** the four corpus decks with one, greysscale-graphic.pptx, tdf112209.pptx,
   tdf123684.pptx and themes.pptx, drawn by Quartz, MuPDF and poppler. The last two draw each page
   as before, to the pixel; Quartz now shows the pictures.

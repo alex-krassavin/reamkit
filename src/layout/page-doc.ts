@@ -119,6 +119,11 @@ export interface TextToken {
    */
   readonly noteMark?: true;
   /**
+   * The token was cut out of a longer word, so a letter the word draws in a
+   * ligature may stand alone in it: "fifi" cut after its third letter.
+   */
+  readonly isPiece?: true;
+  /**
    * The token belongs to a run whose place is wanted (see `Run.placeId`): the
    * page it is laid on is read off the pages when they are done.
    */

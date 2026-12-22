@@ -13510,12 +13510,13 @@ function writtenOf(
  */
 function tokenPiece(tok: TextToken, text: string, from: number, widthPt: number): TextToken {
   const { charColorsHex, writtenAs, ...rest } = tok;
-  if (!charColorsHex && writtenAs === undefined) return { ...tok, text, widthPt };
+  if (!charColorsHex && writtenAs === undefined) return { ...tok, text, widthPt, isPiece: true };
   const to = from + [...text].length;
   return {
     ...rest,
     text,
     widthPt,
+    isPiece: true,
     ...charColoursOf(charColorsHex, tok.resolvedRun.colorHex, from, to),
     ...writtenOf(writtenAs === undefined ? undefined : [...writtenAs], text, from, to),
   };
