@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The picture of a slide's embedded object, by its shape's number — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)
+
+- **Change:** a `p:oleObj` names its VML shape by number (`@spid`, `_x0000_s1026`). The shape has
+  that number as its `id`, or in `o:spid` where the `id` is the object's name; only the `id` was
+  read, so the picture was not found and the object was reported as having none.
+- **Counted:** of 30 corpus decks with a VML drawing 2 change, three slides in all, each a chart:
+  5864.pptx slide 10 (an Excel sheet), Vertiefungsvortrag_elektronik.pptx slides 21 and 25 (Graph).
+  All three were looked at beside LibreOffice's.
+- **Checks:** a case of `tests/pptx-slide.test.ts` that fails without the change.
+- **Not done:** the shape's own line (slide 21 has a thin red frame round the chart in
+  LibreOffice's) is not drawn.
+- **Not confirmed in Office:** nothing was printed for this change.
+
 ### The opacity of a shape's fill and of its line — 2026-12-23, reamkit 1.39.0 (v1 after 80dae6b)
 
 - **Change:** each is drawn at its own (`a:alpha`, §20.1.2.3.1). In a PDF the fill's faded the

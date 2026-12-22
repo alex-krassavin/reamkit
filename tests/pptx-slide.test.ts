@@ -3502,7 +3502,12 @@ describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => 
   const firstImage = (doc: ReturnType<typeof Ream.parse>) =>
     doc.flow.body.flatMap((el) => (el.kind === 'image' ? [el.image] : []))[0];
 
-  it("draws the preview a legacy object keeps in the slide's VML drawing", () => {
+  // The VML shape's `id` is its number, or the object's name with the number
+  // beside it in `o:spid`: a content placeholder's, a "Diagramm"'s.
+  it.each([
+    ['its id', 'id="_x0000_s1026"'],
+    ['its o:spid', 'id="Content_x0020_Placeholder_x0020_3" o:spid="_x0000_s1026"'],
+  ])("draws the preview a legacy object keeps in the slide's VML drawing, by %s", (_by, named) => {
     // 45541_Footer's eighth slide is one embedded deck and nothing else: the
     // `@spid` names a VML shape whose `v:imagedata` is the snapshot.
     const doc = Ream.parse(
@@ -3515,7 +3520,7 @@ describe('pptx embedded objects — the picture they show (E-PPTX PX4c)', () => 
           media: {
             'ppt/drawings/vmlDrawing1.vml': enc(
               `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">` +
-                `<v:shape id="_x0000_s1026" type="#_x0000_t75" style="width:10in;height:540pt">` +
+                `<v:shape ${named} type="#_x0000_t75" style="width:10in;height:540pt">` +
                 `<v:imagedata o:relid="rId1" o:title=""/></v:shape></xml>`,
             ),
             'ppt/drawings/_rels/vmlDrawing1.vml.rels': enc(

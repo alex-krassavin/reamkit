@@ -36,7 +36,8 @@ const SPID_PREFIX = /^_x0000_s/u;
  * legacy VML drawing part that has one.
  *
  * @param data The raw `vmlDrawing#.vml` bytes.
- * @returns The map, keyed by shape id with the `_x0000_s` prefix stripped.
+ * @returns The map, keyed by shape id (`o:spid`, else `id`) with the `_x0000_s`
+ *          prefix stripped.
  */
 export function parseVmlImageRels(data: Uint8Array): Map<string, string> {
   const out = new Map<string, string>();
@@ -69,7 +70,9 @@ function walk(node: unknown, out: Map<string, string>): void {
 function collect(shape: unknown, out: Map<string, string>): void {
   if (shape === null || typeof shape !== 'object') return;
   const rec = shape as Record<string, unknown>;
-  const id = rec['@_id'];
+  // `o:spid` is the shape's number where its `id` is taken by the object's name:
+  // `id="Content_x0020_Placeholder_x0020_3" o:spid="_x0000_s1026"`.
+  const id = rec['@_spid'] ?? rec['@_id'];
   const imagedata = rec['imagedata'];
   if (typeof id !== 'string' || imagedata === undefined) return;
   const first = Array.isArray(imagedata) ? imagedata[0] : imagedata;
