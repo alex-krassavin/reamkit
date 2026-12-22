@@ -148,8 +148,15 @@ export function parseChart(
   const serNodes: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
   let secondaryValAxId: string | undefined;
+  // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
+  // whether the group's series stamp their points at all. Each line group of a
+  // combo has its own, whichever group comes first.
+  const marksPoints = (g: PoNode): boolean =>
+    poIs(g, 'c:lineChart') && poVal(poChildren(g).find((c) => poIs(c, 'c:marker'))) === '1';
+  const lineMarkers = groups.some(marksPoints);
   for (const g of groups) {
     const groupType: ChartType = TYPE_OF_TAG[poTag(g)!] ?? 'unknown';
+    const unmarked = lineMarkers && groupType === 'line' && !marksPoints(g);
     const own = groupAxIds(g).filter((id) => !primaryAxIds.has(id));
     const secondary = own.length > 0;
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
@@ -158,6 +165,7 @@ export function parseChart(
         ...parseSeries(s, resolveColor, most),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
+        ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
       });
     }
     if (secondary && series.length > 0) {
@@ -221,12 +229,6 @@ export function parseChart(
   const scatterStyle = SCATTER_STYLES.has(scatterStyleRaw ?? '')
     ? (scatterStyleRaw as Chart['scatterStyle'])
     : undefined;
-  // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
-  // whether the group's series stamp their points at all.
-  const lineMarkers =
-    group && poIs(group, 'c:lineChart')
-      ? poVal(poChildren(group).find((c) => poIs(c, 'c:marker'))) === '1'
-      : false;
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
   const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
@@ -561,7 +563,7 @@ function parseSeries(ser: PoNode, resolveColor: ColorResolver, most: number): Ch
       return percent !== undefined && idx !== undefined ? [{ idx, percent }] : [];
     });
   const pointLabelPlacements = labelPlacements(ser);
-  const marker = seriesMarker(ser);
+  const marker = seriesMarker(ser, resolveColor);
   const line = lineStyleOf(ser, resolveColor);
   // Keep the references so the reader can resolve them when nothing is cached.
   const valuesRef = valNode ? refFormula(valNode) : undefined;
@@ -600,7 +602,7 @@ const MARKER_SYMBOLS = new Set<string>([
  * §21.2.2.106 `c:marker` — the series' own point symbol. `auto` (and the
  * picture marker we cannot draw) read as absent, leaving the reader's default.
  */
-function seriesMarker(ser: PoNode): ChartMarker | undefined {
+function seriesMarker(ser: PoNode, resolveColor: ColorResolver): ChartMarker | undefined {
   const node = poChildren(ser).find((c) => poIs(c, 'c:marker'));
   if (!node) return undefined;
   const symbol = poVal(poChildren(node).find((c) => poIs(c, 'c:symbol')));
@@ -610,9 +612,15 @@ function seriesMarker(ser: PoNode): ChartMarker | undefined {
     poChildren(node).find((c) => poIs(c, 'c:size')),
     'val',
   );
+  const spPr = poChildren(node).find((c) => poIs(c, 'c:spPr'));
+  const solid = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:solidFill')) : undefined;
+  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const line = lineStyleOf(node, resolveColor);
   return {
     symbol: symbol as ChartMarkerSymbol,
     ...(sizePt !== undefined && sizePt > 0 ? { sizePt } : {}),
+    ...(fillHex ? { fillHex } : {}),
+    ...(line ? { line } : {}),
   };
 }
 

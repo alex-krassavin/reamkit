@@ -805,6 +805,46 @@ describe('line chart', () => {
     expect(gap.dispBlanksAs).toBe('gap');
     expect(gap.series[0]!.blanks).toEqual([1, 4, 5]);
   });
+
+  // aascu's slide 11: 1995 is a line group with its line hidden and red discs
+  // for its points, most of them alone between empty ones.
+  const discs = (bar: string, mark: string): string =>
+    `<c:chartSpace ${C_NS}><c:chart><c:plotArea>${bar}<c:lineChart><c:grouping val="standard"/>` +
+    `<c:ser><c:idx val="1"/><c:order val="1"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>` +
+    `<c:marker><c:symbol val="circle"/><c:size val="8"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:marker>` +
+    `<c:val><c:numRef><c:numCache><c:ptCount val="5"/><c:pt idx="0"><c:v>3</c:v></c:pt>` +
+    `<c:pt idx="2"><c:v>2</c:v></c:pt><c:pt idx="3"><c:v>6</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
+    `<c:marker val="${mark}"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
+    `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+    `</c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;
+  const bars =
+    `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>` +
+    `<c:val><c:numRef><c:numCache><c:ptCount val="5"/><c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt>` +
+    `<c:pt idx="2"><c:v>5</c:v></c:pt><c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
+    `<c:axId val="1"/><c:axId val="2"/></c:barChart>`;
+
+  it.each([
+    ['a line chart', ''],
+    ['a combo beside bars', bars],
+  ])(
+    'marks the points of %s in the marker’s own fill and joins none where a:ln is noFill',
+    (_, bar) => {
+      const measure = (t: string, sz: number) => t.length * sz * 0.5;
+      const scene = (mark: string) =>
+        buildChartScene(
+          parseChart(enc.encode(discs(bar, mark)), defaultColorResolver)!,
+          400,
+          300,
+          measure,
+        )!;
+      const marked = scene('1');
+      expect(marked.wedges.map((w) => [w.r, w.fillHex])).toEqual(Array(3).fill([4, 'FF0000']));
+      expect(marked.polylines.filter((p) => p.widthPt === 1.5)).toEqual([]);
+      // The legend's key is the marker's colour too: there is no line to key.
+      expect(marked.rects.some((r) => r.fillHex === 'FF0000')).toBe(true);
+      expect(scene('0').wedges).toEqual([]);
+    },
+  );
 });
 
 const PIE_CHART = `<c:chartSpace ${C_NS}><c:chart>

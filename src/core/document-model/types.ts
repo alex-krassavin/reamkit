@@ -2291,6 +2291,10 @@ export type ChartMarkerSymbol =
 export interface ChartMarker {
   readonly symbol: ChartMarkerSymbol;
   readonly sizePt?: number;
+  /** `c:marker/c:spPr/a:solidFill` — RRGGBB; absent, the series' own colour. */
+  readonly fillHex?: string;
+  /** `c:marker/c:spPr/a:ln` — its outline, or an x's, a star's, a plus's strokes. */
+  readonly line?: ChartLineStyle;
 }
 
 /**

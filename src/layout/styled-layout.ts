@@ -7447,6 +7447,7 @@ function buildChartLayout(
   for (const pg of scene.polygons ?? []) shapes.push(polygonPrim(pg));
   for (const r of scene.rects) shapes.push(rectPrim(r));
   for (const p of scene.polylines) shapes.push(polylinePrim(p));
+  for (const m of scene.marks ?? []) shapes.push(polygonPrim(m));
   for (const w of scene.wedges) shapes.push(wedgePrim(w));
   const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, faceFor(l)));
   return { shapes, texts };
@@ -7701,15 +7702,15 @@ function polygonPrim(p: ChartPolygon): ChartShapePrim {
 
 function wedgePrim(w: ChartWedge): ChartShapePrim {
   const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
-  const b = new PathBuilder()
-    .moveTo(w.cx, w.cy)
-    .lineTo(start[0], start[1])
-    .append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad))
-    .close();
+  const b = new PathBuilder();
+  // A whole disc is its rim alone: a rule out from its centre would show.
+  if (Math.abs(w.sweepRad) >= 2 * Math.PI) b.moveTo(start[0], start[1]);
+  else b.moveTo(w.cx, w.cy).lineTo(start[0], start[1]);
+  b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
   return {
     paths: [b.build()],
     fillColorHex: w.fillHex,
-    ...(w.strokeHex ? { stroke: { colorHex: w.strokeHex, widthPt: 1 } } : {}),
+    ...(w.strokeHex ? { stroke: { colorHex: w.strokeHex, widthPt: w.strokeWidthPt ?? 1 } } : {}),
   };
 }
 

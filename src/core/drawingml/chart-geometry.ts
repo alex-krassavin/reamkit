@@ -8,7 +8,7 @@
 import type {
   Chart,
   ChartLineStyle,
-  ChartMarker,
+  ChartMarkerSymbol,
   ChartSeries,
   ChartTextStyles,
   ShapeDash,
@@ -61,6 +61,8 @@ export interface ChartWedge {
   readonly sweepRad: number;
   readonly fillHex: string;
   readonly strokeHex?: string;
+  /** The outline's width; absent, 1 pt. */
+  readonly strokeWidthPt?: number;
 }
 /** How a {@link ChartLabel} sits horizontally relative to its anchor point. */
 export type LabelAlign = 'left' | 'center' | 'right';
@@ -94,6 +96,8 @@ export interface ChartScene {
   readonly wedges: ReadonlyArray<ChartWedge>;
   readonly labels: ReadonlyArray<ChartLabel>;
   readonly polygons?: ReadonlyArray<ChartPolygon>;
+  /** §21.2.2.106 the points' markers but the round ones, drawn over the lines. */
+  readonly marks?: ReadonlyArray<ChartPolygon>;
   /** §21.2.2.198 chart-space fill + outline: drawn under everything else. */
   readonly background?: ChartRect;
   /**
@@ -604,7 +608,8 @@ function buildLegendBlock(
   // under a <c:legend legendPos="b">, and we drew no legend for it.
   const legendEntries: Array<LegendEntry> = chart.series.map((s, i) => ({
     name: legendSeriesName(s, i),
-    colorHex: seriesColor(s, i, chart.seriesColorCycle),
+    colorHex:
+      (s.line?.none ? s.marker?.fillHex : undefined) ?? seriesColor(s, i, chart.seriesColorCycle),
     // The key stands for what the series LOOKS like: a series whose own line
     // draws nothing is a scatter of markers, so its key is a swatch and not a
     // rule (SimpleScatterChart.xlsx).
@@ -1765,7 +1770,8 @@ export function buildBarScene(
         : label,
     );
   }
-  pushComboLines(chart, f, lineIdx);
+  const sink: MarkerSink = { marks: [], wedges: [] };
+  pushComboLines(chart, f, lineIdx, sink);
   return {
     rects: f.rects,
     polylines: f.polylines,
@@ -1773,7 +1779,7 @@ export function buildBarScene(
     ...(f.plotBackground ? { plotBackground: f.plotBackground } : {}),
     ...(f.walls && f.walls.length > 0 ? { walls: f.walls } : {}),
     ...(polygons.length > 0 ? { polygons } : {}),
-    wedges: [],
+    ...sink,
     labels: f.labels,
   };
 }
@@ -1877,9 +1883,15 @@ function isLineLike(series: ChartSeries): boolean {
 
 /**
  * Draw a combo's line-group series over an already-built cartesian frame, at the
- * category slot centres the bars use (§21.2.2.145).
+ * category slot centres the bars use (§21.2.2.145), marked and joined as a line
+ * chart's own are: aascu's 1995 figures are red discs with no line (`a:noFill`).
  */
-function pushComboLines(chart: Chart, f: CartesianFrame, lineIdx: ReadonlyArray<number>): void {
+function pushComboLines(
+  chart: Chart,
+  f: CartesianFrame,
+  lineIdx: ReadonlyArray<number>,
+  sink: MarkerSink,
+): void {
   for (const s of lineIdx) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
@@ -1890,6 +1902,10 @@ function pushComboLines(chart: Chart, f: CartesianFrame, lineIdx: ReadonlyArray<
         f.x0 + c * f.slot + f.slot / 2,
         f.y0 + at(series.values[c] ?? 0),
       ]);
+      if (chart.lineMarkers && series.type === 'line') {
+        for (const [px, py] of pts) pushMarker(sink, series, s, px, py, color);
+      }
+      if (series.line?.none) continue;
       if (pts.length >= 2) f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
       else if (pts.length === 1 && runs.length === 1) {
         const [px, py] = pts[0]!;
@@ -2125,7 +2141,7 @@ export function buildScatterScene(
   const style = chart.scatterStyle ?? 'marker';
   const joins = style === 'line' || style === 'lineMarker' || style.startsWith('smooth');
   const marks = style === 'marker' || style === 'lineMarker' || style === 'smoothMarker';
-  const wedges: Array<ChartWedge> = [];
+  const sink: MarkerSink = { marks: [], wedges: [] };
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
@@ -2134,7 +2150,7 @@ export function buildScatterScene(
       const px = xAt(series.xValues?.[i] ?? i);
       const py = yAt(series.values[i] ?? 0);
       pts.push([px, py]);
-      if (marks) pushMarker(rects, wedges, series.marker, px, py, color);
+      if (marks) pushMarker(sink, series, s, px, py, color);
     }
     // …unless the series itself says its line draws nothing. That is how Excel
     // writes "scatter with markers only" — the group keeps `lineMarker` and the
@@ -2144,7 +2160,7 @@ export function buildScatterScene(
     }
   }
   legend.emit(rects, labels);
-  return { rects, polylines, gridlines, wedges, labels };
+  return { rects, polylines, gridlines, ...sink, labels };
 }
 
 /**
@@ -2163,34 +2179,135 @@ const intervalsThatFit = (extentPt: number, horizontal: boolean): number =>
 /** Side (points) of the square stamped for a series that names no symbol. */
 const DEFAULT_MARKER_PT = 4;
 
+/** Where a scene's markers go: discs as wedges, the other symbols as polygons. */
+interface MarkerSink {
+  readonly marks: Array<ChartPolygon>;
+  readonly wedges: Array<ChartWedge>;
+}
+
+// The symbols Excel gives the series that name none, in their order (probe x9g).
+const AUTO_SYMBOLS: ReadonlyArray<ChartMarkerSymbol> = [
+  'diamond',
+  'square',
+  'triangle',
+  'x',
+  'star',
+  'circle',
+  'plus',
+  'dot',
+  'dash',
+];
+
+/** An automatic marker outline's width — Excel's 0.75 pt. */
+const MARKER_LINE_PT = 0.75;
+
 /**
- * Stamp one data point's marker. §21.2.2.107: `none` draws nothing at all even
- * when the scatter style marks its points, a round symbol is a disc (a full
- * wedge — drawn last, so it sits over the line joining the points), and every
- * other symbol keeps the square we have always drawn.
+ * Stamp one data point's marker (§21.2.2.107) as Excel for Mac draws our probe
+ * x9g's nine symbols: a disc, square, diamond or triangle filling a box of the
+ * marker's size, its outline centred on the edge; an x, star or plus stroked
+ * across that box, over a square where the marker states a fill; a dash the
+ * box's width and a fifth of its height, and a dot the dash's right half.
+ * `none` draws nothing even where the group marks its points.
  *
- * @param rects  Collects a square marker.
- * @param wedges Collects a round marker.
- * @param marker The series' `c:marker`, if it declared one.
+ * @param sink   Collects the marker's shapes.
+ * @param series The series the point belongs to.
+ * @param index  The series' place in the chart, for its automatic symbol.
  * @param x      Point centre, scene x.
  * @param y      Point centre, scene y.
- * @param color  The series colour.
+ * @param color  The series colour, for a marker with no fill or line of its own.
  */
 function pushMarker(
-  rects: Array<ChartRect>,
-  wedges: Array<ChartWedge>,
-  marker: ChartMarker | undefined,
+  sink: MarkerSink,
+  series: ChartSeries,
+  index: number,
   x: number,
   y: number,
   color: string,
 ): void {
-  if (marker?.symbol === 'none') return;
+  const { marker } = series;
+  const symbol = marker?.symbol ?? AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!;
+  if (symbol === 'none') return;
   const size = marker?.sizePt ?? DEFAULT_MARKER_PT;
-  if (marker?.symbol === 'circle' || marker?.symbol === 'dot') {
-    wedges.push({ cx: x, cy: y, r: size / 2, startRad: 0, sweepRad: -2 * Math.PI, fillHex: color });
-    return;
+  const r = size / 2;
+  const fillHex = marker?.fillHex ?? color;
+  const widthPt = marker?.line?.widthPt ?? MARKER_LINE_PT;
+  const strokeHex = marker?.line?.none ? undefined : (marker?.line?.colorHex ?? color);
+  const stroke = strokeHex ? { strokeHex, widthPt } : {};
+  const box = (left: number, right: number, half: number): ChartPolygon['points'] => [
+    [x + left, y - half],
+    [x + right, y - half],
+    [x + right, y + half],
+    [x + left, y + half],
+  ];
+  const filled = (points: ChartPolygon['points']): void => {
+    sink.marks.push({ points, fillHex, ...stroke });
+  };
+  const strokes = (...lines: ReadonlyArray<ChartPolygon['points']>): void => {
+    if (marker?.fillHex) sink.marks.push({ points: box(-r, r, r), fillHex });
+    if (strokeHex) for (const points of lines) sink.marks.push({ points, strokeHex, widthPt });
+  };
+  const rising: ChartPolygon['points'] = [
+    [x - r, y - r],
+    [x + r, y + r],
+  ];
+  const falling: ChartPolygon['points'] = [
+    [x - r, y + r],
+    [x + r, y - r],
+  ];
+  const upright: ChartPolygon['points'] = [
+    [x, y - r],
+    [x, y + r],
+  ];
+  const level: ChartPolygon['points'] = [
+    [x - r, y],
+    [x + r, y],
+  ];
+  switch (symbol) {
+    case 'circle':
+      sink.wedges.push({
+        cx: x,
+        cy: y,
+        r,
+        startRad: 0,
+        sweepRad: -2 * Math.PI,
+        fillHex,
+        ...(strokeHex ? { strokeHex, strokeWidthPt: widthPt } : {}),
+      });
+      return;
+    case 'square':
+      filled(box(-r, r, r));
+      return;
+    case 'diamond':
+      filled([
+        [x, y - r],
+        [x + r, y],
+        [x, y + r],
+        [x - r, y],
+      ]);
+      return;
+    case 'triangle':
+      filled([
+        [x - r, y - r],
+        [x + r, y - r],
+        [x, y + r],
+      ]);
+      return;
+    case 'dash':
+      filled(box(-r, r, size / 10));
+      return;
+    case 'dot':
+      filled(box(0, r, size / 10));
+      return;
+    case 'x':
+      strokes(rising, falling);
+      return;
+    case 'star':
+      strokes(rising, falling, upright);
+      return;
+    case 'plus':
+      strokes(upright, level);
+      return;
   }
-  rects.push({ x: x - size / 2, y: y - size / 2, w: size, h: size, fillHex: color });
 }
 
 // ─── line chart ───────────────────────────────────────────────────────────────
@@ -2226,7 +2343,7 @@ export function buildLineScene(
   });
   // §21.2.2.106 — the group's `c:marker` switch says whether its series stamp
   // their points. WithChart.xlsx turns it on and we drew two bare lines.
-  const wedges: Array<ChartWedge> = [];
+  const sink: MarkerSink = { marks: [], wedges: [] };
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
@@ -2237,7 +2354,7 @@ export function buildLineScene(
         const x = f.x0 + c * f.slot + f.slot / 2;
         const y = f.y0 + f.valueOffset(series.values[c] ?? 0);
         pts.push([x, y]);
-        if (chart.lineMarkers) pushMarker(f.rects, wedges, series.marker, x, y, color);
+        if (chart.lineMarkers) pushMarker(sink, series, s, x, y, color);
         if (chart.showValues)
           f.labels.push(
             centeredLabel(
@@ -2248,6 +2365,8 @@ export function buildLineScene(
             ),
           );
       }
+      // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
+      if (series.line?.none) continue;
       if (pts.length >= 2) {
         f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
       } else if (pts.length === 1 && runs.length === 1) {
@@ -2262,7 +2381,7 @@ export function buildLineScene(
     polylines: f.polylines,
     gridlines: f.gridlines,
     ...(f.plotBackground ? { plotBackground: f.plotBackground } : {}),
-    wedges,
+    ...sink,
     labels: f.labels,
   };
 }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Chart } from '@/core/document-model';
+import type { Chart, ChartLineStyle, ChartMarkerSymbol } from '@/core/document-model';
 import type { ChartScene } from '@/core/drawingml/chart-geometry';
 import { FontRegistry } from '@/core/font';
 import { pt } from '@/core/ir';
@@ -894,11 +894,126 @@ describe('buildScatterScene', () => {
 
   it('plots one marker per (x,y) point, in bounds', () => {
     const scene = buildScatterScene(scatter, W, H, measure);
-    expect(scene.rects).toHaveLength(4); // 4 markers, no legend swatches
-    expect(inBounds(scene.rects)).toBe(true);
-    expect(scene.rects.every((r) => r.fillHex === '4472C4')).toBe(true);
+    expect(scene.rects).toHaveLength(0); // no legend swatches
+    expect(scene.marks).toHaveLength(4);
+    const at = scene.marks!.flatMap((m) => m.points.map(([x, y]) => ({ x, y, w: 0, h: 0 })));
+    expect(inBounds(at)).toBe(true);
+    expect(scene.marks!.every((m) => m.fillHex === '4472C4')).toBe(true);
     // Both axes drawn (≥ 2 axis lines + gridlines).
     expect(scene.polylines.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('point markers', () => {
+  // Excel for Mac's print of our probe x9g: a 10 pt marker of each symbol, red
+  // under a 2.25 pt blue line, as boxes about its point.
+  const marked = (symbol: ChartMarkerSymbol | undefined, line?: ChartLineStyle) => {
+    const scene = buildLineScene(
+      {
+        type: 'line',
+        categories: ['A'],
+        hasLegend: false,
+        lineMarkers: true,
+        series: [
+          {
+            values: [1],
+            line: { none: true },
+            ...(symbol
+              ? { marker: { symbol, sizePt: 10, fillHex: 'FF0000', ...(line ? { line } : {}) } }
+              : {}),
+          },
+        ],
+      },
+      W,
+      H,
+      measure,
+    );
+    const mid = scene.wedges[0] ?? { cx: 0, cy: 0 };
+    const all = scene.marks!.flatMap((m) => m.points);
+    const [cx, cy] = all.length
+      ? [
+          symbol === 'dot'
+            ? all[0]![0]
+            : (Math.min(...all.map((p) => p[0])) + Math.max(...all.map((p) => p[0]))) / 2,
+          (Math.min(...all.map((p) => p[1])) + Math.max(...all.map((p) => p[1]))) / 2,
+        ]
+      : [mid.cx, mid.cy];
+    return {
+      discs: scene.wedges.map((w) => [w.r, w.fillHex, w.strokeHex, w.strokeWidthPt]),
+      marks: scene.marks!.map((m) => [
+        m.fillHex,
+        m.strokeHex,
+        m.points.map(([x, y]) => [
+          Math.round((x - cx) * 10) / 10 + 0,
+          Math.round((y - cy) * 10) / 10 + 0,
+        ]),
+      ]),
+    };
+  };
+  const blue: ChartLineStyle = { colorHex: '0000CC', widthPt: 2.25 };
+  const box = (l: number, r: number, h: number) => [
+    [l, -h],
+    [r, -h],
+    [r, h],
+    [l, h],
+  ];
+
+  it('draws each symbol to its size as Excel does (§21.2.2.107)', () => {
+    expect(marked('circle', blue).discs).toEqual([[5, 'FF0000', '0000CC', 2.25]]);
+    expect(marked('square', blue).marks).toEqual([['FF0000', '0000CC', box(-5, 5, 5)]]);
+    expect(marked('diamond', blue).marks).toEqual([
+      [
+        'FF0000',
+        '0000CC',
+        [
+          [0, -5],
+          [5, 0],
+          [0, 5],
+          [-5, 0],
+        ],
+      ],
+    ]);
+    expect(marked('triangle', blue).marks).toEqual([
+      [
+        'FF0000',
+        '0000CC',
+        [
+          [-5, -5],
+          [5, -5],
+          [0, 5],
+        ],
+      ],
+    ]);
+    expect(marked('dash', blue).marks).toEqual([['FF0000', '0000CC', box(-5, 5, 1)]]);
+    expect(marked('dot', blue).marks).toEqual([['FF0000', '0000CC', box(0, 5, 1)]]);
+    expect(marked('plus', blue).marks).toEqual([
+      ['FF0000', undefined, box(-5, 5, 5)],
+      [
+        undefined,
+        '0000CC',
+        [
+          [0, -5],
+          [0, 5],
+        ],
+      ],
+      [
+        undefined,
+        '0000CC',
+        [
+          [-5, 0],
+          [5, 0],
+        ],
+      ],
+    ]);
+    expect(marked('x', blue).marks).toHaveLength(3);
+    expect(marked('star', blue).marks).toHaveLength(4);
+    expect(marked('none', blue)).toEqual({ discs: [], marks: [] });
+  });
+
+  it('strokes no outline the marker hides, and the series’ colour where it states none', () => {
+    expect(marked('square', { none: true }).marks).toEqual([['FF0000', undefined, box(-5, 5, 5)]]);
+    expect(marked('star', { none: true }).marks).toHaveLength(1);
+    expect(marked('circle').discs[0]!.slice(2)).toEqual(['4472C4', 0.75]);
   });
 });
 

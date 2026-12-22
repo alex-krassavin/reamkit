@@ -644,6 +644,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   for (const pg of scene.polygons ?? []) svg.push(polygonSvg(pg));
   for (const r of scene.rects) svg.push(rectSvg(r));
   for (const pl of scene.polylines) svg.push(polylineSvg(pl));
+  for (const m of scene.marks ?? []) svg.push(polygonSvg(m));
   for (const wd of scene.wedges) svg.push(wedgeSvg(wd));
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
@@ -679,12 +680,14 @@ function polygonSvg(p: ChartPolygon): string {
 // through the same bezier decomposition.
 function wedgeSvg(w: ChartWedge): string {
   const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
-  const b = new PathBuilder()
-    .moveTo(w.cx, w.cy)
-    .lineTo(start[0], start[1])
-    .append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad))
-    .close();
-  const stroke = w.strokeHex ? ` stroke="#${w.strokeHex}" stroke-width="1"` : '';
+  const b = new PathBuilder();
+  // A whole disc is its rim alone: a rule out from its centre would show.
+  if (Math.abs(w.sweepRad) >= 2 * Math.PI) b.moveTo(start[0], start[1]);
+  else b.moveTo(w.cx, w.cy).lineTo(start[0], start[1]);
+  b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
+  const stroke = w.strokeHex
+    ? ` stroke="#${w.strokeHex}" stroke-width="${fmt(w.strokeWidthPt ?? 1)}"`
+    : '';
   return `<path d="${svgPathData(b.build().segments, fmt)}" fill="#${w.fillHex}"${stroke}/>`;
 }
 
