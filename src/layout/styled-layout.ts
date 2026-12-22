@@ -17677,6 +17677,7 @@ class PageAssembler {
   openBefore(beforePt: number, opensSection = false, ownBreak = false, opensBand = false): number {
     const before = this.beforeOver(beforePt, opensSection, ownBreak, opensBand);
     this.spacingMark = undefined;
+    if (opensBand && this.bandOpened) this.bandOpened.y = this.cursorY - before;
     if (opensSection || opensBand) this.bandBeforePt = before;
     return before;
   }
@@ -17786,15 +17787,20 @@ class PageAssembler {
    * §17.10 — the body's margins on the page being laid out: below the header
    * band that page shows and above its footer band (see `bandMargins`).
    */
-  pageMargins = (): BodyMargins =>
-    this.ctx.bandMargins?.[
-      bandForPage(
-        this.pageInSection,
-        this.globalPageIdx,
-        this.ctx.titlePg,
-        this.ctx.evenAndOddHeaders,
-      )
-    ] ?? { top: this.ctx.marginTop, bottom: this.ctx.marginBottom };
+  pageMargins = (): BodyMargins => {
+    const ctx = this.pageStartCtx;
+    const own = { top: ctx.marginTop, bottom: ctx.marginBottom };
+    return ctx.bandMargins?.[this.pageBand()] ?? own;
+  };
+
+  /** §17.10 — which of its section's headers and footers the page in hand has. */
+  pageBand = (): HfBand =>
+    bandForPage(
+      this.pageInSection,
+      this.globalPageIdx,
+      this.pageStartCtx.titlePg,
+      this.pageStartCtx.evenAndOddHeaders,
+    );
 
   /** Where the body of the page being laid out begins, y-up. */
   pageTopY = (): number => this.ctx.pageHeight - this.pageMargins().top;
@@ -17835,7 +17841,7 @@ class PageAssembler {
         this.openNoteLead();
       }
     } else {
-      this.flushPage();
+      this.flushPage(false, true);
     }
   };
 
@@ -17906,16 +17912,32 @@ class PageAssembler {
 
   /** The first section with text on the page in hand, by index. */
   firstSection = 0;
+  /** Where on the page a continuous section last began under another, and how much was drawn by then. */
+  bandOpened: { y: number; readonly drawn: number } | undefined;
+  /** How many things are drawn on the page in hand. */
+  drawnOnPage = (): number =>
+    this.current.length + this.floatsBehind.length + this.floatsFront.length;
+  /**
+   * §17.6.22 — whether the section in hand began on this page and has nothing
+   * on it: the next page is then its first, its title page if it has one, and
+   * numbered from its start (Word for Mac: 46 lines that fill a page, a
+   * continuous section after them).
+   */
+  get sectionToCome(): boolean {
+    const from = this.bandOpened;
+    return from !== undefined && this.cursorY > from.y - 1e-6 && this.drawnOnPage() === from.drawn;
+  }
 
   /**
    * §17.6.12 — a section that names its own first page number restarts the
    * count there; one that names none carries on from the section before.
    *
-   * @param next The section being entered.
+   * @param next  The section being entered.
+   * @param later The page is not its own, nor the count: a page it opens restarts that.
    */
-  restartPageNumbers = (next: SectionRenderCtx): void => {
+  restartPageNumbers = (next: SectionRenderCtx, later = false): void => {
     const start = next.properties.pageNumberStart;
-    if (start !== undefined) {
+    if (start !== undefined && !later) {
       if (this.pageHasContent()) this.openedAs ??= this.pageNumber;
       this.pageNumber = start;
     }
@@ -17937,25 +17959,26 @@ class PageAssembler {
     this.ctx = next;
     this.bandStart = true;
     this.bandNoted = false;
-    if (!this.pageHasContent()) {
+    const opensPage = !this.pageHasContent();
+    if (opensPage) {
+      const untouched = this.cursorY === this.pageTopY();
       this.firstSection = next.index;
       this.pageStartCtx = next;
+      this.pageInSection = this.sectionRules.pagesByStyle ? 1 : 0;
+      if (untouched) this.cursorY = this.pageTopY();
     }
-    this.restartPageNumbers(next);
+    this.restartPageNumbers(next, !opensPage && this.sectionRules.pagesByStyle === true);
     this.colIdx = 0;
     this.colStartLen = this.current.length;
-    // The section's own top margin still governs an empty page — it is the
-    // first thing on the paper — but past that the cursor is where it is: under
-    // the LOWEST column of the band before. An unbalanced band — one a column
+    // The section's own top margin governs an empty page alone, as the first
+    // thing on the paper: past that the cursor is where it is, under the LOWEST
+    // column of the band before. An unbalanced band — one a column
     // break ends — is longest in its first column as often as not, and Word
     // starts the next section under that one ("X1", "X2" and a column break,
     // the next section a line under "X2"); from the last column's cursor it
     // was set over the first.
-    this.cursorY = Math.min(
-      this.cursorY,
-      this.bandLowY ?? this.cursorY,
-      next.pageHeight - next.marginTop,
-    );
+    this.cursorY = Math.min(this.cursorY, this.bandLowY ?? this.cursorY);
+    this.bandOpened = opensPage ? undefined : { y: this.cursorY, drawn: this.drawnOnPage() };
     // Its first paragraph shares the space after the last one above it, though
     // a longer column ended lower (Word for Mac: five lines in two columns, 12
     // after the last, 24 before the next: 12 under the longer column).
@@ -19173,6 +19196,8 @@ class PageAssembler {
     pageIdx: number;
     /** The page the band's anchored drawings are placed against. */
     page: BandPage;
+    /** The section whose band it is, by index. */
+    section: number;
     position: 'header' | 'footer';
     render: (place: PageFieldPlace, page?: BandPage) => Array<PageItem>;
   }> = [];
@@ -19184,8 +19209,9 @@ class PageAssembler {
    *
    * @param force Emit a page even when no body content was placed (used to
    *              guarantee one page for a header/footer-only document).
+   * @param ranOver The text goes on to the next page for want of room, not by a break.
    */
-  flushPage = (force = false): void => {
+  flushPage = (force = false, ranOver = false): void => {
     // A page counts as used when it holds drawn items OR when something consumed
     // vertical space on it. Testing only for items discarded pages made of empty
     // rows — and, because the early return also skips the cursor reset below,
@@ -19196,14 +19222,15 @@ class PageAssembler {
     // cursor, so it was discarded and the next band's drawings piled onto the
     // page before it.
     if (!this.pageHasContent() && this.cursorY >= this.colStartY && !force) return;
-    const band = bandForPage(
-      this.pageInSection,
-      this.globalPageIdx,
-      this.ctx.titlePg,
-      this.ctx.evenAndOddHeaders,
-    );
-    const header = pickBand(this.ctx.headerSet, band);
-    const footer = pickBand(this.ctx.footerSet, band);
+    const band = this.pageBand();
+    const header = pickBand(this.pageStartCtx.headerSet, band);
+    const footer = pickBand(this.pageStartCtx.footerSet, band);
+    const { sectionToCome } = this;
+    // Whose the next page is: LibreOffice hands it to a continuous section at
+    // a page break alone, and then not as its title page.
+    const byStyle = this.sectionRules.pagesByStyle === true;
+    const next = byStyle && ranOver ? this.pageStartCtx : this.ctx;
+    const opensNext = byStyle ? next !== this.pageStartCtx : sectionToCome;
     // §17.6.20 — a section whose lines run down the sheet was laid out in the
     // frame its text reads in, and everything but the bands turns onto the
     // sheet here; the header and the footer were laid out on the sheet.
@@ -19218,6 +19245,7 @@ class PageAssembler {
       this.dynBands.push({
         pageIdx: this.pages.length,
         page: bandPage,
+        section: this.pageStartCtx.index,
         position: 'header',
         render: header.renderDynamic,
       });
@@ -19226,6 +19254,7 @@ class PageAssembler {
       this.dynBands.push({
         pageIdx: this.pages.length,
         page: bandPage,
+        section: this.pageStartCtx.index,
         position: 'footer',
         render: footer.renderDynamic,
       });
@@ -19251,9 +19280,10 @@ class PageAssembler {
       width: pt(sheet?.width ?? this.ctx.pageWidth),
       height: pt(sheet?.height ?? this.ctx.pageHeight),
       pageNumber: this.openedAs ?? this.pageNumber,
-      sections: [this.firstSection, this.ctx.index],
+      sections: [this.firstSection, this.ctx.index - (sectionToCome ? 1 : 0)],
     });
     this.openedAs = undefined;
+    this.bandOpened = undefined;
     this.firstSection = this.ctx.index;
     if (this.noteFit) {
       const page = this.pages.length - 1;
@@ -19281,14 +19311,16 @@ class PageAssembler {
     this.leadOverhangPt = 0;
     this.colIdx = 0;
     this.colStartLen = 0;
-    this.pageInSection++;
+    this.pageInSection = opensNext && !byStyle ? 0 : this.pageInSection + 1;
     this.globalPageIdx++;
-    this.pageNumber++;
+    this.pageNumber =
+      (opensNext ? next.properties.pageNumberStart : undefined) ?? this.pageNumber + 1;
     // §17.6.8 — the count starts again on each page unless the section says
     // otherwise.
     if ((this.ctx.properties.lineNumbering?.restart ?? 'newPage') === 'newPage') {
       this.lineNumber = 0;
     }
+    this.pageStartCtx = next;
     this.cursorY = this.pageTopY();
     this.colStartY = this.cursorY;
     this.bandTopY = this.cursorY;
@@ -19297,7 +19329,6 @@ class PageAssembler {
     this.balanceHeightPt = 0;
     this.bandBeforePt = 0;
     this.balanceCheck = true;
-    this.pageStartCtx = this.ctx;
     this.bodyClosed = false;
     this.openCarriedBand();
     this.openNoteLead();
@@ -19406,7 +19437,13 @@ class PageAssembler {
   /** The rules between the columns of the bands above the one in hand (see {@link columnSeparatorItems}). */
   bandRules: Array<PageItem> = [];
 
-  /** The section the page in hand began in, whose footnotes' band it has in mode 15 (see {@link noteCtx}). */
+  /**
+   * The section the page in hand began in. Of the sections that share a page
+   * it is the one the page belongs to: its header and footer, first page or
+   * not, its number's format, its margins at the top and the foot, its borders
+   * (Word for Mac in mode 14 and 15, our probes shr14 and shr15, 22.12), and
+   * in mode 15 the footnotes' band (see {@link noteCtx}).
+   */
   pageStartCtx: SectionRenderCtx;
 
   /**
@@ -19524,12 +19561,13 @@ class PageAssembler {
   };
 
   pageBorderItems = (): Array<PageItem> => {
-    const pg = this.ctx.properties.pageBorders;
+    const ctx = this.pageStartCtx;
+    const pg = ctx.properties.pageBorders;
     if (!pg) return [];
     // §17.6.10 @w:display — the section's first page alone, or all but it.
     if (pg.display === 'firstPage' && this.pageInSection !== 0) return [];
     if (pg.display === 'notFirstPage' && this.pageInSection === 0) return [];
-    const { pageWidth, pageHeight, marginLeft, marginTop, marginBottom, contentWidth } = this.ctx;
+    const { pageWidth, pageHeight, marginLeft, marginTop, marginBottom, contentWidth } = ctx;
     return pageBorderItems(
       pg.borders,
       pg.offsetFrom === 'text',
@@ -20139,6 +20177,9 @@ function paginateSections(
         (block.resolved.pageBreakBefore || block.pageBreakBefore) &&
         asm.pageHasContent()
       ) {
+        // A break the paragraph begins with is itself on the page it ends: a
+        // section it opens has its first page there.
+        if (!block.resolved.pageBreakBefore) asm.bandOpened = undefined;
         asm.flushPage();
       }
       const columnInUse = asm.colInUse();
@@ -20416,7 +20457,7 @@ function paginateSections(
         // the columns before it gave theirs, begins the next page (NoteFit).
         if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
           shadePart();
-          asm.flushPage();
+          asm.flushPage(false, true);
           openPart();
           openedHere = undefined;
           newNotes = asm.lineFootnotes(line);
@@ -21259,11 +21300,10 @@ function paginateSections(
   // Every page exists now, so the page fields all have values: render the
   // dynamic bands and splice them where the static band would have sat
   // (header before the body content, footer after). A band's fields stand in
-  // the first section on the page: Word prints the header of a page a section
-  // ends on in that section's numerals (our probe pg4, 22.12).
+  // the section the band is of: Word prints the header of a page a section ends
+  // on in that section's numerals (our probe pg4, 22.12).
   for (const d of asm.dynBands) {
-    const [section] = asm.pages[d.pageIdx]!.sections!;
-    const cmds = d.render(placeOnPage(asm.pages, d.pageIdx, section, sectionCtxs), d.page);
+    const cmds = d.render(placeOnPage(asm.pages, d.pageIdx, d.section, sectionCtxs), d.page);
     const page = asm.pages[d.pageIdx]!;
     if (d.position === 'header') page.commands.unshift(...cmds);
     else page.commands.push(...cmds);
@@ -22206,6 +22246,15 @@ interface SectionRules {
   readonly overColumns?: true;
   /** …and shares the space after the text above over a paragraph of the break alone: ibid. */
   readonly sharesOverBreak?: true;
+  /**
+   * A page is of a style, which a section begun on a new page brings, and a
+   * continuous one at the first page break in it, without a title page: its
+   * header, footer, margins, borders and numbers are that section's on every
+   * page the text runs over to, whatever sections follow on them. LibreOffice
+   * (our probes shr14 and shb14, 22.12); Word gives each page to the section it
+   * begins in.
+   */
+  readonly pagesByStyle?: true;
   /** How heavy the rule between columns is, where not as Word draws it. */
   readonly separatorPt?: number;
 }
@@ -22223,6 +22272,7 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
       breaksOnce: true,
       overColumns: true,
       sharesOverBreak: true,
+      pagesByStyle: true,
       separatorPt: COLUMN_SEPARATOR_PT.libreOffice,
     };
   if ((options.compatibilityMode ?? 0) >= 15) return { byWord: true, breaksOnce: true };

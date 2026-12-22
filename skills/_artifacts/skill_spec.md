@@ -1413,6 +1413,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Pages that sections share — 2026-12-22, reamkit 1.38.0 (v1 after the continuous sections)
+
+- **Change:** a page that a continuous section shares with the one before it
+  has the header and footer, title page, page number and its numerals, top and
+  bottom margins and borders of the section it began in, as Word for Mac prints
+  it in modes 14 and 15 alike. Ream gave it the last one's, whose first page's
+  header then stood on a page it did not open. A section with nothing on the
+  page it follows on has the next page as its first: its title page, numbered
+  from its `w:pgNumType w:start`. A page break its first paragraph begins with
+  counts as something on the page; `w:pageBreakBefore` does not.
+  - Under `'libreoffice'` a page is of a style: a section on a new page brings
+    one, a continuous one takes over at the first page break before or in it,
+    without a title page, and never where the text only runs over.
+- **Rechecked:** that Word drops the page break that ends a section before a
+  continuous one, up to mode 14. 090716_Studentische_Arbeit_VWS.docx, the one
+  corpus document with the pattern, was laid out by Word 2007 with the break
+  kept. Word for Mac drops it in 28 documents of that structure, our probes
+  brk, with one thing changed in each: `w:compat` empty, missing, as Word 2007
+  writes it, and modes 11, 12 and 14; with and without title pages, headers,
+  grid, chapter numbers, saved breaks and text before the break. It is kept in mode 15, under `w:splitPgBreakAndParaMark`
+  and before a section on a new page. So the rule stands, under `'word'` alone.
+- **Skills:** none. No skill says whose header a page has.
+- **Checks:**
+  - `tests/shared-pages.test.ts`, 5 cases, all of which fail on d723ce7.
+  - Six probe documents in two modes, 110 cases, all as Word's; 55 in
+    LibreOffice, 54 as its own, the last a footnote's text read otherwise.
+  - Of the 28 documents 26 break as Word's; two have a heading 0.1 pt too low
+    for the foot of the page.
+- **Open:** nothing new.
+
 ### Continuous sections, their columns and breaks — 2026-12-22, reamkit 1.38.0 (v1 after the table rows)
 
 - **Change:** where one section ends and the next begins on the same page

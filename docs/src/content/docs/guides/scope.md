@@ -359,7 +359,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   quarter, the header and footer left across the sheet, as Word sets them). A
   continuous section goes on under the one before it, whose columns it evens
   out; up to compatibility mode 14 it starts a new page where that page holds a
-  footnote, as in Word.
+  footnote, as in Word. The page they share has the header, footer and margins
+  of the section it began in.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
   and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
