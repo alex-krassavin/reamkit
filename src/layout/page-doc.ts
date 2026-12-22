@@ -642,10 +642,11 @@ export interface PageItemBase {
    */
   readonly pictureId?: number;
   /**
-   * The text box the item belongs to is too small for it, and its cut hides
-   * the item, or words of it, from the reader (see cutToBox).
+   * The text box the item belongs to, or the table row of an exact height, is
+   * too small for it, and its cut hides the item, or words of it, from the
+   * reader (see cutToBox).
    */
-  readonly cutAway?: boolean;
+  readonly cutAway?: 'box' | 'row';
   /**
    * Tagged PDF: explicitly mark this item as a pagination artifact (running
    * header/footer, §14.8.2.2.2). Distinguishes header/footer text from

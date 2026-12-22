@@ -121,6 +121,7 @@ import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
 import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
+import type { LineReach } from '@/layout/box-cut';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { buriesWords, pageItemBounds, underItsDrawings } from '@/layout/page-doc';
@@ -293,9 +294,9 @@ import {
   floatXIn,
   standOff,
 } from '@/layout/float-position';
-import { cutAwayLoss, undrawnLoss } from '@/layout/undrawn';
+import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
-import { coveredLosses } from '@/layout/covered-words';
+import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 
 /**
@@ -1639,6 +1640,12 @@ interface CellLayout {
   readonly mergeRole: MergeRole;
   readonly clipped?: boolean;
   /**
+   * §17.4.81 — the lines a Word row of an exact height has no room for, after
+   * {@link lines}: set where they would stand, behind the row's edge, so that a
+   * search finds them and the loss counts them.
+   */
+  readonly cutLines?: ReadonlyArray<Line>;
+  /**
    * The width the cell's own fill and rules cover, when a text-overflow span
    * made {@link widthPt} wider than the cell itself.
    */
@@ -1668,6 +1675,8 @@ interface RowLayout {
    * and a pinned row never breaks across pages (see {@link rowMovesWhole}).
    */
   readonly exactHeight?: boolean;
+  /** Whether it is one of a Word table, which cuts what it has no room for at its foot. */
+  readonly cutsText?: boolean;
   /**
    * §17.4.81 `w:hRule="atLeast"` — the least the row may be, which also holds
    * for the part of it a page break carries over (see {@link rowMovesWhole}).
@@ -4065,8 +4074,8 @@ function layoutOnce(
   if (options.losses) {
     const undrawn = undrawnLoss(pages);
     if (undrawn) options.losses.push(undrawn);
-    const cutAway = cutAwayLoss(pages);
-    if (cutAway) options.losses.push(cutAway);
+    options.losses.push(...cutAwayLosses(pages));
+    if (options.typesetBy === 'word') options.losses.push(...offPaperLosses(pages));
     if (options.floatsOverText === 'drawings') {
       const clear = new Set(
         [...imageResources.values()]
@@ -9248,14 +9257,16 @@ function emitShapeText(
       centreX,
       centreY: pageHeight - centreY,
     },
-    (line) => {
-      const h = computeLineHeight(line, line.resolved);
-      const below = lineBaselineOffset(line, line.resolved);
-      const size = line.maxFontSizePt;
-      // A line of an exact height may be lower than its letters.
-      return { above: Math.max(h - below, 0.9 * size), below: Math.max(below, 0.2 * size) };
-    },
+    lineReach,
   );
+}
+
+/** How far a line's letters reach over and under its baseline; a line of an exact height may be lower than they are. */
+function lineReach(line: Line): LineReach {
+  const h = computeLineHeight(line, line.resolved);
+  const below = lineBaselineOffset(line, line.resolved);
+  const size = line.maxFontSizePt;
+  return { above: Math.max(h - below, 0.9 * size), below: Math.max(below, 0.2 * size) };
 }
 
 /** How far in from a box's four sides something stands. */
@@ -18394,12 +18405,13 @@ function layoutTableRow(
     // top of the next row's text: a form of 9.75pt rows whose labels wrap.
     return {
       heightPt,
-      cells: cells.map((c) => clipCellToHeight(c, heightPt)),
+      cells: cells.map((c) => clipCellToHeight(c, heightPt, options.typesetBy === 'word')),
       columnXOffsets,
       rowIdx,
       rowCount,
       ...(row.properties.cantSplit ? { cantSplit: true } : {}),
       exactHeight: true,
+      ...(options.typesetBy === 'word' ? { cutsText: true } : {}),
       ...borderBands,
     };
   }
@@ -18503,14 +18515,20 @@ function withRowMargins(cells: ReadonlyArray<CellLayout>): Array<CellLayout> {
  *
  * @param cell     The laid-out cell.
  * @param heightPt The row's pinned height.
+ * @param byWord   Whether it is a Word table's, whose cut lines are kept
+ *   ({@link CellLayout.cutLines}).
  * @returns The cell, clipped.
  */
-function clipCellToHeight(cell: CellLayout, heightPt: number): CellLayout {
+function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellLayout {
   const room = heightPt - cell.padTopPt - cell.padBottomPt;
-  if (cell.lines.length <= 1 || cell.contentHeightPt <= room) return cell;
+  const tables = cell.nestedTables ?? [];
+  if ((cell.lines.length <= 1 && tables.length === 0) || cell.contentHeightPt <= room) return cell;
   const kept: Array<Line> = [];
   let used = 0;
+  const tablesTo = (n: number): number =>
+    tables.reduce((sum, t) => sum + (t.afterLine === n ? t.block.heightPt : 0), 0);
   for (const line of cell.lines) {
+    used += tablesTo(kept.length);
     const h = computeLineHeight(line, line.resolved);
     // A line stays while its BASELINE is in the row: what hangs below it, a
     // hair of descender, is cut by the cell's own box, the way Excel and
@@ -18518,11 +18536,19 @@ function clipCellToHeight(cell: CellLayout, heightPt: number): CellLayout {
     // the second line of formats.xlsx's "Hello, / Calc!" vanished from the
     // 23.85pt row its two lines of Arial 10 are set in.
     const below = line.metricDescentPt ?? line.maxFontSizePt * 0.2;
-    if (kept.length > 0 && used + h - below > room) break;
+    if (used > 0 && used + h - below > room) break;
     kept.push(line);
     used += h;
   }
-  return { ...cell, lines: kept, contentHeightPt: used, ...(used > room ? { clipped: true } : {}) };
+  if (kept.length === cell.lines.length) used += tablesTo(kept.length);
+  const left = byWord ? cell.lines.slice(kept.length) : [];
+  return {
+    ...cell,
+    lines: kept,
+    contentHeightPt: used,
+    ...(left.length > 0 ? { cutLines: left } : {}),
+    ...(used > room ? { clipped: true } : {}),
+  };
 }
 
 /**
@@ -23737,7 +23763,7 @@ function paginateSections(
             ? // A pinned row taller than the page: Word gives it a page of
               // its own and carries nothing of it over — an 800pt row on a
               // 728.5pt page, and the next row at the top of the next one.
-              [clipRowToHeight(row, fullPage)]
+              [clipRowToHeight(row, fullPage, typesetByWord)]
             : // Taller than any page: chunked whatever the row says, because
               // the alternative is losing everything past the first page.
               splitRowIntoChunks(row, page, restPage, cut);
@@ -24402,10 +24428,20 @@ function emitRowChunk(
       emitDrawing(block, left, topY, out, pageHeight, lineStructIds?.get(line) ?? structId);
       return true;
     };
+    // §17.4.81 — what a row of an exact height cuts off what `out` was given
+    // from `from` on: all that stands past its foot, its nested tables' rows as
+    // its lines (Word for Mac and LibreOffice, our probe ntb Q).
+    const cutAtFoot = (from: number, left: number, right: number): void => {
+      const [x0, y0] = [Math.min(cellX, left - 10), pageHeight - rowTop];
+      const [x1, y1] = [Math.max(cellX + cell.widthPt, right + 10), y0 + boxHeightPt];
+      const level = { turnDeg: 0, centreX: 0, centreY: 0 };
+      cutToBox(out, from, { x0, y0, x1, y1, pictureX1: x1, of: 'row', ...level }, lineReach);
+    };
     // Draw the nested tables that belong before line `n`, in document order.
     const drawNestedBefore = (n: number): void => {
       for (const nt of cell.nestedTables ?? []) {
         if (nt.afterLine !== n) continue;
+        const from = out.length;
         for (const nrow of nt.block.rows) {
           const nestedIds = structId !== undefined ? nrow.cells.map(() => structId) : undefined;
           emitRowChunk(
@@ -24426,6 +24462,8 @@ function emitRowChunk(
           const close = nt.block.cutBelow === 'word' ? emitPageBottomEdge : emitRowBottomEdge;
           close(out, last, nestedX + nt.block.xOffsetPt, textY, pageHeight);
         }
+        const left = nestedX + nt.block.xOffsetPt;
+        if (row.cutsText) cutAtFoot(from, left, left + nt.block.totalWidthPt);
       }
       // §20.4.2.4 `layoutInCell` — a drawing anchored in the cell. Its COLUMN
       // is the cell's content box and its paragraph is the line it hangs off;
@@ -24672,6 +24710,23 @@ function emitRowChunk(
     // box. Each nested row reuses emitRowChunk; when tagged, its content is
     // marked under the parent cell's structId.
     drawNestedBefore(cell.lines.length);
+    if (cell.cutLines) {
+      const from = out.length;
+      for (const [i, line] of cell.cutLines.entries()) {
+        if (i > 0) drawNestedBefore(cell.lines.length + i);
+        textY -= cell.lineGaps?.get(cell.lines.length + i) ?? 0;
+        textY -= computeLineHeight(line, line.resolved);
+        out.push({
+          type: 'line',
+          line,
+          originX: pt(nestedX + lineLeftPt(line.resolved, line.firstLine)),
+          baselineY: pt(pageHeight - (textY + lineBaselineOffset(line, line.resolved))),
+          ...(structId !== undefined ? { structId } : {}),
+        });
+      }
+      drawNestedBefore(cell.lines.length + cell.cutLines.length);
+      cutAtFoot(from, cellX, cellX + cell.widthPt);
+    }
   }
 }
 
@@ -24766,7 +24821,7 @@ function cutTableInCell(
       room > 0 && !rowMovesWhole(row, room, how) ? brokenAt(row, room, restRoom, how) : undefined;
     if (!pieces && force && taken.length === 0) {
       pieces = row.exactHeight
-        ? [clipRowToHeight(row, Math.max(room, 0))]
+        ? [clipRowToHeight(row, Math.max(room, 0), how.word)]
         : splitRowIntoChunks(row, room, restRoom, how);
     }
     if (pieces) {
@@ -25320,9 +25375,10 @@ function rowMovesWhole(row: RowLayout, room: number, how: TableCut): boolean {
  *
  * @param row      The row laid out.
  * @param heightPt The height to cut it to.
+ * @param byWord   Whether it is a Word table's (see {@link clipCellToHeight}).
  * @returns The row, that tall, with its cells cut to it.
  */
-function clipRowToHeight(row: RowLayout, heightPt: number): RowLayout {
+function clipRowToHeight(row: RowLayout, heightPt: number, byWord: boolean): RowLayout {
   const cut = (cell: CellLayout): CellLayout => {
     const room = heightPt - cell.padTopPt;
     let used = 0;
@@ -25336,9 +25392,11 @@ function clipRowToHeight(row: RowLayout, heightPt: number): RowLayout {
     // (Its own contentHeightPt cannot decide this: a pinned cell's is its
     // kept lines' heights, without the gaps — see clipCellToHeight.)
     if (kept === cell.lines.length && used <= room) return cell;
+    const left = byWord ? [...cell.lines.slice(kept), ...(cell.cutLines ?? [])] : [];
     return {
       ...cell,
       lines: cell.lines.slice(0, kept),
+      ...(left.length > 0 ? { cutLines: left } : {}),
       contentHeightPt: room,
       totalHeightPt: heightPt,
       clipped: true,

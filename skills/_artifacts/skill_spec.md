@@ -1415,6 +1415,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Words cut off by a row, or off the paper, are a loss — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
+
+- **Change:** a Word document's words that no reader sees are told in two more cases, `dropped`, one a
+  page, with their number and the first line. `strict` refuses both.
+  - "table row": what a row of an exact height (`w:hRule="exact"`) has no room for. Its lines were left
+    out and nothing said so; they stand behind the row's edge now, as a text box's do, where a search finds
+    them. A table in such a row ran on past the row and off the paper; it is cut at the row's foot, as
+    Word and LibreOffice cut it (our probe ntb Q).
+  - "text off the page": words whose middle stands past an edge of the paper, whatever set them there.
+- **Text boxes** that cut their words off are told once a page too, not once a document.
+- **Compared:** 1156 Word files. 7 report words off the paper: fdo78659.docx, fdo79008.docx,
+  tdf112443.docx and 53379.doc, which LibreOffice cuts there too; tdf124604.docx (a number); and
+  large-twips.docx and groupshape-sdt.docx, which LibreOffice shows, wholly or in part. None reports a row.
+- **Not yet:** decks and sheets, whose words under a drawing and off the page are not told.
+- **Checks:** `tests/floating-table-pages.test.ts`, its last three cases, and `tests/text-box-cut.test.ts`.
+
 ### Tables that do not fit their page — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
 
 - **Change:** a floating table (`w:tblpPr`) that does not fit where it stands is broken over pages from

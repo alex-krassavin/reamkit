@@ -147,3 +147,43 @@ describe('a floating table that does not fit its page', () => {
     ]);
   });
 });
+
+describe('what cannot be shown is a loss', () => {
+  const losses = (body: string, mode = 15) =>
+    layPages(body, { mode }).losses.map((l) => `${l.feature}, ${l.where ?? ''}: ${l.detail}`);
+
+  it('counts the lines a row of an exact height has no room for, a page at a time', () => {
+    const t = table(one(5, exact(60)));
+    const said =
+      '2 lines or drawings in table rows of an exact height too low for them are cut off, as ' +
+      'Word cuts them; the first is "r4"';
+    expect(losses(lines('b', 1) + t)).toEqual([`table row, page 1: ${said}`]);
+    const twice = t + lines('b', 16) + t;
+    expect(losses(twice)).toEqual([`table row, page 1: ${said}`, `table row, page 2: ${said}`]);
+    // Empty paragraphs say nothing.
+    const blank = '<w:p><w:pPr><w:spacing w:line="400" w:lineRule="exact"/></w:pPr></w:p>';
+    expect(losses(table(row(cell(lines('r', 2) + blank + blank), exact(40))))).toEqual([]);
+  });
+
+  it('counts the rows of a table standing in such a row, and cuts them at its foot', () => {
+    const inner = table(rows('r', 30)) + lines('q', 1);
+    const body = table(row(cell(inner), exact(200)), { widths: [300] }) + lines('a', 1);
+    const [loss, ...more] = losses(body);
+    expect(loss).toMatch(/^table row, page 1: 21 lines .* the first is "r11"$/);
+    expect(more).toEqual([]);
+    expect(layPages(body).pages).toHaveLength(1);
+  });
+
+  it('counts the words that stand off the paper', () => {
+    const wide = row(cell(lines('r', 1), '', 300) + cell(lines('s', 1), '', 300));
+    const off = table(wide, { widths: [300, 300] }).replace(
+      '<w:tblPr>',
+      '<w:tblPr><w:tblInd w:w="2000" w:type="dxa"/>',
+    );
+    expect(losses(off)).toEqual([
+      'text off the page, page 1: 1 word stands past the edge of the paper and cannot be read; ' +
+        'it stays in the text layer, where a search finds it; the first line is "s1"',
+    ]);
+    expect(losses(table(rows('r', 40), { tblPr: page(140) }))).toEqual([]);
+  });
+});

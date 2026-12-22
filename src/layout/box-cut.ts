@@ -14,6 +14,8 @@ export interface BoxCut {
   readonly y1: number;
   /** Where a picture wider than the text ends: Word stops it at the right inset. */
   readonly pictureX1: number;
+  /** What cuts it: the text box, unless it says a table row. */
+  readonly of?: 'row';
   /** How far the box's words are turned with it about its centre, counter-clockwise. */
   readonly turnDeg: number;
   readonly centreX: number;
@@ -135,7 +137,7 @@ function cutLine(item: TextLineItem, cut: BoxCut, reach: LineReach): TextLineIte
     reads === 0 && line.tokens.some((t) => t.kind === 'image' && t.widthPt > room + EPS_PT);
   const shown: Box = wide ? { ...cut, x1: Math.min(cut.x1, cut.pictureX1) } : cut;
   if (within(drawn, shown)) return item;
-  const cutAway = item.cutAway === true || isLost(line, reads, at, shown);
+  const cutAway = item.cutAway ?? (isLost(line, reads, at, shown) ? (cut.of ?? 'box') : undefined);
   let clip = clipOf(shown, cut);
   if (item.clip) {
     // A box in this one, or a row of an exact height, has cut the line already.
@@ -187,7 +189,7 @@ function isLost(
   });
 }
 
-function cutDrawing(item: Exclude<PageItem, TextLineItem>, cut: Box): PageItem | undefined {
+function cutDrawing(item: Exclude<PageItem, TextLineItem>, cut: BoxCut): PageItem | undefined {
   const box = pageItemBounds(item);
   if (within(box, cut)) return item;
   const x0 = Math.max(item.type === 'shape' ? box.x0 : item.x, cut.x0);
@@ -214,8 +216,8 @@ function cutDrawing(item: Exclude<PageItem, TextLineItem>, cut: Box): PageItem |
     case 'shape': {
       const midX = (box.x0 + box.x1) / 2;
       const midY = (box.y0 + box.y1) / 2;
-      const cutAway =
-        item.cutAway === true || midX < cut.x0 || midX > cut.x1 || midY < cut.y0 || midY > cut.y1;
+      const past = midX < cut.x0 || midX > cut.x1 || midY < cut.y0 || midY > cut.y1;
+      const cutAway = item.cutAway ?? (past ? (cut.of ?? 'box') : undefined);
       const lost = cutAway ? { cutAway } : {};
       const w = windowOf(cut);
       if (item.type === 'shape') return { ...item, clip: item.clip ?? w, ...lost };

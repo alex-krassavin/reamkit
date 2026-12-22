@@ -89,39 +89,46 @@ export function undrawnLoss(pages: ReadonlyArray<LaidOutPage>): Loss | undefined
   };
 }
 
+/** What cuts words off, as a loss names it. */
+const CUT_BY = {
+  box: { feature: 'text box', where: 'text boxes too small for them' },
+  row: { feature: 'table row', where: 'table rows of an exact height too low for them' },
+} as const;
+
 /**
- * The loss for what the pages' text boxes cut off, or `undefined` when they
- * show all their words (see cutToBox). The words stand in a PDF behind the cut,
- * where a search finds them, but no reader sees them; Word shows none of them
- * either.
+ * The losses for what the pages' text boxes, and their table rows of an exact
+ * height, cut off (see cutToBox). The words stand in a PDF behind the cut, where
+ * a search finds them, but no reader sees them; Word shows none of them either.
  *
  * @param pages The laid-out pages.
- * @returns One loss that counts the lines and quotes the first, at its page.
+ * @returns One loss a page for each of the two, which counts the lines and
+ *   quotes the first.
  */
-export function cutAwayLoss(pages: ReadonlyArray<LaidOutPage>): Loss | undefined {
-  let count = 0;
-  let first: { readonly page: number; readonly words: string } | undefined;
-  for (const [i, page] of pages.entries()) {
-    for (const item of page.commands) {
-      if (item.cutAway !== true) continue;
-      count++;
-      const words =
-        item.type === 'line'
-          ? item.line.tokens.map((t) => (t.kind === 'text' ? t.text : '')).join('')
-          : '';
-      first ??= { page: i + 1, words: words.trim().slice(0, QUOTED) };
-    }
-  }
-  if (!first) return undefined;
-  return {
-    severity: 'dropped',
-    feature: 'text box',
-    detail:
-      `${count} line${count === 1 ? '' : 's'} or drawing${count === 1 ? '' : 's'} in text boxes ` +
-      `too small for them ${count === 1 ? 'is' : 'are'} cut off, as Word cuts them` +
-      (first.words === '' ? '' : `; the first is "${first.words}"`),
-    where: `page ${first.page}`,
-  };
+export function cutAwayLosses(pages: ReadonlyArray<LaidOutPage>): Array<Loss> {
+  return pages.flatMap((page, i) =>
+    (['box', 'row'] as const).flatMap((by) => {
+      const cut = page.commands.filter((item) => item.cutAway === by);
+      if (cut.length === 0) return [];
+      const line = cut.find((item) => item.type === 'line');
+      const words = (line?.line.tokens ?? [])
+        .map((t) => (t.kind === 'text' ? t.text : ''))
+        .join('')
+        .trim()
+        .slice(0, QUOTED);
+      const one = cut.length === 1;
+      return [
+        {
+          severity: 'dropped' as const,
+          feature: CUT_BY[by].feature,
+          detail:
+            `${cut.length} line${one ? '' : 's'} or drawing${one ? '' : 's'} in ` +
+            `${CUT_BY[by].where} ${one ? 'is' : 'are'} cut off, as Word cuts them` +
+            (words === '' ? '' : `; the first is "${words}"`),
+          where: `page ${i + 1}`,
+        },
+      ];
+    }),
+  );
 }
 
 /** C0 and C1 controls: a line break or a tab is never drawn as a glyph. */

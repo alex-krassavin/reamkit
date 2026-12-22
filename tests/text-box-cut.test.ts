@@ -91,7 +91,7 @@ const drawn = (items: ReadonlyArray<PageItem>): Array<Drawn> =>
             text: c.line.tokens.map((t) => (t.kind === 'text' ? t.text : ' ')).join(''),
             top: c.baselineY,
             ...(c.clip ? { clip: { ...c.clip } } : {}),
-            cutAway: c.cutAway === true,
+            cutAway: c.cutAway === 'box',
           },
         ]
       : [],
@@ -296,7 +296,7 @@ describe('cutToBox', () => {
     const [part] = run({ ...image, ...at(280, 205, 30, 20) });
     expect(part).toMatchObject({ clip: { transform: [1, 0, 0, -1, 100, 230] } });
     expect(part!.cutAway).toBeUndefined();
-    expect(run({ ...image, ...at(295, 205, 30, 20) })[0]!.cutAway).toBe(true);
+    expect(run({ ...image, ...at(295, 205, 30, 20) })[0]!.cutAway).toBe('box');
     expect(run({ ...image, ...at(110, 205, 30, 20) })).toEqual([
       { ...image, ...at(110, 205, 30, 20) },
     ]);

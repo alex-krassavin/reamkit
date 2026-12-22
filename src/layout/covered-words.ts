@@ -1,8 +1,10 @@
-// The words a page hides under a drawing in front of them.
+// The words a page holds that no reader sees: under a drawing in front of them,
+// or past the edge of the paper.
 //
 // A picture or a filled shape in front of a Word document's text covers it, on
-// Ream's page as on Word's. The words stay in the PDF's text layer, as Word's
-// own PDF keeps them, but no reader sees them, so the conversion says so.
+// Ream's page as on Word's, and a box or a table placed over the paper's edge
+// has the rest of its words off it. They stay in the PDF's text layer, as
+// Word's own PDF keeps them, but cannot be read, so the conversion says so.
 
 import type { Loss } from '@/core/ir';
 import type { PathSegment } from '@/core/vector';
@@ -59,6 +61,42 @@ export function coveredLosses(
           `${count} ${lie} under a drawing in front of the text and cannot be read; ${they} in ` +
           `the text layer, where a search finds ${count === 1 ? 'it' : 'them'}; the first line ` +
           `is "${first}"`,
+        where: `page ${i + 1}`,
+      },
+    ];
+  });
+}
+
+/**
+ * The losses for the words that stand off the paper: those whose middle does. A
+ * line a text box or a table row cuts off is told by that (see cutAwayLosses).
+ *
+ * @param pages The laid-out pages.
+ * @returns One loss for each page with such words, which counts them and quotes
+ *   the first line.
+ */
+export function offPaperLosses(pages: ReadonlyArray<LaidOutPage>): Array<Loss> {
+  return pages.flatMap((page, i) => {
+    const paper = { x: 0, y: 0, width: page.width, height: page.height };
+    let count = 0;
+    let first: string | undefined;
+    for (const line of page.commands) {
+      if (line.type !== 'line' || line.warp || line.cutAway !== undefined) continue;
+      const off = wordMiddles(line).filter((p) => !inBox(p, paper)).length;
+      if (off === 0) continue;
+      count += off;
+      first ??= line.line.tokens.map(tokenText).join('').trim().slice(0, QUOTED);
+    }
+    if (first === undefined) return [];
+    const [stand, they] = count === 1 ? ['word stands', 'it stays'] : ['words stand', 'they stay'];
+    return [
+      {
+        severity: 'dropped' as const,
+        feature: 'text off the page',
+        detail:
+          `${count} ${stand} past the edge of the paper and cannot be read; ${they} in the ` +
+          `text layer, where a search finds ${count === 1 ? 'it' : 'them'}; the first line is ` +
+          `"${first}"`,
         where: `page ${i + 1}`,
       },
     ];

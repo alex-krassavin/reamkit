@@ -286,8 +286,9 @@ describe('a row with a height rule at a page break (§17.4.81, issue #139)', () 
     const huge = pages[1]!.filter((l) => l.text.startsWith('Huge'));
     expect(huge[0]!.text).toBe('Huge 1');
     // 23pt a line from 56.7pt down: line 32 is the last to start above the
-    // bottom margin (785.2pt), and nothing past it is drawn.
-    expect(huge.length).toBe(32);
+    // bottom margin (785.2pt). The rest stands behind the row's edge.
+    expect(huge.filter((l) => l.y < 785.2).length).toBe(32);
+    expect(huge.length).toBe(40);
     expect(pages[2]!.map((l) => l.text)).toEqual(['R3', 'Row 3', 'R4', 'Row 4', 'R5', 'Row 5']);
   });
 });
