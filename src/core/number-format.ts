@@ -637,17 +637,23 @@ function hasElapsedToken(code: string): boolean {
   return /\[(?:h+|m+|s+)\]/i.test(code.replace(/"[^"]*"/g, ''));
 }
 
-function isDateFormat(code: string): boolean {
-  // Strip quoted literals and [] codes, then look for any date token. The
-  // "m" letter alone is ambiguous (month vs minute) so it can't be a sole
-  // signal, but its presence alongside d/y/h/s already implies dates.
+/**
+ * Whether a number format writes a date or a time of day.
+ *
+ * @param code The format code (§18.8.31).
+ * @returns Whether it does.
+ */
+export function isDateFormat(code: string): boolean {
+  // Strip quoted literals and [] codes, then look for any date token.
   const cleaned = replaceBracketCodes(code.replace(/"[^"]*"/g, ''), () => '');
   if (/[dyhs]|m+/i.test(cleaned) && /[dyhs]/i.test(cleaned)) return true;
   // The era codes `g` and `e` are a date's too (`[$-411]ggge`), where nothing
   // a number's is beside them: not a placeholder, an exponent's `E+`, or the
   // word General.
   const letters = cleaned.replace(/\\./gu, '').replace(/general/giu, '');
-  return /[eg]/iu.test(letters) && !/[0#?]|e[+-]/iu.test(letters);
+  // So is an `m` with no other letter by it, a month's (`mmmm`), which read as a
+  // number's printed as it stands.
+  return /[egm]/iu.test(letters) && !/[0#?]|e[+-]/iu.test(letters);
 }
 
 interface DateToken {

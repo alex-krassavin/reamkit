@@ -126,6 +126,21 @@ describe('applyNumberFormat — dates', () => {
     expect(applyNumberFormat(JAN_1_2024, 170, fmt)).toBe('01.01.2024');
   });
 
+  it('writes a month where the code names nothing else, and leaves a number’s letter alone', () => {
+    // A cell of `mmmm` printed those four letters.
+    const as = (code: string) => applyNumberFormat('45500.5', 171, new Map([[171, code]]));
+    expect(['m', 'mm', 'mmm', 'mmmm', 'mmmmm', '[$-409]mmmm;@'].map(as)).toEqual([
+      '7',
+      '07',
+      'Jul',
+      'July',
+      'J',
+      'July',
+    ]);
+    expect(as('0"m"')).toBe('45501m');
+    expect(as('0m')).toBe('45501m');
+  });
+
   it('applies a custom format with month name (d mmmm yyyy)', () => {
     const fmt = new Map<number, string>([[171, 'd mmmm yyyy']]);
     expect(applyNumberFormat(JAN_1_2024, 171, fmt)).toBe('1 January 2024');
