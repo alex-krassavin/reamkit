@@ -34,8 +34,9 @@ import type {
 import type { VectorShape } from '@/core/vector';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
+import { pt } from '@/core/ir';
 import { preparePdfEncryption } from '@/pdf/encryption';
-import { pageLayers, paintPlan } from '@/layout/page-doc';
+import { metafileItems, pageLayers, paintPlan } from '@/layout/page-doc';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
@@ -1355,38 +1356,36 @@ function emitPageContent(
       const b = tok.drawBox;
       const ox = x + (b?.dxPt ?? 0);
       const oy = baselineY + (b?.dyPt ?? 0);
-      // §2.3.1 — the bitmaps it blits, under the primitives it draws over them.
-      for (const img of meta.images ?? []) {
-        if (img.resourceName === '') continue;
-        out.push('q');
-        out.push(
-          ...placeImage(ox + img.x, oy + img.y, img.width, img.height, undefined, img.rotationDeg),
-        );
-        out.push(`/${img.resourceName} Do`, 'Q');
-      }
-      for (const sh of meta.shapes) {
-        for (const op of emitVectorShape({ ...sh, transform: [1, 0, 0, 1, ox, oy] })) {
-          out.push(op);
+      for (const item of metafileItems(meta)) {
+        if ('image' in item) {
+          // §2.3.1 — a bitmap it blits.
+          const { resourceName, x: dx, y: dy, width, height, rotationDeg } = item.image;
+          if (resourceName === '') continue;
+          out.push(
+            'q',
+            ...placeImage(ox + dx, oy + dy, width, height, undefined, rotationDeg),
+            `/${resourceName} Do`,
+            'Q',
+          );
+        } else if ('shape' in item) {
+          out.push(...emitVectorShape({ ...item.shape, transform: [1, 0, 0, 1, ox, oy] }));
+        } else {
+          // Its own words, set as any line of the page is, but where the
+          // picture puts them: in every face they need, spaced and turned.
+          const { line, x: dx, y: dy, rotationDeg } = item.text;
+          emitOneLine({
+            type: 'line',
+            line,
+            originX: pt(ox + dx),
+            baselineY: pt(H - oy - dy),
+            ...(rotationDeg ? { rotationDeg } : {}),
+          });
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- emitOneLine opens it through the closure
+          if (inBT) {
+            out.push('ET');
+            inBT = false;
+          }
         }
-      }
-      for (const t of meta.texts) {
-        // The metafile's own words: one token per line, set where the
-        // picture puts it rather than where the paragraph's flow would.
-        const first = t.line.tokens.find((k) => k.kind === 'text');
-        if (!first) continue;
-        const [r, g, bl] = hexToRgb01(first.resolvedRun.colorHex);
-        out.push('BT');
-        out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
-        plainGlyphs();
-        // The character spacing a run of the page left is not the picture's.
-        if (lastTc !== 0) {
-          out.push('0 Tc');
-          lastTc = 0;
-        }
-        out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`);
-        out.push(`1 0 0 1 ${formatNumber(ox + t.x)} ${formatNumber(oy + t.y)} Tm`);
-        out.push(first.font.measure.showText(first.text));
-        out.push('ET');
       }
       // Its words set a font and a colour of their own.
       forgetFontAndColour();

@@ -1415,6 +1415,43 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### What a metafile is the picture of, and its words — 2026-12-22, reamkit 1.39.0 (v1 after 8de60da)
+
+- **Change:** six faults of one player (`src/core/metafile`), in every format that holds an
+  EMF or a WMF.
+  - **The box.** An EMF fills the box its drawing gives it with its header's Frame
+    (MS-EMF §2.2.9), not with the Bounds of what is drawn. An icon with a line of text under
+    it reaches neither side of its frame, so it came out larger than it is: in fdo80522.docx
+    16 times as wide and twice as tall. The Bounds are read where the header has no frame, or no size of
+    the device.
+  - **The face.** Words are set in the font the metafile names, or its substitute, and that
+    font and any script face they need are asked for. They were set in the base face, and
+    a Chinese caption was boxes (tika-3388.docx).
+  - **The spacing.** A record says how far each character stands from the next, by the
+    original face's widths. Ours is spaced so that the last character begins where the
+    record has it. The distance after the last one is not counted: MathType writes a filler.
+  - **The width.** A picture stretched by its document takes its letters with it:
+    ole-anchor.docx squeezes a formula to a third of its width.
+  - **The pen.** Under TA_UPDATECP a text stands at the current position and moves it. The
+    formula of tdf169088.pptx names (0, 0) in every record, and was one heap.
+  - **Inline.** Every face of an inline metafile's words is drawn, not only the first, at
+    its own spacing and turn, and in the metafile's own order.
+- **Also:** the line a document puts round a metafile picture is drawn, as round a raster.
+- **From the specification**, not from a print: PlayEnhMetaFile maps "the picture frame" onto
+  the rectangle. LibreOffice draws all these pictures so too, the ones included whose frame
+  is far larger than what is drawn (fdo80410, fdo80522, fdo80898, ole.pptx).
+- **Counted:** the 162 corpus files that hold a metafile, or may (the old formats): 62
+  change, on 92 pages. 69 of them, at least one from every file with such a page, were looked
+  at beside LibreOffice's, and each is nearer to it or as near.
+- **Checks:** `tests/metafile-text.test.ts`, all but the fallback to the Bounds, and the case
+  of a squeezed picture in `tests/text-state-after-graphics.test.ts` fail without the change.
+- **Found on the way, not done:** a picture on a slide has
+  neither its own ground nor its own line (`p:pic` `p:spPr`: 6 decks have a ground);
+  a metafile picture's crop is not read, so the table on slide 2 of
+  23884_defense_FINAL_OOimport_edit.ppt fills three quarters of its place (3 newer files crop one);
+  the brackets a formula builds of Symbol and MT Extra pieces do not join
+  (23884_defense_FINAL_OOimport_edit.ppt, in LibreOffice neither).
+
 ### The later lines of a formula — 2026-12-22, reamkit 1.38.0 (v1 after 58dbb78)
 
 - **Change:** a formula on a line of its own that is broken has its later lines an inch in,

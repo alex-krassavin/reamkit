@@ -20,6 +20,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import { chartTextStylesOf } from '@/core/drawingml/chart-strings';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { mathText } from '@/core/document-model/math-text';
+import { metafileTexts } from '@/core/metafile/read';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { wordLatinFromFace } from '@/core/fonts/word-bold';
 import { formatCounter } from '@/core/numbering/formats';
@@ -157,6 +158,12 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
         if (name && !names[slot].has(name.toLowerCase())) names[slot].set(name.toLowerCase(), name);
       }
     }
+  }
+
+  // …and so do the words a metafile sets, each in one face for every script.
+  for (const { text, fontFamily } of metafileTexts(flow.resources)) {
+    if (fontFamily) add({ fontFamily: { ascii: fontFamily, eastAsia: fontFamily } });
+    read(text);
   }
 
   // What a hint moves is drawn in the eastAsia face, or in MS Mincho where that

@@ -21,6 +21,24 @@ export interface PicturePath {
   readonly stroke?: StrokeStyle;
 }
 
+/**
+ * The distances a record states from each character of a text to the next, which
+ * are the original face's. The one after the last moves the pen and nothing
+ * else, and MathType writes a filler there, so it is no measure of the letters.
+ */
+export interface TextRun {
+  /** From where the first character begins to where the last does. */
+  readonly lastAt: number;
+  /** All of them: how far the pen goes, and what an alignment is counted from. */
+  readonly advance: number;
+}
+
+/** The run a list of distances makes, or nothing where they say nothing. */
+export function textRunOf(distances: ReadonlyArray<number>): TextRun | undefined {
+  const advance = distances.reduce((sum, dx) => sum + dx, 0);
+  return advance > 0 ? { lastAt: advance - distances.at(-1)!, advance } : undefined;
+}
+
 /** A run of text the metafile puts at a point, in its own logical units. */
 export interface PictureText {
   readonly kind: 'text';
@@ -34,6 +52,12 @@ export interface PictureText {
   readonly alignBaseline: boolean;
   /** Em size in logical units — the height the font was created with. */
   readonly sizeLu: number;
+  /**
+   * How the text is spaced, where its record says how far each character stands
+   * from the next (see {@link TextRun}), in the same units. Absent, the text is
+   * as long as the face that draws it makes it.
+   */
+  readonly runLu?: TextRun;
   readonly colorHex: string;
   readonly fontFamily?: string;
   readonly bold?: boolean;
@@ -57,9 +81,10 @@ export interface PictureImage {
 export type PicturePrim = PicturePath | PictureText | PictureImage;
 
 /**
- * One metafile, read: its primitives and the logical box they are drawn in.
- * Coordinates are the metafile's own, with y running DOWN; the caller maps the
- * box onto the picture's frame.
+ * One metafile, read: its primitives and the logical box they are drawn in,
+ * which is the picture and not only what is drawn of it. Coordinates are the
+ * metafile's own, with y running DOWN; the caller maps the box onto the
+ * drawing's.
  */
 export interface MetaPicture {
   readonly left: number;
@@ -120,6 +145,12 @@ export interface DeviceContext {
   bkOpaque: boolean;
   alignH: 'left' | 'center' | 'right';
   alignBaseline: boolean;
+  /**
+   * TA_UPDATECP — a text stands where the pen is and carries it along; the point
+   * its own record names is not read. MathType sets a formula so, every record
+   * of it naming (0, 0).
+   */
+  alignCurrent: boolean;
   fillRule: 'nonzero' | 'evenodd';
   x: number;
   y: number;
@@ -158,11 +189,18 @@ export function newDeviceContext(): DeviceContext {
     bkOpaque: true,
     alignH: 'left',
     alignBaseline: false,
+    alignCurrent: false,
     fillRule: 'evenodd', // ALTERNATE is the documented default
     x: 0,
     y: 0,
     transform: [1, 0, 0, 1, 0, 0],
   };
+}
+
+/** Where the pen stands after a text set at it (see `DeviceContext.alignCurrent`). */
+export function advancePen(dc: DeviceContext, advance = 0): void {
+  if (!dc.alignCurrent || dc.alignH === 'center') return;
+  dc.x += dc.alignH === 'right' ? -advance : advance;
 }
 
 export function cloneDc(dc: DeviceContext): DeviceContext {

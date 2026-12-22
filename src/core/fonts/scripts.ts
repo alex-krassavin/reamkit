@@ -19,6 +19,7 @@ import type {
 } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
+import { metafileTexts } from '@/core/metafile/read';
 import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { companionOf } from '@/core/fonts/remote-fonts';
 import { mathText } from '@/core/document-model/math-text';
@@ -745,8 +746,8 @@ export function scriptsInFlow(flow: FlowDoc): {
 /**
  * Hand every run's text in a document to `read`: the body, the bands, the
  * notes and the comments, the cells of a table, the text of every shape and
- * of the drawings over a spreadsheet grid, and every string of a chart, as a
- * run that states what the chart says of its face.
+ * of the drawings over a spreadsheet grid, and every string of a chart or a
+ * metafile, as a run that states what either says of its face.
  *
  * @param flow The parsed document.
  * @param read Called with each run's text, and the run itself.
@@ -782,6 +783,9 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
   for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+  for (const { text, fontFamily } of metafileTexts(flow.resources)) {
+    chartText(text, fontFamily ? { family: fontFamily, eastAsia: fontFamily } : undefined);
+  }
 }
 
 /**

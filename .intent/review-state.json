@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "342614505e4b85bfcf7e91379e3687d1d72d1cd57b72eb3d70b652243aeafc2c",
+      "fingerprint": "7e3f24befb2b80483d2ee974d6135b1543eab4a375d82c264f26cbd8318e40df",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "dd59990a792e75cdb305a1422acdab1f12043c2066b9661b81a79d93fd0b93c2",
+        "skills/_artifacts/skill_spec.md": "7e6b19a8ac27cbad376993adc7f956ac25c7a2988bdf1c1f5adb9507d26d5c57",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "549919c98e13abf0f79f49951077dde0f67f3a4f",
+      "head": "324b60bba24e703127548c221ffb487e9ccecae4",
       "outcome": "updated",
-      "reason": "Merge of the 1.39.0 release into v1: library_version of the four skills and the planning records goes to 1.39.0, and the scope guide's line on nextColumn sections comes with it. The guidance itself was reviewed in the release commit ef7a400 and in v1's own commits.",
+      "reason": "Metafile player: frame, fonts, spacing, pen and stretch; scope guide's metafile entry and the spec entry; no skill's guidance changes",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 549919c98e13abf0f79f49951077dde0f67f3a4f"
+        "Changed: skills/_artifacts/skill_spec.md at 324b60bba24e703127548c221ffb487e9ccecae4"
       ]
     }
   }

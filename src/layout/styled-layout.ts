@@ -112,7 +112,7 @@ import type { SignaturePlaceholder } from '@/pdf/signature';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
 import type { StructNode, StructType } from '@/pdf/struct-tree';
 
-import type { MetaPicture } from '@/core/metafile/picture';
+import type { MetaPicture, PictureText, TextRun } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
@@ -211,8 +211,7 @@ import {
   scriptForCodepoint,
 } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
-import { isEmf, readEmf } from '@/core/metafile/emf';
-import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { isMetafile, metafileOf } from '@/core/metafile/read';
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import {
   analyzeString,
@@ -7871,8 +7870,24 @@ function layoutMetafileBlock(
   const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight, box);
   const widthPt = placed.widthPt;
   const heightPt = placed.heightPt;
+  const drawing = metafileDrawing(
+    pic,
+    widthPt,
+    heightPt,
+    options,
+    fontResources,
+    image.colorChange,
+    blitted,
+  );
+  // §20.1.2.2.24 — the drawing's own frame goes round it, over what it draws.
+  const { outline } = image;
+  const frame: ChartShapePrim | undefined = outline && {
+    seq: pic.prims.length,
+    paths: [rectPath(widthPt, heightPt)],
+    stroke: { colorHex: outline.colorHex, widthPt: outline.widthPt },
+  };
   const layout = rotateDrawing(
-    metafileDrawing(pic, widthPt, heightPt, options, fontResources, image.colorChange, blitted),
+    frame ? { ...drawing, shapes: [...drawing.shapes, frame] } : drawing,
     // §20.1.7.6 `a:xfrm @rot` — the drawing's own turn, clockwise. A chart
     // block has no rotation of its own, so the primitives take it: tdf103001
     // .docx leans two of its three cliparts and we stood all three upright.
@@ -7949,6 +7964,13 @@ function rotateDrawing(layout: ChartLayout, deg: number, cx: number, cy: number)
   };
 }
 
+/** The face a metafile sets a text in: found as a chart's is (see {@link chartSpans}). */
+const metafileFont = ({ fontFamily, bold, italic }: PictureText): ChartFont => ({
+  ...(fontFamily ? { family: fontFamily, eastAsia: fontFamily } : {}),
+  ...(bold ? { bold } : {}),
+  ...(italic ? { italic } : {}),
+});
+
 /**
  * A metafile's primitives, scaled from its own logical box into a `widthPt` ×
  * `heightPt` one and turned y-up about its bottom-left corner — the frame both
@@ -7982,6 +8004,8 @@ function metafileDrawing(
   const shapes: Array<ChartShapePrim> = [];
   const texts: Array<ChartTextPrim> = [];
   const images: Array<ChartImagePrim> = [];
+  const base = options.registry.resolveByStyle(false, false).variant;
+  const piecesOf = chartPieces(options, fontResources, fontResources.get(base));
   // The picture's own order, kept so the page can paint it back (a label the
   // drawing buries under a later panel must stay buried).
   let seq = 0;
@@ -8048,16 +8072,30 @@ function metafileDrawing(
       });
       continue;
     }
-    const { variant } = options.registry.resolveByStyle(prim.bold === true, prim.italic === true);
-    const font = fontResources.get(variant);
-    if (!font) continue;
-    const sizePt = Math.max(1, prim.sizeLu * sy);
+    if (!piecesOf) continue;
+    // A picture drawn wider or narrower than it is tall takes its letters with
+    // it: ole-anchor.docx squeezes a formula to a third of its width.
+    const turn = ((prim.escapement ?? 0) / 10) * (Math.PI / 180);
+    const along = Math.hypot(Math.cos(turn) * sx, Math.sin(turn) * sy);
+    const sizePt = Math.max(1, prim.sizeLu * Math.hypot(Math.sin(turn) * sx, Math.cos(turn) * sy));
     const textHex = recolour(prim.colorHex);
     if (textHex === null) {
       seq++;
       continue;
     }
-    const line = makeChartLabelLine([{ text: prim.text, font }], sizePt, textHex ?? prim.colorHex);
+    // The distances between its characters are the original face's: ours is
+    // spaced to run as far, or a caption runs out of its box.
+    const line = makeChartLabelLine(
+      piecesOf(prim.text, metafileFont(prim)),
+      sizePt,
+      textHex ?? prim.colorHex,
+      {
+        widthScale: (along * prim.sizeLu) / sizePt,
+        ...(prim.runLu && {
+          run: { lastAt: prim.runLu.lastAt * along, advance: prim.runLu.advance * along },
+        }),
+      },
+    );
     const shift =
       prim.alignH === 'center'
         ? -line.contentWidthPt / 2
@@ -8564,16 +8602,34 @@ function labelPrim(l: ChartLabel, pieces: ReadonlyArray<ChartPiece>): ChartTextP
   return { line, x: l.x + shift, y: l.y };
 }
 
+/** What each character of a text takes on for its last to begin `lastAtPt` from its first. */
+function runSpacing(pieces: ReadonlyArray<ChartPiece>, sizePt: number, lastAtPt: number): number {
+  const last = pieces.at(-1);
+  const before = pieces.reduce((sum, { text }) => sum + [...text].length, 0) - 1;
+  if (!last || before < 1) return 0;
+  const rest = { ...last, text: [...last.text].slice(0, -1).join('') };
+  const natural = [...pieces.slice(0, -1), rest].reduce(
+    (sum, piece) => sum + pieceWidth(piece, sizePt),
+    0,
+  );
+  return (lastAtPt - natural) / before;
+}
+
 /** The width of a stretch of a chart's text at a size. */
 const pieceWidth = ({ text, font, synthetic }: ChartPiece, sizePt: number): number =>
   font.measure.textWidthPt(text, sizePt) * (synthetic?.widthScale ?? 1);
 
-// A minimal Line for a positioned chart label, one token to each face in it.
+// A minimal Line for a positioned chart label, one token to each face in it;
+// a metafile sets its letters wider or narrower than the face has them, and
+// says how far apart.
 function makeChartLabelLine(
   pieces: ReadonlyArray<ChartPiece>,
   sizePt: number,
   colorHex: string,
+  { widthScale = 1, run }: { readonly widthScale?: number; readonly run?: TextRun } = {},
 ): Line {
+  const spacing = run ? runSpacing(pieces, sizePt * widthScale, run.lastAt) : 0;
+  const scaled = Math.abs(widthScale - 1) > 0.005;
   const tokens = pieces.map(
     (piece): TextToken => ({
       kind: 'text',
@@ -8583,15 +8639,17 @@ function makeChartLabelLine(
         ...DEFAULT_RESOLVED_RUN,
         colorHex,
         fontSizePt: halfPtToPt(Math.round(sizePt * 2)),
+        ...(spacing === 0 ? {} : { letterSpacingPt: pt(spacing) }),
+        ...(scaled ? { widthScale } : {}),
       },
       font: piece.font,
       fontSizePt: sizePt,
-      widthPt: pieceWidth(piece, sizePt),
+      widthPt: pieceWidth(piece, sizePt * widthScale) + spacing * [...piece.text].length,
       bidiLevel: 0,
       ...(piece.synthetic ? { synthetic: piece.synthetic } : {}),
     }),
   );
-  const widthPt = tokens.reduce((sum, token) => sum + token.widthPt, 0);
+  const widthPt = run?.advance ?? tokens.reduce((sum, token) => sum + token.widthPt, 0);
   return {
     tokens,
     contentWidthPt: widthPt,
@@ -8692,38 +8750,36 @@ function collectImageResources(
     // MS-EMF / MS-WMF — a drawing program, not a raster. It is read here into
     // the primitives the layout draws; nothing embeds it, so it takes no
     // resource name.
-    if (isEmf(bytes) || isWmf(bytes)) {
-      try {
-        const metafile = isEmf(bytes) ? readEmf(bytes) : readWmf(bytes);
-        // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
-        // other: each is entered as a resource of its own, so everything
-        // downstream embeds and names it without a nested channel of its own.
-        const metafileImages: Array<string> = [];
-        for (const prim of metafile.prims) {
-          if (prim.kind !== 'image') continue;
-          let blitted: PreparedImage;
-          try {
-            blitted = prepareImage(prim.png, { flattenAlpha });
-          } catch {
-            metafileImages.push('');
-            continue;
-          }
-          counter++;
-          const name = `Im${counter}`;
-          metafileImages.push(name);
-          out.set(`${resourceId}#${String(metafileImages.length)}` as ResourceId, {
-            resourceName: name,
-            prepared: blitted,
-          });
+    if (isMetafile(bytes)) {
+      const metafile = metafileOf(bytes);
+      // A malformed metafile is one that draws nothing.
+      if (!metafile) continue;
+      // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
+      // other: each is entered as a resource of its own, so everything
+      // downstream embeds and names it without a nested channel of its own.
+      const metafileImages: Array<string> = [];
+      for (const prim of metafile.prims) {
+        if (prim.kind !== 'image') continue;
+        let blitted: PreparedImage;
+        try {
+          blitted = prepareImage(prim.png, { flattenAlpha });
+        } catch {
+          metafileImages.push('');
+          continue;
         }
-        out.set(resourceId, {
-          resourceName: '',
-          metafile,
-          ...(metafileImages.length > 0 ? { metafileImages } : {}),
+        counter++;
+        const name = `Im${counter}`;
+        metafileImages.push(name);
+        out.set(`${resourceId}#${String(metafileImages.length)}` as ResourceId, {
+          resourceName: name,
+          prepared: blitted,
         });
-      } catch {
-        // A malformed metafile is one that draws nothing, as before.
       }
+      out.set(resourceId, {
+        resourceName: '',
+        metafile,
+        ...(metafileImages.length > 0 ? { metafileImages } : {}),
+      });
       continue;
     }
     let prepared: PreparedImage;
@@ -11636,26 +11692,19 @@ function collectFontResources(
     }
   };
 
-  // MS-EMF / MS-WMF — the metafile's own words. Left out of the walk they were
-  // drawn with glyph ids the subset never reserved, which is to say not drawn
-  // at all: embedded-xlsx.docx's preview lost every label and mathtype.docx
-  // its whole equation.
   // A chart's string, in the faces it is measured and drawn in (chartSpans).
   const reserveChartText = (font: ChartFont | undefined, text: string): void => {
     for (const span of chartSpans(options, font, text)) reserveShaped(span, span.text);
   };
 
+  // MS-EMF / MS-WMF — the metafile's own words. Left out of the walk they were
+  // drawn with glyph ids the subset never reserved, which is to say not drawn
+  // at all: embedded-xlsx.docx's preview lost every label and mathtype.docx
+  // its whole equation.
   const addMetafile = (resource: string | undefined): void => {
     const pic = resource ? imageResources.get(resource)?.metafile : undefined;
     for (const prim of pic?.prims ?? []) {
-      if (prim.kind !== 'text') continue;
-      const reg = options.registry.resolveByStyle(prim.bold === true, prim.italic === true);
-      let bucket = used.get(reg.variant);
-      if (!bucket) {
-        bucket = { parsed: reg.parsed, gids: new Set<number>() };
-        used.set(reg.variant, bucket);
-      }
-      for (const ch of prim.text) bucket.gids.add(reg.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+      if (prim.kind === 'text') reserveChartText(metafileFont(prim), prim.text);
     }
   };
 

@@ -74,8 +74,8 @@ const states = (ops: string): { tr: boolean; tz: boolean } => ({
   tz: /(^|\s)100 Tz(\s|$)/u.test(ops),
 });
 
-/** A placeable WMF of `width` x `height` twips writing `text` at (4, 20). */
-function wmfWithText(text: string): Uint8Array {
+/** A placeable WMF of `width` x 24 units writing `text` at (4, 20), in the default 12. */
+function wmfWithText(text: string, width = 24): Uint8Array {
   const bytes: Array<number> = [];
   const u16 = (n: number): void => {
     bytes.push(n & 0xff, (n >> 8) & 0xff);
@@ -84,9 +84,9 @@ function wmfWithText(text: string): Uint8Array {
     u16(n & 0xffff);
     u16((n >>> 16) & 0xffff);
   };
-  // The placeable header over 0..1440, then the memory metafile's.
+  // The placeable header over the box, then the memory metafile's.
   u32(0x9ac6cdd7);
-  for (const n of [0, 0, 0, 1440, 720, 1440]) u16(n);
+  for (const n of [0, 0, 0, width, 24, 1440]) u16(n);
   u32(0);
   u16(0);
   for (const n of [1, 9, 0x0300]) u16(n);
@@ -101,8 +101,8 @@ function wmfWithText(text: string): Uint8Array {
   u16(0x0521);
   u16(text.length);
   for (let i = 0; i < padded; i++) bytes.push(i < text.length ? text.charCodeAt(i) : 0);
-  u16(200);
-  u16(40);
+  u16(20);
+  u16(4);
   // EOF.
   u32(3);
   u16(0);
@@ -155,5 +155,21 @@ describe('the text state after drawing that is not text', () => {
     const after = heavyShow + pdf.slice(heavyShow).search(/\sBT\s/u);
     expect(after).toBeGreaterThan(heavyShow);
     expect(states(upToShow(pdf, after))).toEqual({ tr: true, tz: true });
+  });
+
+  it('draws the run after a squeezed metafile’s words at its own width', async () => {
+    // Twice as wide as tall, in a square box: its letters are half as wide.
+    const body = `<w:p>${inline('rId20')}${plain('plain after')}</w:p>`;
+    const pdf = await pdfOf(
+      buildDocxFromBody(body + SECT, {
+        images: {
+          rId20: { contentType: 'image/x-wmf', bytes: wmfWithText('hi', 48), extension: 'wmf' },
+        },
+      }),
+    );
+    const squeezed = pdf.search(/\s50 Tz\s/u);
+    expect(squeezed).toBeGreaterThan(0);
+    const words = squeezed + pdf.slice(squeezed).search(SHOW);
+    expect(states(upToShow(pdf, words + 4)).tz).toBe(true);
   });
 });

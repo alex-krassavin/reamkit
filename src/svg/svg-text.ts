@@ -28,12 +28,14 @@ import type { ImageCrop } from '@/core/document-model';
 import type { VectorShape } from '@/core/vector';
 import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
+import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
+import { metafileItems } from '@/layout/page-doc';
 import {
   computeJustifyExtra,
   italicShear,
@@ -440,25 +442,35 @@ function emitImageToken(
   const height = b?.heightPt ?? tok.heightPt;
   const meta = tok.metafile;
   if (meta) {
-    for (const img of meta.images ?? []) {
-      if (img.resourceName === '') continue;
-      ctx.image(out, {
-        resourceName: img.resourceName,
-        x: left + img.x,
-        y: bottom - img.y - img.height,
-        width: img.width,
-        height: img.height,
-        ...(img.rotationDeg !== undefined ? { rotationDeg: img.rotationDeg } : {}),
-      });
-    }
     // The metafile's frame is y-up from the box's bottom-left corner.
-    for (const sh of meta.shapes) {
-      ctx.shape(out, { ...sh, transform: [1, 0, 0, -1, left, bottom] });
-    }
-    for (const t of meta.texts) {
-      const first = t.line.tokens.find((k) => k.kind === 'text');
-      if (first?.kind !== 'text') continue;
-      emitTextToken(out, first, left + t.x, bottom - t.y, ctx);
+    for (const item of metafileItems(meta)) {
+      if ('image' in item) {
+        const { image } = item;
+        if (image.resourceName === '') continue;
+        ctx.image(out, {
+          resourceName: image.resourceName,
+          x: left + image.x,
+          y: bottom - image.y - image.height,
+          width: image.width,
+          height: image.height,
+          ...(image.rotationDeg !== undefined ? { rotationDeg: image.rotationDeg } : {}),
+        });
+      } else if ('shape' in item) {
+        ctx.shape(out, { ...item.shape, transform: [1, 0, 0, -1, left, bottom] });
+      } else {
+        const { line, x: dx, y: dy, rotationDeg } = item.text;
+        emitSvgLine(
+          out,
+          {
+            type: 'line',
+            line,
+            originX: pt(left + dx),
+            baselineY: pt(bottom - dy),
+            ...(rotationDeg ? { rotationDeg } : {}),
+          },
+          ctx,
+        );
+      }
     }
     return;
   }

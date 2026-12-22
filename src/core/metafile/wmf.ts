@@ -11,15 +11,23 @@
 // is used when it is there.
 
 import type { PathSegment, StrokeStyle, VectorPath } from '@/core/vector';
-import type { DeviceContext, MetaObject, MetaPicture, PicturePrim } from '@/core/metafile/picture';
+import type {
+  DeviceContext,
+  MetaObject,
+  MetaPicture,
+  PicturePrim,
+  TextRun,
+} from '@/core/metafile/picture';
 import { PathBuilder } from '@/core/vector';
 import {
+  advancePen,
   clippedAway,
   cloneDc,
   colorRef,
   intersectClip,
   newDeviceContext,
   primBounds,
+  textRunOf,
 } from '@/core/metafile/picture';
 import { cropDib, readDib } from '@/core/metafile/dib';
 import { makeBlitter } from '@/core/metafile/blit';
@@ -276,6 +284,7 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
           const f = pu(0);
           dc.alignH = (f & 6) === 6 ? 'center' : (f & 2) === 2 ? 'right' : 'left';
           dc.alignBaseline = (f & 24) === 24;
+          dc.alignCurrent = (f & 1) !== 0;
         }
         break;
       case 0x0209: // META_SETTEXTCOLOR
@@ -415,8 +424,16 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
           const count = pu(2);
           const options = pu(3);
           const hasRect = (options & 0x0006) !== 0;
-          const text = readString(bytes, off + 6 + (4 + (hasRect ? 4 : 0)) * 2, count, false);
-          pushText(emit, dc, text, x, y);
+          const strAt = off + 6 + (4 + (hasRect ? 4 : 0)) * 2;
+          const text = readString(bytes, strAt, count, false);
+          // …and after the string, filled up to a word, how far each character
+          // moves the next one on, if the record says.
+          const dxAt = strAt + count + (count & 1);
+          const stated = dxAt + count * 2 <= off + size * 2 ? text.length : 0;
+          const distances = Array.from({ length: stated }, (_, i) =>
+            v.getInt16(dxAt + i * 2, true),
+          );
+          pushText(emit, dc, text, x, y, textRunOf(distances));
         }
         break;
       default:
@@ -461,9 +478,12 @@ function pushText(
   emit: (prim: PicturePrim) => void,
   dc: DeviceContext,
   text: string,
-  x: number,
-  y: number,
+  refX: number,
+  refY: number,
+  run?: TextRun,
 ): void {
+  const [x, y] = dc.alignCurrent ? [dc.x, dc.y] : [refX, refY];
+  advancePen(dc, run?.advance);
   if (text.trim() === '') return;
   const em = Math.abs(dc.font?.heightLu ?? 12);
   // A symbol font's letters are not letters: Webdings `n` is a filled circle,
@@ -482,6 +502,7 @@ function pushText(
     alignH: dc.alignH,
     alignBaseline: dc.alignBaseline,
     sizeLu: em,
+    ...(run ? { runLu: run } : {}),
     colorHex: dc.textColorHex,
     ...(dc.font?.family ? { fontFamily: dc.font.family } : {}),
     ...(dc.font?.bold ? { bold: true } : {}),

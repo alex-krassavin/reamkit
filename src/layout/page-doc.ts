@@ -507,11 +507,14 @@ export interface OutlineSeed {
  */
 export interface MetafileDrawing {
   readonly shapes: ReadonlyArray<{
+    /** Its place among everything the picture draws, as in the two below. */
+    readonly seq?: number;
     readonly paths: ReadonlyArray<VectorPath>;
     readonly fillColorHex?: string;
     readonly stroke?: StrokeStyle;
   }>;
   readonly texts: ReadonlyArray<{
+    readonly seq?: number;
     readonly line: Line;
     readonly x: number;
     readonly y: number;
@@ -523,6 +526,7 @@ export interface MetafileDrawing {
    * same local frame as the shapes.
    */
   readonly images?: ReadonlyArray<{
+    readonly seq?: number;
     readonly resourceName: string;
     readonly x: number;
     readonly y: number;
@@ -530,6 +534,28 @@ export interface MetafileDrawing {
     readonly height: number;
     readonly rotationDeg?: number;
   }>;
+}
+
+/** One thing a metafile draws: a bitmap, a path or a line of words. */
+type MetafileItem =
+  | { readonly image: NonNullable<MetafileDrawing['images']>[number] }
+  | { readonly shape: MetafileDrawing['shapes'][number] }
+  | { readonly text: MetafileDrawing['texts'][number] };
+
+/**
+ * What an inline metafile draws, in the order it draws it: a label a later
+ * panel buries stays buried.
+ */
+export function metafileItems(drawing: MetafileDrawing): ReadonlyArray<MetafileItem> {
+  const { images = [], shapes, texts } = drawing;
+  const at = ({ seq = Infinity }: { readonly seq?: number }): number => seq;
+  return [
+    ...images.map((image) => ({ at: at(image), item: { image } })),
+    ...shapes.map((shape) => ({ at: at(shape), item: { shape } })),
+    ...texts.map((text) => ({ at: at(text), item: { text } })),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
 }
 
 export interface ImageResource {

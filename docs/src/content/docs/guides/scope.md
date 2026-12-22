@@ -497,11 +497,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   anything it draws itself: an embedded workbook's preview, a legacy clipart,
   an ActiveX control's face, an equation. The records are played through their
   own device context — pen, brush, font, current point, window/viewport and
-  world transform — and drawn as paths and text: lines, polygons, polylines,
+  world transform — and what an EMF's frame takes in fills the picture's box, whatever
+  part of it is drawn on. They are drawn as paths and text: lines, polygons, polylines,
   Béziers, rectangles, ellipses, path brackets, brush blits and both text
   records, and the bitmaps blitted into them — a mask alone as its AND leaves it,
   and the mask-then-picture pairs (AND with OR, or AND with XOR as an icon is
-  drawn) as one picture with the mask's transparency. In the flow, floating, in
+  drawn) as one picture with the mask's transparency. Its words are set in the font the
+  metafile names, or its substitute, as far apart as its records say and as wide as the
+  picture is stretched. In the flow, floating, in
   a header, inside a cell, or inline in a line of text.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
   in the next of its chain.

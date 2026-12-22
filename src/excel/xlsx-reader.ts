@@ -42,8 +42,7 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
-import { isEmf, readEmf } from '@/core/metafile/emf';
-import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { metafileOf } from '@/core/metafile/read';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import {
   EMPTY_XLSX_STYLES,
@@ -1283,12 +1282,7 @@ export const xlsxReader: DocumentReader<SheetDoc> = {
 
 /** Whether a picture is a metafile (EMF, WMF) that says something when it is played. */
 function isPlayable(bytes: Uint8Array): boolean {
-  try {
-    if (isEmf(bytes)) return readEmf(bytes).prims.length > 0;
-    return isWmf(bytes) && readWmf(bytes).prims.length > 0;
-  } catch {
-    return false;
-  }
+  return (metafileOf(bytes)?.prims.length ?? 0) > 0;
 }
 
 /**
