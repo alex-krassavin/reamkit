@@ -58,7 +58,9 @@ export function undrawnCharacters(pages: ReadonlyArray<LaidOutPage>): Map<number
   };
   for (const page of pages) {
     pageNo++;
-    for (const item of page.commands) if (item.type === 'line') readLine(item.line);
+    for (const item of page.commands) {
+      if (item.type === 'line' && item.unseen !== true) readLine(item.line);
+    }
   }
   return out;
 }

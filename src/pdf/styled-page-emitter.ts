@@ -2775,13 +2775,12 @@ function placeScreen(screen: PlacedScreen): Array<string> {
   ];
 }
 
-/** The opacities of a line's letters that let something through, or are not filled at all. */
+/** The opacities of a line's letters that let something through. Letters not filled at all need none. */
 function textAlphas(item: TextLineItem): Array<number> {
-  return item.line.tokens.flatMap((t) =>
-    t.kind === 'text' && t.resolvedRun.textAlpha !== undefined && t.resolvedRun.textAlpha < 1
-      ? [Math.max(0, t.resolvedRun.textAlpha)]
-      : [],
-  );
+  return item.line.tokens.flatMap((t) => {
+    const alpha = t.kind === 'text' ? (t.resolvedRun.textAlpha ?? 1) : 1;
+    return alpha > 0 && alpha < 1 ? [alpha] : [];
+  });
 }
 
 /**

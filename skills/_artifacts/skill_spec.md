@@ -1640,8 +1640,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   the page, freeculture.pdf (a printer's bar code) and bug946506.pdf. The Word files' losses are as they were.
 - **Not told:** the text of a cell that its row's height or a filled neighbour cuts, as Excel cuts it: 76 of
   636 corpus sheets have some (17 by a row's height, 63 at the side), and `strict` would refuse one sheet in
-  eight. Markdown, HTML and .xlsx have the text whole. The PDF's text layer keeps what is cut at the side
-  and leaves out the lines a row has no room for. scope.md says so.
+  eight. Markdown, HTML and .xlsx have the text whole, and so has the PDF's text layer: see "The lines a
+  sheet's row has no room for". scope.md says so.
 - **Checks:** `tests/covered-words.test.ts`, its last ten cases.
 
 ### Words cut off by a row, or off the paper, are a loss — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
@@ -1658,6 +1658,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
   tdf112443.docx and 53379.doc, which LibreOffice cuts there too; tdf124604.docx (a number); and
   large-twips.docx and groupshape-sdt.docx, which LibreOffice shows, wholly or in part. None reports a row.
 - **Checks:** `tests/floating-table-pages.test.ts`, its last three cases, and `tests/text-box-cut.test.ts`.
+
+### The lines a sheet's row has no room for — 2026-12-23, reamkit 1.39.0 (v1 after c2a276c)
+
+- **Change:** the lines a row of a fixed height cuts off in a spreadsheet are in the PDF's text layer, where a
+  search and a screen reader find them. They were in no PDF at all. No page looks different, and no loss is
+  told, as Excel cuts them too.
+- **How** (`outOfSight`, `src/layout/out-of-sight.ts`): the words stand along their own cell's foot, half a
+  point high or as much smaller as the cell's width asks, not painted (ISO 32000-1 §9.3.6, text rendering
+  mode 3). They go on a further line only under a twentieth of a point.
+  - A Word row keeps such lines where they would stand, past its foot (`cutToBox`). In a grid that place is
+    the cell below, and what is selected there would have them.
+  - Drawn behind a clip instead, they are missing from MuPDF, which leaves out what a clip hides.
+  - A blank parts two lines, unless the cell's edge cut a word in two. Turned text, set a letter to a line,
+    is words again. A face with no blank on the page leaves the room for one.
+  - The rules, colours, links and pictures of such lines are not kept.
+- **Read back** (one bordered probe): poppler, MuPDF and PDFKit give the words in their own cell. Ream's
+  Markdown has them in the cell of a tagged PDF, and in the cell's place on the line of an untagged one; its
+  .docx and HTML of a PDF, which show the page as it looks, leave them out.
+- **Compared:** 1150 decks and sheets, 'ream' profile. 16 sheets change, by 1046 words, 57523.xlsx most (533);
+  every page is the same pixel for pixel (72 dpi) and no word is lost.
+- **Checks:** `tests/sheet-cut-lines.test.ts`; `tests/covered-words.test.ts`, "are none of the lines a row of
+  a sheet has no room for".
 
 ### A title kept with a floating table — 2026-12-23, reamkit 1.39.0 (v1 after afa3e11)
 

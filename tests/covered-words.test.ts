@@ -185,6 +185,20 @@ describe('words of a slide or a sheet that no reader sees', () => {
     ]);
   });
 
+  it('are none of the lines a row of a sheet has no room for', async () => {
+    const wraps =
+      '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill/></fills>' +
+      '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/>' +
+      '<xf applyAlignment="1"><alignment wrapText="1"/></xf></cellXfs>';
+    const bytes = buildXlsx({
+      rows: [[{ value: 'one\ntwo\nthree', styleIndex: 1 }]],
+      rowHeights: [{ row: 0, heightPt: 15, customHeight: true }],
+      stylesXml: wraps,
+      sheetShape: { rawAnchorXml: sheetBox('DDDDDD', 'Over') },
+    });
+    expect(await losses(bytes)).toEqual([hidden('1 word', 'page 1', 'one')]);
+  });
+
   it('are none of a drawing of a sheet that is drawn row by row', async () => {
     // Rows stated lower than their words are tall: each shows its own strip of
     // the box, and the last strips come after the word, which stands in one above.

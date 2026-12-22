@@ -294,6 +294,7 @@ import {
   floatXIn,
   standOff,
 } from '@/layout/float-position';
+import { outOfSight } from '@/layout/out-of-sight';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
@@ -1651,6 +1652,12 @@ interface CellLayout {
    * search finds them and the loss counts them.
    */
   readonly cutLines?: ReadonlyArray<Line>;
+  /**
+   * The lines any other row of a fixed height has no room for, a sheet's
+   * foremost, after {@link lines}: set out of sight in the cell itself (see
+   * outOfSight), for a search alone. Excel cuts them too, and no loss is told.
+   */
+  readonly unseenLines?: ReadonlyArray<Line>;
   /**
    * The width the cell's own fill and rules cover, when a text-overflow span
    * made {@link widthPt} wider than the cell itself.
@@ -18594,8 +18601,9 @@ function withRowMargins(cells: ReadonlyArray<CellLayout>): Array<CellLayout> {
  *
  * @param cell     The laid-out cell.
  * @param heightPt The row's pinned height.
- * @param byWord   Whether it is a Word table's, whose cut lines are kept
- *   ({@link CellLayout.cutLines}).
+ * @param byWord   Whether it is a Word table's, whose cut lines are lost
+ *   ({@link CellLayout.cutLines}) and not merely unseen
+ *   ({@link CellLayout.unseenLines}).
  * @returns The cell, clipped.
  */
 function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellLayout {
@@ -18620,12 +18628,12 @@ function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): 
     used += h;
   }
   if (kept.length === cell.lines.length) used += tablesTo(kept.length);
-  const left = byWord ? cell.lines.slice(kept.length) : [];
+  const left = cell.lines.slice(kept.length);
   return {
     ...cell,
     lines: kept,
     contentHeightPt: used,
-    ...(left.length > 0 ? { cutLines: left } : {}),
+    ...(left.length > 0 ? { [byWord ? 'cutLines' : 'unseenLines']: left } : {}),
     ...(used > room ? { clipped: true } : {}),
   };
 }
@@ -24857,6 +24865,11 @@ function emitRowChunk(
       drawNestedBefore(cell.lines.length + cell.cutLines.length);
       cutAtFoot(from, cellX, cellX + cell.widthPt);
     }
+    if (cell.unseenLines) {
+      const [x, y] = [pt(cellX), pt(pageHeight - rowTop)];
+      const box = { x, y, width: pt(cell.widthPt), height: pt(boxHeightPt) };
+      out.push(...outOfSight(cell.unseenLines, cell.lines.at(-1), box, structId));
+    }
   }
 }
 
@@ -25522,11 +25535,11 @@ function clipRowToHeight(row: RowLayout, heightPt: number, byWord: boolean): Row
     // (Its own contentHeightPt cannot decide this: a pinned cell's is its
     // kept lines' heights, without the gaps — see clipCellToHeight.)
     if (kept === cell.lines.length && used <= room) return cell;
-    const left = byWord ? [...cell.lines.slice(kept), ...(cell.cutLines ?? [])] : [];
+    const left = [...cell.lines.slice(kept), ...(cell.cutLines ?? cell.unseenLines ?? [])];
     return {
       ...cell,
       lines: cell.lines.slice(0, kept),
-      ...(left.length > 0 ? { cutLines: left } : {}),
+      ...(left.length > 0 ? { [byWord ? 'cutLines' : 'unseenLines']: left } : {}),
       contentHeightPt: room,
       totalHeightPt: heightPt,
       clipped: true,

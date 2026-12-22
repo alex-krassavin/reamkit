@@ -126,6 +126,7 @@ function isDrawing(item: PageItem): boolean {
  * cell, or of the piece of a sheet's drawing a page has.
  */
 function shownWords(line: TextLineItem): Array<Point> {
+  if (line.unseen) return [];
   const { window } = line;
   const clip = line.clip ? clipBounds(line.clip) : undefined;
   return wordMiddles(line).filter(

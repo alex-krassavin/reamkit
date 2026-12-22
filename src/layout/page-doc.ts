@@ -694,6 +694,12 @@ export interface TextLineItem extends PageItemBase {
    * box. Absent ⇒ the line is set flat, one text matrix for the whole of it.
    */
   readonly warp?: TextLineWarp;
+  /**
+   * The line is for a search and a reader alone, and is not painted: words a
+   * sheet's cell has no room for (see outOfSight). No loss counts them, covered
+   * or not, nor names a character of theirs that has no glyph.
+   */
+  readonly unseen?: true;
 }
 
 /**

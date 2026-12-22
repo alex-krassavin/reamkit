@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "29e330b3ff6b716726243e23fb545da790e89c4f8a9bca2fda1a2c9f4d25495c",
+      "fingerprint": "d8469279a62f330e24db2e8dfe50374b82286fbab1f300626f07046b70570edb",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
@@ -67,23 +67,23 @@
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
-        "src/layout/undrawn.ts": "23791302c527ac02cc7da5567095e4d9087f5b8ba339b757ce2cf08797b5275d"
+        "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "b43c907d9cdb50f333f549252850c08b9f5a74df",
+      "head": "e9fa88450e4e980c5970006f166ee2830852f4e9",
       "outcome": "updated",
-      "reason": "Spec entry for the losses of cut rows and words off the paper; the packaged skills name no loss by its feature",
+      "reason": "The words a sheet's fixed row height cuts off are in the PDF's text layer; scope.md and the spec say so. No skill's task, API or option changes.",
       "evidence": [
-        "Changed: src/layout/undrawn.ts at b43c907d9cdb50f333f549252850c08b9f5a74df"
+        "Changed: src/layout/undrawn.ts at e9fa88450e4e980c5970006f166ee2830852f4e9"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0058167828cdb22a3953a58aaf7d8a80f2b4eb119ab0f85489684945c34ea9a4",
+      "fingerprint": "e1c999ab3476ecd9a38c7c7657ef22d3a5c8c7d2ef8ce752fd7bd2fad70aff07",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "d2adf50288cffa85509c7c3db019cd3479a6ecba30d8bda4aaa8ebd762895b11",
+        "skills/_artifacts/skill_spec.md": "ebc1204cdf49a73b178295f4a4c7b3fad832e24f2dc5691ad12ed562453c4e09",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -102,17 +102,17 @@
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
-        "src/layout/undrawn.ts": "23791302c527ac02cc7da5567095e4d9087f5b8ba339b757ce2cf08797b5275d",
+        "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
         "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "937d06f82c944ba09fe46a1dc33c17f862664b48",
+      "head": "e9fa88450e4e980c5970006f166ee2830852f4e9",
       "outcome": "updated",
-      "reason": "slide text keeps the size PowerPoint settled on; scope.md and skill_spec.md say so, no skill describes autofit",
+      "reason": "The words a sheet's fixed row height cuts off are in the PDF's text layer; scope.md and the spec say so. No skill's task, API or option changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 937d06f82c944ba09fe46a1dc33c17f862664b48"
+        "Changed: skills/_artifacts/skill_spec.md, src/layout/undrawn.ts at e9fa88450e4e980c5970006f166ee2830852f4e9"
       ]
     }
   }
