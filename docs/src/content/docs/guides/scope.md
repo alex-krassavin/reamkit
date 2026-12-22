@@ -1010,7 +1010,10 @@ yourself, or `{ images: 'drop' }` to omit them.
 - OpenType ligatures and kerning (GSUB/GPOS), mark positioning. A slide's text is
   kerned where the deck asks for it (`a:rPr@kern`, stated or inherited) and from the
   size it names; a `.ppt` never asks, and `layoutProfile: 'libreoffice'` kerns every
-  slide, as LibreOffice does. The HTML of a deck says the same to the browser.
+  slide, as LibreOffice does. The HTML of a deck says the same to the browser. Each
+  glyph of a slide is as wide as PowerPoint sets it, a whole number of eighths of a
+  point, so that lines break where its do; not in the HTML, which a browser sets, nor
+  under `'libreoffice'`, which does not round.
 - BiDi (UAX #9), Arabic cursive joining.
 - **The scripts of India, shaped.** Devanagari, Bengali, Gurmukhi, Gujarati, Odia,
   Tamil, Telugu, Kannada and Malayalam go through a restatement of HarfBuzz's Indic

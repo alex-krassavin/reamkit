@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The width of a glyph on a slide — 2026-12-23, reamkit 1.39.0 (v1 after the kerning)
+
+- **Change:** each glyph on a slide, `.pptx` or `.ppt`, is measured at a whole number of eighths of a point (1/576
+  inch, the unit a `.ppt` states its places in) at the size it is set in. Kerning is added unrounded. Within a
+  word the glyphs are still drawn at the face's own advances; each word stands at its measured place.
+- **Measured in PowerPoint for Mac:** all 46 lines of probes i10a and i10b (Calibri, 8 to 24 pt) are that wide,
+  against six without the rounding, nine at a quarter and three at a sixteenth of a point.
+- **Measured in PowerPoint for Windows:** 207 of the 210 different boxes it fitted to their words in the 12
+  binary decks (`wrap` none; Arial and Times New Roman, 14 to 40 pt) are that wide to a thousandth of a point,
+  against 30 without the rounding. Their insets are on the grid too, 7.2 pt as 7.25. Nine of the 207 have an
+  outline, and are wider by its whole thickness (1, 1.5 and 2.25 pt): PowerPoint counts the insets from inside
+  the outline. The other three miss by 0.009, 0.017 and 0.038 pt and stand in groups that are scaled a little.
+- **LibreOffice** rounds nothing, and neither does `layoutProfile: 'libreoffice'`. An SVG has the widths of the
+  PDF; HTML has the browser's.
+- **Skills, docs:** `scope.md`.
+- **Checks:** `tests/slide-kerning.test.ts` (three new tests). Of 496 corpus decks 248 change; lines break anew on
+  22 pages in 14 of them. LibreOffice, which does not round, breaks 39 of those lines elsewhere where it was 13;
+  the ones looked at stand as their author must have had them ("Relationship-Building Skills" on slide 21 of
+  5864.pptx, "Bandwidth (MHz)" and "Start of epoch 1" in 23884's deck, each on one line). No Word file (1133)
+  and no workbook (654) changes.
+- **Open:** PowerPoint 2007 and later for Windows fits a `.pptx`'s boxes wider than this, by about half a
+  hundredth of the size for each letter, with some noise; why is not known, and Ream does not follow it.
+  Letter spacing (`spc`) and a size that autofit made broken are not measured. Two lines cannot be judged from
+  the files: slide 34 of customGeo.pptx ("… focus, and rigor.") and the title of slide 6 of
+  alterman_security.pptx ("… Determining LOA of") break a word earlier with the grid than without and than in
+  LibreOffice; text of our own with the same words, face, size and room waits for PowerPoint. The words of an
+  outlined box that wraps are laid out in the whole of its insets' room, the outline not taken off.
+
 ### Kerning on a slide — 2026-12-23, reamkit 1.39.0 (v1 after 0a17375)
 
 - **Change:** a run on a slide is kerned from the size its `kern` names (§21.1.2.3.9, hundredths of a point;

@@ -460,6 +460,10 @@ function withoutBidiMarks(
  *                       glyphs the face has for them, at its widths (Noto Sans
  *                       Arabic's ALM is 0.6 em wide); the `'word'` and
  *                       `'libreoffice'` layout profiles as those renderers do.
+ * @param gridPt         Where the advance of each glyph is a whole number of
+ *                       steps at the size it is set in (PowerPoint's eighth of
+ *                       a point): the step, in points. What kerning or a
+ *                       shaper adds to an advance is not rounded.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
@@ -467,6 +471,7 @@ export function createFontMeasure(
   kern: boolean | 'lookups' = true,
   drawn: ParsedTtf = parsed,
   bidiMarks: BidiMarkGlyphs = 'drawn',
+  gridPt?: number,
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerningOf = (text: string): KerningMap | PairKerning =>
@@ -608,8 +613,21 @@ export function createFontMeasure(
     }
     return out ?? text;
   };
+  const widthOnGrid = (shaped: Shaped, fontSize: number, step: number): number => {
+    const size = fontSize / parsed.unitsPerEm;
+    let steps = 0;
+    let moved = 0;
+    shaped.advances.forEach((advance, i) => {
+      // A mark that takes no room, and a glyph a shaper placed, are as given.
+      const own = advance === 0 ? 0 : (parsed.advanceWidths[shaped.gids[i]!] ?? 0);
+      steps += Math.floor((own * size) / step + 0.5);
+      moved += advance - own;
+    });
+    return steps * step + moved * size;
+  };
   const textWidthPt = (text: string, fontSize: number, rtl = false): number => {
     const shaped = shape(rtl ? mirrorRtl(text) : text);
+    if (gridPt !== undefined) return widthOnGrid(shaped, fontSize, gridPt);
     let totalEm = 0;
     for (const a of shaped.advances) totalEm += a;
     return (totalEm * fontSize) / parsed.unitsPerEm;

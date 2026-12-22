@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0446cce7ed84dd9b436dc7101e00d0fe27ea89f4d27858fd65708f1146976af9",
+      "fingerprint": "cbb0382b29a81a54b9ce9fa87aed3606e49d98a4d6b7cedcf540b57162791c9e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "bf4f2581ba67b09973166679eb6084f47aff2e781822323586b1c52a2c77c992",
+        "skills/_artifacts/skill_spec.md": "23cdb5d6fe7a23510c8850bfe029a24a4a0e3510e6199adc43b398d0cbb07e4e",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a038a41550702ad9632f5bc43246c2c0ac0fd36d",
+      "head": "95ce50b965891e1658b6a2cf6fb3495a9aeabc83",
       "outcome": "updated",
-      "reason": "WordArt along an arch, a circle and a button, and the blanks of a w:t: skill_spec.md has an entry for each, scope.md names the paths; no SKILL.md speaks of either, so none changes",
+      "reason": "scope.md and the spec say when a slide is kerned and how wide its glyphs are; no skill guidance changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at a038a41550702ad9632f5bc43246c2c0ac0fd36d"
+        "Changed: skills/_artifacts/skill_spec.md at 95ce50b965891e1658b6a2cf6fb3495a9aeabc83"
       ]
     }
   }

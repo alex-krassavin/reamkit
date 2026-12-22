@@ -114,8 +114,8 @@ describe('kerning on a slide', () => {
   });
 
   it('begins at the size named', () => {
-    expect(lineWidth(deck('sz="1200" kern="1200"', 'AVA'))).toBeCloseTo(19.2, 6);
-    expect(lineWidth(deck('sz="1100" kern="1200"', 'AVA'))).toBeCloseTo(19.8, 6);
+    expect(lineWidth(deck('sz="1200" kern="1200"', 'AVA'))).toBeCloseTo(21.75 - 2.4, 6);
+    expect(lineWidth(deck('sz="1100" kern="1200"', 'AVA'))).toBeCloseTo(19.875, 6);
   });
 
   it('is on by PowerPoint’s own styles, which a deck without any is written in', () => {
@@ -189,6 +189,30 @@ describe('kerning on a slide', () => {
         .toString('latin1')
         .match(/\/FontFile2/g),
     ).toHaveLength(1);
+  });
+});
+
+describe('the width of a glyph on a slide', () => {
+  // A and V are 600 of 1000 wide, a blank 250.
+  it('is a whole number of eighths of a point, each glyph’s its own', () => {
+    // 11 pt: 6.6 is 6.625, and a blank’s 2.75 is one already.
+    expect(lineWidth(deck('sz="1100"', 'AVA'))).toBeCloseTo(3 * 6.625, 9);
+    expect(lineWidth(deck('sz="1100"', 'V A'))).toBeCloseTo(2 * 6.625 + 2.75, 9);
+    // 12 pt: 7.2 is 7.25, and the pair’s 1.2 comes off as it stands.
+    expect(lineWidth(deck('sz="1200" kern="1200"', 'AV'))).toBeCloseTo(2 * 7.25 - 1.2, 9);
+  });
+
+  it('stays the face’s own where LibreOffice’s layout is asked for', () => {
+    const libreoffice = { layoutProfile: 'libreoffice' } as const;
+    expect(lineWidth(deck('sz="1100"', 'AAA'), PLAIN, libreoffice)).toBeCloseTo(3 * 6.6, 9);
+  });
+
+  it('stays the face’s own where no slide is set', () => {
+    const measure = createFontMeasure(parseTtf(PLAIN), false);
+    expect(measure.textWidthPt('AVA', 11)).toBeCloseTo(19.8, 9);
+    expect(
+      createFontMeasure(parseTtf(PLAIN), false, undefined, undefined, 1 / 8).textWidthPt('AVA', 11),
+    ).toBeCloseTo(19.875, 9);
   });
 });
 

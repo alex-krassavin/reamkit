@@ -12093,6 +12093,17 @@ function sequenceFacesForRun(
 }
 
 /**
+ * PowerPoint gives every glyph on a slide a whole number of eighths of a point,
+ * the 576th of an inch its own coordinates are in, at the size it is set in.
+ * The 46 lines of probes i10a and i10b, Calibri from 8 to 24 pt, are that wide
+ * to the hundredth it tells; without the rounding six of them are. So are 207 of
+ * the 210 boxes that PowerPoint fitted to their words in the corpus' old decks,
+ * Arial and Times New Roman from 14 to 40 pt, to the thousandth. Kerning is
+ * added on top as the face states it. LibreOffice rounds nothing.
+ */
+const SLIDE_GRID_PT = 1 / 8;
+
+/**
  * Whether a document's text is set as a slide's is: a .pptx deck's
  * (`typesetBy: 'powerpoint'`) or a .ppt's (`markersStand: false`).
  */
@@ -12538,9 +12549,10 @@ function collectFontResources(
       ...missingAsText,
       ...marks,
     };
+    const grid = options.layoutProfile === 'libreoffice' ? undefined : SLIDE_GRID_PT;
     const onSlide = (kerned: 'lookups' | false): FontResource => ({
       ...own,
-      measure: createFontMeasure(info.parsed, kerned, info.parsed, bidiMarks),
+      measure: createFontMeasure(info.parsed, kerned, info.parsed, bidiMarks, grid),
       ...(kerned ? { kernsBlanks: true as const } : {}),
     });
     out.set(
