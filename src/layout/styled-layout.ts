@@ -12269,6 +12269,7 @@ function layoutParagraphBlock(
   const tokens = ownFormulaLines(
     pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak)),
     otherWidth,
+    options.typesetBy === 'powerpoint',
   );
   const leading = paragraphLeading(paragraph.properties, options);
   // Measured in Word only (docx and .doc alike): what a slide's or a cell's
@@ -12499,47 +12500,51 @@ function movedMathItem(it: ResolvedMathItem, dx: number): ResolvedMathItem {
   return moved?.kind === 'path' ? { ...it, segments: moved.segments } : it;
 }
 
-/**
- * How far in the second and later lines of a formula begin: Word's own inch, or what a
- * narrow line has left beside the widest stretch (which is ours; Word's is not measured).
- */
+/** How far in the second and later lines of a formula begin, where they have the room. */
 const FORMULA_WRAP_INDENT_PT = 72;
 
 /**
- * The formulas on lines of their own, broken where they are wider than the line: each line
- * takes as many stretches as fit, the later ones an inch in from the first. All of them
- * are as wide as the widest with its indent, so that the paragraph aligns them as one:
- * Word for Mac centres the group and not each line (probe fml2).
+ * The formulas on lines of their own, broken where they are wider than the line. Each
+ * line takes as many stretches as fit, the later ones an inch in. Where one of those does
+ * not fit with the inch, none is indented, and a line that is broken ends before the last
+ * relation in it, if it has one. (Word for Mac, our probe fml3: a formula of four names
+ * in cells of 80 to 260 pt, equations in cells of 60 to 200.)
+ *
+ * A formula that states no side is set as one: its lines are as wide as the widest with
+ * its indent, and the paragraph centres them together. One that states a side has its
+ * first line there, and the later ones count their inch from the left of the text (fml3).
  *
  * @param tokens  The paragraph's tokens.
  * @param widthPt The width of its lines.
+ * @param onSlide Whether PowerPoint sets them. The lines that have no room for the inch
+ *                then stand at the left of the text, and not in its middle: so they do in
+ *                the picture of tdf131553.pptx, the one print of PowerPoint's there is.
  */
-function ownFormulaLines(tokens: ReadonlyArray<Token>, widthPt: number): ReadonlyArray<Token> {
+function ownFormulaLines(
+  tokens: ReadonlyArray<Token>,
+  widthPt: number,
+  onSlide: boolean,
+): ReadonlyArray<Token> {
   if (!tokens.some((t) => t.kind === 'math' && t.own)) return tokens;
   const out: Array<Token> = [];
   let formula: Array<MathToken> = [];
   const flush = (): void => {
     if (formula.length === 0) return;
-    const widest = Math.max(0, ...formula.slice(1).map((piece) => piece.widthPt));
-    const indent = Math.min(FORMULA_WRAP_INDENT_PT, Math.max(0, widthPt - widest));
-    const lines: Array<Array<MathToken>> = [[]];
-    let x = 0;
-    for (const piece of formula) {
-      const line = lines[lines.length - 1]!;
-      if (line.length > 0 && !piece.isSpace && x + piece.widthPt > widthPt + 0.01) {
-        lines.push([piece]);
-        x = indent + piece.widthPt;
-      } else {
-        line.push(piece);
-        x += piece.widthPt;
-      }
+    const { own: side, bidiLevel } = formula[0]!;
+    let indent = FORMULA_WRAP_INDENT_PT;
+    let lines = brokenFormula(formula, widthPt, indent);
+    if (lines.slice(1).some((line) => stretchPt(line) > widthPt - indent + 0.01)) {
+      indent = 0;
+      lines = brokenFormula(formula, widthPt);
     }
+    const whole = side === 'left' || side === 'right' || side === 'center';
     const set = lines.map((line, k) => {
-      while (line.length > 1 && line[line.length - 1]!.isSpace) line.pop();
-      return joinedFormula(line, k === 0 ? 0 : indent);
+      const free = Math.max(0, widthPt - stretchPt(line));
+      const first = side === 'right' ? free : side === 'center' ? free / 2 : 0;
+      return joinedFormula(line, k > 0 ? indent : lines.length > 1 ? first : 0);
     });
-    const group = Math.max(...set.map((line) => line.widthPt));
-    const { bidiLevel } = formula[0]!;
+    const spans = lines.length > 1 && (whole || (onSlide && indent === 0));
+    const group = Math.max(spans ? widthPt : 0, ...set.map((line) => line.widthPt));
     set.forEach((line, k) => {
       const breakBefore = k > 0 ? { breakBefore: true as const } : {};
       out.push({ ...line, widthPt: group, bidiLevel, ...breakBefore });
@@ -12555,6 +12560,43 @@ function ownFormulaLines(tokens: ReadonlyArray<Token>, widthPt: number): Readonl
   }
   flush();
   return out;
+}
+
+const stretchPt = (line: ReadonlyArray<MathToken>): number =>
+  line.reduce((sum, piece) => sum + piece.widthPt, 0);
+
+/**
+ * The stretches of a formula in lines: as many in each as fit, the later lines `indentPt`
+ * in; without an indent a line that is broken ends before the last relation in it.
+ */
+function brokenFormula(
+  formula: ReadonlyArray<MathToken>,
+  widthPt: number,
+  indentPt?: number,
+): ReadonlyArray<ReadonlyArray<MathToken>> {
+  const lines: Array<ReadonlyArray<MathToken>> = [];
+  let rest = formula;
+  while (rest.length > 0) {
+    const room = widthPt - (lines.length > 0 ? (indentPt ?? 0) : 0) + 0.01;
+    let x = 0;
+    let end = 0;
+    for (const piece of rest) {
+      if (end > 0 && !piece.isSpace && x + piece.widthPt > room) break;
+      x += piece.widthPt;
+      end++;
+    }
+    if (indentPt === undefined && end < rest.length) {
+      for (let k = end; k > 0; k--) {
+        if (!rest[k]!.relation) continue;
+        end = k;
+        break;
+      }
+    }
+    const last = rest[end - 1]!.isSpace && end > 1 ? end - 1 : end;
+    lines.push(rest.slice(0, last));
+    rest = rest.slice(end);
+  }
+  return lines;
 }
 
 /** A text of a formula cut into the stretches one face each draws. */
@@ -13100,8 +13142,11 @@ function tokenizeParagraph(
       const measure: MeasureMath = (text, sz, v) =>
         pieces(text, v).reduce((sum, p) => sum + p.font.measure.textWidthPt(p.text, sz), 0);
       // LibreOffice sets every formula as one on a line of its own.
-      const own = run.mathPara !== undefined;
-      const ctx: MathCtx = { sizePt, own: own || options.layoutProfile === 'libreoffice' };
+      const own = run.mathPara;
+      const ctx: MathCtx = {
+        sizePt,
+        own: own !== undefined || options.layoutProfile === 'libreoffice',
+      };
       const { ascii } = resolvedRun.fontFamily;
       const { variant } = options.registry.resolveByStyle(resolvedRun.bold, resolvedRun.italic);
       const token = {
@@ -13110,7 +13155,7 @@ function tokenizeParagraph(
         font: pieces('x', 'regular')[0]!.font,
         fontSizePt: sizePt,
         ...(ascii === undefined ? {} : { family: ascii }),
-        ...(own ? { own: true as const } : {}),
+        ...(own ? { own } : {}),
       };
       return {
         run,
@@ -13122,7 +13167,7 @@ function tokenizeParagraph(
         imageHeightPt: 0,
         imageResourceName: '',
         math: layoutMathPieces(run.math, ctx, measure).flatMap((piece) => {
-          const { width, ascent, descent, roomAfter } = piece;
+          const { width, ascent, descent, roomAfter, relation } = piece;
           const set = {
             ...token,
             items: resolveMathItems(piece.items, pieces),
@@ -13130,6 +13175,7 @@ function tokenizeParagraph(
             ascentPt: ascent,
             descentPt: descent,
             isSpace: false,
+            ...(relation ? { relation } : {}),
           };
           return roomAfter > 0
             ? [set, { ...token, ...BLANK_REACH, items: [], widthPt: roomAfter, isSpace: true }]

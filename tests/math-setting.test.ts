@@ -904,6 +904,69 @@ describe('a formula on the page', () => {
     expect(new Set(lines.map(([tok]) => tok!.widthPt)).size).toBe(1);
   });
 
+  /** A formula of 24pt on lines of its own, in a text as wide as is said: its lines. */
+  const broken = (
+    text: string,
+    widthPt: number,
+    side?: string,
+  ): { texts: Array<string>; starts: Array<number>; ends: Array<number>; widthPt: number } => {
+    const jc = side ? `<m:oMathParaPr><m:jc m:val="${side}"/></m:oMathParaPr>` : '';
+    // The fixture's page is 468pt wide between its margins.
+    const pPr = `<w:pPr><w:ind w:right="${(468 - widthPt) * 20}"/></w:pPr>`;
+    const lines = formulaLines(
+      buildDocxFromBody(
+        `<w:p>${pPr}<m:oMathPara ${OMML}>${jc}<m:oMath><m:r>${size}<m:t>${text}</m:t></m:r>` +
+          '</m:oMath></m:oMathPara></w:p>',
+      ),
+    ).map(([tok]) => tok!);
+    const starts = lines.map(({ items: [first] }) => (first?.kind === 'glyph' ? first.x : NaN));
+    const wide = (tok: MathToken): number =>
+      Math.max(
+        ...tok.items.map((item) =>
+          item.kind === 'glyph'
+            ? item.x + item.font.measure.textWidthPt(item.text, item.sizePt)
+            : 0,
+        ),
+      );
+    return {
+      texts: lines.map((tok) => textOf([tok])),
+      starts: starts.map((x) => Math.round(x)),
+      ends: lines.map((tok) => Math.round(wide(tok))),
+      widthPt: lines[0]!.widthPt,
+    };
+  };
+  const NAMES = 'abcd+efgh+kmnp+abcd';
+
+  it('has every later line an inch in, or none where one has no room for it', () => {
+    const wide = broken(NAMES, 180);
+    expect(wide.texts).toEqual(['abcd+efgh', '+kmnp', '+abcd']);
+    expect(wide.starts).toEqual([0, 72, 72]);
+    // Of the later lines one would fit with the inch, the other would not.
+    const narrow = broken(NAMES, 146);
+    expect(narrow.texts).toEqual(['abcd+efgh', '+kmnp', '+abcd']);
+    expect(narrow.starts).toEqual([0, 0, 0]);
+    // It is centred as one, and as wide as its widest line.
+    expect(Math.round(narrow.widthPt)).toBe(Math.max(...narrow.ends));
+  });
+
+  it('ends a line before a relation where the later ones have no inch', () => {
+    expect(broken('abc=efgh+kmnp', 180).texts).toEqual(['abc=efgh', '+kmnp']);
+    expect(broken('abc=efgh+kmnp', 140).texts).toEqual(['abc', '=efgh', '+kmnp']);
+  });
+
+  it('has its first line at the side it states, and the later ones an inch from the left', () => {
+    for (const side of ['left', 'center', 'right'] as const) {
+      const { starts, ends, widthPt } = broken(NAMES, 180, side);
+      expect(widthPt).toBeCloseTo(180);
+      expect(starts.slice(1)).toEqual([72, 72]);
+      const [before, after] = [starts[0]!, 180 - ends[0]!];
+      if (side !== 'right') expect(before).toBe(side === 'left' ? 0 : before);
+      if (side === 'right') expect(after).toBe(0);
+      if (side === 'center') expect(Math.abs(before - after)).toBeLessThanOrEqual(1);
+    }
+    expect(broken(NAMES, 140, 'right').starts.slice(1)).toEqual([0, 0]);
+  });
+
   it('has the hyphen as typed where no face at hand has a minus', () => {
     const texts = tokens(omml('<m:r><m:t>a\u2212b*c</m:t></m:r>')).flatMap(({ items }) =>
       items.flatMap((item) => (item.kind === 'glyph' ? [item.text] : [])),

@@ -891,11 +891,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   their points of alignment, accents, braces and arrows over a text, frames and phantoms,
   the mathematical alphabets. A formula in a line of text and one on a line of its own are
   set as Word sets each, at Word's sizes and spacing, and a long one goes on in the next
-  line. The letters come from the font that stands in for Cambria Math.
+  line, an inch in where there is room for it. The letters come from the font that stands in for Cambria Math. A formula in the
+  text of a slide, of a shape on a sheet or of a SmartArt node is set the same way; where
+  PowerPoint keeps a picture of the shape, it is that picture that is drawn.
 
-**Typography** A formula in the text of a slide, of a shape on a sheet or of
-  a SmartArt node is set the same way; where PowerPoint keeps a picture of the shape, it
-  is that picture that is drawn.
+**Typography**
+
 - Type0 + CIDFontType2 embedding with subsetting.
 - Knuth–Plass line breaking, Liang hyphenation (en / ru). A paragraph whose every
   breaking leaves a line with nothing to stretch breaks first-fit, as PowerPoint and

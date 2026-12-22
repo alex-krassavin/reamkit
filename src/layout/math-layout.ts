@@ -142,6 +142,8 @@ interface MathBreak {
   readonly start: number;
   /** What reaches how far between the place before this one and this one. */
   readonly reach: MathReach;
+  /** Whether a relation follows it: `=`, `<`, an arrow. */
+  readonly relation?: true;
 }
 
 /** How far a stretch reaches over the baseline and under it. */
@@ -253,6 +255,8 @@ const styleOf = ({ sizePt, own = false }: MathCtx): MathStyle => ({
 /** A stretch of a formula a line may end after, and the room before the next. */
 export interface MathPiece extends MathBox {
   readonly roomAfter: number;
+  /** Whether it begins with a relation: `=`, `<`, an arrow. */
+  readonly relation?: true;
 }
 
 /**
@@ -279,6 +283,7 @@ export function layoutMathPieces(
       ...(cut?.reach ?? rest ?? reachOf(box)),
       items: shiftItems(box.items.slice(from?.items ?? 0, cut?.items), -x, 0),
       roomAfter: cut ? cut.start - cut.end : 0,
+      ...(from?.relation ? { relation: true as const } : {}),
     };
   });
 }
@@ -381,6 +386,7 @@ function layoutRun(
         end: x,
         start: x + room,
         reach: reachOf(...inks.slice(from, k)),
+        ...(kind === 'rel' ? { relation: true as const } : {}),
       });
       from = k;
     }
@@ -421,6 +427,7 @@ function layoutRow(
         end: x + b.end,
         start: x + b.start,
         reach: reachOf(rest, b.reach),
+        ...(b.relation ? { relation: true as const } : {}),
       });
       rest = { ascent: 0, descent: 0 };
     }

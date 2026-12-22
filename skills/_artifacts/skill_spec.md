@@ -1415,6 +1415,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The later lines of a formula — 2026-12-22, reamkit 1.38.0 (v1 after 58dbb78)
+
+- **Change:** a formula on a line of its own that is broken has its later lines an inch in,
+  or, where one of them has no room for it, none of them. In a narrow text they began
+  whatever was left beside the widest.
+- **Measured** in Word for Mac, our probe fml3: 26 formulas at 24 pt in cells of 60 to 260 pt.
+  - The inch is on every later line or on none. "abcd+efgh+kmnp+abcd" has it at 160 pt,
+    where "+kmnp" ends 3 pt short of the edge, and not at 150, where "+abcd" would still fit.
+  - Without it a line ends before a relation in it: at 130 and 150 pt "abc=efgh+kmnp" is
+    "abc", "=efgh", "+kmnp", though "abc=efgh" fits. With it a line takes what fits: at 170
+    "abc=efgh", "+kmnp". Which of several relations it is was not asked; ours is the last.
+  - A formula that states no side is centred as one. One that states `left`, `center` or
+    `right` has its first line there, and its later ones count from the left of the text.
+- **In PowerPoint:** tdf131553.pptx holds PowerPoint's own picture of its formula
+  (`ppt/media/image1.png`), the only one of a broken formula in the corpus. "A = πr²" at
+  60 pt has no room for the inch there either, and both lines begin at the left of the text;
+  Word's would stand in the middle. So a slide's do now. What PowerPoint does where the inch
+  fits is not known, and is taken from Word; so is all of it in a shape on a sheet.
+- **Counted:** 1 of the 30 corpus files with a formula changes, tdf131553.pptx, looked at
+  beside that picture. The words of fml1 and fml2 stay where they were.
+- **Checks:** three cases in `tests/math-setting.test.ts` and one in
+  `tests/drawing-formula.test.ts`; all four fail without the change.
+
 ### When a level of a list starts again — 2026-12-22, reamkit 1.38.0 (v1 after 34742f5)
 
 - **Change:** a list level that says after which levels it starts again (`w:lvlRestart`,
@@ -1483,10 +1506,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
     paragraph states a side.
   - Where the file offers a picture in its place (`mc:Fallback`), that is still what is
     drawn: PowerPoint made it. Its words are then in no HTML and no Markdown.
-  - In a box narrower than a formula, its later lines begin less than an inch in, so that
-    the widest fits; that holds in a document too.
+  - How it is broken in a narrow box is in the entry on the later lines of a formula.
 - **Not measured:** all of this is Word's setting and the reading of the files. No formula
-  was printed from PowerPoint or Excel.
+  was printed from PowerPoint or Excel by us; tdf131553.pptx holds a picture PowerPoint made
+  of one.
 - **Losses:** the reader's "formula(s) in the text of a drawing left out" is gone. HTML and
   Markdown still report a formula they cannot write; a `.docx` keeps it, valid against
   shared-math.xsd.

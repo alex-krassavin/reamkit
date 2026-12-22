@@ -1,19 +1,27 @@
 // A formula in the text of a drawing ([MS-ODRAWXML] `a14:m`): on a slide, on a sheet and in a
 // SmartArt node, read as a document's is and set in what the text around it says.
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
 import type { BodyElement, Paragraph, Run, ShapeBlock } from '@/core/document-model';
+import type { MathToken } from '@/layout/page-doc';
 import { mathText } from '@/core/document-model/math-text';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import { DiagramData } from '@/core/drawingml/diagram/data-model';
 import { diagramDrawingXml } from '@/core/drawingml/diagram/to-drawing';
 import { parseSheetShapes } from '@/excel/sheet-shape-parser';
 import { parseWorksheet } from '@/excel/worksheet-parser';
+import { flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
 import { Ream } from '@/index';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 import { parseXml, readPptx } from '@/pptx/pptx-reader';
 
+const ROBOTO = new Uint8Array(
+  readFileSync(new URL('./fixtures/fonts/Roboto-Regular.ttf', import.meta.url)),
+);
 const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
 const A14 = 'xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"';
 const mr = (text: string, rPr = '') => `<m:r>${rPr}<m:t>${text}</m:t></m:r>`;
@@ -89,6 +97,34 @@ describe('a formula in the text of a slide', () => {
     expect(sideOf(own(mr('x'), 'centerGroup'), '<a:pPr algn="r"/>')).toBe('right');
     expect(sideOf(inline(mr('x')))).not.toBe('center');
     expect(inBox(`<a:p>${own(mr('x'), 'left')}</a:p>`)[0]!.runs[0]!.mathPara).toBe('left');
+  });
+
+  it('stands at the left of its text where the later lines have no room for their inch', () => {
+    const big = '<a:rPr sz="6000"/>';
+    const linesIn = (textPt: number): ReadonlyArray<MathToken> => {
+      // The box is 360pt wide.
+      const body = `<a:bodyPr lIns="${(360 - textPt) * 12700}" rIns="0"/>`;
+      const { doc } = readPptx(buildPptx([box(`<a:p>${own(mr('A=πr+B', big))}</a:p>`, body)]));
+      const { pages } = layoutStyledDocument(doc.body, {
+        ...flowRenderOptions(doc),
+        registry: FontRegistry.fromBytes({ regular: ROBOTO }),
+      });
+      return pages.flatMap(({ commands }) =>
+        commands.flatMap((cmd) =>
+          cmd.type === 'line'
+            ? cmd.line.tokens.flatMap((tok) => (tok.kind === 'math' ? [tok] : []))
+            : [],
+        ),
+      );
+    };
+    const startsOf = (lines: ReadonlyArray<MathToken>): Array<number> =>
+      lines.map(({ items: [first] }) => (first?.kind === 'glyph' ? Math.round(first.x) : NaN));
+    const narrow = linesIn(130);
+    expect(startsOf(narrow)).toEqual([0, 0, 0]);
+    for (const { widthPt } of narrow) expect(widthPt).toBeCloseTo(130);
+    const wide = linesIn(170);
+    expect(startsOf(wide)).toEqual([0, 72]);
+    for (const { widthPt } of wide) expect(widthPt).toBeLessThan(170);
   });
 
   it('keeps a line break that follows it', () => {

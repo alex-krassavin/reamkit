@@ -10,7 +10,13 @@
 // boxes inside a Line) and styling magnitudes (font/stroke sizes) stay plain
 // numbers — they are not page-frame coordinates.
 
-import type { BorderStyle, ImageCrop, PictureOutline, ShapeShadow } from '@/core/document-model';
+import type {
+  BorderStyle,
+  ImageCrop,
+  PictureOutline,
+  Run,
+  ShapeShadow,
+} from '@/core/document-model';
 import type { Pt, ResourceId, ResourceStore } from '@/core/ir';
 import type { FontMeasure, ParsedTtf } from '@/core/font';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
@@ -356,10 +362,12 @@ export interface MathToken {
   /** Whether it is the room between two stretches of a formula, gone at a line's ends. */
   readonly isSpace: boolean;
   /**
-   * A stretch of a formula on a line of its own, which is broken into lines
-   * as a whole (see `ownFormulaLines`).
+   * The side a formula on a line of its own asks to stand at; it is broken into
+   * lines as a whole (see `ownFormulaLines`).
    */
-  readonly own?: true;
+  readonly own?: NonNullable<Run['mathPara']>;
+  /** Whether the stretch begins with a relation: `=`, `<`, an arrow. */
+  readonly relation?: true;
   /** Whether a line may begin with it though nothing blank stands before it. */
   readonly breakBefore?: true;
   readonly bidiLevel: number;
