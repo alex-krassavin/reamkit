@@ -413,3 +413,90 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     });
   });
 });
+
+describe('the line over the notes under the libreoffice profile', () => {
+  const normal = (halfPoints: number, pPr = ''): string =>
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+    `<w:pPr>${pPr}</w:pPr><w:rPr><w:sz w:val="${String(halfPoints)}"/></w:rPr></w:style>`;
+  const endnote = `<w:endnote w:id="1">${p(`<w:r><w:endnoteRef/></w:r>${t(' End.')}`)}</w:endnote>`;
+  const ENDNOTE_REF = '<w:r><w:endnoteReference w:id="1"/></w:r>';
+  const laidOut = (body: string, options: Parameters<typeof buildDocxFromBody>[1]): Laid => {
+    const flow = Ream.parse(buildDocxFromBody(body + SECT, options)).flow;
+    return layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+      layoutProfile: 'libreoffice',
+    });
+  };
+  // Where the rule over an endnote stands, under two lines of 20 pt.
+  const endRule = (stylesXml: string, separator?: string): { y: number; height: number } => {
+    const [rule] = rulesOf(
+      laidOut(lines(1, 1) + p(t('Ref.') + ENDNOTE_REF), {
+        stylesXml,
+        endnotesXml:
+          (separator === undefined
+            ? ''
+            : `<w:endnote w:type="separator" w:id="0">${separator}</w:endnote>`) + endnote,
+        ...(separator === undefined
+          ? {}
+          : { settingsXml: '<w:endnotePr><w:endnote w:id="0"/></w:endnotePr>' }),
+      }),
+      0,
+    );
+    return rule!;
+  };
+
+  it('is a line of the default paragraph style, whatever the separator’s own paragraph asks for', () => {
+    const plain = endRule(normal(20));
+    expect(plain.height).toBeCloseTo(0.5, 5);
+    const own = p('<w:r><w:separator/></w:r>', exact(800, 480, 480));
+    expect(endRule(normal(20), own).y).toBeCloseTo(plain.y, 5);
+    // Nor Normal's own spacing: only its font.
+    expect(endRule(normal(20, exact(800, 480, 480))).y).toBeCloseTo(plain.y, 5);
+    // The rule stands three fifths down a line of it: at 20 pt twice as far
+    // under the text as at 10 pt.
+    const down = (r: { y: number }): number => r.y - (72 + 40);
+    expect(down(endRule(normal(40))) / down(plain)).toBeCloseTo(2, 2);
+  });
+
+  // Where the rule stands over notes of a line each, by their space before and
+  // after in points, one line of the body referring to each.
+  const over = (...notes: ReadonlyArray<readonly [before: number, after: number]>): number =>
+    rulesOf(
+      laidOut(notes.map((_, i) => p(t('Ref.') + ref(i + 1))).join(''), {
+        stylesXml: normal(20),
+        footnotesXml: notes
+          .map(([before, after], i) =>
+            note(i + 1, ['The note.'], WOFF + exact(400, before * 20, after * 20)),
+          )
+          .join(''),
+      }),
+      0,
+    )[0]!.y;
+
+  it('leaves no space after the last footnote of a page', () => {
+    expect(over([0, 20])).toBeCloseTo(over([0, 0]), 5);
+    expect(over([0, 0], [0, 20])).toBeCloseTo(over([0, 0], [0, 0]), 5);
+  });
+
+  it('keeps the larger of the two spaces between footnotes', () => {
+    const bare = over([0, 0], [0, 0]);
+    expect(bare - over([0, 10], [0, 0])).toBeCloseTo(10, 5);
+    expect(bare - over([0, 0], [20, 0])).toBeCloseTo(20, 5);
+    expect(bare - over([0, 10], [20, 30])).toBeCloseTo(20, 5);
+    expect(bare - over([0, 20], [10, 0])).toBeCloseTo(20, 5);
+  });
+
+  it('gives the body the room the last footnote’s space would take', () => {
+    // 648 pt hold a rule's line, two notes of 20 pt and thirty lines of 19.
+    const small = WOFF + exact(380);
+    const body = p(t('A.') + ref(1), small) + p(t('B.') + ref(2), small) + lines(3, 30, small);
+    const pages = (after: number): number =>
+      laidOut(body, {
+        stylesXml: normal(20),
+        footnotesXml: note(1, ['One.']) + note(2, ['Two.'], WOFF + exact(400, 0, after * 20)),
+      }).pages.length;
+    expect(pages(0)).toBe(1);
+    expect(pages(40)).toBe(1);
+  });
+});

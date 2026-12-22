@@ -14,6 +14,7 @@ import {
   EMPTY_STYLE_SHEET,
   documentWithoutHiddenText,
   hiddenTextRules,
+  resolveRunProperties,
   withSymbolCodesRead,
   withSymbolCodesReadInComments,
   withSymbolCodesReadOfEach,
@@ -47,6 +48,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     // …all but what Word's template gives where the document's defaults are
     // left out, which the 'word' profile sets in place of the root's.
     ...(flow.styles.wordTemplate ? { wordTemplate: flow.styles.wordTemplate } : {}),
+    ...(flow.typesetBy === 'word' ? { defaultRun: resolveRunProperties({}, {}, flow.styles) } : {}),
     ...(flow.sections.length > 0 ? { sections: flow.sections } : {}),
     ...(flow.section ? { section: flow.section } : {}),
     ...(flow.headersFooters ? { headersFooters: flow.headersFooters } : {}),

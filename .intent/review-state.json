@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "982b5688f3bad247a2f9ebeb0eee032ba00a49745e77cc94e42624b4facc2499",
+      "fingerprint": "a29672ed69cca9b91d7c9e19815c7e9416b558e7976439cb19f712e97ff09c95",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "06498cec8fb2a438f7fe6ea790c5d7d41e6e394bb0585ac7d449b536a35326bf",
+        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,28 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "b7475b70f562d3e6730380f59177143648837fcb",
-      "outcome": "no-change",
-      "reason": "project.ts drops hidden text before the faces a document needs are collected, so no face is asked for its sake; nothing the skill tells the reader to do changes.",
+      "head": "2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640",
+      "outcome": "updated",
+      "reason": "LibreOffice's line over the notes, the space between footnotes and after a page break; no skill names them",
       "evidence": [
-        "Reviewed: src/core/converter/project.ts at b7475b70f562d3e6730380f59177143648837fcb, tests/hidden-text.test.ts passes"
+        "Changed: src/core/converter/project.ts at 2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "fd21c9a3fb04edd2b05d3d0577afa42c1b14c8a13e1aea8f1a0b39094e1f46b2",
+      "fingerprint": "fc879f52a9178c18b163ab616aa8c2fcff1ba07bae46fe0a71e9c6f315b837fe",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "8d07aba9273f7093123bdad5831532b05c3542e9cb37e835a8c8b35168093128",
+        "skills/_artifacts/skill_spec.md": "316df71c7b624909b57b771307cf5baed2aae1d49dc16125e4cccd8e7b3bcd3c",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "06498cec8fb2a438f7fe6ea790c5d7d41e6e394bb0585ac7d449b536a35326bf",
+        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "e31aac0345c593b9c00bfb828033b2ad2957e911",
+      "head": "2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640",
       "outcome": "updated",
-      "reason": "Radar charts are read, drawn and written; no skill lists the kinds of chart, scope.md and skill_spec.md say it",
+      "reason": "LibreOffice's line over the notes, the space between footnotes and after a page break; no skill names them",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at e31aac0345c593b9c00bfb828033b2ad2957e911"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640"
       ]
     }
   }

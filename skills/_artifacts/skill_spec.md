@@ -1590,9 +1590,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   Word). Two cases go by the standard's words and not by LibreOffice, which
   leaves nothing in either: a length on the paragraph over its style's flag (as
   5), and the style's own length where a paragraph turns the flag off (at 13).
-- **Not changed:** two footnotes, each automatic, stand 28 pt apart where
-  LibreOffice has 14, for it drops the space after a note's last paragraph,
-  stated or automatic (tdf104354_firstParaInSection.docx takes a second page).
+- **Not changed:** two footnotes, each automatic, stood 28 pt apart where
+  LibreOffice has 14, the larger of the two (tdf104354_firstParaInSection.docx
+  took a second page): done since, see "LibreOffice's line over the notes".
   fdo74357.docx has nothing in LibreOffice between such a paragraph and the
   table after it, 14 pt here; our probe of the same has 14 in both.
 - **Skills:** none.
@@ -1917,13 +1917,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:**
   - `tests/docx-writer.test.ts`, `line-numbers`, `floats`, `doc-reader`,
     `shape`, `docx-shape-group` and `footnote-band`.
-  - 1113 corpus `.docx` laid out under `'word'` beside their copies: @N@ differ, none in
+  - 1113 corpus `.docx` laid out under `'word'` beside their copies: 4 differ, none in
     pages (122 before): fdo78658.docx and header-border.docx by under 1 pt, and
     the SmartArt of fdo79822.docx and fdo87488.docx, whose text is not shrunk
     to its shape.
   - LibreOffice, original beside copy, 1108 documents: 288 are more than 0.3 pt
     off, where 380 were.
   - All copies well formed and in the schema's order.
+
+### LibreOffice's line over the notes, and the space after a page break — 2026-12-22, reamkit 1.38.0 (v1 after the entry above)
+
+- **Change, under `'libreoffice'` alone:**
+  - The line over the footnotes and over the endnotes is LibreOffice's own,
+    whatever separator the document states: a line of the default paragraph
+    style's font with none of its spacing, the rule half a point thick, three
+    fifths of the way down. The document's separator paragraph was laid out, up
+    to 26 pt too tall.
+  - Between two footnotes stands the larger of the space after the one and the
+    space before the next, stated or automatic, not both; after the last of a
+    page none, and the body has that room.
+  - A page break a paragraph begins with is that paragraph's own: in
+    compatibility mode 14 and earlier it keeps its space before on the new
+    page. Word drops it there (measured, `tests/paragraph-spacing-collapse.test.ts`).
+- **Settled:** in mode 15 no paragraph keeps its space before after a page break,
+  by `w:pageBreakBefore` or `w:br`, alone or joined to the paragraph before by a
+  hidden mark: 13 cases, Ream and LibreOffice alike (our probe pbs).
+- **Not measured:** what Word leaves between two footnotes, and under the last.
+  Under 'word' both spaces count and so does the last, as before; our probe two
+  (22 cases) waits for Word.
+- **Known:** a page the endnotes fill has LibreOffice's leftover room above its
+  line, up to 4.6 pt; and a document with no fonts stated at all is in Carlito
+  there, whose line is 0.8 pt taller than Ream's.
+- **Skills:** none. `supply-fonts` names the profile, and none of its steps.
+- **Checks:** `tests/footnote-band.test.ts`, 4 cases, and
+  `tests/paragraph-spacing-collapse.test.ts`, 1. Our probes ensep (24 files:
+  separator and Normal spaced five ways, 8 to 24 pt), two (22 cases) and pbs (26
+  cases), each against LibreOffice. Of the corpus' 1156 Word documents 29 change
+  for it, none further from LibreOffice; tdf104354_firstParaInSection.docx is
+  one page, as there, and was two.
 
 ### Drawings wrapped top and bottom at their anchor — 2026-12-22, reamkit 1.38.0 (v1 after a `.doc`'s pictures in their lines)
 

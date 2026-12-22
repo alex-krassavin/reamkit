@@ -929,6 +929,12 @@ export interface StyledRenderOptions {
    * its cascade states are these.
    */
   readonly wordTemplate?: WordTemplateDefaults;
+  /**
+   * What the document's default paragraph style sets its text in: under
+   * `layoutProfile` `'libreoffice'`, the line over the notes is a line of it
+   * (see `layoutSeparator`). Absent, the model's default run.
+   */
+  readonly defaultRun?: RunProperties;
   /** §18.8 / ECMA-376 style table the cascade resolves against. */
   readonly styles: StyleSheet;
   /** §17.9 numbering definitions; applied to list paragraphs before layout. */
@@ -2526,6 +2532,27 @@ interface PageNote {
   readonly n: number;
   readonly blocks: ReadonlyArray<LaidOutBlock>;
   readonly heightPt: number;
+  /** Under `'libreoffice'`, the space after its last paragraph, not of its height (see {@link noteGap}). */
+  readonly afterPt?: number;
+}
+
+/**
+ * The room between two notes of a band beyond their heights. LibreOffice keeps
+ * the larger of the space after the one and the space before the next, and
+ * none after the last note of a page, stated or automatic (our probes two and
+ * au).
+ */
+function noteGap(above: PageNote | undefined, below: PageNote): number {
+  if (above?.afterPt === undefined) return 0;
+  const first = below.blocks[0];
+  return Math.max(0, above.afterPt - (first?.kind === 'paragraph' ? first.spacingBeforePt : 0));
+}
+
+/** The height `notes` take one under another, under `above` where the band holds one already. */
+function stackedNotes(notes: ReadonlyArray<PageNote>, above?: PageNote): number {
+  let sum = 0;
+  for (const [i, x] of notes.entries()) sum += noteGap(notes[i - 1] ?? above, x) + x.heightPt;
+  return sum;
 }
 
 // What pagination needs to place footnotes: per-id content, numbers, and a
@@ -2537,7 +2564,7 @@ interface NotePlan {
     ctx: SectionRenderCtx,
     id: string,
     width: number,
-  ) => { blocks: ReadonlyArray<LaidOutBlock>; heightPt: number } | undefined;
+  ) => Pick<PageNote, 'blocks' | 'heightPt' | 'afterPt'> | undefined;
   /** The band's separator of a kind, laid out at a column's width. */
   readonly separator: (
     ctx: SectionRenderCtx,
@@ -2611,9 +2638,12 @@ const SEPARATOR_RULE_GRID_PT = 0.24;
  * paragraph of the default font, single-spaced and with no space around it,
  * holding the rule.
  *
+ * @param run The run its mark is set in; the default font's when left out.
  * @returns Both kinds, as body content.
  */
-function builtInNoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
+function builtInNoteSeparators(
+  run: RunProperties = {},
+): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> {
   const one = (kind: NoteSeparatorKind): ReadonlyArray<BodyElement> => [
     {
       kind: 'paragraph',
@@ -2623,8 +2653,9 @@ function builtInNoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<B
           spacingAfter: pt(0),
           spacingLine: pt(12),
           spacingLineRule: 'auto',
+          runProperties: run,
         },
-        runs: [{ text: '', properties: {}, noteSeparator: kind }],
+        runs: [{ text: '', properties: run, noteSeparator: kind }],
       },
     },
   ];
@@ -2643,22 +2674,33 @@ function builtInNoteSeparators(): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<B
  * 12 pt before and 6 after 30.65, one with no mark at all a line with no rule;
  * the short rule is 144 pt long, the continuation's as wide as the column.
  *
- * @param content  The separator's paragraphs.
+ * @param stated   The separator's paragraphs.
  * @param kind     Which separator it is.
  * @param width    The width of the band.
  * @param layout   Lays one element out at that width.
  * @param resolve  Resolves a run's properties in its paragraph.
+ * LibreOffice prints a separator of its own whatever the document's says: one
+ * line of the default paragraph style's font with none of its spacing, the
+ * rule half a point thick three fifths of the way down it, over the footnotes
+ * and the endnotes alike (our probes ensep: Arial 8 to 24, the separator's
+ * paragraph and Normal's spaced five ways, modes 14 and 15).
+ *
  * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @param byLibreOffice Whether the separator is LibreOffice's own.
+ * @param defaultRun What the default paragraph style sets its text in.
  * @returns The blocks, their height and the rules.
  */
 function layoutSeparator(
-  content: ReadonlyArray<BodyElement>,
+  stated: ReadonlyArray<BodyElement>,
   kind: NoteSeparatorKind,
   width: number,
   layout: (el: BodyElement) => LaidOutBlock,
   resolve: (run: RunProperties, paragraph: ParagraphProperties) => ResolvedRunProperties,
   collapse: boolean,
+  byLibreOffice: boolean,
+  defaultRun?: RunProperties,
 ): SeparatorLayout {
+  const content = byLibreOffice ? (builtInNoteSeparators(defaultRun).get(kind) ?? []) : stated;
   let drawn = false;
   // Each paragraph's separator mark, resolved: its size and colour are the rule's.
   const marks: Array<ResolvedRunProperties | undefined> = [];
@@ -2716,16 +2758,21 @@ function layoutSeparator(
       const p = b.resolved;
       const size = mark.fontSizePt;
       const baseline = top + computeLineHeight(line, p) - lineBaselineOffset(line, p);
-      const thickness = Math.max(
-        SEPARATOR_RULE_GRID_PT,
-        Math.round((size * SEPARATOR_RULE_EM) / SEPARATOR_RULE_GRID_PT) * SEPARATOR_RULE_GRID_PT,
-      );
+      const thickness = byLibreOffice
+        ? 0.5
+        : Math.max(
+            SEPARATOR_RULE_GRID_PT,
+            Math.round((size * SEPARATOR_RULE_EM) / SEPARATOR_RULE_GRID_PT) *
+              SEPARATOR_RULE_GRID_PT,
+          );
       const long = kind === 'continuationSeparator';
       const shift = afterText[i] && !p.bidi ? line.contentWidthPt : 0;
       const length = long
         ? Math.max(0, width - p.indentLeft - p.indentRight - shift)
         : Math.min(FOOTNOTE_RULE_WIDTH, width);
-      const ruleTop = baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2;
+      const ruleTop = byLibreOffice
+        ? top + b.heightPt * 0.6
+        : baseline - size * SEPARATOR_RULE_RISE_EM - thickness / 2;
       rules.push({
         x:
           (long ? p.indentLeft : p.bidi ? width - p.indentRight - length : lineLeftPt(p, true)) +
@@ -2931,6 +2978,8 @@ interface NoteCut {
   readonly heightPt: number;
   readonly whole: number;
   readonly lines: number;
+  /** The space after the paragraph it ends with, where that is not of `heightPt`. */
+  readonly afterPt?: number;
 }
 
 /**
@@ -2951,11 +3000,13 @@ function noteRoomOf(
  *
  * @param blocks   The note's blocks.
  * @param collapse Whether paragraph spacing stacks as Word stacks it.
+ * @param endsBare Whether a page's last note leaves no space after it (see {@link noteGap}).
  * @returns The cuts.
  */
 function noteCutsOf(
   blocks: ReadonlyArray<LaidOutBlock>,
   collapse: boolean,
+  endsBare: boolean,
 ): ReadonlyArray<NoteCut> {
   const cuts: Array<NoteCut> = [];
   const spacing = new SpacingStack(collapse);
@@ -2977,9 +3028,15 @@ function noteCutsOf(
       const allowed = !p.keepLines && (!p.widowControl || (k >= 2 && n - k >= 2));
       if (allowed) cuts.push({ heightPt: top, whole: i, lines: k });
     }
-    top += (heights[n - 1] ?? 0) + extra + b.spacingAfterPt;
-    spacing.close(b.spacingAfterPt);
-    cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
+    const afterPt = b.spacingAfterPt;
+    top += (heights[n - 1] ?? 0) + extra;
+    cuts.push(
+      endsBare
+        ? { heightPt: top, whole: i + 1, lines: 0, afterPt }
+        : { heightPt: top + afterPt, whole: i + 1, lines: 0 },
+    );
+    top += afterPt;
+    spacing.close(afterPt);
   }
   return cuts;
 }
@@ -3027,7 +3084,11 @@ function splitNote(note: PageNote, cut: NoteCut): readonly [PageNote, PageNote |
   }
   return [
     { ...note, blocks: head, heightPt: cut.heightPt },
-    { ...note, blocks: tail, heightPt: Math.max(0, note.heightPt - cut.heightPt) },
+    {
+      ...note,
+      blocks: tail,
+      heightPt: Math.max(0, note.heightPt - cut.heightPt - (cut.afterPt ?? 0)),
+    },
   ];
 }
 
@@ -3578,7 +3639,12 @@ function layoutOnce(
                 spacing.close(b.spacingAfterPt);
                 return sum + before + b.heightPt + b.spacingAfterPt;
               }, 0);
-              laid = { blocks: noteBlocks, heightPt };
+              const last = noteBlocks[noteBlocks.length - 1];
+              const afterPt = last?.kind === 'paragraph' ? last.spacingAfterPt : 0;
+              laid =
+                options.layoutProfile === 'libreoffice'
+                  ? { blocks: noteBlocks, heightPt: heightPt - afterPt, afterPt }
+                  : { blocks: noteBlocks, heightPt };
             }
             byId.set(key, laid);
             return laid;
@@ -3610,6 +3676,8 @@ function layoutOnce(
               (run, paragraph) =>
                 resolveRunProperties(run, paragraph, (sectionCtx.options ?? options).styles),
               collapsesSpacing(sectionCtx.options ?? options),
+              options.layoutProfile === 'libreoffice',
+              options.defaultRun,
             );
             byKind.set(key, laid);
             return laid;
@@ -3672,6 +3740,8 @@ function layoutOnce(
             ),
           (run, paragraph) => resolveRunProperties(run, paragraph, ctxOptions.styles),
           collapsesSpacing(ctxOptions),
+          options.layoutProfile === 'libreoffice',
+          options.defaultRun,
         );
       const separator = separatorOf('separator');
       const start = blocks.length;
@@ -18645,7 +18715,7 @@ class PageAssembler {
     pieces: ReadonlyArray<PageNote>,
   ): { readonly heightPt: number; readonly columns: ReadonlyArray<ReadonlyArray<PageNote>> } => {
     const count = this.notesAcross() ? this.noteColumns().length : 1;
-    const total = pieces.reduce((sum, x) => sum + x.heightPt, 0);
+    const total = stackedNotes(pieces);
     if (count <= 1 || pieces.length === 0) return { heightPt: total, columns: [pieces] };
     const fill = (limit: number): Array<Array<PageNote>> | undefined => {
       const columns: Array<Array<PageNote>> = [[]];
@@ -18654,6 +18724,7 @@ class PageAssembler {
       while (queue.length > 0) {
         const x = queue.shift()!;
         const column = columns[columns.length - 1]!;
+        used += noteGap(column[column.length - 1], x);
         if (used + x.heightPt <= limit + 1e-6) {
           column.push(x);
           used += x.heightPt;
@@ -18689,7 +18760,7 @@ class PageAssembler {
         lo = mid;
       }
     }
-    const heightPt = Math.max(...best.map((c) => c.reduce((sum, x) => sum + x.heightPt, 0)));
+    const heightPt = Math.max(...best.map((c) => stackedNotes(c)));
     return { heightPt, columns: best };
   };
 
@@ -19001,7 +19072,7 @@ class PageAssembler {
       const laid = this.notes.layout(this.ctx, id, this.noteWidth());
       const n = this.notes.numbers.get(id);
       if (!laid || n === undefined) continue;
-      out.push({ id, n, blocks: laid.blocks, heightPt: laid.heightPt });
+      out.push({ id, n, ...laid });
     }
     return out;
   };
@@ -19053,7 +19124,7 @@ class PageAssembler {
   noteCuts = (note: PageNote): ReadonlyArray<NoteCut> => {
     let cuts = this.noteCutCache.get(note.blocks);
     if (!cuts) {
-      cuts = noteCutsOf(note.blocks, this.collapseSpacing);
+      cuts = noteCutsOf(note.blocks, this.collapseSpacing, note.afterPt !== undefined);
       this.noteCutCache.set(note.blocks, cuts);
     }
     return cuts;
@@ -19095,7 +19166,8 @@ class PageAssembler {
         const held = this.pageNotes;
         return Math.max(0, this.bandHeightOf([...held, ...begun]) - this.bandHeightOf(held));
       }
-      return begun.reduce((sum, x) => sum + x.heightPt, open ? 0 : this.separatorHeight());
+      const above = this.pageNotes[this.pageNotes.length - 1];
+      return (open ? 0 : this.separatorHeight()) + stackedNotes(begun, above);
     }
     if (open) return 0;
     return this.separatorHeight() + (this.noteCuts(first)[0]?.heightPt ?? first.heightPt);
@@ -19130,13 +19202,14 @@ class PageAssembler {
   } => {
     if (this.notesAcross()) return this.planAcross(notes, room, carrying, pieces);
     const cuts: Array<NoteCut | undefined> = [];
+    const held = [...pieces];
     let grow = 0;
     for (const x of notes) {
       if (carrying) {
         cuts.push(undefined);
         continue;
       }
-      const sep = open ? 0 : this.separatorHeight();
+      const sep = open ? noteGap(held[held.length - 1], x) : this.separatorHeight();
       let cut: NoteCut | undefined;
       for (const c of this.noteCuts(x)) {
         if (c.heightPt > room - grow - sep + 1e-6) break;
@@ -19149,9 +19222,11 @@ class PageAssembler {
       }
       grow += sep + cut.heightPt;
       open = true;
-      if (splitNote(x, cut)[1]) carrying = true;
+      const [head, tail] = splitNote(x, cut);
+      held.push(head);
+      if (tail) carrying = true;
     }
-    return { cuts, grow, open, carrying, pieces };
+    return { cuts, grow, open, carrying, pieces: held };
   };
 
   /**
@@ -19301,9 +19376,9 @@ class PageAssembler {
       return;
     }
     const [head, tail] = splitNote(note, cut);
+    this.noteReserve += noteGap(this.pageNotes[this.pageNotes.length - 1], head) + head.heightPt;
     this.pageNotes.push(head);
     this.bandNoted = true;
-    this.noteReserve += head.heightPt;
     if (tail) this.carriedNotes.push(tail);
   };
 
@@ -19524,7 +19599,8 @@ class PageAssembler {
       const geometry = columns[c] ?? columns[0]!;
       const x = this.noteCtx().marginLeft + geometry.xOffsetPt;
       let cursor = notesTop;
-      for (const note of column) {
+      for (const [i, note] of column.entries()) {
+        cursor -= noteGap(column[i - 1], note);
         let structId: number | undefined;
         if (this.builder) {
           const noteNode = this.builder.create('Note', this.builder.root);
@@ -20658,7 +20734,10 @@ function paginateSections(
       // Its drawings may have taken the break already (see above).
       const brokeAhead = brokenFor === blockIdx;
       brokenFor = undefined;
-      const ownBreak = block.resolved.pageBreakBefore && (brokeAhead || asm.pageHasContent());
+      const ownBreak =
+        (block.resolved.pageBreakBefore ||
+          (sections.leadingBreakIsOwn === true && block.pageBreakBefore === true)) &&
+        (brokeAhead || asm.pageHasContent());
       if (
         !brokeAhead &&
         (block.resolved.pageBreakBefore || block.pageBreakBefore) &&
@@ -21497,7 +21576,12 @@ function paginateSections(
           if (refs.length === 0) return undefined;
           let left = asm.cursorY - piece.heightPt - (asm.pageMargins().bottom + asm.noteReserve);
           if (asm.pageNotes.length === 0) left -= asm.separatorHeight();
-          const goesOn = refs.find((x) => (left -= x.heightPt) < -1e-6);
+          let above = asm.pageNotes[asm.pageNotes.length - 1];
+          const goesOn = refs.find((x) => {
+            left -= noteGap(above, x) + x.heightPt;
+            above = x;
+            return left < -1e-6;
+          });
           if (!goesOn) return undefined;
           let at: number | undefined;
           for (const cell of piece.cells) {
@@ -22671,6 +22755,12 @@ interface SectionRules {
    * begins in.
    */
   readonly pagesByStyle?: true;
+  /**
+   * A page break a paragraph begins with is the paragraph's own, as its
+   * `w:pageBreakBefore`: in a document of Word 2010 and earlier it keeps its
+   * space before on the new page. LibreOffice (our probe pbs); Word drops it.
+   */
+  readonly leadingBreakIsOwn?: true;
   /** How heavy the rule between columns is, where not as Word draws it. */
   readonly separatorPt?: number;
 }
@@ -22691,6 +22781,7 @@ function sectionRules(options: StyledRenderOptions): SectionRules {
       overColumns: true,
       sharesOverBreak: true,
       pagesByStyle: true,
+      leadingBreakIsOwn: true,
       separatorPt: COLUMN_SEPARATOR_PT.libreOffice,
     };
   if (!upTo2010) return { byWord: true, breaksOnce: true };
