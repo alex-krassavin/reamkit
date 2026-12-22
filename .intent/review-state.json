@@ -3,61 +3,61 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "ef457c6655dd45f0a9c59c65fd8d177732d0e91004261fc39f21c25b726f6927",
+      "fingerprint": "d81e497016c8f50831b1c2f3fabc604fe5014bcaddcf785b6b342182811ed52d",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
+        "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "48e181452572f7a1937c2119991026a9bf933174",
+      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
       "outcome": "updated",
-      "reason": "Previews of a sheet's embedded objects are drawn; convert-documents says which objects are still reported",
+      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
       "evidence": [
-        "Changed: skills/convert-documents/SKILL.md at 48e181452572f7a1937c2119991026a9bf933174"
+        "Changed: skills/convert-documents/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "c109df80f46d74d87e02cb750f157b06e4b0294cd964c3918f74c71140a4a9b6",
+      "fingerprint": "c77bffa33ffd3b1a83e1dc8d0afdcf7d748716c0c56c47548d4ce55adf5c65a5",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
+        "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
       },
-      "head": "549919c98e13abf0f79f49951077dde0f67f3a4f",
+      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
       "outcome": "updated",
-      "reason": "Merge of the 1.39.0 release into v1: library_version of the four skills and the planning records goes to 1.39.0, and the scope guide's line on nextColumn sections comes with it. The guidance itself was reviewed in the release commit ef7a400 and in v1's own commits.",
+      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 549919c98e13abf0f79f49951077dde0f67f3a4f"
+        "Changed: skills/documents-to-markdown/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "7c3435842715eca35677e843ac9b4e7cfc2a44c395a64f6ebe8a53228720c194",
+      "fingerprint": "88ca986cd675f2318f12b13d2e22ef56ef87f3ae3bac2982786f906d8f8dc579",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
+        "skills/pdf-compliance/SKILL.md": "d2149daf768238a75defb811e38d36dd6756f93c17411379fabd5a4d41e117e5",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "549919c98e13abf0f79f49951077dde0f67f3a4f",
+      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
       "outcome": "updated",
-      "reason": "Merge of the 1.39.0 release into v1: library_version of the four skills and the planning records goes to 1.39.0, and the scope guide's line on nextColumn sections comes with it. The guidance itself was reviewed in the release commit ef7a400 and in v1's own commits.",
+      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 549919c98e13abf0f79f49951077dde0f67f3a4f"
+        "Changed: skills/pdf-compliance/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "bd0ff9c1dc7126f54fdf3464838478a934a394748b800a51bc98292b340d9ce3",
+      "fingerprint": "732eeb9b92175fc212729619f20e8a4d4e41deff856cc3ea41d3b84293831079",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
+        "skills/supply-fonts/SKILL.md": "68dcf63fb4df027e62f4406e1b320ddd83356825ee99c8263b9ab9c9c43de78f",
         "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/layout/undrawn.ts": "561371ab571eec0e45eeeea24cf2fdc57eb5b92f096f4edf14e21c46cf1df54b"
       },
-      "head": "1293046a0fc11b211693e05d8f1f43a81a457928",
+      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
       "outcome": "updated",
-      "reason": "The fill and outline of letters are read; scope guide and spec say so",
+      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts at 1293046a0fc11b211693e05d8f1f43a81a457928"
+        "Changed: skills/supply-fonts/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "81cecd055b50f866312adb963989c48128bdd832dac97927a6d6dfe4807ce62e",
+      "fingerprint": "65680d0fc8dee2122fdbfc2845425174326eee850d78bc02f502cb0709b06d0e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "ae2b849cc99b417d26f1f87d4962d3342f885cc23d1701757d3dacfcf0854ab1",
-        "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
-        "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
-        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
-        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
-        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
+        "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
+        "skills/_artifacts/skill_spec.md": "640a62a5e76753c45a353f1c23aeafd17fdfb0f8cd18b9ff8268a9afa7e5e257",
+        "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
+        "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
+        "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
+        "skills/pdf-compliance/SKILL.md": "d2149daf768238a75defb811e38d36dd6756f93c17411379fabd5a4d41e117e5",
+        "skills/supply-fonts/SKILL.md": "68dcf63fb4df027e62f4406e1b320ddd83356825ee99c8263b9ab9c9c43de78f",
         "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
         "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "7b290d43d21628e7610445075fb44de495161d88",
+      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
       "outcome": "updated",
-      "reason": "Scope page and spec: text and table rows a tracked change deleted are left out of a .doc; no skill describes it",
+      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 7b290d43d21628e7610445075fb44de495161d88"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
       ]
     }
   }

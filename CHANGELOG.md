@@ -3,6 +3,169 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.40.0
+
+A release about what stands on a page beside its running text. Word's own
+"DRAFT" watermark is a watermark again, formulas are set as Word sets them,
+and tables and text boxes stand where Word stands them. Old `.ppt` decks
+have their arrows, slide numbers and symbols, and pictures in the old EMF
+and WMF formats the words and charts they had lost. A `.doc` no longer
+prints what a tracked change deleted.
+
+Read **Changed** before you upgrade: a text box cuts the text it has no room
+for, which `strict` refuses, and tables in Word documents move. Where a
+bullet says a rule is Word's, it was measured in Word for Mac, on files of
+our own. Nothing was printed from PowerPoint or Excel for this release: what
+is said of decks, sheets and metafiles follows their specifications, and was
+compared with LibreOffice's pages.
+
+### Added
+
+- **Formulas are set as Word sets them.**
+  - Every bracket but ( [ { was drawn as a bar, so ⌊x⌋ and ⟨x⟩ read as |x|.
+    Most integrals were empty boxes, and so were letters of the script,
+    Fraktur and double-struck alphabets, or plain letters. Each is drawn as
+    what it is, and a typed hyphen is a minus.
+  - A formula in a line of text and one on a line of its own each have
+    Word's sizes, and Word's room about operators. A long one ran off the
+    page; it goes on in the next line, an inch in where there is room.
+  - Frames, phantoms, slanted fractions and points of alignment are read.
+  - A `.docx` written from the document keeps all of it. The parts of a
+    pre-script (`m:sPre`) were written in an order the schema does not
+    allow, in every version before.
+
+- **Formulas in the text of a drawing** (`a14:m`): on a slide, in a shape on
+  a sheet and in a SmartArt node. They were left out, and reported as a
+  loss. Where the file keeps a picture of the shape, that picture is still
+  what is drawn.
+
+- **Objects embedded in a sheet** show the picture their program left of
+  them, an icon or a page of the file, on the cells the object names.
+  Nothing was drawn. One the workbook holds no picture of is still reported.
+
+### Changed
+
+- **A text box cuts the text it has no room for, as Word does.** The text
+  ran on over the page.
+  - The words stay in the PDF behind the cut, where a search finds them, and
+    Markdown, HTML and `.docx` hold them whole.
+  - Lines that can no longer be read are reported as `dropped`, so
+    **`strict: true` refuses such a file**: three of our 2283 Office test
+    files, converted to PDF.
+  - Text in a font Ream has neither the face of nor one as wide for is not
+    cut, since the letters that stand in may take more room than the font's
+    own.
+
+- **Text boxes are as large as in Word.** One that does not wrap its text is
+  as wide as its longest line, which puts the page number of many a footer
+  in the middle, not at the left. A box sized as a share of the page takes
+  that share. An old-style (VML) box keeps its insets, its anchor and its
+  vertical text, and shrinks or grows to its text where it says so. A locked
+  canvas is one picture, its words at the scale of its shapes.
+
+- **Tables in Word documents stand where Word stands them**, by the
+  document's compatibility mode. Under `'libreoffice'` they follow
+  LibreOffice.
+  - Up to mode 14 a table hangs out of its column by its first cell's margin
+    only where it or its style states an indent. All did.
+  - A centred or right-aligned table wider than its room spills over it as in
+    Word, and one read from right to left (`w:bidiVisual`) begins at the
+    right.
+  - A table in a cell takes the outer table's layout, and the empty
+    paragraph after it has no height. A floating table is placed by its
+    cells' text or its rules, as the mode has it.
+  - A `.docx` written from the document keeps the direction, the margins and
+    the indent, and HTML gives a right-to-left table `dir="rtl"`.
+
+- **`strict: true` accepts files it refused**, twelve of the same 2283, where
+  what was missing is now drawn: signs of a formula, a formula on a slide,
+  embedded objects, and the symbols of a deck.
+
+### Fixed
+
+- **Word's text watermark** ("DRAFT", "CONFIDENTIAL", from Design >
+  Watermark) came out black, upright and in the line of the header, and
+  pushed the text of every page down. Beside a picture it was missing, and
+  in a `.doc` it was left out and reported as a loss. It stands where Word
+  puts it, behind the text, turned, in its own colour and opacity, on first
+  and even pages too, and a `.docx` written from either keeps it.
+
+- **Text deleted with tracked changes is no longer printed from a `.doc`.**
+  It stood beside what replaced it, with no loss: a contract's table said
+  "13,44430,000" for "30,000". Convert again any reviewed `.doc` whose
+  output matters. Deleted runs, pictures, notes, fields and table rows are
+  left out of every output, and inserted text stays, as in a `.docx`. A
+  paragraph deleted whole still leaves an empty one in both, with its number
+  in a list.
+
+- **Picture watermarks and washed-out pictures** were too dark. A picture's
+  brightness and contrast change its colours as Word prints them. PDF/A and
+  JPEG 2000 pictures keep the veil that stood in for it, and HTML shows the
+  picture plain.
+
+- **WordArt fills its shape** in Word documents, old-style and new, a
+  `.doc`'s among it, and keeps its fill, opacity and outline in a written
+  `.docx`. The arches, circles and buttons are still set straight.
+
+- **Letters have the fill, transparency and outline Word gives them** (Text
+  Effects, `w14:textFill` and `w14:textOutline`). A title filled with orange
+  was black. A gradient is drawn in its mean colour and a dashed outline
+  solid; shadows and glows are not drawn, and white letters that show only
+  by one get a thin edge in its colour. Under `'libreoffice'` this holds for
+  WordArt alone, as in LibreOffice.
+
+- **Lists that had lost their numbers.** A list that links to a list style
+  (`w:numStyleLink`) came out without numbers, bullets or indents, and no
+  loss said so. A level starts again, or counts on, where `w:lvlRestart` or
+  a `.doc` says. Where that names the level just before, Word prints no
+  number; Ream keeps it.
+
+- **Several pictures in one paragraph.** Where one of them was old-style, as
+  the formulas of older documents are, only the first was drawn. A run that
+  holds words and a picture lost one or the other.
+
+- **A shape or a chart in a line with something else** stands centred or
+  right where its paragraph does, and on the page the paragraph opens. It
+  stood at the left, or at the foot of the page before.
+
+- **Mirrored shapes and bent connectors.** A shape of a `.ppt` or a `.doc`
+  mirrored on one axis turned the wrong way. An elbow or curved connector
+  bends where it says; all bent in the middle. A level line of an old-style
+  drawing slanted, and a level arrow could be missing.
+
+- **EMF and WMF pictures**, in every format.
+  - An EMF fills its box with the frame its header states. An icon with a
+    caption came out too large, in one file 16 times as wide.
+  - Its words are set in the font the picture names, as far apart as it
+    says. They were in one font whatever it named, a Chinese caption was
+    boxes, and a formula could be one heap of letters.
+  - A WMF keeps the legends, axis words, pies and figures it lost to a clip
+    that had been lifted.
+
+- **Symbols and raised text on slides**, in `.ppt`, `.pptx` and the shapes of
+  a sheet. A symbol font's letters were empty boxes: "ε = 4.0" said
+  "□ = 4.0". Raised and lowered text stood on the line at full size, so CO₂
+  said CO2. HTML, Markdown and `.docx` have both.
+
+- **Old `.ppt` decks.**
+  - Lines and arrows that stand upright or level were missing, and so was
+    every line that leaves its colour to the format. Width, dashes and
+    arrowheads are read, and a slide is painted in the file's order;
+    pictures hid the arrows into them.
+  - Slide numbers, dates and footers show what they stand for, where a "*"
+    was printed. A date that is to be the day the file is opened is left
+    empty, and only the general loss every `.ppt` has says so.
+  - The words of a placeholder are found where an empty one stands before
+    it. A first slide could lose its list.
+
+### Internals
+
+- The model gains, among others, `RunProperties.textAlpha` and `scriptRise`,
+  the math nodes `borderBox` and `phantom`, `restartAfter` on a list level
+  and `rightToLeft` on a table. A shape's text has no `fitToBox` now:
+  old-style WordArt has a `warp`, as the new kind has.
+- The skills and the scope guide say what is cut, drawn and left out now.
+
 ## 1.39.0
 
 A release about Word documents again, and the charts, workbooks and decks
