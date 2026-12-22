@@ -771,7 +771,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   positioned from their `a:xfrm`, turned and mirrored by its `@rot`/`@flip`.
 - Text boxes (`p:sp`) — runs (size, bold/italic/underline stated either way,
   colour, latin font, `cap`), paragraph alignment, the body vertical anchor,
-  bullets and per-level indents.
+  bullets and per-level indents. Raised and lowered text (`baseline`) stands as far
+  off the line as the run says. A symbol font's characters, by `a:sym` or in the
+  run's own font, are read as what they show (Wingdings' arrows, Symbol's Greek);
+  a shape on a sheet and a legacy `.ppt` have both as well.
 - **The style a deck states once** — the presentation's `p:defaultTextStyle`, the
   master's three text families (`p:txStyles`) and each prototype's own
   `a:lstStyle`, in that order, under the slide's own runs. Placeholders inherit

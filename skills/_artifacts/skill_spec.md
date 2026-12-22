@@ -1415,6 +1415,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Symbol characters and raised text of a slide — 2026-12-22, reamkit 1.39.0 (v1 after 2b073cf)
+
+- **Change, symbols:** a character U+F020 to U+F0FF of a run is read through the symbol font
+  the run names for it: `symbolFontRef` of a .ppt run ([MS-PPT] §2.9.14), `a:sym` in a .pptx and
+  in a shape on a sheet (§21.1.2.3.10). A run whose own font is a symbol font has its letters
+  read so too: Symbol `a` is α, Wingdings `ü` a tick. The field was skipped and each letter was
+  an empty box: "ε8 = 4.0" of 42474-2.ppt said "□8 = 4.0".
+- **Change, raised text:** a .ppt run's `position` and DrawingML's `a:rPr@baseline` (§21.1.2.3.9)
+  raise or lower a run by that share of its size. Neither was read, so a deck's CO₂ said CO2.
+  A `baseline="0"` puts a run back on the line, and a bullet stays on it before a raised word.
+- **Assumed:** PowerPoint draws such text at two thirds of its size, as Excel does. PowerPoint's
+  own pages have not been looked at; it waits for the next probe.
+- **Fonts:** the tables of `symbol-fonts.ts` (Symbol, Wingdings, Wingdings 2 and 3, Webdings,
+  Monotype Sorts, Zapf Dingbats). A code of any other font, or with no font named, stays as it
+  was. In Symbol, characters past Latin-1 are left alone: Word reads them by code page, and
+  what PowerPoint does is not measured.
+- **Other targets:** HTML and Markdown have the character and `<sub>`/`<sup>`. A .docx gets
+  `w:sym` with the font and its own code, and `w:vertAlign` (without the exact distance).
+- **Counted:** 14 of 496 decks change, all looked at beside LibreOffice's pages, none of 1133
+  Word files and 654 workbooks.
+- **Checks:** `tests/drawing-symbols.test.ts`; nine of its ten cases fail without the change, the
+  tenth holds that a code with no known font stays.
+- **Found on the way, not done:** a cell set in Wingdings shows the letter (`ü`) and not the tick.
+
 ### The previews of a sheet's embedded objects — 2026-12-22, reamkit 1.39.0 (v1 after 81fc5a8)
 
 - **Change:** a file embedded in a sheet or linked to it (§18.3.1.59 `oleObject`) shows the
@@ -1428,7 +1452,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   `a14:compatExt`), mostly inside an `mc:AlternateContent` round the whole anchor.
 - **Ground and line:** only as the VML shape states them. All nine objects of the corpus
   state white and a black line of 0.75 pt. LibreOffice draws neither. This is the file's own
-  word and has not been compared with a print from Excel.
+  word, not confirmed in Excel.
 - **Losses:** an object without a picture, or with one that cannot be read, is still reported
   as dropped, so `strict` refuses it. A hidden one is left out and not reported, as other hidden
   drawings are. One that does not print (`print="0"`, `x:PrintObject` False) shows in HTML and

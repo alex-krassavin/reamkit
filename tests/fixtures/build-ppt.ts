@@ -107,6 +107,10 @@ export interface PptStyleRun {
   readonly fontRef?: number;
   // The face of the run's East Asian text (oldEAFontRef), by the same index.
   readonly eastAsianFontRef?: number;
+  // The face of the run's symbol characters (symbolFontRef), by the same index.
+  readonly symbolFontRef?: number;
+  /** §2.9.14 position: hundredths above the line, below it where negative. */
+  readonly position?: number;
 }
 
 // A paragraph run in a StyleTextPropAtom, over `length` characters.
@@ -502,10 +506,13 @@ function buildStyleTextProp(
     if (r.colorHex || r.colorSchemeIndex !== undefined) mask |= 0x00040000; // color bit
     if (r.fontRef !== undefined) mask |= 0x00010000; // typeface bit
     if (r.eastAsianFontRef !== undefined) mask |= 0x00200000; // oldEATypeface bit
+    if (r.symbolFontRef !== undefined) mask |= 0x00800000; // symbolTypeface bit
+    if (r.position !== undefined) mask |= 0x00080000; // position bit
     u32(mask);
     if (hasStyle) u16(style); // fontStyle (CFStyle)
     if (r.fontRef !== undefined) u16(r.fontRef); // fontRef, before the size
     if (r.eastAsianFontRef !== undefined) u16(r.eastAsianFontRef); // oldEAFontRef, after it
+    if (r.symbolFontRef !== undefined) u16(r.symbolFontRef);
     if (r.sizePt) u16(r.sizePt); // fontSize (points)
     if (r.colorHex) {
       const hex = r.colorHex;
@@ -516,6 +523,7 @@ function buildStyleTextProp(
     } else if (r.colorSchemeIndex !== undefined) {
       out.push(0, 0, 0, r.colorSchemeIndex); // index 0–7 = a scheme slot
     }
+    if (r.position !== undefined) u16(r.position & 0xffff); // last of the fields
   });
 
   return Uint8Array.from(out);

@@ -67,6 +67,8 @@ export interface ResolvedRunProperties {
    */
   readonly fontHint?: 'eastAsia' | 'cs';
   readonly verticalAlign: VerticalAlign;
+  /** How far a super- or subscript stands off the line, of its size (see `RunProperties.scriptRise`). */
+  readonly scriptRise?: number;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;
   readonly rtl: boolean;

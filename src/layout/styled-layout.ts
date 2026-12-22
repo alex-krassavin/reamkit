@@ -12419,6 +12419,8 @@ function layoutParagraphBlock(
 /**
  * A super/subscript at about two thirds of the base size, raised a third of it
  * or dropped a sixth, as Excel draws one, and Ream outside Word's line model.
+ * A slide's or a shape's text states its own distance (`Run.scriptRise`); that
+ * PowerPoint draws it at the same two thirds is assumed.
  * The base line height does not change: a superscript inside a line of body
  * text must not open the leading. Word's own sizes and offsets are its faces'
  * (see {@link wordScript}).
@@ -13274,7 +13276,7 @@ function tokenizeParagraph(
             }
           : {
               sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
-              risePt: resolvedRun.fontSizePt * script,
+              risePt: resolvedRun.fontSizePt * (resolvedRun.scriptRise ?? script),
             };
     const ownFaces = runFaces(
       options,

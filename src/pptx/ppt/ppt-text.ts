@@ -200,6 +200,10 @@ export interface PptRun {
   readonly colorHex?: string;
   /** The language the run's East Asian text is in, from its TextSpecialInfoAtom. */
   readonly eastAsianLang?: string;
+  /** The face of the run's symbol characters, U+F020 to U+F0FF (its `symbolFontRef`). */
+  readonly symbolFontFamily?: string;
+  /** How far the run is set above the line, or below it, in hundredths of its size (`position`). */
+  readonly positionPct?: number;
 }
 
 /**
@@ -2397,6 +2401,10 @@ interface CharProps {
   colorHex?: string;
   /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
   eastAsianLang?: string;
+  /** The face of the run's symbol characters, by its `symbolFontRef`. */
+  symbolFontFamily?: string;
+  /** The run's `position`: hundredths of its size above the line, below it where negative. */
+  positionPct?: number;
 }
 interface CharRun extends CharProps {
   count: number;
@@ -2571,8 +2579,10 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const colorHex = run.colorHex ?? lvl.colorHex;
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
   const eastAsianFontFamily = run.eastAsianFontFamily ?? lvl.eastAsianFontFamily;
+  const symbolFontFamily = run.symbolFontFamily ?? lvl.symbolFontFamily;
   return {
     ...run,
+    ...(symbolFontFamily !== undefined ? { symbolFontFamily } : {}),
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
     ...(fontFamily !== undefined ? { fontFamily } : {}),
@@ -2592,6 +2602,8 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
     ...(props.eastAsianFontFamily ? { eastAsianFontFamily: props.eastAsianFontFamily } : {}),
     ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
+    ...(props.symbolFontFamily ? { symbolFontFamily: props.symbolFontFamily } : {}),
+    ...(props.positionPct !== undefined ? { positionPct: props.positionPct } : {}),
   };
 }
 
@@ -2606,7 +2618,9 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.colorHex === b.colorHex &&
     a.fontFamily === b.fontFamily &&
     a.eastAsianFontFamily === b.eastAsianFontFamily &&
-    a.eastAsianLang === b.eastAsianLang
+    a.eastAsianLang === b.eastAsianLang &&
+    a.symbolFontFamily === b.symbolFontFamily &&
+    (a.positionPct ?? 0) === (b.positionPct ?? 0)
   );
 }
 
@@ -2678,7 +2692,7 @@ function parseStyleTextProp(
     if (count <= 0) break;
   }
 
-  // --- character runs (§2.9.11 TextCFException) ---
+  // --- character runs (§2.9.14 TextCFException) ---
   const charRuns: Array<CharRun> = [];
   consumed = 0;
   while (consumed < target && off + 8 <= data.length) {
@@ -2865,8 +2879,9 @@ function bulletCharacterIn(
   return bulletCharacter(code);
 }
 
-// §2.9.11 TextCFException, read the same way: the mask, then its fields in byte
-// order. Keeps bold / italic / underline / size / explicit colour.
+// §2.9.14 TextCFException, read the same way: the mask, then its fields in byte
+// order. Keeps bold / italic / underline / size / explicit colour, the faces of
+// its Latin, East Asian and symbol text, and how far it stands off the line.
 function readCfException(
   data: Uint8Array,
   start: number,
@@ -2899,7 +2914,13 @@ function readCfException(
     off += 2;
   }
   if ((mask & 0x00400000) !== 0) off += 2; // ansiFontRef
-  if ((mask & 0x00800000) !== 0) off += 2; // symbolFontRef
+  // symbolFontRef, the face of the characters U+F020 to U+F0FF among the run's
+  // words. Unread, 42474-2's "ε8 = 4.0" began with an empty box.
+  let symbolRef: number | undefined;
+  if ((mask & 0x00800000) !== 0) {
+    symbolRef = u16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00020000) !== 0) {
     const sz = u16(data, off); // fontSize (points)
     off += 2;
@@ -2922,7 +2943,12 @@ function readCfException(
     }
     off += 4;
   }
-  if ((mask & 0x00080000) !== 0) off += 2; // position
+  if ((mask & 0x00080000) !== 0) {
+    // position: hundredths, 30 a superscript and -25 a subscript.
+    const position = off + 2 <= data.length ? (u16(data, off) << 16) >> 16 : 0;
+    off += 2;
+    if (position >= -100 && position <= 100) props.positionPct = position;
+  }
   if (props.fontRef !== undefined) {
     const name = fonts?.[props.fontRef];
     if (name !== undefined && name.length > 0) props.fontFamily = name;
@@ -2930,6 +2956,10 @@ function readCfException(
   if (eastAsianRef !== undefined) {
     const name = fonts?.[eastAsianRef];
     if (name !== undefined && name.length > 0) props.eastAsianFontFamily = name;
+  }
+  if (symbolRef !== undefined) {
+    const name = fonts?.[symbolRef];
+    if (name !== undefined && name.length > 0) props.symbolFontFamily = name;
   }
   return { off, props };
 }

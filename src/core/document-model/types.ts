@@ -169,6 +169,14 @@ export interface RunProperties {
   readonly fontHint?: 'default' | 'eastAsia' | 'cs';
   readonly verticalAlign?: VerticalAlign;
   /**
+   * How far a super- or subscript of a slide or a sheet's shape stands off the
+   * line, as a share of the run's size: DrawingML's `a:rPr@baseline` (0.3 for
+   * PowerPoint's superscript, -0.25 for its subscript) and a .ppt run's
+   * `position`. Absent, the layout's own distance; read only beside a
+   * {@link verticalAlign} that is one of the two.
+   */
+  readonly scriptRise?: number;
+  /**
    * §17.3.2.24 `w:position` — how far the run's text is raised off the
    * baseline (lowered where negative), at the size it has: a drop cap's
    * letter is set down to the baseline of its last line by it.

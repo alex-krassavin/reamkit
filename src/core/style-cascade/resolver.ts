@@ -443,6 +443,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
   const bidiLang = override.bidiLang ?? base.bidiLang;
   const hint = override.fontHint ?? base.fontHint;
+  const scriptRise = override.verticalAlign !== undefined ? override.scriptRise : base.scriptRise;
   const scriptType = override.scriptType ?? base.scriptType;
   const latinForm = override.latinForm ?? base.latinForm;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
@@ -481,6 +482,8 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
     ...(hint === 'eastAsia' || hint === 'cs' ? { fontHint: hint } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
+    // …and its distance goes with it: a layer that states one states both.
+    ...(scriptRise !== undefined ? { scriptRise } : {}),
     ...((override.raisePt ?? base.raisePt) !== undefined
       ? { raisePt: override.raisePt ?? base.raisePt }
       : {}),

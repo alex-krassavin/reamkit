@@ -43,6 +43,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
@@ -1346,8 +1347,7 @@ function parseSlideParagraph(
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {
-      const run = parseSlideRun(child, defaults, colors, resolveLink, themeFonts);
-      if (run) runs.push(run);
+      runs.push(...parseSlideRun(child, defaults, colors, resolveLink, themeFonts));
     }
   }
   // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
@@ -1496,8 +1496,10 @@ function bulletProps(
     (bullet.sizePct !== undefined && base.fontSizePt !== undefined
       ? base.fontSizePt * bullet.sizePct
       : undefined);
+  // A raised first word raises no bullet.
+  const { verticalAlign: _align, scriptRise: _rise, ...onLine } = base;
   return {
-    ...base,
+    ...onLine,
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
     ...(bullet.colorHex !== undefined ? { colorHex: bullet.colorHex } : {}),
     ...(ownFace ? { fontFamily: { ...base.fontFamily, ascii: face, hAnsi: face } } : {}),
@@ -1552,19 +1554,24 @@ function parseSlideRun(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   themeFonts?: ThemeFonts,
-): Run | undefined {
+): Array<Run> {
   const t = poChildren(node).find((c) => poIs(c, 'a:t'));
   const text = t ? poText(t) : '';
-  if (text.length === 0) return undefined;
+  if (text.length === 0) return [];
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
   const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
   const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
   const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
-  return {
+  const run: Run = {
     text,
     properties: settleRunProps(layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts))),
     ...(href ? { href } : {}),
   };
+  const sym = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:sym')) : undefined;
+  return withSymbolsRead(
+    run,
+    sym ? resolveThemeFont(poAttr(sym, 'typeface')?.trim(), themeFonts) : undefined,
+  );
 }
 
 // §21.1.3 a:tbl → a FlowDoc Table: grid column widths (a:tblGrid/a:gridCol @w),
