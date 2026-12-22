@@ -30,7 +30,8 @@ export interface BidiSegment {
   /**
    * The language of the run's complex-script text (`w:lang w:bidi`), or none
    * stated: under `'word'`, how its right-to-left stretch reads a European
-   * number before any letter (see {@link wordReadsNumbersAsArabic}).
+   * number before any letter (see {@link wordReadsNumbersAsArabic}) and a
+   * solidus between two (see {@link wordRtlStretch}).
    */
   readonly lang?: string;
   /**
@@ -216,8 +217,10 @@ function wordIdleOverrides(cps: ReadonlyArray<number>): ReadonlyArray<number> {
  * not the common separator (CS) of UAX #9 that keeps "17/12/2026" one number
  * (rule W4). In a `w:rtl` run Word draws it "2026/12/17", after Hebrew or
  * Arabic, in European or Arabic-Indic digits, with no letters at all (probe
- * armix2, 17.12), while a colon, a full stop or a comma keeps a number whole.
- * Any other neutral would do: `!` stands in for it.
+ * armix2, 17.12), while a colon, a full stop or a comma keeps a number whole,
+ * and so do a fraction slash and a fullwidth solidus (ops, 22.12). It does so
+ * under some languages only (see {@link wordSplitsAtSolidus}). Any other
+ * neutral would do: `!` stands in for it.
  */
 const SOLIDUS = 0x2f;
 const WORD_RTL_NEUTRAL = 0x21;
@@ -225,9 +228,43 @@ const WORD_RTL_NEUTRAL = 0x21;
 /**
  * …and a no-break space, a common separator to UAX #9 too: "1 2" with one
  * between stayed one number, where Word draws it "2 1", under Arabic and
- * Hebrew alike (probes cd2 and cd3, 20.12).
+ * Hebrew alike (probes cd2 and cd3, 20.12), and any other language (ops2,
+ * 22.12).
  */
 const NO_BREAK_SPACE = 0xa0;
+
+/** The languages written in Arabic, Syriac or Thaana letters that Word splits a number at a solidus under. */
+const SOLIDUS_SPLITTING: ReadonlySet<string> = new Set([
+  'ar',
+  'dv',
+  'fa',
+  'ks',
+  'pa-arab',
+  'ps',
+  'sd',
+  'syr',
+  'ug',
+  'ur',
+]);
+
+/**
+ * Whether Word splits a number at a solidus in a right-to-left stretch: where
+ * the language of its first run's complex-script text (`w:lang w:bidi`) is one
+ * written in Arabic, Syriac or Thaana letters, or none is stated. Word draws
+ * "17/12/2026" in a `w:rtl` run "2026/12/17" under no language, ar-SA, ar-EG,
+ * fa-IR, ur-PK, ps-AF, sd-Arab-PK, pa-Arab-PK, ks-Arab, ug-CN, dv-MV and
+ * syr-SY, and whole under he-IL, yi, en-US, fr-FR, de-DE, ru-RU, tr-TR, kk-KZ,
+ * th-TH, hi-IN, ja-JP and ckb-IQ, whatever letter stands before it (our probes
+ * ops2 and ops3, 22.12).
+ *
+ * @param lang The run's complex-script language, if stated.
+ * @returns Whether a solidus splits it.
+ */
+function wordSplitsAtSolidus(lang: string | undefined): boolean {
+  if (lang === undefined || lang === '') return true;
+  const [primary, second] = lang.toLowerCase().split(/[-_]/);
+  return SOLIDUS_SPLITTING.has(primary!) || SOLIDUS_SPLITTING.has(`${primary!}-${second ?? ''}`);
+}
 
 /**
  * The letter Word reads a right-to-left stretch as opening after, where its
@@ -297,8 +334,9 @@ export function wordSetsDigitsApart(lang: string | undefined): boolean {
 }
 
 /**
- * UAX #9 over a right-to-left stretch as Word reads it: its solidus and its
- * no-break spaces plain neutrals, and, where its first run's language says so
+ * UAX #9 over a right-to-left stretch as Word reads it: its no-break spaces
+ * plain neutrals, its solidus one where its first run's language says so
+ * ({@link wordSplitsAtSolidus}), and, where that language says so too
  * ({@link wordReadsNumbersAsArabic}), opening after an Arabic letter.
  *
  * A list's marker keeps its solidus a common separator, as UAX #9 has it:
@@ -316,8 +354,9 @@ export function wordRtlStretch(
   lang: string | undefined,
   marker = false,
 ): Pick<BidiResult, 'levels' | 'types'> {
+  const splits = !marker && wordSplitsAtSolidus(lang);
   const cps = codePoints.map((cp) =>
-    (cp === SOLIDUS && !marker) || cp === NO_BREAK_SPACE ? WORD_RTL_NEUTRAL : cp,
+    (cp === SOLIDUS && splits) || cp === NO_BREAK_SPACE ? WORD_RTL_NEUTRAL : cp,
   );
   if (!wordReadsNumbersAsArabic(lang)) return computeBidi(cps, 'rtl');
   const { levels, types } = computeBidi([ALEF, ...cps], 'rtl');

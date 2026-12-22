@@ -87,6 +87,28 @@ describe("segmentLevels: Word's model", () => {
     ).toEqual([1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
   });
 
+  it('keeps a number whole at a solidus under the languages Word does', () => {
+    // ops2 and ops3 (22.12): Word draws "17/12/2026" "2026/12/17" under the
+    // languages written in Arabic, Syriac or Thaana letters it knows, and whole
+    // under any other, after a Hebrew letter and an Arabic one alike.
+    const split = (lang: string, text = '1/2'): boolean =>
+      segmentLevels([{ text, rtl: true, lang }], 'rtl', 'word').at(-2) === 1;
+    const splitting =
+      'ar-SA ar-EG fa-IR ur-PK ps-AF sd-Arab-PK pa-Arab-PK ks-Arab ug-CN dv-MV syr-SY';
+    const whole = 'he-IL yi en-US fr-FR de-DE ru-RU tr-TR kk-KZ th-TH hi-IN ja-JP ckb-IQ';
+    expect(splitting.split(' ').filter((lang) => !split(lang))).toEqual([]);
+    expect(whole.split(' ').filter((lang) => split(lang))).toEqual([]);
+    expect(['א 1/2', 'ب 1/2'].map((text) => split('he-IL', text))).toEqual([false, false]);
+    expect(['א 1/2', 'ب 1/2'].map((text) => split('fa-IR', text))).toEqual([true, true]);
+    // A no-break space splits it under any; a fraction slash under none (ops).
+    expect(['he-IL', 'fr-FR', 'ar-SA'].map((lang) => split(lang, '1\u{a0}2'))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['he-IL', 'ar-SA'].map((lang) => split(lang, '1\u{2044}2'))).toEqual([false, false]);
+  });
+
   it('keeps consecutive runs that agree in w:rtl one stretch, an empty run between them too', () => {
     // bidi1 b: "ab", " " and "cd", all w:rtl, read "ab cd".
     expect(

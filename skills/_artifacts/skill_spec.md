@@ -1256,6 +1256,36 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A solidus splits a number under some languages only, as Word reads it — 2026-12-22, reamkit 1.38.0 (v1 after the runs behind a note's mark)
+
+- **Change:** Word for Mac splits a number at a solidus in a `w:rtl` run
+  only where the run's `w:lang w:bidi` is a language written in Arabic,
+  Syriac or Thaana letters, or none is stated: "17/12/2026" is drawn
+  "2026/12/17" under no language, ar-SA, ar-EG, fa-IR, ur-PK, ps-AF,
+  sd-Arab-PK, pa-Arab-PK, ks-Arab, ug-CN, dv-MV and syr-SY, and whole under
+  he-IL, yi, en-US, fr-FR, de-DE, ru-RU, tr-TR, kk-KZ, th-TH, hi-IN, ja-JP
+  and ckb-IQ, whichever letter stands before it. 4d49521 had split it under
+  every language from a probe (armix2) under ar-SA alone, so a Hebrew
+  document's dates read backwards under `'word'`; it is in no release. Kept
+  whole, the solidus is drawn in the digits' face. A no-break space splits a
+  number under every language, and a fraction slash (U+2044) or a fullwidth
+  solidus (U+FF0F) under none, as Ream had them (our probes ops, ops2, ops3
+  and ops4, 110 rows, 22.12). `wordRtlStretch` reads the solidus as a
+  neutral only there (`wordSplitsAtSolidus`). A list's number keeps its
+  solidus whole, as before.
+- **Skills:** none. No skill describes bidi.
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, one case more, failing on 3500d58:
+    the 23 languages, the letter before under he-IL and fa-IR, a no-break
+    space and a fraction slash.
+  - The 110 rows under `'word'` stand in Word's order and faces, the
+    fullwidth solidus in Ream's stand-in for MS Gothic.
+  - lv1, lv2, lvq1, lvq2, lnb1 to lnb3, cd1 to cd4, ml1, ml2 and nf1 to nf4
+    are drawn as before.
+  - The corpus, 1156 Word documents under `'word'`: no page changes.
+- **Open:** pa-IN, sd-Deva-IN and a tag without its script (sd, pa) are not
+  measured: sd splits, pa does not.
+
 ### The runs after a note's mark that ends a right-to-left stretch stand in it — 2026-12-22, reamkit 1.38.0 (v1 after the `.pptx` East Asian face)
 
 - **Change:** in a left-to-right paragraph where a note's mark ends a
@@ -3129,7 +3159,8 @@ the 500-line limit.
     in a `w:rtl` run.
 - **Open:** only the ASCII solidus is measured; the fraction slash (U+2044)
   and the fullwidth solidus (U+FF0F), common separators too, are left to
-  UAX #9.
+  UAX #9. Measured 2026-12-22: Word leaves both to it too, and splits at the
+  ASCII one under some languages only (the solidus by language, above).
 
 ### A character Unicode mirrors, set right to left, is drawn as its mirror, and every code point's bidi class is Unicode's — 2026-12-20, reamkit 1.38.0 (v1 after 130f2e2)
 

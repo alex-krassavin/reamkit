@@ -82,8 +82,9 @@ const isPageField = (run: Run): boolean => run.field !== undefined;
  * ‰ or ° beside — all but a hyphen-minus, which Word draws in the
  * complex-script face though it keeps "1-2" whole. Word sets "ש 1,234.56",
  * "ש 1+2", "ש 5%" and "ש $5" in Courier New where the run's cs font is Arial,
- * and the "-" of "ש 1-2" in Arial. Neither a no-break space nor a solidus
- * keeps a number whole, nor anything before or after one read as Arabic.
+ * and the "-" of "ש 1-2" in Arial. A no-break space keeps no number whole, nor
+ * a solidus under the languages Word splits one at (see `wordRtlStretch`), nor
+ * anything before or after one read as Arabic.
  *
  * Not where the run's complex-script language is Hebrew or Yiddish (see
  * `wordSetsDigitsApart`) or the list level it numbers writes Hebrew letters

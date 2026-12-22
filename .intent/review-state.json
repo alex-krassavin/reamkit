@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1040b4849f65d388d38090a45dd9c8311f1a9ca7106999edde07d4d637649424",
+      "fingerprint": "ab1920f8bdff0b5a3f55364f593724a3d410bf4d5597c9451225dd9429829259",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "e4a165cc5c28850a9cdeed898dbda6999aba4f3354fe70b23a5451f73b17c73c",
+        "skills/_artifacts/skill_spec.md": "975288d88ae85781562c799ae4107f0a346edbeef9ce00665a0dfc44dd08e464",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a095511013b1311885f918aad0f42aa5474a6c4c",
+      "head": "288b907f6103486eba0753a48da2e7771d295f57",
       "outcome": "updated",
-      "reason": "spec: new entry for the runs after a note's mark that ends a right-to-left stretch (probes nf3, nf4), and four open items of older entries marked closed with their evidence; no skill describes bidi order",
+      "reason": "spec: new entry for the languages a solidus splits a number under (probes ops to ops4), and the older solidus entry's open item answered; no skill describes bidi order",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at a095511013b1311885f918aad0f42aa5474a6c4c"
+        "Changed: skills/_artifacts/skill_spec.md at 288b907f6103486eba0753a48da2e7771d295f57"
       ]
     }
   }
