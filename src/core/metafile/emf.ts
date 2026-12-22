@@ -456,7 +456,18 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
         // ellipse. A pie closes through that centre and a chord straight
         // across; an arc is only the curve, so it is stroked and never filled.
         paint(
-          arcSegments(px, at(8), at(12), at(16), at(20), at(24), at(28), at(32), at(36), type),
+          arcSegments(
+            px,
+            at(8),
+            at(12),
+            at(16),
+            at(20),
+            at(24),
+            at(28),
+            at(32),
+            at(36),
+            type === 47 ? 'pie' : type === 46 ? 'chord' : 'arc',
+          ),
           type !== 45,
           true,
         );
@@ -873,7 +884,7 @@ const KAPPA = 0.5522847498307936;
 
 /**
  * §2.3.5.2/.4/.13 — the wedge, chord or bare curve an `EMR_ARC`, `EMR_CHORD` or
- * `EMR_PIE` draws.
+ * `EMR_PIE` draws, and their WMF siblings (MS-WMF §2.3.3.1/.2/.13).
  *
  * All three state the same thing: an ellipse inscribed in a box, and two points
  * naming RAYS from its centre. The arc runs from where the first ray crosses
@@ -889,10 +900,10 @@ const KAPPA = 0.5522847498307936;
  * @param l,t,r,b    The box the ellipse is inscribed in.
  * @param sx,sy      The point naming the ray the arc starts at.
  * @param ex,ey      The point naming the ray it ends at.
- * @param type       The record type, which decides how the figure closes.
+ * @param figure     How the figure closes.
  * @returns The path segments, in page coordinates.
  */
-function arcSegments(
+export function arcSegments(
   map: Mapper,
   l: number,
   t: number,
@@ -902,7 +913,7 @@ function arcSegments(
   sy: number,
   ex: number,
   ey: number,
-  type: number,
+  figure: 'pie' | 'chord' | 'arc',
 ): Array<PathSegment> {
   const cx = (l + r) / 2;
   const cy = (t + b) / 2;
@@ -921,7 +932,7 @@ function arcSegments(
     map(cx + rx * Math.cos(a), cy + ry * Math.sin(a));
   const segs: Array<PathSegment> = [];
   const from = point(start);
-  if (type === 47) {
+  if (figure === 'pie') {
     // A pie opens at the centre and runs out to the arc.
     const c = map(cx, cy);
     segs.push({ op: 'move', x: c.x, y: c.y }, { op: 'line', x: from.x, y: from.y });
@@ -948,7 +959,7 @@ function arcSegments(
     const to = point(a1);
     segs.push({ op: 'cubic', x1: t0.x, y1: t0.y, x2: t1.x, y2: t1.y, x: to.x, y: to.y });
   }
-  if (type !== 45) segs.push({ op: 'close' });
+  if (figure !== 'arc') segs.push({ op: 'close' });
   return segs;
 }
 

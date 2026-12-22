@@ -31,10 +31,58 @@ import {
 } from '@/core/metafile/picture';
 import { cropDib, readDib } from '@/core/metafile/dib';
 import { makeBlitter } from '@/core/metafile/blit';
-import { ellipseSegments } from '@/core/metafile/emf';
+import { arcSegments, ellipseSegments } from '@/core/metafile/emf';
 import { fromSymbolFont, symbolGeometryOf, symbolOutline } from '@/core/metafile/symbol-fonts';
 
 const PLACEABLE_KEY = 0x9ac6cdd7;
+
+type ClipBox = NonNullable<DeviceContext['clip']>;
+
+/**
+ * How the units of a WMF's records come to the page (§3.1.5): the window they
+ * are counted in, and how much of the picture it covers. That is all of it until
+ * the viewport is scaled, as it is for each of the two charts of 37625.ppt's
+ * sixteenth slide, which are pictures inside one picture.
+ */
+interface View {
+  readonly x: number;
+  readonly y: number;
+  readonly cx: number;
+  readonly cy: number;
+  /** The viewport's share of the picture's width and height. */
+  readonly wide: number;
+  readonly high: number;
+}
+
+/** A change of units: `x' = x · sx + dx`, and so for y. */
+interface UnitMap {
+  readonly sx: number;
+  readonly sy: number;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** A box as shares of the picture, where a clip keeps still when the window moves. */
+function onPage(view: View, box: ClipBox): ClipBox {
+  const sx = view.wide / (view.cx || 1);
+  const sy = view.high / (view.cy || 1);
+  const xs = [(box.left - view.x) * sx, (box.right - view.x) * sx];
+  const ys = [(box.top - view.y) * sy, (box.bottom - view.y) * sy];
+  return {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  };
+}
+
+/** What takes one view's units to another's, at the same place of the picture. */
+function between(from: View, to: View): UnitMap {
+  const ratio = (a: number, b: number): number => (a !== 0 && b !== 0 ? b / a : 1);
+  const sx = (ratio(from.cx, to.cx) * from.wide) / to.wide;
+  const sy = (ratio(from.cy, to.cy) * from.high) / to.high;
+  return { sx, sy, dx: to.x - from.x * sx, dy: to.y - from.y * sy };
+}
 
 /** Whether the bytes open with a WMF header — placeable or bare (§2.3.2.2). */
 export function isWmf(bytes: Uint8Array): boolean {
@@ -47,9 +95,6 @@ export function isWmf(bytes: Uint8Array): boolean {
 }
 
 const RECORD_NAMES: ReadonlyMap<number, string> = new Map([
-  [0x0922, 'pie'],
-  [0x0830, 'chord'],
-  [0x0817, 'arc'],
   [0x0419, 'flood fill'],
   [0x0548, 'flood fill'],
   [0x0f7, 'palette'],
@@ -90,29 +135,25 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
     if (free >= 0) objects[free] = obj;
     else objects.push(obj);
   };
-  const stack: Array<DeviceContext> = [];
+  const stack: Array<{ dc: DeviceContext; view: View }> = [];
   let dc = newDeviceContext();
-  let win = { x: 0, y: 0, cx: 0, cy: 0 };
-  // §2.3.5.13 — SETWINDOWORG moves the frame the records AFTER it are drawn in,
-  // and a metafile may move it many times. The box below can describe only one
-  // frame, so every primitive is re-expressed in the FIRST one as it is read.
-  // Kept as the last window instead, 41246-2's coloured bands were laid out
-  // against an origin set long after they were drawn and came off the slide's
-  // left edge.
-  let origin: { x: number; y: number } | undefined;
+  let view: View = { x: 0, y: 0, cx: 0, cy: 0, wide: 1, high: 1 };
+  // Every primitive is told in the units of the window the FIRST one was drawn
+  // through, which is the picture's box: a metafile may move its window many
+  // times. Kept as the last window instead, 41246-2's coloured bands were laid
+  // out against an origin set long after they were drawn and came off the
+  // slide's left edge.
+  let first: View | undefined;
   // Draws one primitive, and hands back how to put another in its place (the
   // blitter's mask, which its picture replaces), moved the same way.
   const emit = (prim: PicturePrim): ((next: PicturePrim) => void) | undefined => {
-    if (clippedAway(dc, primBounds(prim))) return undefined;
-    origin ??= { x: win.x, y: win.y };
-    const dx = origin.x - win.x;
-    const dy = origin.y - win.y;
-    const moved = (p: PicturePrim): PicturePrim =>
-      dx === 0 && dy === 0 ? p : shiftPrim(p, dx, dy);
+    if (clippedAway(dc, onPage(view, primBounds(prim)))) return undefined;
+    first ??= view;
+    const map = between(view, first);
     const at = prims.length;
-    prims.push(moved(prim));
+    prims.push(movePrim(prim, map));
     return (next) => {
-      prims[at] = moved(next);
+      prims[at] = movePrim(next, map);
     };
   };
 
@@ -214,26 +255,44 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
         off = bytes.length;
         continue;
       case 0x020b: // META_SETWINDOWORG — y then x
-        win = { ...win, x: p(1), y: p(0) };
+        view = { ...view, x: p(1), y: p(0) };
         break;
       case 0x020c: // META_SETWINDOWEXT
-        win = { ...win, cx: p(1), cy: p(0) };
+        view = { ...view, cx: p(1), cy: p(0) };
+        break;
+      case 0x0412: // META_SCALEVIEWPORTEXT — y divisor, y factor, x divisor, x factor
+        if (p(0) !== 0 && p(2) !== 0) {
+          view = { ...view, wide: (view.wide * p(3)) / p(2), high: (view.high * p(1)) / p(0) };
+        }
         break;
       // §2.3.2 — the clip the records after it are limited to. Only the
       // rectangular forms are modelled; a shape wholly outside one is dropped.
       case 0x0416: // META_INTERSECTCLIPRECT — bottom, right, top, left
         dc = {
           ...dc,
-          clip: intersectClip(dc, { bottom: p(0), right: p(1), top: p(2), left: p(3) }),
+          clip: intersectClip(
+            dc,
+            onPage(view, { bottom: p(0), right: p(1), top: p(2), left: p(3) }),
+          ),
         };
         break;
+      // The region named takes the place of the clip so far, and naming none lifts
+      // it. Regions are not modelled, so what is under either is drawn whole:
+      // GeomLec1.pptx cuts to an empty rectangle and lifts that before each
+      // label, and all of its figure but one arc went with the cut.
+      case 0x012c: // META_SELECTCLIPREGION
+        {
+          const { clip: _lifted, ...rest } = dc;
+          dc = rest;
+        }
+        break;
       case 0x001e: // META_SAVEDC
-        stack.push(cloneDc(dc));
+        stack.push({ dc: cloneDc(dc), view });
         break;
       case 0x0127: // META_RESTOREDC
         {
           const back = Math.max(1, -p(0));
-          for (let i = 0; i < back && stack.length > 0; i++) dc = stack.pop()!;
+          for (let i = 0; i < back && stack.length > 0; i++) ({ dc, view } = stack.pop()!);
         }
         break;
       case 0x012d: // META_SELECTOBJECT
@@ -320,6 +379,28 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
         paint(
           ellipseSegments((x, y) => ({ x, y }), p(3), p(2), p(1), p(0)),
           true,
+          true,
+        );
+        break;
+      // §2.3.3.13/.2/.1 — the points naming the two rays, the second one first,
+      // and then the box.
+      case 0x081a: // META_PIE
+      case 0x0830: // META_CHORD
+      case 0x0817: // META_ARC
+        paint(
+          arcSegments(
+            (x, y) => ({ x, y }),
+            p(7),
+            p(6),
+            p(5),
+            p(4),
+            p(3),
+            p(2),
+            p(1),
+            p(0),
+            fn === 0x081a ? 'pie' : fn === 0x0830 ? 'chord' : 'arc',
+          ),
+          fn !== 0x0817,
           true,
         );
         break;
@@ -446,13 +527,20 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
     off += size * 2;
   }
 
-  const box = frame ?? {
-    left: win.x,
-    top: win.y,
-    right: win.x + (win.cx || 1000),
-    bottom: win.y + (win.cy || 1000),
-  };
-  // §2.3.5.12 — a window EXTENT may be negative, which turns that axis round:
+  // The box is the window's, and the placeable header's only where no window is
+  // stated: the header counts in a unit of its own. That of fdo74792.docx's
+  // image3 says 1763 by 606 of a picture drawn in a window of 16000 by 5498.
+  const page = first ?? view;
+  const box =
+    frame && (page.cx === 0 || page.cy === 0)
+      ? frame
+      : {
+          left: page.x,
+          top: page.y,
+          right: page.x + (page.cx || 1000) / page.wide,
+          bottom: page.y + (page.cy || 1000) / page.high,
+        };
+  // §2.3.5.30 — a window EXTENT may be negative, which turns that axis round:
   // the origin then names the far corner, not the near one, and logical y grows
   // UPWARD. 38256.ppt's clipart sets the origin at (-1031, 945) with an extent
   // of (2000, -1838), so its top edge is at -893 and the origin sits on its
@@ -463,7 +551,7 @@ export function readWmf(bytes: Uint8Array): MetaPicture {
   // A `MetaPicture`'s y runs DOWN, so an inverted axis is mirrored back here
   // rather than carried downstream: everything past this reader sees one
   // convention.
-  const flipped = win.cy < 0 ? prims.map((p) => mirrorPrimY(p, box.top + box.bottom)) : prims;
+  const flipped = page.cy < 0 ? prims.map((p) => mirrorPrimY(p, box.top + box.bottom)) : prims;
   return {
     left: Math.min(box.left, box.right),
     top: Math.min(box.top, box.bottom),
@@ -511,22 +599,54 @@ function pushText(
   });
 }
 
-// A primitive moved into another frame: the metafile's own units, y down.
-function shiftPrim(prim: PicturePrim, dx: number, dy: number): PicturePrim {
-  if (prim.kind === 'text') return { ...prim, x: prim.x + dx, y: prim.y + dy };
-  if (prim.kind === 'image') return { ...prim, x: prim.x + dx, y: prim.y + dy };
+// A primitive told in the units of another view, still y down.
+function movePrim(prim: PicturePrim, { sx, sy, dx, dy }: UnitMap): PicturePrim {
+  if (sx === 1 && sy === 1 && dx === 0 && dy === 0) return prim;
+  const [wide, high] = [Math.abs(sx), Math.abs(sy)];
+  if (prim.kind === 'text') {
+    const run = prim.runLu;
+    return {
+      ...prim,
+      x: prim.x * sx + dx,
+      y: prim.y * sy + dy,
+      sizeLu: prim.sizeLu * high,
+      ...(run ? { runLu: { lastAt: run.lastAt * wide, advance: run.advance * wide } } : {}),
+    };
+  }
+  if (prim.kind === 'image') {
+    const [x1, x2] = [prim.x * sx + dx, (prim.x + prim.width) * sx + dx];
+    const [y1, y2] = [prim.y * sy + dy, (prim.y + prim.height) * sy + dy];
+    return {
+      ...prim,
+      x: Math.min(x1, x2),
+      y: Math.min(y1, y2),
+      width: prim.width * wide,
+      height: prim.height * high,
+    };
+  }
+  const stroke = prim.stroke;
   return {
     ...prim,
+    // The layout takes a pen's width by the picture's width, as it does here.
+    ...(stroke
+      ? {
+          stroke: {
+            ...stroke,
+            widthPt: stroke.widthPt * wide,
+            ...(stroke.dash ? { dash: stroke.dash.map((d) => d * wide) } : {}),
+          },
+        }
+      : {}),
     paths: prim.paths.map((path) => ({
       ...path,
       segments: path.segments.map((sg) =>
         'x' in sg
           ? {
               ...sg,
-              x: sg.x + dx,
-              y: sg.y + dy,
-              ...('x1' in sg ? { x1: sg.x1 + dx, y1: sg.y1 + dy } : {}),
-              ...('x2' in sg ? { x2: sg.x2 + dx, y2: sg.y2 + dy } : {}),
+              x: sg.x * sx + dx,
+              y: sg.y * sy + dy,
+              ...('x1' in sg ? { x1: sg.x1 * sx + dx, y1: sg.y1 * sy + dy } : {}),
+              ...('x2' in sg ? { x2: sg.x2 * sx + dx, y2: sg.y2 * sy + dy } : {}),
             }
           : sg,
       ),

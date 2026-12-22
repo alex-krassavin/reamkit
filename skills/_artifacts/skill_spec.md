@@ -1415,6 +1415,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Windows, clips and pies of a WMF picture — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Clip:** a clip stays where it is on the page when the window moves on; it was held against the
+  new window. The words of three of four coloured bands of 41246-2.ppt slide 3 were gone.
+- **Clip lifted:** `META_SELECTCLIPREGION` takes the place of the clip so far. Regions are not
+  modelled, so what is under one is drawn whole. The record was passed over, and a file that cuts
+  to an empty rectangle and lifts the cut lost what followed: the figure of
+  ae.ac.uaeu.faculty_nafaachbili_GeomLec1.pptx slide 10, the axis words of tdf133448.docx, the
+  legend and the points of 23884_defense_FINAL_OOimport_edit.ppt slide 25.
+- **Window:** `META_SAVEDC` keeps the window with the rest ([MS-WMF] §2.3.5.11 and §3.1.5), and
+  `META_SCALEVIEWPORTEXT` (§2.3.5.12) gives a window a share of the picture: 37625.ppt slide 16 is
+  two charts inside one picture. All is told in the units of the window the first thing was drawn
+  through, and that window is the picture's box. A placeable header's box is used only where no
+  window is stated, since it counts in a unit of its own.
+- **Pie, chord, arc:** drawn (§2.3.3.13, §2.3.3.2, §2.3.3.1). The table had a wrong number for the
+  pie, 0x0922 for 0x081A, so it was not even noted as skipped.
+- **Counted:** 5 of the 162 corpus files that hold a metafile or are a .ppt change, each on one
+  page, all as LibreOffice has them. No page of Office was printed.
+- **Not done:** `META_EXCLUDECLIPRECT` and regions; a viewport set outright (three thumbnails, not
+  drawn); a pen of no width is drawn as one unit wide, thicker than LibreOffice's.
+- **Checks:** `tests/metafile.test.ts`, five new cases, which fail without the change.
+
 ### The words of a slide with an empty placeholder, .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
 
 - **Change:** a placeholder's words are found where an empty one stands before it. A shape names
