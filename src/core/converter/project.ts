@@ -73,7 +73,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.typesetBy ? { typesetBy: flow.typesetBy } : {}),
     ...(flow.markersStand === false ? { markersStand: false as const } : {}),
     ...(flow.directionStated ? { directionStated: true } : {}),
-    ...(flow.floatsOverText ? { floatsOverText: true } : {}),
+    ...(flow.floatsOverText ? { floatsOverText: flow.floatsOverText } : {}),
     ...(flow.compatibilityMode !== undefined ? { compatibilityMode: flow.compatibilityMode } : {}),
     ...(flow.defaultTabStopPt !== undefined ? { defaultTabStopPt: flow.defaultTabStopPt } : {}),
   };

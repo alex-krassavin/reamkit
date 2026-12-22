@@ -646,6 +646,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
     directionStated: true,
+    floatsOverText: 'drawings',
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
   return {
@@ -1577,6 +1578,7 @@ function toFloatAnchor(f: DocFloat): FloatAnchor {
     wrap,
     ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
     ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
+    zOrder: f.order,
     // It states no reach, and its box lies on its side with it (our probes
     // rwf15d and rwi15d, 23.12).
     ...(f.turned ? { effectExtent: 'turned' as const, boxTurns: true as const } : {}),

@@ -612,9 +612,10 @@ export interface PageItemBase {
   readonly behind?: boolean;
   /**
    * The item stands IN FRONT of the page's text and covers it — a drawing
-   * floating over a spreadsheet's cells. A page paints its text after its
-   * shapes, so such items are painted as a second layer, every pass again,
-   * once the first layer's text is down.
+   * floating over a spreadsheet's cells or a Word page's words. A page paints
+   * its text after its shapes, so such items are painted as a second layer,
+   * every pass again, once the first layer's text is down. `false` is said of a
+   * drawing that keeps out of that layer though its fellows go there.
    */
   readonly over?: boolean;
   /**
@@ -1006,6 +1007,33 @@ export function buriesWords(items: ReadonlyArray<PageItem>): boolean {
   return items.some(
     (item, i) => item.type === 'line' && isCovered(item, covers, (c) => (at.get(c) ?? 0) > i),
   );
+}
+
+/**
+ * A header's or footer's items with its words under the drawings in front of
+ * them. Word for Mac hides those words, and prints the body's over the drawing
+ * all the same (our probe frt15 c9, c10): a band stands behind the page. So a
+ * band with covered words goes behind the content whole, in the order it paints.
+ * One whose drawings cover none of its words comes back as it was.
+ *
+ * @param items The band's items, as laid out.
+ * @param front Those of its drawings in front, with their z-order.
+ */
+export function underItsDrawings(
+  items: ReadonlyArray<PageItem>,
+  front: ReadonlyMap<PageItem, number>,
+): Array<PageItem> {
+  const covers = coveringItems([...front.keys()]);
+  const under = items.filter((item) => !front.has(item));
+  if (!under.some((item) => item.type === 'line' && isCovered(item, covers, () => true))) {
+    return [...items];
+  }
+  const pass = (item: PageItem): number =>
+    ['fill', 'image', 'border', 'shape', 'line'].indexOf(item.type);
+  return [
+    ...under.sort((a, b) => pass(a) - pass(b)),
+    ...[...front].sort((a, b) => a[1] - b[1]).map(([item]) => item),
+  ].map((item) => ({ ...item, behind: true }));
 }
 
 /**

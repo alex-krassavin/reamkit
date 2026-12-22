@@ -1415,6 +1415,38 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A drawing in front of the text hides what stands under it — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+
+- **Change:** a Word document's drawing in front of the text (`behindDoc="0"`, a VML shape with a
+  `z-index` that is not negative or with none, a .doc's with `fBelowText` off) is painted over the
+  text and hides it by its fill. Every line was painted after every drawing, so the words of the
+  page stood across a filled box. Drawings cover each other's words by their z-order.
+- **Measured in Word** (Word for Mac, our probe frt, 18 cases, compatibility modes 14 and 15 alike,
+  and LibreOffice's .doc copy of it): a body drawing in front covers body text, tables and their
+  rules, the header, footnotes, floating tables and frames. A half-clear fill shows the words pale,
+  no fill hides nothing, an ellipse hides by its outline. A header's own drawing in front covers the
+  header's words, and the body's text prints over it. Word's PDF keeps the covered words in its text.
+- **LibreOffice** has it the same but for three: a header's own words, a floating table and a frame
+  stay above the drawing. The profile 'libreoffice' follows it.
+- **The words** stay in the PDF's text layer, as in Word's, and whole in Markdown, HTML and .docx.
+- **Covered text is a loss** (`dropped`, "covered text", one a page, with the number of
+  words and the first line), as cut text is, so `strict` refuses it. Word hides the same words, but
+  Ream cannot tell that it does: three more files hid words at first, by a misplacement of ours (the
+  entry below mended them). A word counts by its middle, under a fill no light comes through; a
+  picture in the line is no word, a formula is one.
+- **Not hidden, on purpose:** text under a drawing it should go round (`wp:wrapSquare`, `wrapTight`,
+  `wrapThrough`) in a table cell, a header or a footer. Ream takes no text round a drawing's sides
+  there and Word does, so the words are left to be read. 7 corpus files have such a drawing in a cell
+  and 8 in a header or footer.
+- **Found on the way:** a page colour (`w:background`) was painted over everything that stands
+  behind the text. It is painted first now.
+- **Compared:** 1156 Word files, 226 change (220 under 'libreoffice'), nearly all in the order of painting
+  alone, no page count among them. 8 look different, each looked at beside LibreOffice's page. 7 report
+  covered text, under each profile: NoFillAttrInImagedata.docx, drawinglayer-pic-pos.docx, fdo74605.docx,
+  n758883.docx, tdf108973_foregroundTextbox.docx, tdf121659_loseColumnBrNextToShape.docx and
+  tdf124398_groupshapeChart.docx. LibreOffice hides the same words in all of them.
+- **Checks:** `tests/front-drawings.test.ts`, 14 cases, and `tests/fixtures/doc/F24-lo-front-drawings.doc`.
+
 ### The box a turned drawing is placed by, and `wp:effectExtent` — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 - **Change:** an anchored drawing that is turned, or that states a reach past its edges, is aligned,
@@ -1914,9 +1946,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   LibreOffice sets untrimmed letters 9 to 12 % taller. Of the 8 decks with bent text none
   changes to the eye.
 - **Checks:** `tests/vml-word-art.test.ts`, `tests/text-warp.test.ts`.
-- **Found on the way, not done:** a drawing in front of the text does not cover it in a Word
-  document, only on a sheet. Word hides the words under a filled box (wrp15 3, 4). A picture
-  that fills a VML shape is not drawn.
+- **Found on the way:** Word hides the words under a filled box in front of them (wrp15 3, 4);
+  the entry of 23 December has it. A picture that fills a VML shape is not drawn.
 
 ### Lines, arrows and outlines of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after f0b5585)
 

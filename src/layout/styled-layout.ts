@@ -123,7 +123,7 @@ import type { BidiSegment } from '@/core/bidi';
 import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
-import { buriesWords, pageItemBounds } from '@/layout/page-doc';
+import { buriesWords, pageItemBounds, underItsDrawings } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
@@ -295,6 +295,7 @@ import {
 } from '@/layout/float-position';
 import { cutAwayLoss, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
+import { coveredLosses } from '@/layout/covered-words';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 
 /**
@@ -910,9 +911,10 @@ export interface StyledRenderOptions {
    * The document's front floats COVER the text under them. A spreadsheet's
    * drawings float over its cells — a note's box hides the value beside its
    * cell, a chart the data it sits on — where the passes a page is painted in
-   * put every line of text over every shape. See `FlowDoc.floatsOverText`.
+   * put every line of text over every shape. A Word document's DRAWINGS cover
+   * it, its floating tables and frames do not. See `FlowDoc.floatsOverText`.
    */
-  readonly floatsOverText?: boolean;
+  readonly floatsOverText?: boolean | 'drawings';
   /**
    * Per-run font resolution: when supplied, each text run picks the registry of
    * its declared family (sans→arimo / serif→tinos / mono→cousine via the run's
@@ -4052,6 +4054,14 @@ function layoutOnce(
     if (undrawn) options.losses.push(undrawn);
     const cutAway = cutAwayLoss(pages);
     if (cutAway) options.losses.push(cutAway);
+    if (options.floatsOverText === 'drawings') {
+      const clear = new Set(
+        [...imageResources.values()]
+          .filter((r) => r.prepared?.smaskData !== undefined)
+          .map((r) => r.resourceName),
+      );
+      options.losses.push(...coveredLosses(pages, (name) => clear.has(name)));
+    }
   }
 
   return {
@@ -4677,6 +4687,8 @@ function layoutBandSet(
               geometry.contentWidth,
               widths,
             ),
+          // LibreOffice sets a header's own words over its drawings (frt15 c10).
+          options.floatsOverText === 'drawings' && options.layoutProfile !== 'libreoffice',
         ),
       );
     };
@@ -9737,14 +9749,14 @@ function emitCellFloat(cf: CellFloat, ctx: CellAnchorCtx, frame: FloatFrame): vo
   if (!float) return;
   const x = floatXIn(frame, float, cf.block.widthPt);
   const topYUp = floatTopYUpIn(frame, float, cf.block.heightPt);
-  emitDrawing(
-    cf.block,
-    x,
-    topYUp,
-    ctx.sink(float.behind === true, float.zOrder),
-    ctx.pageHeight,
-    undefined,
-  );
+  const items: Array<PageItem> = [];
+  emitDrawing(cf.block, x, topYUp, items, ctx.pageHeight, undefined);
+  // A cell's text does not go round its drawings, as Word's does, so one that
+  // has it go round covers none of it.
+  const besideText = float.wrap !== 'none' && float.behind !== true;
+  ctx
+    .sink(float.behind === true, float.zOrder)
+    .push(...(besideText ? items.map((item) => ({ ...item, over: false })) : items));
   if (float.wrap !== 'none') {
     ctx.exclude(float, x, topYUp, cf.block.widthPt, cf.block.heightPt);
   }
@@ -10071,6 +10083,15 @@ function pictureOutlineItems(
   }));
 }
 
+/**
+ * Whether an item is a drawing's in a Word document, which covers the text: only
+ * drawings have a place in the z-order. One the text should have gone round, and
+ * does not in Ream, says that it covers none (see `emitCellFloat`).
+ */
+function coversText(item: PageItem): boolean {
+  return item.z !== undefined && item.over !== false;
+}
+
 // `startY` is in the internal y-up frame the band math works in; the emitted
 // items carry top-left coordinates like everything else on a page.
 function drawBlocksSequentially(
@@ -10090,8 +10111,12 @@ function drawBlocksSequentially(
   // §17.3.1.11 — a paragraph laid out again at per-line widths: given, the
   // lines beside a drop cap in the band stand beside it, as in the body.
   reflow?: (paragraph: Paragraph, widths: ReadonlyArray<number>) => ParagraphBlock,
+  // Whether a drawing in front of the band's words covers them (floatsOverText).
+  drawingsCover = false,
 ): Array<PageItem> {
   const out: Array<PageItem> = [];
+  // The items of the drawings in front of the band's words, by their z-order.
+  const front = new Map<PageItem, number>();
   let cursorY = startY;
   const spacing = new SpacingStack(collapse);
   // §17.3.1.24 — where the box of the paragraph above ended, when it goes on
@@ -10166,6 +10191,13 @@ function drawBlocksSequentially(
   const ordered = blocks.some(isBehind)
     ? [...blocks.filter(isBehind), ...blocks.filter((b) => !isBehind(b))]
     : blocks;
+  // The band's text does not go round a drawing at its sides, as Word's does, so
+  // one that has it go round covers none of it.
+  const inFrontFrom = (from: number, float: FloatAnchor | undefined): void => {
+    if (!drawingsCover || float?.zOrder === undefined || float.behind === true) return;
+    if (float.wrap !== 'none') return;
+    for (const item of out.slice(from)) front.set(item, float.zOrder);
+  };
   for (const block of ordered) {
     // A header is not only paragraphs. A letterhead is very often ONE TABLE —
     // logo in the left cell, institute in the right — and the band drew
@@ -10219,6 +10251,7 @@ function drawBlocksSequentially(
         anchored?.x ??
         startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
       const top = anchored?.top ?? cursorY;
+      const from = out.length;
       out.push({
         type: 'image',
         x: pt(x),
@@ -10245,6 +10278,7 @@ function drawBlocksSequentially(
           ),
         );
       }
+      inFrontFrom(from, block.float);
       claim(block.float, x, top, block);
       // An ANCHORED drawing is out of the flow: it takes no band height, or the
       // two logos FDO78292.docx anchors side by side in its footer stack up
@@ -10268,6 +10302,7 @@ function drawBlocksSequentially(
       const top = anchored?.top ?? cursorY;
       const from = out.length;
       emitShapeItems(block, x, top - block.heightPt, out, pageHeight, structId);
+      inFrontFrom(from, block.float);
       claim(block.float, x, top, block);
       if (anchored !== undefined && block.float?.dropCap && reflow) {
         const gap = block.float.wrapDist?.rightPt ?? 0;
@@ -10367,7 +10402,7 @@ function drawBlocksSequentially(
     spacing.close(pb.spacingAfterPt);
   }
   for (const cap of caps) clipDropCapItems(cap, pageHeight);
-  return out;
+  return front.size > 0 ? underItsDrawings(out, front) : out;
 
   /**
    * The paragraph broken again to the room the drop caps leave its lines, from
@@ -19747,11 +19782,22 @@ class PageAssembler {
    * The front floats as the page paints them: over its text, when the
    * document's floats cover what is under them (StyledRenderOptions
    * floatsOverText); in the ordinary passes, under it, otherwise.
+   *
+   * A Word document's drawings do, and only they have a place in the z-order.
+   * Its floating tables and its frames stay with the text, under the drawings,
+   * as Word for Mac prints them (our probe frt15 c16, c17). LibreOffice sets
+   * their words over a drawing.
    */
   private inFront(items: ReadonlyArray<PageItem>): ReadonlyArray<PageItem> {
-    return this.ctx.options?.floatsOverText === true
-      ? items.map((item) => ({ ...item, over: true }))
-      : items;
+    const over = this.ctx.options?.floatsOverText;
+    if (!over) return items;
+    if (over === 'drawings') {
+      if (!items.some(coversText)) return items;
+      if (this.ctx.options?.layoutProfile !== 'libreoffice') {
+        return items.map((item) => (coversText(item) ? { ...item, over: true } : item));
+      }
+    }
+    return items.map((item) => (item.over === false ? item : { ...item, over: true }));
   }
   /**
    * Side-wrapping floats (wrapSquare/tight/through): rectangles the body text
@@ -21462,8 +21508,9 @@ class PageAssembler {
       sheet ? items.map((item) => turnOntoSheet(item, sheet.width)) : items;
     this.pages.push({
       commands: [
-        // §17.2.1 — the page background is under everything, paper and all.
-        ...onSheet(this.pageBackgroundItems()),
+        // §17.2.1 — the page background is under everything, paper and all, and
+        // under what stands behind the text too.
+        ...onSheet(this.pageBackgroundItems()).map((item) => ({ ...item, behind: true })),
         ...onSheet(this.pageBorderItems()),
         ...onSheet([...this.bandRules, ...this.columnSeparatorItems()]),
         ...(header.drawFor?.(bandPage) ?? header.commands),

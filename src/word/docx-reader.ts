@@ -399,6 +399,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     fontTable,
     typesetBy: 'word',
     directionStated: true,
+    floatsOverText: 'drawings',
   };
   return { doc, losses };
 }

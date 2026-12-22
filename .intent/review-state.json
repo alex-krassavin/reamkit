@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "c3c9eb09e2a34092b3f05e4bdb4ad1987ed34550b9701f8cf410d71108d2fa19",
+      "fingerprint": "88b86d6e1399c05910eb257376f8583208b9fcef388ab7d3aa45c242741be903",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
+        "src/core/converter/project.ts": "5ce4f6d397b4b13ce2c0480f2f0d625798070313023a9c95e5c5af47d5228f7c",
         "src/core/converter/ream.ts": "6f76ab8b114e9f2768f832ca0173ab0dd6f0cc4001ab3f150e70b9c5bb699f85",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,28 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/layout/undrawn.ts": "561371ab571eec0e45eeeea24cf2fdc57eb5b92f096f4edf14e21c46cf1df54b"
       },
-      "head": "660cef4d9e87310b2ddd00abcef1487f879a769e",
+      "head": "2ba99fdc2b3eec5a56dee780849e3117b6293a9e",
       "outcome": "updated",
-      "reason": "Deleted paragraph marks, .ppt dates, a line's own opacity and a named VML shape's picture: the skills' words still hold",
+      "reason": "A spec entry of its own for drawings in front of the text and the covered text loss; the skills name no loss by its feature but those of fonts",
       "evidence": [
-        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts at 660cef4d9e87310b2ddd00abcef1487f879a769e"
+        "Changed: src/core/converter/project.ts at 2ba99fdc2b3eec5a56dee780849e3117b6293a9e"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e4bb7024fec00f82098799f6ee3b1dd7326d1acfe4ee8677a39b43b2a7b0321c",
+      "fingerprint": "f18e5331b187d95f89a344ae5a984c941aa9ab6848630b96106fac2bdfb45409",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "158e88bf678d387e3c4b34d9ad57f2c42bc2c8f3324d7506232f7891a5f1ad38",
+        "skills/_artifacts/skill_spec.md": "bff8385ea417945eddbfe8eb5b80ebf552dd745a139887abfbdb53d919e93808",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
         "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
         "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
+        "src/core/converter/project.ts": "5ce4f6d397b4b13ce2c0480f2f0d625798070313023a9c95e5c5af47d5228f7c",
         "src/core/converter/ream.ts": "6f76ab8b114e9f2768f832ca0173ab0dd6f0cc4001ab3f150e70b9c5bb699f85",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a943e9adbd274e71236c14d3d20e808e61ac75ff",
+      "head": "2ba99fdc2b3eec5a56dee780849e3117b6293a9e",
       "outcome": "updated",
-      "reason": "A spec entry of its own for the box a turned drawing is placed by; no skill states where drawings stand",
+      "reason": "A spec entry of its own for drawings in front of the text and the covered text loss; the skills name no loss by its feature but those of fonts",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at a943e9adbd274e71236c14d3d20e808e61ac75ff"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 2ba99fdc2b3eec5a56dee780849e3117b6293a9e"
       ]
     }
   }

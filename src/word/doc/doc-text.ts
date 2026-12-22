@@ -462,6 +462,8 @@ export interface DocFloat {
   readonly wrk: number;
   /** FSPA `fBelowText` — behind the text. */
   readonly belowText: boolean;
+  /** The shape's place among its drawing's, which lists them from the back to the front. */
+  readonly order: number;
   /** The drawing is turned about its centre. */
   readonly turned?: true;
   /** OfficeArt `posh` — 0 absolute, 1 left, 2 centre, 3 right, 4 inside, 5 outside. */
@@ -3973,6 +3975,8 @@ function readDrawings(
       ? readOfficeArt(table.subarray(fcDgg, fcDgg + lcbDgg), wd)
       : undefined;
   const notRead = { textBoxes: 0, shapes: 0, pictures: 0 };
+  // [MS-ODRAW] lists a drawing's shapes from the back to the front.
+  const orders = new Map([...(art?.shapes.keys() ?? [])].map((spid, i) => [spid, i]));
   // The stories more than one box shares: a chain of linked text boxes.
   const chained = new Set<string>();
   for (const s of art?.shapes.values() ?? []) {
@@ -3989,7 +3993,8 @@ function readDrawings(
         })
       : undefined;
   for (const { cp, at, plc } of anchors) {
-    const shape = art?.shapes.get(u32(plc, at));
+    const spid = u32(plc, at);
+    const shape = art?.shapes.get(spid);
     const props = shape?.props;
     // One its author has hidden is on no page, and is no drawing gone missing.
     if (isHiddenArt(props?.get(ART_GROUP_SHAPE_BOOLS))) continue;
@@ -4017,6 +4022,7 @@ function readDrawings(
       wr: (flags >> 5) & 0xf,
       wrk: (flags >> 9) & 0xf,
       belowText: (flags & 0x4000) !== 0,
+      order: orders.get(spid) ?? 0,
       ...(props.has(OPT_POSH) ? { posh: props.get(OPT_POSH)! } : {}),
       ...(props.has(OPT_POSRELH) ? { posrelh: props.get(OPT_POSRELH)! } : {}),
       ...(props.has(OPT_POSV) ? { posv: props.get(OPT_POSV)! } : {}),

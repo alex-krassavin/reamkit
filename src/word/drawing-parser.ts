@@ -1925,7 +1925,8 @@ function vmlFloat(
     // in (tdf129888vml.docx rules the page edge from inside a cell).
     ...(poAttrLocal(shape, 'allowincell') === 'f' ? { inCell: false } : {}),
     ...(zIndex !== undefined && zIndex < 0 ? { behind: true } : {}),
-    ...(zIndex !== undefined ? { zOrder: Math.abs(zIndex) } : {}),
+    // One that states no order is at 0, the least a drawing in front can have.
+    zOrder: Math.abs(zIndex ?? 0),
     posH: {
       relativeFrom: VML_RELATIVE_H[hRaw?.toLowerCase() ?? ''] ?? 'column',
       ...(align ? { align } : { offsetPt: pt(x) }),
