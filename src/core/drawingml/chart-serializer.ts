@@ -21,6 +21,7 @@ import type {
   ChartSeries,
   ChartSurface,
   ChartTextStyle,
+  ChartTitlePlacement,
   ChartType,
 } from '@/core/document-model';
 import type { ChartCell, ChartCellColumn, ChartCellSource } from '@/core/drawingml/chart-caches';
@@ -40,6 +41,7 @@ import {
 } from '@/core/drawingml/chart-geometry';
 import { printsDate } from '@/core/drawingml/chart-date-axis';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
+import { placementXml, titleTurn } from '@/core/drawingml/chart-placement';
 
 const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -113,12 +115,13 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
     (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
     '<c:roundedCorners val="0"/>' +
     '<c:chart>' +
-    titleXml(chart.title, chart.text?.title) +
+    titleXml(chart.title, chart.text?.title, chart.placements?.title) +
     `<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
     viewXml(chart) +
     `<c:plotArea>${plot}</c:plotArea>` +
     (chart.hasLegend
-      ? `<c:legend><c:legendPos val="${chart.legendPos ?? (chart.type === 'pie' ? 'r' : 'b')}"/><c:overlay val="0"/>` +
+      ? `<c:legend><c:legendPos val="${chart.legendPos ?? (chart.type === 'pie' ? 'r' : 'b')}"/>` +
+        `${placementXml(chart.placements?.legend)}<c:overlay val="0"/>` +
         `${textXml(chart.text?.legend)}</c:legend>`
       : '') +
     `<c:plotVisOnly val="${chart.plotsHiddenCells ? 0 : 1}"/>` +
@@ -459,14 +462,8 @@ function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries): string {
   const labels = own.map((idx) => {
     const text = texts.get(idx);
     const place = places.get(idx);
-    const mode = place?.edge ? '<c:xMode val="edge"/><c:yMode val="edge"/>' : '';
-    const layout =
-      place?.x !== undefined || place?.y !== undefined
-        ? `<c:layout><c:manualLayout>${mode}<c:x val="${place.x ?? 0}"/><c:y val="${place.y ?? 0}"/>` +
-          '</c:manualLayout></c:layout>'
-        : '';
     return (
-      `<c:dLbl><c:idx val="${idx}"/>${layout}` +
+      `<c:dLbl><c:idx val="${idx}"/>${placementXml(place)}` +
       (text === undefined ? '' : richXml(text, chart.text?.dataLabels)) +
       `${labelSwitches(chart, type, place?.position)}</c:dLbl>`
     );
@@ -497,6 +494,7 @@ interface AxisXml {
   readonly grid?: ChartLineStyle | undefined;
   readonly title?: string | undefined;
   readonly titleText?: ChartTextStyle | undefined;
+  readonly titlePlace?: ChartTitlePlacement | undefined;
   readonly numberFormat?: string | undefined;
   /** Whether a number format it does not state is its cells'. */
   readonly linked?: boolean;
@@ -538,7 +536,7 @@ function axisXml(ax: AxisXml): string {
     (minorGrid && !minorGrid.none
       ? `<c:minorGridlines>${shapeXml(undefined, { ...MINOR_GRID_RULE, ...minorGrid }, false)}</c:minorGridlines>`
       : '') +
-    titleXml(ax.title, ax.titleText, upright) +
+    titleXml(ax.title, ax.titleText, ax.titlePlace, titleTurn(upright)) +
     `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
     // An axis that says nothing of its ticks has them cross it.
     `<c:majorTickMark val="${marks?.major ?? 'none'}"/>` +
@@ -592,6 +590,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
     grid: scatter ? (chart.xGridLine ?? {}) : chart.catGridLine,
     title: chart.catAxisTitle,
     titleText: text?.catAxisTitle,
+    titlePlace: chart.placements?.catAxisTitle,
     labels: chart.catTickLabelPos,
     line: chart.catAxisLine,
     marks: chart.catAxisMarks,
@@ -628,6 +627,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
     grid: chart.gridLine ?? {},
     title: chart.valAxisTitle,
     titleText: text?.valAxisTitle,
+    titlePlace: chart.placements?.valAxisTitle,
     numberFormat: chart.numberFormat,
     labels: chart.valTickLabelPos,
     line: chart.valAxisLine,
@@ -651,6 +651,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
       deleted: chart.secondaryValAxisDeleted,
       title: chart.secondaryValAxisTitle,
       titleText: text?.secondaryValAxisTitle,
+      titlePlace: chart.placements?.secondaryValAxisTitle,
       numberFormat: chart.secondaryNumberFormat,
       line: chart.secondaryValAxisLine,
       marks: chart.secondaryValAxisMarks,
@@ -769,13 +770,15 @@ function runXml(tag: 'a:defRPr' | 'a:rPr', style: ChartTextStyle | undefined): s
   );
 }
 
+/** Text turned `angleDeg` counter-clockwise. */
+const bodyXml = (angleDeg: number): string =>
+  `<a:bodyPr rot="${whole(-angleDeg * 60_000, -5_400_000, 5_400_000)}" vert="horz"/>`;
+
 /** §21.2.2.216 `c:txPr` — how an element's text is set, where the chart says. */
 const textXml = (style: ChartTextStyle | undefined, angleDeg?: number): string =>
   style || angleDeg !== undefined
     ? '<c:txPr>' +
-      (angleDeg === undefined
-        ? '<a:bodyPr/>'
-        : `<a:bodyPr rot="${whole(-angleDeg * 60_000, -5_400_000, 5_400_000)}" vert="horz"/>`) +
+      (angleDeg === undefined ? '<a:bodyPr/>' : bodyXml(angleDeg)) +
       `<a:lstStyle/><a:p><a:pPr>${style ? runXml('a:defRPr', style) : '<a:defRPr/>'}</a:pPr>` +
       '<a:endParaRPr lang="en-US"/></a:p></c:txPr>'
     : '';
@@ -788,11 +791,15 @@ const richXml = (text: string, style: ChartTextStyle | undefined, body = '<a:bod
 function titleXml(
   title: string | undefined,
   style: ChartTextStyle | undefined,
-  upright = false,
+  place: ChartTitlePlacement | undefined,
+  turnDeg = 0,
 ): string {
   if (!title) return '';
-  const body = upright ? '<a:bodyPr rot="-5400000" vert="horz"/>' : '<a:bodyPr/>';
-  return `<c:title>${richXml(title, style, body)}<c:overlay val="0"/></c:title>`;
+  const angle = place?.rotationDeg ?? turnDeg;
+  // A title that lies level against its axis says so: silent, it is turned.
+  const stated = angle !== 0 || place?.rotationDeg !== undefined;
+  const body = stated ? bodyXml(angle) : '<a:bodyPr/>';
+  return `<c:title>${richXml(title, style, body)}${placementXml(place)}<c:overlay val="0"/></c:title>`;
 }
 
 /** A number as the schema's integer types take it: whole, and between their ends. */

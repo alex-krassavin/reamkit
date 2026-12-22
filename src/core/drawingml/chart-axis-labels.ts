@@ -32,6 +32,9 @@ export const PLOT_MARGIN_PT = 11;
  */
 export const lineHeight = (sizePt: number): number => LINE * sizePt;
 
+/** …and how far its top stands over its baseline. */
+export const lineAscent = (sizePt: number): number => ASCENT * sizePt;
+
 /**
  * How far a lying axis' labels of one line reach from it.
  *

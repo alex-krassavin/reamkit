@@ -2319,17 +2319,14 @@ export interface ChartSeries {
   readonly pointLabels?: ReadonlyArray<{ readonly idx: number; readonly text: string }>;
   /**
    * §21.2.2.47 `c:dLbl` — where one point's label stands, when the point says:
-   * its own `c:dLblPos`, and the `c:layout/c:manualLayout` it was dragged to —
-   * `x` and `y` fractions of the chart, the label's own top-left corner where
-   * `edge`, else how far it moved from where the chart would set it.
+   * its own `c:dLblPos`, and the place it was dragged to.
    */
-  readonly pointLabelPlacements?: ReadonlyArray<{
-    readonly idx: number;
-    readonly position?: ChartLabelPosition;
-    readonly x?: number;
-    readonly y?: number;
-    readonly edge?: boolean;
-  }>;
+  readonly pointLabelPlacements?: ReadonlyArray<
+    ChartPlacement & {
+      readonly idx: number;
+      readonly position?: ChartLabelPosition;
+    }
+  >;
   /**
    * §21.2.2.59 `c:val/c:numRef/c:f` and §21.2.2.215 `c:tx/c:strRef/c:f` — the
    * cells the series reads its numbers and its name from. A workbook's reader
@@ -2497,6 +2494,50 @@ export interface ChartTextStyles {
   readonly dataLabels?: ChartTextStyle;
 }
 
+/**
+ * §21.2.2.104 `c:layout/c:manualLayout` — where an author put a title, a legend
+ * or a data label, in fractions of the chart. What it does not say is as the
+ * chart would have it.
+ */
+export interface ChartPlacement {
+  /**
+   * The element's own top left corner, counted from the chart's, where
+   * {@link edge}; else how far it was moved, right and down, from the place the
+   * chart would give it.
+   */
+  readonly x?: number;
+  readonly y?: number;
+  /** Its width and height; only a legend states them. */
+  readonly w?: number;
+  readonly h?: number;
+  /** `c:xMode` and `c:yMode` `edge`. */
+  readonly edge?: boolean;
+}
+
+/** An axis title's place, and how it is turned. */
+export interface ChartTitlePlacement extends ChartPlacement {
+  /**
+   * `a:bodyPr@rot` — degrees counter-clockwise, where that is not what the
+   * chart would do: an upright axis' title reads upwards, a lying one's level.
+   */
+  readonly rotationDeg?: number;
+  /**
+   * How far from the middle of its axis it was moved along it, up or to the
+   * right, in lengths of the axis: a .xls says so beside the corner, and it holds
+   * where the plot is not the one that corner was counted in.
+   */
+  readonly alongAxis?: number;
+}
+
+/** What of a chart its author put somewhere of their own. */
+export interface ChartPlacements {
+  readonly title?: ChartPlacement;
+  readonly legend?: ChartPlacement;
+  readonly catAxisTitle?: ChartTitlePlacement;
+  readonly valAxisTitle?: ChartTitlePlacement;
+  readonly secondaryValAxisTitle?: ChartTitlePlacement;
+}
+
 /** §21.2.2.48 ST_DLblPos — where a data label stands against its point. */
 export type ChartLabelPosition =
   | 'bestFit'
@@ -2632,6 +2673,8 @@ export interface Chart {
      */
     readonly inner?: boolean;
   };
+  /** The titles and the legend an author put in places of their own. */
+  readonly placements?: ChartPlacements;
   readonly showValues?: boolean; // c:dLbls/c:showVal — print each datum's value
   /**
    * §21.2.2.49 — the data labels' switches, when the chart has a `c:dLbls` at

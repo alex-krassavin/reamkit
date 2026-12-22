@@ -49,6 +49,7 @@ import { ChartCells, referenceTo } from '@/excel/chart-cells';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
+import { legendPlace, titlePlace } from '@/excel/xls/biff-chart-places';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -421,6 +422,13 @@ export function parseBiffChart(
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
+    ...placementsOf(
+      chart,
+      primary,
+      secondary,
+      legendNode,
+      arrangementOf(main?.typeRecord).barDir === 'bar',
+    ),
     ...frameOf(chart, formats),
     ...plotAreaOf(primary, formats),
     ...axesOf(primary, type, formats, linked),
@@ -618,6 +626,27 @@ function titleNode(nodes: ReadonlyArray<ChartNode>, what: number): ChartNode | u
 function titleOf(nodes: ReadonlyArray<ChartNode>, what: number): string | undefined {
   const text = titleNode(nodes, what)?.kids.find((k) => k.type === REC_SERIESTEXT);
   return (text && parseSeriesText(text.data)) || undefined;
+}
+
+/** The places its author gave its titles and its legend. */
+function placementsOf(
+  chart: ReadonlyArray<ChartNode>,
+  primary: ReadonlyArray<ChartNode>,
+  secondary: ReadonlyArray<ChartNode> | undefined,
+  legend: ChartNode | undefined,
+  lying: boolean,
+): Pick<Chart, 'placements'> {
+  const cats = { values: false, upright: lying };
+  const values = { values: true, upright: !lying };
+  const places = {
+    title: titlePlace(titleNode(chart, TITLE_OF_CHART)),
+    legend: legendPlace(legend),
+    catAxisTitle: titlePlace(titleNode(primary, TITLE_OF_CATEGORIES), cats),
+    valAxisTitle: titlePlace(titleNode(primary, TITLE_OF_VALUES), values),
+    secondaryValAxisTitle: titlePlace(titleNode(secondary ?? [], TITLE_OF_VALUES), values),
+  };
+  const stated = Object.entries(places).filter(([, place]) => place !== undefined);
+  return stated.length > 0 ? { placements: Object.fromEntries(stated) } : {};
 }
 
 /**

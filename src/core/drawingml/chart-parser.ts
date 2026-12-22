@@ -17,10 +17,12 @@ import type {
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartPlacements,
   ChartSeries,
   ChartSurface,
   ChartTickMark,
   ChartTimeUnit,
+  ChartTitlePlacement,
   ChartType,
   ShapeDash,
 } from '@/core/document-model';
@@ -38,6 +40,7 @@ import {
 } from '@/core/drawingml/chart-geometry';
 import { withCellCaches } from '@/core/drawingml/chart-caches';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
+import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
 import { chartTextStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
@@ -504,6 +507,14 @@ export function parseChart(
   const text = textDefaults ? textStyles : undefined;
 
   const title = chartTitle(chart, series);
+  const upright = barDir === 'bar' ? 'cat' : 'val';
+  const placed: ChartPlacements = {
+    ...withPlace('title', placementOf(poChildren(chart).find((c) => poIs(c, 'c:title')))),
+    ...withPlace('legend', placementOf(legend)),
+    ...withPlace('catAxisTitle', titlePlacementOf(titleOf(catRoleAx), upright === 'cat')),
+    ...withPlace('valAxisTitle', titlePlacementOf(titleOf(valRoleAx), upright === 'val')),
+    ...withPlace('secondaryValAxisTitle', titlePlacementOf(secondaryTitleNode, true)),
+  };
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
   // width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
   // its bars came out 2.6× too wide. The schema default is 150.
@@ -551,6 +562,7 @@ export function parseChart(
     ...(backWall ? { backWall } : {}),
     ...(sideWall ? { sideWall } : {}),
     ...(plotBox ? { plotBox } : {}),
+    ...(Object.keys(placed).length > 0 ? { placements: placed } : {}),
     ...(firstSliceAngle ? { firstSliceAngle } : {}),
     ...(showValues ? { showValues: true } : {}),
     ...(dataLabels ? { dataLabels } : {}),
@@ -1133,9 +1145,19 @@ function axisTitle(plotArea: PoNode, axTag: string): string | undefined {
   return axisTitleOf(poChildren(plotArea).find((c) => poIs(c, axTag)));
 }
 
-/** An axis node's own `c:title` text. */
+/** An axis node's own `c:title`. */
+const titleOf = (ax: PoNode | undefined): PoNode | undefined =>
+  ax && poChildren(ax).find((c) => poIs(c, 'c:title'));
+
+/** One part's place, under its name, where it states one. */
+const withPlace = (
+  part: keyof ChartPlacements,
+  place: ChartTitlePlacement | undefined,
+): ChartPlacements => (place ? { [part]: place } : {});
+
+/** …and its text. */
 function axisTitleOf(ax: PoNode | undefined): string | undefined {
-  const title = ax ? poChildren(ax).find((c) => poIs(c, 'c:title')) : undefined;
+  const title = titleOf(ax);
   if (!title) return undefined;
   return collectAT(title) || cachedTitleText(title) || 'Axis Title';
 }
@@ -1498,25 +1520,9 @@ function labelPlacements(ser: PoNode): NonNullable<ChartSeries['pointLabelPlacem
         'val',
       ) ?? 0;
     const position = labelPosition(kids);
-    const layout = kids.find((c) => poIs(c, 'c:layout'));
-    const manual = layout ? poChildren(layout).find((c) => poIs(c, 'c:manualLayout')) : undefined;
-    const num = (tag: string): number | undefined => {
-      const v = Number(poVal(manual ? poChildren(manual).find((c) => poIs(c, tag)) : undefined));
-      return Number.isFinite(v) ? v : undefined;
-    };
-    const x = num('c:x');
-    const y = num('c:y');
-    const mode = (tag: string): string | undefined =>
-      poVal(manual ? poChildren(manual).find((c) => poIs(c, tag)) : undefined);
-    const edge = mode('c:xMode') === 'edge' && mode('c:yMode') === 'edge';
-    if (position === undefined && x === undefined && y === undefined) continue;
-    out.push({
-      idx,
-      ...(position ? { position } : {}),
-      ...(x !== undefined ? { x } : {}),
-      ...(y !== undefined ? { y } : {}),
-      ...(edge ? { edge: true } : {}),
-    });
+    const place = placementOf(dLbl);
+    if (position === undefined && !place) continue;
+    out.push({ idx, ...(position ? { position } : {}), ...place });
   }
   return out;
 }

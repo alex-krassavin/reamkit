@@ -1413,6 +1413,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Titles and legends where their author put them — 2026-12-22, reamkit 1.38.0 (v1 after the automatic spacing)
+
+- **Change:** the `c:manualLayout` of a chart's title, its axes' titles and its
+  legend was not read, and each stood at its default place. They stand where it
+  says now, edge or offset, a legend in the box it states, and an axis title is
+  level or turned as its `a:bodyPr` has it. An `.xls` says the same in Pos, Text
+  and Legend, and in CrtLayout12, which goes before them where its checksum holds.
+  All of it is written back.
+- **Counted:** 3 legends (chart-dupe.docx, 5864.pptx twice), the titles of 5
+  files, and 12843-1.xls, whose 17 charts have both value axes' titles level over
+  the axes' upper ends. Those 7 of the 82 files with a chart change, no other.
+  tdf124398_groupshapeChart.docx states one too, but its chart, in a group of
+  shapes, is not drawn at all.
+- **From Excel:** a title's box is 1.35 pt wider than its text on each side
+  (45544.xlsx writes two centred titles out as edges). The checksum of a
+  CrtLayout12 is worked out from what Excel for Mac saved of our probe x9l: the
+  Pos' numbers, and three flags, exclusive-or'd.
+- **Not measured,** Excel and Word not being free: how a legend fills a box
+  larger than its entries (evenly spread, as many columns as fit across, as
+  LibreOffice has them); that a plot left to the application keeps the room of
+  what was moved out of it; that a title's box is as much higher than its text as
+  it is wider; that what would run out of the chart is held inside it; one mode
+  of edge and one of factor in a layout, taken as two offsets.
+- **Not read:** `c:overlay`, a legend's own frame, the `vert` of a title, an
+  `.xls` chart's plot area and its data table, over which 12843-1.xls's 17
+  legends lie: those stay where they were.
+- **Skills:** none speaks of a chart's layout. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-placement.test.ts` and four cases of
+  `tests/xls-chart-format.test.ts`, 13 of whose cases fail without it; the
+  written charts of the 82 files valid against the schema, not opened in Excel.
 ### Automatic spacing a style asks for — 2026-12-22, reamkit 1.38.0 (v1 after the drawings wrapped top and bottom)
 
 - **Change:** `w:beforeAutospacing` and `w:afterAutospacing` stated by a style,

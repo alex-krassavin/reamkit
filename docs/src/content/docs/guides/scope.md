@@ -837,7 +837,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   `c:txPr`; a pie's data labels say what their switches ask, inside their slices or
   outside and tied back, as Excel places them; bars are as wide as `gapWidth` and
   `c:overlap` leave them; gridlines are drawn only where an axis has them, a deleted
-  axis not at all, and a plot its author sized fills that box.
+  axis not at all; a plot its author sized fills that box, and a title or a legend
+  its author placed (`c:manualLayout`) stands there, an axis title turned or level
+  as stated.
 - OfficeMath — fractions, scripts, radicals, n-ary operators, functions, limits,
   delimiters, matrices, accents; inline and display.
 

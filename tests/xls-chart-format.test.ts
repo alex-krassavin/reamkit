@@ -709,3 +709,114 @@ describe('the outlines a chart draws', () => {
     }
   });
 });
+
+describe('the places a .xls gives its titles and its legend', () => {
+  const i32 = (...ns: ReadonlyArray<number>): Array<number> =>
+    ns.flatMap((n) => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff]);
+  const pos = (from: number, to: number, ...at: ReadonlyArray<number>): Rec =>
+    rec(0x104f, Uint8Array.of(...u16(from, to), ...at.flatMap((n) => u16(n, 0))));
+  /** A CrtLayout12 of the modes and values of x, y, width and height. */
+  const layout12 = (
+    sum: number,
+    modes: ReadonlyArray<number>,
+    at: ReadonlyArray<number> = [0, 0, 0, 0],
+  ): Rec => {
+    const reals = new Uint8Array(new Float64Array(at).buffer);
+    return rec(
+      0x089d,
+      Uint8Array.of(
+        ...u16(0x089d, 0, 0, 0, 0, 0),
+        ...i32(sum),
+        0,
+        0,
+        ...u16(...modes),
+        ...reals,
+        0,
+        0,
+      ),
+    );
+  };
+  /** A Text titled `name`: whose title (`link`), where it stood, how it is turned, and its layout. */
+  const text = (
+    name: string,
+    link: number,
+    {
+      at = [0, 0],
+      turn = 0,
+      moved = 10,
+    }: { at?: ReadonlyArray<number>; turn?: number; moved?: number },
+    ...layout: ReadonlyArray<Rec>
+  ): Array<Rec> =>
+    block(
+      rec(
+        0x1025,
+        Uint8Array.of(2, 2, 1, 0, 0, 0, 0, 0, ...i32(...at, 400, 160), ...u16(0, 0, moved, turn)),
+      ),
+      [
+        ...layout,
+        rec(0x100d, Uint8Array.of(0, 0, name.length, 0, ...new TextEncoder().encode(name))),
+        rec(0x1027, Uint8Array.of(...u16(link, 0, 0))),
+      ],
+    );
+  const legend = (
+    flags: number,
+    at: readonly [number, number, number, number],
+    ...layout: ReadonlyArray<Rec>
+  ): Array<Rec> =>
+    block(rec(0x1015, Uint8Array.of(...i32(...at), 7, 1, ...u16(flags))), [...layout]);
+
+  it('are where the titles stood, and how far along their axes they were moved', () => {
+    // 12843-1.xls's first chart: "使用率(%)" over the second value axis, level.
+    const chart = chartOf({
+      axes: text('Used', 2, { at: [233, 318] }, pos(2, 2, 126, 573, 96, 25)),
+    });
+    expect(chart.placements).toEqual({
+      valAxisTitle: { x: 0.05825, y: 0.0795, edge: true, alongAxis: 0.573, rotationDeg: 0 },
+    });
+    const scene = buildChartScene(chart, 400, 300, (t, pt = 10) => t.length * pt * 0.5)!;
+    const [title, top] = ['Used', '10'].map((t) => scene.labels.find((l) => l.text === t)!);
+    // Over the axis' upper end, not beside its middle, and in its own column.
+    expect(title!.y).toBeGreaterThan(top!.y);
+    expect(title!.rotationDeg).toBeUndefined();
+    expect(title!.x).toBeCloseTo(23.3 + 1.35 + title!.sizePt, 5);
+  });
+
+  it('are the chart’s own where its newer record says so, whatever the older one does', () => {
+    // As Excel for Mac saves our probe x9l: -45 thousandths, and automatic.
+    const automatic = [pos(2, 2, -45, 0, 22, 43), layout12(0xffffffd2 | 0, [0, 0, 0, 0])];
+    const at = { at: [0, 1413], turn: 90 };
+    expect(chartOf({ axes: text('Values', 2, at, ...automatic) }).placements).toBeUndefined();
+    // With another sum the older records were changed after it, and stand.
+    const stale = [automatic[0]!, layout12(7, [0, 0, 0, 0])];
+    expect(chartOf({ axes: text('Values', 2, at, ...stale) }).placements).toEqual({
+      valAxisTitle: { x: 0, y: 0.35325, edge: true, alongAxis: 0 },
+    });
+  });
+
+  it('are the newer record’s where it states one', () => {
+    const edges = layout12(1, [2, 2, 0, 0], [0.25, 0.5, 0, 0]);
+    expect(
+      chartOf({ after: text('Costs', 1, {}, pos(2, 2, 0, 0, 0, 0), edges) }).placements,
+    ).toEqual({ title: { x: 0.25, y: 0.5, edge: true } });
+    const offset = layout12(1, [1, 1, 0, 0], [0.25, -0.5, 0, 0]);
+    expect(
+      chartOf({ after: text('Costs', 1, {}, pos(2, 2, 0, 0, 0, 0), offset) }).placements,
+    ).toEqual({ title: { x: 0.25, y: -0.5 } });
+  });
+
+  it('are none for a legend the chart places, and the box of one its author did', () => {
+    const box = [3459, 1433, 491, 1055] as const;
+    const stated = pos(5, 1, 3459, 1433, 39, 53);
+    // Excel's own sum for that legend: 3459 ^ 1433 ^ 39 ^ 53.
+    const automatic = legend(0x12, box, stated, layout12(0x0808, [0, 0, 0, 0]));
+    expect(chartOf({ group: automatic }).placements).toBeUndefined();
+    expect(chartOf({ group: legend(0x1f, box, stated) }).placements).toBeUndefined();
+    expect(chartOf({ group: legend(0x12, box, stated) }).placements).toEqual({
+      legend: { x: 0.86475, y: 0.35825, w: 0.12275, h: 0.26375, edge: true },
+    });
+    const ends = layout12(0x0808, [2, 2, 2, 1], [0.5, 0.25, 0.75, 0.5]);
+    expect(chartOf({ group: legend(0x12, box, stated, ends) }).placements).toEqual({
+      legend: { x: 0.5, y: 0.25, w: 0.25, h: 0.5, edge: true },
+    });
+  });
+});
