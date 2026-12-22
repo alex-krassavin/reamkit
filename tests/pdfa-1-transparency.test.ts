@@ -8,7 +8,8 @@ import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
 import type { Loss } from '@/core/ir';
 import { Ream } from '@/core/converter/ream';
-import { dotMask } from '@/pdf/dot-screen';
+import { DotScreens, dotMask } from '@/pdf/dot-screen';
+import { PdfDocument } from '@/pdf/writer';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -197,6 +198,22 @@ describe('PDF/A-1 has no transparency', () => {
     expect((hard.pdf.match(/\/C0 /g) ?? []).length).toBeLessThan(4);
   });
 
+  it('paints the dots of a gradient in plain colours', async () => {
+    // Poppler gives a gradient painted through a mask twice its share.
+    const shade =
+      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:gs>' +
+      '<a:gs pos="100000"><a:srgbClr val="FF4000"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>';
+    const { pdf, losses } = await write([over + box([150, 20, 100, 50], shade)]);
+    expect(isSolid(pdf)).toBe(true);
+    expect(/\/Pattern/.test(pdf)).toBe(false);
+    // The slide's blue, and five from the one stop to the other.
+    const greens = fills(pdf)
+      .filter((hex) => hex.startsWith('FF'))
+      .map((hex) => parseInt(hex.slice(2, 4), 16));
+    expect(greens.sort((a, b) => a - b).map((g) => Math.round(g / 16))).toEqual([0, 1, 2, 3, 4]);
+    expect(told(losses)).toHaveLength(1);
+  });
+
   it('lays a picture’s soft mask on the paper, and cuts it in dots elsewhere', async () => {
     const png = { name: 'a.png', bytes: buildTinyPng(4, 4, [200, 50, 50, 128]) };
     const onPaper = await write([picture()], 'PDF/A-1b', png);
@@ -262,6 +279,20 @@ describe('a screen of dots', () => {
       for (const alpha of [0, 0.25, 0.5, 0.75, 1]) {
         expect(share(dotMask(64, 64, () => alpha, pattern))).toBeCloseTo(alpha, 2);
       }
+    }
+  });
+
+  it('mixes a gradient’s colour and its opacity out of plain colours', () => {
+    const doc = new PdfDocument();
+    const side = 64 * 0.24;
+    for (const pattern of [0, 1] as const) {
+      const screens = new DotScreens(doc, () => undefined).shaded(
+        { x0: 0, y0: 0, x1: side, y1: side },
+        () => ({ rgb: [0, 0, 0], alpha: 0.5, from: [0, 0, 0], to: [64, 0, 0], share: 0.625 }),
+        pattern,
+      );
+      // Halfway between the third and the fourth of four steps.
+      expect(screens.map((s) => s.colorHex).sort()).toEqual(['200000', '300000']);
     }
   });
 

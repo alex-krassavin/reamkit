@@ -57,6 +57,7 @@ import { reverseByCodePoint } from '@/core/bidi';
 import { mirroredCharacter } from '@/core/bidi/char-types';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
+import { languageTag } from '@/core/language-tag';
 import { embedTtfFont } from '@/pdf/cid-font';
 import { embedAssociatedFile } from '@/pdf/embedded-file';
 import { buildSrgbIccProfile } from '@/pdf/icc-profile';
@@ -181,12 +182,11 @@ function assembleStyledPdf(
 
   // Create the font/image PDF objects first — the same object order the
   // pre-split renderer produced (fonts, then images, then pages).
-  const embeddedFonts = embedFontResources(doc, laid, pdfaProfile);
-  // UAX #9 L4 — the code each face shows a mirrored character's glyph under.
-  const mirrorCids = new Map<FontResource, ReadonlyMap<number, number>>();
+  const embeddedFonts = embedFontResources(doc, laid, pdfaProfile, options.pdfUA === true);
+  const ownCodes = new Map<FontResource, OwnCodes>();
   for (const [variant, res] of laid.fontResources) {
-    const cids = embeddedFonts.get(variant)?.mirrorCids;
-    if (cids && cids.size > 0) mirrorCids.set(res, cids);
+    const font = embeddedFonts.get(variant);
+    if (font) ownCodes.set(res, { mirrored: font.mirrorCids, missing: font.missingCid });
   }
   const embeddedImages = embedImageResources(doc, laid);
 
@@ -227,7 +227,8 @@ function assembleStyledPdf(
     ];
     for (const item of shapesNeedingPatterns) {
       const gradient = item.shape.fillGradient;
-      if (!gradient) continue;
+      // One that lets something through is painted as dots in PDF/A-1.
+      if (!gradient || (isPdfA1 && isSeeThrough(item.shape))) continue;
       const bbox = shapeBbox(item.shape);
       if (!bbox) continue;
       // The emitted CTM is the stored top-left transform conjugated with the
@@ -240,7 +241,7 @@ function assembleStyledPdf(
       gradientNames.set(item.shape, nm);
       // §11.6.5.2 — a gradient whose stops fade out is painted through a
       // luminosity mask of the same sweep (see buildGradientAlphaMask).
-      const mask = isPdfA1 ? undefined : buildGradientAlphaMask(doc, gradient, bbox, ctm);
+      const mask = buildGradientAlphaMask(doc, gradient, bbox, ctm);
       if (mask) {
         const gs = `GSm${gradientMaskNames.size}`;
         gradientMaskNames.set(item.shape, gs);
@@ -417,7 +418,7 @@ function assembleStyledPdf(
       textAlphaNames,
       wantDuotone,
       gradientMaskNames,
-      mirrorCids,
+      ownCodes,
       screens,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
@@ -565,11 +566,11 @@ function assembleStyledPdf(
   if (tagged && structBuilder) {
     // Logical structure (§14.8): emit the tree now that every page ref exists,
     // then point the catalog at it and mark the document as tagged.
-    const structRootRef = structBuilder.emit(doc, pageRefs);
+    const structRootRef = structBuilder.emit(doc, pageRefs, isPdfA1 ? { maxArray: 8191 } : {});
     catalogEntries['MarkInfo'] = dict({ Marked: true });
     catalogEntries['StructTreeRoot'] = ref(structRootRef.id);
     // §14.9.2 — document natural language (from the docx default, else en-US).
-    catalogEntries['Lang'] = options.language ?? 'en-US';
+    catalogEntries['Lang'] = languageTag(options.language) ?? 'en-US';
     // DisplayDocTitle — AT should announce the document title, not the file name
     // (Matterhorn 06-003 / PDF/UA). Only meaningful when a title is present.
     if (docInfo?.title) {
@@ -897,6 +898,7 @@ function embedFontResources(
   doc: PdfDocument,
   laid: LaidOutDocument,
   pdfaProfile: PdfAProfile | undefined,
+  pdfUA: boolean,
 ): Map<string, EmbeddedFont> {
   // PDF/A-1 requires a /CIDSet; PDF/A-2/3 and non-PDF/A omit it.
   const cidSet = pdfaProfile?.part === 1;
@@ -906,10 +908,11 @@ function embedFontResources(
   for (const [variant, res] of laid.fontResources) {
     // A resource nothing draws from carries no glyphs and needs no program.
     if (res.gids.size === 0) continue;
+    const usedGids = apart.has(res) ? new Set([...res.gids, ...apart.get(res)!]) : res.gids;
     out.set(
       variant,
       embedTtfFont(doc, res.parsed, {
-        usedGids: apart.has(res) ? new Set([...res.gids, ...apart.get(res)!]) : res.gids,
+        usedGids,
         cidSet,
         ...(res.glyphText ? { glyphText: res.glyphText } : {}),
         ...(res.glyphChars ? { glyphChars: res.glyphChars } : {}),
@@ -917,6 +920,8 @@ function embedFontResources(
         // Word's PDFs, though Arimo's and SymbolMT's glyph is a box.
         ...(res.boxes === true ? { blankNotdef: true } : {}),
         ...(mirrored.has(res) ? { mirrored: mirrored.get(res)! } : {}),
+        // ISO 14289-1 §7.21.8 — and PDF/UA has PDF/A-2's rule.
+        ...((pdfaProfile || pdfUA) && usedGids.has(0) ? { nameMissing: true } : {}),
       }),
     );
   }
@@ -1242,6 +1247,17 @@ type DropFirst<T extends ReadonlyArray<unknown>> = T extends readonly [unknown, 
   ? R
   : never;
 
+/** The codes a font shows other than a glyph's own (see {@link EmbeddedFont}). */
+interface OwnCodes {
+  /** UAX #9 L4 — per character drawn mirrored, the code of its mirror's glyph. */
+  readonly mirrored: ReadonlyMap<number, number>;
+  /** The code of the missing glyph, where the file may not show 0. */
+  readonly missing: number | undefined;
+}
+
+/** A glyph's code as a string shows it (§9.4.3). */
+const codeHex = (code: number): string => code.toString(16).padStart(4, '0').toUpperCase();
+
 function emitPageContent(
   page: LaidOutPage,
   tagging?: PageTagging,
@@ -1250,7 +1266,7 @@ function emitPageContent(
   textAlphaNames?: ReadonlyMap<number, string>,
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
-  mirrorCids?: ReadonlyMap<FontResource, ReadonlyMap<number, number>>,
+  ownCodes?: ReadonlyMap<FontResource, OwnCodes>,
   screens?: DotScreens,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
@@ -1307,6 +1323,15 @@ function emitPageContent(
       lastTz = 100;
     }
   };
+  /** What shows a font's text, the missing glyph under the code it has in this file. */
+  const shown = (font: FontResource, ops: string): string => {
+    const missing = ownCodes?.get(font)?.missing;
+    if (missing === undefined || !ops.includes('0000')) return ops;
+    return ops.replace(/<([0-9A-F]+)>/g, (_, hex: string) => {
+      const codes = hex.match(/.{4}/g) ?? [];
+      return `<${codes.map((code) => (code === '0000' ? codeHex(missing) : code)).join('')}>`;
+    });
+  };
   /** A run's letter spacing, in the text space `Tz` scales (§9.4.4). */
   const spacingOf = (tok: TextToken): number => {
     const tz =
@@ -1346,15 +1371,17 @@ function emitPageContent(
     colours: ReadonlyArray<string> | undefined = tok.charColorsHex,
   ): string => {
     const measure = tok.font.measure;
-    if (!measure.clustered(text)) return measure.showText(text);
+    if (!measure.clustered(text)) return shown(tok.font, measure.showText(text));
     const sources = colours ? measure.glyphSources(text) : undefined;
-    if (!colours || !sources) return measure.showText(text, tok.fontSizePt, spacingOf(tok));
+    if (!colours || !sources) {
+      return shown(tok.font, measure.showText(text, tok.fontSizePt, spacingOf(tok)));
+    }
     const before = new Map<number, string>();
     sources.forEach((s, i) => {
       const op = fillTo(colours[s] ?? tok.resolvedRun.colorHex);
       if (op !== undefined) before.set(i, op);
     });
-    return measure.showText(text, tok.fontSizePt, spacingOf(tok), before);
+    return shown(tok.font, measure.showText(text, tok.fontSizePt, spacingOf(tok), before));
   };
   const switchFontIfNeeded = (tok: TextToken) => {
     const fontKey = tok.font.resourceName;
@@ -1626,7 +1653,7 @@ function emitPageContent(
           lastColor = tok.colorHex;
         }
         out.push(`1 0 0 1 ${formatNumber(originX + it.x)} ${formatNumber(baselineY + it.y)} Tm`);
-        out.push(it.font.measure.showText(it.text));
+        out.push(shown(it.font, it.font.measure.showText(it.text)));
       } else if (it.kind === 'rule') {
         if (inBT) {
           out.push('ET');
@@ -1909,7 +1936,8 @@ function emitPageContent(
       // they are written.
       const reversed = reverseByCodePoint(tok.text);
       if (!tok.font.measure.clustered(reversed)) {
-        return tok.font.measure.showTextRtl(tok.text, mirrorCids?.get(tok.font));
+        const mirrored = ownCodes?.get(tok.font)?.mirrored;
+        return shown(tok.font, tok.font.measure.showTextRtl(tok.text, mirrored));
       }
       return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());
     };
@@ -2231,7 +2259,7 @@ function emitPageContent(
               : undefined;
             if (fill !== undefined) out.push(fill);
             out.push(placeGlyph(g.matrix));
-            out.push(`<${g.gid.toString(16).padStart(4, '0').toUpperCase()}> Tj`);
+            out.push(shown(tok.font, `<${codeHex(g.gid)}> Tj`));
           }
           if (at.close[ti]) out.push('EMC');
           cursor += tok.widthPt;
@@ -2250,7 +2278,7 @@ function emitPageContent(
           cursor += adv;
           if (!m) continue;
           out.push(placeGlyph(m));
-          out.push(tok.font.measure.showText(chars[i]!));
+          out.push(shown(tok.font, tok.font.measure.showText(chars[i]!)));
         }
       }
       return;
@@ -2432,7 +2460,7 @@ function emitPageContent(
     const pattern = gradientNames?.get(item.shape);
     if (item.clip) out.push('q', clipOp(item.clip, H));
     const ops =
-      (screens && emitScreened(item, shape, pattern, page, screens)) ??
+      (screens && emitScreened(item, shape, page, screens)) ??
       // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
       // in the shape pass and inside a picture alike: tdf128596's is 50% black
       // under a nearly transparent tile, and left out it came out solid black.
@@ -2684,7 +2712,6 @@ function emitPageContent(
  *
  * @param item    The shape as it lies on the page.
  * @param shape   The same, its transform in the page's y-up frame.
- * @param pattern Its gradient's pattern name, when it has one.
  * @param page    The page.
  * @param screens The document's screens.
  * @returns The operators, or `undefined` for a shape that is solid.
@@ -2692,13 +2719,11 @@ function emitPageContent(
 function emitScreened(
   item: ShapeItem,
   shape: VectorShape,
-  pattern: string | undefined,
   page: LaidOutPage,
   screens: DotScreens,
 ): Array<string> | undefined {
+  if (!isSeeThrough(shape)) return undefined;
   const { fillAlpha = 1, fillColorHex, fillGradient } = shape;
-  const fading = fillGradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
-  if (fillAlpha >= 1 && !fading) return undefined;
   const bounds = pageItemBounds(item);
   const box = {
     x0: Math.max(0, bounds.x0),
@@ -2707,20 +2732,36 @@ function emitScreened(
     y1: Math.min(page.height, page.height - bounds.y0),
   };
   if (box.x0 >= box.x1 || box.y0 >= box.y1) return [];
-  const field = fading ? gradientField(item.shape, fillGradient) : undefined;
-  const screen = field
-    ? screens.varying(box, (x, y) => field(x, page.height - y).alpha, item.dots ?? 0)
-    : screens.over(fillAlpha, box, item.dots ?? 0);
-  const [r, g, b] = hexToRgb01(fillColorHex ?? '000000');
+  const dots = item.dots ?? 0;
+  const field = fillGradient && gradientField(item.shape, fillGradient);
+  const fades = fillGradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
+  const layers = field
+    ? screens.shaded(
+        box,
+        (x, y) => {
+          const point = field(x, page.height - y);
+          return fades ? point : { ...point, alpha: fillAlpha };
+        },
+        dots,
+      )
+    : [{ colorHex: fillColorHex ?? '000000', screen: screens.over(fillAlpha, box, dots) }];
   return [
     'q',
     ...emitClipPath(shape.paths, shape.transform),
-    pattern !== undefined
-      ? `/Pattern cs /${pattern} scn`
-      : `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
-    ...placeScreen(screen),
+    ...layers.flatMap(({ colorHex, screen }) => {
+      const [r, g, b] = hexToRgb01(colorHex);
+      return [
+        `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
+        ...placeScreen(screen),
+      ];
+    }),
     'Q',
   ];
+}
+
+/** Whether a shape's fill lets something through. */
+function isSeeThrough({ fillAlpha = 1, fillGradient }: VectorShape): boolean {
+  return fillAlpha < 1 || fillGradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
 }
 
 /** The operators that draw a screen in the colour that is set, and leave the frame as it was. */

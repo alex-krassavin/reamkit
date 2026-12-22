@@ -15,6 +15,7 @@
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
 import { PDF_NULL, dict, name, unicodeString } from '@/pdf/objects';
+import { languageTag } from '@/core/language-tag';
 
 /**
  * Standard structure types (ISO 32000-1 Table 333/337). Every type here is
@@ -44,6 +45,17 @@ export type StructType =
   | 'Link'
   | 'Note'
   | 'Span';
+
+/** What a tree is written with. */
+interface EmitTreeOptions {
+  /**
+   * The most entries an array may have: 8191 in PDF/A-1 (ISO 19005-1 §6.1.12).
+   * The children of an element with more are put in groups that mean nothing
+   * themselves (`NonStruct`, ISO 32000-1 §14.8.4.2), and the `/ParentTree` is
+   * cut in leaves.
+   */
+  readonly maxArray?: number;
+}
 
 // One marked-content sequence owned by a node: MCID `mcid` on page `pageIndex`.
 interface Mcref {
@@ -176,9 +188,14 @@ export class StructTreeBuilder {
    * {@link StructTreeBuilder.addMcref} call.
    *
    * @param pageRefs The page object references, indexed by page number.
+   * @param options  A limit on the length of an array, when there is one.
    * @returns A reference to the `/StructTreeRoot`, for the catalog.
    */
-  emit(doc: PdfDocument, pageRefs: ReadonlyArray<PdfRef>): PdfRef {
+  emit(
+    doc: PdfDocument,
+    pageRefs: ReadonlyArray<PdfRef>,
+    { maxArray = Infinity }: EmitTreeOptions = {},
+  ): PdfRef {
     // Deterministic pre-order DFS → stable object-id assignment.
     const order: Array<StructNode> = [];
     const walk = (n: StructNode): void => {
@@ -202,9 +219,10 @@ export class StructTreeBuilder {
     const rootRef = doc.add(rootDict);
 
     // Pass 2: populate /P, /Pg, /K, /Alt, /Lang now that every ref exists.
+    const groupOf = new Map<StructNode, PdfRef>();
     for (const n of order) {
       const d = dicts.get(n.id)!;
-      d.set('P', n.parent ? n.parent.ref! : rootRef);
+      d.set('P', groupOf.get(n) ?? (n.parent ? n.parent.ref! : rootRef));
       // /Pg = the page of this element's first content (bare-MCID resolution
       // base); leaf MCRs below always carry their own /Pg so split elements are
       // still correct.
@@ -220,7 +238,23 @@ export class StructTreeBuilder {
       // Our construction keeps a node either a container (child elems) or a leaf
       // (MCRs); mixing is permitted by the spec but we never need it.
       const kids: Array<PdfValue> = [];
-      for (const c of n.children) kids.push(c.ref!);
+      if (n.children.length > maxArray) {
+        for (let i = 0; i < n.children.length; i += maxArray) {
+          const members = n.children.slice(i, i + maxArray);
+          const group = doc.add(
+            dict({
+              Type: name('StructElem'),
+              S: name('NonStruct'),
+              P: n.ref!,
+              K: members.map((c) => c.ref!),
+            }),
+          );
+          for (const c of members) groupOf.set(c, group);
+          kids.push(group);
+        }
+      } else {
+        for (const c of n.children) kids.push(c.ref!);
+      }
       for (const m of n.mcrefs) {
         kids.push(dict({ Type: name('MCR'), Pg: pageRefs[m.pageIndex]!, MCID: m.mcid }));
       }
@@ -231,7 +265,8 @@ export class StructTreeBuilder {
       else if (kids.length > 1) d.set('K', kids);
 
       if (n.alt !== null) d.set('Alt', unicodeString(n.alt));
-      if (n.lang !== null) d.set('Lang', n.lang);
+      const lang = languageTag(n.lang ?? undefined);
+      if (lang !== undefined) d.set('Lang', lang);
       // §14.8.5.2 — table cells carry scope/span via a /Table attribute object.
       if (n.scope !== null || n.colSpan !== null || n.rowSpan !== null) {
         const attrs: Record<string, PdfValue> = { O: name('Table') };
@@ -264,9 +299,19 @@ export class StructTreeBuilder {
     }
     for (const a of this.annotParents) entries.set(a.key, this.node(a.nodeId).ref!);
     const sortedKeys = [...entries.keys()].sort((a, b) => a - b);
-    const nums: Array<PdfValue> = [];
-    for (const k of sortedKeys) nums.push(k, entries.get(k)!);
-    const parentTreeRef = doc.add(dict({ Nums: nums }));
+    const numsOf = (keys: ReadonlyArray<number>): Array<PdfValue> =>
+      keys.flatMap((k): Array<PdfValue> => [k, entries.get(k)!]);
+    // §7.9.7 — a tree with more keys than one array may hold is one of two
+    // levels, each leaf stating its first key and its last.
+    const leaves: Array<PdfValue> = [];
+    const perLeaf = Math.floor(maxArray / 2);
+    for (let i = 0; sortedKeys.length > perLeaf && i < sortedKeys.length; i += perLeaf) {
+      const keys = sortedKeys.slice(i, i + perLeaf);
+      leaves.push(doc.add(dict({ Limits: [keys[0]!, keys.at(-1)!], Nums: numsOf(keys) })));
+    }
+    const parentTreeRef = doc.add(
+      dict(leaves.length > 0 ? { Kids: leaves } : { Nums: numsOf(sortedKeys) }),
+    );
 
     rootDict.set('K', this.root.ref!);
     rootDict.set('ParentTree', parentTreeRef);

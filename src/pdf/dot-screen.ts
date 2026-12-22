@@ -5,9 +5,11 @@
 // §8.9.6.2), which every version of PDF has.
 
 import { zlibSync } from 'fflate';
+import type { GradientPoint } from '@/pdf/page-ground';
 import type { PdfRef } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
 
+import { hexOf, over } from '@/pdf/page-ground';
 import { name, stream } from '@/pdf/objects';
 
 /**
@@ -18,6 +20,9 @@ export const DOT_PT = 0.24;
 
 /** The dots that make up one tone, across and down. */
 const CELL = 8;
+
+/** How far apart the plain colours a gradient's dots are painted in lie, of 255. */
+const COLOUR_STEP = 16;
 
 /**
  * The order the dots of a cell fill up in as the colour gets denser, in two
@@ -57,17 +62,23 @@ export function dotMask(
   alphaAt: (x: number, y: number) => number,
   pattern: 0 | 1,
 ): Uint8Array {
-  const order = ORDERS[pattern];
   const rowBytes = Math.ceil(width / 8);
   const bits = new Uint8Array(rowBytes * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const isPainted = alphaAt(x, y) * CELL * CELL > order[(y % CELL) * CELL + (x % CELL)]! + 0.5;
-      if (!isPainted) bits[y * rowBytes + (x >> 3)]! |= 0x80 >> (x & 7);
+      if (alphaAt(x, y) <= threshold(x, y, pattern)) bits[y * rowBytes + (x >> 3)]! |= bitOf(x);
     }
   }
   return zlibSync(bits);
 }
+
+/** How dense a tone must be for a dot of the grid to be painted, 0…1. */
+function threshold(x: number, y: number, pattern: 0 | 1): number {
+  return (ORDERS[pattern][(y % CELL) * CELL + (x % CELL)]! + 0.5) / (CELL * CELL);
+}
+
+/** The bit of a mask's byte a column has. */
+const bitOf = (x: number): number => 0x80 >> (x & 7);
 
 /** Where a screen lies on the page, in its y-up frame, and the XObject to draw it with. */
 export interface PlacedScreen {
@@ -117,34 +128,78 @@ export class DotScreens {
     const key = `${String(pattern)} ${String(tone)} ${String(across)} ${String(down)}`;
     let resourceName = this.even.get(key);
     if (resourceName === undefined) {
-      resourceName = this.add(across, down, () => tone / (CELL * CELL), pattern);
+      const share = tone / (CELL * CELL);
+      resourceName = this.enter(
+        across,
+        down,
+        dotMask(across, down, () => share, pattern),
+      );
       this.even.set(key, resourceName);
     }
     return { resourceName, x, y, width: across * DOT_PT, height: down * DOT_PT };
   }
 
   /**
-   * A screen whose opacity changes from place to place, over a part of the page.
+   * The screens of a gradient, one for each of the plain colours its dots are
+   * painted in. A gradient is a colour like any other (a shading pattern, ISO
+   * 32000-1 §8.7.4), which one mask could be painted in whole; but poppler gives
+   * it about twice its share wherever a dot covers a part of a pixel only. Between two of its stops the colours are
+   * {@link COLOUR_STEP} apart at the most, and a dot between two of them takes
+   * the one or the other, as often as it is near to it.
    *
-   * @param box     The part to cover.
-   * @param alphaAt The opacity at a point of the page, in its y-up frame.
+   * @param box     The part of the page to cover.
+   * @param at      What the gradient paints at a point of the page, in its y-up frame.
    * @param pattern Which of the two patterns the dots fill up in.
-   * @returns The screen, and where to draw it.
+   * @returns The screens, each with its colour as 6-hex. No two have a dot in common.
    */
-  varying(box: ScreenBox, alphaAt: (x: number, y: number) => number, pattern: 0 | 1): PlacedScreen {
+  shaded(
+    box: ScreenBox,
+    at: (x: number, y: number) => GradientPoint,
+    pattern: 0 | 1,
+  ): Array<{ readonly colorHex: string; readonly screen: PlacedScreen }> {
     const { x, y, columns, rows } = onGrid(box);
-    const at = (column: number, row: number): number =>
-      alphaAt(x + (column + 0.5) * DOT_PT, y + (rows - row - 0.5) * DOT_PT);
-    const resourceName = this.add(columns, rows, at, pattern);
-    return { resourceName, x, y, width: columns * DOT_PT, height: rows * DOT_PT };
+    const rowBytes = columns / 8;
+    interface Ink {
+      readonly bits: Uint8Array;
+      first: number;
+      last: number;
+    }
+    const inks = new Map<string, Ink>();
+    const other = pattern === 0 ? 1 : 0;
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const point = at(x + (column + 0.5) * DOT_PT, y + (rows - row - 0.5) * DOT_PT);
+        if (point.alpha <= threshold(column, row, pattern)) continue;
+        const { from, share, to } = point;
+        const apart = Math.max(...to.map((v, i) => Math.abs(v - from[i]!)));
+        const steps = Math.max(1, Math.ceil(apart / COLOUR_STEP));
+        const step = Math.floor(share * steps + threshold(column, row, other));
+        const colorHex = hexOf(over(to, step / steps, from));
+        let ink = inks.get(colorHex);
+        if (!ink) {
+          ink = { bits: new Uint8Array(rowBytes * rows).fill(0xff), first: row, last: row };
+          inks.set(colorHex, ink);
+        }
+        ink.last = row;
+        ink.bits[row * rowBytes + (column >> 3)]! &= ~bitOf(column);
+      }
+    }
+    return [...inks].map(([colorHex, { bits, first, last }]) => {
+      const height = last - first + 1;
+      const mask = zlibSync(bits.subarray(first * rowBytes, (last + 1) * rowBytes));
+      const screen = {
+        resourceName: this.enter(columns, height, mask),
+        x,
+        y: y + (rows - last - 1) * DOT_PT,
+        width: columns * DOT_PT,
+        height: height * DOT_PT,
+      };
+      return { colorHex, screen };
+    });
   }
 
-  private add(
-    width: number,
-    height: number,
-    alphaAt: (column: number, row: number) => number,
-    pattern: 0 | 1,
-  ): string {
+  /** Enters a mask into the document, its rows as {@link dotMask} gives them. */
+  private enter(width: number, height: number, rows: Uint8Array): string {
     const resourceName = `Dot${String(this.count++)}`;
     const mask = stream(
       {
@@ -156,7 +211,7 @@ export class DotScreens {
         BitsPerComponent: 1,
         Filter: name('FlateDecode'),
       },
-      dotMask(width, height, alphaAt, pattern),
+      rows,
     );
     this.register(resourceName, this.doc.add(mask));
     return resourceName;

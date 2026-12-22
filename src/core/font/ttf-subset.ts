@@ -70,14 +70,15 @@ const POINT_Y_SAME_OR_POSITIVE = 0x20;
  * @param usedGids The glyph ids actually used.
  * @param options  `blankNotdef`: keep GID 0, the missing glyph, without its
  *                 outline, as Word's PDFs draw a missing glyph (a blank as wide
- *                 as the glyph, where the face draws a box).
+ *                 as the glyph, where the face draws a box). `missingAt`: draw
+ *                 the missing glyph as this glyph too (see {@link spareGlyph}).
  * @returns The subset font bytes.
  * @throws Error when the font has no `glyf`/`loca` (e.g. a CFF/OTF font).
  */
 export function subsetTtf(
   parsed: ParsedTtf,
   usedGids: Iterable<number>,
-  options: { readonly blankNotdef?: boolean } = {},
+  options: { readonly blankNotdef?: boolean; readonly missingAt?: number } = {},
 ): Uint8Array {
   const glyf = parsed.tables.get('glyf');
   const loca = parsed.tables.get('loca');
@@ -87,9 +88,30 @@ export function subsetTtf(
 
   const closure = computeGlyphClosure(parsed, glyf, usedGids);
   for (const gid of formatControlGlyphs(parsed)) closure.delete(gid);
-  if (options.blankNotdef === true) closure.delete(0);
-  const { newGlyf, newLoca } = rewriteGlyfLoca(parsed, glyf, closure);
-  return assembleSubsetTtf(parsed, newGlyf, newLoca);
+  if (options.missingAt !== undefined) closure.add(options.missingAt);
+  if (options.blankNotdef === true) {
+    closure.delete(0);
+    if (options.missingAt !== undefined) closure.delete(options.missingAt);
+  }
+  const { newGlyf, newLoca } = rewriteGlyfLoca(parsed, glyf, closure, options.missingAt);
+  return assembleSubsetTtf(parsed, newGlyf, newLoca, options.missingAt);
+}
+
+/**
+ * A glyph of the face that a subset leaves out, so that its place is free: the
+ * last one that is not among them and is no format control's.
+ *
+ * @param parsed   The parsed font.
+ * @param usedGids The glyph ids the subset is made for.
+ * @returns The glyph id, or undefined where the subset takes them all.
+ */
+export function spareGlyph(parsed: ParsedTtf, usedGids: Iterable<number>): number | undefined {
+  const taken = glyphClosure(parsed, usedGids);
+  const controls = formatControlGlyphs(parsed);
+  for (let gid = parsed.numGlyphs - 1; gid > 0; gid--) {
+    if (!taken.has(gid) && !controls.has(gid)) return gid;
+  }
+  return undefined;
 }
 
 // Unicode's format controls a text run may hold and no reader draws: the
@@ -379,6 +401,7 @@ function rewriteGlyfLoca(
   parsed: ParsedTtf,
   glyf: TtfTableInfo,
   closure: ReadonlySet<number>,
+  missingAt: number | undefined,
 ): RewrittenGlyfLoca {
   const parts: Array<Uint8Array> = [];
   const offsets: Array<number> = new Array(parsed.numGlyphs + 1);
@@ -387,9 +410,10 @@ function rewriteGlyfLoca(
   for (let gid = 0; gid < parsed.numGlyphs; gid++) {
     offsets[gid] = cursor;
     if (!closure.has(gid)) continue;
-    const raw = readGlyphRaw(parsed, glyf, gid);
+    const from = gid === missingAt ? 0 : gid;
+    const raw = readGlyphRaw(parsed, glyf, from);
     if (!raw) continue;
-    const data = shifts && shifts.size > 0 ? shiftedGlyph(raw, shifts.get(gid) ?? 0, shifts) : raw;
+    const data = shifts && shifts.size > 0 ? shiftedGlyph(raw, shifts.get(from) ?? 0, shifts) : raw;
     parts.push(data);
     cursor += data.length;
     if (cursor & 1) {
@@ -409,11 +433,15 @@ function rewriteGlyfLoca(
  * Every glyph gets a long metric — its advance rounded to a unit, its left side
  * bearing kept, or moved with its outline (see `ParsedTtf.glyphShifts`).
  *
- * @param parsed The face.
+ * @param parsed    The face.
+ * @param missingAt The glyph drawn as the missing one, which has its metrics.
  * @returns The two tables, or `undefined` where the advances and bearings are
  *          the program's.
  */
-function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } | undefined {
+function ownMetrics(
+  parsed: ParsedTtf,
+  missingAt: number | undefined,
+): { hhea: Uint8Array; hmtx: Uint8Array } | undefined {
   const hheaInfo = parsed.tables.get('hhea');
   const hmtxInfo = parsed.tables.get('hmtx');
   if (!hheaInfo || !hmtxInfo || hheaInfo.length < 36) return undefined;
@@ -428,7 +456,7 @@ function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } |
     const at = hmtxInfo.offset + longs * 4 + (g - longs) * 2;
     return at + 2 <= hmtxInfo.offset + hmtxInfo.length ? raw.getInt16(at, false) : 0;
   };
-  let differs = (parsed.glyphShifts?.size ?? 0) > 0;
+  let differs = missingAt !== undefined || (parsed.glyphShifts?.size ?? 0) > 0;
   for (let g = 0; g < count && !differs; g++) {
     differs = Math.round(parsed.advanceWidths[g] ?? 0) !== advanceOf(g);
   }
@@ -436,11 +464,12 @@ function ownMetrics(parsed: ParsedTtf): { hhea: Uint8Array; hmtx: Uint8Array } |
   const hmtx = new Uint8Array(count * 4);
   const out = new DataView(hmtx.buffer);
   let widest = 0;
-  for (let g = 0; g < count; g++) {
+  for (let at = 0; at < count; at++) {
+    const g = at === missingAt ? 0 : at;
     const advance = Math.min(0xffff, Math.max(0, Math.round(parsed.advanceWidths[g] ?? 0)));
     widest = Math.max(widest, advance);
-    out.setUint16(g * 4, advance, false);
-    out.setInt16(g * 4 + 2, bearingOf(g) + Math.round(parsed.glyphShifts?.get(g) ?? 0), false);
+    out.setUint16(at * 4, advance, false);
+    out.setInt16(at * 4 + 2, bearingOf(g) + Math.round(parsed.glyphShifts?.get(g) ?? 0), false);
   }
   const hhea = new Uint8Array(
     parsed.raw.subarray(hheaInfo.offset, hheaInfo.offset + hheaInfo.length),
@@ -455,6 +484,7 @@ function assembleSubsetTtf(
   parsed: ParsedTtf,
   newGlyf: Uint8Array,
   newLoca: ReadonlyArray<number>,
+  missingAt: number | undefined,
 ): Uint8Array {
   const newLocaBytes = new Uint8Array((parsed.numGlyphs + 1) * 4);
   const locaView = new DataView(newLocaBytes.buffer);
@@ -474,7 +504,7 @@ function assembleSubsetTtf(
 
   const orderedTags = [...parsed.tables.keys()].filter((t) => EMBEDDABLE_TABLES.has(t));
   const tableData = new Map<string, Uint8Array>();
-  const metrics = ownMetrics(parsed);
+  const metrics = ownMetrics(parsed, missingAt);
   for (const tag of orderedTags) {
     if (tag === 'glyf') tableData.set(tag, newGlyf);
     else if (tag === 'loca') tableData.set(tag, newLocaBytes);

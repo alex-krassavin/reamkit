@@ -1415,7 +1415,37 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
-### Letters taken out of a ligature — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
+### What else kept a file from being the PDF/A it says it is — 2026-12-23, reamkit 1.39.0 (v1 after beae6f3)
+
+- **Counted:** 15 of 1703 corpus files failed veraPDF as PDF/A-1a once nothing in them was
+  see-through. As PDF/A-1a and as PDF/A-2a all 1703 pass now.
+- **A character no font has** (10 files) is drawn as the font's own box, glyph 0. PDF/A-1 wants to
+  know what it stands for (ISO 19005-1 §6.3.8), and PDF/A-2 and PDF/UA-1 allow no glyph 0 at all
+  (ISO 19005-2 §6.2.11.8, ISO 14289-1 §7.21.8). In these files the box is drawn by a spare glyph of
+  the font (`spareGlyph`, `subsetTtf`'s `missingAt`), which `ToUnicode` maps to U+FFFD. The page
+  looks the same, and a PDF that claims none of them keeps glyph 0.
+- **A language that is no tag** (1 file): Office adds a sorting order to a locale's name,
+  "es-ES_tradnl", and LibreOffice writes "en_US". `languageTag` (`src/core/language-tag.ts`) makes a
+  tag of both, for `/Lang` in every PDF and for `lang` in HTML; what is none is left out.
+- **An array of more than 8191 entries** (1 file, 65016.xlsx, whose table has 9807 rows), which
+  PDF/A-1 forbids (ISO 19005-1 §6.1.12): the elements stand in groups that mean nothing themselves
+  (`NonStruct`), and the `/ParentTree` is one of two levels. The PDF reader looks through the groups.
+  A page's own list, and one element's pieces of text, are not split.
+- **Letters taken out of a ligature** were the rest, by the entry below.
+- **The dots of a gradient** in PDF/A-1 tinted the ground about twice as much as they should in
+  poppler, up to 150 dpi: tdf123684.pptx's glow, 7% of white, was a clearly lighter disc. Poppler gives a
+  gradient painted through a mask that share wherever a dot covers a part of a pixel, and a plain
+  colour the right one. So each gradient is painted as several screens, one a colour
+  (`DotScreens.shaded`), 16 steps apart, and dithered between. The disc's green is 143.3 in the plain
+  PDF; it was 147.5 and is 143.2 to 143.7. MuPDF had it right before and after.
+- **Compared:** the pages of 238 see-through files with the plain PDF's, drawn by poppler at 96 dpi,
+  by their tone in blocks of 6 pt. The thirteen with the largest difference were looked at: they
+  differ at an edge, or in a line or a word that has one colour over several, which is reported. No
+  plain PDF of 1735 corpus files changes by a byte.
+- **Checks:** `tests/pdfa-claims.test.ts`, 6 cases, 4 of which fail without the change, and two more
+  of `tests/pdfa-1-transparency.test.ts`.
+
+### Letters taken out of a ligature — 2026-12-23, reamkit 1.39.0 (v1 after beae6f3)
 
 - **Fault:** the glyphs a font is embedded with were gathered from whole words, where "fi" is one
   glyph. Bent WordArt (`a:prstTxWarp`) sets a word letter by letter, and a word wider than its line
@@ -1428,8 +1458,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   each now with the letters LibreOffice shows.
 - **Checks:** `tests/letters-drawn-apart.test.ts`: a word of "fi" cut in eight narrow cells, and
   "fi" bent; both fail without the change.
-
-### A two-tone picture on a canvas without alpha in Apple's engine — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 ### Covered words and words off the page, in every format — 2026-12-23, reamkit 1.39.0 (v1 after 28e056b)
 
@@ -1507,7 +1535,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   60329.docx 4 to 3, both LibreOffice's; drawing.docx, 20 pages in one row, has LibreOffice's pages.
 - **Checks:** `tests/floating-table-pages.test.ts` and `tests/broken-rows.test.ts`.
 
-### A two-tone picture in Apple's viewers — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+### A two-tone picture on a canvas without alpha in Apple's engine — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 - **Change:** a picture in two tones (`a:duotone`, §20.1.8.23) or in greys (`a:grayscl`) is a mask
   of its own light, drawn in a transparency group. That group blended in `DeviceGray`, and Apple's
@@ -1556,9 +1584,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   when the page is shown small.
 - **Checks:** `tests/pdfa-1-transparency.test.ts`, 13 cases, 10 of which fail without the change,
   and a slide of `tests/verapdf.test.ts` with every kind of see-through thing, as PDF/A-1a and -1b.
-- **What still fails** in the same 1703 files as PDF/A-1a, 15 of them: a font without `ToUnicode`
-  (13), a `CIDSet` that is missing (3), glyph widths (2), a language that is no tag (1), an array
-  of more than 8191 elements (1).
+- **What still failed** in the same 1703 files as PDF/A-1a, 15 of them, was something else: see
+  "What else kept a file from being the PDF/A it says it is".
 - **Not done:** a brightness and contrast in PDF/A-2 and -3 stays a veil. The opacity of a slide's
   words is mixed over white when the deck is read, in every output, whatever they stand on.
 

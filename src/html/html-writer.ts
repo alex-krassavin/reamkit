@@ -66,6 +66,7 @@ import {
 } from '@/core/drawingml/shape-render';
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
+import { languageTag } from '@/core/language-tag';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
@@ -135,7 +136,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
-  const lang = flow.language ?? 'en-US';
+  const lang = languageTag(flow.language) ?? 'en-US';
   const title = flow.info?.title ?? 'Document';
   out.push('<!DOCTYPE html>');
   out.push(`<html lang="${escapeAttr(lang)}">`);

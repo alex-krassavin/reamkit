@@ -121,6 +121,16 @@ export function over(top: Rgb, alpha: number, below: Rgb): Rgb {
   return [mix(0), mix(1), mix(2)];
 }
 
+/** What a gradient paints at a point: a mix of the two stops it stands between. */
+export interface GradientPoint {
+  readonly rgb: Rgb;
+  readonly alpha: number;
+  /** The stop before it and the one after, and how far it is from the one to the other, 0…1. */
+  readonly from: Rgb;
+  readonly to: Rgb;
+  readonly share: number;
+}
+
 /**
  * A gradient's colour and opacity from place to place.
  *
@@ -132,7 +142,7 @@ export function over(top: Rgb, alpha: number, below: Rgb): Rgb {
 export function gradientField(
   shape: ShapeItem['shape'],
   gradient: ShapeGradient,
-): ((x: number, y: number) => { readonly rgb: Rgb; readonly alpha: number }) | undefined {
+): ((x: number, y: number) => GradientPoint) | undefined {
   const box = shapeBbox(shape);
   const [a, b, c, d, e, f] = shape.transform;
   const det = a * d - b * c;
@@ -153,6 +163,9 @@ export function gradientField(
     return {
       rgb: over(hi.rgb, share, lo.rgb),
       alpha: hi.alpha * share + lo.alpha * (1 - share),
+      from: lo.rgb,
+      to: hi.rgb,
+      share,
     };
   };
 }

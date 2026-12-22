@@ -408,7 +408,9 @@ export function reconstructTaggedPdf(file: PdfFile): Reconstruction | undefined 
     const collectRows = (n: StructNode): void => {
       for (const child of n.children) {
         if (child.type === 'TR') raw.push(buildRow(child));
-        else if (child.type === 'THead' || child.type === 'TBody' || child.type === 'TFoot') {
+        // A NonStruct (§14.8.4.2) means nothing itself: a table too long for
+        // one array has its rows in several.
+        else if (['NonStruct', 'TBody', 'TFoot', 'THead'].includes(child.type)) {
           collectRows(child);
         }
       }

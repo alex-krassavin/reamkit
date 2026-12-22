@@ -1050,6 +1050,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   see-through line or word in the colour it has there on the whole; the loss report
   names the pages. A JPEG 2000 picture, which that part does not allow, is left out
   and reported. PDF/A-2 and -3 keep both as they are.
+- A character no font has is drawn as the font's own box, and in PDF/A and PDF/UA its text
+  reads U+FFFD, the replacement character.
 - **PDF/UA-1** (ISO 14289-1) — veraPDF-validated, alone or combined with PDF/A-2a
   in a single file.
 - Tagged PDF — logical structure tree, headings, tables, lists (with `Lbl`

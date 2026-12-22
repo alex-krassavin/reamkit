@@ -18,6 +18,7 @@ import {
   glyphClosure,
   lettersForLigature,
   presentationLetters,
+  spareGlyph,
   subsetTtf,
 } from '@/core/font';
 import { deflatedStream, dict, name, ref } from '@/pdf/objects';
@@ -50,6 +51,14 @@ export interface EmbedTtfOptions {
    */
   readonly blankNotdef?: boolean;
   /**
+   * Give the missing glyph a code of its own (see
+   * {@link EmbeddedFont.missingCid}): PDF/A and PDF/UA let no text show
+   * `.notdef` (ISO 19005-2 §6.2.11.8), and want every glyph shown to have a
+   * Unicode value. The box is drawn as another glyph too, in the place of one
+   * the subset leaves out, and that one reads U+FFFD.
+   */
+  readonly nameMissing?: boolean;
+  /**
    * The characters the page draws mirrored (UAX #9 L4): a "(" set right to
    * left is drawn with the glyph of ")". Shown under that glyph's own code,
    * it would read back as ")", so each gets a code of its own past the font's
@@ -77,6 +86,8 @@ export interface EmbeddedFont {
    * code that shows its mirror's glyph under its own name; empty when none.
    */
   readonly mirrorCids: ReadonlyMap<number, number>;
+  /** The code the missing glyph is shown under where it may not be 0 (see {@link EmbedTtfOptions.nameMissing}). */
+  readonly missingCid?: number;
 }
 
 /**
@@ -110,13 +121,18 @@ export function embedTtfFont(
     mirrorGids.set(cid, gid);
   }
   const usedGidsArr = options.usedGids ? [...options.usedGids, ...mirrorGids.values()] : undefined;
+  const missingCid =
+    options.nameMissing === true && usedGidsArr ? spareGlyph(parsed, usedGidsArr) : undefined;
   // What the subset actually contains: the used glyphs plus whatever their
   // composites pull in — the bound for /ToUnicode.
-  const subsetGids = usedGidsArr
-    ? [...glyphClosure(parsed, usedGidsArr)].sort((a, b) => a - b)
-    : undefined;
+  const subsetSet = usedGidsArr ? glyphClosure(parsed, usedGidsArr) : undefined;
+  if (missingCid !== undefined) subsetSet?.add(missingCid);
+  const subsetGids = subsetSet ? [...subsetSet].sort((a, b) => a - b) : undefined;
   const fontFileBytes = usedGidsArr
-    ? subsetTtf(parsed, usedGidsArr, { blankNotdef: options.blankNotdef === true })
+    ? subsetTtf(parsed, usedGidsArr, {
+        blankNotdef: options.blankNotdef === true,
+        ...(missingCid !== undefined ? { missingAt: missingCid } : {}),
+      })
     : parsed.raw;
   // §9.9 wants the UNCOMPRESSED length in /Length1; the stream itself deflates.
   const fontFileRef = doc.add(deflatedStream({ Length1: fontFileBytes.byteLength }, fontFileBytes));
@@ -127,13 +143,8 @@ export function embedTtfFont(
   // optional and demand an exact font-program match, which is brittle — so we
   // emit /CIDSet only when asked (PDF/A-1) and omit it otherwise.
   const cidSetRef =
-    usedGidsArr !== undefined && options.cidSet
-      ? doc.add(
-          deflatedStream(
-            {},
-            buildCidSet(new Set([...glyphClosure(parsed, usedGidsArr), ...mirrorGids.keys()])),
-          ),
-        )
+    subsetGids !== undefined && options.cidSet
+      ? doc.add(deflatedStream({}, buildCidSet(new Set([...subsetGids, ...mirrorGids.keys()]))))
       : undefined;
 
   // ISO 32000-1 §9.6.4 / PDF/A §6.3.5 — a subsetted font's name must carry a
@@ -169,7 +180,13 @@ export function embedTtfFont(
   // for a document using fifteen: 13 KB of 55906-MultiSheetRefs.xlsx's 192.
   const widthRuns = consecutiveRuns(
     subsetGids ?? Array.from({ length: parsed.numGlyphs }, (_, i) => i),
-  ).map((run) => [run[0]!, run.map((g) => toPdfUnits(parsed.advanceWidths[g] ?? 0))] as const);
+  ).map(
+    (run) =>
+      [
+        run[0]!,
+        run.map((g) => toPdfUnits(parsed.advanceWidths[g === missingCid ? 0 : g] ?? 0)),
+      ] as const,
+  );
   // …and a mirrored character's code is as wide as the glyph it shows.
   for (const run of consecutiveRuns([...mirrorGids.keys()])) {
     widthRuns.push([
@@ -216,7 +233,10 @@ export function embedTtfFont(
         subsetGids,
         options.glyphText,
         options.glyphChars,
-        new Map([...mirrorCids].map(([cp, cid]) => [cid, cp])),
+        new Map([
+          ...[...mirrorCids].map(([cp, cid]): [number, number] => [cid, cp]),
+          ...(missingCid !== undefined ? [[missingCid, 0xfffd] as const] : []),
+        ]),
       ),
     ),
   );
@@ -240,6 +260,7 @@ export function embedTtfFont(
     textWidthPt: measure.textWidthPt,
     encodeTextAsCidHex: measure.encodeTextAsCidHex,
     mirrorCids,
+    ...(missingCid !== undefined ? { missingCid } : {}),
   };
 }
 
@@ -320,7 +341,7 @@ function buildToUnicodeCMap(
   subsetGids?: ReadonlyArray<number>,
   glyphText?: ReadonlyMap<number, string>,
   glyphChars?: ReadonlyMap<number, number>,
-  mirrorCodes?: ReadonlyMap<number, number>,
+  ownCodes: ReadonlyMap<number, number> = new Map(),
 ): Uint8Array {
   // A subset draws a handful of glyphs, and mapping every glyph the SOURCE font
   // can reach wrote 2767 bfchar entries for a document that uses fifteen — 40 KB
@@ -427,10 +448,11 @@ function buildToUnicodeCMap(
     order.push(gid);
   }
   const pairs = order
-    .filter((g) => inSubset === undefined || inSubset.has(g))
+    .filter((g) => !ownCodes.has(g) && (inSubset === undefined || inSubset.has(g)))
     .map((g): [number, Array<number>] => [g, gidToCps.get(g)!])
-    // A mirrored character's code reads as the character written.
-    .concat([...(mirrorCodes ?? [])].map(([cid, cp]): [number, Array<number>] => [cid, [cp]]))
+    // A mirrored character's code reads as the character written, and the
+    // missing glyph's as no character known.
+    .concat([...ownCodes].map(([cid, cp]): [number, Array<number>] => [cid, [cp]]))
     .sort((a, b) => a[0] - b[0]);
 
   const utf16beHex = (cps: ReadonlyArray<number>): string => {
