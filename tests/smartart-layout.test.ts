@@ -1178,3 +1178,48 @@ describe('what the data part says about one point (§21.4.2)', () => {
     expect(xml.indexOf('339933')).toBeLessThan(xml.indexOf('<a:t>A</a:t>'));
   });
 });
+
+describe('a box over the words of another', () => {
+  const composite = (boxes: string): string =>
+    layoutXml(
+      `<dgm:alg type="lin"/>
+       <dgm:constrLst><dgm:constr type="w" for="ch" forName="cell" refType="w"/></dgm:constrLst>
+       <dgm:forEach name="each" axis="ch" ptType="node">
+         <dgm:layoutNode name="cell">
+           <dgm:alg type="composite"/>
+           <dgm:constrLst>
+             <dgm:constr type="l" for="ch" forName="back" refType="w" fact="0"/>
+             <dgm:constr type="ctrX" for="ch" forName="words" refType="w" fact="0.5"/>
+           </dgm:constrLst>
+           ${boxes}
+         </dgm:layoutNode>
+       </dgm:forEach>`,
+    );
+  const data = dataXml([['A', []]]);
+  const back =
+    '<dgm:layoutNode name="back"><dgm:alg type="sp"/><dgm:shape type="rect"/></dgm:layoutNode>';
+
+  it('moves a box in the drawing order by the places its shape states', () => {
+    // The accent process: its words come first and stand on the shape after them.
+    const words = (off: string): string =>
+      `<dgm:layoutNode name="words"><dgm:alg type="tx"/><dgm:shape type="rect"${off}/></dgm:layoutNode>`;
+    const ids = (off: string) => run(composite(words(off) + back), data).map((n) => n.point.id);
+    expect(ids('')).toEqual(['A', 'A/back']);
+    expect(ids(' zOrderOff="1"')).toEqual(['A/back', 'A']);
+  });
+
+  it('keeps a side margin that is a share of the box clear of words', () => {
+    // The picture strip: six tenths of the width in millimetres, read as points.
+    const words =
+      '<dgm:layoutNode name="words"><dgm:alg type="tx"/><dgm:shape type="rect"/>' +
+      '<dgm:constrLst><dgm:constr type="lMarg" refType="w" fact="0.6"/>' +
+      '<dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/></dgm:constrLst></dgm:layoutNode>';
+    const nodes = run(composite(words + back), data);
+    const box = nodes.find((n) => n.point.id === 'A')!;
+    expect(box.marginLeftPt).toBeCloseTo((box.cx / 36000) * 0.6, 6);
+    expect(box.marginRightPt).toBeUndefined();
+    expect(diagramDrawingXml(nodes, { cx: CX, cy: CY })).toContain(
+      `lIns="${Math.round(box.marginLeftPt! * 12700)}"`,
+    );
+  });
+});

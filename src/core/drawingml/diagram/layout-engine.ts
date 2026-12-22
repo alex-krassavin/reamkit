@@ -19,6 +19,9 @@ import type { PoNode } from '@/core/po-helpers';
 import type { DiagramData, DiagramPoint } from '@/core/drawingml/diagram/data-model';
 import { poAttr, poChildren, poIs, poTag } from '@/core/po-helpers';
 
+// 914 400 EMU to the inch over 25.4 mm.
+const EMU_PER_MM = 36000;
+
 /** One box the engine laid out, in the diagram's own frame (EMU). */
 export interface LaidNode {
   readonly point: DiagramPoint;
@@ -46,6 +49,11 @@ export interface LaidNode {
    * out of one quarter-wedge stated four times at 0°, 90°, 180° and 270°.
    */
   readonly rotation60k?: number;
+  /** §21.4.3.5 `dgm:shape@zOrderOff` — places the box moves up the drawing order. */
+  readonly zOrderOff?: number;
+  /** The text's side margins in points, where the layout measures them by the box. */
+  readonly marginLeftPt?: number;
+  readonly marginRightPt?: number;
   readonly x: number;
   readonly y: number;
   readonly cx: number;
@@ -103,6 +111,7 @@ interface LayoutNode {
   };
   /** §21.4.3.5 `dgm:shape@rot` — degrees clockwise the box's geometry is turned. */
   readonly shapeRotation?: number;
+  readonly zOrderOff?: number;
   readonly constrs: ReadonlyArray<Constraint>;
   readonly children: ReadonlyArray<LayoutItem>;
 }
@@ -146,7 +155,18 @@ export function layoutDiagram(
   ) {
     return [];
   }
-  return layoutIn(parsed, data.root, { x: 0, y: 0, cx, cy }, data, 0);
+  return inDrawingOrder(layoutIn(parsed, data.root, { x: 0, y: 0, cx, cy }, data, 0));
+}
+
+// §21.4.3.5 `zOrderOff` — how many places a box is moved from where the walk put
+// it. The accent process lays its words out before the shape behind them and
+// moves them up by one; in the order of the walk the shape hid them.
+function inDrawingOrder(nodes: Array<LaidNode>): Array<LaidNode> {
+  if (nodes.every((n) => n.zOrderOff === undefined)) return nodes;
+  return nodes
+    .map((node, i) => ({ node, place: i + (node.zOrderOff ?? 0), off: node.zOrderOff ?? 0 }))
+    .sort((a, b) => a.place - b.place || a.off - b.off)
+    .map(({ node }) => node);
 }
 
 /** A rectangle in the diagram's own frame (EMU). */
@@ -209,7 +229,16 @@ function layoutIn(
   // out as one blue rectangle over the entire frame.
   if (node.alg !== 'tx') return [];
   const spoken = spokenFor(node, point, data);
-  return [{ point: spoken, shapeType: node.shapeType ?? 'rect', ...styleOf(node), index, ...box }];
+  return [
+    {
+      point: spoken,
+      shapeType: node.shapeType ?? 'rect',
+      ...styleOf(node),
+      ...sideMargins(node, box),
+      index,
+      ...box,
+    },
+  ];
 }
 
 /** One node of the data tree, with the room its whole subtree needs. */
@@ -356,6 +385,7 @@ function styleOf(node: { kind: 'node' } & LayoutNode): {
   anchor?: string;
   align?: string;
   rotation60k?: number;
+  zOrderOff?: number;
 } {
   const sz = fontSize(node.constrs, undefined, 'primFontSz');
   const anchor = node.algParams.get('txAnchorVert');
@@ -368,7 +398,27 @@ function styleOf(node: { kind: 'node' } & LayoutNode): {
     ...(anchor !== undefined && anchor !== '' ? { anchor } : {}),
     ...(align !== undefined && align !== '' ? { align } : {}),
     ...(node.shapeRotation !== undefined ? { rotation60k: node.shapeRotation * 60000 } : {}),
+    ...opt('zOrderOff', node.zOrderOff),
   };
+}
+
+// A text box's side margins where they are a share of the box: the picture
+// strip keeps six tenths of it clear for the picture standing on its corner,
+// and the words were under that picture. A layout counts lengths in millimetres
+// and margins in points, so the share is taken of the one and read as the other.
+// Margins stated against the font size are left to the default: the size the
+// text ends up with is not known here.
+function sideMargins(
+  node: { kind: 'node' } & LayoutNode,
+  box: Box,
+): { marginLeftPt?: number; marginRightPt?: number } {
+  const share = (type: string): number | undefined => {
+    const k = node.constrs.find((c) => c.type === type && c.forName === undefined);
+    if (k?.refForName !== undefined) return undefined;
+    if (k?.refType !== 'w' && k?.refType !== 'h') return undefined;
+    return ((k.refType === 'w' ? box.cx : box.cy) / EMU_PER_MM) * k.fact;
+  };
+  return { ...opt('marginLeftPt', share('lMarg')), ...opt('marginRightPt', share('rMarg')) };
 }
 
 /**
@@ -1400,6 +1450,7 @@ function parseNode(node: PoNode, ctx: LayoutContext): { kind: 'node' } & LayoutN
   const presOfAxis = poAttr(presOf, 'axis');
   const presOfPath = axisPath(presOf);
   const shapeRot = shape ? Number(poAttr(shape, 'rot') ?? '') : NaN;
+  const zOrderOff = shape ? Number(poAttr(shape, 'zOrderOff') ?? '') : NaN;
   return {
     kind: 'node',
     name: poAttr(node, 'name') ?? '',
@@ -1410,6 +1461,7 @@ function parseNode(node: PoNode, ctx: LayoutContext): { kind: 'node' } & LayoutN
     ...(shapeType !== undefined && shapeType !== '' ? { shapeType } : {}),
     ...(shape !== undefined && poAttr(shape, 'hideGeom') === '1' ? { hideGeom: true } : {}),
     ...(Number.isFinite(shapeRot) && shapeRot !== 0 ? { shapeRotation: shapeRot } : {}),
+    ...(Number.isFinite(zOrderOff) && zOrderOff !== 0 ? { zOrderOff } : {}),
     ...(presOfAxis !== undefined && presOfAxis !== '' ? { presOfAxis } : {}),
     ...(presOfPath ? { presOfPath } : {}),
     constrs: parseConstraints(constrLst),

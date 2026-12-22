@@ -175,6 +175,8 @@ const ALGN_TO_ALIGNMENT: Readonly<Record<string, Alignment>> = {
   dist: 'distribute',
 };
 
+/** A whole turn in the 60 000ths of a degree of `a:xfrm@rot`. */
+const FULL_TURN_60K = 21600000;
 const RECT_GEOMETRY: ShapeGeometry = { kind: 'preset', preset: 'rect', adjust: new Map() };
 
 // A group transform maps a child-space EMU box to slide-space EMU (PX5c): a
@@ -577,6 +579,7 @@ function parseGraphicFrame(
       floatAt,
       ctx.colors ?? defaultColorResolver,
       ctx.resolveHyperlink,
+      ctx.themeFonts,
     );
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
@@ -653,6 +656,8 @@ export interface DiagramNode {
  * @param resolveLink  A run hyperlink resolver, or `undefined`.
  * @param resolveImage Resolves a picture fill's `r:embed` against the DRAWING
  *                     part's own relationships, or `undefined`.
+ * @param themeFonts   The deck's two faces, which `<a:fontRef idx>` names;
+ *                     absent, a run that names no face keeps none.
  * @returns The diagram's visible nodes, in drawing order.
  */
 export function parseDiagramNodes(
@@ -661,6 +666,7 @@ export function parseDiagramNodes(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
+  themeFonts?: ThemeFonts,
 ): Array<DiagramNode> {
   const out: Array<DiagramNode> = [];
   for (const sp of poChildren(spTree)) {
@@ -672,7 +678,7 @@ export function parseDiagramNodes(
 
     const txBody = poChildren(sp).find((c) => poIs(c, 'dsp:txBody'));
     const parsed = txBody
-      ? parseTxBody(txBody, undefined, undefined, colors, resolveLink)
+      ? parseTxBody(txBody, undefined, undefined, colors, resolveLink, undefined, themeFonts)
       : undefined;
     // §20.1.4.2.14 — a diagram node states its text colour nowhere in the runs;
     // it is in the node's `dsp:style/a:fontRef`, and for the stock SmartArt
@@ -681,7 +687,7 @@ export function parseDiagramNodes(
     const geometry = parseGeometry(spPr);
     const fill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
     const text = parsed
-      ? { ...withDiagramFontColor(parsed, sp, colors, fill), insetFromEdge: true }
+      ? { ...withDiagramFont(parsed, sp, colors, fill, themeFonts), insetFromEdge: true }
       : undefined;
     const line = spPr ? parseLine(spPr, colors) : undefined;
     const shadow = spPr ? parseShadow(spPr, colors) : undefined;
@@ -690,15 +696,25 @@ export function parseDiagramNodes(
 
     // §20.1.7.6 — a node may be turned in its box. fdo87488 stands one panel on
     // end with `rot="5400000"` and we drew it lying down, twice as wide as the
-    // page. The LABEL does not turn with it: Word states the text's own frame
-    // in `dsp:txXfrm` precisely so it stays upright, so a turned node hands its
-    // text to a second, unturned box.
+    // page. The LABEL does not turn with it, and need not fill it: its own frame
+    // is `dsp:txXfrm`, whose turn is counted from the node's and undoes it in
+    // most. A target list's rings are concentric and their words stand in the
+    // band each one leaves free: set in the middle of its ring, every word but
+    // the innermost was under the next one.
     const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
     const spin = xfrm ? parseXfrm(xfrm) : undefined;
-    const turned = (spin?.rotation60k ?? 0) % 21600000 !== 0;
-    const txBox = turned
-      ? boxFromXfrm(poChildren(sp).find((c) => poIs(c, 'dsp:txXfrm')))
-      : undefined;
+    const labelXfrm = poChildren(sp).find((c) => poIs(c, 'dsp:txXfrm'));
+    const label = boxFromXfrm(labelXfrm);
+    const labelSpin = (labelXfrm ? parseXfrm(labelXfrm).rotation60k : undefined) ?? 0;
+    const apart =
+      label !== undefined &&
+      (labelSpin % FULL_TURN_60K !== 0 ||
+        label.x !== own.x ||
+        label.y !== own.y ||
+        label.cx !== own.cx ||
+        label.cy !== own.cy);
+    const txBox = apart ? label : undefined;
+    const turn = ((spin?.rotation60k ?? 0) + labelSpin) % FULL_TURN_60K;
 
     out.push({
       box,
@@ -724,6 +740,7 @@ export function parseDiagramNodes(
           geometry: RECT_GEOMETRY,
           fill: { kind: 'none' },
           text,
+          ...(turn !== 0 ? { transform: { rotation60k: turn } } : {}),
           paragraphProperties: {},
         },
       });
@@ -741,6 +758,7 @@ export function parseDiagramNodes(
  * @param makeFloat   Anchors a node's box.
  * @param colors      The colour resolver for the shapes' fills/strokes/text.
  * @param resolveLink A run hyperlink resolver, or `undefined`.
+ * @param themeFonts  The deck's two faces, which `<a:fontRef idx>` names.
  * @returns The diagram's visible shapes as positioned {@link ShapeBlock}s.
  */
 export function parseDiagramDrawing(
@@ -749,33 +767,51 @@ export function parseDiagramDrawing(
   makeFloat: (box: ShapeBoxEmu) => FloatAnchor,
   colors: ColorResolver,
   resolveLink: LinkResolver,
+  themeFonts?: ThemeFonts,
 ): Array<ShapeBlock> {
-  return parseDiagramNodes(spTree, transform, colors, resolveLink).map(({ box, shape }) => ({
-    ...shape,
-    float: makeFloat(box),
-  }));
+  return parseDiagramNodes(spTree, transform, colors, resolveLink, undefined, themeFonts).map(
+    ({ box, shape }) => ({
+      ...shape,
+      float: makeFloat(box),
+    }),
+  );
 }
 
-// The text body with the node's `dsp:style/a:fontRef` colour filled in wherever
-// a run declares none.
+// The text body with the colour and the face of the node's
+// `dsp:style/a:fontRef` filled in wherever a run states none.
 //
 // The font reference belongs to the STYLE, and its colour is chosen to sit on
 // the fill the style's `a:fillRef` names — white lettering for a filled node.
 // A node that paints itself something else keeps the colour anyway, EXCEPT
 // where the two are the same: tdf149551's gears state a white fill and a white
 // font reference, and the labels inside them were white on white.
-function withDiagramFontColor(
+//
+// Its face is one of the theme's two, by `idx`. No placeholder stands behind a
+// diagram to name one, and customGeo.pptx's boxes, sized for the theme's
+// Calibri, broke a word of theirs in the wider face they were set in.
+function withDiagramFont(
   text: ShapeTextBody,
   sp: PoNode,
   colors: ColorResolver,
   fill: ShapeFill,
+  themeFonts: ThemeFonts | undefined,
 ): ShapeTextBody {
   const style = poChildren(sp).find((c) => poIs(c, 'dsp:style'));
   const ref = style ? poChildren(style).find((c) => poIs(c, 'a:fontRef')) : undefined;
-  const child = ref ? poChildren(ref).find((c) => poTag(c) !== undefined) : undefined;
-  const colorHex = child ? resolveColorNode(child, colors) : undefined;
-  if (colorHex === undefined) return text;
-  if (fill.kind === 'solid' && fill.colorHex === colorHex) return text;
+  if (!ref) return text;
+  const child = poChildren(ref).find((c) => poTag(c) !== undefined);
+  const stated = child ? resolveColorNode(child, colors) : undefined;
+  const colorHex = fill.kind === 'solid' && fill.colorHex === stated ? undefined : stated;
+  const idx = poAttr(ref, 'idx');
+  const face = idx === 'major' || idx === 'minor' ? themeFonts?.[idx].latin : undefined;
+  if (colorHex === undefined && face === undefined) return text;
+  const filled = (properties: RunProperties): RunProperties => ({
+    ...properties,
+    ...(colorHex !== undefined && properties.colorHex === undefined ? { colorHex } : {}),
+    ...(face !== undefined && properties.fontFamily?.ascii === undefined
+      ? { fontFamily: { ...properties.fontFamily, ascii: face, hAnsi: face } }
+      : {}),
+  });
   return {
     ...text,
     content: text.content.map((block) =>
@@ -784,11 +820,10 @@ function withDiagramFontColor(
             ...block,
             paragraph: {
               ...block.paragraph,
-              runs: block.paragraph.runs.map((run) =>
-                run.properties.colorHex === undefined
-                  ? { ...run, properties: { ...run.properties, colorHex } }
-                  : run,
-              ),
+              runs: block.paragraph.runs.map((run) => ({
+                ...run,
+                properties: filled(run.properties),
+              })),
             },
           }
         : block,

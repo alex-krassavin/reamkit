@@ -9,6 +9,7 @@ import type { LaidNode } from '@/core/drawingml/diagram/layout-engine';
 import type { PoNode } from '@/core/po-helpers';
 import { poAttr, poChildren, poIs, poText } from '@/core/po-helpers';
 import { pointPaint } from '@/core/drawingml/diagram/colors';
+import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 
 const NS =
   'xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ' +
@@ -143,8 +144,11 @@ function bodyXml(node: LaidNode, textFill?: string): string {
   // Nothing here can: the stated 65pt of "Automatically shrinked text" stood
   // three lines deep and half a box wide outside the box it names.
   const anchor = node.anchor === undefined ? 'ctr' : esc(node.anchor);
+  const side = (name: string, pt: number | undefined): string =>
+    pt === undefined ? '' : ` ${name}="${r(pt * EMU_PER_PT)}"`;
+  const insets = side('lIns', node.marginLeftPt) + side('rIns', node.marginRightPt);
   const body =
-    `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}>` +
+    `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}${insets}>` +
     `<a:normAutofit/></a:bodyPr><a:lstStyle/>`;
   return paragraphs.length > 0 ? body + paragraphs.join('') : `${body}<a:p/>`;
 }

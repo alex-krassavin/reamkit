@@ -39,7 +39,13 @@ const SCHEME_ACCENT1 = `<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>`
 
 function smartArtDocx(
   withOverride = true,
-  opts: { readonly fillA?: string; readonly theme?: string } = {},
+  opts: {
+    readonly fillA?: string;
+    readonly theme?: string;
+    /** NodeA's own turn, and the frame its words are given. */
+    readonly turnA?: number;
+    readonly labelA?: string;
+  } = {},
 ): Uint8Array {
   const drawing =
     `<w:drawing><wp:inline xmlns:wp="${WP_NS}">` +
@@ -52,15 +58,15 @@ function smartArtDocx(
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>` +
     `<w:p><w:r>${drawing}</w:r></w:p></w:body></w:document>`;
 
-  const node = (text: string, x: number, fill: string): string =>
+  const node = (text: string, x: number, fill: string, turn = 0, label = ''): string =>
     `<dsp:sp><dsp:spPr>` +
-    `<a:xfrm><a:off x="${x}" y="0"/><a:ext cx="2743200" cy="1371600"/></a:xfrm>` +
+    `<a:xfrm rot="${turn}"><a:off x="${x}" y="0"/><a:ext cx="2743200" cy="1371600"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
     `${fill}</dsp:spPr>` +
-    `<dsp:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></dsp:txBody></dsp:sp>`;
+    `<dsp:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></dsp:txBody>${label}</dsp:sp>`;
   const drawingXml =
     `<?xml version="1.0"?>\n<dsp:drawing xmlns:dsp="${DSP}" xmlns:a="${A_NS}"><dsp:spTree>` +
-    node('NodeA', 0, opts.fillA ?? srgb('4472C4')) +
+    node('NodeA', 0, opts.fillA ?? srgb('4472C4'), opts.turnA, opts.labelA) +
     node('NodeB', 2743200, srgb('ED7D31')) +
     `</dsp:spTree></dsp:drawing>`;
   const rels = (inner: string): Uint8Array =>
@@ -230,6 +236,40 @@ describe('SmartArt diagrams in docx (E-SMARTART SA2/SA3)', () => {
       return line!.originX!;
     };
     expect(at('NodeB') - at('NodeA')).toBeCloseTo(216, 1);
+  });
+
+  it('sets a label in the frame the diagram gives it, turned as that frame is', () => {
+    // A ring of a target list is 216 x 108 pt here, and its words stand in the
+    // 24 pt band at its top that the ring inside it leaves free.
+    const labelled = (turnA: number, turn: string) =>
+      diagramNodes(
+        smartArtDocx(true, {
+          turnA,
+          labelA:
+            `<dsp:txXfrm${turn}><a:off x="457200" y="76200"/>` +
+            `<a:ext cx="1828800" cy="304800"/></dsp:txXfrm>`,
+        }),
+      ).filter((c) => c.xPt < 200);
+    const box = (c: ShapeGroupChild) =>
+      [c.xPt, c.yPt, c.shape.width, c.shape.height].map(Math.round);
+    const [ring, label] = labelled(0, '');
+    expect(shapeText(ring!.shape)).toBe('');
+    expect(box(ring!)).toEqual([0, 0, 216, 108]);
+    expect(shapeText(label!.shape)).toBe('NodeA');
+    expect(box(label!)).toEqual([36, 6, 144, 24]);
+    expect(label!.shape.transform).toBeUndefined();
+    // The frame's turn is counted from the shape's: one undoes the other here,
+    // and a frame turned in a level shape stands its words on end.
+    expect(labelled(5400000, ' rot="-5400000"')[1]!.shape.transform).toBeUndefined();
+    expect(labelled(0, ' rot="16200000"')[1]!.shape.transform?.rotation60k).toBe(16200000);
+  });
+
+  it('keeps a label that fills its shape on the shape', () => {
+    const labelA = `<dsp:txXfrm><a:off x="0" y="0"/><a:ext cx="2743200" cy="1371600"/></dsp:txXfrm>`;
+    expect(diagramNodes(smartArtDocx(true, { labelA })).map((c) => shapeText(c.shape))).toEqual([
+      'NodeA',
+      'NodeB',
+    ]);
   });
 
   it('resolves a node scheme-colour fill through the document theme (SA3)', () => {

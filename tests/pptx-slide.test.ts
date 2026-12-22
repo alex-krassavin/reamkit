@@ -3734,6 +3734,8 @@ const SCHEME_ACCENT1_FILL = `<a:solidFill><a:schemeClr val="accent1"/></a:solidF
 function smartArtDeck(
   opts: {
     readonly fillA?: string;
+    /** The nodes' `dsp:style`. */
+    readonly style?: string;
     readonly build?: Parameters<typeof buildPptx>[1];
     /** Omit the data part's own .rels, as PowerPoint does. */
     readonly dropDataRels?: boolean;
@@ -3752,7 +3754,7 @@ function smartArtDeck(
     `<a:xfrm><a:off x="${x}" y="0"/><a:ext cx="2743200" cy="1371600"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
     `${fill}` +
-    `</dsp:spPr>` +
+    `</dsp:spPr>${opts.style ?? ''}` +
     `<dsp:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></dsp:txBody>` +
     `</dsp:sp>`;
 
@@ -3816,6 +3818,30 @@ describe('SmartArt diagrams (E-SMARTART SA0)', () => {
       .sort((a, b) => a - b);
     // NodeA at the frame offset (914400 EMU = 72pt); NodeB at +2743200 EMU (+216pt).
     expect(xs).toEqual([72, 288]);
+  });
+
+  it("sets a node's words in the theme's face its style names", () => {
+    const faces = (style: string) =>
+      Ream.parse(
+        smartArtDeck({
+          style,
+          build: {
+            layoutMaster: {
+              themeFonts:
+                '<a:fontScheme name="t"><a:majorFont><a:latin typeface="Georgia"/></a:majorFont>' +
+                '<a:minorFont><a:latin typeface="Verdana"/></a:minorFont></a:fontScheme>',
+            },
+          },
+        }),
+      )
+        .flow.body.filter((e) => e.kind === 'shape')
+        .flatMap((e) => e.shape.text?.content ?? [])
+        .flatMap((c) => (c.kind === 'paragraph' ? c.paragraph.runs : []))
+        .map((r) => r.properties.fontFamily?.ascii);
+    const ref = (idx: string) => `<dsp:style><a:fontRef idx="${idx}"/></dsp:style>`;
+    expect(faces(ref('minor'))).toEqual(['Verdana', 'Verdana']);
+    expect(faces(ref('major'))).toEqual(['Georgia', 'Georgia']);
+    expect(faces(ref('none'))).toEqual([undefined, undefined]);
   });
 
   it('flows the diagram text through to PDF', async () => {

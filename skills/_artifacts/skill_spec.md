@@ -1415,6 +1415,41 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A diagram's words in their own rectangles and face — 2026-12-22, reamkit 1.38.0 (v1 after the drawings, notes, lists and line numbers)
+
+- **Change:** the words of a SmartArt node on a slide or in a document stand in the
+  frame its drawing states for them, `dsp:txXfrm`, where a sheet's already did. They
+  were set in the middle of the node, but for a turned one. A target list's rings and
+  a pool's boxes hold others, and their words stood under them or across them
+  (60810.pptx slide 12, bnc880763.pptx, smartart-tdf134221.pptx).
+- **The frame's turn** (`rot`) is counted from the node's own: most undo it, and
+  tdf135953\_SmartArt\_textposition.pptx stands its words on end in a level node, as
+  LibreOffice does. Where the frame is the node's own box and has no turn, the words
+  stay on the node.
+- **A diagram we lay out ourselves** takes two things its layout states:
+  - `dgm:shape@zOrderOff`, the places a box is moved in the drawing order. The accent
+    process lays out its words before the shape behind them and moves them up by one.
+  - A side margin that is a share of the box (`lMarg` or `rMarg` with `refType` `w` or
+    `h`), counted in millimetres and read as points: six tenths of the picture strip's
+    box, which clears the picture on its corner. That unit is inferred from the
+    layouts, not measured. A margin stated against the font size stays the default.
+- **The face** of a diagram on a slide is the theme's that its style names
+  (`dsp:style/a:fontRef`, major or minor), where a run names none. No placeholder
+  stands behind a diagram, and its words were in the default face: customGeo.pptx's
+  boxes are sized for Calibri and broke words in a wider one.
+- **Counted:** 84 files of the corpus have a diagram; 63 change, 74 pages, 25 files of
+  them by the rectangles alone. 60 of the pages were looked at beside LibreOffice's:
+  the words of the cached drawings stand and break as they do there, but for one box
+  in tdf145528\_SmartArt\_Matrix.pptx's middle. LibreOffice's is the only reference
+  asked: PowerPoint's is not measured.
+- **Found on the way, not done:** a picture that fills a node on a slide is not drawn
+  (tdf93830.pptx, smartart-simple.pptx), and nothing says so; a sheet's label is not
+  turned; a composite whose text states its left edge alone starts at the box's
+  (smartart-composite-infer-right.pptx).
+- **Skills:** none speaks of diagrams. `scope.md` does, and says so now.
+- **Checks:** new cases in `smartart-docx`, `smartart-layout` and `pptx-slide`; four
+  fail without the change.
+
 ### Drawings, notes, lists and line numbers as Word prints them — 2026-12-22, reamkit 1.38.0 (v1 after the charts held by their cells)
 
 - **Change, measured in Word for Mac** where the rule was LibreOffice's or a

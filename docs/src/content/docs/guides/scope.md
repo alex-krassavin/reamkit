@@ -782,7 +782,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   (`lin`, `composite`, `cycle`, `hierChild`/`hierRoot`, `snake`, `tx`, `sp`,
   `conn` among them), the `forEach`/`choose` axis walks the layouts are written
   in, the constraint solver that sizes and spaces the boxes, and the colour and
-  style parts that paint them.
+  style parts that paint them. Each label stands in the rectangle the diagram
+  sets aside for it, turned as that rectangle is, in the theme's face its style
+  names.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
   mapped through their child transform.
