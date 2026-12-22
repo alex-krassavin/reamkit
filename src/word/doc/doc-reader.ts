@@ -32,6 +32,9 @@ import type {
   HeaderFooterReference,
   HeaderFooterType,
   ImageBlock,
+  InlineImage,
+  NoteNumberRestart,
+  NoteSeparatorKind,
   Numbering,
   NumberingFormat,
   NumberingInstance,
@@ -43,11 +46,14 @@ import type {
   Run,
   RunProperties,
   Section,
+  SectionColumns,
   SectionProperties,
   ShapeBlock,
   ShapeFill,
   ShapeLine,
   ShapeTextBody,
+  Style,
+  StyleSheet,
   TabStop,
   Table,
   TableCell,
@@ -61,12 +67,15 @@ import type {
   DocBorder,
   DocCellEdge,
   DocCharProps,
+  DocColumns,
   DocContent,
   DocDrawingsNotRead,
   DocFloat,
   DocListTables,
   DocLvl,
   DocMargins,
+  DocNoteSeparators,
+  DocPageBorders,
   DocParaEdge,
   DocParaProps,
   DocParagraph,
@@ -89,11 +98,13 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  textAnchorOf,
 } from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
-import { stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
+import { stBorderRule } from '@/word/st-border';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -103,6 +114,7 @@ const CONTENT_WIDTH_PT = 468;
 // bullet per level + a quarter-inch indent per level.
 const LIST_BULLETS = ['•', '◦', '▪'];
 const LIST_INDENT_PT = 18;
+const DEFAULT_COLUMN_SPACE_TWIPS = 720; // what sprmSDxaColumns is taken for unstated
 
 // What each LVLF ixchFollow puts after the number text: 0 a tab, 1 a space,
 // 2 nothing.
@@ -549,6 +561,8 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     const footnoteFormat =
       sec?.footnoteNfc !== undefined ? noteFormatOf(sec.footnoteNfc) : undefined;
     const endnoteFormat = sec?.endnoteNfc !== undefined ? noteFormatOf(sec.endnoteNfc) : undefined;
+    const footnoteNumberRestart = noteRestartOf(sec?.footnoteRnc);
+    const endnoteNumberRestart = noteRestartOf(sec?.endnoteRnc);
     return {
       pageSize: ps
         ? {
@@ -562,10 +576,16 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(sec?.titlePage ? { titlePg: true } : {}),
       ...(content.facingPages ? { evenAndOddHeaders: true } : {}),
       ...(sectionStart ? { sectionStart } : {}),
+      ...(sec?.columns ? { columns: toColumns(sec.columns) } : {}),
       ...(sec?.pageNumberStart !== undefined ? { pageNumberStart: sec.pageNumberStart } : {}),
       ...(pageNumberFormat ? { pageNumberFormat } : {}),
       ...(footnoteFormat ? { footnoteFormat } : {}),
       ...(endnoteFormat ? { endnoteFormat } : {}),
+      ...(sec?.footnoteStart !== undefined ? { footnoteNumberStart: sec.footnoteStart } : {}),
+      ...(footnoteNumberRestart ? { footnoteNumberRestart } : {}),
+      ...(sec?.endnoteStart !== undefined ? { endnoteNumberStart: sec.endnoteStart } : {}),
+      ...(endnoteNumberRestart ? { endnoteNumberRestart } : {}),
+      ...(sec?.pageBorders ? { pageBorders: toPageBorders(sec.pageBorders) } : {}),
     };
   };
   // §2.8.26 — a document of more than one section is laid out section by
@@ -594,24 +614,30 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   const lastSection = sections[sections.length - 1]?.properties ?? section;
   const footnotes = noteBodies(content.footnotes, content.listTables, resources);
   const endnotes = noteBodies(content.endnotes, content.listTables, resources);
+  const footnoteSeparators = separatorBodies(content.footnoteSeparators, resources);
+  const endnoteSeparators = separatorBodies(content.endnoteSeparators, resources);
   const doc: FlowDoc = {
     kind: 'flow',
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections,
     section,
-    styles: EMPTY_STYLE_SHEET,
+    styles: namedStyles(content.styleNames, content.normalChars),
     ...(numbering ? { numbering } : {}),
     resources,
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
     ...(footnotes ? { footnotes } : {}),
     ...(endnotes ? { endnotes } : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
     ...(lastSection.footnoteFormat ? { footnoteFormat: lastSection.footnoteFormat } : {}),
     ...(lastSection.endnoteFormat ? { endnoteFormat: lastSection.endnoteFormat } : {}),
     ...(content.defaultTabTwips !== undefined
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
+    ...(content.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
     ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
+    directionStated: true,
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
   return {
@@ -645,6 +671,23 @@ function noteBodies(
     );
   });
   return notes;
+}
+
+// What a kind of note opens with, as a .docx's separators are read.
+function separatorBodies(
+  separators: DocNoteSeparators | undefined,
+  resources: ResourceStore,
+): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined {
+  if (!separators) return undefined;
+  return new Map(
+    [...separators].map(([kind, story]) => [
+      kind,
+      resolveBodyStyles(
+        groupTables(story, resources, createListMarkers(undefined), []),
+        EMPTY_STYLE_SHEET,
+      ),
+    ]),
+  );
 }
 
 // Where a section ends in the body: the index past the last element of the
@@ -690,8 +733,17 @@ function groupTables(
     } else {
       const p = paras[i++]!;
       out.push(...mapParagraph(p, resources, markers));
-      if (p.sectionEnd !== undefined)
+      if (p.sectionEnd !== undefined) {
+        // Its mark is the break itself, a line only where one is due (see the
+        // layout's sectionMark), as a .docx paragraph's that holds `w:sectPr`.
+        const el = out[out.length - 1];
+        if (el?.kind === 'paragraph') {
+          const { paragraph } = el;
+          const properties = { ...paragraph.properties, sectionBreak: true };
+          out[out.length - 1] = { ...el, paragraph: { ...paragraph, properties } };
+        }
         sectionEnds.push({ section: p.sectionEnd, endIndex: out.length });
+      }
     }
   }
   return out;
@@ -959,6 +1011,8 @@ function buildRawRow(
     ...(gridBefore > 0 ? { gridBefore } : {}),
     ...(ttp?.props.rowHeader ? { isHeader: true } : {}),
     ...(ttp?.props.rowCantSplit ? { cantSplit: true } : {}),
+    // The TTP is the row's own mark, which a .docx's §17.4.20 `w:hidden` hides.
+    ...(ttp?.mark?.hidden ? { hidden: true } : {}),
     ...(h ? { height: twipsToPt(Math.abs(h)), heightRule: h < 0 ? 'exact' : 'atLeast' } : {}),
   };
   return { cells, properties };
@@ -1014,17 +1068,16 @@ function toTableCell(raw: RawCell): TableCell {
 }
 
 // One paragraph rule → the model's Border, as a .docx w:pBdr edge is read
-// (paragraph-properties.ts): a compound pattern is a single line of its
-// width, and the rule keeps its w:space; `'none'` takes the style's away.
+// (paragraph-properties.ts, stBorderRule): a compound pattern line by line, a
+// 3-D one in its greys, a wave or a hatched one in strokes, with its shadow
+// and its w:space; `'none'` takes the style's away.
 function toParaBorder(edge: DocParaEdge): Border {
   if (edge === 'none') return { style: 'none' };
-  const drawn = stBorderStyle(edge.lineType);
-  const compound = drawn === 'double' && edge.lineType !== 'double';
   return {
-    style: compound ? 'single' : drawn,
-    width: compound ? pt(edge.widthEighths / 8) : stBorderWidth(edge.lineType, edge.widthEighths),
+    ...stBorderRule(edge.lineType, edge.widthEighths, edge.colorHex),
     colorHex: edge.colorHex,
     ...(edge.spacePt !== undefined ? { spacePt: pt(edge.spacePt) } : {}),
+    ...(edge.shadow === true ? { shadow: true } : {}),
   };
 }
 
@@ -1039,13 +1092,20 @@ function toParaBorders(p: DocParaProps): CellBorders | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+// §17.6.10 — a section's page rules, each drawn as a paragraph's is, with its
+// space and its shadow.
+function toPageBorders(b: DocPageBorders): NonNullable<SectionProperties['pageBorders']> {
+  const borders: { -readonly [K in keyof CellBorders]: Border } = {};
+  for (const side of ['top', 'left', 'bottom', 'right'] as const) {
+    const line = b[side];
+    if (line) borders[side] = toParaBorder(line);
+  }
+  return { borders, offsetFrom: b.offsetFrom, ...(b.display ? { display: b.display } : {}) };
+}
+
 // One border line → the model's Border.
 function toBorder(db: DocBorder): Border {
-  return {
-    style: stBorderStyle(db.lineType),
-    width: stBorderWidth(db.lineType, db.widthEighths),
-    colorHex: db.colorHex,
-  };
+  return { ...stBorderRule(db.lineType, db.widthEighths, db.colorHex), colorHex: db.colorHex };
 }
 
 // The table's own borders → the model's (only the sides that have a line), or
@@ -1103,9 +1163,10 @@ function isBlank(p: DocParagraph): boolean {
   );
 }
 
-// A paragraph → its text paragraph (if it has text or a break) followed by an
-// image block per embedded picture. A picture occupies its own run, so a
-// picture-only paragraph yields just the image(s).
+// A paragraph → its text paragraph, each inline picture in the line where its
+// character stands. As the docx reader gives one, a picture alone in its
+// paragraph is a block, and that paragraph: two of them share a line, which
+// blocks could not.
 function mapParagraph(
   p: DocParagraph,
   resources: ResourceStore,
@@ -1113,6 +1174,7 @@ function mapParagraph(
 ): Array<BodyElement> {
   const out: Array<BodyElement> = [];
   const textRuns = p.runs.filter((r) => r.picture === undefined && r.shape === undefined);
+  const inline = p.runs.filter((r) => r.picture !== undefined && !r.picture.float);
   const ilvl = p.props.listIlvl ?? 0;
   const isList = (p.props.listIlfo ?? 0) > 0;
   // The paragraph mark's properties, which the paragraph carries as a .docx
@@ -1124,6 +1186,7 @@ function mapParagraph(
   const mark = p.mark ? toRunProperties(p.mark) : undefined;
   const paraProps = (): ParagraphProperties => ({
     ...toParaProperties(p.props),
+    ...(p.istd !== undefined ? { styleId: styleIdOf(p.istd) } : {}),
     ...(mark ? { runProperties: mark } : {}),
   });
   const holds = (r: DocRun): boolean =>
@@ -1132,20 +1195,28 @@ function mapParagraph(
     r.field !== undefined ||
     r.footnoteRef !== undefined ||
     r.endnoteRef !== undefined ||
-    r.noteNumber === true;
-  if (textRuns.some(holds) || isList) {
-    const runs: Array<Run> = textRuns.map((r) => ({
+    r.noteNumber === true ||
+    r.noteSeparator !== undefined;
+  const asLine = textRuns.some(holds) || isList || inline.length > 1;
+  if (asLine) {
+    const lineRuns = p.runs.filter((r) => textRuns.includes(r) || inline.includes(r));
+    const runs: Array<Run> = lineRuns.map((r) => ({
       text: r.text,
       properties: toRunProperties(r.props),
       ...(r.pageBreak ? { pageBreak: true } : {}),
       ...(r.columnBreak ? { columnBreak: true } : {}),
       ...(r.field ? { field: r.field } : {}),
+      ...(r.fieldSwitches !== undefined ? { fieldSwitches: r.fieldSwitches } : {}),
       ...(r.footnoteRef !== undefined ? { footnoteRef: r.footnoteRef } : {}),
       ...(r.endnoteRef !== undefined ? { endnoteRef: r.endnoteRef } : {}),
       ...(r.customMark ? { customMark: true } : {}),
       ...(r.noteNumber ? { noteNumber: true } : {}),
+      ...(r.noteSeparator ? { noteSeparator: r.noteSeparator } : {}),
       ...(r.symbolsRead && r.text !== '' ? { symbolsRead: true as const } : {}),
+      ...(r.writtenAs !== undefined && r.text !== '' ? { writtenAs: r.writtenAs } : {}),
       ...(r.symbolFont !== undefined && r.text !== '' ? { symbolFont: r.symbolFont } : {}),
+      ...(r.literalSoftHyphen ? { literalSoftHyphen: true as const } : {}),
+      ...(r.picture ? { inlineImage: pictureOf(r.picture, resources) } : {}),
     }));
     // A paragraph that ends in a page or column break has its mark set on a
     // line of its own at the head of the next page or column, in Word's .doc
@@ -1154,7 +1225,7 @@ function mapParagraph(
     // but a break makes a page of its own. Word's .docx keeps the mark with the
     // break, which is what the layout does, so the line the mark makes is set
     // here.
-    const last = textRuns[textRuns.length - 1];
+    const last = lineRuns[lineRuns.length - 1];
     if (last?.pageBreak || last?.columnBreak) {
       runs.push({ text: ZERO_WIDTH_SPACE, properties: mark ?? {} });
     }
@@ -1179,8 +1250,8 @@ function mapParagraph(
       // writer states on a list item's mark.
       const marker = markers?.marker(p.props.listIlfo!, ilvl, mark?.lang);
       if (marker !== undefined) {
-        const markerProps = p.markerProps ?? p.mark;
-        const props = markerProps ? toRunProperties(markerProps) : {};
+        const markerProps = p.markerProps ?? { ...p.mark, hidden: false, webHidden: false };
+        const props = toRunProperties(markerProps);
         runs.unshift(
           {
             text: marker.text + (marker.follow === 'tab' ? '\t' : ''),
@@ -1217,17 +1288,28 @@ function mapParagraph(
   }
   // A floating picture or shape comes before the paragraph it is anchored in,
   // as the docx reader gives one: it places itself against that paragraph, and
-  // the paragraph's lines wrap round it. An inline picture or shape follows the
-  // text, in its paragraph's properties: alone in it, it is that paragraph.
+  // the paragraph's lines wrap round it. An inline picture alone in it is that
+  // paragraph, in its properties, and an inline shape, which no line can hold
+  // here, follows the text in them.
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
-    if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
-    else if (r.picture) out.push(imageBlock(r.picture, resources, paraProps()));
-    else if (r.shape?.float)
-      floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
-    else if (r.shape) {
+    const hidden = r.props.hidden ? { hidden: true as const } : {};
+    // A hidden one alone in its paragraph leaves that paragraph's line, and
+    // beside its text nothing (see `withoutHiddenText`).
+    const own = (): ParagraphProperties =>
+      r.props.hidden && out.length > 0
+        ? { ...paraProps(), runProperties: { ...mark, hidden: true } }
+        : paraProps();
+    if (r.picture) {
+      if (asLine && !r.picture.float) continue; // …it stands in the line above
+      const { image } = imageBlock(r.picture, resources, r.picture.float ? {} : own());
+      (r.picture.float ? floats : out).push({ kind: 'image', image: { ...image, ...hidden } });
+    } else if (r.shape) {
       const shape = shapeBlock(r.shape, resources, markers);
-      out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: paraProps() } });
+      if (r.shape.float) floats.push({ kind: 'shape', shape: { ...shape, ...hidden } });
+      else {
+        out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: own(), ...hidden } });
+      }
     }
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
@@ -1238,15 +1320,22 @@ function mapParagraph(
   return [...floats, ...out];
 }
 
+// A picture's bytes and the size it is drawn at.
+function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
+  return {
+    resource: resources.put(pic.bytes),
+    width: twipsToPt(pic.widthTwips),
+    height: twipsToPt(pic.heightTwips),
+  };
+}
+
 function imageBlock(
   pic: DocPicture,
   resources: ResourceStore,
   paragraphProperties: ParagraphProperties,
-): BodyElement {
+): Extract<BodyElement, { kind: 'image' }> {
   const image: ImageBlock = {
-    resource: resources.put(pic.bytes),
-    width: twipsToPt(pic.widthTwips),
-    height: twipsToPt(pic.heightTwips),
+    ...pictureOf(pic, resources),
     paragraphProperties,
     ...(pic.float ? { float: toFloatAnchor(pic.float) } : {}),
   };
@@ -1303,7 +1392,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
         insetTop: pt(text.insetsEmu.top / EMU_PER_PT),
         insetRight: pt(text.insetsEmu.right / EMU_PER_PT),
         insetBottom: pt(text.insetsEmu.bottom / EMU_PER_PT),
-        anchor: TEXT_ANCHORS[text.anchor] ?? 't',
+        anchor: textAnchorOf(text.anchor),
         ...(text.flow === 2
           ? { vertical: 'vert270' as const }
           : text.flow === 1 || text.flow === 3 || text.flow === 5
@@ -1344,24 +1433,10 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
   };
 }
 
-// anchorText → where a text box's lines stand: 0, 3, 6 and 8 at the top, 1
-// and 4 in the middle, the rest at the bottom.
-const TEXT_ANCHORS: ReadonlyArray<ShapeTextBody['anchor']> = [
-  't',
-  'ctr',
-  'b',
-  't',
-  'ctr',
-  'b',
-  't',
-  'b',
-  't',
-  'b',
-];
-
 // MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
-// the GEL ones (5–10). DrawingML has no dash-dot-dot preset, nor a system
-// dash-dot: those are drawn as their pattern, in line widths.
+// the GEL ones (5–10). The system dash-dot and the two dash-dot-dots are
+// drawn as their pattern in line widths, the same as DrawingML's
+// `sysDashDot`, `sysDashDotDot` and `lgDashDotDot`.
 const DASHES: ReadonlyArray<Pick<ShapeLine, 'dash' | 'customDash'>> = [
   {},
   { dash: 'sysDash' },
@@ -1522,6 +1597,7 @@ function isEmptyParagraph(el: BodyElement): boolean {
 function toRunProperties(p: DocCharProps): RunProperties {
   const underline = p.underlineKul ? underlineStyle(p.underlineKul) : undefined;
   const size = p.sizeHalfPts && p.sizeHalfPts > 0 ? pt(p.sizeHalfPts / 2) : undefined;
+  const sizeCs = p.sizeBiHalfPts && p.sizeBiHalfPts > 0 ? pt(p.sizeBiHalfPts / 2) : undefined;
   const fontFamily = toFontFamily(p);
   // The automatic colour is the docx reader's `w:color w:val="auto"`: black,
   // unless the layout turns it white over a dark background.
@@ -1535,6 +1611,7 @@ function toRunProperties(p: DocCharProps): RunProperties {
   // Word spells its mark's list number in.
   const lang = lcidTag(p.lid);
   const eastAsianLang = lcidTag(p.lidEastAsia);
+  const bidiLang = lcidTag(p.lidBi);
   return {
     ...(p.bold ? { bold: true } : {}),
     ...(p.italic ? { italic: true } : {}),
@@ -1543,14 +1620,22 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(fontFamily ? { fontFamily } : {}),
     ...(p.rtl ? { rtl: true } : {}),
     ...(p.complexScript ? { complexScript: true } : {}),
+    // What such a run is set in (see `withComplexScriptForm`).
+    ...(p.boldBi ? { boldCs: true } : {}),
+    ...(p.italicBi ? { italicCs: true } : {}),
+    ...(sizeCs ? { fontSizeCsPt: sizeCs } : {}),
     ...(lang ? { lang } : {}),
     ...(eastAsianLang ? { eastAsianLang } : {}),
+    ...(bidiLang ? { bidiLang } : {}),
     ...color,
     ...(p.highlight && p.highlight !== 'none' ? { highlightColorHex: p.highlight } : {}),
     ...(p.shading && p.shading !== 'none' ? { shadingColorHex: p.shading } : {}),
     ...(p.strike ? { strike: true } : {}),
     ...(p.caps ? { caps: true } : {}),
     ...(p.smallCaps ? { smallCaps: true } : {}),
+    ...(p.hidden ? { hidden: true } : {}),
+    ...(p.webHidden ? { webHidden: true } : {}),
+    ...(p.specVanish ? { specVanish: true } : {}),
     ...(p.vertAlign && p.vertAlign !== 'baseline' ? { verticalAlign: p.vertAlign } : {}),
     ...(p.raiseHalfPts ? { raisePt: pt(p.raiseHalfPts / 2) } : {}),
     ...(p.spacingTwips ? { letterSpacingPt: pt(p.spacingTwips / 20) } : {}),
@@ -1582,17 +1667,56 @@ function lineSpacingOf(
   return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'atLeast' };
 }
 
+// §17.3.1.1/§17.3.1.3, as `sprmPFDyaBeforeAuto` and `sprmPFDyaAfterAuto` say
+// it: HTML's space, or 0, the length stated after all.
+const autoSpace = (on: boolean): Pt | false => on && pt(HTML_AUTO_SPACING_PT);
+
+/** The id a .doc's paragraph style goes by, which the file does not give it. */
+const styleIdOf = (istd: number): string => `s${istd}`;
+
+/**
+ * A .doc's paragraph styles by name alone: what each gives its paragraphs is
+ * read into them (see doc-text), and that two are of one style is what
+ * `w:contextualSpacing` goes by.
+ *
+ * @param names The names, by istd; 0 is Normal, the default.
+ */
+function namedStyles(
+  names: ReadonlyMap<number, string> | undefined,
+  normal: DocCharProps | undefined,
+): StyleSheet {
+  if (!names) return EMPTY_STYLE_SHEET;
+  const styles = new Map(
+    [...names].map(([istd, name]): [string, Style] => [
+      styleIdOf(istd),
+      {
+        id: styleIdOf(istd),
+        type: 'paragraph',
+        isDefault: istd === 0,
+        name,
+        runProperties: istd === 0 && normal ? toRunProperties(normal) : {},
+        paragraphProperties: {},
+      },
+    ]),
+  );
+  return { ...EMPTY_STYLE_SHEET, styles };
+}
+
 function toParaProperties(p: DocParaProps): ParagraphProperties {
   const alignment = p.jc !== undefined ? alignmentFromJc(p.jc) : undefined;
   const borders = toParaBorders(p);
   // Twips → points (20 twips per point); indents may be negative (hanging).
   return {
     ...(alignment ? { alignment } : {}),
+    ...(p.bidi !== undefined ? { bidi: p.bidi } : {}),
     ...(p.indentLeftTwips !== undefined ? { indentLeft: pt(p.indentLeftTwips / 20) } : {}),
     ...(p.indentRightTwips !== undefined ? { indentRight: pt(p.indentRightTwips / 20) } : {}),
     ...(p.indentFirstTwips !== undefined ? { indentFirstLine: pt(p.indentFirstTwips / 20) } : {}),
     ...(p.spaceBeforeTwips !== undefined ? { spacingBefore: pt(p.spaceBeforeTwips / 20) } : {}),
     ...(p.spaceAfterTwips !== undefined ? { spacingAfter: pt(p.spaceAfterTwips / 20) } : {}),
+    ...(p.spaceBeforeAuto !== undefined ? { spacingBeforeAuto: autoSpace(p.spaceBeforeAuto) } : {}),
+    ...(p.spaceAfterAuto !== undefined ? { spacingAfterAuto: autoSpace(p.spaceAfterAuto) } : {}),
+    ...(p.contextualSpacing !== undefined ? { contextualSpacing: p.contextualSpacing } : {}),
     ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),
     ...(p.keepNext !== undefined ? { keepNext: p.keepNext } : {}),
@@ -1720,20 +1844,38 @@ function toTabStops(tabs: ReadonlyArray<DocTab>): Array<TabStop> {
   return out;
 }
 
-// Word's `kul` underline code → the document-model underline style.
+/**
+ * [MS-DOC] sprmCKul — Word's `kul` underline code → the document-model style.
+ * Read from the .doc Word for Mac saves of our probe u1, one run in each
+ * §17.18.99 kind: 1 single, 2 words, 3 double, 4 dotted, 6 thick, 7 dash,
+ * 9 dotDash, 10 dotDotDash, 11 wave, 20 dottedHeavy, 23 dashedHeavy,
+ * 25 dashDotHeavy, 26 dashDotDotHeavy, 27 wavyHeavy, 39 dashLong,
+ * 43 wavyDouble, 55 dashLongHeavy. We read three and drew the rest single.
+ * A code past these is a single rule.
+ */
+const KUL_STYLES: ReadonlyMap<number, UnderlineStyle> = new Map<number, UnderlineStyle>([
+  [1, 'single'],
+  [2, 'words'],
+  [3, 'double'],
+  [4, 'dotted'],
+  [6, 'thick'],
+  [7, 'dash'],
+  [9, 'dotDash'],
+  [10, 'dotDotDash'],
+  [11, 'wave'],
+  [20, 'dottedHeavy'],
+  [23, 'dashHeavy'],
+  [25, 'dashDotHeavy'],
+  [26, 'dashDotDotHeavy'],
+  [27, 'wavyHeavy'],
+  [39, 'dashLong'],
+  [43, 'wavyDouble'],
+  [55, 'dashLongHeavy'],
+]);
+
 function underlineStyle(kul: number): UnderlineStyle | undefined {
-  switch (kul) {
-    case 0:
-      return undefined;
-    case 3:
-      return 'double';
-    case 4:
-      return 'dotted';
-    case 7:
-      return 'dash';
-    default:
-      return 'single';
-  }
+  if (kul === 0) return undefined;
+  return KUL_STYLES.get(kul) ?? 'single';
 }
 
 // A section's margins (twips) → the model's. Where the SEP says nothing, Word
@@ -1752,12 +1894,32 @@ function toMargins(m: DocMargins | undefined): PageMargins {
   };
 }
 
+// A section's columns → the model's, as a .docx's `w:cols`: half an inch apart
+// where the section does not say.
+function toColumns(c: DocColumns): SectionColumns {
+  return {
+    count: c.count,
+    spacePt: twipsToPt(c.spaceTwips ?? DEFAULT_COLUMN_SPACE_TWIPS),
+    ...(c.uneven
+      ? {
+          explicit: c.uneven.map((col) => ({
+            widthPt: twipsToPt(col.widthTwips),
+            spacePt: twipsToPt(col.spaceTwips),
+          })),
+        }
+      : {}),
+    ...(c.ruled ? { separator: true } : {}),
+  };
+}
+
 // A section's `bkc` → where the model's section starts. A new column is a new
 // page, as for a section of one column; so is any code past the spec's.
 function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
   switch (bkc) {
     case 0:
       return 'continuous';
+    case 1:
+      return 'nextColumn';
     case 3:
       return 'evenPage';
     case 4:
@@ -1777,6 +1939,13 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
 function noteFormatOf(nfc: number): NumberingFormat | undefined {
   const format = NFC_FORMATS[nfc];
   return format === 'bullet' || format === 'none' ? undefined : format;
+}
+
+// Where a section's notes start their count again (sprmSRncFtn /
+// sprmSRncEdn, an Rnc): 0 never, 1 at the section, 2 on each page; any other
+// value states nothing.
+function noteRestartOf(rnc: number | undefined): NoteNumberRestart | undefined {
+  return rnc === 0 ? 'continuous' : rnc === 1 ? 'eachSect' : rnc === 2 ? 'eachPage' : undefined;
 }
 
 function pageNumberFormatOf(nfc: number): NumberingFormat | undefined {

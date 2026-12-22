@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
+import { NORMAL_TABLE_STYLE, buildDocxFromBody } from './fixtures/build-docx';
 import { buildTinyPng } from './fixtures/build-png';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { Chart, NumberingLevel, ShapeTextBody } from '@/core/document-model';
 import { Ream } from '@/core/converter/ream';
+import { ResourceStore, pt } from '@/core/ir';
 import { OpcPackage } from '@/core/opc';
+import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { writeDocx } from '@/word/docx-writer';
 import { readDocx } from '@/word/docx-reader';
@@ -792,6 +795,36 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(el.shape.width).toBeCloseTo(72, 1); // 914400 EMU
   });
 
+  it("keeps a text box's vertical text, upright text and growing to its text (wps:bodyPr)", () => {
+    // Read and never written, a box that grew to its text came back the
+    // height it was stated, its words turned back level.
+    const box = (bodyPr: string): string =>
+      '<w:p><w:r><w:drawing>' +
+      '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="Box"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></wps:spPr>' +
+      '<wps:txbx><w:txbxContent><w:p><w:r><w:t>Inside</w:t></w:r></w:p></w:txbxContent></wps:txbx>' +
+      bodyPr +
+      '</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+    const again = (bodyPr: string): ShapeTextBody => {
+      const { doc } = readDocx(writeDocx(readDocx(buildDocxFromBody(box(bodyPr))).doc).bytes);
+      const el = doc.body.find((b) => b.kind === 'shape');
+      if (el?.kind !== 'shape' || !el.shape.text) throw new Error('expected a shape with text');
+      return el.shape.text;
+    };
+    const grown = again('<wps:bodyPr anchor="t"><a:spAutoFit/></wps:bodyPr>');
+    expect(grown.autoFit).toBe(true);
+    expect(grown.anchor).toBe('t');
+    expect(again('<wps:bodyPr anchor="t"><a:noAutofit/></wps:bodyPr>').autoFit).toBeUndefined();
+    expect(again('<wps:bodyPr vert="vert270"/>').vertical).toBe('vert270');
+    expect(again('<wps:bodyPr vert="eaVert"/>').vertical).toBe('vert');
+    expect(again('<wps:bodyPr rot="5400000" upright="1"/>').upright).toBe(true);
+  });
+
   it('round-trips an empty hyperlink (link target survives without visible content)', () => {
     // A bookmark hyperlink whose only run is empty (e.g. a TOC page-ref field a
     // tracked change deleted) must keep its anchor — the writer gives the link a
@@ -1247,6 +1280,7 @@ describe('what a reader can actually draw', () => {
         },
       ],
       sections: [],
+      styles: EMPTY_STYLE_SHEET,
       resources: { images: new Map() },
     }) as unknown as FlowDoc;
 
@@ -1440,9 +1474,10 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
     // Without one, Word set every paragraph in its template's Normal: 8pt
     // after each, lines 1.08 apart, and the model's own 11pt runs in 12.
     // (A document no Word set: a size its runs state nowhere is that 11pt.)
-    const { typesetBy: _word, ...flow } = readDocx(
+    const { typesetBy: _word, ...read } = readDocx(
       buildDocxFromBody('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'),
     ).doc;
+    const flow = { ...read, styles: EMPTY_STYLE_SHEET };
     const written = writeDocx(flow).bytes;
     const pkg = OpcPackage.open(written);
     const styles = decode(pkg.getPart('word/styles.xml')!);
@@ -1467,6 +1502,7 @@ describe('the defaults a property stated nowhere takes (§17.7.5)', () => {
         '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
         '<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' +
         '<w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>',
+      { stylesXml: NORMAL_TABLE_STYLE },
     );
     const pkg = OpcPackage.open(writeDocx(readDocx(source).doc).bytes);
     const styles = decode(pkg.getPart('word/styles.xml')!);
@@ -1557,19 +1593,22 @@ describe('the settings a document is set by (§17.15.1)', () => {
       '<w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>',
       {
         settingsXml:
-          '<w:gutterAtTop/><w:evenAndOddHeaders/><w:compat><w:doNotExpandShiftReturn/></w:compat>',
+          '<w:gutterAtTop/><w:evenAndOddHeaders/><w:compat><w:doNotExpandShiftReturn/>' +
+          '<w:footnoteLayoutLikeWW8/><w:splitPgBreakAndParaMark/></w:compat>',
       },
     );
     const written = writeDocx(readDocx(source).doc).bytes;
     const settings = OpcPackage.open(written).getPart('word/settings.xml');
     expect(settings).toBeDefined();
     expect(decode(settings!)).toMatch(
-      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><\/w:compat>/u,
+      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><w:footnoteLayoutLikeWW8\/><w:splitPgBreakAndParaMark\/><\/w:compat>/u,
     );
     const again = readDocx(written).doc;
     expect(again.sections.every((s) => s.properties.evenAndOddHeaders === true)).toBe(true);
     expect(again.gutterAtTop).toBe(true);
     expect(again.doNotExpandShiftReturn).toBe(true);
+    expect(again.footnoteLayoutLikeWW8).toBe(true);
+    expect(again.splitPgBreakAndParaMark).toBe(true);
   });
 
   it('keeps the version of Word the document is laid out for, last in w:compat', () => {
@@ -1630,7 +1669,8 @@ describe('a document written for another program to read', () => {
     const { doc } = readDocx(
       buildDocxFromBody(
         '<w:p><w:r><w:rPr><w:sz w:val="15"/></w:rPr><w:t xml:space="preserve">Page </w:t></w:r>' +
-          '<w:fldSimple w:instr=" PAGE "><w:r><w:rPr><w:sz w:val="15"/></w:rPr><w:t>1</w:t></w:r></w:fldSimple></w:p>',
+          '<w:fldSimple w:instr=" PAGE \\* MERGEFORMAT "><w:r><w:rPr><w:sz w:val="15"/></w:rPr>' +
+          '<w:t>1</w:t></w:r></w:fldSimple></w:p>',
       ),
     );
     const bytes = writeDocx(doc).bytes;
@@ -1638,11 +1678,11 @@ describe('a document written for another program to read', () => {
     expect(xml).not.toContain('w:fldSimple');
     for (const piece of [
       '<w:fldChar w:fldCharType="begin"/>',
-      '<w:instrText xml:space="preserve"> PAGE </w:instrText>',
+      '<w:instrText xml:space="preserve"> PAGE \\* MERGEFORMAT </w:instrText>',
       '<w:fldChar w:fldCharType="separate"/>',
       '<w:fldChar w:fldCharType="end"/>',
     ]) {
-      expect(xml).toContain(`<w:rPr><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr>${piece}`);
+      expect(xml).toContain(`<w:rPr><w:sz w:val="15"/></w:rPr>${piece}`);
     }
     // …and it reads back as the page number it is.
     const runs = readDocx(bytes).doc.body.flatMap((b) =>
@@ -1688,6 +1728,30 @@ describe('a document written for another program to read', () => {
         '<w:bottom w:val="double" w:sz="4"/></w:tblBorders>',
     );
     expect(xml).toContain('<w:pBdr><w:top w:val="double" w:sz="12"/></w:pBdr>');
+  });
+
+  it('writes a paragraph rule the model draws in parts or strokes as the document spelled it', () => {
+    // A compound, 3-D or stroked pattern is drawn as lines or strokes as deep
+    // as the whole pattern: spelled from its style and width, a wave of w:sz 4
+    // came back a solid rule of 3 pt, an emboss of 4 one of 2, a
+    // thinThickSmallGap a double.
+    const rules: ReadonlyArray<[string, string]> = [
+      ['top', 'wave'],
+      ['left', 'threeDEmboss'],
+      ['bottom', 'thinThickSmallGap'],
+      ['right', 'dashDotStroked'],
+    ];
+    const body =
+      '<w:p><w:pPr><w:pBdr>' +
+      rules
+        .map(([side, val]) => `<w:${side} w:val="${val}" w:sz="4" w:space="4" w:color="FF0000"/>`)
+        .join('') +
+      '</w:pBdr></w:pPr><w:r><w:t>Boxed</w:t></w:r></w:p>';
+    let bytes = buildDocxFromBody(body);
+    for (let i = 0; i < 2; i++) bytes = writeDocx(readDocx(bytes).doc).bytes;
+    const xml = bodyOf(bytes);
+    for (const [side, val] of rules)
+      expect(xml).toContain(`<w:${side} w:val="${val}" w:sz="4" w:space="4" w:color="FF0000"/>`);
   });
 
   it('reads an outset rule as Word draws it and writes it back as it was read (tdf104354-2)', () => {
@@ -1817,5 +1881,890 @@ describe('a document written for another program to read', () => {
       /<w:p><w:pPr><w:spacing w:line="1" w:lineRule="exact"\/><\/w:pPr><w:r><w:drawing>/u,
     );
     expect(FLOAT_CARRIER.spacingLineRule).toBe('exact');
+  });
+});
+
+describe('what a Word document states is on its copy', () => {
+  type Item = Extract<FlowDoc['body'][number], { kind: 'paragraph' }>['paragraph'];
+  const paragraphs = (doc: FlowDoc): Array<Item> =>
+    doc.body.flatMap((el) => (el.kind === 'paragraph' ? [el.paragraph] : []));
+  const part = (bytes: Uint8Array, name: string): string =>
+    decode(OpcPackage.open(bytes).getPart(`word/${name}`)!);
+  const p = (text: string, pPr = '', rPr = ''): string =>
+    `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+  const DEFAULTS =
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>' +
+    '<w:lang w:val="pl-PL" w:eastAsia="ja-JP" w:bidi="he-IL"/></w:rPr></w:rPrDefault>' +
+    '<w:pPrDefault/></w:docDefaults>';
+
+  it('names the styles where w:contextualSpacing goes by them (§17.3.1.9), and nowhere else', () => {
+    const styles =
+      `${DEFAULTS}<w:style w:type="paragraph" w:default="1" w:styleId="Standard"><w:name w:val="Normal"/></w:style>` +
+      '<w:style w:type="paragraph" w:styleId="Listenabsatz"><w:name w:val="List Paragraph"/>' +
+      '<w:pPr><w:spacing w:after="160"/><w:contextualSpacing/></w:pPr></w:style>' +
+      // An id the package has for a style of its own.
+      '<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Fancy"/></w:style>';
+    const list = '<w:pStyle w:val="Listenabsatz"/>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('one', list) +
+          p('two', list) +
+          p('body', '<w:pStyle w:val="Standard"/>') +
+          p('fancy', '<w:pStyle w:val="Normal"/>'),
+        { stylesXml: styles },
+      ),
+    ).doc;
+    const written = writeDocx(source).bytes;
+    const copy = paragraphs(readDocx(written).doc).map((q) => q.properties);
+    expect(copy.map((q) => q.contextualSpacing)).toEqual([true, true, false, false]);
+    expect(copy.map((q) => q.styleId)).toEqual([
+      'Listenabsatz',
+      'Listenabsatz',
+      'Normal',
+      'Normal_',
+    ]);
+    expect(copy.map((q) => q.spacingAfter)).toEqual([8, 8, 0, 0]);
+    expect(part(written, 'styles.xml')).toContain(
+      '<w:style w:type="paragraph" w:styleId="Listenabsatz"><w:name w:val="List Paragraph"/>' +
+        '<w:basedOn w:val="Normal"/></w:style>',
+    );
+    const plain = readDocx(
+      buildDocxFromBody(p('fancy', '<w:pStyle w:val="Normal"/>'), { stylesXml: styles }),
+    ).doc;
+    expect(part(writeDocx(plain).bytes, 'document.xml')).not.toContain('w:pStyle');
+  });
+
+  it('keeps two tables one after the other apart, by a style (§17.4.62)', () => {
+    const styles =
+      `${DEFAULTS}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>` +
+      '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style>';
+    const tbl = (style = ''): string =>
+      `<w:tbl><w:tblPr>${style && `<w:tblStyle w:val="${style}"/>`}<w:tblW w:w="3000" w:type="dxa"/></w:tblPr>` +
+      '<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>' +
+      `${p('cell')}</w:tc></w:tr></w:tbl>`;
+    /** Whether each table of the copy names the style. */
+    const named = (body: string, wordSet = true): Array<boolean> => {
+      const { typesetBy, ...rest } = readDocx(buildDocxFromBody(body, { stylesXml: styles })).doc;
+      const { bytes } = writeDocx(wordSet && typesetBy ? { ...rest, typesetBy } : rest);
+      const tables = part(bytes, 'document.xml').split('<w:tbl>').slice(1);
+      const out = tables.map((t) => t.startsWith('<w:tblPr><w:tblStyle w:val="TableApart"/>'));
+      const sheet = part(bytes, 'styles.xml');
+      expect(sheet.includes('w:styleId="TableApart"')).toBe(out.includes(true));
+      // Based on Normal Table it would give the table that style's indent of 0.
+      expect(sheet).not.toMatch(/"TableApart">(?:(?!<\/w:style>).)*<w:(?:basedOn|tblInd)/);
+      return out;
+    };
+    // tdf104061_tableSectionColumns.docx: LibreOffice made one table of the three.
+    expect(named(tbl() + tbl('TableGrid') + tbl() + p('x'))).toEqual([false, true, false]);
+    // One style, and Word itself takes them for one table.
+    expect(named(tbl('TableGrid') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
+    expect(named(tbl() + p('x') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
+    // Tables of any other source stood apart.
+    expect(named(tbl() + tbl() + p('x'), false)).toEqual([false, true]);
+  });
+
+  it('keeps the columns a row leaves empty after it, and its own alignment (§17.4.15)', () => {
+    const cell = (w: number): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${p('cell')}</w:tc>`;
+    const trPr =
+      '<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="500" w:type="dxa"/><w:gridAfter w:val="2"/>' +
+      '<w:wAfter w:w="1100" w:type="dxa"/><w:jc w:val="center"/></w:trPr>';
+    const body =
+      '<w:tbl><w:tblPr><w:tblW w:w="3600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="500"/>' +
+      '<w:gridCol w:w="2000"/><w:gridCol w:w="800"/><w:gridCol w:w="300"/></w:tblGrid>' +
+      `<w:tr>${trPr}${cell(2000)}</w:tr>` +
+      `<w:tr>${cell(500)}${cell(2000)}${cell(800)}${cell(300)}</w:tr></w:tbl>${p('x')}`;
+    const written = part(writeDocx(readDocx(buildDocxFromBody(body)).doc).bytes, 'document.xml');
+    expect(written.match(/<w:trPr>.*?<\/w:trPr>/g)).toEqual([trPr]);
+    // A row that stops short and says nothing is left so: gridbefore.docx.
+    const short = body.replace(trPr, '');
+    expect(
+      part(writeDocx(readDocx(buildDocxFromBody(short)).doc).bytes, 'document.xml'),
+    ).not.toContain('<w:gridAfter');
+  });
+
+  it('keeps the bold, the slant and the size of its complex script (§17.3.2.2)', () => {
+    const forms = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map(({ runs: [r] }) => {
+        const { bold, italic, fontSizePt, boldCs, italicCs, fontSizeCsPt, latinForm } =
+          r!.properties;
+        return { bold, italic, fontSizePt, boldCs, italicCs, fontSizeCsPt, latinForm };
+      });
+    const source = readDocx(
+      buildDocxFromBody(
+        p('latin', '', '<w:b/><w:sz w:val="18"/><w:szCs w:val="28"/>') +
+          p('both', '', '<w:bCs/><w:i/><w:sz w:val="18"/>') +
+          p('שלום', '', '<w:b/><w:iCs/><w:sz w:val="18"/><w:szCs w:val="28"/><w:rtl/>'),
+        { stylesXml: DEFAULTS },
+      ),
+    ).doc;
+    const [latin, both, rtl] = forms(source) as Array<Record<string, unknown>>;
+    expect(latin).toMatchObject({ bold: true, fontSizePt: 9, fontSizeCsPt: 14 });
+    expect(both).toMatchObject({ bold: false, boldCs: true, italic: true });
+    expect(rtl).toMatchObject({ bold: false, italic: true, fontSizePt: 14 });
+    expect(forms(readDocx(writeDocx(source).bytes).doc)).toEqual(forms(source));
+    // A document of another program states one of each, and the copy both.
+    const { fontSizeCsPt: _size, ...one } = paragraphs(source)[0]!.runs[0]!.properties;
+    const other: FlowDoc = {
+      ...source,
+      body: [
+        {
+          kind: 'paragraph',
+          paragraph: { properties: {}, runs: [{ text: 'x', properties: one }] },
+        },
+      ],
+    };
+    expect(part(writeDocx(other).bytes, 'document.xml')).toContain(
+      '<w:b/><w:bCs/><w:sz w:val="18"/><w:szCs w:val="18"/>',
+    );
+  });
+
+  it('keeps the document grid, who stands off it, and a side tab that reads upwards', () => {
+    const source = readDocx(
+      buildDocxFromBody(
+        p('on') +
+          p('off', '<w:snapToGrid w:val="0"/>') +
+          p('up', '<w:textDirection w:val="btLr"/>') +
+          p('tight', '<w:spacing w:line="-260" w:lineRule="auto"/>') +
+          '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:docGrid w:type="lines" w:linePitch="360"/></w:sectPr>',
+      ),
+    ).doc;
+    const copy = readDocx(writeDocx(source).bytes).doc;
+    expect(source.sections[0]?.properties.gridLinePitchPt).toBe(18);
+    expect(copy.sections[0]?.properties.gridLinePitchPt).toBe(18);
+    const of = paragraphs(copy).map((q) => q.properties);
+    expect(of.map((q) => q.snapToGrid)).toEqual([undefined, false, undefined, undefined]);
+    expect(of[2]?.textDirection).toBe('btLr');
+    expect(of[3]?.spacingLine).toBe(-13);
+  });
+
+  it('writes a tab to an edge of the column as the w:ptab it is (§17.3.3.15)', () => {
+    const header =
+      '<w:p><w:r><w:t>left</w:t></w:r>' +
+      '<w:r><w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/><w:t>mid</w:t></w:r>' +
+      '<w:r><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/><w:t>right</w:t></w:r></w:p>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('body') +
+          '<w:sectPr><w:headerReference w:type="default" r:id="rId10"/><w:pgSz w:w="12240" w:h="15840"/>' +
+          '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
+        { headerXml: header },
+      ),
+    ).doc;
+    const xml = part(writeDocx(source).bytes, 'header1.xml');
+    // …with a stop where each goes, for LibreOffice, which takes it for a tab.
+    expect(xml).toContain(
+      '<w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs>',
+    );
+    expect(xml).toMatch(
+      /left<\/w:t><\/w:r>.*w:alignment="center" w:leader="none"\/>.*mid<.*w:alignment="right" w:leader="none"\/>.*right</u,
+    );
+    expect(xml).not.toContain('<w:tab/>');
+    expect(xml).not.toContain('w:pos="0"');
+  });
+
+  it('keeps what a list level says of its number, in the order of the schema', () => {
+    const level =
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>' +
+      '<w:pPr><w:tabs><w:tab w:val="num" w:pos="720"/></w:tabs><w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/></w:pPr>' +
+      '<w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Batang" w:hint="default"/><w:bCs/><w:caps/>' +
+      '<w:color w:val="auto"/><w:spacing w:val="20"/><w:sz w:val="18"/><w:szCs w:val="28"/><w:lang w:val="pl-PL"/></w:rPr></w:lvl>';
+    const source = readDocx(
+      buildDocxFromBody(
+        p('kept', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>') +
+          p(
+            'taken away',
+            '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:tabs><w:tab w:val="clear" w:pos="720"/></w:tabs>',
+          ),
+        {
+          numberingXml: `<w:abstractNum w:abstractNumId="0">${level}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+        },
+      ),
+    ).doc;
+    const written = writeDocx(source).bytes;
+    const copy = readDocx(written).doc;
+    const first = (doc: FlowDoc): unknown => doc.numbering?.abstractNums.get('0')?.levels.get(0);
+    expect(first(copy)).toEqual(first(source));
+    expect(part(written, 'numbering.xml')).toMatch(/<w:tabs>.*<w:ind .*<w:jc /u);
+    const stops = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map((q) => q.properties.tabs?.map((t) => t.positionPt));
+    expect(stops(source)).toEqual([[36], []]);
+    expect(stops(copy)).toEqual(stops(source));
+  });
+
+  it('is in the language of the defaults (§17.3.2.20)', () => {
+    const source = readDocx(buildDocxFromBody(p('tekst'), { stylesXml: DEFAULTS })).doc;
+    expect(source.language).toBe('pl-PL');
+    const written = writeDocx(source).bytes;
+    expect(readDocx(written).doc.language).toBe('pl-PL');
+    expect(part(written, 'styles.xml')).toContain(
+      '<w:lang w:val="pl-PL" w:eastAsia="ja-JP" w:bidi="he-IL"/></w:rPr></w:rPrDefault>',
+    );
+  });
+
+  it('leaves out the half of the defaults its package left to Word (§17.7.5)', () => {
+    // Word fills a half that is not there from its template: 12pt, and 8pt
+    // after lines of 278/240. An empty w:rPrDefault is there, and is 10pt.
+    const halves = (stylesXml: string): [boolean, boolean, FlowDoc] => {
+      const source = readDocx(
+        buildDocxFromBody(p('plain') + p('stated', '<w:spacing w:after="0" w:line="240"/>'), {
+          stylesXml,
+        }),
+      ).doc;
+      const written = writeDocx(source).bytes;
+      const xml = part(written, 'styles.xml');
+      return [
+        xml.includes('<w:rPrDefault>'),
+        xml.includes('<w:pPrDefault>'),
+        readDocx(written).doc,
+      ];
+    };
+    const [run, paragraph, neither] = halves('<w:docDefaults/>');
+    expect([run, paragraph]).toEqual([false, false]);
+    expect(neither.styles.wordTemplate?.run?.fontSizePt).toBe(12);
+    const [plain, stated] = paragraphs(neither).map((q) => q.properties);
+    expect([plain?.spacingAfterDefault, plain?.spacingLineDefault]).toEqual([true, true]);
+    expect([stated?.spacingAfterDefault, stated?.spacingLineDefault]).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const [empty, both, unsized] = halves(
+      '<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault/></w:docDefaults>',
+    );
+    expect([empty, both]).toEqual([true, true]);
+    expect(unsized.styles.wordTemplate).toBeUndefined();
+    expect(paragraphs(unsized)[0]?.runs[0]?.properties).toMatchObject({
+      fontSizeDefault: true,
+      fontSizeCsPt: 10,
+    });
+  });
+
+  it('writes a symbol by its font and code, a checkbox as its field, and a page number with no result', () => {
+    const field = (code: string, data = ''): string =>
+      `<w:r><w:fldChar w:fldCharType="begin">${data}</w:fldChar></w:r><w:r><w:instrText> ${code} </w:instrText></w:r>` +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+    const box =
+      '<w:ffData><w:checkBox><w:size w:val="28"/><w:default w:val="1"/></w:checkBox></w:ffData>';
+    const source = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:sym w:font="Wingdings" w:char="F0E8"/></w:r></w:p>' +
+          `<w:p>${field('FORMCHECKBOX', box)}</w:p><w:p>${field('PAGE')}</w:p>`,
+      ),
+    ).doc;
+    const runs = (doc: FlowDoc): Array<unknown> =>
+      paragraphs(doc).map((q) =>
+        q.runs.map(({ text, symbolFont, writtenAs, formCheckBox, field: page }) => ({
+          text,
+          symbolFont,
+          writtenAs,
+          formCheckBox,
+          page,
+        })),
+      );
+    expect(runs(source)).toMatchObject([
+      [{ symbolFont: 'Wingdings', writtenAs: '\uF0E8' }],
+      [{ formCheckBox: { checked: true, sizePt: 14 } }],
+      [{ text: '', page: 'PAGE' }],
+    ]);
+    expect(runs(readDocx(writeDocx(source).bytes).doc)).toEqual(runs(source));
+  });
+
+  // What stands of a table: where it floats, and what its rows leave empty.
+  const table = (rows: string, pr: string, grid = [2000, 1000, 1500]): string =>
+    `<w:tbl><w:tblPr>${pr}<w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>` +
+    `${grid.map((w) => `<w:gridCol w:w="${String(w)}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const cell = (text: string): string =>
+    `<w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/></w:tcPr>${p(text)}</w:tc>`;
+  const tables = (doc: FlowDoc) =>
+    doc.body.flatMap((el) => (el.kind === 'table' ? [el.table] : []));
+
+  it('keeps where a floating table stands (§17.4.58), and the columns a row leaves empty (§17.4.14)', () => {
+    const at = (attrs: string): string =>
+      table(`<w:tr>${cell('a')}</w:tr>`, `<w:tblpPr ${attrs}/>`, [1500]);
+    const source = readDocx(
+      buildDocxFromBody(
+        at(
+          'w:leftFromText="180" w:rightFromText="140" w:topFromText="20" w:bottomFromText="40" w:vertAnchor="page" w:horzAnchor="margin" w:tblpX="-200" w:tblpY="2881"',
+        ) +
+          at(
+            'w:vertAnchor="margin" w:horzAnchor="page" w:tblpXSpec="outside" w:tblpYSpec="bottom"',
+          ) +
+          at('w:vertAnchor="text" w:tblpY="1"') +
+          table(
+            `<w:tr><w:trPr><w:gridBefore w:val="2"/><w:wBefore w:w="3000" w:type="dxa"/></w:trPr>${cell('b')}</w:tr>`,
+            '',
+          ) +
+          p('end'),
+      ),
+    ).doc;
+    const floats = (doc: FlowDoc): Array<unknown> => tables(doc).map((t) => t.properties.float);
+    expect(floats(source)).toMatchObject([
+      {
+        posH: { relativeFrom: 'margin', offsetPt: -10 },
+        posV: { relativeFrom: 'page', offsetPt: 144.05 },
+        wrapDist: { leftPt: 9, rightPt: 7, topPt: 1, bottomPt: 2 },
+      },
+      { posH: { align: 'outside' }, posV: { relativeFrom: 'margin', align: 'bottom' } },
+      { posH: { relativeFrom: 'column' }, posV: { relativeFrom: 'paragraph', offsetPt: 0.05 } },
+      undefined,
+    ]);
+    const written = writeDocx(source).bytes;
+    expect(floats(readDocx(written).doc)).toEqual(floats(source));
+    expect(tables(readDocx(written).doc)[3]!.rows[0]!.properties.gridBefore).toBe(2);
+    const xml = part(written, 'document.xml');
+    expect(xml).toContain('<w:gridBefore w:val="2"/><w:wBefore w:w="3000" w:type="dxa"/>');
+    // §17.4.59 CT_TblPrBase: before the width.
+    expect(xml).toMatch(/<w:tblPr><w:tblpPr [^>]*\/><w:tblW /);
+  });
+
+  it('keeps a section’s page borders, line numbers, gutter and the rule between its columns (§17.6)', () => {
+    const side = (name: string): string =>
+      `<w:${name} w:val="single" w:sz="12" w:space="24" w:color="FF0000" w:shadow="1"/>`;
+    const source = readDocx(
+      buildDocxFromBody(
+        `${p('text')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>` +
+          '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="280"/>' +
+          `<w:pgBorders w:display="firstPage" w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side).join('')}</w:pgBorders>` +
+          '<w:lnNumType w:countBy="5" w:start="3" w:distance="400" w:restart="continuous"/>' +
+          '<w:cols w:num="2" w:sep="1" w:space="720"/></w:sectPr>',
+        {
+          stylesXml: `${DEFAULTS}<w:style w:type="character" w:styleId="Zeilennummer"><w:name w:val="line number"/><w:rPr><w:b/><w:sz w:val="16"/></w:rPr></w:style>`,
+        },
+      ),
+    ).doc;
+    const { margins, pageBorders, lineNumbering, columns } = source.sections[0]!.properties;
+    expect(margins?.gutter).toBe(14);
+    expect(pageBorders).toMatchObject({
+      display: 'firstPage',
+      offsetFrom: 'page',
+      borders: { left: { spacePt: 24, shadow: true } },
+    });
+    expect(lineNumbering).toMatchObject({
+      countBy: 5,
+      start: 4,
+      distancePt: 20,
+      restart: 'continuous',
+      runProperties: { bold: true, fontSizePt: 8 },
+    });
+    expect(columns?.separator).toBe(true);
+    const written = writeDocx(source).bytes;
+    const copy = readDocx(written).doc.sections[0]!.properties;
+    expect(copy.margins).toEqual(margins);
+    expect(copy.pageBorders).toEqual(pageBorders);
+    expect(copy.lineNumbering).toEqual(lineNumbering);
+    expect(copy.columns).toEqual(columns);
+    // §17.6.17 CT_SectPr's order.
+    expect(part(written, 'document.xml')).toMatch(
+      /<w:pgMar [^>]*\/><w:pgBorders .*<\/w:pgBorders><w:lnNumType [^>]*\/><w:cols /,
+    );
+  });
+
+  it('fills its pages with their colour, gradient or picture, and has them printed (§17.2.1)', () => {
+    const plain = readDocx(buildDocxFromBody(p('text'))).doc;
+    const stop = (offset: number, colorHex: string) => ({ offset, colorHex });
+    const gradient = (g: object): FlowDoc =>
+      ({
+        ...plain,
+        pageBackgroundColorHex: 'FFFFFF',
+        pageBackgroundFill: { kind: 'gradient', gradient: g },
+      }) as unknown as FlowDoc;
+    const [red, blue, green] = ['FF0000', '0000FF', '00FF00'] as const;
+    const pages: ReadonlyArray<FlowDoc> = [
+      { ...plain, pageBackgroundColorHex: 'FFEEDD' },
+      gradient({ kind: 'linear', angle: 90, stops: [stop(0, red), stop(1, blue)] }),
+      gradient({ kind: 'linear', angle: 45, stops: [stop(0, red), stop(0.5, blue), stop(1, red)] }),
+      gradient({
+        kind: 'linear',
+        angle: 0,
+        stops: [stop(0, red), stop(0.3, green), stop(1, blue)],
+      }),
+    ];
+    for (const flow of pages) {
+      const { bytes, losses } = writeDocx(flow);
+      const copy = readDocx(bytes).doc;
+      expect(losses).toEqual([]);
+      expect(copy.pageBackgroundColorHex).toBe(flow.pageBackgroundColorHex);
+      const { angle, stops, kind } = flow.pageBackgroundFill?.gradient ?? {};
+      const back = copy.pageBackgroundFill?.gradient;
+      expect(back?.kind).toBe(kind);
+      expect(back && (((back.angle ?? 0) % 360) + 360) % 360).toBe(angle);
+      expect(back?.stops.map((s) => stop(Math.round(s.offset * 100) / 100, s.colorHex))).toEqual(
+        stops?.map((s) => stop(s.offset, s.colorHex)),
+      );
+      expect(part(bytes, 'settings.xml')).toMatch(/<w:settings[^>]*><w:displayBackgroundShape\/>/);
+    }
+    expect(part(writeDocx(plain).bytes, 'document.xml')).not.toContain('w:background');
+  });
+
+  it('keeps a picture bullet (§17.9.21), a line’s colour where none is drawn, and an equation’s size', () => {
+    const lvl =
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/>' +
+      '<w:rPr><w:u w:color="00FF00"/><w14:ligatures w14:val="standard" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"/></w:rPr></w:lvl>';
+    const read = readDocx(
+      buildDocxFromBody(
+        p('item', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>') +
+          p('ruled', '', '<w:u w:color="FF0000"/>') +
+          '<w:p><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><w:rPr><w:sz w:val="40"/></w:rPr><m:t>a</m:t></m:r></m:num>' +
+          '<m:den><m:r><w:rPr><w:sz w:val="40"/></w:rPr><m:t>b</m:t></m:r></m:den></m:f></m:oMath></w:p>',
+        {
+          numberingXml: `<w:abstractNum w:abstractNumId="0">${lvl}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+        },
+      ),
+    ).doc;
+    const image = buildTinyPng(2, 2, [9, 9, 9, 255]);
+    const resources = new ResourceStore();
+    const picBullet = { resource: resources.put(image), widthPt: pt(9), heightPt: pt(8) };
+    const [abstract] = [...read.numbering!.abstractNums.values()];
+    const bullet: NumberingLevel = { ...abstract!.levels.get(0)!, picBullet };
+    const levels = new Map([[0, bullet]]);
+    const abstractNums = new Map([[abstract!.id, { ...abstract!, levels }]]);
+    const source: FlowDoc = { ...read, resources, numbering: { ...read.numbering!, abstractNums } };
+    const { bytes, losses } = writeDocx(source);
+    expect(losses).toEqual([]);
+    const copy = readDocx(bytes).doc;
+    const written = [...copy.numbering!.abstractNums.values()][0]!.levels.get(0)!;
+    expect(written.picBullet).toMatchObject({ widthPt: 9, heightPt: 8 });
+    expect(copy.resources.get(written.picBullet!.resource)).toEqual(image);
+    expect(written.runProperties).toMatchObject({
+      ligatures: 'standard',
+      underlineColorHex: '00FF00',
+    });
+    const [, ruled, sum] = paragraphs(copy);
+    expect(ruled!.runs[0]!.properties).toMatchObject({ underlineColorHex: 'FF0000' });
+    expect(ruled!.runs[0]!.properties.underline).toBe(
+      paragraphs(source)[1]!.runs[0]!.properties.underline,
+    );
+    expect(sum!.runs[0]!.math).toBeDefined();
+    expect(sum!.runs[0]!.properties.fontSizePt).toBe(20);
+    expect(part(bytes, 'document.xml')).toContain(
+      '<m:f><m:fPr><m:ctrlPr><w:rPr><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr></m:fPr>',
+    );
+  });
+});
+
+describe('what a document says once for all of it is on its copy', () => {
+  const again = (flow: FlowDoc): FlowDoc => readDocx(writeDocx(flow).bytes).doc;
+  const body = '<w:p><w:r><w:t>words</w:t></w:r></w:p>';
+
+  it('names the faces, the size and the language of its defaults, and what its font table says', () => {
+    const { doc: flow } = readDocx(
+      buildDocxFromBody(body, {
+        stylesXml:
+          '<w:docDefaults><w:rPrDefault><w:rPr>' +
+          '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:cs="Arial"/><w:sz w:val="18"/>' +
+          '<w:lang w:val="de-DE"/></w:rPr></w:rPrDefault></w:docDefaults>',
+        fontTableXml:
+          '<w:font w:name="Goudy"><w:altName w:val="Goudy Old Style"/><w:charset w:val="00"/>' +
+          '<w:family w:val="roman"/></w:font>',
+      }),
+    );
+    const copy = again(flow);
+    expect(copy.styles.defaultRunProperties).toMatchObject({
+      fontFamily: { ascii: 'Georgia', hAnsi: 'Georgia', cs: 'Arial' },
+      fontSizePt: 9,
+      lang: 'de-DE',
+    });
+    expect(copy.fontTable).toEqual(flow.fontTable);
+    expect(copy.fontTable!.get('goudy')).toEqual({
+      altName: 'Goudy Old Style',
+      family: 'roman',
+      charset: '00',
+    });
+  });
+
+  it('states a table’s indent of 0, and writes no table without a row', () => {
+    const table = (rows: number, properties: object): object => ({
+      kind: 'table',
+      table: {
+        grid: [100],
+        properties,
+        rows: Array.from({ length: rows }, () => ({
+          properties: {},
+          cells: [{ properties: {}, content: [] }],
+        })),
+      },
+    });
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const xml = (...els: ReadonlyArray<object>): string =>
+      new TextDecoder().decode(
+        OpcPackage.open(writeDocx({ ...flow, body: els } as unknown as FlowDoc).bytes).getPart(
+          'word/document.xml',
+        ),
+      );
+    expect(xml(table(1, { indentPt: 0 }))).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
+    expect(xml(table(1, {}))).not.toContain('<w:tblInd');
+    expect(xml(table(0, {}))).not.toContain('<w:tbl>');
+  });
+
+  it('states an indent of 0 a table’s style has or inherits, not the default’s where it names none (§17.4.65)', () => {
+    const style = (id: string, name: string, rest: string): string =>
+      `<w:style w:type="table" ${rest}w:styleId="${id}"><w:name w:val="${name}"/>`;
+    const ind = '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/></w:tblPr></w:style>';
+    const stylesXml =
+      `${style('TableNormal', 'Normal Table', 'w:default="1" ')}${ind}` +
+      `${style('Own', 'Own', '')}<w:basedOn w:val="TableNormal"/>${ind}` +
+      `${style('Plain', 'Plain', '')}<w:basedOn w:val="TableNormal"/></w:style>`;
+    const written = (id?: string): string => {
+      const table =
+        `<w:tbl><w:tblPr>${id === undefined ? '' : `<w:tblStyle w:val="${id}"/>`}</w:tblPr>` +
+        '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>';
+      const { doc } = readDocx(buildDocxFromBody(table, { stylesXml }));
+      return new TextDecoder().decode(
+        OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+      );
+    };
+    expect(written('Own')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
+    // …as LibreOffice reads it: tdf123757.docx's first table inherits its 0.
+    expect(written('Plain')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
+    expect(written('TableNormal')).toContain('<w:tblInd w:w="0" w:type="dxa"/>');
+    expect(written()).not.toContain('<w:tblInd');
+  });
+
+  it('writes all seven attributes of a page’s margins, a gutter of none as 0 (§17.6.11)', () => {
+    const margins = (attrs: string): string | undefined => {
+      const { doc } = readDocx(
+        buildDocxFromBody(
+          `<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar ${attrs}/></w:sectPr>`,
+        ),
+      );
+      const xml = new TextDecoder().decode(
+        OpcPackage.open(writeDocx(doc).bytes).getPart('word/document.xml'),
+      );
+      return /<w:pgMar ([^>]*)\/>/.exec(xml)?.[1];
+    };
+    const sides = 'w:top="1440" w:right="1080" w:bottom="1440" w:left="1080"';
+    expect(margins(sides)).toBe(`${sides} w:header="720" w:footer="720" w:gutter="0"`);
+    const all = `${sides} w:header="0" w:footer="708" w:gutter="280"`;
+    expect(margins(all)).toBe(all);
+  });
+
+  it('sets Normal in the default paragraph style’s own face and size (§17.7.4.17)', () => {
+    const { doc } = readDocx(
+      buildDocxFromBody('<w:p><w:r><w:t>x</w:t></w:r></w:p>', {
+        stylesXml:
+          '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+          '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="28"/></w:rPr></w:style>',
+      }),
+    );
+    const styles = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/styles.xml'),
+    );
+    const normal = /<w:style w:type="paragraph" w:default="1".*?<\/w:style>/.exec(styles)?.[0];
+    expect(normal).toMatch(
+      /<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"[^>]*\/><w:sz w:val="28"\/>/,
+    );
+    expect(styles).toMatch(/<w:docDefaults>.*w:ascii="Calibri".*<\/w:docDefaults>/);
+  });
+
+  it('names no face on Normal where a run’s text states none, not being based on it', () => {
+    const { doc } = readDocx(
+      buildDocxFromBody(
+        '<w:p><w:r><w:t>in Normal</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:pStyle w:val="Alone"/></w:pPr><w:r><w:t>alone</w:t></w:r></w:p>',
+        {
+          stylesXml:
+            '<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults>' +
+            '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Georgia"/></w:rPr></w:style>' +
+            '<w:style w:type="paragraph" w:styleId="Alone"><w:name w:val="Alone"/></w:style>',
+        },
+      ),
+    );
+    const styles = new TextDecoder().decode(
+      OpcPackage.open(writeDocx(doc).bytes).getPart('word/styles.xml'),
+    );
+    expect(styles).not.toContain('Georgia');
+  });
+
+  it('keeps its title, its author and its dates (ECMA-376 Part 2 §11.1)', () => {
+    const { doc: flow } = readDocx(buildDocxFromBody(body));
+    const info = {
+      title: 'Q3 <draft> & notes',
+      author: 'A. Writer',
+      subject: 'Plans',
+      keywords: 'one, two',
+      creationDate: new Date('2024-02-03T04:05:06Z'),
+      modificationDate: new Date('2025-01-01T00:00:00Z'),
+    };
+    expect(again({ ...flow, info }).info).toEqual(info);
+    expect(again({ ...flow, info: { creationDate: new Date(NaN) } }).info).toBeUndefined();
+  });
+
+  it('names the theme’s body font where that is all its text is set in (§17.7.5)', () => {
+    const face = (name: string): string =>
+      `<a:latin typeface="${name}"/><a:ea typeface=""/><a:cs typeface=""/>`;
+    const themeXml =
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>' +
+      `<a:fontScheme name="t"><a:majorFont>${face('Arial')}</a:majorFont>` +
+      `<a:minorFont>${face('Georgia')}</a:minorFont></a:fontScheme></a:themeElements></a:theme>`;
+    const stylesXml =
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>';
+    const themed = readDocx(buildDocxFromBody(body, { stylesXml, themeXml })).doc;
+    expect(themed.styles.wordTemplate!.run!.fontFamily!.ascii).toBe('Georgia');
+    expect(again(themed).styles.wordTemplate!.run).toMatchObject({
+      fontFamily: { ascii: 'Georgia', hAnsi: 'Georgia' },
+    });
+    const parts = (flow: FlowDoc): boolean =>
+      OpcPackage.open(writeDocx(flow).bytes).getPart('word/theme/theme1.xml') !== undefined;
+    expect(parts(themed)).toBe(true);
+    // Word's own, where the package has no theme to say so.
+    expect(parts(readDocx(buildDocxFromBody(body, { stylesXml })).doc)).toBe(false);
+  });
+});
+
+describe('what a drawing states is on its copy', () => {
+  const resources = new ResourceStore();
+  const picture = resources.put(buildTinyPng(4, 4, [9, 90, 9, 255]));
+  const flowOf = (...body: ReadonlyArray<unknown>): FlowDoc =>
+    ({ body, sections: [], styles: EMPTY_STYLE_SHEET, resources }) as unknown as FlowDoc;
+  const copyOf = (flow: FlowDoc): FlowDoc => {
+    const { bytes, losses } = writeDocx(flow);
+    expect(losses).toEqual([]);
+    return readDocx(bytes).doc;
+  };
+  const float = {
+    wrap: 'square',
+    wrapSide: 'bothSides',
+    zOrder: 251658240,
+    posH: { relativeFrom: 'page', offsetPt: 72 },
+    posV: { relativeFrom: 'page', offsetPt: 144 },
+    wrapDist: { topPt: 0, bottomPt: 0, leftPt: 9, rightPt: 9 },
+  };
+  const rect = { kind: 'preset', preset: 'rect', adjust: new Map() };
+  const shape = (own: object): object => ({
+    kind: 'shape',
+    shape: {
+      width: 100,
+      height: 50,
+      geometry: rect,
+      fill: { kind: 'none' },
+      float,
+      paragraphProperties: {},
+      ...own,
+    },
+  });
+  const shapes = (doc: FlowDoc) =>
+    doc.body.flatMap((el) => (el.kind === 'shape' ? [el.shape] : []));
+
+  it('fills a shape with its picture: cut, set in, seen through or repeated (§20.1.8.14)', () => {
+    const fills = [
+      { kind: 'picture', imageResource: picture, alpha: 0.7 },
+      {
+        kind: 'picture',
+        imageResource: picture,
+        imageCrop: { left: 0.1, top: 0, right: 0.2, bottom: 0 },
+      },
+      {
+        kind: 'picture',
+        imageResource: picture,
+        imageFillRect: { left: 0.25, top: 0, right: 0, bottom: 0.5 },
+        duotone: { shadowHex: '102030', highlightHex: 'FFEEDD' },
+      },
+      { kind: 'picture', imageResource: picture, tiled: true, tileScale: { sx: 0.5, sy: 0.5 } },
+    ];
+    const copy = shapes(copyOf(flowOf(...fills.map((fill) => shape({ fill })))));
+    expect(copy.map((s) => s.fill)).toMatchObject(fills);
+    expect(copy.map((s) => s.fill.tiled)).toEqual([undefined, undefined, undefined, true]);
+    const lost = writeDocx(flowOf(shape({ fill: { kind: 'picture', imageResource: 'gone' } })));
+    expect(lost.losses).toMatchObject([{ severity: 'dropped', feature: 'images' }]);
+  });
+
+  it('keeps a shape’s shadow, the ends of its line, where its sweep starts and its share of the page', () => {
+    const own = {
+      line: {
+        width: 2,
+        colorHex: 'FF0000',
+        headEnd: { type: 'oval' },
+        tailEnd: { type: 'triangle', width: 'lg', length: 'sm' },
+      },
+      shadow: { dxPt: 3, dyPt: -4, blurPt: 2, colorHex: '000000', alpha: 0.4 },
+      fill: {
+        kind: 'gradient',
+        gradient: {
+          kind: 'radial',
+          sweep: 'rect',
+          center: { x: 0.25, y: 0.75 },
+          stops: [
+            { offset: 0, colorHex: 'FF0000' },
+            { offset: 1, colorHex: 'FFFFFF', alpha: 0.5 },
+          ],
+        },
+      },
+      relativeSize: { widthPct: 0.4, widthFrom: 'margin', heightPct: 0.25, heightFrom: 'page' },
+    };
+    const flow = flowOf(shape(own));
+    const [copy] = shapes(copyOf(flow));
+    expect(copy!.line).toEqual(own.line);
+    expect(copy!.relativeSize).toEqual(own.relativeSize);
+    expect(copy!.fill).toEqual(own.fill);
+    expect(copy!.shadow!.dxPt).toBeCloseTo(3, 3);
+    expect(copy!.shadow!.dyPt).toBeCloseTo(-4, 3);
+    expect(copy!.shadow).toMatchObject({ blurPt: 2, colorHex: '000000', alpha: 0.4 });
+    const xml = decode(OpcPackage.open(writeDocx(flow).bytes).getPart('word/document.xml')!);
+    // [MS-ODRAWXML] — after the graphic, in a namespace an older Word skips.
+    expect(xml).toMatch(/<\/a:graphic><wp14:sizeRelH .*<\/wp14:sizeRelV><\/wp:anchor>/);
+    expect(xml).toMatch(/mc:Ignorable="[^"]*wp14/);
+  });
+
+  it('keeps a picture’s frame, shadow, wash and the space it states around itself', () => {
+    const look = {
+      outline: { colorHex: '112233', widthPt: 1.5 },
+      shadow: { dxPt: 5, dyPt: 0, blurPt: 0, colorHex: '808080', alpha: 1 },
+      wash: { gain: 0.3, black: 0.35 },
+      effectExtent: { leftPt: 4, topPt: 5, rightPt: 6, bottomPt: 7 },
+    };
+    const image = { resource: picture, width: 40, height: 40, paragraphProperties: {}, ...look };
+    const copy = copyOf(flowOf({ kind: 'image', image })).body.flatMap((el) =>
+      el.kind === 'image' ? [el.image] : [],
+    )[0]!;
+    expect(copy.wash!.gain).toBeCloseTo(0.3, 6);
+    expect(copy).toMatchObject({ ...look, wash: { black: 0.35 } });
+    // §20.1.8.42 — contrast upwards, which VML states as a gain over 1.
+    const up = copyOf(
+      flowOf({ kind: 'image', image: { ...image, wash: { gain: 2, black: -0.1 } } }),
+    );
+    expect(up.body[0]).toMatchObject({ image: { wash: { gain: 2, black: -0.1 } } });
+  });
+
+  it('keeps a framed picture in a group, a chain of text boxes and WordArt that fills its box', () => {
+    const line = { width: 2, colorHex: 'FFFFFF' };
+    const fill = { kind: 'picture', imageResource: picture };
+    const round = { kind: 'preset', preset: 'roundRect', adjust: new Map() };
+    const member = (geometry: object) => ({
+      shape: { width: 20, height: 20, geometry, fill, line, paragraphProperties: {} },
+      xPt: 5,
+      yPt: 5,
+    });
+    const said = (text: string) => [
+      { kind: 'paragraph', paragraph: { properties: {}, runs: [{ text, properties: {} }] } },
+    ];
+    const copy = shapes(
+      copyOf(
+        flowOf(
+          shape({ children: [member(round), member(rect)] }),
+          shape({ text: { content: said('first'), chain: { id: '3', seq: 0 } } }),
+          shape({ text: { content: [], chain: { id: '3', seq: 1 } } }),
+          shape({ text: { content: said('ART'), fitToBox: true } }),
+        ),
+      ),
+    );
+    const [rounded, square] = copy[0]!.children!.map((c) => c.shape);
+    expect(rounded).toMatchObject({ geometry: { preset: 'roundRect' }, fill, line });
+    expect(square).toMatchObject({ geometry: { preset: 'rect' }, fill });
+    expect(copy.slice(1).map((s) => s.text!.chain)).toEqual([
+      { id: '3', seq: 0 },
+      { id: '3', seq: 1 },
+      undefined,
+    ]);
+    expect(copy[3]!.text!.fitToBox).toBe(true);
+  });
+
+  it('bends its text through the curve it names, and lets it run past the box', () => {
+    const texts = [
+      { content: [], warp: { preset: 'textChevron', adjust: 25000 } },
+      { content: [], noWrap: true },
+    ].map((text) => ({
+      ...text,
+      content: [{ kind: 'paragraph', paragraph: { properties: {}, runs: [] } }],
+    }));
+    const copy = shapes(copyOf(flowOf(...texts.map((text) => shape({ text })))));
+    expect(copy.map((s) => [s.text!.warp, s.text!.noWrap])).toEqual([
+      [{ preset: 'textChevron', adjust: 25000 }, undefined],
+      [undefined, true],
+    ]);
+  });
+
+  it('puts a shape that stood in a line back in it', () => {
+    const inline =
+      '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="S"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>' +
+      '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+    const text = (s: string): string => `<w:r><w:t>${s}</w:t></w:r>`;
+    // One in the line, and one that is a paragraph by itself.
+    const { doc: flow } = readDocx(
+      buildDocxFromBody(
+        `<w:p>${inline}</w:p><w:p>${text('before')}${inline}${text('after')}</w:p>`,
+        { stylesXml: '<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults>' },
+      ),
+    );
+    const { bytes } = writeDocx(flow);
+    const xml = decode(OpcPackage.open(bytes).getMainDocument().data);
+    const order = [...xml.matchAll(/<w:p>|before|<w:drawing>|after/gu)].map(([m]) => m);
+    expect(order).toEqual(['<w:p>', '<w:drawing>', '<w:p>', 'before', '<w:drawing>', 'after']);
+    const kinds = (doc: FlowDoc): Array<string> => doc.body.map((el) => el.kind);
+    expect(kinds(readDocx(bytes).doc)).toEqual(kinds(flow));
+  });
+
+  it('keeps the chart of a note', () => {
+    const chart: Chart = {
+      type: 'bar',
+      categories: ['a', 'b'],
+      series: [{ values: [1, 2] }],
+      hasLegend: false,
+    } as unknown as Chart;
+    const block = { chartRelId: 'c1', width: 200, height: 100, paragraphProperties: {} };
+    const copy = copyOf({
+      ...flowOf({
+        kind: 'paragraph',
+        paragraph: { properties: {}, runs: [{ text: '', properties: {}, footnoteRef: '1' }] },
+      }),
+      footnotes: new Map([['1', [{ kind: 'chart', chart: block }]]]),
+      charts: new Map([['c1', chart]]),
+    } as unknown as FlowDoc);
+    const noted = [...copy.footnotes!.values()].flat();
+    expect(noted).toMatchObject([{ kind: 'chart', chart: { width: 200 } }]);
+    const key = noted.flatMap((el) => (el.kind === 'chart' ? [el.chart.chartRelId] : []))[0]!;
+    expect(copy.charts!.get(key)?.series[0]!.values).toEqual([1, 2]);
+  });
+
+  it('stands a floating chart where it is anchored', () => {
+    const chart: Chart = {
+      type: 'bar',
+      categories: ['a', 'b'],
+      series: [{ values: [1, 2] }],
+      hasLegend: false,
+    } as unknown as Chart;
+    const block = {
+      chartRelId: 'c1',
+      width: 200,
+      height: 100,
+      float: { ...float, wrap: 'none', wrapSide: undefined },
+      paragraphProperties: {},
+    };
+    const copy = copyOf({
+      ...flowOf({ kind: 'chart', chart: block }),
+      charts: new Map([['c1', chart]]),
+    });
+    expect(copy.body.find((el) => el.kind === 'chart')).toMatchObject({
+      chart: { width: 200, float: { wrap: 'none', posH: float.posH, posV: float.posV } },
+    });
+  });
+
+  it('rules a cell from corner to corner, and reports what a Word table has nothing for', () => {
+    const run = { kind: 'paragraph', paragraph: { properties: {}, runs: [] } };
+    const down = { style: 'single', width: 1, colorHex: 'FF0000' };
+    const grid = (properties: object): object => ({
+      kind: 'table',
+      table: {
+        properties: {},
+        grid: [100],
+        rows: [{ properties: {}, cells: [{ properties, content: [run] }] }],
+      },
+    });
+    const copy = copyOf(flowOf(grid({ borders: { diagonalDown: down, diagonalUp: down } })));
+    const cell = copy.body.flatMap((el) => (el.kind === 'table' ? [el.table] : []))[0]!.rows[0]!
+      .cells[0]!;
+    expect(cell.properties.borders).toMatchObject({ diagonalDown: down, diagonalUp: down });
+    const { losses } = writeDocx(
+      flowOf(grid({ dataBar: { fraction: 0.5, colorHex: '638EC6' }, stacked: true })),
+    );
+    expect(losses.map((l) => `${l.severity} ${l.detail}`)).toEqual([
+      'degraded a data bar is not drawn in a Word table',
+      'degraded a cell’s letters stacked one under another run along its line in a Word table',
+    ]);
   });
 });

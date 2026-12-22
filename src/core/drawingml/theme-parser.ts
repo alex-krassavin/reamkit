@@ -29,6 +29,21 @@ const parser = new XMLParser({
   trimValues: false,
 });
 
+/**
+ * One of a theme's schemes: from `a:theme/a:themeElements`, or from the part that
+ * overrides them for one chart or slide, where they stand at the root (§20.1.6.12
+ * `a:themeOverride`).
+ */
+const schemeOf = (tree: ReadonlyArray<PoNode>, scheme: string): PoNode | undefined =>
+  poFindByPath(tree, ['a:theme', 'a:themeElements', scheme]) ??
+  poFindByPath(tree, ['a:themeOverride', scheme]);
+
+/** One of the style lists of a theme's `a:fmtScheme`. */
+function styleList(tree: ReadonlyArray<PoNode>, list: string): PoNode | undefined {
+  const styles = schemeOf(tree, 'a:fmtScheme');
+  return styles && poChildren(styles).find((c) => poIs(c, list));
+}
+
 const SCHEME_SLOTS = new Set([
   'dk1',
   'lt1',
@@ -81,7 +96,7 @@ export type ThemeFontSlot = 'latin' | 'ea' | 'cs';
  */
 export function parseThemeFonts(themeXml: Uint8Array): ThemeFonts {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const scheme = poFindByPath(tree, ['a:theme', 'a:themeElements', 'a:fontScheme']);
+  const scheme = schemeOf(tree, 'a:fontScheme');
   const read = (tag: string): ThemeFontSlots => {
     const font = scheme ? poChildren(scheme).find((c) => poIs(c, tag)) : undefined;
     const slot = (name: string): string | undefined => {
@@ -169,7 +184,7 @@ export function resolveThemeFont(
 export function parseTheme(themeXml: Uint8Array): Map<string, string> {
   const out = new Map<string, string>();
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const clrScheme = poFindByPath(tree, ['a:theme', 'a:themeElements', 'a:clrScheme']);
+  const clrScheme = schemeOf(tree, 'a:clrScheme');
   if (!clrScheme) return out;
   for (const slot of poChildren(clrScheme)) {
     const tag = poTag(slot); // 'a:accent1' etc.
@@ -195,7 +210,7 @@ export function parseTheme(themeXml: Uint8Array): Map<string, string> {
  */
 export function parseThemeLineWidths(themeXml: Uint8Array): Array<number> {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const list = poFindByPath(tree, ['a:theme', 'a:themeElements', 'a:fmtScheme', 'a:lnStyleLst']);
+  const list = styleList(tree, 'a:lnStyleLst');
   if (!list) return [];
   const out: Array<number> = [];
   for (const ln of poChildren(list)) {
@@ -226,7 +241,7 @@ export function parseThemeLineWidths(themeXml: Uint8Array): Array<number> {
  */
 export function parseThemeFillStyles(themeXml: Uint8Array): Array<PoNode> {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const list = poFindByPath(tree, ['a:theme', 'a:themeElements', 'a:fmtScheme', 'a:fillStyleLst']);
+  const list = styleList(tree, 'a:fillStyleLst');
   return list ? fillsOf(list) : [];
 }
 
@@ -254,12 +269,7 @@ function fillsOf(list: PoNode): Array<PoNode> {
  */
 export function parseThemeBgFillStyles(themeXml: Uint8Array): Array<PoNode> {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const list = poFindByPath(tree, [
-    'a:theme',
-    'a:themeElements',
-    'a:fmtScheme',
-    'a:bgFillStyleLst',
-  ]);
+  const list = styleList(tree, 'a:bgFillStyleLst');
   return list ? fillsOf(list) : [];
 }
 
@@ -274,12 +284,7 @@ export function parseThemeBgFillStyles(themeXml: Uint8Array): Array<PoNode> {
  */
 export function parseThemeEffectStyles(themeXml: Uint8Array): Array<PoNode> {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
-  const list = poFindByPath(tree, [
-    'a:theme',
-    'a:themeElements',
-    'a:fmtScheme',
-    'a:effectStyleLst',
-  ]);
+  const list = styleList(tree, 'a:effectStyleLst');
   return list ? fillsOf(list) : [];
 }
 

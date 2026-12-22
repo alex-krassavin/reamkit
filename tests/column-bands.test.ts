@@ -244,3 +244,45 @@ describe('a drawing wider than its column band (E-SHEET SE1)', () => {
     expect(pageCount(across)).toBe(3);
   });
 });
+
+// A sheet with nothing in a single cell still prints its drawings, on the pages
+// a sheet whose only value sits in A1 prints them on: Excel's PDF of probe x8g
+// gives a rectangle anchored at row 60 its own second page, and a picture
+// anchored at column O a blank first page and the next one. Measured with no
+// cells there was no grid to carry them, and both fell off the one page we
+// printed (testShapeRotationImport.xlsx: twelve arrows down to row 71).
+describe('a sheet with no cells prints the pages its drawings reach', () => {
+  const imagesByPage = (xlsx: Uint8Array): Array<number> => {
+    const flow = Ream.parse(xlsx).flow;
+    return layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    }).pages.map((page) => page.commands.filter((c) => c.type === 'image').length);
+  };
+  const picture = (from: [number, number], to: [number, number]) =>
+    buildXlsx({
+      rows: [],
+      sheetImage: { pngBytes: buildTinyPng(4, 4, [0, 0, 255, 255]), anchor: { from, to } },
+    });
+
+  it('goes down to a drawing past the first page’s foot', () => {
+    expect(imagesByPage(picture([1, 59], [4, 71]))).toEqual([0, 1]);
+  });
+
+  it('goes across to a drawing past the first page’s right margin', async () => {
+    const xlsx = picture([14, 6], [17, 23]);
+    // The band past the margin carries it…
+    const carriers = Ream.parse(xlsx).flow.body.flatMap((el) =>
+      el.kind === 'table' && el.table.overlay?.drawings.some((d) => d.kind === 'image')
+        ? [el.table.overlay.sheetLeftPt]
+        : [],
+    );
+    expect(carriers).toHaveLength(1);
+    expect(carriers[0]).toBeGreaterThan(0);
+    // …on the second of the two pages the sheet prints.
+    const pdf = new TextDecoder('latin1').decode(
+      await Ream.parse(xlsx).convert('pdf', { fonts: FONTS }),
+    );
+    expect(pdf.match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(2);
+  });
+});

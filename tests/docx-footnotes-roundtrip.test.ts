@@ -43,6 +43,64 @@ describe('docx footnote write-back (WT2)', () => {
   });
 });
 
+// LibreOffice sets a note's number by the note's paragraph style and raises it
+// by the character style of its mark, whatever the number's own run states.
+describe('the styles of a written note', () => {
+  const STYLES =
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="NoteBase"><w:name w:val="Note Base"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="NoteBase"/><w:rPr><w:sz w:val="20"/></w:rPr></w:style>' +
+    '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>';
+  const note = (mark: string): string =>
+    '<w:footnote w:id="1"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>' +
+    `<w:r>${mark}<w:footnoteRef/></w:r><w:r><w:t>The note.</w:t></w:r></w:p></w:footnote>`;
+  const copyOf = async (mark: string): Promise<{ note: string; styles: string; runs: unknown }> => {
+    const docx = buildDocxFromBody(BODY, { footnotesXml: note(mark), stylesXml: STYLES });
+    const written = await Ream.parse(docx).convert('docx');
+    const text = (name: string): string =>
+      new TextDecoder().decode(OpcPackage.open(written).getPart(name));
+    const runs = (bytes: Uint8Array): unknown =>
+      Ream.parse(bytes)
+        .flow.footnotes?.get('1')
+        ?.flatMap((b) => (b.kind === 'paragraph' ? b.paragraph.runs : []))
+        .map(({ properties: { fontFamily, fontSizePt, verticalAlign } }) => ({
+          face: fontFamily?.ascii,
+          fontSizePt,
+          verticalAlign,
+        }));
+    expect(runs(written)).toEqual(runs(docx));
+    const all = text('word/footnotes.xml');
+    return {
+      note: all.slice(all.indexOf('w:id="1"')),
+      styles: text('word/styles.xml'),
+      runs: runs(written),
+    };
+  };
+
+  it('names the paragraph style, with its face and size, and the mark’s', async () => {
+    const copy = await copyOf('<w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>');
+    expect(copy.note).toContain('<w:pStyle w:val="FootnoteText"/>');
+    expect(copy.note).toMatch(/<w:r><w:rPr><w:rStyle w:val="FootnoteReference"\/>/);
+    expect(copy.styles).toMatch(
+      /w:styleId="FootnoteText"><w:name w:val="footnote text"\/><w:basedOn w:val="Normal"\/><w:rPr><w:rFonts [^>]*w:ascii="Arial"[^>]*\/><w:sz w:val="20"\/><\/w:rPr>/,
+    );
+    expect(copy.styles).toContain(
+      'w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr>',
+    );
+    expect(copy.runs).toEqual([
+      { face: 'Arial', fontSizePt: 10, verticalAlign: 'superscript' },
+      { face: 'Arial', fontSizePt: 10, verticalAlign: 'baseline' },
+    ]);
+  });
+
+  it('names none for a mark that stands on the line', async () => {
+    const copy = await copyOf('');
+    expect(copy.note).not.toContain('w:rStyle');
+    expect(copy.styles).not.toContain('FootnoteReference');
+  });
+});
+
 // §17.11.11 — a note part opens with the separator and the continuation
 // separator, which Word sets as paragraphs of their own when the settings name
 // them. Written back as bare stubs and unnamed, a document's spaced, sized or

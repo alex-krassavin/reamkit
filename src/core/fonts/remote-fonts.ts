@@ -70,7 +70,8 @@ export type ScriptKey =
   | 'malayalam'
   | 'symbols1'
   | 'symbols2'
-  | 'math';
+  | 'math'
+  | 'emoji';
 
 /** Either kind of substitute — a Latin family or a per-script face. */
 export type SubstituteKey = FamilyKey | ScriptKey;
@@ -111,6 +112,15 @@ const SCRIPTS: Record<ScriptKey, ScriptFamily> = {
   // The mathematical operators, brackets and alphabets the Latin faces lack
   // (∈ ∀ ⟨ ⟩, 𝑥): Word draws them in Cambria Math, a face of the same kind.
   math: { pkg: 'noto-sans-math', file: 'NotoSansMath' },
+  // The emoji no face above draws (😀 🎉 🧡, the skin tones, the letters of a
+  // flag), in black and white: Noto Emoji's regular cut, fetched only for a
+  // document that holds one (see `isEmojiGap`) and tried after every other
+  // face. Wired against @expo-google-fonts/noto-emoji 0.4.8, whose
+  // NotoEmoji_400Regular.ttf is 886,572 bytes, sha256 24aaa2a20c9c06ff…
+  // (jsDelivr's listing), OFL-1.1 (the package's LICENSE_FONT). A sequence
+  // whose parts fall to different faces — 👍, Noto Sans Symbols 2's, and its
+  // skin tone — is drawn part by part.
+  emoji: { pkg: 'noto-emoji', file: 'NotoEmoji' },
 };
 
 /** Whether a substitute key names a writing system rather than a Latin family. */
@@ -244,6 +254,107 @@ export function companionScale(
   variant: FontVariant,
 ): number | undefined {
   for (const [lo, hi, scale] of companion.ranges) if (cp >= lo && cp <= hi) return scale[variant];
+  return undefined;
+}
+
+// The Hebrew of Times New Roman and Arial, which Word draws in the face the
+// run names, at that face's widths (Word for Mac's own `DFonts`): its drawn
+// lines in our probe shy6 stand within 0.02 pt of those faces' advances, where
+// Tinos and Arimo, whose Latin is metric-compatible, set their Hebrew 13 % and
+// 8 % wider (17.12). Each cut is the width of Word's face over the twin's,
+// summed over running Hebrew (the strings of the system's and Word's Hebrew
+// localisations, 559 715 letters; each half of it within 0.2 % of the whole,
+// `.git/wip-wsym/ratio-he.mts`), kept to the tenth of a percent the PDF
+// writer scales by. Arial's italics draw the upright Hebrew, as Arimo's do;
+// Courier New's Hebrew is Cousine's, 1229 of 2048 units a letter.
+const HEBREW_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x05ff],
+  [0xfb1d, 0xfb4f],
+];
+const hebrewAt = (
+  scale: Readonly<Record<FontVariant, number>>,
+): ReadonlyArray<readonly [number, number, Readonly<Record<FontVariant, number>>]> =>
+  HEBREW_BLOCKS.map(([lo, hi]) => [lo, hi, scale] as const);
+const SCRIPT_WIDTH_SCALES: ReadonlyMap<
+  string,
+  ReadonlyArray<readonly [number, number, Readonly<Record<FontVariant, number>>]>
+> = new Map([
+  ['times new roman', hebrewAt({ regular: 0.883, bold: 0.939, italic: 0.851, boldItalic: 0.923 })],
+  ['arial', hebrewAt({ regular: 0.918, bold: 0.895, italic: 0.918, boldItalic: 0.895 })],
+]);
+
+/**
+ * How much a face's metric twin is squeezed in one writing system, where its
+ * letters are not as wide as the face's: the Hebrew of Times New Roman, which
+ * Tinos draws 13 % wider.
+ *
+ * @param name    The family the run names for the character (its slot's).
+ * @param cp      The code point.
+ * @param variant The cut the twin draws it in.
+ * @returns The factor, or `undefined` when the twin draws it at the face's width.
+ */
+export function scriptWidthScale(
+  name: string | undefined,
+  cp: number,
+  variant: FontVariant,
+): number | undefined {
+  const ranges =
+    name === undefined ? undefined : SCRIPT_WIDTH_SCALES.get(name.trim().toLowerCase());
+  if (!ranges) return undefined;
+  for (const [lo, hi, scale] of ranges) if (cp >= lo && cp <= hi) return scale[variant];
+  return undefined;
+}
+
+// The Arabic of Arial, Times New Roman and Courier New, which Word draws in
+// the face the run names, joined, at that face's own widths: each line of our
+// probe arw1 stands within 0.07 pt of those faces' shaped advances (Word for
+// Mac's `DFonts` and the system's Courier New, 20.12). Their metric twins have
+// no Arabic, so it is drawn in Noto Sans Arabic, whose one cut runs a fifth
+// wider than Arial's letters and narrower than Courier New's. Each cut is the
+// face's width over Noto's, each word shaped by our own shaper in both and
+// summed over running Arabic (the strings of the system's and Word's Arabic
+// localisations, 632 249 letters; each half within 0.4 % of the whole,
+// `.git/wip-wsym/ratio-ar.mts`). Times New Roman draws Arial's Arabic letters,
+// and Word draws an italic run's Arabic in the upright face: the italic cuts
+// have none.
+const ARABIC_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x0600, 0x06ff],
+  [0x0750, 0x077f],
+  [0x08a0, 0x08ff],
+  [0xfb50, 0xfdff],
+  [0xfe70, 0xfeff],
+];
+const ARIAL_ARABIC = { regular: 0.79, bold: 0.807, italic: 0.79, boldItalic: 0.807 } as const;
+const SCRIPT_FACE_WIDTH_SCALES: ReadonlyMap<
+  string,
+  Readonly<Record<FontVariant, number>>
+> = new Map([
+  ['arial', ARIAL_ARABIC],
+  ['times new roman', ARIAL_ARABIC],
+  ['courier new', { regular: 1.283, bold: 1.283, italic: 1.283, boldItalic: 1.283 }],
+]);
+
+/**
+ * How much the face a writing system is drawn in is squeezed or stretched to
+ * the width of the face the run names, where Word draws that system in the
+ * named face and its metric twin has none: the Arabic of Arial, which Noto
+ * Sans Arabic draws a fifth wider.
+ *
+ * @param name    The family the run names for the character (its slot's).
+ * @param cp      The code point.
+ * @param variant The cut the run is drawn in.
+ * @returns The factor, or `undefined` when the named face has no such letters
+ *   or the character is not one of them.
+ */
+export function scriptFaceWidthScale(
+  name: string | undefined,
+  cp: number,
+  variant: FontVariant,
+): number | undefined {
+  const scale =
+    name === undefined ? undefined : SCRIPT_FACE_WIDTH_SCALES.get(name.trim().toLowerCase());
+  if (!scale) return undefined;
+  for (const [lo, hi] of ARABIC_BLOCKS) if (cp >= lo && cp <= hi) return scale[variant];
   return undefined;
 }
 

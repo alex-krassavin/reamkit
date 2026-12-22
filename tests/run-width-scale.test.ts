@@ -1,7 +1,7 @@
 // §17.3.2.43 `w:w` — a run set at a share of its face's width: laid out that
 // narrow, drawn through the PDF's horizontal scaling (ISO 32000-1 §9.3.3), and
-// written back as `w:w`. And §17.3.2.35 `w:spacing`, which the writer read and
-// never wrote.
+// written back as `w:w`, and read from a .docx. And §17.3.2.35 `w:spacing`,
+// which the writer read and never wrote.
 
 import { readFileSync } from 'node:fs';
 
@@ -88,5 +88,63 @@ describe('a run set at a share of its width (§17.3.2.43)', () => {
       OpcPackage.open(writeDocx({ ...doc, body }).bytes).getMainDocument().data,
     );
     expect(xml).toContain('<w:spacing w:val="-20"/><w:w w:val="80"/><w:kern w:val="2"/>');
+  });
+});
+
+/** The properties of each run of a .docx's first paragraph. */
+const runsOf = (bodyXml: string, stylesXml?: string): ReadonlyArray<RunProperties> => {
+  const { doc } = readDocx(buildDocxFromBody(bodyXml, stylesXml ? { stylesXml } : {}));
+  const para = doc.body[0]!;
+  if (para.kind !== 'paragraph') throw new Error('a paragraph');
+  return para.paragraph.runs.map((r) => r.properties);
+};
+
+const run = (rPr: string, text = 'Hi'): string =>
+  `<w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r>`;
+
+describe('a .docx run set at a share of its width (§17.3.2.43)', () => {
+  it('is read from `w:w`, in whole percent with or without the sign', () => {
+    const [a, b, c] = runsOf(
+      `<w:p>${run('<w:w w:val="80"/>')}${run('<w:w w:val="150%"/>')}${run('<w:w w:val="100"/>')}</w:p>`,
+    );
+    expect(a!.widthScale).toBe(0.8);
+    expect(b!.widthScale).toBe(1.5);
+    // 100 is stated, not absent: it takes back a style's share.
+    expect(c!.widthScale).toBe(1);
+  });
+
+  it('keeps no share outside 1 to 600 or one that is not a number', () => {
+    const runs = runsOf(
+      `<w:p>${run('<w:w w:val="0"/>')}${run('<w:w w:val="601"/>')}${run('<w:w w:val="ab"/>')}${run('<w:w w:val="-50"/>')}</w:p>`,
+    );
+    expect(runs.map((r) => r.widthScale)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("takes a style's share, and a run's own 100 takes it back", () => {
+    const styles =
+      '<w:style w:type="character" w:styleId="Narrow"><w:name w:val="Narrow"/>' +
+      '<w:rPr><w:w w:val="66"/></w:rPr></w:style>';
+    const [styled, own] = runsOf(
+      `<w:p>${run('<w:rStyle w:val="Narrow"/>')}${run('<w:rStyle w:val="Narrow"/><w:w w:val="100"/>')}</w:p>`,
+      styles,
+    );
+    expect(styled!.widthScale).toBe(0.66);
+    expect(own!.widthScale ?? 1).toBe(1);
+  });
+
+  it('comes back from the writer as it went', () => {
+    const { doc } = readDocx(buildDocxFromBody(`<w:p>${run('<w:w w:val="75"/>')}</w:p>`));
+    const back = readDocx(writeDocx(doc).bytes).doc.body[0]!;
+    if (back.kind !== 'paragraph') throw new Error('a paragraph');
+    expect(back.paragraph.runs[0]!.properties.widthScale).toBe(0.75);
+  });
+
+  it('is laid out that narrow', () => {
+    const { doc } = readDocx(
+      buildDocxFromBody(
+        `<w:p>${run('', 'Hi')}${run('<w:w w:val="50"/>', ' ')}${run('', 'Hi')}</w:p>`,
+      ),
+    );
+    expect(spaceWidth(doc.body)).toBeCloseTo(spaceWidth(words({})) / 2, 6);
   });
 });

@@ -105,8 +105,9 @@ describe('a paragraph shaded in a text box', () => {
     // 108 + 7.2 inset + 3 (half of 6 pt).
     expect(firstLine(items, 'S').originX).toBeCloseTo(118.2, 1);
     const b = band(items);
-    expect(b.x).toBeCloseTo(118.2 - 1.5, 1);
-    expect(b.x + b.width).toBeCloseTo(396 - 7.2 - 3 + 1.5, 1);
+    // The band 1.44 pt past the text: 1.5 cut to whole dots of Word's grid.
+    expect(b.x).toBeCloseTo(118.2 - 1.44, 2);
+    expect(b.x + b.width).toBeCloseTo(396 - 7.2 - 3 + 1.44, 2);
     // Its top is the first line's: 144 + 3.6 inset + 3.
     expect(b.y).toBeCloseTo(150.6, 1);
   });
@@ -123,27 +124,27 @@ describe('a paragraph shaded in a text box', () => {
   it('keeps the plain insets in a box with no outline (tF)', () => {
     const items = itemsOf(box(shaded('S'), undefined) + p('Body'));
     expect(firstLine(items, 'S').originX).toBeCloseTo(115.2, 1);
-    expect(band(items).x).toBeCloseTo(113.7, 1);
+    expect(band(items).x).toBeCloseTo(113.76, 2);
   });
 
   it('takes its hanging first line into the band (tH)', () => {
     const items = itemsOf(box(shaded('S', HANG), 1) + p('Body'));
     expect(firstLine(items, 'S').originX).toBeCloseTo(115.7, 1);
-    expect(band(items).x).toBeCloseTo(114.2, 1);
+    expect(band(items).x).toBeCloseTo(114.26, 2);
   });
 });
 
 describe('a shaded paragraph with a hanging first line', () => {
   it('is shaded from the first line in the body (tY)', () => {
     const b = band(itemsOf(p(words('A', 3)) + shaded('S', HANG, 20) + p('Body')));
-    expect(b.x).toBeCloseTo(70.5, 1);
-    expect(b.x + b.width).toBeCloseTo(541.5, 1);
+    expect(b.x).toBeCloseTo(70.56, 2);
+    expect(b.x + b.width).toBeCloseTo(541.44, 2);
   });
 
   it('is shaded out to the right where it reads right to left (tS)', () => {
     const b = band(itemsOf(p(words('A', 3)) + shaded('S', '<w:bidi/>' + HANG, 20) + p('Body')));
-    expect(b.x).toBeCloseTo(70.5, 1);
-    expect(b.x + b.width).toBeCloseTo(541.5, 1);
+    expect(b.x).toBeCloseTo(70.56, 2);
+    expect(b.x + b.width).toBeCloseTo(541.44, 2);
   });
 
   it('is shaded from the first line in a table cell (tQ)', () => {
@@ -154,11 +155,11 @@ describe('a shaded paragraph with a hanging first line', () => {
       `<w:tr><w:tc><w:tcPr><w:tcW w:w="5760" w:type="dxa"/></w:tcPr>${shaded('S', HANG)}</w:tc></w:tr></w:tbl>`;
     const items = itemsOf(p(words('A', 3)) + cell + p('Body'));
     const textLeft = firstLine(items, 'S').originX!;
-    expect(band(items).x).toBeCloseTo(textLeft - 1.5, 1);
+    expect(band(items).x).toBeCloseTo(textLeft - 1.44, 2);
   });
 
   it('is shaded from the first line in a header (tR)', () => {
     const b = band(itemsOf(p('Body'), shaded('S', HANG, 12)));
-    expect(b.x).toBeCloseTo(70.5, 1);
+    expect(b.x).toBeCloseTo(70.56, 2);
   });
 });

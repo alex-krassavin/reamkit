@@ -123,7 +123,9 @@ export const textString = (s: string): string | PdfHexString =>
 
 /**
  * Build a PDF Unicode string (UTF-16BE with BOM) suitable for `/Info` or
- * document-level text metadata. Accepts arbitrary Unicode input.
+ * document-level text metadata. Accepts arbitrary Unicode input. A lone
+ * surrogate, which UTF-16 cannot hold (an EMF may draw the two halves of 🖖
+ * in two records, as tika-3388.docx's does), is written as U+FFFD.
  *
  * @param s The text to encode.
  * @returns A {@link PdfHexString} holding the BOM-prefixed UTF-16BE bytes.
@@ -135,7 +137,9 @@ export const unicodeString = (s: string): PdfHexString => {
   // Re-expand to UTF-16 code units (handle surrogate pairs).
   const units: Array<number> = [];
   for (const cp of codepoints) {
-    if (cp < 0x10000) {
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+      units.push(0xfffd);
+    } else if (cp < 0x10000) {
       units.push(cp);
     } else {
       const adj = cp - 0x10000;

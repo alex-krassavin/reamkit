@@ -45,6 +45,7 @@ import { sanitizeHref } from '@/core/links';
 import { toBase64 } from '@/core/bytes';
 import {
   EMPTY_STYLE_SHEET,
+  documentWithoutHiddenText,
   resolveParagraphProperties,
   resolveRunProperties,
 } from '@/core/style-cascade';
@@ -79,11 +80,15 @@ export interface MarkdownWriteOptions {
  * geometry have no expression at all — so those are dropped and reported as
  * {@link Loss} entries, deduplicated so one recurring omission reports once.
  *
- * @param flow    The format-neutral interlayer document tree.
+ * @param source  The format-neutral interlayer document tree.
  * @param options Picture handling; see {@link MarkdownWriteOptions}.
  * @returns The encoded Markdown bytes plus the recorded {@link Loss} list.
  */
-export function writeMarkdown(flow: FlowDoc, options: MarkdownWriteOptions = {}): WriteResult {
+export function writeMarkdown(source: FlowDoc, options: MarkdownWriteOptions = {}): WriteResult {
+  // §17.3.2.41 — hidden text is left out, and with it what Word hides where
+  // there are no pages (§17.3.2.44): a table of contents' page numbers.
+  const shown = documentWithoutHiddenText(source.body, source, { flowed: true });
+  const flow: FlowDoc = { ...shown.parts, body: shown.body };
   const ctx: EmitCtx = {
     losses: [],
     seen: new Set<string>(),

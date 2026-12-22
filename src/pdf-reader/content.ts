@@ -868,7 +868,7 @@ export function interpretContent(
       if (!set) codesShown.set(state.font, (set = new Set()));
       for (const code of codes) set.add(code);
     }
-    return { text: state.font.decode(codes), glyphs: codes.length };
+    return { text: glyphOrder(codes, state.font.decode), glyphs: codes.length };
   };
 
   const emitAt = (origin: Matrix, shown: { text: string; glyphs: number }, end: Matrix): void => {
@@ -1462,6 +1462,31 @@ function logicalOrder(text: string): string {
   return reorderVisual(levels)
     .map((i) => chars[i] ?? '')
     .join('');
+}
+
+/**
+ * What a show's glyphs decode to, with the letters of a right-to-left glyph
+ * that stands for several set back to front, so that {@link logicalOrder},
+ * which reads the show from its end, reads them in the order they are
+ * written: the lam-alef's /ToUnicode is لا, and reversed with the rest of
+ * its word it read "ال".
+ *
+ * @param codes  The show's character codes.
+ * @param decode The font's codes to text.
+ * @returns The show's text, glyph after glyph.
+ */
+function glyphOrder(
+  codes: ReadonlyArray<number>,
+  decode: (codes: ReadonlyArray<number>) => string,
+): string {
+  const text = decode(codes);
+  if ([...text].length === codes.length || !hasBidiCharacters(text)) return text;
+  let out = '';
+  for (const code of codes) {
+    const unit = decode([code]);
+    out += [...unit].length > 1 && isRightToLeft(unit) ? [...unit].reverse().join('') : unit;
+  }
+  return out;
 }
 
 /**

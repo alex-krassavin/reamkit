@@ -68,6 +68,7 @@ const PRIMARY: ReadonlyMap<number, string> = new Map([
   [0x39, 'hi'],
   [0x3a, 'mt'],
   [0x3c, 'ga'],
+  [0x3d, 'yi'],
   [0x3e, 'ms'],
   [0x3f, 'kk'],
   [0x40, 'ky'],
@@ -93,11 +94,15 @@ const PRIMARY: ReadonlyMap<number, string> = new Map([
   [0x54, 'lo'],
   [0x55, 'my'],
   [0x56, 'gl'],
+  [0x5a, 'syr'],
   [0x5b, 'si'],
   [0x5e, 'am'],
   [0x61, 'ne'],
   [0x63, 'ps'],
   [0x64, 'fil'],
+  [0x65, 'dv'],
+  [0x80, 'ug'],
+  [0x92, 'ku'],
 ]);
 
 // Full LCIDs → their tags, for the languages and regions met most.

@@ -125,11 +125,21 @@ function applyTableStyle(table: Table, sheet: StyleSheet): void {
   if (folded.base.cellMargins) {
     tp.defaultCellMargins = { ...folded.base.cellMargins, ...definedOnly(directMargins ?? {}) };
   }
-  if (tp.indentPt === undefined && folded.base.indentPt !== undefined) {
-    tp.indentPt = folded.base.indentPt;
+  // §17.4.65 — an indent of 0 is none, and the table stands where it would. But
+  // LibreOffice sets the text of a document of Word 2010 and earlier at the
+  // margin only where the table states 0 or names a style, whichever, that has
+  // it or inherits it: one that names none does not take the default's.
+  const { indentPt } = folded.base;
+  if (tp.indentPt === undefined && indentPt !== undefined) {
+    if (indentPt !== 0 || table.properties.styleId !== undefined) tp.indentPt = indentPt;
   }
 
   const look = table.properties.look ?? {};
+  const setsText =
+    sheet.tableStyleOverNormal === true &&
+    [folded.base, ...folded.conditions.values()].some(
+      (layer) => layer.paragraphProperties ?? layer.runProperties,
+    );
   const rows = table.rows;
   const colCount = Math.max(
     table.grid.length,
@@ -164,6 +174,7 @@ function applyTableStyle(table: Table, sheet: StyleSheet): void {
     for (const { cell, pos } of placed) {
       resolveCellMargins(cell, rowMargins, folded.base.cellLevelMargins, directMargins);
       const layer = cellLayer(folded, look, pos);
+      if (setsText) markUnderTableStyle(cell);
       if (!layer) continue;
       applyLayerToCell(cell, layer, directBorders, pos);
     }
@@ -235,6 +246,17 @@ interface MutableCell {
     shading?: TableStyleLayer['shading'];
   };
   content: ReadonlyArray<BodyElement>;
+}
+
+// Every paragraph of the cell is known to stand under a table style that says
+// something of its text, whatever it says of this cell (see
+// `StyleSheet.tableStyleOverNormal`).
+function markUnderTableStyle(cell: TableCell): void {
+  for (const el of cell.content) {
+    if (el.kind !== 'paragraph') continue;
+    const p = el.paragraph as unknown as { properties: ParagraphProperties };
+    p.properties = { ...p.properties, tableStyle: p.properties.tableStyle ?? {} };
+  }
 }
 
 function applyLayerToCell(

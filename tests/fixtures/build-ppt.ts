@@ -22,9 +22,12 @@ const RT_CURRENT_USER_ATOM = 0x0ff6;
 const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
+const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa;
+const RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM = 0x0fa9;
 const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e;
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3;
+const RT_TEXT_RULER_ATOM = 0x0fa6;
 const RT_PP_DRAWING = 0x040c;
 const RT_DRAWING_GROUP = 0x040b;
 const RT_SLIDE_ATOM = 0x03ef;
@@ -102,6 +105,8 @@ export interface PptStyleRun {
   readonly colorSchemeIndex?: number;
   // An index into the deck's font collection (see BuildPptOptions.fonts).
   readonly fontRef?: number;
+  // The face of the run's East Asian text (oldEAFontRef), by the same index.
+  readonly eastAsianFontRef?: number;
 }
 
 // A paragraph run in a StyleTextPropAtom, over `length` characters.
@@ -113,6 +118,10 @@ export interface PptParaStyleRun {
   // font's — Wingdings 0x6C is the filled circle).
   readonly hasBullet?: boolean;
   readonly bulletChar?: number;
+  /** §2.9.22 fBulletHasFont + §2.9.20 bulletFontRef — the bullet's face, by font collection index. */
+  readonly bulletFontRef?: number;
+  /** §2.9.20 bulletSize: 25–400 per cent of the first run's size, −4000 to −1 points. */
+  readonly bulletSize?: number;
   /** §2.9.20 leftMargin / indent, in MASTER UNITS — 576 to the inch, eight to the point. */
   readonly leftMargin?: number;
   readonly indent?: number;
@@ -120,11 +129,15 @@ export interface PptParaStyleRun {
   readonly lineSpacing?: number;
   readonly spaceBefore?: number;
   readonly spaceAfter?: number;
+  /** §2.9.20 textDirection: 0 left to right, 1 right to left. */
+  readonly textDirection?: number;
 }
 
 export interface PptSlideInput {
   // Inline drawing text (a TextCharsAtom, UTF-16), paragraphs split by '\r'.
   readonly text?: string;
+  /** A TextHeaderAtom before the inline text, stating its §2.13.33 text type. */
+  readonly textType?: number;
   // Inline drawing text as a TextBytesAtom (cp1252) instead of UTF-16.
   readonly textBytes?: string;
   // Outline text in the slide list (the fallback when a slide has no inline text).
@@ -138,6 +151,13 @@ export interface PptSlideInput {
   // Lengths sum to the raw text length; the builder adds the phantom terminator.
   readonly charRuns?: ReadonlyArray<PptStyleRun>;
   readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
+  // A TextSpecialInfoAtom for the inline text: language runs over `length`
+  // characters, by LCID; the builder adds the phantom terminator.
+  readonly langRuns?: ReadonlyArray<{
+    readonly length: number;
+    readonly lang?: number;
+    readonly altLang?: number;
+  }>;
   // A picture shape referencing the deck image at this 1-based index (pib).
   readonly imageRef?: number;
   // Positioned shapes: each an SpContainer with an OfficeArtClientAnchor (the
@@ -169,6 +189,17 @@ export interface PptBoxInput {
     readonly h: number;
   };
   readonly text?: string; // a client text box (UTF-16), paragraphs split by '\r'
+  // A StyleTextPropAtom after the box's text, as for a slide's inline text:
+  // lengths sum to the text's, the builder adds the phantom terminator.
+  readonly charRuns?: ReadonlyArray<PptStyleRun>;
+  readonly paraRuns?: ReadonlyArray<PptParaStyleRun>;
+  // A TextRulerAtom after the box's text (§2.9.29): by 0-based level, the left
+  // margin and the indent it states, in master units.
+  readonly ruler?: ReadonlyArray<{
+    readonly level: number;
+    readonly left?: number;
+    readonly indent?: number;
+  }>;
   // A client text box holding only an OutlineTextRefAtom at this 0-based index.
   readonly outlineRef?: number;
   readonly imageRef?: number; // a picture shape (1-based pib index)
@@ -239,6 +270,8 @@ export interface PptGroupInput {
   };
   readonly box: readonly [number, number, number, number]; // x, y, right, bottom
   readonly boxes: ReadonlyArray<PptBoxInput>;
+  // Simple FOPT properties of the group's own shape, as [id, value].
+  readonly props?: ReadonlyArray<readonly [number, number]>;
   // A group INSIDE this one. It carries a ChildAnchor in this group's space
   // rather than a client anchor of its own, which is how PowerPoint nests them.
   readonly nested?: PptNestedGroupInput;
@@ -266,6 +299,9 @@ export interface BuildPptOptions {
   readonly slideSizeInches?: { readonly w: number; readonly h: number };
   // §2.9.30 — the deck's typefaces, indexed by a run's `fontRef` (PPT-19).
   readonly fonts?: ReadonlyArray<string>;
+  // A TextSpecialInfoDefaultAtom in the document's text info: the deck's
+  // language and alternate language, by LCID, for text that states none.
+  readonly languages?: { readonly lang?: number; readonly altLang?: number };
   // Drop the Current User stream, to exercise the document-scan fallback.
   readonly omitCurrentUser?: boolean;
   // Deck images, stored in the Pictures stream and referenced by slide imageRef.
@@ -291,11 +327,14 @@ export interface BuildPptOptions {
     readonly textStyles?: ReadonlyArray<{
       readonly textType: number;
       readonly sizesPt: ReadonlyArray<number>;
-      // The font-collection index every level of this style names (PPT-19).
-      readonly fontRef?: number;
+      // The font-collection index every level of this style names (PPT-19),
+      // or one per level, a level without one naming none.
+      readonly fontRef?: number | ReadonlyArray<number | undefined>;
       // A bullet CHARACTER per level, with no fHasBullet flag beside it — which
       // is how a master states its outline bullets (PPT-18).
       readonly bulletChars?: ReadonlyArray<number>;
+      /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
+      readonly textDirections?: ReadonlyArray<number>;
     }>;
   }>;
 }
@@ -304,10 +343,15 @@ export interface BuildPptOptions {
 type PptDeckStyles = ReadonlyArray<{
   readonly textType: number;
   readonly sizesPt: ReadonlyArray<number>;
-  /** The font-collection index every level of this style names (PPT-19). */
-  readonly fontRef?: number;
+  /**
+   * The font-collection index every level of this style names (PPT-19), or
+   * one per level, a level without one naming none.
+   */
+  readonly fontRef?: number | ReadonlyArray<number | undefined>;
   /** A bullet CHARACTER per level, with no fHasBullet flag beside it (PPT-18). */
   readonly bulletChars?: ReadonlyArray<number>;
+  /** A §2.9.20 textDirection per level (0 left to right, 1 right to left). */
+  readonly textDirections?: ReadonlyArray<number>;
 }>;
 
 // Build an 8-byte record header + data. A container uses recVer 0xF (low nibble);
@@ -347,7 +391,15 @@ function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
   } else {
     return undefined;
   }
-  if (!slide.charRuns && !slide.paraRuns) return textRec;
+  if (slide.textType !== undefined) {
+    const header = new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0, slide.textType, true);
+    textRec = concat([rec(RT_TEXT_HEADER_ATOM, 0, false, header), textRec]);
+  }
+  const special = slide.langRuns
+    ? [rec(RT_TEXT_SPECIAL_INFO_ATOM, 0, false, buildSpecialInfo(slide.langRuns))]
+    : [];
+  if (!slide.charRuns && !slide.paraRuns) return concat([textRec, ...special]);
   const style = rec(
     RT_STYLE_TEXT_PROP_ATOM,
     0,
@@ -357,7 +409,33 @@ function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
       slide.paraRuns ?? [{ length: textLen }],
     ),
   );
-  return concat([textRec, style]);
+  return concat([textRec, style, ...special]);
+}
+
+// A TextSpecialInfoAtom body: per run its character count, then a
+// TextSIException stating the spelling flag, lang and altLang it holds (mask
+// fSpell 1, fLang 2, fAltLang 4), as LibreOffice writes them. The last run gets
+// +1 for the phantom terminator.
+function buildSpecialInfo(
+  runs: ReadonlyArray<{
+    readonly length: number;
+    readonly lang?: number;
+    readonly altLang?: number;
+  }>,
+): Uint8Array {
+  const out: Array<number> = [];
+  const u16 = (v: number): void => void out.push(v & 0xff, (v >> 8) & 0xff);
+  const u32 = (v: number): void =>
+    void out.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
+  runs.forEach((run, i) => {
+    u32(run.length + (i === runs.length - 1 ? 1 : 0));
+    const mask = 1 | (run.lang !== undefined ? 2 : 0) | (run.altLang !== undefined ? 4 : 0);
+    u32(mask);
+    u16(1);
+    if (run.lang !== undefined) u16(run.lang);
+    if (run.altLang !== undefined) u16(run.altLang);
+  });
+  return Uint8Array.from(out);
 }
 
 // A StyleTextPropAtom body: the paragraph-run section then the character-run
@@ -378,22 +456,29 @@ function buildStyleTextProp(
     const mask =
       (r.align !== undefined ? 0x00000800 : 0) | // textAlignment bit
       (r.hasBullet !== undefined ? 0x00000001 : 0) | // bulletFlags
+      (r.bulletFontRef !== undefined ? 0x00000012 : 0) | // bulletFlags.fBulletHasFont, bulletFontRef
       (r.bulletChar !== undefined ? 0x00000080 : 0) | // bulletChar
+      (r.bulletSize !== undefined ? 0x00000040 : 0) | // bulletSize
       (r.leftMargin !== undefined ? 0x00000100 : 0) |
       (r.indent !== undefined ? 0x00000400 : 0) |
       (r.lineSpacing !== undefined ? 0x00001000 : 0) |
       (r.spaceBefore !== undefined ? 0x00002000 : 0) |
-      (r.spaceAfter !== undefined ? 0x00004000 : 0);
+      (r.spaceAfter !== undefined ? 0x00004000 : 0) |
+      (r.textDirection !== undefined ? 0x00200000 : 0);
     u32(mask);
     // The fields follow the mask in the SPEC's byte order, not bit order.
-    if (r.hasBullet !== undefined) u16(r.hasBullet ? 0x0001 : 0);
+    if (r.hasBullet !== undefined || r.bulletFontRef !== undefined)
+      u16((r.hasBullet === true ? 0x0001 : 0) | (r.bulletFontRef !== undefined ? 0x0002 : 0));
     if (r.bulletChar !== undefined) u16(r.bulletChar);
+    if (r.bulletFontRef !== undefined) u16(r.bulletFontRef);
+    if (r.bulletSize !== undefined) u16(r.bulletSize & 0xffff);
     if (r.align !== undefined) u16(r.align);
     if (r.lineSpacing !== undefined) u16(r.lineSpacing);
     if (r.spaceBefore !== undefined) u16(r.spaceBefore);
     if (r.spaceAfter !== undefined) u16(r.spaceAfter);
     if (r.leftMargin !== undefined) u16(r.leftMargin);
     if (r.indent !== undefined) u16(r.indent);
+    if (r.textDirection !== undefined) u16(r.textDirection);
   });
 
   charRuns.forEach((r, i) => {
@@ -416,9 +501,11 @@ function buildStyleTextProp(
     if (r.sizePt) mask |= 0x00020000; // size bit
     if (r.colorHex || r.colorSchemeIndex !== undefined) mask |= 0x00040000; // color bit
     if (r.fontRef !== undefined) mask |= 0x00010000; // typeface bit
+    if (r.eastAsianFontRef !== undefined) mask |= 0x00200000; // oldEATypeface bit
     u32(mask);
     if (hasStyle) u16(style); // fontStyle (CFStyle)
     if (r.fontRef !== undefined) u16(r.fontRef); // fontRef, before the size
+    if (r.eastAsianFontRef !== undefined) u16(r.eastAsianFontRef); // oldEAFontRef, after it
     if (r.sizePt) u16(r.sizePt); // fontSize (points)
     if (r.colorHex) {
       const hex = r.colorHex;
@@ -514,7 +601,7 @@ export function buildPpt(
     : new Uint8Array(0);
   const docData = concat([
     docAtom,
-    environment(opts.fonts ?? [], opts.deckTextStyles ?? []),
+    environment(opts.fonts ?? [], opts.deckTextStyles ?? [], opts.languages),
     drawingGroup,
     hfRec,
     slwt,
@@ -556,7 +643,13 @@ export function buildPpt(
       concat([
         colorSchemeAtom(m.colorScheme),
         ...(m.textStyles ?? []).map((st) =>
-          textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars),
+          textMasterStyleAtom(
+            st.textType,
+            st.sizesPt,
+            st.fontRef,
+            st.bulletChars,
+            st.textDirections,
+          ),
         ),
         ...(m.boxes ?? []).map(buildShapeContainer),
       ]),
@@ -660,6 +753,7 @@ function buildGroupContainer(group: PptGroupInput): Uint8Array {
     concat([
       rec(FBT_SPGR, 1, false, box),
       rec(FBT_FSP, 0, false, new Uint8Array(8)),
+      ...(group.props ? [simpleOptRec(group.props)] : []),
       clientAnchorRec(group.anchor),
     ]),
   );
@@ -693,6 +787,17 @@ function buildNestedGroupContainer(group: PptNestedGroupInput): Uint8Array {
     ]),
   );
   return rec(FBT_SPGR_CONTAINER, 0, true, concat([head, ...group.boxes.map(buildShapeContainer)]));
+}
+
+// An OfficeArtFOPT of simple properties alone.
+function simpleOptRec(props: ReadonlyArray<readonly [number, number]>): Uint8Array {
+  const opt = new Uint8Array(props.length * 6);
+  const v = new DataView(opt.buffer);
+  props.forEach(([id, value], i) => {
+    v.setUint16(i * 6, id, true);
+    v.setUint32(i * 6 + 2, value >>> 0, true);
+  });
+  return rec(FBT_OPT, props.length, false, opt);
 }
 
 // An OfficeArtClientAnchor for a rectangle given in points.
@@ -824,8 +929,27 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
     parts.push(clientAnchorRec(box.anchor));
   }
   if (box.text !== undefined) {
+    const chars = rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(box.text));
+    const style =
+      box.charRuns || box.paraRuns
+        ? rec(
+            RT_STYLE_TEXT_PROP_ATOM,
+            0,
+            false,
+            buildStyleTextProp(
+              box.charRuns ?? [{ length: box.text.length }],
+              box.paraRuns ?? [{ length: box.text.length }],
+            ),
+          )
+        : undefined;
+    const ruler = box.ruler ? textRulerAtom(box.ruler) : undefined;
     parts.push(
-      rec(FBT_CLIENT_TEXTBOX, 0, true, rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(box.text))),
+      rec(
+        FBT_CLIENT_TEXTBOX,
+        0,
+        true,
+        concat([chars, ...(style ? [style] : []), ...(ruler ? [ruler] : [])]),
+      ),
     );
   }
   if (box.placeholder || box.placeholderId !== undefined) {
@@ -891,7 +1015,11 @@ function schemeColorRef(index: number): number {
 // FontEntityAtom per typeface, its lfFaceName 32 UTF-16 units NUL-terminated,
 // its recInstance the index a run's `fontRef` names (PPT-19) — and the deck-wide
 // TextMasterStyleAtoms, which is where §2.9.3 keeps the style for `Tx_TYPE_OTHER`.
-function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles): Uint8Array {
+function environment(
+  fonts: ReadonlyArray<string>,
+  deckTextStyles: PptDeckStyles,
+  languages?: { readonly lang?: number; readonly altLang?: number },
+): Uint8Array {
   const parts: Array<Uint8Array> = [];
   if (fonts.length > 0) {
     const atoms = fonts.map((name, i) => {
@@ -904,7 +1032,14 @@ function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles
     parts.push(rec(RT_FONT_COLLECTION, 0, true, concat(atoms)));
   }
   for (const st of deckTextStyles)
-    parts.push(textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars));
+    parts.push(
+      textMasterStyleAtom(st.textType, st.sizesPt, st.fontRef, st.bulletChars, st.textDirections),
+    );
+  if (languages) {
+    // A TextSIException alone: the mask, spellInfo, then lang and altLang.
+    const si = buildSpecialInfo([{ length: 0, ...languages }]).subarray(4);
+    parts.push(rec(RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM, 0, false, si));
+  }
   if (parts.length === 0) return new Uint8Array(0);
   return rec(RT_ENVIRONMENT, 0, true, concat(parts));
 }
@@ -914,8 +1049,9 @@ function environment(fonts: ReadonlyArray<string>, deckTextStyles: PptDeckStyles
 function textMasterStyleAtom(
   textType: number,
   sizesPt: ReadonlyArray<number>,
-  fontRef?: number,
+  fontRefs?: number | ReadonlyArray<number | undefined>,
   bulletChars?: ReadonlyArray<number>,
+  textDirections?: ReadonlyArray<number>,
 ): Uint8Array {
   const parts: Array<Uint8Array> = [];
   const head = new Uint8Array(2);
@@ -925,15 +1061,24 @@ function textMasterStyleAtom(
     // A level: its own index (only on the types past `other`), then a
     // TextPFException stating nothing and a TextCFException stating the size.
     const level = new Uint8Array(textType >= 4 ? 2 : 0);
-    const bulletChar = bulletChars?.[parts.length === 1 ? 0 : (parts.length - 1) / 3];
+    const index = parts.length === 1 ? 0 : (parts.length - 1) / 3;
+    const bulletChar = bulletChars?.[index];
+    const direction = textDirections?.[index];
+    const fontRef = typeof fontRefs === 'number' ? fontRefs : fontRefs?.[index];
     // A TextPFException stating the bullet CHARACTER (mask bit 0x80) and nothing
-    // else — no fHasBullet flag, which is what a real master writes.
-    const pf = new Uint8Array(bulletChar === undefined ? 4 : 6);
-    if (bulletChar !== undefined) {
-      const pv = new DataView(pf.buffer);
-      pv.setUint32(0, 0x00000080, true);
-      pv.setUint16(4, bulletChar, true);
-    }
+    // else — no fHasBullet flag, which is what a real master writes — and the
+    // level's direction (0x00200000) when one is given, after every other field.
+    const pf = new Uint8Array(
+      4 + (bulletChar === undefined ? 0 : 2) + (direction === undefined ? 0 : 2),
+    );
+    const pv = new DataView(pf.buffer);
+    pv.setUint32(
+      0,
+      (bulletChar === undefined ? 0 : 0x00000080) | (direction === undefined ? 0 : 0x00200000),
+      true,
+    );
+    if (bulletChar !== undefined) pv.setUint16(4, bulletChar, true);
+    if (direction !== undefined) pv.setUint16(pf.length - 2, direction, true);
     const cf = new Uint8Array(fontRef === undefined ? 6 : 8);
     const cv = new DataView(cf.buffer);
     // TextCFExceptionMask: size, and the typeface when one is named.
@@ -946,6 +1091,35 @@ function textMasterStyleAtom(
     parts.push(level, pf, cf);
   }
   return rec(RT_TEXT_MASTER_STYLE_ATOM, textType, false, concat(parts));
+}
+
+// A TextRulerAtom (§2.9.29/§2.9.30): the mask, then leftMargin1, indent1,
+// leftMargin2, indent2… for the levels and fields given.
+function textRulerAtom(
+  levels: ReadonlyArray<{
+    readonly level: number;
+    readonly left?: number;
+    readonly indent?: number;
+  }>,
+): Uint8Array {
+  let mask = 0;
+  const values: Array<number> = [];
+  for (let level = 0; level < 5; level++) {
+    const at = levels.find((l) => l.level === level);
+    if (at?.left !== undefined) {
+      mask |= 0x8 << level;
+      values.push(at.left);
+    }
+    if (at?.indent !== undefined) {
+      mask |= 0x100 << level;
+      values.push(at.indent);
+    }
+  }
+  const d = new Uint8Array(4 + values.length * 2);
+  const dv = new DataView(d.buffer);
+  dv.setUint32(0, mask, true);
+  values.forEach((v, i) => dv.setInt16(4 + i * 2, v, true));
+  return rec(RT_TEXT_RULER_ATOM, 0, false, d);
 }
 
 function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME): Uint8Array {

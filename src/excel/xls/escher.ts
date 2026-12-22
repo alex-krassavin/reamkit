@@ -9,12 +9,14 @@
 // Records are `[verInstance:u16][type:u16][len:u32]` then `len` bytes; a record
 // is a container (children follow) when its version nibble is 0xF.
 
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 
 const FBT_BSTORE_CONTAINER = 0xf001;
 const FBT_BSE = 0xf007;
 const FBT_SP_CONTAINER = 0xf004;
 const FBT_OPT = 0xf00b;
+const FBT_TERTIARY_OPT = 0xf122;
 const FBT_CLIENT_ANCHOR = 0xf010;
 const PROP_PIB = 0x0104; // OPT property: 1-based index into the BLIP store
 
@@ -29,11 +31,13 @@ interface EscherRecord {
   readonly data: Uint8Array;
 }
 
-/** A picture shape: the BLIP store index it references plus its cell anchor. */
+/** A picture shape on show: the BLIP store index it references plus its cell anchor. */
 export interface EscherPicture {
   /** 1-based index into the BLIP store (the OPT `pib` property). */
   readonly blipIndex: number;
   readonly anchor?: EscherAnchor;
+  /** Its shape container's place among the drawing's (see {@link EscherShape.order}). */
+  readonly order: number;
 }
 
 /** A from/to two-cell anchor (each cell index a u16, each offset 1/1024 of the cell). */
@@ -111,18 +115,27 @@ function findContainer(d: Uint8Array, type: number, depth: number): Uint8Array |
 
 /**
  * The picture shapes in a sheet's MSODrawing: every SpContainer that carries a
- * `pib` (a picture-fill reference into the BLIP store) with its cell anchor.
+ * `pib` (a picture-fill reference into the BLIP store) with its cell anchor,
+ * but for those that are hidden, or in a group that is.
  */
 export function parseSheetPictures(msoDrawing: Uint8Array): Array<EscherPicture> {
   const out: Array<EscherPicture> = [];
-  collectPictures(msoDrawing, out, 0);
+  collectPictures(msoDrawing, out, 0, { next: 0 });
   return out;
 }
 
-function collectPictures(d: Uint8Array, out: Array<EscherPicture>, depth: number): void {
+function collectPictures(
+  d: Uint8Array,
+  out: Array<EscherPicture>,
+  depth: number,
+  count: { next: number },
+  hidden = false,
+): void {
   if (depth > MAX_DEPTH) return;
   for (const r of records(d)) {
     if (r.type === FBT_SP_CONTAINER) {
+      const order = count.next++;
+      if (hidden || isHiddenSp(r.data)) continue;
       let blipIndex: number | undefined;
       let anchor: EscherAnchor | undefined;
       for (const child of records(r.data)) {
@@ -130,10 +143,10 @@ function collectPictures(d: Uint8Array, out: Array<EscherPicture>, depth: number
         else if (child.type === FBT_CLIENT_ANCHOR) anchor = parseAnchor(child.data);
       }
       if (blipIndex !== undefined && blipIndex > 0) {
-        out.push({ blipIndex, ...(anchor ? { anchor } : {}) });
+        out.push({ blipIndex, ...(anchor ? { anchor } : {}), order });
       }
     } else if (r.isContainer) {
-      collectPictures(r.data, out, depth + 1);
+      collectPictures(r.data, out, depth + 1, count, hidden || isHiddenGroup(r));
     }
   }
 }
@@ -150,6 +163,14 @@ export interface EscherShape {
   readonly anchor?: EscherAnchor;
   readonly fillColorHex?: string;
   readonly lineColorHex?: string;
+  /** Set where the shape, or a group it is in, says it is not to be shown. */
+  readonly hidden?: boolean;
+  /**
+   * Its shape container's place among the drawing's, counted in the order the
+   * drawing writes them: the order Excel paints a sheet's drawings in, whatever
+   * their kind (Excel for Mac's PDF of the BIFF8 it saves from our probe x8f).
+   */
+  readonly order: number;
 }
 
 const FBT_SP = 0xf00a;
@@ -167,8 +188,50 @@ const PROP_LINE_COLOR = 0x01c0;
  */
 export function parseSheetShapes(msoDrawing: Uint8Array): Array<EscherShape> {
   const out: Array<EscherShape> = [];
-  collectShapes(msoDrawing, out, 0);
+  collectShapes(msoDrawing, out, 0, { next: 0 });
   return out;
+}
+
+/**
+ * The shape container that opens last before a point in the drawing: where
+ * Excel writes an embedded chart, its host shape's container goes in the
+ * drawing just before the chart's own substream, and it is that container's
+ * anchor that places the chart and its place that orders it.
+ *
+ * @param msoDrawing The sheet's concatenated MSODrawing bytes.
+ * @param offset     How many of those bytes the sheet had written at the point.
+ * @returns The container's place (see {@link EscherShape.order}), its cell
+ *          anchor and whether it is hidden, or `undefined` when no container
+ *          opens before the point.
+ */
+export function shapeBefore(
+  msoDrawing: Uint8Array,
+  offset: number,
+):
+  | { readonly order: number; readonly anchor?: EscherAnchor; readonly hidden?: boolean }
+  | undefined {
+  let found: ReturnType<typeof shapeBefore>;
+  let next = 0;
+  const walk = (d: Uint8Array, depth: number, hidden: boolean): void => {
+    if (depth > MAX_DEPTH) return;
+    for (const r of records(d)) {
+      if (r.type === FBT_SP_CONTAINER) {
+        const order = next++;
+        if (r.data.byteOffset - msoDrawing.byteOffset >= offset) continue;
+        const anchorRec = [...records(r.data)].find((c) => c.type === FBT_CLIENT_ANCHOR);
+        const anchor = anchorRec ? parseAnchor(anchorRec.data) : undefined;
+        found = {
+          order,
+          ...(anchor ? { anchor } : {}),
+          ...(hidden || isHiddenSp(r.data) ? { hidden: true } : {}),
+        };
+      } else if (r.isContainer) {
+        walk(r.data, depth + 1, hidden || isHiddenGroup(r));
+      }
+    }
+  };
+  walk(msoDrawing, 0, false);
+  return found;
 }
 
 // A group's placement: where it sits on the sheet, and the coordinate space its
@@ -185,7 +248,9 @@ function collectShapes(
   d: Uint8Array,
   out: Array<EscherShape>,
   depth: number,
+  count: { next: number },
   group?: GroupFrame,
+  hidden = false,
 ): void {
   if (depth > MAX_DEPTH) return;
   for (const r of records(d)) {
@@ -194,10 +259,12 @@ function collectShapes(
       // the child's rectangle is in the group's coordinate space. Read without
       // the group, forty shapes of an engineering drawing had no anchor at all
       // and were laid out one after another down eleven blank pages.
-      collectShapes(r.data, out, depth + 1, groupFrame(r.data) ?? group);
+      const frame = groupFrame(r.data) ?? group;
+      collectShapes(r.data, out, depth + 1, count, frame, hidden || isHiddenGroup(r));
       continue;
     }
     if (r.type === FBT_SP_CONTAINER) {
+      const order = count.next++;
       let shapeType = 0;
       let hasText = false;
       let pib: number | undefined;
@@ -222,12 +289,32 @@ function collectShapes(
           ...(anchor ? { anchor } : {}),
           ...(fill ? { fillColorHex: fill } : {}),
           ...(line ? { lineColorHex: line } : {}),
+          ...(hidden || isHiddenSp(r.data) ? { hidden: true } : {}),
+          order,
         });
       }
     } else if (r.isContainer) {
-      collectShapes(r.data, out, depth + 1, group);
+      collectShapes(r.data, out, depth + 1, count, group, hidden);
     }
   }
+}
+
+// Whether a shape container's property tables hide its shape.
+function isHiddenSp(sp: Uint8Array): boolean {
+  return [...records(sp)].some(
+    (r) =>
+      (r.type === FBT_OPT || r.type === FBT_TERTIARY_OPT) &&
+      isHiddenArt(optProperty(r.data, r.instance, ART_GROUP_SHAPE_BOOLS)),
+  );
+}
+
+// …and whether a group container's do: its first shape is the group's own, the
+// one that states the space the others are in (§2.2.38).
+function isHiddenGroup(group: EscherRecord): boolean {
+  if (group.type !== FBT_SPGR_CONTAINER) return false;
+  const own = [...records(group.data)].find((r) => r.type === FBT_SP_CONTAINER);
+  if (!own || ![...records(own.data)].some((r) => r.type === FBT_SPGR)) return false;
+  return isHiddenSp(own.data);
 }
 
 // A group container's first SpContainer is the group shape itself: its FSPGR

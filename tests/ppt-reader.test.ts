@@ -23,6 +23,8 @@ import { encodePng } from '@/core/png-encode';
 import { Ream } from '@/core/converter/ream';
 import { createConverter } from '@/core/converter/facade';
 import { pt } from '@/core/ir/units';
+import { PdfFile } from '@/pdf-reader/document';
+import { extractPageText } from '@/pdf-reader/text';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -984,6 +986,40 @@ describe('ppt master text styles (PPT-11)', () => {
     const para = extractPptContent(bytes).slides[0]?.shapes[0]?.paragraphs?.[0];
     expect(para?.runs[0]?.sizePt).toBe(24);
   });
+
+  it("leaves a master's own 'other' style to the master's text", () => {
+    // PowerPoint gives a slide's text box the deck's default style and none of
+    // its master's "other" style (a .pptx's p:otherStyle), even for what the
+    // default leaves unstated (probe rd4). The master's own text box keeps it.
+    const bytes = buildPpt(
+      [
+        {
+          masterIndex: 0,
+          followMasterObjects: true,
+          boxes: [{ anchor: { x: 10, y: 100, w: 300, h: 40 }, text: 'Caption' }],
+        },
+      ],
+      {
+        deckTextStyles: [{ textType: 4, sizesPt: [24] }],
+        masters: [
+          {
+            colorScheme: ['FFFFFF', '000000', '808080', '000000', 'F00', '0F0', '00F', 'FF0'],
+            boxes: [{ anchor: { x: 10, y: 10, w: 300, h: 40 }, text: 'Master' }],
+            textStyles: [{ textType: 4, sizesPt: [40], textDirections: [1] }],
+          },
+        ],
+      },
+    );
+    const shapes = extractPptContent(bytes).slides[0]?.shapes ?? [];
+    const read = shapes.map((s) => {
+      const p = s.paragraphs?.[0];
+      return { text: p ? paragraphText(p) : '', sizePt: p?.runs[0]?.sizePt, rtl: p?.rtl };
+    });
+    expect(read).toEqual([
+      { text: 'Master', sizePt: 40, rtl: true },
+      { text: 'Caption', sizePt: 24, rtl: undefined },
+    ]);
+  });
 });
 
 describe('ppt slide background (PPT-12)', () => {
@@ -1383,6 +1419,86 @@ describe('ppt bullets (PPT-18)', () => {
       extractPptContent(bulletDeck(0x6c, false)).slides[0]!.shapes[0]!.paragraphs![0]?.bullet,
     ).toBeUndefined();
   });
+
+  it('draws a bullet at the size its bulletSize states (41246-1)', () => {
+    // §2.2 BulletSize: 25 to 400 is a percentage of the first run's size, −4000
+    // to −1 points. 41246-1's dots are 45% of their 32pt text and its dashes
+    // 75%; every one was drawn at its text's size.
+    const deck = buildPpt([
+      {
+        text: 'One\rTwo\rSix',
+        charRuns: [{ length: 11, sizePt: 32 }],
+        paraRuns: [
+          { length: 4, hasBullet: true, bulletChar: 0x2022, bulletSize: 45 },
+          { length: 4, hasBullet: true, bulletChar: 0x2022, bulletSize: -10 },
+          { length: 3, hasBullet: true, bulletChar: 0x2022 },
+        ],
+      },
+    ]);
+    const paras = extractPptContent(deck).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras.map((p) => p.bulletSize)).toEqual([45, -10, undefined]);
+    const sizes = readPpt(deck).doc.body.map((el) =>
+      el.kind === 'paragraph' ? el.paragraph.runs[0]?.properties.fontSizePt : undefined,
+    );
+    expect(sizes).toEqual([14.4, 10, 32]);
+  });
+
+  // PowerPoint stands a .ppt's line by its text, as a .pptx's: a bullet at
+  // 155 to 400 % of its 20 pt text leaves every line of probe i9m 24 pt below
+  // the one before, as with none, where 2cade576's 155 % arrows pushed theirs
+  // down by their size.
+  it("does not raise a line for its bullet's size (2cade576)", async () => {
+    const tops = async (bulletSize: number | undefined): Promise<Array<number>> => {
+      const deck = buildPpt([
+        {
+          text: 'First\rSecond\rThird',
+          charRuns: [{ length: 18, sizePt: 18 }],
+          paraRuns: [6, 7, 5].map((length) =>
+            bulletSize === undefined
+              ? { length }
+              : { length, hasBullet: true, bulletChar: 0x2022, bulletSize },
+          ),
+        },
+      ]);
+      const file = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts }));
+      return extractPageText(file, file.pages()[0]!)
+        .filter((r) => /First|Second|Third/.test(r.text))
+        .map((r) => r.y);
+    };
+    const plain = await tops(undefined);
+    const bulleted = await tops(300);
+    expect(plain).toHaveLength(3);
+    expect(bulleted).toHaveLength(3);
+    expect(bulleted[0]! - bulleted[1]!).toBeCloseTo(plain[0]! - plain[1]!, 2);
+    expect(bulleted[1]! - bulleted[2]!).toBeCloseTo(plain[1]! - plain[2]!, 2);
+  });
+
+  it('reads a bullet in the face its bulletFontRef names (2cade576, 41246-2)', () => {
+    // §2.9.22 fBulletHasFont: Monotype Sorts' 0xE4 is its arrow and Tahoma's
+    // 0x2D a hyphen, drawn in Tahoma; a face the collection does not have reads
+    // the character as itself, as LibreOffice 26.8 reads the 12 decks. Every
+    // one was read as Wingdings'.
+    const deck = buildPpt(
+      [
+        {
+          text: 'One\rTwo\rSix',
+          paraRuns: [
+            { length: 4, hasBullet: true, bulletChar: 0xe4, bulletFontRef: 1 },
+            { length: 4, hasBullet: true, bulletChar: 0x2d, bulletFontRef: 2 },
+            { length: 3, hasBullet: true, bulletChar: 0x6c, bulletFontRef: 9 },
+          ],
+        },
+      ],
+      { fonts: ['Arial', 'Monotype Sorts', 'Tahoma'] },
+    );
+    const paras = extractPptContent(deck).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras.map((p) => p.bullet)).toEqual(['\u27a4', '-', 'l']);
+    expect(paras.map((p) => p.bulletFont)).toEqual([undefined, 'Tahoma', undefined]);
+    const second = readPpt(deck).doc.body.filter((el) => el.kind === 'paragraph')[1];
+    expect(
+      second?.kind === 'paragraph' ? second.paragraph.runs[0]?.properties.fontFamily : undefined,
+    ).toMatchObject({ ascii: 'Tahoma', hAnsi: 'Tahoma' });
+  });
 });
 
 describe('ppt typefaces (PPT-19)', () => {
@@ -1430,6 +1546,81 @@ describe('ppt typefaces (PPT-19)', () => {
       ),
     ).slides[0]!;
     expect(slide.shapes[0]?.paragraphs?.[0]?.runs[0]?.fontFamily).toBe('Helvetica');
+  });
+
+  it('sets a level whose style names no face in the face of the level above it', () => {
+    // 23884's, 2cade576's and 41246-1's masters name a face for their first
+    // level only, and LibreOffice sets every level below it in that face;
+    // read level by level, the second to fourth levels took the reader's
+    // default face.
+    const slide = extractPptContent(
+      buildPpt(
+        [
+          {
+            boxes: [
+              {
+                anchor: { x: 10, y: 10, w: 300, h: 80 },
+                text: 'One\rTwo\rThree',
+                paraRuns: [
+                  { length: 4, level: 0 },
+                  { length: 4, level: 1 },
+                  { length: 5, level: 2 },
+                ],
+              },
+            ],
+          },
+        ],
+        {
+          fonts: collection,
+          deckTextStyles: [{ textType: 4, sizesPt: [24, 20, 18], fontRef: [2, undefined, 0] }],
+        },
+      ),
+    ).slides[0]!;
+    expect(slide.shapes[0]?.paragraphs?.map((p) => p.runs[0]?.fontFamily)).toEqual([
+      'Helvetica',
+      'Helvetica',
+      'Times New Roman',
+    ]);
+  });
+});
+
+describe('ppt text ruler', () => {
+  it("sets a box's levels at the margins its ruler states, and a paragraph's own over them", () => {
+    // 42474-2's comparison list states its third level 18 pt in, in the
+    // box's own ruler; read from the master alone it stood at 72.
+    const slide = extractPptContent(
+      buildPpt(
+        [
+          {
+            boxes: [
+              {
+                anchor: { x: 10, y: 10, w: 300, h: 80 },
+                text: 'One\rTwo\rThree',
+                paraRuns: [
+                  { length: 4, level: 0 },
+                  { length: 4, level: 2 },
+                  { length: 5, level: 2, leftMargin: 288, indent: 216 },
+                ],
+                ruler: [
+                  { level: 1, left: 72, indent: 72 },
+                  { level: 2, left: 144, indent: 144 },
+                ],
+              },
+            ],
+          },
+        ],
+        {
+          deckTextStyles: [{ textType: 4, sizesPt: [24, 20, 18] }],
+        },
+      ),
+    ).slides[0]!;
+    expect(
+      slide.shapes[0]?.paragraphs?.map((p) => [p.level ?? 0, p.leftMarginPt, p.indentPt]),
+    ).toEqual([
+      [0, undefined, undefined],
+      [2, 18, 18],
+      [2, 36, 27],
+    ]);
   });
 });
 
@@ -1749,6 +1940,77 @@ describe('ppt outline bullets from the master (PPT-22)', () => {
     const paras = extractPptContent(deck({ hasBullet: false })).slides[0]!.shapes[0]!.paragraphs!;
     expect(paras.map((p) => p.bullet)).toEqual([undefined, undefined]);
   });
+
+  it('starts a master level from the whole level above it, and a variant’s from nothing (41246-1)', () => {
+    // 41246-1's second outline level states no line spacing and is set at the
+    // first level's 95%, as it states no direction here and is set right to
+    // left; a half body's second level, stating no face, takes the body's.
+    const paras = (textType: number) =>
+      extractPptContent(
+        buildPpt(
+          [
+            {
+              masterIndex: 0,
+              text: 'Top\rSub',
+              textType,
+              paraRuns: [
+                { length: 4, level: 0 },
+                { length: 3, level: 1 },
+              ],
+            },
+          ],
+          {
+            fonts: ['Arial', 'Tahoma', 'Courier New'],
+            masters: [
+              {
+                colorScheme: scheme,
+                textStyles: [
+                  { textType: 4, sizesPt: [24, 20], textDirections: [1] },
+                  { textType: 1, sizesPt: [24, 20], fontRef: [0, undefined] },
+                  { textType: 7, sizesPt: [18, 16], fontRef: [2, undefined] },
+                ],
+              },
+            ],
+          },
+        ),
+      ).slides[0]!.shapes[0]!.paragraphs!;
+    expect(paras(4).map((p) => p.rtl)).toEqual([true, true]);
+    expect(paras(7).map((p) => p.runs[0]?.fontFamily)).toEqual(['Courier New', 'Arial']);
+  });
+
+  it('gives a half- or quarter-sized body the body’s bullet under its own size (2cade576)', () => {
+    // A master's halfBody and quarterBody styles state only what differs from
+    // the body's: 2cade576's two-column slide 3 states its sizes and drew none
+    // of the body's bullets. A centre body, the title slide's subtitle, still
+    // takes only the body's metrics.
+    const first = (textType: number) =>
+      extractPptContent(
+        buildPpt(
+          [
+            {
+              masterIndex: 0,
+              outlineTexts: [{ textType, text: 'Point' }],
+              boxes: [{ anchor: { x: 10, y: 10, w: 300, h: 60 }, outlineRef: 0 }],
+            },
+          ],
+          {
+            masters: [
+              {
+                colorScheme: scheme,
+                textStyles: [
+                  { textType: 1, sizesPt: [24], bulletChars: [0x6c] },
+                  { textType: 5, sizesPt: [20] },
+                  { textType: 7, sizesPt: [20] },
+                  { textType: 8, sizesPt: [16] },
+                ],
+              },
+            ],
+          },
+        ),
+      ).slides[0]!.shapes[0]!.paragraphs![0]!;
+    expect([7, 8, 5].map((t) => first(t).bullet)).toEqual(['\u25cf', '\u25cf', undefined]);
+    expect([7, 8, 5].map((t) => first(t).runs[0]?.sizePt)).toEqual([20, 16, 20]);
+  });
 });
 
 describe('ppt shape types, flips and turns', () => {
@@ -1814,6 +2076,189 @@ describe('ppt shape types, flips and turns', () => {
         props: [[0x0004, 30 * 65536]],
       }),
     ).toMatchObject({ width: 100, height: 20, transform: { rotation60k: 30 * 60000 } });
+  });
+
+  it('sets a text box at the insets it states, on one line when told not to wrap', async () => {
+    // 37625's table is a grid of labels, each in a box sized to its words with
+    // no insets and told not to wrap. Read with the default tenth of an inch at
+    // each side and wrapped, "London (1990)" broke in two.
+    const box: PptBoxInput = {
+      anchor: { x: 100, y: 100, w: 50, h: 30 },
+      text: 'London (1990)',
+      props: [
+        [0x0081, 0],
+        [0x0082, 12700],
+        [0x0083, 0],
+        [0x0084, 0],
+        [0x0085, 2],
+      ],
+    };
+    expect(shapeOf(box)?.text).toMatchObject({
+      insetLeft: 0,
+      insetTop: 1,
+      insetRight: 0,
+      insetBottom: 0,
+      noWrap: true,
+    });
+    const file = PdfFile.parse(
+      await Ream.parse(buildPpt([{ boxes: [box] }])).convert('pdf', { fonts }),
+    );
+    const runs = extractPageText(file, file.pages()[0]!).filter(
+      (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
+    );
+    expect(runs.map((r) => r.text.trim()).join('')).toBe('London(1990)');
+    expect(new Set(runs.map((r) => Math.round(r.y))).size).toBe(1);
+    expect(Math.min(...runs.map((r) => r.x))).toBeCloseTo(100, 0);
+  });
+
+  it("stands a text box's lines where its anchorText says: top, middle or bottom", () => {
+    // 2cade576's title is set at the foot of its box (2), 23884's segment
+    // labels in the middle (1, 4) and its atmosphere label at the top on a
+    // baseline (6), as LibreOffice reads them; every box stood at the top.
+    const anchorOf = (anchorText?: number): unknown =>
+      shapeOf({
+        anchor: { x: 100, y: 100, w: 200, h: 80 },
+        text: 'Segment',
+        ...(anchorText !== undefined ? { props: [[0x0087, anchorText]] } : {}),
+      })?.text?.anchor;
+    expect([undefined, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(anchorOf)).toEqual([
+      't',
+      't',
+      'ctr',
+      'b',
+      't',
+      'ctr',
+      'b',
+      't',
+      'b',
+      't',
+      'b',
+    ]);
+  });
+
+  it("stands a box's text in the middle across where its anchorText is a centred kind (41246-2)", async () => {
+    // msoanchorMiddleCentered (4): 41246-2's pyramid labels, left-aligned,
+    // stand in the middle of their bands, as LibreOffice reads them (its
+    // anchorCtr), where we set them at the left.
+    const box = (anchorText: number): PptBoxInput => ({
+      anchor: { x: 100, y: 100, w: 200, h: 80 },
+      text: 'Economiques',
+      props: [
+        [0x0081, 0],
+        [0x0082, 0],
+        [0x0083, 0],
+        [0x0084, 0],
+        [0x0087, anchorText],
+      ],
+    });
+    expect(shapeOf(box(4))?.text?.anchorCtr).toBe(true);
+    expect(shapeOf(box(1))?.text?.anchorCtr).toBeUndefined();
+    const span = async (anchorText: number): Promise<[number, number]> => {
+      const file = PdfFile.parse(
+        await Ream.parse(buildPpt([{ boxes: [box(anchorText)] }])).convert('pdf', { fonts }),
+      );
+      const runs = extractPageText(file, file.pages()[0]!).filter(
+        (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
+      );
+      return [Math.min(...runs.map((r) => r.x)), Math.max(...runs.map((r) => r.endX))];
+    };
+    const [left] = await span(1);
+    expect(left).toBeCloseTo(100, 0);
+    const [from, to] = await span(4);
+    expect((from + to) / 2).toBeCloseTo(200, 0);
+    expect(from).toBeGreaterThan(110);
+  });
+
+  it("stands a placeholder that states no anchorText where its master's placeholder of its kind does", () => {
+    // 2cade576's slide titles state none and stand at the foot of their boxes
+    // as its master's title does, and 23884's in the middle, as LibreOffice
+    // reads them; we stood every one at the top.
+    const box = (placeholderId: number, anchorText?: number): PptBoxInput => ({
+      anchor: { x: 100, y: 100, w: 200, h: 80 },
+      text: 'Placeholder',
+      placeholder: true,
+      placeholderId,
+      ...(anchorText !== undefined ? { props: [[0x0087, anchorText]] } : {}),
+    });
+    const anchors = readPpt(
+      buildPpt(
+        [
+          {
+            masterIndex: 0,
+            boxes: [
+              box(0x0d), // PT_Title
+              box(0x0e), // PT_Body
+              box(0x10, 0), // PT_SubTitle, its own top
+              { anchor: { x: 0, y: 300, w: 100, h: 40 }, text: 'Box' },
+            ],
+          },
+        ],
+        {
+          masters: [
+            {
+              colorScheme: [
+                'FFFFFF',
+                '000000',
+                '808080',
+                '000000',
+                'BBE0E3',
+                '333399',
+                '009999',
+                '99CC00',
+              ],
+              boxes: [box(0x01, 2), box(0x02, 1)], // PT_MasterTitle, PT_MasterBody
+            },
+          ],
+        },
+      ),
+    )
+      .doc.body.flatMap((el) => (el.kind === 'shape' ? [el.shape.text?.anchor] : []))
+      .filter((a) => a !== undefined);
+    expect(anchors).toEqual(['b', 'ctr', 't', 't']);
+  });
+
+  it("keeps a box's empty paragraphs, each a line as tall as its mark, and the one a final CR leaves", () => {
+    // 41246-2's list keeps a gap of 8 or 10 pt between its pairs and a box set
+    // at its foot ends on an empty line, as LibreOffice reads them; every empty
+    // paragraph was dropped, so the pairs ran together and the words stood a
+    // line lower.
+    const text = 'One\r\rTwo\r';
+    const box: PptBoxInput = {
+      anchor: { x: 100, y: 100, w: 200, h: 120 },
+      text,
+      props: [[0x0087, 2]],
+      charRuns: [
+        { length: 4, sizePt: 18 },
+        { length: 1, sizePt: 8 },
+        { length: 4, sizePt: 20 },
+      ],
+    };
+    const paras = shapeOf(box)?.text?.content ?? [];
+    // Each paragraph's words, and an empty one's mark size.
+    expect(
+      paras.map((el) => {
+        if (el.kind !== 'paragraph') return '?';
+        const words = el.paragraph.runs.map((r) => r.text).join('');
+        return words || el.paragraph.properties.runProperties?.fontSizePt;
+      }),
+    ).toEqual(['One', 8, 'Two', 20]);
+  });
+
+  it('turns a text box with its shape, about the centre of its turned box', () => {
+    // 23884's axis labels are boxes turned a quarter; set level, each ran
+    // across the plot it labels.
+    expect(
+      shapeOf({
+        anchor: { x: 100, y: 100, w: 20, h: 100 },
+        text: 'Normalized amplitude',
+        props: [[0x0004, -90 * 65536]],
+      }),
+    ).toMatchObject({
+      width: 100,
+      height: 20,
+      transform: { rotation60k: 270 * 60000 },
+      float: { posH: { offsetPt: 60 }, posV: { offsetPt: 140 } },
+    });
   });
 
   it('keeps a shaded fill running across the page the way the file says, however the shape is turned', () => {

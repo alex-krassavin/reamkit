@@ -5,11 +5,13 @@
 // slide's layout, then the master:
 //   * geometry   — the layout placeholder's a:xfrm, else the master's;
 //   * the anchor — the layout placeholder's a:bodyPr, else the master's;
-//   * text       — four sources, nearest last: the presentation's
-//     p:defaultTextStyle (§19.2.1.8, what a plain text box gets), the master's
-//     p:txStyles for the placeholder's family, then the master's and the
+//   * text       — three sources over PowerPoint's own 18 pt, nearest last:
+//     the master's p:txStyles for the placeholder's family (PowerPoint's own
+//     family where the master leaves it out), then the master's and the
 //     layout's own prototype a:lstStyle. Each states both a paragraph's shape
-//     (alignment, indent, spacing) and its runs' (size, colour, face).
+//     (alignment, indent, spacing) and its runs' (size, colour, face). The
+//     presentation's p:defaultTextStyle (§19.2.1.8) is what a plain text box is
+//     written in, and no placeholder takes any of it.
 //
 // This module builds a resolver from the (already parsed) layout and master
 // trees; the slide parser consults it whenever a slide shape lacks its own
@@ -20,13 +22,13 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
 import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
+import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 
 import type { Pt } from '@/core/ir';
 import { emuToPt, pt } from '@/core/ir';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { poAttr, poChildren, poIntAttr, poIs, poPercentAttr } from '@/core/po-helpers';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
-import { parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
+import { layerRunProps, parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
 
 /**
  * The placeholder cascade (PX2): the resolver a slide parser consults whenever a
@@ -51,6 +53,17 @@ export interface PlaceholderCascade {
   /** The bullet that level inherits, which a paragraph states only to change. */
   readonly bulletFor: (ph: PlaceholderRef | undefined, level: number) => LevelBullet | undefined;
   /**
+   * The space around a paragraph that level states as a FRACTION of a line,
+   * unresolved. {@link paragraphDefaultsFor} resolves it against the level's
+   * own size; a paragraph whose text is set at another size resolves it
+   * against that, as PowerPoint does: 20 % before 18 pt text is 4.32 pt under
+   * a body style of 32 pt (probe i8k).
+   */
+  readonly spacingFractionsFor: (
+    ph: PlaceholderRef | undefined,
+    level: number,
+  ) => { readonly before?: number; readonly after?: number } | undefined;
+  /**
    * The vertical anchor the placeholder's prototype states (`a:bodyPr@anchor`),
    * the layout's before the master's, for a shape that states none itself.
    */
@@ -67,6 +80,29 @@ export interface PlaceholderCascade {
    * search.
    */
   readonly shapePropsFor: (ph: PlaceholderRef) => ReadonlyArray<PoNode>;
+  /**
+   * The cascade the text of a table cell takes, whatever placeholder it is
+   * asked about: the master's `p:otherStyle` over PowerPoint's own 18 pt, and
+   * none of the deck's `p:defaultTextStyle`, which only a text box takes.
+   * PowerPoint sets a cell's text at otherStyle's 20 pt where bodyStyle says 24
+   * and the deck default 16 (probe i6b), aligned as otherStyle says, and at
+   * 18 pt when otherStyle names no size and the deck default says 16 (i6c).
+   */
+  readonly tableCells: PlaceholderCascade;
+  /**
+   * This cascade with a shape's own `a:lstStyle` laid over it as the nearest
+   * level style, under what the shape's paragraphs and runs state themselves.
+   * The run properties the shape's `p:style` or its table's style gives its
+   * text come between the two: PowerPoint sets a text box's own list at 28 pt
+   * and red over a font reference that says white, a body placeholder's at
+   * 14 pt, right and without its bullet, and a table cell's at 28 pt,
+   * centred, while a run's own size and colour still win (probes i8l, i8o).
+   *
+   * @param list     The shape's or the cell's `a:lstStyle`.
+   * @param styleRun What the shape's or the table's style gives its text.
+   * @returns The cascade its text is set in.
+   */
+  readonly withOwnList: (list: PoNode, styleRun?: RunProperties) => PlaceholderCascade;
 }
 
 /** One level of a text style: how its paragraphs sit and how their runs read. */
@@ -91,8 +127,15 @@ interface LevelStyle {
 export interface LevelBullet {
   /** What it draws: nothing at all, a character, or a number that counts. */
   readonly kind?: 'none' | 'char' | 'autoNum';
-  /** `a:buChar` — the character, already read out of the face that states it. */
+  /**
+   * `a:buChar` — the character as the file writes it (see {@link bulletText}),
+   * to be read out of {@link face} where it is drawn.
+   */
   readonly char?: string;
+  /** §21.1.2.4.5 `a:buFont` — the face the character is stated in. */
+  readonly face?: string;
+  /** `a:buFontTx` — stated in the face of its text, whatever a level above says. */
+  readonly faceFollowsText?: true;
   /** `a:buAutoNum @type`/`@startAt` — the numbering and where it starts. */
   readonly type?: string;
   readonly startAt?: number;
@@ -101,6 +144,87 @@ export interface LevelBullet {
   readonly sizePts?: number;
   /** §21.1.2.4.1 `a:buClr` — the colour it is drawn in, when it has its own. */
   readonly colorHex?: string;
+  /** `a:buClrTx` — drawn in the colour of its text, whatever a level above says. */
+  readonly colorFollowsText?: true;
+  /** `a:buSzTx` — drawn at the size of its text, whatever a level above says. */
+  readonly sizeFollowsText?: true;
+}
+
+/**
+ * `next` over `base`, part by part. The character, the size and the colour
+ * each inherit on their own; but the size is ONE property in three spellings
+ * (the text's, a fraction of it, points), the colour one in two (the text's
+ * or its own) and so is the face, and the nearer level's spelling replaces
+ * whatever it inherits.
+ * Kept apart, a paragraph's `a:buClrTx` under a level's yellow bullet left
+ * tdf103477's dots yellow, where PowerPoint draws them in the text's colour
+ * (probe i8q: `use text color` true). The face the same: a paragraph's
+ * `a:buFontTx` under a level's Wingdings "l" draws a letter l in the text's
+ * face, and a paragraph's own "n" under it a Wingdings square (probe i9k).
+ *
+ * @param base The bullet inherited.
+ * @param next The bullet the nearer level or the paragraph states.
+ * @returns The two merged, or whichever there is.
+ */
+export function mergeBullet(
+  base: LevelBullet | undefined,
+  next: LevelBullet | undefined,
+): LevelBullet | undefined {
+  if (!base || !next) return next ?? base;
+  const size =
+    next.sizePct !== undefined || next.sizePts !== undefined || next.sizeFollowsText ? next : base;
+  const color = next.colorHex !== undefined || next.colorFollowsText ? next : base;
+  const face = next.face !== undefined || next.faceFollowsText ? next : base;
+  const kind = next.kind !== undefined ? next : base;
+  return {
+    ...(kind.kind !== undefined ? { kind: kind.kind } : {}),
+    ...(kind.char !== undefined ? { char: kind.char } : {}),
+    ...(kind.type !== undefined ? { type: kind.type } : {}),
+    ...(kind.startAt !== undefined ? { startAt: kind.startAt } : {}),
+    ...(size.sizePct !== undefined ? { sizePct: size.sizePct } : {}),
+    ...(size.sizePts !== undefined ? { sizePts: size.sizePts } : {}),
+    ...(size.sizeFollowsText ? { sizeFollowsText: true as const } : {}),
+    ...(color.colorHex !== undefined ? { colorHex: color.colorHex } : {}),
+    ...(color.colorFollowsText ? { colorFollowsText: true as const } : {}),
+    ...(face.face !== undefined ? { face: face.face } : {}),
+    ...(face.faceFollowsText ? { faceFollowsText: true as const } : {}),
+  };
+}
+
+/**
+ * The characters PowerPoint for Mac knows as bullets, as written in the file:
+ * the Unicode bullets and the Wingdings ones (`l` ●, `n` ■, `u` ◆, `v` ❖,
+ * `Ø` ➢, `ü` ✓, and `p`), whatever face the bullet names. Measured over every
+ * printable ASCII and Latin-1 character and a dozen others (probes i9f, i9i,
+ * i9j); none other was found.
+ */
+const POWERPOINT_BULLETS: ReadonlySet<string> = new Set([
+  '\u2022',
+  '\u2023',
+  '\u2043',
+  '\u25e6',
+  'l',
+  'n',
+  'p',
+  'u',
+  'v',
+  '\u00d8',
+  '\u00fc',
+]);
+
+/**
+ * §21.1.2.4.3 `a:buChar @char` as PowerPoint draws it. A string that begins
+ * with a bullet PowerPoint knows is that one character, and any other is drawn
+ * whole: the text after "••", "•••" and "•A" starts where it starts after "•",
+ * and after "AA", "AB" and "A•" where both characters end (probes i9f, i9i,
+ * i9j). Kept whole, customGeo's SmartArt led every item with two dots.
+ *
+ * @param stated The attribute as written.
+ * @returns The characters drawn.
+ */
+function bulletText(stated: string): string {
+  const first = Array.from(stated)[0];
+  return first !== undefined && POWERPOINT_BULLETS.has(first) ? first : stated;
 }
 
 /**
@@ -127,27 +251,22 @@ export function parseBullet(
           .map((c) => resolveColorNode(c, colors))
           .find((hex) => hex !== undefined)
       : undefined;
+  const face = poAttr(child('a:buFont'), 'typeface');
   const size: LevelBullet = {
     ...(pct !== undefined ? { sizePct: pct / 100000 } : {}),
     ...(pts !== undefined ? { sizePts: pts / 100 } : {}),
+    ...(child('a:buSzTx') ? { sizeFollowsText: true as const } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
+    ...(child('a:buClrTx') ? { colorFollowsText: true as const } : {}),
+    ...(face !== undefined ? { face } : {}),
+    ...(child('a:buFontTx') ? { faceFollowsText: true as const } : {}),
   };
   const buChar = child('a:buChar');
   const buAuto = child('a:buAutoNum');
   const kind: LevelBullet | undefined = poChildren(pPr).some((c) => poIs(c, 'a:buNone'))
     ? { kind: 'none' }
     : buChar
-      ? // §21.1.2.4.5 `a:buFont` — the character is stated IN THAT FACE, and the
-        // symbol faces are not alphabets: Wingdings `l` is a filled circle, not
-        // a letter. 45541_Header's every bullet is one, and drawn in the text's
-        // own font it printed a column of `l`s down the slide.
-        {
-          kind: 'char',
-          char: fromSymbolFont(
-            poAttr(buChar, 'char') ?? '•',
-            poAttr(child('a:buFont'), 'typeface'),
-          ),
-        }
+      ? { kind: 'char', char: bulletText(poAttr(buChar, 'char') ?? '•') }
       : buAuto
         ? {
             kind: 'autoNum',
@@ -189,8 +308,10 @@ function categoryOf(type: string | undefined): StyleCategory {
  * @param layoutTree The parsed `p:sldLayout` part.
  * @param masterTree The parsed `p:sldMaster` part, when present.
  * @param colors     The deck's colour resolver, for scheme colours in the text styles.
- * @param deckDefaults The presentation's own default text style, as the floor.
+ * @param deckDefaults The presentation's own default text style, which a plain text box takes.
  * @param themeFonts The theme's font scheme, for the `+mn-lt` tokens.
+ * @param ownStyle   PowerPoint's own definition of a `p:txStyles` family, for
+ *                   one the master leaves out.
  */
 export function buildPlaceholderCascade(
   layoutTree: ReadonlyArray<PoNode>,
@@ -198,52 +319,104 @@ export function buildPlaceholderCascade(
   colors: ColorResolver,
   deckDefaults: ReadonlyArray<LevelStyle> = [],
   themeFonts?: ThemeFonts,
+  ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
 ): PlaceholderCascade {
   const layoutPhs = collectPlaceholders(layoutTree, 'p:sldLayout', colors, themeFonts);
   const masterPhs = masterTree
     ? collectPlaceholders(masterTree, 'p:sldMaster', colors, themeFonts)
     : [];
-  const txStyles = masterTree
-    ? collectTxStyles(masterTree, colors, themeFonts)
-    : { title: [], body: [], other: [] };
+  const txStyles = collectTxStyles(masterTree ?? [], colors, themeFonts, ownStyle);
+  // A slide placeholder finds its layout's by idx, and the layout's finds the
+  // master's by TYPE: the two number their placeholders on their own, and a
+  // master numbers its date, footer and slide number 2 to 4, the idx a Two
+  // Content or Comparison layout gives its content. Matched by idx, an obj at
+  // idx 2 had taken the date's 10 pt, red and right alignment where PowerPoint
+  // sets it in the body style (probe i8j; customGeo's slide 42 had lost the
+  // body's space between paragraphs to the date's 0 pt).
+  const masterOf = (ph: PlaceholderRef): ParsedPlaceholder | undefined =>
+    matchByType(masterPhs, matchPlaceholder(layoutPhs, ph)?.ref ?? ph);
 
-  // Nearest last: the deck's default, the master's family style, then the two
-  // prototypes' own lists. Each layer states only what it changes.
-  const styleAt = (ph: PlaceholderRef | undefined, level: number): LevelStyle => {
-    const layers = [at(deckDefaults, level)];
-    if (ph) {
-      layers.push(
-        at(txStyles[categoryOf(ph.type)], level),
-        at(matchPlaceholder(masterPhs, ph)?.levels ?? [], level),
-        at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
-      );
-    }
-    const merged = layers.reduce(mergeLevels, EMPTY_LEVEL);
-    return merged.spacingPct === undefined ? merged : withResolvedSpacing(merged);
-  };
+  // Both start from PowerPoint's own 18 pt. A plain text box is written in the
+  // deck's default over that, and at a level the default leaves empty in 18 pt
+  // where its first level says 16 (probe i8c). A placeholder takes none of the
+  // deck's default: the master's family style, then the two prototypes' own
+  // lists, nearest last, each stating only what it changes. Under a title
+  // style that gives its second level no indent, PowerPoint centres a
+  // level-two title on its box, where the deck default's 36 pt marL had
+  // pushed it half that to the right (probe i8a, the aascu cooper deck's
+  // slide 13); with the master's levels empty, a title or body placeholder is
+  // left-aligned, 18 pt, black and unindented where the deck default says
+  // centred, 16 pt, green, Georgia and 36 pt in, all of which a text box on
+  // the same slide takes (i8b).
+  const layersAt: LayersAt = (ph, level) =>
+    ph
+      ? [
+          POWERPOINT_TEXT_FLOOR,
+          at(txStyles[categoryOf(ph.type)], level),
+          at(masterOf(ph)?.levels ?? [], level),
+          at(matchPlaceholder(layoutPhs, ph)?.levels ?? [], level),
+        ]
+      : [POWERPOINT_TEXT_FLOOR, at(deckDefaults, level)];
+  const cellLayersAt: LayersAt = (_ph, level) => [POWERPOINT_TEXT_FLOOR, at(txStyles.other, level)];
 
-  return {
-    geometryFor(ph) {
-      return matchPlaceholder(layoutPhs, ph)?.box ?? matchPlaceholder(masterPhs, ph)?.box;
+  const shapes = {
+    geometryFor(ph: PlaceholderRef) {
+      return matchPlaceholder(layoutPhs, ph)?.box ?? masterOf(ph)?.box;
     },
-    defaultsFor(ph, level) {
-      return styleAt(ph, level).run;
+    anchorFor(ph: PlaceholderRef) {
+      return matchPlaceholder(layoutPhs, ph)?.anchor ?? masterOf(ph)?.anchor;
     },
-    paragraphDefaultsFor(ph, level) {
-      return styleAt(ph, level).paragraph;
-    },
-    bulletFor(ph, level) {
-      return styleAt(ph, level).bullet;
-    },
-    anchorFor(ph) {
-      return matchPlaceholder(layoutPhs, ph)?.anchor ?? matchPlaceholder(masterPhs, ph)?.anchor;
-    },
-    shapePropsFor(ph) {
-      const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, matchPlaceholder(masterPhs, ph)?.spPr];
+    shapePropsFor(ph: PlaceholderRef) {
+      const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, masterOf(ph)?.spPr];
       return chain.filter((n): n is PoNode => n !== undefined);
     },
   };
+  // One cascade per way of finding a level's layers. A shape's own list is one
+  // more layer on top, with its style's run properties under it.
+  const cascadeOf = (layers: LayersAt): PlaceholderCascade => ({
+    ...shapes,
+    ...textOf((ph, level) => merge(layers(ph, level))),
+    get tableCells() {
+      return tableCells;
+    },
+    withOwnList(list, styleRun) {
+      const own = parseLevelStyles(list, colors, themeFonts);
+      const style: ReadonlyArray<LevelStyle> = styleRun ? [{ run: styleRun, paragraph: {} }] : [];
+      return cascadeOf((ph, level) => [...layers(ph, level), ...style, at(own, level)]);
+    },
+  });
+  const tableCells: PlaceholderCascade = cascadeOf(cellLayersAt);
+  return cascadeOf(layersAt);
 }
+
+// The level styles a paragraph's formatting is merged from, farthest first.
+type LayersAt = (ph: PlaceholderRef | undefined, level: number) => ReadonlyArray<LevelStyle>;
+
+// The three text questions a cascade answers, from one way of finding a level.
+function textOf(
+  styleAt: (ph: PlaceholderRef | undefined, level: number) => LevelStyle,
+): Pick<
+  PlaceholderCascade,
+  'defaultsFor' | 'paragraphDefaultsFor' | 'bulletFor' | 'spacingFractionsFor'
+> {
+  return {
+    defaultsFor: (ph, level) => styleAt(ph, level).run,
+    paragraphDefaultsFor: (ph, level) => styleAt(ph, level).paragraph,
+    bulletFor: (ph, level) => styleAt(ph, level).bullet,
+    spacingFractionsFor: (ph, level) => styleAt(ph, level).spacingPct,
+  };
+}
+
+function merge(layers: ReadonlyArray<LevelStyle>): LevelStyle {
+  const merged = layers.reduce(mergeLevels, EMPTY_LEVEL);
+  return merged.spacingPct === undefined ? merged : withResolvedSpacing(merged);
+}
+
+/**
+ * What PowerPoint sets a text box's, a placeholder's or a table cell's text at
+ * when nothing above it names a size (probes i6c, i8b, i8c).
+ */
+const POWERPOINT_TEXT_FLOOR: LevelStyle = { run: { fontSizePt: pt(18) }, paragraph: {} };
 
 const EMPTY_LEVEL: LevelStyle = { run: {}, paragraph: {} };
 
@@ -298,11 +471,28 @@ function at(levels: ReadonlyArray<LevelStyle>, level: number): LevelStyle {
 function mergeLevels(base: LevelStyle, next: LevelStyle): LevelStyle {
   // Each PART of a bullet inherits on its own: a level may restate the size and
   // leave the character to the one above it.
-  const bullet = base.bullet || next.bullet ? { ...base.bullet, ...next.bullet } : undefined;
+  const bullet = mergeBullet(base.bullet, next.bullet);
+  // A side's space is one property in two spellings, and the nearer level's
+  // replaces what it inherits in either: points a prototype states over the
+  // body style's fraction are what PowerPoint sets (probe i8h2). The fraction
+  // keeps a field of its own until the size is known, so points stated here
+  // must drop the one from below, or it is resolved over them.
+  const pointsBefore = next.paragraph.spacingBefore !== undefined;
+  const pointsAfter = next.paragraph.spacingAfter !== undefined;
+  const inherited = base.spacingPct && {
+    ...(base.spacingPct.before !== undefined && !pointsBefore
+      ? { before: base.spacingPct.before }
+      : {}),
+    ...(base.spacingPct.after !== undefined && !pointsAfter
+      ? { after: base.spacingPct.after }
+      : {}),
+  };
   const spacingPct =
-    base.spacingPct || next.spacingPct ? { ...base.spacingPct, ...next.spacingPct } : undefined;
+    (inherited && Object.keys(inherited).length > 0) || next.spacingPct
+      ? { ...inherited, ...next.spacingPct }
+      : undefined;
   return {
-    run: { ...base.run, ...next.run },
+    run: layerRunProps(base.run, next.run),
     paragraph: { ...base.paragraph, ...next.paragraph },
     ...(bullet ? { bullet } : {}),
     ...(spacingPct ? { spacingPct } : {}),
@@ -361,11 +551,19 @@ const ALGN: Readonly<Record<string, Alignment>> = {
 export function pPrToParagraphProps(lvlPr: PoNode | undefined): ParagraphProperties {
   if (!lvlPr) return {};
   const algn = poAttr(lvlPr, 'algn');
+  const rtl = poAttr(lvlPr, 'rtl');
   const marL = poIntAttr(lvlPr, 'marL');
+  const marR = poIntAttr(lvlPr, 'marR');
   const indent = poIntAttr(lvlPr, 'indent');
   return {
+    // The side the level names, and (§21.1.2.2.7 `@rtl`) the direction it
+    // reads in; slide-parser turns the two into a paragraph's start and end.
     ...(algn !== undefined && ALGN[algn] ? { alignment: ALGN[algn] } : {}),
+    ...(rtl !== undefined ? { bidi: rtl === '1' || rtl === 'true' } : {}),
     ...(marL !== undefined ? { indentLeft: emuToPt(marL) } : {}),
+    // `@marR` stands in from the paragraph's END: the right of a paragraph
+    // read left to right, the left of one read right to left (probes i8o, rd3).
+    ...(marR !== undefined ? { indentRight: emuToPt(marR) } : {}),
     ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
     ...spacingPt(lvlPr, 'a:spcBef', 'spacingBefore'),
     ...spacingPt(lvlPr, 'a:spcAft', 'spacingAfter'),
@@ -486,6 +684,15 @@ function matchPlaceholder(
     const byIdx = list.find((p) => p.ref.idx === ph.idx);
     if (byIdx) return byIdx;
   }
+  return matchByType(list, ph);
+}
+
+// A master's prototype for a layout's placeholder: by exact type, else by
+// style category, and never by idx (see masterOf).
+function matchByType(
+  list: ReadonlyArray<ParsedPlaceholder>,
+  ph: PlaceholderRef,
+): ParsedPlaceholder | undefined {
   const byType = list.find((p) => p.ref.type === ph.type);
   if (byType) return byType;
   const cat = categoryOf(ph.type);
@@ -493,16 +700,21 @@ function matchPlaceholder(
 }
 
 // The master's p:txStyles → per-level default run properties for each family.
+// A family the master leaves out is PowerPoint's own, where the caller has it
+// (see powerpoint-text-styles): a body placeholder in a master that states no
+// body style is set 28 pt behind a bullet, and a level-two one 54 pt in at
+// 24 pt, under a master that states its title style (probes i8d, i8e, i8f).
 function collectTxStyles(
   masterTree: ReadonlyArray<PoNode>,
   colors: ColorResolver,
   themeFonts?: ThemeFonts,
+  ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
 ): Record<StyleCategory, Array<LevelStyle>> {
   const sld = masterTree.find((n) => poIs(n, 'p:sldMaster'));
   const txStyles = sld ? poChildren(sld).find((c) => poIs(c, 'p:txStyles')) : undefined;
-  const family = (tag: string): Array<LevelStyle> =>
+  const family = (tag: TextStyleTag): Array<LevelStyle> =>
     parseLevelStyles(
-      txStyles ? poChildren(txStyles).find((c) => poIs(c, tag)) : undefined,
+      (txStyles ? poChildren(txStyles).find((c) => poIs(c, tag)) : undefined) ?? ownStyle?.(tag),
       colors,
       themeFonts,
     );

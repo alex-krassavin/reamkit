@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { parseTtf, shapeText } from '@/core/font';
+import { createFontMeasure, parseTtf, shapeText } from '@/core/font';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -94,5 +94,46 @@ describe('OpenType layout: GPOS kerning', () => {
     const baseline = font.advanceWidths[spaceGid] ?? 0;
     expect(shaped.advances[0]).toBe(baseline);
     expect(shaped.advances[1]).toBe(baseline);
+  });
+});
+
+describe('OpenType layout: a default-ignorable character the face lacks', () => {
+  const shape = (text: string) => {
+    const font = loadFont('Roboto-Regular.ttf');
+    return shapeText(
+      text,
+      font.glyphForCodepoint,
+      font.advanceWidths,
+      font.ligatures,
+      font.kerning,
+    );
+  };
+
+  it('is neither drawn nor measured: a variation selector, a tag, a word joiner', () => {
+    const plain = shape('ab');
+    // U+FE0F after a heart, U+FE00, a subdivision flag's tag, U+2060, U+180B.
+    for (const text of ['a️b', 'a︀b', 'a\u{E0067}\u{E007F}b', 'a⁠b', 'a᠋b']) {
+      expect(shape(text)).toEqual(plain);
+    }
+  });
+
+  it('is drawn where the face has it, and a character it lacks that is not one keeps its box', () => {
+    const font = loadFont('Roboto-Regular.ttf');
+    // The zero-width joiner and the soft hyphen are Roboto's own.
+    expect(shape('a‍b').gids).toHaveLength(3);
+    expect(shape('a­b').gids).toEqual(
+      ['a', '­', 'b'].map((c) => font.glyphForCodepoint(c.codePointAt(0)!)),
+    );
+    // An emoji it lacks is still its missing glyph, as wide as that.
+    expect(shape('a\u{1F600}b').gids).toEqual([
+      font.glyphForCodepoint(0x61),
+      0,
+      font.glyphForCodepoint(0x62),
+    ]);
+  });
+
+  it('adds nothing to the width a face measures', () => {
+    const measure = createFontMeasure(loadFont('Roboto-Regular.ttf'));
+    expect(measure.textWidthPt('❤️', 12)).toBe(measure.textWidthPt('❤', 12));
   });
 });

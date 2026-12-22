@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { Chart } from '@/core/document-model';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
@@ -21,6 +23,7 @@ import { CHART_LABEL_PT, CHART_TITLE_PT, buildChartScene } from '@/core/drawingm
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import { FontRegistry } from '@/core/font';
+import { familyNamesInFlow } from '@/core/fonts/families';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,7 +74,7 @@ const EXCEL: ChartTextDefaults = {
 
 const parse = (xml: string): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver, undefined, EXCEL)!;
-/** …as a host that resolves no chart text reads it (Word, PowerPoint). */
+/** …as a host that resolves no chart text reads it (.xls). */
 const parseBare = (xml: string): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver)!;
 
@@ -180,6 +183,111 @@ describe('a workbook chart takes its face from the theme, never the Normal font'
     // A Calibri marked as the theme's minor font is the theme's — Office
     // 2023's, without a theme part — and Excel sets it in Aptos Narrow.
     expect(face('Calibri', true)).toBe('Aptos Narrow');
+  });
+});
+
+describe('a chart in a document or on a slide takes the text it states, as one on a sheet does', () => {
+  // Read for .xlsx alone, the 12pt labels 5864.pptx states came out at 9pt grey
+  // in the page's sans, and so did every size, weight, colour and face a chart
+  // of a .docx or a .pptx gave its text.
+  const stated = chartXml({
+    space: txPr(' sz="1400"', `${latin('+mn-lt')}`),
+    catTx: txPr(
+      ' sz="1200" b="1"',
+      `<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>${latin('Times New Roman')}`,
+    ),
+  });
+  const CHART_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+  const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const graphic =
+    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${CHART_NS}">` +
+    `<c:chart xmlns:c="${CHART_NS}" xmlns:r="${REL_NS}" r:id="rId8"/></a:graphicData></a:graphic>`;
+  const docx = (xml: string, themeXml?: string): Uint8Array =>
+    buildDocxFromBody(
+      '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+        `<wp:extent cx="5486400" cy="3200400"/><wp:docPr id="1" name="Chart 1"/>${graphic}</wp:inline></w:drawing></w:r></w:p>`,
+      { charts: { rId8: xml }, ...(themeXml ? { themeXml } : {}) },
+    );
+  const pptx = (xml: string): Uint8Array =>
+    buildPptx(
+      [
+        '<p:graphicFrame><p:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="3200400"/></p:xfrm>' +
+          `${graphic}</p:graphicFrame>`,
+      ],
+      {
+        media: { 'ppt/charts/chart1.xml': new TextEncoder().encode(xml) },
+        slideRels: [
+          `<Relationship Id="rId8" Type="${REL_NS}/chart" Target="../charts/chart1.xml"/>`,
+        ],
+      },
+    );
+
+  it('in a .docx', () => {
+    const text = chartOf(docx(stated, theme('Georgia', 'Trebuchet MS'))).text!;
+    expect(text.catAxis).toMatchObject({
+      family: 'Times New Roman',
+      sizePt: 12,
+      bold: true,
+      colorHex: 'FF0000',
+    });
+    expect(text.valAxis).toMatchObject({ family: 'Georgia', sizePt: 14, colorHex: '000000' });
+  });
+
+  it('in a .pptx', () => {
+    const text = chartOf(pptx(stated)).text!;
+    expect(text.catAxis).toMatchObject({
+      family: 'Times New Roman',
+      sizePt: 12,
+      bold: true,
+      colorHex: 'FF0000',
+    });
+    expect(text.valAxis?.sizePt).toBe(14);
+  });
+
+  it("and what it leaves unsaid as Word sets it: 10pt in the theme's minor font, Aptos without a theme", () => {
+    // Our probes wc1 and wc2 in Word for Mac.
+    const text = chartOf(docx(chartXml(), theme('Georgia', 'Trebuchet MS'))).text!;
+    expect(text.catAxis).toMatchObject({ family: 'Georgia', sizePt: 10, colorHex: '000000' });
+    expect(text.title).toMatchObject({ family: 'Georgia', sizePt: 10, bold: true });
+    expect(chartOf(docx(chartXml())).text?.catAxis?.family).toBe('Aptos');
+  });
+
+  it('and asks for the faces only a chart of the document names', () => {
+    const names = familyNamesInFlow(
+      Ream.parse(docx(stated, theme('Georgia', 'Trebuchet MS'))).flow,
+    );
+    expect(names).toContain('Times New Roman');
+    expect(names).toContain('Georgia');
+  });
+});
+
+describe('the ground a chart stands on, where it is no plain colour', () => {
+  // tdf128207.docx writes a chart in near-white on a dark gradient: with the
+  // ground left out its text stood on the bare page, unread.
+  const frame = (fill: string): Chart => parseBare(chartXml({ space: `<c:spPr>${fill}</c:spPr>` }));
+  const stop = (pos: number, hex: string): string =>
+    `<a:gs pos="${pos}"><a:srgbClr val="${hex}"/></a:gs>`;
+
+  it('is the mean of its gradient', () => {
+    const grad = (stops: string): string =>
+      `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:lin ang="0"/></a:gradFill>`;
+    expect(frame(grad(stop(0, '595959') + stop(100000, '262626'))).frameFillHex).toBe('404040');
+    // A stop's colour runs on past it to the end, and counts for that length.
+    expect(frame(grad(stop(0, '000000') + stop(50000, 'FFFFFF'))).frameFillHex).toBe('BFBFBF');
+  });
+
+  it('is what its pattern comes to', () => {
+    const patt = (prst: string): string =>
+      `<a:pattFill prst="${prst}"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>`;
+    expect(frame(patt('pct20')).frameFillHex).toBe('CCCCCC');
+    expect(frame(patt('dkDnDiag')).frameFillHex).toBe('808080');
+  });
+
+  it('is still nothing where it says it has none', () => {
+    expect(
+      frame('<a:noFill/><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>')
+        .frameFillHex,
+    ).toBeUndefined();
   });
 });
 

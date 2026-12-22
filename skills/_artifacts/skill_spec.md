@@ -122,6 +122,17 @@ the 500-line limit.
 | ------------------ | ------------------------------------------ | ------------------------- |
 | brotli-dec-wasm    | `filters.BrotliDecode` for PDF input        | no (one line in convert-documents) |
 
+## Measuring Word by language
+
+A rule for a run marked `w:rtl` measured under one complex-script language
+(`w:lang w:bidi`) is a rule for that language only: its entry names the
+language, and the code does not apply it to others, until a probe repeats its
+rows under at least he-IL, ar-SA, fa-IR and no language. Word varied 22 of
+the 41 kinds of `w:rtl` case of our probe lang1 by language, and two rules
+measured under ar-SA alone were wrong under others: the solidus (4d49521) and
+the leaning italic (cs1). The builder that repeats a row by language is
+`make-lang.py`, and `read-lang.py` groups the languages Word sets alike.
+
 ## Coverage and batch history
 
 ### Batch 1 — 2026-11-30, reamkit 1.36.1 (v1 at 6ae139b)
@@ -697,6 +708,8 @@ the 500-line limit.
   numbers in Normal's Calibri (11 pt beside 20 pt lines, 10.5 pt beside
   SimSun 14 pt ones); the four other numbered documents and every document
   under the default profile are unchanged.
+- **Since** (22.12, our probe pgb): in a section of several columns the numbers
+  end 9 pt from the text, not 18.
 - **Remaining work:** Word's numbering of a line holding only a picture,
   and of lines in a frame or a text box, is not measured.
 
@@ -1045,6 +1058,4376 @@ the 500-line limit.
 - **Open:** why Word does not read past the style word in those two names
   is not known; `Helvetica Neue UltraLight Italic` is a face of Helvetica
   Neue's own file, as `Helvetica Neue Light Italic` is.
+
+### The line of the face Word draws a missing symbol in — 2026-12-17, reamkit 1.37.1 (v1 after afeeb60)
+
+- **Change:** under `layoutProfile: 'word'`, a symbol of U+2300–2BFF the
+  run's face lacks stands on the line of the face Word for Mac draws it in,
+  whichever face Ream draws it in. Probe symfall1 set all 2003 assigned
+  characters of fifteen symbol blocks (Miscellaneous Technical to
+  Miscellaneous Symbols and Arrows) in Arial, Calibri and Times New Roman
+  runs, and Word drew every character two or three of the faces lack in the
+  same face after each, 1820 in all: Segoe UI Symbol (895), Cambria Math
+  (558), an East Asian face (162: MS Gothic after Arial and Calibri, MS
+  Mincho after Times New Roman), Apple Color Emoji (152) and Arial (45 that
+  Calibri lacks). cells1 bears it out for MS Gothic, MS Mincho, SimSun,
+  NSimSun, SimHei, MingLiU, BatangChe, GulimChe and HGGothicE, which send
+  the East Asian rows to MS Mincho whatever their class. The faces are a
+  table of ranges (`word-symbol-fallback.ts`, coverage only). Whether a
+  face lacks a character is read from what Word's own face holds, its cmap
+  in the faces Word ships, for Arial, Times New Roman, Calibri, Calibri
+  Light, Cambria and the MS, SimSun, MingLiU, Batang, Gulim and HG families
+  (coverage only, one set for each family that shares one), and from the
+  stand-in elsewhere, but for an East Asian face, whose stand-in holds
+  another set. Ream stood such a symbol on the line of the Noto face that
+  drew it, or on the run's own where its stand-in held it: Arial's ☐
+  13.80 pt apart at 12 pt against Segoe UI Symbol's 15.96 (15.84 and 16.08
+  in Word's PDF, on its 1/300-inch grid), Arial's ━, which Arimo holds and
+  Word's Arial does not, on Arial's line against MS Gothic's 15.60. A run in
+  a symbol face, or read out of one (`symbolsRead`), keeps its line: a
+  Wingdings bullet's ❖ is the face's own. A legacy form checkbox
+  (FORMCHECKBOX, §17.16.5.20), which Word draws itself, not as a glyph,
+  stands on the run's face's line (probe formbox1: Times New Roman's box
+  13.68 and 13.92 apart, as its `x`, Arial's and Calibri's likewise), so
+  the ☐ or ☒ standing in for it is marked `symbolsRead`.
+- **Skills:** `supply-fonts` step 3 says such a symbol stands on the line
+  of the face Word draws it in. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-face-lines.test.ts` (①, ❘ and ━
+  beside ─, ♥ and MS Gothic's ☒; a form checkbox beside a typed ☐) fail on
+  afeeb60. Probes, summed step error against Word's PDF, afeeb60 then now:
+  symfall1 390.73 to 27.89 pt (197 steps off by more than 0.3 pt to 3),
+  formbox1 52.90 to 40.67 (14 to 6, the six its fixed sizes), cells1 106.21 to 37.69 (115 to 34),
+  cells2 10.80 to 2.13 (9 to none), hint1 36.95 to 18.62, hint2 19.71 to
+  12.78, hint3 20.44 to 17.64, hint4 19.23 to 10.57, hint5 17.31 to 13.38,
+  hint6 5.64 to 1.37, hintline1 8.92 to 3.35 (4 to 1), arrowctx1 10.21 to
+  9.41 (3 to 1); arrows1, arrowline1, emojiline1, symline1, symline2, wsym1
+  to wsym3, nolines1, nolines2, nolatin1 to nolatin4, lines1 to lines6 and
+  blanks2 to blanks4 unchanged. Corpus (1156 `.docx` and `.doc`, 91 decks)
+  against afeeb60: three documents change, under `'word'` only, none in its
+  page count: sdt-duplicated-id, whose content control's ☐ stands on Segoe
+  UI Symbol's line, its line 1.40 pt lower, and numbering-circle and
+  F13-word-number-formats.doc, whose ① and ② stand on Cambria Math's, 0.16
+  to 0.38 pt lower. The legacy checkboxes of checkboxes, form_footnotes and
+  four more, and the Wingdings bullets of n775906 and tdf123636, are as they
+  were.
+- **Open:** Word draws a character its face holds in the face its
+  neighbours fall to (symfall1: Arial's ♥ in Apple Color Emoji beside ♤ and
+  ♧, its ♪ in Segoe UI Symbol beside ♩ and ♬; a lone ♥ is Arial's,
+  arrowctx1); Ream keeps such a character in the face, and the neighbours
+  carry the line. Not in the table: what Word drew in Roboto (8, U+2B4E to
+  2B5F) and what its PDF names no character for (169, U+2B60 to 2BFF among
+  them); the WGL4 characters an East Asian face lacks, which Word draws in
+  Times New Roman after SimSun and Courier New after the others; and what
+  an East Asian face lacks outside these blocks (cells1: SimSun's ⅞ in
+  Cambria Math, Ⅼ in MS Mincho, ‗ in Times New Roman), 34 steps of cells1.
+  A form checkbox's `w:size` Word draws the box and sets its line at
+  (formbox1: 40 half-points 23.04 pt apart, 16 9.36) Ream does not read.
+
+### Zapf Dingbats' pictures on the line of the face Word draws them in — 2026-12-17, reamkit 1.37.1 (v1 after 01e7cbb)
+
+- **Change:** under `layoutProfile: 'word'`, a Zapf Dingbats picture, which
+  Word for Mac reads by byte and has no face of, stands on the line of the
+  face Word draws it in, whichever face Ream draws it in. Word sets the
+  pictures as Cambria's text: in Cambria where Cambria holds the picture
+  (❶ to ➓, ♠, →, ↔), in the face of the symbol fallback table where it does
+  not (✁ in Segoe UI Symbol, ✂ and ♥ in Apple Color Emoji), and the shapes
+  of Windows' WGL4 set Cambria lacks (● ■ ▲ ▼) in Times New Roman, as it
+  draws what Calibri lacks of them in Arial. Probe zapf2 set each of the
+  188 pictures alone, three to a line at 36 pt between Calibri lines, and
+  Word drew every one so: Segoe UI Symbol 137, at 2208 over 521 of 2048,
+  Cambria 25 at 1949 over 453, Apple Color Emoji 22 at 2044 over 644, Times
+  New Roman 4 at 1908 over 446. Ream stood each on the line of the face it
+  drew it in, most on Noto Sans Symbols 2's 2189 over 1290: a ✁ line at
+  36 pt 13.18 pt taller than Word's. Monotype Sorts, which Word has, Word
+  draws in Monotype Sorts, all 188 bytes, as Ream already stands them.
+- **Skills:** `supply-fonts` step 2 says Zapf Dingbats' pictures stand on
+  the line of the face Word draws each in. `convert-documents`,
+  `documents-to-markdown` and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/word-face-lines.test.ts` fails on 01e7cbb.
+  zapf2's 36 pt lines, summed step error against Word's PDF, 01e7cbb then now:
+  4878.87 to 59.70 pt (426 steps off by more than 0.3 pt to 4; 527 steps
+  compared now, 483 on 01e7cbb, whose taller lines put more across a page
+  break). Corpus (1156 `.docx` and `.doc`, 91 decks) against 01e7cbb,
+  both profiles: no page changed.
+- **Open:** in a line of its neighbours (zapf2's first part, 16 bytes a
+  line), Word draws ♠, ↔ and ↕ in Apple Color Emoji, as it draws what a
+  face holds in the face its neighbours fall to; Ream keeps each in its
+  own. Zapf Dingbats' U+F0xx codes, which Word draws as U+FFFD, are as they
+  were.
+
+### Word's template defaults for a package without them — 2026-12-17, reamkit 1.38.0 (v1 after b5507a8)
+
+- **Change:** under `layoutProfile: 'word'`, a package that writes no
+  `w:rPrDefault` (no styles part, an empty `w:styles`, `<w:docDefaults/>`)
+  sets a run that names no face or size in Word's own template's run
+  defaults: the theme's minor font, Aptos where it has no theme, at 12 pt,
+  not Times New Roman 10 pt, which holds under a `w:rPrDefault`, even an
+  empty one. A package that writes no `w:pPrDefault` puts 8 pt after a
+  paragraph that states no spacing and sets its lines at 278/240, in table
+  cells too. Each half on its own; the settings part plays no part.
+  Measured in Word for Mac's PDFs of probe dn (`dnA`–`dnN`, `dnT`, `dnU`):
+  Times New Roman 12 stated on every run, the marks of dnA in Aptos 12 and
+  of dnM in its theme's Georgia, paragraphs 24.00 pt apart (15.985 + 8),
+  cell rows 24.48. The style sheet carries the template's defaults
+  (`StyleSheet.wordTemplate`, the `wordTemplate` render option); the
+  cascade's root marks the spacing it gives (`spacingAfterDefault`,
+  `spacingLineDefault`) as it marks a run's size. The default profile keeps
+  the specification's.
+- **Skills:** `supply-fonts` step 2 says a document that writes no run
+  defaults is set in its theme's minor font, Aptos where it has no theme, at
+  12 pt. `convert-documents`, `documents-to-markdown` and `pdf-compliance`
+  are unchanged: no option, target or loss changes.
+- **Checks:** six cases of `tests/word-template-defaults.test.ts` and the
+  new `supply-fonts` recipe case fail on b5507a8; the facade, hyphen and
+  recipe tests that meant the 10 pt rule now state their defaults, and
+  `tests/word-default-font.test.ts`'s package with no styles part expects
+  12 pt. All 16 dn probes stand within 0.3 pt of Word on every marked line
+  (up to 60 pt off before); rcA, the receipt's structure in neutral text,
+  now runs to Word's three pages with its 35 and 15 lines, each within
+  1 pt. Corpus (1121 `.docx` and `.doc`) against 92bffed, which the change
+  shares with b5507a8 but for the release: no page changed
+  under the default profile; under 'word', 42 packages with neither half,
+  three of them a page longer (the old converter's receipt and invoice,
+  tdf131203).
+- **Open:** Word's template is the installed Normal of Word for Mac 16;
+  another installation's Normal would give other defaults.
+
+### MS PGothic, MS PMincho and MS UI Gothic in MS Gothic's cells — 2026-12-17, reamkit 1.38.0 (v1 after d404b82)
+
+- **Change:** under `layoutProfile: 'word'`, MS PGothic, MS PMincho and MS
+  UI Gothic, whose Latin and Kana are proportional, set the rest of what
+  Shift_JIS writes in two bytes as MS Gothic does: `α`, `°`, `×`, `→`, `①`
+  and `★` an em wide, in a cell of one, drawn in the Noto Sans face of the
+  run's Han. Ten of them they set at half an em, where MS Gothic has an em
+  (`¨ ´ ¶ ‐ ‘ ’ “ ” † ‡`), and fifteen of MS Gothic's half-em symbols
+  (`☹ ☺ ☻`, the suits, `♩ ♫ ♬ ♮`) they draw at their own widths, left to
+  the stand-in, as no width table of theirs is kept. Probe pcells1 set
+  cells2's 921 characters in each of the three faces at 10 pt; the three
+  set them alike, and all but those 25 as MS Gothic in cells2. Ream's
+  stand-in, Arimo, had set an α 0.58 em wide and a ° 0.40.
+- **Skills:** `supply-fonts` step 2 says the three faces set what Shift_JIS
+  writes in two bytes as MS Gothic does, with the ten at half an em and the
+  suits at their own widths. `convert-documents`, `documents-to-markdown`
+  and `pdf-compliance` are unchanged.
+- **Checks:** a case of `tests/word-hint-cells.test.ts` fails on 92bffed.
+  pcells1's advances, summed error against Word's PDF, 92bffed then now:
+  MS PGothic and MS UI Gothic 149.17 to 27.51 em (622 characters off by
+  more than 0.02 em to 187), MS PMincho 151.95 to 27.18 (619 to 187); no
+  character worse. Of the 187, 175 Word draws in Segoe UI Symbol or Apple
+  Color Emoji, at widths Ream does not keep, and 12 are the proportional
+  suits and faces. The 74 probes with marker rows: every line step as it
+  was. Corpus (1156 `.docx` and `.doc`, 91 decks) against 92bffed, both
+  profiles: no page changed.
+- **Open:** what Word draws in Segoe UI Symbol or Apple Color Emoji keeps
+  the widths of the face Ream draws it in (Word's Apple Color Emoji
+  pictures are an em wide; the harness supplies no emoji face, so ✅ there
+  is Arimo's missing glyph); the suits and faces at Word's own widths; Arial
+  Unicode MS's `→` at 0.716 em, outside any face of cells.
+
+### A list marker's w:hint, its level's own — 2026-12-17, reamkit 1.38.0 (v1 after 78c76d1)
+
+- **Change:** under `layoutProfile: 'word'`, a list marker's
+  `w:hint="eastAsia"` is its level's own: what it moves (`● ■ ◆ ★ → • ○ □ ※
+  α ° – “ ① ¡ ◎ §`, every character our probes set, not ASCII) is drawn in
+  the eastAsia face, at that face's widths and on its line, and in MS Mincho
+  where the slot names a Latin face, Times New Roman or nothing. A run with
+  the slot unset or naming Times New Roman moves nothing (hint5, hint6); a
+  marker moves. A hint on the paragraph mark's run, in the paragraph's style
+  or in the document's defaults moves nothing in the marker, though the
+  marker takes the mark's faces, so `applyNumbering` states the marker's
+  hint `default` where the level has none. Ream had moved no marker
+  character under any hint, and a document whose only shared characters are
+  hinted markers now asks `fontProviders` for MS Mincho too. Word for Mac's
+  PDFs of our probes (17.12), each marker at 12 pt with nothing after it:
+  mhint1, 16 bullets under seven setups of the level's run and the mark's
+  (each hinted one in MS Gothic or MS Mincho, an em wide, `•` `–` `¡` half,
+  on a 13.80 pt line); mhint2b, the slot naming Times New Roman (MS Mincho);
+  mhint3b and mhint2c, the hint in the defaults or a paragraph style (no
+  move); mhint4, numbered levels (`1.` `(1)` `a)` `I.` stay Arial's, `①` `–`
+  `§` `．` `第` MS Gothic's).
+- **Skills:** `supply-fonts` step 2 says a list marker takes its level's
+  hint, not its paragraph mark's, and moves where the slot is unset or names
+  Times New Roman too. `convert-documents`, `documents-to-markdown` and
+  `pdf-compliance` are unchanged.
+- **Checks:** two cases of `tests/word-hint-cells.test.ts` fail on b5507a8;
+  its guards for a hint in the defaults or a style fail where the marker
+  takes the mark's hint. Summed error against Word's PDF, b5507a8 then now:
+  mhint1 marker widths 280.78 to 24.18 pt (79 rows off by more than 0.05 pt
+  to 10) and line steps 65.48 to 11.60 pt (79 off by more than 0.3 pt to 2);
+  mhint2b 63.68 to 12.09 pt (19 to 5) and 13.64 to 3.19 pt (16 to 1); mhint4
+  8.45 to 2.45 pt (3 to 1) and 3.17 to 1.02 pt (3 to 0); mhint3b and mhint2c
+  as they were, as Word. What is left in all of them is unhinted markers
+  Word draws in Segoe UI Symbol or Cambria Math, at widths Ream does not
+  keep, and `※`, which Arial lacks and Word draws in MS Gothic unhinted. The
+  75 probes with marker rows: every line step as it was. Corpus (1156
+  `.docx` and `.doc`, 91 decks) against b5507a8, both profiles: no page
+  changed.
+- **Open:** probes mhint2 and mhint3, which held these cases beside plain
+  runs and `w:hint="default"` levels, opened in Word as windows its
+  scripting could not reach, and the user quit Word to clear them; what in
+  them did so is not known: a hinted style or hinted defaults alone, in
+  mhint1's build, did not.
+
+### A right-to-left run's italic by its language, and every `w:rtl` rule checked by language — 2026-12-22, reamkit 1.38.0 (v1 after the open items)
+
+- **Change:** Word for Mac leans the upright faces for the italic of a run
+  marked `w:rtl` (`w:iCs`) under most complex-script languages, but under
+  Hebrew, Yiddish, Syriac and Divehi (he-IL, he, yi, yi-Hebr, syr-SY, dv-MV)
+  it sets it in the faces' own italic, Arial Italic and Times New Roman Bold
+  Italic, its Latin and digits too, and the number of a right-to-left
+  paragraph's list likewise. It leans under none stated, ar-SA, fa-IR, ur-PK,
+  ug-CN, ckb-IQ, lad-IL, en-US, fr-FR, th-TH and ja-JP (our probes lang1 and
+  lang3, 22.12). Ream leaned it under every language, from probes under ar-SA
+  alone (cs1, arw1). `wordLeansItalic` reads the run's language.
+- **The check:** the other rules for `w:rtl` runs, repeated under no
+  language, ar-SA, he-IL, fa-IR and en-US, hold as Ream has them:
+  - lang1, 41 kinds of case, 205 rows (the complex-script properties, `w:cs`
+    runs, numbers, signs, Arabic and Persian digits, separators, fullwidth
+    digits, mirrored brackets, stretches, embeddings, marks): 201 as Word's
+    in order, face, size and cut; the other four are one case (Open).
+  - lang2, 28 kinds of list number, 140 rows: all as Word's.
+  - The notes' marks and page numbers of nf1 to nf4 under fa-IR, en-US and no
+    language: 216 lines, all as Word's but nf1 row 4, the page field's
+    format, under each (as Word's since: the entry on page fields).
+  - The soft hyphen (shy13: he-IL, ar-SA, fa-IR, none): Word breaks alike
+    under all four, and Ream too. Ream's Hebrew lines are 0.8 % wider, so the
+    sweeps of shy9 to shy11 change part about 4 pt sooner than Word's.
+- **Skills:** none. No skill says which cut draws a right-to-left italic.
+- **Checks:**
+  - `tests/complex-script-properties.test.ts`, one case more, failing on
+    625931f: thirteen languages, own italic or leaning.
+  - lang3, 69 rows: each leans, or does not, as Word's.
+- **Open:**
+  - A number in an LRE embedding inside a `w:rtl` run ("12-34 ab" between
+    Hebrew): under every language of the five but he-IL Word draws its digits
+    and the Latin after them in the ascii face, Ream in the complex-script
+    one. No corpus document has one.
+  - Under Hebrew Word draws Arabic letters of an italic run as missing
+    glyphs, Arial Italic having none; Ream draws the letters.
+  - Pashto, Sindhi, Punjabi and Kashmiri italics are not measured; they lean.
+
+### Page fields wherever they stand — 2026-12-22, reamkit 1.38.0 (v1 after the italic by language)
+
+- **Change:** `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION` print the real
+  numbers in the text, a table, a text box, a footnote and an endnote, and in a
+  header's or footer's table and text box, where Ream printed the result the
+  file stores: "1" for Word's "56". Measured in Word for Mac with every field
+  storing "77" (our probes pg1 to pg4 and opf, 22.12):
+  - A field prints the number of the page it stands on, line by line in a
+    paragraph and a row over two pages; every repeat of a heading row prints
+    what the first does; a note's field prints the page and section of the
+    note's reference, for an endnote too, printed pages later.
+  - A `PAGE` is in the numerals of its own section, the header's in those of
+    the first section on the page. A continuous section that starts its count
+    at 20 leaves the page it begins on its number, and the next page is 21.
+  - A section's pages are those it has text on, shared ones included.
+  - The switches `\* Arabic`, `roman`, `ROMAN`, `alphabetic`, `Ordinal`,
+    `CardText`, `OrdText`, `ArabicDash`, `Upper`, `FirstCap` and `\# 000` are
+    followed, in a header as in the text.
+  - The number is set as the first letter of the field's name in the code is, a
+    `w:fldSimple`'s as its paragraph, and as the stored result only with
+    `\* MERGEFORMAT`; header and text agree.
+  - `w:fldLock` keeps the stored result in the text, not in a header.
+  - Under `'libreoffice'` `SECTIONPAGES` and `SECTION` stay stored, as
+    LibreOffice prints them.
+- **How the numbers settle:** they are known only when the pages are made, so a
+  document with such a field is laid out with the stored results, and again
+  with the numbers worked out wherever one is another, four times at most. One
+  whose stored results are right is laid out once, as is one with no such field
+  outside its headers and footers. Timed on a made document of 521 pages: no
+  field or a right one, as before (x1.00); a wrong one, two passes and
+  x1.6; a real one of 179 pages with a wrong `NUMPAGES` put in, x1.4. All 113
+  corpus documents with a page field take one pass.
+- **`PAGEREF` stays stored:** 97 of the 150 stored in 23 corpus documents that
+  have a bookmark for them are the page Ream lays it on, all of them in 15
+  files; the other 53 are in four files, 39 of them in FDO77715.docx. Word's PDF of the probes had each brought up to date in the text and
+  not in the notes, with `REF` and `SEQ` beside it, so that shows what its
+  export does and not what the document prints as it opens.
+- **Skills:** none. No skill says what a field prints.
+- **Checks:**
+  - `tests/page-fields-in-text.test.ts`, 13 cases; of the 12 that run on
+    625931f 11 fail there. Four older ones that held the stored result or its
+    formatting are restated.
+  - pg1 but for `PAGEREF`, and pg3: every field as Word's, in text and size;
+    nf1's fourth row, a `w:fldSimple` among `w:rtl` runs, too.
+  - The 1156 corpus Word documents: seven change under `'word'`, none in its
+    page count, and the same seven of the 113 with a page field or in `.doc` under
+    `'ream'` and `'libreoffice'`. 60329.docx's footer said "Page 1 of 3" on each
+    of its four pages, and 2129393649.docx's second page "3 of 3"; three more
+    follow a switch, a first section or a section's start; two draw the same
+    pages and embed other glyphs. Nothing but the numbers moves on any page.
+  - In the 1102 packages: `PAGE` outside headers and footers in three
+    documents, `SECTION` and `SECTIONPAGES` in one of them, `NUMPAGES` in none;
+    in a header's or footer's table `PAGE` in 11 and `NUMPAGES` in three, in
+    its text box `PAGE` in five.
+- **Open:**
+  - The switches `Lower` and `Caps`, any other `\#` picture, and a page field
+    inside another's code (`IF`, `=`), whose stored result is printed.
+  - Spelled numbers are measured in English; a field's opens without a list's
+    capital, "twelve", in every language.
+  - A `.doc`'s lock is not read, and its fields' formatting is by the rule
+    measured in a `.docx`.
+  - LibreOffice counts pages in the page's numerals ("vi" of six), Ream in
+    digits.
+
+### Table rows under repeated heading rows — 2026-12-22, reamkit 1.38.0 (v1 after the page fields)
+
+- **Change:** a row taller than the page leaves room for the heading rows
+  (§17.4.49 `w:tblHeader`) on each page it goes on to. Ream cut its pieces to
+  the whole page, so a piece and the heading did not fit together and the page
+  stood empty but for a line (our probe pg4: Word sets 38 lines there).
+  Measured in Word for Mac with rows of one-line paragraphs, 46 to the page
+  (our probes tra to trd and tpb: 235 cases a mode, with and without
+  `w:tblHeader` and `w:cantSplit`, rows of 5 to 100 lines, headings of 1 to
+  60):
+  - A row of 100 lines under a heading of three goes 43, 43 and 14, the
+    heading over each piece. A heading that leaves no room is left out.
+  - In mode 15 and in LibreOffice the heading stays with the row after it,
+    and moves with it to the next page. Up to mode 14 it may stand alone at
+    the foot. A heading is not broken unless it is taller than a page.
+  - A `w:cantSplit` row too tall for the room under the heading is set without
+    it. In mode 15 that page still counts the heading's height for what
+    follows. LibreOffice breaks the row under the heading.
+  - A row's `w:pageBreakBefore` counts in the first paragraph of its first
+    cell alone, whichever row it is; LibreOffice reads it in the table's first
+    row alone.
+- **Skills:** none. No skill says how a table breaks.
+- **Checks:**
+  - `tests/table-heading-rows.test.ts`, 8 cases; 7 fail on 56b4781.
+  - Mode 15: 235 of 235 cases as Word's. Mode 14: 183; the 52 others are under
+    "Open".
+  - LibreOffice, the same probes: 34 of 235 differ. In 23 it runs a row's
+    lines off the foot of the page and loses them; Ream draws them all.
+  - Corpus (1156 Word documents, `'word'`, `'ream'`, `'libreoffice'`):
+    nine change under `'word'` and `'ream'`, ten under `'libreoffice'`; five of
+    them, and bug57031.docx, show it at 50 dpi. bug59058.docx goes from 54
+    pages to 53 (LibreOffice 52): its article in one tall row starts on the
+    page after its title again. In bug65649.docx, 53379.doc and F11 a row with
+    less than a line's room left goes on whole, its centred cells centred, as
+    LibreOffice's. bug57031.docx's heading row goes with its table under
+    `'libreoffice'`, as there.
+- **Open:**
+  - Up to mode 14 Word keeps the heading over a `w:cantSplit` row, or one of an
+    "at least" height, that has no room under it, and runs the row past the
+    page's foot: 45 lines under three on a page of 46. It loses lines so in 35
+    of the 52 cases that differ. A heading of 50 lines runs down its page
+    unbroken too. Ream sets such a row without the heading and breaks such a
+    heading, so that nothing is lost.
+
+### A table's style against the default paragraph style — 2026-12-22, reamkit 1.38.0 (v1 after the rooms beside a drawing)
+
+- **Change, measured in Word for Mac** (22.12, our probes tjs, 30 documents, and
+  tjt, 4; no mode, 12, 14 and 15): [MS-DOCX]
+  `overrideTableStyleFontSizeAndJustification` is read. Where it is off, and it is
+  off up to mode 14 unless stated, the default paragraph style's **left alignment
+  and its 12 pt** give way in a table's cells to what the table's style states
+  and, where that states neither, to the document defaults'.
+  - Any other alignment or size of that style stands (both, centred; 10, 11 pt),
+    and so does what another paragraph style states, 12 pt left or not.
+  - A table style of borders and cell shading alone, or of nothing, changes
+    nothing. Any paragraph or run property makes it one that does: spacing, a
+    font, italic, a property of the style it is based on, or a bold first row,
+    for every row.
+  - Where neither the table style nor the defaults state a size, 12 pt stand.
+- **Skills:** none. No skill ranks a table's style.
+- **Checks:** `tests/table-styles.test.ts`, 17 cases. Word's PDFs: nothing off in
+  the 34 files.
+- **Corpus:** 2 of 1156 documents change, alike under all three profiles.
+  tdf118812_tableStyles-comprehensive.docx goes from 23.3 to 3.1 pt a word off
+  LibreOffice's; its last row stays off the page, as the widow rule has it. In
+  tdf118947_tableStyle.docx the 25 words that stood on another page than
+  LibreOffice's are 0.6 pt off them, and the document has one page and not two.
+- **Open:** LibreOffice does it for a paragraph that names no style only, not for
+  one in a style based on the default one; `'libreoffice'` follows Word. A region
+  that states cell properties alone is taken to state nothing (INFERRED). A
+  `.doc`'s table styles are not measured.
+
+### Rooms beside a drawing: which a line takes, and its indents there — 2026-12-22, reamkit 1.38.0 (v1 after the line break that clears drawings)
+
+- **Change, measured in Word for Mac** (22.12, our probes sqk, sqj, sqi and sqh
+  in modes 14 and 15; LibreOffice's PDFs of the same). It replaces the rule of
+  36 and 20 pt of "Lines beside the drawings they meet", below:
+  - **A room counts when it is wider than 18 pt**, whatever the paragraph's
+    indents. Beside a drawing the text hugs (tight, through) one of 10 pt counts
+    too, up to mode 14, and one of 8 does not. LibreOffice takes one of 8 pt.
+  - **A line takes a room if its own first word fits**, else the room on the
+    drawing's other side, on the same baseline, else it goes below: to the foot
+    of a square drawing, past a hugged one by whole lines, and by whole lines up
+    to mode 14 where there were two rooms.
+  - **Up to mode 14 a word too wide for the one room beside a square drawing is
+    cut there by letters**, and goes on in full lines below. `'ream'` cuts none.
+  - **Indents.** Text beside a drawing begins at the room's start or its indent,
+    whichever is further in, and a first line's indent is added to that; it was
+    the sum of all. A hanging line in mode 15 begins at the indent less the hang
+    or at the room, with its tabs counted from the column; up to mode 14 at the
+    room and that sum, with its tabs counted from the room. LibreOffice moves the
+    whole paragraph by the room's start if it would begin before the room.
+- **tdf123243.docx is settled** (our probe tdh, its own geometry; nothing off in
+  141 words a mode): Word leaves its first line alone on page one in mode 15 and
+  sends both boxes to page two, as `'word'` does. Up to mode 14 they hang below
+  the margin. LibreOffice's one page is its own.
+- **How:** the breaker asks of a line whether it takes the width it is offered
+  (`passes`), and begins again from the line's first word at the next.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:** `tests/wrap-top-and-bottom.test.ts`. Word's PDFs, word by word:
+  nothing off in sqk, sqj, sqi and sqh (up to 951 words a file), nor in sqr and
+  sqs, which had 166 and 170 in mode 14; sqa, sqg, sqp, sqt, tac and tad as
+  before. LibreOffice's: 183 of 197 cases under `'libreoffice'`; the rest have a
+  word more or less in a line.
+- **Corpus:** 3 of 1156 documents change under `'word'`, 4 under `'ream'` and 8
+  under `'libreoffice'`; no page count does. floatingtbl_with_formula.docx goes
+  from 30.8 to 14.2 pt a word off LibreOffice's, fdo65718.docx (`'ream'`) from
+  28.4 to 3.9 and no document further. The indents alone change none: one document
+  has an indented line beside a drawing, and there it was right.
+- **Open, INFERRED:** the right indent in a room between two drawings (the nearer
+  edge of the two), right-to-left paragraphs, and a paragraph's own tab stops
+  beside a drawing. A text frame's lines keep the old sum. A paragraph beside
+  three rooms or more has the two widest.
+
+### A line break that clears drawings — 2026-12-22, reamkit 1.38.0 (v1 after createConverter laid out as Ream does)
+
+- **Change:** `w:br w:clear` (§17.3.3.1) is read, laid out and written. It was a
+  line break as any other. Measured in Word for Mac (22.12, our probes clr and cls,
+  modes 14 and 15; LibreOffice's PDFs of the same):
+  - `all` goes on where no drawing stands beside the line. `left` goes on in the
+    next stretch that begins at the column's left edge and `right` in the next
+    that ends at its right edge; from such a stretch each is a break as any.
+  - Past a drawing the text hugs it goes down line by line, after mode 14.
+  - LibreOffice begins a line at every break, below the drawings to the left of
+    the stretch, to its right, or all of them; `'libreoffice'` does so.
+- **Skills:** none names it. `scope.md` does.
+- **Checks:** `tests/wrap-top-and-bottom.test.ts`, 5 cases. Word's PDFs, word by
+  word: clr14 has nothing off, clr15 1, cls14 8 and cls15 9.
+- **Corpus:** 2 of 1156 documents change, nearer to LibreOffice's: FDO76248.docx
+  from 25.1 to 1.8 pt a word (`'word'`), clearing-break.docx from 48.8 to 0.6.
+- **Open:** a paragraph of a text frame that states `w:pageBreakBefore` opens no
+  page here, and does in Word (the 8 and 9 of cls); a justified line before a
+  break is spread otherwise in mode 15 (clr15 23, cls15 8).
+
+### createConverter lays out as Ream does — 2026-12-22, reamkit 1.38.0 (v1 after the losses of charts and formulas)
+
+- **Change:** `createConverter().convert` to PDF and to SVG goes through
+  `Ream.parse(bytes, { readers }).convertWithReport`, for every source. The facade had a
+  way of its own to PDF: a workbook went to `convertXlsxToPdf` or to its own renderer, and
+  all else to `convertDocxToPdf`, which read a deck, a .doc, a .ppt and a PDF as a .docx.
+  - A deck came out as one blank page, and nothing was said. A .doc, a .ppt and a PDF threw.
+  - The reader's losses were told for no source, so `strict` stopped at none of them.
+  - Without fonts given, a workbook was set in one family whatever its cells named, and
+    text of a script the family lacks (Han, Hangul, Arabic) was drawn as boxes.
+  - Without fonts given, `to: 'svg'` threw. It fetches them now, as the PDF does.
+- **Moved:** the reader registry, `toFlowDoc` and `SourceDoc` stand in
+  `src/core/converter/readers.ts`, which `Ream` and the facade share, so that no import but
+  a type's runs in a circle. `facade.ts` exports them as before.
+- **Left as they are:** `convertDocxToPdf` and `convertXlsxToPdf`, internal since 1.0, which
+  the tests drive. The flowed targets and `xlsx` still go from reader to writer in the
+  facade.
+- **Seen:** the two give the same bytes and the same losses for files of all seven formats,
+  to PDF and to SVG, with fonts given, under `'word'`, and with fonts fetched. Of 1133 Word
+  files and 654 workbooks converted to PDF by the facade without fonts, 43 .docx, 387 .xlsx
+  and 12 .xls change, 12 .doc convert that threw, and none throws that did not. Pages of
+  twelve were looked at beside LibreOffice's: the families and the scripts are the change.
+- **Skills:** `convert-documents` counted `createConverter` among the exports that keep
+  formats out of a bundle. It never did: it holds every reader and writer.
+- **Open:** the facade takes no `password`. A protected package is refused, as before.
+- **Checks:** `tests/facade.test.ts` (one case a format, the losses, `strict`, the caller's
+  sink and readers, an SVG without fonts), `tests/chart-losses.test.ts` (each target tells a
+  loss once, PDF and SVG too) and `tests/font-provider.test.ts` (kana no face holds are told
+  of); 10 cases fail without the change.
+
+### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
+
+- **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
+  conversion. `Chart.undrawn` lists it, filled by the reader of a DrawingML chart and by
+  the reader of an .xls one; `chartLosses` words it.
+  - **Dropped:** §21.2.2.204 `c:surfaceChart` and §21.2.2.203 `c:surface3DChart`, §21.2.2.20
+    `c:bubbleChart`, §21.2.2.126 `c:ofPieChart` ([MS-XLS] §2.4.272 Surf and §2.4.25 BopPop),
+    alone in the plot or beside a kind that is drawn; trend lines (§21.2.2.211, §2.4.250
+    SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar); a data table (§2.4.73
+    Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine);
+    the shapes drawn over a chart, where their part anchors any.
+  - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
+    3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as
+    boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (§2.4.341 ValueRange's
+    fLog).
+  - **A frame whose part holds no chart we can read**, in a document, a deck or a sheet; on
+    a sheet a chart of a kind Office 2016 brought too, and a diagram without a cached
+    drawing.
+  - **A formula in the text of a drawing** (`a14:m`) that no fallback stands for.
+- **`Ream` tells what a workbook's pages leave out.** `readXlsx` did; `Ream` and
+  `createConverter` projected the workbook without asking. Each target tells of its own
+  projection, once.
+- **A metafile picture on a sheet is no loss** where it can be played: `readXlsx` still said
+  that three pictures of WithDrawing.xlsx were not rendered, and all five are drawn.
+- **Corrected:** the entry on pictures in SmartArt nodes, below, says that tdf129372.pptx's formula is not drawn. It is,
+  from the picture its shape falls back to.
+- **Counted:** no page of 1735 corpus files changes. Of all 2283 Office files, 48 that had no
+  loss have one under `strict` now: 36 for cell notes that are not printed, 4 for embedded
+  objects, 3 for a cap of the projection, and tdf128207.docx (surface), tdf131553.pptx
+  (formula in a node), tdf149985.pptx (shapes over a chart), chart-prop.docx (bar shapes)
+  and tdf124398_groupshapeChart.docx (logarithmic axis).
+- **Found on the way:** `createConverter().convert` to PDF handed every source that is no
+  workbook to the .docx converter; done since, see the entry above. Not done: an embedded
+  object on a sheet has a preview that is not drawn. SmartArt in a header or a note is not drawn, and nothing says so.
+- **Skills:** `convert-documents` says what a workbook's report holds.
+- **Checks:** `tests/chart-losses.test.ts`, 19 cases, of which 14 fail without the change.
+
+### Copies nearer their originals in LibreOffice — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside drawings)
+
+Six copies stood further off in LibreOffice since the document's own size was
+written on Normal (see "The rest of a converted `.docx`, and its losses", below). Why, and
+what was done:
+
+- **tdf104061_tableSectionColumns.docx** (31.9 pt a word off, then 81.4, three
+  pages for two): 0.02 now, and two pages. Three causes:
+  - Two `w:tbl` one right after the other are one table to Word and LibreOffice
+    unless their styles differ ([MS-DOC] 2.4.3), and a copy names none. The second
+    of two that stood apart names an empty style now, "Table Apart".
+  - `w:gridAfter` and `w:wAfter` (§17.4.15, §17.4.85) were not written: the
+    columns a row leaves empty after its last cell. Its rows ran to the grid's end.
+    They are written where the row states them, and not of a row that merely
+    stops short: LibreOffice sets the two apart (gridbefore.docx).
+  - A row's own `w:jc` (§17.4.27) was not read. LibreOffice sets a row's
+    `w:gridBefore` otherwise where the row is centred. It is read and written; the
+    layout sets a row by its table's, as before.
+- **fdo68787.docx, fdo77725.docx, tdf123262_textFootnoteSeparators.docx** (2.2,
+  1.8 and 3.0 pt): 0.09, 0.02 and 0.00. LibreOffice sets a note's number in the
+  size of the note's paragraph style and raises it by the character style of its
+  mark, whatever the number's own run says. A copy named neither, so the number
+  stood on the line in Normal's 12 pt. A Word document's notes name their
+  paragraph style now, with its face and size, and a raised number "footnote
+  reference" or "endnote reference".
+- **tdf108350_noFontdefaults.docx**: exact since the faces no layer names.
+- **fdo78886.docx** (2.8, then 4.6): LibreOffice's own reading, and the copy is
+  right. The package's defaults centre every paragraph and its Normal says left;
+  in a table LibreOffice centres them all the same. Word for Mac sets them at the
+  left in modes 12, 14 and 15 (our probe tjc).
+- **Skills:** none. No skill speaks of what a copy holds beside its text.
+- **Checks:** `tests/docx-writer.test.ts`, 2 cases more, and
+  `tests/docx-footnotes-roundtrip.test.ts`, 2.
+- **Found on the way:** LibreOffice sets the text of a table at the margin, in a
+  document of Word 2010 and earlier, where the table states an indent of 0 or
+  names a style, whichever, that has it or inherits it (tdf123757.docx, and five
+  variants of its copy). Ours counted a style's own 0 and not one it took from
+  "Normal Table", so the text of such a copy stood 5.15 pt to the right. "Table
+  Apart" is not based on "Normal Table" for the same reason: it repeats its
+  margins instead.
+- **Corpus:** of 1113 documents copied, 99 copies change. In LibreOffice 31 of
+  them stand nearer their originals, 19 of these exactly where the originals'
+  words are, 65 as they stood, and 3 further off: tdf115557.docx (0.6 to 1.6 pt),
+  whose notes' numbers name a style of LibreOffice's own, "Footnote Characters";
+  tdf121441.docx (by 0.07); and tdf129912.docx, where one of several like symbols
+  is taken for another in the comparison: over the words found on both pages it
+  is nearer, 3.2 to 2.65 pt. In our
+  own layout the same three copies as before differ from their originals, by
+  under 0.8 pt, and no page count does.
+- Up to mode 14 the alignment a table style states goes before one that Normal
+  states (tjc). Done since: see "A table's style against the default paragraph
+  style", above.
+
+### Pictures in SmartArt nodes — 2026-12-22, reamkit 1.38.0 (v1 after the drawings in a table's cells)
+
+- **Change:** a picture put into a node of a diagram, which the entry on a diagram's words
+  left open, is drawn:
+  - **On a slide**, from the cached drawing (`dsp:spTree`): its `r:embed` is a
+    relationship of the drawing's own part, which nobody asked. A document's was drawn.
+  - **In a diagram we lay out ourselves**, on a slide or in a document: the model keeps it
+    (§21.4.2), on the point of the one box it was put into (`type="pres"`, by its
+    `presAssocID` and `presName`) or on the node's own point; then it goes into the box
+    the layout has for one (§21.4.3.5 `dgm:shape@blipPhldr`). The relationship is the
+    data part's.
+  - **What else the author set on one box**, its fill and its outline, comes from the same
+    point and beats the node's: fdo79822.docx's four coloured marks were blue, and
+    smartart-missing-bullet.pptx's dark frame pale green.
+  - **A shape of a sheet**, and a node of a sheet's cached drawing, filled with a picture
+    was an empty shape. No workbook of the corpus has one.
+- **Counted:** 5 of 1735 corpus files change, one page each: the two above,
+  tdf93830.pptx, smartart-simple.pptx and smartart-picture-strip.pptx. Each page was
+  looked at beside LibreOffice's, which has the same pictures and colours. LibreOffice's
+  is the only reference asked.
+- **Found on the way, not done:** a formula in a slide's text (`a14:m`) is not drawn and
+  nothing says so (tdf129372.pptx, and tdf131553.pptx in a node); a second diagram laid out
+  on the same slide takes the first one's layout; a sheet's diagram without a cached
+  drawing is not laid out, though `scope.md` said it was.
+- **Skills:** none speaks of diagrams. `scope.md` does, and says so now.
+- **Checks:** `tests/diagram-pictures.test.ts`, 10 cases, of which 8 fail without the
+  change.
+
+### Drawings in a table's cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden group in the line)
+
+- **Change:** content that vanished from a table cell, found while drawing a chart there:
+  - **A chart in a cell** was not drawn, in the line or anchored (§20.4.2.8, §20.4.2.3).
+    It was read, and written to `.docx` and HTML.
+  - **A drawing anchored in a cell** past the line a page break cuts the row at was on no
+    page: all of a cell's anchored drawings went to the row's first piece, by the line
+    numbers of the whole cell. Each goes with its paragraph now.
+  - **One anchored in a turned or a stacked cell** was on no page unless it came after the
+    cell's last line.
+  - **A shape or a group alone in its paragraph** is a line of the cell now, as a chart is,
+    where it hung beside the lines: its height counts where the row breaks, and it goes
+    whole to the next page with the lines after it.
+- **Tagged PDF:** a chart, a shape or a group in a cell is a Figure under the cell's TD or
+  TH, with its alternative text; the words around it keep their P.
+- **Counted:** none of 1735 corpus files changes. None of its 1133 Word documents has a
+  chart or a diagram in a cell; 21 have a picture there and 7 a shape or a group.
+- **Not measured:** our probe cell1 asks Word how a cell takes a chart, a picture and a
+  group, one wider than the cell among them, and has not been printed. A chart and a
+  shape wider than their cell are scaled to it as before, a picture is not. In a turned
+  cell a chart and a shape stand upright at the cell's top.
+- **Skills:** none speaks of these. `scope.md` says where a cell's drawings stand.
+- **Checks:** `tests/cell-drawings.test.ts`, 27 cases, of which 15 fail without the change.
+
+### A hidden group in the line — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts as Excel sets them out)
+
+- **Change, measured in Word for Mac** from our probe hid2, which the entry on words
+  under a later drawing left open:
+  - **A hidden group that stands in the line** (§20.4.2.8 `wp:inline`, `docPr` hidden)
+    is not drawn and keeps its room, among words and alone in its paragraph: 75.36 pt
+    from the words over a 40 pt group to those under it, as for one that is shown. Ream
+    drew it.
+  - A hidden chart in the line is printed at its size, as was taken from the picture.
+- **Not measured:** a lone hidden shape and a canvas in the line are taken to follow the
+  group, a diagram the chart.
+- **Skills:** none speaks of these. `scope.md` says what a hidden drawing in the line
+  leaves.
+- **Checks:** a changed case in `tests/hidden-shapes.test.ts`, which fails without it.
+
+### Radar charts, as Excel sets them out — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside the drawings they meet)
+
+- **Change, measured in Excel for Mac** from our probes rad1, rad2 and rad3: 133
+  radar charts of 120 to 480 pt, their text in 7, 10 and 14 pt Calibri.
+  - **Spokes** are ruled in the value axis' line, and only where the category axis
+    has major gridlines, whatever line those state, or the value axis states a colour;
+    a width alone rules none, nor does an axis hidden or deleted. Ours ruled them all.
+  - **Tick marks** cross every spoke, 0.3175 of the values' size to a side; `out` is
+    the side the values are written on, and there is none in the middle.
+  - **The value axis** ends at the first step at its largest value or past it, with no
+    twentieth over that, and has the steps a circle with no names round it would fit.
+  - **A name** stands with its near edge at 1.04 of the radius, its lines centred on
+    the widest of them; over and under the circle 0.9 pt from it. It takes a quarter
+    of the chart's width less 22 pt, a word wider than that broken in it, and as many
+    lines as four radii over the number of names hold, "…" ending the last where more
+    are cut.
+  - **The circle** gives way to the widest name beside it, or to the lines of the names
+    within some 55° of the upright, over it and under it. Names too long for the
+    circle that one line leaves are cut first, and it stays where their width sets it.
+  - **A data label** stands a fifth of the radius out from its point.
+  - **A value past a stated end** has the line run on, cut at the square round the
+    circle; one under the least stands in the middle.
+  - **Reversed values** have the largest in the middle.
+- **Agreement:** all 129 without a legend stand within 1.1 pt of Excel's print, the
+  names in its lines and cut where it cuts them. The 4 with a legend stand up to 13 pt
+  off by the room the legend takes, which is next.
+- **Also:** the "…" of a cut name was not among the letters its font is cut down to, in
+  any kind of chart, and was printed blank.
+- **Written back:** a radar whose value axis states no colour is written without one,
+  or Excel would rule its spokes. An `.xls` is read by the same rules (`AxisLine` 1 of
+  its category axis, the value axis' `LineFormat`, `ValueRange` fReversed).
+- **Counted:** both of the corpus' radars change: radar-chart.pptx has five steps for
+  two and its marks, chartex.docx its names closer in. LibreOffice scales both
+  otherwise. No other of the 82 files with a chart changes in pixels.
+- **Not measured:** minor tick marks on a radar; a filled area past a stated end, held
+  at the circle here; names of more than 24 categories, thinned here where they would
+  run into each other. Word and PowerPoint are taken to draw as Excel does. The
+  reversed value axis of any other chart is still read as if it were not.
+- **Skills:** none speaks of radars. `scope.md` says what rules their spokes.
+- **Checks:** `tests/chart-radar.test.ts`, 46 cases with Excel's own figures, and one in
+  `tests/xls-chart-format.test.ts`.
+
+### Lines beside the drawings they meet — 2026-12-22, reamkit 1.38.0 (v1 after the untyped VML wrap)
+
+- **Change, measured in Word for Mac** (22.12, our probes sqa, sqp, sqr, sqs and
+  sqt in modes 14 and 15, sqm and sqn in 14; LibreOffice's PDFs of the same):
+  - **A drawing with text at its sides** (§20.4.2.17–19: square, tight, through)
+    that reaches lines set before its paragraph has those lines beside it, and
+    stays where it stood. They ran through it. The lines are broken anew, so its
+    paragraph may move down and not the drawing. Its stand-off reaches too.
+  - Up to mode 14 the space after a paragraph's last line is of that line, and
+    the drawing's top is rounded to a twip, as for one wrapped top and bottom;
+    but for a tight one neither that space nor its stand-off above and below
+    counts.
+  - **At a page's foot, in mode 15:** one placed from its paragraph that would
+    pass the bottom margin is moved up to it, as before; where it would rise over
+    lines set before it for that, its paragraph goes to the next page with it,
+    and the headings kept with that. A text box counts by the height it has
+    grown to (sqt). LibreOffice moves it up over those lines unless they have no
+    room beside it, or the paragraph has four drawings and more, one behind the
+    text; `'libreoffice'` does so.
+  - **Up to mode 14** it hangs below the margin, but never off the paper: its
+    foot stops on the edge (tae 18, sqs 1 and 2), wrapped top and bottom too.
+  - **Several drawings beside one line** leave it the room all of them leave.
+    Only the first counted, and a line between two ran over the second.
+  - A room under 36 pt was used by a paragraph whose every word fitted in it, down
+    to 20 pt. Replaced since: see "Rooms beside a drawing", above.
+  - A paragraph that begins beside a drawing and goes on overleaf has full lines
+    there, and a line moved below one drawing is as wide as the next one lets it.
+- **How:** the passes that pin a text frame (`FramePins`) pin such a drawing too,
+  the first of each page at a time. They pinned one in the whole document, eight
+  at most. A pin holds only while its page begins as it did when it was measured.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:**
+  - `tests/wrap-top-and-bottom.test.ts`, 13 cases more.
+  - Word's PDFs, word by word: sqa, sqg, sqp, sqm, sqn, sqt, sqr15 and
+    sqs15 have nothing off.
+  - The corpus' 1156 Word documents, before and after: 8 change under `'word'`, 7
+    under `'ream'` and 6 under `'libreoffice'`. There all six stand as
+    LibreOffice's or nearer: tdf115719.docx and both tdf115719b.docx have its two
+    pages, and had one. They have two under `'word'` as well, by the rule for a
+    page's foot; tdf115719.docx holds the break Word itself saved in the
+    paragraph of the two boxes (`w:lastRenderedPageBreak`).
+  - tdf123243.docx has two pages under `'word'` and `'ream'`, by the same rule,
+    and one in LibreOffice, whose own test asks for one. Word does as `'word'`
+    (our probe tdh; see "Rooms beside a drawing", above).
+- **Open:**
+  - In a table's cell, a header or a footer the lines before a drawing are not
+    set around it. Not measured.
+
+### A VML shape whose wrap names no type — 2026-12-22, reamkit 1.38.0 (v1 after 0729e8b)
+
+- **Change:** a `w10:wrap` with no `@type` wraps nothing. It was read as square.
+  Word writes one for a shape in front of the text, or behind it, to say what the
+  shape is placed from. Measured in Word for Mac (22.12, our probe sqv): the text
+  runs through it as through `type="none"`, and beside `type="square"`.
+- **Skills:** none.
+- **Checks:** `tests/floats.test.ts`, 1 case. 23 of the corpus' `.docx` have such
+  an element.
+  - The corpus' 1156 Word documents: n820504.docx changes in every profile,
+    n780563.docx too, TextFrameRotation.docx in two and n751077.docx in one. No
+    page count moves and no word does.
+
+### Words under a later drawing, drawings on a line of their own, and hidden ones in the line — 2026-12-22, reamkit 1.38.0 (v1 after the diagrams' words)
+
+- **Change, measured in Word for Mac** from our probes grp1 and hid1 (Aptos 12 pt,
+  line 278/240, 8 pt after):
+  - **A hidden picture that stands in the line** (§20.4.2.8 `wp:inline`, `docPr`
+    hidden) is printed at its full size (hid1, cases 2, 4 and 5). It was left out
+    since the hidden objects' entry, below. An anchored one is not printed and takes
+    no room, as there. LibreOffice has both the same.
+  - **A group paints its members in order, words included** (grp1, case 4): the box
+    over a chart covers the chart's category. The words of every shape came last on a
+    page. A line that something later covers, by a filled shape, a picture or a
+    shading, is now painted in its place, in every format; the rest still come last,
+    where nothing is left to cover them.
+  - **A picture, a chart or a group on a line of its own** has under it the space
+    after and what the line spacing adds of the mark's line: 95.28 pt from the words
+    over a 60 pt picture to those under it, 155.28 for a 120 pt chart, in a text box
+    of a group (grp1, cases 6 and 7) as in the body (cases 1 to 4). In a text box a
+    picture's height was multiplied by the spacing and a chart had no space after; in
+    the body a chart and a group lacked the line's share, 2.32 pt.
+- **Agreement:** every line of grp1 is within 0.2 pt of Word's print relative to its
+  neighbours, but where Aptos' substitute breaks a line elsewhere.
+- **Tagged PDF:** the words of such a group belong to its figure, not to an artifact.
+- **Counted:** 95 of 1735 corpus files change (1133 Word documents, 496 decks, 106
+  workbooks), 59 pages in pixels, all looked at. No page count changes.
+  dml-picture-in-textframe.docx's box ends under its picture and fdo76591.docx's
+  footer stands inside the page's frame, as in LibreOffice; backgrounds.pptx,
+  ole.pptx, tdf125551.pptx and tdf123622.docx no longer show words that a later
+  shape covers.
+- **Not measured:** a hidden chart or group in the line is taken to follow the
+  picture; our probe hid2 asks, and has not been printed. PowerPoint and Excel are
+  taken to paint a group as Word does. A VML shape hidden in the line, and a `.doc`
+  picture's `fHidden` there, are left out as before.
+- **Found on the way, not done:** a chart alone in a table's cell is not drawn; a
+  chart or a group among the words of a line stands over its paragraph, not in the
+  line.
+- **Skills:** none speaks of these. `scope.md` says which hidden drawings print and
+  in what order a drawing's words are painted.
+- **Checks:** `tests/covered-words.test.ts`, and new cases in `hidden-shapes` and
+  `chart-in-group`; eight fail without the change.
+
+### A diagram's words in their own rectangles and face — 2026-12-22, reamkit 1.38.0 (v1 after the drawings, notes, lists and line numbers)
+
+- **Change:** the words of a SmartArt node on a slide or in a document stand in the
+  frame its drawing states for them, `dsp:txXfrm`, where a sheet's already did. They
+  were set in the middle of the node, but for a turned one. A target list's rings and
+  a pool's boxes hold others, and their words stood under them or across them
+  (60810.pptx slide 12, bnc880763.pptx, smartart-tdf134221.pptx).
+- **The frame's turn** (`rot`) is counted from the node's own: most undo it, and
+  tdf135953\_SmartArt\_textposition.pptx stands its words on end in a level node, as
+  LibreOffice does. Where the frame is the node's own box and has no turn, the words
+  stay on the node.
+- **A diagram we lay out ourselves** takes two things its layout states:
+  - `dgm:shape@zOrderOff`, the places a box is moved in the drawing order. The accent
+    process lays out its words before the shape behind them and moves them up by one.
+  - A side margin that is a share of the box (`lMarg` or `rMarg` with `refType` `w` or
+    `h`), counted in millimetres and read as points: six tenths of the picture strip's
+    box, which clears the picture on its corner. That unit is inferred from the
+    layouts, not measured. A margin stated against the font size stays the default.
+- **The face** of a diagram on a slide is the theme's that its style names
+  (`dsp:style/a:fontRef`, major or minor), where a run names none. No placeholder
+  stands behind a diagram, and its words were in the default face: customGeo.pptx's
+  boxes are sized for Calibri and broke words in a wider one.
+- **Counted:** 84 files of the corpus have a diagram; 63 change, 74 pages, 25 files of
+  them by the rectangles alone. 60 of the pages were looked at beside LibreOffice's:
+  the words of the cached drawings stand and break as they do there, but for one box
+  in tdf145528\_SmartArt\_Matrix.pptx's middle. LibreOffice's is the only reference
+  asked: PowerPoint's is not measured.
+- **Found on the way, not done:** a picture that fills a node on a slide is not drawn
+  (tdf93830.pptx, smartart-simple.pptx), and nothing says so; a sheet's label is not
+  turned; a composite whose text states its left edge alone starts at the box's
+  (smartart-composite-infer-right.pptx).
+- **Skills:** none speaks of diagrams. `scope.md` does, and says so now.
+- **Checks:** new cases in `smartart-docx`, `smartart-layout` and `pptx-slide`; four
+  fail without the change.
+
+### Drawings, notes, lists and line numbers as Word prints them — 2026-12-22, reamkit 1.38.0 (v1 after the charts held by their cells)
+
+- **Change, measured in Word for Mac** where the rule was LibreOffice's or a
+  guess; `'libreoffice'` keeps its own:
+  - **A drawing wrapped top and bottom, up to mode 14** (probes tac14, tad14,
+    sqa14, sqg14, sqm and sqn):
+    - The space after a paragraph's last line is of that line: a drawing that
+      reaches into it moves the line below itself.
+    - Widow control does not see the push of a drawing, and may leave one line
+      over it at a page's foot. A paragraph that keeps its lines together does.
+    - A table goes past it row by row; in mode 15 whole.
+    - The drawing's top is rounded to the nearest twip and the lines' feet are
+      not, so one whose top only meets a line reaches into it about every other
+      time: 48 line heights and 20 stacks of lines, all as computed.
+  - **In mode 15** a paragraph at the top of a page keeps its space before under
+    such a drawing (tab15 c14), and a heading kept with a paragraph that goes to
+    the next page for its drawing goes with it (sqg15 c9).
+  - **A heading kept with the next paragraph** (§17.3.1.14) is kept with one a
+    drawing is anchored in, however it is wrapped and in every profile. The count
+    stopped at the drawing, and the heading stayed at the page's foot.
+  - **Footnotes and endnotes:** between two footnotes of a page stands the larger
+    of the space after and the space before, not both (two, au). The last keeps
+    its space after. A note that holds no `w:footnoteRef` or `w:endnoteRef`
+    prints no number (au, csa).
+  - **An automatic space** goes from between two items of one list on each side
+    alone: under a plain item too (at 4).
+  - **Line numbers** (pgb): 9 pt from the text in a section of several columns,
+    18 in one; and a section that counts on (`w:restart="continuous"`) goes on
+    from the page before, where the count began again at a new page.
+- **Skills:** none. No skill speaks of these places.
+- **Checks:**
+  - 13 cases more in `tests/wrap-top-and-bottom.test.ts`,
+    `tests/footnote-band.test.ts`, `tests/auto-spacing.test.ts` and
+    `tests/line-numbers.test.ts`.
+  - Word's PDFs, word by word: tab, tac, tad, as, at, sqg (modes 14 and 15) and
+    pgb have nothing off, two 22 of 22 cases.
+  - Copies `convert('docx')` makes of our probes flt, lst and pgb open in Word
+    and print as their sources do, all 950 words of them.
+  - Corpus (1156 Word documents): 3 change under 'word' and 'ream', none under
+    `'libreoffice'`. bug59058.docx is 52 pages under 'word', as in LibreOffice,
+    and was 53, and tdf104354_firstParaInSection.docx has its two notes 14 pt
+    closer, both by the space between notes; shape-theme-preservation.docx has a
+    line under a drawing that stood over it.
+- **Open:**
+  - A drawing as tall as the page: Word keeps the line on the page, over it (tae
+    17). One far below the page (tae 18) is held on the paper in mode 14, its
+    foot on the edge: see the entry above.
+
+### Charts in a written workbook, held by their cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden objects)
+
+- **Change:** a written `.xlsx` holds a chart by the cells it was held by:
+  `xdr:twoCellAnchor` with its offsets and `editAs`, `xdr:oneCellAnchor`, or
+  `xdr:absoluteAnchor` where the file itself set it in points. Every one was written
+  as an absolute anchor. `SheetChartRef.anchor` carries it, from an `.xls` too. A
+  chart known by its place alone, a group's member or one a caller made, is held by
+  the cells under it, counted in the columns and rows the sheet is written with.
+- **Seen in Excel for Mac:** our probe x9y, written and opened there, had its charts a
+  quarter too narrow and off their cells. A sheet that states no column width has
+  wider columns there than the 64 pixels they are taken for here, and points do not
+  follow them. The new copy has not been opened yet.
+- **Found on the way:** §18.3.1.81 `sheetFormatPr` was not written at all, so every
+  column and row without a size of its own went back to 64 pixels by 15 pt. Its
+  widths, its height and `customHeight` are kept now.
+- **Counted:** in 45 corpus workbooks all 46 chart anchors come back as they were. Of
+  106 workbooks printed by us from the file and from its copy, 25 copies change, and
+  17 of those have every word where the original has it, which had none to two thirds;
+  none is further off. 10 copies still have another number of pages, for 14.
+- **Not written, and not reported either:** pictures, shapes, comments, hyperlinks,
+  headers and footers, printed headings, and the formats of whole columns and rows:
+  43 of 93 `.xlsx` lose one of them with an empty list of losses. `scope.md` says so.
+- **Skills:** none speaks of a workbook's anchors.
+- **Checks:** `tests/sheet-chart-anchor.test.ts`, 5 cases: 4 fail without the change.
+
+### Hidden objects, and lines on a sheet — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts)
+
+- **Change:** an object its author hid is left out, a group with all it holds, in
+  all six Office formats: §20.1.2.2.8 `cNvPr@hidden` of a shape, a picture, a frame,
+  a connector or a group, on a slide, its layout and its master too; §20.4.2.5
+  `wp:docPr@hidden` of a whole drawing; VML's `visibility:hidden` (§14.1.2.19), a
+  sheet's control among them; and `fHidden` of a `.doc`, an `.xls` and a `.ppt`
+  ([MS-ODRAW] Group Shape Boolean Properties), where `fUsefHidden` states it. Only a
+  sheet's own shapes and pictures were asked before.
+- **An `.xls` cell note** is a hidden text box, and was printed over the cells:
+  15228.xls, pages 26, 31, 34 and 36. Its words still count among the sheet's texts,
+  or the box after it would have them.
+- **A break before a page's first words** (§17.3.3.1) leaves the page it ends, with
+  nothing else on it. The page was dropped, but for a drawing on it: tdf130814.docx
+  has a break after two hidden boxes and lost its first page with them.
+  fdo78907.docx and tdf123636_newlinePageBreak.docx have two pages now, as
+  LibreOffice has; Word's own `w:lastRenderedPageBreak` in tdf130814.docx stands
+  after its break. `w:pageBreakBefore` still makes no page at the head.
+- **Lines and arrows on a sheet** (§20.5.2.13 `xdr:cxnSp`), alone or in a group, were
+  not read. They are shapes without text: often of no height or no width, which an
+  anchor and a group allow now. A shape's own `a:ln` goes over the line its style
+  names a part at a time, since an arrow states its head there and no colour.
+- **Elbow and curved connectors** (§20.1.10.55 `bentConnector4`, `5` and
+  `curvedConnector2` to `5`) were drawn as rectangles, in every format. They take the
+  standard's paths, and one that goes round a shape leaves its box, where the
+  upright was held inside.
+- **Counted**, hidden: 3 documents by `docPr` and 5 by VML; 8 decks; 1 workbook with a
+  group, and 5 notes in one `.xls`; no `.doc` or `.ppt`. Of the 506 files compared 17
+  change by all of this: the ones named; hidden_group_shape.pptx, tdf147586.pptx,
+  tdf169496_hidden_graphic.pptx, tdf110440.xlsx, fdo79591.docx and tdf119201.docx,
+  which lose what is hidden; fdo77727.docx in its bytes alone; tdf114848, tdf149124,
+  tdf89449, cooper\_ and 5864.pptx, whose connectors were boxes or stopped at their
+  box's edge; and ConditionalFormattingSamples.xlsx, whose buttons' outlines are the
+  2 pt of their style, as LibreOffice has them, for 0.75. No corpus sheet has a
+  connector: the tests and one workbook of our own are all there is.
+- **Since** (22.12, our probe hid1): Word prints a hidden picture that stands in the
+  line, and so do we; see the entry on words under a later drawing.
+- **Not measured:** no Office program has been asked. A hidden drawing gives up the
+  room it takes in the text (the corpus' take none); a member that says it is shown
+  is hidden with its group; a sheet's lines have not been seen in Excel. An adjust of
+  a VML connector is not read. A document converted to `.docx` does not keep what
+  was hidden.
+- **SmartArt in a group:** no `.docx` or `.xlsx` of the corpus has one, and there it is
+  still not read. The three decks that have one draw it: customGeo.pptx slide 14,
+  tdf148921.pptx, and 60810.pptx slide 22, which is itself hidden and was looked at
+  in a copy that shows it. LibreOffice scales tdf148921.pptx's by its group twice:
+  the diagram's own drawing is already in the size it has on the slide.
+- **Skills:** none speaks of shapes. `scope.md` does, and names these now.
+- **Checks:** `tests/hidden-shapes.test.ts`, `tests/sheet-connector.test.ts`, and new
+  cases in `page-break-paragraph` and `preset-geometry`: 20 fail without the change.
+
+### Radar charts — 2026-12-22, reamkit 1.38.0 (v1 after the grouped charts)
+
+- **Change:** a radar chart (§21.2.2.153 `c:radarChart`) was an empty box. It is
+  read in all three formats, and from an `.xls` (`Radar`, `RadarArea`), drawn and
+  written back: each series a line round the spokes, marked where
+  §21.2.2.154 `c:radarStyle` says `marker`, or the area inside it for `filled`.
+- **Measured** in Excel for Mac's prints of our probes x9l, x9m and x9n, four
+  categories in 10 pt: the first category at the top and the rest clockwise; the
+  gridlines rings from spoke to spoke; every spoke ruled as the value axis is, over
+  the areas and under the lines, and no tick marks on any, though the probe asks for
+  them; the values up the first spoke, 10.5 pt to its left; the names 3.6 pt over and
+  under a spoke's end and 2.75 pt beside it, the farthest 5.3 pt from the chart's
+  edge. Ours stand within 0.3 pt of that, and the middle 1.5 pt to the right of
+  Excel's, by the width we give a legend.
+- **A deliberate difference:** those prints have no markers on the radar's points,
+  though its legend has them. The line charts beside it lost theirs in the same way,
+  so it is taken for a fault of the print, and the markers are drawn.
+- **Counted:** 2 of the corpus' 82 files with a chart have a radar: chartex.docx (five
+  dates) and radar-chart.pptx (four quarters). No `.xls` has one: the two records are
+  tested on our probes and our own tests alone.
+- **Not measured:** more categories than four, where a name begins at its spoke's end
+  as LibreOffice has it; other sizes, the shares above being taken as shares of the
+  size; where a point's data label stands (away from the middle here); a name that
+  has no room, which wraps at its spaces here; categories in reverse, which run
+  anticlockwise here; whether a point without a value cuts an area to the middle.
+  Word and PowerPoint are taken to draw as Excel does. LibreOffice sets the values to
+  the right of the spoke and marks the axes.
+- **Skills:** none lists the kinds of chart. `scope.md` does, and names it now.
+- **Checks:** `tests/chart-radar.test.ts`, 11 cases, and one in
+  `tests/xls-chart-format.test.ts`; none can pass without it.
+
+### A chart among the shapes of a group — 2026-12-22, reamkit 1.38.0 (v1 after the theme overrides)
+
+- **Change:** a group holds graphic frames beside its shapes (§20.5.2.17), and a
+  chart stands in one. In a `.docx` (`wpg:graphicFrame`, and a canvas's) and an
+  `.xlsx` (`xdr:graphicFrame`) it was passed over; in a `.pptx` it was read
+  already. It is a member at its place in the group now, and a `.docx` is written
+  with it as one. A sheet's group gives its pictures too, and what it holds is
+  painted in the order it is written, charts, pictures and shapes alike.
+- **In a text box:** a chart, a drawing or a table that stands for a line there is
+  as tall as itself. The line was 1.2 times as tall, and by the paragraph's
+  spacing more, with the chart at its foot: over a fifth of its height too low.
+- **A canvas of shapes** (§20.3 `lc:lockedCanvas`) is brought from the space it was
+  copied with to the size of its frame once, at every depth. The space's corner
+  was taken off twice, and the members of a group in it kept their old size.
+- **Counted:** one document has a chart in a group, twice over
+  (tdf124398_groupshapeChart.docx, tdf124398.docx); no deck or workbook has. Of 1156
+  Word documents 20 have a table, a chart or a drawing in a text box and 10 a
+  canvas; 10 of them change. chart-size.docx and fdo78474.docx have their charts in
+  their boxes, and the five canvases stand where LibreOffice sets them:
+  fdo78658.docx's in its frame, and tdf143476_lockedCanvas_image_line.docx's
+  picture and line on the page, which was blank.
+- **Not measured:** LibreOffice draws no chart for tdf124398_groupshapeChart.docx,
+  and Word has not been asked, so its chart stands where the file's offsets put it
+  and nothing more is known. A chart or a picture in a sheet's group has no file:
+  the tests are all there is. A picture turned in a sheet's group is turned in its
+  own `a:xfrm`, as the standard has it, not swapped as an anchor's is.
+- **Not read:** a SmartArt diagram in a group of a `.docx` or an `.xlsx`; a group
+  that says it is hidden; a connector (`xdr:cxnSp`) on a sheet, grouped or not.
+- **Skills:** none speaks of groups. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-in-group.test.ts`, 10 cases, 8 of which fail without it;
+  the deck's and the hidden chart's hold already.
+
+### A chart in the theme it brought along — 2026-12-22, reamkit 1.38.0 (v1 after the data labels)
+
+- **Change:** a chart pasted with its source formatting keeps the theme it was
+  made in in a part of its own (§20.1.6.12 `a:themeOverride`), and what its text
+  and background colours stand for in `c:clrMapOvr`. Neither was read, and the
+  chart took the colours, the faces and the line widths of the file it stands in.
+  Each of the three schemes an override states is the chart's now, in a `.docx`,
+  a `.pptx` and an `.xlsx`, whose readers read a chart through one function; one it
+  does not state is the file's.
+- **Counted:** 3 of the 82 files with a chart have such a part. tdf149985.pptx's
+  columns are the greens of its source and 5864.pptx's fourth chart is in the
+  Office 2007 accents and Calibri; StructuredRefs-lots-with-lookups.xlsx's repeats
+  its workbook's colours. chart_pt_color_bg1.pptx has a map alone: its slice,
+  black by the slide's turned map, is grey, as in LibreOffice.
+- **Inferred:** an override without `c:clrMapOvr` beside it is read by the
+  standard's plain map; the automatic greys of an `.xlsx` chart still go by the
+  workbook's theme version. Office always writes the map, so neither has a file.
+- **Not read:** the theme override of a slide or a layout. 60810.pptx's 18th slide
+  has the corpus' one, which repeats its deck's colours. A written chart has its
+  colours and faces resolved, and no override.
+- **Skills:** none speaks of a chart's theme. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-theme.test.ts`, whose 5 cases all fail without it.
+
+### Data labels as their author has them — 2026-12-22, reamkit 1.38.0 (v1 after the placed titles and legends)
+
+- **Change:** outside a pie, a data label was its point's value and nothing else,
+  over every series or none, in the text of the first series' labels, close over
+  its bar or its point; a scatter, an area and a line drawn over bars had none.
+  One path now sets every chart's labels, a pie's words among them:
+  - **What it says:** series, category, value and share as its switches ask,
+    joined by its separator; the words its author typed, its fields filled in
+    (`a:fld` VALUE, CATEGORYNAME, SERIESNAME, PERCENTAGE, XVALUE, YVALUE) or read
+    from the cells the series names for them (CELLRANGE, `c15:datalabelsRange`);
+    nothing, where it was deleted. Each series' switches are its own, and so are
+    a single point's (`c:dLbl`), which is how one point of a line is named.
+  - **Where it stands:** `c:dLblPos`, and its `c:manualLayout` from there, with
+    the line `c15:showLeaderLines` and `c15:leaderLines` ask for.
+  - **Its text:** its series' `c:txPr` and its own.
+  - All of it is written back. A field is written as the words it prints, and
+    loses its link. A typed label whose switches are all off is written with its
+    value on: with none it might not be drawn, which has not been tried.
+- **From Excel,** its prints of our probes x9v and x9w, labels in 10 pt: the text
+  begins 9.6 pt to the right of a line's or a scatter's point, its baseline
+  3.87 pt under it; a line's box ends 4.3 pt over a column and begins as far under
+  one below zero; in a stack and on an area it is centred, over the category and
+  halfway up.
+- **Counted:** 6 of the 82 files with a chart look different: tdf114821.pptx
+  ("90.0", "70B" and two moved labels), tdf149985.pptx (growth over three years,
+  which was missing), tdf134553.xlsx (names beside values, three moved and tied
+  back), 5864.pptx (two moved), and with it two more whose labels stand higher
+  over their columns, 4.8 pt in 10 pt.
+- **Not measured,** Excel, Word and PowerPoint not being free: other sizes than
+  10 pt, the other sides of a point, the inside of a bar's end and its base, a
+  lying bar's end (3 pt, as in 3-D), how far a label must be moved before its line
+  is drawn, a label wider than its room (Ream does not wrap one outside a pie).
+- **Not read:** CELLREF fields' cells (their cached words are printed), a legend
+  key in a label, a label's own fill and outline, runs of several styles in one
+  label (the first run's is taken), an `.xls` chart's data labels.
+- **Schema:** the written charts are valid but for `c15:leaderLines` beside
+  `c15:showLeaderLines` in one `c:ext`: the standard's schema has room for one
+  element there, and Office writes two (tdf114821.pptx, tdf134553.xlsx). Not opened
+  in Excel.
+- **Skills:** none speaks of a chart's labels. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-labels.test.ts`, whose 15 cases all fail without it.
+
+### Titles and legends where their author put them — 2026-12-22, reamkit 1.38.0 (v1 after the automatic spacing)
+
+- **Change:** the `c:manualLayout` of a chart's title, its axes' titles and its
+  legend was not read, and each stood at its default place. They stand where it
+  says now, edge or offset, a legend in the box it states, and an axis title is
+  level or turned as its `a:bodyPr` has it. An `.xls` says the same in Pos, Text
+  and Legend, and in CrtLayout12, which goes before them where its checksum holds.
+  All of it is written back.
+- **Counted:** 3 legends (chart-dupe.docx, 5864.pptx twice), the titles of 5
+  files, and 12843-1.xls, whose 17 charts have both value axes' titles level over
+  the axes' upper ends. Those 7 of the 82 files with a chart change, no other.
+  tdf124398_groupshapeChart.docx states one too, but its chart, in a group of
+  shapes, is not drawn at all.
+- **From Excel:** a title's box is 1.35 pt wider than its text on each side
+  (45544.xlsx writes two centred titles out as edges). The checksum of a
+  CrtLayout12 is worked out from what Excel for Mac saved of our probe x9l: the
+  Pos' numbers, and three flags, exclusive-or'd.
+- **Not measured,** Excel and Word not being free: how a legend fills a box
+  larger than its entries (evenly spread, as many columns as fit across, as
+  LibreOffice has them); that a plot left to the application keeps the room of
+  what was moved out of it; that a title's box is as much higher than its text as
+  it is wider; that what would run out of the chart is held inside it; one mode
+  of edge and one of factor in a layout, taken as two offsets.
+- **Not read:** `c:overlay`, a legend's own frame, the `vert` of a title, an
+  `.xls` chart's plot area and its data table, over which 12843-1.xls's 17
+  legends lie: those stay where they were.
+- **Skills:** none speaks of a chart's layout. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-placement.test.ts` and four cases of
+  `tests/xls-chart-format.test.ts`, 13 of whose cases fail without it; the
+  written charts of the 82 files valid against the schema, not opened in Excel.
+
+### Automatic spacing a style asks for — 2026-12-22, reamkit 1.38.0 (v1 after the drawings wrapped top and bottom)
+
+- **Change:** `w:beforeAutospacing` and `w:afterAutospacing` stated by a style,
+  the defaults, a table style or a list level are 14 pt, as those stated by the
+  paragraph are. They were read as 0, so every paragraph in Word's own "Normal
+  (Web)" stood against the next.
+  - The flag and the length beside it are inherited apart (§17.3.1.33): a length
+    stated over an inherited flag is ignored, and "0" turns the flag off and
+    leaves the paragraph's length, or its style's. A `.docx` Ream writes states
+    both.
+  - Between two items of one list none stands, nor over a table cell's first
+    paragraph, nor under its last unless that is a list's item. Before, a list
+    and a cell that asked for it on the paragraph kept it there.
+- **Measured in Word** (22.12, our probes as and at, 22 cases in modes 14 and 15):
+  all as here but one, corrected in "Drawings, notes, lists and line numbers as
+  Word prints them". Two cases go by the standard's words and not by LibreOffice, which
+  leaves nothing in either: a length on the paragraph over its style's flag (as
+  5), and the style's own length where a paragraph turns the flag off (at 13).
+- **Not changed:** two footnotes, each automatic, stood 28 pt apart where
+  LibreOffice has 14, the larger of the two (tdf104354_firstParaInSection.docx
+  took a second page): done since, see "LibreOffice's line over the notes".
+  fdo74357.docx has nothing in LibreOffice between such a paragraph and the
+  table after it, 14 pt here; our probe of the same has 14 in both.
+- **Skills:** none.
+- **Checks:**
+  - `tests/auto-spacing.test.ts`, 3 cases more, each failing before.
+  - The 98 corpus documents that state either flag: 22 change. Against
+    LibreOffice, by the place of every word: 11 closer, 8 as far as before, one
+    of them 1 page as there where it was 3 (fdo76316), drawing.docx 20 pages as
+    there where it was 18, and the two above further off.
+
+### Stock charts — 2026-12-22, reamkit 1.38.0 (v1 after the value axis' step)
+
+- **Change:** `c:stockChart` was a kind of chart Ream did not know, and a reader
+  saw an empty box without so much as its title. It is a line chart whose series
+  have no lines, and is drawn as one, with what its series draw together:
+  `c:hiLowLines`, `c:upDownBars` and `c:dropLines`, which a line chart may have
+  too. An `.xls` says the same by CrtLine (ids 0 and 1) and DropBar. All are
+  written back, a stock chart as one where it has three series or four.
+- **Counted:** one file of the corpus has any of them, chartex.docx, a chart of
+  high, low and close on an axis of dates with its lines stated; it is the one
+  file that changes. No `.xls` here has either record.
+- **Not measured,** Excel and Word not being free (probe stk1, 20 charts, passes
+  its checks and waits): where nothing is stated, the lines black and as wide as
+  the theme's first, an up bar F9F9F9 and a down one 3F3F3F (LibreOffice's
+  reading of the standard's chart style 2, whatever style the chart names); a
+  bar where opening and close are equal, drawn as an up one of no height; none
+  where either is missing; lines under filled bars; a drop line from below the
+  axis as well as from above.
+- **Not read:** an area chart's drop lines, a stacked bar chart's series lines.
+- **Skills:** none names the kinds of chart. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-stock.test.ts` and a case of
+  `tests/xls-chart-format.test.ts`, which fail without it; written charts of the
+  82 files and of stk1 valid against the schema, not opened in Excel.
+
+### The step of a value axis goes by its labels — 2026-12-22, reamkit 1.38.0 (v1 after the tick marks)
+
+- **Change:** how finely an automatic value axis is cut went by the chart's own
+  height or width, and by labels of 9 pt whatever their size. It now goes by the
+  axis' length and its labels' size, on a scatter's axes and a second one too.
+- **Measured** in Excel for Mac (our probe workbooks x9f to x9z): never over ten
+  intervals; an upright one takes 1.1 lines of its labels, as Excel takes 1.345
+  of their size and refuses 1.333. Every upright axis of the `.xlsx` ones has
+  Excel's ends and step now, but for chart 12 of x9l and chart 15 of x9y: their
+  legends lie over and under the plot, where Excel keeps more room than Ream.
+  The `.xls` ones differ where their labels are not 9 pt, a size Ream does not
+  read yet.
+- **Not measured closer:** a lying axis takes between 3 and 3.6 of its labels'
+  size, whatever they say; 3.3 is drawn. No probe's lying axis has long labels.
+- **Skills:** none says how a chart's axis is laid out. No change.
+- **Checks:** three cases of `tests/chart-geometry.test.ts`, which fail without
+  it. Corpus' 82 files with a chart: bar-chart.pptx, scatter-chart.pptx and
+  StructuredRefs-lots-with-lookups.xlsx, each cut half as finely.
+
+### Tick marks and minor gridlines — 2026-12-22, reamkit 1.38.0 (v1 after the date axes)
+
+- **Change:** `c:majorTickMark`, `c:minorTickMark`, `c:minorUnit`,
+  `c:minorGridlines` and `c:tickMarkSkip`, and an `.xls`'s Tick, CatSerRange,
+  ValueRange and AxisLine, are read, drawn and written back. None was read, and
+  every axis was a bare line. With them:
+  - `c:tickLblPos` of a value axis, and of both of a scatter's, is kept;
+  - a scatter's axes cross at zero or where the file states, as its marks stand
+    on them there; they stood at the plot's edges;
+  - an axis' own line goes by its role, not by where it lies: a chart of lying
+    bars ruled its categories in the value axis' line and the other way about.
+- **Measured** in Excel for Mac (our probes x9s, x9t, x9u and x9i, 325 x 195 pt
+  a chart, each `.xls` beside its `.xlsx`):
+  - a major mark is 0.3175 of the labels' size long (6 to 24 pt), a minor one
+    three quarters of that; `out` is the labels' side;
+  - both are in the axis' own colour, width and dash, and gone with its line;
+  - they stand on the axis where it crosses, wherever its labels are;
+  - an axis that names no marks has both, across it, the schema's default;
+  - a minor unit left automatic is a fifth of the major one; between categories,
+    and between months where each is named, the minor mark is halfway.
+    `c:tickMarkSkip` counts categories;
+  - marks are never thinned: 700 categories have 701 (47813.xlsx's strip);
+  - automatic minor gridlines are BCBCBC, or B7B7B7 with a theme of Office 2010
+    or older, and none lies under a major one.
+  Of the 36 charts of x9s, x9t and x9u, all but three have every one of Excel's
+  marks within 0.6 pt: two are in 3-D, and one's plot, over names turned to 45°,
+  is 3.4 pt wider than Excel's.
+- **Not measured:**
+  - Word and PowerPoint, which are taken to do as Excel does;
+  - an axis in dates that names one unit in several: minor marks at each unit;
+  - a value axis' labels at `low` and `high`; the marks of categories on several
+    levels; the end of the plot where `c:tickMarkSkip` does not divide the
+    categories, which is marked here.
+- **Skills:** none says how a chart's axis is drawn. No change.
+- **Checks:**
+  - `tests/chart-tick-marks.test.ts`, 19 cases, all of which fail on 9e64fd0,
+    and one of `tests/xls-chart-format.test.ts`. Seven cases of
+    `tests/chart.test.ts` now state that their axes have no marks.
+  - The corpus' 82 files with a chart, written and validated against the ISO
+    29500-4 schema: 123 parts, all valid. None opened in Excel.
+  - Corpus (some 380 files): 26 look different, all by their marks, most of
+    them written by programs that leave the elements out. 64450.xlsx states its
+    minor gridlines in a colour of no opacity: a chart's line in one is none.
+- **Open:** a scatter's reversed axes are not modelled; a secondary axis'
+  `c:tickLblPos` is not read; the front plane of a 3-D chart, and so its marks,
+  stands up to 8 pt from Excel's.
+
+### Date axes, and categories that stand on the ticks — 2026-12-22, reamkit 1.38.0 (v1 after the sections in the next column)
+
+- **Change:** a chart's dates stood one slot apart, however far apart they
+  were, and `c:crossBetween` `midCat` moved nothing. An axis in dates
+  (§21.2.2.39 `c:dateAx`, an `.xls`'s AxcExt, [MS-XLS] 2.4.9) is now laid out
+  by its base unit (§21.2.2.18), one slot for each day, month or year from the
+  first to the last, and named as far apart as `c:majorUnit` and
+  `c:majorTimeUnit` say. Ream writes it back as a `c:dateAx`.
+- **Measured** in Excel for Mac (our probe x9u): under `midCat` category c of n
+  stands at c / max(1, n - 1) of the axis, columns too, whose outer halves are
+  cut off at the plot's edges.
+- **Not measured.** Word and Excel were not free, and our probe dat1 (52
+  charts) has not been opened in either. Until it has, these are ours, from the
+  standard's text and what files state:
+  - the base unit where the file states none: the largest that keeps every
+    date in a unit of its own. It gives tdf165503.xlsx's months and
+    tdf82824.docx's days, which Office wrote; x9u does not settle it;
+  - how far apart the names stand, and how they are turned, where the file
+    states no step; which day a month or a year is named by (its first);
+  - a `c:catAx` with `c:auto` 1 over cells in a date format is an axis in
+    dates; `c:auto` 0 on a `c:catAx`, or none, is text;
+  - points in one unit share its slot, and a line joins points by date;
+  - a value that has no date makes the axis text (tdf165503.xlsx, unchanged);
+  - a column is never thinner than 0.5pt;
+  - an `.xls`'s date axis (no corpus file has one), gridlines at the named
+    dates, and `midCat` for bars that lie.
+- **Skills:** none says how a chart's axis is laid out. No change.
+- **Checks:**
+  - `tests/chart-date-axis.test.ts`, 25 cases, of a module the old code lacks.
+    `tests/xls-chart-format.test.ts` and `tests/chart.test.ts`: one each fails
+    on 710fd77.
+  - Every chart of the corpus' 82 files and of dat1, written and validated
+    against the ISO 29500-4 schema: 227 parts, 95 with a `c:dateAx`, all valid.
+    None opened in Excel.
+  - Corpus (some 380 files, 143 of them charts and workbooks): four look different,
+    all by `midCat`: tdf82824.docx, StructuredRefs-lots-with-lookups.xlsx,
+    WithTwoCharts.xlsx and WithThreeCharts.xlsx. No page shows a date axis with
+    uneven dates; that is seen in dat1 alone.
+- **Open:** a stock chart was not drawn then (it is since, see its entry);
+  minor time units are read by nothing and not written.
+
+### A chart whose one category cell is empty draws all its points — 2026-12-22
+
+- **Decision:** deliberately unlike Excel. Where a chart's categories are one
+  empty cell, Ream draws every value the file holds. chart4 of clone_sheet.xlsx
+  is one: a line of 17 values. Excel for Mac draws one slot with the first
+  value, and piles the labels of the rest in the plot's corner: our probe x9aa,
+  chart 2, four columns over one empty cell. Hiding 16 values the file holds
+  would be worse for a reader than differing from Excel, so this is not a bug
+  to fix.
+- **Evidence:** the same probe's chart 1 (four empty cells) and chart 3 (one
+  cell, "one") show all four columns in Excel, as in Ream. chart4's own shape,
+  a line with an empty cached category, has not been opened in Excel.
+- **Checks:** `tests/chart-cells.test.ts`, "draws every value over one empty
+  category".
+
+### Sections in the next column, and a `.doc`'s columns — 2026-12-22, reamkit 1.38.0 (v1 after the hidden text)
+
+- **Change:**
+  - **The section type `nextColumn`** (§17.6.22; a `.doc`'s `sprmSBkc` 1) is
+    held, written back and laid out. It was read as `nextPage`, and written as
+    that. After a section of as many columns, two or more, on the same paper it
+    begins in the next column, in every mode, and on a new page after the last
+    one; where the number of columns or the paper differs, on a new page. The
+    page stays the section's before: its margins, header and footer, columns
+    and their rule, borders and numerals.
+  - **Under `'libreoffice'`** such a section up to mode 14 is a page of its own
+    in one column, on the page style before it (margins, header, numbers, no
+    rule), and the columns before it are evened: our probe csx14. So
+    n652364.docx loses the rule LibreOffice does not draw.
+  - **A `.doc`'s section columns** are read (`sprmSCcolumns` and its kin, uneven
+    ones and the rule too); each such section stood in one column.
+  - **A `.doc`'s note separators** are read from their header stories, each a
+    paragraph of its own style. Word's own `.doc` of our probe fn2 has its first
+    endnote 24.9 pt under the text, where the built-in separator took 12.5.
+  - **`fFtnLayoutLikeWW8`** of a `.doc`'s Copts is read as the `.docx` element.
+  - **Fixed:** the columns of a section on a new page all begin at its own top
+    margin. Past the first, they began at that of the section before, and so
+    did the rule between them. 1.38.0 has the fault.
+- **Measured in Word for Mac** (22.12, our probes csx, ncg, ncp, ncq and ncr,
+  modes 14 and 15): csx 25 of 25 cases in mode 15 and all of mode 14's, ncg 14
+  of 14 in both. The first rule here, a page break always in Word 2013 and
+  later, was LibreOffice's (`PropertyMap.cxx`, `CloseSectionGroup`) and wrong:
+  Word breaks the column in every mode. A page break that ends the section
+  before is dropped in mode 14, and there the section still takes the next
+  column. The Copts bit is by [MS-DOC] alone: the two files here that state it
+  show no effect.
+- **Skills:** none. No skill says where a section starts or how a `.doc` keeps
+  its columns.
+- **Checks:**
+  - `tests/continuous-sections.test.ts`, 6 cases more; `tests/doc-reader.test.ts`,
+    2; `tests/doc-word-files.test.ts`, 2; and the round trip in
+    `tests/section.test.ts` over three types.
+  - Six `.doc` copies of the section probes, saved by Word, 114 cases: 4
+    differ, where 24 did. Two are `beneathText`, two are under "Open" below.
+  - LibreOffice, csx14 and csx15, 50 cases: 47 as its own.
+  - Corpus (1156 Word documents): n652364.docx alone
+    changes in each profile. Under `'libreoffice'` its two pages are
+    LibreOffice's; under `'word'` and `'ream'` its two sections share one
+    page, 2 to 1, as our probes of the same shape are in Word.
+- **Open:**
+  - Such a section's later pages have its own columns, as wide as it states
+    them, at the margins of the section before in Word (ncq 0–3 and 9, ncr
+    0–3); Ream keeps that section's columns. Its line numbers begin on its
+    second page there, at 0 (ncq 7).
+  - Under `'libreoffice'` a footnote of a section evened before a `nextColumn`
+    one stands under its column, not across the page (csx14 c15), and a table
+    row is not split between the even columns (csx14 c19).
+
+### What a converted `.docx` keeps of its paragraphs and runs — 2026-12-22, reamkit 1.38.0 (v1 after the next column)
+
+- **Change:** `convert('docx')` writes what the model held and the writer left
+  out. Every corpus `.docx` was read, written and read again, and each property
+  of each paragraph, run and list level compared.
+  - **`w:contextualSpacing`** (56 documents). It goes by whether the paragraph
+    beside it is in the same style, so a document with such a paragraph names
+    its paragraphs' styles: bare ones, an id and a name, the formatting still on
+    the paragraphs. Without the names the last item of a list lost its space
+    from the text under it. A document with none names no style, as before.
+  - **`w:bCs`, `w:iCs`, `w:szCs`** (217 documents). They were written as copies
+    of the Latin bold, slant and size. A document of no Word origin has one of
+    each, and both are still written from it.
+  - **`w:snapToGrid`** with the section's `w:docGrid` (19 documents), **`w:textDirection`** of a
+    paragraph, **`w:hint="cs"`**, and a line spacing below zero.
+  - **`w:ptab`:** a tab to the middle or the far edge of the column was written
+    as a stop at 0. In a header or a footer the stops are stated beside it,
+    because LibreOffice takes the element for a plain tab. The headers of Excel
+    and PDF files converted to Word gain the same way.
+  - **A list level's** (82 documents) tab stops, complex-script forms, capitals, spacing,
+    kerning, East Asian face, hint, automatic colour and language; and its
+    `w:jc` stands after its `w:ind`, the schema's order.
+  - **`w:sym`** by font and code, **a form checkbox** as its field, and **a page
+    number whose field holds no result**, which was dropped.
+  - **The defaults** (§17.7.5): their languages are stated (154 documents). A half the source
+    leaves to Word's template is left out of the copy too, with the spacing a
+    paragraph does state written on it (66 documents). A source that has
+    `w:rPrDefault` and no size in it gets an empty one: with none, Word sets
+    12pt, not 10 (39 documents; our probe dn).
+- **Read and not written then:** the next entry writes them, or reports them as
+  losses. The `.doc` reader's `sprmPFContextualSpacing` is read there too.
+- **Skills:** none. No skill lists what a `.docx` copy keeps.
+- **Checks:**
+  - `tests/docx-writer.test.ts`, 8 cases more; `tests/contextual-spacing.test.ts`,
+    1. Each fails on the writer before.
+  - 1113 corpus `.docx` laid out under `'word'` beside their copies: 122 copies
+    differ from their originals, where 222 did; no copy is further off.
+    tdf131203.docx keeps its three pages, and the one still of another length is
+    tdf104061_tableSectionColumns.docx (2 to 5, `w:gridBefore`).
+  - LibreOffice, the 222 documents whose copy was off, original beside copy: 140
+    copies differ, where 180 did; 7 in pages, where 10 did. One is further off,
+    math-rad.docx by 1 pt: LibreOffice sets a formula's line by the font and
+    size of its paragraph's style, and the copy's Normal had none (fixed in the
+    next entry).
+  - All 1113 copies are well formed, with every `w:pPr`, `w:rPr`, `w:tcPr`,
+    `w:tblPr` and `w:sectPr` in the schema's order.
+  - Not opened in Word: Word takes no file until its alert is cleared.
+
+### The rest of a converted `.docx`, and its losses — 2026-12-22, reamkit 1.38.0 (v1 after a chart's marked axes)
+
+- **Change:** `convert('docx')` writes the rest of what the readers keep, and
+  reports what it cannot. `loss.ts` promises that nothing is dropped silently;
+  a dozen things were.
+  - **Tables:** a floating table's place (40 documents, `w:tblpPr`),
+    `w:gridBefore` (5), strokes from corner to corner, and an indent of 0 where the table or a style it names states it, but not where
+    only the default table style does. A table with no row is not written.
+  - **Sections:** page borders (17), line numbers (6), the gutter (4), the rule
+    between columns (3). `w:pgMar` has all seven attributes the schema requires:
+    a gutter of none is `0`, a header or footer with no place stated stands at
+    720, where the layout puts it.
+  - **The document:** its background (16), picture bullets (4), the defaults'
+    faces and size, Normal's own, the font table, the theme part where the source
+    has one, and `docProps/core.xml` (title, subject, author, keywords, dates).
+  - **Runs:** the colour of an underline that is not drawn, ligatures, a text's
+    outline (`w14:textOutline`), an equation's own size.
+  - **Drawings:** each keeps its anchor or its place in the line, its share of
+    the page, picture or gradient fill, shadow, line ends, WordArt curve and
+    linked text boxes; charts float.
+- **Losses.** What Word has nothing for, or the writer cannot write, is
+  `'degraded'` or `'dropped'` with a line saying so: a data bar, a conditional
+  icon, a sparkline, letters stacked in a cell, a picture fill repeated at a
+  stated size, an embedded font named and not embedded, a picture whose bytes
+  are missing. What changes nothing to be seen is listed in `scope.md` alone:
+  the names of a table's style and of its look. **For the changelog:** under
+  `strict` 14 corpus documents now throw that did not: tcPr-vert-roundtrip.pptx;
+  Sparklines, cond_format_theme_color2, cond_format_theme_color3,
+  condformat_theme_color, databar, tdf105272, tdf162948,
+  ConditionalFormattingSamples, NewStyleConditionalFormattings and
+  simple-monthly-budget `.xlsx`; saut_page.docx;
+  23884_defense_FINAL_OOimport_edit.ppt and 37625.ppt. tdf115557.docx no longer
+  does.
+- **The empty theme face** (105 documents with `w:eastAsiaTheme` naming a font
+  the theme leaves empty) needs nothing: none has East Asian text in such a run.
+- **The readers, found by reading the copies back:**
+  - Line numbers: `w:start` is how many lines are passed over before the first
+    number (MS-OI29500 2.1.215), so the first line is `start + 1`; a `w:countBy`
+    of 0, or none, numbers nothing; and a number stands beside each line whose
+    number the interval divides, not every so many from the first. Two documents
+    change, fdo66543.docx and tdf131594.docx, both to LibreOffice's.
+  - A chart in a note or a comment is read; a picture's `a:lum`; the curves
+    `a:prstTxWarp` names in Word; which side of a VML shape its text wraps
+    (n592908-frame.docx 105 pt off, now 1.3; n757890.docx 173, now 5.7);
+    `w:tblpYSpec`; a drawing in a line keeps its paragraph's space.
+  - A `.doc`'s contextual spacing (`sprmPFContextualSpacing`) and automatic
+    spacing (`sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto`), with its paragraphs'
+    styles by name, which the first goes by. LibreOffice's own `.doc`, eight
+    cases, and the 33 gaps of two files of automatic spacing: Ream stands each
+    where it does. No corpus `.doc` states any of the three.
+- **LibreOffice takes some sizes from the paragraph's style**, which a copy
+  does not name: a formula's line, a note's number, the paragraph after a style
+  separator. Stating the source's Normal on the copy's puts most of them right,
+  math-rad.docx among them; a note's own style still has none (fdo77725,
+  fdo68787, fdo78886 and tdf123262, 0.5 to 2 pt further off than before).
+- **Known:** tdf104061_tableSectionColumns.docx has three tables one right after
+  another, and LibreOffice sets the copy's first in 12 pt where it states 10,
+  though not once the other two are cut off: 3 pages where the original has 2.
+  (Both are put right in "Copies nearer their originals in LibreOffice", above.)
+- **Found and left:** `w:br w:clear` (§17.3.3.1), a break that goes on below what
+  the text stands beside, is neither read nor written (FDO76248.docx,
+  clearing-break.docx, drawing.docx: in LibreOffice the text after
+  FDO76248's floating table stands under the original's and beside the copy's);
+  a `.doc`'s line numbers (`sprmSNLnnMod`), `w:doNotUseHTMLParagraphAutoSpacing`
+  and `w14:textOutline` are not read.
+- **Not measured:** Word. Its alert is not cleared, and no copy has been opened
+  in it: floating tables, page borders, line numbers at a `w:start`, and
+  `w14:textOutline` first.
+- **Skills:** none. No skill lists what a `.docx` copy keeps.
+- **Checks:**
+  - `tests/docx-writer.test.ts`, `line-numbers`, `floats`, `doc-reader`,
+    `shape`, `docx-shape-group` and `footnote-band`.
+  - 1113 corpus `.docx` laid out under `'word'` beside their copies: 4 differ, none in
+    pages (122 before): fdo78658.docx and header-border.docx by under 1 pt, and
+    the SmartArt of fdo79822.docx and fdo87488.docx, whose text is not shrunk
+    to its shape.
+  - LibreOffice, original beside copy, 1108 documents: 288 are more than 0.3 pt
+    off, where 380 were.
+  - All copies well formed and in the schema's order.
+
+### LibreOffice's line over the notes, and the space after a page break — 2026-12-22, reamkit 1.38.0 (v1 after the entry above)
+
+- **Change, under `'libreoffice'` alone:**
+  - The line over the footnotes and over the endnotes is LibreOffice's own,
+    whatever separator the document states: a line of the default paragraph
+    style's font with none of its spacing, the rule half a point thick, three
+    fifths of the way down. The document's separator paragraph was laid out, up
+    to 26 pt too tall.
+  - Between two footnotes stands the larger of the space after the one and the
+    space before the next, stated or automatic, not both; after the last of a
+    page none, and the body has that room.
+  - A page break a paragraph begins with is that paragraph's own: in
+    compatibility mode 14 and earlier it keeps its space before on the new
+    page. Word drops it there (measured, `tests/paragraph-spacing-collapse.test.ts`).
+- **Settled:** in mode 15 no paragraph keeps its space before after a page break,
+  by `w:pageBreakBefore` or `w:br`, alone or joined to the paragraph before by a
+  hidden mark: 13 cases, Ream and LibreOffice alike (our probe pbs).
+- **Measured in Word since** (our probes two and au): the larger of the two
+  spaces between notes, as here, and the last note's own, unlike here.
+- **Known:** a page the endnotes fill has LibreOffice's leftover room above its
+  line, up to 4.6 pt; and a document with no fonts stated at all is in Carlito
+  there, whose line is 0.8 pt taller than Ream's.
+- **Skills:** none. `supply-fonts` names the profile, and none of its steps.
+- **Checks:** `tests/footnote-band.test.ts`, 4 cases, and
+  `tests/paragraph-spacing-collapse.test.ts`, 1. Our probes ensep (24 files:
+  separator and Normal spaced five ways, 8 to 24 pt), two (22 cases) and pbs (26
+  cases), each against LibreOffice. Of the corpus' 1156 Word documents 29 change
+  for it, none further from LibreOffice; tdf104354_firstParaInSection.docx is
+  one page, as there, and was two.
+
+### Drawings wrapped top and bottom at their anchor — 2026-12-22, reamkit 1.38.0 (v1 after a `.doc`'s pictures in their lines)
+
+- **Change:** a drawing no text may stand beside (§20.4.2.20
+  `wp:wrapTopAndBottom`, VML's `topAndBottom`, a `.doc`'s wrap 1) stands where
+  its anchor says. It was a block of the text's flow, at the column's left, its
+  offsets and alignment read and unused. Picture, shape and chart alike:
+  - The lines above it stay. A line that would touch it, or its stand-off
+    above or below, goes under it with its paragraph's space before; a table
+    goes under it whole if any of its rows would touch it. Wholly off the
+    column it moves nothing.
+  - One that reaches up over lines, or a table, already set moves those below
+    it and stays (the passes that pin a text frame, `FramePins`).
+  - With no room for a line under it at the page's foot, it goes to the next
+    page with its paragraph, and so it does where widow control leaves none of
+    that paragraph's lines above it. Under lines that stay it stays too, in the
+    bottom margin if it reaches so far, and the text goes on overleaf.
+  - In compatibility mode 15 a drawing placed from its paragraph or its line
+    stays between the page's top and bottom margins, however far its offset
+    reaches, and so does one the text wraps around at its sides; one the text
+    runs through, or placed from the page or a margin, stands where it says.
+  - In a table's cell it is as tall as before in the cell's flow, and as far
+    across it as its anchor says. In a header or footer, where it stood at its
+    anchor already, the text goes below it.
+  - `w:pageBreakBefore` of a cell's first paragraph counts under a drawing
+    anchored in that paragraph, which hid it.
+- **Measured in Word** (22.12, tab, tac, tad and tae, 56 cases in modes 14 and
+  15): LibreOffice's rules are Word's in mode 15 but for the space before at a
+  page's top; up to mode 14 four differ. See "Drawings, notes, lists and line
+  numbers as Word prints them".
+- **Not changed:** LibreOffice leaves a paragraph beside such a drawing where
+  its indent starts it past the drawing's right edge (tad 9); here it goes
+  below. In mode 15 it moves one placed from the top margin's own box into the
+  text area (tae 14), which is not done here. A line pushed under a frame or a side-wrapped drawing may still stand
+  in the bottom margin, as LibreOffice has tdf104394_lostTextbox.docx.
+- **Skills:** none.
+- **Found on the way:** `tests/fixtures/build-docx.ts` never named the styles,
+  numbering, settings, notes and comments it writes in the document's
+  relationships. Ream reads them at their fixed paths; Word and LibreOffice do
+  not see them at all. The first run of these probes, and the probe ip of the
+  entry below, were measured in LibreOffice that way, without their styles or
+  modes. The parts are named now, and every probe was measured again: widow
+  control and mode 15's margins came of it.
+- **Checks:**
+  - `tests/wrap-top-and-bottom.test.ts`, 12 cases, each failing before.
+  - The four probes against LibreOffice, by the place of every word and
+    picture: all agree but tad 9, tae 14 and tae 18, and cell text, which
+    stands 5.4 pt further left here and did before.
+  - The 1156 corpus documents in the three profiles: 11 change, all towards
+    LibreOffice. Six by the anchor (shape-theme-preservation, strict, tdf123873,
+    fdo78658, tdf105875_VmlShapeRotationWithFlip, tdf124398_groupshapeChart,
+    the last 1 page as there, where it was 2); five by mode 15's margins, their
+    drawings wrapped at the sides (tdf115719, tdf115719b in both folders,
+    tdf123243, tdf60351).
+
+### A `.doc`'s pictures in their lines — 2026-12-22, reamkit 1.38.0 (v1 after what a converted `.docx` keeps)
+
+- **Change:** an inline picture of a `.doc` stands in the line its character is
+  in, as a `.docx` one's does. The reader gave every picture as a block after
+  its paragraph's text, so a picture between two words stood under them, and
+  two in one paragraph stood one under the other. A picture alone in its
+  paragraph is a block still. Beside text, in a list item, or two or more
+  together, each is a run of the line, hidden with its character.
+- **Not changed:** an inline shape, which no line can hold here, still follows
+  its paragraph's text. A picture raised or lowered by `w:position` stands on
+  the baseline, in a `.docx` too.
+- **Skills:** none.
+- **Checks:**
+  - `tests/doc-reader.test.ts`, 1 case more. `tests/hidden-text.test.ts` had
+    the old placement written down, and now has the new.
+  - Our probe ip saved as `.doc` by LibreOffice, 14 cases (text on either side,
+    a wrapped line, three pictures together, tabs, a centred one, cells): every
+    picture is in the line and at the place LibreOffice gives it.
+  - The 25 `.doc` files here: 53446.doc alone has pictures beside text, 4 of
+    them. Its two footer logos share a line, within 0.2 pt of LibreOffice on
+    every page, and it is 9 pages as LibreOffice's, where it was 10.
+
+### Hidden text — 2026-12-22, reamkit 1.38.0 (v1 after the shared pages)
+
+- **Change:** hidden text (§17.3.2.41 `w:vanish`, a `.doc`'s sprmCFVanish) was
+  printed. It is read, stated by a run, a mark or a style, and left out of the
+  PDF and its text, SVG, HTML and Markdown. A `.docx` that Ream writes keeps
+  it, hidden as it was: it is the author's, and Word shows it on request.
+  Measured in Word for Mac in modes 14 and 15 alike unless stated (our probes
+  va to vd, 91 cases in each):
+  - **Runs** draw nothing and take no room, with their tabs, breaks, page
+    breaks, pictures, fields and `w:sym`.
+  - **A paragraph hidden with its mark** goes whole, with its spacing, page
+    break, borders and shading, but counts in its list. Under a mark that shows
+    its text leaves an empty line.
+  - **A hidden mark under shown text** runs the paragraph on into the next. In
+    mode 15 the two are set as the last, with the first's space before; up to
+    mode 14 each line as its own paragraph. The number is the first's, in mode
+    15 only where the last has one too. No mark is hidden before a table or at
+    the end of a cell.
+  - **Rows** go where they state `w:hidden` (§17.4.20) and all their text and
+    marks are hidden; either alone leaves the row.
+  - **Styles** hide too. A paragraph's and a character's that both do cancel
+    out, and `w:vanish w:val="0"` shows. A list number goes by its level.
+  - **A note** whose reference is hidden is counted and still printed, in Word;
+    LibreOffice counts it and prints none.
+  - **`w:webHidden`** alone is printed, and left out of HTML and Markdown.
+    `w:specVanish` alone does nothing.
+  - **A section's break under a hidden mark** (measured 22.12, probes vf, vg
+    and hsb) breaks nothing: the two sections are one, with the first's page,
+    columns and type and the second's end. In an empty paragraph it stays.
+  - **A paragraph with `w:pageBreakBefore`** is not joined to a hidden mark
+    before it.
+  - **A style separator** (`w:vanish` with `w:specVanish`) sets both paragraphs
+    in one line, with the heading's properties and, in mode 15, the text's
+    space after.
+- **Not measured in Word:** a `.doc`'s rows, hidden by their own mark.
+- **Skills:** documents-to-markdown says that hidden text is left out, and how
+  to keep it. No other says what becomes of it.
+- **Checks:**
+  - `tests/hidden-text.test.ts`.
+  - Word, 182 cases of va to vd: 174 as its own; vg15 13 of 13, vf14 and vf15
+    27 of 29 each, hsb14 13 and hsb15 14 of 16. See "Open" for the rest.
+  - LibreOffice, 133 cases: 117 as its own, but for offsets there before.
+  - The hidden words of the ten probe documents are in no PDF's text, but for
+    the notes Word prints and the numbers and equations LibreOffice does.
+  - Corpus (1156 Word documents): 10 change under each profile, 11 in all, and
+    nothing in the others. cell-grid-span.docx goes from two pages to one, and
+    53379.doc from 30 to 28 under `'libreoffice'`, both LibreOffice's counts.
+    53379.doc loses the red notes to its author, bug59058.docx its form
+    markers, and tdf131728.docx has its headings run in as LibreOffice has.
+- **Open:**
+  - Up to mode 14 a joined paragraph's first line has its own alignment (vf 0,
+    hsb14 15), and the first paragraph its own border and shading; Ream gives
+    it the last's.
+  - An equation joined to text is centred in Word (vf 16); a paragraph between
+    two hidden marks leaves one space of two (vf15 11); and columns are evened
+    before a continuous section whose break before it is hidden (hsb 2, 9).
+  - A note whose last mark is hidden runs on into the next note in Word. Ream
+    keeps them apart.
+  - LibreOffice, where Ream does otherwise under its profile: a mark only its
+    style hides does not join (tdf154370.docx); a drawing that shows goes with
+    a paragraph that has no other text shown (tdf119800.docx), which would lose
+    it; `w:webHidden` hides outside a table of contents; `w:specVanish` on text
+    joins; the numbers in a separator's heading are counted apart.
+
+### Pages that sections share — 2026-12-22, reamkit 1.38.0 (v1 after the continuous sections)
+
+- **Change:** a page that a continuous section shares with the one before it
+  has the header and footer, title page, page number and its numerals, top and
+  bottom margins and borders of the section it began in, as Word for Mac prints
+  it in modes 14 and 15 alike. Ream gave it the last one's, whose first page's
+  header then stood on a page it did not open. A section with nothing on the
+  page it follows on has the next page as its first: its title page, numbered
+  from its `w:pgNumType w:start`. A page break its first paragraph begins with
+  counts as something on the page; `w:pageBreakBefore` does not.
+  - Under `'libreoffice'` a page is of a style: a section on a new page brings
+    one, a continuous one takes over at the first page break before or in it,
+    without a title page, and never where the text only runs over.
+- **Rechecked:** that Word drops the page break that ends a section before a
+  continuous one, up to mode 14. 090716_Studentische_Arbeit_VWS.docx, the one
+  corpus document with the pattern, was laid out by Word 2007 with the break
+  kept. Word for Mac drops it in 28 documents of that structure, our probes
+  brk, with one thing changed in each: `w:compat` empty, missing, as Word 2007
+  writes it, and modes 11, 12 and 14; with and without title pages, headers,
+  grid, chapter numbers, saved breaks and text before the break. It is kept in mode 15, under `w:splitPgBreakAndParaMark`
+  and before a section on a new page. So the rule stands, under `'word'` alone.
+- **Skills:** none. No skill says whose header a page has.
+- **Checks:**
+  - `tests/shared-pages.test.ts`, 5 cases, all of which fail on d723ce7.
+  - Six probe documents in two modes, 110 cases, all as Word's; 55 in
+    LibreOffice, 54 as its own, the last a footnote's text read otherwise.
+  - Of the 28 documents 26 break as Word's; two have a heading 0.1 pt too low
+    for the foot of the page.
+- **Open:** nothing new.
+
+### Continuous sections, their columns and breaks — 2026-12-22, reamkit 1.38.0 (v1 after the table rows)
+
+- **Change:** where one section ends and the next begins on the same page
+  (§17.6.22 `continuous`) follows Word by compatibility mode, and LibreOffice
+  under `'libreoffice'`. Measured with sections of numbered one-line paragraphs
+  in modes 14, 15 and none stated (our probes csa to cst, css, csl and csw):
+  - **After a footnote.** Up to mode 14 and with none stated, a continuous
+    section begins on a new page when the page holds a footnote or a part of
+    one, whatever its columns, margins or numbering; the columns that end
+    there are not evened. Not after an endnote, nor for a footnote on an earlier page.
+    Mode 15 and LibreOffice stay on the page. Under
+    `w:footnoteLayoutLikeWW8` only a section of several columns with a
+    footnote of its own ends it.
+  - **Columns** are evened only where a continuous break ends them. A space
+    before the first paragraph is added after evening up to mode 14, counted
+    as the first column's text in mode 15, and set over all columns by
+    LibreOffice. A band no line of which fits the page's foot moves on whole.
+  - **The rule between columns** (`w:sep`) stands beside its own band alone.
+    A section's first page was ruled by the columns of the section before it.
+    Word rules a gutter only beside a column with text.
+  - **Footnotes on a page two sections share** stand at the margins and in the
+    columns of the section the page began in, in mode 15; up to mode 14 at
+    their own section's.
+  - **A page break ending a section** leaves no blank page before a section on
+    a new page. Before a continuous one Word for Mac drops it up to mode 14;
+    Word 2007 honoured it (the saved breaks of
+    090716_Studentische_Arbeit_VWS.docx), so only `'word'` drops it.
+  - **The paragraph of the break alone** is no line under text, and up to mode
+    14 and in LibreOffice none under a table; in mode 15 it is one there. As
+    the whole of its section it is one in all. Word never moves that line to
+    another page nor rules it, and mode 15 drops its space before.
+    LibreOffice shares the spacing over and under it, Word adds the two. A
+    `.doc`'s section mark is read alike. One that holds an equation, a picture,
+    a check box or a note's mark is a paragraph like any other.
+  - **`w:splitPgBreakAndParaMark`** is read and written: up to mode 14 the mark
+    of a paragraph that ends in a page break is a line on the next page;
+    unread in mode 15.
+- **Skills:** none. No skill says where a section starts.
+- **Checks:**
+  - `tests/continuous-sections.test.ts`, 25 cases, 21 of which fail on
+    56b4781, and one more in `tests/doc-reader.test.ts`. One case of `tests/section.test.ts` is
+    restated: its columns had no continuous break after them.
+  - 42 probe documents, 653 cases: 627 as Word's. Of the 26 others, two in
+    each csa are a note with no `w:footnoteRef`, which Ream numbers, and one
+    each in csc15, csj15 and csjs15 is text Word prints twice; the rest are
+    under "Open". Five `.doc` copies saved by Word differ in the same and in
+    their columns.
+  - LibreOffice, 19 documents, 275 cases: 201 agree. 39 of the 74 others are
+    in the sets with tables, which it stands 5.4 pt further right.
+  - Corpus (1156 Word documents, with the table rows above): 41 change under
+    `'word'` and `'ream'`, 40 under `'libreoffice'`. Page counts:
+    fdo74605.docx 3 to 2 and n780843b.docx 5 to 4, both LibreOffice's; and
+    090716 6 to 3 under `'word'` alone. No other moves with the sections.
+- **Open:**
+  - `w:pos beneathText` and `w:noColumnBalance` are not read. (The section
+    type `nextColumn`, a `.doc`'s section columns, its footnote-layout bit and
+    its note separators, listed here first, are read since: the entry above.)
+  - A table row is not split between even columns, as mode 15 splits it.
+  - A column break alone in a section's last paragraph up to mode 14, a line
+    break alone in the break's paragraph, and two notes' places under
+    `w:footnoteLayoutLikeWW8` (csw14 c3 and c21), stand a line or a page off.
+
+### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
+
+- **Change:** none to what Ream draws. An item measured in Word, and the rest
+  of the list with the reason each is left. A page field's format and a page
+  field in the text, listed here first, are built since (the entry above):
+  - **FORMCHECKBOX with `w:position` (measured, not built).** The box's side
+    and its advance grow by a raise and shrink by a lowering: at 12 pt the
+    cell is 13.80, at a raise of 3, 6, 12 and 24 pt 16.80, 19.80, 25.80 and
+    37.80, at a lowering of 3 and 6 pt 10.80 and 7.80, and at one of 12,
+    1.80 with nothing drawn. It stands on its raised or lowered baseline; a
+    raise makes the line taller by the raise, a lowering no deeper (our
+    probe opc). No corpus document has one.
+  - **`w:bdo` and `w:dir` around `w:rtl` runs.** No one rule fits the rows
+    of emb2 and emb4; one corpus page has the element (tdf119143). An LRO's
+    remaining difference (emb1) is the blank Word's text layer writes and
+    the stand-in face's Hebrew widths, not the order.
+  - **FORMCHECKBOX in a `.doc`.** No corpus `.doc` has one to check against.
+  - **Isolates in Times New Roman and Tahoma.** Word draws those faces' own
+    dashed boxes; Ream's stand-ins have no such glyph and draw a blank of
+    Word's width.
+  - **A lone skin tone.** Word draws U+FFFD, Ream Noto Emoji's swatch. No
+    corpus page has one.
+  - **Right-to-left scripts outside the BMP** (Adlam, Phoenician,
+    Kharoshthi). They open no bidi path in a paragraph that states no
+    direction. No corpus page has one.
+  - **`.ppt` `newEAFontRef` and `csFontRef`.** LibreOffice reads neither, so
+    there is nothing to check a reading against.
+  - **A Traditional Chinese face.** Noto Sans TC would be a download, which
+    is the maintainer's to allow.
+- **Skills:** none.
+- **Checks:** opf and opc read from Word's PDFs (`read-op.py`,
+  `read-cb.py`); the page fields counted by `fld-scan.py`, which finds opf's
+  six rows that differ.
+
+### A Thai or Hindi level's number set as a `thaiLetters` one's — 2026-12-22, reamkit 1.38.0 (v1 after the solidus by language)
+
+- **Change:** Word for Mac sets the number of a level written in
+  `thaiNumbers`, `thaiCounting`, `hindiNumbers`, `hindiVowels`,
+  `hindiConsonants` or `hindiCounting` as it sets a `thaiLetters` one: in a
+  left-to-right paragraph whole by its complex-script properties, "3.๓."
+  regular at 20 where a decimal level's "3.3." is bold italic at 7, and in a
+  right-to-left one its European digits in the ascii face under any
+  language, he-IL too (our probe opn, 32 rows, 22.12). Ream left them to the
+  language and the Latin properties. `LETTERS_OF_FORMAT` names them, the
+  Hindi ones `'devanagari'` in `Run.listMarkerLetters`, which is set as
+  `'thai'` is.
+- **Skills:** none. `supply-fonts` says a number is set by the script its
+  level writes, for every format.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, one case more, failing on 3500d58:
+    the six formats in a left-to-right paragraph and in a right-to-left one
+    under he-IL.
+  - opn's 32 rows under `'word'`: the order, sizes and digits' faces are
+    Word's.
+  - The corpus, 1156 Word documents under `'word'`: no page changes.
+- **Open:** Word draws the number's signs in Angsana New (Thai) and Mangal
+  (Hindi), its stand-ins for a complex-script face without the script; Ream
+  draws them in that face's own stand-in.
+
+### A solidus splits a number under some languages only, as Word reads it — 2026-12-22, reamkit 1.38.0 (v1 after the runs behind a note's mark)
+
+- **Change:** Word for Mac splits a number at a solidus in a `w:rtl` run
+  only where the run's `w:lang w:bidi` is a language written in Arabic,
+  Syriac or Thaana letters, or none is stated: "17/12/2026" is drawn
+  "2026/12/17" under no language, ar-SA, ar-EG, fa-IR, ur-PK, ps-AF,
+  sd-Arab-PK, pa-Arab-PK, ks-Arab, ug-CN, dv-MV and syr-SY, and whole under
+  he-IL, yi, en-US, fr-FR, de-DE, ru-RU, tr-TR, kk-KZ, th-TH, hi-IN, ja-JP
+  and ckb-IQ, whichever letter stands before it. 4d49521 had split it under
+  every language from a probe (armix2) under ar-SA alone, so a Hebrew
+  document's dates read backwards under `'word'`; it is in no release. Kept
+  whole, the solidus is drawn in the digits' face. A no-break space splits a
+  number under every language, and a fraction slash (U+2044) or a fullwidth
+  solidus (U+FF0F) under none, as Ream had them (our probes ops, ops2, ops3
+  and ops4, 110 rows, 22.12). `wordRtlStretch` reads the solidus as a
+  neutral only there (`wordSplitsAtSolidus`). A list's number keeps its
+  solidus whole, as before.
+- **Skills:** none. No skill describes bidi.
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, one case more, failing on 3500d58:
+    the 23 languages, the letter before under he-IL and fa-IR, a no-break
+    space and a fraction slash.
+  - The 110 rows under `'word'` stand in Word's order and faces, the
+    fullwidth solidus in Ream's stand-in for MS Gothic.
+  - lv1, lv2, lvq1, lvq2, lnb1 to lnb3, cd1 to cd4, ml1, ml2 and nf1 to nf4
+    are drawn as before.
+  - The corpus, 1156 Word documents under `'word'`: no page changes.
+- **Open:** pa-IN, sd-Deva-IN and a tag without its script (sd, pa) are not
+  measured: sd splits, pa does not.
+
+### The runs after a note's mark that ends a right-to-left stretch stand in it — 2026-12-22, reamkit 1.38.0 (v1 after the `.pptx` East Asian face)
+
+- **Change:** in a left-to-right paragraph where a note's mark ends a
+  right-to-left stretch and no run marked `w:rtl` follows, Word for Mac sets
+  the runs after the mark inside that stretch, to the mark's left: " ab"
+  after "نص " and a footnote's "12" is "ab 12 صن", and
+  " ab cd" so too, whether or not the mark's own run is marked `w:rtl`, in
+  Arabic and in Hebrew. They stand apart from the mark, the stretch's level
+  between them: "ab" straight after the "13" is "ab13 صن", where
+  one stretch would join them, "13ab". Where a run marked `w:rtl` follows
+  later, or digits stand where the mark does, the Latin stays outside, to
+  the right, as Ream had it everywhere (our probes nf3 row 1 and nf4 rows
+  1–4 and 8, against nf4 rows 5–7, 20.12). Under `'word'`
+  `wordMarkTail` (core/bidi) finds where those runs start; the levels read
+  them as the stretch's, `wordSegmentStretches` gives them a stretch of
+  their own, and its `BidiStretch.apartLevel` is the level `lineVisualOrder`
+  puts between the two. The other profiles are as they were.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on 5b7d7b4 in
+    its three rows inside the stretch: a mark before " ab", before "ab", and
+    one not marked `w:rtl`; its rows outside, a run marked `w:rtl` after the
+    Latin and digits in the mark's place, hold in both.
+  - nf1 to nf4 under `'word'` against Word (`cmp-spans.py`, digits as one):
+    7 of the 72 lines off on 5b7d7b4, 1 now, nf1 row 4 (below).
+  - The corpus, 1156 Word documents under `'word'`: no page changes. Its two
+    right-to-left documents with notes (tdf129659, tdf118361) each have a
+    run marked `w:rtl` after the mark.
+- **Open:** a right-to-left paragraph is not measured, and is left as it
+  was.
+
+### A `.pptx` run's East Asian face, each face inherited on its own — 2026-12-22, reamkit 1.38.0 (v1 after the `.ppt` East Asian face)
+
+- **Change:** a DrawingML run's `a:ea` (§21.1.2.3.3) is read as the face
+  of its East Asian text, the run's `eastAsia` slot, in a `.pptx` and in the
+  shapes and canvases of `.xlsx` and `.docx` that share its reader (a
+  chart's text has a reader of its own, which reads `a:latin` alone);
+  and the slot inherits on its own through the deck's default, the master's
+  family style, the prototypes, a shape's own list, its style and the run.
+  PowerPoint for Mac reads our probe pea so (22.12, `east asian name` of
+  each run's font): a run naming only `a:latin` Arial keeps the master
+  level's MS Mincho; its own SimSun wins; a text box naming only Malgun
+  Gothic takes its Latin face, Calibri, from the deck default's `+mn-lt`;
+  `+mn-ea` and `+mj-ea` are the theme's; and an EMPTY `a:ea` reads back
+  empty, over the level's MS Mincho. The levels had merged their run
+  properties whole, so a run naming a Latin face would have dropped the
+  level's East Asian one: they now lay the faces slot by slot
+  (`layerRunProps`), and an empty `a:ea` clears the slot until the run is
+  settled (`settleRunProps`). A `.pptx` run's East Asian face name now picks
+  the face its Han is drawn in, ahead of its language, as its `.ppt` and
+  `.docx` twins' do.
+- **Skills:** supply-fonts (the Han paragraph names the run's East Asian
+  font for every format already; nothing to change).
+- **Checks:**
+  - `tests/font-scripts.test.ts`: pea's six runs read as PowerPoint reads
+    them; SimSun tagged ja-JP and MS Mincho tagged zh-CN drawn in SC and JP.
+    Both fail without the change.
+  - The corpus: 481 files name a non-empty `a:ea` outside their theme
+    (439 `.pptx`, 25 `.xlsx`, 17 `.docx`); in 66 a run gets an East Asian
+    face, East Asian text in two (bug64693, with_japanese). The 66 under
+    `'word'`, `'ream'` and `'libreoffice'`: with_japanese's PDF changes in
+    all three and draws the same pixels at 150 dpi;
+    under `'word'` bug64693's 公司辅助色, a label of its third master
+    standing past the slide's right edge, moves 1.4 pt down, its line now
+    Microsoft YaHei's.
+- **Open:**
+  - A table style's or a shape style's face is laid over the level's slot by
+    slot too, by analogy: what PowerPoint keeps of a level's East Asian face
+    under one is not measured.
+  - An `a:ea` token whose theme slot is empty is read as an empty face, as
+    the empty name is. Which face PowerPoint then draws the text in is not
+    measured; Ream does not read the theme's `a:font script` entries.
+  - `a:cs` is not read.
+
+### A `.ppt` run's East Asian face, and the deck's languages — 2026-12-21, reamkit 1.38.0 (v1 after the era codes and formatCode16)
+
+- **Change:** the `.ppt` reader reads a run's `oldEAFontRef` (MS-PPT
+  TextCFException, mask 0x00200000, after its `fontRef`) as the face of its
+  East Asian text, the run's `eastAsia` slot, inherited from its master's
+  level as its face is; and the deck's TextSpecialInfoDefaultAtom (0x0FA9,
+  in its DocumentTextInfoContainer) as the language and alternate language
+  of text that states none: a TextSIException without `lang` or `altLang`,
+  text past its atom's last run, and text with no atom of its own.
+  LibreOffice 26.8 saves a pptx run's `a:ea` as that reference and reads it
+  back as the run's `ea` face alone, not its `cs` (our probe pptea, 21.12:
+  MS Mincho, SimSun, 바탕 and PMingLiU beside Arial or Times New Roman, each
+  back as its run's `ea`). So a `.ppt` run's East Asian face name picks the
+  face its Han is drawn in, ahead of its language, as a `.docx` run's does.
+- **Skills:** supply-fonts (the Han paragraph already names the run's East
+  Asian font and the legacy readers' languages; nothing to change).
+- **Checks:** `tests/font-scripts.test.ts` (the deck's languages for text
+  that states none; the run's East Asian face; SimSun tagged ja-JP and MS
+  Mincho tagged zh-CN drawn in SC and JP); the 12 corpus `.ppt` decks render
+  byte for byte as before under `'word'`, `'ream'` and `'libreoffice'`:
+  none holds Han, and every deck's default atom says en-US or en-GB with no
+  alternate language.
+- **Open:**
+  - A `.pptx` run's `a:ea` is not read (`sp-helpers.ts` reads `a:latin`
+    alone), so a `.pptx` run's East Asian face name says nothing, where its
+    `.ppt` twin's now does. Closed by the entry above (2026-12-22).
+  - `newEAFontRef` (0x01000000) and `csFontRef` (0x02000000), which follow
+    the run's `pp10ext` word, are not read, nor are `ansiFontRef` and
+    `symbolFontRef`; LibreOffice 26.8 reads none of them. Ten of the 12
+    corpus decks state them.
+
+### Han by the run's East Asian face, and the legacy readers' languages — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths and the RLO)
+
+- **Change:** which of Noto Sans JP, SC and KR draws a run's unified Han
+  is first the run's East Asian font, where it is a Japanese, Chinese or
+  Korean face (`hanFaceOfName`: a name holding Kana or Hangul, or one of a
+  list of Office, macOS, Adobe and Noto faces by Latin name or their own,
+  `MS Mincho`, `ＭＳ 明朝`, `SimSun`, `宋体`, `PMingLiU`, `Batang`,
+  `HGPGothicE`), then its East Asian language, then the document's; both
+  the fetch (`scriptsInFlow`) and the layout (`fallbackFaceKey`) read it.
+  Word draws a run's Han in the face named, whatever its `w:lang`, so the
+  name says more than the language. The `.xls` reader reads the Font
+  record's bCharSet as the xlsx's `<charset>` (so as the cells' language),
+  and the `.ppt` reader a text's TextSpecialInfoAtom (0x0FAA), its runs'
+  `lang` and `altLang` LCIDs, as a pptx run's `@lang` and `@altLang`. The
+  `.doc` reader already read `sprmCRgLid1` (8765f4d) and the `.docx` writer
+  already wrote `w:lang @w:eastAsia` (a3aec54), so those two tails of the
+  Han-by-language work were closed.
+- **Skills:** `supply-fonts` — the Han face is chosen by the run's East
+  Asian face, else its language (from each format, the legacy ones
+  included), else the document.
+- **Checks:**
+  - `tests/font-scripts.test.ts`, 5 cases: names read (Japanese, Chinese,
+    Korean, and Latin or look-alike names read as none); the name ahead of
+    the language in the fetch; a docx drawn with SimSun tagged ja-JP all in
+    SC and MS Mincho tagged zh-CN all in JP; a `.xls` font's bCharSet 134
+    and 128 as zh-CN and ja-JP; a `.ppt` TextSpecialInfoAtom's zh-CN, an
+    altLang ja-JP behind an en-US lang, and en-US. All 4 behaviour cases
+    fail without the change.
+  - A deck of four runs (zh-CN, ja-JP, ko-KR, en-US) LibreOffice saved as
+    `.ppt`: its TextSpecialInfoAtom holds 0x0804, 0x0411 and 0x0412 over
+    each text's characters, and the reader gives each run its language.
+  - Every corpus file of the six formats (2283), each run of Han and the
+    face its Han is drawn in, before and after: 5 files change. 12561-1/2
+    .xls (charset 128) and 12843-1/2 .xls (136) now carry ja-JP and zh-TW
+    and draw as before, byte for byte; tdf133647_unicode.docx draws its two
+    runs of 預期結果 in MS Gothic, tagged en-US, in JP where they were SC
+    (the one page differs in every profile, in those four glyphs' forms
+    alone).
+  - The 5.5 pt of the RLO entry's Open: Word's PDF writes the paragraph
+    mark as a blank, at the logical end of each line, 5.44 pt before a
+    right-to-left line's first glyph; measured from the first glyph with
+    ink, emb3's rows are all as Word's and its glyphs within 0.25 pt, so
+    nothing was built for it.
+- **Open:** no Traditional Chinese face (Noto Sans TC would be a
+  download). A `.ppt` run's East Asian face and the deck's
+  TextSpecialInfoDefaultAtom were not read: answered in "A `.ppt` run's
+  East Asian face, and the deck's languages".
+
+### An RLO that overrides nothing in Word's right-to-left paragraph — 2026-12-21, reamkit 1.38.0 (v1 after the isolate widths)
+
+- **Change:** under `'word'`, in a `w:bidi` paragraph, an RLO in a stretch
+  of runs without `w:rtl` is read as nothing, and its PDF with it, where
+  what it overrides, up to that PDF or the stretch's end, holds no
+  right-to-left letter (R or AL; `wordIdleOverrides`, in `stretchLevels`):
+  Word for Mac sets "ab RLO cde PDF fg" there as written, where UAX #9
+  reverses "cde", and so digits, a blank, an RLO at the run's start, one
+  with no PDF, one inside an LRE, one in a run of its own and one after
+  Hebrew, typed or a `w:bdo` around runs without `w:rtl`. Where the
+  override holds a Hebrew letter, or stands in a `w:rtl` run, and in a
+  left-to-right paragraph, it reverses what it holds, as before; an RLE in
+  such a stretch is read too. `'ream'` and `'libreoffice'` keep UAX #9.
+- **Skills:** `supply-fonts` — under `'word'` an RLO in a `w:bidi`
+  paragraph's run without `w:rtl` orders nothing where what it holds has no
+  right-to-left letter.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, 3 cases: the RLO over Latin, without
+    its PDF and inside an LRE at the stretch's level under `'word'`
+    (failing before); over "c גד e" and in a `w:rtl` run reversing; under
+    `'ream'` and `'libreoffice'` reversing.
+  - Our probe emb4 (36 rows in Arial 12 pt, a `w:bidi` and a left-to-right
+    paragraph: an RLO over digits, a blank, Hebrew, at the start, without a
+    PDF, inside an LRE, in a `w:rtl` run, in a run of its own, after Hebrew,
+    an RLE over Latin; an LRO typed or a `w:bdo` and a `w:dir` around runs
+    with and without `w:rtl`), with emb1 to emb3, Word for Mac's PDFs: every
+    row with an RLO in it ordered as Word's under `'word'` (emb1 rows 10 and
+    30, emb2 10, 13, 26 and 29, emb3 30 and 31, emb4 0, 1, 3, 4, 5, 7 and
+    9, the 15 that were not).
+  - The corpus, as for the isolate widths, against them: no page changed in
+    any profile; no document of it holds an RLO.
+- **Open:** a `w:bdo` or `w:dir` around runs with `w:rtl` is not set as its
+  characters typed are, and no one rule fits the rows: followed by a
+  `w:rtl` run, its override or embedding runs on to the line's end (emb2
+  rows 7, 15, 23 and 31, emb4 32 and 34); a letter without `w:rtl` after
+  one is set with the right-to-left runs before it (emb4 30); an LRO around
+  a lone `w:rtl` run of Hebrew and an RLO around a `w:rtl` run of Latin, in
+  a `w:bidi` paragraph, override nothing (emb4 13 and 17), where an RLO
+  typed in a `w:rtl` run reverses (emb4 6). Every `w:bidi` row of emb1 to
+  emb4 measured about 5.5 pt wider in Word's PDF than in Ream's: that is
+  the blank Word's text layer writes for the paragraph mark, at the line's
+  logical end, 5.44 pt left of a right-to-left line's first glyph (right
+  after a left-to-right line's last); its glyphs stand where Ream's do,
+  within 0.25 pt in emb3 (see the next entry).
+
+### An isolate as wide as Word's face draws it — 2026-12-21, reamkit 1.38.0 (v1 after the emoji sequences)
+
+- **Change:** under `'word'` an isolate's opening or closing character (LRI,
+  RLI, FSI, PDI, U+2066–2069), which Word does not know as one, is as wide as
+  the face its slot names draws it (`wordDrawsIsolate`, in `runFaces`):
+  Times New Roman's and Tahoma's own glyph an em wide, the only faces of
+  Word's or the system's whose cmap maps them; any other face of Word's its
+  missing glyph, at the width Word draws that glyph at for any character the
+  face lacks (`wordTextMissingGlyphEm`, now with Verdana's, an em); and a
+  face Word does not have the face in hand's own glyph, else its missing
+  glyph. Ream draws it blank, in whichever face has a glyph for it. Before,
+  each was Arimo's bar, 0.8 em, whatever the face: Arial lacks it and Tinos
+  has none where Times New Roman does, so the stand-ins could not answer for
+  Word's faces.
+- **Skills:** `supply-fonts` — an isolate under `'word'` is drawn blank as
+  wide as Word's face draws it, and reads back as itself.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, 3 cases, all failing before: an
+    isolate an em wide in Times New Roman and Tahoma; Arial's, Calibri's and
+    Verdana's missing glyph in theirs; Cambria's in a name Word reads as
+    Cambria; Arimo's 0.8 em under `'ream'`.
+  - Our probe iso1 (LRI, RLI, FSI and PDI between letters in Arial, Times
+    New Roman, Tahoma, Calibri, Courier New, Georgia, Cambria, Verdana,
+    Helvetica and a name Word has no font of, regular, bold and italic, 12
+    pt), Word for Mac's PDF: Times New Roman and Tahoma 12.0 pt, read back
+    as the code; Arial 9.0, Calibri 6.1, Courier New 7.2, Georgia and
+    Verdana 12.0, Cambria and the unknown name, set in Cambria, 7.9,
+    Helvetica 7.6 and 8.7 bold, read back as U+FFFD. Under `'word'` every
+    isolate of the 60 rows as wide as Word's, where none was; and of emb1's
+    40 rows (embeddings, overrides and isolates in Arial and Times New
+    Roman, left to right and `w:bidi`), every one, where 20 were.
+  - The corpus (1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'`, 139 decks and sheets under `'word'` and `'ream'`)
+    against v1: no page changed in any profile; no document of it holds an
+    isolate.
+- **Open:** Word's PDF reads an isolate drawn as a missing glyph as U+FFFD,
+  as it reads every missing glyph; Ream reads it as the character, which it
+  is. Times New Roman's and Tahoma's own glyphs for them are boxes with a
+  dashed outline; Ream draws them blank. An isolate in a symbol face is
+  unmeasured.
+
+### Emoji sequences drawn whole, and Word's emoji an em wide — 2026-12-21, reamkit 1.38.0 (v1 after the .pptx bullet face)
+
+- **Change:** an emoji written as several characters is found in the text
+  (`emojiSequences`, `src/core/font/emoji-sequences.ts`): a pair of
+  regional indicators, paired from the first of a row; a keycap, `0`–`9`,
+  `#` or `*` with U+FE0F and U+20E3; an emoji with U+FE0F or U+FE0E, with
+  a skin tone after an `Emoji_Modifier_Base`, or with tags and the tag that
+  cancels them; and a chain of them joined by U+200D. Each is one picture,
+  drawn whole in one face (`withSequences` in `runFaces`, carried to both
+  tokenizers by `RunPlan.faceForSequence` and to the subset by
+  `faceSpans`): in Noto Emoji where it draws the sequence as one glyph (its
+  `ccmp` makes 🇰🇿, 👍🏽, 👨‍👩‍👧‍👦, 🏳️‍🌈 and England's flag one glyph each,
+  and ❤️ is its ❤); else part by part in the face its first character is
+  drawn in, where that has every part (👍‍👍, two thumbs, as Word draws
+  them), else in Noto Emoji; and a symbol with U+FE0E in the face that draws
+  the symbol alone. The shaper (`shapeEmoji`, for `shapeGlyphs` and the
+  measure) makes each sequence one cluster, leaves its variation selectors
+  out, as HarfBuzz skips a default-ignorable character in a match (Noto
+  Emoji's keycap ligature is `1 U+20E3`, with no U+FE0F), and runs the
+  face's `ccmp`, `liga` and `clig` over as many glyphs as a ligature joins;
+  a right-to-left word draws its glyphs from the last, where its reversed
+  text is no sequence. A word cut for a line too narrow for it is never cut
+  inside one. A document that holds a sequence, but for a symbol with
+  U+FE0E, fetches Noto Emoji. Under `'word'` each sequence is an em wide,
+  on Apple Color Emoji's line, and so is a pictograph past U+1F000 or a
+  lone regional indicator the run's face lacks, whichever face draws it
+  (`isWordSupplementaryEmoji`): Word for Mac draws every one in Apple Color
+  Emoji an em wide, in Arial, Calibri and Times New Roman alike. Before, 👍🏽
+  was Noto Sans Symbols 2's thumb beside Noto Emoji's swatch of brown,
+  🇰🇿 two letters in boxes, the family four people, 1️⃣ Arimo's 1 beside a
+  keycap frame, and 😀 1.27 em wide under `'word'`.
+- **Skills:** `supply-fonts` — an emoji written as several characters is
+  one picture, in Noto Emoji where it draws it as one, else in one face,
+  never two; a document holding one fetches Noto Emoji; `❤︎` stays in the
+  heart's face; under `'word'` each is an em wide.
+- **Checks:**
+  - `tests/emoji-sequences.test.ts`, 17 cases on built faces (a symbol face
+    with 👍 and ❤, an emoji face with the parts and the ligatures), 10 of
+    them failing before: the sequences of a text, and what is none (a
+    keycap without U+FE0F, a lone tone, a joiner in क्‍ष or after a beh, a
+    tone after ❤); each of 👍🏽, 🇰🇿, 1️⃣ and the family one token, one glyph
+    of the emoji face at the ligature's width, under `'ream'`, and an em
+    wide under `'word'`; a thumb alone in the symbol face beside a toned one
+    in the emoji face; a plain 1 beside a keycap in Arimo; ❤️ in the emoji
+    face and ❤︎ in the symbol face; 👍‍👍 one token in the symbol face; a lone
+    regional indicator an em wide under `'word'` and a lone tone not; 👍🏽 one
+    glyph in a `w:bidi` paragraph; the keycap ligature met through U+FE0F;
+    clusters and sources; the fetch for a keycap and ❤️ and not for ❤︎.
+    `tests/emoji-face.test.ts`: 😀 and 👍 an em wide under `'word'`.
+  - Our probe emoseq1 (23 rows between `a` and `b` in Arial 12 pt: flags,
+    a lone and a third indicator, the family, 👩‍💻, 🏳️‍🌈, 🏴‍☠️, 👍‍👍, 👍🏽, 👋🏿, a
+    lone tone, 👍, keycaps with and without U+FE0F, ❤️ ❤︎ ☺️ ✔️, England,
+    `1 1️⃣`, 🏃🏽‍♀️), Word for Mac's PDF: every sequence one glyph of Apple
+    Color Emoji, 12.0 pt; under `'word'` 22 rows of 23 as wide as Word's,
+    where 7 were (summed error 265.4 pt to 10.3), the one left the lone
+    tone, which Word draws as U+FFFD; under `'ream'` each sequence one Noto
+    Emoji glyph, 15.24 pt. Read back by poppler and MuPDF as written:
+    each sequence's glyph is named by its characters in the font's
+    /ToUnicode where Noto Emoji has no character for it (the flags, the
+    family, England), and every word holding one is bracketed with the text
+    it was written as.
+  - Our probe emo2 (42 rows of emoji in Arial, Calibri and Times New Roman),
+    Word's PDF: every emoji, alone or a sequence, 12.0 pt at 12 pt; under
+    `'word'` the nine rows with a letter after the emoji 12.01, where they
+    were 15.24.
+  - LibreOffice 26.8 is no oracle here: on this machine it has no emoji
+    face it can embed, and its PDF of emoseq1 draws nothing for any of it.
+  - The corpus (1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'`, 139 decks and sheets under `'word'` and `'ream'`), the
+    sequences alone and then with the widths under `'word'`, against v1:
+    no page changed in any profile. No document of it holds a sequence; the
+    one pictograph past U+1F000 among them, Cool15788's 😐, is read out of
+    Wingdings' encoding, which Word draws in Wingdings, and stays.
+- **Open:** a lone skin tone, which Word draws as U+FFFD, is drawn as Noto
+  Emoji's swatch. A ligature of the face may still join the last character
+  of one sequence to the next (🇦🇰🇿 with a KZ flag and no AK), as HarfBuzz
+  joins them. Under `'libreoffice'` the sequences are drawn as under
+  `'ream'`, unmeasured against LibreOffice. A glyph Noto Emoji shares
+  between an emoji and its toned forms (the thumb, the runner) is named in
+  the /ToUnicode by the plain emoji; the bracket around its word reads the
+  tone.
+
+### w:dir and w:bdo read as the characters they stand for — 2026-12-21, reamkit 1.38.0 (v1 after the bidi embeddings and isolates)
+
+- **Change:** `w:dir` and `w:bdo`, the embedding and the override a .docx
+  writes as elements around runs (`@w:val` `rtl` or `ltr`), are read. Their
+  runs never reached the page: tdf119143.docx, the corpus's only document
+  with either, lost everything after "أن" of its one paragraph, three lines
+  of four, in every profile. Now `withBidiElement` puts their runs between
+  the characters they stand for, RLE or LRE, RLO or LRO, and a PDF, each in
+  the properties of the run it stands next to and marked
+  `Run.bidiElement`; and a paragraph with one keeps its text where a lone
+  picture would collapse it.
+  - Our probe emb3 (21.12): six texts an embedding or an override reorders,
+    each with the character typed, the element and neither, in a
+    left-to-right and a `w:bidi` paragraph. Word for Mac sets the element as
+    the character typed in all twelve; LibreOffice 26.8 reads the runs and
+    sets them as if neither were there, in all twelve. So `'ream'` and
+    `'word'` set them as the characters, and `'libreoffice'` leaves the
+    marked characters out before the text is ordered (`displayCapsRuns`).
+- **Skills:** none: the reader's reach, no API.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, five more cases, all failing before:
+    the runs and their characters for each element and direction, the text
+    of one with no `@w:val` it knows, an override's Latin at level 1 under
+    `'ream'` and `'word'` and at 0 under `'libreoffice'`.
+  - emb3: `'word'` in Word's order on 34 rows of 36, the other two the open
+    point of the entry before (an RLO's Latin in an unmarked run of a
+    `w:bidi` paragraph, typed or element alike); `'libreoffice'` in
+    LibreOffice's on all 36. emb2 (the elements over two runs, nested, and
+    around `w:rtl` runs, in Arial and Times New Roman): `'libreoffice'` 32 of
+    32, `'word'` 24 of 32.
+  - tdf119143.docx: its paragraph whole, four lines, under `'ream'`,
+    `'word'` and `'libreoffice'`, where LibreOffice sets it in five in its
+    own Arabic face.
+  - The .doc side: Word saves emb3 as a .doc with each element written as
+    the characters it stands for, in runs of their own, and draws the .doc
+    as it draws the .docx, letter for letter on all 36 rows. LibreOffice
+    sets those characters of a .doc as typed (its .doc of emb3 has the
+    element rows as the typed ones), so the .doc reader, which reads them as
+    text, needs nothing: `'libreoffice'` on the .doc is in LibreOffice's
+    order on all 36 rows, `'word'` in Word's on 34, the two of the open
+    point before.
+  - Corpus (1156 documents under `'word'`, `'ream'` and `'libreoffice'`, 139
+    decks under `'word'` and `'ream'`): tdf119143.docx alone changes, in each
+    profile, as above; no deck.
+- **Open:**
+  - Word's override around a `w:rtl` run, between `w:rtl` runs, runs on past
+    its end to the line's end (emb2 rows 7, 15, 23 and 31: "גדהו |בא", the
+    run after it and the label's bar set left to right with it); Ream ends it
+    at its end.
+  - The .docx writer writes the characters back as text, which Word sets as
+    it sets the elements, and LibreOffice, reading them typed, then follows.
+
+### Bidi embeddings, overrides and isolates as Word and LibreOffice set them — 2026-12-21, reamkit 1.38.0 (v1 after the footnote marked by a blank)
+
+- **Change:** measured on our probe emb1 (21.12): LRE, RLE, LRO and RLO with
+  their PDF, and LRI, RLI and FSI with their PDI, around Latin letters,
+  digits and Hebrew, in Arial and Times New Roman, in a left-to-right and a
+  `w:bidi` paragraph, and a PDF and a PDI that close nothing; Word for Mac's
+  PDF and LibreOffice 26.8's.
+  - In every profile an embedding's or override's opening and closing
+    character stands at the level of the character before it, as UAX #9
+    §5.2 retains them (`computeBidi`, as it already kept a BN): kept at the
+    level X2–X5 gave it, the LRO in "אב LRO גדה PDF ו" stood at 0 between
+    Hebrew at 1, and the run turned over in two halves where Word and
+    LibreOffice draw "וגדהבא". And any of these characters brings a
+    paragraph to the algorithm (`hasBidiCharacters`): Latin between an RLO
+    and its PDF was left as written, where both draw it right to left.
+  - Under `'word'` an isolate isolates nothing: Word does not know them,
+    and reckons each as a character with no direction that stands with the
+    one before it (`wordReadsIsolate`: a ZWSP in its place), so that "אב LRI
+    גד 12 PDI הו" reads "וה12 PDI דג LRI בא" and "ab FSI גד ef PDI gh" turns
+    "גד" on its own, as Word draws them.
+  - What is drawn: `BidiMarkGlyphs` becomes `'drawn'`, `'word'` and
+    `'libreoffice'`. Under `'word'` the embeddings join the marks Word's PDF
+    has none of, neither drawn nor measured; under `'libreoffice'` the
+    embeddings join RLM and LRM, left out, and the isolates join ALM, drawn
+    at no width and kept in the text layer, as LibreOffice's PDF has them.
+- **Skills:** `supply-fonts` — the bidi formatting characters per profile.
+- **Checks:**
+  - `tests/bidi-embeddings.test.ts`, eleven cases, nine failing before:
+    the LRO's level and the Hebrew run's order, every one of the characters
+    taking a Latin paragraph to the algorithm, an FSI under `'word'` and
+    under LibreOffice's UAX #9, an RLO's Latin at level 1 in every profile,
+    the measure's embeddings and isolates under `'word'` and
+    `'libreoffice'`, and the text layer of each profile.
+    `tests/bidi-marks-undrawn.test.ts` takes the modes' new names.
+  - emb1 under `'libreoffice'` against LibreOffice's PDF: every row's
+    letters in LibreOffice's order (40 of 40, where 0 were), its controls at
+    no width, and the text layer's controls those of LibreOffice's PDF to
+    the one (8 FSI, 4 LRI, 20 PDI, 4 RLI, no embedding). The Hebrew letters
+    stand 3–4 pt off LibreOffice's in every row with Hebrew, controls or
+    none: its Hebrew face's widths, not this.
+  - emb1 under `'word'` against Word's PDF: 38 rows of 40 in Word's order,
+    and no embedding in the text layer, as in Word's; `'ream'` in
+    LibreOffice's order on every row.
+  - Corpus (1156 documents under `'word'`, `'ream'` and `'libreoffice'`, 139
+    decks under `'word'` and `'ream'`): no PDF changes. The one document that
+    holds such a character, tdf119143.docx, has it (a lone PDF) inside a
+    `w:dir`, whose runs the reader does not take in: see Open.
+- **Open:**
+  - Word draws an isolate as its face does: Times New Roman's own glyph, a
+    dashed box with its name, 1 em wide, and in Arial, which has none, the
+    face's missing glyph, 0.75 em (read back as U+FFFD); Ream draws the
+    stand-in's, a blank 0.8 em wide, read back as the code.
+  - Word sets an RLO's Latin in a run without `w:rtl` of a `w:bidi`
+    paragraph as written (emb1 rows 10 and 30, "abcdefg"), where it turns it
+    in a left-to-right one; Ream turns it in both. Closed (491adb6).
+  - `w:dir` and `w:bdo`, the embedding and the override as a .docx writes
+    them around runs, are not read: their runs never reach the page.
+    tdf119143.docx loses its paragraph after "أن" in every profile.
+    Answered in "w:dir and w:bdo read as the characters they stand for".
+
+### A footnote marked by a blank keeps its note — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks under 'libreoffice')
+
+- **Change:** a note goes on the page with the line that holds its reference,
+  and a line drops the blanks at its end, the blank it breaks at and those a
+  continuation line opens with. A custom mark (`w:customMarkFollows`) that is
+  only a blank was dropped with them, and its note was set nowhere, in every
+  profile: tdf129912.docx marks its footnote 4 with Symbol's F020 after
+  "nolabel" at the end of a paragraph, and its "nolabel" note was on no
+  page. A line now keeps the footnotes its dropped blanks referred to
+  (`Line.noteRefs`, read by `PageAssembler.lineFootnotes` after its tokens'):
+  those at its end and at its break with it, those a continuation line
+  opens with with the line before, where Word leaves blanks after a wrap;
+  and a reference no line holds, as in a paragraph of nothing but a blank
+  mark, goes with the paragraph's last line. Nothing drawn moves.
+- **Skills:** none: the skills say what to call, not where a note is set.
+- **Checks:**
+  - `tests/footnotes.test.ts`, five cases, all failing before: a Symbol
+    F020 `w:sym` and a typed blank as the mark at a paragraph's end keep
+    their note under `'ream'`, `'word'` and `'libreoffice'`; so does a
+    paragraph of nothing but the mark; and where the line breaks at the
+    mark, the note goes with the line before the break.
+  - tdf129912 under each profile: the "nolabel" note now stands in the note
+    area between "inc2" and "∇12PR sym2", where LibreOffice 26.8's PDF has
+    it.
+  - The corpus (1156 documents in each profile, 139 decks and sheets under
+    `'word'` and `'ream'`): 2 documents changed in each document profile,
+    no deck or sheet. tdf129912 as above. tdf105035_framePrB marks the empty
+    note under its IEEE title with a Symbol F020 blank, and its footnote
+    separator is an empty paragraph: the note now takes its two empty lines
+    at the foot of page 1, where LibreOffice's PDF sets a separator for it;
+    under `'ream'` and `'libreoffice'` the page's last line ("Donec blandit
+    … consequat.") goes to page 2 to make room, under `'word'` the page
+    had room to spare and is the same to the pixel.
+- **Open:** LibreOffice sets a custom mark before its note's text as well
+  (tdf129912's note reads " nolabel"), where the note holds no
+  `w:footnoteRef`; Word's way is unmeasured.
+
+### Bidi marks as LibreOffice draws them, under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the symbol codes)
+
+- **Change:** under `'libreoffice'` RLM and LRM order the text and are then
+  left out, neither drawn nor measured, and ALM is drawn at no width, its
+  glyph in the text layer and the pen moved back by its width, as
+  LibreOffice 26.8's PDF has them (our probe rlm1, 21.12: no RLM or LRM in
+  pdftotext or MuPDF, four ALMs, each where the letter after it starts).
+  Ream drew RLM and LRM in Arimo's and Tinos's zero-width glyphs, read back,
+  and ALM in Noto Sans Arabic's, 0.6 em wide. `createFontMeasure`'s
+  `drawsBidiMarks` becomes `bidiMarks` (`BidiMarkGlyphs`: `'drawn'`,
+  `'none'` under `'word'`, `'alm'` under `'libreoffice'`): an ALM kept is
+  measured at no width where its glyph is one only format controls reach,
+  and `showShaped`'s `TJ` takes back its own width. `FontResource.bidiMarks`
+  replaces `undrawnBidiMarks`, for the `/ActualText` path.
+- **Skills:** `supply-fonts` — the bidi marks per profile.
+- **Checks:**
+  - `tests/bidi-marks-undrawn.test.ts`, two cases more, both failing
+    before: under `'alm'` RLM and LRM leave the glyphs and slots of `abcd`,
+    and ALM's glyph (a 0.6 em one only it reaches) is drawn with a `TJ` of
+    600.1 after it and adds no width; under `'libreoffice'` the text layer
+    reads `abcd efgh`. Under `'ream'` both marks still read back.
+  - rlm1 against LibreOffice's PDF: 0 RLM, 0 LRM and 4 ALM in pdftotext's
+    text, as LibreOffice's; the ALM rows' lines read as LibreOffice's do, ALM
+    where c starts and c and d where they stand without it.
+  - lvq2 under `'word'`: 36 of 36 rows as Word draws them, as before.
+  - The corpus under `'libreoffice'` (1156 documents, 139 decks and
+    sheets): 2 documents changed, the text layer only, every page the same
+    to the pixel: tdf118361_RTLfootnoteSeparator (its 3 LRM and 3 RLM gone)
+    and F13-word-number-formats.doc (4 RLM), none of either in LibreOffice's
+    own PDF of them; no deck or sheet. No document in the corpus draws an
+    ALM.
+
+### A symbol font's code read back as the code under 'libreoffice' — 2026-12-21, reamkit 1.38.0 (v1 after the bidi marks)
+
+- **Change:** under `'libreoffice'` a symbol font's code drawn as what its
+  font draws there, typed (U+F020–F0FF in a Wingdings, Symbol or Webdings
+  run) or a `w:sym` (or a .doc's sprmCSymbol), reads back in the text layer
+  as the code itself, as LibreOffice 26.8's PDF names it (our probe sym1,
+  21.12, in the .docx and in Word's .doc of it: every code, Symbol's and
+  Wingdings' blank F020 among them, read back as its code by pdftotext and
+  MuPDF). Ream named each by the character it is drawn as (Wingdings' F0E0
+  as U+1F86A, Symbol's F061 as α), as it still does under `'word'` and
+  `'ream'`. The run keeps the codes it was read from (`Run.writtenAs`, set
+  where the .docx reader reads a `w:sym`, where the .doc reader reads a
+  sprmCSymbol and where the code-reading filler reads typed codes, a code
+  point for each of the text's); under `'libreoffice'` each token takes its
+  share (`TextToken.writtenAs`, cut with the token) and the emitter writes
+  it as an `/ActualText`, a read blank too.
+- **Skills:** `supply-fonts` — a symbol font's code reads back as the code
+  under `'libreoffice'`.
+- **Checks:**
+  - `tests/symbol-code-text.test.ts`, four cases, two failing before: a
+    typed Wingdings check, a `w:sym` Wingdings arrow and a `w:sym` Symbol
+    blank between letters read back as U+F0FC, U+F0E0 and U+F020 under
+    `'libreoffice'` and as no private-use code under `'ream'` and `'word'`;
+    a .doc's sprmCSymbol Wingdings check as U+F0FC under `'libreoffice'` and
+    as ✓ under `'ream'`.
+  - sym1 against LibreOffice's PDF, both readers: 24 rows of 24 in the
+    .docx and 24 of 24 in Word's .doc, where 4 (Arial's own private-use
+    codes) were; `'ream'` and `'word'` as before.
+  - The corpus under `'libreoffice'` (1156 documents, 139 decks and
+    sheets): 11 documents changed, the text layer only, every page the same
+    to the pixel (MuPDF, 50 dpi): 2129393649, Cool15788_symbolContentControl,
+    fdo78384, tdf103651, tdf121441, tdf123705, tdf126723, tdf103664,
+    tdf129912 and tdf171762 (.docx) and 53379 (.doc); no deck or sheet.
+    Against LibreOffice's own PDF: 53379's 27 codes (F061, F06D, F0B0),
+    tdf103664's 4 (F020, F081, F0DC, F0FC), tdf121441's 2 and tdf126723's 2
+    (F020, F02A) as LibreOffice names them, where Ream named none; tdf129912
+    9 of LibreOffice's 13 (below).
+- **Open:**
+  - A run the layout cuts in other ways after reading (small capitals)
+    keeps its codes only where they still match its text code point for
+    code point; elsewhere it reads as before.
+  - tdf129912's footnote 4, whose custom mark is a `w:sym` Symbol blank
+    (F020) and whose text is "nolabel", is not on our page under
+    `'libreoffice'` (before this change too), and its mark after "nolabel"
+    in the body ends its line, where a blank is not drawn: LibreOffice's PDF
+    names both F020, and sets footnote 5's mark twice (`∇12b12PR`) where we
+    set it once.
+
+### Bidi marks neither drawn nor measured under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after 33b52da)
+
+- **Change:** under `'word'` LRM, RLM and ALM (U+200E, U+200F, U+061C)
+  order the text and are then left out: neither drawn nor measured, nor read
+  back from an `/ActualText`. Word's PDF has none of them and gives none of
+  them room (our probe rlm1, 21.12: each mark between Latin letters, between
+  digits and between Hebrew letters, in Arial and Times New Roman, in a
+  left-to-right and a `w:bidi` paragraph, 24 rows; pdftotext and MuPDF read
+  none of them, and the letters after an ALM stand where they stand after an
+  RLM). Ream drew RLM and LRM in Arimo's and Tinos's zero-width glyphs, read
+  back in the text layer, and ALM in Noto Sans Arabic's, blank and 0.6 em
+  wide. `createFontMeasure`'s `drawsBidiMarks`, which the layout turns off
+  under `'word'`, leaves them out before shaping (they join nothing:
+  Joining_Type T) and puts the Indic shaper's indices back into the text as
+  written; `FontResource.undrawnBidiMarks` tells the emitter's
+  `/ActualText` path. The other profiles keep them.
+- **Skills:** `supply-fonts` — under `'word'` the bidi marks are neither
+  drawn nor measured.
+- **Checks:**
+  - `tests/bidi-marks-undrawn.test.ts`, six cases, three failing before:
+    under `'word'` a face's measure gives `ab`, a mark and `cd` the width
+    and glyphs of `abcd` (its ALM given a glyph 0.6 em wide), set either
+    way, and four letter-spacing slots; U+0915, an RLM and U+093F the glyphs
+    of the two letters, the vowel sign's source 2; the text layer reads
+    `abcd efgh`. The default measure, `'ream'` and `'libreoffice'` keep
+    them.
+  - Probe lvq2 (36 list-number rows, `hebrew2` among them) against Word's
+    PDF: 36 of 36 rows as Word draws them, where 8 held an RLM Word's has
+    not.
+  - Probe rlm1 against Word's PDF: no mark in any row, and the letters after
+    each ALM where Word puts them; the 8 Hebrew rows stay 0.3–0.4 pt off, by
+    the Hebrew letters' own widths, as before.
+  - The corpus under `'word'`, 1156 documents and 139 decks and sheets,
+    before and after: two documents change, in their text layer alone,
+    every page drawn as before (MuPDF at 50 dpi). tdf118361's three LRMs
+    and three RLMs and F13-word-number-formats.doc's four RLMs are gone;
+    without them pdftotext reads two doubled blanks of tdf118361's
+    footnote as one, and its heading's note number on a line of its own.
+    `'ream'` and `'libreoffice'` build their measures as before.
+- **Open:**
+  - LibreOffice 26.8's PDF has no RLM or LRM either, and its ALM is in the
+    text layer at no width (rlm1): followed under `'libreoffice'` since (see
+    the bidi marks as LibreOffice draws them).
+  - The embeddings, overrides and isolates (U+202A–202E, U+2066–2069) are
+    not measured in Word.
+
+### A missing glyph reads back as its character, but under 'word' — 2026-12-21, reamkit 1.38.0 (v1 after LibreOffice's order)
+
+- **Change:** a character no face on hand draws is the face's missing glyph
+  on the page, and in the text layer, under `'ream'` and `'libreoffice'`,
+  the character itself: the word that holds it is wrapped in an
+  `/ActualText` of its text (ISO 32000-1 §14.9.4), as LibreOffice 26.8's
+  PDF names it (our probe miss1: U+0378, U+E000, U+F0000, U+1D11E and 😀
+  between letters in Arial, Calibri and Times New Roman, each read back as
+  itself by pdftotext from LibreOffice's PDF; LibreOffice names the first
+  use in each font by `/ToUnicode` and the others by `/ActualText`). Ream's
+  read back as a blank in pdftotext and as U+FFFD in MuPDF in every
+  profile. Under `'word'` it still reads as U+FFFD, as Word's PDF does.
+  `FontResource.missingAsText`, which the layout sets but under `'word'`,
+  read by the emitter's `/ActualText` path for shaped words and boxes. A
+  lone surrogate in any PDF text string is written as U+FFFD
+  (`unicodeString`): tika-3388.docx's EMF draws the two halves of 🖖 in two
+  records, and each half alone was written as malformed UTF-16.
+- **Skills:** `supply-fonts` — the text layer reads a missing glyph as
+  U+FFFD under `'word'`, as its character under `'ream'` and
+  `'libreoffice'`.
+- **Checks:**
+  - `tests/missing-glyph-text.test.ts`, three cases, two failing before:
+    U+0378, U+E000 and U+1D11E between letters in an Arial run set in
+    Arimo, read back whole under `'ream'` and `'libreoffice'`, and with
+    none of the three under `'word'`.
+  - `tests/pdf-text-strings.test.ts`, one case more, failing before: a
+    lone high or low surrogate written as U+FFFD, a pair as the pair.
+  - miss1 under the three profiles, Noto Emoji not on hand, read back by
+    pdftotext and MuPDF: all fifteen characters themselves under `'ream'`
+    and `'libreoffice'`; under `'word'` a blank in pdftotext and U+FFFD in
+    MuPDF, as before.
+  - The corpus, 1156 documents and 139 decks and sheets, before and
+    after: under `'word'` no PDF changes; under `'ream'` and
+    `'libreoffice'` five documents and five decks change in their text
+    layer alone, every page drawn as before (MuPDF at 50 dpi):
+    nonbmpchar.docx's U+24B62, tdf119200.docx's ∈, bug59058.docx's × ∑ −
+    and math private-use codes, tika-3388.docx's 約翰的測試文件 and the
+    halves of its 🖖 (U+FFFD each), the decks' ∗ ⎯ and symbol codes, each
+    word that holds one read back whole.
+- **Open:** a symbol font's code (U+F020–F0FF) Ream draws in a symbol face
+  reads back as the character it is drawn as (Wingdings' F0E0 as U+1F86A,
+  Symbol's F061 as α) in every profile, where LibreOffice 26.8's PDF names
+  every such code by the code itself, typed or a `w:sym`, in Wingdings,
+  Symbol, Webdings and Arial alike (our probe sym1, 21.12). One the
+  stand-in lacks reads back as its code under `'ream'` and `'libreoffice'`,
+  as LibreOffice's does.
+
+### Order by the paragraph's direction alone, as LibreOffice orders it — 2026-12-21, reamkit 1.38.0 (v1 after the hairline)
+
+- **Change:** under `'libreoffice'` a paragraph's characters are ordered by
+  UAX #9 from the paragraph's own direction alone, as LibreOffice 26.8
+  orders them: no run's `w:rtl` is read for order. `!?` marked right to left
+  between "ab" and "cd" runs left to right with them, in a paragraph either
+  way, and Hebrew marked right to left with `!?` after it in a
+  left-to-right paragraph ends its line with the `!?` (our probe bidi1 as
+  LibreOffice prints it, 21.12). Ream opened an embedding for every run
+  marked right to left, as it still does under `'ream'`. A third run
+  direction model, `'plain'`, beside `'embedding'` and `'word'`, which the
+  layout takes under `'libreoffice'`.
+- **Skills:** `supply-fonts` — under `'libreoffice'` a paragraph is ordered
+  by its own direction alone.
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, three cases more, two failing
+    before: the levels of bidi1 O and X under `'plain'`; bidi1 O, P, X and
+    Y laid out under `'libreoffice'` in LibreOffice's order; bidi1 A as
+    before.
+  - Against LibreOffice's PDFs, each line's characters left to right
+    (`line-texts.py`): bidi1 28 of 32 lines in LibreOffice's order before,
+    32 now; of seventeen probes more with right-to-left runs (armix1–2,
+    cd1–4, csm1–2, dirdoc1, iso1–2, l4a, loscript1–4, shy6), 52 lines off
+    LibreOffice's order before, outside shy6, 7 now, each a text-layer
+    difference only (LibreOffice names some Arabic digits and the lam-alef
+    otherwise, and sets a combining acute and Devanagari's vowel signs apart
+    in its text); shy6 breaks into lines otherwise for its soft hyphens.
+  - The corpus, 1156 documents under `'libreoffice'`, before and after:
+    two change. WordWithAttachments.docx's "–" marked right to left in a
+    left-to-right Russian line stands before its blank, at 12pt, as
+    LibreOffice prints it, where Ream set the blank first and the dash
+    after it; in indentation.docx, whose "." after "1955" is marked right to
+    left, a few glyphs of that line move by at most 0.04pt. Under `'word'`
+    and `'ream'`, and the 139 decks and sheets, no page changes.
+- **Open:** under `'libreoffice'` a run's `w:rtl` now sets neither its
+  characters' properties (f994d84) nor their order; a note's reference mark
+  and a field's result are ordered as before, unmeasured against
+  LibreOffice.
+
+### A hairline with no advance is no glyph — 2026-12-21, reamkit 1.38.0 (v1 after the emoji face)
+
+- **Change:** a character that takes room of its own (no mark, separator,
+  control, format or private-use character) that a face maps to a glyph
+  with no advance and less than a hundredth of an em of ink is one the face
+  lacks, and is looked for in the next face. Carlito's ♩ is a bar 4 units of
+  2048 wide with no advance: Ream drew it so, in Carlito and, by the
+  fallback walk, in every Arial and Times New Roman run, and the page showed
+  nothing; ♩ is now Noto Sans Symbols', 3.7pt wide at 12pt (our probe
+  note1). Of the faces Ream fetches, no other glyph is touched: Noto
+  Serif's ties ‿ ⁀ ⁔, Arimo's, Tinos' and Cousine's tone letters
+  U+A717–A721, Cousine's Greek numeral signs and every other glyph with no
+  advance that stands for such a character draw at least 0.1 em of ink
+  over their neighbours, and stay. `withoutHairlines` in the TrueType
+  parser, so the walk, the measure and the subset agree.
+- **Skills:** `supply-fonts` — a character a face maps to a hairline with
+  no advance is one it lacks.
+- **Checks:**
+  - `tests/hairline-glyph.test.ts`, both cases failing before: a built face
+    with a hairline ♩, a tie, a mark, a separator and a letter, its cmap; ♩
+    of a Calibri run drawn from the symbol face under `'ream'` and
+    `'word'`, 6pt wide.
+  - note1: ♩ in Calibri, Arial and Times New Roman drawn in Carlito's
+    hairline, 0pt wide, before; in Noto Sans Symbols now; ♪ ♫ ♬ ♭ ♮ ♯ as
+    before.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes.
+- **Open:** where Word for Mac draws ♩ is not measured.
+
+### Noto Emoji for the emoji no other face draws — 2026-12-21, reamkit 1.38.0 (v1 after the ignorables)
+
+- **Change:** an emoji none of the faces Ream fetches for other text draws
+  (😀 🎉 🧡 🫠, the skin tones, a flag's letters, ✅ ❌ ✨) is set in Noto
+  Emoji, Google's black-and-white emoji face (OFL-1.1), where it was the
+  missing glyph of the run's face. The face is a new script key, `'emoji'`,
+  fetched only for a document whose text holds one of 2425 such
+  characters in 115 ranges (`src/core/fonts/emoji-gap.ts`, generated by
+  `scripts/build-emoji-gap.ts` from the faces the remote provider serves:
+  every `Extended_Pictographic`, `Emoji_Modifier` and `Regional_Indicator`
+  character none of Noto Sans Symbols, Symbols 2 and Math, Arimo, Tinos,
+  Cousine, Carlito, Caladea, Noto Serif and Noto Sans JP, SC and KR maps),
+  and tried after every other face, so that 👍 and 🀄 stay Noto Sans Symbols
+  2's. Wired against `@expo-google-fonts/noto-emoji` 0.4.8, whose
+  `NotoEmoji_400Regular.ttf` is 886,572 bytes, sha256
+  `24aaa2a20c9c06ffe9bf04284bfd1f14376a329d10122f902abe2770817eb504` by
+  jsDelivr's listing.
+- **Skills:** `supply-fonts` — an emoji none of the fetched faces draws is
+  set in Noto Emoji, fetched only then and tried last.
+- **Checks:**
+  - `tests/emoji-face.test.ts`, four cases, each on a fetch that answers
+    with Roboto or on built faces: which characters are in the table; the
+    face asked for, its regular cut alone, by a sheet that holds 🎉 and not
+    by one that holds ❤ and 👍; 😀 drawn from the emoji face and 👍 from the
+    symbol face under `'ream'` and `'word'`, the emoji face first in the
+    map.
+  - The corpus lists, every part of each file, parsed: none of the 1295
+    files holds a character of the table, so none fetches the face.
+  - No test can download it: every test runs behind
+    `tests/setup/no-emoji-download.ts`, which answers a request for the
+    face through the global `fetch` with a 403 and fails the test that
+    made it; the tests that render a 😀 pass their own fonts.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes, and no face fetched.
+- **Open:** the face itself is not yet on hand here, so no page has been
+  drawn with it: a flag's two letters, a skin tone after an emoji the face
+  draws and a family joined by U+200D may be joined by its ligatures or
+  drawn part by part (the shaper applies `liga` and `clig` up to four
+  glyphs, of one face); a skin tone after 👍, Noto Sans Symbols 2's, is
+  drawn apart. How Word for Mac draws 😀 is not measured.
+
+### A default-ignorable character no face has is not drawn — 2026-12-21, reamkit 1.38.0 (v1 after ce78df8)
+
+- **Change:** a default-ignorable character (Unicode §5.21), the soft
+  hyphen aside, that the face it falls to has no glyph for is neither drawn
+  nor measured: the U+FE0F after ❤ ✔ ⚠ ☀, the tags of a subdivision flag,
+  a word joiner, a Mongolian free variation selector. Each was drawn as the
+  face's missing glyph, as wide as it: ❤️ in an Arial run was Noto Sans
+  Symbols 2's heart and a 9pt box after it (our probe emo2, 42 rows of
+  emoji in Arial, Calibri and Times New Roman: 42 boxes before, 36 now,
+  every one an emoji no face Ream fetches has). In `shapeText`, so the
+  layout, the measure and the PDF agree.
+- **Skills:** `supply-fonts` — a default-ignorable character no face on hand
+  draws takes no room.
+- **Checks:**
+  - `tests/opentype-layout.test.ts`, three cases more, two failing before:
+    a variation selector, a tag pair, a word joiner and a Mongolian
+    selector Roboto lacks leave "ab" as it was; the joiner and the soft
+    hyphen it has, and an emoji it lacks, as before; ❤️ as wide as ❤.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes.
+- **Open:** the emoji themselves (😀 🎉 🧡, flags, skin tones, ZWJ
+  families) and 𝄞 have no face among those Ream fetches, and are still
+  missing glyphs; Noto Emoji for the emoji is next.
+
+### A list's number set by the script its level writes — 2026-12-21, reamkit 1.38.0 (v1 after f3d5e5b)
+
+- **Change:** Word for Mac sets a list's number by the script whose letters
+  its level's `w:numFmt` writes, not by the letters its text shows. In a
+  right-to-left paragraph the digits of an `arabicAlpha`, `arabicAbjad` or
+  `thaiLetters` level's number are drawn in the ascii face whatever the
+  mark's `w:lang w:bidi`, and of a `hebrew1` or `hebrew2` level's in the
+  complex-script face whatever it: "3." and "3.س." of an Arabic level draw
+  their "3" in Courier New under he-IL, where "3.س.45" of a decimal level
+  draws "3" and "45" in Arial, and "3.ג." of a Hebrew level its "3" in Arial
+  under no language. In a left-to-right paragraph an Arabic or Hebrew
+  level's digits, signs and Latin letters are regular at the `w:sz`, under
+  any mark: "3.س." a "3." and a "." in Courier New at 7pt, its "س" in Arial
+  at 20, where "3.س.45" and "3.ب.12" of a decimal level are bold italic at
+  20 under a mark marked `w:rtl`, at 7 under an unmarked one; a Thai level's
+  number is set by its complex-script properties whole, "3.ค." in the
+  complex-script face, regular at 20 (our probes lvq1, 60 rows, and lvq2,
+  36, after lv1, 21.12). Ream set the digits' face by the language, and a
+  number's signs regular at the Latin size wherever it held an Arabic or
+  Hebrew letter. `Run.listMarkerLetters`, which numbering sets from the
+  level's format, carries the script; `withWordListMarkers` sets the pieces
+  by it and `withWordRtlNumbers` the digits' face.
+- **Skills:** `supply-fonts` — a number is set by the script its level
+  writes.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, four cases more, three failing on
+    f3d5e5b: the digits' face of an Arabic level under he-IL and of a Hebrew
+    level under no language, against a decimal level's; the cut and size of
+    an Arabic and a Hebrew level's number in a left-to-right paragraph
+    under a mark marked `w:rtl`, against a decimal level's holding an Arabic
+    letter; a Thai level's number a run marked complex script; the same read
+    again, and `'ream'` as before.
+  - Against Word, each glyph's face, size and cut (`cmp-lnb2.py`): lv1 3 of
+    69 rows off on f3d5e5b, none now; lvq1 21 of 60, none; lvq2 24 of 36,
+    8, and those only by the zero-width U+200F Ream writes before a
+    `hebrew2` number, which Word keeps out of its PDF's text. lnb1, lnb2,
+    lnb3 and lv2 unchanged.
+  - The corpus, 1156 documents under `'word'`, `'ream'` and
+    `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
+    before and after: no page changes; none numbers with these formats in
+    a right-to-left paragraph or under a mark marked `w:rtl`.
+- **Open:** measured on these five formats; `thaiNumbers`, `thaiCounting`
+  and the Hindi ones are left to the language (closed 2026-12-22, a Thai or
+  Hindi level's number, above). Word draws a Thai level's
+  digits and signs in Angsana New, which it puts in the place of a
+  complex-script face that has no Thai; Ream draws them in that face's own
+  stand-in.
+
+### An empty paragraph's mark in its Latin form, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 after f994d84)
+
+- **Change:** LibreOffice sets a paragraph mark by the script of its text,
+  as it sets every character, and an empty paragraph has none: it takes the
+  script of LibreOffice's own language, Latin for an English one, and the
+  mark its `w:b`, `w:i`, `w:sz` and ascii face, marked `w:rtl` or `w:cs`
+  or not, in a `w:bidi` paragraph or not. csm1's four empty paragraphs of a
+  mark at 7pt with `w:szCs` 24 take 46.00pt in LibreOffice 26.8 in each of
+  those, as unmarked (21.12); Word stands them at the `w:szCs`, 124.08 to
+  124.32. Ream stood them at the `w:szCs` under every profile.
+  `resolveMarkProperties` takes `byScript`, which the layout's empty line
+  and mark line pass under `'libreoffice'`, and sets the mark in its Latin
+  form (`withScriptType`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/libreoffice-script-type.test.ts`, two cases more, both failing on
+    f994d84: the mark's size and cut marked `w:rtl`, `w:cs`, in a `w:bidi`
+    paragraph and unmarked, under LibreOffice's rule and Word's; the line
+    after it no lower than after an unmarked one under `'libreoffice'`.
+  - csm1 under `'libreoffice'`: its six groups of empty paragraphs 46.00pt
+    each, as in LibreOffice, where four stood 68.99 or 124.19. csm2 unchanged.
+  - Corpus, f994d84 against the change: nothing changes under `'word'` or
+    `'ream'`. Under `'libreoffice'` 3 of 1156 change, none in page count:
+    fdo69649 and style-inheritance, whose four empty paragraphs of a mark
+    marked `w:rtl` at 7pt between "Heading 9" and "Heading 10" stand
+    Heading 10 13.6pt higher, 2.3pt from where LibreOffice sets it, 11.3
+    before; tdf129659's empty `w:bidi` footnote separator 1.3pt shorter.
+- **Open:** under a LibreOffice of another language an empty paragraph takes
+  that language's script; Latin is taken.
+
+### Each character in its own script, as LibreOffice sets it — 2026-12-21, reamkit 1.38.0 (v1 f8a36e5)
+
+- **Change:** LibreOffice 26.8 sets each character of a Word document by the
+  script it gives the character, not by its run's `w:rtl` or `w:cs`: a Latin
+  letter in the ascii face (`w:hAnsi` unread) by `w:b`, `w:i` and `w:sz`, an
+  East Asian one in the eastAsia face by the same, an Arabic, Hebrew, Thai or
+  Devanagari one in the cs face by `w:bCs`, `w:iCs` and `w:szCs`. The class
+  of a character comes from i18nutil's block table, then its Unicode
+  script; a blank, a sign, a digit of no script, a combining mark is weak. A
+  weak character takes the run's `w:hint` (eastAsia, cs), else is complex
+  where it stands at a right-to-left level of the paragraph, else takes the
+  type before it; a paragraph opens with its first strong one. `w:rtl` is
+  read for neither: the levels come of the paragraph's direction alone. So
+  "عربي 123" sets its blank and digits at `w:szCs` and "123 عربي" at `w:sz`,
+  the ". " of "عربي. abc" is Latin, the "." of a `w:bidi` paragraph's
+  "abc." complex, a `w:rtl` run's "ab" bold by `w:b` at `w:sz`, Courier
+  New's "ЖЗИ é ü" with `w:hAnsi` Verdana Courier New (our probes cs1 and
+  loscript1 to loscript4, and LibreOffice's scriptclass.cxx and
+  scriptchangescanner.cxx, 21.12). Ream set every character of a run marked
+  `w:rtl` or `w:cs` by its complex-script properties, and the others by the
+  Latin ones, under `'libreoffice'` as under `'word'`.
+  `libreOfficeScriptClass` (fonts/scripts.ts) holds the classes;
+  `fontSlotOf` takes the profile and answers by them under `'libreoffice'`.
+  `withLibreOfficeScriptTypes` (style-cascade/libreoffice-scripts.ts) cuts
+  each run of a paragraph where the type changes, in the fill
+  `flowAsTypeset` runs under `'libreoffice'`, and sets each piece's
+  `scriptType`; the reader keeps the Latin cut and size of a run it sets by
+  its complex-script ones as `latinForm`, which `withScriptType` gives back.
+  The layout picks a typed piece's slot by its type.
+- **Skills:** `supply-fonts` — a run marked `w:rtl` or `w:cs` is set by its
+  complex-script properties in `'ream'` and `'word'`; `'libreoffice'` sets
+  each character by its own script.
+- **Checks:**
+  - `tests/libreoffice-script-type.test.ts`, nine cases, eight failing on
+    fee7401: the classes; the slot without `w:hAnsi`; the blank and digits
+    after Arabic at `w:szCs`, before it at `w:sz`; the full stop after Arabic
+    and in a `w:bidi` paragraph; a `w:rtl` run's Latin bold by `w:b`; an
+    unmarked run's Arabic by `w:bCs`; a paragraph's leading blank; the
+    weak characters of a run hinted eastAsia, cs and default; `'ream'` and
+    `'word'` as before.
+  - Against LibreOffice's PDFs, the class each character is set in (size,
+    and face where the eastAsia face is Arial): loscript1b to loscript4b, 38
+    of 57 lines off on fee7401, 5 now, and those in the characters
+    LibreOffice's PDF maps its glyphs to (漢 for 字, 。 and １, U+FFFD for a
+    vowel sign or a combining acute), not in class or size. cs1, each
+    script's cut and size per paragraph: 40 of 60 off, none now. csm1's
+    `w:rtl` "x" at `w:sz` 24 stands 41.40pt as in LibreOffice, 21.84 before.
+  - Corpus, fee7401 against the change: nothing changes under `'word'` or
+    `'ream'` (1156 Word documents, 139 decks and sheets). Under
+    `'libreoffice'` 7 of 1156 change, none in page count: fdo43093b's "$" in
+    Arial's stand-in and indentation's "." in Calibri's, as LibreOffice
+    draws them; WordWithAttachments' "–" at 12pt where it was 10, as in
+    LibreOffice; the blanks of tableCurrupt and fdo68787 that run hinted
+    eastAsia in the eastAsia face, SimSun's half-width blank, where
+    LibreOffice, lacking SimSun, draws its stand-in's; tdf103651 and
+    tdf114734_commentFormating in comment text LibreOffice does not print.
+- **Open:** Ream's levels under `'libreoffice'` still read `w:rtl`, as an
+  embedding, where LibreOffice reads the paragraph's direction alone. A
+  note's mark, a field's result and an object take the type of their first
+  character, unmeasured; a list's number is set by `fontSlotOf` per
+  character, not by the scanner. LibreOffice opens a paragraph of weak
+  characters alone in the script of its own language: Latin is taken.
+
+### Every emoji Word sets as one, an em wide — 2026-12-21, reamkit 1.38.0 (v1 3a975e5)
+
+- **Change:** Word for Mac decides every emoji the way it decides the emoji
+  arrows, by the stretch of emoji it stands in: the whole stretch goes to
+  Apple Color Emoji where the run's face lacks any emoji of it or the
+  character right after it, and stays in the face otherwise. That holds for
+  the emoji a face has: Arial's ♥ ▪ ☺ ♀ ♠ ♣ ♦, Calibri's ▪ ▫, ™ and ‼.
+  `♥☿`, `♥⌟`, `♥♥☿` and `☹♥` draw the ♥ as an emoji; `☿♥`, `⌟♥`, `♥ ☿`,
+  `♥a☿` and a lone ♥ draw Arial's. © and ® stay in the face before anything
+  (our probes pull1 and pull5, Arial, Calibri and Times New Roman, 20.12).
+  What Word draws in Apple Color Emoji is an em wide, the emoji a face lacks
+  (☹ ♨ ▶ ✔) as much as those it has. Ream kept a face's emoji in the face
+  at its own width on its own line (Arimo's ♥ 7.13pt at 12pt, on Arial's
+  13.80pt line), and drew a lacked one at its stand-in's width (Noto Sans
+  Symbols' ☹ 9.55pt). `isWordEmoji` names the emoji: the arrows, ‼, and the
+  characters `FALLBACK_RANGES` sends to Apple Color Emoji, which from U+2300
+  to U+2BFF are Unicode's emoji. `wordEmojiStretches`, formerly
+  `wordEmojiArrows`, takes every stretch of them and judges a character the
+  face lacks by Word's listed holdings where they are listed; under
+  `'word'` the run draws each emoji it returns an em wide on Apple Color
+  Emoji's line. A run read out of a symbol face keeps its arrows-only rule.
+- **Measured, not modelled:** once Word has drawn an emoji in a paragraph's
+  stretch of one formatting, a character the face has, right after one Word
+  drew in Segoe UI Symbol or Cambria Math, is drawn in that face too, where
+  every code point between the two falls back to it: `♨♩♪♫` all Segoe UI
+  Symbol after the ♨, `⌚⌜⌠⌡` and `♨∬∫` all Cambria Math, where `♩♪♫` and
+  `⌜⌠⌡` draw Arial's ♪ ♫ ⌠ ⌡. It carries forward only, not over the emoji
+  itself, a space or a letter, and not into a character of another range (♪
+  after ⌜, ☻ after ♩ but after ☽; pull2 to pull5, 1545 pairs in pull4).
+  Ream keeps such a character in the run's face: no stand-in it has comes
+  nearer Word's width (Cambria Math's ⌠ is 14.73pt, Arimo's 7.25, Noto
+  Sans Math's 5.66), and its line is the neighbour's already.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-emoji-stretch.test.ts`, five cases, four failing on
+    ccbf09f: the stretch rule over ♥ ▪ ☿ ⌟ ☹ a space and a letter; ™ and ‼
+    among the emoji, © not; an Arial ♥ before ⌟ an em wide on the emoji line,
+    after it at Arimo's width on Cambria Math's; a lacked ☹ an em wide; the
+    ♥ kept under `'ream'`. `tests/emoji-arrows.test.ts` and
+    `tests/symbol-line.test.ts` unchanged but for the name.
+  - Against Word, the step between rows: pull1 (73 rows) 18 off by more than
+    0.3pt to none, summed 22.62 to 8.44pt; pull5 5 to 2 (😀, which Ream has
+    no face for, and `♨∬∫`, both off before); symfall1 3 to 2 (Calibri's
+    `▪▫` before ▬); pull3 1 to 0; arrowctx1, arrows1, emoji1, zapf2,
+    symfall2, formbox1 unchanged. Every emoji's advance in pull1 within
+    0.03pt of Word's 12.00. The same on 3a975e5, where the change sits.
+  - Corpus, ccbf09f against the change: nothing changes in either profile,
+    and none of the 1128 .docx holds ™, ♥, ✔, ☑ or any other of these
+    emoji in its text; the probes are the evidence.
+- **Open:** Word reckons the stretch over the runs of one formatting, Ream
+  over its run; an emoji beyond U+FFFF (😀) Ream draws as the face's
+  missing glyph, which Word draws an em wide on Apple Color Emoji's line.
+  Carlito maps ♩ (U+2669) to an empty glyph of no advance, so an Arial
+  run's ♩, which falls back to it, is drawn as nothing.
+
+### Stretches Word keeps apart — 2026-12-21, reamkit 1.38.0 (v1 e88a9ac)
+
+- **Change:** Word for Mac lays out each stretch of a paragraph on its own
+  and sets the stretches in the paragraph's order, as if the paragraph's own
+  level stood between two of them. A stretch ends where the direction its
+  runs state changes (`w:rtl`, a note's mark running as `wordNoteMarkRtl`
+  says) and where a list's marker ends; a change of the language of `w:rtl`
+  runs alone keeps them together. "אב 12" marked `w:rtl` and "ab" in a
+  `w:bidi` paragraph are "ab 12 בא", where UAX #9 joins the number and the
+  Latin at level 2, "12ab בא"; "ab אב" and "גד" marked `w:rtl` in a
+  left-to-right paragraph are "ab באדג", not "ab דגבא"; "12" not marked
+  between "גד" and "34" marked is "34 12 דג"; a list's "3.12.45", or a
+  bullet that is a Latin letter, stands at a `w:bidi` line's start with its
+  Latin label to its left, and a label not marked stays at the start before
+  German text in a run marked `w:rtl`; "אב 12" under he-IL and "34 نص"
+  under ar-SA are still read as one number, "1234" (our probes iso1 and
+  iso2, 21 rows, 20–21.12, and lv1, lv2, lnb2, lnb3, shy12). Ream gave
+  Word's stretches their levels but reordered a line by its levels alone,
+  as UAX #9 does.
+  `wordSegmentStretches` (core/bidi) gives each segment its stretch; under
+  `'word'` the bidi tokenizer puts one shared `BidiStretch` (its index and
+  the paragraph's level) on every token of a paragraph with more than one, a
+  hyphenated word's pieces keep it, and `lineVisualOrder` sets the
+  paragraph's level between two stretches. `lineReorders` sends a line of
+  left-to-right stretches in a right-to-left paragraph down the per-token
+  path of the PDF and SVG writers, and off the one-matrix one. LibreOffice
+  and `'ream'` stay with UAX #9.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-bidi-stretch-isolation.test.ts`, 21 cases, 16 failing on
+    e88a9ac, each on Word's order under `'word'`: the iso1 and iso2 rows
+    under `'word'` and `'ream'`, and a three-level number and an "o" bullet
+    in a `w:bidi` list item.
+  - Every probe with a Word PDF (192), each line's glyphs left to right
+    against Word's: 100 lines off before, 16 after, none worse. iso1 6 to 0,
+    iso2 9 to 0, lv1 16 to 0, lv2 10 to 0, lnb2 12 to 0, shy12 29 to 0,
+    nf3 11 to 10, shy8 7 to 6, lnb3's four bullets as Word's. Left: nf3's
+    mark before a run not marked (below), its yeh forms, shy8's breaks.
+  - Corpus, e88a9ac against the change: nothing changes in either profile,
+    in the 1156 Word documents (1135 `.docx`, 21 `.doc`) or the 139
+    right-to-left decks and sheets. 25 lines of 6 documents (tdf87533_bidi,
+    tdf118361_RTLfootnoteSeparator, tdf129659, indentation,
+    WordWithAttachments, F13-word-number-formats.doc) hold more than one
+    stretch, and keeping them apart moves nothing on any of them.
+- **Closed by it:** a mark marked `w:rtl` alone between two runs not marked,
+  in a right-to-left paragraph, splits them in Word (nf3 row 6, open in the
+  entry on notes' marks): it is a stretch of its own.
+- **Open:**
+  - Where a mark ends a right-to-left stretch and a run not marked `w:rtl`
+    follows it to the paragraph's end, Word sets that run inside the stretch
+    (nf3 row 1, nf4 rows 1–4 and 8), as before. Closed 2026-12-22 (the
+    runs after a note's mark, above).
+  - Footnotes numbered again on each page (`w:numRestart w:val="eachPage"`,
+    sprmSRncFtn 2) are read but count on through the document from 1. None
+    of the corpus's 1114 readable `.docx` and 34 `.doc` (21 of the corpus,
+    13 fixtures) sets it, in a section or in settings; 21 `.docx` are broken
+    zips Ream cannot read either. Left open.
+
+### A form checkbox drawn as Word draws it, at its own size — 2026-12-20, reamkit 1.38.0 (v1 aa4b13a)
+
+- **Change:** Word for Mac draws a FORMCHECKBOX itself, not as a glyph: a
+  square stroked 0.72pt in the run's colour, 1.08pt inside a cell as wide as
+  the line of the run's face at the box's size is tall, standing on that
+  line, and a ticked box crossed corner to corner, 0.48pt. The size is the
+  `w:checkBox`'s `w:size`, else (`w:sizeAuto`, or neither) the run's: cells
+  of 13.80pt for Times New Roman and Arial at 12pt, 14.65pt for Calibri,
+  13.59pt for Courier New, 9.20pt at a `w:size` of 8pt and 34.50pt at 30pt,
+  each line as tall as the face's at that size. It is underlined and
+  highlighted with its run; its bold, italic and character spacing change
+  nothing (our probes cb1 to cb3, 20.12). Ream drew a ☐ or ☒ of Noto Sans
+  Symbols 2 at the run's size, 9.85pt wide at 12pt whatever `w:size` said.
+  The parser reads `w:size` into `Run.formCheckBox` (`checked`, `sizePt`);
+  under `'word'` the run plan measures the cell with the face's Word line
+  and makes one text token of it that shows no text
+  (`TextToken.formCheckBox`), which the PDF and SVG writers stroke
+  (`formCheckBoxShapes`). The other profiles draw the ☐ as before.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-form-checkbox.test.ts`, five cases, four failing on
+    aa4b13a: `w:size` read in points; the cell's width and reach at the run's
+    size and at `w:size`; a line holding a 20pt box as tall as one of 20pt
+    text; the ☐ kept under `'ream'`; the SVG's square and diagonals in the
+    run's red at 0.72 and 0.48pt, with no ☒.
+  - cb1 (12 rows), cb2 (8) and cb3 (9) against Word (`read-cb.py`): every
+    advance, square and baseline within Word's 0.24pt grid, a superscript
+    box's full size and rise among them, but cb3's box raised by
+    `w:position`. formbox1, the step between its 39 rows against Word's:
+    summed error 40.67 to 3.92pt, 6 rows off by more than 0.3pt to none.
+  - Corpus, aa4b13a against the change: the 5 of 1156 .docx and 139 .doc
+    that hold a checkbox change under `'word'`, none under `'ream'`, no page
+    count; their boxes drawn at Word's size and upright in italic runs,
+    checkboxes.docx's text box as wide as its wider line.
+- **Open:** Word makes a box raised by `w:position` taller by the raise
+  (19.80pt for a 6pt raise at 12pt), which Ream does not (the rule: what
+  stays open, above); .doc checkboxes are not read as fields.
+
+### Small capitals as Word sets them — 2026-12-20, reamkit 1.38.0 (v1 d2bf31c)
+
+- **Change:** Word for Mac sets a `w:smallCaps` run's letters that were lower
+  case at four fifths of the run's size rounded to the nearest half point:
+  7 at 9 pt, 9 at 11, 9.5 at 12, 10.5 at 13, 11 at 14 (Courier New's
+  advances name the size; the PDF draws it on Word's grid of 0.24 pt, 9.6 for
+  9.5). Every space of the run, U+0020 and the ideographic U+3000, is set
+  small too, between two capitals as between small letters; a no-break, en
+  or thin space keeps the run's size, as digits, punctuation and capitals
+  do. A "ß" stays a "ß", small, where it was set "SS". The line the small
+  letters stand on is as tall as the run's own size makes it: three lines of
+  20 pt small capitals stand 22.66 pt apart, as plain capitals do (our probes
+  sc1 to sc3, 20.12). Ream set them at four fifths exactly, its spaces at the
+  run's size and its lines by the small size, as LibreOffice does, which the
+  other profiles keep. Under `'word'` `displayCapsRuns` sets them so, and its
+  small runs carry the run's size as their line's (`LaidRun.lineSizePt`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-small-caps.test.ts`, three cases, two failing on d2bf31c:
+    "ab CD 1x" at 12 pt and "ab" at 11, "ß" beside a no-break space, under
+    `'word'` and `'ream'`; the steps between lines of small capitals and of
+    capitals.
+  - sc1 (15 rows) and sc3 (5) against Word (`cmp-sc.py`, the advance of every
+    glyph but the last): 0 and 1 rows differ, where 13 and 5 did; the one
+    left is Cousine's thin space, wider than Courier New's.
+  - Corpus, d2bf31c against the change: 8 of 1156 .docx and 139 .doc change
+    under `'word'`, none under `'ream'`, no page count; their small capitals
+    are set at the new size with small spaces, the lines of
+    dml-groupshape-capitalization's and tdf75573_page1frame's as tall as the
+    run, one line of the latter's frame breaking a word later, FDO77715's
+    contents keeping their pages with fewer leader dots.
+- **Open:** a soft hyphen in small capitals, which Word keeps optional, is
+  read as before; `w:caps` and its "ß" were not measured.
+
+### A right-to-left paragraph's "•" by its complex-script cut, and its number whole at a solidus — 2026-12-20, reamkit 1.38.0 (v1 9d0a55d)
+
+- **Change:** in a right-to-left paragraph Word for Mac sets a bullet it
+  draws as a run marked right to left, a "•", bold and leaning as `w:bCs`
+  and `w:iCs` of the paragraph's style, its mark and its level say, the
+  level's last, as it sets a number: Arial Bold leaning under a style or a
+  mark stating both, upright and regular where the level or the mark turns
+  them off (our probes lv1 and lv2, 20.12). Symbol's bullet and Courier New's
+  "o" keep the Latin side and stay regular, and a left-to-right paragraph's
+  bullets stay as their level alone says, a style's `w:b` reaching none of
+  them. Ream set every bullet by its level alone (8c3fbb2), so a "•" under
+  such a style or mark stood regular. A right-to-left paragraph's number
+  keeps "/" a common separator, as UAX #9 has it: "%1/%2/%3" is drawn
+  "3/12/45" whole, its "/" in Courier New with the digits, where a run's
+  "17/12/2026" is split at it; Ream split the number "45/12/3". Multi-level
+  numbers otherwise read as one-level ones do: "%1.%2.%3" is "3.12.45" whole,
+  "%1-%2)" under ar-SA "(12-3", under he-IL "(3-12".
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, two cases more, failing on 9d0a55d:
+    a "•" under a mark stating `w:bCs` and `w:iCs`, and under a level turning
+    them off; an "o", and a left-to-right paragraph's "•" under a mark marked
+    `w:rtl`, regular; a three-level "%1/%2/%3" drawn "3/12/45" in the ascii
+    face.
+  - lv1 (69 rows) and lv2 (24) under `'word'` against Word (`cmp-lnb2.py`,
+    the number's glyphs in drawn order): 3 rows of lv1 differ and none of
+    lv2, where 8 and 2 did.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes.
+- **Open:**
+  - A right-to-left paragraph's number ending in a digit stands to the
+    left of left-to-right text after it ("3.12.45" before "R|"), where Word
+    sets it at the line's right: the stretches meet at level 2, and Ream's
+    levels join them. Closed by the stretches set apart (113fa96): the 195
+    lines of lv1, lv2, lnb1 and lnb2 stand in Word's order (22.12).
+  - A number of a level of Arabic letters, "%1.%2." of arabicAlpha 12
+    ("3.س."), draws its "3" in the ascii face under he-IL, and in a
+    left-to-right paragraph under a mark marked `w:rtl` "3.س.45" is bold and
+    italic at the complex-script size where "3.س." is regular at the Latin
+    one: Word seems to read the number by what ends it. Not modelled.
+    Closed: it reads it by the script its level writes (43becf8).
+
+### A section's note numbering: its start and its restart — 2026-12-20, reamkit 1.38.0 (v1 494f9ea)
+
+- **Change:** each section states the number its notes start at and where
+  their count starts again: `w:numStart` and `w:numRestart` of its
+  `w:footnotePr` and `w:endnotePr`, in a .doc sprmSNFtn (0x503F) and
+  sprmSRncFtn (0x303C), sprmSNEdn (0x5041) and sprmSRncEdn (0x303E), as Word
+  writes them. Word for Mac numbers a section that starts its count again at
+  each section from its start, and gives a note in a section that runs on its
+  start plus the numbered notes of its kind before it in the whole document,
+  whatever sections between started again: a third section starting at 20
+  after four footnotes, the second of them starting again at 10, prints 24
+  and 25, its endnotes from 30 "xxxiv" and "xxxv". A start of 0 in Roman
+  numerals prints nothing. It reads them from the section alone: the
+  settings' `w:footnotePr` and `w:endnotePr` number nothing, their start,
+  restart and numerals alike, nor a .doc's Dop nFtn and rncFtn, which Word
+  writes as the first section's (our probes nst a–k, 11 documents, and Word's
+  .doc of nstd with two copies patched by script, 20.12). Ream read neither
+  start nor restart, and printed the notes in the settings' numerals where
+  the last section named none: 12 of the 14 probes differed, 1 does now.
+  `NoteCount` takes each section's `NoteNumbering`
+  (`SectionProperties.footnoteNumberStart`, `footnoteNumberRestart`, the
+  endnotes' likewise); the layout and the HTML writer number a note by the
+  section its reference is in; the .docx writer writes them back.
+- **Skills:** none.
+- **Checks:**
+  - `tests/footnotes.test.ts`, `tests/html-writer.test.ts` and
+    `tests/doc-word-files.test.ts`, five cases failing on 494f9ea: nstd's
+    three sections under settings that start at 7 each section, laid out and
+    read and written; numerals named by the settings alone printed as Word's
+    own; the HTML writer's notes after a section of none; a .doc's three
+    SEPs of sprmSNFtn, sprmSRncFtn, sprmSNEdn and sprmSRncEdn.
+  - nst a–k and the .docs against Word (`pdftotext`, body and notes in
+    order).
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes. Its one section starting its notes again,
+    fdo77725's, has one footnote.
+- **Open:**
+  - A count started again on each page (`eachPage`, Rnc 2) starts at 1 on
+    every page in Word, whatever the start (nste); Ream numbers the notes
+    before laying the pages and runs the count on from 1. A second pass of
+    the layout would number them by the page they land on.
+
+### A note's mark and a page number in a right-to-left run — 2026-12-20, reamkit 1.38.0 (v1 ff9ecb3)
+
+- **Change:** Word for Mac draws a note's mark in a run marked `w:rtl` or
+  `w:cs` in the run's ascii face, in any language, at its complex-script
+  size and cut: a footnote's "12" in Courier New where the run's cs font is
+  Arial, under ar-SA and he-IL alike, in the text and in the note, a 13 pt
+  superscript of `w:szCs` 40 and regular where `w:b` is on and `w:bCs` off.
+  A `PAGE` or `NUMPAGES` field's digits are faced as the run's own: "56" in
+  Courier New under ar-SA and none, in Arial under he-IL, in the text and in
+  a footer. A mark's direction is what stands before it: right to left after
+  a right-to-left stretch, whether or not its own run is marked `w:rtl`;
+  elsewhere right to left only where its run is marked so in a right-to-left
+  paragraph. So a mark marked `w:rtl` at the start of a left-to-right
+  paragraph, or after "ab ", stands to the left of the right-to-left text
+  after it, a mark not marked between "نص " and " نص" inside them, and in a
+  right-to-left paragraph one not marked joins "ab " and " cd" (our probes
+  nf1 to nf4, 72 lines, 20.12). Ream drew every such mark and page number in
+  the cs face and set a mark as its own run said: 54 of the 72 lines differed,
+  8 do now. Under `'word'` the fill marks a note's mark (`isWordNoteMark`) and
+  a page number of European digits `europeanNumber` whole, and the layout's
+  levels set a mark as `wordNoteMarkRtl` says (`BidiSegment.noteMark`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, two cases more, failing on ff9ecb3:
+    a footnote's mark under he-IL in the text and in the note, and a `PAGE`
+    field under ar-SA and he-IL, in their faces under `'word'` and `'ream'`;
+    a mark at the start of a left-to-right paragraph, between two
+    right-to-left runs, and in a right-to-left paragraph between "ab " and
+    " cd", against plain digits there.
+  - nf1 to nf4 under `'word'` against Word (`cmp-spans.py`, digits as one).
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    two pages change under `'word'`, each a note's own mark in the note's
+    text moved to its ascii face, where it stood: tdf118361's "1" from Tinos
+    to Carlito (Calibri), tdf129659's endnote "1" from Arimo to the
+    half-width Latin of the Mincho face Liberation Serif's Shift-JIS entry is
+    set in, its "2" from Arimo to Tinos (David CLM).
+- **Open:**
+  - Where a mark ends a right-to-left stretch and a run not marked
+    `w:rtl` follows it to the paragraph's end, Word sets that run inside the
+    stretch too ("ab" of "نص " + mark + " ab" to the left of the mark); where
+    a right-to-left run follows it, outside. Not modelled (nf4 rows 1–4, 8).
+    Closed 2026-12-22 (the runs after a note's mark, above).
+  - In a right-to-left paragraph a mark marked `w:rtl` alone between two
+    runs not marked splits them in Word; Ream's levels join it to them, as
+    before (nf3 row 6). Closed by the stretches set apart (113fa96).
+  - A `w:fldSimple` `PAGE` result Word updates in the document's default
+    font, not its run's; Ream keeps the run's (nf1 row 4). Measured
+    2026-12-22: the paragraph style's (what stays open, above).
+  - `w:numStart` of `w:footnotePr` and `w:endnotePr` is not read: Word
+    numbers nf1's notes from 12 and 34, Ream from 1. Closed: a section's is
+    read (9d0a55d), and nf1's notes are numbered as Word's.
+  - Marks of the author's own (`w:customMarkFollows`) and marks in other
+    numerals than decimal are not measured.
+
+### A right-to-left stretch read anew where its runs' language changes — 2026-12-20, reamkit 1.38.0 (v1 85038f7)
+
+- **Change:** Word for Mac reads a stretch of runs marked `w:rtl` anew
+  where the complex-script language of its runs (`w:lang w:bidi`) changes,
+  opening as the new language says and forgetting what came before (our
+  probes ml1 and ml2, 33 rows, 20.12): "12-34" under ar-SA is drawn "34-12",
+  as after an Arabic letter, after a run "ש " under he-IL, ar-EG or yi, and
+  "12-34" after one under ar-SA or none; under he-IL "12-34" after a run
+  "ع " under ar-SA or yi, "34-12" after one under he-IL. A change of tag
+  alone counts (ar-SA to ar-EG, he-IL to yi), no language stated reads as
+  ar-SA, and a number after a Latin letter of a run in another language is
+  no longer the letter's (rule W7): "a" under ar-SA then "12-34" under ar-EG
+  is drawn "34-a12", its digits in the ascii face. Ream read a stretch by
+  its first run's language whole: 16 of ml1's 18 rows were drawn otherwise.
+  Under `'word'` a right-to-left stretch now ends where the language changes
+  (`wordSameRtlStretch`), in the layout's levels (`segmentLevels`) and in the
+  Word fill's split of its numbers (`withWordRtlNumbers`).
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on 85038f7: the
+    order of "ש " and "12-34" under he-IL and ar-SA, ar-EG and ar-SA, ar-SA
+    twice, none and ar-SA, of "ع " and "12-34" under yi and he-IL, he-IL
+    twice; under `'embedding'` as before; and "a" under ar-SA then "12" under
+    ar-EG in the ascii face.
+  - ml1 and ml2 under `'word'` against Word (`cmp-cd.py`): 33 rows, none
+    differ now; cd1 to cd4 as before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes; none changes language inside a stretch of runs marked
+    `w:rtl`.
+- **Open:** a language change inside a stretch of runs marked `w:cs` but
+  not `w:rtl`, and between a right-to-left paragraph's runs not marked, are
+  not measured.
+
+### A right-to-left run's fullwidth digits, in its East Asian face — 2026-12-20, reamkit 1.38.0 (v1 after dc0a102)
+
+- **Change:** Word for Mac draws the fullwidth digits of a number of a run
+  marked `w:rtl`, "１２３", in the run's East Asian face, where the rest of the
+  run is in its complex-script one: MS Gothic in our probe cd2 (20.12), whose
+  run names Courier New, Verdana and Arial and no East Asian font, at the
+  complex-script size. Ream drew them in the complex-script face: the slot of
+  a run marked `w:rtl` was `cs` for every character (`fontSlotOf`). Under
+  `'word'` the Word fill now splits such digits off as it splits a European
+  number (`withWordRtlNumbers`), into a run of their own marked
+  `eastAsianNumber`, which the layout draws and stands on the line of its
+  eastAsia slot (`wordSlotOf`, `wordFamilyOf`), as for a run not marked; the
+  same conditions hold: a number as the bidi rules read the stretch, in a
+  language whose European digits Word sets apart, in a run that may be split.
+- **Skills:** none: `supply-fonts` names the European digits' face, not
+  this.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on dc0a102:
+    "ب １２３ 45" in a run marked `w:rtl` in Arabic, cut into the fullwidth
+    number marked for the East Asian face and the European one for the
+    ascii face, unsplit under `'ream'`, typeset twice the same.
+  - cd2 under `'word'`: "１２３" drawn in Ream's East Asian face at 12 pt,
+    Word's MS Gothic at 12; the other 32 rows as before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`:
+    no page changes; none holds fullwidth digits in a run marked `w:rtl`.
+- **Open:**
+  - The rest of a run marked `w:rtl` that Word may set in its East Asian
+    face — Han, Kana, Hangul, fullwidth letters and signs — is not measured,
+    nor fullwidth digits under Hebrew or Yiddish, after a Latin letter, or in
+    a run marked `w:cs` alone.
+
+### A left-to-right paragraph's list number under a mark or level marked right to left — 2026-12-20, reamkit 1.38.0 (v1 after 8c3fbb2)
+
+- **Change:** under `'word'` a left-to-right paragraph's list number is set
+  as Word for Mac sets it where its mark or its level is marked right to left
+  or complex script, or where it holds an Arabic or Hebrew letter (our probes
+  lnb1 and lnb2, 49 rows of a left-to-right paragraph, 20.12). Word takes the
+  number's size by the paragraph mark's `w:rtl` or `w:cs`, its bold and
+  italic by the level's:
+  - Under a mark marked `w:rtl` or `w:cs`, "1." is set left to right in the
+    ascii face, bold and italic by `w:b` and `w:i`, at the `w:szCs` size: in
+    Courier New bold italic at 20 pt under a mark of 7 pt with a `w:szCs` of
+    20; so are "A.", "i.", "1)", "1-" and "(1)". Ream set it as a run marked
+    right to left, regular, in the complex-script face, drawn ".1".
+  - Under a level marked `w:rtl`, regular at 7 pt, in Courier New.
+  - An Arabic or Hebrew letter of it, of `arabicAlpha` or `hebrew1`, is set
+    by its complex-script properties, as a run marked right to left, under
+    any mark, regular at 20 pt in Arial; the signs beside it, "." and ")",
+    regular at the Latin size in the ascii face, Courier New at 7 pt, 7 under
+    a mark marked `w:rtl` too. Ream set the letter bold and italic at 7.
+  - A bullet in a symbol face or of a Latin letter stands at the Latin size
+    under a mark marked `w:rtl`, Symbol's and Courier New's "o" at 7 pt;
+    another at the mark's, a "•" in Verdana at 20. Ream set them at 20, in
+    the complex-script face.
+  The numbering keeps on the marker's run which of the mark and the level is
+  marked (`Run.listMarkerLatin.mark` and `.level`), and `withWordListMarkers`
+  cuts and sets the pieces; in a right-to-left paragraph a Latin letter of a
+  number takes the same rule, unchanged where the probes measured it.
+- **Skills:** `supply-fonts`: a left-to-right paragraph's number under a mark
+  marked right to left is set left to right, bold and italic by `w:b` and
+  `w:i`, at the `w:szCs` size.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, one case more, failing on 8c3fbb2:
+    the number under a mark marked `w:rtl` and one marked `w:cs`, its face as
+    laid out, under a level marked `w:rtl`, an Arabic letter's under a plain
+    mark and one marked `w:rtl`, a Hebrew letter's between brackets, and the
+    bullets under a mark marked `w:rtl`; four more typeset twice the same.
+  - lnb1, lnb2 and lnb3 under `'word'` against Word (`cmp-lnb.py`): of the 49
+    rows of a left-to-right paragraph 24 differed on 8c3fbb2, none now, but
+    for Symbol's italic, drawn in Arimo's italic where Word leans Symbol; lnb2
+    matches Word in all its 66 rows. The zero-width non-joiner Ream sets after
+    an Arabic letter of a number goes with the letter.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`,
+    against 8c3fbb2's Word code: no page drawn otherwise. One `.doc`,
+    F13-word-number-formats, changes on page 9 only where it draws the
+    zero-width non-joiner after an Arabic letter of a number, now with the
+    letter, its pixels the same; five `.docx` change their bytes, not their
+    pages, under `'ream'` as under `'word'`, by v1's slide commits.
+- **Open:**
+  - A level marked `w:cs`, and one marked `w:rtl` under a mark marked so,
+    follow the rule unmeasured; so does a level marked `w:rtl` with a bullet,
+    and a number of a right-to-left paragraph under a level marked `w:rtl`.
+  - The signs beside an Arabic or Hebrew letter take `w:bCs` and `w:iCs`
+    unmeasured: regular in every probe.
+
+### A right-to-left paragraph's mark and list number, and a bullet's bold — 2026-12-20, reamkit 1.38.0 (v1 after 327c36f)
+
+- **Change:** Word for Mac sets a list's marker and a right-to-left
+  paragraph's mark otherwise than Ream did (our probes csm1 and lnb1 to lnb3,
+  122 rows of numbers and bullets, 20.12):
+  - **The mark.** An empty paragraph that is right to left (§17.3.1.6
+    `w:bidi`) stands at its mark's `w:szCs`, as one whose mark is marked
+    `w:rtl` or `w:cs`, whether or not the mark is: four of a mark of 7 pt and
+    `w:szCs` 24 take 124.08 pt in Word, 46.00 in Ream before, 124.19 now. Its
+    runs keep their `w:sz` (csm2). `resolveMarkProperties` resolves a mark so,
+    and the layout stands an empty paragraph on it, in every profile, as it
+    stands a mark marked `w:rtl`; LibreOffice stands every empty mark at its
+    `w:sz`, however marked (46.00 in all six groups of csm1).
+  - **The number.** Under `'word'`, a right-to-left paragraph's number is a
+    run marked right to left of its own, at the line's start: set by its
+    complex-script properties, bold, italic and at the size `w:bCs`, `w:iCs`
+    and `w:szCs` give (the mark's, the level's over them), italic leaning as
+    such a run's, drawn right to left, "1." as ".1" before a Latin label, its
+    European digits in the ascii face as a right-to-left run's (unless its
+    `w:lang w:bidi` is Hebrew or Yiddish) and the rest in the complex-script
+    face. A Latin letter of it, of a roman numeral or an alphabet's number,
+    keeps the Latin side: "A." under a mark bold and italic at 7 pt with
+    `w:szCs` 20 is an "A" in Courier New bold italic at 7 pt and a "." in
+    Arial at 20; under a mark marked `w:rtl` or `w:cs`, which the cascade
+    sets by its complex-script properties, the "A" is bold italic at 20 pt,
+    by the Latin bold and italic at the complex-script size. The numbering
+    keeps the marker's Latin form on its run (`Run.listMarkerLatin`) for it.
+    Ream set the number by the mark's Latin properties in the
+    face of its slot, and ordered it with the text after it, so it stood
+    after a Latin label: "1.R9|" where Word draws "R9|.1". `withWordListMarkers`
+    in the Word fill cuts a right-to-left paragraph's marker so, the numbers'
+    split (`withWordRtlNumbers`) now reaches a list's number, and the layout
+    reads a marker as a stretch of its own (`BidiSegment.marker`).
+  - **Bullets.** Word sets a bullet bold and italic as its level's own `w:rPr`
+    states, and never as the paragraph mark: a mark bold and italic leaves
+    Symbol's, Verdana's and Courier New's bullets upright and regular, a level
+    that states both sets them bold italic (lnb3). A number keeps the mark's.
+    Ream set a bullet in the mark's. The numbering now writes what the level
+    states on the bullet's run (`Run.listMarkerForm`), and under `'word'` a
+    bullet is set by that alone; LibreOffice sets it in the mark's, as Ream
+    still does under the other profiles. In a right-to-left paragraph a bullet
+    in a symbol face or of a Latin letter keeps the Latin side, at `w:sz`
+    under any mark (Symbol's bullet, Courier New's "o"), another is set as
+    the number is ("•" in the complex-script face at `w:szCs`).
+- **Skills:** `supply-fonts`: under `'word'` a right-to-left paragraph's list
+  number is set as a run marked right to left, and a bullet is bold and
+  italic only as its level states.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, 7 cases, 6 failing on 327c36f, all
+    but each typeset twice the same: the number of a right-to-left paragraph
+    as typeset, by the mark
+    and by the level's `w:bCs` and `w:iCs`, and not under `'ream'` nor in a
+    left-to-right paragraph; its order and faces as laid out, under an Arabic
+    or no language and under Hebrew; a Latin letter of it under a plain
+    mark, a `w:rtl` one and a `w:cs` one; a bullet's bold and italic by its level and not its
+    mark, the mark's under `'ream'`; a right-to-left paragraph's bullets by
+    their code; each typeset twice the same; an empty right-to-left
+    paragraph's mark at its `w:szCs`, the paragraph after it lower.
+  - lnb1, lnb2 and lnb3 under `'word'`, the face, size, cut, lean and order
+    of every glyph of each number and bullet against Word's
+    (`.git/wip-wsym/rd/cmp-lnb.py`): of the 73 rows of a right-to-left
+    paragraph, 57 differed on 327c36f and none now, but for how the
+    stand-ins fake a cut (Noto Sans Arabic's bold, drawn twice, and Symbol's
+    italic, drawn in Arimo's italic where Word leans Symbol). Of the 49 rows
+    of a left-to-right paragraph 30 differed and 24 do now, every one a
+    number or bullet under a mark marked `w:rtl` or `w:cs`, or an Arabic or
+    Hebrew letter of a number (see Open). csm1: the right-to-left
+    paragraph's four empty marks 124.19 pt to Word's 124.08, the rest as
+    before.
+  - The corpus, 1156 `.docx` and 139 `.doc` under `'word'` and `'ream'`,
+    every changed page looked at: under `'word'` 9 files changed, none of
+    the `.doc`. Bullets that took the mark's bold or italic are regular
+    (fdo76098, fdo78420, lvlPicBulletId, rhbz988516, tdf102466,
+    tdf123636_newlinePageBreak2, form_footnotes), as Word sets them;
+    tdf87533_bidi's Symbol bullets, in a right-to-left paragraph, are drawn
+    in Symbol, not the complex-script face, their lines lower by Symbol's
+    taller line; tdf129659's footnote separator, in a right-to-left Normal,
+    stands on its mark at the `w:szCs` of 12 pt, not the 10 of its `w:sz`,
+    the notes 1.2 pt lower, under `'ream'` too, its only change.
+- **Open:**
+  - A left-to-right paragraph's number under a mark marked `w:rtl` or
+    `w:cs`: Word sets it left to right in the ascii face, bold and italic by
+    `w:b` and `w:i` at the `w:szCs` size ("1." bold italic Courier New at
+    20 pt), Ream as a right-to-left run. An Arabic or Hebrew letter of a
+    left-to-right paragraph's number is at its `w:szCs` and regular in
+    Word, and a "." after it regular at `w:sz` in the ascii face.
+  - LibreOffice stands every empty mark at its `w:sz`: under `'libreoffice'`
+    with its per-letter rule.
+
+### A right-to-left run's European numbers, read and drawn as Word does — 2026-12-20, reamkit 1.38.0 (v1 after 4aec547)
+
+- **Change:** Word for Mac reads and draws the European numbers of a run
+  marked `w:rtl` by the run's complex-script language (§17.3.2.20
+  `w:lang @w:bidi`, a .doc's `sprmCLidBi`), which Ream did not read (our
+  probes cd1 to cd4, 113 rows, 20.12). Under `'word'`:
+
+  - **Order.** A stretch of right-to-left runs whose first run's language is
+    Arabic, or not stated, opens as after an Arabic letter, so a European
+    number before any letter of it is an Arabic one (rule W2 of UAX #9),
+    which neither a sign beside it nor a plus or minus between keeps whole:
+    Word draws "4-5" "5-4", "50%" "%50" and "$50" "50$" under ar-SA, ar-EG
+    and no language. Under he-IL, yi, fa-IR, ur-PK, ps-AF, syr-SY, dv-MV,
+    ug-CN, ckb-IQ, en-US and fr-FR it draws them whole, as it does after a
+    Hebrew letter under any. A no-break space is a plain neutral in such a
+    stretch, as the solidus already was: "1 2" is drawn "2 1". Ream read
+    every stretch as opening after a Hebrew letter, and kept them all whole.
+    `wordRtlStretch` in `segments.ts` reads a stretch so for
+    `segmentLevels`, and the layout hands each segment its run's language.
+  - **Face.** Word draws such a number in the run's ascii face, where the
+    rest of the run is in its complex-script one: its digits, and the signs
+    the bidi rules keep whole with them (a colon, a full stop or a comma
+    between two digits, ٫ and ٬; after a Hebrew letter a plus between, and a
+    $, #, %, ‰ or ° beside), all but a hyphen-minus, which Word keeps whole
+    in "ש 1-2" and draws in the complex-script face. Not under Hebrew or
+    Yiddish; not after a Latin letter of the stretch, whose such a number is
+    (rule W7: "a 123" and "a1b2c3" are Arial's whole); not Arabic-Indic or
+    superscript digits, nor the blanks between numbers. A run marked `w:cs`
+    alone keeps its digits in the complex-script face, fullwidth ones go to
+    the East Asian one. Ream set them all in the complex-script face. The
+    Word fill now splits a run marked `w:rtl` where its numbers stand
+    (`withWordRtlNumbers`), each number a run of its own marked
+    `europeanNumber`, which the layout sets in its ascii slot (`wordSlotOf`)
+    and on that face's line (`wordFamilyOf`). A run that is more than its
+    text (a note's mark, a field, a list marker, a picture, a comment's
+    anchor) is not split.
+
+  The language is read in every profile (`RunProperties.bidiLang`) and
+  written back; the .doc's language table gains Yiddish, Syriac, Dhivehi,
+  Uyghur and Kurdish, which would read as unstated, and so as Arabic.
+- **Skills:** `supply-fonts`: under `'word'` the European numbers of a run
+  marked `w:rtl` are drawn in its ascii face, unless its `w:lang w:bidi` is
+  Hebrew or Yiddish.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, 8 cases, all failing on 4aec547 but the
+    one that guards what keeps: the language read from a .docx and a .doc;
+    the order under Arabic, no, Hebrew and Persian languages, after a Hebrew
+    letter, through a separator, under `'embedding'`; a no-break space; the
+    layout's levels by the run's language; the face of digits, of a number
+    whole, and of the signs it keeps; the complex-script face under Hebrew
+    and Yiddish, after a Latin letter, and under `'ream'`; a .doc's, by
+    `sprmCLidBi`; the split, under `'word'` alone, read again unchanged.
+  - cd1 to cd4 under `'word'`, the face (the ascii slot's or another) and
+    the order of every glyph against Word's: 74 rows differed, two now,
+    "1٫2" and "3٬4", whose separators Ream sets in the ascii slot as Word
+    does but Cousine, Courier New's stand-in, lacks, so Noto Sans Arabic
+    draws them.
+  - The related test files (bidi, fonts, Word and .doc readers, cascade):
+    65 files, 998 tests, pass.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against 4aec547,
+    both profiles: no page count moved, nothing under `'ream'`, no sheet or
+    deck. Two documents changed under `'word'`, each page looked at:
+    - FDO76312: the subtitle "2013", a run marked `w:rtl` under the defaults'
+      ar-SA, in the ascii slot's Cambria (Caladea) where it stood in the
+      complex-script slot's Arial;
+    - tdf87533_bidi: the numbers of "1-" and "2-", bold runs marked `w:rtl`
+      under ar-IQ, in the ascii slot's Calibri; their lines stand on that
+      face's too, and the page's baselines move down 0.3 to 2.4 pt.
+- **Open:**
+  - East Asian text in a run marked `w:rtl`: Word sets fullwidth digits in
+    the East Asian slot (MS Gothic in cd2), Ream in the complex-script one
+    (`fontSlotOf` sets such a run in `cs` whole); the rest of it is not
+    measured.
+  - A stretch whose runs are in different languages: its first run's
+    decides how it opens, measured only on stretches of one language.
+  - A note's mark or a field's number in a run marked `w:rtl` is not split,
+    and how Word draws its digits is not measured.
+
+### A right-to-left run set by its complex-script properties — 2026-12-20, reamkit 1.38.0 (v1 after 7762caf)
+
+- **Change:** Word sets a run marked right to left or complex script
+  (`w:rtl`, `w:cs`) bold, italic and at the size its complex-script
+  properties give (§17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39
+  `w:szCs`), every character of it, its Latin and its digits as well as its
+  Arabic and Hebrew, and its `w:b`, `w:i` and `w:sz` play no part. A run
+  marked neither is set by `w:b`, `w:i` and `w:sz`, its Arabic and Hebrew
+  too (our probe cs1, 60 rows, Word for Mac, 20.12). An unstated `w:bCs` or
+  `w:iCs` is off at every layer: a paragraph style's `w:b` leaves such a run
+  regular, its `w:bCs` sets it bold, and `w:b` with `w:bCs="0"` is regular.
+  An unstated `w:szCs` is 10 pt whatever `w:sz` says, the run's, a style's
+  or the defaults', and 12 pt in a package that writes no `w:rPrDefault`
+  (cs2a, cs2b, cs2c). Ream read none of the three: a right-to-left run took
+  `w:b`, `w:i` and `w:sz`, so a document that states `w:sz` alone set its
+  Arabic at that size, and one that sizes it by `w:szCs` set it at the Latin
+  size. The cascade now carries `boldCs`, `italicCs` and `fontSizeCsPt`;
+  `withComplexScriptForm` in `resolver.ts` sets a run marked `rtl` or
+  `complexScript` in them; the .docx reader reads the three elements, the
+  .doc reader `sprmCFBoldBi`, `sprmCFItalicBi` and `sprmCHpsBi` (20
+  half-points unstated, as `sprmCHps`). The Word readers state the
+  unstated size at the root of their cascade, so a run of any other source,
+  which states none, keeps its own; it holds in every profile, as
+  LibreOffice sets the three packages' Arabic alike. LibreOffice goes by
+  the letters instead of the run: an Arabic or Hebrew letter takes the
+  complex-script properties whatever its run says, a Latin one `w:b`, `w:i`
+  and `w:sz` in a `w:rtl` run too (cs1). That rule is not followed under
+  `'libreoffice'`; the two agree on the Arabic of a right-to-left run.
+
+  Under `'word'`, Word draws the italic of a run marked `w:rtl` in the run's
+  upright faces, leaning by 0.34 (0.3398 in every slanted span of cs1, the
+  Arabic, which no italic cut of Arial, Times New Roman or Courier New has,
+  and the Latin and the digits, which they have), where Ream set the
+  italic face, or slanted a face without one by its faked italic's 0.2126.
+  A run marked `w:cs` alone is set in its italic faces, as one marked
+  neither. `withWordDefaultFont` sets such a run upright with
+  `italicShear` 0.34, the tokenizer leans each face that draws it
+  (`SyntheticFace.shear`), and the PDF and the SVG draw that shear
+  (`italicShear` in `line-paint.ts`).
+- **Skills:** `supply-fonts`: a run marked `w:rtl` or `w:cs` is set by its
+  complex-script properties, 10 pt unstated, and under `'word'` its italic
+  is its upright faces leaning.
+- **Checks:**
+  - `tests/complex-script-properties.test.ts`, 9 cases, all failing on
+    3cfdb05 but the two that guard what keeps:
+    `w:bCs`, `w:iCs` and `w:szCs` at every layer (run, character style,
+    paragraph style, defaults) over `w:b`, `w:i` and `w:sz` in a run marked
+    `w:rtl` or `w:cs`, none of them in a run marked neither; the unstated
+    size under an empty, a stated and no `w:rPrDefault`, and with no styles
+    part; under `'word'`, which fills only an unstated `w:sz`; a resolved run
+    resolving to itself and written back as it is set; a right-to-left run
+    of another source keeping its own bold and size; the .doc's
+    `sprmCFBoldBi`, `sprmCFItalicBi` and `sprmCHpsBi`; the lean, as run
+    properties under `'word'` and `'ream'` and as the PDF's and the SVG's
+    text matrix. Two older tests set Arabic and Devanagari in runs marked
+    `w:rtl` and `w:cs` at `w:sz` 22 with no `w:szCs`, in a package with no
+    `w:rPrDefault`: they now state `w:szCs` 22, as the size they measure
+    the faces at is now 12 pt otherwise; the parsed defaults now carry the
+    10 pt.
+  - cs1 (60 rows: `w:b`, `w:bCs`, `w:i`, `w:iCs` and `w:sz` 10 with
+    `w:szCs` 18, over Arabic, Latin, Hebrew, digits and a mixed run, in runs
+    marked `w:rtl`, `w:cs` and neither) under `'word'`, bold, italic and size
+    against Word's: 41 rows differed, none now. Two rows still differ in
+    what is drawn, an italic Arabic in a run marked neither or `w:cs`
+    alone, which Word draws as boxes in the italic face: a difference kept
+    on purpose, Ream drawing the letters, as the boxes are Word's want of
+    glyphs, not its layout. The 15 leaning
+    spans lean as Word's, 0.34 to its 0.3398. cs2a, cs2b and cs2c (14 rows
+    each: the unstated `w:szCs` under `w:sz` in the run, a character style
+    and the defaults, and `w:bCs` in a paragraph style): every row as Word's,
+    10, 10 and 12 pt. The same probes saved by Word as .doc and read by Ream:
+    every row as Word's.
+  - csm1, empty paragraphs between reference lines: four marks of 7 pt
+    marked `w:rtl` take 68.88 pt in Word, 68.99 now, 46.00 before; with
+    `w:szCs` 48, 124.32 in Word, 124.19 now; marked `w:cs` the same; a mark
+    marked neither keeps its `w:sz`. A paragraph of text is not raised by its
+    mark's size.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against 3cfdb05,
+    both profiles: no page count moved, no sheet or deck changed. Five
+    documents changed under `'word'`, four under `'ream'`, each page looked
+    at:
+    - FDO76312: the subtitle "2013", a run marked `w:rtl` of `w:sz` 32 and
+      `w:szCs` 40, at 20 pt, not 16;
+    - fdo69649 and style-inheritance, page 12: four empty paragraphs under
+      Headings 9 and 10, their marks `w:rtl` at 7 pt with no `w:szCs`,
+      stand at 10 pt, so the headings below them move down about 14 pt;
+    - WordWithAttachments: "– придут и уйдут." of a Russian line, runs
+      marked `w:rtl` with `w:szCs` 20, at 10 pt beside its 12 pt words;
+    - table-ltr, under `'word'` only: its italic cells marked `w:rtl` drawn
+      in the upright bold face, leaning.
+- **Open:**
+  - LibreOffice's rule under `'libreoffice'`: it goes by the letter for the
+    face as well as for these properties (a Latin letter of a `w:rtl` run in
+    the ASCII slot's face, an Arabic one of an unmarked run in the
+    complex-script slot's), and a digit with no strong letter before it takes
+    the Latin side; following it moves `fontSlotOf`, which every profile
+    shares.
+  - The mark of a `w:bidi` paragraph that is not marked `w:rtl` takes the
+    complex-script size in Word too (csm1: 124.08 pt where Ream keeps
+    46.00), its runs do not (csm2); a list number takes its properties from
+    the mark, which has not been measured.
+  - Word draws the digits of a run marked `w:rtl` in the ASCII slot's face
+    (Courier New in cs1), at the complex-script size; Ream draws them in the
+    complex-script face.
+
+### A run's Arabic at the width of the face it names — 2026-12-20, reamkit 1.38.0 (v1 after 8a4ae07)
+
+- **Change:** Word draws a run's Arabic in the face the run names, joined, at
+  that face's own widths. Each line of our probe arw1 (one sentence in
+  Arial, Times New Roman and Courier New, at every cut) stands within
+  0.07 pt of those faces' shaped advances (Word for Mac's `DFonts` and the
+  system's Courier New, 20.12). Word lays the line out at 14 pt, though its
+  PDF draws the glyphs at 13.92, its 1/300 inch grid. The metric twins
+  have no Arabic, so Ream draws it in Noto Sans Arabic, whose one cut ran
+  about a fifth wider than Arial's letters and narrower than Courier New's:
+  Arial's line of arw1 was 19 % too long and Courier New's 10 % short. Where a run's slot names Arial,
+  Times New Roman or Courier New and the Arabic face draws the character,
+  the Arabic blocks (U+0600–06FF, 0750–077F, 08A0–08FF, FB50–FDFF,
+  FE70–FEFF) are now scaled by one factor per cut, by the cut the run is
+  drawn in (`scriptFaceWidthScale` in `remote-fonts.ts`). It applies in
+  every profile, as the Hebrew factors do.
+
+  Each factor is the face's width over Noto's, each word shaped by Ream's
+  own shaper in both and summed over running Arabic: the strings of the
+  system's and Word's Arabic localisations, 632 249 letters, each half
+  within 0.4 % of the whole (`.git/wip-wsym/ratio-ar.mts`). Arial 0.790
+  upright and 0.807 bold; Times New Roman draws Arial's Arabic letters, so
+  the same; Courier New 1.283 in every cut. Word draws an italic run's
+  Arabic in the upright face, slanted, at its widths: the italic cuts have
+  no Arabic. The corpus's own Arabic (675 letters in three documents) gives
+  0.798, 0.814 and 1.299. No per-glyph table.
+- **Skills:** `supply-fonts`: its list of stand-ins set at their faces' own
+  widths now names the Arabic of Times New Roman, Arial and Courier New.
+- **Checks:**
+  - `tests/arabic-width-scale.test.ts`, 11 cases, every one failing on
+    dacffc6: the factors; Arial, Times New Roman and Courier New Arabic at
+    them, in 3 profiles; bold at the bold factor and italic at the upright's;
+    a joined word scaled as joined; Latin beside it and Calibri's Arabic
+    left alone; under `'word'`, a run without `w:rtl` takes its Latin slot's
+    face (Courier New), as Word does.
+  - arw1 under `'word'`, line widths against Word's, before then now: Arial
+    251.17 then 204.96 to Word's 210.55, bold 251.17 then 208.70 to 208.32,
+    Times New Roman 248.05 then 201.84 to 207.39; Courier New 287.26 then
+    349.54 to 319.18. The sentence is heavier in wide letters (ص ط ع س) than
+    running Arabic: its own ratios are 0.816 and 1.145, where six ordinary
+    sentences give Arial 0.767 to 0.828 and Courier New 1.266 to 1.363, which
+    one factor per cut cannot follow line by line. The PDF and the SVG
+    draw the Arabic at the factor (`Tz`, the glyph matrix). Baselines as
+    Word's within 0.1 pt on Arial's rows.
+  - arw2, six ordinary sentences of our own in each face, upright and
+    bold, through Word: the mean error of Ream's line against Word's, before
+    then now (mean of the absolute errors after it): Arial +23.2 % then
+    0.0 % (1.6 %), bold +20.4 % then -0.4 % (1.9 %); Times New Roman +23.5 %
+    then 0.0 % (1.6 %), bold +20.7 % then -0.4 % (1.9 %); Courier New
+    -20.7 % then -2.8 % (3.2 %). Over both probes every face is nearer
+    Word, Courier New's absolute error 15.4 % then 6.4 %, so each keeps its
+    factor (`.git/wip-wsym/rd/arw-cmp.py`).
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against dacffc6,
+    both profiles: no page count moved, no sheet or deck changed. Four
+    documents changed, each page looked at:
+    - tdf87533_bidi: under `'word'` every Arabic paragraph is narrower (its
+      Arial items, and the rest in Times New Roman, Word's complex-script
+      default), the first heading's "تشغيله" back on its first line and the
+      last item on two lines, not three; under `'ream'` only the Arial items;
+    - tdf119143 and tdf118361: the Arial Arabic line, and the footnote,
+      narrower;
+    - F13-word-number-formats.doc, page 9: the Arabic list numbers in Times
+      New Roman narrower, the items at their tabs.
+- **Open:**
+  - A `w:rtl` run takes `w:bCs`, `w:iCs` and `w:szCs`, and Word ignores
+    `w:b`, `w:i` and `w:sz` for it (arw1: `w:b` alone draws regular, `w:bCs`
+    alone bold, `w:szCs` 40 with `w:sz` 28 draws 20 pt). Ream reads only
+    `w:b`, `w:i` and `w:sz`. Reported as its own item. Closed (4aec547).
+  - Word's slant for an italic run's Arabic is 0.34 of the size, Ream's
+    synthetic italic 0.213. Closed (4aec547).
+  - Other faces Word draws Arabic in (Tahoma, Segoe UI, Simplified Arabic,
+    Traditional Arabic, Arabic Typesetting) are not scaled: the corpus has
+    no Arabic in them.
+  - Times New Roman's and Courier New's Arabic rows stand up to 1.3 pt from
+    Word's baselines: Word sets them on the named face's line.
+
+### On a line set right to left, a run's shading and its rules lie under its own glyphs — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** the PDF emitter and the SVG writer laid out a run's shading
+  (§17.3.2.32), a comment's highlight and a run's underline or strike
+  (§17.3.2.40, §17.3.2.9) in the order the runs were written, and drew the
+  glyphs in the order they are seen (UAX #9 L2). On a line with a token set
+  right to left, they fell under the neighbouring tokens: in "שלום abc",
+  drawn "abc םולש", the rule and the shading of "abc" lay under the Hebrew
+  word and the space. GeomLec1.pptx's underlined "The Parallel Postulate
+  (John Playfair 1795)", read right to left once its master's `rtl` was
+  read, left "Th" bare and ran a space past ")". Both writers now walk the
+  tokens in the order they are drawn. A line with no token set right to left
+  is drawn as before, byte for byte. The HTML writer leaves decoration to CSS
+  on the run's own element, which the browser lays under its glyphs.
+- **Skills:** none. No skill describes decoration or direction
+  (convert-documents, documents-to-markdown, supply-fonts, pdf-compliance
+  read).
+- **Checks:**
+  - `tests/rtl-decoration.test.ts`, 3 profiles, failing on ff52db0: a
+    `w:bidi` paragraph of a `w:rtl` Hebrew word and an underlined, shaded
+    "abc"; the shading and the rule start where "abc" is drawn, in the PDF
+    and in the SVG.
+  - Corpus (1156 `.docx` and `.doc`, 139 sheets and decks) against ae70106,
+    both profiles: GeomLec1.pptx page 11, its rule now under the
+    underlined words alone; WordWithAttachments.docx lays one shaded line's
+    rectangles token by token in the drawn order, two neighbours of one
+    colour trading widths over the same span, and no pixel changed.
+- **Open:** nothing known.
+
+### A `.ppt` text box takes the document's text style, not its master's "other" level — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** a slide took its text styles from its masters, nearest first,
+  with the document's own (§2.9.3) behind them. A main master states an
+  "other" level too (`Tx_TYPE_OTHER`, 4), and it stood in front of the
+  document's, so a text box drawn on a slide took the master's: 41246-1.ppt's
+  code box came out flush right, and right to left once `textDirection` was
+  read, where its document style sets it flush left and left to right.
+  PowerPoint gives a `.pptx` slide's text box `p:defaultTextStyle` and none
+  of the master's `p:otherStyle`, even what the default leaves unstated:
+  with the default `algn="ctr"`, 14 pt and no direction and the other style
+  `algn="r" rtl="1"`, 28 pt, a text box and a plain rectangle both read back
+  centred, 14 pt, direction unset (probe rd4); saved by PowerPoint as `.ppt`
+  and opened again, centred, 14 pt, left to right. LibreOffice draws
+  41246-1's code box in the document's style. A text box on a slide now
+  takes the document's "other" style alone; the master's own text keeps its
+  master's, as a `.pptx` master's text keeps `p:otherStyle`, and a
+  placeholder still takes the whole chain. The text box is read once the
+  shape's client data has said whether it is a placeholder, whatever order
+  the two records come in.
+- **Skills:** none. No skill describes slide text styles
+  (convert-documents, documents-to-markdown read).
+- **Checks:**
+  - `tests/ppt-reader.test.ts`, 1 new case, failing on ae70106: a master
+    whose "other" level is 40 pt and right to left, a document style of
+    24 pt; the master's own text box keeps 40 pt and right to left, the
+    slide's is 24 pt and left to right.
+  - Of the corpus's 12 `.ppt`, every one states a document "other" style
+    and three a master's (23884, 41246-1, 119877). Against ae70106,
+    both profiles: 41246-1.ppt pages 8, 9, 17 and 18, its code boxes left to
+    right and flush left, as LibreOffice draws them (before the reading
+    order, left to right but flush right); no other page changed.
+- **Open:** PowerPoint's `.ppt` was not decoded: its sandbox writes only to
+  its own container, which other processes cannot read. That PowerPoint
+  writes `p:defaultTextStyle` as the document's TextMasterStyleAtom and
+  `p:otherStyle` as the master's is the format's own mapping, not read off
+  its file.
+
+### A spreadsheet cell and a slide paragraph run in the direction they state — 2026-12-20, reamkit 1.38.0 (v1 after ba4ddd7)
+
+- **Change:** a cell or a slide paragraph took its direction from its first
+  strong letter wherever its file stated one, and a slide paragraph ignored
+  `rtl` altogether. Now:
+  - `.xlsx` §18.8.1 `readingOrder` 1 sets a cell left to right and 2 right to
+    left, whatever letter comes first; 0 or none is context, the first strong
+    letter's. The `.xls` XF says the same in `iReadOrder`, the top two bits
+    of its indent byte ([MS-XLS] 2.4.353), now read. A General cell keeps its
+    first strong letter's side under any reading order: Excel sets
+    "שלום abc" read left to right at the right of the cell, and "abc שלום"
+    read right to left at the left (probe rd1, Excel's PDF, and the BIFF8
+    Excel saved from it). Ream had moved both to the reading order's side.
+  - `.pptx` §21.1.2.2.7 `rtl`: a paragraph reads right to left only when its
+    `a:pPr`, or the level it inherits from (deck default, master, layout),
+    says so. PowerPoint never guesses: Hebrew without `rtl="1"` runs left to
+    right, flush left (probe rd2, read back through PowerPoint's own
+    `text direction`, `alignment` and word bounds). `algn` names a side of
+    the box whatever the direction: an rtl paragraph set `l` stands at the
+    left, `r` at the right, and one that names no side at the right.
+  - `.ppt` §2.9.20 `textDirection` (mask 0x00200000), until now stepped
+    over, is read: 1 right to left, 0 or none left to right, from the
+    paragraph or its master's level; its alignment is a side, as in `.pptx`.
+  - The model: a paragraph that states `bidi: false` runs left to right in a
+    flow that does not state every paragraph's direction
+    (`FlowDoc.directionStated`); print-model states it for a cell read left
+    to right, the deck readers for every paragraph.
+- **Skills:** none. No skill describes direction (supply-fonts names Hebrew
+  and Arabic faces only; convert-documents, documents-to-markdown,
+  pdf-compliance read).
+- **Checks:**
+  - `tests/paragraph-direction.test.ts`, 4 new blocks × 3 profiles, failing
+    on 4d49521: rd1's ten cells in `.xlsx`, seven in `.xls` (`iReadOrder`
+    0/1/2 and a side), rd2's eight `.pptx` paragraphs and a deck-default
+    `rtl`, six `.ppt` paragraphs and a master level's `textDirection`. The
+    unstated-flow case now strips `bidi` too, since the `.docx` reader
+    writes `bidi: false` out.
+  - Probes: rd1 (`.xlsx`) 10/10 cells and its Excel-written `.xls` 10/10 as
+    Excel draws them (Ream before: 7/10); rd2 box 1 8/8 paragraphs as
+    PowerPoint draws them (before: 2/8); rd3, `marL` and `indent` in rtl
+    paragraphs: the margin and the first line's indent count from the right,
+    as in PowerPoint, 8 of 9 paragraphs within a glyph's width (the ninth is
+    `marR`, below).
+  - Corpus (1156 `.docx` and `.doc`; 139 sheets and decks: every `.xls` and
+    `.ppt`, the `.xlsx` and `.pptx` that state a reading order or `rtl` or
+    hold Hebrew or Arabic, and the 91 decks) against 4d49521, both profiles:
+    no `.docx` or `.doc` page changed. Six files changed, the same pages in
+    each profile, no page count moved: rightToLeftParagraph.pptx and
+    tdf134862.pptx (`rtl="1" algn="r"`, now right to left with `marL` at the
+    right, as rd3 sets it); tdf98603.pptx (Hebrew under a master that states
+    `rtl="0"` at every level, now left to right, its quotation marks where a
+    left-to-right line puts them); writingMode.xlsx (a Latin cell read right
+    to left, kept at the left as General sets it); GeomLec1.pptx (a master
+    whose levels state `rtl="1"`: its English titles and bullets right to
+    left, the full stops at the left end); 41246-1.ppt (its title right to
+    left from its master's level, as LibreOffice draws it, and its code box
+    too, which the entry above puts back).
+- **Open:**
+  - A slide shape's own `a:lstStyle` is not applied at all, for any
+    property; its levels' `rtl` is lost with the rest (rd2 box 2, 1/3).
+    Closed (235f78c).
+  - `.ppt`: the `textDirection` values and the alignment as a side come from
+    the `.pptx` model and from LibreOffice's writer (rtl="1" → 1, rtl="0" →
+    0); PowerPoint for Mac would not open a LibreOffice `.ppt` headless, so
+    PowerPoint's own reading of those bytes is not measured. A `.ppt` it
+    wrote itself (rd4) it reads back left to right where the `.pptx` left the
+    direction unset.
+  - `marR` is not read from a slide paragraph in either direction; in an rtl
+    paragraph PowerPoint puts it at the left (rd3). Closed (1e354e6).
+  - SmartArt text and chart text still take their first strong letter's
+    direction.
+
+### Under `'word'`, a solidus in a `w:rtl` run splits a number — 2026-12-20, reamkit 1.38.0 (v1 after 3a87858)
+
+- **Change:** UAX #9 classes a solidus as a common separator (CS): between
+  two numbers it takes their class (W4), and "17/12/2026" is one number,
+  drawn left to right wherever it stands. Word for Mac reads a solidus in a
+  `w:rtl` run as a plain neutral: "17/12/2026" set right to left is drawn
+  "2026/12/17", after Arabic or Hebrew, in European or Arabic-Indic digits,
+  with no letters at all, in a paragraph with or without `w:bidi` (probe
+  armix2, 17.12, 16 one-line cases in Arial 14 pt). A colon, a full stop or a
+  comma keeps a number whole there, as in UAX #9; a hyphen, a plus or a
+  number sign splits a number after Arabic letters, as UAX #9 does once
+  W2 has made its digits Arabic numbers; and a number in a run without
+  `w:rtl` stays whole. Under `'word'`, Word's stretch model (`segments.ts`)
+  now resolves each right-to-left stretch with a solidus as a neutral.
+  `'ream'` and `'libreoffice'` keep UAX #9, as LibreOffice does.
+- **Skills:** none. No skill describes bidi (supply-fonts, convert-documents,
+  documents-to-markdown, pdf-compliance read).
+- **Checks:**
+  - `tests/bidi-run-direction.test.ts`, 2 new cases, failing on f31cae5: the
+    levels of a w:rtl stretch's numbers under each model (European and
+    Arabic-Indic digits, no letters, a paragraph either way, colon, full stop
+    and comma whole, a run without `w:rtl` whole); and six armix2 lines in
+    Hebrew, drawn as Word draws them under `'word'` and whole under `'ream'`.
+  - Probe armix2: under `'word'`, the 16 lines in Word's order (7 of them
+    differed: a, e, g, h, i, k, l); under `'ream'`, as before.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against f31cae5, both
+    profiles: no page changed. No `.docx` of it has a number with a solidus
+    in a `w:rtl` run.
+- **Open:** only the ASCII solidus is measured; the fraction slash (U+2044)
+  and the fullwidth solidus (U+FF0F), common separators too, are left to
+  UAX #9. Measured 2026-12-22: Word leaves both to it too, and splits at the
+  ASCII one under some languages only (the solidus by language, above).
+
+### A character Unicode mirrors, set right to left, is drawn as its mirror, and every code point's bidi class is Unicode's — 2026-12-20, reamkit 1.38.0 (v1 after 130f2e2)
+
+- **Change:** two commits.
+
+  Bidi classes. `char-types.ts` held a hand table of the Latin, Hebrew and
+  Arabic blocks and their punctuation, and every other code point was L:
+  17,110 code points take another class now, 4,631 of them in the BMP and
+  2,222 in U+2190–2BFF. The mathematical operators, arrows, technical
+  signs, box drawing, shapes and dingbats there were strong left-to-right
+  letters, so "≤ט≥ ⊂י" in a Hebrew paragraph ran left to right inside it
+  ("י≥ ⊂ט≤"), where Word sets the signs right to left between the letters
+  (probe l4a, case c). The currency signs from U+20A0 were L, not ET; the
+  spaces of General Punctuation L, not WS; the soft hyphen L, not BN; the
+  combining marks outside the Latin and Arabic blocks L, not NSM; Samaritan
+  and Mandaic L, not R. The table is now generated:
+  `scripts/bidi-table/icu-dump.c` dumps every code point's class and
+  Bidi_Mirroring_Glyph from ICU 79.1 (Unicode 18.0, the source of
+  `indic-table.ts`), and `scripts/build-bidi-table.ts` writes
+  `src/core/bidi/bidi-table.ts` from it (766 ranges, 438 mirror
+  pairs, 6.6 KB, decoded on first use). An unassigned code point takes its
+  block's default, as DerivedBidiClass gives it (R in the Hebrew blocks, AL
+  in the Arabic ones, BN for a noncharacter); private use is L. macOS's own
+  libicucore was not used: it gives U+F7F0–F8FF classes of its own.
+  `mirroredCharacter(cp)` gives a character's Bidi_Mirroring_Glyph.
+
+  L4. No character was mirrored: "אב (גד) הו" in a right-to-left paragraph
+  was drawn "וה )דג( בא", each bracket facing away from the text it
+  encloses. Word for Mac draws every character with a Bidi_Mirroring_Glyph
+  as its mirror at an odd level: `( ) [ ] { } < > « » ≤ ≥ ⊂ ∈`, in Times
+  New Roman and in Arial, Hebrew and Arabic alike; `∑`, which Unicode
+  mirrors with no counterpart, it draws as it is (probe l4a, 20.12, ten
+  lines). A run without `w:rtl` in a `w:bidi` paragraph is a left-to-right
+  embedding in Word (cases g, h): its brackets stand at an even level and
+  are not mirrored, while UAX #9 sets them at the paragraph's level, so
+  under `'ream'` and `'libreoffice'` they are. `shapeRtl` (`measure.ts`)
+  now draws each such character as its mirror where the face has the
+  mirror's glyph, in every profile, and the SVG draws the mirror's outline.
+  A token set right to left is measured as drawn (`textWidthPt`'s `rtl`).
+
+  The text layer reads as written. Word names a mirrored glyph after its
+  shape: poppler reads Word's "(גד)" as ")גד(". Ream shows each mirrored
+  glyph under a code of its own past the font's glyphs: a `/CIDToGIDMap`
+  stream maps it to the mirror's glyph (the map stays `/Identity` in a font
+  with none), `/W` gives it that glyph's width, `/ToUnicode` names it after
+  the character written, and a PDF/A-1 `/CIDSet` lists it. PDFKit and
+  poppler read l4a's lines as they did before (case c's signs now in
+  Unicode's order).
+- **Skills:** none. No skill describes bidi or how a PDF's fonts are encoded
+  (supply-fonts, convert-documents, documents-to-markdown, pdf-compliance
+  read).
+- **Checks:**
+  - `tests/bidi-classes.test.ts`, 5 cases, all failing on b7b44dc: the
+    symbols, spaces, marks, currency and scripts above; unassigned and
+    private-use code points; "אב ≤ט≥ ⊂י ∈כ" all at level 1; the mirror
+    pairs both ways, and none for `∑ ∛` and the unpaired. Every code point,
+    U+0000–10FFFF, against the ICU dump by script: no class or mirror differs.
+  - `tests/bidi-mirroring.test.ts`, 6 cases, all failing on b7b44dc: under
+    `'word'` and `'ream'`, "(גד)" shown as the ")" glyph first, both brackets
+    under codes past the font's glyphs, named ")" and "("; the SVG's glyphs;
+    `[ ] « » ≤ ≥` mirrored and `∑` not; a run without `w:rtl` unmirrored
+    under `'word'` and mirrored under `'ream'`, with no code past the
+    glyphs under `'word'`; the codes in a PDF/A-1 `/CIDSet`.
+  - veraPDF: PDF/A-1a, 1b, 2b and 2u pages with mirrored brackets pass.
+  - Probe l4a under `'word'`: every line's glyphs in Word's shapes and order,
+    cases g and h included; under `'ream'`, g and h mirrored as UAX #9 sets
+    them. A page, its SVG and its PDF looked at.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against b7b44dc, both
+    profiles: the classes alone change no page. L4 changes two documents
+    under `'word'` and three under `'ream'`; no page count moves and no deck
+    changes. tdf87533_bidi: the parenthesis around يستعمل … كرنل faces the
+    text in both profiles, and so does "(Reboot)" where its brackets stand in
+    the right-to-left runs (the third paragraph; the first, a run without
+    `w:rtl`, mirrors under `'ream'` only). tdf129659: the ")" after each
+    footnote number and "[פי]". tdf114734_commentFormating, under `'ream'`
+    only: its comment's "]1[" reads "[1]".
+- **Open:**
+  - A character Unicode mirrors with no counterpart (`∑ ∛ ∜ ∫`) would need
+    the face's `rtlm` feature; Word for Mac draws `∑` as it is in Times New
+    Roman, and Ream does too.
+  - A character whose face lacks its mirror's glyph is drawn as it is.
+  - Text on a WordArt curve is drawn character by character, unmirrored.
+  - The right-to-left scripts outside the BMP (Adlam, Phoenician,
+    Kharoshthi, now R) and RLE, RLO, RLI do not open the bidi path in a
+    paragraph without `w:bidi` or a `w:rtl` run (`hasBidiCharacters`).
+  - Ream's own PDF reader gives l4a's "אב (גד) הו" as "הו )גד( אב", the
+    words in the order they stand on the page, before this change as after.
+
+### A .docx or .doc paragraph that does not say it runs right to left runs left to right — 2026-12-17, reamkit 1.38.0 (v1 after a7e44f2)
+
+- **Change:** Ream took a paragraph without `w:bidi` for right to left when
+  its first strong letter was Hebrew or Arabic, in every format and profile:
+  such a paragraph stood at the right margin, its Latin words ordered as a
+  right-to-left paragraph's. WordprocessingML states a paragraph's direction,
+  `w:bidi` being off unless set (§17.3.1.6), and Word sets such a paragraph at
+  the left margin, its right-to-left words an embedding in it (probes bidi1,
+  dirdoc1); LibreOffice too. A `FlowDoc` now says whether its paragraphs
+  state their direction (`directionStated`). The .docx and .doc readers say
+  so, and there a paragraph without `bidi` runs left to right, flush left, in
+  every profile. A flow that does not (a sheet's, a PDF's read back, one built
+  by hand) keeps the guess, UAX #9 P2 and P3. Ream reads no plain-text,
+  Markdown, CSV or HTML documents, so those formats take no part.
+
+  The .doc reader read neither sprmPFBiDi nor sprmPJc: a right-to-left .doc
+  paragraph was right to left only by the guess, its alignment from
+  sprmPJc80 alone. Word for Mac, saving dirdoc1 as .doc, writes sprmPJc80,
+  the side of the page, for every alignment it sets, and sprmPJc, the start
+  or the end of the line as the docx `w:jc`, for every one but the start: a
+  right-to-left paragraph's start is sprmPJc80 2, its end sprmPJc80 0 and
+  sprmPJc 2. Both are read now: sprmPJc where it stands, else sprmPJc80 with
+  left and right swapped in a paragraph whose own properties set sprmPFBiDi.
+
+  Bidi classes: U+200F RLM was L, U+FEFF (the byte order mark) AL, and
+  U+2060–2064 (the word joiner and the invisible operators) L. They are R,
+  BN and BN now, as UnicodeData gives them, and an RLM opens the bidi path
+  (`hasBidiCharacters`), so it sets a paragraph that states no direction
+  right to left. U+200E LRM is listed L, which it was by default.
+
+  A right-to-left token took the width scale of its first character's face
+  (3d12405): the bidi path's tokenizer cut a token where the font changed but
+  not where one font's width did, as `splitByFace` does on the left-to-right
+  path. A Hebrew word led by a quotation mark in a `w:bidi` paragraph, or by
+  an RLM, was set at Tinos's width, 13 % too wide. F13's hebrew2 list markers
+  showed it once RLM was R. It cuts there now.
+- **Skills:** none. No skill describes a paragraph's direction (supply-fonts,
+  convert-documents, documents-to-markdown, pdf-compliance read), nor do the
+  docs' scope pages.
+- **Checks:** `tests/paragraph-direction.test.ts`, 12 cases, all failing on
+  b14b89f: a .docx paragraph without `w:bidi` flush left (Hebrew-first and
+  mixed) and one with it at the right, in each profile; the same for .doc,
+  with Word's own sprmPFBiDi/sprmPJc80/sprmPJc bytes (start, end, centre);
+  `bidi` read from sprmPFBiDi; a flow that states no direction taking its
+  first strong character's (Hebrew, Latin before Hebrew, RLM, BOM, word
+  joiner) in each profile; the classes. The alpha-era case in
+  `tests/bidi-render.test.ts` ("auto-detects RTL base for an untagged
+  Hebrew-first paragraph") is restated: flush left. In
+  `tests/hebrew-width-scale.test.ts`, a Hebrew word led by an RLM or a quote
+  keeps the scale in each profile (failing in each profile before the
+  tokenizer cut, and the quote case on b14b89f under `'ream'` and
+  `'libreoffice'`).
+  - Probe dirdoc1 (nine Hebrew paragraphs, with and without `w:bidi`, at each
+    `w:jc`), through Word for Mac as a PDF and as a .doc: Ream puts each line
+    on Word's side, from the .docx and from Word's .doc, under `'word'` and
+    `'ream'`. Word's right-to-left line ending at the left margin starts 5.4 pt
+    left of it, as in bidi1: item 4.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against b14b89f, both profiles:
+    four documents change, alike in both profiles; no page count moves and no
+    deck changes. tdf133647_unicode: its Arabic paragraph under the table,
+    without `w:bidi`, stands at the left margin, as Word and LibreOffice set
+    it. tdf129659: the comma after a Hebrew word is drawn at its own width
+    (0.4 pt), its line otherwise as before. tdf118361 and F13: pixels
+    identical, only the order of the invisible RLM and LRM in the text layer
+    moved. F17-word-complex-script.doc (not in the list): its Arabic and
+    Hebrew paragraphs, no sprmPFBiDi, stand at the left margin.
+- **Open:**
+  - Within one .doc paragraph a sprmPJc80 without sprmPJc is swapped only
+    when its own properties set sprmPFBiDi: a paragraph right to left by its
+    style, with a start alignment of its own, would stand at the left.
+  - RLE, RLO and RLI (U+202B, 202E, 2067) do not open the bidi path: a
+    paragraph of Latin under an RLO is drawn as typed.
+  - .pptx and .ppt state a paragraph's direction too (`a:pPr@rtl`), and keep
+    the guess: PowerPoint is not measured.
+  - A sheet cell whose reading order is stated left to right (`readingOrder`
+    1) but which starts with Hebrew is still guessed right to left.
+  - Word sets a left-to-right right-aligned Hebrew line 3 pt past the right
+    margin (dirdoc1 h, 528.2–579.0): with item 4.
+
+### Arabic letters join, and a right-to-left word is drawn as it is shaped — 2026-12-17, reamkit 1.38.0 (v1 after c1007c8)
+
+- **Change:** every Arabic letter was drawn isolated in Noto Sans Arabic, the
+  face Ream draws Arabic in when a run's face has none. Its joined forms are
+  GSUB multiple substitutions (a dotless skeleton and its dots, placed by
+  GPOS), and the shaper read only single ones: 0 of the 42 base letters
+  joined. `shapeText` now gives each letter the form its neighbours give it,
+  by ArabicShaping (marks transparent, tatweel and ZWJ join-causing, ZWNJ and
+  the hamza non-joining). The form comes from the face's own single
+  substitutions (`init`, `medi`, `fina`, and now `isol`). Where those give
+  none, it comes from the presentation form the face's `cmap` reaches:
+  Forms-B (U+FE70–FEFC), and Forms-A (U+FB50–FDFF) for the Persian and Urdu
+  letters past U+064A. A lam and the next letter that joins, if it is an alef
+  (ا أ إ آ), are one ligature before either takes a form: the face's own where
+  its `liga` or `clig` makes one, else Forms-B's U+FEF5–FEFC. A vowel mark
+  between them rides on the ligature. Over the 1000 commonest words of the
+  Arabic localisation strings (`.git/wip-wsym/ar-vs-hb.mts`), the shaped
+  widths are within 0.08 % of `hb-shape` 15.0.0's on the same face, most
+  words exactly.
+
+  The PDF and SVG writers shaped a right-to-left word from its end, its text
+  reversed. Joining would have run backwards (the first letter final, the
+  lam-alef never met), and the word drawn was not the one measured. A
+  right-to-left token is now shaped as written and its glyphs shown from the
+  last, each pair's kerning on the glyph to its left (`showTextRtl`,
+  `glyphRunRtl`). Text the Indic shaper sets keeps its path.
+
+  ZWSP, ZWNJ and ZWJ were classed L. In a right-to-left paragraph a ZWJ after
+  a letter stood at level 2 and cut the word in two. They are BN now, shown
+  at the level of the character before them (UAX #9 §5.2, retaining BNs), and
+  a ZWNJ or ZWJ among Arabic letters is drawn by those letters' face.
+
+  The text layer: a presentation-form glyph is named after its letters in
+  /ToUnicode (U+FE97 ت, the lam-alef لا). A glyph two letters share in their
+  joined forms (Noto's medial yeh is ي's U+FEF4 and ی's U+FBFF) is named after
+  the letter the document draws it for most, counted by the form each letter
+  takes, as other shared glyphs are; the upward scan had named it ی. Ream's
+  PDF reader, reversing a right-to-left show, keeps the letters of one glyph
+  in order (لا read ال).
+
+  The SVG writer drew a face's glyph for a format control (Noto's ZWNJ is a
+  bar, its ZWJ a crossed one), which the PDF's subset leaves blank. It draws
+  nothing for it now. A word too long for its line is cut into its letters,
+  each shaped alone: the subset reserves every form each joining letter can
+  take, so none of them is drawn blank.
+- **Skills:** `supply-fonts`: a new mistake, "Supplying an Arabic face Ream
+  cannot join": what a face needs for its letters to join, and that marks are
+  not moved by GPOS anchors.
+- **Checks:** the 13 cases of `tests/arabic-shaping.test.ts` all fail on
+  3d12405. They set text in Noto Sans Arabic itself, cut with `hb-subset`
+  (`tests/fixtures/fonts/NOTICE.md`): forms, lam-alef, Persian Forms-A,
+  tatweel, ZWJ and ZWNJ, widths equal to `hb-shape`'s, the face's own
+  substitutions first (synthetic), the BN levels, the PDF's drawn order and
+  /ToUnicode, the shared yeh, the read-back, the SVG, and the cut word's
+  glyphs in the subset. That last one fails on 3d12405 because only the six
+  isolated letters are drawn, and failed on this change before the subset
+  reserved every form, four glyphs missing: tdf87533's cut bullet had shown
+  gaps. In `tests/arabic-joining.test.ts` the no-op case is
+  restated: its `cmap` reached every code, presentation forms included.
+  - Probe arjoin (Ream only, never through Word): harakat, tatweel, ZWNJ,
+    ZWJ, Persian, Urdu, every lam-alef, a fatha inside one, the hamza, Latin
+    inside, punctuation. Drawn joined in the PDF and the SVG, each looked at.
+    Copy-paste: Apple's PDFKit (macOS 27.3) gives all 11 rows as typed.
+    Poppler 26.10 and MuPDF 1.28.5 give all but the lam-alef, which they read
+    back to front (ال), as they do in LibreOffice's PDF of the same document.
+    Ream's reader gives each word as typed. /ActualText around Arabic words
+    was tried and dropped: poppler and MuPDF read it reversed, and PDFKit does
+    not read it.
+  - Probe armix1 through Word (16 lines of Arabic with Latin words and
+    numbers, in right-to-left and left-to-right paragraphs, Arial 14 pt): Ream
+    draws 15 in Word's order and joins every word as Word does, in the PDF and
+    in the SVG alike (each looked at; the SVG's text gives every word as
+    typed). The 16th is a date (armix2 below). Word draws its Arabic in its
+    Arial, smaller than Noto: item 5. PDFKit copies 14 of Ream's 16 lines as
+    typed and none of Word's. The two others are left-to-right lines ending
+    in an Arabic number, whose drawn order has more than one reading.
+  - Probe armix2 (16 numbers with separators): inside a `w:rtl` run Word
+    splits a number at `/`, as at a neutral: 17/12/2026 is drawn 2026/12/17,
+    after Arabic or Hebrew, with Arabic-Indic digits, and alone. `:`, `.` and
+    `,` keep it whole, `-`, `+` and `#` split it, as in Ream. Outside a
+    `w:rtl` run Word keeps it whole. Ream keeps it whole everywhere, by
+    UAX #9 (`/` is CS): see Open.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 3d12405, both
+    profiles: no page count moved, no deck changed. Five documents changed,
+    the same under `'word'` and `'ream'`, each page looked at:
+    - tdf118361_RTLfootnoteSeparator, tdf119143, tdf133647_unicode: their
+      Arabic was drawn letter by letter from the word's end (امدنع for
+      عندما); it reads as written now, joined. tdf133647's autofit table has
+      a narrower first column, its Arabic being narrower.
+    - tdf87533_bidi: every line reads as written. The bullet whose letters
+      run on without a space for longer than the line is cut into letters and
+      drawn isolated, as every word of it was before; the first cut of this
+      change showed gaps there (glyphs missing from the subset), hence the
+      reservation.
+    - F13-word-number-formats.doc: a ZWNJ is drawn by its Arabic face rather
+      than the Latin one, blank either way; every page is pixel-identical.
+- **Open:**
+  - Marks are not placed by GPOS: a fatha on a shadda overlaps it rather than
+    standing over it, and a mark sits at the face's default offset, not
+    centred over a narrow letter (the harakat row against `hb-view`).
+  - Noto's `rlig` chain draws a heh after a letter that does not join (هذه,
+    اه) in a round form 405 units wide; Ream keeps the default heh, 672.
+  - Kerning Noto sets on its dotless skeletons is lost on the precomposed
+    forms: 30 units on some words (عربي).
+  - A vowel mark between lam and alef reads after the pair (لاَ), the
+    ligature being one glyph.
+  - A word too long for its line is cut into its letters, each drawn
+    isolated, as before. Joined, its pieces would have to be measured within
+    their word.
+  - A word whose letters are split across runs (one coloured or bold apart)
+    breaks its joining at the run boundary. WordArt's warp draws letter by
+    letter, unjoined.
+  - Ream's PDF reader gives the words of a right-to-left line in visual
+    order (before this change too).
+  - U+200F RLM is classed L, U+FEFF AL, U+2060–2064 L: for the
+    Hebrew-first paragraph item.
+  - Under `'word'`, `/` inside a `w:rtl` run should split a number as Word
+    splits it (armix2): with the bidi items.
+  - Noto draws ١ and ۱ (and ٠ and ۰) with one glyph. A document with both
+    reads back the digit it has more of.
+  - Arabic widths against Word's Arial and Times New Roman: item 5.
+
+### A Times New Roman or Arial run's Hebrew at that face's widths — 2026-12-17, reamkit 1.38.0 (v1 after 19513d3)
+
+- **Change:** Word draws a run's Hebrew in the face the run names, at that
+  face's widths. Its lines of Times New Roman and Arial Hebrew in our probe
+  shy6 stand within 0.02 pt of those faces' advances (Word for Mac's own
+  `DFonts`, 17.12). Tinos and Arimo, metric-compatible with them in Latin,
+  set their Hebrew 13 % and 8 % wider, so a line of Hebrew held fewer words
+  than Word's, in every profile. Where a run's slot names Times New Roman or
+  Arial and Ream draws the character in that face's twin, the Hebrew blocks
+  (U+0590–05FF, U+FB1D–FB4F) are now squeezed by one factor per cut
+  (`scriptWidthScale` in `remote-fonts.ts`). It applies in every profile, as
+  the existing per-face width scales do.
+
+  Each factor is Word's face over the twin, summed over running Hebrew: the
+  strings of the system's and Word's Hebrew localisations, 559 715 letters,
+  each half within 0.2 % of the whole (`.git/wip-wsym/ratio-he.mts`). Kept to
+  the tenth of a percent the PDF writer scales by: Times New Roman 0.883,
+  0.939, 0.851, 0.923; Arial 0.918 upright and 0.895 bold, its italics the
+  uprights' Hebrew as in Arimo. Courier New's Hebrew is Cousine's, 1229 of
+  2048 units a letter, so it has none. No per-glyph table.
+
+  Under `'word'` a face Word lacks is read as Word's substitute for it, so a
+  Liberation Sans run's Hebrew is set at Arial's width there and nowhere
+  else.
+- **Skills:** `supply-fonts`: its list of stand-ins set at their faces' own
+  widths now names Times New Roman's and Arial's Hebrew.
+- **Checks:** five of the seven cases of `tests/hebrew-width-scale.test.ts`
+  fail on 19513d3.
+  - `tests/soft-hyphen.test.ts`: an Arial Hebrew word too long for its line,
+    with U+00AD typed in it, was checked to end no line in "-". That held
+    only at Arimo's widths; at Arial's the cut of the over-long word falls
+    just after one. It now says what was meant: the word is cut where the
+    same word with non-breaking hyphens, as wide, is cut.
+  - shy6, shy7 and shy8 (Hebrew in Times New Roman and Arial, with and
+    without `w:rtl`, in `w:bidi` paragraphs and not, Latin beside it): Ream's
+    lines break where Word's do in 108 of the 115 Hebrew rows, 31 before. The
+    seven left are within 1 % of a line: the probe's filler is not the
+    average mix of letters, which one factor per face cannot follow.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 19513d3,
+    both profiles; no page count moved, no deck changed. Three documents
+    changed, the same way under `'word'` and `'ream'`, each looked at:
+    - FDO74106: the Hebrew list numbers א. ב. ג. narrower, the item text
+      still at its tab;
+    - tdf129659: the Times New Roman Hebrew narrower, so "רחוב-" now fits
+      on the first line, which breaks after its hyphen;
+    - F13-word-number-formats.doc, page 9: the Hebrew list numbers in
+      Times New Roman narrower, "תתנ" no longer touching its item.
+- **Open:**
+  - Arabic in a Times New Roman or Arial run is drawn in Noto Sans Arabic,
+    which neither twin has, and every letter in its isolated form: Noto Sans
+    Arabic builds its joined forms with GSUB multiple substitutions and
+    contextual lookups, and the shaper reads only single ones (0 of the 42
+    base letters joined). Reported as its own item. Its width against Word's
+    faces can only be measured once its letters join. (Joined since: see the
+    Arabic joining entry above.)
+
+### A `w:rtl` run in a right-to-left paragraph stays at its level, and under `'word'` runs are ordered as Word orders them — 2026-12-17, reamkit 1.38.0 (v1 after 5c9539b)
+
+- **Change:** a run that states `w:rtl` was wrapped in RLE…PDF, which in a
+  `w:bidi` paragraph raised it to level 3 while Latin without `w:rtl` stood at
+  2. A line of Hebrew with an English word after it then came out in
+  left-to-right order, the English word beside the line's start; Word for Mac
+  and LibreOffice both set it at the line's end (our probes shy6 B8 and bidi1
+  A and E, 17.12). In every profile such a run now stays at the paragraph's
+  level, its neutral and weak characters still resolved within it as right to
+  left. In a left-to-right paragraph it is an embedding at level 1, as before.
+
+  Under `'word'` the line is ordered as Word orders it. Consecutive runs that
+  agree in `w:rtl` form a stretch, and each stretch is resolved on its own,
+  its ends taking its direction: at the paragraph's level where it runs the
+  paragraph's way, one level up where it runs against it. A stretch without
+  `w:rtl` in a `w:bidi` paragraph is a left-to-right embedding, whatever
+  letters it holds. So "12 34" without `w:rtl` between Hebrew runs reads left
+  to right, a `$` or `!?` that ends Latin without `w:rtl` stays beside it, and
+  " !? " in a `w:rtl` run between Latin runs reads right to left between them.
+  Probe bidi1 is 32 one-line cases of Hebrew, Latin, digits and neutrals in
+  runs with and without `w:rtl`, in paragraphs with and without `w:bidi`. Ream
+  now sets 31 of them in Word's order (19 before); the last differs only by
+  the base direction (see Open).
+
+  Under `'ream'` and `'libreoffice'` a run without `w:rtl` is left to UAX #9,
+  as LibreOffice leaves every run: 26 of the 32 in LibreOffice's order (23
+  before). The six left are runs that state `w:rtl`, which LibreOffice
+  ignores in ordering, and the base direction.
+- **Skills:** none. No skill speaks of right-to-left ordering.
+- **Checks:** eight cases of `tests/bidi-run-direction.test.ts` fail on 5c9539b.
+  - bidi2 and bidi2d: fdo43093b's four paragraphs rebuilt by script, with
+    `w:bidi` from the Normal style and on the paragraph. Word keeps the
+    trailing `$` of "in M$" beside the M; LibreOffice carries it to the line's
+    far side. The comment in `segments.ts` said Word did that too; it now says
+    which does what.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 5c9539b, both
+    profiles; no page count moved, no deck changed. Under `'word'` five
+    documents, each looked at:
+    - fdo43093b: the `$` of "in M$" beside the M, as Word sets bidi2;
+    - tdf118361_RTLfootnoteSeparator: the footnote's number first, at the
+      right, and its two halves in logical order (they stood swapped, the
+      number at the far left);
+    - tdf87533_bidi: "(Reboot)." without `w:rtl` set left to right at the
+      line's end, and the last bullet's "Reboot" after its Arabic;
+    - tdf129659: "…Lemberg." keeps its period;
+    - tdf114734_commentFormating: the comment's "[1]" and final period on
+      their own sides of its Latin text.
+
+    Under `'ream'` two: tdf118361 and tdf87533's last bullet, in the same
+    order as under `'word'`.
+- **Open:**
+  - A paragraph without `w:bidi` whose first strong letter is Hebrew or
+    Arabic is set right to left (`paragraphBaseDirection`, since the first
+    alpha, with a test). Word and LibreOffice set it left to right, flush left
+    (bidi1 S, X, Y, a, c and f); in f the order differs as well.
+  - Word's right-to-left lines stand 2.6 to 5.5 pt left of where Ream and
+    LibreOffice set them, flush right and flush left alike (bidi1, bidi2: 3.1
+    pt in Calibri 11, 5.4 pt for Latin in Arial 12). Not measured further.
+  - Ream mirrors no glyph at an odd level (UAX #9 rule L4): a bracket in
+    right-to-left text is drawn as typed, so tdf87533's "(Reboot.)" in Arabic
+    reads ")Reboot(". This predates the change, in every profile.
+
+### A word's soft hyphens break it in right-to-left text, and a .doc's optional hyphen is one — 2026-12-17, reamkit 1.38.0 (v1 after f95f797)
+
+- **Change:** a paragraph with Hebrew or Arabic in it, a `w:rtl` run or
+  `w:bidi` is tokenized on the bidi path, which never recorded where a word's
+  soft hyphens stood. A Hebrew word with them went down a line whole, and one
+  wider than the line was cut between its letters. It now breaks there as a
+  Latin word does, at the last that fits, in every profile, with the hyphen at
+  the word's end (on its left in Hebrew and Arabic). Word for Mac and
+  LibreOffice break there too (our probes shy6–shy8, 17.12).
+
+  Under `'word'` the hyphen follows Word's rule. Word leaves the line room for
+  it only in a word that runs its paragraph's way: Latin without `w:rtl` in a
+  left-to-right paragraph, Hebrew with it in a `w:bidi` one. A word against
+  its paragraph (Hebrew with `w:rtl` in a left-to-right one; Latin with
+  `w:rtl` or Hebrew without it in a `w:bidi` one) breaks at the last soft
+  hyphen whose part fits without the hyphen. The hyphen is then drawn only
+  where the line still has room for it. Latin without `w:rtl` in a `w:bidi`
+  paragraph gets none, even with 55 pt to spare. Neither the run's language
+  nor whether the word is a run of its own changes this (probes shy9–shy12:
+  the measure narrowed half a point at a time, one property changed at a
+  time).
+
+  The .doc reader dropped 0x1F (optional hyphen) and 0x1E (non-breaking
+  hyphen) with the other control characters. 0x1F is now read as the soft
+  hyphen a `w:softHyphen` is, and 0x1E as the U+2011 of a `w:noBreakHyphen`.
+  A U+00AD typed in a .doc's text is read as typed (`Run.literalSoftHyphen`),
+  as in a .docx. Word for Mac writes the three so, and sets its own .doc of
+  probe shydoc1 line for line as the .docx.
+- **Skills:** none. No skill speaks of soft hyphens, right-to-left line
+  breaking or a .doc's control characters.
+- **Checks:** seven cases of `tests/soft-hyphen.test.ts` fail on bd116b9 (v1
+  then moved to f95f797 with table changes only).
+  - shy12, Latin `w:rtl` words in both directions (58 rows; Tinos is Times
+    New Roman's width): every row as Word sets it, including the eight per
+    case where Word keeps a part and drops its hyphen.
+  - shy7 a, shy8 g and shy10 L1s, Aj and As (107 Latin rows): every row as
+    Word sets it.
+  - shydoc1, Word's own .doc: all 15 rows as Word sets them under `'word'`.
+    Under `'ream'` the typed U+00AD breaks as a soft hyphen, as LibreOffice's
+    does.
+  - Hebrew rows cannot be compared line for line: Tinos's Hebrew is wider
+    than Times New Roman's (א 7.20 pt at 12 pt against 5.77), and Arimo's
+    than Arial's. Where the lines agree (shy6 B6), break, hyphen and its
+    place match Word's.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against f95f797, both
+    profiles: one file moved, no page count. 53379.doc's two 0x1E print
+    "¹³C-NMR" where v1 printed "¹³CNMR", beside the "¹H-NMR" it always had,
+    the lines unchanged. No document in the corpus has a soft hyphen in
+    right-to-left text.
+- **Open:**
+  - Corrected after the fact (17.12): LibreOffice does draw the hyphen in a
+    `w:bidi` paragraph and in a `w:rtl` run. Its PDF's text layer gives the
+    drawn hyphen as U+00AD, which a reader counting `-` missed; the images of
+    shy6 and loshy1 show it. `'libreoffice'` is left as it is. Two differences
+    from LibreOffice are kept by decision: it draws the hyphen of Latin
+    without `w:rtl` in a `w:bidi` paragraph at the word's left
+    ("-Donaudampfschifffahrts"), and it breaks a Hebrew word longer than the
+    line between letters, past its soft hyphens. LibreOffice 25 also hangs
+    converting a Hebrew `w:rtl` run with a long soft-hyphenated word in a
+    left-to-right paragraph (loshy1 LHr), not something to follow.
+  - The `w:rtl` run at level 3 is fixed (see the entry on `w:rtl` runs).
+  - Corrected after the fact: shy8 f was misread. Its Hebrew words run right
+    to left in Word; only the row's Latin label joins the left-to-right
+    embedding, which the `'word'` model of the `w:rtl` entry sets.
+  - Ream's PDF gives a non-breaking hyphen's text as U+2011, Word's as `-`.
+
+### What a Latin face lacks of the punctuation and letterlike blocks stands on the face Word draws it in — 2026-12-17, reamkit 1.38.0 (v1 after a876710)
+
+- **Change:** what Word's Arial, Calibri and Times New Roman lack of
+  U+2000–218F (General Punctuation, Superscripts and Subscripts, Currency
+  Symbols, Letterlike Symbols, Number Forms) Word for Mac draws in one face a
+  character, whatever the run's face, as symfall1 found for U+2300–2BFF:
+  - Cambria Math (90: ⁱ ₀ ℂ ⅕);
+  - Segoe UI Symbol (47: ‣ ⁂ ₕ);
+  - the East Asian face, MS Gothic after Arial and Calibri (42: ※ ‥ Ⅻ);
+  - Apple Color Emoji (⁉ ™ ℹ);
+  - Tahoma (₻ ₼ ₾ ₿ after Arial);
+  - Microsoft YaHei (Ↄ ↅ–ↈ);
+  - Malgun Gothic (⁇ ⁈);
+  - Segoe UI (⃀ ⃁);
+  - Arial (₶ ₷ after Calibri);
+  - Yu Gothic (↉).
+
+  Such a character now stands on that face's line, whichever face Ream draws
+  it in. Whether the run's face lacks it is read from Word's own faces
+  (`LATIN_HOLDS` in `word-symbol-fallback.ts`, Arial 200 of 282, Calibri 165,
+  Times New Roman 2), not from the stand-in. Arimo holds superscripts,
+  subscripts, ※ and fractions that Word's Arial lacks, so their lines stood
+  on Arial's.
+
+  An East Asian face Word falls back to sets the character in its own cells,
+  as a run naming it does: ※ and the Roman numerals an em wide in MS Gothic
+  after Arial (Ream drew ※ at 7.20 pt, Ⅰ at 4.07, Ⅻ at 15.17). Box drawing
+  after Arial (symfall1) gets its cells too.
+
+  Segoe UI, which Word ships and draws in, stands at 2210 over 514 of 2048,
+  as Segoe UI Symbol does, named or as a fallback (probe fallline1: 15.96 pt
+  at 12 pt where Ream had 13.80).
+
+  U+2190–22FF Word draws as Ream already did. Read from Word for Mac's PDFs
+  of our probes symfall2 (655 characters in Arial, Calibri and Times New
+  Roman runs) and fallline1 (17.12).
+- **Skills:** `supply-fonts` says which faces Word draws what a run's face
+  lacks in, and on whose line it stands: it now names the punctuation,
+  currency, letterlike and number-form characters, the faces they fall to
+  and the cells of an East Asian one.
+- **Checks:** two cases of `tests/word-face-lines.test.ts` and
+  `tests/word-hint-cells.test.ts` fail on 0b99453.
+  - symfall2, line steps against Word's: 26 of 84 rows off by more than
+    0.3 pt (74.63 pt summed) → 2 (9.92). The two are R9, whose ⅐ ⅑ ⅒ Word
+    drew in Roboto, and R30, 0.32 pt (Word's grid).
+  - symfall2, MS Gothic fallback advances: 80 off by more than 0.05 pt
+    (276.74 pt summed) → 14 (31.58).
+  - symfall1: line steps as they were (3 rows, 27.89); MS Gothic and MS
+    Mincho fallback advances 9 off → 2.
+  - fallline1: every fallback face's ten-line step within 0.07 pt of Word's
+    but Roboto's.
+  - Corpus (1156 `.docx` and `.doc`, 91 decks) against 0b99453, both
+    profiles; no page count moved:
+    - five `.docx` that name Segoe UI stand on its line in both profiles
+      (fdo73550, fdo77129, fdo83057, lvlPicBulletId, tdf115883);
+    - deck KEY02, whose theme is Segoe UI, under `'word'`;
+    - F13's ⒈ ⒉ ⑴ ⑵ list markers, which Word draws in MS Mincho after Times
+      New Roman, take its em cells under `'word'`, as typed ones already
+      did (symfall1: 12.00 pt in Word, v1 and now).
+- **Open:**
+  - ⅐ ⅑ ⅒ ⅟: Word drew them in a Roboto installed on our Mac, which neither
+    Word nor macOS ships; they stay on the run's line.
+  - ‐ ‑ ‖ ′ ″ ↊ ↋: Word's PDF names no character for them in some faces, so
+    they are not judged.
+  - Calibri Light, Cambria and the other Latin faces are judged by their
+    stand-in, as before.
+  - Some MS Gothic fallbacks outside Shift_JIS are set at Word's width only
+    per glyph (․ ‵ ‶ ‷ at half an em, ↀ ↁ ↂ at an em), so Ream keeps the
+    stand-in's.
+  - Ream's faces have no glyph for ₿ ⃀ ⃁ ⅐ ⅑ ⅒ and draw boxes.
+  - ⁉ and ℹ are drawn plain, not as Apple Color Emoji's pictures.
+
+### A U+00AD typed in the text is drawn, and written back typed — 2026-12-17, reamkit 1.38.0 (v1 after 10c4544)
+
+- **Change:** the reader reads a U+00AD typed in `w:t` as a run of its own,
+  marked `Run.literalSoftHyphen`, where a `w:softHyphen` reads as the same
+  character in the run it stands in. Under 'word' Ream draws the typed one as
+  Word for Mac does, wherever it stands: a Latin face's hyphen, which the
+  page's text says U+002D, or, where the face Word sets it in is an East
+  Asian one, that face's own U+00AD at the width the face sets it (half an em
+  in MS Gothic, MS Mincho and SimSun, an em in BatangChe); `w:hint="eastAsia"`
+  moves it to the eastAsia face. A line never breaks after it: a word of them
+  wider than the line is cut between its letters. Under 'ream' and
+  'libreoffice' it is a soft hyphen (see the entry before). The .docx writer
+  writes the typed one back in `w:t` and every other U+00AD as
+  `w:softHyphen`; it had written both in `w:t`, so a document read and
+  written again had every optional hyphen drawn by Word. A word cut between
+  its letters is cut at the widths its face is drawn at, its face's width
+  scale (a face of cells' stand-in), `w:w` and character spacing included,
+  as its hyphenation fragments are. A U+00AD an East Asian face draws shares
+  its stand-in's hyphen with the Latin faces' `-`; it is left out of the
+  count that names a shared glyph in `/ToUnicode`, so that hyphen still
+  reads U+002D. Read from Word for Mac's PDF of our probe shy1 (17.12).
+- **Skills:** none says how a hyphen is read or drawn; `convert-documents`,
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` are unchanged.
+- **Checks:** six cases of `tests/soft-hyphen.test.ts` fail on 10c4544, a right-to-left paragraph's among them.
+  shy1 under 'word', 10c4544 then now: the three paragraphs of twenty
+  `abcdefgh` joined by typed U+00AD broke at each as at a soft hyphen (81
+  characters and a hyphen) and are cut between letters as Word cuts them,
+  Arial 88 and 90, MS Gothic 88 and 90 (it was cut at 74 with the stand-in's
+  own width), BatangChe 80 and 81; the typed one in `x U+00AD x`, invisible in every
+  face, is drawn in each, as wide as Word's in Arial, Times New Roman,
+  Calibri, Courier New, MS Gothic, MS Mincho, SimSun and BatangChe and under
+  the hint. shy1 read and written by Ream, opened in Word and saved as PDF,
+  sets every row and paragraph as the probe itself does; 10c4544 wrote its
+  69 `w:softHyphen` as typed U+00AD. Corpus (1156 `.docx` and `.doc`, 91
+  decks) against 10c4544, both profiles: nothing changed; no `.docx` of
+  it types a U+00AD, and no word in it is cut in a face Ream scales.
+- **Open:** MS PGothic's and Malgun Gothic's U+00AD are their stand-in
+  Arimo's hyphen, 4.00 pt at 12 pt, where Word's are 6.05 and 4.92 (their
+  letters are the stand-in's too). MS Gothic draws its U+00AD as a dash as
+  wide as its half em and SimSun at the start of its cell, where Ream draws
+  the stand-in's hyphen in the middle. The `.doc` reader has no case for Word's
+  optional hyphen (character 31) and reads a U+00AD as a soft hyphen, typed
+  or not; a field's result keeps a typed one in its run, unmarked. A `w:softHyphen` in a right-to-left paragraph is still dropped
+  without a break.
+
+### A line breaks at a soft hyphen and draws a hyphen there — 2026-12-17, reamkit 1.38.0 (v1 after d980676)
+
+- **Change:** a `w:softHyphen` (§17.3.3.29) is a place a line may break. The
+  breaker is offered it as a flagged hyphenation point, at the cost of one,
+  and a line that breaks there ends in `-` set in the face of the word before
+  it; anywhere else it draws nothing. Ream had dropped it and cut a word wider
+  than the line between two letters, with no hyphen. Under 'word' and
+  'libreoffice' the line breaks at the last soft hyphen that fits, as Word for
+  Mac and LibreOffice break; under 'ream' the total-fit breaker weighs it as
+  it weighs a hyphenation point. It may stand inside a run, end one, or be a
+  run of its own. Under 'word', a stretch of `w:caps` text, across runs and
+  whatever their colour, that holds a letter the capitals change draws every
+  soft hyphen in it as `-`, between digits as between letters, and breaks
+  after it as after a typed one; a stretch already in capitals or of digits,
+  a soft hyphen in capitals among letters that are not, and small capitals
+  keep theirs optional. The pieces a word is cut into at its hyphens are
+  measured as the word is, with the face's width scale, the run's `w:w` and
+  its character spacing. Read from Word for Mac's PDFs of our probes shy1 to
+  shy5 (17.12): where each line ends and what it ends in.
+- **Skills:** none says how lines break; `convert-documents`,
+  `documents-to-markdown`, `pdf-compliance` and `supply-fonts` are unchanged.
+- **Checks:** four of six cases of `tests/soft-hyphen.test.ts` fail on
+  d980676. Lines against Word's, d980676 then now: shy1's three paragraphs
+  of twenty `abcdefgh` joined by `w:softHyphen` (Arial, MS Gothic,
+  BatangChe) broke at 85 and 73 characters with no hyphen and break at 80
+  and a hyphen, as Word's; shy2's 30 German paragraphs (one run, the soft
+  hyphen a run of its own, ending runs, capitals, justified, Times New Roman)
+  broke as Word's in 1 of 30 and break so in 30; shy3 1 and 14 of 16; shy4 0 and 8 of 8;
+  shy5 0 and 7 of 7. The text of the page holds the hyphen a line ends
+  in as U+002D, as Word's does, and no other. Corpus (1156 `.docx` and
+  `.doc`, 91 decks) against d980676, both profiles: of the four documents
+  with a `w:softHyphen`, bug65649 (both profiles) and drawing (under 'word')
+  now break at one, as LibreOffice breaks them: "Техни-" and "ческому" in a
+  60 pt cell, where Ream had cut "Техническо" and "му", and "долго-" and
+  "срочный"; FDO77715 and floatingtbl_with_formula are as they were, their
+  soft hyphens nowhere near a line's end, as in LibreOffice's. Decks: slide
+  14 of aascu.org_workarea_downloadasset.aspx_id=5864.pptx sets its title
+  "KEY RESEARCH-BASED ROLES" in Lucida Sans Unicode, whose stand-in Arimo is
+  widened: measured unwidened at its hyphen, it ran from 43.2 to 713.1 pt
+  in a box whose text ends at 700.8, and it now wraps before "ROLES"; the
+  cooper deck's U+00AD keeps a hyphen in its subset and draws as it did.
+- **Open:** small capitals (§17.3.2.33): Word sets the spaces of a
+  small-capitals run small too, and advances its small letters as at 9.5 pt
+  under a 12 pt run while drawing them at 9.6, where Ream sets the spaces at
+  the run's size and the letters at 9.6 (shy3's two small-capitals
+  sentences break one part early). PowerPoint's own reading of a U+00AD in
+  `a:t` is not measured. A U+00AD typed in `w:t` is read as a soft hyphen
+  still; Word draws it (see the next entry).
+
+### A face of cells draws its glyphs in the middle of the cell — 2026-12-17, reamkit 1.38.0 (v1 after aba5a5a)
+
+- **Change:** under `layoutProfile: 'word'`, a face of cells (MS Gothic,
+  MS Mincho, SimSun, NSimSun, SimHei, BatangChe, GulimChe, MS PGothic,
+  MS PMincho, MS UI Gothic) draws each glyph its stand-in has narrower than
+  the cell in the middle of the cell, as those faces draw theirs, where Ream
+  had drawn it at the cell's start with the rest of the cell blank after it.
+  The degree, the primes and the raised and lowered figures (`° ′ ″ ¹ ² ³ ⁴
+  ⁿ ₁ ₂ ₃ ₄`), which those faces draw at the start of the cell, after the
+  figure they belong to, stay at the start. The face's program carries the
+  outlines moved (`ParsedTtf.glyphShifts`): `subsetTtf` moves a simple
+  glyph's first point, a composite's offsets less what its components move
+  already, the bounding box and the left side bearing, so the PDF's `/W` and
+  the program still agree (ISO 19005-2 §6.2.11.5); the SVG writer moves the
+  path it defines, apart from the same glyph unmoved. Read from Word for
+  Mac's PDFs of our probes cells1, cells2 and pcells1 (16.–17.12): where
+  the ink of each character stands in its cell.
+- **Skills:** `supply-fonts` step 2 says the glyphs stand in the middle of
+  their cells, `° ′ ″` and the raised and lowered figures at the start.
+  `convert-documents`, `documents-to-markdown` and `pdf-compliance` are
+  unchanged.
+- **Checks:** two cases of `tests/ttf-subset.test.ts` and one each of
+  `tests/word-hint-cells.test.ts` and `tests/svg-writer.test.ts` fail on
+  aba5a5a. The middle of each character's ink against Word's, summed over
+  the characters whose cells agree, aba5a5a then now: cells2 MS Gothic
+  51.08 to 13.24 em (278 off by more than 0.05 em to 24), SimSun 36.02 to
+  16.22 (184 to 66), BatangChe 32.86 to 11.07 (151 to 30); cells1 MS Gothic
+  37.65 to 8.25 (196 to 21), MS Mincho 36.12 to 8.52 (193 to 20), SimSun
+  28.55 to 8.78 (147 to 37), NSimSun 30.01 to 10.26 (147 to 37), SimHei
+  29.50 to 8.83 (143 to 27), BatangChe 29.42 to 7.18 (151 to 22), GulimChe
+  30.16 to 6.53 (141 to 9), MingLiU and HGGothicE as they were; pcells1
+  MS PGothic 51.27 to 13.35 (283 to 27), MS PMincho 49.27 to 12.68 (277 to
+  22), MS UI Gothic 50.12 to 12.74 (281 to 27). In cells2, 496 characters
+  come within 0.05 em of Word and three go out of it (MS Gothic's `✆ ✌ ❏`,
+  by 0.05 to 0.19 em); a form checkbox's `☐` and `☒` in MS Gothic or
+  MS Mincho, whose ink Word centres at 0.49 to 0.51 em, stood at 0.38 to
+  0.41 and stand at 0.48 to 0.50. Corpus
+  (1156 `.docx` and `.doc`, 91 decks) against aba5a5a, both profiles: under
+  'word' two pages changed, FDO78292 and checkbox-control of LibreOffice's
+  export tests, whose form checkboxes in MS Gothic now stand in the middle
+  of their cells; nothing else changed, and no page count.
+- **Open:** what is left is each face's own drawing, per glyph, which Ream
+  does not keep: MS Gothic's and SimSun's box-drawing lines off the middle,
+  their quotation marks to one side, SimSun's vertical forms, BatangChe's
+  `°` (Noto Sans draws it an em wide, its ink in the middle). A U+00AD in a
+  BatangChe run's `w:t` Word draws as a visible mark a cell wide, and Ream
+  as a soft hyphen; found by the reader of cells2, not examined.
 
 ### Emoji arrows by their stretch, white arrows on Cambria Math's line — 2026-12-16, reamkit 1.37.1 (v1 after 0717493)
 
@@ -2173,5 +6556,16 @@ the 500-line limit.
   `.doc` entries with no skill change). `ScriptKey` gains `'math'`, the
   face `supply-fonts` step 3 already gives the mathematics Word draws in
   Cambria Math. No further guidance changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.
+
+### Release 1.39.0 — 2026-12-22
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.38.0 to
+  1.39.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above. The scope guide now says of a `nextColumn`
+  section what b224134 measured: the next column in every mode. No skill says
+  otherwise, so none changes with the bump.
 - **Checks:** the gate on the release commit, `tests/skills` among it, and
   `intent maintainer check`.

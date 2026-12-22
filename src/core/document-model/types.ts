@@ -14,7 +14,12 @@ import type { ShapeGradient } from '@/core/vector';
 /** Paragraph horizontal alignment (`w:jc`); `both` = justified. */
 export type Alignment = 'left' | 'right' | 'center' | 'both' | 'distribute';
 
-/** Run underline style (ECMA-376 §17.18.99 ST_Underline, the subset Ream renders). */
+/**
+ * Run underline style (ECMA-376 §17.18.99 ST_Underline), named as Word names
+ * each kind, save `dashHeavy`, which a .docx spells `dashedHeavy` (and a
+ * DrawingML run's `u`, §20.1.10.82 ST_TextUnderlineType, `dashHeavy`).
+ * `words` rules the run's words and not its spaces.
+ */
 export type UnderlineStyle =
   | 'none'
   | 'single'
@@ -24,7 +29,16 @@ export type UnderlineStyle =
   | 'dottedHeavy'
   | 'dash'
   | 'dashHeavy'
-  | 'wave';
+  | 'dashLong'
+  | 'dashLongHeavy'
+  | 'dotDash'
+  | 'dashDotHeavy'
+  | 'dotDotDash'
+  | 'dashDotDotHeavy'
+  | 'wave'
+  | 'wavyHeavy'
+  | 'wavyDouble'
+  | 'words';
 
 /** Run vertical alignment (`w:vertAlign`): baseline or super/subscript. */
 export type VerticalAlign = 'baseline' | 'superscript' | 'subscript';
@@ -71,6 +85,25 @@ export interface FontFamilyMap {
  * "inherit"; a present `<w:b/>` with no val (or val=true/1/on) means true;
  * val=false/0/off means explicit false.
  */
+/**
+ * LibreOffice's script type of a character (its `i18n::ScriptType` but the
+ * weak one, which takes its neighbours'): the face and properties it is set in
+ * (see `RunProperties.scriptType`).
+ */
+export type ScriptType = 'latin' | 'asian' | 'complex';
+
+/**
+ * A complex-script run's own `w:b`, `w:i` and `w:sz` (see
+ * `RunProperties.latinForm`).
+ */
+export interface LatinForm {
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly fontSizePt: Pt;
+  /** The size is the root's default, which no layer stated. */
+  readonly fontSizeDefault?: true;
+}
+
 export interface RunProperties {
   readonly styleId?: string;
   readonly bold?: boolean;
@@ -86,6 +119,26 @@ export interface RunProperties {
    * were lower case set smaller.
    */
   readonly smallCaps?: boolean;
+  /**
+   * §17.3.2.41 `w:vanish` — hidden text: the run is kept and printed nowhere,
+   * and takes no room. On a paragraph's mark, the paragraph runs on into the
+   * next one (see `withoutHiddenText`, which leaves both out of what is
+   * printed). A toggle: a hidden character style in a hidden paragraph style
+   * shows its text.
+   */
+  readonly hidden?: boolean;
+  /**
+   * §17.3.2.44 `w:webHidden` — hidden where the document is shown as a web
+   * page and printed all the same: the page numbers of Word's tables of
+   * contents.
+   */
+  readonly webHidden?: boolean;
+  /**
+   * §17.3.2.36 `w:specVanish` — on a paragraph's mark that is `hidden`, Word's
+   * style separator: the paragraph is a heading run in with the text after it.
+   * It hides nothing on its own.
+   */
+  readonly specVanish?: boolean;
   readonly fontSizePt?: Pt;
   /**
    * §17.3.2.38 — on a resolved run: no layer of the cascade stated a size, and
@@ -134,6 +187,56 @@ export interface RunProperties {
    */
   readonly complexScript?: boolean;
   /**
+   * ECMA-376 §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs` and §17.3.2.39 `w:szCs` —
+   * bold, italic and the size of a run marked right to left or complex script
+   * (`rtl`, `complexScript`), which Word sets every character of in these and
+   * in none of `bold`, `italic` and `fontSizePt` (see `withComplexScriptForm`).
+   * A Word reader states the size at the root of its cascade, and a run of
+   * any other source states none of the three.
+   */
+  readonly boldCs?: boolean;
+  /** §17.3.2.17 `w:iCs` — see {@link RunProperties.boldCs}. */
+  readonly italicCs?: boolean;
+  /** §17.3.2.39 `w:szCs` — see {@link RunProperties.boldCs}. */
+  readonly fontSizeCsPt?: Pt;
+  /**
+   * The run is italic, drawn as its upright faces leaning by this shear (the
+   * `c` of the text matrix) rather than in italic ones: Word's italic of a
+   * right-to-left run, set so under layoutProfile `'word'` (see
+   * `withWordDefaultFont`). Such a run states `italic` false.
+   */
+  readonly italicShear?: number;
+  /**
+   * The run is a European number of a right-to-left run, which Word draws in
+   * the run's ascii face, every character of it, where the rest of the run is
+   * in its complex-script one: set so under layoutProfile `'word'`, which
+   * splits such a run where its numbers stand (see `withWordRtlNumbers`).
+   */
+  readonly europeanNumber?: true;
+  /**
+   * The run is a number of fullwidth digits of a right-to-left run, which
+   * Word draws in the run's eastAsia face where the rest of the run is in its
+   * complex-script one: set so under layoutProfile `'word'`, as
+   * `europeanNumber` is (see `withWordRtlNumbers`).
+   */
+  readonly eastAsianNumber?: true;
+  /**
+   * The script type LibreOffice sets every character of the run by: its face
+   * the `ascii`, `eastAsia` or `cs` slot's, and `latin` and `asian` in `bold`,
+   * `italic` and `fontSizePt`, `complex` in `boldCs`, `italicCs` and
+   * `fontSizeCsPt`, whatever `rtl` and `complexScript` say. Set so under
+   * layoutProfile `'libreoffice'`, which splits a Word document's runs where
+   * the type changes (see `withLibreOfficeScriptTypes`).
+   */
+  readonly scriptType?: ScriptType;
+  /**
+   * The `w:b`, `w:i` and `w:sz` of a run marked `w:rtl` or `w:cs`, which its
+   * cascade sets in its complex-script ones instead (see
+   * `withComplexScriptForm`): what its Latin letters take where LibreOffice
+   * sets them by their own script (see {@link RunProperties.scriptType}).
+   */
+  readonly latinForm?: LatinForm;
+  /**
    * ECMA-376 §17.3.2.20 — `w:lang @w:val` (e.g. `"en-US"`, `"ru-RU"`). Used for
    * the tagged-PDF per-element `/Lang`; does not affect visual layout.
    */
@@ -147,6 +250,13 @@ export interface RunProperties {
    * which one the run is in.
    */
   readonly eastAsianLang?: string;
+  /**
+   * The language the run's complex-script text is written in, as a language
+   * tag (`"ar-SA"`, `"he-IL"`): §17.3.2.20 `w:lang @w:bidi`, a .doc's
+   * `sprmCLidBi`. Word reads a right-to-left run's numbers by it (see
+   * `withWordRtlNumbers`).
+   */
+  readonly bidiLang?: string;
   /**
    * §17.3.2.32 `w:rPr/w:shd` — the background painted behind the run's own
    * glyphs, already blended from the pattern, its colour and the fill.
@@ -266,7 +376,9 @@ export interface ParagraphProperties {
    * by. It is not the paragraph's own formatting: the cascade puts it under the
    * paragraph's style (docDefaults < table style < numbering < paragraph style
    * < character style < direct), so it is carried apart from the direct
-   * properties rather than merged into them.
+   * properties rather than merged into them. Empty where that style states
+   * something of paragraphs or runs, but not for this cell (see
+   * `StyleSheet.tableStyleOverNormal`).
    */
   readonly tableStyle?: ParagraphProperties;
   /**
@@ -303,6 +415,16 @@ export interface ParagraphProperties {
   readonly spacingLine?: Pt;
   readonly spacingLineRule?: 'auto' | 'exact' | 'atLeast';
   /**
+   * §17.3.1.33 — on a resolved paragraph of a package that leaves
+   * `w:pPrDefault` out (see `StyleSheet.wordTemplate`): no layer of the
+   * cascade stated the space after it, and `spacingAfter` is the cascade's
+   * root. Kept apart from a stated space of the same value because Word puts
+   * its template's after such a paragraph (see `withWordDefaultFont`).
+   */
+  readonly spacingAfterDefault?: boolean;
+  /** …and so for the line spacing: `spacingLine` is the root's. */
+  readonly spacingLineDefault?: boolean;
+  /**
    * ECMA-376 Part 1 §17.3.1.9 — `w:contextualSpacing`. The space before and
    * after is dropped where the neighbour is a paragraph of the SAME style: a
    * list is written this way, so its items sit together while the list as a
@@ -337,16 +459,16 @@ export interface ParagraphProperties {
   readonly runProperties?: RunProperties;
   /**
    * §17.3.1.3/§17.3.1.1 — the gap `w:beforeAutospacing`/`w:afterAutospacing`
-   * asks the consumer for, already resolved to a length by the reader (it
-   * depends on the document's compatibility mode). Present only when the
-   * autospacing flag is ON, and it beats the `w:before`/`w:after` beside it.
-   * A separate property because style inheritance is per ATTRIBUTE: a style
-   * based on one that says `beforeAutospacing` inherits the flag even when it
-   * states a `w:before` of its own — which is how tdf104354_firstParaInSection
-   * gets its 75pt before, and taking that literally spread one page over four.
+   * asks the consumer for, already resolved to a length by the reader. It beats
+   * the `w:before`/`w:after` beside it. A separate property because style
+   * inheritance is per ATTRIBUTE: a style based on one that says
+   * `beforeAutospacing` inherits the flag even when it states a `w:before` of
+   * its own — which is how tdf104354_firstParaInSection gets its 75pt before,
+   * and taking that literally spread one page over four. `false` turns off a
+   * flag that a layer below turned on; absent leaves it as it was.
    */
-  readonly spacingBeforeAuto?: Pt;
-  readonly spacingAfterAuto?: Pt;
+  readonly spacingBeforeAuto?: Pt | false;
+  readonly spacingAfterAuto?: Pt | false;
   readonly numbering?: NumberingReference;
   /**
    * §17.9.4 — a `w:numPr` that names a LEVEL and no `w:numId`: the instance is
@@ -356,18 +478,18 @@ export interface ParagraphProperties {
    */
   readonly numberingLevel?: number;
   /**
-   * ECMA-376 Part 1 §17.3.1.21 — `w:pageBreakBefore`. When true, the paragraph
+   * ECMA-376 Part 1 §17.3.1.23 — `w:pageBreakBefore`. When true, the paragraph
    * starts on a fresh page even if there is room on the current one.
    */
   readonly pageBreakBefore?: boolean;
   /**
-   * ECMA-376 Part 1 §17.3.1.14 — `w:keepNext`. The paragraph stands on the
+   * ECMA-376 Part 1 §17.3.1.15 — `w:keepNext`. The paragraph stands on the
    * same page as the start of the one after it: a heading is not left at the
    * foot of a page with its text on the next.
    */
   readonly keepNext?: boolean;
   /**
-   * ECMA-376 Part 1 §17.3.1.15 — `w:keepLines`. The paragraph's lines stand on
+   * ECMA-376 Part 1 §17.3.1.14 — `w:keepLines`. The paragraph's lines stand on
    * one page, wherever one page holds them all.
    */
   readonly keepLines?: boolean;
@@ -381,6 +503,10 @@ export interface ParagraphProperties {
   /**
    * ECMA-376 §17.3.1.6 — `w:bidi`. Sets the paragraph's base direction to RTL,
    * so the BiDi paragraph embedding level is 1 and default alignment is right.
+   * Stated `false`, the paragraph runs left to right whatever letter it starts
+   * with, as every paragraph does in a flow whose direction is stated
+   * (`FlowDoc.directionStated`); absent from such a flow, it takes its first
+   * strong character's direction.
    */
   readonly bidi?: boolean;
   /**
@@ -600,6 +726,13 @@ export interface MathEqArray {
 export type NoteSeparatorKind = 'separator' | 'continuationSeparator';
 
 /**
+ * §17.16.5.35 PAGE, §17.16.5.33 NUMPAGES, §17.16.5.56 SECTIONPAGES and
+ * §17.16.5.55 SECTION — the fields that print a number of the pages: the
+ * page's, how many there are, how many the section has, and the section's.
+ */
+export type PageField = 'PAGE' | 'NUMPAGES' | 'SECTIONPAGES' | 'SECTION';
+
+/**
  * ECMA-376 Part 1 §17.3.2 — a run: a span of `text` (or an inline image / math
  * object) sharing one set of {@link RunProperties}, plus the reference markers
  * (hyperlink, note, comment, page-number field) the layout acts on.
@@ -616,11 +749,29 @@ export interface Run {
    */
   readonly href?: string;
   /**
-   * §17.16.5.35 PAGE / §17.16.5.33 NUMPAGES — the run is a page-number field;
-   * `text` holds the source's cached result. Header/footer rendering
-   * substitutes the real number per page; body rendering keeps the cache.
+   * §17.16.5 — the run is a field that prints a number of the pages (see
+   * {@link PageField}); `text` holds the source's stored result. The layout
+   * prints the number of the page the field stands on, or the count, in its
+   * place, in a header and a footer, the body, a table, a text box and a note.
    */
-  readonly field?: 'PAGE' | 'NUMPAGES';
+  readonly field?: PageField;
+  /**
+   * What follows the name in the field's code, as written: the numerals it asks
+   * for (`\* roman`, `\# 000`) and `\* MERGEFORMAT`.
+   */
+  readonly fieldSwitches?: string;
+  /**
+   * §17.16.19 `w:fldLock` — the field keeps its stored result, `text`: Word
+   * prints it so in the body, its tables, text boxes and notes, and works the
+   * field out all the same in a header or a footer.
+   */
+  readonly fieldLocked?: true;
+  /**
+   * The run's place is wanted: set by the layout on a page field of the body
+   * and on the reference of a note that holds one, and carried by the run's
+   * tokens, so that the page it was laid on can be read off the pages.
+   */
+  readonly placeId?: number;
   /**
    * §17.16.22 `w:hyperlink @w:anchor` — internal link target: a bookmark name
    * in this document (never a URL — bypasses the scheme allowlist).
@@ -681,12 +832,97 @@ export interface Run {
    */
   readonly listMarkerCode?: string;
   /**
+   * §17.9.6 — the bold and italic a bullet level's own `w:rPr` states, on its
+   * `listMarker` run, `{}` where it states none: Word sets a bullet in these
+   * alone, the paragraph mark's never reaching it (our probes lnb2 and lnb3,
+   * 20.12: a mark bold and italic leaves Symbol's, Verdana's and Courier New's
+   * bullets upright and regular, a level that states both sets them bold
+   * italic). The run's `properties` hold the mark's too, as other readers set
+   * a bullet (see `withWordDefaultFont`).
+   */
+  readonly listMarkerForm?: {
+    readonly bold?: boolean;
+    readonly italic?: boolean;
+    readonly boldCs?: boolean;
+    readonly italicCs?: boolean;
+  };
+  /**
+   * §17.9.6 — the bold, italic and size a `listMarker` run's Latin properties
+   * give (`w:b`, `w:i` and `w:sz` of the paragraph mark and the level), on one
+   * marked right to left or complex script, whose `properties` the cascade
+   * sets by its complex-script ones, and which of the two marks it: Word
+   * takes a number's size by the paragraph mark's mark, its bold and italic
+   * by the level's, so that under a mark marked `w:rtl` its Latin letters are
+   * bold and italic by these at the complex-script size, and under a level
+   * marked so regular at this size; a bullet in a symbol face or of a Latin
+   * letter stands at this size (our probes lnb1 and lnb2, 20.12; see
+   * `withWordListMarkers`).
+   */
+  readonly listMarkerLatin?: {
+    readonly bold: boolean;
+    readonly italic: boolean;
+    readonly fontSizePt: Pt;
+    /** Whether the paragraph mark is marked right to left or complex script. */
+    readonly mark: boolean;
+    /** Whether the level's own `w:rPr` marks it so. */
+    readonly level: boolean;
+  };
+  /**
+   * §17.18.59 — the script whose letters a numbered level's `w:numFmt` writes,
+   * on its `listMarker` run: Arabic's (`arabicAlpha`, `arabicAbjad`),
+   * Hebrew's (`hebrew1`, `hebrew2`), Thai's (`thaiLetters`, `thaiNumbers`,
+   * `thaiCounting`) or Devanagari's (the `hindi…` ones). Word sets the whole
+   * number by it, whatever letters its text shows: "3." and "3.س." of an
+   * Arabic level put their digits in the ascii face under he-IL, where "3.س.45"
+   * of a decimal level puts them in the complex-script one, and a left-to-right
+   * paragraph sets the digits and signs of an Arabic or Hebrew level's number
+   * regular at the Latin size, and a Thai or Hindi level's number whole by
+   * its complex-script properties (our probes lv1, lvq1 and lvq2, 21.12, and
+   * opn, 22.12; see `withWordListMarkers`).
+   */
+  readonly listMarkerLetters?: 'arabic' | 'hebrew' | 'thai' | 'devanagari';
+  /**
    * The run's text is already what a symbol face draws, read out of the face's
    * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it
    * has, read once (see `withWordDefaultFont`). Read again, the Greek of it
-   * would be taken for a code page's bytes.
+   * would be taken for a code page's bytes. A form checkbox's box
+   * (§17.16.5.20), which Word draws itself, is marked so too: it is no text of
+   * the run's face, and stands on that face's line, whichever face draws it.
    */
   readonly symbolsRead?: true;
+  /**
+   * Where `symbolsRead`: the run's text as the document writes it, a code
+   * point for each of `text`'s — the symbol font's codes it was read from (a
+   * `w:sym`'s `@w:char`, U+F0E0 for Wingdings' arrow). LibreOffice's PDF
+   * names each glyph so drawn by its code (see `TextToken.writtenAs`).
+   */
+  readonly writtenAs?: string;
+  /**
+   * The run is the opening or the closing character of a `w:dir` or a
+   * `w:bdo`, the embedding and the override a .docx writes as elements around
+   * runs, its text holding no such character: U+202A LRE or U+202B RLE,
+   * U+202D LRO or U+202E RLO, and U+202C PDF after them. Word for Mac sets
+   * them as it sets those characters typed; LibreOffice reads the runs and
+   * leaves the direction out, and so does the `'libreoffice'` layout profile
+   * (our probe emb3, 21.12).
+   */
+  readonly bidiElement?: true;
+  /**
+   * §17.16.5.20, §17.16.32 — the run is a FORMCHECKBOX field's box, its text
+   * the ☐ or ☒ that stands for it: whether it is ticked, and the size its
+   * `w:size` gives it, where one does (with `w:sizeAuto`, or neither, the
+   * run's own). Word for Mac draws it itself, a square in a cell as wide as
+   * the line of the run's face at that size is tall.
+   */
+  readonly formCheckBox?: { readonly checked: boolean; readonly sizePt?: Pt };
+  /**
+   * §17.3.3.29 — the run is a U+00AD typed in the text (`w:t`), where a
+   * `w:softHyphen` reads as the same character. Word draws it, the hyphen of a
+   * Latin face and an East Asian face's own glyph, and never breaks a line at
+   * it; a `w:softHyphen` it draws only where the line breaks. The .docx writer
+   * writes it back in `w:t`, any other U+00AD as `w:softHyphen`.
+   */
+  readonly literalSoftHyphen?: true;
   /**
    * §17.3.3.30 — the symbol face Word draws the run's character in, a `w:sym`
    * read as the Unicode character it stands for (Wingdings' ●, Symbol's α), in
@@ -712,6 +948,12 @@ export interface Run {
   readonly fillChar?: string;
   /** When set, the run renders this image inline in the line; `text` is ignored. */
   readonly inlineImage?: InlineImage;
+  /**
+   * A shape, a chart or a diagram stood in the line here. Lines hold pictures
+   * and nothing else, so it is a block just ahead of the paragraph, the first
+   * such run's the first of them; a writer puts it back in the line.
+   */
+  readonly liftedDrawing?: true;
   /** When set, the run is an inline OfficeMath object; `text` is ignored. */
   readonly math?: MathNode;
   /**
@@ -724,6 +966,12 @@ export interface Run {
    * NEXT column of the section (or, past the last, on the next page).
    */
   readonly columnBreak?: boolean;
+  /**
+   * §17.3.3.1 `w:br @w:clear` — the run is a line break (its text the newline)
+   * that goes on below the drawings beside the line: `all` of them, or on to
+   * the next stretch of text no drawing keeps from the `left` or `right` edge.
+   */
+  readonly clearBreak?: 'left' | 'right' | 'all';
 }
 
 /** ECMA-376 Part 1 §17.3.1 — a paragraph: its {@link ParagraphProperties} and runs. */
@@ -748,6 +996,13 @@ export interface Paragraph {
    * otherwise each list the chapters once.
    */
   readonly outlineEntries?: ReadonlyArray<OutlineEntry>;
+  /**
+   * The heading this paragraph opens with, run in with its text: a heading
+   * whose mark is hidden (Word's style separator), joined with the paragraph
+   * after it (see `withoutHiddenText`). The outline lists it under these words
+   * alone, at its level.
+   */
+  readonly runInHeading?: { readonly title: string; readonly level: number };
 }
 
 /**
@@ -1090,6 +1345,38 @@ export interface StyleSheet {
   readonly defaultRunProperties: RunProperties;
   readonly defaultParagraphProperties: ParagraphProperties;
   readonly styles: ReadonlyMap<string, Style>;
+  /**
+   * [MS-DOCX] `overrideTableStyleFontSizeAndJustification` off, as it is in a
+   * document of Word 2010 and earlier that does not state it: the left alignment
+   * and the 12 pt of the default paragraph style give way in a table's cells to
+   * what the table's style states and, where that states neither, to the
+   * document defaults'. So they do under a style that states anything of
+   * paragraphs or runs, itself, by the one it is based on or for one of its
+   * regions; under one of borders and cell shading alone they stand. Word for
+   * Mac, our probes tjs (30 documents) and tjt (2), 22.12: any other alignment
+   * or size of that style goes before the table style's, as with the setting on,
+   * and so does what another paragraph style states.
+   */
+  readonly tableStyleOverNormal?: true;
+  /**
+   * §17.7.5 — what Word sets a Word package in where it leaves a half of
+   * `w:docDefaults` out (no `w:rPrDefault` or no `w:pPrDefault`, or no styles
+   * part at all): its own template's defaults for that half, not the
+   * specification's. Word for Mac, our probe dn (16.12): a run naming no face
+   * or size is set in the theme's minor font (Aptos where the package has no
+   * theme) at 12 pt where no `w:rPrDefault` is written, and in Times New Roman
+   * 10 pt under one, even an empty one; a paragraph stating no spacing has
+   * 8 pt after it and lines of 278/240 where no `w:pPrDefault` is written, and
+   * nothing after and single lines under one. Each half on its own; the
+   * settings part plays no part. Laid out so under layoutProfile `'word'`
+   * (see `withWordDefaultFont`); the cascade itself does not take it.
+   */
+  readonly wordTemplate?: {
+    /** The template's run defaults, for a package without `w:rPrDefault`. */
+    readonly run?: RunProperties;
+    /** The template's paragraph defaults, for a package without `w:pPrDefault`. */
+    readonly paragraph?: ParagraphProperties;
+  };
 }
 
 // ECMA-376 Part 1 §17.4 — Tables.
@@ -1126,11 +1413,38 @@ export interface Border {
    */
   readonly parts?: ReadonlyArray<Pt>;
   /**
+   * §17.18.2 — the colour of each of `parts`' lines, from the same top or left
+   * edge, where they are not all `colorHex`: a 3-D pattern's light, middle and
+   * dark shades of it (see stBorderPartColors).
+   */
+  readonly partColorsHex?: ReadonlyArray<string>;
+  /**
+   * §17.18.2 — a pattern drawn in hairline strokes rather than in lines, as
+   * deep as `width` (see stBorderStrokes and strokedRuleItem).
+   */
+  readonly strokes?: 'wave' | 'doubleWave' | 'dashDotStroked';
+  /**
+   * §17.18.2 — the pattern as the document spells it, `w:val` and `w:sz`,
+   * where the model draws it as something else: a compound, 3-D or stroked
+   * pattern, which a writer spelling `style` and `width` would turn into a
+   * solid rule as deep as the whole pattern. Written back as it was read.
+   */
+  readonly spelled?: { readonly val: string; readonly sz?: number };
+  /**
    * §17.3.4 `w:shadow` — the rule casts a shadow, as deep as the rule, which
    * Word for Mac draws past a paragraph's right and bottom rules (see
-   * shadowRuleItems).
+   * shadowRuleItems) and a page's (pageBorderItems).
    */
   readonly shadow?: boolean;
+  /**
+   * A DrawingML rule's dashes and gaps, alternately from a dash, in widths of
+   * the rule: `a:prstDash` on a slide table's `a:lnL`/`a:lnR`/`a:lnT`/`a:lnB`.
+   * Office lays them out from the rule's own start and grows them with its
+   * width — Excel's PDF of our probe x8d strokes a `dash` at 1 pt as 4 pt on
+   * and 3 pt off, at 4 pt as 16 and 12 — where `style` names the nearest
+   * pattern of a fixed length for the writers that spell one.
+   */
+  readonly dashWidths?: ReadonlyArray<number>;
 }
 
 /** §17.4.67 `w:tcBorders` — the per-edge borders of a cell (or, §17.4.39 `w:tblBorders`, a table). */
@@ -1306,7 +1620,7 @@ export interface CellProperties {
    */
   readonly noWrap?: boolean;
   /**
-   * §17.4.20 `w:hideMark` — the cell's end-of-cell mark is not counted when the
+   * §17.4.21 `w:hideMark` — the cell's end-of-cell mark is not counted when the
    * row's height is measured, so an EMPTY cell that says so adds nothing at all.
    */
   readonly hideMark?: boolean;
@@ -1339,6 +1653,30 @@ export interface CellProperties {
    * its width, which is what makes a narrow header column readable.
    */
   readonly textDirection?: 'vert' | 'vert270';
+  /**
+   * Where a turned cell's lines break. `'row'`: at the height the cell's row
+   * states, less the cell's top and bottom margins, a word too long for it
+   * broken inside — PowerPoint's rule for a slide table, whose row then keeps
+   * that height. Absent: nowhere, the row growing to the longest line.
+   *
+   * Under `'row'` the cell's {@link verticalAlign} places the stack of turned
+   * lines ACROSS the cell, from the side the lines' tops face: `top` against
+   * the right margin of a cell read downwards (`vert`) and the left of one
+   * read upwards, `bottom` against the other, `center` between; a stack wider
+   * than the cell keeps that place and runs out past the far side (probes
+   * i8p, i8r).
+   */
+  readonly turnedMeasure?: 'row';
+  /**
+   * §21.1.3.17 `a:tcPr@vert="wordArtVert"` — the cell's characters stand
+   * upright, one under another, in columns that run from left to right. Each
+   * stands in a square slot 7/6 of its face's Windows line deep; a column
+   * holds what fits the height the row states, less the cell's margins, and
+   * breaks at a word where it can and inside one where it cannot, the row
+   * keeping its height. The cell's {@link verticalAlign} places the columns
+   * across it, `top` at the left (PowerPoint, probes i8v, i8w).
+   */
+  readonly stacked?: true;
 }
 
 /** §17.4.81 `w:trPr` — a table row's properties: height, split/header flags. */
@@ -1348,10 +1686,28 @@ export interface RowProperties {
   readonly cantSplit?: boolean;
   readonly isHeader?: boolean;
   /**
+   * §17.4.20 `w:hidden` — the row's own mark is hidden, so that a row whose
+   * text and marks are all hidden is left out whole (see `withoutHiddenText`);
+   * one that states it over text that shows is printed as any other.
+   */
+  readonly hidden?: boolean;
+  /**
    * §17.4.14 `w:gridBefore` — how many grid columns the row leaves empty
    * before its first cell, which is how a row starts part-way across a table.
    */
   readonly gridBefore?: number;
+  /**
+   * §17.4.15 `w:gridAfter` — how many grid columns the row says it leaves empty
+   * after its last cell. A row may also stop short and say nothing, which
+   * LibreOffice sets otherwise; the layout sets both alike.
+   */
+  readonly gridAfter?: number;
+  /**
+   * §17.4.27 `w:jc` — where the row stands across the page, where it says so
+   * itself. The layout sets it by its table's; a written `.docx` states it
+   * again, for LibreOffice sets such a row's `gridBefore` otherwise.
+   */
+  readonly alignment?: 'left' | 'center' | 'right';
   /**
    * Force this row to begin a new page (xlsx manual `<rowBreaks>`). The renderer
    * flushes the page before the row, then repeats any leading header rows.
@@ -1514,6 +1870,8 @@ export interface ImageCrop {
 export interface ImageBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly resource?: ResourceId;
   /** The picture's own frame, when it has one (see {@link PictureOutline}). */
   readonly outline?: PictureOutline;
@@ -1704,8 +2062,11 @@ export type ShapeDash =
   | 'dashDot'
   | 'lgDash'
   | 'lgDashDot'
+  | 'lgDashDotDot'
   | 'sysDash'
-  | 'sysDot';
+  | 'sysDot'
+  | 'sysDashDot'
+  | 'sysDashDotDot';
 
 /** §20.1.2.2.24 `a:ln` — a shape's outline (stroke). */
 export interface ShapeLine {
@@ -1773,6 +2134,14 @@ export interface ShapeTextBody {
   readonly insetBottom?: Pt;
   readonly anchor?: 't' | 'ctr' | 'b'; // vertical anchor
   /**
+   * §21.1.2.1.1 `a:bodyPr @anchorCtr` — the text's own bounds, as wide as its
+   * widest line, stand in the middle of the box, and each line is aligned
+   * within them: a left-aligned word in a wide box stands in its middle. A
+   * .ppt says so in its anchorText ([MS-ODRAW] MSOANCHOR, the *Centered
+   * kinds).
+   */
+  readonly anchorCtr?: boolean;
+  /**
    * §20.1.2.1.1 `a:bodyPr @wrap="none"` — the lines run as far as their words
    * do, whatever the box's width. A label placed where a page set it is sized
    * to the words it was measured from, and set in a face a little wider it
@@ -1831,6 +2200,20 @@ export interface ShapeTextBody {
    * own.
    */
   readonly chain?: { readonly id: string; readonly seq: number };
+  /**
+   * `a:bodyPr @vertOverflow` (`clip`, `ellipsis`) and `@horzOverflow` (`clip`)
+   * on a sheet's drawing: the text stops at the box. Excel for Mac keeps only
+   * the lines whose foot stands above the bottom inset, and always the first,
+   * anchors those as though they were all the text, and cuts what they draw
+   * at the box's top and foot; under `horizontal`, at its sides too (probes
+   * x8j–x8l). Under `ellipsis`, where lines are left out, the last it keeps
+   * ends in "…" (probe x8q).
+   */
+  readonly overflowClip?: {
+    readonly vertical?: boolean;
+    readonly horizontal?: boolean;
+    readonly ellipsis?: boolean;
+  };
 }
 
 /**
@@ -1869,6 +2252,8 @@ export interface ShapeGroupChild {
 export interface ShapeBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly width: Pt; // wp:extent cx (fallback a:ext cx)
   readonly height: Pt; // wp:extent cy
   /** §20.5.2.17 — the shapes a group holds, drawn inside its own box. */
@@ -1895,7 +2280,27 @@ export interface ShapeBlock {
  * alongside the body (mirroring image bytes), so {@link ChartBlock} only carries
  * the ref.
  */
-export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'unknown';
+export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
+
+/**
+ * What a chart holds and nothing draws: a kind of chart (`surface`; `bubble`;
+ * `ofPie`, a pie of pie or a bar of pie), a part of one, or a look it is drawn
+ * without (`bubbleSizes`, `flat`, `barShape`, `logScale`).
+ */
+export type ChartUndrawn =
+  | 'surface'
+  | 'bubble'
+  | 'ofPie'
+  | 'trendline'
+  | 'errorBars'
+  | 'seriesLines'
+  | 'dropLines'
+  | 'dataTable'
+  | 'shapes'
+  | 'bubbleSizes'
+  | 'flat'
+  | 'barShape'
+  | 'logScale';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
 export interface ChartDataPoint {
@@ -1923,9 +2328,39 @@ export interface ChartSeries {
    */
   readonly secondaryAxis?: boolean;
   readonly values: ReadonlyArray<number>; // c:val/c:yVal numCache (idx-ordered, gaps → 0)
+  /**
+   * The points of {@link ChartSeries.values} that have no value — a cell left
+   * empty, a point the cache leaves out, a scatter's point with no x — held
+   * there as 0. Read only where the chart's {@link Chart.dispBlanksAs} says how
+   * such points plot.
+   */
+  readonly blanks?: ReadonlyArray<number>;
+  /**
+   * The points whose cell is `#N/A`, held in {@link ChartSeries.values} as 0.
+   * Nothing is plotted there and a line runs straight past, whatever
+   * {@link Chart.dispBlanksAs} says of an empty cell.
+   */
+  readonly notAvailable?: ReadonlyArray<number>;
+  /**
+   * §21.2.2.121 — the number format of the cells the values came from, as their
+   * cache keeps it (`c:formatCode`), and the format of each point that has
+   * another: what data labels that state none are written in.
+   */
+  readonly numberFormat?: string;
+  readonly pointNumberFormats?: ReadonlyArray<{
+    readonly idx: number;
+    readonly formatCode: string;
+  }>;
   readonly xValues?: ReadonlyArray<number>; // c:xVal numCache (scatter — paired with values)
   readonly colorHex?: string; // c:spPr solidFill
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
+  /**
+   * `c:dPt/c:spPr/a:ln` and `c:dPt/c:marker` — one point's own rule and marker,
+   * over its series': the outline of its slice or its column, or, in a line, the
+   * stretch that leads to it.
+   */
+  readonly pointLines?: ReadonlyArray<{ readonly idx: number; readonly line: ChartLineStyle }>;
+  readonly pointMarkers?: ReadonlyArray<{ readonly idx: number; readonly marker: ChartMarker }>;
   /**
    * §21.2.2.61 `c:explosion` — how far a pie's slices stand out from its
    * centre, as a percentage of its radius: the series' own, and each point's
@@ -1938,30 +2373,43 @@ export interface ChartSeries {
    * the chart computes, by point index. Excel and Calc print it verbatim: it
    * is the only place a label like "Промышленные потребители; 22,7млрд.кВтч;
    * 67,3%" exists, and generating one from the value instead loses the whole
-   * sentence.
+   * sentence. An empty text is a label its author deleted.
    */
-  readonly pointLabels?: ReadonlyArray<{ readonly idx: number; readonly text: string }>;
+  readonly pointLabels?: ReadonlyArray<ChartPointLabel>;
+  /**
+   * §21.2.2.49 `c:ser/c:dLbls` — what this series' labels show, over what the
+   * chart's do: on every series, where they do not all show the same.
+   */
+  readonly dataLabels?: ChartDataLabels;
+  /**
+   * §21.2.2.47 `c:dLbl` — what one point's label shows, where that is not what
+   * the rest do: how a chart names a single point of a line.
+   */
+  readonly pointDataLabels?: ReadonlyArray<ChartDataLabels & { readonly idx: number }>;
+  /** What this series' labels are set in, where not in {@link ChartTextStyles.dataLabels}. */
+  readonly labelText?: ChartTextStyle;
+  /** …and those of its labels that are set otherwise than the rest, by point index. */
+  readonly pointLabelText?: ReadonlyArray<ChartTextStyle & { readonly idx: number }>;
   /**
    * §21.2.2.47 `c:dLbl` — where one point's label stands, when the point says:
-   * its own `c:dLblPos`, and the `c:layout/c:manualLayout` it was dragged to —
-   * `x` and `y` fractions of the chart, the label's own top-left corner where
-   * `edge`, else how far it moved from where the chart would set it.
+   * its own `c:dLblPos`, and the place it was dragged to.
    */
-  readonly pointLabelPlacements?: ReadonlyArray<{
-    readonly idx: number;
-    readonly position?: ChartLabelPosition;
-    readonly x?: number;
-    readonly y?: number;
-    readonly edge?: boolean;
-  }>;
+  readonly pointLabelPlacements?: ReadonlyArray<
+    ChartPlacement & {
+      readonly idx: number;
+      readonly position?: ChartLabelPosition;
+    }
+  >;
   /**
-   * §21.2.2.59 `c:val/c:numRef/c:f` and §21.2.2.215 `c:tx/c:strRef/c:f` — where
-   * the series reads its numbers and its name FROM, when the chart part carries
-   * no cache of them. A chart written without caches is not a chart without
-   * data: the reader resolves these against the workbook.
+   * §21.2.2.59 `c:val/c:numRef/c:f` and §21.2.2.215 `c:tx/c:strRef/c:f` — the
+   * cells the series reads its numbers and its name from. A workbook's reader
+   * plots what they hold, whatever the chart keeps of them, and its writer
+   * names them again.
    */
   readonly valuesRef?: string;
   readonly nameRef?: string;
+  /** `c:xVal/c:numRef/c:f` — where a scatter's series reads its x values from. */
+  readonly xValuesRef?: string;
   /**
    * §21.2.2.106 `c:marker` — the symbol this series stamps on each of its
    * points. Absent ⇒ the reader's own default.
@@ -2002,6 +2450,32 @@ export type ChartMarkerSymbol =
 export interface ChartMarker {
   readonly symbol: ChartMarkerSymbol;
   readonly sizePt?: number;
+  /** `c:marker/c:spPr/a:solidFill` — RRGGBB; absent, the series' own colour. */
+  readonly fillHex?: string;
+  /** `c:marker/c:spPr/a:noFill` — its outline alone is drawn, over what lies beneath. */
+  readonly noFill?: boolean;
+  /** `c:marker/c:spPr/a:ln` — its outline, or an x's, a star's, a plus's strokes. */
+  readonly line?: ChartLineStyle;
+}
+
+/** ST_TickMark (§21.2.3.48) — the side of its axis a tick mark stands on, `none` left out. */
+export type ChartTickMark = 'in' | 'out' | 'cross';
+
+/** What an axis draws at its major and minor units beside its line and labels. */
+export interface ChartAxisMarks {
+  /**
+   * §21.2.2.101 `c:majorTickMark` — which side of the axis its marks stand on:
+   * that of its labels (`out`), the other (`in`) or both. Absent, it has none.
+   */
+  readonly major?: ChartTickMark;
+  /** §21.2.2.110 `c:minorTickMark` — the same at the minor units. */
+  readonly minor?: ChartTickMark;
+  /** §21.2.2.112 `c:minorUnit` — absent, a fifth of the major one. */
+  readonly minorUnit?: number;
+  /** §21.2.2.109 `c:minorGridlines` — absent, the axis rules none. */
+  readonly minorGridLine?: ChartLineStyle;
+  /** `c:tickMarkSkip` — how many categories stand between two marks; absent, one. */
+  readonly markSkip?: number;
 }
 
 /**
@@ -2026,6 +2500,32 @@ export interface ChartSurface {
 }
 
 /**
+ * §21.2.2.218 `c:upDownBars` — a bar at each category from the value of a line
+ * group's first series to its last's: a stock chart's opening and closing price.
+ */
+export interface ChartUpDownBars {
+  /** `c:gapWidth` — the gap between two bars, in percent of one's width; absent, 150. */
+  readonly gapPercent?: number;
+  /** `c:upBars` — the bars whose last value is the higher. */
+  readonly up: ChartSurface;
+  /** `c:downBars` — the bars whose last value is the lower. */
+  readonly down: ChartSurface;
+}
+
+/** What a chart's line series on one pair of axes draw together, beside their own lines. */
+export interface ChartLineGroup {
+  /** The group on the secondary axes; absent, on the primary ones. */
+  readonly secondaryAxis?: true;
+  /** §21.2.2.198 `c:stockChart` — the group is written as one again. */
+  readonly stock?: true;
+  /** §21.2.2.53 `c:dropLines` — from the highest value of each category to its axis. */
+  readonly dropLine?: ChartLineStyle;
+  /** §21.2.2.80 `c:hiLowLines` — from the highest value of each category to the lowest. */
+  readonly highLowLine?: ChartLineStyle;
+  readonly upDownBars?: ChartUpDownBars;
+}
+
+/**
  * §21.2.2.216 `c:txPr`, §21.2.2.156 `c:rich` — how one kind of a chart's text
  * is set: the element's own run properties over the chart's (`c:chartSpace/
  * c:txPr`) over the application's defaults, theme tokens resolved.
@@ -2033,6 +2533,13 @@ export interface ChartSurface {
 export interface ChartTextStyle {
   /** `a:latin@typeface` — the family, `+mn-lt`/`+mj-lt` already resolved. */
   readonly family?: string;
+  /** `a:ea@typeface` — the face of its Han, Kana and Hangul, tokens resolved. */
+  readonly eastAsia?: string;
+  /**
+   * The language of its East Asian text, as {@link RunProperties.eastAsianLang}:
+   * which face draws unified Han, where {@link eastAsia} does not say.
+   */
+  readonly eastAsianLang?: string;
   /** `@sz`, in points. */
   readonly sizePt?: number;
   readonly bold?: boolean;
@@ -2060,6 +2567,50 @@ export interface ChartTextStyles {
   readonly dataLabels?: ChartTextStyle;
 }
 
+/**
+ * §21.2.2.104 `c:layout/c:manualLayout` — where an author put a title, a legend
+ * or a data label, in fractions of the chart. What it does not say is as the
+ * chart would have it.
+ */
+export interface ChartPlacement {
+  /**
+   * The element's own top left corner, counted from the chart's, where
+   * {@link edge}; else how far it was moved, right and down, from the place the
+   * chart would give it.
+   */
+  readonly x?: number;
+  readonly y?: number;
+  /** Its width and height; only a legend states them. */
+  readonly w?: number;
+  readonly h?: number;
+  /** `c:xMode` and `c:yMode` `edge`. */
+  readonly edge?: boolean;
+}
+
+/** An axis title's place, and how it is turned. */
+export interface ChartTitlePlacement extends ChartPlacement {
+  /**
+   * `a:bodyPr@rot` — degrees counter-clockwise, where that is not what the
+   * chart would do: an upright axis' title reads upwards, a lying one's level.
+   */
+  readonly rotationDeg?: number;
+  /**
+   * How far from the middle of its axis it was moved along it, up or to the
+   * right, in lengths of the axis: a .xls says so beside the corner, and it holds
+   * where the plot is not the one that corner was counted in.
+   */
+  readonly alongAxis?: number;
+}
+
+/** What of a chart its author put somewhere of their own. */
+export interface ChartPlacements {
+  readonly title?: ChartPlacement;
+  readonly legend?: ChartPlacement;
+  readonly catAxisTitle?: ChartTitlePlacement;
+  readonly valAxisTitle?: ChartTitlePlacement;
+  readonly secondaryValAxisTitle?: ChartTitlePlacement;
+}
+
 /** §21.2.2.48 ST_DLblPos — where a data label stands against its point. */
 export type ChartLabelPosition =
   | 'bestFit'
@@ -2071,6 +2622,24 @@ export type ChartLabelPosition =
   | 'outEnd'
   | 'r'
   | 't';
+
+/** What of its point a field in a data label prints: the `type` of its `a:fld`. */
+export type ChartLabelField =
+  | 'value'
+  | 'categoryName'
+  | 'seriesName'
+  | 'percentage'
+  | 'xValue'
+  | 'yValue';
+
+/** A data label with words of its own. */
+export interface ChartPointLabel {
+  readonly idx: number;
+  /** What it says, as the file keeps it. */
+  readonly text: string;
+  /** The same in its parts, where some are fields and follow what the chart plots. */
+  readonly parts?: ReadonlyArray<string | { readonly field: ChartLabelField }>;
+}
 
 /**
  * §21.2.2.49 `c:dLbls` — what a chart's data labels show and how their parts
@@ -2087,13 +2656,51 @@ export interface ChartDataLabels {
   readonly numberFormat?: string;
   /** §21.2.2.48 `c:dLblPos` — where the labels stand. */
   readonly position?: ChartLabelPosition;
-  /** §21.2.2.183 `c:showLeaderLines` — a label set off its slice is tied back to it. */
+  /**
+   * §21.2.2.183 `c:showLeaderLines` — a label set off its slice is tied back to
+   * it; and, as Office 2013 has it for every other chart (`c15:showLeaderLines`),
+   * one moved away from its point.
+   */
   readonly showLeaderLines?: boolean;
+  /** How those lines are drawn (`c:leaderLines`), where the labels say. */
+  readonly leaderLine?: ChartLineStyle;
+}
+
+/** §21.2.3.49 ST_TimeUnit — what a date axis counts in. */
+export type ChartTimeUnit = 'days' | 'months' | 'years';
+
+/**
+ * §21.2.2.39 `c:dateAx` — a category axis in dates, where each category stands
+ * at its own date and as far from the next as the calendar has it, not one slot
+ * after another.
+ */
+export interface ChartDateAxis {
+  /** The date of each category as a serial; `undefined` where it has none, and no value either. */
+  readonly serials: ReadonlyArray<number | undefined>;
+  /** §21.2.2.38 `c:date1904` — whether the serials count from 1904. */
+  readonly date1904?: boolean;
+  /** The number format its labels print their dates in. */
+  readonly numberFormat?: string;
+  /**
+   * §21.2.2.18 `c:baseTimeUnit` — the unit a slot of the axis is: dates within
+   * one share its place. Absent ⇒ the application's own choice.
+   */
+  readonly baseUnit?: ChartTimeUnit;
+  /**
+   * §21.2.2.103 `c:majorUnit` and §21.2.2.102 `c:majorTimeUnit` — how far apart
+   * its labels stand. Absent ⇒ as many as there is room for.
+   */
+  readonly majorUnit?: { readonly count: number; readonly unit: ChartTimeUnit };
+  /** §21.2.2.157 `c:scaling/c:min|c:max` — its ends as the author fixed them, as serials. */
+  readonly min?: number;
+  readonly max?: number;
 }
 
 /** A parsed chart (§21.2): its type, title, categories, series and rendering options. */
 export interface Chart {
   readonly type: ChartType;
+  /** What its reader found and nothing draws, for the loss report; absent, nothing. */
+  readonly undrawn?: ReadonlyArray<ChartUndrawn>;
   readonly title?: string;
   /**
    * The chart's text, role by role, as its application sets it. Absent when
@@ -2102,7 +2709,7 @@ export interface Chart {
    */
   readonly text?: ChartTextStyles;
   readonly categories: ReadonlyArray<string>; // c:cat (shared across series)
-  /** §21.2.2.24 `c:cat/…/c:f` — where the categories live, when uncached. */
+  /** §21.2.2.24 `c:cat/…/c:f` — the cells the categories are read from. */
   readonly categoriesRef?: string;
   /**
    * §21.2.2.115 `c:multiLvlStrCache` — the outer levels of a category axis
@@ -2119,6 +2726,18 @@ export interface Chart {
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
   readonly doughnut?: boolean; // c:doughnutChart (a pie with a central hole)
+  /**
+   * §21.2.2.154 `c:radarStyle` — how a radar chart shows its series: a line round the
+   * centre (`standard`), one marked at its points (`marker`), or the area
+   * inside it (`filled`). Absent, as the first.
+   */
+  readonly radarStyle?: 'standard' | 'marker' | 'filled';
+  /**
+   * Whether a radar's spokes are ruled, in its value axis' own line: Excel for Mac
+   * rules them only where the category axis has major gridlines, whatever line
+   * those state, or the value axis states a colour (our probes rad1 and rad2).
+   */
+  readonly radarSpokes?: boolean;
   /**
    * §21.2.2.140 `c:pie3DChart` with §21.2.2.228 `c:view3D` — a pie drawn as a
    * tilted disc: `rotX` the elevation in degrees (90 looks straight down),
@@ -2165,6 +2784,8 @@ export interface Chart {
      */
     readonly inner?: boolean;
   };
+  /** The titles and the legend an author put in places of their own. */
+  readonly placements?: ChartPlacements;
   readonly showValues?: boolean; // c:dLbls/c:showVal — print each datum's value
   /**
    * §21.2.2.49 — the data labels' switches, when the chart has a `c:dLbls` at
@@ -2190,6 +2811,8 @@ export interface Chart {
    * and we printed the ranking upside down).
    */
   readonly catAxisReversed?: boolean;
+  /** The same of a radar's value axis: its largest value stands at the centre. */
+  readonly valAxisReversed?: boolean;
   /**
    * §21.2.2.33/§21.2.2.34 `c:catAx/c:crosses`, `c:crossesAt` — where along the
    * value axis the category axis lies, and so where bars grow from: at the
@@ -2204,6 +2827,19 @@ export interface Chart {
    * with values below zero.
    */
   readonly catTickLabelPos?: 'low' | 'high' | 'none';
+  /** The same of the value axis' labels: at the first or the last category, or nowhere. */
+  readonly valTickLabelPos?: 'low' | 'high' | 'none';
+  /**
+   * §21.2.2.216 `c:catAx/c:txPr/a:bodyPr@rot`, `@vert` — how far the category
+   * labels are turned, in degrees counter-clockwise, −90…90. Absent ⇒ as their
+   * widths and the room for them have it: along the axis, or at 45° or 90°.
+   */
+  readonly catLabelAngleDeg?: number;
+  /**
+   * §21.2.2.208 `c:catAx/c:tickLblSkip` — every how manieth category is
+   * labelled. Absent ⇒ as many as there is room for.
+   */
+  readonly catLabelStep?: number;
   /**
    * §21.2.2.33 `c:valAx/c:crosses` — where along the category axis the value
    * axis lies: at the last category (`max`) or the first (absent, `autoZero`).
@@ -2225,12 +2861,33 @@ export interface Chart {
    * their data points. WithChart.xlsx asks for them and we drew bare lines.
    */
   readonly lineMarkers?: boolean;
-  /** §21.2.2.196 — the category axis's own rule. */
+  /** The lines and bars its line series draw together, group by group. */
+  readonly lineGroups?: ReadonlyArray<ChartLineGroup>;
+  /**
+   * §21.2.2.42 `c:dispBlanksAs` — how a line's points with no value plot: the
+   * line broken there (`gap`), or drawn on across them (`span`). Absent ⇒
+   * `zero`, the schema's default, where they plot as 0. A BIFF8 chart says the
+   * same in its ShtProps's mdBlank (MS-XLS §2.4.261): 12843-1.xls's chart
+   * sheets say gap, and every line of them fell to 0 past its last month.
+   */
+  readonly dispBlanksAs?: 'gap' | 'span';
+  /**
+   * §21.2.2.146 `c:plotVisOnly` 0 — the cells of hidden rows and columns are
+   * plotted with the rest. Absent, they are left out.
+   */
+  readonly plotsHiddenCells?: boolean;
+  /** §21.2.2.196 — the category axis's own rule, wherever it lies; a scatter's x axis's. */
   readonly catAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the value axis's own rule. */
   readonly valAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the secondary value axis's own rule. */
   readonly secondaryValAxisLine?: ChartLineStyle;
+  /** The marks and minor gridlines of the category axis (a scatter's x axis). */
+  readonly catAxisMarks?: ChartAxisMarks;
+  /** The same of the value axis. */
+  readonly valAxisMarks?: ChartAxisMarks;
+  /** The same of the secondary value axis. */
+  readonly secondaryValAxisMarks?: ChartAxisMarks;
   /**
    * §21.2.2.100 `c:majorGridlines` of the value axis (a scatter's upright one)
    * — its own rule (§21.2.2.197 `c:spPr/a:ln`). An axis without the element
@@ -2239,6 +2896,27 @@ export interface Chart {
   readonly gridLine?: ChartLineStyle;
   /** The same for a scatter's lying (x) axis. */
   readonly xGridLine?: ChartLineStyle;
+  /**
+   * §21.2.2.100 `c:majorGridlines` of a bar, line or area chart's category
+   * axis: a rule at each boundary between categories, its own rule
+   * (`c:spPr/a:ln`) or the default one. Absent, the categories are not ruled.
+   */
+  readonly catGridLine?: ChartLineStyle;
+  /**
+   * §21.2.2.34 `c:valAx/c:crossBetween` — whether the value axis crosses the
+   * category axis between categories or at them, and so whether the category
+   * axis's ticks and gridlines fall between the categories or on them; and
+   * where its points stand: each at the middle of a slot of its own or, with the
+   * axis at the categories, from one end of the plot to the other.
+   */
+  readonly crossBetween?: 'between' | 'midCat';
+  /** §21.2.2.39 `c:dateAx` — the category axis as one in dates. */
+  readonly dateAxis?: ChartDateAxis;
+  /**
+   * §21.2.2.6 `c:auto` 0 on a category axis — its author's word that the
+   * categories are text though they be dates. Absent, dates make it a date axis.
+   */
+  readonly catAxisIsText?: boolean;
   /**
    * §21.2.2.40 `c:delete` — the author deleted the category axis (a scatter's
    * x axis): neither its rule nor its labels are drawn, nor room kept for them.
@@ -2259,6 +2937,15 @@ export interface Chart {
    * labels, when the author fixed it. Absent ⇒ the application's own choice.
    */
   readonly valAxisMajorUnit?: number;
+  /**
+   * The same of the secondary value axis: the ends and the step the author
+   * fixed, its number format, and whether they deleted it (§21.2.2.40).
+   */
+  readonly secondaryValAxisMin?: number;
+  readonly secondaryValAxisMax?: number;
+  readonly secondaryValAxisMajorUnit?: number;
+  readonly secondaryNumberFormat?: string;
+  readonly secondaryValAxisDeleted?: boolean;
   /**
    * §21.2.2.226 — a scatter's lying value axis, the x's: the ends and step the
    * author fixed and its number format, as {@link Chart.valAxisMin},
@@ -2294,21 +2981,43 @@ export interface Chart {
   readonly plotLine?: ChartLineStyle;
   /**
    * §21.2.2.121 `c:valAx/c:numFmt@formatCode` — the number format the value
-   * axis's tick labels and the data labels are drawn in, in the same code
-   * grammar cells use (§18.8.31). Absent ⇒ a plain numeric render.
+   * axis's tick labels are drawn in, in the same code grammar cells use
+   * (§18.8.31): its own, or its first series' cells' where it is linked to
+   * them. Absent ⇒ a plain numeric render. Data labels do not follow it: they
+   * have a format of their own ({@link ChartDataLabels.numberFormat}) or their
+   * cells' ({@link ChartSeries.numberFormat}).
    */
   readonly numberFormat?: string;
+  /**
+   * §21.2.2.121 `c:catAx/c:numFmt@formatCode` — the format a category axis
+   * writes numbers and dates in over their cells' own. {@link Chart.categories}
+   * are written in it already.
+   */
+  readonly catNumberFormat?: string;
   /**
    * MS-ODRAWXML `chartColorStyle` (`colorsN.xml`): the cycle of series colours;
    * overrides the built-in Office accent cycle when present.
    */
   readonly seriesColorCycle?: ReadonlyArray<string>;
+  /**
+   * The width of a rule the chart leaves automatic — a marker's outline: the
+   * first of the theme's line styles (`a:lnStyleLst`). Absent, 0.75 pt.
+   */
+  readonly autoLinePt?: number;
+  /**
+   * The width of a line or scatter series that states none: {@link
+   * Chart.autoLinePt} times what the chart's style (`c:style`) says. Absent,
+   * 1.5 pt, an Office 2013 theme's.
+   */
+  readonly autoSeriesLinePt?: number;
 }
 
 /** A block-level chart reference (`c:chart`): its size and relationship id. */
 export interface ChartBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly chartRelId: string; // c:chart @r:id (resolve against the document's rels)
   readonly width: Pt;
   readonly height: Pt;
@@ -2357,6 +3066,16 @@ export interface HeaderFooterReference {
 }
 
 /** §17.6.17 `w:sectPr` — a section's page setup, header/footer refs and columns. */
+/** §17.18.77 ST_SectionMark — where a section starts (see {@link SectionProperties.sectionStart}). */
+export type SectionStart = 'continuous' | 'nextPage' | 'nextColumn' | 'oddPage' | 'evenPage';
+
+/**
+ * Where a section's footnotes or endnotes start their count again
+ * (ST_RestartNumber): never (`continuous`), at the section (`eachSect`), or
+ * on each page (`eachPage`, footnotes only).
+ */
+export type NoteNumberRestart = 'continuous' | 'eachSect' | 'eachPage';
+
 export interface SectionProperties {
   readonly pageSize?: PageSize;
   readonly margins?: PageMargins;
@@ -2386,11 +3105,23 @@ export interface SectionProperties {
    */
   readonly footnoteFormat?: NumberingFormat;
   readonly endnoteFormat?: NumberingFormat;
+  /**
+   * `w:numStart` and `w:numRestart` of the section's `w:footnotePr` /
+   * `w:endnotePr` ([MS-DOC] sprmSNFtn and sprmSRncFtn, sprmSNEdn and
+   * sprmSRncEdn) — the number its notes start at and where their count starts
+   * again, where the section states them. Absent, 1 and `continuous`. Word for
+   * Mac reads them from the section alone, never from the settings or a
+   * .doc's Dop (our probes nst and nstd, 20.12): see NoteCount.
+   */
+  readonly footnoteNumberStart?: number;
+  readonly footnoteNumberRestart?: NoteNumberRestart;
+  readonly endnoteNumberStart?: number;
+  readonly endnoteNumberRestart?: NoteNumberRestart;
   /** §17.6.8 `w:lnNumType` — line numbers printed in the margin beside the text. */
   readonly lineNumbering?: {
-    /** Print every `countBy`-th line (default 1). */
+    /** The numbers printed are those `countBy` divides. */
     readonly countBy: number;
-    /** The number the count starts at (default 1). */
+    /** The number of the first line counted: one more than `w:start` says. */
     readonly start: number;
     /** How far the number stands off the text (`w:distance`); absent ⇒ Word's quarter inch. */
     readonly distancePt?: Pt;
@@ -2422,15 +3153,24 @@ export interface SectionProperties {
   readonly pageBorders?: {
     readonly borders: CellBorders;
     readonly offsetFrom: 'page' | 'text';
+    /**
+     * §17.6.10 `@w:display` — the pages of the section they are drawn on: its
+     * first page alone, or every page but its first. Absent ⇒ every page
+     * (`allPages`). Word for Mac draws our probe pgb7 so, its .docx and the
+     * .doc it saves from it alike.
+     */
+    readonly display?: 'firstPage' | 'notFirstPage';
   };
   /**
    * §17.6.22 `w:type` — where the section starts. `continuous` starts it on the
    * page already in hand rather than a fresh one; `nextPage` on the next sheet;
    * `oddPage` and `evenPage` on the next sheet of that PARITY, which means a
-   * blank one in between when the count falls wrong. (`nextColumn` is not
-   * distinguished from `nextPage`.)
+   * blank one in between when the count falls wrong. `nextColumn` starts it
+   * in the next column of the page in hand where the section before has as many
+   * columns, two or more, and Word 2010 or before wrote the document
+   * (compatibility mode 14 or less), and as `nextPage` does otherwise.
    */
-  readonly sectionStart?: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage';
+  readonly sectionStart?: SectionStart;
   /**
    * [MS-DOCX] `w15:footnoteColumns` — how many columns the footnotes of a
    * section of columns are set in, where Word lays them out in one band across
@@ -2458,9 +3198,11 @@ export interface SectionProperties {
 }
 
 /**
- * §20.4.2.3 `wp:anchor` — a floating drawing's placement. v1 honours
- * out-of-flow placement for wrap `'none'` (incl. `behindDoc`); the side-wrapping
- * modes (square/tight/through) and `topAndBottom` stay in flow as blocks.
+ * §20.4.2.3 `wp:anchor` — a floating drawing's placement: out of the text's
+ * flow, at the place its anchor names. The text runs over or under it (wrap
+ * `'none'`), beside it (square/tight/through), or above and below it
+ * (`topAndBottom`, which inside a table's cell takes its height from the
+ * cell's flow).
  */
 export interface FloatAnchor {
   /**

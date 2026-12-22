@@ -184,10 +184,10 @@ describe('a shaded paragraph (§17.3.1.31)', () => {
     const band = fills.findIndex(isFill('FFFFFF'));
     expect(cell).toBeGreaterThanOrEqual(0);
     expect(band).toBeGreaterThan(cell);
-    // 1.5 pt past the text each side, inside the cell's margins (Normal
-    // Table's 108 twips a side), as the body's band reaches past its indents
-    // (Word for Mac, sM).
-    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * (5.4 - 1.5), 1);
+    // 1.44 pt past the text each side (1.5 cut to whole dots), inside the
+    // cell's margins (Normal Table's 108 twips a side), as the body's band
+    // reaches past its indents (Word for Mac, sM).
+    expect(fills[band]!.width).toBeCloseTo(fills[cell]!.width - 2 * (5.4 - 1.44), 2);
     // With no default table style the cell's margins are 10 twips, and the
     // band stops at the cell's edges (sM's first cell: 72.00..144.00).
     const bare = paintPlan(commandsOf(cellTable + '<w:p/>')).fills;

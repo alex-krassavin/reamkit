@@ -14,6 +14,8 @@
 import type { BodyElement, Chart, ShapeBlock } from '@/core/document-model';
 import type {
   Sheet,
+  SheetCellAnchor,
+  SheetCellPoint,
   SheetChartRef,
   SheetComment,
   SheetDoc,
@@ -49,11 +51,21 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
+import type { BiffChartHost } from '@/excel/xls/biff-chart';
+import type { ChartSheet } from '@/excel/chart-cells';
 import { ResourceStore, pt } from '@/core/ir';
+import { resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
+import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
-import { parseBlipStore, parseSheetPictures, parseSheetShapes } from '@/excel/xls/escher';
+import {
+  parseBlipStore,
+  parseSheetPictures,
+  parseSheetShapes,
+  shapeBefore,
+} from '@/excel/xls/escher';
+import { numberFormatCode } from '@/core/number-format';
 import { openCfb } from '@/core/ole/cfb';
 
 // Record type numbers (MS-XLS §2.3).
@@ -84,6 +96,9 @@ const REC = {
   TXO: 0x01b6, // text object (text-box content)
   HLINK: 0x01b8, // cell/range hyperlink (§2.4.140)
   NAME: 0x0018, // Lbl — workbook defined name (print area/titles, named range) XLS-10
+  SUPBOOK: 0x01ae, // §2.4.271 a supporting link (this workbook, an add-in, another)
+  EXTERNSHEET: 0x0017, // §2.4.106 the XTIs a 3-D reference's ixti indexes
+  CHART: 0x1002, // §2.4.45 a chart's position and size
   // Print model (all sheet-scoped) — XLS-9.
   SETUP: 0x00a1, // page setup (paper/scale/orientation/fit/header+footer margin)
   WSBOOL: 0x0081, // sheet flags — fFitToPage at 0x0100 (NOT 0x0085 = BoundSheet8)
@@ -110,6 +125,12 @@ const REC = {
   CONDFMT12: 0x0879, // CondFmt12 — the range set + count of CF12 rules that follow
   CF12: 0x087a, // one CF12 rule (colour scale / data bar / icon set, …)
 } as const;
+
+// §2.4.28 BoundSheet8's dt: a worksheet (or dialog sheet), a chart sheet.
+const SHEET_WORKSHEET = 0x00;
+const SHEET_CHART = 0x02;
+// §2.4.271 SupBook's cch where the link is this workbook itself.
+const SUPBOOK_SELF = 0x0401;
 
 // Bombs / corruption guards.
 const MAX_SHEETS = 4096;
@@ -151,15 +172,32 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   }
 
   let date1904 = false;
-  const boundSheets: Array<{ name: string; offset: number; type: number }> = [];
+  const boundSheets: Array<ReturnType<typeof parseBoundSheet>> = [];
   let sharedStrings: ReadonlyArray<string> = [];
   const lblRecords: Array<Uint8Array> = []; // defined names (Lbl), resolved after the loop
+  // The SupBooks that link this workbook to itself, by their place, and the
+  // ExternSheet's XTIs: a 3-D reference's ixti → a SupBook and a sheet tab.
+  const selfBooks = new Set<number>();
+  let supBooks = 0;
+  let xtis: ReadonlyArray<{ readonly book: number; readonly tab: number }> = [];
   for (let i = 0; i < globals.length; i++) {
     const rec = globals[i]!;
     switch (rec.type) {
       case REC.NAME:
         lblRecords.push(rec.data);
         break;
+      case REC.SUPBOOK:
+        if (rec.data.length >= 4 && readU16(rec.data, 2) === SUPBOOK_SELF) selfBooks.add(supBooks);
+        supBooks++;
+        break;
+      case REC.EXTERNSHEET: {
+        const blocks = [rec.data];
+        while (i + 1 < globals.length && globals[i + 1]!.type === REC.CONTINUE) {
+          blocks.push(globals[++i]!.data);
+        }
+        xtis = parseExternSheet(concatBytes(blocks));
+        break;
+      }
       case REC.DATEMODE:
         date1904 = rec.data.length >= 2 && readU16(rec.data, 0) === 1;
         break;
@@ -192,40 +230,83 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   const dxfs: Array<Dxf> = [];
   const cfColor = buildBiffPalette(globals);
 
-  const sheets: Array<Sheet> = [];
-  for (const bs of boundSheets) {
-    if (bs.type !== 0) continue; // 0 = worksheet (skip chart/macro sheets)
+  // Every worksheet by its tab (its place among the BoundSheet8 records), read
+  // before any of their drawings: a chart's 3-D reference reads the sheet its XTI
+  // names where that XTI links this workbook, and a chart on the first sheet of
+  // our probe x9v plots the second, which read in turn gave it the first's cells.
+  const read = new Map<number, ReadSheet>();
+  const sheetOf = (ixti: number): ChartSheet | null | undefined => {
+    const xti = xtis[ixti];
+    if (!xti) return undefined;
+    return (selfBooks.has(xti.book) ? read.get(xti.tab)?.grid : undefined) ?? null;
+  };
+  const baseStyles = parseBiffStyles(globals);
+  const chartHost: BiffChartHost = {
+    color: cfColor,
+    theme: parseBiffTheme(globals),
+    numFmts: baseStyles.numFmts,
+    fonts: baseStyles.fonts,
+    cellText: (cell) => resolveCellText(cell, sharedStrings, baseStyles, date1904),
+    cellFormat: (cell) =>
+      numberFormatCode(baseStyles.cellXfs[cell.styleIndex ?? 0]?.numFmtId ?? 0, baseStyles.numFmts),
+    sheetOf,
+    sheetName: (grid) => {
+      for (const [tab, sheet] of read) if (sheet.grid === grid) return boundSheets[tab]?.name;
+      return undefined;
+    },
+    date1904,
+  };
+  const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
+  for (const [tab, bs] of boundSheets.entries()) {
+    if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
     if (bs.offset + 4 > wb.length) continue;
-    const { grid, images, charts, shapes, hyperlinks, comments } = readSheet(
-      wb,
-      view,
-      bs.offset,
+    read.set(tab, readSheet(wb, view, bs.offset, dxfs, cfColor));
+  }
+  for (const [tab, sheet] of read) {
+    const bs = boundSheets[tab]!;
+    const { grid, hyperlinks, comments } = sheet;
+    const { images, charts, shapes, shapeOrder } = readDrawings(
+      sheet,
       blips,
       resources,
       sharedStrings,
       chartData,
-      dxfs,
-      cfColor,
+      chartHost,
     );
-    sheets.push({
-      name: bs.name,
-      grid,
-      ...(images.length > 0 ? { images } : {}),
-      ...(charts.length > 0 ? { charts } : {}),
-      ...(shapes.length > 0 ? { shapes } : {}),
-      ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
-      ...(comments.length > 0 ? { comments } : {}),
+    placed.push({
+      tab,
+      sheet: {
+        name: bs.name,
+        ...(bs.hidden ? { hidden: true } : {}),
+        grid,
+        ...(images.length > 0 ? { images } : {}),
+        ...(charts.length > 0 ? { charts } : {}),
+        ...(shapes.length > 0 ? { shapes, shapeOrder } : {}),
+        ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
+        ...(comments.length > 0 ? { comments } : {}),
+      },
     });
   }
+  // Chart sheets, once every worksheet's cells are read: each is a chart and
+  // nothing else, and reads its series from the sheets its ranges name.
+  for (const [tab, bs] of boundSheets.entries()) {
+    if (bs.type !== SHEET_CHART || bs.offset + 4 > wb.length) continue;
+    const sheet = readChartSheet(wb, view, bs, sharedStrings, chartData, chartHost);
+    if (sheet) placed.push({ tab, sheet });
+  }
+  placed.sort((a, b) => a.tab - b.tab);
+  const sheets = placed.map((p) => p.sheet);
   if (sheets.length === 0) throw new Error('.xls has no worksheets');
 
-  const baseStyles = parseBiffStyles(globals);
   return {
     kind: 'sheet',
     sheets,
     styles: dxfs.length > 0 ? { ...baseStyles, dxfs } : baseStyles,
     sharedStrings,
-    definedNames: buildDefinedNames(lblRecords, boundSheets),
+    definedNames: buildDefinedNames(
+      lblRecords,
+      boundSheets.map((_, tab) => placed.findIndex((p) => p.tab === tab)),
+    ),
     date1904,
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
@@ -248,6 +329,31 @@ function gatherDrawing(recs: ReadonlyArray<BiffRecord>, type: number): Uint8Arra
     }
   }
   return concatBytes(parts);
+}
+
+/**
+ * How many bytes of `type` records (with the CONTINUE records that carry them
+ * on) {@link gatherDrawing} has gathered from the records before `end`.
+ *
+ * @param recs The sheet's records.
+ * @param end  The index of the record to stop before.
+ * @returns The byte count.
+ */
+function drawingBytesBefore(recs: ReadonlyArray<BiffRecord>, end: number): number {
+  let n = 0;
+  let inside = false;
+  for (const [i, rec] of recs.entries()) {
+    if (i >= end) break;
+    if (rec.type === REC.MSODRAWING) {
+      n += rec.data.length;
+      inside = true;
+    } else if (rec.type === REC.CONTINUE && inside) {
+      n += rec.data.length;
+    } else {
+      inside = false;
+    }
+  }
+  return n;
 }
 
 function concatBytes(parts: ReadonlyArray<Uint8Array>): Uint8Array {
@@ -284,37 +390,135 @@ function readSubstream(wb: Uint8Array, view: DataView, start: number): Array<Bif
   return out;
 }
 
-// §2.4.28 BoundSheet8 — lbPlyPos (the sheet substream's BOF offset), the sheet
-// type, then a ShortXLUnicodeString name.
-function parseBoundSheet(data: Uint8Array): { name: string; offset: number; type: number } {
-  const offset = readU32(data, 0);
-  const type = data[5] ?? 0; // grbit: byte 4 = visibility, byte 5 = dt (sheet type)
-  const name = readShortString(data, 6);
-  return { name, offset, type };
+/**
+ * Split a substream's records into its own and the substreams nested in it
+ * (each its BOF … EOF, a worksheet's embedded charts).
+ *
+ * @param records A substream's records, its BOF and EOF included.
+ * @returns `own`, the substream's records without the nested ones, and
+ *          `nested`, each nested substream's records with `at`, how many of
+ *          `own` come before it.
+ */
+function splitNested(records: ReadonlyArray<BiffRecord>): {
+  own: Array<BiffRecord>;
+  nested: Array<{ records: Array<BiffRecord>; at: number }>;
+} {
+  const own: Array<BiffRecord> = [];
+  const nested: Array<{ records: Array<BiffRecord>; at: number }> = [];
+  let depth = 0;
+  for (const rec of records) {
+    if (rec.type === REC.BOF) depth++;
+    if (depth >= 2) {
+      if (rec.type === REC.BOF && depth === 2) nested.push({ records: [], at: own.length });
+      nested.at(-1)?.records.push(rec);
+    } else {
+      own.push(rec);
+    }
+    if (rec.type === REC.EOF) depth--;
+  }
+  return { own, nested };
 }
 
-// A worksheet substream → its grid + any embedded pictures. Only value-bearing
-// records are read; the column/row count come from the actual cells. Pictures
-// come from the sheet's MSODrawing (Escher) referencing the workbook BLIP store.
+// §2.4.106 ExternSheet — cXTI, then that many XTIs (§2.5.344): the SupBook's
+// index, then the first and last sheet tab of the reference's scope.
+function parseExternSheet(data: Uint8Array): Array<{ book: number; tab: number }> {
+  const count = readU16(data, 0);
+  const out: Array<{ book: number; tab: number }> = [];
+  for (let i = 0; i < count && 2 + i * 6 + 6 <= data.length; i++) {
+    out.push({ book: readU16(data, 2 + i * 6), tab: readU16(data, 2 + i * 6 + 2) });
+  }
+  return out;
+}
+
+/**
+ * §2.1.7.20.1 — a chart sheet: a substream of its own that holds one chart, its
+ * page setup and its header and footer, and no cells. It prints as an xlsx
+ * chart sheet does, the chart filling the page between its margins, on a
+ * landscape page unless its Setup states otherwise: Excel for Mac prints our
+ * probe x9e so, the .xlsx and the BIFF8 it saves alike, whatever PrintSize or
+ * the Chart record's size say (x9e2–x9e6), and portrait only where the Setup
+ * says so (x9e5). The Chart record's size is the chart's on a screen.
+ *
+ * @returns The sheet, or `undefined` where its chart has no series to plot.
+ */
+function readChartSheet(
+  wb: Uint8Array,
+  view: DataView,
+  bs: { readonly name: string; readonly offset: number; readonly hidden: boolean },
+  sharedStrings: ReadonlyArray<string>,
+  chartData: Map<string, Chart>,
+  chartHost: BiffChartHost,
+): Sheet | undefined {
+  const records = readSubstream(wb, view, bs.offset);
+  const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
+  if (!chart) return undefined;
+  const chartPartPath = `xls-chart-${chartData.size}`;
+  chartData.set(chartPartPath, chart);
+  // §2.4.45 Chart — x, y, dx, dy as FixedPoint (16.16) points.
+  const at = records.find((r) => r.type === REC.CHART);
+  const size = (off: number, fallback: number): number =>
+    at && at.data.length >= 16 && readU32(at.data, off) > 0
+      ? readU32(at.data, off) / 65536
+      : fallback;
+  const print = parsePrintModel(records);
+  return {
+    name: bs.name,
+    ...(bs.hidden ? { hidden: true } : {}),
+    grid: {
+      cells: [],
+      maxRow: -1,
+      maxColumn: -1,
+      columns: [],
+      merges: [],
+      rowHeights: [],
+      ...print,
+      pageSetup: { orientation: 'landscape', ...print.pageSetup },
+      chartSheet: true,
+    },
+    charts: [{ chartPartPath, widthPt: size(8, 360), heightPt: size(12, 240) }],
+  };
+}
+
+// §2.4.28 BoundSheet8 — lbPlyPos (the sheet substream's BOF offset), the sheet
+// type, then a ShortXLUnicodeString name. A sheet whose hsState is not 0 is
+// hidden, by its author or by a macro, and is not printed.
+function parseBoundSheet(data: Uint8Array): {
+  name: string;
+  offset: number;
+  type: number;
+  hidden: boolean;
+} {
+  const offset = readU32(data, 0);
+  const hidden = ((data[4] ?? 0) & 0x03) !== 0; // hsState
+  const type = data[5] ?? 0; // dt, the sheet type
+  const name = readShortString(data, 6);
+  return { name, offset, type, hidden };
+}
+
+/** A worksheet as {@link readSheet} leaves it: its drawings still in its records. */
+interface ReadSheet {
+  /** The sheet's own records, and the chart substreams nested in it. */
+  readonly records: ReadonlyArray<BiffRecord>;
+  readonly nested: ReturnType<typeof splitNested>['nested'];
+  readonly grid: ParsedWorksheet;
+  readonly hyperlinks: Array<SheetHyperlink>;
+  readonly comments: Array<SheetComment>;
+}
+
+// A worksheet substream → its grid. Only value-bearing records are read; the
+// column/row count come from the actual cells.
 function readSheet(
   wb: Uint8Array,
   view: DataView,
   start: number,
-  blips: ReadonlyArray<Uint8Array | undefined>,
-  resources: ResourceStore,
-  sharedStrings: ReadonlyArray<string>,
-  chartData: Map<string, Chart>,
   dxfs: Array<Dxf>,
   cfColor: (icv: number) => string | undefined,
-): {
-  grid: ParsedWorksheet;
-  images: Array<SheetImageRef>;
-  charts: Array<SheetChartRef>;
-  shapes: Array<ShapeBlock>;
-  hyperlinks: Array<SheetHyperlink>;
-  comments: Array<SheetComment>;
-} {
-  const records = readSubstream(wb, view, start);
+): ReadSheet {
+  // The sheet's own records, without the chart substreams nested in it: a
+  // chart's records describe the chart, and read as the sheet's its SETUP set
+  // our probe x8f's sheet at 18 % on tabloid paper and its cached values
+  // became cells.
+  const { own: records, nested } = splitNested(readSubstream(wb, view, start));
   const cells: Array<WorksheetCell> = [];
   const merges: Array<MergedRange> = [];
   const columns: Array<ColumnWidth> = [];
@@ -405,20 +609,29 @@ function readSheet(
         const colFirst = readU16(d, 0);
         const colLast = readU16(d, 2);
         const widthChars = readU16(d, 4) / 256; // §coldx: 1/256 of a character
-        columns.push({ min: colFirst + 1, max: colLast + 1, widthChars });
+        const hidden = d.length >= 10 && (readU16(d, 8) & 0x01) !== 0; // fHidden
+        columns.push({
+          min: colFirst + 1,
+          max: colLast + 1,
+          widthChars,
+          ...(hidden ? { hidden } : {}),
+        });
         break;
       }
       case REC.ROW: {
         // §2.4.221 Row: miyRw (low 15 bits) is the height in twips; option-flag bit
-        // 0x40 (fUnsynced) marks a row whose height was set, not auto-fit. Only such
-        // rows are recorded — a default-height row keeps the sheet default.
+        // 0x40 (fUnsynced) marks a row whose height was set, not auto-fit, and 0x20
+        // (fDyZero) a hidden one, which is not printed. Only such rows are
+        // recorded — a default-height row keeps the sheet default.
         if (d.length >= 14 && rowHeights.length < MAX_ROW_HEIGHTS) {
-          const custom = (readU16(d, 12) & 0x40) !== 0;
-          if (custom) {
+          const customHeight = (readU16(d, 12) & 0x40) !== 0;
+          const hidden = (readU16(d, 12) & 0x20) !== 0;
+          if (customHeight || hidden) {
             rowHeights.push({
               row: readU16(d, 0),
               heightPt: (readU16(d, 6) & 0x7fff) / 20,
-              customHeight: true,
+              customHeight,
+              ...(hidden ? { hidden } : {}),
             });
           }
         }
@@ -471,6 +684,24 @@ function readSheet(
     ...(showGrid ? {} : { showGridLines: false }),
     ...(rightToLeft ? { rightToLeft: true } : {}),
   };
+  return { records, nested, grid, hyperlinks, comments: parseComments(records) };
+}
+
+// A sheet's drawings: its pictures, its charts and its shapes, from its
+// MSODrawing (Escher), which references the workbook's BLIP store.
+function readDrawings(
+  { records, nested, grid }: ReadSheet,
+  blips: ReadonlyArray<Uint8Array | undefined>,
+  resources: ResourceStore,
+  sharedStrings: ReadonlyArray<string>,
+  chartData: Map<string, Chart>,
+  chartHost: BiffChartHost,
+): {
+  images: Array<SheetImageRef>;
+  charts: Array<SheetChartRef>;
+  shapes: Array<ShapeBlock>;
+  shapeOrder: Array<number>;
+} {
   const drawing = gatherDrawing(records, REC.MSODRAWING);
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
@@ -481,33 +712,50 @@ function readSheet(
   // Embedded charts: a nested chart substream (BOF dt=0x20 … EOF) is plotted from
   // the sheet's own cells (XLS-6).
   const charts: Array<SheetChartRef> = [];
-  for (let i = 0; i < records.length; i++) {
-    if (records[i]!.type !== REC.BOF || readU16(records[i]!.data, 2) !== 0x0020) continue;
-    let depth = 0;
-    const sub: Array<BiffRecord> = [];
-    let j = i;
-    for (; j < records.length; j++) {
-      sub.push(records[j]!);
-      if (records[j]!.type === REC.BOF) depth++;
-      else if (records[j]!.type === REC.EOF && --depth <= 0) break;
-    }
-    i = j;
-    const chart = parseBiffChart(sub, cells, sharedStrings);
+  const chartHosts = new Set<number>();
+  for (const { records: sub, at: chartAt } of nested) {
+    if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
+    const chart = parseBiffChart(sub, grid, sharedStrings, chartHost);
     if (chart) {
+      // The chart's host shape is the container written just before its
+      // substream: its anchor places the chart, and its place among the
+      // drawing's containers is when Excel paints it. Placed nowhere, x8f's
+      // chart was set 360 × 240 pt wherever the flow reached.
+      const host = shapeBefore(drawing, drawingBytesBefore(records, chartAt));
+      if (host) chartHosts.add(host.order);
+      if (host?.hidden === true) continue;
       const path = `xls-chart-${chartData.size}`;
       chartData.set(path, chart);
-      charts.push({ chartPartPath: path, widthPt: 360, heightPt: 240 });
+      const box = host?.anchor ? place(host.anchor) : undefined;
+      charts.push({
+        chartPartPath: path,
+        widthPt: box?.widthPt ?? 360,
+        heightPt: box?.heightPt ?? 240,
+        ...(box ? { xPt: box.xPt, yPt: box.yPt, anchor: box.cells } : {}),
+        ...(host ? { order: host.order } : {}),
+      });
     }
   }
 
   // Drawing shapes (autoshapes, text boxes): the Escher non-picture shapes, with
   // each text box's text from its TXO record, associated by order (XLS-7).
-  const shapes =
-    drawing.length > 0
-      ? buildShapes(parseSheetShapes(drawing), gatherTxoTexts(records), place)
-      : [];
+  const escherShapes = drawing.length > 0 ? parseSheetShapes(drawing) : [];
+  const built = buildShapes(escherShapes, gatherTxoTexts(records), place);
+  // A chart's host shape draws nothing of its own: the chart stands in it. And a
+  // shape that says it is hidden draws nothing at all: a cell's note is one
+  // until it is pointed at. It is left out here, not where the drawing is read,
+  // because its words count among the sheet's texts.
+  const kept = escherShapes.flatMap((s, i) =>
+    chartHosts.has(s.order) || s.hidden === true ? [] : [i],
+  );
+  const shapes = kept.map((i) => built[i]!);
+  // A sheet's drawings are painted in the order its MSODrawing writes their
+  // containers, whatever their kind: Excel for Mac paints the BIFF8 it saves
+  // from our probe x8f shape, picture, shape, picture, chart, as it paints the
+  // xlsx, where we painted every picture under every shape.
+  const shapeOrder = kept.map((i) => escherShapes[i]!.order);
 
-  return { grid, images, charts, shapes, hyperlinks, comments: parseComments(records) };
+  return { images, charts, shapes, shapeOrder };
 }
 
 // HLink flags (the hlink object's hlinkFlags, [MS-OSHARED] §2.3.7.1).
@@ -766,13 +1014,12 @@ interface NameArea {
 // writer round-trips named ranges) identically.
 function buildDefinedNames(
   lblRecords: ReadonlyArray<Uint8Array>,
-  boundSheets: ReadonlyArray<{ name: string; offset: number; type: number }>,
+  sheetOfTab: ReadonlyArray<number>,
 ): Array<DefinedName> {
-  // Map a 1-based BoundSheet8 index → the 0-based worksheet index (type 0 only),
-  // since SheetDoc.sheets and localSheetId count only worksheets.
-  const wsIndex: Array<number | undefined> = [];
-  let ws = 0;
-  for (const bs of boundSheets) wsIndex.push(bs.type === 0 ? ws++ : undefined);
+  // A Lbl's 1-based itab counts every BoundSheet8; localSheetId counts the
+  // sheets SheetDoc.sheets holds (worksheets and chart sheets): each tab's
+  // place there, or -1 where it holds none.
+  const wsIndex = sheetOfTab.map((i) => (i < 0 ? undefined : i));
 
   const out: Array<DefinedName> = [];
   for (const d of lblRecords) {
@@ -1596,7 +1843,14 @@ function buildImages(
     const bytes = blips[pic.blipIndex - 1];
     if (!bytes) continue;
     const { xPt, yPt, widthPt, heightPt } = place(pic.anchor);
-    out.push({ resourceId: resources.put(bytes), widthPt, heightPt, xPt, yPt });
+    out.push({
+      resourceId: resources.put(bytes),
+      widthPt,
+      heightPt,
+      xPt,
+      yPt,
+      order: pic.order,
+    });
   }
   return out;
 }
@@ -1607,6 +1861,8 @@ type AnchorPlacer = (anchor: EscherAnchor | undefined) => {
   yPt: number;
   widthPt: number;
   heightPt: number;
+  /** The same, by the cells it names; none where there is no anchor. */
+  cells?: SheetCellAnchor;
 };
 
 // A drawing's anchor counts CELLS — a column index plus an offset in 1024ths of
@@ -1633,6 +1889,12 @@ function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
     start: (i: number) => number,
     track: (i: number) => number,
   ): number => start(index) + (off / 1024) * track(index);
+  const cell = (col: number, dx: number, row: number, dy: number): SheetCellPoint => ({
+    col,
+    colOffPt: (dx / 1024) * colPt(col),
+    row,
+    rowOffPt: (dy / 1024) * rowPt(row),
+  });
   return (anchor) => {
     if (!anchor) return { xPt: 0, yPt: 0, widthPt: 96, heightPt: 72 };
     const x1 = at(anchor.col1, anchor.dx1, beforeCol, colPt);
@@ -1644,6 +1906,10 @@ function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
       yPt: y1,
       widthPt: Math.max(1, x2 - x1),
       heightPt: Math.max(1, y2 - y1),
+      cells: {
+        from: cell(anchor.col1, anchor.dx1, anchor.row1, anchor.dy1),
+        to: cell(anchor.col2, anchor.dx2, anchor.row2, anchor.dy2),
+      },
     };
   };
 }

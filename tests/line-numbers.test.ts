@@ -104,6 +104,95 @@ function numberSetIn(
   throw new Error('no line number');
 }
 
+// MS-OI29500 2.1.215: `w:start` is how many numbers are passed over.
+describe('which lines are numbered', () => {
+  const printed = (attrs: string): Array<string> => {
+    const lines = '<w:p><w:r><w:t>text</w:t></w:r></w:p>'.repeat(7);
+    const docx = buildDocxFromBody(
+      `${lines}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:lnNumType${attrs}/></w:sectPr>`,
+    );
+    const flow = Ream.parse(docx).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ regular: font('Arimo-Regular') }),
+      registriesByFamily: REGISTRIES,
+      ...flowRenderOptions(flow),
+    });
+    let line = 0;
+    const out: Array<string> = [];
+    for (const c of laid.pages[0]!.commands) {
+      if (c.type !== 'line') continue;
+      const t = c.line.tokens[0];
+      if (t?.kind !== 'text') continue;
+      if (t.text === 'text') line++;
+      else out.push(`${t.text}@${String(line)}`);
+    }
+    return out;
+  };
+
+  it('are those whose number the count divides, from one past the start', () => {
+    const at = (attrs: string): string => printed(attrs).join(' ').replace(/@\d+/gu, '');
+    expect(at(' w:countBy="1"')).toBe('1 2 3 4 5 6 7');
+    expect(at(' w:countBy="1" w:start="3"')).toBe('4 5 6 7 8 9 10');
+    // fdo66543.docx in LibreOffice: 3 beside the second line, 6 beside the fifth.
+    expect(at(' w:countBy="3" w:start="1"')).toBe('3 6');
+    expect(at(' w:countBy="5" w:start="3"')).toBe('5 10');
+  });
+
+  it('are none where the count is by 0 or not stated (tdf131594.docx)', () => {
+    expect(printed(' w:countBy="0" w:distance="360"')).toEqual([]);
+    expect(printed(' w:distance="360"')).toEqual([]);
+  });
+});
+
+// Word for Mac's PDF of our probe pgb.
+describe('line numbers from one section to the next', () => {
+  const sect = (lnNumType: string, columns = ''): string =>
+    `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>${lnNumType}${columns}</w:sectPr>`;
+  const text = (n: number): string => '<w:p><w:r><w:t>text</w:t></w:r></w:p>'.repeat(n);
+  /** What stands in the margin of each page: a number, and where it ends. */
+  const numbers = (first: string, last: string): Array<Array<readonly [string, number]>> => {
+    const docx = buildDocxFromBody(
+      `${text(4)}<w:p><w:pPr>${first}</w:pPr><w:r><w:t>text</w:t></w:r></w:p>${text(3)}${last}`,
+    );
+    const { flow } = Ream.parse(docx);
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ regular: font('Arimo-Regular') }),
+      registriesByFamily: REGISTRIES,
+      ...flowRenderOptions(flow),
+      layoutProfile: 'word',
+    });
+    return laid.pages.map((page) =>
+      page.commands.flatMap((c) => {
+        const t = c.type === 'line' ? c.line.tokens[0] : undefined;
+        if (c.type !== 'line' || t?.kind !== 'text' || t.text === 'text') return [];
+        return [[t.text, Math.round((c.originX + t.widthPt) * 10) / 10] as const];
+      }),
+    );
+  };
+  const by1 = (rest = ''): string => `<w:lnNumType w:countBy="1"${rest}/>`;
+
+  it('go on over a new page where the next one does not count anew, whatever its start', () => {
+    const [, second] = numbers(sect(by1()), sect(by1(' w:start="20" w:restart="continuous"')));
+    expect(second!.map(([n]) => n)).toEqual(['6', '7', '8']);
+    const [, anew] = numbers(sect(by1()), sect(by1(' w:restart="newSection"')));
+    expect(anew!.map(([n]) => n)).toEqual(['1', '2', '3']);
+  });
+
+  it('stand 9pt from the text of a section of several columns, not 18', () => {
+    const [first, second] = numbers(
+      sect(by1()),
+      sect(by1(' w:restart="continuous"'), '<w:cols w:num="2" w:space="720"/>'),
+    );
+    expect(first![0]).toEqual(['1', 72 - 18]);
+    expect(second![0]).toEqual(['6', 72 - 9]);
+    const [, stated] = numbers(
+      sect(by1()),
+      sect(by1(' w:distance="200"'), '<w:cols w:num="2" w:space="720"/>'),
+    );
+    expect(stated![0]).toEqual(['1', 72 - 10]);
+  });
+});
+
 describe("line numbers under 'word'", () => {
   it('are set in the default paragraph style, not in the line they number', () => {
     const sheet = styles(

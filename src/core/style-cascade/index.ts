@@ -4,6 +4,7 @@ export {
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
+  resolveMarkProperties,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,
@@ -20,6 +21,14 @@ export {
   resolveAutoTextColorsOfEach,
 } from '@/core/style-cascade/auto-text-color';
 export {
+  documentWithoutHiddenText,
+  hiddenTextRules,
+  withoutHiddenText,
+  withoutHiddenTextInComments,
+  withoutHiddenTextOfEach,
+} from '@/core/style-cascade/hidden-text';
+export type { HiddenTextParts, HiddenTextRules, ShownBody } from '@/core/style-cascade/hidden-text';
+export {
   WORD_DEFAULT_FONT,
   WORD_DEFAULT_FONT_SIZE_PT,
   withWordDefaultFont,
@@ -30,4 +39,8 @@ export {
   withSymbolCodesReadInComments,
   withSymbolCodesReadOfEach,
 } from '@/core/style-cascade/word-default-font';
-export type { WordFontSubstitute } from '@/core/style-cascade/word-default-font';
+export type {
+  WordFontSubstitute,
+  WordTemplateDefaults,
+} from '@/core/style-cascade/word-default-font';
+export { isWordNoteMark } from '@/core/style-cascade/word-rtl-numbers';

@@ -16,7 +16,7 @@ import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { buildTrueType } from '@/core/font/ttf-build';
-import { wordEmojiArrows, wordFaceHasArrow } from '@/core/fonts/word-bold';
+import { wordEmojiStretches, wordFaceHasArrow } from '@/core/fonts/word-bold';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const ARIMO = FontRegistry.fromBytes({
@@ -98,7 +98,7 @@ describe("a w:sym in a symbol face, on that face's line", () => {
     for (const face of ['Symbol', 'Wingdings']) {
       expect(wordFaceHasArrow(face, 0x2194, false, false)).toBe(true);
       expect(
-        wordEmojiArrows(
+        wordEmojiStretches(
           '\u2194\u2196',
           () => face,
           false,

@@ -14,10 +14,13 @@
 import type {
   BodyElement,
   FontFamilyMap,
+  LatinForm,
   Paragraph,
   ParagraphProperties,
   RunProperties,
+  ScriptType,
   ShapeBlock,
+  Style,
   StyleSheet,
   TabStop,
 } from '@/core/document-model';
@@ -26,7 +29,11 @@ import type {
   ResolvedParagraphProperties,
   ResolvedRunProperties,
 } from '@/core/style-cascade/types';
-import { DEFAULT_RESOLVED_PARAGRAPH, DEFAULT_RESOLVED_RUN } from '@/core/style-cascade/types';
+import {
+  DEFAULT_RESOLVED_PARAGRAPH,
+  DEFAULT_RESOLVED_RUN,
+  TEMPLATE_RESOLVED_PARAGRAPH,
+} from '@/core/style-cascade/types';
 
 interface StyleChainResult {
   readonly rPr: RunProperties;
@@ -83,6 +90,49 @@ export function resolveRunProperties(
   return resolved;
 }
 
+/**
+ * Resolve a paragraph mark's effective properties (§17.3.1.29, the `w:rPr` of
+ * the `w:pPr`): a run's (see {@link resolveRunProperties}), set as a run marked
+ * right to left where the paragraph is right to left (§17.3.1.6 `w:bidi`), bold,
+ * italic and at the size its complex-script properties give. Word stands an
+ * empty paragraph of a right-to-left paragraph on its mark's `w:szCs` whether
+ * or not the mark is marked `w:rtl`: four of a mark of 7 pt and `w:szCs` 24
+ * take 124.08 pt in Word for Mac, as four marked `w:rtl` take 124.32 (our probe
+ * csm1, 20.12), where the paragraph's runs are set by their `w:sz` (csm2).
+ *
+ * LibreOffice sets a mark by the script of its text, as it sets every
+ * character (see `withLibreOfficeScriptTypes`), and an empty paragraph has
+ * none: it takes the script of LibreOffice's own language, Latin for an English
+ * one, and the mark its `w:b`, `w:i`, `w:sz` and ascii face, marked `w:rtl` or
+ * `w:cs` or not, in a `w:bidi` paragraph or not. The four empty paragraphs of
+ * csm1 take 46.00 pt in LibreOffice 26.8 in every one of those, as unmarked
+ * (21.12).
+ *
+ * @param markDirect      The mark's direct properties.
+ * @param paragraphDirect The paragraph's direct properties.
+ * @param sheet           The stylesheet supplying defaults and style chains.
+ * @param byScript        Whether to set the mark as LibreOffice does, in its
+ *   Latin form; Word's otherwise.
+ * @returns The mark's resolved properties.
+ */
+export function resolveMarkProperties(
+  markDirect: RunProperties,
+  paragraphDirect: ParagraphProperties,
+  sheet: StyleSheet,
+  byScript = false,
+): ResolvedRunProperties {
+  const resolved = resolveRunProperties(markDirect, paragraphDirect, sheet);
+  if (byScript) return withScriptType(resolved, 'latin');
+  if (resolved.rtl || resolved.complexScript === true) return resolved;
+  if (!resolveParagraphProperties(paragraphDirect, sheet).bidi) return resolved;
+  const formed = withComplexScriptForm({ ...resolved, complexScript: true });
+  if (formed.complexScript === resolved.complexScript) return formed;
+  const { complexScript: _complex, ...rest } = formed;
+  return resolved.complexScript === undefined
+    ? rest
+    : { ...rest, complexScript: resolved.complexScript };
+}
+
 function computeRunProperties(
   runDirect: RunProperties,
   paragraphDirect: ParagraphProperties,
@@ -101,13 +151,94 @@ function computeRunProperties(
   const styleId = paragraphDirect.styleId ?? defaultParagraphStyleId(sheet);
   if (styleId) {
     const chain = resolveStyleChain(styleId, sheet);
-    acc = mergeRun(acc, chain.rPr);
+    const { fontSizePt, ...unsized } = chain.rPr;
+    const yields =
+      fontSizePt === 12 &&
+      paragraphDirect.tableStyle !== undefined &&
+      (paragraphDirect.inheritedRun?.fontSizePt ?? sheet.defaultRunProperties.fontSizePt) !==
+        undefined &&
+      yieldsToTableStyle(styleId, sheet, (style) => style.runProperties.fontSizePt);
+    acc = mergeRun(acc, yields ? unsized : chain.rPr);
   }
   if (runDirect.styleId) {
     const chain = resolveStyleChain(runDirect.styleId, sheet);
+    const under = acc.hidden === true;
     acc = mergeRun(acc, chain.rPr);
+    // §17.7.3 — a toggle a paragraph's style and a run's both state is off:
+    // text in a hidden character style shows in a paragraph of a hidden
+    // paragraph style (Word for Mac, our probe vb, 22.12).
+    if (under && chain.rPr.hidden === true) acc = mergeRun(acc, { hidden: false });
   }
-  return withoutEmptyFontSlots(mergeRun(acc, runDirect));
+  return withComplexScriptForm(withoutEmptyFontSlots(mergeRun(acc, runDirect)));
+}
+
+// §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39 `w:szCs` — Word sets a run
+// marked right to left or complex script (`w:rtl`, `w:cs`) bold, italic and at
+// the size these give, every character of it, its Latin and its digits as well
+// as its Arabic, and its `w:b`, `w:i` and `w:sz` play no part; a run marked
+// neither is set by those, its Arabic and Hebrew too (our probe cs1, Word for
+// Mac, 20.12). An unstated `w:bCs` or `w:iCs` is off whatever `w:b` and `w:i`
+// say, at any layer: a paragraph style's `w:b` leaves such a run upright and
+// regular, its `w:bCs` sets it bold. An unstated `w:szCs` is 10 pt whatever
+// `w:sz` says, 12 in a package that writes no `w:rPrDefault` (cs2a, cs2b,
+// cs2c); the Word readers state that size at the root of their cascade, so
+// a run of any other source, which states none, keeps its own. Set so, a run
+// resolves to itself again.
+//
+// LibreOffice goes by the letters instead: an Arabic or Hebrew letter takes the
+// complex-script properties whatever its run says, and a Latin one takes
+// `w:b`, `w:i` and `w:sz` in a `w:rtl` run too (cs1); the two agree on the
+// Arabic of a right-to-left run, the most of what such runs hold. A run
+// LibreOffice's script type is stated for is set by that (see
+// `RunProperties.scriptType`), and a run set so keeps the `w:b`, `w:i` and
+// `w:sz` it no longer shows (`RunProperties.latinForm`), which its Latin
+// letters take there.
+function withComplexScriptForm(r: ResolvedRunProperties): ResolvedRunProperties {
+  const size = r.fontSizeCsPt;
+  const complex =
+    r.scriptType === undefined ? r.rtl || r.complexScript === true : r.scriptType === 'complex';
+  if (size === undefined || !complex) return r;
+  const bold = r.boldCs === true;
+  const italic = r.italicCs === true;
+  if (bold === r.bold && italic === r.italic && size === r.fontSizePt && !r.fontSizeDefault) {
+    return r;
+  }
+  const { fontSizeDefault: _default, ...stated } = r;
+  const latinForm: LatinForm = r.latinForm ?? {
+    bold: r.bold,
+    italic: r.italic,
+    fontSizePt: r.fontSizePt,
+    ...(r.fontSizeDefault === true ? { fontSizeDefault: true } : {}),
+  };
+  return { ...stated, bold, italic, fontSizePt: size, latinForm };
+}
+
+/**
+ * A Word run's resolved properties as LibreOffice sets characters of the
+ * script type given (see `RunProperties.scriptType`): a complex one in its
+ * `w:bCs`, `w:iCs` and `w:szCs`, a Latin or East Asian one in its `w:b`,
+ * `w:i` and `w:sz`, whether or not it is marked `w:rtl` or `w:cs`. Set so, it
+ * resolves to itself again.
+ *
+ * @param r    The run's resolved properties.
+ * @param type The script type.
+ * @returns The properties set so; `r` itself where they are already.
+ */
+export function withScriptType(r: ResolvedRunProperties, type: ScriptType): ResolvedRunProperties {
+  if (r.scriptType === type) return r;
+  const latin = r.latinForm;
+  const { fontSizeDefault: _default, ...rest } = r;
+  const own: ResolvedRunProperties =
+    latin === undefined
+      ? r
+      : {
+          ...rest,
+          bold: latin.bold,
+          italic: latin.italic,
+          fontSizePt: latin.fontSizePt,
+          ...(latin.fontSizeDefault === true ? { fontSizeDefault: true } : {}),
+        };
+  return withComplexScriptForm({ ...own, scriptType: type });
 }
 
 // §17.3.2.26 — a layer that points a font slot at a theme font the document
@@ -166,7 +297,12 @@ function computeParagraphProperties(
   paragraphDirect: ParagraphProperties,
   sheet: StyleSheet,
 ): ResolvedParagraphProperties {
-  let acc = mergePar(DEFAULT_RESOLVED_PARAGRAPH, sheet.defaultParagraphProperties);
+  // A package that leaves its paragraph defaults out has the root mark the
+  // spacing it gives, for the profile that sets Word's template's instead.
+  const root = sheet.wordTemplate?.paragraph
+    ? TEMPLATE_RESOLVED_PARAGRAPH
+    : DEFAULT_RESOLVED_PARAGRAPH;
+  let acc = mergePar(root, sheet.defaultParagraphProperties);
   // §17.7.2 — the table style ranks between the document defaults and the
   // paragraph's own style. Applied over the style instead, a table style's
   // `w:spacing` overruled the heading the cell is written in: tdf119054.docx
@@ -187,8 +323,13 @@ function computeParagraphProperties(
   // style, and reading none of it packed a seven-page deed into four.
   const styleId = paragraphDirect.styleId ?? defaultParagraphStyleId(sheet);
   if (styleId) {
-    const chain = resolveStyleChain(styleId, sheet);
-    acc = mergePar(acc, chain.pPr);
+    const { pPr } = resolveStyleChain(styleId, sheet);
+    const { alignment, ...unaligned } = pPr;
+    const yields =
+      alignment === 'left' &&
+      paragraphDirect.tableStyle !== undefined &&
+      yieldsToTableStyle(styleId, sheet, (style) => style.paragraphProperties.alignment);
+    acc = mergePar(acc, yields ? unaligned : pPr);
   }
   const merged = mergePar(acc, paragraphDirect);
   // §17.3.1.31 — a layer whose shading paints nothing took the style's away;
@@ -250,6 +391,33 @@ function defaultParagraphStyleId(sheet: StyleSheet): string | undefined {
   return found ?? undefined;
 }
 
+/**
+ * Whether what a paragraph's style says of a property is the default style's
+ * word, in a document where that gives way under a table's style (see
+ * `StyleSheet.tableStyleOverNormal`).
+ *
+ * @param styleId The paragraph's style.
+ * @param sheet   The document's styles.
+ * @param stated  What a style itself states of the property.
+ */
+function yieldsToTableStyle(
+  styleId: string,
+  sheet: StyleSheet,
+  stated: (style: Style) => unknown,
+): boolean {
+  if (sheet.tableStyleOverNormal !== true) return false;
+  const visited = new Set<string>();
+  let cursor: string | undefined = styleId;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const style = sheet.styles.get(cursor);
+    if (!style) return false;
+    if (stated(style) !== undefined) return cursor === defaultParagraphStyleId(sheet);
+    cursor = style.basedOn;
+  }
+  return false;
+}
+
 function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult {
   const chain: Array<{ rPr: RunProperties; pPr: ParagraphProperties }> = [];
   const visited = new Set<string>();
@@ -273,6 +441,10 @@ function resolveStyleChain(styleId: string, sheet: StyleSheet): StyleChainResult
 function mergeRun(base: ResolvedRunProperties, override: RunProperties): ResolvedRunProperties {
   const lang = override.lang ?? base.lang;
   const eastAsianLang = override.eastAsianLang ?? base.eastAsianLang;
+  const bidiLang = override.bidiLang ?? base.bidiLang;
+  const hint = override.fontHint ?? base.fontHint;
+  const scriptType = override.scriptType ?? base.scriptType;
+  const latinForm = override.latinForm ?? base.latinForm;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
@@ -294,6 +466,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     strike: override.strike ?? base.strike,
     caps: override.caps ?? base.caps,
     smallCaps: override.smallCaps ?? base.smallCaps,
+    ...((override.hidden ?? base.hidden) === true ? { hidden: true } : {}),
+    ...((override.webHidden ?? base.webHidden) === true ? { webHidden: true } : {}),
+    ...((override.specVanish ?? base.specVanish) === true ? { specVanish: true } : {}),
     fontSizePt: override.fontSizePt ?? base.fontSizePt,
     ...(sizeDefault === true ? { fontSizeDefault: true } : {}),
     colorHex: override.colorHex ?? base.colorHex,
@@ -304,15 +479,34 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       : {}),
     fontFamily,
     ...(eastAsiaEmpty ? { eastAsiaEmpty: true } : {}),
-    ...((override.fontHint ?? base.fontHint) === 'eastAsia' ? { fontHint: 'eastAsia' } : {}),
+    ...(hint === 'eastAsia' || hint === 'cs' ? { fontHint: hint } : {}),
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
     ...((override.raisePt ?? base.raisePt) !== undefined
       ? { raisePt: override.raisePt ?? base.raisePt }
       : {}),
     rtl: override.rtl ?? base.rtl,
     ...((override.complexScript ?? base.complexScript) === true ? { complexScript: true } : {}),
+    ...((override.boldCs ?? base.boldCs) !== undefined
+      ? { boldCs: override.boldCs ?? base.boldCs }
+      : {}),
+    ...((override.italicCs ?? base.italicCs) !== undefined
+      ? { italicCs: override.italicCs ?? base.italicCs }
+      : {}),
+    ...((override.fontSizeCsPt ?? base.fontSizeCsPt) !== undefined
+      ? { fontSizeCsPt: override.fontSizeCsPt ?? base.fontSizeCsPt }
+      : {}),
+    ...((override.italicShear ?? base.italicShear) !== undefined
+      ? { italicShear: override.italicShear ?? base.italicShear }
+      : {}),
+    ...((override.europeanNumber ?? base.europeanNumber) === true ? { europeanNumber: true } : {}),
+    ...((override.eastAsianNumber ?? base.eastAsianNumber) === true
+      ? { eastAsianNumber: true }
+      : {}),
+    ...(scriptType !== undefined ? { scriptType } : {}),
+    ...(latinForm !== undefined ? { latinForm } : {}),
     ...(lang !== undefined ? { lang } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    ...(bidiLang !== undefined ? { bidiLang } : {}),
     ...((override.shadingColorHex ?? base.shadingColorHex) !== undefined
       ? { shadingColorHex: override.shadingColorHex ?? base.shadingColorHex }
       : {}),
@@ -390,20 +584,23 @@ function mergePar(
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;
-  // Whether the space before (after) is the automatic one: the layer that
-  // decides it asked for it.
-  const beforeAuto =
-    override.spacingBeforeAuto ??
-    (override.spacingBefore === undefined ? base.spacingBeforeAuto : undefined);
-  const afterAuto =
-    override.spacingAfterAuto ??
-    (override.spacingAfter === undefined ? base.spacingAfterAuto : undefined);
+  // §17.3.1.33 — the automatic space before (after) and the stated one beside it
+  // are inherited apart, and the automatic one beats the stated whichever layer
+  // each comes from, until a layer turns it off.
+  const beforeAuto = (override.spacingBeforeAuto ?? base.spacingBeforeAuto) || undefined;
+  const afterAuto = (override.spacingAfterAuto ?? base.spacingAfterAuto) || undefined;
+  const before = override.spacingBefore ?? base.spacingBeforeStated ?? base.spacingBefore;
+  const after = override.spacingAfter ?? base.spacingAfterStated ?? base.spacingAfter;
+  // Whether the space after (the line spacing) is still the root's: the layer
+  // that states it says, as for a run's size.
+  const afterStated = (override.spacingAfterAuto || override.spacingAfter) !== undefined;
+  const afterDefault = afterStated ? override.spacingAfterDefault : base.spacingAfterDefault;
+  const lineDefault =
+    override.spacingLine !== undefined ? override.spacingLineDefault : base.spacingLineDefault;
   return {
     alignment: override.alignment ?? base.alignment,
-    // §17.3.1.1/§17.3.1.3 — an autospacing flag at this layer beats the length
-    // beside it and anything inherited.
-    spacingBefore: override.spacingBeforeAuto ?? override.spacingBefore ?? base.spacingBefore,
-    spacingAfter: override.spacingAfterAuto ?? override.spacingAfter ?? base.spacingAfter,
+    spacingBefore: beforeAuto ?? before,
+    spacingAfter: afterAuto ?? after,
     spacingLine: override.spacingLine ?? base.spacingLine,
     spacingLineRule: override.spacingLineRule ?? base.spacingLineRule,
     indentLeft: override.indentLeft ?? base.indentLeft,
@@ -427,8 +624,12 @@ function mergePar(
     ...(sectionBreak !== undefined ? { sectionBreak } : {}),
     ...(textDirection !== undefined ? { textDirection } : {}),
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
-    ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),
-    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto } : {}),
+    ...(beforeAuto !== undefined
+      ? { spacingBeforeAuto: beforeAuto, spacingBeforeStated: before }
+      : {}),
+    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto, spacingAfterStated: after } : {}),
+    ...(afterDefault === true ? { spacingAfterDefault: true } : {}),
+    ...(lineDefault === true ? { spacingLineDefault: true } : {}),
   };
 }
 

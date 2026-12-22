@@ -238,8 +238,9 @@ function docxThemeFonts(pkg: OpcPackage): WordThemeFonts | undefined {
  * One-shot .docx → PDF (auto-downloads a substitute font set when the caller
  * supplies none; zero network with `fonts`/`fontBytes`).
  *
- * Internal since 1.0 — the public entry is `Ream.parse(bytes).convert('pdf')`;
- * the createConverter facade and the test suite drive this directly.
+ * Internal since 1.0 — the public entries are `Ream.parse(bytes).convert('pdf')`
+ * and `createConverter().convert(bytes)`, which goes the same way; the test
+ * suite drives this directly.
  */
 export async function convertDocxToPdf(
   docx: Uint8Array,
@@ -275,8 +276,8 @@ async function buildUnsignedDocxPdf(
 /**
  * Substitute-font auto-download for a `.docx` without caller-supplied fonts:
  * detect the families used and fetch an open set per family (a single-family
- * document takes the simple one-family path). Shared by the converter and the
- * {@link Ream} facade — both work from the same source bytes.
+ * document takes the simple one-family path). `Ream` fetches by the parsed
+ * document instead, for every format alike (see `familiesInFlow`).
  *
  * @param docx    The `.docx` bytes.
  * @param options Optional `fontFamily` override, injectable `fontFetch`, and

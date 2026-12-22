@@ -42,6 +42,7 @@ import type {
   PptParagraph,
   PptRect,
   PptRun,
+  PptShape,
 } from '@/pptx/ppt/ppt-text';
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
@@ -54,6 +55,8 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  textAnchorCentred,
+  textAnchorOf,
 } from '@/core/ole/office-art';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
@@ -121,6 +124,8 @@ export function readPpt(bytes: Uint8Array): ReadResult<FlowDoc> {
 
   const doc: FlowDoc = {
     kind: 'flow',
+    // PowerPoint stands no line by its bullet (probe i9m).
+    markersStand: false,
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections: [],
     section: {
@@ -173,7 +178,17 @@ function buildBody(
           if (block) floats.push(block);
         }
         if (shape.paragraphs?.some((p) => paragraphText(p).length > 0)) {
-          floats.push(positionedTextShape(shape.rectPt, shape.paragraphs, shape.wordArt === true));
+          floats.push(
+            positionedTextShape(
+              shape.rectPt,
+              shape.paragraphs,
+              shape.wordArt === true,
+              shape.textInsetsPt,
+              shape.noWrap === true,
+              shape.rotationDeg,
+              shape.textAnchor,
+            ),
+          );
         }
       } else {
         for (const para of shape.paragraphs ?? []) {
@@ -225,6 +240,20 @@ function pushSlide(
 }
 
 function flowParagraph(para: PptParagraph): BodyElement {
+  // An empty paragraph is a line as tall as its mark, and draws no bullet.
+  if (paragraphText(para).length === 0) {
+    const mark = para.mark ? toRun(para.mark).properties : undefined;
+    return {
+      kind: 'paragraph',
+      paragraph: {
+        properties: {
+          ...toParaProperties(para, false),
+          ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
+        },
+        runs: [],
+      },
+    };
+  }
   return {
     kind: 'paragraph',
     paragraph: { properties: toParaProperties(para, false), runs: bulletedRuns(para) },
@@ -237,14 +266,34 @@ function flowParagraph(para: PptParagraph): BodyElement {
 function bulletedRuns(para: PptParagraph): Array<Run> {
   const runs = para.runs.map(toRun);
   if (para.bullet === undefined) return runs;
-  const { bold: _b, italic: _i, ...rest } = runs[0]?.properties ?? {};
+  const { bold: _b, italic: _i, ...first } = runs[0]?.properties ?? {};
+  // …in the face its bulletFontRef names, where that is no symbol face, and at
+  // the size its bulletSize states: a percentage of the first run's, or points.
+  const textSize = first.fontSizePt;
+  const sizePt =
+    para.bulletSize === undefined
+      ? undefined
+      : para.bulletSize < 0
+        ? -para.bulletSize
+        : textSize === undefined
+          ? undefined
+          : (textSize * para.bulletSize) / 100;
+  const rest = {
+    ...first,
+    ...(para.bulletFont
+      ? { fontFamily: { ...first.fontFamily, ascii: para.bulletFont, hAnsi: para.bulletFont } }
+      : {}),
+    ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
+  };
   // The bullet sits at the paragraph's FIRST-LINE indent and its words at the
   // body indent, a TAB between them carrying the one to the other — that is
   // what makes an outline hang, and the tab machinery already treats a hanging
   // indent as a stop of its own. A paragraph with no hang has nowhere to tab
   // to, so a space separates them.
   const gap = hangs(para) ? '\t' : ' ';
-  return [{ text: `${para.bullet}${gap}`, properties: rest }, ...runs];
+  // A list marker, as a .pptx's bullet is: PowerPoint stands no line by it,
+  // whatever its size (see `FlowDoc.markersStand`).
+  return [{ text: `${para.bullet}${gap}`, properties: rest, listMarker: true }, ...runs];
 }
 
 // A slide's background → a page-sized shape behind the content. A picture
@@ -308,22 +357,46 @@ function floatAt(rect: PptRect): FloatAnchor {
 }
 
 // A positioned text box: a borderless, fill-less ShapeBlock at the shape rectangle,
-// its paragraphs top-anchored inside.
+// its paragraphs where its anchorText stands them (textAnchorOf), at the top
+// where it states none. Every box stood its words at the top, so 23884's
+// centred labels and 2cade576's title, set at the foot of its box, rode up.
 function positionedTextShape(
   rect: PptRect,
   paragraphs: ReadonlyArray<PptParagraph>,
   centred = false,
+  insets?: PptShape['textInsetsPt'],
+  noWrap = false,
+  rotationDeg?: number,
+  textAnchor?: number,
 ): BodyElement {
+  const own = ownRect(rect, rotationDeg);
+  const rotation60k = rotation60kOf(rotationDeg);
   const shape: ShapeBlock = {
-    float: floatAt(rect),
-    width: pt(rect.w),
-    height: pt(rect.h),
+    float: floatAt(own),
+    width: pt(own.w),
+    height: pt(own.h),
+    ...(rotation60k !== 0 ? { transform: { rotation60k } } : {}),
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'none' },
     text: {
-      content: paragraphs.filter((p) => paragraphText(p).length > 0).map(flowParagraph),
-      // WordArt IS its box: the word sits in the middle of it, not at the top.
-      anchor: centred ? 'ctr' : 't',
+      // Every paragraph, the empty ones too: each takes a line, and a box set
+      // at its foot or in its middle stands its words by all of them, as
+      // 41246-2's list keeps its gaps between pairs.
+      content: paragraphs.map(flowParagraph),
+      // WordArt IS its box: the word sits in the middle of it.
+      anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
+      // …and a *Centered kind stands the text's own bounds in the middle of
+      // the box across: 41246-2's pyramid labels, left-aligned, stand in the
+      // middle of their bands, where we set them at the left.
+      ...(!centred && textAnchor !== undefined && textAnchorCentred(textAnchor)
+        ? { anchorCtr: true }
+        : {}),
+      // The insets the shape states; a side it leaves unstated keeps the default.
+      ...(insets?.left !== undefined ? { insetLeft: pt(insets.left) } : {}),
+      ...(insets?.top !== undefined ? { insetTop: pt(insets.top) } : {}),
+      ...(insets?.right !== undefined ? { insetRight: pt(insets.right) } : {}),
+      ...(insets?.bottom !== undefined ? { insetBottom: pt(insets.bottom) } : {}),
+      ...(noWrap ? { noWrap: true } : {}),
     },
     paragraphProperties: {},
   };
@@ -351,18 +424,10 @@ function positionedImage(
   return { kind: 'image', image: block };
 }
 
-// A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
-// (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
-function positionedAutoShape(
-  anchor: PptRect,
-  auto: PptAutoShape,
-  resources: ResourceStore,
-): BodyElement {
-  // [MS-ODRAW] — a shape turned through a quarter is anchored by its turned
-  // box: its own is that one with width and height swapped, about the centre.
-  const rect: PptRect = isQuarterTurned(
-    auto.rotationDeg !== undefined ? Math.round(auto.rotationDeg * 65536) : undefined,
-  )
+// [MS-ODRAW] — a shape turned through a quarter is anchored by its turned box:
+// its own is that one with width and height swapped, about the centre.
+function ownRect(anchor: PptRect, rotationDeg: number | undefined): PptRect {
+  return isQuarterTurned(rotationDeg !== undefined ? Math.round(rotationDeg * 65536) : undefined)
     ? {
         x: anchor.x + (anchor.w - anchor.h) / 2,
         y: anchor.y + (anchor.h - anchor.w) / 2,
@@ -370,8 +435,23 @@ function positionedAutoShape(
         h: anchor.w,
       }
     : anchor;
-  const rot = Math.round((auto.rotationDeg ?? 0) * 60000) % 21600000;
-  const rotation60k = rot < 0 ? rot + 21600000 : rot;
+}
+
+// A rotation in degrees clockwise → DrawingML's 60000ths, in [0, 21600000).
+function rotation60kOf(rotationDeg: number | undefined): number {
+  const rot = Math.round((rotationDeg ?? 0) * 60000) % 21600000;
+  return rot < 0 ? rot + 21600000 : rot;
+}
+
+// A decorative autoshape → a positioned vector ShapeBlock with its preset geometry
+// (or its exact freeform geometry — PPT-7) and any literal fill / line colour.
+function positionedAutoShape(
+  anchor: PptRect,
+  auto: PptAutoShape,
+  resources: ResourceStore,
+): BodyElement {
+  const rect = ownRect(anchor, auto.rotationDeg);
+  const rotation60k = rotation60kOf(auto.rotationDeg);
   // A line, an arc or a connector is a stroke with no area to fill.
   const line = isLineShapeType(auto.shapeType);
   // MS-ODRAW §2.3.7.1 — a shaded fill is two colours and a direction, which is
@@ -520,14 +600,29 @@ function toRun(r: PptRun): Run {
     ...(r.italic ? { italic: true } : {}),
     ...(underline ? { underline } : {}),
     ...(r.sizePt ? { fontSizePt: pt(r.sizePt) } : {}),
-    ...(r.fontFamily ? { fontFamily: { ascii: r.fontFamily, hAnsi: r.fontFamily } } : {}),
+    ...(r.fontFamily || r.eastAsianFontFamily
+      ? {
+          fontFamily: {
+            ...(r.fontFamily ? { ascii: r.fontFamily, hAnsi: r.fontFamily } : {}),
+            ...(r.eastAsianFontFamily ? { eastAsia: r.eastAsianFontFamily } : {}),
+          },
+        }
+      : {}),
     ...(r.colorHex ? { colorHex: r.colorHex } : {}),
+    ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
   };
   return { text: r.text, properties };
 }
 
 function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphProperties {
-  const alignment = p.align !== undefined ? alignmentFrom(p.align) : undefined;
+  // §2.9.20 — a paragraph reads right to left only when it or its master's
+  // level says so; PowerPoint does not guess from the letters (probe rd2). Its
+  // alignment names a side of the box whatever the direction, and a `bidi`
+  // paragraph's "left" is its start, so the side is stored crossed over.
+  const rtl = p.rtl === true;
+  const side =
+    p.align === 0 && rtl ? 'left' : p.align !== undefined ? alignmentFrom(p.align) : undefined;
+  const alignment = rtl && side === 'left' ? 'right' : rtl && side === 'right' ? 'left' : side;
   const level = p.level ?? 0;
   // §2.9.20 — a paragraph placed by its own margins is placed by them; only one
   // that states none (nor inherits any from its master) falls back to a flat
@@ -537,6 +632,7 @@ function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphPrope
   return {
     ...(breakBefore ? { pageBreakBefore: true } : {}),
     ...(alignment ? { alignment } : {}),
+    bidi: rtl,
     ...(leftPt !== undefined ? { indentLeft: pt(leftPt) } : {}),
     ...(firstPt !== undefined && firstPt !== 0 ? { indentFirstLine: pt(firstPt) } : {}),
     ...(p.spaceBeforePt !== undefined ? { spacingBefore: pt(p.spaceBeforePt) } : {}),

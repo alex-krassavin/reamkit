@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from '@/core/document-model';
 import type { ChartPolygon, ChartScene } from '@/core/drawingml/chart-geometry';
+import { sideGap } from '@/core/drawingml/chart-axis-labels';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { defaultColorResolver } from '@/core/drawingml/colors';
@@ -166,9 +167,9 @@ describe('drawing a 3-D bar chart as Excel does', () => {
     const left = scene(columns({ rotY: 340 }));
     const zero = (s: ChartScene) => s.labels.find((l) => l.text === '0')!;
     const floor = (s: ChartScene) => (s.walls ?? [])[0]!.points;
-    expect(zero(right).x).toBeCloseTo(floor(right)[0]![0] - 3, 6);
+    expect(zero(right).x).toBeCloseTo(floor(right)[0]![0] - sideGap(9), 6);
     const backLeft = floor(left)[3]!;
-    expect(zero(left).x).toBeCloseTo(backLeft[0] - 3, 6);
+    expect(zero(left).x).toBeCloseTo(backLeft[0] - sideGap(9), 6);
     expect(zero(left).y).toBeGreaterThan(zero(right).y);
     expect(shaded(left, '082634')).toHaveLength(3);
     for (const g of left.gridlines ?? []) expect(g.points[2]![0]).toBeGreaterThan(g.points[0]![0]);

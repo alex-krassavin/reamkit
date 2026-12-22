@@ -31,6 +31,7 @@ import type {
   ParagraphProperties,
   Run,
   ShapeBlock,
+  ShapeDash,
   Table,
   TableCell,
 } from '@/core/document-model';
@@ -61,16 +62,18 @@ import {
   buildStroke,
   gradientSvgDef,
   lineEndPaths,
+  pathFillColor,
 } from '@/core/drawingml/shape-render';
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
 import { sanitizeHref } from '@/core/links';
-import { FEATURES } from '@/core/ir';
+import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
-import { NoteCount, noteFormatsOf, substituteNoteNumber } from '@/core/numbering';
+import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import {
   EMPTY_STYLE_SHEET,
+  documentWithoutHiddenText,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
   resolveParagraphProperties,
@@ -117,7 +120,10 @@ function withAutoTextColors(flow: FlowDoc): FlowDoc {
  * @returns The encoded HTML bytes plus the recorded {@link Loss} list.
  */
 export function writeHtml(source: FlowDoc): WriteResult {
-  const flow = withAutoTextColors(source);
+  // §17.3.2.41 — hidden text is left out, and with it what Word hides on a web
+  // page alone (§17.3.2.44): a table of contents' page numbers.
+  const shown = documentWithoutHiddenText(source.body, source, { flowed: true });
+  const flow = withAutoTextColors({ ...shown.parts, body: shown.body });
   const losses: Array<Loss> = [];
   const out: Array<string> = [];
   const notes = collectNoteNumbers(flow);
@@ -389,17 +395,26 @@ function collectReferencedAnchors(body: ReadonlyArray<BodyElement>): ReadonlySet
 // label — its number in its kind's numerals (Word's endnotes i, ii, iii), or
 // nothing for a note with a mark of its own.
 function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
-  const count = new NoteCount(noteFormatsOf(flow));
+  // Each note is numbered by the section its reference is in, as the layout
+  // numbers it; a document of one section may state it as `section` alone.
+  const sections =
+    flow.sections.length > 0
+      ? flow.sections.map((s) => s.properties)
+      : flow.section
+        ? [flow.section]
+        : [];
+  const count = new NoteCount(noteFormatsOf(flow), noteNumberingsOf(sections));
+  let section = 0;
   const comments = new Map<string, number>();
   const visit = (els: ReadonlyArray<BodyElement>): void => {
     for (const el of els) {
       if (el.kind === 'paragraph') {
         for (const r of el.paragraph.runs) {
           if (r.footnoteRef !== undefined) {
-            count.take('footnote', r.footnoteRef, r.customMark === true);
+            count.take('footnote', r.footnoteRef, r.customMark === true, section);
           }
           if (r.endnoteRef !== undefined) {
-            count.take('endnote', r.endnoteRef, r.customMark === true);
+            count.take('endnote', r.endnoteRef, r.customMark === true, section);
           }
           if (r.commentRef !== undefined && !comments.has(r.commentRef)) {
             comments.set(r.commentRef, comments.size + 1);
@@ -416,7 +431,12 @@ function collectNoteNumbers(flow: FlowDoc): EmitCtx['notes'] {
     if (shape.text) visit(shape.text.content);
     for (const child of shape.children ?? []) visitShape(child.shape);
   };
-  visit(flow.body);
+  flow.body.forEach((el, idx) => {
+    while (section < flow.sections.length - 1 && idx >= flow.sections[section]!.endIndex) {
+      section++;
+    }
+    visit([el]);
+  });
   return {
     footnotes: count.places.footnote,
     endnotes: count.places.endnote,
@@ -629,6 +649,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   for (const pg of scene.polygons ?? []) svg.push(polygonSvg(pg));
   for (const r of scene.rects) svg.push(rectSvg(r));
   for (const pl of scene.polylines) svg.push(polylineSvg(pl));
+  for (const m of scene.marks ?? []) svg.push(polygonSvg(m));
   for (const wd of scene.wedges) svg.push(wedgeSvg(wd));
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
@@ -637,11 +658,19 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   out.push(svg.join(''));
 }
 
+/** A chart rule's stroke, its preset dash as the pattern the PDF draws. */
+function chartStrokeAttrs(
+  colorHex: string | undefined,
+  widthPt: number | undefined,
+  dash: ShapeDash | undefined,
+): string {
+  if (!colorHex) return '';
+  return strokeAttrs(buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) }));
+}
+
 function rectSvg(r: ChartRect): string {
   const fill = r.fillHex ? `#${r.fillHex}` : 'none';
-  const stroke = r.strokeHex
-    ? ` stroke="#${r.strokeHex}" stroke-width="${fmt(r.strokeWidthPt ?? 1)}"`
-    : '';
+  const stroke = chartStrokeAttrs(r.strokeHex, r.strokeWidthPt, r.strokeDash);
   return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${fill}"${stroke}/>`;
 }
 
@@ -649,7 +678,8 @@ const pointsAttr = (points: ReadonlyArray<readonly [number, number]>): string =>
   points.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join(' ');
 
 function polylineSvg(p: ChartPolyline): string {
-  return `<polyline points="${pointsAttr(p.points)}" fill="none" stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt)}"/>`;
+  const stroke = chartStrokeAttrs(p.strokeHex, p.widthPt, p.strokeDash);
+  return `<polyline points="${pointsAttr(p.points)}" fill="none"${stroke}/>`;
 }
 
 function polygonSvg(p: ChartPolygon): string {
@@ -664,12 +694,14 @@ function polygonSvg(p: ChartPolygon): string {
 // through the same bezier decomposition.
 function wedgeSvg(w: ChartWedge): string {
   const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
-  const b = new PathBuilder()
-    .moveTo(w.cx, w.cy)
-    .lineTo(start[0], start[1])
-    .append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad))
-    .close();
-  const stroke = w.strokeHex ? ` stroke="#${w.strokeHex}" stroke-width="1"` : '';
+  const b = new PathBuilder();
+  // A whole disc is its rim alone: a rule out from its centre would show.
+  if (Math.abs(w.sweepRad) >= 2 * Math.PI) b.moveTo(start[0], start[1]);
+  else b.moveTo(w.cx, w.cy).lineTo(start[0], start[1]);
+  b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
+  const stroke = w.strokeHex
+    ? ` stroke="#${w.strokeHex}" stroke-width="${fmt(w.strokeWidthPt ?? 1)}"`
+    : '';
   return `<path d="${svgPathData(b.build().segments, fmt)}" fill="#${w.fillHex}"${stroke}/>`;
 }
 
@@ -750,11 +782,30 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
         `${fmt(shadow.blurPt / 2)}px rgba(${hexToRgbCss(shadow.colorHex)},${fmt(shadow.alpha)}))">`,
     );
   }
-  for (const path of paths) {
-    const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
-    svg.push(
-      `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${rule}${stroke}${transform}/>`,
-    );
+  // Paths that shade the fill are filled one by one in their shades and then
+  // stroked, the outline over them.
+  const solid = !gradDef && shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
+  if (solid !== undefined && paths.some((p) => p.fillMode !== undefined)) {
+    for (const path of paths) {
+      if (path.fillMode === 'none') continue;
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      svg.push(
+        `<path d="${svgPathData(path.segments, fmt)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
+          `${rule}${transform}/>`,
+      );
+    }
+    if (stroke) {
+      for (const path of paths) {
+        svg.push(`<path d="${svgPathData(path.segments, fmt)}" fill="none"${stroke}${transform}/>`);
+      }
+    }
+  } else {
+    for (const path of paths) {
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      svg.push(
+        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${rule}${stroke}${transform}/>`,
+      );
+    }
   }
   if (shadow) svg.push('</g>');
   // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
@@ -1016,8 +1067,16 @@ function decorationStyle(u: ResolvedRunProperties['underline'] & string): string
       return 'dotted';
     case 'dash':
     case 'dashHeavy':
+    case 'dashLong':
+    case 'dashLongHeavy':
+    case 'dotDash':
+    case 'dashDotHeavy':
+    case 'dotDotDash':
+    case 'dashDotDotHeavy':
       return 'dashed';
     case 'wave':
+    case 'wavyHeavy':
+    case 'wavyDouble':
       return 'wavy';
     default:
       return undefined; // single/thick → solid (the default)
@@ -1514,8 +1573,10 @@ function pieIconSvg(fill: CellIcon['fill'], color: string, empty: string): strin
 function pushBorder(css: Array<string>, side: string, border: Border | undefined): void {
   if (!border || border.style === 'none') return;
   const width = border.width ?? 0.5;
+  // A double wave's two zigzags (Border.strokes) are as near a `double` as
+  // CSS comes.
   const style =
-    border.style === 'double'
+    border.style === 'double' || border.strokes === 'doubleWave'
       ? 'double'
       : border.style === 'dotted'
         ? 'dotted'

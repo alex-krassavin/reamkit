@@ -17,6 +17,7 @@ import type { BodyElement, RunProperties, ShapeBlock } from '@/core/document-mod
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
+import { chartTextStylesOf } from '@/core/drawingml/chart-strings';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { wordLatinFromFace } from '@/core/fonts/word-bold';
@@ -68,7 +69,8 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   };
   const used = new Set<FontSlot>(['ascii']);
   // §17.3.2.26 — whether a run says `w:hint="eastAsia"`, and whether the text
-  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`).
+  // holds a character such a hint moves to the eastAsia slot (see `fontSlotOf`):
+  // a list marker's too, which its level's hint moves (probe mhint1, 17.12).
   const hint = { hinted: false, shared: false };
   const add = (props: RunProperties | undefined): void => {
     if (props?.fontHint === 'eastAsia') hint.hinted = true;
@@ -79,6 +81,10 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
       if (!names[slot].has(key)) names[slot].set(key, name);
     }
     if (props?.rtl === true || props?.complexScript === true) used.add('cs');
+    // A run LibreOffice's script type is stated for draws from its type's slot
+    // (see `RunProperties.scriptType`): an Arabic letter's run from `cs`.
+    if (props?.scriptType === 'complex') used.add('cs');
+    if (props?.scriptType === 'asian') used.add('eastAsia');
   };
   const read = (text: string, marker = false): void => {
     for (const ch of text) {
@@ -86,7 +92,7 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp <= 0x7f) continue;
       used.add(fontSlotOf(cp, false, marker));
-      if (!marker && fontSlotOf(cp, false, false, 'chinese') === 'eastAsia') hint.shared = true;
+      if (fontSlotOf(cp, false, marker, 'chinese') === 'eastAsia') hint.shared = true;
     }
   };
 
@@ -139,6 +145,18 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+  // A chart's text names families of its own, which its document's need not be.
+  for (const chart of flow.charts?.values() ?? []) {
+    for (const style of chartTextStylesOf(chart)) {
+      for (const [slot, family] of [
+        ['ascii', style.family],
+        ['eastAsia', style.eastAsia],
+      ] as const) {
+        const name = family?.trim();
+        if (name && !names[slot].has(name.toLowerCase())) names[slot].set(name.toLowerCase(), name);
+      }
+    }
+  }
 
   // What a hint moves is drawn in the eastAsia face, or in MS Mincho where that
   // is a Latin face (see `wordHintFace`).

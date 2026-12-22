@@ -19,6 +19,26 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { ResourceId, ResourceStore } from '@/core/ir/resources';
 
+/** `xdr:from` / `xdr:to` — a point on a sheet: a cell, 0-based, and how far into it. */
+export interface SheetCellPoint {
+  readonly col: number;
+  readonly colOffPt: number;
+  readonly row: number;
+  readonly rowOffPt: number;
+}
+
+/**
+ * The cells a drawing is held by. With `to` its far corner moves with the grid
+ * as well (`xdr:twoCellAnchor`); without, it starts in a cell and keeps its size
+ * (`xdr:oneCellAnchor`).
+ */
+export interface SheetCellAnchor {
+  readonly from: SheetCellPoint;
+  readonly to?: SheetCellPoint;
+  /** `twoCellAnchor@editAs` — what of it moves when the cells under it do; Excel's default is `twoCell`. */
+  readonly editAs?: 'twoCell' | 'oneCell' | 'absolute';
+}
+
 /**
  * §20.5 SpreadsheetDrawingML — a chart frame anchored over a sheet's grid,
  * already sized from its two-cell anchor. `chartPartPath` keys into
@@ -32,10 +52,23 @@ export interface SheetChartRef {
   readonly xPt?: number;
   readonly yPt?: number;
   /**
+   * What it was anchored to: the cells it names, or `'absolute'` for a frame set
+   * in points from the sheet's corner (`xdr:absoluteAnchor`). A written .xlsx
+   * keeps the cells, whatever the place and size above say. Leave this out to
+   * place the frame by those: it is anchored to the cells under them.
+   */
+  readonly anchor?: SheetCellAnchor | 'absolute';
+  /**
    * §20.5.2.3 `fPrintsWithSheet="0"` — on the sheet, not on its paper: a
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /**
+   * §20.5.2.35 — its anchor's place among the sheet drawing's anchors. Excel
+   * paints a drawing's charts, pictures and shapes in that order, whatever
+   * their kind and whatever row they are anchored at.
+   */
+  readonly order?: number;
 }
 
 /**
@@ -55,6 +88,13 @@ export interface SheetImageRef {
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /** §20.1.7.6 `a:xfrm @rot` — the picture's turn about its centre (1/60000°, clockwise). */
+  readonly rotation60k?: number;
+  /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
+  readonly flipH?: true;
+  readonly flipV?: true;
+  /** Its anchor's place among the sheet drawing's anchors (see {@link SheetChartRef.order}). */
+  readonly order?: number;
 }
 
 /** One item (label + selection state) in a {@link SheetSlicer}. */
@@ -210,12 +250,17 @@ export interface Sheet {
    * merges, dimensions, pageSetup/printOptions, manual breaks, drawingRelId.
    */
   readonly grid: ParsedWorksheet;
-  /** Chart frames on this sheet, anchor-ordered (resolved data in {@link SheetDoc.chartData}). */
+  /** Chart frames on this sheet, in drawing order (resolved data in {@link SheetDoc.chartData}). */
   readonly charts?: ReadonlyArray<SheetChartRef>;
-  /** Picture frames on this sheet, anchor-ordered (bytes in {@link SheetDoc.resources}). */
+  /** Picture frames on this sheet, in drawing order (bytes in {@link SheetDoc.resources}). */
   readonly images?: ReadonlyArray<SheetImageRef>;
-  /** Drawing shapes on this sheet (E-SHEET W2), fully resolved + anchor-ordered. */
+  /** Drawing shapes on this sheet (E-SHEET W2), fully resolved, in drawing order. */
   readonly shapes?: ReadonlyArray<ShapeBlock>;
+  /**
+   * For each of {@link shapes}, its anchor's place among the sheet drawing's
+   * anchors (see {@link SheetChartRef.order}).
+   */
+  readonly shapeOrder?: ReadonlyArray<number>;
   /**
    * The indexes into {@link shapes} of those that do not print with the sheet
    * (§20.5.2.3 `fPrintsWithSheet="0"`): a window shows them, paper does not.
@@ -292,10 +337,9 @@ export interface SheetDoc {
    */
   readonly embeddedObjects?: number;
   /**
-   * §20.5.2.x — how many anchored pictures are a metafile (WMF / EMF / PICT)
-   * rather than a raster. They keep their anchor and their box, and draw
-   * nothing: replaying a metafile is a different feature from embedding an
-   * image. The projection reports them.
+   * §20.5.2.x — how many anchored pictures nothing can draw: neither a raster
+   * nor a metafile (EMF / WMF) that can be played, a PICT among them. They keep
+   * their anchor and their box. The projection reports them.
    */
   readonly metafilePictures?: number;
 }

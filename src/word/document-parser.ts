@@ -33,9 +33,12 @@ import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawing-parser';
+import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { parseOMath } from '@/word/omml-parser';
+import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
@@ -61,7 +64,7 @@ import { poElementToFlat } from '@/word/po-to-flat';
 import { parseRunProperties } from '@/word/run-properties';
 import { parseBorders, parseTable } from '@/word/table-parser';
 import { FORMATS } from '@/word/numbering-parser';
-import { noteNumberFormat } from '@/word/settings-parser';
+import { noteNumberFormat, noteNumbering } from '@/word/settings-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -185,11 +188,13 @@ export interface ParseContext {
    */
   readonly openCommentRanges?: Set<string>;
   /**
-   * §17.3.1.1/§17.3.1.3 — what `w:beforeAutospacing`/`w:afterAutospacing`
-   * resolve to: HTML's 14pt for a Word document, nothing (the default) where
-   * the caller gives none.
+   * §17.3.2.41 — whether a run is hidden text, its own `w:vanish` and its and
+   * its paragraph's styles' taken together: asked of a run that holds a
+   * drawing, which leaves the run as a block of its own. Absent ⇒ its own alone.
    */
-  readonly autoSpacingPt?: number;
+  readonly isHiddenRun?: (run: RunProperties, paragraph: ParagraphProperties) => boolean;
+  /** The properties of the paragraph whose runs are read, for {@link isHiddenRun}. */
+  readonly paragraph?: ParagraphProperties;
 }
 
 /** The default {@link ParseContext} — just the default colour resolver. */
@@ -435,10 +440,12 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let pageNumberFormat: NumberingFormat | undefined;
   let footnoteFormat: NumberingFormat | undefined;
   let endnoteFormat: NumberingFormat | undefined;
+  let footnoteNumbering: ReturnType<typeof noteNumbering> = {};
+  let endnoteNumbering: ReturnType<typeof noteNumbering> = {};
   let lineNumbering: SectionProperties['lineNumbering'];
   let columns: SectionColumns | undefined;
   let footnoteColumns: number | undefined;
-  let sectionStart: 'continuous' | 'nextPage' | 'oddPage' | 'evenPage' | undefined;
+  let sectionStart: SectionProperties['sectionStart'];
   let pageBorders: SectionProperties['pageBorders'];
   let gridLinePitchPt: Pt | undefined;
   let textDirection: SectionProperties['textDirection'];
@@ -487,14 +494,19 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       titlePg = val === undefined || val === '' || (val !== '0' && val !== 'false');
     } else if (poIs(child, 'w:lnNumType')) {
       // §17.6.8 — line numbers in the margin. fdo66543.docx counts by three and
-      // we printed none of them.
-      const countBy = poIntAttr(child, 'countBy') ?? 1;
-      const start = poIntAttr(child, 'start') ?? 1;
+      // we printed none of them. A count by 0 prints none (tdf131594.docx, in
+      // Word and LibreOffice), nor one left out, 0 being what a .doc's section
+      // has where it states nothing (inferred for Word). `w:start` is how many
+      // numbers are passed over, not the first (MS-OI29500 2.1.215):
+      // fdo66543.docx, with 1, has 3 beside its second line.
+      const countBy = poIntAttr(child, 'countBy') ?? 0;
+      const start = poIntAttr(child, 'start') ?? 0;
       const distance = poIntAttr(child, 'distance');
       const restartRaw = poAttr(child, 'restart');
+      if (countBy <= 0) continue;
       lineNumbering = {
-        countBy: countBy > 0 ? countBy : 1,
-        start,
+        countBy,
+        start: start + 1,
         ...(distance !== undefined ? { distancePt: twipsToPt(distance) } : {}),
         restart:
           restartRaw === 'newSection' || restartRaw === 'continuous' ? restartRaw : 'newPage',
@@ -511,10 +523,13 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
         pageNumberFormat = fmt as NumberingFormat;
       }
     } else if (poIs(child, 'w:footnotePr')) {
-      // §17.11.11 — the numerals the section's notes print in.
+      // §17.11.11 — the numerals the section's notes print in, the number
+      // they start at and where their count starts again.
       footnoteFormat = noteNumberFormat(child);
+      footnoteNumbering = noteNumbering(child);
     } else if (poIs(child, 'w:endnotePr')) {
       endnoteFormat = noteNumberFormat(child);
+      endnoteNumbering = noteNumbering(child);
     } else if (poIs(child, 'w:cols')) {
       columns = parseColumns(child);
     } else if (poIsLocal(child, 'footnoteColumns')) {
@@ -523,13 +538,16 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       const n = poIntAttr(child, 'val');
       if (n !== undefined && n >= 1) footnoteColumns = n;
     } else if (poIs(child, 'w:pgBorders')) {
-      // §17.6.10 — the rules around the page, spelled exactly as a cell's are.
-      // `@w:offsetFrom` defaults to the text margin (§17.18.65 ST_PageBorderOffset).
-      const borders = parseBorders(child);
+      // §17.6.10 — the rules around the page, spelled exactly as a cell's are,
+      // each with the shadow it may cast. `@w:offsetFrom` defaults to the text
+      // margin (§17.18.65 ST_PageBorderOffset).
+      const borders = parseBorders(child, true);
+      const display = poAttr(child, 'display');
       if (borders) {
         pageBorders = {
           borders,
           offsetFrom: poAttr(child, 'offsetFrom') === 'page' ? 'page' : 'text',
+          ...(display === 'firstPage' || display === 'notFirstPage' ? { display } : {}),
         };
       }
     } else if (poIs(child, 'w:docGrid')) {
@@ -544,11 +562,12 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       }
     } else if (poIs(child, 'w:type')) {
       // §17.6.22 ST_SectionMark. `continuous` keeps the page; `oddPage` and
-      // `evenPage` ask for a sheet of that parity, which the layout pads to;
-      // `nextColumn` is a page here as it is for a section of one column.
+      // `evenPage` ask for a sheet of that parity, which the layout pads to.
       const val = poAttr(child, 'val');
       sectionStart =
-        val === 'continuous' || val === 'oddPage' || val === 'evenPage' ? val : 'nextPage';
+        val === 'continuous' || val === 'nextColumn' || val === 'oddPage' || val === 'evenPage'
+          ? val
+          : 'nextPage';
     } else if (poIs(child, 'w:textDirection')) {
       // §17.6.20 — the section's lines run down the sheet, each to the left
       // of the one before. `lrTb`, the default, says nothing.
@@ -567,6 +586,16 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(pageNumberFormat !== undefined ? { pageNumberFormat } : {}),
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
     ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
+    ...(footnoteNumbering.start !== undefined
+      ? { footnoteNumberStart: footnoteNumbering.start }
+      : {}),
+    ...(footnoteNumbering.restart !== undefined
+      ? { footnoteNumberRestart: footnoteNumbering.restart }
+      : {}),
+    ...(endnoteNumbering.start !== undefined ? { endnoteNumberStart: endnoteNumbering.start } : {}),
+    ...(endnoteNumbering.restart !== undefined
+      ? { endnoteNumberRestart: endnoteNumbering.restart }
+      : {}),
     ...(lineNumbering ? { lineNumbering } : {}),
     ...(columns ? { columns } : {}),
     ...(sectionStart ? { sectionStart } : {}),
@@ -734,6 +763,10 @@ const COLLAPSE_TRANSPARENT_TAGS = new Set([
   'w:sdt',
   'w:sdtContent',
   'w:smartTag',
+  // And the embedding and the override written as elements (see
+  // `withBidiElement`), whose text keeps the paragraph a paragraph.
+  'w:dir',
+  'w:bdo',
 ]);
 
 interface LoneDrawingScan {
@@ -744,6 +777,8 @@ interface LoneDrawingScan {
    */
   drawings: Array<PoNode>;
   vml?: PoNode;
+  /** The runs those stand in. */
+  runs: Array<PoNode>;
   hasOther: boolean;
 }
 
@@ -758,6 +793,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
       for (const rc of expandMcChildren(poChildren(child))) {
         if (poIs(rc, 'w:drawing')) {
           acc.drawings.push(rc);
+          acc.runs.push(child);
         } else if (poIs(rc, 'w:pict') || poIs(rc, 'w:object')) {
           // Only a VML node that actually bears something to draw is a
           // candidate — a picture (`v:imagedata`) or §14.1.2.22 WordArt
@@ -770,6 +806,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
               undefined
           ) {
             acc.vml = rc;
+            acc.runs.push(child);
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
           acc.hasOther = true;
@@ -807,7 +844,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
 }
 
 function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<BodyElement> | null {
-  const scan: LoneDrawingScan = { hasOther: false, drawings: [] };
+  const scan: LoneDrawingScan = { hasOther: false, drawings: [], runs: [] };
   scanForLoneDrawing(p, scan);
   const { drawings, vml } = scan;
   if (scan.hasOther || (drawings.length === 0 && !vml)) return null;
@@ -831,8 +868,14 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
     parseBodyElements(children, ctx);
   const pPrNode = poChildren(p).find((c) => poIs(c, 'w:pPr'));
   const paragraphProperties = pPrNode
-    ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.autoSpacingPt, ctx.themeFonts)
+    ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.themeFonts)
     : {};
+  // §17.3.2.41 — a hidden drawing leaves its paragraph behind, a line as tall
+  // as its mark, where the mark shows; and where the mark is hidden, the
+  // paragraph runs on into the next, drawing and all.
+  const runCtx: ParseContext = { ...ctx, paragraph: paragraphProperties };
+  if (isHiddenRun(paragraphProperties.runProperties ?? {}, runCtx)) return null;
+  if (scan.runs.some((r) => isHiddenRun(runPropertiesOf(r, ctx), runCtx))) return null;
 
   if (drawings.length === 0) {
     const content = parseVmlPicture(vml!, parseBody);
@@ -943,6 +986,7 @@ function blocksForDrawing(
       ctx.onLoss?.(noDiagramOverrideLoss());
       return null;
     }
+    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     const frame = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
     const nodes = parseDiagramNodes(
       diagram.spTree,
@@ -1012,11 +1056,7 @@ function parseParagraph(
     }
   }
   const pPr = poChildren(p).find((c) => poIs(c, 'w:pPr'));
-  let properties = parseParagraphProperties(
-    pPr ? poElementToFlat(pPr) : undefined,
-    ctx.autoSpacingPt,
-    ctx.themeFonts,
-  );
+  let properties = parseParagraphProperties(pPr ? poElementToFlat(pPr) : undefined, ctx.themeFonts);
   // §17.6.17 — a `w:sectPr` in the paragraph mark makes this paragraph the last
   // of its section, and the mark itself the break. An otherwise empty one is
   // therefore not a blank line: fdo73596_RunInStyle brackets its index with two
@@ -1044,7 +1084,15 @@ function parseParagraph(
     properties = { ...properties, tabs: [...(properties.tabs ?? []), ...pTabs] };
   }
   const collected: Array<CollectedRun> = [];
-  collectRuns(p, collected, ctx, undefined, undefined, anchored, sdtRunProps);
+  collectRuns(
+    p,
+    collected,
+    { ...ctx, paragraph: properties },
+    undefined,
+    undefined,
+    anchored,
+    sdtRunProps,
+  );
   return {
     properties,
     runs: applyFieldFsm(collected),
@@ -1088,9 +1136,14 @@ interface CollectedRun {
   readonly run: Run;
   readonly fldChar?: 'begin' | 'separate' | 'end';
   readonly instrText?: string;
-  /** §17.16.5.20 — a FORMCHECKBOX field's state, carried on its `begin`. */
-  readonly checkBox?: boolean;
+  /** §17.16.5.20 — a FORMCHECKBOX field's state and size, carried on its `begin`. */
+  readonly checkBox?: FormCheckBox;
+  /** §17.16.18 `w:fldLock` — the field its `begin` opens is locked. */
+  readonly fieldLocked?: true;
 }
+
+/** §17.16.32 `w:checkBox` — whether a form checkbox is ticked, and its stated size. */
+type FormCheckBox = NonNullable<Run['formCheckBox']>;
 
 /**
  * §17.16.5.44 `MACROBUTTON macroName displayText` — the display text, which is
@@ -1103,14 +1156,6 @@ function macroButtonText(instr: string): string | undefined {
   const m = /^\s*MACROBUTTON\s+\S+\s(.*)$/su.exec(instr);
   const shown = m?.[1]?.trimEnd();
   return shown !== undefined && shown !== '' ? shown : undefined;
-}
-
-// §17.16.5.35 PAGE / §17.16.5.33 NUMPAGES: the instruction's first keyword;
-// switches (\* MERGEFORMAT …) are ignored. Anything else stays a cached
-// result (REF, TOC, DATE, … render their stored text exactly as before).
-function parseFieldInstr(instr: string | undefined): 'PAGE' | 'NUMPAGES' | undefined {
-  const kw = fieldKeyword(instr);
-  return kw === 'PAGE' ? 'PAGE' : kw === 'NUMPAGES' ? 'NUMPAGES' : undefined;
 }
 
 function fieldKeyword(instr: string | undefined): string | undefined {
@@ -1137,26 +1182,32 @@ const SILENT_FIELDS = new Set([
   'PRIVATE', // §17.16.5.48 — data another format left behind
 ]);
 
-// Fold a recognized field's cached-result runs into ONE field run: the cached
-// text concatenated (the per-page substitution replaces it wholesale), the
-// first result run's formatting, any hyperlink carried along.
+// Fold a page field's stored-result runs into ONE field run: the stored text
+// concatenated (the layout replaces it wholesale), any hyperlink carried along.
+// Its formatting is the code's, as Word sets the number it works out, unless
+// the code asks to keep the result's (`\* MERGEFORMAT`) or the field is locked
+// and prints that very result.
 function synthesizeFieldRun(
   result: ReadonlyArray<Run>,
-  field: 'PAGE' | 'NUMPAGES',
+  code: PageFieldCode,
+  codeProperties: Run['properties'],
+  locked: boolean,
   href?: string,
 ): Run {
-  const first = result[0];
+  const stored = result[0]?.properties;
   const linked = href ?? result.find((r) => r.href !== undefined)?.href;
   return {
     text: result.map((r) => r.text).join(''),
-    properties: first?.properties ?? {},
-    field,
+    properties: code.keepsResultFormat || locked ? (stored ?? codeProperties) : codeProperties,
+    field: code.field,
+    ...(code.switches !== undefined ? { fieldSwitches: code.switches } : {}),
+    ...(locked ? { fieldLocked: true as const } : {}),
     ...(linked !== undefined ? { href: linked } : {}),
   };
 }
 
 // §17.16.18 complex fields: begin → instrText* → separate → cached result →
-// end, spread across sibling runs. Recognized PAGE/NUMPAGES collapse to one
+// end, spread across sibling runs. A page field (`PageField`) collapses to one
 // field run; everything else keeps its cached result exactly as before (the
 // zero-glyph marker runs were never rendered, so dropping them is inert).
 function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
@@ -1166,8 +1217,11 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
     instr: string;
     result: Array<Run>;
     depth: number;
-    checkBox?: boolean;
+    checkBox?: FormCheckBox;
     properties?: Run['properties'];
+    // The run the field's name begins in, and whether the field is locked.
+    codeProperties?: Run['properties'];
+    locked?: boolean;
   } | null = null;
   for (const c of collected) {
     if (c.fldChar === 'begin') {
@@ -1187,6 +1241,7 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
           depth: 0,
           ...(c.checkBox !== undefined ? { checkBox: c.checkBox } : {}),
           properties: c.run.properties,
+          ...(c.fieldLocked === true ? { locked: true } : {}),
         };
       }
       continue;
@@ -1204,12 +1259,14 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
         st.depth--;
         continue;
       }
-      const field = parseFieldInstr(st.instr);
+      const field = pageFieldCode(st.instr);
       const silent = SILENT_FIELDS.has(fieldKeyword(st.instr) ?? '');
       if (silent) {
         // The field shows nothing; its cached result is bookkeeping.
-      } else if (field) out.push(synthesizeFieldRun(st.result, field));
-      else if (st.result.length > 0) out.push(...st.result);
+      } else if (field) {
+        const own = st.codeProperties ?? st.properties ?? {};
+        out.push(synthesizeFieldRun(st.result, field, own, st.locked === true));
+      } else if (st.result.length > 0) out.push(...st.result);
       else {
         // §17.16.5.44 MACROBUTTON — the words a reader SEES are in the
         // instruction, after the macro's name, and the field caches no result
@@ -1218,21 +1275,32 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
         const shown = macroButtonText(st.instr);
         // §17.16.5.20 FORMCHECKBOX — the box IS the field: it caches no result
         // and Word draws it from the state on the opening character. Read
-        // nowhere, checkboxes.docx printed a form with no boxes at all.
-        const box =
-          fieldKeyword(st.instr) === 'FORMCHECKBOX' && st.checkBox !== undefined
-            ? st.checkBox
-              ? CHECKBOX_CHECKED
-              : CHECKBOX_CLEAR
-            : undefined;
+        // nowhere, checkboxes.docx printed a form with no boxes at all. Word
+        // draws it, not a face, on the line of the run's face, which the
+        // character standing in for it keeps (`symbolsRead`): a box in Times
+        // New Roman 13.80 pt apart at 12 pt, as its `x` (our probe formbox1),
+        // not on the line of a face holding ☐.
+        const checkBox = fieldKeyword(st.instr) === 'FORMCHECKBOX' ? st.checkBox : undefined;
         if (shown !== undefined) out.push({ text: shown, properties: {} });
-        else if (box !== undefined) out.push({ text: box, properties: st.properties ?? {} });
+        else if (checkBox !== undefined) {
+          out.push({
+            text: checkBox.checked ? CHECKBOX_CHECKED : CHECKBOX_CLEAR,
+            properties: st.properties ?? {},
+            symbolsRead: true,
+            formCheckBox: checkBox,
+          });
+        }
       }
       st = null;
       continue;
     }
     if (st.phase === 'instr') {
-      if (c.instrText !== undefined) st.instr += c.instrText;
+      if (c.instrText !== undefined) {
+        if (st.instr.trim() === '' && c.instrText.trim() !== '') {
+          st.codeProperties = c.run.properties;
+        }
+        st.instr += c.instrText;
+      }
       continue;
     }
     st.result.push(c.run);
@@ -1293,6 +1361,7 @@ function collectRuns(
           ...(parsed.fldChar ? { fldChar: parsed.fldChar } : {}),
           ...(parsed.instrText !== undefined ? { instrText: parsed.instrText } : {}),
           ...(parsed.checkBox !== undefined ? { checkBox: parsed.checkBox } : {}),
+          ...(parsed.fieldLocked === true ? { fieldLocked: true } : {}),
         });
       }
       continue;
@@ -1300,13 +1369,13 @@ function collectRuns(
     // OfficeMath: an inline equation (m:oMath) or a display paragraph
     // (m:oMathPara, holding one or more m:oMath) → math runs.
     if (poIs(child, 'm:oMath')) {
-      out.push({ run: { text: '', properties: {}, math: parseOMath(child) } });
+      out.push({ run: mathRun(child) });
       continue;
     }
     if (poIs(child, 'm:oMathPara')) {
       for (const om of poChildren(child)) {
         if (poIs(om, 'm:oMath')) {
-          out.push({ run: { text: '', properties: {}, math: parseOMath(om) } });
+          out.push({ run: mathRun(om) });
         }
       }
       continue;
@@ -1314,16 +1383,23 @@ function collectRuns(
     const tag = elementTag(child);
     if (tag === 'w:fldSimple') {
       // §17.16.19 — the instruction is an attribute, the children are the
-      // cached result. PAGE/NUMPAGES collapse to one field run; anything else
+      // cached result. A page field collapses to one field run; anything else
       // keeps its cached runs (the old unwrap behavior).
-      const field = parseFieldInstr(poAttr(child, 'instr'));
+      const field = pageFieldCode(poAttr(child, 'instr'));
       if (field) {
         const inner: Array<CollectedRun> = [];
         collectRuns(child, inner, ctx, href, anchor, anchored, sdtRunProps);
-        out.push({ run: synthesizeFieldRun(applyFieldFsm(inner), field, href) });
+        const locked = onAttr(poAttr(child, 'fldLock'));
+        out.push({ run: synthesizeFieldRun(applyFieldFsm(inner), field, {}, locked, href) });
         continue;
       }
       collectRuns(child, out, ctx, href, anchor, anchored, sdtRunProps);
+      continue;
+    }
+    if (tag === 'w:dir' || tag === 'w:bdo') {
+      const inner: Array<CollectedRun> = [];
+      collectRuns(child, inner, ctx, href, anchor, anchored, sdtRunProps);
+      out.push(...withBidiElement(tag, poAttr(child, 'val'), inner));
       continue;
     }
     if (tag && RUN_CONTAINER_TAGS.has(tag)) {
@@ -1353,6 +1429,92 @@ function collectRuns(
 }
 
 /**
+ * An `m:oMath` as a run: hidden (§17.3.2.41) where every run in it is, and in
+ * the size its runs state (§22.1.2.87 lets each carry a `w:rPr`) where they all
+ * state one.
+ */
+function mathRun(oMath: PoNode): Run {
+  const stated = poDescendants(oMath, 'm:r').map((r) => {
+    const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+    return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
+  });
+  const first = stated[0];
+  const hidden = first !== undefined && stated.every((r) => r.hidden === true);
+  const size = first?.fontSizePt;
+  const sized = size !== undefined && stated.every((r) => r.fontSizePt === size);
+  return {
+    text: '',
+    properties: { ...(hidden ? { hidden: true } : {}), ...(sized ? { fontSizePt: size } : {}) },
+    math: parseOMath(oMath),
+  };
+}
+
+/** Every element of a tag under a node, however deep, in document order. */
+function poDescendants(node: PoNode, tag: string): Array<PoNode> {
+  return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);
+}
+
+/** A `w:r`'s own properties. */
+function runPropertiesOf(r: PoNode, ctx: ParseContext): RunProperties {
+  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+  return parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
+}
+
+/** Whether a run read in `ctx` is hidden text (see `ParseContext.isHiddenRun`). */
+function isHiddenRun(run: RunProperties, ctx: ParseContext): boolean {
+  return ctx.isHiddenRun?.(run, ctx.paragraph ?? {}) ?? run.hidden === true;
+}
+
+/** A drawing as a block whose run is hidden (§17.3.2.41): the block, marked so. */
+function hiddenBlock(el: BodyElement): BodyElement {
+  switch (el.kind) {
+    case 'image':
+      return { ...el, image: { ...el.image, hidden: true } };
+    case 'shape':
+      return { ...el, shape: { ...el.shape, hidden: true } };
+    case 'chart':
+      return { ...el, chart: { ...el.chart, hidden: true } };
+    default:
+      return el;
+  }
+}
+
+/**
+ * `w:dir` and `w:bdo`, an embedding and an override a .docx writes as elements
+ * around runs, `@w:val` `rtl` or `ltr`: the runs they hold, between the
+ * character each stands for (RLE or LRE, RLO or LRO) and a PDF, each in the
+ * properties of the run it stands next to, so that it keeps that run's
+ * direction (see `Run.bidiElement`). Their runs went unread, and
+ * tdf119143.docx lost the half of its paragraph a `w:dir` holds. Word for Mac
+ * sets each as the characters typed (our probe emb3, 21.12).
+ *
+ * @param tag   The element.
+ * @param val   Its `@w:val`.
+ * @param inner The runs it holds.
+ * @returns The runs, between the element's characters where its `@w:val` is one.
+ */
+function withBidiElement(
+  tag: 'w:dir' | 'w:bdo',
+  val: string | undefined,
+  inner: ReadonlyArray<CollectedRun>,
+): ReadonlyArray<CollectedRun> {
+  if ((val !== 'rtl' && val !== 'ltr') || inner.length === 0) return inner;
+  const rtl = val === 'rtl';
+  const opening = tag === 'w:dir' ? (rtl ? 0x202b : 0x202a) : rtl ? 0x202e : 0x202d;
+  const control = (next: Run, cp: number): CollectedRun => ({
+    run: { text: String.fromCharCode(cp), properties: next.properties, bidiElement: true },
+  });
+  return [
+    control(inner[0]!.run, opening),
+    ...inner,
+    control(inner[inner.length - 1]!.run, POP_DIRECTIONAL_FORMATTING),
+  ];
+}
+
+/** U+202C POP DIRECTIONAL FORMATTING, which closes an embedding or an override. */
+const POP_DIRECTIONAL_FORMATTING = 0x202c;
+
+/**
  * §17.5.2.28 `w:sdt/w:sdtPr/w:rPr` — the run properties a content control
  * lends what it holds, when it states any.
  *
@@ -1376,6 +1538,18 @@ function symbolChar(font: string | undefined, char: string | undefined): string 
   return symbolFontChar(font, cp);
 }
 
+// §17.3.3.29 — the character a `w:softHyphen` reads as, and one typed in `w:t` is.
+const SOFT_HYPHEN = '\u00AD';
+
+// What a shape or a chart lifted out of a line keeps of a paragraph: the space
+// around the paragraph is the paragraph's, and stands once.
+const IN_LINE: ParagraphProperties = {
+  spacingBefore: pt(0),
+  spacingAfter: pt(0),
+  spacingLine: pt(12),
+  spacingLineRule: 'auto',
+};
+
 function parseRun(
   r: PoNode,
   ctx: ParseContext,
@@ -1386,11 +1560,19 @@ function parseRun(
   runs: ReadonlyArray<Run>;
   fldChar?: 'begin' | 'separate' | 'end';
   instrText?: string;
-  checkBox?: boolean;
+  checkBox?: FormCheckBox;
+  fieldLocked?: true;
 } {
-  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
-  const properties = parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
+  const properties = runPropertiesOf(r, ctx);
   const children = expandMcChildren(poChildren(r));
+  // The blocks of a drawing that leaves the run, hidden where the run is.
+  const blocksOf = (
+    content: DrawingContent,
+    own: ParagraphProperties = {},
+  ): ReadonlyArray<BodyElement> => {
+    const blocks = blocksForDrawing(content, own, ctx) ?? [];
+    return blocks.length > 0 && isHiddenRun(properties, ctx) ? blocks.map(hiddenBlock) : blocks;
+  };
   // §17.3.3.1 — a page or column break happens WHERE IT STANDS in the run: what
   // comes before it ends its line there, what comes after starts the next page
   // or column. Read as a flag on the whole run, "Latin", a page break and
@@ -1403,10 +1585,13 @@ function parseRun(
   let text = '';
   let pageBreak = false;
   let columnBreak = false;
+  let clearBreak: Run['clearBreak'];
   let inlineImage: InlineImage | undefined;
+  let liftedDrawing = false;
   let fldChar: 'begin' | 'separate' | 'end' | undefined;
   let instrText: string | undefined;
-  let checkBox: boolean | undefined;
+  let checkBox: FormCheckBox | undefined;
+  let fieldLocked = false;
   let footnoteRef: string | undefined;
   let endnoteRef: string | undefined;
   let customMark = false;
@@ -1414,16 +1599,22 @@ function parseRun(
   let noteNumber = false;
   let noteSeparator: NoteSeparatorKind | undefined;
   let symbolsRead = false;
+  // A U+00AD typed in `w:t` (see `Run.literalSoftHyphen`): the run is cut around it.
+  let literalSoftHyphen = false;
   // The face a `w:sym` of an ordinary face is drawn in: the run is cut around it.
   let symbolFace: string | undefined;
   // The symbol face a `w:sym` read as Unicode is drawn in (see `Run.symbolFont`).
   let symbolFont: string | undefined;
+  // A `w:sym`'s text and the code it was read from (see `Run.writtenAs`).
+  let symbolText: string | undefined;
+  let symbolCode: string | undefined;
   // The run read since the last cut, ended: kept when it holds anything, or
   // when it is all the run there is.
   const cut = (last: boolean): void => {
     const holds =
       text !== '' ||
       inlineImage !== undefined ||
+      liftedDrawing ||
       pageBreak ||
       columnBreak ||
       footnoteRef !== undefined ||
@@ -1447,8 +1638,10 @@ function parseRun(
                 },
               },
         ...(inlineImage ? { inlineImage } : {}),
+        ...(liftedDrawing ? { liftedDrawing: true } : {}),
         ...(pageBreak ? { pageBreak: true } : {}),
         ...(columnBreak ? { columnBreak: true } : {}),
+        ...(clearBreak !== undefined ? { clearBreak } : {}),
         ...(footnoteRef !== undefined ? { footnoteRef } : {}),
         ...(endnoteRef !== undefined ? { endnoteRef } : {}),
         ...(customMark && (footnoteRef ?? endnoteRef) !== undefined ? { customMark: true } : {}),
@@ -1457,12 +1650,16 @@ function parseRun(
         ...(noteSeparator !== undefined ? { noteSeparator } : {}),
         ...(symbolsRead && text !== '' ? { symbolsRead: true } : {}),
         ...(symbolFont !== undefined && text !== '' ? { symbolFont } : {}),
+        ...(symbolCode !== undefined && text === symbolText ? { writtenAs: symbolCode } : {}),
+        ...(literalSoftHyphen && text !== '' ? { literalSoftHyphen: true } : {}),
       });
     }
     text = '';
     pageBreak = false;
     columnBreak = false;
+    clearBreak = undefined;
     inlineImage = undefined;
+    liftedDrawing = false;
     footnoteRef = undefined;
     endnoteRef = undefined;
     customMark = false;
@@ -1470,8 +1667,11 @@ function parseRun(
     noteNumber = false;
     noteSeparator = undefined;
     symbolsRead = false;
+    literalSoftHyphen = false;
     symbolFace = undefined;
     symbolFont = undefined;
+    symbolText = undefined;
+    symbolCode = undefined;
   };
   for (const child of children) {
     if (poIs(child, 'w:rPr')) continue;
@@ -1481,6 +1681,7 @@ function parseRun(
       // §17.16.32 `w:ffData/w:checkBox` — a form checkbox's state rides on the
       // field's OPENING character, not on its (absent) result.
       if (t === 'begin') checkBox = fieldCheckBoxState(child);
+      if (t === 'begin') fieldLocked = onAttr(poAttr(child, 'fldLock'));
       continue;
     }
     if (poIs(child, 'w:instrText')) {
@@ -1521,7 +1722,22 @@ function parseRun(
       continue;
     }
     if (poIs(child, 'w:t')) {
-      text += poText(child);
+      // §17.3.3.29 — a U+00AD typed in the text is not the optional hyphen a
+      // `w:softHyphen` is, though it reads as the same character: Word draws it
+      // and never breaks at it (our probe shy1, 17.12). A run of its own,
+      // marked (`Run.literalSoftHyphen`); a field's run is read whole.
+      const read = poText(child);
+      if (cuts && read.includes(SOFT_HYPHEN)) {
+        read.split(SOFT_HYPHEN).forEach((part, i) => {
+          if (i > 0) {
+            cut(false);
+            text = SOFT_HYPHEN;
+            literalSoftHyphen = true;
+            cut(false);
+          }
+          text += part;
+        });
+      } else text += read;
     } else if (poIs(child, 'w:tab')) {
       text += '\t';
     } else if (poIs(child, 'w:ptab')) {
@@ -1533,11 +1749,14 @@ function parseRun(
       // the next column; either way the line ends here, and any other break
       // type (textWrapping/none) is a soft line break within the text flow.
       const breakType = poAttr(child, 'type');
-      const forced = cuts && (breakType === 'page' || breakType === 'column');
+      const clear = breakType === 'page' || breakType === 'column' ? '' : poAttr(child, 'clear');
+      const clears = clear === 'left' || clear === 'right' || clear === 'all';
+      const forced = cuts && (breakType === 'page' || breakType === 'column' || clears);
       if (forced) cut(false);
       if (breakType === 'page') pageBreak = true;
       else {
         if (breakType === 'column') columnBreak = true;
+        if (cuts && clears) clearBreak = clear;
         text += '\n';
       }
       if (forced) cut(false);
@@ -1566,6 +1785,11 @@ function parseRun(
         if (!mark) cut(false);
         text += symbol;
         symbolsRead = true;
+        const code = Number.parseInt(poAttr(child, 'char') ?? '', 16);
+        if ([...symbol].length === 1) {
+          symbolText = symbol;
+          symbolCode = String.fromCodePoint(code);
+        }
         if (font !== undefined && font !== '' && (!isSymbolFace(font) || symbolOwnGlyph(symbol)))
           symbolFace = font;
         else if (font !== undefined && font !== '') symbolFont = font;
@@ -1574,7 +1798,7 @@ function parseRun(
     } else if (poIs(child, 'w:noBreakHyphen')) {
       text += '‑';
     } else if (poIs(child, 'w:softHyphen')) {
-      text += '­';
+      text += SOFT_HYPHEN;
     } else if (poIs(child, 'w:drawing')) {
       // Only pictures render inline in M5; a wps shape in a mixed run is
       // dropped (its text is preserved). Colour is irrelevant for pictures,
@@ -1600,7 +1824,7 @@ function parseRun(
       // put its picture between the "A" and the "B" where every other reader
       // sets "AB" beside it.
       if (content?.float && anchored) {
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       } else if (
         (content?.kind === 'chart' || content?.kind === 'shape' || content?.kind === 'diagram') &&
         anchored
@@ -1615,7 +1839,10 @@ function parseRun(
         // there. A SmartArt diagram is block-sized in exactly the same way:
         // strict.docx writes its diagram beside "And this is a smart-art:" and
         // we printed the sentence alone.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        const lifted = blocksOf(content, IN_LINE);
+        if (liftedDrawing && cuts) cut(false);
+        anchored.push(...lifted);
+        liftedDrawing = lifted.length > 0;
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         inlineImage = {
@@ -1645,7 +1872,7 @@ function parseRun(
         // §14.1.2 — a POSITIONED VML drawing hangs off the paragraph, picture
         // or shape alike: drawinglayer-pic-pos.docx sets its photo two inches
         // down the page and we drew it in the line.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         if (resource) {
@@ -1662,7 +1889,10 @@ function parseRun(
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        const lifted = blocksOf(content, IN_LINE);
+        if (liftedDrawing && cuts) cut(false);
+        anchored.push(...lifted);
+        liftedDrawing = lifted.length > 0;
       }
     }
   }
@@ -1672,18 +1902,20 @@ function parseRun(
     ...(fldChar ? { fldChar } : {}),
     ...(instrText !== undefined ? { instrText } : {}),
     ...(checkBox !== undefined ? { checkBox } : {}),
+    ...(fieldLocked ? { fieldLocked } : {}),
   };
 }
 
 /**
  * §17.16.32 `w:fldChar/w:ffData/w:checkBox` — whether a form checkbox is
  * ticked: its current `w:checked` if it states one, else the `w:default` it was
- * created with, else clear.
+ * created with, else clear; and its `w:size` in half points, where it states
+ * one rather than `w:sizeAuto`.
  *
  * @param fldChar The field's `w:fldChar` (only a `begin` carries `w:ffData`).
  * @returns The state, or undefined when this is not a checkbox field.
  */
-function fieldCheckBoxState(fldChar: PoNode): boolean | undefined {
+function fieldCheckBoxState(fldChar: PoNode): FormCheckBox | undefined {
   const ffData = poChildren(fldChar).find((c) => poIs(c, 'w:ffData'));
   const box = ffData ? poChildren(ffData).find((c) => poIs(c, 'w:checkBox')) : undefined;
   if (!box) return undefined;
@@ -1693,7 +1925,10 @@ function fieldCheckBoxState(fldChar: PoNode): boolean | undefined {
     const val = poAttr(el, 'val');
     return val === undefined || val === '' || (val !== '0' && val !== 'false');
   };
-  return flag('w:checked') ?? flag('w:default') ?? false;
+  const checked = flag('w:checked') ?? flag('w:default') ?? false;
+  const size = poChildren(box).find((c) => poIs(c, 'w:size'));
+  const halfPoints = size ? Number(poAttr(size, 'val')) : NaN;
+  return halfPoints > 0 ? { checked, sizePt: pt(halfPoints / 2) } : { checked };
 }
 
 function elementTag(node: PoNode): string | undefined {

@@ -9,7 +9,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
+import { buildXls, fontRec, labelSstRec, xfRec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { FetchLike } from '@/core/fonts';
 import type { FlowDoc } from '@/core/ir/flow';
@@ -18,6 +20,7 @@ import { clearFontCache } from '@/core/fonts';
 import {
   forEachTextInFlow,
   hanFaceOfLang,
+  hanFaceOfName,
   langOfCharset,
   scriptForCodepoint,
   scriptsInFlow,
@@ -302,9 +305,210 @@ describe('the face unified Han is drawn in, by the language of its run', () => {
     ]);
   });
 
-  it('draws each run in its own language’s face', async () => {
-    // Noto Sans SC and JP cut down to the ten characters below; JP's lacks 这,
-    // as the face itself does. Everything else is served Roboto.
+  it('reads a legacy workbook font’s character set as well', () => {
+    // The Font record's bCharSet, as the xlsx's <charset>: 12561.xls is set in
+    // a font of 128, 12843.xls of 136, 15556.xls of 129.
+    const xls = buildXls({
+      sheets: [{ name: 'S', records: [labelSstRec(0, 0, 0, 15), labelSstRec(1, 0, 1, 16)] }],
+      sst: ['中文', '漢字'],
+      styleRecords: [
+        ...[0, 1, 2, 3].map(() => fontRec({})),
+        fontRec({ name: 'SimSun', charset: 134 }),
+        fontRec({ name: 'Arial', charset: 128 }),
+        ...Array.from({ length: 15 }, () => xfRec({})),
+        xfRec({ fontId: 5 }),
+        xfRec({ fontId: 6 }),
+      ],
+    });
+    const flow = Ream.parse(xls).flow;
+    const langs = langsOf(flow);
+    expect(langs.get('中文')).toBe('zh-CN');
+    expect(langs.get('漢字')).toBe('ja-JP');
+    expect([...scriptsInFlow(flow).scripts].sort()).toEqual(['jp', 'sc']);
+  });
+
+  it('reads a legacy slide run’s language off its TextSpecialInfoAtom', () => {
+    // lang and altLang as a pptx run's: LibreOffice saves zh-CN as 0x0804 and
+    // ja-JP as 0x0411; the East Asian one of the two, lang first.
+    const ppt = buildPpt([
+      {
+        text: '中文\r漢字\rabc',
+        langRuns: [
+          { length: 3, lang: 0x0804 },
+          { length: 3, lang: 0x0409, altLang: 0x0411 },
+          { length: 3, lang: 0x0409 },
+        ],
+      },
+    ]);
+    const flow = Ream.parse(ppt).flow;
+    const langs = langsOf(flow);
+    expect(langs.get('中文')).toBe('zh-CN');
+    expect(langs.get('漢字')).toBe('ja-JP');
+    expect(langs.get('abc')).toBe('en-US');
+    expect([...scriptsInFlow(flow).scripts].sort()).toEqual(['jp', 'sc']);
+  });
+
+  it('reads a legacy deck’s languages for text that states none', () => {
+    // MS-PPT TextSpecialInfoDefaultAtom: a run whose TextSIException states no
+    // lang takes the deck's, and so does text with no atom of its own.
+    const ppt = buildPpt(
+      [
+        { text: '中文\r漢字', langRuns: [{ length: 3 }, { length: 2, lang: 0x0409 }] },
+        { text: '한자' },
+      ],
+      { languages: { lang: 0x0409, altLang: 0x0412 } },
+    );
+    const langs = langsOf(Ream.parse(ppt).flow);
+    expect(langs.get('中文')).toBe('ko-KR');
+    expect(langs.get('漢字')).toBe('ko-KR');
+    expect(langs.get('한자')).toBe('ko-KR');
+    const none = langsOf(Ream.parse(buildPpt([{ text: '한자' }])).flow);
+    expect(none.get('한자')).toBeUndefined();
+  });
+
+  it('reads a legacy slide run’s East Asian face off its oldEAFontRef', () => {
+    // LibreOffice 26.8 saves a pptx run's a:ea there, after its fontRef (our
+    // probe pptea), and reads it back as the run's ea face alone.
+    const ppt = buildPpt(
+      [
+        {
+          text: 'Ab 漢字\rCd',
+          charRuns: [
+            { length: 6, fontRef: 0, eastAsianFontRef: 1 },
+            { length: 2, fontRef: 2 },
+          ],
+        },
+      ],
+      { fonts: ['Arial', 'MS Mincho', 'Times New Roman'] },
+    );
+    const faces = new Map<string, unknown>();
+    forEachTextInFlow(Ream.parse(ppt).flow, (text, run) =>
+      faces.set(text, run.properties.fontFamily),
+    );
+    expect(faces.get('Ab 漢字')).toEqual({ ascii: 'Arial', hAnsi: 'Arial', eastAsia: 'MS Mincho' });
+    expect(faces.get('Cd')).toEqual({ ascii: 'Times New Roman', hAnsi: 'Times New Roman' });
+  });
+
+  it('reads a slide run’s East Asian face off its a:ea, each face inherited on its own', () => {
+    // PowerPoint's reading of our probe pea, slide by slide: a run that names
+    // only its Latin face keeps its level's MS Mincho; its own SimSun wins; a
+    // text box takes its Latin face from the deck's default and its East Asian
+    // one from `+mn-ea`; an empty a:ea leaves no face, over the level's; and
+    // `+mj-ea` is the theme's major one.
+    const body = (fonts: string, text: string): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="7315200" cy="1828800"/></a:xfrm></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US">${fonts}</a:rPr><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const box = (fonts: string, text: string): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="7315200" cy="1828800"/></a:xfrm></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US">${fonts}</a:rPr><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const deck = buildPptx(
+      [
+        body('<a:latin typeface="Arial"/>', '1 漢字'),
+        body('<a:latin typeface="Arial"/><a:ea typeface="SimSun"/>', '2 漢字'),
+        box('<a:ea typeface="Malgun Gothic"/>', '3 漢字'),
+        box('<a:latin typeface="Arial"/>', '4 漢字'),
+        body('<a:latin typeface="Arial"/><a:ea typeface=""/>', '5 漢字'),
+        body('<a:ea typeface="+mj-ea"/>', '6 漢字'),
+      ],
+      {
+        layoutMaster: {
+          themeFonts:
+            '<a:fontScheme name="pea"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface="SimHei"/><a:cs typeface=""/></a:majorFont>' +
+            '<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="MS Gothic"/><a:cs typeface=""/></a:minorFont></a:fontScheme>',
+          txStyles:
+            '<p:txStyles><p:titleStyle><a:lvl1pPr/></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2400">' +
+            '<a:latin typeface="+mn-lt"/><a:ea typeface="MS Mincho"/></a:defRPr></a:lvl1pPr></p:bodyStyle>' +
+            '<p:otherStyle><a:lvl1pPr/></p:otherStyle></p:txStyles>',
+        },
+        defaultTextStyle:
+          '<a:lvl1pPr><a:defRPr sz="1800"><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr>',
+      },
+    );
+    const faces = new Map<string, unknown>();
+    forEachTextInFlow(Ream.parse(deck).flow, (text, run) =>
+      faces.set(text, run.properties.fontFamily),
+    );
+    const arial = { ascii: 'Arial', hAnsi: 'Arial' };
+    const calibri = { ascii: 'Calibri', hAnsi: 'Calibri' };
+    expect(faces.get('1 漢字')).toEqual({ ...arial, eastAsia: 'MS Mincho' });
+    expect(faces.get('2 漢字')).toEqual({ ...arial, eastAsia: 'SimSun' });
+    expect(faces.get('3 漢字')).toEqual({ ...calibri, eastAsia: 'Malgun Gothic' });
+    expect(faces.get('4 漢字')).toEqual({ ...arial, eastAsia: 'MS Gothic' });
+    expect(faces.get('5 漢字')).toEqual(arial);
+    expect(faces.get('6 漢字')).toEqual({ ...calibri, eastAsia: 'SimHei' });
+  });
+
+  it('reads the face off the run’s East Asian font name', () => {
+    for (const name of [
+      'MS Mincho',
+      'ＭＳ Ｐゴシック',
+      'ＭＳ 明朝',
+      'Yu Gothic UI',
+      'HiraKakuProN-W3',
+      'Hiragino Sans W3',
+      'HGPGothicE',
+      'BIZ UDPGothic',
+      'Osaka-Mono',
+      'メイリオ',
+    ]) {
+      expect([name, hanFaceOfName(name)]).toEqual([name, 'jp']);
+    }
+    for (const name of [
+      'SimSun',
+      '宋体',
+      '华文宋体',
+      'Microsoft YaHei Light',
+      'PMingLiU',
+      'MingLiU_HKSCS',
+      '新細明體',
+      'Hiragino Sans GB',
+      'Noto Sans CJK TC',
+    ]) {
+      expect([name, hanFaceOfName(name)]).toEqual([name, 'sc']);
+    }
+    for (const name of [
+      'Malgun Gothic',
+      '맑은 고딕',
+      'Batang',
+      'GulimChe',
+      'Apple SD Gothic Neo',
+    ]) {
+      expect([name, hanFaceOfName(name)]).toEqual([name, 'kr']);
+    }
+    // A Latin face, a name that only begins like one, and none at all.
+    for (const name of ['Times New Roman', 'Calibri', 'Simsunny', 'Highlight', '', undefined]) {
+      expect([name, hanFaceOfName(name)]).toEqual([name, undefined]);
+    }
+  });
+
+  it('lets the face’s name speak before the run’s language', () => {
+    // Word draws a run's Han in its East Asian face, whatever its w:lang says:
+    // MS Mincho's are Japanese, SimSun's Chinese.
+    const docx = buildDocxFromBody(
+      '<w:p><w:r><w:rPr><w:rFonts w:eastAsia="ＭＳ 明朝"/><w:lang w:eastAsia="zh-CN"/></w:rPr>' +
+        '<w:t>漢字</w:t></w:r></w:p>',
+    );
+    expect(scriptsOf(docx)).toEqual(['jp']);
+    const chinese = buildDocxFromBody(
+      '<w:p><w:r><w:rPr><w:rFonts w:eastAsia="SimSun"/><w:lang w:eastAsia="ja-JP"/></w:rPr>' +
+        '<w:t>中文</w:t></w:r></w:p>',
+    );
+    expect(scriptsOf(chinese)).toEqual(['sc']);
+    // A Latin face says nothing: the language does.
+    const latin = buildDocxFromBody(
+      '<w:p><w:r><w:rPr><w:rFonts w:eastAsia="Times New Roman"/><w:lang w:eastAsia="ja-JP"/></w:rPr>' +
+        '<w:t>中文</w:t></w:r></w:p>',
+    );
+    expect(scriptsOf(latin)).toEqual(['jp']);
+  });
+
+  // Each Kana or Han character of each page of `doc` as drawn, and the face
+  // (its /BaseFont, as the reader gives it) it is drawn in.
+  async function hanDrawn(doc: Uint8Array): Promise<Array<Array<readonly [string, string]>>> {
+    // Noto Sans SC and JP cut down to the ten characters 这是中文字あれは漢字; JP's
+    // lacks 这, as the face itself does. Everything else is served Roboto.
     const font = (name: string): Uint8Array =>
       new Uint8Array(readFileSync(`tests/fixtures/fonts/${name}.ttf`));
     const faces: ReadonlyArray<[string, Uint8Array]> = [
@@ -322,7 +526,7 @@ describe('the face unified Han is drawn in, by the language of its run', () => {
       });
     };
     clearFontCache();
-    const { bytes, losses } = await Ream.parse(MIXED).convertWithReport('pdf', {
+    const { bytes, losses } = await Ream.parse(doc).convertWithReport('pdf', {
       fontFetch: served,
     });
     clearFontCache();
@@ -330,11 +534,12 @@ describe('the face unified Han is drawn in, by the language of its run', () => {
       'NotoSansJP_400Regular.ttf',
       'NotoSansSC_400Regular.ttf',
     ]);
-    expect(losses.filter((l) => l.feature === 'text')).toEqual([]);
+    // No glyph lost; a .ppt's note that it is a legacy deck is not one.
+    expect(
+      losses.filter((l) => l.feature === 'text' && !l.detail.startsWith('legacy .ppt')),
+    ).toEqual([]);
     const file = PdfFile.parse(bytes);
-    // Each Kana or Han character of a slide, and the face (its /BaseFont, as
-    // the reader gives it) it is drawn in.
-    const drawn = file
+    return file
       .pages()
       .map((page) =>
         extractPageText(file, page).flatMap((run) =>
@@ -343,9 +548,76 @@ describe('the face unified Han is drawn in, by the language of its run', () => {
             .map((ch) => [ch, run.fontName ?? '?'] as const),
         ),
       );
+  }
+
+  it('draws each run in its own language’s face', async () => {
+    const drawn = await hanDrawn(MIXED);
     // The Chinese slide whole in SC — 是 中 文 字 too, which JP draws as well.
     expect(drawn[0]).toEqual([...'这是中文字'].map((ch) => [ch, 'notosanssc-regular']));
     // The Japanese slide whole in JP, its 漢 and 字 among it.
     expect(drawn[1]).toEqual([...'あれは漢字'].map((ch) => [ch, 'notosansjp-regular']));
+  });
+
+  it('draws a legacy slide run’s Han in its East Asian face’s, whatever its language', async () => {
+    // As the .docx below: SimSun tagged ja-JP, MS Mincho tagged zh-CN.
+    const ppt = buildPpt(
+      [
+        {
+          text: '这是中文字\rあれは漢字',
+          charRuns: [
+            { length: 6, fontRef: 0, eastAsianFontRef: 1 },
+            { length: 5, fontRef: 0, eastAsianFontRef: 2 },
+          ],
+          langRuns: [
+            { length: 6, lang: 0x0411 },
+            { length: 5, lang: 0x0804 },
+          ],
+        },
+      ],
+      { fonts: ['Arial', 'SimSun', 'MS Mincho'] },
+    );
+    const [page] = await hanDrawn(ppt);
+    expect(page).toEqual([
+      ...[...'这是中文字'].map((ch) => [ch, 'notosanssc-regular']),
+      ...[...'あれは漢字'].map((ch) => [ch, 'notosansjp-regular']),
+    ]);
+  });
+
+  it('draws a slide run’s Han in its a:ea face’s, whatever its language', async () => {
+    // As the .docx below and the .ppt above: SimSun tagged ja-JP, MS Mincho
+    // tagged zh-CN.
+    const run = (face: string, lang: string, text: string, y: number): string =>
+      `<p:sp><p:spPr><a:xfrm><a:off x="914400" y="${y}"/><a:ext cx="7315200" cy="1828800"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r>` +
+      `<a:rPr lang="${lang}"><a:ea typeface="${face}"/></a:rPr><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const [page] = await hanDrawn(
+      buildPptx([
+        run('SimSun', 'ja-JP', '这是中文字', 914400) +
+          run('MS Mincho', 'zh-CN', 'あれは漢字', 3657600),
+      ]),
+    );
+    expect(page).toEqual([
+      ...[...'这是中文字'].map((ch) => [ch, 'notosanssc-regular']),
+      ...[...'あれは漢字'].map((ch) => [ch, 'notosansjp-regular']),
+    ]);
+  });
+
+  it('draws a run’s Han in its East Asian face’s, whatever its language', async () => {
+    // Chinese in SimSun tagged Japanese, Japanese in MS Mincho tagged Chinese:
+    // Word draws each in the face named, so the Chinese line all in SC and the
+    // Japanese one all in JP, where the language sent 是 中 文 字 to JP and
+    // 漢 字 to SC.
+    const run = (face: string, lang: string, text: string): string =>
+      `<w:p><w:r><w:rPr><w:rFonts w:eastAsia="${face}"/><w:lang w:eastAsia="${lang}"/></w:rPr>` +
+      `<w:t>${text}</w:t></w:r></w:p>`;
+    const [page] = await hanDrawn(
+      buildDocxFromBody(
+        run('SimSun', 'ja-JP', '这是中文字') + run('MS Mincho', 'zh-CN', 'あれは漢字'),
+      ),
+    );
+    expect(page).toEqual([
+      ...[...'这是中文字'].map((ch) => [ch, 'notosanssc-regular']),
+      ...[...'あれは漢字'].map((ch) => [ch, 'notosansjp-regular']),
+    ]);
   });
 });

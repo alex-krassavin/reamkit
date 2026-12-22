@@ -25,8 +25,8 @@ import { svgPathData } from '@/core/vector';
 
 import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
-import { gradientSvgDef } from '@/core/drawingml/shape-render';
-import { BORDER_DASHES, washVeil } from '@/layout/line-paint';
+import { gradientSvgDef, pathFillColor } from '@/core/drawingml/shape-render';
+import { BORDER_DASHES, ruleDashPhase, washVeil } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
 
@@ -321,10 +321,11 @@ function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void
 }
 
 /**
- * A border as the SVG line along its edge.
+ * A border as the SVG line along its edge, across from its left end and down
+ * from its top, over a line in the colour of its gaps where it has one.
  *
  * @param b The border.
- * @returns The `<line>` element.
+ * @returns The `<line>` element, or the gaps' and the dashes'.
  */
 function borderSvg(b: BorderItem): string {
   const x2 = b.x + b.width;
@@ -338,11 +339,18 @@ function borderSvg(b: BorderItem): string {
         : b.side === 'left'
           ? [b.x, yTop, b.x, yBottom]
           : [x2, yTop, x2, yBottom];
-  // §18.18.3's dashed/dotted are line patterns, not weights — the PDF's own.
-  const dash = b.borderStyle !== undefined ? BORDER_DASHES.get(b.borderStyle) : undefined;
-  return `<line x1="${fmt(ax)}" y1="${fmt(ay)}" x2="${fmt(bx)}" y2="${fmt(by)}" stroke="#${b.borderColorHex}" stroke-width="${fmt(b.borderSizePt)}"${
-    dash ? ` stroke-dasharray="${dash.map(fmt).join(' ')}"` : ''
-  }/>`;
+  // §18.18.3's dashed/dotted are line patterns, not weights — the PDF's own;
+  // a paragraph's rule comes with its own, counted from the page's edges.
+  const dash =
+    b.dashPt ?? (b.borderStyle !== undefined ? BORDER_DASHES.get(b.borderStyle) : undefined);
+  const phase = b.dashPt ? ruleDashPhase(b) : 0;
+  const line = (color: string, pattern: string): string =>
+    `<line x1="${fmt(ax)}" y1="${fmt(ay)}" x2="${fmt(bx)}" y2="${fmt(by)}" stroke="#${color}" stroke-width="${fmt(b.borderSizePt)}"${pattern}/>`;
+  const dashed = dash
+    ? ` stroke-dasharray="${dash.map(fmt).join(' ')}"${phase ? ` stroke-dashoffset="${fmt(phase)}"` : ''}`
+    : '';
+  const gaps = b.gapColorHex !== undefined ? line(b.gapColorHex, '') : '';
+  return gaps + line(b.borderColorHex, dashed);
 }
 
 function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): void {
@@ -401,6 +409,27 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
       );
     }
     out.push('</g>');
+  }
+  // Paths that shade the fill are filled one by one in their shades and then
+  // stroked, the outline over them, as the PDF draws them.
+  const solid = shape.fillGradient === undefined ? shape.fillColorHex : undefined;
+  if (solid !== undefined && shape.paths.some((p) => p.fillMode !== undefined)) {
+    for (const path of shape.paths) {
+      if (path.fillMode === 'none') continue;
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      out.push(
+        `<path d="${pathData(path.segments)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
+          `${fillAlpha}${rule} transform="${transform}"/>`,
+      );
+    }
+    if (stroke) {
+      for (const path of shape.paths) {
+        out.push(
+          `<path d="${pathData(path.segments)}" fill="none"${stroke} transform="${transform}"/>`,
+        );
+      }
+    }
+    return;
   }
   for (const path of shape.paths) {
     const d2 = pathData(path.segments);

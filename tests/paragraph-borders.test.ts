@@ -97,37 +97,47 @@ describe('a bordered paragraph in the body (§17.3.1.24 w:pBdr)', () => {
     expect(s[0]!.baselineY).toBeCloseTo(72 + 13 + ASCENT, 6);
     // …and the next paragraph 10 pt and 3 pt under its last line.
     expect(paragraphLines(items, 'B')[0]!.baselineY).toBeCloseTo(textFoot + 13 + ASCENT, 6);
-    // The top and bottom rules run out to the side rules' outer edges, 1.5 pt,
-    // 10 pt and 3 pt past the text.
+    // The top and bottom rules run out to the side rules' outer edges: 1.5 pt
+    // and 10 pt cut to whole dots of Word's 300 dpi grid, 1.44 and 9.84 (pB:
+    // Word's left rule 57.84 to 60.72), and the rule's 3 pt past the text.
     const [top] = rules(items, 'top');
     const [bottom] = rules(items, 'bottom');
     expect(top!.y).toBeCloseTo(72 + 1.5, 6);
     expect(bottom!.y).toBeCloseTo(textFoot + 10 + 1.5, 6);
     for (const rule of [top!, bottom!]) {
-      expect(rule.x).toBeCloseTo(72 - 14.5, 6);
-      expect(rule.x + rule.width).toBeCloseTo(540 + 14.5, 6);
+      expect(rule.x).toBeCloseTo(72 - 14.28, 6);
+      expect(rule.x + rule.width).toBeCloseTo(540 + 14.28, 6);
       expect(rule.borderSizePt).toBe(3);
     }
-    // The side rules stand between them.
+    // The side rules stand between them, their inner edges 11.28 pt off.
     const [left] = rules(items, 'left');
     const [right] = rules(items, 'right');
-    expect(left!.x).toBeCloseTo(72 - 11.5 - 1.5, 6);
-    expect(right!.x).toBeCloseTo(540 + 11.5 + 1.5, 6);
+    expect(left!.x).toBeCloseTo(72 - 11.28 - 1.5, 6);
+    expect(right!.x).toBeCloseTo(540 + 11.28 + 1.5, 6);
     for (const rule of [left!, right!]) {
       expect(rule.y).toBeCloseTo(75, 6);
       expect(rule.y + rule.height).toBeCloseTo(textFoot + 10, 6);
     }
     // The band fills the box inside the rules.
     const [band] = bands(items);
-    expect(band!.x).toBeCloseTo(72 - 11.5, 6);
-    expect(band!.x + band!.width).toBeCloseTo(540 + 11.5, 6);
+    expect(band!.x).toBeCloseTo(72 - 11.28, 6);
+    expect(band!.x + band!.width).toBeCloseTo(540 + 11.28, 6);
     expect(band!.y).toBeCloseTo(75, 6);
     expect(band!.y + band!.height).toBeCloseTo(textFoot + 10, 6);
   });
 
+  it('shades a paragraph no rule frames 1.44 pt past its text, on whole dots', () => {
+    // sA: Word for Mac shades from 70.56 to 541.44 between 1-inch margins —
+    // 1.5 pt cut to whole dots of its 300 dpi grid. We shaded 1.5 pt past.
+    const [band] = bands(itemsOf(p(words('S', 30), SHD)));
+    expect(band!.x).toBeCloseTo(70.56, 6);
+    expect(band!.x + band!.width).toBeCloseTo(541.44, 6);
+  });
+
   it('shades past a ruled side by 1.5 pt and the RIGHT rule’s space, on both sides', () => {
     // pK: ruled 6 pt off on the left and 12 pt on the right; the band runs
-    // 13.5 pt past the text on both, under and past the left rule.
+    // 13.44 pt past the text on both (1.5 pt cut to whole dots, 1.44, and
+    // 12), under and past the left rule, whose inner edge stands 7.44 off.
     const mixed =
       '<w:pBdr>' +
       side('top', 4, 2, 'FF0000') +
@@ -139,10 +149,10 @@ describe('a bordered paragraph in the body (§17.3.1.24 w:pBdr)', () => {
     const s = paragraphLines(items, 'S');
     expect(s[0]!.baselineY).toBeCloseTo(72 + 0.5 + 2 + ASCENT, 6);
     const [band] = bands(items);
-    expect(band!.x).toBeCloseTo(72 - 13.5, 6);
-    expect(band!.x + band!.width).toBeCloseTo(540 + 13.5, 6);
-    expect(rules(items, 'left')[0]!.x).toBeCloseTo(72 - 7.5 - 1, 6);
-    expect(rules(items, 'right')[0]!.x).toBeCloseTo(540 + 13.5 + 0.5, 6);
+    expect(band!.x).toBeCloseTo(72 - 13.44, 6);
+    expect(band!.x + band!.width).toBeCloseTo(540 + 13.44, 6);
+    expect(rules(items, 'left')[0]!.x).toBeCloseTo(72 - 7.44 - 1, 6);
+    expect(rules(items, 'right')[0]!.x).toBeCloseTo(540 + 13.44 + 0.5, 6);
     // The bottom rule, 0 pt off, stands right under the text.
     expect(rules(items, 'bottom')[0]!.y).toBeCloseTo(footOf(s.at(-1)!) + 1.5, 6);
   });
@@ -150,9 +160,9 @@ describe('a bordered paragraph in the body (§17.3.1.24 w:pBdr)', () => {
   it('frames a hanging first line, not a first line indented further', () => {
     // pN, pO.
     const hanging = itemsOf(p(words('S', 30), '<w:ind w:left="720" w:hanging="360"/>' + BOX + SHD));
-    expect(bands(hanging)[0]!.x).toBeCloseTo(90 - 11.5, 6);
+    expect(bands(hanging)[0]!.x).toBeCloseTo(90 - 11.28, 6);
     const indented = itemsOf(p(words('S', 30), '<w:ind w:firstLine="720"/>' + BOX + SHD));
-    expect(bands(indented)[0]!.x).toBeCloseTo(72 - 11.5, 6);
+    expect(bands(indented)[0]!.x).toBeCloseTo(72 - 11.28, 6);
   });
 
   it('makes one box of paragraphs with the same rules, run through the space between them', () => {
@@ -209,10 +219,44 @@ describe('a bordered paragraph in the body (§17.3.1.24 w:pBdr)', () => {
     const tl = paragraphLines(items, 'T');
     const red = items.find((c) => c.type === 'border' && c.borderColorHex === 'FF0000')!;
     expect(red.y).toBeCloseTo(footOf(s.at(-1)!) + 4 + 0.5, 6);
-    expect(red.x).toBeCloseTo(72 - 11.5, 6);
-    expect(red.x + red.width).toBeCloseTo(540 + 11.5, 6);
+    expect(red.x).toBeCloseTo(72 - 11.28, 6);
+    expect(red.x + red.width).toBeCloseTo(540 + 11.28, 6);
     expect(tl[0]!.baselineY! - footOf(s.at(-1)!)).toBeCloseTo(4 + 1 + 4 + ASCENT, 6);
     expect(rules(items, 'top').filter((c) => c.borderColorHex !== 'FF0000')).toHaveLength(1);
+  });
+
+  it('draws a w:between rule that is the paragraphs’ only rule, between each two of them', () => {
+    // btw bA–bD: with no other side, Word still sets the rule its space under
+    // each paragraph of the run and over the next, 1.44 pt past the text at
+    // each end (bA: 70.56 to 541.44), the band reaching it; none under the last. It was not drawn,
+    // and the paragraphs stood on together.
+    const between = '<w:pBdr>' + side('between', 12, 4, 'FF0000') + '</w:pBdr>';
+    const items = itemsOf(
+      p(words('S', 3), between + SHD) +
+        p(words('T', 3), between + SHD) +
+        p(words('U', 3), between + SHD) +
+        p(words('B', 2)),
+    );
+    const s = paragraphLines(items, 'S');
+    const tl = paragraphLines(items, 'T');
+    const u = paragraphLines(items, 'U');
+    const b = paragraphLines(items, 'B');
+    const red = items
+      .filter((c) => c.type === 'border' && c.borderColorHex === 'FF0000')
+      .sort((x, y) => x.y - y.y);
+    expect(red).toHaveLength(2);
+    expect(red[0]!.y).toBeCloseTo(footOf(s.at(-1)!) + 4 + 0.75, 6);
+    expect(red[1]!.y).toBeCloseTo(footOf(tl.at(-1)!) + 4 + 0.75, 6);
+    expect(red[0]!.x).toBeCloseTo(72 - 1.44, 6);
+    expect(red[0]!.x + red[0]!.width).toBeCloseTo(540 + 1.44, 6);
+    expect(tl[0]!.baselineY! - footOf(s.at(-1)!)).toBeCloseTo(4 + 1.5 + 4 + ASCENT, 6);
+    expect(u[0]!.baselineY! - footOf(tl.at(-1)!)).toBeCloseTo(4 + 1.5 + 4 + ASCENT, 6);
+    // Nothing under the last: the next paragraph stands on.
+    expect(b[0]!.baselineY! - footOf(u.at(-1)!)).toBeCloseTo(ASCENT, 6);
+    // The band runs from the first's top to the last's foot, to the rules.
+    const band = bands(items).sort((x, y) => x.y - y.y);
+    expect(band[0]!.y + band[0]!.height).toBeCloseTo(red[0]!.y - 0.75, 6);
+    expect(band[1]!.y).toBeCloseTo(red[0]!.y + 0.75, 6);
   });
 
   it('breaks over a page with its top rule on the first and its bottom rule on the last', () => {

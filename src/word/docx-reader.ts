@@ -21,7 +21,8 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId } from '@/core/ir';
 import type { CoreProperties } from '@/core/opc';
 import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } from '@/word';
-import type { DocumentSettings } from '@/word/settings-parser';
+import type { ChartSurroundings } from '@/core/drawingml/chart-part';
+import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
@@ -33,15 +34,17 @@ import {
   wordBandOrder,
 } from '@/core/numbering';
 import {
-  EMPTY_STYLE_SHEET,
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
+  resolveRunProperties,
   resolveTableStyles,
 } from '@/core/style-cascade';
 
 import { FEATURES, ResourceStore } from '@/core/ir';
-import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -57,7 +60,6 @@ import {
   EMPTY_NUMBERING,
   EMPTY_SECTION,
   EMPTY_SETTINGS,
-  HTML_AUTO_SPACING_PT,
   applyAuthorIds,
   bodyIndexForBlock,
   loadEmbeddedFonts,
@@ -74,6 +76,7 @@ import {
   parseSections,
   parseSettings,
   parseStyles,
+  stylesWithoutPart,
 } from '@/word';
 import { themeFontsForLanguages } from '@/word/theme-fonts';
 import { readFontTableEntries, wordTokenFaces } from '@/word/font-table';
@@ -154,16 +157,29 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // SA3: a SmartArt with no drawing override). Headers/footers and notes don't
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
+  const stylesData = pkg.getPart(STYLES_PART);
+  const sheet = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
+  // Word 2013 and later take the setting as on where it is not written.
+  const styles: StyleSheet =
+    (settings.overrideTableStyle ?? (settings.compatibilityMode ?? 0) >= 15)
+      ? sheet
+      : { ...sheet, tableStyleOverNormal: true };
+  // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
+  const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
+    resolveRunProperties(run, paragraph, styles).hidden === true;
+  // The parts of the charts a frame shows, which are fewer than the package has:
+  // a chart of a kind Office 2016 brought is a part too, with a picture for a frame.
+  const framed = new Set<string>();
   const ctx: ParseContext = {
     resolveColor,
-    autoSpacingPt: HTML_AUTO_SPACING_PT,
+    isHiddenRun,
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...(themeFonts ? { themeFonts } : {}),
     resolveImage,
     resolveHyperlink,
     resolveDiagram: makeDiagramResolver(pkg, main.path, resources),
-    resolveChartPart: makeChartResolver(pkg, main.path),
+    resolveChartPart: makeChartResolver(pkg, main.path, framed),
     onLoss: (loss) => losses.push(loss),
     // Tracks open comment ranges across the body so runs carry commentRangeRefs.
     openCommentRanges: new Set<string>(),
@@ -181,9 +197,6 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     endIndex: bodyIndexForBlock(blocks, s.endIndex),
   }));
 
-  const stylesData = pkg.getPart(STYLES_PART);
-  const styles = stylesData ? parseStyles(stylesData, themeFonts) : EMPTY_STYLE_SHEET;
-
   const numberingData = pkg.getPart(NUMBERING_PART);
   // §17.9.21 — a picture bullet's image is a relationship of the NUMBERING part.
   const numbering = numberingData
@@ -194,9 +207,13 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // images/links), then run through the same FlowDoc transforms as the body.
   const noteCtx = (part: string): ParseContext => ({
     resolveColor,
+    isHiddenRun,
     ...(themeFonts ? { themeFonts } : {}),
+    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeStyles ? { themeStyles } : {}),
     resolveImage: makeImageResolver(pkg, resources, part),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
+    resolveChartPart: makeChartResolver(pkg, part, framed),
   });
   const footnotesData = pkg.getPart(FOOTNOTES_PART);
   const rawFootnotes = footnotesData
@@ -271,8 +288,30 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
         ],
   ) as Array<Section>;
 
-  const headersFooters = loadHeadersFootersForSections(pkg, sections, ctx, resources, main.path);
-  const charts = loadCharts(pkg, resolveColor, chartOwningParts(pkg, sections, main.path));
+  const headersFooters = loadHeadersFootersForSections(
+    pkg,
+    sections,
+    ctx,
+    resources,
+    main.path,
+    framed,
+  );
+  const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
+  // The text a chart leaves unsaid is in the theme's minor font, as Excel's
+  // is; a document without a theme has Office 2023's (our probe wc2b).
+  const chartText: ChartTextDefaults = {
+    ...(themeFonts ? { themeFonts } : {}),
+    family: themeFonts?.minor.latin ?? 'Aptos',
+  };
+  const charts = loadCharts(pkg, chartOwningParts(pkg, sections, main.path), {
+    resolveColor,
+    textDefaults: chartText,
+    host: chartHost,
+  });
+  for (const part of framed) {
+    const chart = charts.get(part);
+    losses.push(...(chart ? chartLosses(chart) : [unreadChartLoss()]));
+  }
   // The document's own embedded fonts (de-obfuscated). A run whose w:ascii
   // matches one renders with the real font instead of a substitute.
   const embeddedFonts = loadEmbeddedFonts(pkg);
@@ -337,6 +376,8 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(info ? { info } : {}),
     ...(language ? { language } : {}),
     ...(settings.doNotExpandShiftReturn ? { doNotExpandShiftReturn: true } : {}),
+    ...(settings.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
+    ...(settings.splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true } : {}),
     // §17.2.1 / §17.15.1.28 — the page background is a colour AND a flag: Word
     // keeps the colour in every document that ever had one and prints it only
     // when `w:displayBackgroundShape` is set.
@@ -353,22 +394,25 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(settings.defaultTabStopPt !== undefined
       ? { defaultTabStopPt: settings.defaultTabStopPt }
       : {}),
-    ...noteFormats(sections, settings),
+    ...noteFormats(sections),
     fontTable,
     typesetBy: 'word',
+    directionStated: true,
   };
   return { doc, losses };
 }
 
 // §17.11.11 — the numerals the notes print in: the last section's, as Word
-// writes them into every section, else the settings', else none (Word's own).
+// writes them into every section, else none (Word's own). Word for Mac reads
+// no `w:footnotePr` of the settings: a document whose settings alone ask for
+// upperRoman footnotes, its sections stating nothing or no section at all,
+// prints them 1, 2, 3 (our probes nsti and nstk, 20.12).
 function noteFormats(
   sections: ReadonlyArray<Section>,
-  settings: DocumentSettings,
 ): Pick<FlowDoc, 'footnoteFormat' | 'endnoteFormat'> {
   const last = sections[sections.length - 1]?.properties;
-  const footnoteFormat = last?.footnoteFormat ?? settings.footnoteFormat;
-  const endnoteFormat = last?.endnoteFormat ?? settings.endnoteFormat;
+  const footnoteFormat = last?.footnoteFormat;
+  const endnoteFormat = last?.endnoteFormat;
   return {
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
     ...(endnoteFormat !== undefined ? { endnoteFormat } : {}),
@@ -475,8 +519,8 @@ function makeDiagramResolver(
           frame,
           parseXml,
         );
-        // Nothing here names an image, so the drawing needs no resolver.
-        if (spTree) resolved = { spTree };
+        // A picture put into a node is named by the data the layout is run from.
+        if (spTree) resolved = { spTree, resolveImage: makeImageResolver(pkg, store, data.path) };
       }
     }
     cache.set(key, resolved);
@@ -636,8 +680,8 @@ function makeHyperlinkResolver(
 // its local r:id onto it (see makeChartResolver).
 function loadCharts(
   pkg: OpcPackage,
-  resolveColor: ColorResolver,
   parts: ReadonlyArray<string>,
+  around: ChartSurroundings,
 ): ReadonlyMap<string, Chart> {
   const out = new Map<string, Chart>();
   for (const part of parts) {
@@ -645,9 +689,8 @@ function loadCharts(
       if (!isOoxmlRel(rel.type, 'chart')) continue;
       const resolved = pkg.resolveRelatedPart(part, rel);
       if (!resolved || out.has(resolved.path)) continue;
-      const chart = parseChart(resolved.data, resolveColor);
-      if (chart)
-        out.set(resolved.path, withChartColorStyle(chart, pkg, resolved.path, resolveColor));
+      const chart = parseChartPart(pkg, resolved.path, resolved.data, around);
+      if (chart) out.set(resolved.path, chart);
     }
   }
   return out;
@@ -655,9 +698,11 @@ function loadCharts(
 
 // A drawing's `c:chart` `@r:id` → the chart part's path, i.e. the key
 // {@link loadCharts} files it under. Absent ⇒ the parser keeps the raw rel id.
+// Each part a frame asks for is put in `framed`.
 function makeChartResolver(
   pkg: OpcPackage,
   partName: string,
+  framed: Set<string>,
 ): (relId: string) => string | undefined {
   const byRelId = new Map<string, string>();
   for (const rel of pkg.getPartRelationships(partName)) {
@@ -665,7 +710,11 @@ function makeChartResolver(
     const resolved = pkg.resolveRelatedPart(partName, rel);
     if (resolved) byRelId.set(rel.id, resolved.path);
   }
-  return (relId) => byRelId.get(relId);
+  return (relId) => {
+    const part = byRelId.get(relId);
+    if (part !== undefined) framed.add(part);
+    return part;
+  };
 }
 
 // Theme colour resolver: merge the document's theme palette (if any) over the
@@ -763,6 +812,7 @@ function loadHeadersFootersForSections(
   ctx: ParseContext,
   store: ResourceStore,
   mainPart: string,
+  framed: Set<string>,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   const wanted = new Set<string>();
   for (const s of sections) {
@@ -781,9 +831,10 @@ function loadHeadersFootersForSections(
     if (!resolved) continue;
     const hfCtx: ParseContext = {
       resolveColor: ctx.resolveColor,
+      ...(ctx.isHiddenRun ? { isHiddenRun: ctx.isHiddenRun } : {}),
       resolveImage: makeImageResolver(pkg, store, resolved.path),
       resolveHyperlink: makeHyperlinkResolver(pkg, resolved.path),
-      resolveChartPart: makeChartResolver(pkg, resolved.path),
+      resolveChartPart: makeChartResolver(pkg, resolved.path, framed),
       // §20.1.4.1 — a band's drawings answer to the same theme the body's do.
       // Built without it, the page-sized backdrop in fdo78957.docx's header
       // took the bare colour of its `a:fillRef` (white) instead of the
@@ -796,8 +847,8 @@ function loadHeadersFootersForSections(
   return out;
 }
 
-// The parts whose relationships may point at a chart: the body plus every
-// header/footer the sections actually use.
+// The parts whose relationships may point at a chart: the body, every
+// header/footer the sections actually use, the notes and the comments.
 function chartOwningParts(
   pkg: OpcPackage,
   sections: ReadonlyArray<Section>,
@@ -815,7 +866,8 @@ function chartOwningParts(
     const resolved = pkg.resolveRelatedPart(mainPart, rel);
     if (resolved) parts.push(resolved.path);
   }
-  return parts;
+  // And a note may hold one: tdf115557.docx has its only chart in a footnote.
+  return [...parts, FOOTNOTES_PART, ENDNOTES_PART, COMMENTS_PART];
 }
 
 // Best-effort document language for the tagged-PDF catalog /Lang. The default

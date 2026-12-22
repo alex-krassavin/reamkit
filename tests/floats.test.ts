@@ -311,6 +311,30 @@ describe('the text beside a float (§20.4.2.3 distL/distR)', () => {
     const shape = doc.body.find((el) => el.kind === 'shape');
     const dist = shape?.kind === 'shape' ? shape.shape.float?.wrapDist : undefined;
     expect(dist).toEqual({ topPt: 0, bottomPt: 0, leftPt: 9, rightPt: 9 });
+    // §14.3.2 — and its text on both sides, where @side names none.
+    expect(shape?.kind === 'shape' && shape.shape.float?.wrapSide).toBe('bothSides');
+    const left = readDocx(buildDocxFromBody(vml.replace('type="square"', '$& side="left"') + TEXT));
+    const one = left.doc.body.find((el) => el.kind === 'shape');
+    expect(one?.kind === 'shape' && one.shape.float?.wrapSide).toBe('left');
+  });
+
+  it('runs through a VML shape whose w10:wrap names no type, as Word sets it', () => {
+    // Our probe sqv: such an element only says what the shape is placed from.
+    const wrapOf = (wrap: string): string | undefined => {
+      const { doc } = readDocx(
+        buildDocxFromBody(
+          '<w:p><w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" ' +
+            'xmlns:w10="urn:schemas-microsoft-com:office:word" ' +
+            `style="position:absolute;width:150pt;height:60pt">${wrap}</v:rect></w:pict></w:r></w:p>` +
+            TEXT,
+        ),
+      );
+      const shape = doc.body.find((el) => el.kind === 'shape');
+      return shape?.kind === 'shape' ? shape.shape.float?.wrap : undefined;
+    };
+    expect(wrapOf('<w10:wrap anchorx="page" anchory="page"/>')).toBe('none');
+    expect(wrapOf('<w10:wrap type="none"/>')).toBe('none');
+    expect(wrapOf('<w10:wrap type="square" anchorx="page"/>')).toBe('square');
   });
 });
 

@@ -5,7 +5,7 @@
 // an optional p:ph placeholder reference), a p:spPr (with the a:xfrm transform)
 // and a p:txBody. These helpers read the pieces every layer shares.
 
-import type { RunProperties } from '@/core/document-model';
+import type { RunProperties, UnderlineStyle } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
@@ -121,6 +121,20 @@ export function rPrToRunProps(
     latin ? poAttr(latin, 'typeface')?.trim() : undefined,
     themeFonts,
   );
+  // §21.1.2.3.3 `a:ea` — the face of the run's East Asian text, a property of
+  // its own: PowerPoint reads SimSun off a run that names it beside Arial,
+  // keeps the level's MS Mincho under a run that names only its Latin face,
+  // resolves `+mn-ea` and `+mj-ea` through the theme, and reads an EMPTY one
+  // as no face at all, over the level's (our probe pea). Empty is kept as ''
+  // until the run is settled, so it clears what the layers under it name.
+  const eaNode = poChildren(rPr).find((c) => poIs(c, 'a:ea'));
+  const eaTypeface = eaNode ? poAttr(eaNode, 'typeface')?.trim() : undefined;
+  const eastAsia =
+    eaTypeface === undefined ? undefined : (resolveThemeFont(eaTypeface, themeFonts) ?? '');
+  const fontFamily = {
+    ...(typeface ? { ascii: typeface, hAnsi: typeface } : {}),
+    ...(eastAsia !== undefined ? { eastAsia } : {}),
+  };
   // A run states these to turn them OFF as much as on: the body style of
   // 45541_Header's master is bold and every slide's own runs say `b="0"`, so
   // read as "bold when true, silent otherwise" the whole deck came out bold.
@@ -130,24 +144,116 @@ export function rPrToRunProps(
   };
   const [b, i] = [flag('b'), flag('i')];
   const eastAsianLang = drawingEastAsianLang(poAttr(rPr, 'lang'), poAttr(rPr, 'altLang'));
+  // `a:highlight` — the marker pen's colour behind the run, as Word's
+  // `w:highlight` is. Unread, highlight-test-case.pptx's yellow, green and
+  // navy words stood on nothing.
+  const highlight = poChildren(rPr).find((c) => poIs(c, 'a:highlight'));
+  const highlightColorHex = highlight
+    ? poChildren(highlight)
+        .map((c) => resolveColorNode(c, colors))
+        .find((hex) => hex !== undefined)
+    : undefined;
+  // §21.1.2.3.12 `a:uFill` — the underline's own fill, where `a:uFillTx`
+  // (§21.1.2.3.13) or nothing has it take the text's. Unread,
+  // underlineColor.xlsx's red double rules under blue words were blue.
+  const uFill = poChildren(rPr).find((c) => poIs(c, 'a:uFill'));
+  const underlineColorHex = uFill ? solidFillColor(uFill, colors) : undefined;
+  const underline = u === undefined ? undefined : drawingUnderline(u);
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
-    ...(u !== undefined
-      ? { underline: u === 'none' ? ('none' as const) : ('single' as const) }
+    ...(underline !== undefined ? { underline } : {}),
+    ...(underline !== undefined && underline !== 'none' && underlineColorHex
+      ? { underlineColorHex }
       : {}),
     ...(sz !== undefined ? { fontSizePt: pt(sz / 100) } : {}),
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
     ...(colorHex ? { colorHex } : {}),
+    ...(highlightColorHex ? { highlightColorHex } : {}),
     // §21.1.2.3.7 — `a:latin` is the font of everything neither East Asian nor
     // complex script: both of WordprocessingML's slots for it. Named as the
     // ascii slot alone, the text of a .docx's own shapes took its Cyrillic
     // from the document's defaults: tdf143476_lockedCanvas_position.docx set
     // the "ЮНЫЕ" of its Monotype Corsiva WordArt in Calibri.
-    ...(typeface ? { fontFamily: { ascii: typeface, hAnsi: typeface } } : {}),
+    ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
   };
+}
+
+/**
+ * One layer of DrawingML run properties over another, as PowerPoint inherits
+ * them: each property the higher layer states wins, and each of the run's
+ * faces on its own. A run that names only its `a:latin` keeps the East Asian
+ * face its level names (our probe pea), where the faces replaced as a whole
+ * would drop it.
+ *
+ * @param base The lower layer.
+ * @param next The higher layer.
+ * @returns The two as one layer, faces still unsettled ({@link settleRunProps}).
+ */
+export function layerRunProps(base: RunProperties, next: RunProperties): RunProperties {
+  const merged = { ...base, ...next };
+  if (!base.fontFamily || !next.fontFamily) return merged;
+  return { ...merged, fontFamily: { ...base.fontFamily, ...next.fontFamily } };
+}
+
+/**
+ * A run's properties with the faces an empty `a:ea` cleared taken out: the
+ * empty name only stands between the layers, and the run has no such face.
+ *
+ * @param props The run's properties, every layer laid.
+ * @returns The same properties, the cleared face gone.
+ */
+export function settleRunProps(props: RunProperties): RunProperties {
+  if (props.fontFamily?.eastAsia !== '') return props;
+  const { eastAsia: _cleared, ...faces } = props.fontFamily;
+  const { fontFamily: _faces, ...rest } = props;
+  return Object.keys(faces).length > 0 ? { ...rest, fontFamily: faces } : rest;
+}
+
+/**
+ * §20.1.10.82 ST_TextUnderlineType — a DrawingML run's `u` as the underline
+ * style it draws. Excel for Mac draws each kind as its own rule (our probe
+ * x8y): `dbl` two rules, `heavy` and the heavy patterns a heavier one, the
+ * long dash and the dot-dash patterns as such, where we drew every kind as a
+ * single rule; `words` it rules under the spaces too, as a single one. The
+ * wavy kinds draw as the one wave Ream has.
+ *
+ * @param u The run's `u`.
+ * @returns The underline style, or undefined for a value the type lacks.
+ */
+function drawingUnderline(u: string): UnderlineStyle | undefined {
+  switch (u) {
+    case 'none':
+      return 'none';
+    case 'sng':
+    case 'words':
+      return 'single';
+    case 'dbl':
+      return 'double';
+    case 'heavy':
+      return 'thick';
+    case 'dotted':
+    case 'dottedHeavy':
+    case 'dash':
+    case 'dashHeavy':
+    case 'dashLong':
+    case 'dashLongHeavy':
+    case 'dotDash':
+    case 'dotDotDash':
+      return u;
+    case 'dotDashHeavy':
+      return 'dashDotHeavy';
+    case 'dotDotDashHeavy':
+      return 'dashDotDotHeavy';
+    case 'wavy':
+    case 'wavyHeavy':
+    case 'wavyDbl':
+      return 'wave';
+    default:
+      return undefined;
+  }
 }
 
 // §21.1.2.3.9 `@lang` is the language of the run, and `@altLang` the other one

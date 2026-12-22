@@ -200,7 +200,7 @@ its SVG a picture of each sheet, whole (SpreadsheetML below) — `convert('md')`
 Markdown), `convert('docx')` (write WordprocessingML back out) and
 `convert('xlsx')` (write SpreadsheetML back out — spreadsheet input only). The writers are for normalization, sanitization,
 in-browser editing, and round-tripping. The docx round-trip is semantic, not
-byte-exact, but complete — text, tables, images, lists, links, headers/footers,
+byte-exact — text, tables, images, lists, links, headers/footers,
 multi-section geometry, footnotes/endnotes (with the separator paragraphs
 their band opens with, §17.11.11), charts and OfficeMath all write
 back, and so do a paragraph's tab stops (§17.3.1.38) and its own rules
@@ -217,7 +217,28 @@ section's page-number numerals (§17.6.12 `w:pgNumType`) and the way its lines r
 (§17.6.20 `w:textDirection`). The document's settings write back too — headers of
 its own for the even pages, a gutter at the head, `doNotExpandShiftReturn` and the
 compatibility mode (§17.15.1) — and the styles part states the defaults the
-writer leaves out, which Word would otherwise take from its own Normal template.
+writer leaves out, which Word would otherwise take from its own Normal template;
+a document that leaves them to that template itself is written without them.
+A list whose items sit together (§17.3.1.9 `w:contextualSpacing`) stays so: the
+paragraphs of such a document name their styles, which the rule goes by. So do a
+run's complex-script bold, slant and size (§17.3.2.2 `w:bCs`, `w:iCs`, `w:szCs`),
+the document grid and the paragraphs that stand off it (§17.6.5, §17.3.1.32), a
+tab to the middle or the far edge of the column (§17.3.3.15 `w:ptab`), a list
+level's own tab stops and run properties, a symbol by its font and code
+(§17.3.3.30 `w:sym`), a form checkbox as its field and the document's language.
+So do a floating table's position (§17.4.57 `w:tblpPr`) and the cells a row skips
+at its start (`w:gridBefore`), page borders, line numbering, the gutter, the rule
+between columns, the page's background, picture bullets, an equation's own size,
+the fonts, size and languages of the document's defaults, the font and size of
+its default paragraph style, what its font table says of each font and the
+document's title, author and dates; and of a drawing its place, its share of the
+page, the picture, gradient or shadow it is painted with, the ends of its line,
+the box its text goes on in, the curve its WordArt is bent through, and its place
+in a line of text. What Word has nothing for is reported as a loss: a spreadsheet cell's
+data bar, icon and sparkline, letters stacked in a cell, and a picture fill
+repeated at a stated size; so are a font the document embeds, named and not
+embedded, and a picture whose bytes are missing. Not written, and nothing you
+would see: the names of a table's style and of its look.
 A picture keeps how it is drawn into its frame — its crop
 (§20.1.8.55 `a:srcRect`), its turn and mirror (§20.1.7.6 `a:xfrm`) and its
 opacity (`a:alphaModFix`) — so a cropped picture read from Word and saved again
@@ -234,9 +255,14 @@ the page it belongs is written back as
 the `wp:anchor` that puts it there (§20.4.2.3) rather than flattened into the
 text flow. No image part the format cannot show goes into the package: JPEG
 2000 is not among the parts §15.2.14 admits, and is dropped with a loss that
-names it rather than written as a hole. The xlsx round-trip preserves the whole grid surface — cells, styles,
+names it rather than written as a hole. The xlsx round-trip preserves the grid — cells, styles,
 merges, the print model, conditional formatting, sparklines, tables and embedded
-charts — and is byte-stable across a read↔write loop.
+charts — and is byte-stable across a read↔write loop. A chart is written back into the
+cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under
+it where only its place in points is known, and a sheet keeps its default column width
+and row height, so the two line up whatever program opens them. Pictures, shapes,
+comments, hyperlinks, headers and footers, and whole-column and whole-row formats are
+not written yet.
 
 **Stream filters the reader does not implement (§7.4)** — a filter it cannot
 undo leaves that stream unread, and when the unread one is the cross-reference
@@ -333,13 +359,18 @@ yourself, or `{ images: 'drop' }` to omit them.
   from the cells' widths (`w:tcW`) and the table's own (`w:tblW`) as Word lays
   them out, not from the grid it last saved (`w:tblGrid`); a width may be
   written as a percentage (`"100%"`) or with a unit (`"2in"`). A table's own
-  cell margins beat its style's, side by side. A table in a text box
+  cell margins beat its style's, side by side. A default paragraph style that says
+  left and 12pt gives way to a table style's alignment and size, or to the document
+  defaults', up to compatibility mode 14 or where the document says so
+  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table in a text box
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
   In compatibility mode 15 a row the page breaks leaves no paragraph under
   widow control a lone line on either side, moving whole where it must; up
-  to mode 14 it breaks line by line, as Word does. A table in a section of
+  to mode 14 it breaks line by line, as Word does. Heading rows (`w:tblHeader`)
+  repeat on every page, with room left for them over a row that runs on, and in
+  mode 15 stay with the row after them. A table in a section of
   columns runs on into the next column at that column's left.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
@@ -354,15 +385,33 @@ yourself, or `{ images: 'drop' }` to omit them.
   pair for the even and the odd pages, `w:evenAndOddHeaders`, and a first page
   of its own), **multi-column layout** (`w:cols`), and **lines that run down the
   sheet** (§17.6.20 `w:textDirection` `tbRl` / `btLr` — the text turned a
-  quarter, the header and footer left across the sheet, as Word sets them).
+  quarter, the header and footer left across the sheet, as Word sets them). A
+  continuous section goes on under the one before it, whose columns it evens
+  out; up to compatibility mode 14 it starts a new page where that page holds a
+  footnote, as in Word. The page they share has the header, footer and margins
+  of the section it began in. A `nextColumn` section with as many columns as
+  the one before it, two or more, on the same paper, begins in the next
+  column in every mode, and any other on a new page; under
+  `layoutProfile: 'libreoffice'` each begins on a new page.
+- **Hidden text** (§17.3.2.41 `w:vanish`, stated or by a style) is left out of
+  the PDF, its text layer, SVG, HTML and Markdown: runs, whole paragraphs with
+  their spacing and numbers, and table rows that say they are hidden
+  (§17.4.20). As in Word, a list still counts a hidden item, a note whose
+  reference is hidden is still printed, and a paragraph whose mark alone is
+  hidden runs on into the next. Converted to `.docx`, a document keeps its
+  hidden text, still hidden.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
   and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
   percent-encoded UTF-8. Its description reads as written, in any script and in
   right-to-left order.
-- **Fields** — `PAGE` / `NUMPAGES` render real page numbers in headers and
-  footers, in the numerals the section names (§17.6.12 `w:pgNumType w:fmt` —
-  front matter in roman, a body that starts again at 1).
+- **Fields** — `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION` print the real
+  numbers wherever they stand: a header or footer, the text, a table, a text box
+  or a note. A page's number is in the numerals its section names (§17.6.12
+  `w:pgNumType w:fmt` — front matter in roman, a body that starts again at 1) or
+  in those a switch asks for (`\* roman`, `\* Ordinal`, `\# 000`). A locked field
+  (`w:fldLock`) keeps its stored result in the text. Any other field, `PAGEREF`
+  among them, prints the result stored for it.
 - **Laid out the way Word sets it** — each rule measured in Word for Mac. A line
   stands as tall as Word sets its faces: the face's hhea line, or its typo line
   where it asks for that, the tallest ascent and the deepest descent on the line
@@ -370,7 +419,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   baseline. A line of exact height stands its baseline four fifths of the way
   down, whatever its faces. Two paragraphs stand the larger of their spacings apart, not the
   sum, and a space before is dropped at the head of a page or column where Word
-  drops it; automatic spacing is 14pt in every compatibility mode. A paragraph's
+  drops it; automatic spacing is 14pt in every compatibility mode, whether the
+  paragraph asks for it or its style, and none between the items of a list. A paragraph's
   first and last lines never stand alone (§17.3.1.44 widow control), a heading
   goes to the next page with what it heads (`w:keepNext`), and a paragraph asked
   to stay whole does (`w:keepLines`). A table's horizontal borders take the room
@@ -409,6 +459,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   `quickStyle`) are laid out by the same engine the deck reader uses, so a
   document that cached no drawing renders rather than degrading; where a
   pre-rendered drawing (`diagrams/drawing#.xml`) is present it is used directly.
+  A picture put into a node is drawn in it either way.
 - Inline and floating images (PNG / JPEG / JPEG2000 / GIF / **TIFF** / **BMP** —
   baseline TIFF 6.0 and Windows bitmaps are decoded to samples, since PDF has no
   filter that carries either; a BMP is read at every depth from one bit to
@@ -418,11 +469,24 @@ yourself, or `{ images: 'drop' }` to omit them.
   (`wp:anchor`) render outside the text flow — wrap-none (incl. `behindDoc`,
   which Word reads beside no other wrap) for watermarks/stamps/text boxes, and
   side wrapping (`square`/`tight`/`through`) where the body text flows around
-  the exclusion area, on **both sides** of it where the drawing leaves room,
-  each line holding what its indents and the drawing's stand-off leave. A
+  the exclusion area, on **both sides** of it where the drawing leaves room and
+  between two of them, each line holding what its indents and the drawings'
+  stand-off leave, the lines before the drawing's own paragraph included. A line
+  whose first word fits in no room beside them goes below; up to compatibility
+  mode 14 the word is cut in the one room beside a square drawing, as in Word. Text
+  wrapped **above and below** a drawing (`topAndBottom`) leaves it the lines it
+  would touch, wherever across the column it stands. In compatibility mode 15 a
+  drawing the text wraps around, placed from its paragraph or line, stays between
+  the page's top and bottom margins; one with text at its sides that would stand
+  over earlier lines for that goes to the next page with its paragraph, as in
+  Word (in LibreOffice, only where those lines have no room beside it). A line
+  break that clears drawings (`w:br w:clear`) goes on below them, or in the next
+  room that reaches the edge it names. A
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
   **anchored inside a table cell** is placed against the cell (or against the
-  page, where `layoutInCell` is off), and a picture's **washout**
+  page, where `layoutInCell` is off), on the page its paragraph is on where the row
+  breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
+  tall a line of the cell, and goes to the next page whole. A picture's **washout**
   (`@gain`/`@blacklevel`) prints as the contrast and brightness it asks for.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
@@ -449,14 +513,15 @@ yourself, or `{ images: 'drop' }` to omit them.
   paragraphs, while the CHPX and PAPX runs (located through the `PlcfBteChpx` /
   `PlcfBtePapx` bin tables and decoded from their sprms) carry **bold / italic /
   underline / font size / font / colour / highlight / shading** onto each run and **alignment / indentation /
-  spacing before and after / line spacing (a multiple of a line, at least or exactly a height) /
+  spacing before and after, automatic and contextual too / line spacing (a multiple of a line, at least or exactly a height) /
   keeps / tab stops** onto each paragraph, over what their **styles** give them (the
   STSH: paragraph and character styles along their bases, down to the default
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).
   **Page, column and line breaks** and a paragraph set to start a page break where
   Word breaks them. **Sections** come from the `PlcfSed`: each starts where it says
-  — a new page, an odd or even one, or the page in hand — on its own paper size,
-  inside its own margins and gutter. **Tables** are reconstructed too — the in-table paragraphs
+  — a new page, an odd or even one, the next column or the page in hand — on its
+  own paper size, inside its own margins and gutter, in its own columns with the
+  rule between them. **Tables** are reconstructed too — the in-table paragraphs
   (marked by the `fInTable` / `fTtp` PAPX flags, cells delimited by the `0x07`
   cell mark, a cell holding as many paragraphs as come before its mark) become a
   row-and-cell grid laid on the cell edges of every row, so a cell that spans
@@ -476,9 +541,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   three-quarter-point line where the shape leaves them unsaid) and **text boxes**
   (the story their `lTxid` names among the text boxes' text, set in by the box's
   insets, a chain of linked boxes running one into the next), with **groups**
-  laying their members out in the group's own coordinates. **Fields** resolve to their cached
+  laying their members, a chart among them, out in the group's own coordinates. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
-  kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
+  kept — but for `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION`, which count the
   pages, restarting and in the numerals each section asks for. Each section's
   **headers and footers** are lifted from the `PlcfHdd` stories — a first page's
   own, even pages' own, and "same as previous" taken from the section before.
@@ -486,7 +551,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   `PlcfendRef` / `PlcfendTxt`): each reference where the text makes it, a note
   with a mark of its own printing the mark and taking no number, as Word numbers
   them, in the numerals the section names (`sprmSNfcFtnRef` / `sprmSNfcEdnRef`;
-  else 1, 2, 3 and i, ii, iii).
+  else 1, 2, 3 and i, ii, iii), under the separator the file keeps for them.
   **List items** (`sprmPIlfo` / `sprmPIlvl`) render with their resolved **number
   format** — a real "1." / "a)" / "iii." or the bullet glyph, from the `LST` /
   `LVL` / `LFO` tables — ended by the tab, space or nothing their level asks for,
@@ -637,18 +702,19 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Charts, **pictures and shapes** anchored to the sheet (the worksheet drawing part)
   stand where they are anchored, over the cells — a picture keeps its bytes; a shape
   its preset/custom geometry, fill, outline, text body and `a:xfrm` rotation/flips
-  (reusing the DrawingML shape readers). All three anchor kinds place a drawing:
+  (reusing the DrawingML shape readers); a line, an arrow or a connector (`xdr:cxnSp`)
+  its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:
   `twoCellAnchor`, `oneCellAnchor` and `absoluteAnchor`, counted in the grid's own
   column unit, a hidden row or column taking no room; a group (`xdr:grpSp`) maps its
-  children through the group's own coordinate space. On paper each page shows the
+  children, charts and pictures as well as shapes, through the group's own coordinate space. On paper each page shows the
   part of every drawing over its own rows and columns, cut off where they end — a
   chart across a page break prints in two pieces, a drawing in the print titles
   repeats, nothing outside the print area prints, and the rows a drawing reaches
   print. A drawing marked `fPrintsWithSheet="0"` shows on a screen only.
 - **SmartArt** — the pre-rendered drawing (`diagrams/drawing#.xml`, the `dsp:`
-  namespace) where the file caches one, and otherwise the diagram laid out from
-  its own `data`/`layout`/`colors`/`quickStyle` parts; either way each label
-  lands in the rectangle the diagram sets aside for it.
+  namespace) the file caches, with each label in the rectangle the diagram sets
+  aside for it and the pictures its nodes are filled with. A sheet's diagram
+  without one is not laid out, and is reported.
 - **Cell hyperlinks** (`<hyperlinks>`) — an external `r:id` resolves to a URL and the
   covered cell becomes a clickable link (PDF `/Link` annotation, HTML `<a>`).
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
@@ -730,7 +796,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   (`lin`, `composite`, `cycle`, `hierChild`/`hierRoot`, `snake`, `tx`, `sp`,
   `conn` among them), the `forEach`/`choose` axis walks the layouts are written
   in, the constraint solver that sizes and spaces the boxes, and the colour and
-  style parts that paint them.
+  style parts that paint them. Each label stands in the rectangle the diagram
+  sets aside for it, turned as that rectangle is, in the theme's face its style
+  names, and a picture put into a node is drawn in it.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
   mapped through their child transform.
@@ -778,13 +846,25 @@ yourself, or `{ images: 'drop' }` to omit them.
   colour degrades gracefully.
 
 **Graphics & math**
-- DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors).
-- Charts — bar/column, line, pie/doughnut, area, scatter, stacked. A value axis Excel
+- DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
+  and connectors, elbow and curved, inside their box or round it.
+- Hidden objects: a shape, a picture, a chart or a group that its author hid
+  (`hidden="1"`, VML's `visibility:hidden`, a legacy file's `fHidden`) is left out,
+  a group with all it holds, in all six Office formats. A `.docx` drawing that stands
+  in the line keeps its room: a picture or a chart is shown there, hidden or not, and
+  a group is left blank, as Word prints them.
+- Drawings are painted in their order, words included: a later shape, picture or
+  chart covers the words of an earlier one.
+- Charts — bar/column, line, stock, pie/doughnut, area, scatter, radar, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
-  reversed one keeps its values at its start, and a crowded one is thinned by the
-  labels it draws; no step cuts the value axis into more than 500 intervals, and its
-  labels are General in nine characters, as Excel writes them; categories on several
+  reversed one keeps its values at its start, and the labels of a crowded one are
+  turned before any is left out; an axis in dates (`c:dateAx`) spaces its points by
+  date, in the base unit the file states; a radar chart's lines, markers or areas run
+  round the circle, the first category at the top, its spokes ruled where Excel rules
+  them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
+  stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; no step cuts the value axis into more than 500 intervals, and its labels are
+  General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed.
 - **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes in a
@@ -795,10 +875,16 @@ yourself, or `{ images: 'drop' }` to omit them.
   `c:explosion`. Each rule was measured on Excel's own PDF.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
   10pt in its text colour, its titles bold, under the chart's and each element's own
-  `c:txPr`; a pie's data labels say what their switches ask, inside their slices or
-  outside and tied back, as Excel places them; bars are as wide as `gapWidth` and
+  `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own
+  colour map, is in its colours, faces and lines, in a document or a deck as well;
+  data labels say what their switches ask, or what their author typed, in
+  the text style of their series or their own, and stand where Excel sets them or
+  where they were moved to, tied back where the chart asks for it: a pie's in or
+  beside its slices, a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and
   `c:overlap` leave them; gridlines are drawn only where an axis has them, a deleted
-  axis not at all, and a plot its author sized fills that box.
+  axis not at all; a plot its author sized fills that box, and a title or a legend
+  its author placed (`c:manualLayout`) stands there, an axis title turned or level
+  as stated.
 - OfficeMath — fractions, scripts, radicals, n-ary operators, functions, limits,
   delimiters, matrices, accents; inline and display.
 
@@ -915,6 +1001,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
+- **Parts of charts.** A surface, a bubble, a pie-of-pie or bar-of-pie chart leaves its
+  frame empty, and trend lines, error bars, a data table under the plot, a stacked
+  chart's series lines and shapes drawn over a chart are left out; a legacy `.xls`
+  bubble chart is drawn as a scatter, a 3-D line or area chart flat, a 3-D bar that is
+  a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
+  each.
+- **A formula in a drawing's text** (`a14:m`) is drawn from the picture its shape falls
+  back to; one with no such picture, as in a SmartArt node, is left out and reported.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

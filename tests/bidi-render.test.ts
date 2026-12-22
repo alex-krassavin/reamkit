@@ -81,13 +81,16 @@ describe('BiDi rendering end-to-end', () => {
     expect(countTm(rtlPdf)).toBeGreaterThanOrEqual(5);
   });
 
-  it('auto-detects RTL base for an untagged Hebrew-first paragraph', () => {
-    // No w:bidi, but Hebrew content → auto RTL → right-aligned.
+  it('sets a Hebrew-first paragraph without w:bidi left to right, at the left margin', () => {
+    // §17.3.1.6 — w:bidi is off unless set, and Word sets the paragraph at the
+    // left margin whatever letters it starts with (probe bidi1). A flow whose
+    // paragraphs state no direction takes the first strong letter's instead:
+    // tests/paragraph-direction.test.ts.
     const heb = `${ALEF}${BET}${GIMEL}`;
     const pdf = convertDocxToPdfSync(buildDocxFromBody(`<w:p><w:r><w:t>${heb}</w:t></w:r></w:p>`), {
       fonts: FONTS,
     });
-    expect(firstTmX(pdf)).toBeGreaterThan(72);
+    expect(firstTmX(pdf)).toBeCloseTo(72, 3);
   });
 
   it('keeps pure-LTR documents on the fast path (single Tm per line)', () => {

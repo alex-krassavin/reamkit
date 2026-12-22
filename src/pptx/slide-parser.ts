@@ -42,8 +42,12 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
-import { isTextWarp } from '@/core/drawingml/text-warp';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { textWarp } from '@/core/drawingml/text-warp';
+import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
+import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import {
   poAttr,
   poChildren,
@@ -71,13 +75,22 @@ import {
 } from '@/word/drawing-parser';
 import {
   lineSpacing,
+  mergeBullet,
   parseBullet,
   spacingFractions,
   spacingFromLineFraction,
 } from '@/pptx/placeholder-cascade';
-import { boxFromXfrm, parsePh, parseXfrmBox, rPrToRunProps } from '@/pptx/sp-helpers';
+import {
+  boxFromXfrm,
+  layerRunProps,
+  parsePh,
+  parseXfrmBox,
+  rPrToRunProps,
+  settleRunProps,
+} from '@/pptx/sp-helpers';
 import {
   cellStyle,
+  cellTextProps,
   lineBorder,
   tableStyleFlags,
   tableStyleId,
@@ -138,13 +151,13 @@ export interface SlideContext {
   readonly resolveHyperlink?: (relId: string) => string | undefined;
   /**
    * A SmartArt data relationship (`dgm:relIds @r:dm`) → the diagram's pre-rendered
-   * drawing override (its `dsp:spTree`), or `undefined` when the file ships no
-   * override (E-SMARTART SA0).
+   * drawing override (its `dsp:spTree`) and the pictures it names, or `undefined`
+   * when the file ships no override (E-SMARTART SA0).
    */
   readonly resolveDiagram?: (
     relId: string,
     frame: { readonly cx: number; readonly cy: number },
-  ) => PoNode | undefined;
+  ) => ResolvedDiagram | undefined;
   /**
    * Sink for graceful-degradation notices (E-SMARTART SA3): a SmartArt that
    * declares a diagram but ships no drawing override records a dropped-feature
@@ -163,6 +176,8 @@ const ALGN_TO_ALIGNMENT: Readonly<Record<string, Alignment>> = {
   dist: 'distribute',
 };
 
+/** A whole turn in the 60 000ths of a degree of `a:xfrm@rot`. */
+const FULL_TURN_60K = 21600000;
 const RECT_GEOMETRY: ShapeGeometry = { kind: 'preset', preset: 'rect', adjust: new Map() };
 
 // A group transform maps a child-space EMU box to slide-space EMU (PX5c): a
@@ -195,6 +210,9 @@ export function parseSlideShapes(
     // the prompt PowerPoint shows while editing. Drawn as a shape it would put
     // "Click to edit Master title style" on every slide.
     if (skipPlaceholders && isPlaceholder(child)) continue;
+    // §20.1.2.2.8 — hidden in the Selection Pane, a group with all it holds.
+    // hidden_group_shape.pptx showed the group its author had hidden.
+    if (isHiddenObject(child)) continue;
     // §19.3.1.19 `p:cxnSp` — a connector is a shape without text: the same
     // `p:spPr` and `p:style`, so the same path draws it. Anything drawn with
     // PowerPoint's line and arrow tools is one, and skipped it left a diagram's
@@ -487,10 +505,17 @@ function parseGraphicFrame(
     // over the title (table_test2, and two conference decks besides).
     const tbl = poFindDescendant(gf, 'a:tbl');
     if (!tbl) return [];
-    const table = parseTable(tbl, ctx.colors ?? defaultColorResolver, ctx.resolveTableStyle, {
-      ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
-      ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
-    });
+    const table = parseTable(
+      tbl,
+      ctx.colors ?? defaultColorResolver,
+      ctx.resolveTableStyle,
+      {
+        ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
+        ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
+        ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
+      },
+      ctx.cascade,
+    );
     return [
       {
         kind: 'table',
@@ -541,24 +566,27 @@ function parseGraphicFrame(
     const dmRelId = relIds ? poAttr(relIds, 'dm') : undefined; // r:dm → data part
     // The frame the slide gives the diagram is what a layout computed from the
     // data has to fill: how many boxes fit across it is the frame's question.
-    const spTree =
+    const diagram =
       dmRelId !== undefined ? ctx.resolveDiagram?.(dmRelId, { cx: box.cx, cy: box.cy }) : undefined;
-    if (!spTree) {
+    if (!diagram) {
       // SmartArt is declared but ships no pre-rendered drawing override; record
       // a graceful loss instead of silently dropping the diagram (SA3).
       if (dmRelId !== undefined) ctx.onLoss?.(noDiagramOverrideLoss());
       return [];
     }
     const drawn = parseDiagramDrawing(
-      spTree,
-      diagramTransform(spTree, box),
+      diagram.spTree,
+      diagramTransform(diagram.spTree, box),
       floatAt,
       ctx.colors ?? defaultColorResolver,
       ctx.resolveHyperlink,
+      ctx.themeFonts,
+      diagram.resolveImage,
     );
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
     if (drawn.length === 0) ctx.onLoss?.(noDiagramOverrideLoss());
+    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     return drawn.map((shape) => ({ kind: 'shape', shape }));
   }
   return [];
@@ -613,6 +641,13 @@ export function noDiagramOverrideLoss(where?: string): Loss {
   };
 }
 
+/** A diagram's drawing, and the pictures it names by the relationships of its own part. */
+export interface ResolvedDiagram {
+  /** Its `dsp:spTree`, read or laid out. */
+  readonly spTree: PoNode;
+  readonly resolveImage?: (relId: string) => ResourceId | undefined;
+}
+
 /** One SmartArt node: the box it occupies in the target space, and its shape. */
 export interface DiagramNode {
   readonly box: ShapeBoxEmu;
@@ -631,6 +666,8 @@ export interface DiagramNode {
  * @param resolveLink  A run hyperlink resolver, or `undefined`.
  * @param resolveImage Resolves a picture fill's `r:embed` against the DRAWING
  *                     part's own relationships, or `undefined`.
+ * @param themeFonts   The deck's two faces, which `<a:fontRef idx>` names;
+ *                     absent, a run that names no face keeps none.
  * @returns The diagram's visible nodes, in drawing order.
  */
 export function parseDiagramNodes(
@@ -639,6 +676,7 @@ export function parseDiagramNodes(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
+  themeFonts?: ThemeFonts,
 ): Array<DiagramNode> {
   const out: Array<DiagramNode> = [];
   for (const sp of poChildren(spTree)) {
@@ -650,7 +688,7 @@ export function parseDiagramNodes(
 
     const txBody = poChildren(sp).find((c) => poIs(c, 'dsp:txBody'));
     const parsed = txBody
-      ? parseTxBody(txBody, undefined, undefined, colors, resolveLink)
+      ? parseTxBody(txBody, undefined, undefined, colors, resolveLink, undefined, themeFonts)
       : undefined;
     // §20.1.4.2.14 — a diagram node states its text colour nowhere in the runs;
     // it is in the node's `dsp:style/a:fontRef`, and for the stock SmartArt
@@ -659,7 +697,7 @@ export function parseDiagramNodes(
     const geometry = parseGeometry(spPr);
     const fill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
     const text = parsed
-      ? { ...withDiagramFontColor(parsed, sp, colors, fill), insetFromEdge: true }
+      ? { ...withDiagramFont(parsed, sp, colors, fill, themeFonts), insetFromEdge: true }
       : undefined;
     const line = spPr ? parseLine(spPr, colors) : undefined;
     const shadow = spPr ? parseShadow(spPr, colors) : undefined;
@@ -668,15 +706,25 @@ export function parseDiagramNodes(
 
     // §20.1.7.6 — a node may be turned in its box. fdo87488 stands one panel on
     // end with `rot="5400000"` and we drew it lying down, twice as wide as the
-    // page. The LABEL does not turn with it: Word states the text's own frame
-    // in `dsp:txXfrm` precisely so it stays upright, so a turned node hands its
-    // text to a second, unturned box.
+    // page. The LABEL does not turn with it, and need not fill it: its own frame
+    // is `dsp:txXfrm`, whose turn is counted from the node's and undoes it in
+    // most. A target list's rings are concentric and their words stand in the
+    // band each one leaves free: set in the middle of its ring, every word but
+    // the innermost was under the next one.
     const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
     const spin = xfrm ? parseXfrm(xfrm) : undefined;
-    const turned = (spin?.rotation60k ?? 0) % 21600000 !== 0;
-    const txBox = turned
-      ? boxFromXfrm(poChildren(sp).find((c) => poIs(c, 'dsp:txXfrm')))
-      : undefined;
+    const labelXfrm = poChildren(sp).find((c) => poIs(c, 'dsp:txXfrm'));
+    const label = boxFromXfrm(labelXfrm);
+    const labelSpin = (labelXfrm ? parseXfrm(labelXfrm).rotation60k : undefined) ?? 0;
+    const apart =
+      label !== undefined &&
+      (labelSpin % FULL_TURN_60K !== 0 ||
+        label.x !== own.x ||
+        label.y !== own.y ||
+        label.cx !== own.cx ||
+        label.cy !== own.cy);
+    const txBox = apart ? label : undefined;
+    const turn = ((spin?.rotation60k ?? 0) + labelSpin) % FULL_TURN_60K;
 
     out.push({
       box,
@@ -702,6 +750,7 @@ export function parseDiagramNodes(
           geometry: RECT_GEOMETRY,
           fill: { kind: 'none' },
           text,
+          ...(turn !== 0 ? { transform: { rotation60k: turn } } : {}),
           paragraphProperties: {},
         },
       });
@@ -719,6 +768,9 @@ export function parseDiagramNodes(
  * @param makeFloat   Anchors a node's box.
  * @param colors      The colour resolver for the shapes' fills/strokes/text.
  * @param resolveLink A run hyperlink resolver, or `undefined`.
+ * @param themeFonts  The deck's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage The pictures its nodes are filled with, by the drawing's own
+ *                    relationships.
  * @returns The diagram's visible shapes as positioned {@link ShapeBlock}s.
  */
 export function parseDiagramDrawing(
@@ -727,33 +779,52 @@ export function parseDiagramDrawing(
   makeFloat: (box: ShapeBoxEmu) => FloatAnchor,
   colors: ColorResolver,
   resolveLink: LinkResolver,
+  themeFonts?: ThemeFonts,
+  resolveImage?: (relId: string) => ResourceId | undefined,
 ): Array<ShapeBlock> {
-  return parseDiagramNodes(spTree, transform, colors, resolveLink).map(({ box, shape }) => ({
-    ...shape,
-    float: makeFloat(box),
-  }));
+  return parseDiagramNodes(spTree, transform, colors, resolveLink, resolveImage, themeFonts).map(
+    ({ box, shape }) => ({
+      ...shape,
+      float: makeFloat(box),
+    }),
+  );
 }
 
-// The text body with the node's `dsp:style/a:fontRef` colour filled in wherever
-// a run declares none.
+// The text body with the colour and the face of the node's
+// `dsp:style/a:fontRef` filled in wherever a run states none.
 //
 // The font reference belongs to the STYLE, and its colour is chosen to sit on
 // the fill the style's `a:fillRef` names — white lettering for a filled node.
 // A node that paints itself something else keeps the colour anyway, EXCEPT
 // where the two are the same: tdf149551's gears state a white fill and a white
 // font reference, and the labels inside them were white on white.
-function withDiagramFontColor(
+//
+// Its face is one of the theme's two, by `idx`. No placeholder stands behind a
+// diagram to name one, and customGeo.pptx's boxes, sized for the theme's
+// Calibri, broke a word of theirs in the wider face they were set in.
+function withDiagramFont(
   text: ShapeTextBody,
   sp: PoNode,
   colors: ColorResolver,
   fill: ShapeFill,
+  themeFonts: ThemeFonts | undefined,
 ): ShapeTextBody {
   const style = poChildren(sp).find((c) => poIs(c, 'dsp:style'));
   const ref = style ? poChildren(style).find((c) => poIs(c, 'a:fontRef')) : undefined;
-  const child = ref ? poChildren(ref).find((c) => poTag(c) !== undefined) : undefined;
-  const colorHex = child ? resolveColorNode(child, colors) : undefined;
-  if (colorHex === undefined) return text;
-  if (fill.kind === 'solid' && fill.colorHex === colorHex) return text;
+  if (!ref) return text;
+  const child = poChildren(ref).find((c) => poTag(c) !== undefined);
+  const stated = child ? resolveColorNode(child, colors) : undefined;
+  const colorHex = fill.kind === 'solid' && fill.colorHex === stated ? undefined : stated;
+  const idx = poAttr(ref, 'idx');
+  const face = idx === 'major' || idx === 'minor' ? themeFonts?.[idx].latin : undefined;
+  if (colorHex === undefined && face === undefined) return text;
+  const filled = (properties: RunProperties): RunProperties => ({
+    ...properties,
+    ...(colorHex !== undefined && properties.colorHex === undefined ? { colorHex } : {}),
+    ...(face !== undefined && properties.fontFamily?.ascii === undefined
+      ? { fontFamily: { ...properties.fontFamily, ascii: face, hAnsi: face } }
+      : {}),
+  });
   return {
     ...text,
     content: text.content.map((block) =>
@@ -762,11 +833,10 @@ function withDiagramFontColor(
             ...block,
             paragraph: {
               ...block.paragraph,
-              runs: block.paragraph.runs.map((run) =>
-                run.properties.colorHex === undefined
-                  ? { ...run, properties: { ...run.properties, colorHex } }
-                  : run,
-              ),
+              runs: block.paragraph.runs.map((run) => ({
+                ...run,
+                properties: filled(run.properties),
+              })),
             },
           }
         : block,
@@ -1017,18 +1087,29 @@ function picAltText(pic: PoNode): string | undefined {
 
 // a:txBody → its paragraphs as BodyElements (shared by shape text bodies and
 // table cells). Runs inherit the placeholder defaults when a cascade is given,
-// and resolve colours through the deck's palette.
+// then what the shape's or the table's style says over them, and resolve
+// colours through the deck's palette.
 function txBodyParagraphs(
   txBody: PoNode,
   ph: PlaceholderRef | undefined,
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
   resolveLink: LinkResolver,
-  styleColor?: string,
+  styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Array<BodyElement> {
   const content: Array<BodyElement> = [];
   const counters: Array<number> = []; // per-level a:buAutoNum counters (PX6b)
+  const marks: ParagraphMarks = {}; // the mark an empty paragraph carries on
+  // The body's own `a:lstStyle` is the nearest of its level styles, over what
+  // the shape's or the table's style gives the text (probes i8l, i8o). Never
+  // read, a text box's own 28 pt red centred list had set it at the deck's
+  // 18 pt, black and flush left.
+  const lstStyle = poChildren(txBody).find((c) => poIs(c, 'a:lstStyle'));
+  const owned =
+    cascade && lstStyle && poChildren(lstStyle).length > 0
+      ? cascade.withOwnList(lstStyle, styleRun)
+      : undefined;
   for (const child of poChildren(txBody)) {
     if (!poIs(child, 'a:p')) continue;
     content.push({
@@ -1036,11 +1117,12 @@ function txBodyParagraphs(
       paragraph: parseSlideParagraph(
         child,
         ph,
-        cascade,
+        owned ?? cascade,
         colors,
         resolveLink,
         counters,
-        styleColor,
+        marks,
+        owned ? undefined : styleRun,
         themeFonts,
       ),
     });
@@ -1076,7 +1158,7 @@ export function parseTxBody(
     cascade,
     colors,
     resolveLink,
-    styleColor,
+    styleColor !== undefined ? { colorHex: styleColor } : undefined,
     themeFonts,
   );
   if (content.length === 0) return undefined;
@@ -1132,31 +1214,6 @@ export function parseTxBody(
 }
 
 /**
- * §20.1.9.10 `a:prstTxWarp` — the WordArt curve a body's text is bent through,
- * with the `a:avLst` `adj` guide when it states one. Unread, tdf114848's eight
- * pieces of WordArt were set as eight ordinary paragraphs, each wrapped onto
- * three lines of upright type where both references draw one bent line.
- *
- * @param bodyPr The body's `a:bodyPr`.
- * @returns The preset and its adjustment, or `undefined` when the body states
- *          no warp or states the enumeration's `textNoShape`.
- */
-function textWarp(bodyPr: PoNode): ShapeTextBody['warp'] {
-  const node = poChildren(bodyPr).find((c) => poIs(c, 'a:prstTxWarp'));
-  const preset = node ? poAttr(node, 'prst') : undefined;
-  if (node === undefined || preset === undefined || !isTextWarp(preset)) return undefined;
-  const avLst = poChildren(node).find((c) => poIs(c, 'a:avLst'));
-  const adj = avLst
-    ? poChildren(avLst).find((c) => poIs(c, 'a:gd') && poAttr(c, 'name') === 'adj')
-    : undefined;
-  const value = adj ? /^val\s+(-?\d+)$/u.exec(poAttr(adj, 'fmla') ?? '')?.[1] : undefined;
-  return {
-    preset,
-    ...(value !== undefined ? { adjust: Number(value) } : {}),
-  };
-}
-
-/**
  * §21.1.2.1.2 — the body's text at the size the autofit settled on.
  *
  * The scale is a property of the BODY that reaches every run in it, so it is
@@ -1187,6 +1244,14 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
     // (240 twips), so a fifth off the spacing is 9.6pt of the same unit.
     const line =
       lineScale === undefined ? undefined : pt((p.properties.spacingLine ?? 12) * lineScale);
+    // The mark is set at the scale too: an empty paragraph is as tall as its
+    // mark, and left at its stated size it kept the box's blank lines at full
+    // height under text set at a fraction of its own.
+    const mark = p.properties.runProperties;
+    const markSize =
+      fontScale === undefined || mark?.fontSizePt === undefined
+        ? undefined
+        : pt(mark.fontSizePt * fontScale);
     return {
       ...el,
       paragraph: {
@@ -1194,6 +1259,7 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
         properties: {
           ...p.properties,
           ...(line !== undefined ? { spacingLine: line, spacingLineRule: 'auto' as const } : {}),
+          ...(markSize !== undefined ? { runProperties: { ...mark, fontSizePt: markSize } } : {}),
         },
         runs:
           fontScale === undefined
@@ -1214,9 +1280,15 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
   });
 }
 
+// The paragraph mark the body's last paragraph ended on, which an empty
+// paragraph that states none of its own carries on (probes i8k2, i8k3).
+interface ParagraphMarks {
+  previous?: RunProperties;
+}
+
 // a:p → Paragraph. The outline level (a:pPr @lvl) selects the placeholder's
-// default run formatting; @algn sets the alignment; @marL/@indent (else a
-// per-level default) the indent; a:buChar/a:buAutoNum a materialized list marker
+// default run formatting; @algn sets the alignment; @marL/@indent (else the
+// level's) the indent; a:buChar/a:buAutoNum a materialized list marker
 // run (PX6). Runs come from a:r and a:fld (a text field's cached a:t).
 function parseSlideParagraph(
   aP: PoNode,
@@ -1225,20 +1297,33 @@ function parseSlideParagraph(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   counters: Array<number>,
-  styleColor?: string,
+  marks: ParagraphMarks,
+  styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Paragraph {
   const pPr = poChildren(aP).find((c) => poIs(c, 'a:pPr'));
   const level = (pPr ? poIntAttr(pPr, 'lvl') : undefined) ?? 0;
-  const defaults: RunProperties = {
-    ...(cascade ? cascade.defaultsFor(ph, level) : {}),
-    ...(styleColor !== undefined ? { colorHex: styleColor } : {}),
-  };
+  // Each face is a property of its own in the levels (probe pea), and so here:
+  // a style that names a Latin face leaves the East Asian one where it was, by
+  // analogy, not measured.
+  const defaults: RunProperties = settleRunProps(
+    layerRunProps(cascade ? cascade.defaultsFor(ph, level) : {}, styleRun ?? {}),
+  );
   // What the deck, the master and the prototypes say this paragraph looks like
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
   const algn = pPr ? poAttr(pPr, 'algn') : undefined;
-  const alignment = algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined;
+  const side = (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ?? inherited.alignment;
+  // §21.1.2.2.7 `@rtl` — the paragraph reads right to left only when it, or
+  // the level it inherits from, says so. PowerPoint never guesses: Hebrew
+  // without rtl="1" runs left to right, flush left (probe rd2). `algn` names a
+  // SIDE of the box whatever the direction: an rtl paragraph set "l" stands at
+  // the left, one that names none at the right. A `bidi` paragraph's "left" is
+  // its start, so the side is stored crossed over.
+  const rtlAttr = pPr ? poAttr(pPr, 'rtl') : undefined;
+  const rtl =
+    rtlAttr !== undefined ? rtlAttr === '1' || rtlAttr === 'true' : inherited.bidi === true;
+  const alignment = rtl && side === 'left' ? 'right' : rtl && side === 'right' ? 'left' : side;
 
   const runs: Array<Run> = [];
   for (const child of poChildren(aP)) {
@@ -1256,72 +1341,111 @@ function parseSlideParagraph(
       if (run) runs.push(run);
     }
   }
+  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
+  // the level's like a run's. On a paragraph with no runs it is the only thing
+  // that says how tall the line is, and a blank line that measures the
+  // layout's default instead of the size the file names is the wrong height:
+  // shape-macro-ext-ref.xlsx opens its button's text with an empty 14pt
+  // paragraph, and collapsing it drew the caption 12pt above where both
+  // references put it. A paragraph that states no mark ends on its last run,
+  // and an EMPTY one that states none carries on the mark before it, as
+  // pressing Enter does: PowerPoint sets it 24 pt after a 24 pt line, 12 after
+  // a 12, 10 after a 24 pt line whose mark says 10, and at its level's size
+  // only where nothing comes before it (probes i8k, i8k2, i8k3). Set at the
+  // level's 32 pt, alterman_security's blank lines between its 18 pt bullets
+  // pushed the last of them off the slide.
+  const endRPr = poChildren(aP).find((c) => poIs(c, 'a:endParaRPr'));
+  const mark: RunProperties = endRPr
+    ? settleRunProps(layerRunProps(defaults, rPrToRunProps(endRPr, colors, themeFonts)))
+    : (runs[runs.length - 1]?.properties ?? marks.previous ?? defaults);
+  marks.previous = mark;
+  const empty = runs.length === 0;
+
   // §21.1.2.2.7 — marL is the text's left margin, @indent the first-line/hang.
-  // Absent: indent nested levels by a default 0.5" per level (457200 EMU).
+  // Absent, the level's own says it, and a level that names none sets the
+  // text at the box's edge: PowerPoint indents a body's second level by the
+  // master's 54 pt, and a text box's or a title's second and third level that
+  // nothing indents not at all (probe i8c), where half an inch a level had
+  // stood in for both.
   const marL = pPr ? poIntAttr(pPr, 'marL') : undefined;
   const indent = pPr ? poIntAttr(pPr, 'indent') : undefined;
-  const indentLeft =
-    marL !== undefined ? emuToPt(marL) : level > 0 ? emuToPt(level * 457200) : undefined;
+  const indentLeft = marL !== undefined ? emuToPt(marL) : undefined;
+  // `@marR` stands in from the paragraph's end: from the right of one read left
+  // to right, where a centred line centres on what is left of the box, and
+  // from the left of one read right to left (probes i8o, rd3). Never read.
+  const marR = pPr ? poIntAttr(pPr, 'marR') : undefined;
   const hanging = (indent !== undefined ? emuToPt(indent) : (inherited.indentFirstLine ?? 0)) < 0;
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.
-  const bullet: LevelBullet | undefined = {
-    ...cascade?.bulletFor(ph, level),
-    ...parseBullet(pPr, colors),
-  };
-  const marker = bulletMarker(bullet, level, counters);
-  if (marker !== undefined) {
+  const bullet = mergeBullet(cascade?.bulletFor(ph, level), parseBullet(pPr, colors));
+  // An empty paragraph is no item of the list: PowerPoint numbers the lines
+  // around it 1, 2, 3 where it stands between them (probe i8n), and
+  // LibreOffice draws nothing in front of it either. Drawn, a deck that spaces
+  // its bullets with blank lines showed a dot on each of them.
+  const marker = empty ? undefined : bulletMarker(bullet, level, counters);
+  if (marker !== undefined && bullet) {
     // §21.1.2.4.2/.3 — a bullet is drawn at the size of the TEXT IT LEADS,
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
     // inherited size instead, ArtisticEffectSample's dots came out 48pt in
     // front of 18pt text and every line stood three times too tall.
-    const base = runs[0]?.properties ?? defaults;
+    const base = runs[0]?.properties ?? mark;
     runs.unshift({
       // §17.3.1.12 — a hanging indent is itself a tab stop, and the tab after
       // the marker is what carries the text out to the body indent. Written as
       // two spaces the words began wherever the dot happened to end.
       text: marker + (hanging ? '\t' : '  '),
-      properties: bulletProps(base, bullet),
+      properties: bulletProps(base, bullet, themeFonts),
       listMarker: true,
     });
   }
 
-  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK. On a
-  // paragraph with no runs it is the only thing that says how tall the line is,
-  // and a blank line that measures the layout's default instead of the size the
-  // file names is the wrong height: shape-macro-ext-ref.xlsx opens its button's
-  // text with an empty 14pt paragraph, and collapsing it drew the caption 12pt
-  // above where both references put it.
-  const endRPr = poChildren(aP).find((c) => poIs(c, 'a:endParaRPr'));
-  const endSz = endRPr ? poIntAttr(endRPr, 'sz') : undefined;
-  // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, which on
-  // a paragraph with no runs is the only thing that says how tall the line is.
-  // They belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr` is the same idea):
-  // an empty run carries no token, so a blank line took the layout's 12pt
-  // default rather than the size its level gives it — and a deck that spaces
-  // its bullets with blank lines set them a third too close (GeomLec1).
-  const markProps: RunProperties | undefined =
-    runs.length > 0
-      ? undefined
-      : {
-          ...defaults,
-          ...(endSz !== undefined && endSz > 0 ? { fontSizePt: pt(endSz / 100) } : {}),
-        };
+  // The mark's properties belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr`
+  // is the same idea): an empty run carries no token, so a blank line took the
+  // layout's 12pt default rather than the size its level gives it — and a deck
+  // that spaces its bullets with blank lines set them a third too close
+  // (GeomLec1).
+  const markProps: RunProperties | undefined = empty ? mark : undefined;
+  // The size of the paragraph's TEXT, not its bullet's: a bullet three times
+  // the size of its 18 pt text took 20 % before as 12.96 pt where PowerPoint
+  // leaves 4.32, with the bullet or without (probe i8m).
+  const text = runs.find((r) => r.listMarker !== true);
+  const sizePt = (empty ? mark : text?.properties)?.fontSizePt ?? defaults.fontSizePt;
 
   return {
     properties: {
       ...inherited,
       ...(alignment ? { alignment } : {}),
+      bidi: rtl,
       ...(indentLeft !== undefined ? { indentLeft } : {}),
+      ...(marR !== undefined ? { indentRight: emuToPt(marR) } : {}),
       ...(indent !== undefined ? { indentFirstLine: emuToPt(indent) } : {}),
       // §21.1.2.2.5/.9/.10 — the paragraph's own line height and the space
       // around it, including the spelling that states a FRACTION of a line:
       // that fraction is of THIS paragraph's text, whose size is settled here.
       ...lineSpacing(pPr),
-      ...ownSpacing(pPr, runs[0]?.properties.fontSizePt ?? defaults.fontSizePt),
+      // A fraction the paragraph inherits is of its own text too, not of the
+      // size its level names: PowerPoint sets 20 % before 18 pt text at
+      // 4.32 pt under a body style of 32 pt (probe i8k), where 7.68 had
+      // stood, and alterman_security's bullets had drifted apart by it.
+      ...inheritedSpacing(cascade?.spacingFractionsFor(ph, level), sizePt),
+      ...ownSpacing(pPr, sizePt),
       ...(markProps && markProps.fontSizePt !== undefined ? { runProperties: markProps } : {}),
     },
     runs,
+  };
+}
+
+// The space its level states as a fraction of a line, of this paragraph's
+// text.
+function inheritedSpacing(
+  fractions: { readonly before?: number; readonly after?: number } | undefined,
+  sizePt: number | undefined,
+): ParagraphProperties {
+  const before = spacingFromLineFraction(fractions?.before, sizePt);
+  const after = spacingFromLineFraction(fractions?.after, sizePt);
+  return {
+    ...(before !== undefined ? { spacingBefore: before } : {}),
+    ...(after !== undefined ? { spacingAfter: after } : {}),
   };
 }
 
@@ -1345,9 +1469,19 @@ function ownSpacing(pPr: PoNode | undefined, sizePt: number | undefined): Paragr
 }
 
 // §21.1.2.4 — the marker's own formatting: the size of the text it leads (a
-// percentage of it, or a size stated outright) and the colour the paragraph
-// gives it.
-function bulletProps(base: RunProperties, bullet: LevelBullet): RunProperties {
+// percentage of it, or a size stated outright), the colour the paragraph
+// gives it and the face `a:buFont` states its character in (§21.1.2.4.5).
+// A symbol face's character is read out of it as Unicode (bulletMarker) and
+// drawn in the text's face; any other face draws it: an Arial "•" in front of
+// Calibri text is Arial's larger dot, and `a:buFontTx` keeps the text's.
+function bulletProps(
+  base: RunProperties,
+  bullet: LevelBullet,
+  themeFonts?: ThemeFonts,
+): RunProperties {
+  const named = bullet.kind === 'char' && !bullet.faceFollowsText ? bullet.face : undefined;
+  const face = named ? resolveThemeFont(named, themeFonts) || undefined : undefined;
+  const ownFace = face !== undefined && !isSymbolFont(face) && !isSymbolFont(named);
   const sizePt =
     bullet.sizePts ??
     (bullet.sizePct !== undefined && base.fontSizePt !== undefined
@@ -1357,6 +1491,7 @@ function bulletProps(base: RunProperties, bullet: LevelBullet): RunProperties {
     ...base,
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
     ...(bullet.colorHex !== undefined ? { colorHex: bullet.colorHex } : {}),
+    ...(ownFace ? { fontFamily: { ...base.fontFamily, ascii: face, hAnsi: face } } : {}),
   };
 }
 
@@ -1376,7 +1511,14 @@ function bulletMarker(
   // one bare line on its second slide and the dot in front of it is nine
   // levels up).
   if (!bullet || bullet.kind === 'none' || bullet.kind === undefined) return undefined;
-  if (bullet.kind === 'char') return bullet.char ?? '•';
+  // §21.1.2.4.5 `a:buFont` — the character is stated IN THAT FACE, and the
+  // symbol faces are not alphabets: Wingdings `l` is a filled circle, not a
+  // letter. 45541_Header's every bullet is one, and drawn in the text's own
+  // font it printed a column of `l`s down the slide. The face inherits on its
+  // own, so it is read once the levels are merged (probe i9k).
+  if (bullet.kind === 'char') {
+    return fromSymbolFont(bullet.char ?? '•', bullet.faceFollowsText ? undefined : bullet.face);
+  }
   const prev = counters[level];
   const n = (prev === undefined ? (bullet.startAt ?? 1) - 1 : prev) + 1;
   counters[level] = n;
@@ -1411,7 +1553,7 @@ function parseSlideRun(
   const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
   return {
     text,
-    properties: { ...defaults, ...rPrToRunProps(rPr, colors, themeFonts) },
+    properties: settleRunProps(layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts))),
     ...(href ? { href } : {}),
   };
 }
@@ -1423,6 +1565,7 @@ function parseTable(
   colors: ColorResolver,
   resolveTableStyle?: (styleId: string | undefined) => PoNode | undefined,
   theme?: TableStyleTheme,
+  cascade?: PlaceholderCascade,
 ): Table {
   const grid: Array<Pt> = [];
   const tblGrid = poChildren(tbl).find((c) => poIs(c, 'a:tblGrid'));
@@ -1431,32 +1574,79 @@ function parseTable(
       if (poIs(col, 'a:gridCol')) grid.push(emuToPt(poIntAttr(col, 'w') ?? 0));
     }
   }
-  const rows: Array<TableRow> = [];
-  // The cells kept beside the parsed rows: the style a cell wears depends on
-  // what the cell's own `a:tcPr` says, which the FlowDoc cell no longer carries.
-  const sources: Array<Array<PoNode>> = [];
-  for (const tr of poChildren(tbl)) {
-    if (!poIs(tr, 'a:tr')) continue;
-    const cells = rowCells(tr);
-    sources.push(cells);
-    rows.push(parseTableRow(tr, cells, colors));
-  }
   // §20.1.4.2.24 — almost everything a table LOOKS like is in the style it
   // names: the header's fill, the banding, the rules between the cells.
   const tblPr = poChildren(tbl).find((c) => poIs(c, 'a:tblPr'));
   const style = resolveTableStyle?.(tableStyleId(tblPr));
-  if (!style) return { properties: {}, grid, rows };
   const flags = tableStyleFlags(tblPr);
-  const styled = rows.map((row, r) => ({
-    ...row,
-    cells: row.cells.map((cell, c) => {
-      const at = { row: r, rowCount: rows.length, col: c, colCount: grid.length };
-      const part = cellStyle(style, flags, at, colors, theme);
-      const tc = sources[r]?.[c];
-      return withCellStyle(cell, tc && cellSaysNoFill(tc) ? withoutFill(part) : part);
-    }),
-  }));
-  return { properties: {}, grid, rows: styled };
+  // The table's own fill lies under all its cells: a cell that has none, of
+  // its own or from the style, shows it. tdf127237 says `a:noFill` on every
+  // cell over a blue table, and drew white under the style's white text.
+  const tableFill = tblPr ? cellFillHex(tblPr, colors) : undefined;
+  const onTable = (cell: TableCell): TableCell =>
+    tableFill === undefined || cell.properties.shading
+      ? cell
+      : { ...cell, properties: { ...cell.properties, shading: { colorHex: tableFill } } };
+  const trs = poChildren(tbl).filter((tr) => poIs(tr, 'a:tr'));
+  // A table sets its text in the theme's minor font wherever its style names
+  // no face, and where it has no style at all: over the master's otherStyle,
+  // whose size and alignment still reach the cell but whose face does not.
+  // PowerPoint reads Georgia, our probes' minor font, back from every cell
+  // of a styleless table whose otherStyle says `+mj-lt` (i9b) or Tahoma (i9d),
+  // empty or `lang="ja-JP"`; the deck default's face reaches only a text box
+  // (i9c). A run that names its own face keeps it.
+  const minorFace = theme?.fonts?.minor.latin || undefined;
+  const tableFace: RunProperties | undefined = minorFace
+    ? { fontFamily: { ascii: minorFace, hAnsi: minorFace } }
+    : undefined;
+  // §21.1.3.16 `a:tc@rowSpan` — a vertical merge ends on the row its origin's
+  // span reaches, and that continuation is the merge's 'end' (CellMerge), as the
+  // .docx, .doc and .xlsx readers mark it: left a 'middle', it kept the merged
+  // box's bottom rule from being drawn, which no row below put back when the
+  // merge ran to the foot of the table (tdf135843_insideH's last left cell).
+  const mergeEnds = new Set<string>();
+  trs.forEach((tr, r) => {
+    poChildren(tr)
+      .filter((tc) => poIs(tc, 'a:tc'))
+      .forEach((tc, col) => {
+        const span = poIntAttr(tc, 'rowSpan') ?? 1;
+        if (span > 1) mergeEnds.add(`${Math.min(r + span, trs.length) - 1}:${col}`);
+      });
+  });
+  // A cell's text is read with its part of the style already known: the style
+  // sets it over the master's text style and under the cell's own runs, so the
+  // master's `tx1` cannot turn a white header black.
+  const rows = trs.map((tr, r) => {
+    // A cell stands in the grid column its place among ALL the row's cells
+    // gives, the ones a span covers included.
+    const all = poChildren(tr).filter((tc) => poIs(tc, 'a:tc'));
+    return parseTableRow(tr, rowCells(tr), (tc) => {
+      const at = {
+        row: r,
+        rowCount: trs.length,
+        col: all.indexOf(tc),
+        colCount: grid.length,
+        colSpan: poIntAttr(tc, 'gridSpan') ?? 1,
+        rowSpan: poIntAttr(tc, 'rowSpan') ?? 1,
+      };
+      const part = style ? cellStyle(style, flags, at, colors, theme) : undefined;
+      const read = parseTableCell(
+        tc,
+        colors,
+        cascade?.tableCells,
+        part ? { ...tableFace, ...cellTextProps(part) } : tableFace,
+        theme?.fonts,
+      );
+      const cell =
+        read.properties.merge === 'middle' && mergeEnds.has(`${r}:${at.col}`)
+          ? { ...read, properties: { ...read.properties, merge: 'end' as const } }
+          : read;
+      return onTable(
+        part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell,
+      );
+    });
+  });
+  return { properties: {}, grid, rows };
 }
 
 // The cells a row HAS: a horizontal-merge continuation is covered by the
@@ -1466,7 +1656,11 @@ function rowCells(tr: PoNode): Array<PoNode> {
   return poChildren(tr).filter((tc) => poIs(tc, 'a:tc') && poAttr(tc, 'hMerge') !== '1');
 }
 
-function parseTableRow(tr: PoNode, cells: Array<PoNode>, colors: ColorResolver): TableRow {
+function parseTableRow(
+  tr: PoNode,
+  cells: Array<PoNode>,
+  parseCell: (tc: PoNode, col: number) => TableCell,
+): TableRow {
   const h = poIntAttr(tr, 'h');
   // §21.1.3.18 `a:tr@h` — the height the row asks for, which it keeps unless
   // its own text needs more. Stated without a rule it was ignored entirely, and
@@ -1474,13 +1668,21 @@ function parseTableRow(tr: PoNode, cells: Array<PoNode>, colors: ColorResolver):
   // 36pt, 29pt, 15pt and we drew four equal thin ones).
   return {
     properties: { ...(h !== undefined ? { height: emuToPt(h), heightRule: 'atLeast' } : {}) },
-    cells: cells.map((tc) => parseTableCell(tc, colors)),
+    cells: cells.map(parseCell),
   };
 }
 
-function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
+function parseTableCell(
+  tc: PoNode,
+  colors: ColorResolver,
+  cascade: PlaceholderCascade | undefined,
+  styleRun: RunProperties | undefined,
+  themeFonts: ThemeFonts | undefined,
+): TableCell {
   const txBody = poChildren(tc).find((c) => poIs(c, 'a:txBody'));
-  const content = txBody ? txBodyParagraphs(txBody, undefined, undefined, colors, undefined) : [];
+  const content = txBody
+    ? txBodyParagraphs(txBody, undefined, cascade, colors, undefined, styleRun, themeFonts)
+    : [];
   const gridSpan = poIntAttr(tc, 'gridSpan');
   const rowSpan = poIntAttr(tc, 'rowSpan');
   // Vertical merge: the origin carries @rowSpan (→ 'start'); a continuation cell
@@ -1492,11 +1694,25 @@ function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
         ? 'middle'
         : undefined;
   const tcPr = poChildren(tc).find((c) => poIs(c, 'a:tcPr'));
+  // §21.1.3.17 `@marL`/`@marR`/`@marT`/`@marB` — the cell's margins, a tenth of
+  // an inch at the sides and half that above and below when it states none:
+  // PowerPoint reads 7.2 and 3.6 pt back on every cell of probe i6a. Left to
+  // Word's 5.4 pt sides and no top at all, a slide table's text touched the
+  // rule above it, and a turned cell's lines, which run along the height,
+  // began at the cell's very edge.
+  const mar = (name: string, emu: number): Pt =>
+    emuToPt((tcPr ? poIntAttr(tcPr, name) : undefined) ?? emu);
+  const margins = {
+    left: mar('marL', 91440),
+    right: mar('marR', 91440),
+    top: mar('marT', 45720),
+    bottom: mar('marB', 45720),
+  };
   const shadingHex = tcPr ? cellFillHex(tcPr, colors) : undefined;
   const borders = tcPr ? cellOwnBorders(tcPr, colors) : undefined;
   // §21.1.3.17 `@vert` — the cell's text turned a quarter. `eaVert` is the East
-  // Asian spelling of the same clockwise turn; the WordArt variants stack
-  // upright glyphs, which is not a turn and is left flat.
+  // Asian spelling of the same clockwise turn; `wordArtVert` stacks upright
+  // glyphs, which is not a turn (CellProperties.stacked).
   const vert = tcPr ? poAttr(tcPr, 'vert') : undefined;
   const textDirection =
     vert === 'vert' || vert === 'eaVert' || vert === 'mongolianVert'
@@ -1504,13 +1720,36 @@ function parseTableCell(tc: PoNode, colors: ColorResolver): TableCell {
       : vert === 'vert270'
         ? ('vert270' as const)
         : undefined;
+  // §21.1.3.17 `@anchor` — where the text sits in a cell taller than it: at
+  // the top, the middle or the bottom between the top and bottom margins
+  // (probe i8p). A turned cell's text sits across it the same way, from the
+  // side its lines' tops face (see CellProperties.turnedMeasure). Unread,
+  // every cell's text stood at the top: tdf131905's and tdf149785's figures,
+  // which the deck sets in the middle of their rows.
+  const anchor = tcPr ? poAttr(tcPr, 'anchor') : undefined;
+  const verticalAlign =
+    anchor === 'ctr'
+      ? ('center' as const)
+      : anchor === 'b'
+        ? ('bottom' as const)
+        : anchor === 't'
+          ? ('top' as const)
+          : undefined;
   return {
     properties: {
       ...(gridSpan !== undefined && gridSpan > 1 ? { colSpan: gridSpan } : {}),
       ...(merge ? { merge } : {}),
       ...(shadingHex ? { shading: { colorHex: shadingHex } } : {}),
       ...(borders ? { borders } : {}),
-      ...(textDirection ? { textDirection } : {}),
+      margins,
+      ...(verticalAlign ? { verticalAlign } : {}),
+      // …and its lines break at the height its row asks for, which the row then
+      // keeps: PowerPoint wraps tdf100926's "Top to Bottom vertical text" in
+      // two lines in its 119 pt row, and breaks a word longer than a 100 pt
+      // row inside the word (probe i6c).
+      ...(textDirection ? { textDirection, turnedMeasure: 'row' as const } : {}),
+      // …and stacked, its characters upright one under another (probe i8v).
+      ...(vert === 'wordArtVert' ? { stacked: true as const } : {}),
     },
     content,
   };
@@ -1543,7 +1782,8 @@ function cellSaysNoFill(tc: PoNode): boolean {
   return tcPr !== undefined && poChildren(tcPr).some((c) => poIs(c, 'a:noFill'));
 }
 
-// a:tcPr/a:solidFill → the cell background hex (srgb or theme scheme colour).
+// a:tcPr/a:solidFill (or a table's a:tblPr/a:solidFill) → the background hex
+// (srgb or theme scheme colour).
 function cellFillHex(tcPr: PoNode, colors: ColorResolver): string | undefined {
   const solidFill = poChildren(tcPr).find((c) => poIs(c, 'a:solidFill'));
   if (!solidFill) return undefined;

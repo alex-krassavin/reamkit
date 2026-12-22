@@ -68,6 +68,7 @@ export function fontRec(opts: {
   underline?: boolean;
   colorIndex?: number;
   name?: string;
+  charset?: number;
 }): Uint8Array {
   const nm = ascii(opts.name ?? 'Arial');
   const d = new Uint8Array(14 + 2 + nm.length);
@@ -77,6 +78,7 @@ export function fontRec(opts: {
   v.setUint16(4, opts.colorIndex ?? 0x7fff, true); // icv (0x7FFF = auto)
   v.setUint16(6, opts.bold ? 700 : 400, true); // bls
   d[10] = opts.underline ? 1 : 0; // uls
+  d[12] = opts.charset ?? 0; // bCharSet
   d[14] = opts.name ? opts.name.length : 4; // cch
   d[15] = 0; // compressed
   d.set(nm, 16);
@@ -110,6 +112,8 @@ export function xfRec(opts: {
   wrap?: boolean;
   rotation?: number;
   indent?: number;
+  /** [MS-XLS] 2.4.353 iReadOrder: 0 context, 1 left to right, 2 right to left. */
+  readOrder?: number;
   fill?: { pattern: number; fg?: number; bg?: number };
   left?: XfBorder;
   right?: XfBorder;
@@ -123,7 +127,7 @@ export function xfRec(opts: {
   v.setUint16(4, 0, true); // attrs (cell XF)
   d[6] = (opts.halign ?? 0) | (opts.wrap ? 0x08 : 0) | ((opts.valign ?? 2) << 4);
   d[7] = opts.rotation ?? 0;
-  d[8] = opts.indent ?? 0;
+  d[8] = (opts.indent ?? 0) | ((opts.readOrder ?? 0) << 6);
   const brd1 =
     (opts.left?.style ?? 0) |
     ((opts.right?.style ?? 0) << 4) |
@@ -400,10 +404,14 @@ function sstData(strings: ReadonlyArray<string>): Uint8Array {
   hv.setUint32(4, strings.length, true); // cstUnique
   parts.push(head);
   for (const s of strings) {
-    const bytes = ascii(s);
+    // A string with a character past U+00FF is stored as UTF-16 (fHighByte).
+    const wide = Array.from(s).some((c) => c.charCodeAt(0) > 0xff);
+    const bytes = wide
+      ? new Uint8Array(Uint16Array.from(s, (c) => c.charCodeAt(0)).buffer)
+      : ascii(s);
     const sd = new Uint8Array(3 + bytes.length);
     new DataView(sd.buffer).setUint16(0, s.length, true);
-    sd[2] = 0; // compressed
+    sd[2] = wide ? 1 : 0;
     sd.set(bytes, 3);
     parts.push(sd);
   }
@@ -424,13 +432,13 @@ function dateModeData(date1904: boolean): Uint8Array {
   return d;
 }
 
-function boundSheetData(name: string): Uint8Array {
+function boundSheetData(name: string, chart = false, hsState = 0): Uint8Array {
   const nm = ascii(name);
   const d = new Uint8Array(6 + 2 + nm.length);
   const v = new DataView(d.buffer);
   v.setUint32(0, 0, true); // lbPlyPos — patched later
-  d[4] = 0; // visibility
-  d[5] = 0; // dt = worksheet
+  d[4] = hsState; // 0 visible, 1 hidden, 2 very hidden
+  d[5] = chart ? 2 : 0; // dt = chart sheet / worksheet
   d[6] = name.length; // cch
   d[7] = 0; // flags: compressed
   d.set(nm, 8);
@@ -501,6 +509,8 @@ interface ChartRange {
   r1: number;
   c0: number;
   c1: number;
+  /** The ExternSheet XTI the 3-D reference reads (0 when absent). */
+  ixti?: number;
 }
 
 // An AI record (0x1051) whose formula is a ptgArea3d over `range`.
@@ -508,7 +518,7 @@ function aiRec(id: number, range: ChartRange): Uint8Array {
   const rgce = new Uint8Array(11);
   const rv = new DataView(rgce.buffer);
   rgce[0] = 0x3b; // ptgArea3d
-  rv.setUint16(1, 0, true); // ixti
+  rv.setUint16(1, range.ixti ?? 0, true); // ixti
   rv.setUint16(3, range.r0, true);
   rv.setUint16(5, range.r1, true);
   rv.setUint16(7, range.c0, true);
@@ -520,6 +530,37 @@ function aiRec(id: number, range: ChartRange): Uint8Array {
   dv.setUint16(6, rgce.length, true); // cce
   d.set(rgce, 8);
   return rec(0x1051, d);
+}
+
+// The series-name AI (id 0) as Excel writes one read from a cell: a PtgRef3d.
+function nameRefRec(ref: { row: number; col: number; ixti?: number }): Uint8Array {
+  const d = new Uint8Array(8 + 7);
+  const dv = new DataView(d.buffer);
+  d[0] = 0; // id = series name
+  d[1] = 2; // rt = worksheet reference
+  dv.setUint16(6, 7, true); // cce
+  d[8] = 0x3a; // ptgRef3d
+  dv.setUint16(9, ref.ixti ?? 0, true);
+  dv.setUint16(11, ref.row, true);
+  dv.setUint16(13, ref.col, true);
+  return rec(0x1051, d);
+}
+
+// §2.4.271 SupBook linking the workbook to itself (cch 0x0401), and §2.4.106
+// ExternSheet's XTIs: each a SupBook index and a first and last sheet tab.
+export function selfSupBookRec(sheets: number): Uint8Array {
+  return rec(0x01ae, Uint8Array.of(sheets & 0xff, sheets >> 8, 0x01, 0x04));
+}
+export function externSheetRec(tabs: ReadonlyArray<number>): Uint8Array {
+  const d = new Uint8Array(2 + tabs.length * 6);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, tabs.length, true);
+  tabs.forEach((tab, i) => {
+    v.setUint16(2 + i * 6, 0, true);
+    v.setUint16(2 + i * 6 + 2, tab, true);
+    v.setUint16(2 + i * 6 + 4, tab, true);
+  });
+  return rec(0x0017, d);
 }
 
 function seriesTextRec(name: string): Uint8Array {
@@ -537,6 +578,9 @@ export function chartRecords(opts: {
   values: ChartRange;
   categories?: ChartRange;
   name?: string;
+  nameRef?: { row: number; col: number; ixti?: number };
+  /** MS-XLS §2.4.261 ShtProps' flags; absent, the chart has no such record. */
+  shtProps?: number;
 }): Array<Uint8Array> {
   const bof = new Uint8Array(16);
   const bv = new DataView(bof.buffer);
@@ -556,6 +600,8 @@ export function chartRecords(opts: {
     aiRec(1, opts.values),
   ];
   if (opts.categories) out.push(aiRec(2, opts.categories));
+  if (opts.shtProps !== undefined) out.push(rec(0x1044, Uint8Array.of(opts.shtProps, 0, 0, 0)));
+  if (opts.nameRef) out.push(nameRefRec(opts.nameRef));
   if (opts.name) out.push(seriesTextRec(opts.name));
   out.push(rec(0x000a, new Uint8Array(0))); // chart EOF
   return out;
@@ -574,14 +620,27 @@ export function msoDrawingShapesRec(
     // A grouped shape's ChildAnchor: [left, top, right, bottom] in the group's
     // coordinate space. Emitted INSTEAD of a ClientAnchor.
     childAnchor?: [number, number, number, number];
+    // [MS-ODRAW] Group Shape Boolean Properties, as stored (0x00020002 hides it).
+    groupShapeBools?: number;
   }>,
   // The group shape that opens the container: its coordinate space and the cells
   // it covers, so a child's ChildAnchor resolves (XLS-5).
   group?: {
     box: [number, number, number, number]; // x, y, right, bottom
     cells: [number, number, number, number]; // col1, row1, col2, row2
+    groupShapeBools?: number;
   },
 ): Uint8Array {
+  // An OfficeArtFOPT of simple properties, each an id and its value.
+  const opt = (props: ReadonlyArray<readonly [number, number]>): Uint8Array => {
+    const d = new Uint8Array(6 * props.length);
+    const v = new DataView(d.buffer);
+    props.forEach(([id, value], i) => {
+      v.setUint16(i * 6, id, true);
+      v.setUint32(i * 6 + 2, value >>> 0, true);
+    });
+    return escher(3, props.length, 0xf00b, d);
+  };
   const clientAnchor = (cells: [number, number, number, number]): Uint8Array => {
     const anc = new Uint8Array(18);
     const av = new DataView(anc.buffer);
@@ -593,13 +652,12 @@ export function msoDrawingShapesRec(
   };
   const sps = shapes.map((s) => {
     const children: Array<Uint8Array> = [escher(2, s.shapeType, 0xf00a, new Uint8Array(8))]; // Sp
+    const props: Array<readonly [number, number]> = [];
     if (s.fillRgb) {
-      const d = new Uint8Array(6);
-      const v = new DataView(d.buffer);
-      v.setUint16(0, 0x0181, true); // fillColor property id
-      v.setUint32(2, (s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)) >>> 0, true);
-      children.push(escher(3, 1, 0xf00b, d)); // OPT, 1 property
+      props.push([0x0181, s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)]); // fillColor
     }
+    if (s.groupShapeBools !== undefined) props.push([0x03bf, s.groupShapeBools]);
+    if (props.length > 0) children.push(opt(props));
     if (s.childAnchor) {
       const ca = new Uint8Array(16);
       const cv = new DataView(ca.buffer);
@@ -624,6 +682,7 @@ export function msoDrawingShapesRec(
         concat([
           escher(1, 0, 0xf009, box),
           escher(2, 0, 0xf00a, new Uint8Array(8)),
+          ...(group.groupShapeBools !== undefined ? [opt([[0x03bf, group.groupShapeBools]])] : []),
           clientAnchor(group.cells),
         ]),
       ),
@@ -910,18 +969,37 @@ export function condFmt12Rec(opts: {
 // === View records (frozen panes + row heights) — XLS-VIEW =====================
 
 // Row (0x0208): row index + miyRw height in twips; option-flag bit 0x40 (fUnsynced)
-// marks a manually-set (custom) height — only such rows are read back.
+// marks a manually-set (custom) height and 0x20 (fDyZero) a hidden row — only
+// such rows are read back.
 export function rowRec(opts: {
   readonly row: number;
   readonly heightPt: number;
   readonly custom?: boolean;
+  readonly hidden?: boolean;
 }): Uint8Array {
   const d = new Uint8Array(16);
   const v = new DataView(d.buffer);
   v.setUint16(0, opts.row, true); // rw
   v.setUint16(6, Math.round(opts.heightPt * 20) & 0x7fff, true); // miyRw (twips)
-  v.setUint16(12, opts.custom ? 0x40 : 0, true); // option flags (fUnsynced)
+  v.setUint16(12, (opts.custom ? 0x40 : 0) | (opts.hidden ? 0x20 : 0), true); // option flags
   return rec(0x0208, d);
+}
+
+// ColInfo (0x007D): a span of columns, their width in characters, and — bit 0x01
+// of the option flags (fHidden) — whether they are hidden.
+export function colInfoRec(opts: {
+  readonly first: number;
+  readonly last: number;
+  readonly widthChars: number;
+  readonly hidden?: boolean;
+}): Uint8Array {
+  const d = new Uint8Array(12);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, opts.first, true);
+  v.setUint16(2, opts.last, true);
+  v.setUint16(4, Math.round(opts.widthChars * 256), true); // coldx
+  v.setUint16(8, opts.hidden ? 0x01 : 0, true);
+  return rec(0x007d, d);
 }
 
 // Window2 (0x023E): the sheet window option flags — bit 0x08 (fFrozen) tells the
@@ -946,6 +1024,10 @@ export function paneRec(opts: { readonly cols: number; readonly rows: number }):
 export interface XlsSheetInput {
   readonly name: string;
   readonly records: ReadonlyArray<Uint8Array>;
+  /** A chart sheet (BoundSheet8 dt 2): its substream's BOF says dt 0x20. */
+  readonly chart?: boolean;
+  /** BoundSheet8's hsState: 1 hidden, 2 very hidden (by a macro). */
+  readonly hsState?: 1 | 2;
 }
 
 // Assemble the full Workbook stream and wrap it in a CFB → `.xls` bytes.
@@ -973,7 +1055,7 @@ export function buildWorkbookStream(opts: {
   // are known. Records are wrapped (length-prefixed) only AFTER patching, since
   // rec() copies the data. The EOF and the (pre-wrapped) style records bracket
   // the unwrapped globals records.
-  const boundData = opts.sheets.map((s) => boundSheetData(s.name));
+  const boundData = opts.sheets.map((s) => boundSheetData(s.name, s.chart === true, s.hsState));
   const globalRecs: Array<{ type: number; data: Uint8Array }> = [
     { type: 0x0809, data: bofData(0x0005) },
   ];
@@ -990,7 +1072,11 @@ export function buildWorkbookStream(opts: {
   const globalsLen = globalRecs.reduce((n, r) => n + 4 + r.data.length, 0) + extraLen + eof.length;
 
   const sheetStreams = opts.sheets.map((s) =>
-    concat([rec(0x0809, bofData(0x0010)), ...s.records, rec(0x000a, new Uint8Array(0))]),
+    concat([
+      rec(0x0809, bofData(s.chart === true ? 0x0020 : 0x0010)),
+      ...s.records,
+      rec(0x000a, new Uint8Array(0)),
+    ]),
   );
 
   // Patch each BoundSheet8's lbPlyPos to its sheet substream's byte offset.

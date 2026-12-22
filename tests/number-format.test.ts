@@ -126,6 +126,21 @@ describe('applyNumberFormat — dates', () => {
     expect(applyNumberFormat(JAN_1_2024, 170, fmt)).toBe('01.01.2024');
   });
 
+  it('writes a month where the code names nothing else, and leaves a number’s letter alone', () => {
+    // A cell of `mmmm` printed those four letters.
+    const as = (code: string) => applyNumberFormat('45500.5', 171, new Map([[171, code]]));
+    expect(['m', 'mm', 'mmm', 'mmmm', 'mmmmm', '[$-409]mmmm;@'].map(as)).toEqual([
+      '7',
+      '07',
+      'Jul',
+      'July',
+      'J',
+      'July',
+    ]);
+    expect(as('0"m"')).toBe('45501m');
+    expect(as('0m')).toBe('45501m');
+  });
+
   it('applies a custom format with month name (d mmmm yyyy)', () => {
     const fmt = new Map<number, string>([[171, 'd mmmm yyyy']]);
     expect(applyNumberFormat(JAN_1_2024, 171, fmt)).toBe('1 January 2024');
@@ -151,6 +166,80 @@ describe('applyNumberFormat — dates', () => {
   it('defaults to 1900 epoch when date1904 is omitted', () => {
     expect(applyNumberFormat('0', 14, noCustom)).toBe('12/30/1899');
     expect(applyNumberFormat('45292', 14, noCustom)).toBe('1/1/2024');
+  });
+});
+
+describe('the era codes g and e (Excel for Mac, our probes eraja1 and eraoth1)', () => {
+  const as = (format: string, serial: number): string =>
+    applyNumberFormat(String(serial), 164, new Map([[164, format]]));
+  // Each era's last day and first: 1912-07-29/30, 1926-12-24/25, 1989-01-07/08,
+  // 2019-04-30 and 05-01, then 2020-01-01 and 2024-05-27.
+  const DAYS = [4594, 4595, 9855, 9856, 32515, 32516, 43585, 43586, 43831, 45439];
+
+  it('writes the era and the year in it in a Japanese locale', () => {
+    expect(DAYS.map((d) => as('[$-411]g', d)).join(' ')).toBe('M T T S S H H R R R');
+    expect(DAYS.map((d) => as('[$-411]gg', d)).join('')).toBe('明大大昭昭平平令令令');
+    expect(as('[$-411]ggg', 32516)).toBe('平成');
+    expect(as('[$-411]gggg', 32516)).toBe('平成');
+    expect(DAYS.map((d) => as('[$-411]e', d)).join(' ')).toBe('45 1 15 1 64 1 31 1 2 6');
+    expect(DAYS.map((d) => as('[$-411]ee', d)).join(' ')).toBe('45 01 15 01 64 01 31 01 02 06');
+    expect(as('[$-411]ggge"年"m"月"d"日"', 43586)).toBe('令和1年5月1日');
+    expect(as('[$-411]ggg ee', 45439)).toBe('令和 06');
+    // A currency's locale code names the language as well.
+    expect(as('[$¥-411]ggg', 9856)).toBe('昭和');
+  });
+
+  it('writes the first year 元 in the gannen locale, where it stands before 年', () => {
+    const gannen = '[$-ja-JP-x-gannen]ggge"年"m"月"d"日"';
+    expect(as(gannen, 43586)).toBe('令和元年5月1日');
+    expect(as(gannen, 4595)).toBe('大正元年7月30日');
+    expect(as(gannen, 43831)).toBe('令和2年1月1日');
+    expect(as('[$-ja-JP-x-gannen]e', 43586)).toBe('1');
+    expect(as('[$-ja-JP-x-gannen]ee', 43586)).toBe('01');
+  });
+
+  it('writes no era and the whole year in any other locale, and in none', () => {
+    for (const locale of ['', '[$]', '[$-409]', '[$-404]', '[$-412]', '[$-804]']) {
+      expect([locale, as(`${locale}e`, 45439)]).toEqual([locale, '2024']);
+      expect([locale, as(`${locale}ee`, 45439)]).toEqual([locale, '2024']);
+      expect([locale, as(`${locale}ggg`, 45439)]).toEqual([locale, '']);
+    }
+    // tdf161301.xlsx's formatCode, beside the gannen one it writes as formatCode16.
+    expect(as('[$]ggge"年"m"月"d"日";@', 45440)).toBe('2024年5月28日');
+  });
+
+  it('reads a numFmt by its formatCode16 where it has one (tdf161301.xlsx, our probe erafc1)', async () => {
+    const styles = (numFmt: string): string =>
+      `<numFmts count="1">${numFmt}</numFmts>` +
+      '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="2"><fill><patternFill patternType="none"/></fill>' +
+      '<fill><patternFill patternType="gray125"/></fill></fills>' +
+      '<borders count="1"><border/></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="176" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>';
+    const shown = async (numFmt: string): Promise<string> => {
+      const xlsx = buildXlsx({
+        rows: [[{ value: 43586, styleIndex: 1 }], [{ value: 45440, styleIndex: 1 }]],
+        stylesXml: styles(numFmt),
+      });
+      return new TextDecoder().decode(await Ream.parse(xlsx).convert('html'));
+    };
+    const plain = '[$]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;;@';
+    const gannen = '[$-ja-JP-x-gannen]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;;@';
+    const both = await shown(
+      `<numFmt numFmtId="176" formatCode="${plain}" x16r2:formatCode16="${gannen}"/>`,
+    );
+    expect(both).toContain('令和元年5月1日');
+    expect(both).toContain('令和6年5月28日');
+    const alone = await shown(`<numFmt numFmtId="176" formatCode="${plain}"/>`);
+    expect(alone).toContain('2019年5月1日');
+    expect(alone).toContain('2024年5月28日');
+  });
+
+  it('leaves a number format with an exponent or General alone', () => {
+    expect(as('0.0E+0', 45439)).toBe('4.5E+4');
+    expect(as('[Red]General', 45439)).toBe('45439');
   });
 });
 

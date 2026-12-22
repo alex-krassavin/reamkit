@@ -22,8 +22,12 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
+import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
+import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
+import { pageFieldCode } from '@/core/numbering/page-fields';
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { isWmf } from '@/core/metafile/wmf';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
@@ -68,6 +72,10 @@ const OFF_LCBPLCFHDD = 0xf6;
 const OFF_FCDOP = 0x192; // fibRgFcLcb97.fcDop — the document properties (Dop)
 const OFF_LCBDOP = 0x196;
 const DOP_DXATAB = 0x0a; // DopBase.dxaTab — the automatic tab stops' interval, in twips
+// Dop2000.copts, 508 bytes in, starts with the Copts80 a Word 97 file has too;
+// the byte after it holds fFtnLayoutLikeWW8, its second bit.
+const DOP_COPTS_LAYOUT = 512;
+const COPTS_FTN_LAYOUT_LIKE_WW8 = 0x02;
 const OFF_FCSTSHF = 0xa2; // fibRgFcLcb97.fcStshf — the style sheet (STSH)
 const OFF_LCBSTSHF = 0xa6;
 const OFF_FCSTTBFFFN = 0x112; // fibRgFcLcb97.fcSttbfFfn — the font table
@@ -111,6 +119,9 @@ const SPRM_C_FITALIC = 0x0836;
 const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
 const SPRM_C_FSMALL_CAPS = 0x083a; // small capitals, a toggle
 const SPRM_C_FCAPS = 0x083b; // capitals, a toggle
+const SPRM_C_FVANISH = 0x083c; // hidden text, a toggle (w:vanish)
+const SPRM_C_FWEB_HIDDEN = 0x0811; // hidden on a web page (w:webHidden)
+const SPRM_C_FSPEC_VANISH = 0x0818; // a style separator's paragraph mark (w:specVanish)
 const SPRM_C_ISS = 0x2a48; // 0 on the baseline, 1 superscript, 2 subscript
 const SPRM_C_HPS_POS = 0x4845; // the text raised, in signed half-points (w:position)
 const SPRM_C_DXA_SPACE = 0x8840; // space added after each character (signed twips)
@@ -120,6 +131,9 @@ const SPRM_C_HPS = 0x4a43; // font size, half-points
 const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture placeholder)
 const SPRM_C_FBIDI = 0x085a; // the run is right-to-left (w:rtl)
 const SPRM_C_FCOMPLEX_SCRIPTS = 0x0882; // the run is complex script whole (w:cs)
+const SPRM_C_FBOLD_BI = 0x085c; // bold, in a run so marked (w:bCs), a toggle
+const SPRM_C_FITALIC_BI = 0x085d; // italic, in a run so marked (w:iCs), a toggle
+const SPRM_C_HPS_BI = 0x4a61; // the size, in a run so marked (w:szCs), half-points
 const SPRM_C_PIC_LOCATION = 0x6a03; // picture data offset into the Data stream
 const SPRM_C_SYMBOL = 0x6a09; // a symbol character: the font (ftc), then its code
 const SPRM_C_ISTD = 0x4a30; // the run's character style
@@ -132,15 +146,28 @@ const SPRM_C_RG_LID0_80 = 0x486d; // the run's language
 const SPRM_C_RG_LID1_80 = 0x486e; // the language of its East Asian text
 const SPRM_C_RG_LID0 = 0x4873; // the run's language, Word 2000 on, over sprmCRgLid0_80
 const SPRM_C_RG_LID1 = 0x4874; // the language of its East Asian text, over sprmCRgLid1_80
+const SPRM_C_LID_BI = 0x485f; // the language of its complex-script text
 const SPRM_C_CV = 0x6870; // the text colour, a COLORREF (Word 2000 on)
 const SPRM_C_ICO = 0x2a42; // the text colour, an Ico of the 16-colour palette
 const SPRM_C_HIGHLIGHT = 0x2a0c; // the highlighter's colour, an Ico (0 = none)
 const SPRM_C_SHD = 0xca71; // the run's shading, an SDHOperand: cb, then a Shd
 const SPRM_C_SHD80 = 0x4866; // the run's shading as Word 97 states it, a Shd80
 const PIC_CHAR = 0x01; // the special character a picture occupies in the text
+// The rule a page's notes open with, and the one where a note runs on from the
+// page before, each alone in the header story that is its separator.
+const NOTE_SEPARATORS: ReadonlyMap<number, NoteSeparatorKind> = new Map([
+  [0x03, 'separator'],
+  [0x04, 'continuationSeparator'],
+]);
 const NOTE_MARK = 0x02; // an automatically numbered note's reference, and its number in the note
 const DRAWN_OBJECT = 0x08; // the special character a drawn object (FSPA) is anchored at
-const SPRM_P_JC = 0x2403; // paragraph justification
+// The paragraph's justification: sprmPJc80 names the side of the page, left
+// and right swapped in a right-to-left paragraph; sprmPJc the start or the end
+// of its lines, as the docx w:jc does. Word for Mac writes sprmPJc80 for every
+// alignment it sets and sprmPJc for every one but the start (dirdoc1-w.doc).
+const SPRM_P_JC80 = 0x2403;
+const SPRM_P_JC = 0x2461;
+const SPRM_P_F_BIDI = 0x2441; // the paragraph runs right to left (w:bidi)
 const SPRM_P_DXA_RIGHT = 0x840e; // right indent (twips)
 const SPRM_P_DXA_LEFT = 0x840f; // left indent (twips)
 const SPRM_P_DXA_LEFT1 = 0x8411; // first-line indent (twips, signed)
@@ -151,6 +178,10 @@ const SPRM_P_DXA_LEFT_2000 = 0x845e;
 const SPRM_P_DXA_LEFT1_2000 = 0x8460;
 const SPRM_P_DYA_BEFORE = 0xa413; // space before (twips)
 const SPRM_P_DYA_AFTER = 0xa414; // space after (twips)
+// The space before and the space after are the reader's own, HTML's (w:beforeAutospacing).
+const SPRM_P_F_DYA_BEFORE_AUTO = 0x245b;
+const SPRM_P_F_DYA_AFTER_AUTO = 0x245c;
+const SPRM_P_F_CONTEXTUAL_SPACING = 0x246d; // no space between two of one style (w:contextualSpacing)
 const SPRM_P_DYA_LINE = 0x6412; // line spacing (LSPD)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
 const SPRM_P_F_TTP = 0x2417; // table terminating paragraph (end of row)
@@ -207,10 +238,28 @@ const MAX_ROW_CELLS = 256; // a row's cell count is small; guard a crafted huge 
 const SPRM_P_ILVL = 0x260a; // list level (0–8)
 const SPRM_P_ILFO = 0x460b; // list-format override index (>0 ⇒ the paragraph is a list item)
 const SPRM_S_BKC = 0x3009; // where the section starts (bkc)
+// The section's columns (§2.6.4): how many, less one; the space between them
+// where they are even, which they are unless the section says otherwise; each
+// one's width and the space after it where they are not; and the rule between.
+const SPRM_S_C_COLUMNS = 0x500b;
+const SPRM_S_DXA_COLUMNS = 0x900c;
+const SPRM_S_F_EVENLY_SPACED = 0x3005;
+const SPRM_S_DXA_COL_WIDTH = 0xf203; // the column's index (u8), its width (twips)
+const SPRM_S_DXA_COL_SPACING = 0xf204; // the index of the column before the space, the space
+const SPRM_S_L_BETWEEN = 0x3019;
+const MAX_COLUMNS = 44; // sprmSCcolumns holds 43 at most
 const SPRM_S_F_TITLE_PAGE = 0x300a; // the section's first page has its own header/footer
 const SPRM_S_NFC_PGN = 0x300e; // the numerals of the section's page numbers (MSONFC)
 const SPRM_S_NFC_FTN_REF = 0x5040; // the numerals of the section's footnotes (MSONFC)
 const SPRM_S_NFC_EDN_REF = 0x5042; // the numerals of the section's endnotes (MSONFC)
+// Where the section's footnotes and endnotes start their count again (Rnc: 0
+// never, 1 at the section, 2 on each page) and the number they start at, as
+// Word writes them: its .doc of our probe nstd states 0x303C = 1 and 0x503F =
+// 10 for a section of footnotes starting again at 10 (20.12).
+const SPRM_S_RNC_FTN = 0x303c;
+const SPRM_S_RNC_EDN = 0x303e;
+const SPRM_S_N_FTN = 0x503f;
+const SPRM_S_N_EDN = 0x5041;
 const SPRM_S_F_PGN_RESTART = 0x3011; // the section's page numbers start again
 const SPRM_S_PGN_START_97 = 0x501c; // the number they start again at
 const SPRM_S_XA_PAGE = 0xb01f; // section page width in twips (xaPage)
@@ -225,6 +274,18 @@ const SPRM_S_DZA_GUTTER = 0xb025; // binding space beside the left margin (twips
 // Which header and footer stories the section has — read only from a Word 6
 // file, where it says which the Plcfhdd holds (Word 97's holds all six).
 const SPRM_S_GPRF_IHDT = 0x3014;
+// The page's rules, top, left, bottom, right: a Brc80 each as Word 97 states
+// them, then a Brc each (a count byte, then the Brc) with their exact colours,
+// and sprmSPgbProp, whose pgbApplyTo (bits 0–2) draws them on the section's
+// first page alone (1) or on all its pages but the first (2), and whose
+// pgbOffsetFrom (bits 5–7) measures their space from the paper's edge (1) or
+// from the text (0). Word for Mac writes them so for the .doc it saves from our
+// probes pgb6 (w:pgBorders in each pattern, each side its own colour) and pgb7
+// (w:display), the property only where it is not 0.
+const SPRM_S_BRC_80 = [0x702b, 0x702c, 0x702d, 0x702e] as const;
+const SPRM_S_BRC = [0xd234, 0xd235, 0xd236, 0xd237] as const;
+const SPRM_S_PGB_PROP = 0x522f;
+const PAGE_BRC_SIDES = ['top', 'left', 'bottom', 'right'] as const;
 const MAX_PAGE_TWIPS = 31680; // Word's max page dimension (22 inches) — sanity bound
 const SPRA_LEN = [1, 1, 2, 4, 2, 2, 0, 3];
 // spra-6 sprms whose operand is prefixed by a 2-byte (not 1-byte) length. Only
@@ -254,7 +315,13 @@ const TAB = 0x09; // a tab character
 const FIELD_BEGIN = 0x13; // a field begins; its code (read, never shown) follows
 const FIELD_SEPARATOR = 0x14; // the code ends; the cached result (shown) follows
 const FIELD_END = 0x15; // the field ends
-const MAX_FIELD_INSTR = 64; // how much of a field's code is read for its keyword
+// The two hyphens Word writes as control characters: a w:noBreakHyphen and a
+// w:softHyphen (our probe shydoc1, 17.12: Word for Mac saves them so, and a
+// U+00AD typed in the text as 0xAD).
+const NON_BREAKING_HYPHEN = 0x1e;
+const OPTIONAL_HYPHEN = 0x1f;
+const SOFT_HYPHEN_CODE = 0xad; // U+00AD typed in the text
+const MAX_FIELD_INSTR = 64; // how much of a field's code is read for its keyword and switches
 
 const MAX_TEXT = 1 << 24; // 16M-char guard against a crafted piece table
 
@@ -271,7 +338,9 @@ const MAX_STYLE_DEPTH = 16; // a chain of bases longer than this is a loop
 // its own .doc of a .docx that states no size, at 10 pt (`font size of font
 // object`, 2026-12-14), and LibreOffice writes F13's Normal style back with
 // w:sz 20. Read without it, such a run fell to the cascade root's 11 pt.
-const DEFAULT_CHARS: DocCharProps = { sizeHalfPts: 20 };
+// sprmCHpsBi's default is 20 as well, the size Word gives a .docx run marked
+// w:rtl or w:cs that no layer gives a w:szCs (see `withComplexScriptForm`).
+const DEFAULT_CHARS: DocCharProps = { sizeHalfPts: 20, sizeBiHalfPts: 20 };
 
 /** Run (character) formatting decoded from a CHPX grpprl. */
 export interface DocCharProps {
@@ -281,6 +350,14 @@ export interface DocCharProps {
   readonly underlineKul?: number;
   /** Font size in half-points. */
   readonly sizeHalfPts?: number;
+  /**
+   * Bold, italic and the size (half-points) of a run marked `rtl` or
+   * `complexScript`, which Word sets it in instead of the three above —
+   * `sprmCFBoldBi`, `sprmCFItalicBi`, `sprmCHpsBi`.
+   */
+  readonly boldBi?: boolean;
+  readonly italicBi?: boolean;
+  readonly sizeBiHalfPts?: number;
   /** The font of ASCII characters, by name — `sprmCRgFtc0`. */
   readonly fontAscii?: string;
   /** The font of East Asian characters — `sprmCRgFtc1`. */
@@ -300,6 +377,8 @@ export interface DocCharProps {
   readonly lid?: number;
   /** The language of its East Asian text — `sprmCRgLid1`, `w:lang @w:eastAsia`. */
   readonly lidEastAsia?: number;
+  /** The language of its complex-script text — `sprmCLidBi`, `w:lang @w:bidi`. */
+  readonly lidBi?: number;
   /** The character is special — `sprmCFSpec` (e.g. a picture placeholder). */
   readonly fSpec?: boolean;
   /** `sprmCPicLocation` — offset into the `Data` stream of the picture's PICF. */
@@ -324,6 +403,12 @@ export interface DocCharProps {
   readonly caps?: boolean;
   /** `sprmCFSmallCaps` — its lower-case letters shown as small capitals. */
   readonly smallCaps?: boolean;
+  /** `sprmCFVanish` — hidden text (`w:vanish`). */
+  readonly hidden?: boolean;
+  /** `sprmCFWebHidden` — hidden where the document is shown as a web page. */
+  readonly webHidden?: boolean;
+  /** `sprmCFSpecVanish` — a hidden paragraph mark that is a style separator's. */
+  readonly specVanish?: boolean;
   /** `sprmCIss` — set above or below the baseline (`w:vertAlign`). */
   readonly vertAlign?: 'baseline' | 'superscript' | 'subscript';
   /** `sprmCHpsPos` — raised (lowered where negative), in half-points (`w:position`). */
@@ -517,6 +602,8 @@ export interface DocBorder {
   readonly colorHex: string;
   /** `dptSpace`: how far the line stands off the text it frames, in points. */
   readonly spacePt?: number;
+  /** `fShadow`: the line casts a shadow (§17.3.4 `w:shadow`). */
+  readonly shadow?: boolean;
 }
 
 /**
@@ -587,14 +674,26 @@ export interface DocTab {
 
 /** Paragraph formatting decoded from a PAPX grpprl. */
 export interface DocParaProps {
-  /** Word justification (0 left, 1 center, 2 right, 3 both, 4 distribute). */
+  /**
+   * Word justification (0 left, 1 center, 2 right, 3 both, 4 distribute), left
+   * and right the start and the end of the paragraph's lines, as the docx
+   * `w:jc`.
+   */
   readonly jc?: number;
+  /** The paragraph runs right to left: sprmPFBiDi, the docx `w:bidi`. */
+  readonly bidi?: boolean;
   readonly indentLeftTwips?: number;
   readonly indentRightTwips?: number;
   /** First-line indent, signed (negative = hanging). */
   readonly indentFirstTwips?: number;
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  /** The space before is HTML's, whatever length is stated — `sprmPFDyaBeforeAuto`. */
+  readonly spaceBeforeAuto?: boolean;
+  /** The space after is HTML's, whatever length is stated — `sprmPFDyaAfterAuto`. */
+  readonly spaceAfterAuto?: boolean;
+  /** No space stands between it and one of its own style — `sprmPFContextualSpacing`. */
+  readonly contextualSpacing?: boolean;
   /**
    * `sprmPDyaLine` — the LSPD (§2.9.150): with `multiple`, `dyaLine` is the
    * spacing in 240ths of a line (240 single, 360 one and a half); without it,
@@ -717,10 +816,12 @@ export interface DocRun {
   /** The run is a manual column break (0x0E), alone in a run whose text is `\n`. */
   readonly columnBreak?: boolean;
   /**
-   * The run is the result of a PAGE or NUMPAGES field, whose `text` is the
-   * number Word cached when it last saved.
+   * The run is the result of a page field (see `Run.field`), whose `text` is
+   * the number Word cached when it last saved.
    */
-  readonly field?: 'PAGE' | 'NUMPAGES';
+  readonly field?: PageField;
+  /** What follows the field's name in its code (see `Run.fieldSwitches`). */
+  readonly fieldSwitches?: string;
   /**
    * The run refers to a footnote or an endnote, by its id (its 1-based place
    * in [MS-DOC] PlcffndRef / PlcfendRef). An automatically numbered one has
@@ -732,16 +833,24 @@ export interface DocRun {
   readonly customMark?: true;
   /** The run's text is a symbol font's characters, read as they draw (`sprmCSymbol`). */
   readonly symbolsRead?: true;
+  /** Where `symbolsRead`: the codes it was read from, a code point for each of its text's. */
+  readonly writtenAs?: string;
   /** The symbol face such characters are drawn in, where the run keeps its own (see `Run.symbolFont`). */
   readonly symbolFont?: string;
   /** In a note, the note's own number (its 0x02 character): a run with no text. */
   readonly noteNumber?: true;
+  /** In a separator's story, the rule (its 0x03 or 0x04 character): a run with no text. */
+  readonly noteSeparator?: NoteSeparatorKind;
+  /** The run is a U+00AD typed in the text, alone in a run (see `Run.literalSoftHyphen`). */
+  readonly literalSoftHyphen?: true;
 }
 
 /** One paragraph: its runs plus the decoded paragraph properties. */
 export interface DocParagraph {
   readonly runs: ReadonlyArray<DocRun>;
   readonly props: DocParaProps;
+  /** Its paragraph style, an index into the style sheet, where the file has one. */
+  readonly istd?: number;
   /**
    * The paragraph was ended by a cell mark (0x07) rather than a CR — i.e. it
    * closes a table cell. With `props.rowEnd` it also closes the row.
@@ -762,6 +871,23 @@ export interface DocParagraph {
   readonly markerProps?: DocCharProps;
 }
 
+/** What a kind of note opens with: each separator's paragraphs (see {@link DocRun.noteSeparator}). */
+export type DocNoteSeparators = ReadonlyMap<NoteSeparatorKind, ReadonlyArray<DocParagraph>>;
+
+/** A section's columns (§2.6.4), in twips. */
+export interface DocColumns {
+  readonly count: number;
+  /** `sprmSDxaColumns` — the space between even columns; absent, the application's own. */
+  readonly spaceTwips?: number;
+  /**
+   * `sprmSDxaColWidth` / `sprmSDxaColSpacing` — each column's width and the
+   * space after it, where `sprmSFEvenlySpaced` says that they differ.
+   */
+  readonly uneven?: ReadonlyArray<{ readonly widthTwips: number; readonly spaceTwips: number }>;
+  /** `sprmSLBetween` — a rule stands between the columns. */
+  readonly ruled?: boolean;
+}
+
 /** One section of the main document (§2.8.26 PlcfSed): what its SEP says. */
 export interface DocSection {
   /**
@@ -774,6 +900,8 @@ export interface DocSection {
   readonly pageSize?: { readonly widthPt: number; readonly heightPt: number };
   /** `sprmSFTitlePage` — the first page shows the first-page header and footer. */
   readonly titlePage?: boolean;
+  /** `sprmSCcolumns` and its kin — the section's columns, where it has several. */
+  readonly columns?: DocColumns;
   /** The margins the SEP states, in twips; each absent one is Word's default. */
   readonly margins?: DocMargins;
   /**
@@ -787,6 +915,33 @@ export interface DocSection {
   /** `sprmSNfcFtnRef` / `sprmSNfcEdnRef` — the MSONFC its notes print in, where it states one. */
   readonly footnoteNfc?: number;
   readonly endnoteNfc?: number;
+  /**
+   * `sprmSRncFtn` / `sprmSRncEdn` — where its notes start their count again
+   * (0 never, 1 at the section, 2 on each page), and `sprmSNFtn` /
+   * `sprmSNEdn` the number they start at, where it states them. Word reads
+   * no Dop's nFtn or rncFtn (our probes nstdp1 and nstdp2, 20.12).
+   */
+  readonly footnoteRnc?: number;
+  readonly endnoteRnc?: number;
+  readonly footnoteStart?: number;
+  readonly endnoteStart?: number;
+  /**
+   * `sprmSBrcTop` … `sprmSBrcRight` (or Word 97's `…80` of each) and
+   * `sprmSPgbProp`: the rules drawn around the section's pages, by side, and
+   * whether their space is measured from the paper's edge or from the text.
+   * Absent when no side has a line.
+   */
+  readonly pageBorders?: DocPageBorders;
+}
+
+/** A section's page rules (see {@link DocSection.pageBorders}). */
+export interface DocPageBorders {
+  readonly top?: DocBorder;
+  readonly left?: DocBorder;
+  readonly bottom?: DocBorder;
+  readonly right?: DocBorder;
+  readonly offsetFrom: 'page' | 'text';
+  readonly display?: 'firstPage' | 'notFirstPage';
 }
 
 /**
@@ -895,8 +1050,17 @@ export interface DocContent {
    */
   readonly footnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
   readonly endnotes?: ReadonlyArray<ReadonlyArray<DocParagraph>>;
+  /** What the footnotes and the endnotes open with, where the file states it. */
+  readonly footnoteSeparators?: DocNoteSeparators;
+  readonly endnoteSeparators?: DocNoteSeparators;
+  /** The names of the file's paragraph styles, by {@link DocParagraph.istd}. */
+  readonly styleNames?: ReadonlyMap<number, string>;
+  /** What Normal, the paragraph style at istd 0, says of its text. */
+  readonly normalChars?: DocCharProps;
   /** `Dop.fFacingPages` — even pages show the even header and footer. */
   readonly facingPages?: boolean;
+  /** Copts `fFtnLayoutLikeWW8` — footnotes are laid out as Word 97 did. */
+  readonly footnoteLayoutLikeWW8?: boolean;
   /**
    * `Dop.dxaTab` — the interval of the automatic tab stops, in twips: what a
    * .docx states as §17.15.1.25 `w:defaultTabStop`. Absent when the Dop is too
@@ -961,6 +1125,8 @@ interface BteRun<TProps> {
  */
 interface DocStyles {
   readonly paragraph: (istd: number) => {
+    /** The style itself: 0, Normal, for an index that names no paragraph style. */
+    readonly istd: number;
     readonly para: DocParaProps;
     readonly chars: DocCharProps;
     /**
@@ -975,6 +1141,8 @@ interface DocStyles {
   readonly character: (istd: number, base: DocCharProps) => DocCharProps;
   /** What a style says of the code page of its runs' bytes (a Word 6 file's). */
   readonly codeHints: (istd: number) => CodeHints;
+  /** The paragraph styles' names, by istd. */
+  readonly names: ReadonlyMap<number, string>;
 }
 
 // The font (ftc), charset (sprmCChs) and language a grpprl gives its runs:
@@ -1036,21 +1204,46 @@ function readSections(
     let nfcPgn: number | undefined;
     let nfcFtn: number | undefined;
     let nfcEdn: number | undefined;
+    let rncFtn: number | undefined;
+    let rncEdn: number | undefined;
+    let nFtn: number | undefined;
+    let nEdn: number | undefined;
     let restart = false;
     let pgnStart = 1;
     let xa = 0;
     let ya = 0;
+    // A side's Brc, where the SEP states one, overrides its Brc80: the same
+    // line with its exact colour.
+    const brc80: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
+    const brc: Partial<Record<(typeof PAGE_BRC_SIDES)[number], DocBorder | 'none'>> = {};
+    let pgbProp = 0;
+    let count = 1;
+    let space: number | undefined;
+    let even = true;
+    let ruled = false;
+    const colWidths = new Map<number, number>();
+    const colSpaces = new Map<number, number>();
     const margins: { -readonly [K in keyof DocMargins]: number } = {};
     // A margin past the largest page is no margin: it is left to the default.
     const margin = (key: keyof DocMargins, twips: number): void => {
       if (twips <= MAX_PAGE_TWIPS) margins[key] = twips;
     };
-    for (const { sprm, op } of sprms(grpprl)) {
+    for (const { sprm, op, len } of sprms(grpprl)) {
       if (sprm === SPRM_S_BKC) bkc = grpprl[op];
       else if (sprm === SPRM_S_F_TITLE_PAGE) titlePage = grpprl[op] !== 0;
+      else if (sprm === SPRM_S_C_COLUMNS) count = u16(grpprl, op) + 1;
+      else if (sprm === SPRM_S_DXA_COLUMNS) space = u16(grpprl, op);
+      else if (sprm === SPRM_S_F_EVENLY_SPACED) even = grpprl[op] !== 0;
+      else if (sprm === SPRM_S_DXA_COL_WIDTH) colWidths.set(grpprl[op]!, u16(grpprl, op + 1));
+      else if (sprm === SPRM_S_DXA_COL_SPACING) colSpaces.set(grpprl[op]!, u16(grpprl, op + 1));
+      else if (sprm === SPRM_S_L_BETWEEN) ruled = grpprl[op] !== 0;
       else if (sprm === SPRM_S_NFC_PGN) nfcPgn = grpprl[op];
       else if (sprm === SPRM_S_NFC_FTN_REF) nfcFtn = u16(grpprl, op);
       else if (sprm === SPRM_S_NFC_EDN_REF) nfcEdn = u16(grpprl, op);
+      else if (sprm === SPRM_S_RNC_FTN) rncFtn = grpprl[op];
+      else if (sprm === SPRM_S_RNC_EDN) rncEdn = grpprl[op];
+      else if (sprm === SPRM_S_N_FTN) nFtn = u16(grpprl, op);
+      else if (sprm === SPRM_S_N_EDN) nEdn = u16(grpprl, op);
       else if (sprm === SPRM_S_F_PGN_RESTART) restart = grpprl[op] !== 0;
       else if (sprm === SPRM_S_PGN_START_97) pgnStart = u16(grpprl, op);
       else if (sprm === SPRM_S_XA_PAGE) xa = u16(grpprl, op);
@@ -1063,19 +1256,66 @@ function readSections(
       else if (sprm === SPRM_S_DYA_HDR_BOTTOM) margin('footerTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_DZA_GUTTER) margin('gutterTwips', u16(grpprl, op));
       else if (sprm === SPRM_S_GPRF_IHDT) hdrs = grpprl[op]!;
+      else if (sprm === SPRM_S_PGB_PROP) pgbProp = u16(grpprl, op);
+      else {
+        const old = (SPRM_S_BRC_80 as ReadonlyArray<number>).indexOf(sprm);
+        const exact = (SPRM_S_BRC as ReadonlyArray<number>).indexOf(sprm);
+        if (old >= 0) brc80[PAGE_BRC_SIDES[old]!] = parseBrc80(grpprl, op) ?? 'none';
+        else if (exact >= 0 && len >= 8)
+          brc[PAGE_BRC_SIDES[exact]!] = parseBrc(grpprl, op) ?? 'none';
+      }
+    }
+    const pageBorders: { -readonly [K in keyof DocPageBorders]?: DocPageBorders[K] } = {};
+    for (const side of PAGE_BRC_SIDES) {
+      const line = brc[side] ?? brc80[side];
+      if (line !== undefined && line !== 'none') pageBorders[side] = line;
     }
     grpfIhdt.push(hdrs);
+    // Uneven columns state a width each; one left out leaves them even.
+    const uneven = even
+      ? []
+      : Array.from({ length: Math.min(count, MAX_COLUMNS) }, (_, c) => ({
+          widthTwips: colWidths.get(c) ?? 0,
+          spaceTwips: colSpaces.get(c) ?? 0,
+        }));
+    const columns: DocColumns | undefined =
+      count > 1 && count <= MAX_COLUMNS
+        ? {
+            count,
+            ...(space !== undefined && space <= MAX_PAGE_TWIPS ? { spaceTwips: space } : {}),
+            ...(uneven.length > 0 && uneven.every((c) => c.widthTwips > 0) ? { uneven } : {}),
+            ...(ruled ? { ruled } : {}),
+          }
+        : undefined;
     const sane = xa >= 1 && ya >= 1 && xa <= MAX_PAGE_TWIPS && ya <= MAX_PAGE_TWIPS;
     sections.push({
       ...(bkc !== undefined ? { bkc } : {}),
       ...(sane ? { pageSize: { widthPt: xa / 20, heightPt: ya / 20 } } : {}),
       ...(titlePage ? { titlePage } : {}),
+      ...(columns ? { columns } : {}),
       ...(Object.keys(margins).length > 0 ? { margins } : {}),
       // The start is read only where the count starts again, as Word reads it.
       ...(restart ? { pageNumberStart: pgnStart } : {}),
       ...(nfcPgn ? { pageNumberNfc: nfcPgn } : {}),
       ...(nfcFtn !== undefined ? { footnoteNfc: nfcFtn } : {}),
       ...(nfcEdn !== undefined ? { endnoteNfc: nfcEdn } : {}),
+      ...(rncFtn !== undefined ? { footnoteRnc: rncFtn } : {}),
+      ...(rncEdn !== undefined ? { endnoteRnc: rncEdn } : {}),
+      ...(nFtn !== undefined ? { footnoteStart: nFtn } : {}),
+      ...(nEdn !== undefined ? { endnoteStart: nEdn } : {}),
+      ...(Object.keys(pageBorders).length > 0
+        ? {
+            pageBorders: {
+              ...pageBorders,
+              offsetFrom: ((pgbProp >> 5) & 0x7) === 1 ? ('page' as const) : ('text' as const),
+              ...((pgbProp & 0x7) === 1
+                ? { display: 'firstPage' as const }
+                : (pgbProp & 0x7) === 2
+                  ? { display: 'notFirstPage' as const }
+                  : {}),
+            },
+          }
+        : {}),
     });
   }
   return { sections, ends, grpfIhdt };
@@ -1229,7 +1469,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
         new Map(),
         listTables,
         new Map(),
-        true,
+        'note',
       ),
     );
   const footnoteStories = noteStories(footnotes, ccpText);
@@ -1244,6 +1484,42 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     u32(wd, OFF_FCPLCFHDD),
     u32(wd, OFF_LCBPLCFHDD),
   );
+  // [MS-DOC] §2.8.22 — the first six header stories: the footnotes' separator,
+  // continuation separator and continuation notice, then the endnotes'. Each is
+  // a paragraph of its own style and size, closed by a mark that is no line, as
+  // a header's story is: Word for Mac sets the notes of its own .doc of our
+  // probe fn2 24.9 pt below the text, the line and space of its Normal, where
+  // the separator Word has for a file that states none is 12.5 pt.
+  const separatorsAt = (first: number): DocNoteSeparators | undefined => {
+    const out = new Map<NoteSeparatorKind, ReadonlyArray<DocParagraph>>();
+    for (const [i, kind] of [...NOTE_SEPARATORS.values()].entries()) {
+      const from = hddCps?.[first + i];
+      const to = hddCps?.[first + i + 1];
+      if (from === undefined || to === undefined || to <= from) continue;
+      const start = ccpText + u32(wd, OFF_CCPFTN);
+      const story = buildParagraphs(
+        wd,
+        pieces,
+        chpx,
+        papx,
+        start + from,
+        start + to,
+        picture,
+        new Map(),
+        styles,
+        fonts,
+        new Map(),
+        listTables,
+        new Map(),
+        'separator',
+      );
+      if (story[story.length - 1]?.runs.length === 0) story.pop(); // the closing mark
+      if (story.some((p) => p.runs.length > 0)) out.set(kind, story);
+    }
+    return out.size > 0 ? out : undefined;
+  };
+  const footnoteSeparators = footnoteStories.length > 0 ? separatorsAt(0) : undefined;
+  const endnoteSeparators = endnoteStories.length > 0 ? separatorsAt(3) : undefined;
   const headerFooters = extractHeaderFooters(
     wd,
     hddCps ? { start: ccpText + u32(wd, OFF_CCPFTN), cps: hddCps } : undefined,
@@ -1257,7 +1533,11 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     floats,
     listTables,
   );
-  const { facingPages, dxaTab } = readDop(table, u32(wd, OFF_FCDOP), u32(wd, OFF_LCBDOP));
+  const { facingPages, dxaTab, footnoteLayoutLikeWW8 } = readDop(
+    table,
+    u32(wd, OFF_FCDOP),
+    u32(wd, OFF_LCBDOP),
+  );
   const drawingsNotRead =
     inlineNotRead > 0
       ? {
@@ -1271,7 +1551,11 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(headerFooters ? { headerFooters } : {}),
     ...(footnoteStories.length > 0 ? { footnotes: footnoteStories } : {}),
     ...(endnoteStories.length > 0 ? { endnotes: endnoteStories } : {}),
+    ...(footnoteSeparators ? { footnoteSeparators } : {}),
+    ...(endnoteSeparators ? { endnoteSeparators } : {}),
+    ...(styles ? { styleNames: styles.names, normalChars: styles.paragraph(0).chars } : {}),
     ...(facingPages ? { facingPages } : {}),
+    ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8 } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
@@ -1341,21 +1625,37 @@ function readNotes(
 
 // The Dop's facing pages (fFacingPages, its first bit), the interval of the
 // automatic tab stops ([MS-DOC] DopBase: dxaTab, the u16 after two 32-bit
-// words of bits and copts60, at byte 10) and, in a Word 6 file, the footnote
-// and endnote separators the Plcfhdd holds (grpfIhdt, its second byte). A
-// Word 6 Dop starts as Word 97's does.
+// words of bits and copts60, at byte 10), whether footnotes are laid out as
+// Word 97 did (Dop2000's Copts: fFtnLayoutLikeWW8, a .docx's
+// `w:footnoteLayoutLikeWW8`; no Dop of Word 97's own is that long) and, in a
+// Word 6 file, the footnote and endnote separators the Plcfhdd holds (grpfIhdt,
+// its second byte). A Word 6 Dop starts as Word 97's does.
 function readDop(
   table: Uint8Array,
   fc: number,
   lcb: number,
-): { facingPages: boolean; dxaTab?: number; grpfIhdt: number } {
+): {
+  facingPages: boolean;
+  dxaTab?: number;
+  footnoteLayoutLikeWW8: boolean;
+  grpfIhdt: number;
+} {
   const facingPages = lcb > 0 && fc < table.length && (table[fc]! & 0x01) !== 0;
   const dxaTab =
     lcb >= DOP_DXATAB + 2 && fc + DOP_DXATAB + 2 <= table.length
       ? u16(table, fc + DOP_DXATAB)
       : undefined;
   const grpfIhdt = lcb >= 2 && fc + 2 <= table.length ? table[fc + 1]! : 0;
-  return { facingPages, ...(dxaTab !== undefined ? { dxaTab } : {}), grpfIhdt };
+  const footnoteLayoutLikeWW8 =
+    lcb > DOP_COPTS_LAYOUT &&
+    fc + DOP_COPTS_LAYOUT < table.length &&
+    (table[fc + DOP_COPTS_LAYOUT]! & COPTS_FTN_LAYOUT_LIKE_WW8) !== 0;
+  return {
+    facingPages,
+    ...(dxaTab !== undefined ? { dxaTab } : {}),
+    footnoteLayoutLikeWW8,
+    grpfIhdt,
+  };
 }
 
 // A Word 6.0 or Word 95 file (doc-word6.ts): read the way a Word 97 file is,
@@ -1570,6 +1870,8 @@ interface Std {
   readonly sti: number;
   readonly stk: number;
   readonly base: number;
+  /** Its primary name: the file writes its other names after it, a comma before each. */
+  readonly name?: string;
   readonly papx?: Uint8Array;
   readonly chpx?: Uint8Array;
 }
@@ -1643,7 +1945,7 @@ function parseStyles(
   }
 
   type ParagraphStyle = ReturnType<DocStyles['paragraph']>;
-  const none: ParagraphStyle = { para: {}, chars: defaults };
+  const none: ParagraphStyle = { istd: 0, para: {}, chars: defaults };
   const memo = new Map<number, ParagraphStyle>();
   const paragraph = (istd: number, depth = 0): ParagraphStyle => {
     const hit = memo.get(istd);
@@ -1674,6 +1976,7 @@ function parseStyles(
       // "heading 1" that states body text (9) is body text.
       const fixed = std.sti >= STI_HEADING_1 && std.sti <= STI_HEADING_9 ? std.sti - 1 : undefined;
       out = {
+        istd,
         para: fixed !== undefined ? { ...para, outlineLevel: fixed } : para,
         chars: std.chpx
           ? { ...base.chars, ...decodeChpxGrpprl(std.chpx, base.chars, fonts) }
@@ -1710,6 +2013,11 @@ function parseStyles(
     paragraph: (istd) => paragraph(istd),
     character: (istd, base) => character(istd, base),
     codeHints: (istd) => codeHints(istd),
+    names: new Map(
+      stds.flatMap((std, istd) =>
+        std?.stk === STK_PARAGRAPH && std.name ? [[istd, std.name] as const] : [],
+      ),
+    ),
   };
 }
 
@@ -1725,10 +2033,19 @@ function parseStd(std: Uint8Array, cbStdBase: number, word6 = false): Std | unde
   let q = cbStdBase;
   if (q + 2 > std.length) return { sti, stk, base };
   // The name and its terminator.
+  const cch = word6 ? std[q]! : u16(std, q);
+  let names = '';
   if (word6) {
-    q += 1 + std[q]! + 1;
+    names = String.fromCharCode(...std.subarray(q + 1, q + 1 + cch));
+    q += 1 + cch + 1;
     q += q & 1;
-  } else q += 2 + u16(std, q) * 2 + 2;
+  } else {
+    for (let at = q + 2; at < q + 2 + cch * 2 && at + 2 <= std.length; at += 2) {
+      names += String.fromCharCode(u16(std, at));
+    }
+    q += 2 + cch * 2 + 2;
+  }
+  const name = names.split(',')[0]!;
   const upx: Array<Uint8Array> = [];
   for (let k = 0; k < cupx && q + 2 <= std.length; k++) {
     const cb = u16(std, q);
@@ -1741,7 +2058,7 @@ function parseStd(std: Uint8Array, cbStdBase: number, word6 = false): Std | unde
   if (stk === STK_PARAGRAPH) {
     const papx = upx[0] && upx[0].length >= 2 ? grpprl(upx[0].subarray(2)) : undefined; // past its istd
     const chpx = upx[1] ? grpprl(upx[1]) : undefined;
-    return { sti, stk, base, ...(papx ? { papx } : {}), ...(chpx ? { chpx } : {}) };
+    return { sti, stk, base, name, ...(papx ? { papx } : {}), ...(chpx ? { chpx } : {}) };
   }
   if (stk === STK_CHARACTER) {
     return { sti, stk, base, ...(upx[0] ? { chpx: grpprl(upx[0]) } : {}) };
@@ -2022,7 +2339,13 @@ function tcEdge(d: Uint8Array, off: number): DocCellEdge | undefined {
 // border has a real line style; nil (0x00 / 0xFF) or zero width → no border.
 function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 4 > d.length) return undefined;
-  return borderLine(d[off]!, d[off + 1]!, ICO_RGB[d[off + 2]!] ?? '000000', d[off + 3]! & 0x1f);
+  return borderLine(
+    d[off]!,
+    d[off + 1]!,
+    ICO_RGB[d[off + 2]!] ?? '000000',
+    d[off + 3]! & 0x1f,
+    (d[off + 3]! & 0x20) !== 0,
+  );
 }
 
 // One Brc (§2.9.16): cv (a COLORREF), dptLineWidth (u8, ⅛ pt), brcType (u8),
@@ -2030,7 +2353,13 @@ function parseBrc80(d: Uint8Array, off: number): DocBorder | undefined {
 function parseBrc(d: Uint8Array, off: number): DocBorder | undefined {
   if (off + 8 > d.length) return undefined;
   const cv = colorRefHex(d, off);
-  return borderLine(d[off + 4]!, d[off + 5]!, cv === 'auto' ? '000000' : cv, d[off + 6]! & 0x1f);
+  return borderLine(
+    d[off + 4]!,
+    d[off + 5]!,
+    cv === 'auto' ? '000000' : cv,
+    d[off + 6]! & 0x1f,
+    (d[off + 6]! & 0x20) !== 0,
+  );
 }
 
 // [MS-DOC] §2.9.16 brcType → the ST_Border name of the same pattern. Word for
@@ -2079,6 +2408,7 @@ function borderLine(
   brcType: number,
   hex: string,
   spacePt = 0,
+  shadow = false,
 ): DocBorder | undefined {
   if (brcType === 0x00 || brcType === 0xff || width === 0) return undefined;
   return {
@@ -2086,6 +2416,7 @@ function borderLine(
     widthEighths: Math.max(2, width),
     colorHex: hex,
     ...(spacePt > 0 ? { spacePt } : {}),
+    ...(shadow ? { shadow } : {}),
   };
 }
 
@@ -2476,12 +2807,18 @@ function decodeChpxGrpprl(
   let strike: boolean | undefined;
   let caps: boolean | undefined;
   let smallCaps: boolean | undefined;
+  let hidden: boolean | undefined;
+  let webHidden: boolean | undefined;
+  let specVanish: boolean | undefined;
   let vertAlign: DocCharProps['vertAlign'];
   let raiseHalfPts: number | undefined;
   let spacingTwips: number | undefined;
   let charScale: number | undefined;
   let underlineKul: number | undefined;
   let sizeHalfPts: number | undefined;
+  let boldBi: boolean | undefined;
+  let italicBi: boolean | undefined;
+  let sizeBiHalfPts: number | undefined;
   let fSpec: boolean | undefined;
   let picOffset: number | undefined;
   let symbol: DocCharProps['symbol'];
@@ -2493,6 +2830,7 @@ function decodeChpxGrpprl(
   let lid0Of97: number | undefined;
   let lid1: number | undefined;
   let lid1Of97: number | undefined;
+  let lidBi: number | undefined;
   // Word writes the exact colour (sprmCCv) beside the nearest of the palette
   // (sprmCIco): F10's dark red C00000 comes with ico 13, 800000. The exact one
   // wins whichever comes first; the palette's is for a file that has no other.
@@ -2523,6 +2861,15 @@ function decodeChpxGrpprl(
       case SPRM_C_FSMALL_CAPS:
         smallCaps = toggleBool(d[s.op]!, style.smallCaps);
         break;
+      case SPRM_C_FVANISH:
+        hidden = toggleBool(d[s.op]!, style.hidden);
+        break;
+      case SPRM_C_FWEB_HIDDEN:
+        webHidden = toggleBool(d[s.op]!, style.webHidden);
+        break;
+      case SPRM_C_FSPEC_VANISH:
+        specVanish = toggleBool(d[s.op]!, style.specVanish);
+        break;
       case SPRM_C_ISS:
         // §2.6.1 — "MUST be one of" 0, 1 and 2, so any other says nothing.
         vertAlign = (['baseline', 'superscript', 'subscript'] as const)[d[s.op]!];
@@ -2544,6 +2891,15 @@ function decodeChpxGrpprl(
         break;
       case SPRM_C_HPS:
         sizeHalfPts = u16(d, s.op);
+        break;
+      case SPRM_C_FBOLD_BI:
+        boldBi = toggleBool(d[s.op]!, style.boldBi);
+        break;
+      case SPRM_C_FITALIC_BI:
+        italicBi = toggleBool(d[s.op]!, style.italicBi);
+        break;
+      case SPRM_C_HPS_BI:
+        sizeBiHalfPts = u16(d, s.op);
         break;
       case SPRM_C_RG_FTC0:
         font('fontAscii', u16(d, s.op));
@@ -2589,6 +2945,9 @@ function decodeChpxGrpprl(
       case SPRM_C_RG_LID1_80:
         lid1Of97 = u16(d, s.op);
         break;
+      case SPRM_C_LID_BI:
+        lidBi = u16(d, s.op);
+        break;
       case SPRM_C_CV:
         cv = colorRefHex(d, s.op);
         break;
@@ -2623,17 +2982,24 @@ function decodeChpxGrpprl(
     ...(strike !== undefined ? { strike } : {}),
     ...(caps !== undefined ? { caps } : {}),
     ...(smallCaps !== undefined ? { smallCaps } : {}),
+    ...(hidden !== undefined ? { hidden } : {}),
+    ...(webHidden !== undefined ? { webHidden } : {}),
+    ...(specVanish !== undefined ? { specVanish } : {}),
     ...(vertAlign !== undefined ? { vertAlign } : {}),
     ...(raiseHalfPts !== undefined ? { raiseHalfPts } : {}),
     ...(spacingTwips !== undefined ? { spacingTwips } : {}),
     ...(charScale !== undefined ? { charScale } : {}),
     ...(underlineKul !== undefined ? { underlineKul } : {}),
     ...(sizeHalfPts !== undefined ? { sizeHalfPts } : {}),
+    ...(boldBi !== undefined ? { boldBi } : {}),
+    ...(italicBi !== undefined ? { italicBi } : {}),
+    ...(sizeBiHalfPts !== undefined ? { sizeBiHalfPts } : {}),
     ...named,
     ...(rtl !== undefined ? { rtl } : {}),
     ...(complexScript !== undefined ? { complexScript } : {}),
     ...(lid !== undefined ? { lid } : {}),
     ...(lidEastAsia !== undefined ? { lidEastAsia } : {}),
+    ...(lidBi !== undefined ? { lidBi } : {}),
     ...(fSpec ? { fSpec } : {}),
     ...(picOffset !== undefined ? { picOffset } : {}),
     ...(symbol !== undefined ? { symbol } : {}),
@@ -2647,11 +3013,16 @@ function decodeChpxGrpprl(
 // after spacing (twips).
 function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let jc: number | undefined;
+  let jc80: number | undefined;
+  let bidi: boolean | undefined;
   let indentLeftTwips: number | undefined;
   let indentRightTwips: number | undefined;
   let indentFirstTwips: number | undefined;
   let spaceBeforeTwips: number | undefined;
   let spaceAfterTwips: number | undefined;
+  let spaceBeforeAuto: boolean | undefined;
+  let spaceAfterAuto: boolean | undefined;
+  let contextualSpacing: boolean | undefined;
   let lineSpacing: { dyaLine: number; multiple: boolean } | undefined;
   let inTable: boolean | undefined;
   let rowEnd: boolean | undefined;
@@ -2722,8 +3093,14 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         if (grfbrc & 0x8) padding.right = w;
         break;
       }
+      case SPRM_P_JC80:
+        jc80 = d[s.op]!;
+        break;
       case SPRM_P_JC:
         jc = d[s.op]!;
+        break;
+      case SPRM_P_F_BIDI:
+        bidi = d[s.op] !== 0;
         break;
       case SPRM_P_DXA_LEFT:
       case SPRM_P_DXA_LEFT_2000:
@@ -2742,6 +3119,15 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_DYA_AFTER:
         spaceAfterTwips = u16(d, s.op);
+        break;
+      case SPRM_P_F_DYA_BEFORE_AUTO:
+        spaceBeforeAuto = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_DYA_AFTER_AUTO:
+        spaceAfterAuto = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_CONTEXTUAL_SPACING:
+        contextualSpacing = d[s.op] !== 0;
         break;
       case SPRM_P_DYA_LINE:
         lineSpacing = { dyaLine: i16(d, s.op), multiple: i16(d, s.op + 2) === 1 };
@@ -2912,12 +3298,20 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   const brcBottom = edge('bottom');
   const brcRight = edge('right');
   const brcBetween = edge('between');
+  // sprmPJc where Word wrote it; else sprmPJc80's side of the page, which in a
+  // right-to-left paragraph is the other end of its lines.
+  const logicalJc =
+    jc ?? (jc80 !== undefined && bidi === true && (jc80 === 0 || jc80 === 2) ? 2 - jc80 : jc80);
   return {
-    ...(jc !== undefined ? { jc } : {}),
+    ...(logicalJc !== undefined ? { jc: logicalJc } : {}),
+    ...(bidi !== undefined ? { bidi } : {}),
     ...(indentLeftTwips !== undefined ? { indentLeftTwips } : {}),
     ...(indentRightTwips !== undefined ? { indentRightTwips } : {}),
     ...(indentFirstTwips !== undefined ? { indentFirstTwips } : {}),
     ...(spaceBeforeTwips !== undefined ? { spaceBeforeTwips } : {}),
+    ...(spaceBeforeAuto !== undefined ? { spaceBeforeAuto } : {}),
+    ...(spaceAfterAuto !== undefined ? { spaceAfterAuto } : {}),
+    ...(contextualSpacing !== undefined ? { contextualSpacing } : {}),
     ...(spaceAfterTwips !== undefined ? { spaceAfterTwips } : {}),
     ...(lineSpacing ? { lineSpacing } : {}),
     ...(inTable ? { inTable } : {}),
@@ -3519,6 +3913,8 @@ function readDrawings(
   for (const { cp, at, plc } of anchors) {
     const shape = art?.shapes.get(u32(plc, at));
     const props = shape?.props;
+    // One its author has hidden is on no page, and is no drawing gone missing.
+    if (isHiddenArt(props?.get(ART_GROUP_SHAPE_BOOLS))) continue;
     const pib = props?.get(OPT_PIB);
     const width = i32(plc, at + 12) - i32(plc, at + 4);
     const height = i32(plc, at + 16) - i32(plc, at + 8);
@@ -3627,6 +4023,7 @@ function docShape(
     const children: Array<{ shape: DocShape; xTwips: number; yTwips: number }> = [];
     for (const spid of s.members) {
       const member = ctx.art.shapes.get(spid);
+      if (isHiddenArt(member?.props.get(ART_GROUP_SHAPE_BOOLS))) continue;
       const a = member?.childAnchor;
       if (!member || !a) {
         ctx.notRead.shapes++;
@@ -3788,7 +4185,7 @@ function buildParagraphs(
   floats: ReadonlyMap<number, DocAnchored> = new Map(),
   listTables?: DocListTables,
   noteRefs: ReadonlyMap<number, DocNoteRef> = new Map(),
-  noteStory = false,
+  special: 'note' | 'separator' | undefined = undefined,
 ): Array<DocParagraph> {
   const end = Math.min(cpEnd, cpStart + MAX_TEXT);
   const paragraphs: Array<DocParagraph> = [];
@@ -3807,11 +4204,14 @@ function buildParagraphs(
   let fieldDepth = 0;
   let codeDepth = 0;
   let instr = '';
-  // The PAGE or NUMPAGES field whose result is being read: how deep it is, and
+  // Where the first letter of that code stands: a page field prints its number
+  // in the formatting of it (see `pageFieldCode`).
+  let codeFc: number | undefined;
+  // The page field whose result is being read: its code, how deep it is, and
   // the paragraph and run its result starts at.
   let page:
     | {
-        field: 'PAGE' | 'NUMPAGES';
+        code: PageFieldCode;
         depth: number;
         paragraph: number;
         at: number;
@@ -3854,7 +4254,12 @@ function buildParagraphs(
     // Each run read over the style, and runs of text that come out alike as one.
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
-      const props = !run.picture && !run.shape ? runProps(chpxOf[i], chars) : run.props;
+      const own = runProps(chpxOf[i], chars);
+      // A drawing takes nothing of its character's but whether it is hidden.
+      const props =
+        !run.picture && !run.shape
+          ? own
+          : { ...run.props, ...(own.hidden === true ? { hidden: true } : {}) };
       // A symbol character stands in the text as `(`: it is the character its
       // font draws at its code, as a docx `w:sym` is (see `symbolFontChar`),
       // and a run of its own, in that font where it is an ordinary one, or
@@ -3870,6 +4275,9 @@ function buildParagraphs(
           ...run,
           text: run.text.replaceAll('(', char),
           symbolsRead: true,
+          ...([...char].length === 1
+            ? { writtenAs: run.text.replaceAll('(', String.fromCodePoint(sym.code)) }
+            : {}),
           ...(face === undefined && sym.font !== undefined ? { symbolFont: sym.font } : {}),
           props: face
             ? { ...props, fontAscii: face, fontOther: face, fontEastAsia: face, fontBi: face }
@@ -3911,6 +4319,7 @@ function buildParagraphs(
     paragraphs.push({
       runs: settled,
       props,
+      ...(style ? { istd: style.istd } : {}),
       ...(cellMark ? { cellMark: true } : {}),
       ...(sectionEnd !== undefined ? { sectionEnd } : {}),
       mark,
@@ -3918,6 +4327,11 @@ function buildParagraphs(
         ? {
             markerProps: {
               ...mark,
+              // Whether the number is hidden is its level's to say, not the
+              // mark's (as of a .docx's, see `applyNumbering`).
+              hidden: false,
+              webHidden: false,
+              specVanish: false,
               ...decodeChpxGrpprl(lvl.grpprlChpx, mark, fonts),
             },
           }
@@ -3954,7 +4368,10 @@ function buildParagraphs(
       // Field delimiters: enter the code, reach the separator (the result
       // follows), or end the field. The markers themselves are dropped.
       if (code === FIELD_BEGIN) {
-        if (codeDepth === 0) instr = '';
+        if (codeDepth === 0) {
+          instr = '';
+          codeFc = undefined;
+        }
         fieldDepth++;
         codeDepth++;
         continue;
@@ -3962,20 +4379,20 @@ function buildParagraphs(
       if (code === FIELD_SEPARATOR) {
         const ended = codeDepth > 0;
         if (ended) codeDepth--;
-        // A PAGE or NUMPAGES field prints the number of the page it is set on
-        // and the count of pages, which the layout knows and Word's cache does
+        // A page field prints the number of the page it is set on or a count
+        // of pages, which the layout knows and Word's cache does
         // not: kept as the cached result, 53446.doc's footer read "Page 9" on
         // all twelve pages. Its result becomes one run that says which field it
         // is, the way the docx reader gives it.
         if (ended && codeDepth === 0 && isShapeField(instr)) {
           shapeField = { depth: fieldDepth, drawn: false };
         }
-        const field = ended && codeDepth === 0 && !page ? pageField(instr) : undefined;
+        const field = ended && codeDepth === 0 && !page ? pageFieldCode(instr) : undefined;
         if (field) {
           flushRun();
-          const sep = lookupRun(chpx, fc);
+          const sep = lookupRun(chpx, codeFc ?? fc);
           page = {
-            field,
+            code: field,
             depth: fieldDepth,
             paragraph: paragraphs.length,
             at: runs.length,
@@ -3990,9 +4407,19 @@ function buildParagraphs(
           if (page.paragraph === paragraphs.length) {
             flushRun();
             const result = runs.splice(page.at);
-            const from = chpxOf.splice(page.at)[0] ?? page.sep;
+            const stored = chpxOf.splice(page.at)[0];
+            const { field, switches, keepsResultFormat } = page.code;
+            const from = keepsResultFormat ? (stored ?? page.sep) : page.sep;
             const text = result.map((r) => r.text).join('');
-            push({ text, props: from?.props ?? {}, field: page.field }, from);
+            push(
+              {
+                text,
+                props: from?.props ?? {},
+                field,
+                ...(switches !== undefined ? { fieldSwitches: switches } : {}),
+              },
+              from,
+            );
           }
           page = undefined;
         }
@@ -4004,7 +4431,10 @@ function buildParagraphs(
       if (codeDepth > 0) {
         // Inside a field's code — suppress everything, and read the start of
         // the code of a field opened in view.
-        if (codeDepth === 1 && instr.length < MAX_FIELD_INSTR) instr += String.fromCharCode(code);
+        if (codeDepth === 1 && instr.length < MAX_FIELD_INSTR) {
+          instr += String.fromCharCode(code);
+          if (codeFc === undefined && code > 0x20) codeFc = fc;
+        }
         continue;
       }
       // A note's reference is a run of its own, as a .docx one is: an
@@ -4027,10 +4457,17 @@ function buildParagraphs(
         continue;
       }
       // In a note, its 0x02 is where its number stands.
-      if (noteStory && code === NOTE_MARK) {
+      if (special === 'note' && code === NOTE_MARK) {
         flushRun();
         const from = lookupRun(chpx, fc);
         push({ text: '', props: from?.props ?? {}, noteNumber: true }, from);
+        continue;
+      }
+      const noteSeparator = special === 'separator' ? NOTE_SEPARATORS.get(code) : undefined;
+      if (noteSeparator) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        push({ text: '', props: from?.props ?? {}, noteSeparator }, from);
         continue;
       }
       // A picture occupies a special 0x01 character whose CHPX points (via
@@ -4044,7 +4481,7 @@ function buildParagraphs(
           props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
         if (pic) {
           flushRun();
-          push({ text: '', props: {}, picture: pic }, undefined);
+          push({ text: '', props: {}, picture: pic }, lookupRun(chpx, fc));
         }
         continue; // the 0x01 placeholder itself is not text
       }
@@ -4057,7 +4494,10 @@ function buildParagraphs(
         const drawn = floats.get(piece.cpStart + k);
         if (drawn) {
           flushRun();
-          push({ text: '', props: {}, ...(shapeField ? inLine(drawn) : drawn) }, undefined);
+          push(
+            { text: '', props: {}, ...(shapeField ? inLine(drawn) : drawn) },
+            lookupRun(chpx, fc),
+          );
           if (shapeField) shapeField.drawn = true;
         }
         continue;
@@ -4079,18 +4519,37 @@ function buildParagraphs(
         );
         continue;
       }
+      // §17.3.3.29 — a U+00AD typed in the text is not the optional hyphen
+      // 0x1F is, though it reads as the same character: Word draws it and
+      // never breaks at it, in a .doc as in a .docx (our probe shydoc1, 17.12,
+      // Word's own .doc of one). A run of its own, marked as the .docx reader
+      // marks it.
+      if (code === SOFT_HYPHEN_CODE) {
+        flushRun();
+        const from = lookupRun(chpx, fc);
+        push({ text: '\u00AD', props: from?.props ?? {}, literalSoftHyphen: true }, from);
+        continue;
+      }
       // A line break ends its line and goes on in the paragraph, as `\n` does in a
       // docx run: read as a space, "Latin", a break and "Second" set one line.
       // A tab is a tab, as `\t` is in a docx run: read as a space, the text
       // after it fell wherever the space before it ended, not on a stop.
+      // An optional hyphen is the U+00AD a docx `w:softHyphen` is read as, and a
+      // non-breaking hyphen the U+2011 of its `w:noBreakHyphen`: dropped with
+      // the other control characters, "Donau" 0x1F "dampf" set as one word Word
+      // breaks with a hyphen, and "Donau" 0x1E "dampf" lost its hyphen.
       const ch =
         code === LINE_BREAK
           ? '\n'
           : code === TAB
             ? '\t'
-            : code < 0x20
-              ? ''
-              : String.fromCharCode(code);
+            : code === OPTIONAL_HYPHEN
+              ? '\u00AD'
+              : code === NON_BREAKING_HYPHEN
+                ? '\u2011'
+                : code < 0x20
+                  ? ''
+                  : String.fromCharCode(code);
       if (ch.length === 0) continue; // drop the other control characters
       const from = lookupRun(chpx, fc);
       if (cur.length === 0) curChpx = from;
@@ -4140,16 +4599,10 @@ function plainText(run: DocRun): boolean {
     run.footnoteRef === undefined &&
     run.endnoteRef === undefined &&
     !run.noteNumber &&
-    run.symbolsRead !== true
+    !run.noteSeparator &&
+    run.symbolsRead !== true &&
+    run.literalSoftHyphen !== true
   );
-}
-
-// The page field a field's code names: its first word, in any case, whatever
-// switches follow (" PAGE ", "NUMPAGES \* MERGEFORMAT"). Any other field keeps
-// its cached result.
-function pageField(code: string): 'PAGE' | 'NUMPAGES' | undefined {
-  const keyword = /^\s*([A-Za-z]+)/.exec(code)?.[1]?.toUpperCase();
-  return keyword === 'PAGE' || keyword === 'NUMPAGES' ? keyword : undefined;
 }
 
 function isShapeField(code: string): boolean {
@@ -4173,6 +4626,9 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.italic === b.italic &&
     a.underlineKul === b.underlineKul &&
     a.sizeHalfPts === b.sizeHalfPts &&
+    a.boldBi === b.boldBi &&
+    a.italicBi === b.italicBi &&
+    a.sizeBiHalfPts === b.sizeBiHalfPts &&
     a.fontAscii === b.fontAscii &&
     a.fontEastAsia === b.fontEastAsia &&
     a.fontOther === b.fontOther &&
@@ -4181,12 +4637,16 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.complexScript === b.complexScript &&
     a.lid === b.lid &&
     a.lidEastAsia === b.lidEastAsia &&
+    a.lidBi === b.lidBi &&
     a.color === b.color &&
     a.highlight === b.highlight &&
     a.shading === b.shading &&
     a.strike === b.strike &&
     a.caps === b.caps &&
     a.smallCaps === b.smallCaps &&
+    (a.hidden ?? false) === (b.hidden ?? false) &&
+    (a.webHidden ?? false) === (b.webHidden ?? false) &&
+    (a.specVanish ?? false) === (b.specVanish ?? false) &&
     a.vertAlign === b.vertAlign &&
     // sprmCHpsPos 0 raises nothing: as no raise, it parts no runs.
     (a.raiseHalfPts ?? 0) === (b.raiseHalfPts ?? 0) &&

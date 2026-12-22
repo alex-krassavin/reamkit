@@ -6,9 +6,12 @@
 
 import type { IndicRun } from '@/core/font/indic-shaper';
 import type { ParsedTtf } from '@/core/font/ttf-parser';
+import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
 import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
+import { hasEmojiSequence, shapeEmoji } from '@/core/font/emoji-sequences';
 import { shapeText } from '@/core/font/opentype-layout';
+import { formatControlGlyphs } from '@/core/font/ttf-subset';
 
 /**
  * Text measurement and glyph encoding derived purely from a parsed font (no PDF
@@ -19,8 +22,12 @@ import { shapeText } from '@/core/font/opentype-layout';
 export interface FontMeasure {
   /** Glyph advance width in 1000-unit PDF text space, for a glyph id. */
   readonly pdfWidthForGid: (gid: number) => number;
-  /** Shaped width of `text` at `fontSize`, in points. */
-  readonly textWidthPt: (text: string, fontSize: number) => number;
+  /**
+   * Shaped width of `text` at `fontSize`, in points — set right to left when
+   * `rtl`, its mirrored characters drawn as their mirrors (see
+   * {@link showTextRtl}), so the width measured is the one drawn.
+   */
+  readonly textWidthPt: (text: string, fontSize: number, rtl?: boolean) => number;
   /**
    * How far this text's INK actually reaches from its baseline, in points:
    * `above` up to its highest glyph edge, `below` down to its lowest. Not the
@@ -51,6 +58,21 @@ export interface FontMeasure {
     before?: ReadonlyMap<number, string>,
   ) => string;
   /**
+   * {@link showText} for a right-to-left word, given as written: shaped in
+   * that order — an Arabic letter takes its form from the letters before and
+   * after it as they are written, and a lam and its alef join that way — and
+   * shown from its last glyph to its first, each kerned against the glyph
+   * that stands to its left on the page. Text the Indic shaper or the mark
+   * shaper sets is shown reversed, as before.
+   *
+   * A character Unicode mirrors is drawn as its mirror (UAX #9 L4, see
+   * `mirroredCharacter`), where the face has it: "(" set right to left is
+   * drawn ")". `aliases` names, per such character, the code a font object
+   * shows its mirror under in its own name (see `embedTtfFont`'s `mirrored`),
+   * so the text layer still reads the character written.
+   */
+  readonly showTextRtl: (text: string, aliases?: ReadonlyMap<number, number>) => string;
+  /**
    * The font units {@link showText} expects the text state's character
    * spacing (`Tc`, ISO 32000-1 §9.3.2) to add after each glyph, on top of the
    * run's own: the widening of a face drawn from another's program (Word's
@@ -74,6 +96,8 @@ export interface FontMeasure {
     readonly yOffsets?: ReadonlyArray<number>;
     readonly clusterEnds?: ReadonlyArray<boolean>;
   };
+  /** {@link glyphRun} for a right-to-left word, given as written (see {@link showTextRtl}). */
+  readonly glyphRunRtl: FontMeasure['glyphRun'];
   /**
    * Whether `text` is set by the Indic shaper in this face: its glyphs are not
    * in the order of its characters, and a cluster of them is one letter that
@@ -99,8 +123,14 @@ const SHAPED_CACHE = 4096;
 interface Shaped {
   readonly gids: ReadonlyArray<number>;
   readonly advances: ReadonlyArray<number>;
-  /** Set by the Indic shaper only. */
+  /** Set by the Indic shaper, the mark shaper and the emoji shaper. */
   readonly indic?: IndicRun;
+  /**
+   * The glyphs stand in the order of the characters, and a right-to-left word
+   * is drawn from its last to its first: an emoji sequence, whose characters
+   * written backwards are no sequence at all.
+   */
+  readonly logical?: true;
 }
 
 /**
@@ -119,9 +149,11 @@ export function shapeGlyphs(
 ): { readonly gids: ReadonlyArray<number>; readonly glyphText?: ReadonlyMap<number, string> } {
   const run = hasIndic(text)
     ? shapeIndic(parsed, text)
-    : hasCombiningMark(text)
-      ? shapeMarks(parsed, text)
-      : undefined;
+    : hasEmojiSequence(text)
+      ? shapeEmoji(parsed, text)
+      : hasCombiningMark(text)
+        ? shapeMarks(parsed, text)
+        : undefined;
   if (!run) {
     const shaped = shapeText(
       text,
@@ -333,25 +365,99 @@ function shapedGlyphText(parsed: ParsedTtf, text: string, run: IndicRun): Map<nu
 /** Font units closer than this are the same advance: a millionth of a unit. */
 const UNIT_EPSILON = 1e-6;
 
+/** U+061C ARABIC LETTER MARK. */
+const ALM = 0x061c;
+
+/**
+ * How a face's measure takes the bidi formatting characters once they have
+ * ordered the text: the marks (U+200E LRM, U+200F RLM, U+061C ALM), the
+ * embeddings and overrides with their PDF (U+202A–202E) and the isolates
+ * (U+2066–2069). `'drawn'` in the glyphs the face has for them, at its widths.
+ * `'word'` as Word's PDF has them: the marks and the embeddings left out,
+ * neither drawn nor measured, and the isolates, which Word does not know,
+ * drawn as the face has them. `'libreoffice'` as LibreOffice's PDF has them:
+ * RLM, LRM and the embeddings left out, ALM and the isolates drawn at no
+ * width. Our probes rlm1 and emb1, 21.12.
+ */
+export type BidiMarkGlyphs = 'drawn' | 'word' | 'libreoffice';
+
+/**
+ * Whether a UTF-16 code unit is a bidi formatting character left out of the
+ * glyphs.
+ *
+ * @param unit The code unit.
+ * @param mode How the marks are drawn.
+ */
+function isLeftOutMark(unit: number, mode: BidiMarkGlyphs): boolean {
+  if (mode === 'drawn') return false;
+  return (
+    unit === 0x200e ||
+    unit === 0x200f ||
+    (unit >= 0x202a && unit <= 0x202e) ||
+    (unit === ALM && mode === 'word')
+  );
+}
+
+/** The characters `'libreoffice'` draws at no width: ALM and the isolates. */
+const UNSPACED_CONTROLS: ReadonlyArray<number> = [ALM, 0x2066, 0x2067, 0x2068, 0x2069];
+
+/**
+ * `text` without the bidi formatting characters left out of its glyphs, and
+ * for each code point left the index of the same one in `text`; undefined
+ * when it has none.
+ *
+ * @param text The text as written.
+ * @param mode How the marks are drawn.
+ */
+function withoutBidiMarks(
+  text: string,
+  mode: BidiMarkGlyphs,
+): { readonly text: string; readonly at: ReadonlyArray<number> } | undefined {
+  let found = false;
+  for (let i = 0; i < text.length && !found; i++) {
+    found = isLeftOutMark(text.charCodeAt(i), mode);
+  }
+  if (!found) return undefined;
+  let left = '';
+  const at: Array<number> = [];
+  let i = 0;
+  for (const ch of text) {
+    if (!isLeftOutMark(ch.charCodeAt(0), mode)) {
+      left += ch;
+      at.push(i);
+    }
+    i++;
+  }
+  return { text: left, at };
+}
+
 /**
  * Build a {@link FontMeasure} over a parsed font.
  *
- * @param parsed The parsed TTF/OTF.
- * @param kern   Whether to apply pair kerning to measured advances (E-PARITY
- *               FP4). The default keeps it; the `'word'` layout profile turns it
- *               off (Word leaves font kerning off by default, and Ream's `Tj`
- *               output is un-kerned anyway). Glyph identity is kern-independent,
- *               so only the widths change.
- * @param drawn  The face whose program the text is drawn from, and whose widths
- *               the PDF declares for it: `parsed` itself, or the face `parsed`
- *               widens (Word's own bold), whose glyphs the show operators then
- *               move on by the difference, so that one program serves both.
+ * @param parsed         The parsed TTF/OTF.
+ * @param kern           Whether to apply pair kerning to measured advances
+ *                       (E-PARITY FP4). The default keeps it; the `'word'`
+ *                       layout profile turns it off (Word leaves font kerning
+ *                       off by default, and Ream's `Tj` output is un-kerned
+ *                       anyway). Glyph identity is kern-independent, so only
+ *                       the widths change.
+ * @param drawn          The face whose program the text is drawn from, and
+ *                       whose widths the PDF declares for it: `parsed` itself,
+ *                       or the face `parsed` widens (Word's own bold), whose
+ *                       glyphs the show operators then move on by the
+ *                       difference, so that one program serves both.
+ * @param bidiMarks      How the bidi formatting characters are drawn (see
+ *                       {@link BidiMarkGlyphs}). The default draws them in the
+ *                       glyphs the face has for them, at its widths (Noto Sans
+ *                       Arabic's ALM is 0.6 em wide); the `'word'` and
+ *                       `'libreoffice'` layout profiles as those renderers do.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
   parsed: ParsedTtf,
   kern = true,
   drawn: ParsedTtf = parsed,
+  bidiMarks: BidiMarkGlyphs = 'drawn',
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerning = kern ? parsed.kerning : EMPTY_KERNING;
@@ -383,7 +489,7 @@ export function createFontMeasure(
   // by anchors — and a word is measured, broken and drawn several times over,
   // so what the shaper gave it is kept.
   const indicRuns = new Map<string, IndicRun | null>();
-  const shape = (text: string): Shaped => {
+  const shapeDrawn = (text: string): Shaped => {
     if (hasIndic(text)) {
       let run = indicRuns.get(text);
       if (run === undefined) {
@@ -392,6 +498,17 @@ export function createFontMeasure(
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run };
+    } else if (hasEmojiSequence(text)) {
+      // An emoji written as several characters is one cluster, and the face's
+      // own substitutions make it one picture where it draws it as one (see
+      // `shapeEmoji`), kept like the scripts of India's.
+      let run = indicRuns.get(text);
+      if (run === undefined) {
+        if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
+        run = shapeEmoji(parsed, text, kern) ?? null;
+        indicRuns.set(text, run);
+      }
+      if (run) return { gids: run.gids, advances: run.advances, indic: run, logical: true };
     } else if (hasCombiningMark(text)) {
       // A letter and a mark written apart: the face's anchors set the mark on
       // the letter (see `shapeMarks`), kept like the scripts of India's.
@@ -412,8 +529,73 @@ export function createFontMeasure(
       parsed.joiningForms,
     );
   };
-  const textWidthPt = (text: string, fontSize: number): number => {
-    const shaped = shape(text);
+  // The bidi marks, where they go undrawn, are left out before shaping (they
+  // join nothing: Joining_Type T), and the Indic shaper's indices, into the
+  // text it was given, are put back into the text as written.
+  const shapeKept = (text: string): Shaped => {
+    const left = withoutBidiMarks(text, bidiMarks);
+    if (left === undefined) return shapeDrawn(text);
+    const shaped = shapeDrawn(left.text);
+    const run = shaped.indic;
+    if (!run) return shaped;
+    const indic: IndicRun = {
+      ...run,
+      clusters: run.clusters.map((c) => left.at[c] ?? c),
+      sources: run.sources.map((s) => s.map((c) => left.at[c] ?? c)),
+    };
+    return {
+      gids: indic.gids,
+      advances: indic.advances,
+      indic,
+      ...(shaped.logical ? { logical: true as const } : {}),
+    };
+  };
+  // …and under 'libreoffice' an ALM or an isolate is drawn at no width: its
+  // glyph, where the face draws nothing else with it, advances nothing (the
+  // show operators move the pen back by its own width).
+  let unspaced: ReadonlySet<number> | undefined;
+  const shape = (text: string): Shaped => {
+    const shaped = shapeKept(text);
+    if (bidiMarks !== 'libreoffice') return shaped;
+    if (!UNSPACED_CONTROLS.some((cp) => text.includes(String.fromCharCode(cp)))) return shaped;
+    if (unspaced === undefined) {
+      const controls = formatControlGlyphs(parsed);
+      unspaced = new Set(
+        UNSPACED_CONTROLS.map((cp) => parsed.glyphForCodepoint(cp)).filter(
+          (gid) => gid !== 0 && controls.has(gid),
+        ),
+      );
+    }
+    const flat = unspaced;
+    if (!shaped.gids.some((gid) => flat.has(gid))) return shaped;
+    const advances = shaped.advances.map((a, i) => (flat.has(shaped.gids[i]!) ? 0 : a));
+    const run = shaped.indic;
+    if (!run) return { gids: shaped.gids, advances };
+    const indic: IndicRun = { ...run, advances };
+    return {
+      gids: indic.gids,
+      advances,
+      indic,
+      ...(shaped.logical ? { logical: true as const } : {}),
+    };
+  };
+  // UAX #9 L4 — a character at an odd level is drawn as its mirror: an
+  // opening parenthesis set right to left opens toward the text after it,
+  // which stands to its left. Only where the face has the mirror's glyph.
+  const mirrorRtl = (text: string): string => {
+    let out: string | undefined;
+    let at = 0;
+    for (const ch of text) {
+      const mirror = mirroredCharacter(ch.codePointAt(0)!);
+      if (mirror !== undefined && parsed.glyphForCodepoint(mirror) !== 0) {
+        out = (out ?? text.slice(0, at)) + String.fromCodePoint(mirror);
+      } else if (out !== undefined) out += ch;
+      at += ch.length;
+    }
+    return out ?? text;
+  };
+  const textWidthPt = (text: string, fontSize: number, rtl = false): number => {
+    const shaped = shape(rtl ? mirrorRtl(text) : text);
     let totalEm = 0;
     for (const a of shaped.advances) totalEm += a;
     return (totalEm * fontSize) / parsed.unitsPerEm;
@@ -443,12 +625,85 @@ export function createFontMeasure(
   ): string => {
     const shaped = shape(text);
     if (shaped.indic) return showPlaced(shaped.indic, fontSizePt, clusterSpacingPt ?? 0, before);
+    return showShaped(shaped);
+  };
+  // A right-to-left word, shaped as written and drawn from its end. Shaped
+  // from its end instead — the way it was drawn — an Arabic word took its
+  // letters' forms backwards, its first letter final and its last initial, a
+  // lam and its alef met the wrong way round and made no ligature, and the
+  // word drawn was not the one measured.
+  const shapeRtl = (written: string): Shaped => {
+    const text = mirrorRtl(written);
+    const shaped = shape(text);
+    if (shaped.indic && shaped.logical) return reversedRun(shaped.indic);
+    if (shaped.indic) return shape([...text].reverse().join(''));
+    const n = shaped.gids.length;
+    const gids: Array<number> = new Array(n);
+    const advances: Array<number> = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const gid = shaped.gids[i]!;
+      // A pair's kerning, which shaping put on the advance of its first glyph
+      // as written, goes on the second: the one that stands to its left.
+      const prev = shaped.gids[i - 1];
+      const kerned =
+        prev === undefined ? 0 : shaped.advances[i - 1]! - (parsed.advanceWidths[prev] ?? 0);
+      gids[n - 1 - i] = gid;
+      advances[n - 1 - i] = (parsed.advanceWidths[gid] ?? 0) + kerned;
+    }
+    return { gids, advances };
+  };
+  // An emoji sequence's glyphs, shaped as written, drawn from the last.
+  const reversedRun = (run: IndicRun): Shaped => {
+    const back = <T>(xs: ReadonlyArray<T>): Array<T> => xs.slice().reverse();
+    const indic: IndicRun = {
+      gids: back(run.gids),
+      clusters: back(run.clusters),
+      sources: back(run.sources),
+      advances: back(run.advances),
+      xOffsets: back(run.xOffsets),
+      yOffsets: back(run.yOffsets),
+    };
+    return { gids: indic.gids, advances: indic.advances, indic };
+  };
+  const showTextRtl = (text: string, aliases?: ReadonlyMap<number, number>): string => {
+    const shaped = shapeRtl(text);
+    if (shaped.indic) return showPlaced(shaped.indic, undefined, 0, undefined);
+    return showShaped(
+      shaped,
+      aliases && aliases.size > 0 ? aliasCodes(text, shaped, aliases) : undefined,
+    );
+  };
+  // The code each glyph of a right-to-left word is shown with: its own, but
+  // a mirrored character's alias (see `showTextRtl`). The glyphs run from the
+  // word's end, and each mirror is found after the last one placed: a lam and
+  // its alef drawn as one glyph keep the count of glyphs from matching the
+  // characters'.
+  const aliasCodes = (
+    text: string,
+    shaped: Shaped,
+    aliases: ReadonlyMap<number, number>,
+  ): ReadonlyArray<number> | undefined => {
+    let codes: Array<number> | undefined;
+    let from = 0;
+    for (const ch of [...text].reverse()) {
+      const cp = ch.codePointAt(0)!;
+      const alias = aliases.get(cp);
+      const mirror = mirroredCharacter(cp);
+      if (alias === undefined || mirror === undefined) continue;
+      const at = shaped.gids.indexOf(parsed.glyphForCodepoint(mirror), from);
+      if (at < 0) continue;
+      (codes ??= [...shaped.gids])[at] = alias;
+      from = at + 1;
+    }
+    return codes;
+  };
+  const showShaped = (shaped: Shaped, codes?: ReadonlyArray<number>): string => {
     const parts: Array<string> = [];
     let hex = '';
     let kerned = false;
     for (let i = 0; i < shaped.gids.length; i++) {
       const gid = shaped.gids[i]!;
-      hex += gid.toString(16).padStart(4, '0').toUpperCase();
+      hex += (codes?.[i] ?? gid).toString(16).padStart(4, '0').toUpperCase();
       // The shaped advance less the glyph's own: whatever pair kerning added,
       // and whatever widening the face drawn has over the program it is drawn
       // from (see `drawn`) that `Tc` does not add.
@@ -557,6 +812,12 @@ export function createFontMeasure(
       clusterEnds: run.clusters.map((c, i) => run.clusters[i + 1] !== c),
     };
   };
+  const glyphRunRtl = (
+    text: string,
+  ): { gids: ReadonlyArray<number>; advances: ReadonlyArray<number> } => {
+    const shaped = shapeRtl(text);
+    return { gids: shaped.gids, advances: shaped.advances };
+  };
   const clustered = (text: string): boolean => shape(text).indic !== undefined;
   const glyphSources = (text: string): ReadonlyArray<number> | undefined => {
     const run = shape(text).indic;
@@ -566,7 +827,9 @@ export function createFontMeasure(
   };
   const spacingSlots = (text: string): number => {
     const run = shape(text).indic;
-    return run ? new Set(run.clusters).size : [...text].length;
+    if (run) return new Set(run.clusters).size;
+    const drawnText = withoutBidiMarks(text, bidiMarks)?.text ?? text;
+    return [...drawnText].length;
   };
 
   // A glyph record opens with its own bounding box: numberOfContours, then
@@ -613,8 +876,10 @@ export function createFontMeasure(
     textInkPt,
     encodeTextAsCidHex,
     showText,
+    showTextRtl,
     spacingUnits,
     glyphRun,
+    glyphRunRtl,
     clustered,
     glyphSources,
     spacingSlots,

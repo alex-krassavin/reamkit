@@ -351,6 +351,29 @@ describe('DrawingML shape line styling', () => {
     expect(parsed[0]!.shape.line?.width).toBe(emuToPt(25400));
   });
 
+  // §20.1.10.49 — each preset its own pattern, in widths of the line, as
+  // Excel's PDF of our probe x8d strokes them (flat caps): a dot is one width
+  // on and three off, where we left two, and the two dash-dot-dots and the
+  // system dash-dot were folded onto a dash-dot and a plain dash.
+  it('lays each preset dash out as Office does', () => {
+    const at2pt = (dash: string): string => {
+      const inner = `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>
+        <a:ln w="25400" cap="flat"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>
+        <a:prstDash val="${dash}"/></a:ln>`;
+      return asLatin1(
+        convertDocxToPdfSync(buildDocxFromBody(`<w:p>${shapeRun(inner)}</w:p>`), { fonts: FONTS }),
+      );
+    };
+    for (const [dash, pattern] of [
+      ['dot', '[2 6]'],
+      ['sysDashDot', '[6 2 2 2]'],
+      ['sysDashDotDot', '[6 2 2 2 2 2]'],
+      ['lgDashDotDot', '[16 6 2 6 2 6]'],
+    ] as const) {
+      expect(at2pt(dash)).toContain(`${pattern} 0 d`);
+    }
+  });
+
   it('emits a dash array, line width and round cap', () => {
     const text = asLatin1(
       convertDocxToPdfSync(buildDocxFromBody(`<w:p>${shapeRun(dashedInner)}</w:p>`), {
@@ -812,6 +835,23 @@ describe('VML WordArt', () => {
     expect(size).not.toBeNull();
     // 286.45 / (8 × 0.62) = 57.8pt, under the 67.4pt the height alone allows.
     expect(Number(size![1])).toBeCloseTo(57.75, 0);
+  });
+
+  it('sets each of its lines on one line, spaces and hyphens and all', () => {
+    // Broken at the box's width while its size was sought, "The Space Race"
+    // was drawn on two lines, and "WORD-ART" at some widths.
+    const heights = (string: string, width: number): number => {
+      const text = pict(
+        `${SHAPETYPE}<v:shape id="s" style="width:${String(width)}pt;height:134.8pt">` +
+          `<v:textpath string="${string}"/></v:shape>`,
+      );
+      return new Set([...text.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/gu)].map((m) => m[1])).size;
+    };
+    for (const width of [180.7, 184, 221.1, 286.45, 400]) {
+      expect([width, heights('WORD-ART', width)]).toEqual([width, 1]);
+      expect([width, heights('The Space Race', width)]).toEqual([width, 1]);
+    }
+    expect(heights('two&#10;lines', 400)).toBe(2);
   });
 
   it('ignores a shape that names no string or no size', () => {

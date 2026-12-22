@@ -13,6 +13,7 @@ import type {
   CellBorders,
   CellMargins,
   CellShading,
+  RunProperties,
   Style,
   StyleSheet,
   StyleType,
@@ -22,7 +23,7 @@ import type {
 } from '@/core/document-model';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
-import { twipsToPt } from '@/core/ir';
+import { halfPtToPt, twipsToPt } from '@/core/ir';
 
 import { parseParagraphProperties } from '@/word/paragraph-properties';
 import { parseRunProperties } from '@/word/run-properties';
@@ -67,18 +68,20 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
   const tree = parser.parse(xml) as Record<string, unknown>;
 
   const root = asElement(tree['w:styles']);
-  if (!root) return EMPTY_STYLE_SHEET;
+  if (!root) return stylesWithoutPart(themeFonts);
 
   const docDefaults = asElement(root['w:docDefaults']);
-  let defaultRunProperties = {};
+  let defaultRunProperties: RunProperties = {};
   let defaultParagraphProperties = {};
-  if (docDefaults) {
-    const rPrDef = asElement(docDefaults['w:rPrDefault']);
-    if (rPrDef) defaultRunProperties = parseRunProperties(rPrDef['w:rPr'], themeFonts);
-    const pPrDef = asElement(docDefaults['w:pPrDefault']);
-    if (pPrDef)
-      defaultParagraphProperties = parseParagraphProperties(pPrDef['w:pPr'], 0, themeFonts);
-  }
+  // An empty `<w:rPrDefault/>` is stated all the same: parsed, it is ''.
+  const rPrDef = docDefaults?.['w:rPrDefault'];
+  const pPrDef = docDefaults?.['w:pPrDefault'];
+  const rPr = asElement(rPrDef);
+  if (rPr) defaultRunProperties = parseRunProperties(rPr['w:rPr'], themeFonts);
+  defaultRunProperties = withComplexScriptSize(defaultRunProperties, rPrDef === undefined);
+  const pPr = asElement(pPrDef);
+  if (pPr) defaultParagraphProperties = parseParagraphProperties(pPr['w:pPr'], themeFonts);
+  const wordTemplate = wordTemplateDefaults(themeFonts, rPrDef === undefined, pPrDef === undefined);
 
   const styles = new Map<string, Style>();
   for (const s of asArray(root['w:style'])) {
@@ -94,7 +97,7 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
     const isDefault = getAttr(el, 'default') === '1';
     const styleName = getVal(el['w:name']);
     const builtIn = type === 'paragraph' ? builtInHeadingLevel(styleName) : undefined;
-    const paragraphProperties = parseParagraphProperties(el['w:pPr'], 0, themeFonts);
+    const paragraphProperties = parseParagraphProperties(el['w:pPr'], themeFonts);
 
     const style: Style = {
       id,
@@ -115,7 +118,98 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
     styles.set(id, style);
   }
 
-  return { defaultRunProperties, defaultParagraphProperties, styles };
+  return {
+    defaultRunProperties,
+    defaultParagraphProperties,
+    styles,
+    ...(wordTemplate ? { wordTemplate } : {}),
+  };
+}
+
+/**
+ * The style sheet of a Word package with no styles part (or one with no
+ * `w:styles` in it): no styles and no defaults of its own, so that Word sets
+ * it in its template's (see `StyleSheet.wordTemplate`).
+ *
+ * @param themeFonts The package's theme fonts, if it has a theme.
+ * @returns The empty sheet, with Word's template defaults for both halves.
+ */
+export function stylesWithoutPart(themeFonts?: ThemeFonts): StyleSheet {
+  return {
+    ...EMPTY_STYLE_SHEET,
+    defaultRunProperties: withComplexScriptSize({}, true),
+    wordTemplate: wordTemplateDefaults(themeFonts, true, true)!,
+  };
+}
+
+// §17.3.2.39 — the size of a run marked w:rtl or w:cs that no layer states a
+// `w:szCs` for: 10 pt under any `w:rPrDefault`, whatever its `w:sz`, and the
+// template's 12 where the package writes none (our probes cs2a, cs2b and cs2c,
+// Word for Mac, 20.12; LibreOffice sets the three alike). Stated at the root,
+// it holds in every profile, and it marks the cascade as Word's (see
+// `withComplexScriptForm`).
+const WORD_CS_SIZE_HALF_POINTS = 20;
+const TEMPLATE_CS_SIZE_HALF_POINTS = 24;
+
+function withComplexScriptSize(defaults: RunProperties, template: boolean): RunProperties {
+  if (defaults.fontSizeCsPt !== undefined) return defaults;
+  const half = template ? TEMPLATE_CS_SIZE_HALF_POINTS : WORD_CS_SIZE_HALF_POINTS;
+  return { ...defaults, fontSizeCsPt: halfPtToPt(half) };
+}
+
+// §17.7.5 — the run defaults of Word's own template (Normal.dotm, Word for
+// Mac 16): its four slots point at the theme's minor font, at 12 pt.
+const TEMPLATE_RUN_FONTS = {
+  '@_w:asciiTheme': 'minorHAnsi',
+  '@_w:hAnsiTheme': 'minorHAnsi',
+  '@_w:eastAsiaTheme': 'minorEastAsia',
+  '@_w:cstheme': 'minorBidi',
+};
+
+/** The face of the minor font of Word's own theme, for a package with none. */
+export const WORD_THEME_MINOR_FACE = 'Aptos';
+
+/**
+ * Word's template defaults for the halves of `w:docDefaults` a package leaves
+ * out (see `StyleSheet.wordTemplate`), or `undefined` where it states both.
+ * The theme names the run's faces as it names them for `w:asciiTheme`
+ * (languages and font table included); a package with no theme is set in the
+ * minor font of Word's, Aptos, in its Latin slots (our probe dn, 16.12: dnA
+ * draws its unstated marks in Aptos, dnM in its theme's Georgia).
+ *
+ * @param themeFonts The package's theme fonts, if it has a theme.
+ * @param run        Whether the package leaves out `w:rPrDefault`.
+ * @param paragraph  Whether it leaves out `w:pPrDefault`.
+ * @returns The template's defaults for those halves.
+ */
+function wordTemplateDefaults(
+  themeFonts: ThemeFonts | undefined,
+  run: boolean,
+  paragraph: boolean,
+): StyleSheet['wordTemplate'] {
+  if (!run && !paragraph) return undefined;
+  const themed = run
+    ? parseRunProperties({ 'w:rFonts': TEMPLATE_RUN_FONTS }, themeFonts).fontFamily
+    : undefined;
+  const fontFamily = {
+    ...themed,
+    ascii: themed?.ascii ?? WORD_THEME_MINOR_FACE,
+    hAnsi: themed?.hAnsi ?? WORD_THEME_MINOR_FACE,
+  };
+  return {
+    ...(run ? { run: { fontFamily, fontSizePt: halfPtToPt(24) } } : {}),
+    // 8 pt after, lines of 278/240: dnA's paragraphs step 24.00 pt in Times
+    // New Roman 12 (15.985 + 8), its long paragraph's lines 15.984.
+    ...(paragraph
+      ? {
+          paragraph: {
+            spacingAfter: twipsToPt(160),
+            spacingLine: twipsToPt(278),
+            spacingLineRule: 'auto' as const,
+          },
+        }
+      : {}),
+  };
 }
 
 /**
@@ -235,7 +329,7 @@ function parseTableStyleLayer(
       : undefined;
   const shading = parseFlatShading(tcPr ? tcPr['w:shd'] : undefined);
   const runProperties = parseRunProperties(el['w:rPr'], themeFonts);
-  const paragraphProperties = parseParagraphProperties(el['w:pPr'], 0, themeFonts);
+  const paragraphProperties = parseParagraphProperties(el['w:pPr'], themeFonts);
 
   const layer: TableStyleLayer = {
     ...(borders ? { borders } : {}),

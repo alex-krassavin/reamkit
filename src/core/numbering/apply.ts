@@ -15,6 +15,7 @@ import type {
   Paragraph,
   ParagraphProperties,
   Run,
+  RunProperties,
   StyleSheet,
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
@@ -81,10 +82,22 @@ export function applyNumbering(
     // text under an 11pt list style, and an 11pt bullet made every one of its
     // lines 4pt taller — 41 pages against 23. A bullet stored in a symbol
     // face's code is read in these fonts too.
-    const markerProps = mergeRunPartial(
-      p.properties.runProperties ?? {},
-      level?.runProperties ?? {},
-    );
+    // §17.3.2.26 — but its `w:hint` is the level's own: Word moves no marker
+    // character under a hint the paragraph mark carries, though the marker
+    // takes the mark's faces (Word for Mac's PDF of our probe mhint1, 17.12).
+    // Stated `default` where the level has none, so that no layer under the
+    // mark lends one either: a hint in the paragraph's style or the document's
+    // defaults no probe has measured on a marker.
+    const markerProps: RunProperties = {
+      ...mergeRunPartial(p.properties.runProperties ?? {}, level?.runProperties ?? {}),
+      fontHint: level?.runProperties.fontHint ?? 'default',
+      // §17.3.2.41 — and so is whether it is hidden: Word prints the number of
+      // a paragraph whose mark is hidden, and leaves out one whose level says
+      // `w:vanish` (Word for Mac's PDF of our probe vb, 22.12).
+      hidden: level?.runProperties.hidden === true,
+      webHidden: level?.runProperties.webHidden === true,
+      specVanish: false,
+    };
     // §17.18.59 — Word spells an ordinal or a number in words in the language
     // of the PARAGRAPH MARK: the document default, the paragraph style, the
     // mark's own rPr. A w:lang in the level's rPr or on the text beside it
@@ -94,6 +107,13 @@ export function applyNumbering(
       : p.properties.runProperties?.lang;
     const marker = state.resolveMarker(numbering, ref, markerProps.fontFamily, markLang);
     if (marker === null) return p;
+    // …and, where the cascade sets it by its complex-script properties, its
+    // Latin ones (see `Run.listMarkerLatin`).
+    const latin = styles
+      ? latinForm(markerProps, level?.runProperties, p.properties, styles)
+      : undefined;
+    // …and the script whose letters its level writes (see `Run.listMarkerLetters`).
+    const letters = level === undefined ? undefined : LETTERS_OF_FORMAT.get(level.format);
 
     // §17.9.9 — a level whose bullet is a PICTURE puts the image where the
     // glyph would go; the `w:lvlText` character beside it is only Word's
@@ -139,7 +159,11 @@ export function applyNumbering(
             text: `${marker.replaceAll(SOFT_HYPHEN, '-')}${suffix === 'tab' ? '\t' : ''}`,
             properties: markerProps,
             listMarker: true,
-            ...(level?.format === 'bullet' ? { listMarkerCode: level.lvlText } : {}),
+            ...(level?.format === 'bullet'
+              ? { listMarkerCode: level.lvlText, listMarkerForm: bulletForm(level.runProperties) }
+              : {}),
+            ...(latin ? { listMarkerLatin: latin } : {}),
+            ...(letters !== undefined ? { listMarkerLetters: letters } : {}),
           },
         ];
     // The space is a run of its own: Word sets it at a width of its own too
@@ -181,6 +205,77 @@ export function applyNumbering(
   };
 
   return body.map(visit);
+}
+
+/**
+ * §17.18.59 — the levels whose format writes a right-to-left script's letters,
+ * or Thai's or Devanagari's letters, digits or words, and the script (see
+ * `Run.listMarkerLetters`). Measured on Word for Mac: `arabicAlpha`,
+ * `arabicAbjad`, `hebrew1`, `hebrew2` and `thaiLetters` (our probes lvq1 and
+ * lvq2, 21.12), the other Thai formats and the Hindi ones (opn, 22.12).
+ */
+const LETTERS_OF_FORMAT: ReadonlyMap<string, NonNullable<Run['listMarkerLetters']>> = new Map([
+  ['arabicAlpha', 'arabic'],
+  ['arabicAbjad', 'arabic'],
+  ['hebrew1', 'hebrew'],
+  ['hebrew2', 'hebrew'],
+  ['thaiLetters', 'thai'],
+  ['thaiNumbers', 'thai'],
+  ['thaiCounting', 'thai'],
+  ['hindiVowels', 'devanagari'],
+  ['hindiConsonants', 'devanagari'],
+  ['hindiNumbers', 'devanagari'],
+  ['hindiCounting', 'devanagari'],
+]);
+
+/**
+ * The bold and italic a bullet level's own `w:rPr` states (see
+ * `Run.listMarkerForm`).
+ *
+ * @param level The level's run properties.
+ * @returns Those it states.
+ */
+function bulletForm(level: RunProperties): NonNullable<Run['listMarkerForm']> {
+  return {
+    ...(level.bold !== undefined ? { bold: level.bold } : {}),
+    ...(level.italic !== undefined ? { italic: level.italic } : {}),
+    ...(level.boldCs !== undefined ? { boldCs: level.boldCs } : {}),
+    ...(level.italicCs !== undefined ? { italicCs: level.italicCs } : {}),
+  };
+}
+
+/**
+ * The bold, italic and size a marker's Latin properties give, where the
+ * cascade sets it by its complex-script ones: marked right to left or complex
+ * script (see `Run.listMarkerLatin`).
+ *
+ * @param marker    The marker's properties: the mark's with the level's.
+ * @param level     The level's own run properties.
+ * @param paragraph The paragraph's properties.
+ * @param styles    The stylesheet.
+ * @returns Those, or `undefined` where the marker is set by them already.
+ */
+function latinForm(
+  marker: RunProperties,
+  level: RunProperties | undefined,
+  paragraph: ParagraphProperties,
+  styles: StyleSheet,
+): Run['listMarkerLatin'] {
+  const marked = (r: { rtl?: boolean; complexScript?: boolean }): boolean =>
+    r.rtl === true || r.complexScript === true;
+  if (!marked(resolveRunProperties(marker, paragraph, styles))) return undefined;
+  const latin = resolveRunProperties(
+    { ...marker, rtl: false, complexScript: false },
+    paragraph,
+    styles,
+  );
+  return {
+    bold: latin.bold,
+    italic: latin.italic,
+    fontSizePt: latin.fontSizePt,
+    mark: marked(resolveRunProperties(paragraph.runProperties ?? {}, paragraph, styles)),
+    level: level !== undefined && marked(level),
+  };
 }
 
 function mergeIndentFromLevel(

@@ -45,6 +45,18 @@ export function poChildrenWith(node: PoNode | undefined, tag: string): Array<PoN
   return poChildren(node).filter((c) => poIs(c, tag));
 }
 
+/** The node's attributes as written, prefixes and all, each with its value. */
+export function poAttrs(node: PoNode | undefined): Array<[name: string, value: string]> {
+  const attrs = node?.[ATTRS_KEY];
+  if (!attrs || typeof attrs !== 'object') return [];
+  return Object.entries(attrs).flatMap(
+    ([k, v]): Array<[string, string]> =>
+      k.startsWith('@_') && (typeof v === 'string' || typeof v === 'number')
+        ? [[k.slice(2), String(v)]]
+        : [],
+  );
+}
+
 /** The node's first direct child with tag `tag`, or undefined. */
 export function poFirstChild(node: PoNode | undefined, tag: string): PoNode | undefined {
   return poChildren(node).find((c) => poIs(c, tag));

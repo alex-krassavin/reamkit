@@ -9,10 +9,12 @@ import type { LaidNode } from '@/core/drawingml/diagram/layout-engine';
 import type { PoNode } from '@/core/po-helpers';
 import { poAttr, poChildren, poIs, poText } from '@/core/po-helpers';
 import { pointPaint } from '@/core/drawingml/diagram/colors';
+import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 
 const NS =
   'xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ' +
-  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+  'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
 /**
  * A `dsp:drawing` for boxes the engine laid out.
@@ -49,11 +51,17 @@ export function diagramDrawingXml(
       // and painting it drew a bar of accent colour across the top of each.
       // §21.4.2.20 — what the AUTHOR set on this point beats the style label's
       // run: a cycle-matrix with one quarter recoloured by hand says so here.
+      // …and what is set on the one box, not on all the point's, beats that. A
+      // picture put into the point goes into the box its layout keeps for one.
       const own = pointPaint(n.point.spPr);
+      const box = pointPaint(n.boxPr);
+      const picture = box.picture ?? (n.takesPicture === true ? own.picture : undefined);
       const paint =
         n.hideGeom === true
           ? '<a:noFill/><a:ln><a:noFill/></a:ln>'
-          : (own.fill ??
+          : (picture ??
+              box.fill ??
+              own.fill ??
               colors?.fill(n.styleLbl, n.index) ??
               (colors?.knows(n.styleLbl) === true
                 ? '<a:noFill/>'
@@ -61,7 +69,7 @@ export function diagramDrawingXml(
             // §21.4.5 — `linClrLst` is the box's outline, and for the follower
             // boxes it is the whole of them: `conFgAcc1` is `lt1` at 90% inside
             // an `accent1` line, so unlined it is white on white.
-            (own.line ?? colors?.line(n.styleLbl, n.index) ?? '');
+            (box.line ?? own.line ?? colors?.line(n.styleLbl, n.index) ?? '');
       const text = colors?.textFill(n.styleLbl, n.index);
       return (
         `<dsp:sp><dsp:spPr><a:xfrm${n.rotation60k !== undefined ? ` rot="${r(n.rotation60k)}"` : ''}>${off}</a:xfrm>` +
@@ -143,8 +151,11 @@ function bodyXml(node: LaidNode, textFill?: string): string {
   // Nothing here can: the stated 65pt of "Automatically shrinked text" stood
   // three lines deep and half a box wide outside the box it names.
   const anchor = node.anchor === undefined ? 'ctr' : esc(node.anchor);
+  const side = (name: string, pt: number | undefined): string =>
+    pt === undefined ? '' : ` ${name}="${r(pt * EMU_PER_PT)}"`;
+  const insets = side('lIns', node.marginLeftPt) + side('rIns', node.marginRightPt);
   const body =
-    `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}>` +
+    `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}${insets}>` +
     `<a:normAutofit/></a:bodyPr><a:lstStyle/>`;
   return paragraphs.length > 0 ? body + paragraphs.join('') : `${body}<a:p/>`;
 }

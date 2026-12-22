@@ -3,116 +3,116 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "610db1d00f4b759b3ea27c08c399fb57445bf3467ba3f419beb6bd64ed0660b3",
+      "fingerprint": "4e8abf5f26e83f3509de8f9d6816050097fb5ae2b25f6f685f897389f232a3e4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
+        "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "42c8aba5088fe3df79b62d8afa67934dfb7f60c0",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "Release 1.38.0: metadata.library_version goes from 1.37.1 to 1.38.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The guidance this release changes was reviewed and recorded commit by commit before it (supply-fonts for the Word profile's fonts, sizes, symbol faces, arrows, mathematics and lines; the notes', tables' and .doc commits with no skill change). ScriptKey gains 'math', the face supply-fonts step 3 already gives the mathematics Word draws in Cambria Math. No further guidance changes with the bump.",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/convert-documents/SKILL.md at 42c8aba5088fe3df79b62d8afa67934dfb7f60c0"
+        "Changed: skills/convert-documents/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "6666fba6ac144fe0f0e35788bf49e7ca34e2e19381db6421a77685ee0b1586ea",
+      "fingerprint": "c109df80f46d74d87e02cb750f157b06e4b0294cd964c3918f74c71140a4a9b6",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
-        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2"
+        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
+        "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
+        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
       },
-      "head": "42c8aba5088fe3df79b62d8afa67934dfb7f60c0",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "Release 1.38.0: metadata.library_version goes from 1.37.1 to 1.38.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The guidance this release changes was reviewed and recorded commit by commit before it (supply-fonts for the Word profile's fonts, sizes, symbol faces, arrows, mathematics and lines; the notes', tables' and .doc commits with no skill change). ScriptKey gains 'math', the face supply-fonts step 3 already gives the mathematics Word draws in Cambria Math. No further guidance changes with the bump.",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 42c8aba5088fe3df79b62d8afa67934dfb7f60c0"
+        "Changed: skills/documents-to-markdown/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "d12ff38bffb7804ce94643fd16f6fa46d336b604e196a58e0cb5f6040009dbe4",
+      "fingerprint": "7c3435842715eca35677e843ac9b4e7cfc2a44c395a64f6ebe8a53228720c194",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
+        "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "42c8aba5088fe3df79b62d8afa67934dfb7f60c0",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "Release 1.38.0: metadata.library_version goes from 1.37.1 to 1.38.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The guidance this release changes was reviewed and recorded commit by commit before it (supply-fonts for the Word profile's fonts, sizes, symbol faces, arrows, mathematics and lines; the notes', tables' and .doc commits with no skill change). ScriptKey gains 'math', the face supply-fonts step 3 already gives the mathematics Word draws in Cambria Math. No further guidance changes with the bump.",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 42c8aba5088fe3df79b62d8afa67934dfb7f60c0"
+        "Changed: skills/pdf-compliance/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d13786fd6bab8f194e0ce943c444c33e4038cf71ad84da20d2dcfe9244c798d6",
+      "fingerprint": "8ddda0568b81271df4cd96f3632eeb7d1e9167afe4eab08b98405ad7d93a83b8",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "8c58bedb541f72f7073d338ef3d3ff4d525dc58fa2dffd4eb1ac8d7de94567b1",
-        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
+        "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
+        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
+        "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "90e2aedc271d62f3512bcf739e885a4b726131d653b6e1fd7d829c00dfdcb484",
-        "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
+        "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
+        "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
+        "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
+        "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "42c8aba5088fe3df79b62d8afa67934dfb7f60c0",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "Release 1.38.0: metadata.library_version goes from 1.37.1 to 1.38.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The guidance this release changes was reviewed and recorded commit by commit before it (supply-fonts for the Word profile's fonts, sizes, symbol faces, arrows, mathematics and lines; the notes', tables' and .doc commits with no skill change). ScriptKey gains 'math', the face supply-fonts step 3 already gives the mathematics Word draws in Cambria Math. No further guidance changes with the bump.",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 42c8aba5088fe3df79b62d8afa67934dfb7f60c0"
+        "Changed: skills/supply-fonts/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0e656ce32c4d71f069ed16e7e228666ce326af8f509765013011240967d014ad",
+      "fingerprint": "0b066e25d91c53e47e20fcb471d74073fbc8d845412f8bd368d82babf1fc6658",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "293d0f57b78d7035e40c61d03c06b4d9b678379dc4bd884bd05cdb44d3fc79da",
-        "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
-        "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
-        "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
-        "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "skills/supply-fonts/SKILL.md": "8c58bedb541f72f7073d338ef3d3ff4d525dc58fa2dffd4eb1ac8d7de94567b1",
-        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "39ff30372540d5f595e1aff82433fd26eee8b6329e02b473dd27eb0876e13aad",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
+        "skills/_artifacts/skill_spec.md": "7ea173b35451c292ae4e040d647e5ebecb29af8efeb23d38ee044657b842d2ea",
+        "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
+        "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
+        "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
+        "skills/pdf-compliance/SKILL.md": "61755ad987c05b5cbc97bf3a52e09e0284054faf9d1ba0b08f489ae49fd1c40a",
+        "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
+        "src/core/converter/facade.ts": "a17288dcfef181855dd4ea0cddcccfa4ddec640ee768eb25cd2a95fd76ec32e6",
+        "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
+        "src/core/converter/ream.ts": "45ada6dcf3b364351e8cb156fb7b4a362f2c0fe89ba7fc5e17a499e15d27d55d",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "cf3626713de01419a053d1391463e5d23a72e16ffa75cd56f55655c3d4c88376",
-        "src/core/fonts/word-mac-fonts.ts": "b7597f84bc8fba740c6087bfab6cc78e243ff64c5dfa84caa2e5da92a929d2f0",
-        "src/core/fonts/word-substitute.ts": "90e2aedc271d62f3512bcf739e885a4b726131d653b6e1fd7d829c00dfdcb484",
+        "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
+        "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
+        "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "99bf2a6ceb9f3b27c66967423bd6984e39e2dc7a20936262a77d614b203f05a3",
+        "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
-        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
+        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "42c8aba5088fe3df79b62d8afa67934dfb7f60c0",
+      "head": "036290aa0199533c05f4e8ae3fdb563dba10f64e",
       "outcome": "updated",
-      "reason": "Release 1.38.0: metadata.library_version goes from 1.37.1 to 1.38.0 in all four skills, and the library version in domain_map.yaml and skill_tree.yaml with it; skill_spec.md logs the release. The guidance this release changes was reviewed and recorded commit by commit before it (supply-fonts for the Word profile's fonts, sizes, symbol faces, arrows, mathematics and lines; the notes', tables' and .doc commits with no skill change). ScriptKey gains 'math', the face supply-fonts step 3 already gives the mathematics Word draws in Cambria Math. No further guidance changes with the bump.",
+      "reason": "Release 1.39.0: library_version of the four skills and the planning records goes from 1.38.0 to 1.39.0. The guidance was reviewed commit by commit; the scope guide's line on nextColumn sections, which no skill repeats, now says what b224134 measured.",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 42c8aba5088fe3df79b62d8afa67934dfb7f60c0"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 036290aa0199533c05f4e8ae3fdb563dba10f64e"
       ]
     }
   }

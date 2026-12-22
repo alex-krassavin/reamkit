@@ -6,7 +6,9 @@
 // application decides. Excel decides as its own PDF of probe workbooks shows
 // (2026-10-02): every text in the theme's minor font at 10pt, in the theme's
 // text colour, the chart title and the axis titles bold — not in the workbook's
-// Normal font, which a chart never looks at. A workbook without a theme part
+// Normal font, which a chart never looks at. Word prints our probes wc1 and wc2
+// alike, in Aptos where the document has no theme; PowerPoint, unmeasured, is
+// taken to do the same. A workbook without a theme part
 // has Calibri when its Normal font is Calibri and Aptos Narrow, the Office 2023
 // theme's minor font, when it is anything else.
 
@@ -15,6 +17,7 @@ import type { ChartTextStyle, ChartTextStyles } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
+import { hanFaceOfLang } from '@/core/fonts/scripts';
 import { poAttr, poChildren, poIs } from '@/core/po-helpers';
 
 /**
@@ -27,10 +30,12 @@ export interface ChartTextDefaults {
   readonly themeFonts?: ThemeFonts;
   /** The family of text no run names. */
   readonly family?: string;
+  /** The language of the document's East Asian text, where it is known. */
+  readonly eastAsianLang?: string;
 }
 
-/** Excel's size for chart text no run sizes. */
-export const EXCEL_CHART_TEXT_PT = 10;
+/** Excel's and Word's size for chart text no run sizes. */
+export const OFFICE_CHART_TEXT_PT = 10;
 
 /** The nodes each role's own text properties hang from. */
 export interface ChartTextNodes {
@@ -64,15 +69,7 @@ export function chartTextStyles(
   defaults: ChartTextDefaults,
 ): ChartTextStyles {
   const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
-  const base: ChartTextStyle = {
-    ...(defaults.family ? { family: defaults.family } : {}),
-    sizePt: EXCEL_CHART_TEXT_PT,
-    colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
-  };
-  const space = {
-    ...base,
-    ...bodyStyle(child(nodes.chartSpace, 'c:txPr'), ctx),
-  };
+  const space = spaceStyle(nodes.chartSpace, resolveColor, ctx, defaults);
   const titled = { ...space, bold: space.bold ?? true };
   const ofTitle = (title: PoNode | undefined): ChartTextStyle => ({
     ...titled,
@@ -96,8 +93,60 @@ export function chartTextStyles(
 }
 
 /**
+ * What one series' data labels are set in: its own text over its group's, and
+ * for each label that states one, its own over that.
+ *
+ * @param chartSpace The chart's root, whose text stands under every label's.
+ * @param owners     The `c:dLbls` they take it from, the nearest last.
+ * @param own        The series' own `c:dLbl`s, by point index.
+ */
+export function seriesLabelStyles(
+  chartSpace: PoNode | undefined,
+  owners: ReadonlyArray<PoNode | undefined>,
+  own: ReadonlyArray<{ readonly idx: number; readonly dLbl: PoNode }>,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): {
+  readonly all: ChartTextStyle;
+  readonly points: ReadonlyArray<ChartTextStyle & { readonly idx: number }>;
+} {
+  const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
+  const all = owners.reduce<ChartTextStyle>(
+    (style, owner) => ({ ...style, ...bodyStyle(child(owner, 'c:txPr'), ctx) }),
+    spaceStyle(chartSpace, resolveColor, ctx, defaults),
+  );
+  const points = own.flatMap(({ idx, dLbl }) => {
+    const { eastAsianLang, ...style } = titleStyle(dLbl, ctx);
+    if (Object.keys(style).length === 0) return [];
+    return [{ ...all, ...style, ...(eastAsianLang !== undefined ? { eastAsianLang } : {}), idx }];
+  });
+  return { all, points };
+}
+
+/** What stands under every text of a chart: its own over the host's defaults. */
+function spaceStyle(
+  chartSpace: PoNode | undefined,
+  resolveColor: ColorResolver,
+  ctx: ReadContext,
+  defaults: ChartTextDefaults,
+): ChartTextStyle {
+  // §21.2.2.87 `c:lang` — the language of the application that saved the chart.
+  const lang =
+    eastAsianLangOf(poAttr(child(chartSpace, 'c:lang'), 'val')) ?? defaults.eastAsianLang;
+  const base: ChartTextStyle = {
+    ...(defaults.family ? { family: defaults.family } : {}),
+    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
+    sizePt: OFFICE_CHART_TEXT_PT,
+    colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
+  };
+  return { ...base, ...bodyStyle(child(chartSpace, 'c:txPr'), ctx) };
+}
+
+/**
  * A title's text: its `c:txPr`, then the rich text's paragraph defaults, then
- * the first run's own properties — Excel keeps one style for a whole title.
+ * the first run's own properties — Excel keeps one style for a whole title. A
+ * data label with words of its own holds them alike, in runs or in fields.
  */
 function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   if (!title) return {};
@@ -106,7 +155,7 @@ function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle
     ? poChildren(rich)
         .filter((c) => poIs(c, 'a:p'))
         .flatMap((p) => poChildren(p))
-        .find((c) => poIs(c, 'a:r'))
+        .find((c) => poIs(c, 'a:r') || poIs(c, 'a:fld'))
     : undefined;
   return {
     ...bodyStyle(child(title, 'c:txPr'), ctx),
@@ -115,10 +164,26 @@ function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle
   };
 }
 
-/** A text body's paragraph defaults — the first paragraph's `a:pPr/a:defRPr`. */
+/**
+ * A text body's paragraph defaults — the first paragraph's `a:pPr/a:defRPr`,
+ * and its language from the `a:endParaRPr` Excel writes it on.
+ */
 function bodyStyle(body: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   const p = body ? poChildren(body).find((c) => poIs(c, 'a:p')) : undefined;
-  return runStyle(child(child(p, 'a:pPr'), 'a:defRPr'), ctx);
+  const lang = eastAsianLangOf(poAttr(child(p, 'a:endParaRPr'), 'lang'));
+  return {
+    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
+    ...runStyle(child(child(p, 'a:pPr'), 'a:defRPr'), ctx),
+  };
+}
+
+/**
+ * The first of a run's languages that is an East Asian one: a chart in a book
+ * saved in English says `en-US` over whatever its cells hold, which is no word
+ * on them (see `scriptsInFlow`).
+ */
+function eastAsianLangOf(...langs: ReadonlyArray<string | undefined>): string | undefined {
+  return langs.find((lang) => hanFaceOfLang(lang) !== undefined);
 }
 
 /** §21.1.2.3.2 — one run-property node, read for what it states. */
@@ -129,10 +194,14 @@ function runStyle(node: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   const italic = flag(poAttr(node, 'i'));
   const typeface = poAttr(child(node, 'a:latin'), 'typeface')?.trim();
   const family = typeface ? resolveThemeFont(typeface, ctx.fonts) : undefined;
+  const eastAsia = resolveThemeFont(poAttr(child(node, 'a:ea'), 'typeface')?.trim(), ctx.fonts);
+  const eastAsianLang = eastAsianLangOf(poAttr(node, 'lang'), poAttr(node, 'altLang'));
   const fill = child(node, 'a:solidFill');
   const colorHex = fill ? ctx.readFill(fill) : undefined;
   return {
     ...(family ? { family } : {}),
+    ...(eastAsia ? { eastAsia } : {}),
+    ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     // ST_TextFontSize — hundredths of a point, 100…400000.
     ...(Number.isFinite(size) && size >= 100 ? { sizePt: size / 100 } : {}),
     ...(bold !== undefined ? { bold } : {}),

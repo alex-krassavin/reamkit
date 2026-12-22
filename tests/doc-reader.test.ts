@@ -562,6 +562,48 @@ describe('doc reader (DOC-1)', () => {
     expect(img!.image.height).toBe(36); // 720 twips / 20
   });
 
+  it('sets an inline picture in the line its character stands in', () => {
+    // As a .docx's: a picture alone is its paragraph; beside text, in a list
+    // item or two together, each is a run of the line. After the text, as they
+    // were, 53446.doc's two footer logos stood one under the other, and its
+    // nine pages took ten.
+    const picture = { length: 1, picOffset: 0 };
+    const doc = readDoc(
+      buildDoc(
+        [{ text: `ab${PIC}cd\r${PIC}\t${PIC}\r${PIC}${PIC}\r${PIC}\r${PIC}\r`, compressed: false }],
+        {
+          formatRuns: [
+            ...[{ length: 2 }, picture, { length: 3 }], // ab▣cd¶
+            ...[picture, { length: 1 }, picture, { length: 1 }], // ▣ tab ▣¶
+            ...[picture, picture, { length: 1 }], // ▣▣¶
+            ...[picture, { length: 1 }], // ▣¶
+            ...[picture, { length: 1 }], // a list item's ▣¶
+          ],
+          paraRuns: [
+            ...[{ length: 6 }, { length: 4 }, { length: 3 }, { length: 2 }],
+            { length: 2, listIlfo: 1, listIlvl: 0 },
+          ],
+          data: buildPicf(PNG_1x1, 1440, 720),
+        },
+      ),
+    ).doc;
+    const lines = doc.body.map((el) =>
+      el.kind === 'paragraph'
+        ? el.paragraph.runs.map((r) =>
+            r.inlineImage ? `[${r.inlineImage.width}x${r.inlineImage.height}]` : r.text,
+          )
+        : el.kind,
+    );
+    expect(lines.slice(0, 4)).toEqual([
+      ['ab', '[72x36]', 'cd'],
+      ['[72x36]', '\t', '[72x36]'],
+      ['[72x36]', '[72x36]'],
+      'image',
+    ]);
+    expect(lines[4]).toHaveLength(2); // the marker, then the picture
+    expect(lines[4]?.[1]).toBe('[72x36]');
+  });
+
   it('reads an inline metafile from the OfficeArt BLIP its PICF holds', () => {
     // 53379.doc's crest and flow diagram: PICF mm = MM_SHAPE, an
     // OfficeArtInlineSpContainer whose FBSE carries a deflated WMF BLIP.
@@ -897,6 +939,23 @@ describe('doc reader: page and column breaks', () => {
     expect(pageTexts(doc)).toEqual([['Latin'], ['Second']]);
   });
 
+  it('reads a section mark alone in its paragraph as the break, not a line', () => {
+    // "one", a paragraph of the section mark alone, then "two" in a section
+    // that runs on. Word: "two" on the line under "one" (our probe csi, 22.12,
+    // saved as .doc).
+    const doc = readDoc(
+      buildDoc([{ text: `one\r${PB}two\r`, compressed: false }], {
+        sections: [{ length: 5 }, { length: 4, bkc: 0 }],
+      }),
+    ).doc;
+    expect(paragraphs(doc).map((el) => el.paragraph.properties.sectionBreak === true)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(pageTexts(doc)).toEqual([['one', 'two']]);
+  });
+
   it('ends the paragraph at a section mark, and breaks no page there', () => {
     // "one", the first section's mark, then "two" in a section that runs on
     // (sprmSBkc 0). Word: one page, "two" on the line under "one".
@@ -960,6 +1019,7 @@ describe('doc reader: sections', () => {
       bkc?: number;
       pageSizeTwips?: { width: number; height: number };
       marginsTwips?: DocSepMargins;
+      sprms?: Uint8Array;
     }>,
   ): FlowDoc => readDoc(buildDoc([{ text, compressed: false }], { sections })).doc;
 
@@ -989,6 +1049,51 @@ describe('doc reader: sections', () => {
       { length: 6, bkc: 0 },
     ]);
     expect(pageTexts(doc)).toEqual([['one'], ['two', 'three']]);
+  });
+
+  it('reads its columns: how many, how far apart, how wide, and the rule between them', () => {
+    // [MS-DOC] §2.6.4 — sprmSCcolumns (one less than there are),
+    // sprmSDxaColumns, sprmSLBetween; and with sprmSFEvenlySpaced 0 each
+    // column's sprmSDxaColWidth and sprmSDxaColSpacing, its number first.
+    // Word for Mac prints our probes csi to cst so, saved as .doc from .docx.
+    const bytes = (hex: string): Uint8Array =>
+      Uint8Array.from(hex.match(/[0-9a-f]{2}/gu) ?? [], (b) => parseInt(b, 16));
+    const columns = (hex: string): unknown =>
+      sectioned(`one${PB}two\r`, [{ length: 4, sprms: bytes(hex) }, { length: 4 }]).sections[0]
+        ?.properties.columns;
+    expect(columns('')).toBeUndefined();
+    expect(columns('0b50 0000')).toBeUndefined();
+    // Half an inch between them where the section does not say.
+    expect(columns('0b50 0100')).toMatchObject({ count: 2, spacePt: 36 });
+    expect(columns('0b50 0200 0c90 e001 1930 01')).toMatchObject({
+      count: 3,
+      spacePt: 24,
+      separator: true,
+    });
+    expect(columns('0b50 0100 0530 00 03f2 00 100e 04f2 00 6801 03f2 01 0807')).toMatchObject({
+      count: 2,
+      explicit: [
+        { widthPt: 180, spacePt: 18 },
+        { widthPt: 90, spacePt: 0 },
+      ],
+    });
+    // More than the 44 there may be are no columns.
+    expect(columns('0b50 2c00')).toBeUndefined();
+  });
+
+  it('starts it in the next column where bkc is 1 and the columns are as many', () => {
+    const two = Uint8Array.of(0x0b, 0x50, 0x01, 0x00);
+    const text = `one${PB}two\r`;
+    const doc = sectioned(text, [
+      { length: 4, sprms: two },
+      { length: 4, bkc: 1, sprms: two },
+    ]);
+    expect(doc.sections[1]?.properties.sectionStart).toBe('nextColumn');
+    expect(pageTexts(doc)).toEqual([['one', 'two']]);
+    expect(pageTexts(sectioned(text, [{ length: 4 }, { length: 4, bkc: 1 }]))).toEqual([
+      ['one'],
+      ['two'],
+    ]);
   });
 
   it('gives each section its own page size', () => {
@@ -1161,10 +1266,10 @@ describe('doc reader: sections', () => {
   });
 
   it('keeps the cached result of every other field in a band', () => {
-    // SECTIONPAGES, a date, and a PAGE inside another field's code: what Word
-    // cached is all the reader has of them.
+    // A page's reference, a date, and a PAGE inside another field's code: what
+    // Word cached is all the reader has of them.
     const footer =
-      `${F13} SECTIONPAGES ${F14}5${F15}/${F13} DATE ${F14}1.2.99${F15}/` +
+      `${F13} PAGEREF _Toc1 ${F14}5${F15}/${F13} DATE ${F14}1.2.99${F15}/` +
       `${F13} IF ${F13} PAGE ${F14}1${F15} = 1 "a" "b" ${F14}a${F15}`;
     const doc = readDoc(
       buildDoc([{ text: `one${PB}two\r`, compressed: false }], {
@@ -1180,19 +1285,42 @@ describe('doc reader: sections', () => {
     expect(band?.kind === 'paragraph' && band.paragraph.runs.some((r) => r.field)).toBe(false);
   });
 
-  it('marks a PAGE field in the body, in the formatting of its cached result', () => {
-    // The body keeps the cached number, as it does from a docx.
+  it('marks a PAGE field in the body, in the formatting Word prints it in', () => {
+    // The code's, of the first letter of its name, as from a docx (our probe
+    // pg3), or the cached result's where the code asks to keep it.
+    const read = (code: string, boldAt: number): unknown => {
+      const text = `Page ${F13} ${code} ${F14}7${F15}\r`;
+      const doc = readDoc(
+        buildDoc([{ text, compressed: false }], {
+          formatRuns: [
+            { length: boldAt },
+            { length: 1, bold: true },
+            { length: text.length - boldAt - 1 },
+          ],
+        }),
+      ).doc;
+      return firstParagraphRuns(doc).map((r) => [
+        r.text,
+        r.field,
+        r.fieldSwitches,
+        r.properties.bold === true,
+      ]);
+    };
+    const page = ['Page ', undefined, undefined, false];
+    const merge = 'page \\* MERGEFORMAT';
+    expect(read('page', 13)).toEqual([page, ['7', 'PAGE', undefined, false]]);
+    expect(read('page', 7)).toEqual([page, ['7', 'PAGE', undefined, true]]);
+    expect(read(merge, 9 + merge.length)).toEqual([page, ['7', 'PAGE', '\\* MERGEFORMAT', true]]);
+  });
+
+  it('counts the pages of a section in its SECTIONPAGES field', () => {
+    const footer = `${F13} SECTIONPAGES ${F14}5${F15}/${F13} SECTION ${F14}9${F15}`;
     const doc = readDoc(
-      buildDoc([{ text: `Page ${F13} page ${F14}7${F15}\r`, compressed: false }], {
-        formatRuns: [{ length: 13 }, { length: 1, bold: true }, { length: 2 }],
+      buildDoc([{ text: `one${PB}two\r`, compressed: false }], {
+        headerFooter: { defaultFooter: footer },
       }),
     ).doc;
-    expect(
-      firstParagraphRuns(doc).map((r) => [r.text, r.field, r.properties.bold === true]),
-    ).toEqual([
-      ['Page ', undefined, false],
-      ['7', 'PAGE', true],
-    ]);
+    expect(pageTexts(doc).map((lines) => lines[lines.length - 1])).toEqual(['2/1', '2/1']);
   });
 
   it('keeps an inch on every side where the SEP states no margin, as Word does', () => {
@@ -1252,6 +1380,60 @@ describe('doc reader: styles', () => {
     });
     expect(body).toMatchObject({ alignment: 'left', spacingAfter: 12 });
     expect(runsOf(doc)).toEqual([[['Title', 16, true, false]], [['Body', 12, false, false]]]);
+  });
+
+  it('knows two paragraphs of one style, for the space their style drops between them', () => {
+    // sprmPFContextualSpacing, and the automatic spaces of sprmPFDyaBeforeAuto
+    // and sprmPFDyaAfterAuto; a .docx says the same.
+    const TIGHT = {
+      ...HEADING,
+      istd: 2,
+      chars: {},
+      para: { contextualSpacing: true, spaceBeforeTwips: 80 },
+    };
+    const file = buildDoc([{ text: 'a\rb\rc\rd\re\r', compressed: false }], {
+      styles: [NORMAL, HEADING, TIGHT, { ...TIGHT, istd: 3, base: 2, para: {} }],
+      paraRuns: [
+        { length: 2, istd: 2 },
+        { length: 2, istd: 2 },
+        { length: 2, istd: 3 },
+        { length: 2, istd: 2, contextualSpacing: false },
+        { length: 2, spaceBeforeAuto: true, spaceAfterAuto: false },
+      ],
+    });
+    const { doc } = readDoc(file);
+    const copy = readDocx(writeDocx(doc).bytes).doc;
+    for (const flow of [doc, copy]) {
+      const props = paragraphs(flow).map((el) => el.paragraph.properties);
+      expect(props.map((p) => p.contextualSpacing)).toEqual([true, true, true, false, false]);
+      const ids = props.map((p) => p.styleId);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[3]).toBe(ids[0]);
+      expect(new Set(ids).size).toBe(3);
+      expect(props.map((p) => p.spacingBeforeAuto)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        14,
+      ]);
+      expect(props[4]!.spacingAfter).toBe(12);
+    }
+    expect([...copy.styles.styles.values()].map((s) => s.name)).toEqual(
+      expect.arrayContaining(['S2', 'S3']),
+    );
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes({
+        regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+      }),
+      ...flowRenderOptions(doc),
+    });
+    const ys = laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c.baselineY] : []));
+    const gaps = ys.slice(1).map((y, i) => y - ys[i]!);
+    // None between a and b alone; the 12 after b and c, and e's 14 over d's 12.
+    expect(gaps[1]! - gaps[0]!).toBeCloseTo(12, 3);
+    expect(gaps[2]! - gaps[1]!).toBeCloseTo(0, 3);
+    expect(gaps[3]! - gaps[2]!).toBeCloseTo(2, 3);
   });
 
   it('lays a character style over the paragraph style, and the run formatting over both', () => {

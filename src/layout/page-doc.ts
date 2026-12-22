@@ -48,6 +48,23 @@ export interface FontResource {
    * keeps it.
    */
   readonly boxes?: true;
+  /**
+   * A token that draws the face's missing glyph for a character it lacks
+   * carries its text beside it (ISO 32000-1 §14.9.4 /ActualText), so that the
+   * character reads back as itself, as it does from LibreOffice's PDF. Not
+   * under `'word'`, whose PDF reads a missing glyph as U+FFFD.
+   */
+  readonly missingAsText?: true;
+  /**
+   * How the face draws the bidi formatting characters once they have ordered
+   * the text (its `measure` was built so, see `BidiMarkGlyphs`): under
+   * `'word'` neither the marks (LRM, RLM, ALM) nor the embeddings (U+202A–202E),
+   * as Word's PDF has none of them, under `'libreoffice'` neither RLM, LRM nor
+   * the embeddings, and ALM and the isolates at no width, as LibreOffice's PDF
+   * has them. One left out is not read back from an /ActualText either. Unset,
+   * each is drawn as the face has it.
+   */
+  readonly bidiMarks?: 'word' | 'libreoffice';
 }
 
 /**
@@ -60,6 +77,12 @@ export interface SyntheticFace {
   readonly bold?: true;
   /** No italic cut: the glyphs are sheared. */
   readonly italic?: true;
+  /**
+   * How far a faked italic leans, where not `FAUX_ITALIC_SHEAR`: Word
+   * leans the upright faces of a right-to-left run's italic by 0.34 (see
+   * `RunProperties.italicShear`).
+   */
+  readonly shear?: number;
   /**
    * No condensed cut: the glyphs are set at this fraction of their advance
    * (`Arial Narrow` is 82 % of Arial). Layout measures through it too — the
@@ -90,6 +113,11 @@ export interface TextToken {
    */
   readonly noteMark?: true;
   /**
+   * The token belongs to a run whose place is wanted (see `Run.placeId`): the
+   * page it is laid on is read off the pages when they are done.
+   */
+  readonly placeId?: number;
+  /**
    * §17.16.22 — internal link target: a bookmark name in this document (not a
    * URL; resolves to a GoTo destination, never through the scheme list).
    */
@@ -99,6 +127,13 @@ export interface TextToken {
    * element separate from the item body.
    */
   readonly listMarker?: true;
+  /**
+   * The token's text as the document writes it, a code point for each of
+   * `text`'s, where that is a symbol font's codes read as what they draw (see
+   * `Run.writtenAs`): under `'libreoffice'`, carried beside the glyphs (ISO
+   * 32000-1 §14.9.4 /ActualText), as LibreOffice's PDF names each by its code.
+   */
+  readonly writtenAs?: string;
   /**
    * §17.9.29 — the token is the space a list level's `w:suff="space"` puts
    * after its marker: a gap of fixed width with nothing drawn in it, which a
@@ -110,6 +145,19 @@ export interface TextToken {
    * follows it belongs in the next column.
    */
   readonly columnBreak?: true;
+  /** §17.3.3.1 — the token is a line break that clears drawings (`Run.clearBreak`). */
+  readonly clearBreak?: 'left' | 'right' | 'all';
+  /**
+   * §17.16.5.20 — the token is a form checkbox, which Word draws itself and
+   * which shows no text: a square in a cell as wide as the token, reaching
+   * `ascentPt` above the baseline and `descentPt` below it, crossed by its
+   * diagonals when ticked (see `formCheckBoxShapes`).
+   */
+  readonly formCheckBox?: {
+    readonly checked: boolean;
+    readonly ascentPt: number;
+    readonly descentPt: number;
+  };
   /**
    * §17.3.3.1 — the token is a `w:br w:type="page"`: an empty mark of where it
    * stands, and what follows it belongs on the next page. Layout takes it out
@@ -189,6 +237,32 @@ export interface TextToken {
    * Even = LTR, odd = RTL. Used for visual reordering at emit time.
    */
   readonly bidiLevel: number;
+  /**
+   * The stretch of its paragraph the token stands in, where Word keeps its
+   * paragraph's stretches apart (see {@link BidiStretch}). Absent ⇒ none kept
+   * apart.
+   */
+  readonly bidiStretch?: BidiStretch;
+}
+
+/**
+ * A stretch of a paragraph that Word lays out on its own (see
+ * `wordSegmentStretches`): no two tokens of two stretches are reversed
+ * together above the paragraph's own level, as if that level stood between
+ * them. Every token of one stretch shares one.
+ */
+export interface BidiStretch {
+  /** Its place among the paragraph's stretches, from 0. */
+  readonly index: number;
+  /** The paragraph's own embedding level: 0 left to right, 1 right to left. */
+  readonly paragraphLevel: number;
+  /**
+   * The level that stands between it and the stretch before it, where that
+   * is not the paragraph's own: the runs after a note's mark that ends a
+   * right-to-left stretch stand inside that stretch, apart from the mark, at
+   * its level (see `wordMarkTail`). Absent ⇒ the paragraph's level.
+   */
+  readonly apartLevel?: number;
 }
 
 /** An inline image on a {@link Line}: its sized box plus the resource name binding to the page XObject. */
@@ -230,6 +304,8 @@ export interface ImageToken {
   /** Constants kept to satisfy {@link Token} consumers — they never read these for images. */
   readonly isSpace: false;
   readonly bidiLevel: number;
+  /** See {@link TextToken.bidiStretch}. */
+  readonly bidiStretch?: BidiStretch;
 }
 
 /**
@@ -272,6 +348,8 @@ export interface MathToken {
   readonly descentPt: number;
   readonly isSpace: false;
   readonly bidiLevel: number;
+  /** See {@link TextToken.bidiStretch}. */
+  readonly bidiStretch?: BidiStretch;
 }
 
 /** A positioned atom on a {@link Line}: a text run, an inline image, or an inline math box. */
@@ -284,6 +362,19 @@ export interface Line {
   readonly maxFontSizePt: number;
   readonly availableWidthPt: number;
   readonly firstLine: boolean;
+  /**
+   * How many spaces followed the line's last token in its paragraph that no
+   * line holds: the break dropped them. A stacked cell's column gives each a
+   * slot, and ends a word there (CellProperties.stacked).
+   */
+  readonly droppedSpaces?: number;
+  /**
+   * §17.11.14 — the footnotes referred to by blanks the line was set without:
+   * at its end, the one it broke at, and those the next line opened with. A
+   * custom mark that is only a blank (Symbol's F020) is dropped as any blank
+   * is, and its note still goes with the line.
+   */
+  readonly noteRefs?: ReadonlyArray<string>;
   readonly resolved: ResolvedParagraphProperties;
   isLastInParagraph: boolean;
   /**
@@ -293,12 +384,23 @@ export interface Line {
    */
   readonly noJustify?: boolean;
   /**
+   * §17.3.3.1 — the line ends at a line break, and what that asks of the
+   * drawings beside it (`Run.clearBreak`).
+   */
+  readonly endsAtBreak?: 'none' | 'left' | 'right' | 'all';
+  /**
    * §17.3.1.11 — a side of a text frame by this line stands blank, as Word
    * leaves one the next word does not fit: `near`, the side its baseline opens
    * on, and the line stands on the far one; `far`, the one after it, and the
    * next line opens a baseline of its own.
    */
   readonly blankSide?: 'near' | 'far';
+  /** How many baselines above this line stay blank, no side of them wide enough for its word. */
+  readonly blankAbove?: number;
+  /** Which of the paragraph's widths beside a drawing the line has, blank ones counted. */
+  readonly widthIdx?: number;
+  /** …and how wide the word it opens with is. */
+  readonly wordPt?: number;
   /**
    * The share of their width this line's spaces may give up when it is pulled
    * in, where the breaker counted on Word's squeeze (see `WORD_SPACE_SHRINK`):
@@ -325,6 +427,14 @@ export interface Line {
    * exact height on a baseline four fifths of the way down it.
    */
   readonly exactAtFourFifths?: true;
+  /**
+   * §17.18.99 — the line's underlines are drawn as Word for Mac draws them
+   * (`wordUnderlineDash`, `underlineWaveHalves`): each pattern in fixed
+   * lengths from the start of its underlined stretch, a wave as a wave.
+   * Absent, a pattern is in multiples of the rule's weight, as Excel draws a
+   * text box's, and a wave is a plain rule.
+   */
+  readonly wordUnderlines?: true;
   /**
    * The line of its TEXT alone (the paragraph mark's, on a line with none):
    * what a spacing of more lines adds per line, where a picture on the line
@@ -559,6 +669,21 @@ export interface BorderItem extends PageItemBase {
    * laid out this way (emitCellBorders in styled-layout.ts).
    */
   readonly exactEnds?: boolean;
+  /**
+   * A pattern laid out for this rule rather than looked up by its style: its
+   * dashes and gaps in points, from a dash, counted from the page's left edge
+   * across and its top down (ruleDashPhase). A paragraph's rules grow their
+   * dashes with their width (paragraphRuleDash in line-paint.ts).
+   */
+  readonly dashPt?: ReadonlyArray<number>;
+  /**
+   * `dashPt` is counted from the rule's own start, its left end across or its
+   * top down, as DrawingML strokes a line (Border.dashWidths), and not from
+   * the page's edges.
+   */
+  readonly dashFromStart?: true;
+  /** The colour a patterned rule's gaps are painted in under its dashes. */
+  readonly gapColorHex?: string;
 }
 
 /** A filled rectangle (cell shading); `(x, y)` is its top-left corner. */
@@ -665,6 +790,7 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
   const behind: Array<PageItem> = [];
   const ordered = new Map<string, Array<PageItem>>();
   const orderOf = new Map<string, number>();
+  const placed: Array<TextLineItem> = [];
   for (const c of commands) {
     if (c.behind === true) {
       behind.push(c);
@@ -723,11 +849,26 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
         shapes.push(c);
         break;
       case 'line':
-        lines.push(c);
+        if (c.z === undefined) lines.push(c);
+        else placed.push(c);
         break;
       default:
         assertNeverPageItem(c);
     }
+  }
+  // …and so do a drawing's words that something drawn after them covers: in
+  // the text pass they came out on top of it. The rest stay in the text pass,
+  // where nothing they could be under is left to paint.
+  const covers = placed.length > 0 ? coveringItems([...ordered.values()].flat()) : [];
+  for (const line of placed) {
+    const z = line.z ?? 0;
+    if (!isCovered(line, covers, (item) => (item.z ?? 0) > z)) {
+      lines.push(line);
+      continue;
+    }
+    const key = `i${orderOf.size}`;
+    ordered.set(key, [line]);
+    orderOf.set(key, z);
   }
   return {
     behind,
@@ -741,6 +882,65 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
       .sort((a, b) => (orderOf.get(a[0]) ?? 0) - (orderOf.get(b[0]) ?? 0))
       .map(([, run]) => run),
   };
+}
+
+/** Something that hides what it is painted over, with the part of the page it paints. */
+interface CoveringItem {
+  readonly item: PageItem;
+  readonly box: ReturnType<typeof pageItemBounds>;
+}
+
+/** The items of a list that hide what they are painted over: filled shapes, pictures and shading. */
+function coveringItems(items: ReadonlyArray<PageItem>): Array<CoveringItem> {
+  return items
+    .filter(
+      (item) =>
+        item.type === 'image' ||
+        item.type === 'fill' ||
+        (item.type === 'shape' &&
+          (item.shape.fillColorHex !== undefined || item.shape.fillGradient !== undefined)),
+    )
+    .map((item) => ({ item, box: pageItemBounds(item) }));
+}
+
+/**
+ * Whether a line of text lies under one of the items that could cover it.
+ *
+ * @param line   The line.
+ * @param covers What may cover it (see {@link coveringItems}).
+ * @param after  Whether an item is painted after the line.
+ */
+function isCovered(
+  line: TextLineItem,
+  covers: ReadonlyArray<CoveringItem>,
+  after: (item: PageItem) => boolean,
+): boolean {
+  if (covers.length === 0) return false;
+  const text = pageItemBounds(line);
+  // A shape's bounds stand a point outside it (pageItemBounds), so a box that
+  // only touches the words is not over them.
+  return covers.some(
+    ({ item, box }) =>
+      box.x0 + 1 < text.x1 &&
+      text.x0 < box.x1 - 1 &&
+      box.y0 + 1 < text.y1 &&
+      text.y0 < box.y1 - 1 &&
+      after(item),
+  );
+}
+
+/**
+ * Whether a list painted in its own order buries some of its words: whether
+ * something drawn after a line of text covers it.
+ *
+ * @param items The items, in the order they paint.
+ */
+export function buriesWords(items: ReadonlyArray<PageItem>): boolean {
+  const at = new Map(items.map((item, i) => [item, i]));
+  const covers = coveringItems(items);
+  return items.some(
+    (item, i) => item.type === 'line' && isCovered(item, covers, (c) => (at.get(c) ?? 0) > i),
+  );
 }
 
 /**
@@ -899,4 +1099,8 @@ export interface LaidOutPage {
   readonly commands: Array<PageItem>;
   readonly width: Pt;
   readonly height: Pt;
+  /** §17.6.12 — the page's number, as its section counts. */
+  readonly pageNumber?: number;
+  /** The first and the last section with text on the page, by index. */
+  readonly sections?: readonly [number, number];
 }

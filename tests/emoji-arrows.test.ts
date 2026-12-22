@@ -18,7 +18,7 @@ import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { buildTrueType } from '@/core/font/ttf-build';
-import { wordEmojiArrows, wordFaceHasArrow } from '@/core/fonts/word-bold';
+import { wordEmojiStretches, wordFaceHasArrow } from '@/core/fonts/word-bold';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const UP_DOWN = String.fromCodePoint(0x2195); // ↕, half an em in Arimo
@@ -127,7 +127,7 @@ describe('an emoji arrow, as Word for Mac sets it', () => {
   /** The emoji arrows of `text` in a run of `face`, whose stand-in lacks ↚ and ∈. */
   const emoji = (face: string, text: string, bold = false): Array<number> =>
     [
-      ...wordEmojiArrows(
+      ...wordEmojiStretches(
         text,
         () => face,
         bold,

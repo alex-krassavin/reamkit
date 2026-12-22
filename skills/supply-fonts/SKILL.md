@@ -15,7 +15,7 @@ metadata:
     glyphs and failed downloads from the loss report.
   type: core
   library: reamkit
-  library_version: '1.38.0'
+  library_version: '1.39.0'
 sources:
   - src/core/converter/ream.ts
   - src/core/converter/facade.ts
@@ -55,17 +55,62 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
    their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
    widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
-   widened by 4 %, STSong's in Tinos by 2 %.
+   widened by 4 %, STSong's in Tinos by 2 %. Times New Roman's and Arial's
+   Hebrew is set in Tinos and Arimo narrowed to those faces' widths, by about
+   12 % and 8 %, cut by cut, in every profile. Their Arabic and Courier New's,
+   which the twins lack, is set in Noto Sans Arabic at those faces' widths,
+   about a fifth narrower for Times New Roman and Arial and a quarter wider for
+   Courier New, cut by cut, an italic run's at the upright's. A `.docx` or
+   `.doc` run marked right to left or complex script (`w:rtl`, `w:cs`) is
+   set bold, italic and at the size its `w:bCs`, `w:iCs` and `w:szCs` give,
+   10 pt where nothing states one, in `'ream'` and `'word'`. Under
+   `'libreoffice'` each character is set by its own script, as LibreOffice
+   sets it, whatever its run states: a Latin letter in the ascii face
+   (`w:hAnsi` unread) by `w:b`, `w:i` and `w:sz`, an East Asian one in the
+   eastAsia face by the same, an Arabic, Hebrew or Thai one in the cs face by
+   `w:bCs`, `w:iCs` and `w:szCs`, and a blank, a sign or a digit as the
+   letter before it, or as the run's `w:hint`; and a paragraph is ordered
+   by its own direction alone, no run's `w:rtl` read. Under `'word'` an
+   italic one marked `w:rtl` is drawn in its upright faces, leaning, as Word
+   draws it, and the European numbers of one marked `w:rtl` are drawn in its
+   ascii face, unless its `w:lang w:bidi` is Hebrew or Yiddish. Under
+   `'word'` a right-to-left paragraph's list number is set as a run marked
+   right to left, at the line's start, and a bullet is bold and italic only
+   as its level states; a left-to-right paragraph's number under a mark
+   marked right to left is set left to right, bold and italic by `w:b` and
+   `w:i`, at the `w:szCs` size. A number is set by the script its level's
+   `w:numFmt` writes, whatever letters it shows: an Arabic or Hebrew
+   level's digits and signs are regular at the `w:sz` size in a
+   left-to-right paragraph, a Thai level's number is set by its
+   complex-script properties whole, and in a right-to-left paragraph an
+   Arabic or Thai level's digits are drawn in the ascii face and a Hebrew
+   level's in the complex-script one, whatever the language.
    Text that names no font is set in Arimo. Under `layoutProfile: 'word'`, a
    Word document's text that names no font (no `w:rFonts` on the run, in its
    styles or in `w:docDefaults`) is Times New Roman, as Word sets it: Tinos is
    fetched for it, and a `fontProviders` chain is asked for Times New Roman.
-   Arimo still draws what the run's face lacks, such as ₸. A face Word has
-   without Latin letters (Geeza Pro, Al Bayan, Arial Hebrew, the Noto faces
-   of other scripts) sets the letters it lacks, and the digits and
-   punctuation it lacks, in Cambria (Caladea), Calibri (Carlito) or Calibri
-   Light by its name, as Word does, on the line of the face it lends them
-   to; a `fontProviders` chain is asked for that face beside it. Its own
+   A document that writes no run defaults at all (no styles part, or no
+   `w:rPrDefault` in it) is set as Word's own template sets it instead: in
+   its theme's minor font, Aptos where it has no theme, at 12 pt.
+   Arimo still draws what the run's face lacks, such as ₸. A
+   default-ignorable character no face on hand draws (the U+FE0F of ❤️, a
+   subdivision flag's tags, a word joiner) takes no room and is not drawn;
+   the soft hyphen is not one of them. An emoji none of the fetched faces
+   draws (😀 🎉 🧡) is set in Noto Emoji, in black and white, tried after
+   every other face and fetched only for a document that holds one. An emoji
+   written as several characters (a flag's two letters, a skin tone after
+   its emoji, a keycap `1️⃣`, a family joined by U+200D, `❤️`) is one
+   picture, and a document that holds one fetches Noto Emoji too: it is
+   Noto Emoji's single glyph where Noto Emoji draws it as one, else its
+   parts in one face, never split between two (👍 and its tone); `❤︎`, with
+   U+FE0E, stays in the face that draws the heart alone. A character a
+   face maps to a hairline with no advance (Carlito's ♩) is one it lacks.
+   A face Word has without Latin letters (Geeza Pro, Al Bayan, Arial
+   Hebrew, the Noto faces of other scripts) sets the letters it lacks, and
+   the digits and punctuation it lacks, in Cambria (Caladea), Calibri
+   (Carlito) or Calibri Light by its name, as Word does, on the line of the
+   face it lends them to; a `fontProviders` chain is asked for that face
+   beside it. Its own
    script, and what it keeps, stand on the line Word sets that face at,
    whichever face draws them: Al Bayan's Arabic, drawn in Noto Sans Arabic,
    on Al Bayan's line, 54 pt apart at 36 pt, not Noto Sans Arabic's 76. Under
@@ -121,8 +166,12 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Dingbats' encoding, the table the PDF reader reads ZapfDingbats with
    (`o` is ❏, `s` ▲); Word reads no U+F0xx code in Zapf Dingbats. Under
    `'word'` Monotype Sorts' pictures stand on its line, whatever face draws
-   them, and MT Extra and Marlett on the lines Word sets them at (0.8 of an
-   em over 0.5, and Marlett's `hhea` line with nothing below).
+   them; Zapf Dingbats', which Word has no face of, on the line of the face
+   Word draws each in, as Cambria's text: Cambria where it has the picture
+   (❶, ♠), the face a missing symbol falls to where not (✁ Segoe UI
+   Symbol's), Times New Roman for `●` `■` `▲` `▼`; and MT Extra and Marlett
+   on the lines Word sets them at (0.8 of an em over 0.5, and Marlett's
+   `hhea` line with nothing below).
    Where Symbol has no glyph at the byte (`€`, `–`, `’` and the rest of code
    page 1252's upper rows, the no-break space, `ð`, `ÿ`), Word draws Symbol's
    missing glyph, 0.6 em wide; where Wingdings 2 or 3 has none (`ú` to `ÿ`,
@@ -133,8 +182,27 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    `'word'`; under `'ream'` a symbol font's is blank at its stand-in's width.
    A U+FFFD in the text is the face's own glyph where Word's face has one
    (Verdana, Menlo), else, under `'word'`, that face's missing glyph (Arial's
-   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. The text
-   layer reads every missing glyph as U+FFFD, as Word's PDF does.
+   0.75 em, Georgia's an em); in Symbol it is the glyph at byte FD. Under
+   `'word'` the text layer reads every missing glyph as U+FFFD, as Word's PDF
+   does; under `'ream'` and `'libreoffice'` as the character it stands for
+   (an `/ActualText`), as LibreOffice's PDF does. A symbol font's code
+   (U+F020–F0FF, typed or a `w:sym`) is drawn as what its font draws there,
+   and read back as that character, but under `'libreoffice'`, where it reads
+   as the code itself, as LibreOffice's PDF names it. Under `'word'` the bidi
+   marks (LRM, RLM, ALM) and the embeddings and overrides (U+202A–202E)
+   order the text and are then neither drawn nor measured, as Word's PDF has
+   none of them (but for an RLO in a `w:bidi` paragraph's run without
+   `w:rtl`, which orders nothing where what it holds has no right-to-left
+   letter, as Word sets it), and an isolate (U+2066–2069), which Word does
+   not know, isolates nothing and is drawn blank as wide as Word's face draws
+   it: Times New Roman's and Tahoma's own glyph an em wide, any other face of
+   Word's its missing glyph (Arial's 0.75 em, Calibri's 0.507), a face Word
+   does not have its own glyph, else its missing glyph; it reads back as
+   itself, where Word's PDF reads a missing glyph as U+FFFD; under
+   `'libreoffice'` RLM, LRM and the embeddings are left out and ALM and the
+   isolates are drawn at no width, as LibreOffice's PDF has them; `'ream'`
+   draws them all blank in the glyphs the face has for them, at its widths
+   (Noto Sans Arabic's ALM 0.6 em).
    A bold run in a face Word has no bold of (MS PGothic, Gulim, MS Gothic,
    Century, KaiTi, and the system's AppleMyungjo, AppleGothic, Arial Unicode
    MS, Impact) is set as Word makes the bold itself: the substitute's
@@ -154,14 +222,21 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Under `'word'` MS Gothic, MS Mincho, SimSun, NSimSun, SimHei, BatangChe
    and GulimChe set what their code page (Shift_JIS, GBK, EUC-KR) writes in
    two bytes an em wide, as Word does: `α → “ ① ★` are drawn at their own
-   width in a cell of one em, in the Noto Sans face of the run's Han where
-   it has them, where the substitute's Cousine has them at half; SimSun's
-   letters of pinyin stay at half an em. A run's `w:hint="eastAsia"` sets
+   width in the middle of a cell of one em (`° ′ ″` and the raised and
+   lowered figures at its start), in the Noto Sans face of the run's Han
+   where it has them, where the substitute's Cousine has them at half; SimSun's
+   letters of pinyin stay at half an em. MS PGothic, MS PMincho and MS UI
+   Gothic, whose Latin is proportional, set them as MS Gothic does, but
+   `¨ ´ ¶ ‐ ‘ ’ “ ” † ‡` at half an em, and the suits, `☹ ☺ ☻` and
+   `♩ ♫ ♬ ♮` at their own widths. A run's `w:hint="eastAsia"` sets
    `¡ ° × α Ж – “ → ①` and the private use area in its eastAsia face, and the
    letters of pinyin too where its East Asian language is Chinese: in MS
    Mincho where that slot names a Latin face, and nowhere else where it names
-   Times New Roman or nothing; a `w:sym` in it stays in its own font. A
-   document with such a run asks `fontProviders` for MS Mincho.
+   Times New Roman or nothing; a `w:sym` in it stays in its own font. A list
+   marker takes the hint of its level's run, not its paragraph mark's, and
+   moves where the slot is unset or names Times New Roman too, to MS Mincho.
+   A document with such a
+   run or marker asks `fontProviders` for MS Mincho.
 3. A writing system those Latin faces cannot draw gets a Noto face, regular
    weight only, and only when the document holds it: Japanese, Korean, Chinese,
    Arabic, Hebrew, Thai, the scripts of India (Devanagari, Bengali, Gurmukhi,
@@ -169,11 +244,35 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    the pictures of the symbol fonts, and the mathematical operators, brackets
    and arrows Word draws in Cambria Math (`∈ ∀ ⟨ ⨁ ⇒ ↦`, Noto Sans Math, on
    Cambria Math's line under `'word'`, as are the white arrows `⇦` to `⇰`
-   and `⇳`, whichever Noto face draws them). Word draws the emoji arrows
-   `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪` in Apple Color Emoji by the stretch they stand in:
-   where the run's face lacks an arrow of it, or the character right after
-   it (Arial's lone `↔` is Arial's, `↔↖` and `↔↚` are emoji). Those are an
-   em wide under `'word'`, on that face's line, in whatever face draws them.
+   and `⇳`, whichever Noto face draws them). Unified Han is drawn in the
+   Japanese, Chinese or Korean face by the run's East Asian font where that
+   is a face of one of them (MS Mincho, Yu Gothic, SimSun, PMingLiU, Batang,
+   by Latin name or their own: Word draws a run's Han in it, whatever its
+   language), else by the run's East Asian language (`w:lang w:eastAsia`, a
+   slide run's `lang` or `altLang`, a workbook font's character set, read
+   from a `.doc`, `.ppt` or `.xls` as from its OOXML twin), else by the
+   document: Japanese where it holds Kana, Korean where it holds Hangul,
+   Chinese otherwise; Traditional Chinese is drawn in the Chinese face.
+   Word draws every emoji, the emoji arrows `↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪`, `‼`, `™`
+   and the symbols that are emoji (Arial's `♥ ☺ ♠`, not `©` or `®`), in
+   Apple Color Emoji by the stretch they stand in: where the run's face
+   lacks an emoji of it, or the character right after it (Arial's lone `↔`
+   or `♥` is Arial's, `↔↖`,
+   `↔↚` and `♥☿` are emoji). Those are an em wide under `'word'`, on that
+   face's line, in whatever face draws them, and so is each emoji written as
+   several characters, one picture an em wide.
+   Any other symbol the run's face lacks stands, under `'word'`, on the line
+   of the face Word draws it in, whichever Noto face draws it: Segoe UI
+   Symbol, Cambria Math, Apple Color Emoji, or MS Gothic after a sans face
+   and MS Mincho after another (Arial's `☐` 15.96 pt apart at 12 pt, not
+   Arial's 13.80; Arial's `━` on MS Gothic's line, though its stand-in Arimo
+   has it). So does punctuation, a currency or letterlike sign or a number
+   form Word's Arial, Calibri or Times New Roman lacks (Arial's `ⁱ` on Cambria
+   Math's line, its `※` on MS Gothic's, though Arimo has both), a few in
+   Tahoma, Microsoft YaHei, Malgun Gothic, Segoe UI or Yu Gothic; and one
+   Word draws in an East Asian face is set in that face's cells (Arial's `※`
+   and `Ⅻ` an em wide). A legacy form checkbox Word draws itself, not as a
+   glyph, on the line of the run's face.
    Under `'word'` Hangul is set as wide
    as in the face Word draws it in, Noto Sans KR's 0.92 em widened to Malgun
    Gothic's, Batang's or Gulim's one em (Apple SD Gothic Neo's 0.865). Where
@@ -367,6 +466,18 @@ italic face that does not download is simply absent, and a script face that
 does not download records a `substituted` `font` loss and leaves its text in
 boxes. Read the losses, or use `strict: true` to turn them into a
 `ConversionLossError`.
+
+### MEDIUM: Supplying an Arabic face Ream cannot join
+
+Ream joins Arabic letters from the face's own single substitutions
+(`init`, `medi`, `fina`, `isol`) and, where those give none, from the
+presentation forms its `cmap` reaches (U+FE70–FEFC, and U+FB50–FDFF for
+Persian and Urdu letters), lam and alef as one ligature. A face that builds
+its forms only by multiple or contextual substitutions and maps no
+presentation forms has its letters drawn isolated. The automatic Noto Sans
+Arabic maps them. Vowel marks are not moved by GPOS anchors: they sit where
+the face draws them by default. Source: `shapeText` in
+`src/core/font/opentype-layout.ts`, `src/core/font/arabic-joining.ts`.
 
 ## Completion
 

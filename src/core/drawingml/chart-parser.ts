@@ -9,24 +9,44 @@ import { XMLParser } from 'fast-xml-parser';
 
 import type {
   Chart,
+  ChartAxisMarks,
   ChartDataLabels,
   ChartDataPoint,
+  ChartLabelField,
   ChartLabelPosition,
+  ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartPlacements,
+  ChartPointLabel,
   ChartSeries,
   ChartSurface,
+  ChartTickMark,
+  ChartTimeUnit,
+  ChartTitlePlacement,
   ChartType,
+  ChartUndrawn,
   ShapeDash,
 } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
 import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
+import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
-import { chartTextStyles } from '@/core/drawingml/chart-text';
+import {
+  AUTO_SYMBOLS,
+  SERIES_LINE_PT,
+  autoMarkerPt,
+  formatterOf,
+} from '@/core/drawingml/chart-geometry';
+import { withCellCaches } from '@/core/drawingml/chart-caches';
+import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
+import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
+import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
+import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
   poAttr,
   poChildren,
@@ -37,6 +57,7 @@ import {
   poPercentAttr,
   poTag,
   poText,
+  poToggle,
   poVal,
 } from '@/core/po-helpers';
 
@@ -65,12 +86,14 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:bar3DChart': 'bar',
   'c:lineChart': 'line',
   'c:line3DChart': 'line',
+  'c:stockChart': 'line',
   'c:pieChart': 'pie',
   'c:pie3DChart': 'pie',
   'c:doughnutChart': 'pie',
   'c:areaChart': 'area',
   'c:area3DChart': 'area',
   'c:scatterChart': 'scatter',
+  'c:radarChart': 'radar',
 };
 
 /**
@@ -97,32 +120,55 @@ export function pointsPerSeries(seriesCount: number): number {
 }
 
 /**
+ * `c:clrMapOvr` — what a chart's text and background colours stand for, where it
+ * says so itself: on a slide whose own map has light text on dark, one that maps
+ * `tx1` to `dk1` stays as it was made. Its accents are the theme's whatever it says.
+ */
+function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorResolver {
+  const map = poFindByPath(tree, ['c:chartSpace', 'c:clrMapOvr']);
+  if (!map) return colors;
+  const slots = new Map(
+    ['bg1', 'tx1', 'bg2', 'tx2'].map((name) => [name, poAttr(map, name)] as const),
+  );
+  return (raw) => {
+    const slot = 'scheme' in raw ? slots.get(raw.scheme) : undefined;
+    return colors(slot === undefined ? raw : { ...raw, scheme: slot });
+  };
+}
+
+/**
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
- * renders. Supports bar/column, line, pie/doughnut, area and scatter; other
- * chart types parse with `type: 'unknown'` (the renderer reserves the box but
- * draws nothing). Categories are shared and taken from the first series carrying
+ * renders. Supports bar/column, line, stock, pie/doughnut, area, scatter and radar;
+ * other chart types parse with `type: 'unknown'` (the renderer reserves the box but
+ * draws nothing), and {@link Chart.undrawn} names them. Categories are shared and taken from the first series carrying
  * them.
  *
  * @param chartXml     The raw chart1.xml part bytes.
- * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @param hostColors   Maps a DrawingML colour reference to a 6-hex string, as the
+ *                     file around the chart does.
  * @param resolveImage Maps a blip's relationship id to its image resource.
  * @param textDefaults The host's defaults for chart text; given, the chart's
  *                     text is resolved role by role ({@link Chart.text}).
+ * @param host         What the file around the chart says of the rules the
+ *                     chart leaves automatic.
  * @returns The parsed chart, or `null` when there is no `c:chart` / `c:plotArea`.
  */
 export function parseChart(
   chartXml: Uint8Array,
-  resolveColor: ColorResolver,
+  hostColors: ColorResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
   textDefaults?: ChartTextDefaults,
+  host: ChartHost = {},
 ): Chart | null {
-  const tree = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
+  const part = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
+  const tree = host.cells ? withCellCaches(part, host.cells, pointsPerSeries) : part;
   const chart = poFindByPath(tree, ['c:chartSpace', 'c:chart']);
   if (!chart) return null;
   const plotArea = poChildren(chart).find((c) => poIs(c, 'c:plotArea'));
   if (!plotArea) return null;
+  const resolveColor = inItsOwnMap(tree, hostColors);
 
   // §21.2.2.145 — a plot area holds a SEQUENCE of chart groups, not one. A combo
   // writes `c:barChart` and `c:lineChart` beside each other, and taking the first
@@ -145,19 +191,39 @@ export function parseChart(
   const most = pointsPerSeries(
     groups.reduce((n, g) => n + poChildren(g).filter((c) => poIs(c, 'c:ser')).length, 0),
   );
+  const autoLinePt = host.themeLineWidths?.[0];
+  const autoRules = autoLinePt !== undefined ? automaticRules(tree, host, autoLinePt) : undefined;
+  const autoSeriesLinePt =
+    autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
   const serNodes: Array<PoNode> = [];
+  const serGroups: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
+  const lineGroups: Array<ChartLineGroup> = [];
   let secondaryValAxId: string | undefined;
+  // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
+  // whether the group's series stamp their points at all. Each line group of a
+  // combo has its own, whichever group comes first. A stock chart has no such
+  // switch: each of its series says what it is marked with.
+  const marksPoints = (g: PoNode): boolean =>
+    poIs(g, 'c:stockChart') ||
+    (poIs(g, 'c:radarChart') && radarStyleOf(g) === 'marker') ||
+    (poIs(g, 'c:lineChart') && poVal(poChildren(g).find((c) => poIs(c, 'c:marker'))) === '1');
+  const lineMarkers = groups.some(marksPoints);
   for (const g of groups) {
     const groupType: ChartType = TYPE_OF_TAG[poTag(g)!] ?? 'unknown';
+    const unmarked = lineMarkers && groupType === 'line' && !marksPoints(g);
     const own = groupAxIds(g).filter((id) => !primaryAxIds.has(id));
     const secondary = own.length > 0;
+    const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt);
+    if (lines) lineGroups.push(lines);
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
       serNodes.push(s);
+      serGroups.push(g);
       series.push({
-        ...parseSeries(s, resolveColor, most),
+        ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
+        ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
       });
     }
     if (secondary && series.length > 0) {
@@ -171,6 +237,22 @@ export function parseChart(
       );
     }
   }
+  // §21.2.2.42 — where the chart breaks or spans its lines at the points the
+  // caches leave out, each series keeps which those are, and which are #N/A.
+  const dispBlanksAs = blanksAsOf(chart);
+  const plotsHiddenCells = ['0', 'false'].includes(
+    poVal(poChildren(chart).find((c) => poIs(c, 'c:plotVisOnly'))) ?? '1',
+  );
+  const naAsBlank = poToggle(poFindDescendant(chart, 'c16r3:dispNaAsBlank')) === true;
+  for (const [i, s] of series.entries()) {
+    const { blanks, notAvailable } = missingPoints(serNodes[i]!, s.values.length);
+    const blank = naAsBlank ? [...blanks, ...notAvailable].sort((a, b) => a - b) : blanks;
+    series[i] = {
+      ...s,
+      ...(dispBlanksAs && blank.length > 0 ? { blanks: blank } : {}),
+      ...(!naAsBlank && notAvailable.length > 0 ? { notAvailable } : {}),
+    };
+  }
   const secondaryValAx = secondaryValAxId
     ? poChildren(plotArea).find(
         (c) =>
@@ -179,9 +261,7 @@ export function parseChart(
       )
     : undefined;
   // §21.2.2.40 `c:delete` — an axis the author hid is not drawn.
-  const secondaryDeleted =
-    secondaryValAx !== undefined &&
-    poChildren(secondaryValAx).some((c) => poIs(c, 'c:delete') && poAttr(c, 'val') === '1');
+  const secondaryDeleted = isDeleted(secondaryValAx);
   const secondaryTitleNode =
     secondaryValAx && !secondaryDeleted
       ? poChildren(secondaryValAx).find((c) => poIs(c, 'c:title'))
@@ -198,7 +278,7 @@ export function parseChart(
     const cat = poChildren(s).find((c) => poIs(c, 'c:cat'));
     if (cat) {
       const levels = multiLevelCategories(cat, most);
-      categories = levels ? levels.categories : denseStrings(cat, most);
+      categories = levels ? levels.categories : categoryLabels(cat, most, plotArea, tree);
       categoryGroups = levels?.groups;
       categoriesRef ??= refFormula(cat);
       break;
@@ -212,15 +292,10 @@ export function parseChart(
   const scatterStyle = SCATTER_STYLES.has(scatterStyleRaw ?? '')
     ? (scatterStyleRaw as Chart['scatterStyle'])
     : undefined;
-  // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
-  // whether the group's series stamp their points at all.
-  const lineMarkers =
-    group && poIs(group, 'c:lineChart')
-      ? poVal(poChildren(group).find((c) => poIs(c, 'c:marker'))) === '1'
-      : false;
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
   const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
+  const radarStyle = type === 'radar' ? radarStyleOf(group!) : undefined;
   // §21.2.2.140/§21.2.2.228 — a 3-D pie is a tilted disc, by its view's
   // elevation and turn; Excel writes `rotX="30"` for the one it inserts, and
   // that is its view where the part states none.
@@ -289,7 +364,19 @@ export function parseChart(
   const firstSliceAngle = Number.isFinite(firstSliceRaw) ? firstSliceRaw : undefined;
   const showValues = group ? chartShowsValues(group) : false;
   const firstSerNode = group ? poChildren(group).find((c) => poIs(c, 'c:ser')) : undefined;
-  const dataLabels = dataLabelsOf(group, firstSerNode);
+  const dataLabels = dataLabelsOf(group, firstSerNode, resolveColor);
+  // Where its series do not all show the same, each says what it shows.
+  const seriesLabels = serNodes.map((ser, i) => dataLabelsOf(serGroups[i], ser, resolveColor));
+  for (const [i, ser] of serNodes.entries()) {
+    const points = pointDataLabels(ser, seriesLabels[i], resolveColor);
+    if (points.length > 0) series[i] = { ...series[i]!, pointDataLabels: points };
+  }
+  const shown = seriesLabels.map((labels) => JSON.stringify({ ...NO_LABELS, ...labels }));
+  if (shown.some((labels) => labels !== shown[0])) {
+    for (const [i, labels] of seriesLabels.entries()) {
+      series[i] = { ...series[i]!, dataLabels: { ...NO_LABELS, ...labels } };
+    }
+  }
   const catAxNode = poChildren(plotArea).find((c) => poIs(c, 'c:catAx'));
   const valAxNode = poChildren(plotArea).find((c) => poIs(c, 'c:valAx'));
   // §21.2.2.10 `c:axPos` — an axis line and its gridlines are geometry, so bind
@@ -323,44 +410,72 @@ export function parseChart(
   // §21.2.2.40 `c:delete` — an axis its author deleted draws neither its rule
   // nor its labels, and keeps no room for them: LIBRE_OFFICE-100610-0.pptx
   // deletes both axes of its five bar charts, and we labelled them all.
-  const catAxisDeleted = isDeletedAxis(catRoleAx);
-  const valAxisDeleted = isDeletedAxis(valRoleAx);
-  const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined =>
-    isDeletedAxis(ax) ? { none: true } : lineStyleOf(ax, resolveColor);
-  const catAxisLine = ruleOf(bottomAxNode);
-  const valAxisLine = ruleOf(leftAxNode);
-  const secondaryValAxisLine = lineStyleOf(secondaryValAx, resolveColor);
+  const catAxisDeleted = isDeleted(catRoleAx);
+  const valAxisDeleted = isDeleted(valRoleAx);
+  // A rule that states no colour or no width takes the automatic one's.
+  const ruled = (line: ChartLineStyle | undefined): ChartLineStyle | undefined =>
+    line?.none || !autoRules ? line : { ...autoRules.axis, ...line };
+  const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined => {
+    if (!ax) return undefined;
+    return isDeleted(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
+  };
+  const catAxisLine = ruleOf(catRoleAx);
+  const valAxisLine = ruleOf(valRoleAx);
+  const secondaryValAxisLine = ruleOf(secondaryValAx);
+  const marksOf = (ax: PoNode | undefined): ChartAxisMarks | undefined =>
+    axisMarksOf(ax, resolveColor, autoRules?.minorGrid);
+  const catAxisMarks = marksOf(catRoleAx);
+  const valAxisMarks = marksOf(valRoleAx);
+  const secondaryValAxisMarks = marksOf(secondaryValAx);
   // §21.2.2.100 — an axis rules the plot only where it has major gridlines:
   // tdf147586.pptx's has none and we ruled it anyway. They are the VALUE
   // axis's, which a horizontal bar chart lays along its foot — read off the
   // upright category axis, tdf128207.docx's mid-grey rules came out light.
-  const gridLine = gridlinesOf(valRoleAx, resolveColor);
-  const xGridLine = isScatter ? gridlinesOf(bottomAxNode, resolveColor) : undefined;
-  const catAxisTitle = isScatter ? axisTitleOf(bottomAxNode) : axisTitle(plotArea, 'c:catAx');
+  const gridLine = ruled(gridlinesOf(valRoleAx, resolveColor));
+  const xGridLine = isScatter ? ruled(gridlinesOf(bottomAxNode, resolveColor)) : undefined;
+  // §21.2.2.100 — a category axis rules its categories only where it has major
+  // gridlines of its own; Excel prints x8n's at each boundary between them.
+  const catGrid =
+    !isScatter && catRoleAx
+      ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
+      : undefined;
+  const catGridLine = catGrid ? (ruled(lineStyleOf(catGrid, resolveColor)) ?? {}) : undefined;
+  const radarSpokes =
+    type === 'radar' &&
+    (catGrid !== undefined || lineStyleOf(valRoleAx, resolveColor)?.colorHex !== undefined);
+  const crossBetween =
+    !isScatter && valRoleAx
+      ? poVal(poChildren(valRoleAx).find((c) => poIs(c, 'c:crossBetween')))
+      : undefined;
+  const catAxisTitle = axisTitleOf(catRoleAx);
   const valAxisTitle = isScatter ? axisTitleOf(leftAxNode) : axisTitle(plotArea, 'c:valAx');
-  const valAxisMin = isScatter
-    ? axisScalingOf(leftAxNode, 'c:min')
-    : axisScaling(plotArea, 'c:min');
-  const valAxisMax = isScatter
-    ? axisScalingOf(leftAxNode, 'c:max')
-    : axisScaling(plotArea, 'c:max');
-  const valAxisMajorUnit = isScatter ? majorUnitOfAxis(leftAxNode) : majorUnitOf(plotArea);
+  const valAxisMin = axisScalingOf(valRoleAx, 'c:min');
+  const valAxisMax = axisScalingOf(valRoleAx, 'c:max');
+  const valAxisMajorUnit = majorUnitOfAxis(valRoleAx);
+  const secondaryValAxisMin = axisScalingOf(secondaryValAx, 'c:min');
+  const secondaryValAxisMax = axisScalingOf(secondaryValAx, 'c:max');
+  const secondaryValAxisMajorUnit = majorUnitOfAxis(secondaryValAx);
+  const secondaryNumberFormat = formatCodeOf(
+    secondaryValAx,
+    series.find((s) => s.secondaryAxis)?.numberFormat,
+  );
   const xAxisMin = isScatter ? axisScalingOf(bottomAxNode, 'c:min') : undefined;
   const xAxisMax = isScatter ? axisScalingOf(bottomAxNode, 'c:max') : undefined;
   const xAxisMajorUnit = isScatter ? majorUnitOfAxis(bottomAxNode) : undefined;
-  const xNumberFormat = isScatter ? formatCodeOf(bottomAxNode) : undefined;
+  const xNumberFormat = isScatter
+    ? formatCodeOf(bottomAxNode, cachedFormats(xValuesOf(serNodes[0]), 0).numberFormat)
+    : undefined;
   // §21.2.2.134 — the category axis may run the other way, which is how a
   // ranked bar chart puts its first row at the top.
-  const catAxisReversed = axisOrientation(catAxNode) === 'maxMin';
+  const catAxisReversed = !isScatter && axisOrientation(catRoleAx) === 'maxMin';
   // §21.2.2.33/§21.2.2.34/§21.2.2.207 — where the category axis crosses the
   // value axis, and where its labels stand.
-  const catAxisCrosses = axisCrossing(catAxNode);
-  const valAxisCrosses = axisCrossing(valAxNode);
-  const tickLblPos = catAxNode
-    ? poVal(poChildren(catAxNode).find((c) => poIs(c, 'c:tickLblPos')))
-    : undefined;
-  const catTickLabelPos =
-    tickLblPos === 'low' || tickLblPos === 'high' || tickLblPos === 'none' ? tickLblPos : undefined;
+  const catAxisCrosses = axisCrossing(catRoleAx);
+  const valAxisCrosses = axisCrossing(valRoleAx);
+  const catTickLabelPos = tickLabelPosOf(catRoleAx);
+  const valTickLabelPos = tickLabelPosOf(valRoleAx);
+  const catLabelAngleDeg = isScatter ? undefined : labelAngleOf(catRoleAx);
+  const catLabelStep = isScatter ? undefined : labelStepOf(catRoleAx);
   // §21.2.2.198 — the chart-space frame sits beside <c:chart>, not inside it.
   const chartSpace = tree.find((c) => poIs(c, 'c:chartSpace'));
   const spaceSpPr = poChildren(chartSpace).find((c) => poIs(c, 'c:spPr'));
@@ -383,8 +498,19 @@ export function parseChart(
     ? frameLine
       ? frameFillOf(frameLine, resolveColor)
       : undefined
-    : 'D9D9D9';
-  const numberFormat = isScatter ? formatCodeOf(leftAxNode) : valueFormatCode(plotArea);
+    : (autoRules?.frame.colorHex ?? 'D9D9D9');
+  const frameLineWidthPt =
+    frameStyle?.widthPt ?? (spaceSpPr ? undefined : autoRules?.frame.widthPt);
+  const numberFormat = formatCodeOf(
+    valRoleAx,
+    (series.find((s) => !s.secondaryAxis) ?? series[0])?.numberFormat,
+  );
+
+  const catNumberFormat = isScatter ? undefined : ownFormatOf(catRoleAx);
+  const dated =
+    (type === 'bar' || type === 'line' || type === 'area') && !categoryGroups?.length
+      ? dateAxisOf(serNodes, catRoleAx, categories.length, tree)
+      : undefined;
 
   const legend = poChildren(chart).find((c) => poIs(c, 'c:legend'));
   const legendPos = legend
@@ -395,31 +521,61 @@ export function parseChart(
   // asked for it. The labels belong to the axis that DRAWS them: a scatter's
   // horizontal value axis labels as the category axis does elsewhere.
   const firstSer = serNodes[0];
-  const text = textDefaults
-    ? chartTextStyles(
-        {
-          ...(chartSpace ? { chartSpace } : {}),
-          ...withNode(
-            'title',
-            poChildren(chart).find((c) => poIs(c, 'c:title')),
-          ),
-          ...withNode('legend', legend),
-          ...withNode('catAxis', catRoleAx),
-          ...withNode('valAxis', valRoleAx),
-          ...withNode('secondaryValAxis', secondaryValAx),
-          ...withNode(
-            'dataLabels',
-            (firstSer ? poChildren(firstSer).find((c) => poIs(c, 'c:dLbls')) : undefined) ??
-              (group ? poChildren(group).find((c) => poIs(c, 'c:dLbls')) : undefined),
-          ),
-        },
+  const hostText: ChartTextDefaults = {
+    ...textDefaults,
+    ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
+  };
+  const textStyles = chartTextStyles(
+    {
+      ...(chartSpace ? { chartSpace } : {}),
+      ...withNode(
+        'title',
+        poChildren(chart).find((c) => poIs(c, 'c:title')),
+      ),
+      ...withNode('legend', legend),
+      ...withNode('catAxis', catRoleAx),
+      ...withNode('valAxis', valRoleAx),
+      ...withNode('secondaryValAxis', secondaryValAx),
+      ...withNode(
+        'dataLabels',
+        labelsNode(firstSer) ?? labelsNode(group) ?? serNodes.map(labelsNode).find(Boolean),
+      ),
+    },
+    resolveColor,
+    (fill) => colorFromSolidFill(fill, resolveColor),
+    hostText,
+  );
+  const text = textDefaults ? textStyles : undefined;
+  if (textDefaults) {
+    const common = JSON.stringify(textStyles.dataLabels);
+    for (const [i, ser] of serNodes.entries()) {
+      const owners = [labelsNode(serGroups[i]), labelsNode(ser)];
+      if (!owners.some(Boolean)) continue;
+      const { all, points } = seriesLabelStyles(
+        chartSpace,
+        owners,
+        ownLabels(ser),
         resolveColor,
         (fill) => colorFromSolidFill(fill, resolveColor),
-        textDefaults,
-      )
-    : undefined;
+        hostText,
+      );
+      series[i] = {
+        ...series[i]!,
+        ...(JSON.stringify(all) !== common ? { labelText: all } : {}),
+        ...(points.length > 0 ? { pointLabelText: points } : {}),
+      };
+    }
+  }
 
   const title = chartTitle(chart, series);
+  const upright = barDir === 'bar' ? 'cat' : 'val';
+  const placed: ChartPlacements = {
+    ...withPlace('title', placementOf(poChildren(chart).find((c) => poIs(c, 'c:title')))),
+    ...withPlace('legend', placementOf(legend)),
+    ...withPlace('catAxisTitle', titlePlacementOf(titleOf(catRoleAx), upright === 'cat')),
+    ...withPlace('valAxisTitle', titlePlacementOf(titleOf(valRoleAx), upright === 'val')),
+    ...withPlace('secondaryValAxisTitle', titlePlacementOf(secondaryTitleNode, true)),
+  };
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
   // width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
   // its bars came out 2.6× too wide. The schema default is 150.
@@ -442,8 +598,11 @@ export function parseChart(
     .find((c) => poIs(c, 'c:overlap'));
   const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
 
+  const undrawn = undrawnIn(plotArea);
+
   return {
     type,
+    ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
     ...(text ? { text } : {}),
     ...(Number.isFinite(gapPercent) && gapPercent >= 0 ? { gapPercent } : {}),
@@ -454,17 +613,25 @@ export function parseChart(
     ...(categoriesRef ? { categoriesRef } : {}),
     ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
     series,
+    ...(dispBlanksAs ? { dispBlanksAs } : {}),
+    ...(plotsHiddenCells ? { plotsHiddenCells: true } : {}),
     hasLegend: legend !== undefined,
     ...(isLegendPos(legendPos) ? { legendPos } : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true } : {}),
+    ...(radarStyle ? { radarStyle } : {}),
+    ...(radarSpokes ? { radarSpokes } : {}),
+    ...(type === 'radar' && axisOrientation(valRoleAx) === 'maxMin'
+      ? { valAxisReversed: true }
+      : {}),
     ...(pie3D ? { pie3D } : {}),
     ...(bar3D ? { bar3D } : {}),
     ...(floor ? { floor } : {}),
     ...(backWall ? { backWall } : {}),
     ...(sideWall ? { sideWall } : {}),
     ...(plotBox ? { plotBox } : {}),
+    ...(Object.keys(placed).length > 0 ? { placements: placed } : {}),
     ...(firstSliceAngle ? { firstSliceAngle } : {}),
     ...(showValues ? { showValues: true } : {}),
     ...(dataLabels ? { dataLabels } : {}),
@@ -473,20 +640,35 @@ export function parseChart(
     ...(catAxisCrosses !== undefined ? { catAxisCrosses } : {}),
     ...(valAxisCrosses !== undefined ? { valAxisCrosses } : {}),
     ...(catTickLabelPos ? { catTickLabelPos } : {}),
+    ...(valTickLabelPos ? { valTickLabelPos } : {}),
+    ...(catLabelAngleDeg !== undefined ? { catLabelAngleDeg } : {}),
+    ...(catLabelStep !== undefined ? { catLabelStep } : {}),
     ...(valAxisTitle ? { valAxisTitle } : {}),
     ...(secondaryValAxisTitle ? { secondaryValAxisTitle } : {}),
     ...(scatterStyle ? { scatterStyle } : {}),
     ...(lineMarkers ? { lineMarkers: true } : {}),
+    ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(catAxisLine ? { catAxisLine } : {}),
     ...(valAxisLine ? { valAxisLine } : {}),
     ...(secondaryValAxisLine ? { secondaryValAxisLine } : {}),
+    ...(catAxisMarks ? { catAxisMarks } : {}),
+    ...(valAxisMarks ? { valAxisMarks } : {}),
+    ...(secondaryValAxisMarks ? { secondaryValAxisMarks } : {}),
     ...(gridLine ? { gridLine } : {}),
     ...(xGridLine ? { xGridLine } : {}),
+    ...(catGridLine && !catGridLine.none ? { catGridLine } : {}),
+    ...(crossBetween === 'between' || crossBetween === 'midCat' ? { crossBetween } : {}),
+    ...dated,
     ...(catAxisDeleted ? { catAxisDeleted: true } : {}),
     ...(valAxisDeleted ? { valAxisDeleted: true } : {}),
     ...(valAxisMin !== undefined ? { valAxisMin } : {}),
     ...(valAxisMax !== undefined ? { valAxisMax } : {}),
     ...(valAxisMajorUnit !== undefined ? { valAxisMajorUnit } : {}),
+    ...(secondaryValAxisMin !== undefined ? { secondaryValAxisMin } : {}),
+    ...(secondaryValAxisMax !== undefined ? { secondaryValAxisMax } : {}),
+    ...(secondaryValAxisMajorUnit !== undefined ? { secondaryValAxisMajorUnit } : {}),
+    ...(secondaryNumberFormat ? { secondaryNumberFormat } : {}),
+    ...(secondaryDeleted ? { secondaryValAxisDeleted: true } : {}),
     ...(xAxisMin !== undefined ? { xAxisMin } : {}),
     ...(xAxisMax !== undefined ? { xAxisMax } : {}),
     ...(xAxisMajorUnit !== undefined ? { xAxisMajorUnit } : {}),
@@ -494,11 +676,179 @@ export function parseChart(
     ...(frameFillHex ? { frameFillHex } : {}),
     ...(frameFillImage ? { frameFillImage } : {}),
     ...(frameLineHex ? { frameLineHex } : {}),
-    ...(frameStyle?.widthPt !== undefined ? { frameLineWidthPt: frameStyle.widthPt } : {}),
+    ...(frameLineWidthPt !== undefined ? { frameLineWidthPt } : {}),
     ...(frameStyle?.dash ? { frameLineDash: frameStyle.dash } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
     ...(numberFormat ? { numberFormat } : {}),
+    ...(catNumberFormat ? { catNumberFormat } : {}),
+    ...(autoLinePt !== undefined ? { autoLinePt } : {}),
+    ...(autoSeriesLinePt !== undefined ? { autoSeriesLinePt } : {}),
+  };
+}
+
+/** The rules Office draws where a chart states none: its axes' and gridlines', and its frame's. */
+interface AutomaticRules {
+  readonly axis: ChartLineStyle;
+  readonly minorGrid: ChartLineStyle;
+  readonly frame: ChartLineStyle;
+}
+
+/**
+ * The rule Office draws for an axis, its gridlines and the chart's frame where
+ * the chart gives them none, as Excel for Mac prints our probes x9h to x9t and
+ * Word for Mac our wc1: the theme's first line style wide, and grey in a file
+ * Office 2007 wrote and where the chart carries Office 2010's `c14:style`.
+ * With neither, the axes and gridlines are black and only the frame is grey.
+ * The grey is 898989, and 868686 in a workbook made with Excel 2010's default
+ * theme or an older one, whoever saved it last. Minor gridlines are a lighter
+ * grey, BCBCBC or B7B7B7, wherever they are automatic.
+ */
+function automaticRules(
+  tree: ReadonlyArray<PoNode>,
+  host: ChartHost,
+  widthPt: number,
+): AutomaticRules {
+  const hasC14Style = styleNodes(tree).some((c) => poIs(c, 'c14:style'));
+  const grey = { colorHex: host.autoRuleGrey ?? AUTO_RULE_GREY, widthPt };
+  const axis = hasC14Style || host.office2007 ? grey : { colorHex: '000000', widthPt };
+  const minorHex = grey.colorHex === OLD_THEME_RULE_GREY ? 'B7B7B7' : 'BCBCBC';
+  return { axis, minorGrid: { colorHex: minorHex, widthPt }, frame: grey };
+}
+
+/**
+ * The chart's style, 1 to 48 (`c:style`; Office 2010 on writes its own first,
+ * `c14:style` 101 to 148, and the old one for those who cannot read it).
+ * Absent, 2, the schema's default.
+ */
+function chartStyle(tree: ReadonlyArray<PoNode>): number {
+  const [first] = styleNodes(tree);
+  const val = Number(first ? poVal(first) : undefined);
+  if (!first || !Number.isFinite(val)) return 2;
+  return poIs(first, 'c14:style') ? val - 100 : val;
+}
+
+/** The chart groups {@link TYPE_OF_TAG} has no type for, and those drawn without their depth. */
+const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
+  'c:surfaceChart': 'surface',
+  'c:surface3DChart': 'surface',
+  'c:bubbleChart': 'bubble',
+  'c:ofPieChart': 'ofPie',
+  'c:line3DChart': 'flat',
+  'c:area3DChart': 'flat',
+};
+
+/**
+ * What of a plot area nothing draws: §21.2.2.204 `c:surfaceChart`, §21.2.2.203
+ * `c:surface3DChart`, §21.2.2.20 `c:bubbleChart` and §21.2.2.126 `c:ofPieChart`,
+ * of which no series is read, and in the groups that are, §21.2.2.211
+ * `c:trendline`, §21.2.2.55 `c:errBars` and the like.
+ */
+function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
+  const found = new Set<ChartUndrawn>();
+  for (const part of poChildren(plotArea)) {
+    if (poIs(part, 'c:dTable')) found.add('dataTable');
+    const scaling = poChildren(part).find((c) => poIs(c, 'c:scaling'));
+    if (scaling && poChildren(scaling).some((c) => poIs(c, 'c:logBase'))) found.add('logScale');
+    const tag = poTag(part) ?? '';
+    const group = UNDRAWN_GROUPS[tag];
+    if (group) found.add(group);
+    if (!(tag in TYPE_OF_TAG)) continue;
+    for (const own of poChildren(part)) {
+      if (poIs(own, 'c:serLines')) found.add('seriesLines');
+      if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
+      if (isShapedBar(own)) found.add('barShape');
+      if (!poIs(own, 'c:ser')) continue;
+      for (const said of poChildren(own)) {
+        if (poIs(said, 'c:trendline')) found.add('trendline');
+        if (poIs(said, 'c:errBars')) found.add('errorBars');
+        if (isShapedBar(said)) found.add('barShape');
+      }
+    }
+  }
+  return [...found];
+}
+
+/** A `c:shape` that makes a 3-D bar something other than a box. */
+function isShapedBar(node: PoNode): boolean {
+  return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
+}
+
+/** A chart's `c:style` and `c14:style` elements, in the order it writes them. */
+function styleNodes(tree: ReadonlyArray<PoNode>): Array<PoNode> {
+  const space = poFindByPath(tree, ['c:chartSpace']);
+  const own = (space ? poChildren(space) : []).flatMap((c) =>
+    poIs(c, 'mc:AlternateContent') ? poChildren(c).flatMap((branch) => poChildren(branch)) : [c],
+  );
+  return own.filter((c) => poIs(c, 'c:style') || poIs(c, 'c14:style'));
+}
+
+/**
+ * How many times the theme's first line style a series' automatic line is
+ * wide, by the chart's style: 3 for 1 to 8, 7 for 25 to 32, 5 for the rest, as
+ * Excel for Mac prints them over an Office 2007 theme's 0.75 pt and an Office
+ * 2013 theme's 0.5 (probe x9j, both ends of each family of eight).
+ */
+function seriesLineFactor(style: number): number {
+  if (style > 8 && style <= 48) return style > 24 && style <= 32 ? 7 : 5;
+  return AUTO_SERIES_LINE_FACTOR;
+}
+
+/** …in a chart of the default style. */
+export const AUTO_SERIES_LINE_FACTOR = 3;
+
+/**
+ * What fills a stock chart's up and down bars where the chart does not say: black
+ * at a tint of 5% and of 95%, as LibreOffice reads the standard's table of chart
+ * styles for style 2, and as Office takes a tint. Not seen in Office.
+ */
+export const AUTO_UP_BAR = 'F9F9F9';
+export const AUTO_DOWN_BAR = '3F3F3F';
+
+/** The lines and bars a line group's series draw together; undefined where it has none. */
+function lineGroupOf(
+  group: PoNode,
+  secondary: boolean,
+  resolveColor: ColorResolver,
+  autoLinePt = 0.75,
+): ChartLineGroup | undefined {
+  const stock = poIs(group, 'c:stockChart');
+  if (!stock && !poIs(group, 'c:lineChart')) return undefined;
+  const part = (tag: string, of = group): PoNode | undefined =>
+    poChildren(of).find((c) => poIs(c, tag));
+  const ruled = (node: PoNode | undefined): ChartLineStyle => {
+    const line = lineStyleOf(node, resolveColor);
+    return line?.none ? line : { colorHex: '000000', widthPt: autoLinePt, ...line };
+  };
+  const barOf = (node: PoNode | undefined, autoHex: string): ChartSurface => {
+    const spPr = node && part('c:spPr', node);
+    const fillHex =
+      spPr && part('a:noFill', spPr)
+        ? undefined
+        : ((spPr && frameFillOf(spPr, resolveColor)) ?? autoHex);
+    return { ...(fillHex ? { fillHex } : {}), line: ruled(node) };
+  };
+  const drop = part('c:dropLines');
+  const highLow = part('c:hiLowLines');
+  const bars = part('c:upDownBars');
+  const gapPercent = bars && poPercentAttr(part('c:gapWidth', bars), 'val', 1);
+  if (!stock && !drop && !highLow && !bars) return undefined;
+  return {
+    ...(secondary ? { secondaryAxis: true as const } : {}),
+    ...(stock ? { stock: true as const } : {}),
+    ...(drop ? { dropLine: ruled(drop) } : {}),
+    ...(highLow ? { highLowLine: ruled(highLow) } : {}),
+    ...(bars
+      ? {
+          upDownBars: {
+            ...(gapPercent !== undefined
+              ? { gapPercent: Math.min(500, Math.max(0, gapPercent)) }
+              : {}),
+            up: barOf(part('c:upBars', bars), AUTO_UP_BAR),
+            down: barOf(part('c:downBars', bars), AUTO_DOWN_BAR),
+          },
+        }
+      : {}),
   };
 }
 
@@ -510,14 +860,20 @@ function withNode<TRole extends string>(
   return (node ? { [role]: node } : {}) as { [P in TRole]?: PoNode };
 }
 
-function parseSeries(ser: PoNode, resolveColor: ColorResolver, most: number): ChartSeries {
+function parseSeries(
+  ser: PoNode,
+  resolveColor: ColorResolver,
+  most: number,
+  index: number,
+  autoSeriesLinePt: number | undefined,
+): ChartSeries {
   // Category charts carry values in c:val; scatter carries them in c:yVal with
   // the independent variable in c:xVal.
   const valNode =
     poChildren(ser).find((c) => poIs(c, 'c:val')) ?? poChildren(ser).find((c) => poIs(c, 'c:yVal'));
   const values = valNode ? denseNumbers(valNode, most) : [];
-  const xValNode = poChildren(ser).find((c) => poIs(c, 'c:xVal'));
-  const xValues = xValNode ? denseNumbers(xValNode, most) : undefined;
+  const xValNode = xValuesOf(ser);
+  const xValues = xValNode ? scatterXs(xValNode, values.length, most) : undefined;
   const name = seriesName(ser);
   const colorHex = fillColorOf(
     poChildren(ser).find((c) => poIs(c, 'c:spPr')),
@@ -537,19 +893,34 @@ function parseSeries(ser: PoNode, resolveColor: ColorResolver, most: number): Ch
       return percent !== undefined && idx !== undefined ? [{ idx, percent }] : [];
     });
   const pointLabelPlacements = labelPlacements(ser);
-  const marker = seriesMarker(ser);
   const line = lineStyleOf(ser, resolveColor);
-  // Keep the references so the reader can resolve them when nothing is cached.
+  const linePt = line?.widthPt ?? autoSeriesLinePt;
+  const marker = seriesMarker(ser, resolveColor, index, linePt);
+  const points = poChildren(ser)
+    .filter((c) => poIs(c, 'c:dPt'))
+    .map((dPt) => ({
+      idx: Number(poVal(poChildren(dPt).find((c) => poIs(c, 'c:idx'))) ?? 0),
+      line: lineStyleOf(dPt, resolveColor),
+      marker: seriesMarker(dPt, resolveColor, index, linePt),
+    }));
+  const pointLines = points.flatMap((p) => (p.line ? [{ idx: p.idx, line: p.line }] : []));
+  const pointMarkers = points.flatMap((p) => (p.marker ? [{ idx: p.idx, marker: p.marker }] : []));
+  // The references are kept for the writer, which names the same cells.
   const valuesRef = valNode ? refFormula(valNode) : undefined;
+  const xValuesRef = refFormula(xValNode);
   const nameRef = refFormula(poChildren(ser).find((c) => poIs(c, 'c:tx')));
   return {
     values,
+    ...(valNode ? cachedFormats(valNode, values.length) : {}),
     ...(valuesRef ? { valuesRef } : {}),
     ...(nameRef ? { nameRef } : {}),
+    ...(xValuesRef ? { xValuesRef } : {}),
     ...(xValues && xValues.length > 0 ? { xValues } : {}),
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
     ...(pointColors.length > 0 ? { pointColors } : {}),
+    ...(pointLines.length > 0 ? { pointLines } : {}),
+    ...(pointMarkers.length > 0 ? { pointMarkers } : {}),
     ...(pointLabels.length > 0 ? { pointLabels } : {}),
     ...(explosion ? { explosion } : {}),
     ...(pointExplosions.length > 0 ? { pointExplosions } : {}),
@@ -573,22 +944,45 @@ const MARKER_SYMBOLS = new Set<string>([
 ]);
 
 /**
- * §21.2.2.106 `c:marker` — the series' own point symbol. `auto` (and the
- * picture marker we cannot draw) read as absent, leaving the reader's default.
+ * §21.2.2.106 `c:marker` — the series' own point symbol. One that names none
+ * (or `auto`, or a picture we cannot draw) and says nothing else reads as
+ * absent, leaving the reader's default; one that says how large or how painted
+ * its markers are keeps that, on the symbol Excel gives the series in turn.
+ *
+ * @param ser          The series.
+ * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @param index        The series' place in the chart.
+ * @param linePt       The width of its line, which an automatic size follows.
+ * @returns The marker, or `undefined` for the reader's default.
  */
-function seriesMarker(ser: PoNode): ChartMarker | undefined {
+function seriesMarker(
+  ser: PoNode,
+  resolveColor: ColorResolver,
+  index: number,
+  linePt = SERIES_LINE_PT,
+): ChartMarker | undefined {
   const node = poChildren(ser).find((c) => poIs(c, 'c:marker'));
   if (!node) return undefined;
   const symbol = poVal(poChildren(node).find((c) => poIs(c, 'c:symbol')));
-  if (!symbol || !MARKER_SYMBOLS.has(symbol)) return undefined;
+  const named = symbol !== undefined && MARKER_SYMBOLS.has(symbol);
   // §21.2.2.153 — `c:size` is already in points (2–72).
   const sizePt = poIntAttr(
     poChildren(node).find((c) => poIs(c, 'c:size')),
     'val',
   );
+  const spPr = poChildren(node).find((c) => poIs(c, 'c:spPr'));
+  const solid = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:solidFill')) : undefined;
+  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const noFill = spPr !== undefined && poChildren(spPr).some((c) => poIs(c, 'a:noFill'));
+  const line = lineStyleOf(node, resolveColor);
+  const sized = sizePt !== undefined && sizePt > 0;
+  if (!named && !sized && !fillHex && !noFill && !line) return undefined;
   return {
-    symbol: symbol as ChartMarkerSymbol,
-    ...(sizePt !== undefined && sizePt > 0 ? { sizePt } : {}),
+    symbol: named ? (symbol as ChartMarkerSymbol) : AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!,
+    ...(sized ? { sizePt } : named ? {} : { sizePt: autoMarkerPt(linePt) }),
+    ...(fillHex ? { fillHex } : {}),
+    ...(noFill ? { noFill } : {}),
+    ...(line ? { line } : {}),
   };
 }
 
@@ -597,14 +991,11 @@ function seriesName(ser: PoNode): string | undefined {
   if (!tx) return undefined;
   const direct = poChildren(tx).find((c) => poIs(c, 'c:v'));
   if (direct) return poText(direct) || undefined;
-  return readPts(tx)[0]?.v || undefined;
+  // A name of several cells is their texts a space apart (our probe x9y).
+  const texts = readPts(tx).map((p) => p.v);
+  return texts.filter((t) => t !== '').join(' ') || undefined;
 }
 
-/**
- * §21.2.2.49 — the labels the author typed, by point index. A `<c:dLbl>` with
- * its own `<c:tx><c:rich>` replaces whatever the chart would have computed for
- * that point, and it is the only place that text exists.
- */
 /**
  * §21.2.2.104 — the plot area's box where the author sized it: `edge` mode,
  * every one of x, y, w and h stated, each a fraction of the chart.
@@ -634,18 +1025,83 @@ function explosionOf(owner: PoNode): number | undefined {
   return Number.isFinite(v) && v >= 0 ? Math.min(v, 400) : undefined;
 }
 
-function customDataLabels(ser: PoNode): Array<{ idx: number; text: string }> {
+/** §21.2.2.47 `c:dLbl` — a series' own labels, each with the point it is of. */
+function ownLabels(ser: PoNode): Array<{ readonly idx: number; readonly dLbl: PoNode }> {
   const dLbls = poChildren(ser).find((c) => poIs(c, 'c:dLbls'));
   if (!dLbls) return [];
-  const out: Array<{ idx: number; text: string }> = [];
-  for (const dLbl of poChildren(dLbls)) {
-    if (!poIs(dLbl, 'c:dLbl')) continue;
-    const idxNode = poChildren(dLbl).find((c) => poIs(c, 'c:idx'));
+  return poChildren(dLbls)
+    .filter((c) => poIs(c, 'c:dLbl'))
+    .map((dLbl) => {
+      const idx = poChildren(dLbl).find((c) => poIs(c, 'c:idx'));
+      return { idx: (idx && poIntAttr(idx, 'val')) ?? 0, dLbl };
+    });
+}
+
+/** What Office 2013 calls the fields of a data label, and what they print. */
+const LABEL_FIELDS: Readonly<Record<string, ChartLabelField>> = {
+  VALUE: 'value',
+  CATEGORYNAME: 'categoryName',
+  SERIESNAME: 'seriesName',
+  PERCENTAGE: 'percentage',
+  XVALUE: 'xValue',
+  YVALUE: 'yValue',
+};
+
+/**
+ * §21.2.2.49 — the labels the author typed, by point index, and those they
+ * deleted, which say nothing. A `<c:dLbl>` with its own `<c:tx><c:rich>` replaces
+ * whatever the chart would have computed for that point, and it is the only
+ * place that text exists. What it holds of the cells its series names for its
+ * labels (`c15:datalabelsRange`) it keeps under a name in brackets, and the text
+ * itself beside the series' values: tdf149985.pptx's growth over each year.
+ */
+function customDataLabels(ser: PoNode): Array<ChartPointLabel> {
+  const range = poFindDescendant(ser, 'c15:dlblRangeCache');
+  const ofCells = new Map(range ? pointsIn(range).map((p) => [p.idx, p.v]) : []);
+  const out: Array<ChartPointLabel> = [];
+  for (const { idx, dLbl } of ownLabels(ser)) {
+    if (isDeleted(dLbl)) {
+      out.push({ idx, text: '' });
+      continue;
+    }
     const tx = poChildren(dLbl).find((c) => poIs(c, 'c:tx'));
-    if (!tx) continue;
-    const text = collectAT(tx).trim();
-    if (text.length === 0) continue;
-    out.push({ idx: idxNode ? (poIntAttr(idxNode, 'val') ?? 0) : 0, text });
+    const rich = tx && poChildren(tx).find((c) => poIs(c, 'c:rich'));
+    if (!rich) {
+      const cached = tx && readPts(tx)[0]?.v.trim();
+      if (cached) out.push({ idx, text: cached });
+      continue;
+    }
+    let text = '';
+    const parts: Array<Exclude<ChartPointLabel['parts'], undefined>[number]> = [];
+    const say = (words: string): void => {
+      text += words;
+      const last = parts.at(-1);
+      if (typeof last === 'string') parts[parts.length - 1] = last + words;
+      else if (words !== '') parts.push(words);
+    };
+    for (const [k, p] of poChildren(rich)
+      .filter((c) => poIs(c, 'a:p'))
+      .entries()) {
+      if (k > 0) say('\n');
+      for (const run of poChildren(p)) {
+        if (poIs(run, 'a:br')) say('\n');
+        else if (poIs(run, 'a:r')) say(collectAT(run));
+        else if (poIs(run, 'a:fld')) {
+          const kind = poAttr(run, 'type')?.toUpperCase() ?? '';
+          const field = LABEL_FIELDS[kind];
+          if (kind === 'CELLRANGE') say(ofCells.get(idx) ?? '');
+          else if (field) {
+            parts.push({ field });
+            text += collectAT(run);
+          } else say(collectAT(run));
+        }
+      }
+    }
+    const isField = parts.some((part) => typeof part !== 'string');
+    // A label of nothing but the cells says nothing where its own is empty.
+    if (text.trim() !== '' || range) {
+      out.push({ idx, text: text.trim(), ...(isField ? { parts } : {}) });
+    }
   }
   return out;
 }
@@ -690,10 +1146,12 @@ function blipFillOf(
 
 /**
  * The BACKGROUND fill of a frame (the chart space, the plot rectangle): its own
- * `a:solidFill` and nothing else. Unlike a series, a frame that states
- * `<a:noFill/>` is not filled in the colour of its own rule —
- * Chart_Plot_BorderLine_Style.docx rules its plot in orange and we painted the
- * whole plot orange.
+ * fill and nothing else. Unlike a series, a frame that states `<a:noFill/>` is
+ * not filled in the colour of its own rule — Chart_Plot_BorderLine_Style.docx
+ * rules its plot in orange and we painted the whole plot orange. A gradient
+ * (§20.1.8.33) and a pattern (§20.1.8.47) are drawn in the one colour nearest
+ * them: tdf128207.docx writes its chart in near-white on a dark gradient, and
+ * without the gradient on nothing.
  *
  * @param spPr         The frame's `c:spPr`, or `undefined`.
  * @param resolveColor Maps a DrawingML colour reference to 6-hex.
@@ -701,8 +1159,28 @@ function blipFillOf(
  */
 function frameFillOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {
   if (!spPr) return undefined;
-  const solid = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
-  return solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  for (const fill of poChildren(spPr)) {
+    if (poIs(fill, 'a:solidFill')) return colorFromSolidFill(fill, resolveColor);
+    const part = (tag: string): PoNode | undefined => poChildren(fill).find((c) => poIs(c, tag));
+    if (poIs(fill, 'a:gradFill')) {
+      const stops = poChildren(part('a:gsLst')).flatMap((stop) => {
+        const colorHex = colorFromSolidFill(stop, resolveColor);
+        const at = Number(poAttr(stop, 'pos') ?? NaN) / 100_000;
+        return colorHex && at >= 0 && at <= 1 ? [{ at, colorHex }] : [];
+      });
+      return meanOfStops(stops);
+    }
+    if (poIs(fill, 'a:pattFill')) {
+      const colorOf = (tag: string): string | undefined => {
+        const node = part(tag);
+        return node && colorFromSolidFill(node, resolveColor);
+      };
+      const ink = colorOf('a:fgClr');
+      const ground = colorOf('a:bgClr') ?? 'FFFFFF';
+      return ink && blendHex(ink, ground, patternCoverage(poAttr(fill, 'prst')));
+    }
+  }
+  return undefined;
 }
 
 function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {
@@ -726,6 +1204,32 @@ function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
   const ln = poChildren(spPr).find((c) => poIs(c, 'a:ln'));
   const lnFill = ln ? poChildren(ln).find((c) => poIs(c, 'a:solidFill')) : undefined;
   return lnFill ? colorFromSolidFill(lnFill, resolveColor) : undefined;
+}
+
+/**
+ * §21.2.2.216 — how far an axis' labels are turned, as their `a:bodyPr` says:
+ * `@rot` clockwise in 60000ths of a degree, or `@vert`. Office writes an angle
+ * it is to choose itself as −1000°, which is none.
+ *
+ * @param ax The axis.
+ * @returns Degrees counter-clockwise, or `undefined` where they are not said.
+ */
+function labelAngleOf(ax: PoNode | undefined): number | undefined {
+  const txPr = poChildren(ax).find((c) => poIs(c, 'c:txPr'));
+  const body = poChildren(txPr).find((c) => poIs(c, 'a:bodyPr'));
+  if (!body) return undefined;
+  const vert = poAttr(body, 'vert');
+  if (vert === 'vert270') return 90;
+  if (vert === 'vert' || vert === 'eaVert') return -90;
+  const rot = poAttr(body, 'rot');
+  const deg = rot === undefined ? NaN : -Number(rot) / 60_000;
+  return Math.abs(deg) <= 90 ? deg + 0 : undefined;
+}
+
+/** §21.2.2.208 `c:tickLblSkip` — every how manieth category an axis labels, where it says. */
+function labelStepOf(ax: PoNode | undefined): number | undefined {
+  const step = Number(poVal(poChildren(ax).find((c) => poIs(c, 'c:tickLblSkip'))) ?? NaN);
+  return Number.isInteger(step) && step >= 1 ? step : undefined;
 }
 
 /** The colour elements a chart's fill names a colour by (§20.1.2.3). */
@@ -816,9 +1320,19 @@ function axisTitle(plotArea: PoNode, axTag: string): string | undefined {
   return axisTitleOf(poChildren(plotArea).find((c) => poIs(c, axTag)));
 }
 
-/** An axis node's own `c:title` text. */
+/** An axis node's own `c:title`. */
+const titleOf = (ax: PoNode | undefined): PoNode | undefined =>
+  ax && poChildren(ax).find((c) => poIs(c, 'c:title'));
+
+/** One part's place, under its name, where it states one. */
+const withPlace = (
+  part: keyof ChartPlacements,
+  place: ChartTitlePlacement | undefined,
+): ChartPlacements => (place ? { [part]: place } : {});
+
+/** …and its text. */
 function axisTitleOf(ax: PoNode | undefined): string | undefined {
-  const title = ax ? poChildren(ax).find((c) => poIs(c, 'c:title')) : undefined;
+  const title = titleOf(ax);
   if (!title) return undefined;
   return collectAT(title) || cachedTitleText(title) || 'Axis Title';
 }
@@ -848,27 +1362,65 @@ function axisCrossing(ax: PoNode | undefined): 'min' | 'max' | number | undefine
   return crosses === 'min' || crosses === 'max' ? crosses : undefined;
 }
 
+/** §21.2.2.207 `c:tickLblPos` — where an axis' labels stand, but for `nextTo`. */
+function tickLabelPosOf(ax: PoNode | undefined): 'low' | 'high' | 'none' | undefined {
+  const at = ax ? poVal(poChildren(ax).find((c) => poIs(c, 'c:tickLblPos'))) : undefined;
+  return at === 'low' || at === 'high' || at === 'none' ? at : undefined;
+}
+
+/**
+ * What an axis draws at its units. An axis that names no marks has them across
+ * it, major and minor both, the schema's default and what Excel for Mac prints
+ * (our probe x9i).
+ *
+ * @param ax           The axis.
+ * @param resolveColor Maps a DrawingML colour reference to 6-hex.
+ * @param minorRule    The rule its minor gridlines take where they state none.
+ */
+function axisMarksOf(
+  ax: PoNode | undefined,
+  resolveColor: ColorResolver,
+  minorRule: ChartLineStyle | undefined,
+): ChartAxisMarks | undefined {
+  if (!ax) return undefined;
+  const kids = poChildren(ax);
+  const valOf = (tag: string): string | undefined => poVal(kids.find((c) => poIs(c, tag)));
+  const side = (tag: string): ChartTickMark | undefined => {
+    const v = valOf(tag) ?? 'cross';
+    return v === 'in' || v === 'out' || v === 'cross' ? v : undefined;
+  };
+  const above = (least: number, tag: string): number | undefined => {
+    const v = Number(valOf(tag));
+    return Number.isFinite(v) && v > least ? v : undefined;
+  };
+  // A deleted axis is its gridlines alone.
+  const shown = !isDeleted(ax);
+  const major = shown ? side('c:majorTickMark') : undefined;
+  const minor = shown ? side('c:minorTickMark') : undefined;
+  const minorUnit = above(0, 'c:minorUnit');
+  const markSkip = above(1, 'c:tickMarkSkip');
+  const grid = kids.find((c) => poIs(c, 'c:minorGridlines'));
+  const line = grid && { ...minorRule, ...lineStyleOf(grid, resolveColor) };
+  const marks: ChartAxisMarks = {
+    ...(major ? { major } : {}),
+    ...(minor ? { minor } : {}),
+    ...(minorUnit !== undefined ? { minorUnit } : {}),
+    ...(line && !line.none ? { minorGridLine: line } : {}),
+    ...(markSkip !== undefined ? { markSkip: Math.round(markSkip) } : {}),
+  };
+  return Object.keys(marks).length > 0 ? marks : undefined;
+}
+
 function axisOrientation(ax: PoNode | undefined): string | undefined {
   const scaling = ax ? poChildren(ax).find((c) => poIs(c, 'c:scaling')) : undefined;
   return scaling ? poVal(poChildren(scaling).find((c) => poIs(c, 'c:orientation'))) : undefined;
 }
 
 /** §21.2.2.103 `c:valAx/c:majorUnit` — a positive step, or undefined for "auto". */
-function majorUnitOf(plotArea: PoNode): number | undefined {
-  return majorUnitOfAxis(poChildren(plotArea).find((c) => poIs(c, 'c:valAx')));
-}
-
 function majorUnitOfAxis(ax: PoNode | undefined): number | undefined {
   const node = ax ? poChildren(ax).find((c) => poIs(c, 'c:majorUnit')) : undefined;
   const v = node ? Number(poAttr(node, 'val')) : Number.NaN;
   return Number.isFinite(v) && v > 0 ? v : undefined;
-}
-
-function axisScaling(plotArea: PoNode, tag: 'c:min' | 'c:max'): number | undefined {
-  return axisScalingOf(
-    poChildren(plotArea).find((c) => poIs(c, 'c:valAx')),
-    tag,
-  );
 }
 
 function axisScalingOf(ax: PoNode | undefined, tag: 'c:min' | 'c:max'): number | undefined {
@@ -896,8 +1448,11 @@ const DASHES = new Set<string>([
   'dashDot',
   'lgDash',
   'lgDashDot',
+  'lgDashDotDot',
   'sysDash',
   'sysDot',
+  'sysDashDot',
+  'sysDashDotDot',
 ]);
 
 /** A 3-D chart's wall or floor: what its `c:spPr` fills and rules it with. */
@@ -912,9 +1467,9 @@ function surfaceOf(
   return { ...(fillHex ? { fillHex } : {}), ...(line ? { line } : {}) };
 }
 
-/** §21.2.2.40 — whether the author deleted an axis. */
-function isDeletedAxis(ax: PoNode | undefined): boolean {
-  const del = ax ? poVal(poChildren(ax).find((c) => poIs(c, 'c:delete'))) : undefined;
+/** §21.2.2.40 — whether the author deleted an axis or a data label. */
+function isDeleted(owner: PoNode | undefined): boolean {
+  const del = owner ? poVal(poChildren(owner).find((c) => poIs(c, 'c:delete'))) : undefined;
   return del === '1' || del === 'true';
 }
 
@@ -934,11 +1489,24 @@ function lineStyleOf(
   owner: PoNode | undefined,
   resolveColor: ColorResolver,
 ): ChartLineStyle | undefined {
-  const spPr = owner ? poChildren(owner).find((c) => poIs(c, 'c:spPr')) : undefined;
+  return lineOfShape(
+    owner ? poChildren(owner).find((c) => poIs(c, 'c:spPr')) : undefined,
+    resolveColor,
+  );
+}
+
+function lineOfShape(
+  spPr: PoNode | undefined,
+  resolveColor: ColorResolver,
+): ChartLineStyle | undefined {
   const ln = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:ln')) : undefined;
   if (!ln) return undefined;
   if (poChildren(ln).some((c) => poIs(c, 'a:noFill'))) return { none: true };
   const solid = poChildren(ln).find((c) => poIs(c, 'a:solidFill'));
+  // A line in a colour of no opacity is one nobody sees: 64450.xlsx states its
+  // minor gridlines so.
+  const clear = (c: PoNode): boolean => poIs(c, 'a:alpha') && parseFloat(poVal(c) ?? '') === 0;
+  if (solid && poChildren(solid).some((c) => poChildren(c).some(clear))) return { none: true };
   const colorHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
   // §20.1.2.1 `w` is in EMU; 12 700 to the point.
   const emu = Number(poAttr(ln, 'w'));
@@ -956,15 +1524,81 @@ function lineStyleOf(
   };
 }
 
-function valueFormatCode(plotArea: PoNode): string | undefined {
-  return formatCodeOf(poChildren(plotArea).find((c) => poIs(c, 'c:valAx')));
+/** What a shape properties element (`spPr`) on its own states of a fill and a line. */
+export interface ShapeProperties {
+  readonly fillHex?: string;
+  /** `<a:noFill/>`: nothing is filled. */
+  readonly noFill?: boolean;
+  readonly line?: ChartLineStyle;
 }
 
-function formatCodeOf(ax: PoNode | undefined): string | undefined {
-  const numFmt = ax ? poChildren(ax).find((c) => poIs(c, 'c:numFmt')) : undefined;
-  const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
-  if (code === undefined || code.trim().length === 0) return undefined;
-  return code.trim().toLowerCase() === 'general' ? undefined : code;
+/**
+ * Read a shape properties element that stands as a document of its own, as
+ * Excel keeps a chart part's in the ShapePropsStream records of an `.xls`.
+ *
+ * @param xml          The XML, UTF-8.
+ * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @returns The solid fill and the line it states, each absent where it does not.
+ */
+export function parseShapeProperties(
+  xml: Uint8Array,
+  resolveColor: ColorResolver,
+): ShapeProperties {
+  const tree = parser.parse(decoder.decode(xml)) as Array<PoNode>;
+  const spPr = tree.find((c) => poTag(c)?.endsWith(':spPr') === true);
+  if (!spPr) return {};
+  const solid = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
+  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const line = lineOfShape(spPr, resolveColor);
+  return {
+    ...(fillHex ? { fillHex } : {}),
+    ...(poChildren(spPr).some((c) => poIs(c, 'a:noFill')) ? { noFill: true } : {}),
+    ...(line ? { line } : {}),
+  };
+}
+
+/**
+ * @param ax     The axis.
+ * @param source The format of the values it measures, which an axis linked to
+ *               its source writes in — as one with no `c:numFmt` is: Excel for
+ *               Mac runs our probe x9y's axis over currency cells in dollars.
+ * @returns The code, or undefined for General.
+ */
+function formatCodeOf(ax: PoNode | undefined, source?: string): string | undefined {
+  if (!ax) return undefined;
+  const numFmt = poChildren(ax).find((c) => poIs(c, 'c:numFmt'));
+  const code = ownFormatOf(ax) ?? source ?? (numFmt && poAttr(numFmt, 'formatCode'));
+  return code === undefined || isGeneral(code) ? undefined : code;
+}
+
+/** The format an axis states over its cells' own: one linked to its source, or with none, has none. */
+function ownFormatOf(ax: PoNode | undefined): string | undefined {
+  const numFmt = poChildren(ax).find((c) => poIs(c, 'c:numFmt'));
+  if (!numFmt || ['1', 'true'].includes(poAttr(numFmt, 'sourceLinked') ?? '')) return undefined;
+  return poAttr(numFmt, 'formatCode');
+}
+
+const isGeneral = (code: string): boolean => /^(?:general)?$/i.test(code.trim());
+
+/**
+ * The formats of the cells a series' numbers came from, as its cache keeps them
+ * (`c:formatCode`, and a `c:pt`'s own): what its data labels are written in
+ * where they state none.
+ */
+function cachedFormats(
+  container: PoNode | undefined,
+  length: number,
+): Pick<ChartSeries, 'numberFormat' | 'pointNumberFormats'> {
+  const cache = container ? pointSource(container) : undefined;
+  const code = cache ? poChildren(cache).find((c) => poIs(c, 'c:formatCode')) : undefined;
+  if (!cache || !code) return {};
+  const numberFormat = poText(code) || 'General';
+  const own = poChildren(cache).flatMap((pt) => {
+    const formatCode = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
+    const idx = poIntAttr(pt, 'idx') ?? 0;
+    return formatCode && idx < length ? [{ idx, formatCode }] : [];
+  });
+  return { numberFormat, ...(own.length > 0 ? { pointNumberFormats: own } : {}) };
 }
 
 // A c:dLbls with <c:showVal val="1"/> — group-level or on any series.
@@ -974,56 +1608,99 @@ function dLblsShowVal(dLbls: PoNode | undefined): boolean {
   return v === '1' || v === 'true';
 }
 
+/** §21.2.2.49 — an element's own `c:dLbls`. */
+const labelsNode = (owner: PoNode | undefined): PoNode | undefined =>
+  owner && poChildren(owner).find((c) => poIs(c, 'c:dLbls'));
+
 /**
- * §21.2.2.49 — what a chart's data labels show: its group's `c:dLbls` with the
- * first series' own over it. `c:delete` shows nothing; a chart with no
- * `c:dLbls` anywhere has no labels, which is not a chart that shows its
- * percentages — Excel prints nothing on such a pie.
+ * §21.2.2.49 — what a series' data labels show: its group's `c:dLbls` with its
+ * own over it. `c:delete` shows nothing; one with no `c:dLbls` anywhere has no
+ * labels, which is not one that shows its percentages — Excel prints nothing on
+ * such a pie.
  *
- * @param group     The chart group (`c:pieChart`, …).
- * @param firstSer  Its first series.
- * @returns The switches, or undefined for a chart without data labels.
+ * @param group The chart group (`c:pieChart`, …).
+ * @param ser   The series.
+ * @returns The switches, or undefined for a series without data labels.
  */
 function dataLabelsOf(
   group: PoNode | undefined,
-  firstSer: PoNode | undefined,
+  ser: PoNode | undefined,
+  resolveColor: ColorResolver,
 ): ChartDataLabels | undefined {
-  const own = (owner: PoNode | undefined): PoNode | undefined =>
-    owner ? poChildren(owner).find((c) => poIs(c, 'c:dLbls')) : undefined;
-  const groupLabels = own(group);
-  const seriesLabels = own(firstSer);
+  const groupLabels = labelsNode(group);
+  const seriesLabels = labelsNode(ser);
   if (!groupLabels && !seriesLabels) return undefined;
-  const read = (dLbls: PoNode | undefined): ChartDataLabels => {
-    if (!dLbls) return {};
-    const kids = poChildren(dLbls);
-    const deleted = poVal(kids.find((c) => poIs(c, 'c:delete')));
-    if (deleted === '1' || deleted === 'true') {
-      return { showVal: false, showCatName: false, showSerName: false, showPercent: false };
-    }
-    const flag = (tag: string): Partial<Record<string, boolean>> => {
-      const v = poVal(kids.find((c) => poIs(c, tag)));
-      return v === undefined ? {} : { [tag.slice(2)]: v === '1' || v === 'true' };
-    };
-    const separatorNode = kids.find((c) => poIs(c, 'c:separator'));
-    const numFmt = kids.find((c) => poIs(c, 'c:numFmt'));
-    const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
-    const linked = numFmt ? poAttr(numFmt, 'sourceLinked') : undefined;
-    const position = labelPosition(kids);
-    return {
-      ...flag('c:showVal'),
-      ...flag('c:showCatName'),
-      ...flag('c:showSerName'),
-      ...flag('c:showPercent'),
-      ...flag('c:showLeaderLines'),
-      ...(position ? { position } : {}),
-      ...(separatorNode ? { separator: poText(separatorNode) } : {}),
-      ...(code && code.trim() !== '' && code.trim().toLowerCase() !== 'general' && linked !== '1'
-        ? { numberFormat: code }
-        : {}),
-    };
-  };
-  return { ...read(groupLabels), ...read(seriesLabels) };
+  return { ...shownBy(groupLabels, resolveColor), ...shownBy(seriesLabels, resolveColor) };
 }
+
+/** What one `c:dLbls` or `c:dLbl` says its labels show. */
+function shownBy(dLbls: PoNode | undefined, resolveColor: ColorResolver): ChartDataLabels {
+  if (!dLbls) return {};
+  const kids = poChildren(dLbls);
+  if (isDeleted(dLbls)) return NO_LABELS;
+  const flag = (tag: string): Partial<Record<string, boolean>> => {
+    const v = poVal(kids.find((c) => poIs(c, tag)));
+    return v === undefined ? {} : { [tag.slice(2)]: v === '1' || v === 'true' };
+  };
+  const separatorNode = kids.find((c) => poIs(c, 'c:separator'));
+  const numFmt = kids.find((c) => poIs(c, 'c:numFmt'));
+  const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
+  const linked = numFmt ? poAttr(numFmt, 'sourceLinked') : undefined;
+  const position = labelPosition(kids);
+  // A pie's lines are the standard's; every other chart's came with Office
+  // 2013, which keeps them apart and `c:showLeaderLines` at 0 beside them.
+  const ext = kids.find((c) => poIs(c, 'c:extLst'));
+  const newer = poToggle(poFindDescendant(ext, 'c15:showLeaderLines'));
+  const lines =
+    poFindDescendant(ext, 'c15:leaderLines') ?? kids.find((c) => poIs(c, 'c:leaderLines'));
+  const leaderLine = lineStyleOf(lines, resolveColor);
+  return {
+    ...flag('c:showVal'),
+    ...flag('c:showCatName'),
+    ...flag('c:showSerName'),
+    ...flag('c:showPercent'),
+    ...flag('c:showLeaderLines'),
+    ...(newer ? { showLeaderLines: true } : {}),
+    ...(leaderLine ? { leaderLine } : {}),
+    ...(position ? { position } : {}),
+    ...(separatorNode ? { separator: poText(separatorNode) } : {}),
+    ...(code && code.trim() !== '' && linked !== '1' && linked !== 'true'
+      ? { numberFormat: code }
+      : {}),
+  };
+}
+
+/**
+ * §21.2.2.47 — the labels of a series that show other than the rest of it. One
+ * with words of its own is not among them: those are what it shows.
+ */
+function pointDataLabels(
+  ser: PoNode,
+  shown: ChartDataLabels | undefined,
+  resolveColor: ColorResolver,
+): NonNullable<ChartSeries['pointDataLabels']> {
+  const typed = new Set(customDataLabels(ser).map((label) => label.idx));
+  const words = (l: ChartDataLabels): string =>
+    JSON.stringify([
+      ...[l.showSerName, l.showCatName, l.showVal, l.showPercent].map(Boolean),
+      l.separator,
+      l.numberFormat,
+    ]);
+  const rest = { ...NO_LABELS, ...shown };
+  return ownLabels(ser).flatMap(({ idx, dLbl }) => {
+    if (typed.has(idx)) return [];
+    const own = { ...rest, ...shownBy(dLbl, resolveColor) };
+    return words(own) === words(rest) ? [] : [{ ...own, idx }];
+  });
+}
+
+/** The labels of a series that has none. */
+const NO_LABELS: ChartDataLabels = {
+  showVal: false,
+  showCatName: false,
+  showSerName: false,
+  showPercent: false,
+};
 
 const LABEL_POSITIONS: ReadonlySet<string> = new Set([
   'bestFit',
@@ -1049,39 +1726,12 @@ function labelPosition(kids: ReadonlyArray<PoNode>): ChartLabelPosition | undefi
  * (45544.xlsx sets every one of its slices' names out by hand).
  */
 function labelPlacements(ser: PoNode): NonNullable<ChartSeries['pointLabelPlacements']> {
-  const dLbls = poChildren(ser).find((c) => poIs(c, 'c:dLbls'));
-  if (!dLbls) return [];
-  const out: Array<NonNullable<ChartSeries['pointLabelPlacements']>[number]> = [];
-  for (const dLbl of poChildren(dLbls)) {
-    if (!poIs(dLbl, 'c:dLbl')) continue;
-    const kids = poChildren(dLbl);
-    const idx =
-      poIntAttr(
-        kids.find((c) => poIs(c, 'c:idx')),
-        'val',
-      ) ?? 0;
-    const position = labelPosition(kids);
-    const layout = kids.find((c) => poIs(c, 'c:layout'));
-    const manual = layout ? poChildren(layout).find((c) => poIs(c, 'c:manualLayout')) : undefined;
-    const num = (tag: string): number | undefined => {
-      const v = Number(poVal(manual ? poChildren(manual).find((c) => poIs(c, tag)) : undefined));
-      return Number.isFinite(v) ? v : undefined;
-    };
-    const x = num('c:x');
-    const y = num('c:y');
-    const mode = (tag: string): string | undefined =>
-      poVal(manual ? poChildren(manual).find((c) => poIs(c, tag)) : undefined);
-    const edge = mode('c:xMode') === 'edge' && mode('c:yMode') === 'edge';
-    if (position === undefined && x === undefined && y === undefined) continue;
-    out.push({
-      idx,
-      ...(position ? { position } : {}),
-      ...(x !== undefined ? { x } : {}),
-      ...(y !== undefined ? { y } : {}),
-      ...(edge ? { edge: true } : {}),
-    });
-  }
-  return out;
+  return ownLabels(ser).flatMap(({ idx, dLbl }) => {
+    const position = labelPosition(poChildren(dLbl));
+    const place = placementOf(dLbl);
+    if (position === undefined && !place) return [];
+    return [{ idx, ...(position ? { position } : {}), ...place }];
+  });
 }
 
 function chartShowsValues(group: PoNode): boolean {
@@ -1101,11 +1751,31 @@ function refFormula(container: PoNode | undefined): string | undefined {
   return text.length > 0 ? text : undefined;
 }
 
-// Read c:pt entries from the numCache/strCache inside a c:cat / c:val / c:tx.
+/**
+ * Where a c:cat / c:val / c:tx / c:xVal / c:yVal keeps its points: the cache of
+ * the cells a reference names, or the values the chart states itself. Both
+ * hold the same c:ptCount and c:pt. §21.2.2.122 `c:numLit` and §21.2.2.200
+ * `c:strLit` are the second, a chart's data written in the chart and nowhere
+ * else: simple-monthly-budget.xlsx names its two bars "Income" and
+ * "Expenses" in a `c:strLit`, and we labelled them 1 and 2.
+ */
+function pointSource(container: PoNode): PoNode | undefined {
+  return (
+    poFindDescendant(container, 'c:numCache') ??
+    poFindDescendant(container, 'c:strCache') ??
+    poFindDescendant(container, 'c:numLit') ??
+    poFindDescendant(container, 'c:strLit')
+  );
+}
+
+// Read c:pt entries from the cache or literal inside a c:cat / c:val / c:tx.
 function readPts(container: PoNode): Array<{ idx: number; v: string }> {
-  const cache =
-    poFindDescendant(container, 'c:numCache') ?? poFindDescendant(container, 'c:strCache');
-  if (!cache) return [];
+  const cache = pointSource(container);
+  return cache ? pointsIn(cache) : [];
+}
+
+/** The points a cache holds, each with its index. */
+function pointsIn(cache: PoNode): Array<{ idx: number; v: string }> {
   const out: Array<{ idx: number; v: string }> = [];
   for (const pt of poChildren(cache)) {
     if (!poIs(pt, 'c:pt')) continue;
@@ -1117,8 +1787,7 @@ function readPts(container: PoNode): Array<{ idx: number; v: string }> {
 }
 
 function ptCountOf(container: PoNode): number {
-  const cache =
-    poFindDescendant(container, 'c:numCache') ?? poFindDescendant(container, 'c:strCache');
+  const cache = pointSource(container);
   const pc = cache ? poChildren(cache).find((c) => poIs(c, 'c:ptCount')) : undefined;
   return pc ? (poIntAttr(pc, 'val') ?? 0) : 0;
 }
@@ -1154,6 +1823,65 @@ function denseNumbers(container: PoNode, most: number): Array<number> {
   return arr;
 }
 
+/**
+ * §21.2.2.42 `c:dispBlanksAs` — `gap` or `span`, or undefined for `zero` (the
+ * schema's default, and what Excel writes for a chart that does not say).
+ */
+function blanksAsOf(chart: PoNode): 'gap' | 'span' | undefined {
+  const v = poVal(poChildren(chart).find((c) => poIs(c, 'c:dispBlanksAs')));
+  return v === 'gap' || v === 'span' ? v : undefined;
+}
+
+/**
+ * The points below `length` that have no value, or a scatter's no x: those its
+ * caches leave out, and those that are `#N/A`. Any other error plots as 0, as
+ * Excel for Mac prints our probe x9v's `#DIV/0!`.
+ */
+function missingPoints(
+  ser: PoNode,
+  length: number,
+): { readonly blanks: Array<number>; readonly notAvailable: Array<number> } {
+  const xs = xValuesOf(ser);
+  const values =
+    poChildren(ser).find((c) => poIs(c, 'c:val')) ?? poChildren(ser).find((c) => poIs(c, 'c:yVal'));
+  const blanks = new Set<number>();
+  const notAvailable = new Set<number>();
+  for (const container of [values, xs && !holdsText(xs) ? xs : undefined]) {
+    if (!container || !pointSource(container)) continue;
+    const held = new Map(readPts(container).map((p) => [p.idx, p.v.trim()]));
+    for (let i = 0; i < length; i++) {
+      const v = held.get(i) ?? '';
+      if (v === '#N/A') notAvailable.add(i);
+      else if (v === '' || !(Number.isFinite(Number(v)) || v.startsWith('#'))) blanks.add(i);
+    }
+  }
+  const sorted = (points: Iterable<number>): Array<number> => [...points].sort((a, b) => a - b);
+  return {
+    blanks: sorted([...blanks].filter((i) => !notAvailable.has(i))),
+    notAvailable: sorted(notAvailable),
+  };
+}
+
+const xValuesOf = (ser: PoNode | undefined): PoNode | undefined =>
+  poChildren(ser).find((c) => poIs(c, 'c:xVal'));
+
+/** Whether a container's points are text (`c:strCache`, `c:strLit`). */
+function holdsText(container: PoNode): boolean {
+  const source = pointSource(container);
+  return source !== undefined && (poIs(source, 'c:strCache') || poIs(source, 'c:strLit'));
+}
+
+/**
+ * A scatter series' x values. Where any of them is text Excel counts the points
+ * instead, 1, 2, 3 (our probe x9w, one word among four numbers), and caches the
+ * cells as text: read as numbers, every point stood at 0.
+ */
+function scatterXs(xVal: PoNode, points: number, most: number): Array<number> | undefined {
+  return holdsText(xVal)
+    ? Array.from({ length: points }, (_, i) => i + 1)
+    : denseNumbers(xVal, most);
+}
+
 /** A cache's texts by point index, gaps empty, at most `most` of them. */
 function denseStrings(container: PoNode, most: number): Array<string> {
   const pts = readPts(container);
@@ -1165,6 +1893,131 @@ function denseStrings(container: PoNode, most: number): Array<string> {
   const arr = new Array<string>(length).fill('');
   for (const p of pts) if (isPointIndex(p.idx) && p.idx < length) arr[p.idx] = p.v;
   return arr;
+}
+
+/**
+ * The categories of an axis of one level as its labels print them. Numbers are
+ * cached as they are stored, a date as its serial, beside the format of the
+ * cells they came from: the axis writes them in that one where its own
+ * `c:numFmt` (§21.2.2.121) is linked to the source, and in its own where not.
+ * Read bare, tdf82824.docx's days ran 37261, 37262, 37263 along the axis.
+ *
+ * @param cat      The `c:cat` element.
+ * @param most     The most categories it keeps (see {@link pointsPerSeries}).
+ * @param plotArea The `c:plotArea`, for the axis.
+ * @param tree     The chart part, for §21.2.2.38 `c:date1904`.
+ * @returns One label per category.
+ */
+function categoryLabels(
+  cat: PoNode,
+  most: number,
+  plotArea: PoNode,
+  tree: ReadonlyArray<PoNode>,
+): Array<string> {
+  const labels = denseStrings(cat, most);
+  const cache = pointSource(cat);
+  if (!cache || !(poIs(cache, 'c:numCache') || poIs(cache, 'c:numLit'))) return labels;
+  const axis = poChildren(plotArea).find((c) => poIs(c, 'c:catAx') || poIs(c, 'c:dateAx'));
+  const own = ownFormatOf(axis);
+  const linked = own === undefined;
+  const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
+  const shared = own ?? (source && poText(source));
+  const date1904 = countsFrom1904(tree);
+  const codes = new Map<number, string>();
+  if (linked) {
+    for (const pt of poChildren(cache)) {
+      const code = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
+      if (code !== undefined) codes.set(poIntAttr(pt, 'idx') ?? 0, code);
+    }
+  }
+  return labels.map((label, i) => {
+    const code = codes.get(i) ?? shared;
+    if (label === '' || !code?.trim() || code.trim().toLowerCase() === 'general') return label;
+    return formatterOf(code, date1904)?.(label) ?? label;
+  });
+}
+
+/** §21.2.2.38 `c:date1904` — whether a chart's dates count from 1904. */
+function countsFrom1904(tree: ReadonlyArray<PoNode>): boolean {
+  const space = tree.find((c) => poIs(c, 'c:chartSpace'));
+  const epoch = space && poChildren(space).find((c) => poIs(c, 'c:date1904'));
+  return epoch !== undefined && !['0', 'false'].includes(poAttr(epoch, 'val') ?? '1');
+}
+
+const timeUnitOf = (ax: PoNode, tag: string): ChartTimeUnit | undefined => {
+  const unit = poVal(poChildren(ax).find((c) => poIs(c, tag)));
+  return unit === 'days' || unit === 'months' || unit === 'years' ? unit : undefined;
+};
+
+/**
+ * §21.2.2.39 `c:dateAx` — the dates a category axis is scaled by. An axis that
+ * finds out for itself what it is (§21.2.2.6 `c:auto`) is one of dates where its
+ * categories are, whichever element it is written as; told not to, it is what it
+ * is written as. That is the standard's word: which of them Office draws so is
+ * not measured. Where a point has a value and no date the axis is taken for one
+ * of texts, on which the point has a place.
+ *
+ * @param series The chart's `c:ser` nodes, the first with categories of which has them.
+ * @param axis   The category axis.
+ * @param count  How many categories it has.
+ * @param tree   The chart part.
+ * @returns The dates, or that its author says the categories are text; nothing
+ *          for any other axis.
+ */
+function dateAxisOf(
+  series: ReadonlyArray<PoNode>,
+  axis: PoNode | undefined,
+  count: number,
+  tree: ReadonlyArray<PoNode>,
+): Pick<Chart, 'dateAxis' | 'catAxisIsText'> {
+  if (!axis) return {};
+  const auto = poChildren(axis).find((c) => poIs(c, 'c:auto'));
+  const automatic = auto !== undefined && !['0', 'false'].includes(poAttr(auto, 'val') ?? '1');
+  const written = poIs(axis, 'c:dateAx');
+  const cat = series
+    .map((ser) => poChildren(ser).find((c) => poIs(c, 'c:cat')))
+    .find((c) => c !== undefined);
+  const cache = cat && pointSource(cat);
+  if (!cache || !(poIs(cache, 'c:numCache') || poIs(cache, 'c:numLit'))) return {};
+  const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
+  const cells = source && poText(source);
+  const own = ownFormatOf(axis);
+  if (!written && !automatic) return auto && printsDate(cells) ? { catAxisIsText: true } : {};
+  if (automatic && !printsDate(cells) && !(written && printsDate(own))) return {};
+  const serials = new Array<number | undefined>(count).fill(undefined);
+  for (const { idx, v } of readPts(cat)) {
+    if (!isPointIndex(idx) || idx >= count || v.trim() === '' || v.startsWith('#')) continue;
+    if (!Number.isFinite(Number(v))) return {};
+    serials[idx] = Number(v);
+  }
+  const undated = series.some((ser) => {
+    const values = poChildren(ser).find((c) => poIs(c, 'c:val'));
+    return values && readPts(values).some((p) => p.v.trim() !== '' && !isSerial(serials[p.idx]));
+  });
+  if (undated || !serials.some(isSerial)) return {};
+  const numberFormat = own ?? cells;
+  const baseUnit = timeUnitOf(axis, 'c:baseTimeUnit');
+  const every = majorUnitOfAxis(axis);
+  const min = axisScalingOf(axis, 'c:min');
+  const max = axisScalingOf(axis, 'c:max');
+  return {
+    dateAxis: {
+      serials,
+      ...(countsFrom1904(tree) ? { date1904: true } : {}),
+      ...(numberFormat ? { numberFormat } : {}),
+      ...(baseUnit ? { baseUnit } : {}),
+      ...(every !== undefined
+        ? {
+            majorUnit: {
+              count: every,
+              unit: timeUnitOf(axis, 'c:majorTimeUnit') ?? baseUnit ?? 'days',
+            },
+          }
+        : {}),
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+    },
+  };
 }
 
 /**
@@ -1298,6 +2151,56 @@ const ACCENT_SLOTS: ReadonlyArray<string> = [
   'accent5',
   'accent6',
 ];
+
+/** What the file a chart stands in says of the rules the chart leaves automatic. */
+export interface ChartHost {
+  /** The theme's `a:lnStyleLst` widths, in points. */
+  readonly themeLineWidths?: ReadonlyArray<number>;
+  /** Whether Office 2007 wrote it: its charts' automatic rules are all grey. */
+  readonly office2007?: boolean;
+  /** The grey of its charts' automatic rules, where it is not 898989. */
+  readonly autoRuleGrey?: string;
+  /** The language of the file's East Asian text, where the chart names none. */
+  readonly eastAsianLang?: string;
+  /** The workbook whose cells the chart plots, read in place of its caches. */
+  readonly cells?: ChartCellSource;
+}
+
+const AUTO_RULE_GREY = '898989';
+/** The same in a workbook made with Excel 2010's default theme or an older one. */
+export const OLD_THEME_RULE_GREY = '868686';
+
+/**
+ * What a document or a deck says of the rules its charts leave automatic: the
+ * widths of its theme's lines, and whether Office 2007 wrote it (`AppVersion`
+ * 12 in its extended properties; a workbook says so in its `fileVersion`).
+ *
+ * @param pkg             The document's package.
+ * @param themeLineWidths The theme's `a:lnStyleLst` widths, in points.
+ * @param eastAsianLang   The language of the file's East Asian text, if known.
+ * @returns The host its charts are parsed for.
+ */
+export function chartHostOf(
+  pkg: OpcPackage,
+  themeLineWidths: ReadonlyArray<number> | undefined,
+  eastAsianLang?: string,
+): ChartHost {
+  const app = pkg.getPart('docProps/app.xml');
+  const by2007 = app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
+  return {
+    ...(themeLineWidths ? { themeLineWidths } : {}),
+    office2007: by2007,
+    ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+  };
+}
+
+const RADAR_STYLES = new Set(['standard', 'marker', 'filled']);
+
+/** §21.2.2.154 `c:radarStyle` of a radar group: `standard` where it states none, or none there is. */
+function radarStyleOf(group: PoNode): NonNullable<Chart['radarStyle']> {
+  const style = poVal(poChildren(group).find((c) => poIs(c, 'c:radarStyle')));
+  return RADAR_STYLES.has(style ?? '') ? (style as NonNullable<Chart['radarStyle']>) : 'standard';
+}
 
 const SCATTER_STYLES = new Set(['none', 'line', 'lineMarker', 'marker', 'smooth', 'smoothMarker']);
 

@@ -149,6 +149,39 @@ describe('a paragraph at the top of a page, in a document Word sets', () => {
     expect(topOfB(body, WORD_2013)).toBeCloseTo(72, 3);
   });
 
+  it('keeps it after a page break it begins with under the libreoffice profile, but not in Word 2013’s mode', () => {
+    // LibreOffice (our probe pbs): 24 pt down in mode 14 and none; Word drops it.
+    const down = (docx: Uint8Array, layoutProfile: 'word' | 'libreoffice'): number => {
+      const flow = Ream.parse(docx).flow;
+      const laid = layoutStyledDocument(flow.body, {
+        registry: FontRegistry.fromBytes(FONTS),
+        ...flowRenderOptions(flow),
+        layoutProfile,
+      });
+      const [, second] = laid.pages.map((page) => page.commands);
+      return baseline(second!, 'B') - baseline(second!, 'C');
+    };
+    const docx = (before: number, options = {}): Uint8Array =>
+      buildDocxFromBody(
+        para('A', 0, 0) +
+          para('B', before, 0).replace('<w:t>', '<w:br w:type="page"/><w:t>') +
+          // On the same page, from the bottom margin's side: a fixed point.
+          para(
+            'C',
+            0,
+            0,
+            '<w:framePr w:w="600" w:vAnchor="page" w:hAnchor="page" w:x="8000" w:y="9000"/>',
+          ) +
+          SECTION,
+        options,
+      );
+    const lost = (profile: 'word' | 'libreoffice', options = {}): number =>
+      down(docx(480, options), profile) - down(docx(0, options), profile);
+    expect(lost('libreoffice')).toBeCloseTo(24, 3);
+    expect(lost('libreoffice', { settingsXml: WORD_2013 })).toBeCloseTo(0, 3);
+    expect(lost('word')).toBeCloseTo(0, 3);
+  });
+
   it('keeps it as the first paragraph with a drawing anchored off it, which opens nothing', () => {
     // tdf60351.docx hangs its cover picture off its first paragraph.
     const anchored =

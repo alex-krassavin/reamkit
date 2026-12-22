@@ -3,7 +3,7 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-import type { NumberingFormat } from '@/core/document-model';
+import type { NoteNumberRestart, NumberingFormat } from '@/core/document-model';
 import type { Pt } from '@/core/ir/units';
 import type { PoNode } from '@/core/po-helpers';
 import { twipsToPt } from '@/core/ir/units';
@@ -43,6 +43,16 @@ export interface DocumentSettings {
    */
   readonly doNotExpandShiftReturn: boolean;
   /**
+   * ECMA-376 §17.15.3 — `w:compat/w:footnoteLayoutLikeWW8`: footnotes set as
+   * Word 6 to 97 set them, which keep a continuous section on their page.
+   */
+  readonly footnoteLayoutLikeWW8?: true;
+  /**
+   * ECMA-376 §17.15.3 — `w:compat/w:splitPgBreakAndParaMark`: the mark of a
+   * paragraph that ends in a page break stands on the page after it.
+   */
+  readonly splitPgBreakAndParaMark?: true;
+  /**
    * ECMA-376 §17.15.1.28 — `w:displayBackgroundShape`. The page background
    * (§17.2.1 `w:background`) is drawn only when this is set; without it Word
    * keeps the colour but prints white.
@@ -61,6 +71,12 @@ export interface DocumentSettings {
    */
   readonly compatibilityMode?: number;
   /**
+   * [MS-DOCX] `overrideTableStyleFontSizeAndJustification` — whether the size
+   * and the alignment of the default paragraph style go before a table style's
+   * whatever they are. Absent where the document does not say.
+   */
+  readonly overrideTableStyle?: boolean;
+  /**
    * ECMA-376 §17.15.1.25 — `w:defaultTabStop`: the interval of the automatic
    * tab stops a tab falls to once it is past every stop of its own paragraph,
    * in points. Absent where the document states none, which §17.15.1.25
@@ -73,7 +89,11 @@ export interface DocumentSettings {
    * states none.
    */
   readonly themeFontLang?: ThemeFontLanguages;
-  /** §17.11.12/§17.11.4 the numerals the document's footnotes and endnotes print in. */
+  /**
+   * §17.11.12/§17.11.4 the numerals the settings name for the document's
+   * footnotes and endnotes. Word for Mac prints its notes by the sections'
+   * alone (see SectionProperties.footnoteFormat), and so does the layout.
+   */
   readonly footnoteFormat?: NumberingFormat;
   readonly endnoteFormat?: NumberingFormat;
   /**
@@ -124,9 +144,12 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
 
   let evenAndOddHeaders = false;
   let doNotExpandShiftReturn = false;
+  let footnoteLayoutLikeWW8 = false;
+  let splitPgBreakAndParaMark = false;
   let displayBackgroundShape = false;
   let gutterAtTop = false;
   let compatibilityMode: number | undefined;
+  let overrideTableStyle: boolean | undefined;
   let defaultTabStopPt: Pt | undefined;
   let themeFontLang: ThemeFontLanguages | undefined;
   let footnoteFormat: NumberingFormat | undefined;
@@ -174,9 +197,16 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     } else if (poIs(child, 'w:compat')) {
       for (const flag of poChildren(child)) {
         if (poIs(flag, 'w:doNotExpandShiftReturn')) doNotExpandShiftReturn = onOff(flag);
+        else if (poIs(flag, 'w:footnoteLayoutLikeWW8')) footnoteLayoutLikeWW8 = onOff(flag);
+        else if (poIs(flag, 'w:splitPgBreakAndParaMark')) splitPgBreakAndParaMark = onOff(flag);
         else if (poIs(flag, 'w:compatSetting') && poAttr(flag, 'name') === 'compatibilityMode') {
           const n = Number(poAttr(flag, 'val'));
           if (Number.isFinite(n)) compatibilityMode = n;
+        } else if (
+          poIs(flag, 'w:compatSetting') &&
+          poAttr(flag, 'name') === 'overrideTableStyleFontSizeAndJustification'
+        ) {
+          overrideTableStyle = onOff(flag);
         }
       }
     }
@@ -186,7 +216,10 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     doNotExpandShiftReturn,
     displayBackgroundShape,
     gutterAtTop,
+    ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true as const } : {}),
+    ...(splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true as const } : {}),
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
+    ...(overrideTableStyle !== undefined ? { overrideTableStyle } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(themeFontLang !== undefined ? { themeFontLang } : {}),
     ...(footnoteFormat !== undefined ? { footnoteFormat } : {}),
@@ -212,6 +245,36 @@ export function noteNumberFormat(props: PoNode): NumberingFormat | undefined {
       : undefined;
   }
   return undefined;
+}
+
+/**
+ * `w:numStart` and `w:numRestart` of a section's `w:footnotePr` or
+ * `w:endnotePr`: the number its notes start at and where their count starts
+ * again, where it states them (a start below 0, or a restart Word does not
+ * name, is left out).
+ *
+ * @param props The `w:footnotePr` or `w:endnotePr` element.
+ * @returns The start and the restart the element states.
+ */
+export function noteNumbering(props: PoNode): {
+  readonly start?: number;
+  readonly restart?: NoteNumberRestart;
+} {
+  let start: number | undefined;
+  let restart: NoteNumberRestart | undefined;
+  for (const child of poChildren(props)) {
+    if (poIs(child, 'w:numStart')) {
+      const n = poIntAttr(child, 'val');
+      if (n !== undefined && n >= 0) start = n;
+    } else if (poIs(child, 'w:numRestart')) {
+      const val = poAttr(child, 'val');
+      if (val === 'continuous' || val === 'eachSect' || val === 'eachPage') restart = val;
+    }
+  }
+  return {
+    ...(start !== undefined ? { start } : {}),
+    ...(restart !== undefined ? { restart } : {}),
+  };
 }
 
 /** §17.17.4 ST_OnOff: an absent or empty `w:val` means on; `0`/`false` mean off. */

@@ -22,13 +22,19 @@ import type {
 import type { FlowDoc } from '@/core/ir/flow';
 
 import { pt } from '@/core/ir/units';
-import { flowAsTypeset } from '@/core/converter/project';
+import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
+import { FontRegistry } from '@/core/font';
 import { OpcPackage } from '@/core/opc';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 import { writeMarkdown } from '@/markdown/markdown-writer';
 import { readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
+import { stBorderRule } from '@/word/st-border';
 
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
 const CM = String.fromCharCode(0x07); // table cell mark
 
 function load(name: string): ReturnType<typeof readDoc> {
@@ -486,7 +492,17 @@ describe('legacy .doc structures built byte by byte', () => {
       bottom: line('single'),
       right: line('dotted'),
     });
-    expect(b!.properties.borders).toEqual({ top: line('dashed'), left: line('double', 4.5) });
+    // A thickThinLargeGap at w:sz 12: a 0.75 pt line, a 1.5 pt gap, a 1.5 pt line.
+    expect(b!.properties.borders).toEqual({
+      top: line('dashed'),
+      left: {
+        style: 'double',
+        width: pt(3.75),
+        parts: [0.75, 1.5, 1.5],
+        spelled: { val: 'thickThinLargeGap', sz: 12 },
+        colorHex: '000000',
+      },
+    });
   });
 
   it('reads the header row, cannot-split and the row height', () => {
@@ -1094,8 +1110,52 @@ describe('F19: footnotes and endnotes, as Word keeps them in a .doc', () => {
     expect([F19.doc.footnoteFormat, F19.doc.endnoteFormat]).toEqual([undefined, undefined]);
   });
 
+  it('reads what its notes open with, a paragraph of its own style and size', () => {
+    // Word for Mac sets the first endnote 49.9 pt under the last line of the
+    // text: that line's 24.95 and as much again for the separator, a paragraph
+    // of the document's Normal, where the one Word has for a file that states
+    // none is 12.5 pt tall.
+    for (const separators of [F19.doc.footnoteSeparators, F19.doc.endnoteSeparators]) {
+      for (const kind of ['separator', 'continuationSeparator'] as const) {
+        const story = allParagraphs(separators?.get(kind) ?? []);
+        expect(story.map((p) => p.runs.map((r) => r.noteSeparator))).toEqual([[kind]]);
+      }
+    }
+    const laid = layoutStyledDocument(F19.doc.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(F19.doc),
+      layoutProfile: 'word',
+    });
+    const at = (text: string): number =>
+      laid.pages[0]!.commands.flatMap((c) =>
+        c.type === 'line' &&
+        c.line.tokens
+          .map((t) => (t.kind === 'text' ? t.text : ''))
+          .join('')
+          .includes(text)
+          ? [c.baselineY]
+          : [],
+      )[0]!;
+    const step = at('Second endnote') - at('First endnote');
+    expect(at('First endnote') - at('Last line')).toBeCloseTo(2 * step, 1);
+  });
+
+  it('reads the bit that lays footnotes out as Word 97 did', () => {
+    // [MS-DOC] Copts fFtnLayoutLikeWW8: Word's own .doc of a .docx states it
+    // where the .docx has w:footnoteLayoutLikeWW8.
+    expect([F10, F11, F19].map((f) => f.doc.footnoteLayoutLikeWW8)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+  });
+
   it('keeps its notes through .docx', () => {
     const { again } = viaDocx(F19.doc);
+    expect([...(again.footnoteSeparators?.keys() ?? [])]).toEqual([
+      'separator',
+      'continuationSeparator',
+    ]);
     expect([...(again.footnotes?.keys() ?? [])]).toHaveLength(4);
     expect(noteText(again.footnotes?.get('2'))).toEqual(['* Custom-marked note.']);
     expect(noteText(again.endnotes?.get('2'))).toEqual(['# Second endnote:', '1.\tend item']);
@@ -1197,38 +1257,39 @@ describe('F21: every line pattern of a .doc’s cell borders', () => {
   // Word's own .doc of a .docx whose table boxes a cell in each of the 25
   // patterns Word draws in a cell, at w:sz 4 (column 2) and 12 (column 4).
   // Word writes each as the brcType of the same pattern, and the .doc reads as
-  // the .docx does: the dash-dot pair as dash-dot rules; a double and the
-  // compound patterns three times w:sz wide, w:sz being one of their lines;
-  // waves, 3-D rules, outset and inset (their true type in sprmTCellBrcType)
-  // as a single line.
+  // the .docx does (stBorderRule): the dash-dot pair as dash-dot rules; a
+  // double three times w:sz wide, w:sz being one of its lines; a compound or
+  // 3-D pattern line by line, as deep as its lines and gaps; a wave, a double
+  // wave and a hatched rule in strokes; outset and inset (their true type in
+  // sprmTCellBrcType) as a single line.
   const F21 = load('F21-word-border-styles.doc');
   const table = tables(F21.doc.body)[0]!;
-  const drawnAs: Record<string, readonly [Border['style'], number]> = {
-    single: ['single', 1],
-    thick: ['thick', 1],
-    double: ['double', 3],
-    dotted: ['dotted', 1],
-    dashed: ['dashed', 1],
-    dotDash: ['dashDot', 1],
-    dotDotDash: ['dashDotDot', 1],
-    triple: ['double', 3],
-    thinThickSmallGap: ['double', 3],
-    thickThinSmallGap: ['double', 3],
-    thinThickThinSmallGap: ['double', 3],
-    thinThickMediumGap: ['double', 3],
-    thickThinMediumGap: ['double', 3],
-    thinThickThinMediumGap: ['double', 3],
-    thinThickLargeGap: ['double', 3],
-    thickThinLargeGap: ['double', 3],
-    thinThickThinLargeGap: ['double', 3],
-    wave: ['single', 1],
-    doubleWave: ['double', 3],
-    dashSmallGap: ['dashSmallGap', 1],
-    dashDotStroked: ['single', 1],
-    threeDEmboss: ['single', 1],
-    threeDEngrave: ['single', 1],
-    outset: ['single', 1],
-    inset: ['single', 1],
+  const drawnAs: Record<string, Border['style']> = {
+    single: 'single',
+    thick: 'thick',
+    double: 'double',
+    dotted: 'dotted',
+    dashed: 'dashed',
+    dotDash: 'dashDot',
+    dotDotDash: 'dashDotDot',
+    triple: 'double',
+    thinThickSmallGap: 'double',
+    thickThinSmallGap: 'double',
+    thinThickThinSmallGap: 'double',
+    thinThickMediumGap: 'double',
+    thickThinMediumGap: 'double',
+    thinThickThinMediumGap: 'double',
+    thinThickLargeGap: 'double',
+    thickThinLargeGap: 'double',
+    thinThickThinLargeGap: 'double',
+    wave: 'single',
+    doubleWave: 'single',
+    dashSmallGap: 'dashSmallGap',
+    dashDotStroked: 'single',
+    threeDEmboss: 'single',
+    threeDEngrave: 'single',
+    outset: 'single',
+    inset: 'single',
   };
   const cellText = (c: Table['rows'][number]['cells'][number]): string =>
     c.content
@@ -1239,12 +1300,13 @@ describe('F21: every line pattern of a .doc’s cell borders', () => {
     const rows = table.rows.filter((r) => cellText(r.cells[0]!) !== '');
     expect(rows.map((r) => cellText(r.cells[0]!))).toEqual(Object.keys(drawnAs));
     for (const r of rows) {
-      const [style, lines] = drawnAs[cellText(r.cells[0]!)]!;
+      const name = cellText(r.cells[0]!);
       for (const [col, sz] of [
         [1, 4],
         [3, 12],
       ] as const) {
-        const box: Border = { style, width: pt((sz * lines) / 8), colorHex: '000000' };
+        const box: Border = { ...stBorderRule(name, sz, '000000'), colorHex: '000000' };
+        expect(box.style).toBe(drawnAs[name]);
         expect(r.cells[col]!.properties.borders, `${cellText(r.cells[0]!)} at sz ${sz}`).toEqual({
           top: box,
           left: box,
@@ -1268,5 +1330,37 @@ describe('legacy .doc note numerals built byte by byte', () => {
     ).doc;
     expect([doc.footnoteFormat, doc.endnoteFormat]).toEqual(['lowerLetter', 'decimal']);
     expect(doc.section?.footnoteFormat).toBe('lowerLetter');
+  });
+
+  it("reads sprmSNFtn, sprmSRncFtn, sprmSNEdn and sprmSRncEdn as each section's start and restart", () => {
+    // Word's own .doc of our probe nstd: its second section starts its notes
+    // again at 10 and 6, 0x303C = 0x303E = 1, 0x503F = 10, 0x5041 = 6 (20.12).
+    const mark = String.fromCharCode(0x0c); // a section's mark
+    const [a, b, c] = [`One${mark}`, `Two${mark}`, 'Three\r'];
+    const doc = readDoc(
+      buildDoc([{ text: a + b + c, compressed: false }], {
+        sections: [
+          { length: a.length, bkc: 2, noteNumbers: { footnoteStart: 4, endnoteStart: 2 } },
+          {
+            length: b.length,
+            bkc: 2,
+            noteNumbers: { footnoteRnc: 1, footnoteStart: 10, endnoteRnc: 1, endnoteStart: 6 },
+          },
+          { length: c.length, bkc: 2, noteNumbers: { footnoteRnc: 2, endnoteRnc: 0 } },
+        ],
+      }),
+    ).doc;
+    expect(
+      doc.sections.map(({ properties: p }) => [
+        p.footnoteNumberStart,
+        p.footnoteNumberRestart,
+        p.endnoteNumberStart,
+        p.endnoteNumberRestart,
+      ]),
+    ).toEqual([
+      [4, undefined, 2, undefined],
+      [10, 'eachSect', 6, 'eachSect'],
+      [undefined, 'eachPage', undefined, 'continuous'],
+    ]);
   });
 });

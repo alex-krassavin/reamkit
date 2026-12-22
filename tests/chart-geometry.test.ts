@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Chart } from '@/core/document-model';
+import type { Chart, ChartLineStyle, ChartMarkerSymbol } from '@/core/document-model';
 import type { ChartScene } from '@/core/drawingml/chart-geometry';
+import { lineHeight } from '@/core/drawingml/chart-axis-labels';
 import { FontRegistry } from '@/core/font';
 import { pt } from '@/core/ir';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -339,14 +340,11 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
       series: [{ name: 'S1', values: Array.from({ length: 716 }, (_, i) => Math.sin(i / 50)) }],
     };
     const shown = buildBarScene(many, W, H, measure)
-      .labels.filter((l) => /^\d+$/.test(l.text) && l.align === 'center')
+      .labels.filter((l) => /^\d+$/.test(l.text) && l.rotationDeg === 90)
       .sort((a, b) => a.x - b.x);
     expect(shown.length).toBeGreaterThan(3);
     for (let i = 1; i < shown.length; i++) {
-      const gap = shown[i]!.x - shown[i - 1]!.x;
-      expect(gap).toBeGreaterThanOrEqual(
-        (measure(shown[i]!.text, 9) + measure(shown[i - 1]!.text, 9)) / 2,
-      );
+      expect(shown[i]!.x - shown[i - 1]!.x).toBeGreaterThanOrEqual(lineHeight(9));
     }
   });
 });
@@ -572,50 +570,60 @@ describe('a series that overrides many of its points', () => {
   it("finds each point's own colour and label in time linear in them", () => {
     // §21.2.2.52 c:dPt, §21.2.2.47 c:dLbl — every point's override was searched
     // for through the whole list: 100 000 of them took four seconds a chart.
-    const n = 100_000;
+    // Timed against the same chart without the overrides, built in turn with
+    // it, so a busy machine slows both alike: found at once, the overrides
+    // cost a few times the chart (bars 2, the pie's labels 7); searched for,
+    // two hundred times at this size.
+    const n = 40_000;
     const values = Array.from({ length: n }, () => 1);
     const pointColors = Array.from({ length: n }, (_, idx) => ({
       idx,
       colorHex: idx % 2 === 1 ? 'FF0000' : '00FF00',
     }));
     const pointLabels = Array.from({ length: n }, (_, idx) => ({ idx, text: `p${String(idx)}` }));
-    const timed = <T>(f: () => T): { result: T; ms: number } => {
-      const start = performance.now();
-      const result = f();
-      return { result, ms: performance.now() - start };
-    };
-    const bars = timed(() =>
+    const bars = (overridden: boolean) =>
       buildBarScene(
         {
           type: 'bar',
           barDir: 'col',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, pointColors }],
+          series: [{ name: 'S', values, ...(overridden ? { pointColors } : {}) }],
         },
         W,
         H,
         measure,
-      ),
-    );
-    expect(bars.ms).toBeLessThan(1000);
-    expect(bars.result.rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
-    const pie = timed(() =>
+      );
+    const pie = (overridden: boolean) =>
       buildPieScene(
         {
           type: 'pie',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, pointLabels }],
+          series: [{ name: 'S', values, ...(overridden ? { pointLabels } : {}) }],
         },
         W,
         H,
         measure,
-      ),
-    );
-    expect(pie.ms).toBeLessThan(1000);
-    expect(pie.result.labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
-  });
+      );
+    // The fastest of five runs each: the least disturbed by anything else running.
+    const cost = (build: (overridden: boolean) => unknown): number => {
+      const fastest = { with: Infinity, without: Infinity };
+      for (let run = 0; run < 5; run++) {
+        let start = performance.now();
+        build(true);
+        fastest.with = Math.min(fastest.with, performance.now() - start);
+        start = performance.now();
+        build(false);
+        fastest.without = Math.min(fastest.without, performance.now() - start);
+      }
+      return fastest.with / fastest.without;
+    };
+    expect(cost(bars)).toBeLessThan(30);
+    expect(cost(pie)).toBeLessThan(30);
+    expect(bars(true).rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
+    expect(pie(true).labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
+  }, 60_000);
 });
 
 describe('buildBarScene', () => {
@@ -633,6 +641,88 @@ describe('buildBarScene', () => {
     // Title + category + tick + legend labels present.
     expect(scene.labels.some((l) => l.text === 'T')).toBe(true);
     expect(scene.labels.some((l) => l.text === 'A')).toBe(true);
+  });
+
+  it('keys filled series by a square, and by a bar beside a line’s key', () => {
+    // As Excel for Mac prints probe x9r: 0.549 of the type size, ruled as the
+    // series but by no more than 0.4 of it. 57362.xlsx: bars and a line.
+    const base = barChart('col');
+    const ruled = (widthPt: number): Chart => ({
+      ...base,
+      series: base.series.map((s) => ({ ...s, line: { colorHex: '000000', widthPt } })),
+    });
+    const keyOf = (chart: Chart) =>
+      buildBarScene(chart, W, H, measure).rects.reduce((low, r) => (r.y < low.y ? r : low));
+    const size = keyOf(ruled(1)).w / 0.549;
+    expect(keyOf(ruled(1))).toMatchObject({ strokeHex: '000000', strokeWidthPt: 1 });
+    expect(keyOf(ruled(1)).h).toBeCloseTo(keyOf(ruled(1)).w, 6);
+    expect(keyOf(ruled(6)).strokeWidthPt).toBeCloseTo(size * 0.4, 6);
+    const [bars, line] = base.series;
+    const combo: Chart = { ...base, series: [bars!, { ...line!, type: 'line' }] };
+    expect(keyOf(combo).w).toBeCloseTo(size * 2.2, 6);
+  });
+
+  it('gives the legend room on the side it stands on', () => {
+    const at = (legendPos: 'b' | 'l' | 'r' | 't') => {
+      const scene = buildBarScene({ ...barChart('col'), legendPos }, W, H, measure);
+      const bars = scene.rects.filter((r) => r.h > 10 && r.w > 10);
+      const name = scene.labels.find((l) => l.text === 'S1')!;
+      return {
+        name,
+        left: Math.min(...bars.map((r) => r.x)),
+        right: Math.max(...bars.map((r) => r.x + r.w)),
+        top: Math.max(...bars.map((r) => r.y + r.h)),
+        title: scene.labels.find((l) => l.text === 'T')!,
+      };
+    };
+    expect(at('l').name.x).toBeLessThan(at('l').left);
+    expect(at('l').left).toBeGreaterThan(at('b').left);
+    expect(at('r').name.x).toBeGreaterThan(at('r').right);
+    // Between the title and the plot, as Excel prints x9l's twelfth chart.
+    expect(at('t').name.y).toBeGreaterThan(at('t').top);
+    expect(at('t').name.y).toBeLessThan(at('t').title.y);
+  });
+
+  it('lists a stack’s series top down beside it, and in order elsewhere', () => {
+    // As Excel for Mac prints probe x9l's second, third and seventh charts.
+    const names = (over: Partial<Chart>): Array<string> => {
+      const { labels } = buildBarScene({ ...barChart('col'), ...over }, W, H, measure);
+      return labels
+        .filter((l) => l.text === 'S1' || l.text === 'S2')
+        .sort((a, b) => b.y - a.y || a.x - b.x)
+        .map((l) => l.text);
+    };
+    expect(names({ legendPos: 'r', grouping: 'stacked' })).toEqual(['S2', 'S1']);
+    expect(names({ legendPos: 'r' })).toEqual(['S1', 'S2']);
+    expect(names({ legendPos: 'b', grouping: 'stacked' })).toEqual(['S1', 'S2']);
+    expect(names({ legendPos: 'r', grouping: 'stacked', barDir: 'bar' })).toEqual(['S1', 'S2']);
+  });
+
+  it('runs a secondary axis as its author fixed it, its title clear of the legend', () => {
+    const base = barChart('col');
+    const [bars, line] = base.series;
+    const combo: Chart = {
+      ...base,
+      legendPos: 'r',
+      series: [bars!, { ...line!, values: [0.7, 0.72, 0.8], type: 'line', secondaryAxis: true }],
+      secondaryValAxisTitle: 'Share',
+      secondaryValAxisMin: 0.65,
+      secondaryValAxisMax: 0.85,
+      secondaryValAxisMajorUnit: 0.05,
+      secondaryNumberFormat: '0%',
+    };
+    const { labels } = buildBarScene(combo, W, H, measure);
+    expect(labels.filter((l) => l.text.endsWith('%')).map((l) => l.text)).toEqual([
+      '65%',
+      '70%',
+      '75%',
+      '80%',
+      '85%',
+    ]);
+    const title = labels.find((l) => l.text === 'Share')!;
+    expect(title.x).toBeLessThan(labels.find((l) => l.text === 'S1')!.x);
+    const deleted = buildBarScene({ ...combo, secondaryValAxisDeleted: true }, W, H, measure);
+    expect(deleted.labels.some((l) => l.text.endsWith('%'))).toBe(false);
   });
 
   it('lays out a horizontal bar chart within bounds too', () => {
@@ -855,6 +945,13 @@ describe('chart polish (#57)', () => {
 });
 
 describe('buildAreaScene', () => {
+  it('draws each area over the ones before it', () => {
+    // Excel for Mac prints x9r's last series in front; WithThreeCharts.xlsx's
+    // second lay hidden behind its first.
+    const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
+    expect(scene.polygons!.map((p) => p.fillHex)).toEqual(['4472C4', 'ED7D31']);
+  });
+
   it('emits one filled band per series, in bounds', () => {
     const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
     expect(scene.polygons).toHaveLength(2);
@@ -884,11 +981,126 @@ describe('buildScatterScene', () => {
 
   it('plots one marker per (x,y) point, in bounds', () => {
     const scene = buildScatterScene(scatter, W, H, measure);
-    expect(scene.rects).toHaveLength(4); // 4 markers, no legend swatches
-    expect(inBounds(scene.rects)).toBe(true);
-    expect(scene.rects.every((r) => r.fillHex === '4472C4')).toBe(true);
+    expect(scene.rects).toHaveLength(0); // no legend swatches
+    expect(scene.marks).toHaveLength(4);
+    const at = scene.marks!.flatMap((m) => m.points.map(([x, y]) => ({ x, y, w: 0, h: 0 })));
+    expect(inBounds(at)).toBe(true);
+    expect(scene.marks!.every((m) => m.fillHex === '4472C4')).toBe(true);
     // Both axes drawn (≥ 2 axis lines + gridlines).
     expect(scene.polylines.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('point markers', () => {
+  // Excel for Mac's print of our probe x9g: a 10 pt marker of each symbol, red
+  // under a 2.25 pt blue line, as boxes about its point.
+  const marked = (symbol: ChartMarkerSymbol | undefined, line?: ChartLineStyle) => {
+    const scene = buildLineScene(
+      {
+        type: 'line',
+        categories: ['A'],
+        hasLegend: false,
+        lineMarkers: true,
+        series: [
+          {
+            values: [1],
+            line: { none: true },
+            ...(symbol
+              ? { marker: { symbol, sizePt: 10, fillHex: 'FF0000', ...(line ? { line } : {}) } }
+              : {}),
+          },
+        ],
+      },
+      W,
+      H,
+      measure,
+    );
+    const mid = scene.wedges[0] ?? { cx: 0, cy: 0 };
+    const all = scene.marks!.flatMap((m) => m.points);
+    const [cx, cy] = all.length
+      ? [
+          symbol === 'dot'
+            ? all[0]![0]
+            : (Math.min(...all.map((p) => p[0])) + Math.max(...all.map((p) => p[0]))) / 2,
+          (Math.min(...all.map((p) => p[1])) + Math.max(...all.map((p) => p[1]))) / 2,
+        ]
+      : [mid.cx, mid.cy];
+    return {
+      discs: scene.wedges.map((w) => [w.r, w.fillHex, w.strokeHex, w.strokeWidthPt]),
+      marks: scene.marks!.map((m) => [
+        m.fillHex,
+        m.strokeHex,
+        m.points.map(([x, y]) => [
+          Math.round((x - cx) * 10) / 10 + 0,
+          Math.round((y - cy) * 10) / 10 + 0,
+        ]),
+      ]),
+    };
+  };
+  const blue: ChartLineStyle = { colorHex: '0000CC', widthPt: 2.25 };
+  const box = (l: number, r: number, h: number) => [
+    [l, -h],
+    [r, -h],
+    [r, h],
+    [l, h],
+  ];
+
+  it('draws each symbol to its size as Excel does (§21.2.2.107)', () => {
+    expect(marked('circle', blue).discs).toEqual([[5, 'FF0000', '0000CC', 2.25]]);
+    expect(marked('square', blue).marks).toEqual([['FF0000', '0000CC', box(-5, 5, 5)]]);
+    expect(marked('diamond', blue).marks).toEqual([
+      [
+        'FF0000',
+        '0000CC',
+        [
+          [0, -5],
+          [5, 0],
+          [0, 5],
+          [-5, 0],
+        ],
+      ],
+    ]);
+    expect(marked('triangle', blue).marks).toEqual([
+      [
+        'FF0000',
+        '0000CC',
+        [
+          [-5, -5],
+          [5, -5],
+          [0, 5],
+        ],
+      ],
+    ]);
+    expect(marked('dash', blue).marks).toEqual([['FF0000', '0000CC', box(-5, 5, 1)]]);
+    expect(marked('dot', blue).marks).toEqual([['FF0000', '0000CC', box(0, 5, 1)]]);
+    expect(marked('plus', blue).marks).toEqual([
+      ['FF0000', undefined, box(-5, 5, 5)],
+      [
+        undefined,
+        '0000CC',
+        [
+          [0, -5],
+          [0, 5],
+        ],
+      ],
+      [
+        undefined,
+        '0000CC',
+        [
+          [-5, 0],
+          [5, 0],
+        ],
+      ],
+    ]);
+    expect(marked('x', blue).marks).toHaveLength(3);
+    expect(marked('star', blue).marks).toHaveLength(4);
+    expect(marked('none', blue)).toEqual({ discs: [], marks: [] });
+  });
+
+  it('strokes no outline the marker hides, and the series’ colour where it states none', () => {
+    expect(marked('square', { none: true }).marks).toEqual([['FF0000', undefined, box(-5, 5, 5)]]);
+    expect(marked('star', { none: true }).marks).toHaveLength(1);
+    expect(marked('circle').discs[0]!.slice(2)).toEqual(['4472C4', 0.75]);
   });
 });
 
@@ -956,5 +1168,62 @@ describe('buildPieScene', () => {
     expect(plain.wedges.some(isHole)).toBe(false);
     expect(ring.wedges.some(isHole)).toBe(true);
     expect(ring.wedges).toHaveLength(5); // 4 slices + hole
+  });
+});
+
+// Excel for Mac's PDFs of our probes x9s, x9t, x9v and x9y: an interval of an
+// upright axis is never under 1.1 lines of its labels, and never over ten to it.
+describe('how finely a value axis is cut', () => {
+  const width = (t: string, sizePt = 10): number => t.length * sizePt * 0.5;
+  const VALUES = [30, 45, 60, 90, 20, 70, 50, 40];
+  const stepOf = (sizePt: number, more: Partial<Chart> = {}, h = 195): number => {
+    const chart: Chart = {
+      type: 'bar',
+      categories: [...'abcdefgh'],
+      series: [{ name: 'S', values: VALUES }],
+      hasLegend: false,
+      text: { catAxis: { sizePt }, valAxis: { sizePt } },
+      ...more,
+    };
+    const ticks = buildChartScene(chart, 325, h, width)!
+      .labels.map((l) => Number(l.text))
+      .filter((v) => Number.isFinite(v));
+    const sorted = [...new Set(ticks)].sort((a, b) => a - b);
+    return sorted[1]! - sorted[0]!;
+  };
+
+  it('goes by the size of its labels', () => {
+    expect([6, 8, 9, 10, 12, 14, 18, 24].map((n) => stepOf(n))).toEqual([
+      10, 10, 10, 10, 20, 20, 20, 50,
+    ]);
+  });
+
+  it('goes by its own length, not the chart’s', () => {
+    // Ten intervals of 13.43pt, and 36.1pt under and over the plot.
+    expect(stepOf(10, {}, 171)).toBe(10);
+    expect(stepOf(10, {}, 170)).toBe(20);
+    expect(stepOf(10, { title: 'T' }, 171)).toBe(20);
+    expect(stepOf(10, { plotBox: { x: 0.1, y: 0.1, w: 0.8, h: 0.5, inner: true } })).toBe(20);
+  });
+
+  it('goes by it on both axes of a scatter, and on a second one', () => {
+    const scatter = (sizePt: number) =>
+      stepOf(sizePt, {
+        type: 'scatter',
+        categories: [],
+        xAxisMajorUnit: 50,
+        series: [{ name: 'S', values: VALUES, xValues: VALUES }],
+      });
+    expect([scatter(10), scatter(12), scatter(24)]).toEqual([10, 20, 50]);
+    const second = (sizePt: number) =>
+      stepOf(10, {
+        valAxisDeleted: true,
+        series: [
+          { name: 'S', values: VALUES },
+          { name: 'T', values: VALUES, secondaryAxis: true },
+        ],
+        text: { catAxis: { sizePt: 10 }, valAxis: { sizePt: 10 }, secondaryValAxis: { sizePt } },
+      });
+    expect([second(10), second(18)]).toEqual([10, 20]);
   });
 });

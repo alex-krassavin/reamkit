@@ -52,8 +52,9 @@ describe('shapeText applies cursive forms via init/medi/fina maps', () => {
     expect(shaped.gids).toEqual([11, 21]); // beh→initial, alef→final
   });
 
-  it('is a no-op when the font has no joining forms', () => {
-    const gidOf = (cp: number): number => (cp === 0x0628 ? 10 : 20);
+  it('is a no-op when the font has no joining forms and no presentation forms', () => {
+    // The cmap reaches beh and alef alone: no U+FE91 or U+FE8E to fall back to.
+    const gidOf = (cp: number): number => (cp === 0x0628 ? 10 : cp === 0x0627 ? 20 : 0);
     const advances = new Array(40).fill(100);
     const shaped = shapeText('با', gidOf, advances, new Map(), new Map());
     expect(shaped.gids).toEqual([10, 20]);

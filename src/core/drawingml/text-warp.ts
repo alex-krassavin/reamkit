@@ -20,6 +20,10 @@
 // the straight tapers, the sinusoids, the linear slants — say so by having
 // round constants.
 
+import type { PoNode } from '@/core/po-helpers';
+import type { ShapeTextBody } from '@/core/document-model';
+import { poAttr, poChildren, poIs } from '@/core/po-helpers';
+
 /** The two edges of a warp at one horizontal position, `0`…`1` down the box. */
 export interface WarpEdges {
   readonly top: number;
@@ -443,4 +447,29 @@ export function textWarpEdges(preset: string, u: number, adj?: number): WarpEdge
   if (!env) return undefined;
   const a = (adj ?? env.defaultAdj) / 100000;
   return env.at(Math.min(1, Math.max(0, u)), a);
+}
+
+/**
+ * §20.1.9.10 `a:prstTxWarp` — the WordArt curve a body's text is bent through,
+ * with the `a:avLst` `adj` guide when it states one. Unread, tdf114848's eight
+ * pieces of WordArt were set as eight ordinary paragraphs, each wrapped onto
+ * three lines of upright type where both references draw one bent line.
+ *
+ * @param bodyPr The body's `a:bodyPr`.
+ * @returns The preset and its adjustment, or `undefined` when the body states
+ *          no warp or states the enumeration's `textNoShape`.
+ */
+export function textWarp(bodyPr: PoNode): ShapeTextBody['warp'] {
+  const node = poChildren(bodyPr).find((c) => poIs(c, 'a:prstTxWarp'));
+  const preset = node ? poAttr(node, 'prst') : undefined;
+  if (node === undefined || preset === undefined || !isTextWarp(preset)) return undefined;
+  const avLst = poChildren(node).find((c) => poIs(c, 'a:avLst'));
+  const adj = avLst
+    ? poChildren(avLst).find((c) => poIs(c, 'a:gd') && poAttr(c, 'name') === 'adj')
+    : undefined;
+  const value = adj ? /^val\s+(-?\d+)$/u.exec(poAttr(adj, 'fmla') ?? '')?.[1] : undefined;
+  return {
+    preset,
+    ...(value !== undefined ? { adjust: Number(value) } : {}),
+  };
 }

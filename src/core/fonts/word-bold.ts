@@ -28,6 +28,7 @@
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import { resolveFamilyKey } from '@/core/fonts/remote-fonts';
 import { scriptForCodepoint } from '@/core/fonts/scripts';
+import { wordSymbolFaceIsEastAsian, wordSymbolFallbackOf } from '@/core/fonts/word-symbol-fallback';
 import {
   WORD_MAC_ARROW_COVER,
   WORD_MAC_BLANKS_FROM,
@@ -82,6 +83,26 @@ function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
     : standIn === 'arimo' || standIn === 'carlito'
       ? 'sans'
       : 'roman';
+}
+
+/**
+ * The face Word for Mac draws a symbol in where the face the run names lacks
+ * it (see `word-symbol-fallback.ts`): Segoe UI Symbol's ☒, Cambria Math's ⦸,
+ * Apple Color Emoji's ☀, and a box-drawing ━ in MS Gothic after a sans face,
+ * in MS Mincho after another (our probe symfall1, 16.12) and after an East
+ * Asian face of either class (cells1).
+ *
+ * @param cp    The code point.
+ * @param latin The face the run names for it.
+ * @returns The face's name, or `undefined` where Word's choice is not
+ *          measured.
+ */
+export function wordSymbolFallback(cp: number, latin: string | undefined): string | undefined {
+  const face = wordSymbolFallbackOf(cp);
+  if (face === undefined) return undefined;
+  if (face !== 'east-asian') return face;
+  if (wordSymbolFaceIsEastAsian(latin)) return 'MS Mincho';
+  return wordLatinClass(latin) === 'sans' ? 'MS Gothic' : 'MS Mincho';
 }
 
 /** The faces of `WORD_MAC_LATIN_FROM`, by the names a run gives them. */
@@ -393,7 +414,7 @@ export function wordOwnBoldWidening(name: string | undefined): number {
 
 /**
  * The face Word for Mac draws the emoji arrows in (↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪) where it
- * does not draw them in the run's face (see {@link wordEmojiArrows}): Apple
+ * does not draw them in the run's face (see {@link wordEmojiStretches}): Apple
  * Color Emoji, at its 1 em and on its line (our probes arrows1 and emoji1,
  * 16.12).
  */
@@ -447,15 +468,48 @@ function wordFaceHasArrowBlock(name: string | undefined, bold: boolean, italic: 
 }
 
 /**
- * The emoji arrows of a run Word draws in {@link WORD_EMOJI_FACE}. Word takes
- * each unbroken stretch of them together: the whole stretch to Apple Color
- * Emoji where the face the run names lacks any arrow of it, or lacks the
- * character right after it, and the whole stretch in that face otherwise. A
- * lone ↔ in Arial is Arial's; ↔ before ↖, ↚ or ∈, which Arial lacks, is an
- * emoji, but not after them, nor before a space, a letter or ←; and Calibri,
- * which maps ↔ to ↙, draws `↔↕↖↗↘↙` itself and sends it to Apple Color Emoji
- * before ↚ (our probe arrowctx1, Arial, Calibri and Courier New, 16.12). One
- * arrow is drawn one way throughout a run: where it stands twice, the first
+ * Whether Word for Mac sets a character as an emoji: the emoji arrows, `‼`,
+ * and every character from U+2000 up it draws in {@link WORD_EMOJI_FACE}
+ * where a face lacks it (`FALLBACK_RANGES`, which from U+2300 to U+2BFF are
+ * Unicode's emoji, `☺ ♀ ♠ ♥ ▪` the faces have among them). Not `©` or `®`,
+ * which Word keeps in the run's face before a character it lacks, where `™`
+ * and `‼` go to Apple Color Emoji (our probe pull5, 20.12).
+ */
+export function isWordEmoji(cp: number): boolean {
+  return isWordEmojiArrow(cp) || cp === 0x203c || wordSymbolFallbackOf(cp) === WORD_EMOJI_FACE;
+}
+
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
+
+/**
+ * Whether Word for Mac draws a character of the supplementary planes that the
+ * run's face lacks in {@link WORD_EMOJI_FACE}, an em wide: a pictograph from
+ * U+1F000 on (😀 🎉 🧡 🫠, and 🀄 🃏 🅰, which Ream draws from a symbol
+ * face) or a regional indicator alone, in Arial, Calibri and Times New Roman
+ * alike, 12.0 pt at 12 pt (our probes emo2 and emoseq1, 21.12). Not a skin
+ * tone alone, nor 𝄞, which Word draws as the face's missing glyph.
+ *
+ * @param cp The code point.
+ */
+export function isWordSupplementaryEmoji(cp: number): boolean {
+  if (cp < 0x1f000) return false;
+  return (cp >= 0x1f1e6 && cp <= 0x1f1ff) || PICTOGRAPHIC.test(String.fromCodePoint(cp));
+}
+
+/**
+ * The emoji of a run Word draws in {@link WORD_EMOJI_FACE} (see
+ * {@link isWordEmoji}). Word takes each unbroken stretch of them together:
+ * the whole stretch to Apple Color Emoji where the face the run names lacks
+ * any emoji of it, or lacks the character right after it, and the whole
+ * stretch in that face otherwise. A lone ↔ in Arial is Arial's; ↔ before ↖, ↚
+ * or ∈, which Arial lacks, is an emoji, but not after them, nor before a
+ * space, a letter or ←; and Calibri, which maps ↔ to ↙, draws `↔↕↖↗↘↙` itself
+ * and sends it to Apple Color Emoji before ↚ (our probe arrowctx1, Arial,
+ * Calibri and Courier New, 16.12). So is every emoji Arial has: a ♥ alone,
+ * after ☿ or ⌟, before a space, `a` or another ♥ is Arial's, and an emoji
+ * before ☿ or ⌟, or beside ☹, which Arial lacks, as `♥♥☿` and `☹♥` (our
+ * probes pull1 and pull5, Arial, Calibri and Times New Roman, 20.12). One
+ * emoji is drawn one way throughout a run: where it stands twice, the first
  * decides.
  *
  * @param text   The run's text.
@@ -466,9 +520,9 @@ function wordFaceHasArrowBlock(name: string | undefined, bold: boolean, italic: 
  *               in lacks it. An arrow of U+2190–21FF is one Word's face has
  *               where it maps them all (regular Cambria's ↚), whatever its
  *               stand-in lacks.
- * @returns The arrows drawn in Apple Color Emoji.
+ * @returns The emoji drawn in Apple Color Emoji.
  */
-export function wordEmojiArrows(
+export function wordEmojiStretches(
   text: string,
   nameOf: (cp: number) => string | undefined,
   bold: boolean,
@@ -479,12 +533,12 @@ export function wordEmojiArrows(
   const decided = new Set<number>();
   const cps = Array.from(text, (ch) => ch.codePointAt(0) ?? 0);
   for (let i = 0; i < cps.length; ) {
-    if (!isWordEmojiArrow(cps[i]!)) {
+    if (!isWordEmoji(cps[i]!)) {
       i++;
       continue;
     }
     let end = i;
-    while (end < cps.length && isWordEmojiArrow(cps[end]!)) end++;
+    while (end < cps.length && isWordEmoji(cps[end]!)) end++;
     const stretch = cps.slice(i, end);
     const after = cps[end];
     const block =
@@ -493,7 +547,9 @@ export function wordEmojiArrows(
       after <= 0x21ff &&
       wordFaceHasArrowBlock(nameOf(after), bold, italic);
     const emoji =
-      stretch.some((cp) => !wordFaceHasArrow(nameOf(cp), cp, bold, italic)) ||
+      stretch.some((cp) =>
+        isWordEmojiArrow(cp) ? !wordFaceHasArrow(nameOf(cp), cp, bold, italic) : lacks(cp),
+      ) ||
       (after !== undefined && !block && lacks(after));
     for (const cp of stretch) {
       if (decided.has(cp)) continue;
@@ -525,7 +581,7 @@ const WORD_OWN_ARROW_EM: ReadonlyMap<string, number> = new Map([
 
 /**
  * The width Word draws an emoji arrow at where the face the character's slot
- * names draws it itself (see {@link wordEmojiArrows}) at one width for all
+ * names draws it itself (see {@link wordEmojiStretches}) at one width for all
  * eight: Menlo's `↖` 0.6 em, where Ream's stand-in for it, the math face's,
  * is 0.75. Word's own bold of the face widens it as any glyph.
  *

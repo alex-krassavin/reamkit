@@ -66,6 +66,34 @@ describe('xlsx-writer — round-trip basics (E-SHEET SD1)', () => {
     expect(round.sheets[0]!.grid.maxColumn).toBe(original.sheets[0]!.grid.maxColumn);
   });
 
+  // A hidden sheet came back shown, and so did hidden rows and columns.
+  it('keeps hidden rows, columns and sheets hidden', () => {
+    const read = readXlsxToSheetDoc(buildXlsx({ rows: [[1, 'a'], [2, 'b'], [3]] }));
+    const [first] = read.sheets;
+    const grid = {
+      ...first!.grid,
+      columns: [
+        { min: 1, max: 1, widthChars: 9 },
+        { min: 2, max: 3, widthChars: 9, hidden: true },
+      ],
+      rowHeights: [
+        { row: 1, heightPt: 20, customHeight: true, hidden: true },
+        { row: 2, heightPt: 0, customHeight: false, hidden: true },
+      ],
+    };
+    const doc = {
+      ...read,
+      sheets: [
+        { ...first!, grid },
+        { ...first!, name: 'Kept', hidden: true },
+      ],
+    };
+    const back = readXlsxToSheetDoc(writeXlsx(doc).bytes);
+    expect(back.sheets.map((s) => s.hidden === true)).toEqual([false, true]);
+    expect(back.sheets[0]!.grid.columns).toEqual(grid.columns);
+    expect(back.sheets[0]!.grid.rowHeights).toEqual(grid.rowHeights);
+  });
+
   it('round-trips the style table (fonts, fills, cellXfs)', () => {
     const original = readXlsxToSheetDoc(buildXlsx({ rows: [[1]], stylesXml: STYLES }));
     const round = readXlsxToSheetDoc(writeXlsx(original).bytes);

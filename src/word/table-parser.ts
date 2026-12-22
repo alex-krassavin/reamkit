@@ -35,13 +35,17 @@ import {
   poVal,
 } from '@/core/po-helpers';
 import { shadingFillHex } from '@/word/shading';
-import { stBorderStyle, stBorderWidth } from '@/word/st-border';
+import { stBorderRule } from '@/word/st-border';
 import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const WIDTH_TYPES = new Set<'auto' | 'dxa' | 'pct' | 'nil'>(['auto', 'dxa', 'pct', 'nil']);
 const HEIGHT_RULES = new Set<'auto' | 'atLeast' | 'exact'>(['auto', 'atLeast', 'exact']);
+
+// §17.18.106 ST_XAlign and §17.18.107 ST_YAlign.
+const X_ALIGNMENTS = ['left', 'center', 'right', 'inside', 'outside'] as const;
+const Y_ALIGNMENTS = ['top', 'center', 'bottom', 'inside', 'outside'] as const;
 
 // §17.4.58 `w:tblpPr` → the anchor a drawing would state. `w:horzAnchor` and
 // `w:vertAnchor` name the frame; `w:tblpX`/`w:tblpY` an offset in twips, and
@@ -53,14 +57,10 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
   const hRel = horz === 'page' ? 'page' : horz === 'margin' ? 'margin' : 'column';
   const vRel = vert === 'page' ? 'page' : vert === 'margin' ? 'margin' : 'paragraph';
   const xSpec = poAttr(tblpPr, 'tblpXSpec');
-  const align =
-    xSpec === 'center'
-      ? 'center'
-      : xSpec === 'right'
-        ? 'right'
-        : xSpec === 'left'
-          ? 'left'
-          : undefined;
+  const align = X_ALIGNMENTS.find((a) => a === xSpec);
+  // `inline` is no alignment.
+  const ySpec = poAttr(tblpPr, 'tblpYSpec');
+  const alignV = Y_ALIGNMENTS.find((a) => a === ySpec);
   const x = poIntAttr(tblpPr, 'tblpX');
   const y = poIntAttr(tblpPr, 'tblpY');
   const dist = (name: string): Pt => twipsToPt(poIntAttr(tblpPr, name) ?? 0);
@@ -68,7 +68,7 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
     // A floating table always has text beside it — `w:tblpPr` IS the wrap.
     wrap: 'square',
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: twipsToPt(x ?? 0) }) },
-    posV: { relativeFrom: vRel, offsetPt: twipsToPt(y ?? 0) },
+    posV: { relativeFrom: vRel, ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(y ?? 0) }) },
     wrapDist: {
       topPt: dist('topFromText'),
       bottomPt: dist('bottomFromText'),
@@ -407,11 +407,22 @@ function parseRowProperties(trPr: PoNode | undefined): RowProperties {
   if (poFirstChild(trPr, 'w:tblHeader')) {
     out.isHeader = poToggle(poFirstChild(trPr, 'w:tblHeader')) ?? true;
   }
+  if (poFirstChild(trPr, 'w:hidden') && (poToggle(poFirstChild(trPr, 'w:hidden')) ?? true)) {
+    out.hidden = true;
+  }
   // §17.4.14 — the row's cells begin this many grid columns in. gridbefore.docx
   // puts its one cell in the third column of a three-column grid, and read as a
   // first cell it landed under the row below's.
   const before = poIntAttr(poFirstChild(trPr, 'w:gridBefore'), 'val');
   if (before !== undefined && before > 0) out.gridBefore = before;
+  // §17.4.15 — and leave this many empty after the last one.
+  const after = poIntAttr(poFirstChild(trPr, 'w:gridAfter'), 'val');
+  if (after !== undefined && after > 0) out.gridAfter = after;
+  // §17.4.27 — `start` and `end` are the strict names of `left` and `right`.
+  const jc = poVal(poFirstChild(trPr, 'w:jc'));
+  if (jc === 'center') out.alignment = 'center';
+  else if (jc === 'left' || jc === 'start') out.alignment = 'left';
+  else if (jc === 'right' || jc === 'end') out.alignment = 'right';
   const cnf = parseRowConditional(poFirstChild(trPr, 'w:cnfStyle'));
   if (cnf) out.conditional = cnf;
   return out;
@@ -497,43 +508,58 @@ function parseCellProperties(tcPr: PoNode | undefined): {
  * A `w:tcBorders` / `w:tblBorders` / §17.6.10 `w:pgBorders` element: the rule on
  * each edge. Every one of them is spelled the same way.
  *
- * @param node The borders element, or `undefined`.
+ * @param node       The borders element, or `undefined`.
+ * @param withShadow Whether to read each rule's `w:shadow`, as a page's casts one.
  * @returns The edges that name a rule, or `undefined` when none do.
  */
-export function parseBorders(node: PoNode | undefined): CellBorders | undefined {
+export function parseBorders(
+  node: PoNode | undefined,
+  withShadow = false,
+): CellBorders | undefined {
   if (!node) return undefined;
   const out: Mutable<CellBorders> = {};
-  const top = parseBorder(poFirstChild(node, 'w:top'));
-  const right = parseBorder(poFirstChild(node, 'w:right') ?? poFirstChild(node, 'w:end'));
-  const bottom = parseBorder(poFirstChild(node, 'w:bottom'));
-  const left = parseBorder(poFirstChild(node, 'w:left') ?? poFirstChild(node, 'w:start'));
-  const insideH = parseBorder(poFirstChild(node, 'w:insideH'));
-  const insideV = parseBorder(poFirstChild(node, 'w:insideV'));
+  const edge = (el: PoNode | undefined): Border | undefined => parseBorder(el, withShadow);
+  const top = edge(poFirstChild(node, 'w:top'));
+  const right = edge(poFirstChild(node, 'w:right') ?? poFirstChild(node, 'w:end'));
+  const bottom = edge(poFirstChild(node, 'w:bottom'));
+  const left = edge(poFirstChild(node, 'w:left') ?? poFirstChild(node, 'w:start'));
+  const insideH = edge(poFirstChild(node, 'w:insideH'));
+  const insideV = edge(poFirstChild(node, 'w:insideV'));
+  // §17.4.73 / §17.4.79 — a cell's strokes from corner to corner.
+  const diagonalDown = edge(poFirstChild(node, 'w:tl2br'));
+  const diagonalUp = edge(poFirstChild(node, 'w:tr2bl'));
   if (top) out.top = top;
   if (right) out.right = right;
   if (bottom) out.bottom = bottom;
   if (left) out.left = left;
   if (insideH) out.insideH = insideH;
   if (insideV) out.insideV = insideV;
+  if (diagonalDown) out.diagonalDown = diagonalDown;
+  if (diagonalUp) out.diagonalUp = diagonalUp;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function parseBorder(node: PoNode | undefined): Border | undefined {
+function parseBorder(node: PoNode | undefined, withShadow = false): Border | undefined {
   if (!node) return undefined;
   const raw = poVal(node);
   if (!raw) return undefined;
-  // §17.18.2 — the pattern as the model draws it (st-border.ts).
-  const val = stBorderStyle(raw);
+  // §17.18.2 — the pattern as the model draws it (st-border.ts): a compound
+  // pattern line by line, a 3-D one in its greys, a wave or a hatched one in
+  // strokes, as a paragraph's rule (stBorderRule; our probes tp).
   const sz = poIntAttr(node, 'sz');
   const color = poAttr(node, 'color');
-  const out: Mutable<Border> = { style: val };
-  if (sz !== undefined) out.width = stBorderWidth(raw, sz);
+  const colorHex =
+    color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(color) ? color.toUpperCase() : undefined;
+  const out: Mutable<Border> = { ...stBorderRule(raw, sz, colorHex) };
   // §17.3.1.24 `w:space` — the gap a paragraph rule keeps from the text, in
   // POINTS (a cell border has no such attribute and leaves it undefined).
   const space = poIntAttr(node, 'space');
   if (space !== undefined) out.spacePt = pt(space);
-  if (color && color !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(color)) {
-    out.colorHex = color.toUpperCase();
+  if (colorHex !== undefined) out.colorHex = colorHex;
+  // §17.3.4 `w:shadow`, an ST_OnOff attribute: on only when it says so.
+  if (withShadow) {
+    const shadow = poAttr(node, 'shadow');
+    if (shadow === '1' || shadow === 'true' || shadow === 'on') out.shadow = true;
   }
   return out;
 }

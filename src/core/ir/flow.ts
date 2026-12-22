@@ -183,6 +183,18 @@ export interface FlowDoc {
    */
   readonly doNotExpandShiftReturn?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:footnoteLayoutLikeWW8` — footnotes laid out as Word 6
+   * to 97 did: a continuous section begun on a page that holds one stays on
+   * it, where Word up to 2010 starts it on the next.
+   */
+  readonly footnoteLayoutLikeWW8?: boolean;
+  /**
+   * ECMA-376 §17.15.3 `w:splitPgBreakAndParaMark` — the mark of a paragraph
+   * that ends in a page break stands on the page after it, a line of its own,
+   * in Word up to 2010; without the setting it stays with the break.
+   */
+  readonly splitPgBreakAndParaMark?: boolean;
+  /**
    * ECMA-376 §17.2.1 `w:background` — the colour every page is painted, when
    * the document asks for one AND §17.15.1.28 `w:displayBackgroundShape` says
    * to draw it.
@@ -220,9 +232,30 @@ export interface FlowDoc {
    * sets — lines as tall as the faces on them make them (§17.3.1.33), table
    * rows as tall as their borders make them (§17.4.38); see the layout's
    * `TypesetBy`. Absent, the layout's flat 1.2× lines and borders that take no
-   * room.
+   * room. `'powerpoint'` for a deck: a table cell's word wider than its line
+   * is cut after as many characters as fit. `'excel'` for a sheet: the text
+   * of its shapes stands on Excel's line of each face.
    */
-  readonly typesetBy?: 'word';
+  readonly typesetBy?: 'word' | 'powerpoint' | 'excel';
+  /**
+   * `false` where a paragraph's bullet stands on no line, as PowerPoint stands
+   * none: a .ppt deck's, which is not `typesetBy: 'powerpoint'` (its boxes and
+   * cells are narrower than PowerPoint's, and a word cut there came apart a
+   * letter a line) but whose bullets PowerPoint sets as a .pptx's. A bullet at
+   * 155, 200 or 400 % of its 20 pt text, or in Wingdings, leaves every line
+   * 24 pt below the one before, as with none (probe i9m). A deck that is
+   * `typesetBy: 'powerpoint'` stands none either way.
+   */
+  readonly markersStand?: false;
+  /**
+   * Every paragraph states its direction, and one that states none runs left
+   * to right: WordprocessingML's `w:bidi` (ECMA-376 §17.3.1.6) and the .doc
+   * sprmPFBiDi ([MS-DOC] 2.6.2) are off unless set, and Word and LibreOffice
+   * set a Hebrew paragraph without them at the left margin. Absent, a
+   * paragraph that states no direction takes its first strong character's
+   * (UAX #9 P2, P3).
+   */
+  readonly directionStated?: true;
   /**
    * The document's front floats cover the text under them, as a spreadsheet's
    * drawings cover its cells: a note's box hides the value beside its cell,

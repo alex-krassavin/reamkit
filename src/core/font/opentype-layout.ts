@@ -12,7 +12,14 @@
 // "default-on" Latin features: liga, clig, kern. Script/lang filtering is
 // intentionally skipped — we always read the default lang sys.
 
-import { assignArabicForms } from '@/core/font/arabic-joining';
+import type { ArabicForm } from '@/core/font/arabic-joining';
+import {
+  arabicJoiningType,
+  assignArabicForms,
+  hasJoiningLetter,
+  lamAlefLigature,
+  presentationForm,
+} from '@/core/font/arabic-joining';
 import { BigEndianReader } from '@/core/font/binary-reader';
 
 /** GSUB ligature substitutions: a comma-joined input GID sequence → output GID. */
@@ -31,6 +38,11 @@ export interface ArabicJoiningForms {
   readonly medi: ReadonlyMap<number, number>;
   /** Final-form substitutions. */
   readonly fina: ReadonlyMap<number, number>;
+  /**
+   * Isolated-form substitutions, where the face has any: Noto Sans Arabic's
+   * heh standing alone is a form of its own, 405 units to the default's 672.
+   */
+  readonly isol?: ReadonlyMap<number, number>;
 }
 
 /** An {@link ArabicJoiningForms} with no substitutions (a non-Arabic font). */
@@ -115,8 +127,18 @@ export function parseGsubArabicForms(
       }
       return map;
     };
-    const forms = { init: forFeature('init'), medi: forFeature('medi'), fina: forFeature('fina') };
-    if (forms.init.size === 0 && forms.medi.size === 0 && forms.fina.size === 0) {
+    const forms = {
+      init: forFeature('init'),
+      medi: forFeature('medi'),
+      fina: forFeature('fina'),
+      isol: forFeature('isol'),
+    };
+    if (
+      forms.init.size === 0 &&
+      forms.medi.size === 0 &&
+      forms.fina.size === 0 &&
+      forms.isol.size === 0
+    ) {
       return EMPTY_JOINING_FORMS;
     }
     return forms;
@@ -469,6 +491,20 @@ function matchingGlyphs(
 
 // ----- Shaping API -----
 
+/** Default_Ignorable_Code_Point, but the soft hyphen, which shows where a line breaks at it. */
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+
+/**
+ * Whether a character is default-ignorable and the face has no glyph for it,
+ * so that it is left out of the glyphs a string is drawn and measured with.
+ *
+ * @param cp                The code point.
+ * @param glyphForCodepoint The face's cmap.
+ */
+function isUnseenIgnorable(cp: number, glyphForCodepoint: (cp: number) => number): boolean {
+  return cp !== 0x00ad && IGNORABLE.test(String.fromCodePoint(cp)) && glyphForCodepoint(cp) === 0;
+}
+
 /** The result of {@link shapeText}: output glyph ids and their advances. */
 export interface ShapedRun {
   /** Output glyph ids, after ligature, kerning and Arabic-joining substitution. */
@@ -498,27 +534,80 @@ export function shapeText(
   kerning: KerningMap,
   joiningForms: ArabicJoiningForms = EMPTY_JOINING_FORMS,
 ): ShapedRun {
-  // Step 1: map characters to GIDs.
+  // Step 1: map characters to GIDs. A default-ignorable character the face
+  // has no glyph for is neither drawn nor measured (Unicode §5.21): the
+  // U+FE0F after a heart, a subdivision flag's tags, a word joiner. Each was
+  // drawn as the face's missing glyph, a box after every ❤️ and ✔️.
   const cps: Array<number> = [];
-  for (const ch of text) cps.push(ch.codePointAt(0)!);
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (isUnseenIgnorable(cp, glyphForCodepoint)) continue;
+    cps.push(cp);
+  }
   const initialGids: Array<number> = cps.map(glyphForCodepoint);
 
-  // Step 1b: Arabic cursive joining — swap each letter for its contextual form
-  // (initial/medial/final) via the font's init/medi/fina GSUB lookups. Skipped
-  // when the font has none (the maps are empty → output unchanged).
-  if (joiningForms.init.size + joiningForms.medi.size + joiningForms.fina.size > 0) {
+  // Step 1b: Arabic cursive joining — each letter in the form it takes where
+  // it stands (initial, medial, final), by the face's own init/medi/fina
+  // substitutions, else by the presentation form its `cmap` maps (see
+  // `presentationForm`): Noto Sans Arabic builds its forms by substitutions
+  // the maps above do not hold, and every letter of it was drawn isolated.
+  // A lam and the alef after it are one ligature before either takes a form,
+  // the face's own where its substitutions make one, else the presentation
+  // form's.
+  if (hasJoiningLetter(cps)) {
     const forms = assignArabicForms(cps);
-    for (let k = 0; k < initialGids.length; k++) {
-      const map =
-        forms[k] === 'init'
-          ? joiningForms.init
-          : forms[k] === 'medi'
-            ? joiningForms.medi
-            : forms[k] === 'fina'
-              ? joiningForms.fina
-              : undefined;
-      const sub = map?.get(initialGids[k]!);
-      if (sub !== undefined) initialGids[k] = sub;
+    const mapOf = (form: ArabicForm): ReadonlyMap<number, number> | undefined =>
+      form === 'init'
+        ? joiningForms.init
+        : form === 'medi'
+          ? joiningForms.medi
+          : form === 'fina'
+            ? joiningForms.fina
+            : undefined;
+    const dropped = new Set<number>();
+    for (let k = 0; k < cps.length; k++) {
+      const form = forms[k]!;
+      // The alef is the next letter that joins: a vowel mark between them
+      // (لَا) is transparent to joining, and rides on the ligature.
+      let a = k + 1;
+      while (a < cps.length && arabicJoiningType(cps[a]!) === 'T') a++;
+      if (cps[k] === 0x0644 && (form === 'init' || form === 'medi') && a < cps.length) {
+        const ligature = lamAlefLigature(cps[a]!, form === 'medi');
+        if (ligature !== undefined) {
+          const lam = mapOf(form)?.get(initialGids[k]!);
+          const alef = joiningForms.fina.get(initialGids[a]!);
+          const own =
+            a === k + 1 &&
+            lam !== undefined &&
+            alef !== undefined &&
+            ligatures.has(`${lam},${alef}`);
+          const gid = own ? 0 : glyphForCodepoint(ligature);
+          if (gid !== 0) {
+            initialGids[k] = gid;
+            dropped.add(a);
+            if (a === k + 1) k++;
+            continue;
+          }
+        }
+      }
+      if (form === 'isol') {
+        const sub = joiningForms.isol?.get(initialGids[k]!);
+        if (sub !== undefined) initialGids[k] = sub;
+        continue;
+      }
+      const sub = mapOf(form)?.get(initialGids[k]!);
+      if (sub !== undefined) {
+        initialGids[k] = sub;
+        continue;
+      }
+      const presented = presentationForm(cps[k]!, form);
+      const gid = presented === undefined ? 0 : glyphForCodepoint(presented);
+      if (gid !== 0) initialGids[k] = gid;
+    }
+    if (dropped.size > 0) {
+      const kept = initialGids.filter((_, k) => !dropped.has(k));
+      initialGids.length = 0;
+      initialGids.push(...kept);
     }
   }
 

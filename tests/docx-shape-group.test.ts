@@ -129,7 +129,7 @@ describe('a drawing group in a .docx (§20.5.2.17)', () => {
     );
     // Each member at its offset, a picture as a picture, a group as a group.
     expect(xml).toContain(`<a:off x="${String(5 * EMU)}" y="${String(10 * EMU)}"/>`);
-    expect(xml).toMatch(/<pic:pic [^>]*>.*<a:blip r:embed="rId\d+">/u);
+    expect(xml).toMatch(/<pic:pic [^>]*>.*<a:blip r:embed="rId\d+"\/>/u);
     expect(xml).toContain('<wpg:grpSp>');
     expect(xml).toContain('<wps:bodyPr wrap="none"');
   });

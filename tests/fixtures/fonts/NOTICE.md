@@ -89,6 +89,28 @@ For `tests/indic-pdf.test.ts`, a syllable whose signs are coloured apart — क
 |---|---|---|
 | `NotoSansDevanagari-colour.ttf` | `283bee12256dccb3` | कृष्ण with the half form of ष्, the short i before its consonant, and the reph that joins it. |
 
+## Noto Sans Arabic 2.012 — OFL-1.1
+
+Copyright 2022 The Noto Project Authors (<https://github.com/notofonts/arabic>).
+The licence, with this copyright line, is reproduced in `Noto-OFL.txt`; the
+font reserves no name.
+
+`NotoSansArabic_400Regular.ttf` of `@expo-google-fonts/noto-sans-arabic` on
+jsDelivr — the face the library downloads for Arabic script (sha256
+`252629ca0e87b623`) — cut with `hb-subset` 15.0.0 to the space, the digits,
+W d o r, the Arabic letters U+0621–U+063A and U+0641–U+064A, the tatweel, the
+harakat to the sukun, the superscript alef, the Persian and Urdu letters
+پ چ ژ ک گ ی ٹ ڈ ڑ ں ھ ہ ے, ZWNJ and ZWJ, and Presentation Forms-A and B
+(`--unicodes=20,21,2C,2E,30-39,57,64,6F,72,A0,60C,61B,61F,621-63A,640-652,670,
+679,67E,686,688,691,698,6A9,6AF,6BA,6BE,6C1,6CC,6D2,200C,200D,FB50-FBFF,
+FE70-FEFC --layout-features='*'`). `tests/arabic-shaping.test.ts` sets its
+letters joined, and the widths it expects are what `hb-shape` 15.0.0 gives on
+this file.
+
+| File | sha256 (16) |
+|---|---|
+| `NotoSansArabic-subset.ttf` | `c4bac329734bedad` |
+
 ## Noto Sans SC and Noto Sans JP 2.004 — OFL-1.1
 
 (c) 2014-2021 Adobe (<http://www.adobe.com/>), with Reserved Font Name 'Source'

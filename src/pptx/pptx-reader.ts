@@ -17,16 +17,21 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { Relationship } from '@/core/opc';
+import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
-import type { SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
+import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
 
 import type { ColorResolver, SchemeAliases } from '@/core/drawingml/colors';
 
 import type { FontRegistry } from '@/core/font';
+import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
-import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
   DEFAULT_THEME_PALETTE,
@@ -44,6 +49,7 @@ import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { OpcPackage } from '@/core/opc';
 import { loadPptxEmbeddedFonts } from '@/pptx/embedded-fonts';
 import { presetTableStyle } from '@/pptx/preset-table-styles';
+import { powerPointTextStyle } from '@/pptx/powerpoint-text-styles';
 import { resolveAlternateContent } from '@/core/opc/alternate-content';
 import { poAttr, poChildren, poFindDescendant, poIntAttr, poIs, poText } from '@/core/po-helpers';
 import { parsePh } from '@/pptx/sp-helpers';
@@ -155,7 +161,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   let cx = DEFAULT_CX;
   let cy = DEFAULT_CY;
   // §19.2.1.8 — the deck's own default text style, which is what a plain text
-  // box on a slide is written in when it says nothing itself.
+  // box on a slide is written in when it says nothing itself; PowerPoint's own
+  // where the deck states none.
   let defaultTextStyle: PoNode | undefined;
   // §19.2.1.13 — the faces the deck brings with it, so it reads the same where
   // none of them are installed.
@@ -166,7 +173,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
     const pres = tree.find((n) => poIs(n, 'p:presentation'));
     embeddedFonts = loadPptxEmbeddedFonts(pkg, presPath, pres, (loss: Loss) => losses.push(loss));
     const kids = pres ? poChildren(pres) : [];
-    defaultTextStyle = kids.find((c) => poIs(c, 'p:defaultTextStyle'));
+    defaultTextStyle =
+      kids.find((c) => poIs(c, 'p:defaultTextStyle')) ?? ownTextStyle('p:defaultTextStyle');
     const sldSz = kids.find((c) => poIs(c, 'p:sldSz'));
     cx = (sldSz ? poIntAttr(sldSz, 'cx') : undefined) || DEFAULT_CX;
     cy = (sldSz ? poIntAttr(sldSz, 'cy') : undefined) || DEFAULT_CY;
@@ -237,13 +245,16 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
       },
     });
     if (part && slideTree) {
+      const onLoss = (loss: Loss): void => {
+        losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` });
+      };
       const styles = slideStylesFor(
         pkg,
         part.path,
         stylesByLayout,
         resources,
         charts,
-        (loss) => losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` }),
+        onLoss,
         defaultTextStyle,
         { widthPt: pageW, heightPt: pageH },
         overrideAlias(slideTree, 'p:sld'),
@@ -257,12 +268,21 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         ...(styles.themeFills ? { themeFills: styles.themeFills } : {}),
         ...(styles.themeLineWidths ? { themeLineWidths: styles.themeLineWidths } : {}),
         resolveImage: makeSlideImageResolver(pkg, part.path, resources),
-        resolveChart: makeSlideChartResolver(pkg, part.path, charts, styles.colors, resources),
+        resolveChart: makeSlideChartResolver(
+          pkg,
+          part.path,
+          charts,
+          styles.colors,
+          resources,
+          styles.themeLineWidths,
+          styles.themeFonts,
+          onLoss,
+        ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
-        resolveDiagram: makeSlideDiagramResolver(pkg, part.path),
+        resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
-        onLoss: (loss) => losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` }),
+        onLoss,
       };
       // The deck's own decoration goes under the slide's content, over its
       // background — unless this slide says it shows none (§19.3.1.38).
@@ -282,6 +302,11 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   };
   const doc: FlowDoc = {
     kind: 'flow',
+    // Set as PowerPoint sets it: a table cell's word wider than its line is
+    // cut (see the layout's `TypesetBy`). Not a .ppt's yet: its reader sets
+    // boxes and cells narrower than PowerPoint does, and cut there,
+    // 23884_defense_FINAL's table came apart a letter a line.
+    typesetBy: 'powerpoint',
     body: resolveBodyStyles([...body], EMPTY_STYLE_SHEET),
     sections: [],
     section,
@@ -308,6 +333,16 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
  */
 export function parseXml(data: Uint8Array): Array<PoNode> {
   return parser.parse(resolveAlternateContent(decoder.decode(data))) as Array<PoNode>;
+}
+
+/**
+ * PowerPoint's own text style for one a deck leaves out (see
+ * {@link powerPointTextStyle}), read with this module's parser.
+ *
+ * @param tag The style's element: `p:defaultTextStyle`, or a `p:txStyles` family.
+ */
+function ownTextStyle(tag: TextStyleTag): PoNode | undefined {
+  return powerPointTextStyle(tag, (xml) => parseXml(encoder.encode(xml)));
 }
 
 // A slide part's bytes → a full-slide backdrop (PX5b) followed by its floating
@@ -337,7 +372,10 @@ function parseSlide(
   // The deck's decoration paints UNDER everything the slide itself puts on the
   // page, whatever KIND each of them is (§19.3.1).
   out.push(...inheritedShapes.map(asBackdrop));
-  if (spTree) out.push(...parseSlideShapes(spTree, shapeCtx));
+  if (spTree) {
+    out.push(...parseSlideShapes(spTree, shapeCtx));
+    for (const loss of formulaLosses(spTree)) ctx.onLoss?.(loss);
+  }
   out.push(...parseSlideControls(cSld, shapeCtx));
   return inPaintOrder(out);
 }
@@ -544,7 +582,15 @@ function makeSlideChartResolver(
   charts: Map<string, Chart>,
   colors: ColorResolver,
   resources: ResourceStore,
+  themeLineWidths: ReadonlyArray<number> | undefined,
+  themeFonts: ThemeFonts | undefined,
+  onLoss: (loss: Loss) => void,
 ): (relId: string) => string | undefined {
+  const host = chartHostOf(pkg, themeLineWidths);
+  const textDefaults: ChartTextDefaults = {
+    ...(themeFonts ? { themeFonts } : {}),
+    ...(themeFonts?.minor.latin ? { family: themeFonts.minor.latin } : {}),
+  };
   const cache = new Map<string, string | undefined>();
   return (relId) => {
     if (cache.has(relId)) return cache.get(relId);
@@ -553,12 +599,19 @@ function makeSlideChartResolver(
     // A picture the chart paints itself with is named through the CHART part's
     // own relationships, not the slide's (chart-texture-bg.pptx).
     const chart = resolved
-      ? parseChart(resolved.data, colors, makeSlideImageResolver(pkg, resolved.path, resources))
+      ? parseChartPart(
+          pkg,
+          resolved.path,
+          resolved.data,
+          { resolveColor: colors, textDefaults, host },
+          makeSlideImageResolver(pkg, resolved.path, resources),
+        )
       : null;
+    for (const loss of chart ? chartLosses(chart) : [unreadChartLoss()]) onLoss(loss);
     let key: string | undefined;
     if (chart && resolved) {
       key = `${slidePath}!${relId}`;
-      charts.set(key, withChartColorStyle(chart, pkg, resolved.path, colors));
+      charts.set(key, chart);
     }
     cache.set(relId, key);
     return key;
@@ -572,22 +625,34 @@ function makeSlideChartResolver(
 function makeSlideDiagramResolver(
   pkg: OpcPackage,
   slidePath: string,
-): (relId: string, frame: { readonly cx: number; readonly cy: number }) => PoNode | undefined {
-  const cache = new Map<string, PoNode | undefined>();
+  resources: ResourceStore,
+): (
+  relId: string,
+  frame: { readonly cx: number; readonly cy: number },
+) => ResolvedDiagram | undefined {
+  const cache = new Map<string, ResolvedDiagram | undefined>();
   return (relId, frame) => {
     if (cache.has(relId)) return cache.get(relId);
     const dataRel = pkg.getPartRelationships(slidePath).find((r) => r.id === relId);
     const data = dataRel ? pkg.resolveRelatedPart(slidePath, dataRel) : undefined;
     const draw = data ? drawingPart(pkg, slidePath, data) : undefined;
     let spTree = draw ? cachedDiagramTree(draw.data, parseXml) : undefined;
+    // A picture that fills a node is named by the part that says so: the drawing,
+    // or the data a layout is run from.
+    let named = draw?.path;
     if (!spTree && data) {
       // No cached drawing: run the layout the file DOES carry. A generator
       // writes data, layout, colours and style and leaves the picture to the
       // reader, which is the whole reason this engine exists.
       spTree = laidOutDiagram(pkg, slidePath, data, frame);
+      named = data.path;
     }
-    cache.set(relId, spTree);
-    return spTree;
+    const resolved =
+      spTree && named !== undefined
+        ? { spTree, resolveImage: makeSlideImageResolver(pkg, named, resources) }
+        : undefined;
+    cache.set(relId, resolved);
+    return resolved;
   };
 }
 
@@ -746,6 +811,7 @@ function slideStylesFor(
     colors,
     parseLevelStyles(deckDefaultTextStyle, colors, themeFonts),
     themeFonts,
+    ownTextStyle,
   );
   const background =
     partBackground(
@@ -774,6 +840,7 @@ function slideStylesFor(
     slideSize,
     ...(themeFills ? { themeFills } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeFonts ? { themeFonts } : {}),
     ...(background ? { background } : {}),
   };
   // §19.3.1.38 `@showMasterSp` — the decoration a deck states once and every
@@ -821,11 +888,21 @@ function partShapes(
     ...(deps.background ? { backgroundFill: deps.background } : {}),
     slideSize: deps.slideSize,
     resolveImage: makeSlideImageResolver(pkg, path, deps.resources),
-    resolveChart: makeSlideChartResolver(pkg, path, deps.charts, deps.colors, deps.resources),
+    resolveChart: makeSlideChartResolver(
+      pkg,
+      path,
+      deps.charts,
+      deps.colors,
+      deps.resources,
+      deps.themeLineWidths,
+      deps.themeFonts,
+      deps.onLoss,
+    ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
-    resolveDiagram: makeSlideDiagramResolver(pkg, path),
+    resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
     onLoss: deps.onLoss,
   };
+  for (const loss of formulaLosses(spTree)) deps.onLoss(loss);
   return parseSlideShapes(spTree, ctx, undefined, true);
 }
 
@@ -834,6 +911,8 @@ interface PartDeps {
   readonly colors: ColorResolver;
   readonly themeFills?: ThemeFillStyles;
   readonly themeLineWidths?: ReadonlyArray<number>;
+  /** The theme's typefaces, for the text of their charts. */
+  readonly themeFonts?: ThemeFonts;
   /** The background these shapes sit on, for a `useBgFill` one among them. */
   readonly background?: ShapeFill;
   /** The slide's size, which says where that background lies under a shape. */

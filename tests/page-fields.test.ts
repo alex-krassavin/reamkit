@@ -79,7 +79,7 @@ describe('PAGE / NUMPAGES fields (§17.16.5.33/.35)', () => {
     expect(pdf.length).toBeGreaterThan(1000); // converts; glyph identity is covered above
   });
 
-  it('body fields keep their cached text (no page context in the flow)', () => {
+  it('reads a body field with its stored text, for a writer without pages', () => {
     const body = '<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple></w:p>';
     const { doc } = readDocx(buildDocxFromBody(body));
     const para = doc.body[0]!;

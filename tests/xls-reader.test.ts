@@ -15,6 +15,7 @@ import {
   cf12DataBarRec,
   cf12IconSetRec,
   cfRec,
+  colInfoRec,
   commentObjRec,
   condFmt12Rec,
   condFmtRec,
@@ -48,6 +49,7 @@ import {
   window2Rec,
   wsBoolRec,
 } from './fixtures/build-xls';
+import type { XlsSheetInput } from './fixtures/build-xls';
 import type { CellProperties } from '@/core/document-model';
 
 import type { FlowDoc } from '@/core/ir/flow';
@@ -243,6 +245,49 @@ describe('xls hyperlinks (XLS-8)', () => {
       sheets: [{ name: 'S', records: [numberRec(0, 0, 1), rec(0x01b8, data)] }],
     });
     expect(readXlsToSheetDoc(xls).sheets[0]!.hyperlinks).toBeUndefined();
+  });
+});
+
+// What an author hid stays off the page: Excel for Mac prints neither the
+// hidden rows and columns of our probe x9x.xls nor a hidden sheet, and we
+// printed them all.
+describe('xls hidden rows, columns and sheets', () => {
+  const textOf = (records: ReadonlyArray<Uint8Array>, rest: Array<XlsSheetInput> = []): string =>
+    JSON.stringify(
+      projectSheetDoc(
+        readXlsToSheetDoc(
+          buildXls({
+            sst: ['shown', 'secret'],
+            sheets: [{ name: 'S', records: [labelSstRec(0, 0, 0), ...records] }, ...rest],
+          }),
+        ),
+      ).body,
+    );
+
+  it('leaves out the cells of a hidden row, whether or not its height was set', () => {
+    for (const custom of [false, true]) {
+      const row = rowRec({ row: 1, heightPt: 15, custom, hidden: true });
+      expect(textOf([row, labelSstRec(1, 0, 1)])).not.toContain('secret');
+      expect(textOf([rowRec({ row: 1, heightPt: 15, custom }), labelSstRec(1, 0, 1)])).toContain(
+        'secret',
+      );
+    }
+  });
+
+  it('leaves out the cells of a hidden column', () => {
+    const column = (hidden: boolean): Uint8Array =>
+      colInfoRec({ first: 1, last: 2, widthChars: 12, hidden });
+    expect(textOf([column(true), labelSstRec(0, 2, 1)])).not.toContain('secret');
+    expect(textOf([column(false), labelSstRec(0, 2, 1)])).toContain('secret');
+  });
+
+  it('leaves out a hidden sheet, and one a macro hid', () => {
+    const other = (hsState?: 1 | 2): Array<XlsSheetInput> => [
+      { name: 'T', records: [labelSstRec(0, 0, 1)], ...(hsState ? { hsState } : {}) },
+    ];
+    expect(textOf([], other(1))).not.toContain('secret');
+    expect(textOf([], other(2))).not.toContain('secret');
+    expect(textOf([], other())).toContain('secret');
   });
 });
 

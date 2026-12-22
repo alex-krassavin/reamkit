@@ -21,16 +21,33 @@ import {
 import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
-const UNDERLINE_STYLES = new Set<UnderlineStyle>([
-  'none',
-  'single',
-  'double',
-  'thick',
-  'dotted',
-  'dottedHeavy',
-  'dash',
-  'dashHeavy',
-  'wave',
+/**
+ * §17.18.99 ST_Underline — every kind a .docx may name, as the model's style:
+ * `dashedHeavy` is the model's `dashHeavy` (a DrawingML run's spelling, also
+ * taken here). We kept nine, and a run in any other — `words`, the long dash,
+ * the dot-dash kinds, `dashedHeavy`, the heavy and double waves — lost its
+ * underline outright.
+ */
+const UNDERLINE_STYLES: ReadonlyMap<string, UnderlineStyle> = new Map<string, UnderlineStyle>([
+  ['none', 'none'],
+  ['single', 'single'],
+  ['words', 'words'],
+  ['double', 'double'],
+  ['thick', 'thick'],
+  ['dotted', 'dotted'],
+  ['dottedHeavy', 'dottedHeavy'],
+  ['dash', 'dash'],
+  ['dashedHeavy', 'dashHeavy'],
+  ['dashHeavy', 'dashHeavy'],
+  ['dashLong', 'dashLong'],
+  ['dashLongHeavy', 'dashLongHeavy'],
+  ['dotDash', 'dotDash'],
+  ['dashDotHeavy', 'dashDotHeavy'],
+  ['dotDotDash', 'dotDotDash'],
+  ['dashDotDotHeavy', 'dashDotDotHeavy'],
+  ['wave', 'wave'],
+  ['wavyHeavy', 'wavyHeavy'],
+  ['wavyDouble', 'wavyDouble'],
 ]);
 
 const VERTICAL_ALIGNS = new Set<VerticalAlign>(['baseline', 'superscript', 'subscript']);
@@ -108,6 +125,21 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     const v = parseToggle(el['w:i']);
     if (v !== undefined) out.italic = v;
   }
+  // §17.3.2.2 / §17.3.2.17 / §17.3.2.39 — bold, italic and the size of a run
+  // marked w:rtl or w:cs, which Word sets it in instead of w:b, w:i and w:sz
+  // (see `withComplexScriptForm`).
+  if ('w:bCs' in el) {
+    const v = parseToggle(el['w:bCs']);
+    if (v !== undefined) out.boldCs = v;
+  }
+  if ('w:iCs' in el) {
+    const v = parseToggle(el['w:iCs']);
+    if (v !== undefined) out.italicCs = v;
+  }
+  if ('w:szCs' in el) {
+    const v = parseHalfPointAttr(el['w:szCs'], 'val');
+    if (v !== undefined) out.fontSizeCsPt = halfPtToPt(v);
+  }
   if ('w:strike' in el) {
     const v = parseToggle(el['w:strike']);
     if (v !== undefined) out.strike = v;
@@ -125,11 +157,26 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (v !== undefined) out.smallCaps = v;
   }
 
+  // §17.3.2.41 / §17.3.2.44 / §17.3.2.36 — hidden text, text hidden on a web
+  // page, and the mark of a style separator. Read nowhere, the text an author
+  // had hidden was printed (see `withoutHiddenText`).
+  if ('w:vanish' in el) {
+    const v = parseToggle(el['w:vanish']);
+    if (v !== undefined) out.hidden = v;
+  }
+  if ('w:webHidden' in el) {
+    const v = parseToggle(el['w:webHidden']);
+    if (v !== undefined) out.webHidden = v;
+  }
+  if ('w:specVanish' in el) {
+    const v = parseToggle(el['w:specVanish']);
+    if (v !== undefined) out.specVanish = v;
+  }
+
   if ('w:u' in el) {
     const v = getVal(el['w:u']);
-    if (v && UNDERLINE_STYLES.has(v as UnderlineStyle)) {
-      out.underline = v as UnderlineStyle;
-    }
+    const style = v !== undefined ? UNDERLINE_STYLES.get(v) : undefined;
+    if (style !== undefined) out.underline = style;
     // §17.3.2.40 — the rule under the text has a colour of its own. A themed
     // one is written alongside the RESOLVED hex it stands for (`w:color`), so
     // reading that is enough: Test_CharUnderlineThemeColor.docx asks for a gold
@@ -201,6 +248,17 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (Number.isFinite(n) && n !== 0) out.letterSpacingPt = twipsToPt(n);
   }
 
+  // §17.3.2.43 `w:w` — the share of its width each glyph is set at, in whole
+  // percent (ST_TextScale, 1 to 600); later editions also write it with a
+  // percent sign. Our own writer writes it, from a .doc's scale
+  // (sprmCCharScale) or a PDF's narrowed spaces, and it was never read back:
+  // a run condensed to 80 % in Word came out at the face's full width.
+  if ('w:w' in el) {
+    const m = /^(\d+)%?$/u.exec((getVal(el['w:w']) ?? '').trim());
+    const percent = m ? Number(m[1]) : Number.NaN;
+    if (percent >= 1 && percent <= 600) out.widthScale = percent / 100;
+  }
+
   // §17.3.2.19 — the size from which the run's glyph pairs are kerned, in
   // half-points; 0 turns kerning off, which a style may need to say.
   if ('w:kern' in el) {
@@ -251,6 +309,10 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     // ideograph the run is in.
     const eastAsia = getAttr(el['w:lang'], 'eastAsia');
     if (eastAsia) out.eastAsianLang = eastAsia;
+    // …and @w:bidi, the language of its complex-script text, which Word reads
+    // a right-to-left run's numbers by (see `withWordRtlNumbers`).
+    const bidi = getAttr(el['w:lang'], 'bidi');
+    if (bidi) out.bidiLang = bidi;
   }
 
   return out;

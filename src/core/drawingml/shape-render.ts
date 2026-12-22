@@ -4,7 +4,13 @@
 // no pagination.
 
 import type { ShapeDash, ShapeGeometry, ShapeLine } from '@/core/document-model';
-import type { PathSegment, ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
+import type {
+  PathFillMode,
+  PathSegment,
+  ShapeGradient,
+  StrokeStyle,
+  VectorPath,
+} from '@/core/vector';
 
 import { customPaths, presetPaths, rectPath } from '@/core/drawingml/preset-geometry';
 
@@ -46,6 +52,45 @@ export function buildShapePaths(
   }
   if (geometry.custom) return customPaths(geometry.custom, widthPt, heightPt);
   return [rectPath(widthPt, heightPt)];
+}
+
+// How much white or black each fill mode lays over the fill, out of 255.
+const FILL_MODE_SHADE: Readonly<Record<Exclude<PathFillMode, 'none'>, readonly [number, number]>> =
+  {
+    lighten: [255, 102],
+    lightenLess: [255, 50],
+    darken: [0, 102],
+    darkenLess: [0, 50],
+  };
+
+/**
+ * The colour a preset's path fills in, from the shape's fill and the path's
+ * fill mode, as Word for Mac shades it: white or black laid over each channel,
+ * 102/255 of it to lighten or darken and 50/255 a little (our probes po oH–oL
+ * and oM–oV, the cube, the can, the bevel in eleven fills, greys and colours:
+ * every channel to the step; BFBFBF comes out 9A9A9A darkened a little,
+ * 737373 darkened, CCCCCC and D9D9D9 lightened, where LibreOffice's 0.8 makes
+ * the first 999999).
+ *
+ * @param colorHex The shape's fill, six hex digits.
+ * @param mode     The path's fill mode, or `undefined` for the fill as it is.
+ * @returns The colour, six upper-case hex digits; the fill itself for a path
+ *   that is not filled.
+ */
+export function pathFillColor(colorHex: string, mode: PathFillMode | undefined): string {
+  if (mode === undefined || mode === 'none') return colorHex;
+  const [over, alpha] = FILL_MODE_SHADE[mode];
+  const num = parseInt(colorHex, 16);
+  if (Number.isNaN(num)) return colorHex;
+  return [16, 8, 0]
+    .map((shift) => {
+      const c = (num >> shift) & 255;
+      return Math.round(c + ((over - c) * alpha) / 255)
+        .toString(16)
+        .padStart(2, '0');
+    })
+    .join('')
+    .toUpperCase();
 }
 
 /**
@@ -280,15 +325,24 @@ function overWhite(hex: string, alpha: number): string {
     .toUpperCase();
 }
 
-// Dash patterns expressed in multiples of the line width (a common rendering
-// convention), in points. 'solid' has no pattern.
+/**
+ * §20.1.10.49 — the dashes Office draws for each preset, on and off from a
+ * dash in widths of the line, as Excel's PDF of our probe x8d strokes them at
+ * 1 pt and at 4 pt (`cap="flat"`), and as a table cell's rule takes them
+ * (table-style.ts). A dot was one width on and two off where Office leaves
+ * three, and the two dots and the system dash-dot had no pattern of their own.
+ *
+ * @param dash The preset.
+ * @param w    The line's width, in points.
+ * @returns The pattern in points, or `undefined` for a solid line.
+ */
 function dashPattern(dash: ShapeDash, w: number): Array<number> | undefined {
   const u = Math.max(w, 0.1);
   switch (dash) {
     case 'solid':
       return undefined;
     case 'dot':
-      return [u, 2 * u];
+      return [u, 3 * u];
     case 'dash':
       return [4 * u, 3 * u];
     case 'dashDot':
@@ -297,10 +351,16 @@ function dashPattern(dash: ShapeDash, w: number): Array<number> | undefined {
       return [8 * u, 3 * u];
     case 'lgDashDot':
       return [8 * u, 3 * u, u, 3 * u];
+    case 'lgDashDotDot':
+      return [8 * u, 3 * u, u, 3 * u, u, 3 * u];
     case 'sysDash':
       return [3 * u, u];
     case 'sysDot':
       return [u, u];
+    case 'sysDashDot':
+      return [3 * u, u, u, u];
+    case 'sysDashDotDot':
+      return [3 * u, u, u, u, u, u];
   }
 }
 
@@ -344,4 +404,21 @@ export function buildShapeTransform(
   const e = centerX - (a * cxL + c * cyL);
   const f = centerY - (b * cxL + d * cyL);
   return [a, b, c, d, e, f];
+}
+
+/**
+ * §20.1.7.6 — the quarter turn a shape's turn rounds to, the one Office takes
+ * where it needs the shape's frame level: 0 below 45°, 1 from 45° to just short
+ * of 135°, 2 to 225°, 3 to 315°, and 0 again. Excel reads a sheet's two-cell
+ * anchor as the frame turned back by it, swapped about its centre for an odd
+ * quarter (our probe xr1: 24 rectangles, 44° kept, 45° swapped, 134° swapped,
+ * 135° kept, 224° kept, 225° swapped, 314° swapped, 315° kept), and Word and
+ * Excel set upright text in the text rectangle turned by it (xr2, po xA–xH).
+ *
+ * @param rotation60k The turn, in 60000ths of a degree, clockwise.
+ * @returns The number of clockwise quarter turns, 0 to 3.
+ */
+export function quarterTurns(rotation60k: number): 0 | 1 | 2 | 3 {
+  const deg = (((rotation60k / 60000) % 360) + 360) % 360;
+  return (Math.floor((deg + 45) / 90) % 4) as 0 | 1 | 2 | 3;
 }

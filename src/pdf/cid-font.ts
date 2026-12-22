@@ -4,13 +4,22 @@
 //   raw TTF  ->  /FontFile2 stream  (§9.9)
 //            ->  /FontDescriptor    (§9.8)
 //            ->  /CIDFontType2      (§9.7.4)  +  /W array  +  /CIDToGIDMap = Identity
+//                                              (a stream where a mirrored glyph has a code
+//                                              of its own: see `mirrored`)
 //            ->  /Type0             (§9.7.2)  with /Encoding /Identity-H
 //                                              and /ToUnicode CMap (Annex D)
 
 import type { FontMeasure, ParsedTtf } from '@/core/font';
-import type { PdfRef } from '@/pdf/objects';
+import type { PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
-import { createFontMeasure, glyphClosure, lettersForLigature, subsetTtf } from '@/core/font';
+import { mirroredCharacter } from '@/core/bidi/char-types';
+import {
+  createFontMeasure,
+  glyphClosure,
+  lettersForLigature,
+  presentationLetters,
+  subsetTtf,
+} from '@/core/font';
 import { deflatedStream, dict, name, ref } from '@/pdf/objects';
 
 const encoder = new TextEncoder();
@@ -40,6 +49,15 @@ export interface EmbedTtfOptions {
    * Word's drawing of a missing glyph, which Word's PDFs leave empty.
    */
   readonly blankNotdef?: boolean;
+  /**
+   * The characters the page draws mirrored (UAX #9 L4): a "(" set right to
+   * left is drawn with the glyph of ")". Shown under that glyph's own code,
+   * it would read back as ")", so each gets a code of its own past the font's
+   * glyphs, mapped to the mirror's glyph by a `/CIDToGIDMap` stream and named
+   * in `/ToUnicode` after the character written (see
+   * {@link EmbeddedFont.mirrorCids}).
+   */
+  readonly mirrored?: ReadonlySet<number>;
 }
 
 /** The result of {@link embedTtfFont}: the Type 0 font reference plus measurement/encoding helpers. */
@@ -54,6 +72,11 @@ export interface EmbeddedFont {
   readonly textWidthPt: (text: string, fontSize: number) => number;
   /** Encode `text` as the hex CID string used inside a `Tj`/`TJ` show operator (Identity-H). */
   readonly encodeTextAsCidHex: (text: string) => string;
+  /**
+   * Per character drawn mirrored (see {@link EmbedTtfOptions.mirrored}), the
+   * code that shows its mirror's glyph under its own name; empty when none.
+   */
+  readonly mirrorCids: ReadonlyMap<number, number>;
 }
 
 /**
@@ -74,7 +97,19 @@ export function embedTtfFont(
   const scale = 1000 / parsed.unitsPerEm;
   const toPdfUnits = (v: number): number => Math.round(v * scale);
 
-  const usedGidsArr = options.usedGids ? [...options.usedGids] : undefined;
+  // A code past the font's glyphs for each character drawn mirrored, which
+  // shows the mirror's glyph; two bytes of Identity-H hold 65536 codes.
+  const mirrorCids = new Map<number, number>();
+  const mirrorGids = new Map<number, number>();
+  for (const cp of [...(options.mirrored ?? [])].sort((a, b) => a - b)) {
+    const mirror = mirroredCharacter(cp);
+    const gid = mirror === undefined ? 0 : parsed.glyphForCodepoint(mirror);
+    const cid = parsed.numGlyphs + mirrorCids.size;
+    if (gid === 0 || cid > 0xffff) continue;
+    mirrorCids.set(cp, cid);
+    mirrorGids.set(cid, gid);
+  }
+  const usedGidsArr = options.usedGids ? [...options.usedGids, ...mirrorGids.values()] : undefined;
   // What the subset actually contains: the used glyphs plus whatever their
   // composites pull in — the bound for /ToUnicode.
   const subsetGids = usedGidsArr
@@ -93,7 +128,12 @@ export function embedTtfFont(
   // emit /CIDSet only when asked (PDF/A-1) and omit it otherwise.
   const cidSetRef =
     usedGidsArr !== undefined && options.cidSet
-      ? doc.add(deflatedStream({}, buildCidSet(glyphClosure(parsed, usedGidsArr))))
+      ? doc.add(
+          deflatedStream(
+            {},
+            buildCidSet(new Set([...glyphClosure(parsed, usedGidsArr), ...mirrorGids.keys()])),
+          ),
+        )
       : undefined;
 
   // ISO 32000-1 §9.6.4 / PDF/A §6.3.5 — a subsetted font's name must carry a
@@ -130,6 +170,26 @@ export function embedTtfFont(
   const widthRuns = consecutiveRuns(
     subsetGids ?? Array.from({ length: parsed.numGlyphs }, (_, i) => i),
   ).map((run) => [run[0]!, run.map((g) => toPdfUnits(parsed.advanceWidths[g] ?? 0))] as const);
+  // …and a mirrored character's code is as wide as the glyph it shows.
+  for (const run of consecutiveRuns([...mirrorGids.keys()])) {
+    widthRuns.push([
+      run[0]!,
+      run.map((cid) => toPdfUnits(parsed.advanceWidths[mirrorGids.get(cid)!] ?? 0)),
+    ]);
+  }
+  // §9.7.4.2 — the codes past the glyphs need a map: identity for every glyph,
+  // and the mirror's glyph for each of them (two bytes a code, big-endian).
+  let cidToGid: PdfValue = name('Identity');
+  if (mirrorGids.size > 0) {
+    const last = Math.max(...mirrorGids.keys());
+    const map = new Uint8Array((last + 1) * 2);
+    for (let cid = 0; cid <= last; cid++) {
+      const gid = mirrorGids.get(cid) ?? (cid < parsed.numGlyphs ? cid : 0);
+      map[cid * 2] = gid >> 8;
+      map[cid * 2 + 1] = gid & 0xff;
+    }
+    cidToGid = ref(doc.add(deflatedStream({}, map)).id);
+  }
 
   const cidFontRef = doc.add(
     dict({
@@ -144,14 +204,20 @@ export function embedTtfFont(
       FontDescriptor: ref(descriptorRef.id),
       DW: 1000,
       W: widthRuns.flatMap(([first, ws]) => [first, ws]),
-      CIDToGIDMap: name('Identity'),
+      CIDToGIDMap: cidToGid,
     }),
   );
 
   const toUnicodeRef = doc.add(
     deflatedStream(
       {},
-      buildToUnicodeCMap(parsed, subsetGids, options.glyphText, options.glyphChars),
+      buildToUnicodeCMap(
+        parsed,
+        subsetGids,
+        options.glyphText,
+        options.glyphChars,
+        new Map([...mirrorCids].map(([cp, cid]) => [cid, cp])),
+      ),
     ),
   );
 
@@ -173,6 +239,7 @@ export function embedTtfFont(
     pdfWidthForGid: measure.pdfWidthForGid,
     textWidthPt: measure.textWidthPt,
     encodeTextAsCidHex: measure.encodeTextAsCidHex,
+    mirrorCids,
   };
 }
 
@@ -253,6 +320,7 @@ function buildToUnicodeCMap(
   subsetGids?: ReadonlyArray<number>,
   glyphText?: ReadonlyMap<number, string>,
   glyphChars?: ReadonlyMap<number, number>,
+  mirrorCodes?: ReadonlyMap<number, number>,
 ): Uint8Array {
   // A subset draws a handful of glyphs, and mapping every glyph the SOURCE font
   // can reach wrote 2767 bfchar entries for a document that uses fifteen — 40 KB
@@ -307,9 +375,12 @@ function buildToUnicodeCMap(
     }
   }
   // A ligature the font gives a code point of its own is still those letters:
-  // "ﬂ" is a shape, and a search for "flavor" does not find "ﬂavor".
+  // "ﬂ" is a shape, and a search for "flavor" does not find "ﬂavor". So is an
+  // Arabic letter's joined form, which the shaper draws where the face's own
+  // substitutions give none: U+FE97 is ت, and the lam-alef U+FEFB is لا.
   for (const [gid, cps] of gidToCps) {
-    const letters = cps.length === 1 ? lettersForLigature(cps[0]!) : undefined;
+    const letters =
+      cps.length === 1 ? (lettersForLigature(cps[0]!) ?? presentationLetters(cps[0]!)) : undefined;
     if (letters !== undefined)
       gidToCps.set(
         gid,
@@ -358,6 +429,8 @@ function buildToUnicodeCMap(
   const pairs = order
     .filter((g) => inSubset === undefined || inSubset.has(g))
     .map((g): [number, Array<number>] => [g, gidToCps.get(g)!])
+    // A mirrored character's code reads as the character written.
+    .concat([...(mirrorCodes ?? [])].map(([cid, cp]): [number, Array<number>] => [cid, [cp]]))
     .sort((a, b) => a[0] - b[0]);
 
   const utf16beHex = (cps: ReadonlyArray<number>): string => {

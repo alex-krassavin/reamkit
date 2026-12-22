@@ -18,7 +18,7 @@ import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
 import { renderStyledPdf, signPdf } from '@/pdf';
-import { PdfHexString } from '@/pdf/objects';
+import { PdfHexString, textString, unicodeString } from '@/pdf/objects';
 import { PdfFile } from '@/pdf-reader/document';
 import { pdfTextString } from '@/pdf-reader/encodings';
 
@@ -264,5 +264,21 @@ describe('signature dictionary text strings (ISO 32000-1 Table 252)', () => {
     expect(latin1).toContain('/Reason (I approve)');
     expect(latin1).toContain('/Name (Test Signer)');
     expect(latin1).toContain('/T (Signature1)');
+  });
+});
+
+describe('a lone surrogate in a text string', () => {
+  // An EMF may draw the two halves of 🖖 (U+1F596) in two records, as
+  // tika-3388.docx's does; each half alone is no UTF-16.
+  const hex = (v: string | PdfHexString): string =>
+    [...(v as PdfHexString).bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const high = String.fromCharCode(0xd83d);
+  const low = String.fromCharCode(0xdd96);
+
+  it('is written as U+FFFD, and a pair as the pair', () => {
+    expect(hex(unicodeString(`a${high}b`))).toBe('feff0061fffd0062');
+    expect(hex(unicodeString(low))).toBe('fefffffd');
+    expect(hex(textString(`${low}${high}`))).toBe('fefffffdfffd');
+    expect(hex(unicodeString(`${high}${low}`))).toBe('feffd83ddd96');
   });
 });

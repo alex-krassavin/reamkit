@@ -15,12 +15,19 @@ import type {
   ShapeShadow,
   ShapeTextBody,
 } from '@/core/document-model';
+import type { Loss, ResourceId } from '@/core/ir';
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
+import type { SheetBox } from '@/excel/drawing-group';
 
+import { bytesInclude } from '@/core/bytes';
 import { emuToPt, pt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { quarterTurns } from '@/core/drawingml/shape-render';
 import {
   poAttr,
   poChildren,
@@ -39,16 +46,28 @@ import {
   parseXfrm,
   shadowFromOuterShdw,
 } from '@/word/drawing-parser';
+import { groupMembers } from '@/excel/drawing-group';
 import {
+  isSheetAnchor,
   makeColWidthPt,
   makeRowHeightPt,
   onTheSheet,
   printsWithSheet,
 } from '@/excel/sheet-drawing';
 
+/**
+ * Whether an object of a drawing is drawn as a shape. §20.5.2.13 `xdr:cxnSp` is
+ * a shape without text: the same `xdr:spPr` and `xdr:style`, its geometry a
+ * line. Every line and arrow drawn in Excel is one.
+ */
+function isSheetShape(node: PoNode): boolean {
+  return poIs(node, 'xdr:sp') || poIs(node, 'xdr:cxnSp');
+}
+
 interface SheetShape {
   readonly shape: ShapeBlock;
-  readonly anchorRow: number;
+  /** Its anchor's place among the drawing's anchors (anchorOrder). */
+  readonly order: number;
   readonly screenOnly: boolean;
 }
 
@@ -58,6 +77,9 @@ interface SheetShape {
  * under `dsp:` (§ MS-ODRAWXML 2.1) — one reader serves both.
  */
 type ShapeNs = 'xdr' | 'dsp';
+
+/** A relationship id of the drawing's own part → the picture it names. */
+type ImageResolver = (relId: string) => ResourceId | undefined;
 
 const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor'] as const;
 
@@ -72,6 +94,8 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
+ * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage      The pictures shapes are filled with.
  */
 function buildShape(
   sp: PoNode,
@@ -81,48 +105,41 @@ function buildShape(
   themeLineWidths: ReadonlyArray<number>,
   themeFillStyles: ReadonlyArray<PoNode>,
   themeEffectStyles: ReadonlyArray<PoNode>,
+  themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): ShapeBlock | undefined {
   // xdr:spPr wraps the same a: children (a:xfrm/a:prstGeom/a:solidFill/a:ln) the
   // shared readers expect; xdr:txBody holds a:bodyPr + a:p like a slide shape.
   const spPr = poChildren(sp).find((c) => poIs(c, `${ns}:spPr`));
   const txBody = poChildren(sp).find((c) => poIs(c, `${ns}:txBody`));
   const geometry = parseGeometry(spPr);
-  const parsed = txBody ? parseTxBody(txBody, undefined, undefined, colors, undefined) : undefined;
+  const parsed = txBody
+    ? parseTxBody(txBody, undefined, undefined, colors, undefined, undefined, themeFonts)
+    : undefined;
   // An `<xdr:txBody>` is written whether or not it says anything, so the
   // test below is for CHARACTERS.
-  const lettered = (parsed?.content ?? []).some(
-    (b) => b.kind === 'paragraph' && b.paragraph.runs.some((r) => r.text.trim().length > 0),
-  );
   // §20.1.7.6 — the anchor gives the box, `a:xfrm` gives how the shape sits
   // in it. Read for the box alone, a shape that is turned lies down flat:
   // tdf135828_Shape_Rect.xlsx points an `upArrow` up and to the right with
   // `rot="4616172"` (76.9°), and we drew it squashed across the page.
   const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
   const transform = xfrm ? parseXfrm(xfrm) : undefined;
-  const turned = transform !== undefined && Object.keys(transform).length > 0;
-  // A turned shape is the one case where the anchor is NOT its box. Excel
-  // spans from/to across what the shape covers once rotated, and keeps the
-  // shape's own size in `a:ext` — 23pt × 156pt for the tall thin `upArrow`
-  // of tdf135828_Shape_Rect.xlsx, whose anchor is 164pt × 30pt because that
-  // is the ground its 76.9° sweep covers. Drawn at the anchor's size the
-  // arrow is a wide stub, and rotating THAT gives a sliver on its side.
-  // Unturned the two agree, and the anchor stays authoritative.
-  //
-  // A turned shape with TEXT is left on its anchor. We lay a shape's text in
-  // the page's frame rather than the shape's, so a label written 20pt wide
-  // and turned 90° into a 156pt band would wrap every word: bnc762542.xlsx
-  // has three of them and its "Description 1" broke after "Description".
-  const own =
-    turned && xfrm && !lettered ? poChildren(xfrm).find((c) => poIs(c, 'a:ext')) : undefined;
-  const ownW = own ? emuToPt(poIntAttr(own, 'cx') ?? 0) : 0;
-  const ownH = own ? emuToPt(poIntAttr(own, 'cy') ?? 0) : 0;
-  // The rotation turns about the centre, so that is what the two boxes share.
-  const useOwn = ownW > 0 && ownH > 0;
-  const widthPt = useOwn ? ownW : box.widthPt;
-  const heightPt = useOwn ? ownH : box.heightPt;
-  const xPt = useOwn ? box.xPt + (box.widthPt - ownW) / 2 : box.xPt;
-  const yPt = useOwn ? box.yPt + (box.heightPt - ownH) / 2 : box.yPt;
-  const spFill: ShapeFill = spPr ? parseFill(spPr, colors) : { kind: 'none' };
+  // A turned shape's anchor is its frame turned back by the quarter its turn
+  // rounds to: Excel swaps it about its centre from 45° to just short of 135°
+  // and from 225° to just short of 315°, and reads nothing else — `a:off` and
+  // `a:ext` change nothing, at half the size or swapped (our probe xr1, 24
+  // rectangles). testShapeDisplacementOnRotationImport.xlsx turns a down arrow
+  // 270° in a 9 × 3 cell anchor with an empty `a:ext`, and we drew the arrow
+  // in the anchor and stood it on end, a spike off the top of the sheet,
+  // where Excel's points right along the cells. Excel writes the two to agree:
+  // tdf135828_Shape_Rect.xlsx's `upArrow`, turned 76.9°, is 23.25 × 156 pt in
+  // its `a:ext` and anchored 156 × 23.25 pt.
+  const swapped = quarterTurns(transform?.rotation60k ?? 0) % 2 === 1;
+  const widthPt = swapped ? box.heightPt : box.widthPt;
+  const heightPt = swapped ? box.widthPt : box.heightPt;
+  const xPt = box.xPt + (box.widthPt - widthPt) / 2;
+  const yPt = box.yPt + (box.heightPt - heightPt) / 2;
+  const spFill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
   const fill = spFill.kind === 'none' ? styleFill(sp, ns, colors, themeFillStyles) : spFill;
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
   // style keeps its outline — spPr then carries no `a:ln` at all, and read
@@ -133,18 +150,29 @@ function buildShape(
   // carries the real outline, and taking the empty element at its word fenced
   // a gallery shape in black where both references draw the theme's own thin
   // accent rule.
+  // What it does declare goes over what the style says, a part at a time: an
+  // arrow drawn in Excel states its head there and leaves its colour and its
+  // width to the `a:lnRef`.
   const directLine = spPr ? parseLine(spPr, colors) : undefined;
-  const line =
-    directLine && Object.keys(directLine).length > 0
-      ? directLine
-      : styleLine(sp, ns, colors, themeLineWidths);
+  const stated = Object.entries(directLine ?? {}).filter(([, v]) => v !== undefined);
+  const lent = styleLine(sp, ns, colors, themeLineWidths);
+  const line: ShapeLine | undefined =
+    stated.length > 0 ? { ...lent, ...Object.fromEntries(stated) } : lent;
 
   // §20.1.4.2.14 `<xdr:style><a:fontRef>` carries the colour the shape's text
   // takes when its runs name none — for anything drawn from a gallery style
   // that is where the colour IS. shape-macro-ext-ref.xlsx asks for `lt1` on a
   // green button and we drew black on green, because a run with no `a:rPr`
   // colour fell through to the layout's default.
-  const text = parsed ? withStyleTextColor(parsed, sp, ns, colors) : undefined;
+  // The face comes from the theme: the text boxes of underlineColor.xlsx say
+  // `<a:fontRef idx="minor">` and name no face in their runs, and we set their
+  // 28 pt "Text Box" in the layout's Arial, too wide for one line, where both
+  // references set it in the theme's Calibri on one.
+  const styled = parsed
+    ? withStyleTextFont(withStyleTextColor(parsed, sp, ns, colors), sp, ns, themeFonts)
+    : undefined;
+  const overflowClip = txBody ? textOverflowClip(txBody) : undefined;
+  const text = styled && overflowClip ? { ...styled, overflowClip } : styled;
   const shadow =
     (spPr ? parseShadow(spPr, colors) : undefined) ??
     styleShadow(sp, ns, colors, themeEffectStyles);
@@ -176,8 +204,8 @@ function buildShape(
 }
 
 /**
- * Parse a drawing's `xdr:sp` shape anchors (§20.5.2.30) into anchor-ordered
- * {@link ShapeBlock}s (E-SHEET W2), reusing the shared DrawingML geometry / fill /
+ * Parse a drawing's shapes (`xdr:sp`) and connectors (§20.5.2.13 `xdr:cxnSp`) into
+ * {@link ShapeBlock}s (E-SHEET W2), in the order the drawing writes them, reusing the shared DrawingML geometry / fill /
  * line / text readers. A shape's box comes from its sheet anchor (from/to tracks),
  * not its `a:xfrm`. Returns `[]` when the drawing has no shapes (chart/picture-only),
  * so the reader's gate keeps non-shape sheets off this second parse.
@@ -195,6 +223,11 @@ function buildShape(
  * @param screenOnly Collects the shapes whose anchor does not print with the
  *                   sheet (§20.5.2.3 `fPrintsWithSheet="0"`).
  * @param colUnitTwips The unit the sheet's columns are measured in (columnUnitTwips).
+ * @param orders     Collects each shape's anchor's place among the drawing's
+ *                   anchors (anchorOrder), the order Excel paints them in.
+ * @param themeFonts The theme's two faces, which a shape's `<a:fontRef idx>` names.
+ * @param resolveImage The pictures the shapes are filled with, by the drawing
+ *                   part's own relationships.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -205,6 +238,9 @@ export function parseSheetShapes(
   themeEffectStyles: ReadonlyArray<PoNode> = [],
   screenOnly?: Set<ShapeBlock>,
   colUnitTwips?: number,
+  orders?: Map<ShapeBlock, number>,
+  themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): Array<ShapeBlock> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
@@ -213,7 +249,7 @@ export function parseSheetShapes(
   const rowHeightPt = makeRowHeightPt(worksheet);
 
   const shapes: Array<SheetShape> = [];
-  for (const anchor of poChildren(wsDr)) {
+  for (const [order, anchor] of poChildren(wsDr).filter(isSheetAnchor).entries()) {
     if (!ANCHOR_KINDS.some((k) => poIs(anchor, k))) continue;
     const anchored = anchorBox(anchor, colWidthPt, rowHeightPt);
     if (!anchored) continue;
@@ -224,15 +260,18 @@ export function parseSheetShapes(
     // §20.5.2.17 — an anchor may frame a GROUP rather than a shape, and the
     // walk looked for a direct `xdr:sp` only: groupShape.xlsx nests two groups
     // over three rectangles and we drew none of them.
-    const placed: Array<{ sp: PoNode; box: AnchorBox }> = [];
-    const direct = poChildren(anchor).find((c) => poIs(c, 'xdr:sp'));
-    if (direct) placed.push({ sp: direct, box: anchored });
-    for (const group of poChildren(anchor).filter((c) => poIs(c, 'xdr:grpSp'))) {
-      collectGrouped(group, anchored, placed);
+    const placed: Array<{ sp: PoNode; box: AnchorBox; order: number }> = [];
+    const direct = poChildren(anchor).find(isSheetShape);
+    // §20.1.2.2.8 — POI writes one white rectangle per cell comment under the
+    // name `_xssf_cell_comment` and marks it hidden; read without the flag,
+    // 51850.xlsx grew a 494 × 677pt outlined box across both its pages.
+    if (direct && !isHiddenObject(direct)) placed.push({ sp: direct, box: anchored, order });
+    for (const member of groupMembers(anchor, anchored, order)) {
+      if (!isSheetShape(member.node)) continue;
+      const box = { ...member.box, anchorRow: anchored.anchorRow };
+      placed.push({ sp: member.node, box, order: member.order });
     }
-    for (const { sp, box } of placed) {
-      if (isHiddenDrawing(sp, 'xdr:nvSpPr')) continue;
-
+    for (const { sp, box, order: place } of placed) {
       const shape = buildShape(
         sp,
         box,
@@ -241,14 +280,31 @@ export function parseSheetShapes(
         themeLineWidths,
         themeFillStyles,
         themeEffectStyles,
+        themeFonts,
+        resolveImage,
       );
       if (!shape) continue;
-      shapes.push({ shape, anchorRow: box.anchorRow, screenOnly: !printing });
+      shapes.push({ shape, order: place, screenOnly: !printing });
     }
   }
-  shapes.sort((a, b) => a.anchorRow - b.anchorRow);
-  for (const s of shapes) if (s.screenOnly) screenOnly?.add(s.shape);
+  for (const s of shapes) {
+    if (s.screenOnly) screenOnly?.add(s.shape);
+    orders?.set(s.shape, s.order);
+  }
   return shapes.map((s) => s.shape);
+}
+
+/**
+ * The loss of the formulas in the text of a drawing's shapes, a sheet's own or a
+ * diagram's.
+ *
+ * @param drawingXml The drawing part.
+ * @param where      The sheet, for the report.
+ * @returns The loss; none where there is no formula.
+ */
+export function sheetFormulaLosses(drawingXml: Uint8Array, where: string): ReadonlyArray<Loss> {
+  if (!bytesInclude(drawingXml, '<a14:m')) return [];
+  return parseXml(drawingXml).flatMap((node) => formulaLosses(node, where));
 }
 
 /**
@@ -262,27 +318,28 @@ export function parseSheetShapes(
  * @param drawingXml The drawing part bytes.
  * @param worksheet  The host worksheet, for the column/row track geometry.
  * @param colUnitTwips The unit its columns are measured in (columnUnitTwips).
- * @returns One box per diagram frame, in the order the drawing writes them.
+ * @returns One box per diagram frame, in the order the drawing writes them,
+ *          each with its anchor's place among the drawing's anchors (anchorOrder).
  */
 export function parseDiagramFrames(
   drawingXml: Uint8Array,
   worksheet: ParsedWorksheet,
   colUnitTwips?: number,
-): Array<AnchorBox> {
+): Array<AnchorBox & { readonly order: number }> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
   if (!wsDr) return [];
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
-  const out: Array<AnchorBox> = [];
-  for (const anchor of poChildren(wsDr)) {
+  const out: Array<AnchorBox & { readonly order: number }> = [];
+  for (const [order, anchor] of poChildren(wsDr).filter(isSheetAnchor).entries()) {
     if (!ANCHOR_KINDS.some((k) => poIs(anchor, k))) continue;
     const frame = poChildren(anchor).find((c) => poIs(c, 'xdr:graphicFrame'));
     if (!frame) continue;
     const data = poFirstChild(poFirstChild(frame, 'a:graphic'), 'a:graphicData');
     if (!poFirstChild(data, 'dgm:relIds')) continue;
     const box = anchorBox(anchor, colWidthPt, rowHeightPt);
-    if (box) out.push(box);
+    if (box) out.push({ ...box, order });
   }
   return out;
 }
@@ -308,6 +365,9 @@ export function parseDiagramFrames(
  * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
+ * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage      The pictures the shapes are filled with, by the drawing
+ *                          part's own relationships.
  * @returns The shapes, in the order the diagram stacks them.
  */
 export function parseDiagramShapes(
@@ -317,6 +377,8 @@ export function parseDiagramShapes(
   themeLineWidths: ReadonlyArray<number> = [],
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
+  themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): Array<ShapeBlock> {
   const tree = parseXml(diagramXml);
   const drawing = tree.find((n) => poIs(n, 'dsp:drawing'));
@@ -335,6 +397,8 @@ export function parseDiagramShapes(
       themeLineWidths,
       themeFillStyles,
       themeEffectStyles,
+      themeFonts,
+      resolveImage,
     );
     if (!shape) continue;
     // A diagram gives the LABEL its own rectangle: `dsp:txXfrm` is where the
@@ -402,79 +466,6 @@ function diagramBox(sp: PoNode, frame: AnchorBox): AnchorBox | undefined {
     xPt: frame.xPt + emuToPt(poIntAttr(off, 'x') ?? 0),
     yPt: frame.yPt + emuToPt(poIntAttr(off, 'y') ?? 0),
   };
-}
-
-/**
- * Place a group's children inside the box the group itself occupies.
- *
- * §20.5.2.17 `xdr:grpSp` — a group gives its children a coordinate space of its
- * own: `a:xfrm/a:chOff` + `a:chExt` name that space, and each child's own
- * `a:xfrm` is a rectangle inside it. Mapping the rectangle onto the group's box
- * places the child; a nested group recurses through the same map.
- *
- * @param group The `xdr:grpSp` element.
- * @param box   The box the group occupies on the page.
- * @param out   Collects each `xdr:sp` with the box it lands in.
- */
-function collectGrouped(
-  group: PoNode,
-  box: AnchorBox,
-  out: Array<{ sp: PoNode; box: AnchorBox }>,
-): void {
-  const grpPr = poChildren(group).find((c) => poIs(c, 'xdr:grpSpPr'));
-  const xfrm = grpPr ? poChildren(grpPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-  const chOff = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chOff')) : undefined;
-  const chExt = xfrm ? poChildren(xfrm).find((c) => poIs(c, 'a:chExt')) : undefined;
-  const ox = chOff ? (poIntAttr(chOff, 'x') ?? 0) : 0;
-  const oy = chOff ? (poIntAttr(chOff, 'y') ?? 0) : 0;
-  const cw = chExt ? (poIntAttr(chExt, 'cx') ?? 0) : 0;
-  const ch = chExt ? (poIntAttr(chExt, 'cy') ?? 0) : 0;
-  if (!(cw > 0) || !(ch > 0)) return;
-  const place = (node: PoNode, prTag: string): AnchorBox | undefined => {
-    const pr = poChildren(node).find((c) => poIs(c, prTag));
-    const x = pr ? poChildren(pr).find((c) => poIs(c, 'a:xfrm')) : undefined;
-    const off = x ? poChildren(x).find((c) => poIs(c, 'a:off')) : undefined;
-    const ext = x ? poChildren(x).find((c) => poIs(c, 'a:ext')) : undefined;
-    if (!off || !ext) return undefined;
-    const w = ((poIntAttr(ext, 'cx') ?? 0) / cw) * box.widthPt;
-    const h = ((poIntAttr(ext, 'cy') ?? 0) / ch) * box.heightPt;
-    if (!(w > 0) || !(h > 0)) return undefined;
-    return {
-      widthPt: w,
-      heightPt: h,
-      anchorRow: box.anchorRow,
-      xPt: box.xPt + (((poIntAttr(off, 'x') ?? 0) - ox) / cw) * box.widthPt,
-      yPt: box.yPt + (((poIntAttr(off, 'y') ?? 0) - oy) / ch) * box.heightPt,
-    };
-  };
-  for (const child of poChildren(group)) {
-    if (poIs(child, 'xdr:sp')) {
-      const b = place(child, 'xdr:spPr');
-      if (b) out.push({ sp: child, box: b });
-    } else if (poIs(child, 'xdr:grpSp')) {
-      const b = place(child, 'xdr:grpSpPr');
-      if (b) collectGrouped(child, b, out);
-    }
-  }
-}
-
-/**
- * Whether a drawing says it is not to be shown.
- *
- * §20.1.2.2.8 `cNvPr@hidden` — "Specifies whether this DrawingML object shall
- * be displayed", default false. POI writes one white rectangle per cell comment
- * under the name `_xssf_cell_comment` and marks it hidden; read without the
- * flag, 51850.xlsx grew a 494 × 677pt outlined box across both its pages.
- *
- * @param node      The `xdr:sp` / `xdr:pic` / `xdr:graphicFrame` element.
- * @param nvPropTag Its non-visual properties wrapper.
- * @returns True when the object declares itself hidden.
- */
-function isHiddenDrawing(node: PoNode, nvPropTag: string): boolean {
-  const nv = poChildren(node).find((c) => poIs(c, nvPropTag));
-  const cNvPr = nv ? poChildren(nv).find((c) => poIs(c, 'xdr:cNvPr')) : undefined;
-  const hidden = cNvPr ? poAttr(cNvPr, 'hidden') : undefined;
-  return hidden === '1' || hidden === 'true';
 }
 
 /**
@@ -626,13 +617,84 @@ function withStyleTextColor(
   };
 }
 
-export interface AnchorBox {
-  readonly widthPt: number;
-  readonly heightPt: number;
+/**
+ * What a sheet shape's `a:bodyPr` cuts at the box: `@vertOverflow` `clip` or
+ * `ellipsis` its top and foot, `@horzOverflow` `clip` its sides. Excel writes
+ * both `clip` on every text box it draws, and keeps the words inside it: a
+ * box 44 pt tall shows one line of eight words, a 20 pt box the top of its
+ * first, where we ran all four lines out of the box (probes x8j–x8l).
+ *
+ * @param txBody The shape's text body.
+ * @returns The sides cut, or `undefined` when the text may run out.
+ */
+function textOverflowClip(txBody: PoNode): ShapeTextBody['overflowClip'] {
+  const bodyPr = poChildren(txBody).find((c) => poIs(c, 'a:bodyPr'));
+  if (!bodyPr) return undefined;
+  const v = poAttr(bodyPr, 'vertOverflow');
+  const vertical = v === 'clip' || v === 'ellipsis';
+  const horizontal = poAttr(bodyPr, 'horzOverflow') === 'clip';
+  if (!vertical && !horizontal) return undefined;
+  return {
+    ...(vertical ? { vertical } : {}),
+    ...(horizontal ? { horizontal } : {}),
+    ...(v === 'ellipsis' ? { ellipsis: true } : {}),
+  };
+}
+
+/**
+ * The theme face a run that names none is set in (§20.1.4.2.14): the major
+ * where `<xdr:style><a:fontRef idx>` says so, else the minor — and the minor
+ * too where the shape has no style at all, not the workbook's Normal font.
+ * Excel for Mac sets a text box's unnamed runs in the theme's minor Candara
+ * under a Normal of Arial, with `idx="minor"` and with no `xdr:style`, and in
+ * its major Cambria under `idx="major"` (probes x8j, x8k).
+ *
+ * @param text       The text body.
+ * @param sp         The shape.
+ * @param ns         Which namespace its own children carry.
+ * @param themeFonts The theme's two faces.
+ * @returns The text body, every run with a face.
+ */
+function withStyleTextFont(
+  text: ShapeTextBody,
+  sp: PoNode,
+  ns: ShapeNs,
+  themeFonts: ThemeFonts | undefined,
+): ShapeTextBody {
+  const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
+  const fontRef = style ? poChildren(style).find((c) => poIs(c, 'a:fontRef')) : undefined;
+  const idx = fontRef ? poAttr(fontRef, 'idx') : undefined;
+  // `idx="none"` asks for no theme face; what Excel sets then is unmeasured.
+  const face = idx === 'none' ? undefined : themeFonts?.[idx === 'major' ? 'major' : 'minor'].latin;
+  if (face === undefined) return text;
+  return {
+    ...text,
+    content: text.content.map((block) =>
+      block.kind === 'paragraph'
+        ? {
+            ...block,
+            paragraph: {
+              ...block.paragraph,
+              runs: block.paragraph.runs.map((run) =>
+                run.properties.fontFamily?.ascii === undefined
+                  ? {
+                      ...run,
+                      properties: {
+                        ...run.properties,
+                        fontFamily: { ...run.properties.fontFamily, ascii: face, hAnsi: face },
+                      },
+                    }
+                  : run,
+              ),
+            },
+          }
+        : block,
+    ),
+  };
+}
+
+export interface AnchorBox extends SheetBox {
   readonly anchorRow: number;
-  /** Distance from the sheet's top-left corner to the shape's, in points. */
-  readonly xPt: number;
-  readonly yPt: number;
 }
 
 // The shape's size from its anchor: full tracks in [from..to) plus the offset
@@ -657,7 +719,10 @@ function anchorBoxAnywhere(
     if (!from || !to) return undefined;
     const widthPt = span(from.col, from.colOffPt, to.col, to.colOffPt, colWidthPt);
     const heightPt = span(from.row, from.rowOffPt, to.row, to.rowOffPt, rowHeightPt);
-    if (!(widthPt > 0 && heightPt > 0)) return undefined;
+    // A line has no breadth, and its anchor none across it: bnc762542.xlsx
+    // draws three leader lines a quarter turned, each anchored 54 px wide and
+    // nothing tall (its frame, 0 × 54, swapped), and we dropped all three.
+    if (!(widthPt >= 0 && heightPt >= 0 && widthPt + heightPt > 0)) return undefined;
     return {
       widthPt,
       heightPt,
@@ -671,7 +736,7 @@ function anchorBoxAnywhere(
   const pos = absolutePos(anchor);
   const widthPt = emuToPt(poIntAttr(ext, 'cx') ?? 0);
   const heightPt = emuToPt(poIntAttr(ext, 'cy') ?? 0);
-  if (!(widthPt > 0 && heightPt > 0)) return undefined;
+  if (!(widthPt >= 0 && heightPt >= 0 && widthPt + heightPt > 0)) return undefined;
   return {
     widthPt,
     heightPt,

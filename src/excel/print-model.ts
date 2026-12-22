@@ -913,6 +913,9 @@ interface PrintModelOptions {
   // own frame: a band keeps the rows a drawing in it covers, whatever its
   // cells hold, or the drawing would be cut off with them (TableOverlay).
   readonly drawingBoxesPt?: ReadonlyArray<DrawingBox>;
+  // Whether the sheet carries charts, pictures or shapes of its own that print.
+  // A sheet with no cells at all and such drawings prints from A1 to them.
+  readonly ownDrawings?: boolean;
   // Sink for projection losses. The defence-in-depth caps below are correct —
   // a pathological sheet must not exhaust memory — but a cap that fires without
   // saying so is precisely the silent wrongness LossReport exists to prevent.
@@ -961,7 +964,11 @@ function gridBody(
   date1904: boolean,
   print: PrintModelOptions,
 ): Array<BodyElement> {
-  if (worksheet.maxRow < 0 || worksheet.maxColumn < 0) return [];
+  // No cells at all is no grid — unless the sheet's own drawings print, which
+  // they do from A1 (see below).
+  const noCells = worksheet.maxRow < 0 || worksheet.maxColumn < 0;
+  const drawnFromA1 = noCells && print.ownDrawings === true && print.drawingExtentPt !== undefined;
+  if (noCells && !drawnFromA1) return [];
   const rtl = worksheet.rightToLeft === true;
 
   // A worksheet can declare cells far beyond its real data — e.g. a style
@@ -1045,6 +1052,19 @@ function gridBody(
     if (host.startRow > usedRow) usedRow = host.startRow;
     if (host.startColumn > usedCol) usedCol = host.startColumn;
   }
+  // A sheet with nothing in a single cell still prints its drawings, on the
+  // pages a sheet whose only value sits in A1 prints them on: Excel's PDF of our
+  // probe x8g gives three rectangles anchored down to row 71 their two pages,
+  // and a picture anchored at column O a blank first page and the two it
+  // spans, exactly as it does with a value in A1. Measured with no cells there
+  // was no grid to carry them, and every drawing past the first page's edges
+  // fell off it: testShapeRotationImport.xlsx turns twelve arrows down to row
+  // 71 and we printed the first page's eight. (Cells that hold nothing but a
+  // format are cells: such a sheet is not measured, and keeps its print range.)
+  if (drawnFromA1) {
+    usedRow = 0;
+    usedCol = 0;
+  }
   // A drawing is printed too, and it is anchored to the grid (§20.5.2.35): a
   // chart whose anchor sits eight columns past the last value still has to be
   // paginated with the sheet. The used range was built from cells alone, so
@@ -1127,25 +1147,22 @@ function gridBody(
   // it also printed 48779.xlsx — one cell, A1, no value, a solid red fill, and
   // `<dimension ref="A1"/>` to say so — as a blank page where both references
   // print the swatch. With no content anywhere there is nothing to run away
-  // from: the painted cells ARE the sheet, bounded by the same reach.
+  // from: the painted cells ARE the sheet.
+  //
+  // Excel for Mac prints such a sheet as it prints one with a value: every
+  // cell with a fill, white as much as any colour, or a rule, across as many
+  // pages as they take. Our probes x9a7 and x9a8 (no value, B3:F80 filled
+  // white, the second with a rectangle over it) print two pages down, x9a10
+  // and x9a11 (B3:Z20 filled white and yellow) three across, where we printed
+  // nothing of the white ones and one page's width of the yellow; x9a9, whose
+  // cells hold a bold font and nothing that paints, prints only from A1 to
+  // its rectangle. Nor does Excel stop where our reach past a value range
+  // does: x9a12 (B3:CV10, 99 columns) prints twelve pages across, x9a13
+  // (B3:C700) fourteen down. tdf130959.xlsx fills every cell of B3:Q1003 white
+  // under its one picture. Only the grid's own bound below limits them.
   if (usedRow < 0 && usedCol < 0) {
-    // …and no further than the page it prints on. There is no data range here
-    // to paginate FOR, so a sheet of nothing but formatting prints what fits
-    // and stops: 51585.xlsx is 629 columns x 141 rows of empty styled cells,
-    // and paginating them the ordinary way made three pages of colour where
-    // LibreOffice prints one.
-    const pageTwips = sheetContentWidthTwips(worksheet);
-    const defTwips = defaultColumnTwips(worksheet, charTwipsUnit);
-    let acc = 0;
-    let colLimit = 0;
-    while (colLimit < PAINT_REACH_COLUMNS && acc < pageTwips) {
-      const col = worksheet.columns.find((cc) => colLimit >= cc.min - 1 && colLimit <= cc.max - 1);
-      acc += col ? (col.hidden ? 0 : columnTwips(col.widthChars, charTwipsUnit)) : defTwips;
-      colLimit++;
-    }
     for (const c of worksheet.cells) {
-      if (c.column >= colLimit || c.row >= PAINT_REACH_ROWS) continue;
-      if (!cellPaintsVisibly(c, styles)) continue;
+      if (!cellPaintsSomething(c, styles)) continue;
       if (c.row > usedRow) usedRow = c.row;
       if (c.column > usedCol) usedCol = c.column;
     }
@@ -1497,16 +1514,22 @@ function gridBody(
   // base direction its words are ordered in. In such a paragraph "left" and
   // "right" name the line's start and end (§17.3.1.13), which every target
   // turns back into sides — so the side the cell SHOWS is stored crossed over.
+  // One its §18.8.1 `readingOrder` reads from the left says so (`bidi: false`),
+  // or the layout would read Hebrew-first text right to left after all.
   const paraPropsByAlignment = new Map<string, ParagraphProperties>();
   const cellParaProps = (
     alignment: Alignment | undefined,
-    rtlText: boolean,
+    direction: 'rtl' | 'ltr' | 'context',
   ): ParagraphProperties => {
-    const memoKey = `${alignment ?? ''}|${rtlText ? 'rtl' : ''}`;
+    const memoKey = `${alignment ?? ''}|${direction}`;
     let props = paraPropsByAlignment.get(memoKey);
     if (props === undefined) {
+      const rtlText = direction === 'rtl';
       const stored = rtlText ? crossedOver(alignment) : alignment;
-      props = { ...(stored ? { alignment: stored } : {}), ...(rtlText ? { bidi: true } : {}) };
+      props = {
+        ...(stored ? { alignment: stored } : {}),
+        ...(rtlText ? { bidi: true } : direction === 'ltr' ? { bidi: false } : {}),
+      };
       paraPropsByAlignment.set(memoKey, props);
     }
     return props;
@@ -2095,7 +2118,10 @@ function gridBody(
       // A filled cell runs from edge to edge whatever its alignment, which
       // instead says where the room the fill cannot use goes (fillAlignment).
       const lineAlignment = fill ? fillAlignment(xf) : alignment;
-      const baseParaProps = cellParaProps(lineAlignment, rtlText);
+      const baseParaProps = cellParaProps(
+        lineAlignment,
+        rtlText ? 'rtl' : xf?.alignment?.readingOrder === 'ltr' ? 'ltr' : 'context',
+      );
       const indentPt = twipsToPt(indentLevels * indentTwips);
       // …crossed over with the alignment in a right-to-left paragraph.
       const indentAtRight = (lineAlignment === 'right') !== rtlText;
@@ -2624,7 +2650,7 @@ function alignmentFromXf(
 ): Alignment {
   const explicit = xf?.alignment ? mapAlignment(xf.alignment.horizontal) : undefined;
   if (explicit) return explicit;
-  return generalAlignment(type, textDirection(xf, text));
+  return generalAlignment(type, firstStrongDirection(text) ?? 'ltr');
 }
 
 /**
@@ -2633,6 +2659,8 @@ function alignmentFromXf(
  * right for one that reads from the right. Excel sets "שלום" against the right
  * edge of a General cell on any sheet, and the sheet's own direction does not
  * enter into it: the numbers on a right-to-left sheet still sit at the right.
+ * Nor does the cell's `readingOrder`: Excel sets "שלום abc" read left to right
+ * at the right too, and "abc שלום" read right to left at the left (probe rd1).
  */
 function generalAlignment(type: CellType | undefined, direction: 'ltr' | 'rtl'): Alignment {
   switch (type) {
@@ -3297,29 +3325,6 @@ function lastContentColumn(
  * Such a cell cannot be swallowed by a neighbour's overflowing text: the span
  * that gives the text its width would take the paint with it.
  */
-/**
- * Whether a cell puts anything VISIBLE on an otherwise-empty page.
- *
- * The difference from {@link cellPaintsSomething} is white: a solid fill in the
- * paper's own colour paints nothing a reader can see, and a sheet of them is a
- * blank sheet. bnc762542.xlsx is 176 such cells — `fgColor indexed="9"`, the
- * legacy palette's white — with every word it prints living in a callout, and
- * both references print the callout on a bare page. 48779.xlsx is one cell of
- * solid red, and both print the swatch.
- *
- * @param cell   The cell, or undefined.
- * @param styles The workbook's style tables.
- * @returns True when the cell draws something the eye can find.
- */
-export function cellPaintsVisibly(cell: WorksheetCell | undefined, styles: XlsxStyles): boolean {
-  if (!cell || cell.styleIndex === undefined) return false;
-  const xf = styles.cellXfs[cell.styleIndex];
-  if (!xf) return false;
-  if (bordersFromXf(xf, styles) !== undefined) return true;
-  const shading = shadingFromXf(xf, styles);
-  return shading !== undefined && shading.colorHex.toUpperCase() !== 'FFFFFF';
-}
-
 export function cellPaintsSomething(cell: WorksheetCell | undefined, styles: XlsxStyles): boolean {
   if (!cell || cell.styleIndex === undefined) return false;
   const xf = styles.cellXfs[cell.styleIndex];

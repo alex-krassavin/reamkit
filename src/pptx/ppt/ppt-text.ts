@@ -28,9 +28,12 @@
 // mirroring the `.doc`/`.xls` readers.
 
 import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art';
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
+import { hanFaceOfLang } from '@/core/fonts/scripts';
+import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -54,7 +57,10 @@ const RT_TEXT_HEADER_ATOM = 0x0f9f;
 const RT_TEXT_CHARS_ATOM = 0x0fa0;
 const RT_STYLE_TEXT_PROP_ATOM = 0x0fa1;
 const RT_TEXT_BYTES_ATOM = 0x0fa8;
+const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa; // TextSpecialInfoAtom — a text's language runs
+const RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM = 0x0fa9; // TextSpecialInfoDefaultAtom — the deck's languages
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e; // OutlineTextRefAtom — points at the slide list's text
+const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
 const RT_SLIDE_ATOM = 0x03ef; // SlideAtom — carries masterIdRef + slideFlags (PPT-6)
 const RT_MAIN_MASTER = 0x03f8; // MainMasterContainer — its colour scheme is inherited
@@ -72,6 +78,7 @@ const FBT_BSE = 0xf007;
 const FBT_SP_CONTAINER = 0xf004;
 const FBT_FSP = 0xf00a; // OfficeArtFSP — recInstance is the shape type, body has the flags
 const FBT_OPT = 0xf00b;
+const FBT_TERTIARY_OPT = 0xf122;
 const FBT_CLIENT_TEXTBOX = 0xf00d; // OfficeArtClientTextbox — holds the PPT text atoms
 const FBT_CLIENT_ANCHOR = 0xf010; // OfficeArtClientAnchor — the slide rectangle (PPT-4)
 const FBT_CLIENT_DATA = 0xf011; // OfficeArtClientData — holds the PlaceholderAtom
@@ -119,6 +126,15 @@ const PROP_FILL_BLIP = 0x0186; // OPT fillBlip — a picture fill's store index 
 // default) leaves the tile at the picture's own size.
 // §2.3.22 — WordArt: the text the shape IS, the size it is set at and the face
 // it is set in. A `.ppt` states these as shape properties, not as a text box.
+// The text's distance in from each side of its shape, in EMUs (dxTextLeft,
+// dyTextTop, dxTextRight, dyTextBottom), as the .doc reader reads them.
+const PROP_TEXT_LEFT = 0x0081;
+const PROP_TEXT_TOP = 0x0082;
+const PROP_TEXT_RIGHT = 0x0083;
+const PROP_TEXT_BOTTOM = 0x0084;
+const PROP_WRAP_TEXT = 0x0085; // MSOWRAPMODE — 2: the lines do not wrap
+const PROP_ANCHOR_TEXT = 0x0087; // MSOANCHOR — where the lines stand in the box
+const WRAP_TEXT_NONE = 2;
 const PROP_GTEXT_UNICODE = 0x00c0;
 const PROP_GTEXT_SIZE = 0x00c3;
 const PROP_GTEXT_FONT = 0x00c5;
@@ -173,6 +189,8 @@ export interface PptRun {
   readonly text: string;
   /** The typeface the run names, resolved through the deck's font collection. */
   readonly fontFamily?: string;
+  /** The typeface the run names for its East Asian text (its `oldEAFontRef`). */
+  readonly eastAsianFontFamily?: string;
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
@@ -180,6 +198,8 @@ export interface PptRun {
   readonly sizePt?: number;
   /** The run colour as 6-hex RGB (no `#`), when an explicit sRGB colour is set. */
   readonly colorHex?: string;
+  /** The language the run's East Asian text is in, from its TextSpecialInfoAtom. */
+  readonly eastAsianLang?: string;
 }
 
 /**
@@ -189,6 +209,13 @@ export interface PptRun {
  */
 export interface PptParagraph {
   readonly runs: ReadonlyArray<PptRun>;
+  /**
+   * The paragraph mark's character properties (its text empty): the run over
+   * the paragraph's CR, or over the place one would follow the text, as
+   * §2.9.44's runs count a character past it, with its level's size and face
+   * where it states none. An empty paragraph's line is as tall as its mark.
+   */
+  readonly mark?: PptRun;
   /** The raw PowerPoint TextAlignmentEnum (mapped to a document-model alignment by the reader). */
   readonly align?: number;
   /** The 0-based outline/indent level. */
@@ -199,6 +226,18 @@ export interface PptParagraph {
    * carries none.
    */
   readonly bullet?: string;
+  /**
+   * The face the bullet is drawn in, where its bulletFontRef names one that
+   * is not a symbol face (§2.9.22 fBulletHasFont): 41246-2's hyphens are
+   * Tahoma's. A symbol face's bullet is read out of it into `bullet`.
+   */
+  readonly bulletFont?: string;
+  /**
+   * §2.9.20 bulletSize, as stated (§2.2 BulletSize): 25 to 400 the bullet's size
+   * as a percentage of the paragraph's first run's, −4000 to −1 its size in
+   * points. Absent where the bullet is its text's size.
+   */
+  readonly bulletSize?: number;
   /**
    * §2.9.20 `leftMargin` — where the paragraph's BODY sits, in points from the
    * text box's own left edge.
@@ -211,6 +250,11 @@ export interface PptParagraph {
   /** §2.9.32 `spaceBefore` / `spaceAfter`, in points. */
   readonly spaceBeforePt?: number;
   readonly spaceAfterPt?: number;
+  /**
+   * §2.9.20 `textDirection` — the paragraph reads right to left. Stated by the
+   * paragraph or its master's level; neither stating it, it reads left to right.
+   */
+  readonly rtl?: boolean;
 }
 /**
  * An embedded picture referenced by a slide shape — the raw image bytes pulled
@@ -331,6 +375,33 @@ export interface PptShape {
    * shape at all (§2.4.15).
    */
   readonly placeholderId?: number;
+  /**
+   * The text's distance in from each side of the shape, in points, where the
+   * shape states it; a side it leaves unstated keeps the default, a tenth of an
+   * inch at the sides and a twentieth above and below.
+   */
+  readonly textInsetsPt?: {
+    readonly left?: number;
+    readonly top?: number;
+    readonly right?: number;
+    readonly bottom?: number;
+  };
+  /**
+   * MS-ODRAW `wrapText` is `msowrapNone`: the lines run as far as their words
+   * do, whatever the shape's width.
+   */
+  readonly noWrap?: boolean;
+  /**
+   * MS-ODRAW `anchorText`, where the shape states it: 0 top, 1 middle, 2
+   * bottom; 3 to 9 the same, centred across or on a baseline.
+   */
+  readonly textAnchor?: number;
+  /**
+   * MS-ODRAW `rotation`, in degrees clockwise: the shape's words turn with it.
+   * An axis label is a box turned a quarter, and set level its line ran across
+   * the plot it labels.
+   */
+  readonly rotationDeg?: number;
   readonly paragraphs?: ReadonlyArray<PptParagraph>;
   readonly image?: PptImage;
   readonly autoShape?: PptAutoShape;
@@ -493,15 +564,17 @@ function shapeHasText(sh: PptShape): boolean {
 
 // A slide's drawing: the positioned text boxes and pictures, its background, and
 // a reading-order text fallback (whole-slide inline text, else the outline) added
-// as an un-anchored shape when no shape carries text.
+// as an un-anchored shape when no shape carries text. `boxDefaults` styles the
+// text of a shape that is not a placeholder (see `slideTextBoxDefaults`).
 function slideShapes(
   slideData: Uint8Array,
   img: ImageContext,
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   env: TextEnv,
   defaults?: MasterDefaults,
+  boxDefaults?: MasterDefaults,
 ): DrawingContent {
-  const content = collectShapes(slideData, img, env, outline, defaults);
+  const content = collectShapes(slideData, img, env, outline, defaults, boxDefaults);
   if (!content.shapes.some(shapeHasText)) {
     const inline = collectParagraphs(slideData, 0, defaults, env);
     const text = inline.some((p) => paragraphText(p).length > 0) ? inline : outline.flat();
@@ -570,6 +643,7 @@ function readSlideList(
   img: ImageContext,
 ): Array<PptSlide> {
   const fonts = parseFontCollection(docData);
+  const languages = deckLanguages(docData);
   const slwt = findChild(
     docData,
     (r) => r.type === RT_SLIDE_LIST_WITH_TEXT && r.instance === SLWT_INSTANCE_SLIDES,
@@ -580,7 +654,12 @@ function readSlideList(
   // One entry per text atom, in list order: an OutlineTextRefAtom on a shape
   // indexes into this, so the entries must stay separate and keep their places.
   // Each keeps its TextHeaderAtom type, which decides the master style it takes.
-  let outline: Array<{ textType: number; rec: PptRecord; style: Uint8Array | undefined }> = [];
+  let outline: Array<{
+    textType: number;
+    rec: PptRecord;
+    style: Uint8Array | undefined;
+    special: Uint8Array | undefined;
+  }> = [];
   let pendingRef: number | undefined;
   const masters: MasterContext = {
     persist,
@@ -601,14 +680,16 @@ function readSlideList(
     const env: TextEnv = {
       ...(scheme ? { scheme } : {}),
       ...(fonts.length > 0 ? { fonts } : {}),
+      ...(languages ? { languages } : {}),
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
+    const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
     const texts = outline.map((e) =>
-      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env),
+      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special),
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
-      ? slideShapes(slideRec.data, img, texts, env, defaults)
+      ? slideShapes(slideRec.data, img, texts, env, defaults, boxDefaults)
       : { shapes: flat.some((p) => paragraphText(p).length > 0) ? [{ paragraphs: flat }] : [] };
     // §2.4.24 fMasterBackground: the slide shows the one its MASTER states, and
     // the background shape it keeps of its own is a stale copy — 23884's slides
@@ -630,8 +711,21 @@ function readSlideList(
     const decoration = isSlide
       ? masterShapes(slideRec.data, masters, img, furniture, defaults)
       : [];
+    // A placeholder that states no anchorText stands its lines where its
+    // master's placeholder of the same kind does.
+    const anchors = isSlide ? masterPlaceholderAnchors(slideRec.data, masters, img) : undefined;
+    const shapes = anchors
+      ? content.shapes.map((sh) => {
+          if (sh.placeholder !== true || sh.textAnchor !== undefined) return sh;
+          const inherited =
+            sh.placeholderId === undefined
+              ? undefined
+              : anchors[isTitlePlaceholder(sh.placeholderId) ? 'title' : 'body'];
+          return inherited === undefined ? sh : { ...sh, textAnchor: inherited };
+        })
+      : content.shapes;
     slides.push({
-      shapes: [...decoration, ...content.shapes],
+      shapes: [...decoration, ...shapes],
       ...(background ? { background } : {}),
     });
     outline = [];
@@ -648,7 +742,12 @@ function readSlideList(
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
       textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
-      outline.push({ textType, rec, style: findFollowingStyle(recs, i) });
+      outline.push({
+        textType,
+        rec,
+        style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+        special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+      });
     }
   }
   flush();
@@ -674,7 +773,13 @@ function collectParagraphs(
       textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
       out.push(
-        ...styledParagraphs(rec, findFollowingStyle(recs, i), levelStyles(defaults, textType), env),
+        ...styledParagraphs(
+          rec,
+          findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+          levelStyles(defaults, textType),
+          env,
+          findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+        ),
       );
     } else if (rec.isContainer) {
       out.push(...collectParagraphs(rec.data, depth + 1, defaults, env));
@@ -696,27 +801,114 @@ const levelStyles = (
 ): ((level: number) => LevelStyle | undefined) | undefined =>
   defaults ? (level) => defaults(textType, level) : undefined;
 
-// The StyleTextPropAtom that applies to the text atom at index `i`: the first one
-// following it before the next text atom / text header begins.
-function findFollowingStyle(recs: ReadonlyArray<PptRecord>, i: number): Uint8Array | undefined {
+// The atom of `type` (a StyleTextPropAtom, a TextSpecialInfoAtom) that applies
+// to the text atom at index `i`: the first one following it before the next
+// text atom / text header begins.
+function findFollowing(
+  recs: ReadonlyArray<PptRecord>,
+  i: number,
+  type: number,
+): Uint8Array | undefined {
   for (let j = i + 1; j < recs.length; j++) {
     const t = recs[j]!.type;
-    if (t === RT_STYLE_TEXT_PROP_ATOM) return recs[j]!.data;
+    if (t === type) return recs[j]!.data;
     if (t === RT_TEXT_CHARS_ATOM || t === RT_TEXT_BYTES_ATOM || t === RT_TEXT_HEADER_ATOM) break;
   }
   return undefined;
 }
 
-// A text atom (+ its optional StyleTextPropAtom) → formatted paragraphs.
+// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom) →
+// formatted paragraphs.
 function styledParagraphs(
   textRec: PptRecord,
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
+  specialData?: Uint8Array,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
-  return buildStyledParagraphs(text, styleData, defaults, env);
+  const langs =
+    specialData !== undefined || env?.languages !== undefined
+      ? eastAsianLangs(specialData, text.length + 1, env?.languages)
+      : undefined;
+  return buildStyledParagraphs(text, styleData, defaults, env, langs);
+}
+
+// MS-PPT TextSpecialInfoAtom: runs of TextSIRun, each a character count and a
+// TextSIException whose mask says which fields follow, in this order: spellInfo
+// (fSpell 0x1), lang (fLang 0x2), altLang (fAltLang 0x4), bidi (fBidi 0x40),
+// the pp10 word (fPp10ext 0x20), smartTags (fSmartTag 0x200, a count and that
+// many 4-byte indices). Its lang and altLang are a pptx run's `@lang` and
+// `@altLang`: LibreOffice saves `zh-CN` as 0x0804, `ja-JP` 0x0411, `ko-KR`
+// 0x0412. → per character, the East Asian language of the two, `lang` first,
+// and `lang` itself when neither is (as `drawingEastAsianLang` reads a pptx).
+// A run that states no lang or altLang takes the deck's, its
+// TextSpecialInfoDefaultAtom's (`languages`), and so does text past the last
+// run or with no atom of its own: MS-PPT 2.9.75 TextSpecialInfoDefaultAtom
+// states the language of text that states none.
+function eastAsianLangs(
+  d: Uint8Array | undefined,
+  length: number,
+  languages?: TextLanguages,
+): Array<string | undefined> {
+  const out: Array<string | undefined> = [];
+  let o = 0;
+  while (d !== undefined && o + 8 <= d.length && out.length < length) {
+    const count = u32(d, o);
+    const si = readTextLanguages(d, o + 4);
+    o = si.end;
+    const tag = eastAsianOf(si.lang ?? languages?.lang, si.altLang ?? languages?.altLang);
+    for (let k = 0; k < count && out.length < length; k++) out.push(tag);
+    if (count === 0) break;
+  }
+  const rest = languages ? eastAsianOf(languages.lang, languages.altLang) : undefined;
+  if (rest !== undefined) while (out.length < length) out.push(rest);
+  return out;
+}
+
+/** The languages a TextSIException states: its `lang` and its `altLang`. */
+interface TextLanguages {
+  readonly lang?: string;
+  readonly altLang?: string;
+}
+
+// One TextSIException from `o`: the mask, then its fields in that order.
+function readTextLanguages(d: Uint8Array, o: number): TextLanguages & { end: number } {
+  const mask = o + 4 <= d.length ? u32(d, o) : 0;
+  o += 4;
+  if ((mask & 0x1) !== 0) o += 2;
+  const lang = (mask & 0x2) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+  if ((mask & 0x2) !== 0) o += 2;
+  const altLang = (mask & 0x4) !== 0 && o + 2 <= d.length ? lcidTag(u16(d, o)) : undefined;
+  if ((mask & 0x4) !== 0) o += 2;
+  if ((mask & 0x40) !== 0) o += 2;
+  if ((mask & 0x20) !== 0) o += 4;
+  if ((mask & 0x200) !== 0) o += 4 + (o + 4 <= d.length ? u32(d, o) * 4 : 0);
+  return {
+    ...(lang !== undefined ? { lang } : {}),
+    ...(altLang !== undefined ? { altLang } : {}),
+    end: o,
+  };
+}
+
+// The East Asian language of the two, `lang` first, else `lang`.
+function eastAsianOf(lang: string | undefined, altLang: string | undefined): string | undefined {
+  if (lang !== undefined && hanFaceOfLang(lang) !== undefined) return lang;
+  if (altLang !== undefined && hanFaceOfLang(altLang) !== undefined) return altLang;
+  return lang;
+}
+
+// MS-PPT 2.9.75 — the deck's TextSpecialInfoDefaultAtom, in its
+// DocumentTextInfoContainer: the languages of text that states none.
+function deckLanguages(docData: Uint8Array): TextLanguages | undefined {
+  const env = findDescendantContainer(docData, RT_ENVIRONMENT, 0);
+  const atom = env
+    ? findChild(env, (r) => r.type === RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM)
+    : undefined;
+  if (!atom || atom.length < 4) return undefined;
+  const { end: _end, ...languages } = readTextLanguages(atom, 0);
+  return languages.lang !== undefined || languages.altLang !== undefined ? languages : undefined;
 }
 
 // Last-resort slide discovery: every RT_Slide container in the stream, in stream
@@ -841,16 +1033,19 @@ function findDescendantContainer(
 // present), the text in its client text box, and the picture its `pib` references.
 // Top-level shapes carry an OfficeArtClientAnchor (0xF010); the recursion descends
 // the group/drawing containers but a grouped shape's group-relative ChildAnchor is
-// left unpositioned (it falls back to reading-order flow).
+// left unpositioned (it falls back to reading-order flow). The text of a shape
+// that is not a placeholder takes `boxDefaults` where it is given — a slide's —
+// and `defaults` otherwise, as a master's own text does.
 function collectShapes(
   slideData: Uint8Array,
   img: ImageContext,
   env: TextEnv,
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>> = [],
   defaults?: MasterDefaults,
+  boxDefaults?: MasterDefaults,
 ): DrawingContent {
   const out: DrawingContent = { shapes: [] };
-  collectShapeContainers(slideData, img, out, 0, env, outline, defaults);
+  collectShapeContainers(slideData, img, out, 0, env, outline, defaults, undefined, boxDefaults);
   return out;
 }
 
@@ -869,10 +1064,13 @@ function collectShapeContainers(
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   defaults?: MasterDefaults,
   group?: GroupFrame,
+  boxDefaults?: MasterDefaults,
 ): void {
   const scheme = env.scheme;
   if (depth > MAX_DEPTH) return;
   for (const r of records(d)) {
+    // What its author has hidden is not on the slide, a group with all it holds.
+    if (isHiddenContainer(r)) continue;
     if (r.type === FBT_SPGR_CONTAINER) {
       // A grouped shape has no anchor of its own — the GROUP does, and the
       // child's rectangle is in the group's coordinate space. A `.ppt` table IS
@@ -887,12 +1085,14 @@ function collectShapeContainers(
         outline,
         defaults,
         groupFrame(r.data, group) ?? group,
+        boxDefaults,
       );
       continue;
     }
     if (r.type === FBT_SP_CONTAINER) {
       let rectPt: PptRect | undefined;
       let paragraphs: Array<PptParagraph> | undefined;
+      let textbox: Uint8Array | undefined;
       let pib: number | undefined;
       let shapeType = 0;
       let fspFlags = 0;
@@ -912,6 +1112,9 @@ function collectShapeContainers(
       let pictureCrop: PptImage['crop'];
       let pictureTransparentHex: string | undefined;
       let rotation: number | undefined;
+      let textInsetsPt: PptShape['textInsetsPt'];
+      let noWrap = false;
+      let textAnchor: number | undefined;
       for (const child of records(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -922,11 +1125,17 @@ function collectShapeContainers(
           const ph = findChild(child.data, (c) => c.type === RT_PLACEHOLDER_ATOM);
           placeholder = ph !== undefined;
           placeholderId = ph !== undefined && ph.length > 4 ? ph[4] : undefined;
-        } else if (child.type === FBT_CLIENT_TEXTBOX)
-          paragraphs = clientTextboxParagraphs(child.data, outline, defaults, env);
+        } else if (child.type === FBT_CLIENT_TEXTBOX) textbox = child.data;
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
           rotation = optProperty(child.data, child.instance, PROP_ROTATION);
+          textInsetsPt = readTextInsets(child.data, child.instance);
+          // A table of this age is a grid of single-line boxes, each sized to
+          // its words and told not to wrap: 37625's "London (1990)" is a 16 pt
+          // label in a box a point narrower than Arial sets it, and wrapped it
+          // broke in two where PowerPoint keeps it on its line.
+          noWrap = optProperty(child.data, child.instance, PROP_WRAP_TEXT) === WRAP_TEXT_NONE;
+          textAnchor = optProperty(child.data, child.instance, PROP_ANCHOR_TEXT);
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
@@ -964,6 +1173,11 @@ function collectShapeContainers(
               ? optColor(child.data, child.instance, PROP_PICTURE_TRANSPARENT, scheme)
               : undefined;
         }
+      }
+      // Read once the client data has said whether this is a placeholder.
+      if (textbox) {
+        const styles = placeholder ? defaults : (boxDefaults ?? defaults);
+        paragraphs = clientTextboxParagraphs(textbox, outline, styles, env);
       }
       const blip = (index: number | undefined): PptImage | undefined => {
         if (index === undefined || index < 1 || index > img.foDelays.length) return undefined;
@@ -1050,15 +1264,56 @@ function collectShapeContainers(
           ...(gtext ? { wordArt: true } : {}),
           ...(placeholder ? { placeholder: true } : {}),
           ...(placeholderId !== undefined ? { placeholderId } : {}),
+          ...(textInsetsPt ? { textInsetsPt } : {}),
+          ...(noWrap ? { noWrap: true } : {}),
+          ...(textAnchor !== undefined ? { textAnchor } : {}),
+          ...(rotation !== undefined && (rotation | 0) !== 0
+            ? { rotationDeg: (rotation | 0) / 65536 }
+            : {}),
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),
         });
       }
     } else if (r.isContainer) {
-      collectShapeContainers(r.data, img, out, depth + 1, env, outline, defaults, group);
+      collectShapeContainers(
+        r.data,
+        img,
+        out,
+        depth + 1,
+        env,
+        outline,
+        defaults,
+        group,
+        boxDefaults,
+      );
     }
   }
+}
+
+// The insets a shape's property table states, in points; none when it states
+// none. Unread, every box took the default tenth of an inch at its sides, and a
+// box its author had set with less ran its words onto lines PowerPoint fits.
+function readTextInsets(data: Uint8Array, count: number): PptShape['textInsetsPt'] {
+  const side = (id: number): number | undefined => {
+    const emu = optProperty(data, count, id);
+    return emu === undefined ? undefined : (emu | 0) / 12700;
+  };
+  const [left, top, right, bottom] = [
+    side(PROP_TEXT_LEFT),
+    side(PROP_TEXT_TOP),
+    side(PROP_TEXT_RIGHT),
+    side(PROP_TEXT_BOTTOM),
+  ];
+  if (left === undefined && top === undefined && right === undefined && bottom === undefined) {
+    return undefined;
+  }
+  return {
+    ...(left !== undefined ? { left } : {}),
+    ...(top !== undefined ? { top } : {}),
+    ...(right !== undefined ? { right } : {}),
+    ...(bottom !== undefined ? { bottom } : {}),
+  };
 }
 
 /**
@@ -1068,8 +1323,19 @@ function collectShapeContainers(
  */
 interface LevelStyle extends CharProps {
   align?: number;
+  rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
+  /** §2.9.20 bulletChar as stated, before any face reads it. */
+  bulletCode?: number;
+  /** §2.9.22 BulletFlags.fBulletHasFont — the bullet is in bulletFontRef's face. */
+  bulletHasFont?: boolean;
+  /** §2.9.20 bulletFontRef — an index into the deck's font collection. */
+  bulletFontRef?: number;
+  /** §2.9.22 BulletFlags.fBulletHasSize — the bullet is bulletSize's size. */
+  bulletHasSize?: boolean;
+  /** §2.9.20 bulletSize, as stated (see {@link PptParagraph.bulletSize}). */
+  bulletSize?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -1142,12 +1408,24 @@ function parseMasterTextStyles(
     // The variants beyond `other` prefix each level with its own index; a parse
     // that does not end on the record's last byte read the wrong one, so the
     // other reading gets its turn before either is believed.
-    const first = readMasterLevels(rec.data, levels, rec.instance >= 4 ? 2 : 0, fonts);
+    const first = readMasterLevels(
+      rec.data,
+      rec.instance,
+      levels,
+      rec.instance >= 4 ? 2 : 0,
+      fonts,
+    );
     const exact = (r: { styles: Array<LevelStyle>; off: number }): boolean =>
       r.styles.length === levels && r.off === rec.data.length;
     let best = first;
     if (!exact(first)) {
-      const other = readMasterLevels(rec.data, levels, rec.instance >= 4 ? 0 : 2, fonts);
+      const other = readMasterLevels(
+        rec.data,
+        rec.instance,
+        levels,
+        rec.instance >= 4 ? 0 : 2,
+        fonts,
+      );
       if (exact(other)) best = other;
     }
     if (best.styles.length > 0) out.set(rec.instance, best.styles);
@@ -1155,8 +1433,23 @@ function parseMasterTextStyles(
   return out;
 }
 
+// How a master's level starts. A title's, body's, notes' or other text's level
+// is the level above it, whole, with its own statements on top, as LibreOffice
+// 26.8's PPTStyleSheet copies each of their levels into the next before reading
+// it: 23884's, 2cade576's and 41246-1's second to fourth levels name no face and
+// come out in the first level's Times or Arial, 2cade576's second level names
+// its arrow, 0xE4, and no face and is read in the first level's Monotype Sorts,
+// and 41246-1's state no line spacing and are set at the first level's 95%,
+// where slide 27's sub-points stood 5% too far apart. A centre, half or quarter
+// body's or centre title's level starts from nothing: it varies the same level
+// of the title or body style (see masterDefaults).
+function levelBase(textType: number, above: LevelStyle | undefined): LevelStyle {
+  return textType < 5 && above ? above : {};
+}
+
 function readMasterLevels(
   d: Uint8Array,
+  textType: number,
   levels: number,
   prefix: number,
   fonts: ReadonlyArray<string> | undefined,
@@ -1172,10 +1465,17 @@ function readMasterLevels(
     if (cf.off > d.length) break;
     off = cf.off;
     styles.push({
+      ...levelBase(textType, styles[styles.length - 1]),
       ...cf.props,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
+      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
+      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
+      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
+      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
+      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
+      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -1197,6 +1497,14 @@ const TEXT_TYPE_FALLBACK = new Map([
   [7, 1], // halfBody → body
   [8, 1], // quarterBody → body
 ]);
+
+// Half- and quarter-sized body placeholders are the outline in a smaller box:
+// the body's style is theirs whole, its bullets, margins and spacing with it,
+// their own statements on top — LibreOffice 26.8's PPTStyleSheet builds
+// HalfBody and QuarterBody from a copy of Body. 2cade576's two-column slide 3
+// states only its sizes for them, and drew none of the body's dots, arrows and
+// indents. A centre body is the title slide's subtitle, not the outline.
+const TEXT_TYPE_WHOLE = new Set([7, 8]);
 
 // The lookup a slide uses: its own master first, then the master that one
 // follows, and within each the exact text type before the one it varies. Merged
@@ -1231,6 +1539,11 @@ function masterDefaults(
           colorIndex: _i,
           bullet: _b,
           bulletOn: _o,
+          bulletCode: _bc,
+          bulletHasFont: _bh,
+          bulletFontRef: _bf,
+          bulletHasSize: _bhs,
+          bulletSize: _bs,
           spaceBeforePt: _sb,
           spaceAfterPt: _sa,
           lineSpacing: _ls,
@@ -1238,7 +1551,7 @@ function masterDefaults(
           indentPt: _ip,
           ...metrics
         } = at;
-        const from = t === textType ? at : metrics;
+        const from = t === textType || TEXT_TYPE_WHOLE.has(textType) ? at : metrics;
         merged = { ...from, ...merged }; // the nearer statement wins
       }
     }
@@ -1324,6 +1637,58 @@ function masterShapes(
       ? []
       : [{ ...s, paragraphs: [furnitureParagraph(s, text, scheme?.[SCHEME_TEXT_AND_LINES])] }];
   });
+}
+
+// §2.13.21 PlaceholderEnum — a slide's title placeholders (PT_Title,
+// PT_CenterTitle, PT_VerticalTitle) and a master's (PT_MasterTitle,
+// PT_MasterCenterTitle); every other text placeholder is the body's kind.
+function isTitlePlaceholder(placementId: number): boolean {
+  return (
+    placementId === 0x01 ||
+    placementId === 0x03 ||
+    placementId === 0x0d ||
+    placementId === 0x0f ||
+    placementId === 0x11
+  );
+}
+
+// The anchorText of the title and the body placeholder of the master a slide
+// follows, as LibreOffice 26.8 reads the 12 decks: 2cade576's slide titles,
+// which state none, stand at the foot of their boxes as its master's title
+// does, and 23884's in their middle.
+const masterAnchorCache = new WeakMap<MasterContext, Map<number, MasterAnchors>>();
+interface MasterAnchors {
+  readonly title?: number;
+  readonly body?: number;
+}
+function masterPlaceholderAnchors(
+  slideData: Uint8Array,
+  ctx: MasterContext,
+  img: ImageContext,
+): MasterAnchors | undefined {
+  const slideAtom = findChild(slideData, (r) => r.type === RT_SLIDE_ATOM);
+  if (!slideAtom || slideAtom.length < 22) return undefined;
+  const id = u32(slideAtom, 12);
+  let byMaster = masterAnchorCache.get(ctx);
+  if (!byMaster) masterAnchorCache.set(ctx, (byMaster = new Map()));
+  const known = byMaster.get(id);
+  if (known) return known;
+  const master = masterOf(slideData, ctx);
+  let title: number | undefined;
+  let body: number | undefined;
+  if (master) {
+    for (const s of collectShapes(master.data, img, {}, []).shapes) {
+      if (s.placeholder !== true || s.placeholderId === undefined) continue;
+      if (s.placeholderId === 0x01 || s.placeholderId === 0x03) title ??= s.textAnchor;
+      else if (s.placeholderId === 0x02 || s.placeholderId === 0x04) body ??= s.textAnchor;
+    }
+  }
+  const out: MasterAnchors = {
+    ...(title !== undefined ? { title } : {}),
+    ...(body !== undefined ? { body } : {}),
+  };
+  byMaster.set(id, out);
+  return out;
 }
 
 /** What a slide shows in its date, number and footer boxes. */
@@ -1438,6 +1803,26 @@ function masterBackground(
   return collectShapes(master.data, img, scheme ? { scheme } : {}).background;
 }
 
+// The style a text box drawn on a slide takes: the document's own "other"
+// style (§2.9.3), and none of its master's. A master's "other" level styles the
+// master's own text, as `p:otherStyle` does in a .pptx, where PowerPoint gives a
+// slide's text box `p:defaultTextStyle` alone — the default's centring, 14 pt and
+// unstated direction, none of the other style's right, 28 pt and right to left,
+// even where the default states nothing (probe rd4) — and keeps them through a
+// .ppt it writes and reads back. 41246-1.ppt's master sets its "other" text
+// right to left and flush right; its code box is in the document's style, left
+// to right and flush left, as LibreOffice draws it. Text of any other type —
+// a placeholder's — still takes the chain.
+function slideTextBoxDefaults(
+  defaults: MasterDefaults,
+  ctx: MasterContext,
+  scheme: SchemeColors | undefined,
+): MasterDefaults {
+  const deck = masterDefaults(ctx.documentStyles.size > 0 ? [ctx.documentStyles] : [], scheme);
+  return (textType, level) =>
+    textType === TEXT_TYPE_OTHER ? deck(textType, level) : defaults(textType, level);
+}
+
 // The chain of masters a slide inherits from, nearest first: a title master is
 // itself a SlideContainer that follows the main master, so the walk is a loop.
 function masterChain(
@@ -1496,6 +1881,21 @@ interface GroupFrame {
   readonly y: number;
   readonly w: number;
   readonly h: number;
+}
+
+// Whether a shape's container, or a group's, hides what it holds: a group's
+// first shape is its own, the one that states the space the others are in
+// (§2.2.38), and says so for all of them.
+function isHiddenContainer(r: PptRecord): boolean {
+  if (r.type !== FBT_SPGR_CONTAINER && r.type !== FBT_SP_CONTAINER) return false;
+  const ofGroup = r.type === FBT_SPGR_CONTAINER;
+  const sp = ofGroup ? findChild(r.data, (c) => c.type === FBT_SP_CONTAINER) : r.data;
+  if (!sp || (ofGroup && ![...records(sp)].some((c) => c.type === FBT_SPGR))) return false;
+  return [...records(sp)].some(
+    (c) =>
+      (c.type === FBT_OPT || c.type === FBT_TERTIARY_OPT) &&
+      isHiddenArt(optProperty(c.data, c.instance, ART_GROUP_SHAPE_BOOLS)),
+  );
 }
 
 // A group container's first SpContainer is the group shape itself: its FSPGR
@@ -1558,11 +1958,61 @@ function clientTextboxParagraphs(
   defaults?: MasterDefaults,
   env?: TextEnv,
 ): Array<PptParagraph> {
-  const own = collectParagraphs(d, 0, defaults, env);
+  const own = collectParagraphs(d, 0, ruledDefaults(d, defaults), env);
   if (own.some((p) => paragraphText(p).length > 0)) return own;
   const ref = findChild(d, (r) => r.type === RT_OUTLINE_TEXT_REF_ATOM);
   if (!ref || ref.length < 4) return own;
   return [...(outline[u32(ref, 0)] ?? [])];
+}
+
+/**
+ * §2.9.30 TextRuler — the margins a text box states for its own levels, in
+ * points: by level, the left margin and the first line's indent, each where
+ * the ruler states it.
+ *
+ * @param d The TextRulerAtom's body.
+ * @returns The margins by level, 0 to 4.
+ */
+function readTextRuler(d: Uint8Array): Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> {
+  const out: Array<Pick<LevelStyle, 'leftMarginPt' | 'indentPt'>> = [{}, {}, {}, {}, {}];
+  if (d.length < 4) return out;
+  const mask = u32(d, 0);
+  let off = 4;
+  if (mask & 0x2) off += 2; // cLevels
+  if (mask & 0x1) off += 2; // defaultTabSize
+  if (mask & 0x4) off += 2 + (off + 2 <= d.length ? u16(d, off) : 0) * 4; // TabStops (§2.9.23)
+  // MarginOrIndent: signed, in master units, eight to the point.
+  const margin = (): number | undefined => {
+    if (off + 2 > d.length) return undefined;
+    const v = (u16(d, off) << 16) >> 16;
+    off += 2;
+    return v / 8;
+  };
+  for (let level = 0; level < 5; level++) {
+    const left = mask & (0x8 << level) ? margin() : undefined;
+    const indent = mask & (0x100 << level) ? margin() : undefined;
+    out[level] = {
+      ...(left !== undefined ? { leftMarginPt: left } : {}),
+      ...(indent !== undefined ? { indentPt: indent } : {}),
+    };
+  }
+  return out;
+}
+
+// A text box's own ruler (§2.9.29) over the master's levels: the margins it
+// states for a level stand in for the master's, and a paragraph's own still
+// win over both. Unread, 42474-2's comparison list set its third level at
+// the master's 72 pt where the box's ruler, and LibreOffice, say 18.
+function ruledDefaults(d: Uint8Array, defaults?: MasterDefaults): MasterDefaults | undefined {
+  const atom = findChild(d, (r) => r.type === RT_TEXT_RULER_ATOM);
+  if (!atom) return defaults;
+  const ruler = readTextRuler(atom);
+  return (textType, level) => {
+    const own = ruler[Math.min(level, 4)] ?? {};
+    const master = defaults?.(textType, level);
+    if (own.leftMarginPt === undefined && own.indentPt === undefined) return master;
+    return { ...master, ...own };
+  };
 }
 
 // §2.3.22 — WordArt as one centred paragraph: the text the shape is, at the
@@ -1856,11 +2306,14 @@ function optColor(
 /**
  * What resolving a run's formatting needs from the document around it: the
  * colour scheme a scheme-indexed colour names, and the typefaces a `fontRef`
- * indexes. Both are document-level and both travel with the text.
+ * indexes, and the languages of text that states none. All are document-level
+ * and all travel with the text.
  */
 interface TextEnv {
   readonly scheme?: SchemeColors;
   readonly fonts?: ReadonlyArray<string>;
+  /** The deck's languages, for text that states none (see `deckLanguages`). */
+  readonly languages?: TextLanguages;
 }
 
 // The eight scheme colours as 6-hex RGB, indexed by COLORREF scheme slot (0 =
@@ -1935,11 +2388,15 @@ interface CharProps {
   /** The index into the deck's font collection this run's typeface came from. */
   fontRef?: number;
   fontFamily?: string;
+  /** The face of the run's East Asian text, by its `oldEAFontRef`. */
+  eastAsianFontFamily?: string;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
   sizePt?: number;
   colorHex?: string;
+  /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
+  eastAsianLang?: string;
 }
 interface CharRun extends CharProps {
   count: number;
@@ -1947,10 +2404,16 @@ interface CharRun extends CharProps {
 interface ParaRun {
   count: number;
   align?: number;
+  rtl?: boolean;
   level?: number;
   bullet?: string;
   /** The paragraph states `fHasBullet` — true says draw one, false says do not. */
   bulletOn?: boolean;
+  bulletCode?: number;
+  bulletHasFont?: boolean;
+  bulletFontRef?: number;
+  bulletHasSize?: boolean;
+  bulletSize?: number;
   /** Where the paragraph's BODY sits, in points from the box's text edge. */
   leftMarginPt?: number;
   /** Where its FIRST line starts — left of the body when the bullet hangs. */
@@ -1975,15 +2438,25 @@ function buildStyledParagraphs(
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
+  langs?: ReadonlyArray<string | undefined>,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
-  const charProps = style ? expandCharProps(style.charRuns, text.length) : undefined;
+  const styled = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
+  // Each character's language joins its formatting, so a change of language
+  // starts a run as a change of size does.
+  const charProps = langs
+    ? Array.from({ length: text.length + 1 }, (_, i): CharRun => {
+        const props = styled?.[i] ?? { count: 0 };
+        const eastAsianLang = langs[i];
+        return eastAsianLang !== undefined ? { ...props, eastAsianLang } : props;
+      })
+    : styled;
   // A paragraph run's count is CHARACTERS, not paragraphs: one run routinely
   // covers a whole placeholder's worth of them. Taken as one run per paragraph,
   // every paragraph after the first fell through to the master's level style —
   // 41246-1's body came out flush right because the master says so and the
   // slide's own "left" only ever reached its first paragraph.
-  const paraProps = style ? expandParaProps(style.paraRuns, text.length) : undefined;
+  const paraProps = style ? expandParaProps(style.paraRuns, text.length + 1) : undefined;
 
   const paras: Array<PptParagraph> = [];
   let runs: Array<PptRun> = [];
@@ -2006,24 +2479,63 @@ function buildStyledParagraphs(
     // draws it black.
     const lvl = defaults?.(meta?.level ?? 0);
     const align = meta?.align ?? lvl?.align;
+    const rtl = meta?.rtl ?? lvl?.rtl;
     // The paragraph decides WHETHER it is bulleted; the master decides WITH
     // WHAT when the paragraph names no character of its own.
     // `fHasBullet` decides when it is stated; when nobody states it, a stated
     // CHARACTER is itself the statement — a master's second outline level names
     // its dash and no flag, and 23884's sub-points went unmarked.
     const on = meta?.bulletOn ?? lvl?.bulletOn;
-    const char = meta?.bullet ?? lvl?.bullet;
+    // §2.9.22 fBulletHasFont — the character is read in the face its
+    // bulletFontRef names, as LibreOffice 26.8 reads the 12 decks: Monotype
+    // Sorts' 0xE4 is its arrow and Tahoma's 0x2D a hyphen, where we read both
+    // as Wingdings' (2cade576, 41246-2).
+    const code = meta?.bulletCode ?? lvl?.bulletCode;
+    const hasFont = meta?.bulletHasFont ?? lvl?.bulletHasFont;
+    const fontRef = meta?.bulletFontRef ?? lvl?.bulletFontRef;
+    const bulletFace =
+      hasFont === true && fontRef !== undefined ? env?.fonts?.[fontRef] : undefined;
+    const char =
+      code === undefined
+        ? (meta?.bullet ?? lvl?.bullet)
+        : bulletCharacterIn(code, hasFont, bulletFace || undefined);
     const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
+    // …at the size its bulletSize states, unless fBulletHasSize says it has
+    // none: 41246-1's dots are 45% of their text and its dashes 75%, as
+    // LibreOffice 26.8 draws them, where we drew every one at its text's size.
+    const hasSize = meta?.bulletHasSize ?? lvl?.bulletHasSize;
+    const sizeStated = meta?.bulletSize ?? lvl?.bulletSize;
+    const bulletSize =
+      hasSize === false ||
+      sizeStated === undefined ||
+      sizeStated === 100 ||
+      !validBulletSize(sizeStated)
+        ? undefined
+        : sizeStated;
     const leftMarginPt = meta?.leftMarginPt ?? lvl?.leftMarginPt;
     const indentPt = meta?.indentPt ?? lvl?.indentPt;
     const lineSpacing = meta?.lineSpacing ?? lvl?.lineSpacing;
     const spaceBeforePt = meta?.spaceBeforePt ?? lvl?.spaceBeforePt;
     const spaceAfterPt = meta?.spaceAfterPt ?? lvl?.spaceAfterPt;
+    // The empty paragraph a final CR leaves takes the last run of the text
+    // before it, as LibreOffice reads it, not the run past the text.
+    let lastRun: PptRun | undefined;
+    for (let k = paras.length - 1; k >= 0 && !lastRun; k--) {
+      lastRun = paras[k]!.runs[paras[k]!.runs.length - 1];
+    }
+    const trailing = end === text.length && runs.length === 0 && lastRun !== undefined;
+    const mark: PptRun = trailing ? { ...lastRun, text: '' } : toRun('', charProps?.[end]);
     paras.push({
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
+      mark: lvl && !trailing ? inherit(mark, lvl) : mark,
       ...(align !== undefined ? { align } : {}),
+      ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
       ...(bullet !== undefined ? { bullet } : {}),
+      ...(bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
+        ? { bulletFont: bulletFace }
+        : {}),
+      ...(bullet !== undefined && bulletSize !== undefined ? { bulletSize } : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
       ...(indentPt !== undefined ? { indentPt } : {}),
       ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2046,10 +2558,10 @@ function buildStyledParagraphs(
     if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }
+  // A CR that ends the text leaves an empty paragraph after it, as PowerPoint
+  // and LibreOffice keep one: dropped, 2cade576's and 23884's boxes stood
+  // their words a line lower at the foot or in the middle of the box.
   endParagraph(text.length);
-
-  // Drop a single trailing empty paragraph left by a terminating CR.
-  if (paras.length > 1 && paragraphText(paras[paras.length - 1]!).length === 0) paras.pop();
   return paras;
 }
 
@@ -2058,11 +2570,13 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const sizePt = run.sizePt ?? lvl.sizePt;
   const colorHex = run.colorHex ?? lvl.colorHex;
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
+  const eastAsianFontFamily = run.eastAsianFontFamily ?? lvl.eastAsianFontFamily;
   return {
     ...run,
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
     ...(fontFamily !== undefined ? { fontFamily } : {}),
+    ...(eastAsianFontFamily !== undefined ? { eastAsianFontFamily } : {}),
   };
 }
 
@@ -2076,6 +2590,8 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
     ...(props.colorHex ? { colorHex: props.colorHex } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
+    ...(props.eastAsianFontFamily ? { eastAsianFontFamily: props.eastAsianFontFamily } : {}),
+    ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
   };
 }
 
@@ -2088,7 +2604,9 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     !!a.underline === !!b.underline &&
     a.sizePt === b.sizePt &&
     a.colorHex === b.colorHex &&
-    a.fontFamily === b.fontFamily
+    a.fontFamily === b.fontFamily &&
+    a.eastAsianFontFamily === b.eastAsianFontFamily &&
+    a.eastAsianLang === b.eastAsianLang
   );
 }
 
@@ -2142,8 +2660,14 @@ function parseStyleTextProp(
       count,
       level,
       ...(pf.align !== undefined ? { align: pf.align } : {}),
+      ...(pf.rtl !== undefined ? { rtl: pf.rtl } : {}),
       ...(pf.bullet !== undefined ? { bullet: pf.bullet } : {}),
       ...(pf.bulletOn !== undefined ? { bulletOn: pf.bulletOn } : {}),
+      ...(pf.bulletCode !== undefined ? { bulletCode: pf.bulletCode } : {}),
+      ...(pf.bulletHasFont !== undefined ? { bulletHasFont: pf.bulletHasFont } : {}),
+      ...(pf.bulletFontRef !== undefined ? { bulletFontRef: pf.bulletFontRef } : {}),
+      ...(pf.bulletHasSize !== undefined ? { bulletHasSize: pf.bulletHasSize } : {}),
+      ...(pf.bulletSize !== undefined ? { bulletSize: pf.bulletSize } : {}),
       ...(pf.leftMarginPt !== undefined ? { leftMarginPt: pf.leftMarginPt } : {}),
       ...(pf.indentPt !== undefined ? { indentPt: pf.indentPt } : {}),
       ...(pf.lineSpacing !== undefined ? { lineSpacing: pf.lineSpacing } : {}),
@@ -2190,8 +2714,14 @@ function readPfException(
 ): {
   off: number;
   align?: number;
+  rtl?: boolean;
   bullet?: string;
   bulletOn?: boolean;
+  bulletCode?: number;
+  bulletHasFont?: boolean;
+  bulletFontRef?: number;
+  bulletHasSize?: boolean;
+  bulletSize?: number;
   leftMarginPt?: number;
   indentPt?: number;
   lineSpacing?: number;
@@ -2201,23 +2731,41 @@ function readPfException(
   const mask = u32(data, start);
   let off = start + 4;
   let align: number | undefined;
+  let rtl: boolean | undefined;
   let bulletOn: boolean | undefined;
   let bullet: string | undefined;
+  let bulletCode: number | undefined;
+  let bulletHasFont: boolean | undefined;
+  let bulletFontRef: number | undefined;
+  let bulletHasSize: boolean | undefined;
+  let bulletSize: number | undefined;
   let leftMarginPt: number | undefined;
   let indentPt: number | undefined;
   let lineSpacing: number | undefined;
   let spaceBeforePt: number | undefined;
   let spaceAfterPt: number | undefined;
+  // §2.9.22 BulletFlags: each flag counts only where its own PFMasks bit
+  // (§2.9.21) says the exception states it.
   if ((mask & 0x0000000f) !== 0) {
-    bulletOn = (u16(data, off) & 0x0001) !== 0; // bulletFlags.fHasBullet
+    const flags = u16(data, off);
+    if ((mask & 0x00000001) !== 0) bulletOn = (flags & 0x0001) !== 0; // fHasBullet
+    if ((mask & 0x00000002) !== 0) bulletHasFont = (flags & 0x0002) !== 0; // fBulletHasFont
+    if ((mask & 0x00000008) !== 0) bulletHasSize = (flags & 0x0008) !== 0; // fBulletHasSize
     off += 2;
   }
   if ((mask & 0x00000080) !== 0) {
-    bullet = bulletCharacter(u16(data, off));
+    bulletCode = u16(data, off);
+    bullet = bulletCharacter(bulletCode);
     off += 2;
   }
-  if ((mask & 0x00000010) !== 0) off += 2; // bulletFontRef
-  if ((mask & 0x00000040) !== 0) off += 2; // bulletSize
+  if ((mask & 0x00000010) !== 0) {
+    bulletFontRef = u16(data, off);
+    off += 2;
+  }
+  if ((mask & 0x00000040) !== 0) {
+    bulletSize = i16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00000020) !== 0) off += 4; // bulletColor
   if ((mask & 0x00000800) !== 0) {
     align = u16(data, off); // textAlignment
@@ -2257,12 +2805,23 @@ function readPfException(
   if ((mask & 0x00100000) !== 0) off += 2 + (off + 2 <= data.length ? u16(data, off) : 0) * 4; // tabStops
   if ((mask & 0x00010000) !== 0) off += 2; // fontAlign
   if ((mask & 0x000e0000) !== 0) off += 2; // wrapFlags (charWrap/wordWrap/overflow)
-  if ((mask & 0x00200000) !== 0) off += 2; // textDirection
+  // §2.9.20 textDirection: 1 right to left, 0 left to right (what LibreOffice
+  // writes for a:pPr rtl="1" and rtl="0").
+  if ((mask & 0x00200000) !== 0) {
+    rtl = u16(data, off) === 1;
+    off += 2;
+  }
   return {
     off,
     ...(align !== undefined ? { align } : {}),
+    ...(rtl !== undefined ? { rtl } : {}),
     ...(bullet !== undefined ? { bullet } : {}),
     ...(bulletOn !== undefined ? { bulletOn } : {}),
+    ...(bulletCode !== undefined ? { bulletCode } : {}),
+    ...(bulletHasFont !== undefined ? { bulletHasFont } : {}),
+    ...(bulletFontRef !== undefined ? { bulletFontRef } : {}),
+    ...(bulletHasSize !== undefined ? { bulletHasSize } : {}),
+    ...(bulletSize !== undefined ? { bulletSize } : {}),
     ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
     ...(indentPt !== undefined ? { indentPt } : {}),
     ...(lineSpacing !== undefined ? { lineSpacing } : {}),
@@ -2279,6 +2838,31 @@ function bulletCharacter(code: number): string | undefined {
   if (code === 0) return undefined;
   const ch = String.fromCharCode(code);
   return code < 0x2000 || (code >= 0xf000 && code <= 0xf0ff) ? fromSymbolFont(ch, 'Wingdings') : ch;
+}
+
+// §2.2 BulletSize: 25 to 400 per cent, or −4000 to −1 points.
+function validBulletSize(size: number): boolean {
+  return (size >= 25 && size <= 400) || (size >= -4000 && size <= -1);
+}
+
+// A bullet character read in the face that states it: a symbol face's through
+// its table, any other face's as the character it is (its private-use U+F0xx
+// spelling too), and so where fBulletHasFont is stated without naming a face
+// the deck has: the text's own face, or 2cade576's bulletFontRef 90 of four,
+// whose `l` LibreOffice draws as the letter. Where nothing says which face, it
+// is taken as Wingdings, the face nearly every deck's bullets are in.
+function bulletCharacterIn(
+  code: number,
+  hasFont: boolean | undefined,
+  face: string | undefined,
+): string | undefined {
+  if (code === 0) return undefined;
+  const ch = String.fromCharCode(code);
+  if (face !== undefined && isSymbolFont(face)) return fromSymbolFont(ch, face);
+  if (face !== undefined || hasFont !== undefined) {
+    return code >= 0xf000 && code <= 0xf0ff ? String.fromCharCode(code - 0xf000) : ch;
+  }
+  return bulletCharacter(code);
 }
 
 // §2.9.11 TextCFException, read the same way: the mask, then its fields in byte
@@ -2305,7 +2889,15 @@ function readCfException(
     props.fontRef = u16(data, off); // an index into the deck's font collection
     off += 2;
   }
-  if ((mask & 0x00200000) !== 0) off += 2; // oldEAFontRef
+  // oldEAFontRef, the face of the run's East Asian text: LibreOffice 26.8 saves
+  // a pptx run's `a:ea` here and reads it back as that (our probe pptea, whose
+  // MS Mincho, SimSun, 바탕 and PMingLiU each come back as the run's ea face
+  // beside its Arial or Times New Roman), and as nothing else.
+  let eastAsianRef: number | undefined;
+  if ((mask & 0x00200000) !== 0) {
+    eastAsianRef = u16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00400000) !== 0) off += 2; // ansiFontRef
   if ((mask & 0x00800000) !== 0) off += 2; // symbolFontRef
   if ((mask & 0x00020000) !== 0) {
@@ -2334,6 +2926,10 @@ function readCfException(
   if (props.fontRef !== undefined) {
     const name = fonts?.[props.fontRef];
     if (name !== undefined && name.length > 0) props.fontFamily = name;
+  }
+  if (eastAsianRef !== undefined) {
+    const name = fonts?.[eastAsianRef];
+    if (name !== undefined && name.length > 0) props.eastAsianFontFamily = name;
   }
   return { off, props };
 }

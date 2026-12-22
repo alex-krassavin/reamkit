@@ -10,6 +10,8 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // No test downloads the Noto Emoji face (see the file).
+    setupFiles: ['tests/setup/no-emoji-download.ts'],
     globals: false,
   },
 });

@@ -36,18 +36,22 @@ import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
+import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
   BORDER_DASHES,
-  FAUX_ITALIC_SHEAR,
   computeJustifyExtra,
+  italicShear,
+  lineReorders,
   lineVisualOrder,
+  ruleDashPhase,
   settableInOneMatrix,
   washVeil,
 } from '@/layout/line-paint';
 import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-graphics';
 import { buildGradientAlphaMask, buildGradientPattern, shapeBbox } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
+import { mirroredCharacter } from '@/core/bidi/char-types';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
 import { embedTtfFont } from '@/pdf/cid-font';
@@ -58,6 +62,14 @@ import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/object
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
 import { runBackgroundHex } from '@/core/style-cascade';
+import {
+  isHeavyUnderline,
+  isWavyUnderline,
+  underlineDash,
+  underlineWaveHalves,
+  wordPlainUnderline,
+  wordUnderlineDash,
+} from '@/core/underline-pattern';
 
 const encoder = new TextEncoder();
 
@@ -155,6 +167,12 @@ function assembleStyledPdf(
   // Create the font/image PDF objects first — the same object order the
   // pre-split renderer produced (fonts, then images, then pages).
   const embeddedFonts = embedFontResources(doc, laid, pdfaProfile);
+  // UAX #9 L4 — the code each face shows a mirrored character's glyph under.
+  const mirrorCids = new Map<FontResource, ReadonlyMap<number, number>>();
+  for (const [variant, res] of laid.fontResources) {
+    const cids = embeddedFonts.get(variant)?.mirrorCids;
+    if (cids && cids.size > 0) mirrorCids.set(res, cids);
+  }
   const embeddedImages = embedImageResources(doc, laid);
 
   const pagesDict: PdfDict = dict({ Type: name('Pages'), Count: 0, Kids: [] });
@@ -359,6 +377,7 @@ function assembleStyledPdf(
       alphaStateNames,
       wantDuotone,
       gradientMaskNames,
+      mirrorCids,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
     const pageEntries: Record<string, PdfValue> = {
@@ -800,6 +819,7 @@ function formatPdfDate(d: Date): string {
 
 function defaultPageCtx(): SectionRenderCtx {
   return {
+    index: 0,
     endIndex: 0,
     properties: { headers: [], footers: [] },
     pageWidth: A4_WIDTH,
@@ -839,6 +859,7 @@ function embedFontResources(
 ): Map<string, EmbeddedFont> {
   // PDF/A-1 requires a /CIDSet; PDF/A-2/3 and non-PDF/A omit it.
   const cidSet = pdfaProfile?.part === 1;
+  const mirrored = mirroredByFace(laid);
   const out = new Map<string, EmbeddedFont>();
   for (const [variant, res] of laid.fontResources) {
     // A resource nothing draws from carries no glyphs and needs no program.
@@ -853,8 +874,34 @@ function embedFontResources(
         // A face of boxes is Word's drawing of a missing glyph: blank in
         // Word's PDFs, though Arimo's and SymbolMT's glyph is a box.
         ...(res.boxes === true ? { blankNotdef: true } : {}),
+        ...(mirrored.has(res) ? { mirrored: mirrored.get(res)! } : {}),
       }),
     );
+  }
+  return out;
+}
+
+/**
+ * The characters each face draws mirrored (UAX #9 L4): those Unicode gives a
+ * mirror, in a token set right to left — which the font object needs codes
+ * for before a page is drawn (see `embedTtfFont`'s `mirrored`).
+ */
+function mirroredByFace(laid: LaidOutDocument): Map<FontResource, Set<number>> {
+  const out = new Map<FontResource, Set<number>>();
+  for (const page of laid.pages) {
+    for (const c of page.commands) {
+      if (c.type !== 'line') continue;
+      for (const tok of c.line.tokens) {
+        if (tok.kind !== 'text' || tok.bidiLevel % 2 === 0) continue;
+        for (const ch of tok.text) {
+          const cp = ch.codePointAt(0)!;
+          if (mirroredCharacter(cp) === undefined) continue;
+          let set = out.get(tok.font);
+          if (!set) out.set(tok.font, (set = new Set()));
+          set.add(cp);
+        }
+      }
+    }
   }
   return out;
 }
@@ -985,18 +1032,34 @@ interface LinkRegion {
 }
 
 /**
- * The dash array for a §18.18.3 / §17.18.2 border style, in points.
+ * The PDF dash array and phase a border is stroked with (ISO 32000-1 §8.4.3.6),
+ * for a §18.18.3 / §17.18.2 pattern; an empty string means a solid rule.
  *
- * A pattern is a pattern, not a weight: Word and Excel both draw the same
- * dashes on a hairline and on a 3pt rule, and both references agree on the
- * lengths — a `dashed` page border strokes `8 2.5` whether its `w:sz` is 4 or
- * 24. Scaling them by the width instead drew page-borders-export-case-2.docx's
- * half-point frame as a row of specks a quarter the length it should be.
+ * A table's or a page's pattern is a pattern, not a weight: Word and Excel both
+ * draw the same dashes on a hairline and on a 3pt rule, and both references
+ * agree on the lengths — a `dashed` page border strokes `8 2.5` whether its
+ * `w:sz` is 4 or 24. Scaling them by the width instead drew
+ * page-borders-export-case-2.docx's half-point frame as a row of specks a
+ * quarter the length it should be. A paragraph's rule and a page's are the
+ * exceptions, and come with their dashes laid out (BorderItem.dashPt): Word
+ * for Mac draws that frame's dashes 1.92 long (pgb8 k5).
  */
-/** The PDF dash array for a border style; an empty string means a solid rule. */
-function dashPatternFor(style: BorderStyle | undefined): string {
-  const pattern = style !== undefined ? BORDER_DASHES.get(style) : undefined;
-  return pattern ? `[${pattern.map(formatNumber).join(' ')}]` : '';
+function dashPatternFor(b: BorderItem): string {
+  if (b.dashPt)
+    return `[${b.dashPt.map(formatNumber).join(' ')}] ${formatNumber(ruleDashPhase(b))}`;
+  const pattern = b.borderStyle !== undefined ? BORDER_DASHES.get(b.borderStyle) : undefined;
+  return pattern ? `[${pattern.map(formatNumber).join(' ')}] 0` : '';
+}
+
+/**
+ * The stroke state a border is drawn in: a solid rule's projecting cap closes
+ * the joints between cells, a patterned one or one laid out end to end
+ * (BorderItem.exactEnds) takes the butt cap, which keeps its dashes and its ends
+ * where they are.
+ */
+function borderStrokeState(b: BorderItem): string {
+  const dash = dashPatternFor(b);
+  return dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[] 0'} d 0 J`;
 }
 
 /**
@@ -1027,14 +1090,21 @@ function borderPathOps(b: BorderItem, H: number): Array<string> {
   // The edge as a segment plus the direction to offset it in: a `double` rule
   // is TWO lines straddling the edge, and every other style is the one line
   // down the middle of it.
+  // A rule down with a pattern of its own is stroked from its top, where its
+  // phase is counted from (ruleDashPhase).
+  const down = b.dashPt !== undefined;
   const [x1, y1, x2, y2, nx, ny]: readonly [number, number, number, number, number, number] =
     b.side === 'top'
       ? [x, y + h, x + w, y + h, 0, 1]
       : b.side === 'bottom'
         ? [x, y, x + w, y, 0, 1]
         : b.side === 'left'
-          ? [x, y, x, y + h, 1, 0]
-          : [x + w, y, x + w, y + h, 1, 0];
+          ? down
+            ? [x, y + h, x, y, 1, 0]
+            : [x, y, x, y + h, 1, 0]
+          : down
+            ? [x + w, y + h, x + w, y, 1, 0]
+            : [x + w, y, x + w, y + h, 1, 0];
   // §18.18.3 `double` is a pair of rules with a gap between them, not a
   // heavier single one — 59264.xlsx labels its sampler cell DOUBLE and both
   // references draw two lines where we drew one. Each line takes a third of
@@ -1100,6 +1170,7 @@ function emitPageContent(
   alphaStateNames?: ReadonlyMap<number, string>,
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
+  mirrorCids?: ReadonlyMap<FontResource, ReadonlyMap<number, number>>,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
   const links: Array<LinkRegion> = [];
@@ -1129,6 +1200,29 @@ function emitPageContent(
   let lastStroke: string | undefined;
   let strokeFollowsFill = false;
   let lastTz = 100;
+  // ISO 32000-1 §9.3.1 — the text state (`Tr`, `Tz`, `Tc`) is part of the
+  // graphics state: `q` carries it in, `Q` brings back what stood before the
+  // `q`, and `ET` leaves it as it is. So drawing that is not text leaves the
+  // caches of it right; only the font, the size and the colours, which it may
+  // set, are forgotten, and stated again by the next run.
+  const forgetFontAndColour = (): void => {
+    lastFont = '';
+    lastStroke = undefined;
+    lastSize = -1;
+    lastColor = '';
+  };
+  // Glyphs set apart from any run — a metafile's words, an equation's — are
+  // drawn filled and at their own width, whatever the run before them left.
+  const plainGlyphs = (): void => {
+    if (lastFauxWidth !== 0) {
+      out.push('0 Tr');
+      lastFauxWidth = 0;
+    }
+    if (lastTz !== 100) {
+      out.push('100 Tz');
+      lastTz = 100;
+    }
+  };
   /** A run's letter spacing, in the text space `Tz` scales (§9.4.4). */
   const spacingOf = (tok: TextToken): number => {
     const tz =
@@ -1283,6 +1377,7 @@ function emitPageContent(
         const [r, g, bl] = hexToRgb01(first.resolvedRun.colorHex);
         out.push('BT');
         out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
+        plainGlyphs();
         // The character spacing a run of the page left is not the picture's.
         if (lastTc !== 0) {
           out.push('0 Tc');
@@ -1293,14 +1388,8 @@ function emitPageContent(
         out.push(first.font.measure.showText(first.text));
         out.push('ET');
       }
-      // The shared text state is no longer what the line loop left it.
-      lastFont = '';
-      lastFauxWidth = 0;
-      lastStroke = undefined;
-      lastStroke = undefined;
-      lastTz = 100;
-      lastSize = -1;
-      lastColor = '';
+      // Its words set a font and a colour of their own.
+      forgetFontAndColour();
       return;
     }
     // Skip an inline image whose resource failed to embed (the caller still
@@ -1392,14 +1481,8 @@ function emitPageContent(
       out.push('S');
       out.push('Q');
     }
-    // Text state is reset by ET; force re-emit on the next text token.
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    // Drawn between `q` and `Q`, after an `ET`: the text state stands.
+    forgetFontAndColour();
   };
   // Emit an inline math box: glyph items in text mode, rule/path items in
   // graphics mode. All positions are box-local, offset by the box origin.
@@ -1415,11 +1498,13 @@ function emitPageContent(
           lastFont = it.font.resourceName;
           lastSize = it.sizePt;
         }
-        // An equation's glyphs take no character spacing of the run before.
+        // An equation's glyphs take no character spacing of the run before,
+        // nor its faked bold or its width.
         if (lastTc !== 0) {
           out.push('0 Tc');
           lastTc = 0;
         }
+        plainGlyphs();
         if (lastColor !== '000000') {
           out.push('0 0 0 rg');
           lastColor = '000000';
@@ -1438,13 +1523,7 @@ function emitPageContent(
         );
         out.push('f');
         out.push('Q');
-        lastFont = '';
-        lastFauxWidth = 0;
-        lastStroke = undefined;
-        lastStroke = undefined;
-        lastTz = 100;
-        lastSize = -1;
-        lastColor = '';
+        forgetFontAndColour();
       } else {
         if (inBT) {
           out.push('ET');
@@ -1459,17 +1538,16 @@ function emitPageContent(
           transform: [1, 0, 0, 1, originX, baselineY],
         };
         for (const op of emitVectorShape(shape)) out.push(op);
-        lastFont = '';
-        lastFauxWidth = 0;
-        lastStroke = undefined;
-        lastStroke = undefined;
-        lastTz = 100;
-        lastSize = -1;
-        lastColor = '';
+        forgetFontAndColour();
       }
     }
   };
 
+  // A clipped line starts from what the caches already hold, and after it they
+  // hold again what they held before it (forgetFontAndColour). Taken for the
+  // default at both, a regular line clipped after a faked bold one wrote no
+  // `0 Tr` and was stroked as though bold, the `2 Tr` before the `q` still
+  // standing (checkboxes.docx's framed line, drawn heavier).
   // Emit one line command's glyphs/images/math. Manages BT/ET through the
   // shared `inBT` state; produces operator-for-operator the same output as
   // before tagging existed, so the non-tagged path stays byte-identical.
@@ -1487,13 +1565,8 @@ function emitPageContent(
     out.push(
       `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`,
     );
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    forgetFontAndColour();
     out.push('BT');
     inBT = true;
     body(cmd);
@@ -1503,13 +1576,10 @@ function emitPageContent(
       inBT = false;
     }
     out.push('Q');
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    forgetFontAndColour();
+    lastFauxWidth = before.faux;
+    lastTz = before.tz;
+    lastTc = before.tc;
   };
   // A TURNED line whose glyphs one text matrix cannot set is set flat, token
   // by token, inside a CTM that turns it about its own origin — so its tabs,
@@ -1532,13 +1602,10 @@ function emitPageContent(
       `${formatNumber(cos)} ${formatNumber(sin)} ${formatNumber(-sin)} ${formatNumber(cos)} ` +
         `${formatNumber(ox - ox * cos + oy * sin)} ${formatNumber(oy - ox * sin - oy * cos)} cm`,
     );
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    // Inside the turn the text state is what it was, and after it, again
+    // (see emitClipped).
+    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    forgetFontAndColour();
     const from = links.length;
     const { rotationDeg: _turned, ...flat } = cmd;
     out.push('BT');
@@ -1550,13 +1617,10 @@ function emitPageContent(
       inBT = false;
     }
     out.push('Q');
-    lastFont = '';
-    lastFauxWidth = 0;
-    lastStroke = undefined;
-    lastTz = 100;
-    lastSize = -1;
-    lastColor = '';
-    lastTc = 0;
+    forgetFontAndColour();
+    lastFauxWidth = before.faux;
+    lastTz = before.tz;
+    lastTc = before.tc;
     for (let k = from; k < links.length; k++) {
       const link = links[k]!;
       const [x0, y0, x1, y1] = link.rect;
@@ -1683,7 +1747,16 @@ function emitPageContent(
     const extraPerSpace = computeJustifyExtra(line);
     const hasImageToken = line.tokens.some((t) => t.kind === 'image');
     const hasMathToken = line.tokens.some((t) => t.kind === 'math');
-    const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
+    // §17.16.5.20 — a form checkbox is drawn, not shown: it takes its place.
+    const hasCheckBox = line.tokens.some((t) => t.kind === 'text' && t.formCheckBox !== undefined);
+    // UAX #9 L2 — the order the tokens are DRAWN in, left to right: a run's
+    // shading, a highlight and a rule are laid under the glyphs in this order
+    // too, or a line with a token set right to left puts them under its
+    // neighbours. A line of left-to-right stretches Word keeps apart in a
+    // right-to-left paragraph has one of its own too (lineVisualOrder).
+    const hasRtl = lineReorders(line);
+    const visualOrder = hasRtl ? lineVisualOrder(line) : undefined;
+    const drawnTokens = visualOrder ? visualOrder.map((i) => line.tokens[i]!) : line.tokens;
     // §17.3.1.38 — a tab's width is a DISTANCE, not the advance of the glyphs
     // it draws: with no leader it draws none at all. The simple path below
     // sets the text matrix once and lets the font's own advances carry the
@@ -1712,7 +1785,14 @@ function emitPageContent(
 
     const showToken = (tok: TextToken): string => {
       if (tok.bidiLevel % 2 === 0) return showTextOf(tok, tok.text);
-      return showTextOf(tok, reverseByCodePoint(tok.text), tok.charColorsHex?.slice().reverse());
+      // A right-to-left word is shaped as written and drawn from its end (see
+      // `showTextRtl`): an Arabic word's letters take their forms in the order
+      // they are written.
+      const reversed = reverseByCodePoint(tok.text);
+      if (!tok.font.measure.clustered(reversed)) {
+        return tok.font.measure.showTextRtl(tok.text, mirrorCids?.get(tok.font));
+      }
+      return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());
     };
     // ISO 32000-1 §14.9.4 — text the Indic shaper set is drawn in an order of
     // its own (the short i of हि before the ha), and a glyph it formed may
@@ -1736,12 +1816,28 @@ function emitPageContent(
     const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
-      // …and so is a word drawn as boxes, whose glyphs name no character.
+      // …and so is a word drawn as boxes, whose glyphs name no character, and
+      // one that draws the face's missing glyph for a character it lacks,
+      // which reads back as itself but under 'word' (see `missingAsText`):
+      // LibreOffice's PDF names each so, Word's reads U+FFFD (our probe
+      // miss1, 21.12).
+      const lacking = (t: TextToken): boolean =>
+        t.font.missingAsText === true &&
+        [...t.text].some((ch) => t.font.parsed.glyphForCodepoint(ch.codePointAt(0)!) === 0);
+      // …and so is a symbol font's code drawn as what it reads as, where the
+      // token keeps the code (`writtenAs`, under 'libreoffice'): LibreOffice's
+      // PDF names each by its code (our probe sym1, 21.12).
+      const written = (t: TextToken): string | undefined =>
+        t.writtenAs !== undefined && [...t.writtenAs].length === [...t.text].length
+          ? t.writtenAs
+          : undefined;
+      // A symbol font's blank (U+F020) is a space, and named by its code too.
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
         t?.kind === 'text' &&
-        !t.isSpace &&
         t.tab !== true &&
-        (t.font.boxes === true || t.font.measure.clustered(t.text));
+        (written(t) !== undefined ||
+          (!t.isSpace &&
+            (t.font.boxes === true || t.font.measure.clustered(t.text) || lacking(t))));
       for (let i = 0; i < tokens.length; i++) {
         if (!shaped(tokens[i])) continue;
         let j = i;
@@ -1752,13 +1848,22 @@ function emitPageContent(
         // U+FFFD, as Word's PDF reads a face's missing glyph, in a text face
         // and in a symbol face alike (Symbol's at byte 80, where Word reads
         // `€`; our probe wsym3, 16.12).
-        for (let t = tokens[j]; shaped(t); t = tokens[++j])
-          text +=
-            t.font.boxes !== true
+        // A bidi mark the face leaves undrawn is not read back either.
+        for (let t = tokens[j]; shaped(t); t = tokens[++j]) {
+          const read =
+            written(t) ??
+            (t.font.boxes !== true
               ? t.text
               : t.listMarker === true
                 ? t.text.replace(/[\uE000-\uF8FF]/gu, '•')
-                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD');
+                : t.text.replace(/[\uF020-\uF0FF]/gu, '\uFFFD'));
+          text +=
+            t.font.bidiMarks === 'word'
+              ? read.replace(/[\u200E\u200F\u061C\u202A-\u202E]/gu, '')
+              : t.font.bidiMarks === 'libreoffice'
+                ? read.replace(/[\u200E\u200F\u202A-\u202E]/gu, '')
+                : read;
+        }
         let hex = '';
         for (const b of unicodeString(text).bytes) hex += b.toString(16).padStart(2, '0');
         open[i] = `/Span <</ActualText <${hex.toUpperCase()}>>> BDC`;
@@ -1781,7 +1886,7 @@ function emitPageContent(
       out.push('q');
       let sx: number = originX;
       let painted = '';
-      for (const tok of line.tokens) {
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         const hex = tok.kind === 'text' ? runBackgroundHex(tok.resolvedRun) : undefined;
         if (hex !== undefined) {
@@ -1817,7 +1922,7 @@ function emitPageContent(
       out.push('q');
       out.push(`${formatNumber(hr)} ${formatNumber(hg)} ${formatNumber(hb)} rg`);
       let hx: number = originX;
-      for (const tok of line.tokens) {
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         if (tok.kind === 'text' && tok.highlight === true) {
           out.push(
@@ -1843,8 +1948,18 @@ function emitPageContent(
       }
       out.push('q');
       let dx: number = originX;
-      for (const tok of line.tokens) {
+      // Where the underline the token continues began, and its kind: Word
+      // starts each underlined run's pattern again (Line.wordUnderlines).
+      let stretchX: number = originX;
+      let stretchStyle: string | undefined;
+      for (const tok of drawnTokens) {
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
+        const ruled = isDecorated(tok) ? tok.resolvedRun.underline : 'none';
+        if (ruled === 'none') stretchStyle = undefined;
+        else if (ruled !== stretchStyle) {
+          stretchStyle = ruled;
+          stretchX = dx;
+        }
         if (isDecorated(tok)) {
           const thickness = Math.max(0.4, tok.fontSizePt * 0.06);
           const paint = (hex: string): void => {
@@ -1852,7 +1967,11 @@ function emitPageContent(
             out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`);
           };
           paint(tok.resolvedRun.colorHex);
-          if (tok.resolvedRun.underline !== 'none') {
+          // §17.18.99 `words` rules the words and leaves the spaces bare (u1).
+          if (
+            tok.resolvedRun.underline !== 'none' &&
+            !(tok.resolvedRun.underline === 'words' && tok.isSpace)
+          ) {
             // §17.3.2.40 — the rule carries its own colour when the run gives
             // it one; the strike below always takes the text's.
             if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.underlineColorHex);
@@ -1861,19 +1980,45 @@ function emitPageContent(
             // fdo56679.docx rules its sentence thick and red and we drew the
             // hairline every other style got.
             const style = tok.resolvedRun.underline;
-            const heavy = style === 'thick' || style === 'dottedHeavy' || style === 'dashHeavy';
-            const t = heavy ? thickness * 2 : thickness;
-            const y = baselineY - tok.fontSizePt * 0.12 - t;
-            const dashed =
-              style === 'dotted' || style === 'dottedHeavy'
-                ? [t, t * 2]
-                : style === 'dash' || style === 'dashHeavy'
-                  ? [t * 4, t * 3]
-                  : undefined;
-            if (dashed) {
+            const word = line.wordUnderlines === true;
+            // Word sets a plain rule where the face's post table says.
+            const plain = word
+              ? wordPlainUnderline(style, tok.font.parsed, tok.fontSizePt)
+              : undefined;
+            const t = plain?.depthPt ?? (isHeavyUnderline(style) ? thickness * 2 : thickness);
+            const y = baselineY - (plain?.dropPt ?? tok.fontSizePt * 0.12) - t;
+            const dashed = word ? wordUnderlineDash(style) : underlineDash(style, t);
+            if (word && isWavyUnderline(style)) {
+              // Word's wave, a band as high as a plain rule is deep, from the
+              // stretch's start (underlineWaveHalves).
+              const [r, g, b] = hexToRgb01(
+                tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
+              );
+              out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`);
+              out.push(`${style === 'wavyHeavy' ? '0.96' : '0.24'} w`);
+              const top = baselineY - tok.fontSizePt * 0.12;
+              for (const [sx, sy, ax, ay, bx, by, ex, ey] of underlineWaveHalves(
+                stretchX,
+                dx,
+                dx + w,
+                top,
+                -thickness,
+                style,
+              )) {
+                out.push(
+                  `${formatNumber(sx)} ${formatNumber(sy)} m ${formatNumber(ax)} ${formatNumber(ay)} ` +
+                    `${formatNumber(bx)} ${formatNumber(by)} ${formatNumber(ex)} ${formatNumber(ey)} c S`,
+                );
+              }
+            } else if (dashed) {
               // A pattern has to be STROKED — a filled rectangle has no dash.
+              // Word's runs on from the start of its stretch.
+              const period = dashed.reduce((sum, n) => sum + n, 0);
+              const phase = word ? (dx - stretchX) % period : 0;
               out.push(`${formatNumber(t)} w`);
-              out.push(`[${dashed.map((n) => formatNumber(n)).join(' ')}] 0 d`);
+              out.push(
+                `[${dashed.map((n) => formatNumber(n)).join(' ')}] ${formatNumber(phase)} d`,
+              );
               const [r, g, b] = hexToRgb01(
                 tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
               );
@@ -2019,6 +2164,7 @@ function emitPageContent(
       extraPerSpace !== 0 ||
       hasImageToken ||
       hasMathToken ||
+      hasCheckBox ||
       hasRtl ||
       hasRise ||
       hasFauxItalic ||
@@ -2027,7 +2173,7 @@ function emitPageContent(
       // Per-token absolute positioning. Required for justify (inter-word
       // slack), inline images (text-mode exits), and BiDi (visual order
       // differs from logical order). Tokens are emitted in visual order.
-      const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+      const order = visualOrder ?? line.tokens.map((_, i) => i);
       const at = actualText(order.map((i) => line.tokens[i]!));
       let x: number = originX;
       for (let oi = 0; oi < order.length; oi++) {
@@ -2044,6 +2190,22 @@ function emitPageContent(
           x += tok.widthPt;
           continue;
         }
+        if (tok.formCheckBox !== undefined) {
+          if (inBT) {
+            out.push('ET');
+            inBT = false;
+          }
+          const frame = [1, 0, 0, 1, x, baselineY + (tok.risePt ?? 0)] as const;
+          const colour = tok.resolvedRun.colorHex;
+          for (const shape of formCheckBoxShapes(tok.formCheckBox, tok.widthPt, colour, frame)) {
+            for (const op of emitVectorShape(shape)) out.push(op);
+          }
+          forgetFontAndColour();
+          const tokenX0 = x;
+          x += tok.widthPt;
+          trackLink(tok.href, tok.anchor, order[oi]!, tok.text, tokenX0, x);
+          continue;
+        }
         if (!inBT) {
           out.push('BT');
           inBT = true;
@@ -2053,7 +2215,7 @@ function emitPageContent(
           switchFontIfNeeded(tok);
           // The `c` term leans the glyphs off the baseline: a fifth of the
           // height per unit of it, which is the slant a text italic carries.
-          const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+          const slant = italicShear(tok.synthetic);
           out.push(
             `1 0 ${formatNumber(slant)} 1 ` +
               `${formatNumber(x)} ${formatNumber(baselineY + (tok.risePt ?? 0))} Tm`,
@@ -2181,11 +2343,15 @@ function emitPageContent(
     }
     if (item.type === 'fill') {
       const [r, g, b] = hexToRgb01(item.fillColorHex);
+      // In a state of its own: a line may follow it here, and is set in the
+      // colour the last line left.
       out.push(
+        'q',
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
         `${formatNumber(item.x)} ${formatNumber(H - item.y - item.height)} ` +
           `${formatNumber(item.width)} ${formatNumber(item.height)} re`,
         'f',
+        'Q',
       );
       return;
     }
@@ -2194,12 +2360,24 @@ function emitPageContent(
       // picture puts it, in a state of its own: the cap and dash the border
       // pass sets for its whole batch are not in force here. Dropped, the
       // table in issue #136's text box lost its grid.
-      const dash = dashPatternFor(item.borderStyle);
       const [r, g, b] = hexToRgb01(item.borderColorHex);
+      const width = `${formatNumber(borderStrokeWidth(item))} w`;
+      const state = borderStrokeState(item);
+      out.push('q');
+      if (item.gapColorHex !== undefined) {
+        const [gr, gg, gb] = hexToRgb01(item.gapColorHex);
+        out.push(
+          '[] 0 d 0 J',
+          width,
+          `${formatNumber(gr)} ${formatNumber(gg)} ${formatNumber(gb)} RG`,
+          ...borderPathOps(item, H),
+          'S',
+        );
+      }
+      // A fresh state starts solid, so a solid rule only needs its cap.
       out.push(
-        'q',
-        dash === '' && item.exactEnds !== true ? '2 J' : `${dash || '[]'} 0 d 0 J`,
-        `${formatNumber(borderStrokeWidth(item))} w`,
+        state === '[] 0 d 2 J' ? '2 J' : state,
+        width,
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`,
         ...borderPathOps(item, H),
         'S',
@@ -2298,32 +2476,42 @@ function emitPageContent(
     let lastWidth = -1;
     let lastStroke = '';
     let lastStrokeState = '[] 0 d 2 J';
+    const setState = (state: string): void => {
+      if (state === lastStrokeState) return;
+      out.push(state);
+      lastStrokeState = state;
+    };
+    const setColor = (color: string): void => {
+      if (color === lastStroke) return;
+      const [r, g, bl] = hexToRgb01(color);
+      out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} RG`);
+      lastStroke = color;
+    };
+    // Each rule of a `double` takes a third of the declared width.
+    const setWidth = (b: BorderItem): void => {
+      const strokeW = borderStrokeWidth(b);
+      if (strokeW === lastWidth) return;
+      out.push(`${formatNumber(strokeW)} w`);
+      lastWidth = strokeW;
+    };
     for (const b of borders) {
-      const color = b.borderColorHex;
+      // A paragraph's patterned rule has its gaps painted first, white, as
+      // Word paints them (BorderItem.gapColorHex).
+      if (b.gapColorHex !== undefined) {
+        setState('[] 0 d 0 J');
+        setWidth(b);
+        setColor(b.gapColorHex);
+        out.push(...borderPathOps(b, H), 'S');
+      }
       // §18.18.3 names line PATTERNS, not just weights, and ISO 32000-1 §8.4.3.6
       // is where they belong. 57423.xlsx rules a whole band `dashed` and we drew
       // twelve continuous edges. The projecting cap set above would lengthen
       // every dash by half a width at each end and close the gaps, so a
       // patterned rule reverts to the butt cap §8.4.3.3 starts with, as does a
       // rule laid out end to end (BorderItem.exactEnds).
-      const dash = dashPatternFor(b.borderStyle);
-      const strokeState =
-        dash === '' && b.exactEnds !== true ? '[] 0 d 2 J' : `${dash || '[]'} 0 d 0 J`;
-      if (strokeState !== lastStrokeState) {
-        out.push(strokeState);
-        lastStrokeState = strokeState;
-      }
-      // Each rule of a `double` takes a third of the declared width.
-      const strokeW = borderStrokeWidth(b);
-      if (strokeW !== lastWidth) {
-        out.push(`${formatNumber(strokeW)} w`);
-        lastWidth = strokeW;
-      }
-      if (color !== lastStroke) {
-        const [r, g, bl] = hexToRgb01(color);
-        out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} RG`);
-        lastStroke = color;
-      }
+      setState(borderStrokeState(b));
+      setWidth(b);
+      setColor(b.borderColorHex);
       out.push(...borderPathOps(b, H));
       out.push('S');
     }
@@ -2370,14 +2558,10 @@ function emitPageContent(
 
   // A PICTURE paints in its OWN order: a metafile writes a label, lays a panel
   // over it and writes the label again as its own shadow, so the buried copy
-  // must stay buried. Its text is set the way an inline metafile's is — one run
-  // at a point, no tabs or links to carry.
-  for (const run of plan.pictures) {
-    if (run.length === 0) continue;
-    if (tagging) out.push('/Artifact BMC');
-    for (const item of run) emitInOrder(item);
-    if (tagging) out.push('EMC');
-  }
+  // must stay buried. Each item is marked as the passes mark theirs, as a part
+  // of its figure where it has one: a group whose members cover each other's
+  // words paints here too, and its words are not decoration.
+  for (const run of plan.pictures) emitTaggedRuns(out, run, tagging, emitInOrder);
 
   // §19.3.1 — and a page that states its own order paints in it, kind by kind
   // ignored. A slide's shape tree IS that order. Tagged, each item is marked as

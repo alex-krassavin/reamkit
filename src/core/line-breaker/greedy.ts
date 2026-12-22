@@ -32,10 +32,13 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  *                   (see `WORD_SPACE_SHRINK` and {@link squeezeBeatsStretch}).
  *                   Off, the glue's shrink is not looked at. `measure`: the
  *                   natural width of a line its items' sum does not give
- *                   ({@link LineMeasure}). `sides`: the lines that may hold
- *                   nothing — a side of a text frame Word leaves blank when
- *                   the next word does not fit it; each one left so is added
- *                   to `skipped`, and has no break of its own.
+ *                   ({@link LineMeasure}). `passes`: whether an opportunity is
+ *                   none on the line begun at `start`, as one inside a word the
+ *                   line does not open with: the word stands whole there or not
+ *                   at all. `sides`: the lines that may hold nothing — a side of
+ *                   a text frame or a drawing left blank when the next word does
+ *                   not fit it; each one left so is added to `skipped` with the
+ *                   width of that word, and has no break of its own.
  * @returns Indices into `items` where each line ends — the same shape
  *          {@link breakLines} returns, so the layout consumer is identical.
  */
@@ -45,8 +48,9 @@ export function greedyBreakLines(
   options: {
     readonly shrink?: boolean;
     readonly measure?: LineMeasure;
+    readonly passes?: (start: number, breakAt: number, line: number) => boolean;
     readonly sides?: ReadonlySet<number>;
-    readonly skipped?: Set<number>;
+    readonly skipped?: Map<number, number>;
   } = {},
 ): ReadonlyArray<number> {
   if (items.length === 0) return [];
@@ -122,18 +126,23 @@ export function greedyBreakLines(
     }
     const item = items[i]!;
     const forced = item.type === 'penalty' && item.penalty <= FORCED_BREAK;
+    if (!forced && options.passes?.(lineStart, i, lineNo) === true) {
+      i++;
+      continue;
+    }
     const fits = fitsAt(lineStart, i, lineNo, lastGood);
 
     // A side of a frame that cannot hold even the first word stays blank, and
     // the word goes on to the next line's width (see `sides`).
     if (!fits && lastGood < 0 && options.sides?.has(lineNo) === true) {
-      options.skipped?.add(lineNo);
+      options.skipped?.set(lineNo, naturalWidth(lineStart, i, lineNo));
       lineNo++;
-      continue; // re-process i against the next line (no i++)
+      i = lineStart; // again, against the next line
+      continue;
     }
 
     // The content up to here overflows but an earlier break fit — close the line
-    // at that break and re-examine i on the fresh line (also rescues an
+    // at that break and go on with the fresh line (also rescues an
     // overflowing forced/last line). Checked before `forced` so a too-wide final
     // word spills onto its own line instead of overrunning the box.
     if (!fits && lastGood >= 0) {
@@ -141,7 +150,9 @@ export function greedyBreakLines(
       lineStart = lastGood + 1;
       lineNo++;
       lastGood = -1;
-      continue; // re-process i against the new line (no i++)
+      // Again from its start: a break passed over above may be one on this line.
+      i = lineStart;
+      continue;
     }
 
     if (forced) {

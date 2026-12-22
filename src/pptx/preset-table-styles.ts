@@ -12,10 +12,18 @@
 // `lt1`, `dk1`), which is what lets one definition serve every deck: the same
 // style is blue under one theme and green under another.
 //
-// Two GUIDs the corpus references are NOT here, because no deck in it embeds
-// them and inventing a definition would be worse than drawing none —
-// `{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}` and
-// `{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}`.
+// Two the corpus names, Medium Style 1 (`{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}`,
+// tdf135843_insideH) and Light Style 1 - Accent 1
+// (`{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}`, tdf156718), no deck in it embeds.
+// Theirs are read off PowerPoint itself: a deck naming each with no definition,
+// every cell's fill, four rules and text read back from PowerPoint for Mac under
+// a theme with every slot it could name told apart (probes i9t, i9u, i9v), the
+// same readout returning Medium Style 2 - Accent 1's own definition above to the
+// colour. Medium Style 1 is dk1 and lt1 (not tx1/bg1): ruled in dk1 round the
+// table and between its rows, a header in dk1, bands at a fifth of it, a double
+// 4 pt rule over the last row. Light Style 1 - Accent 1 writes in tx1, ruled in
+// accent1 above and below the table, the header and the last row, its bands
+// accent1 at a fifth of its strength.
 
 import type { PoNode } from '@/core/po-helpers';
 import { poAttr, poIs } from '@/core/po-helpers';
@@ -113,6 +121,53 @@ const PRESETS: ReadonlyMap<string, string> = new Map([
       'ttom><a:ln><a:noFill/></a:ln></a:bottom><a:insideH><a:ln><a:noFill/></a:ln></a:insideH><a:in' +
       'sideV><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle>' +
       '</a:wholeTbl></a:tblStyle>',
+  ],
+  // Medium Style 1 (read off PowerPoint, see above)
+  [
+    '{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}',
+    '<a:tblStyle styleId="{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}" styleName="Medium Style 1"><a:whol' +
+      'eTbl><a:tcTxStyle><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schemeClr val="' +
+      'dk1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="12700" cmpd="sng"><a:solidFill><a:sche' +
+      'meClr val="dk1"/></a:solidFill></a:ln></a:left><a:right><a:ln w="12700" cmpd="sng"><a:solidFill' +
+      '><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:right><a:top><a:ln w="12700" cmpd="sng"><a:so' +
+      'lidFill><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:top><a:bottom><a:ln w="12700" cmpd="sn' +
+      'g"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:bottom><a:insideH><a:ln w="127' +
+      '00" cmpd="sng"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:insideH><a:insideV' +
+      '><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="lt1"/></a' +
+      ':solidFill></a:fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFil' +
+      'l><a:schemeClr val="dk1"><a:tint val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle>' +
+      '</a:band1H><a:band2H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band2H><a:band1V><a:tcStyle><a:tcBdr/' +
+      '><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="20000"/></a:schemeClr></a:solidFill><' +
+      '/a:fill></a:tcStyle></a:band1V><a:lastCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle' +
+      '></a:lastCol><a:firstCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstCol><a:' +
+      'lastRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:top><a:ln w="50800" cmpd="dbl"><a:solidFill' +
+      '><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:solidFill><a:schemeC' +
+      'lr val="lt1"/></a:solidFill></a:fill></a:tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b="on"><a' +
+      ':fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle>' +
+      '<a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tc' +
+      'Style></a:firstRow></a:tblStyle>',
+  ],
+  // Light Style 1 - Accent 1 (read off PowerPoint, see above)
+  [
+    '{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}',
+    '<a:tblStyle styleId="{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}" styleName="Light Style 1 - Accent ' +
+      '1"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schem' +
+      'eClr val="tx1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left><a:r' +
+      'ight><a:ln><a:noFill/></a:ln></a:right><a:top><a:ln w="12700" cmpd="sng"><a:solidFill><a:scheme' +
+      'Clr val="accent1"/></a:solidFill></a:ln></a:top><a:bottom><a:ln w="12700" cmpd="sng"><a:solidFi' +
+      'll><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom><a:insideH><a:ln><a:noFill/></a:' +
+      'ln></a:insideH><a:insideV><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:' +
+      'fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr ' +
+      'val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H' +
+      '><a:band2H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band2H><a:band1V><a:tcStyle><a:tcBdr/><a:fill><' +
+      'a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fi' +
+      'll></a:tcStyle></a:band1V><a:lastCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:' +
+      'lastCol><a:firstCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstCol><a:lastR' +
+      'ow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:top><a:ln w="12700" cmpd="sng"><a:solidFill><a:s' +
+      'chemeClr val="accent1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:noFill/></a:fill></a:' +
+      'tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:bottom><a:ln w="127' +
+      '00" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom></a:tcB' +
+      'dr><a:fill><a:noFill/></a:fill></a:tcStyle></a:firstRow></a:tblStyle>',
   ],
 ]);
 

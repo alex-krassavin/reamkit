@@ -8,9 +8,11 @@ import type {
   CellShading,
   FontFamilyMap,
   FrameProperties,
+  LatinForm,
   Ligatures,
   NumberingReference,
   RunProperties,
+  ScriptType,
   TabStop,
   TextOutline,
   UnderlineStyle,
@@ -35,6 +37,12 @@ export interface ResolvedRunProperties {
   readonly caps: boolean;
   /** §17.3.2.33 `w:smallCaps` — displayed in capitals, the lower case smaller. */
   readonly smallCaps: boolean;
+  /** §17.3.2.41 `w:vanish` — hidden text; absent when it shows. */
+  readonly hidden?: boolean;
+  /** §17.3.2.44 `w:webHidden` — hidden on a web page; absent when it is not. */
+  readonly webHidden?: boolean;
+  /** §17.3.2.36 `w:specVanish` — see `RunProperties.specVanish`; absent when unstated. */
+  readonly specVanish?: boolean;
   readonly fontSizePt: Pt;
   /** §17.3.2.38 — `fontSizePt` is the root default, which no layer of the cascade stated. */
   readonly fontSizeDefault?: boolean;
@@ -53,15 +61,35 @@ export interface ResolvedRunProperties {
   readonly eastAsiaEmpty?: boolean;
   /**
    * §17.3.2.26 — `w:hint="eastAsia"` holds: the characters Western and East
-   * Asian text share are set in the eastAsia font (see `fontSlotOf`).
+   * Asian text share are set in the eastAsia font (see `fontSlotOf`). Or
+   * `w:hint="cs"`, which Word sets no character otherwise by and LibreOffice
+   * sets the run's weak ones complex by (see `withLibreOfficeScriptTypes`).
    */
-  readonly fontHint?: 'eastAsia';
+  readonly fontHint?: 'eastAsia' | 'cs';
   readonly verticalAlign: VerticalAlign;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;
   readonly rtl: boolean;
   /** §17.3.2.7 `w:cs` — the run is complex script whole; absent when it is not. */
   readonly complexScript?: boolean;
+  /**
+   * §17.3.2.2 `w:bCs`, §17.3.2.17 `w:iCs`, §17.3.2.39 `w:szCs` — what a run
+   * marked `rtl` or `complexScript` is set bold, italic and at; on such a run
+   * of a Word source, `bold`, `italic` and `fontSizePt` are these already.
+   */
+  readonly boldCs?: boolean;
+  readonly italicCs?: boolean;
+  readonly fontSizeCsPt?: Pt;
+  /** Italic drawn as the upright faces leaning so (see `RunProperties.italicShear`). */
+  readonly italicShear?: number;
+  /** A European number Word draws in the run's ascii face (see `RunProperties.europeanNumber`). */
+  readonly europeanNumber?: true;
+  /** Fullwidth digits Word draws in the run's eastAsia face (see `RunProperties.eastAsianNumber`). */
+  readonly eastAsianNumber?: true;
+  /** LibreOffice's script type of the run's characters (see `RunProperties.scriptType`). */
+  readonly scriptType?: ScriptType;
+  /** The `w:b`, `w:i` and `w:sz` of a complex-script run (see `RunProperties.latinForm`). */
+  readonly latinForm?: LatinForm;
   /**
    * Natural language (`w:lang @w:val`). Optional — only set when the source
    * specifies one; consumed by the tagged-PDF per-element `/Lang`, never layout.
@@ -72,6 +100,11 @@ export interface ResolvedRunProperties {
    * names one: which of the Han faces draws its ideographs.
    */
   readonly eastAsianLang?: string;
+  /**
+   * The language the run's complex-script text is written in, where the
+   * source names one: how Word reads its right-to-left numbers.
+   */
+  readonly bidiLang?: string;
   /** §17.3.2.32 — the background painted behind the run's glyphs. */
   readonly shadingColorHex?: string;
   /** §17.3.2.15 — the run's highlight, which shows over its shading. */
@@ -101,21 +134,33 @@ export interface ResolvedParagraphProperties {
    * Word does not give it to the document's first paragraph.
    */
   readonly spacingBeforeAuto?: Pt;
+  /** The `w:before` the automatic space stands over: what is left where a layer turns it off. */
+  readonly spacingBeforeStated?: Pt;
   readonly spacingAfter: Pt;
   /**
    * §17.3.1.1 `w:afterAutospacing` — present, and equal to
    * {@link spacingAfter}, where the space after is the automatic (HTML) one.
    */
   readonly spacingAfterAuto?: Pt;
+  /** The `w:after` the automatic space stands over (see {@link spacingBeforeStated}). */
+  readonly spacingAfterStated?: Pt;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
+  /**
+   * Where the package leaves `w:pPrDefault` out: {@link spacingAfter} is the
+   * cascade's root, which Word sets in its template's instead (see
+   * `StyleSheet.wordTemplate`).
+   */
+  readonly spacingAfterDefault?: boolean;
+  /** …and so {@link spacingLine}. */
+  readonly spacingLineDefault?: boolean;
   readonly indentLeft: Pt;
   readonly indentRight: Pt;
   readonly indentFirstLine: Pt;
   readonly pageBreakBefore: boolean;
-  /** §17.3.1.14 — on the same page as the start of the next paragraph. */
+  /** §17.3.1.15 — on the same page as the start of the next paragraph. */
   readonly keepNext: boolean;
-  /** §17.3.1.15 — every line on one page. */
+  /** §17.3.1.14 — every line on one page. */
   readonly keepLines: boolean;
   /** §17.3.1.44 — no first or last line left alone on a page. */
   readonly widowControl: boolean;
@@ -217,4 +262,15 @@ export const DEFAULT_RESOLVED_PARAGRAPH: ResolvedParagraphProperties = {
   contextualSpacing: false,
   tabs: [],
   bidi: false,
+};
+
+/**
+ * {@link DEFAULT_RESOLVED_PARAGRAPH} for a package that leaves `w:pPrDefault`
+ * out: the same, marking its space after and its line spacing as the root's,
+ * which Word sets in its template's instead (see `StyleSheet.wordTemplate`).
+ */
+export const TEMPLATE_RESOLVED_PARAGRAPH: ResolvedParagraphProperties = {
+  ...DEFAULT_RESOLVED_PARAGRAPH,
+  spacingAfterDefault: true,
+  spacingLineDefault: true,
 };

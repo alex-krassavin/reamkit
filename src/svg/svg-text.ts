@@ -26,15 +26,31 @@ import type {
 } from '@/layout/page-doc';
 import type { ImageCrop } from '@/core/document-model';
 import type { VectorShape } from '@/core/vector';
+import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import { reverseByCodePoint } from '@/core/bidi';
+import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
-import { FAUX_ITALIC_SHEAR, computeJustifyExtra, lineVisualOrder } from '@/layout/line-paint';
+import { formCheckBoxShapes } from '@/layout/form-check-box';
+import {
+  computeJustifyExtra,
+  italicShear,
+  lineReorders,
+  lineVisualOrder,
+} from '@/layout/line-paint';
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
+import {
+  isHeavyUnderline,
+  isWavyUnderline,
+  underlineDash,
+  underlineWaveHalves,
+  wordPlainUnderline,
+  wordUnderlineDash,
+} from '@/core/underline-pattern';
 
 /** The colour of a comment range's highlight — the PDF emitter's. */
 const HIGHLIGHT_HEX = 'fff3a3';
@@ -65,14 +81,21 @@ export class SvgGlyphs {
       face = this.faceIds.size;
       this.faceIds.set(font.parsed.raw, face);
     }
-    const key = `g${String(face)}-${String(gid)}`;
+    // A glyph a face draws off its program's place, in the middle of a cell
+    // (see `ParsedTtf.glyphShifts`), is a path of its own, moved as the PDF's
+    // embedded program moves it.
+    const shift = (font.parsed.glyphShifts?.get(gid) ?? 0) / font.parsed.unitsPerEm;
+    const key = `g${String(face)}-${String(gid)}${shift === 0 ? '' : `s${fmtEm(shift)}`}`;
     const known = this.ids.get(key);
     if (known !== undefined) return known;
-    const path = source.path(gid);
-    if (!path || path.length === 0) {
+    // A glyph the face keeps only to show a format control (a ZWNJ's bar, a
+    // ZWJ's crossed one) draws nothing, as the PDF's subset leaves it.
+    const outline = formatControlGlyphs(font.parsed).has(gid) ? undefined : source.path(gid);
+    if (!outline || outline.length === 0) {
       this.ids.set(key, null);
       return null;
     }
+    const path = shift === 0 ? outline : outline.map((seg) => movedSegment(seg, shift));
     this.defs.push(`<path id="${key}" d="${svgPathData(path, fmtEm)}"/>`);
     this.ids.set(key, key);
     return key;
@@ -167,11 +190,15 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   const lineFs = line.maxFontSizePt || 12;
   const boxAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
   const boxDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
+  // The tokens, in the order they stand on the page (UAX #9 L2): the shading
+  // and the rules are laid under the glyphs in this order too.
+  const order = lineReorders(line) ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+  const drawn = order.map((i) => line.tokens[i]!);
 
   // §17.3.2.32 — a run's own background, behind its glyphs; and a comment
   // range's highlight. Both span the line's box, as in the PDF.
   let x = originX;
-  for (const tok of line.tokens) {
+  for (const tok of drawn) {
     const w = advance(tok);
     if (tok.kind === 'text') {
       const hex =
@@ -188,24 +215,38 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
 
   // §17.3.2.40 `w:u` / §17.3.2.9 `w:strike` — the rules, drawn before the
   // glyphs as the PDF draws them.
+  // Word starts each underlined run's pattern again (Line.wordUnderlines).
   x = originX;
-  for (const tok of line.tokens) {
+  let stretchX = originX;
+  let stretchStyle: string | undefined;
+  for (const tok of drawn) {
     const w = advance(tok);
+    const ruled = tok.kind === 'text' ? tok.resolvedRun.underline : 'none';
+    if (ruled === 'none') stretchStyle = undefined;
+    else if (ruled !== stretchStyle) {
+      stretchStyle = ruled;
+      stretchX = x;
+    }
     if (tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike)) {
-      emitDecoration(out, tok, x, w, baseline);
+      emitDecoration(out, tok, x, w, baseline, line.wordUnderlines === true ? stretchX : undefined);
     }
     x += w;
   }
 
-  // The tokens, in the order they stand on the page.
-  const hasRtl = line.tokens.some((t) => t.bidiLevel % 2 === 1);
-  const order = hasRtl ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
+  // The tokens themselves, in that order.
   x = originX;
   for (const i of order) {
     const tok = line.tokens[i]!;
     if (tok.kind === 'image') emitImageToken(out, tok, x, baseline, ctx);
     else if (tok.kind === 'math') emitMathToken(out, tok, x, baseline, ctx);
-    else emitTextToken(out, tok, x, baseline, ctx);
+    else if (tok.formCheckBox !== undefined) {
+      // §17.16.5.20 — a form checkbox, drawn in its run's colour, not shown.
+      const frame = [1, 0, 0, -1, x, baseline - (tok.risePt ?? 0)] as const;
+      const colour = tok.resolvedRun.colorHex;
+      for (const shape of formCheckBoxShapes(tok.formCheckBox, tok.widthPt, colour, frame)) {
+        ctx.shape(out, shape);
+      }
+    } else emitTextToken(out, tok, x, baseline, ctx);
     x += advance(tok);
   }
 
@@ -241,11 +282,16 @@ function emitTextToken(
   // §9.3.3's horizontal scaling: a condensed face drawn from a regular one, and
   // a run the document sets narrower than its face (§17.3.2.43).
   const scale = (tok.synthetic?.widthScale ?? 1) * (tok.resolvedRun.widthScale ?? 1);
-  const slant = tok.synthetic?.italic === true ? FAUX_ITALIC_SHEAR : 0;
+  const slant = italicShear(tok.synthetic);
   const rise = tok.risePt ?? 0;
   const reversed = tok.bidiLevel % 2 === 1;
   const text = reversed ? reverseByCodePoint(tok.text) : tok.text;
-  const run = tok.font.measure.glyphRun(text);
+  // A right-to-left word is shaped as written and drawn from its end, as the
+  // PDF draws it (see `showTextRtl`).
+  const run =
+    reversed && !tok.font.measure.clustered(text)
+      ? tok.font.measure.glyphRunRtl(tok.text)
+      : tok.font.measure.glyphRun(text);
   const upem = tok.font.parsed.unitsPerEm;
   const spacingEm = (tok.resolvedRun.letterSpacingPt ?? 0) / (size * scale);
   // ISO 32000-1 §9.3.6 — the faked bold (a stroke a thirtieth of the em wide,
@@ -309,34 +355,52 @@ function emitAsText(out: Array<string>, tok: TextToken, x: number, baseline: num
   );
 }
 
-/** A run's underline and strikethrough, where the PDF emitter draws them. */
+/**
+ * A run's underline and strikethrough, where the PDF emitter draws them.
+ * `wordFrom` is where the underlined stretch the token continues began, on a
+ * line whose underlines are drawn as Word draws them (Line.wordUnderlines).
+ */
 function emitDecoration(
   out: Array<string>,
   tok: TextToken,
   x: number,
   w: number,
   baseline: number,
+  wordFrom?: number,
 ): void {
   const size = tok.fontSizePt;
   const thickness = Math.max(0.4, size * 0.06);
   const style = tok.resolvedRun.underline;
-  if (style !== 'none') {
+  // §17.18.99 `words` rules the words and leaves the spaces bare.
+  if (style !== 'none' && !(style === 'words' && tok.isSpace)) {
     // §17.3.2.40 — the rule carries its own colour when the run gives one;
     // §17.18.99 — a heavy style is twice the weight, a double is two rules.
     const hex = tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex;
-    const heavy = style === 'thick' || style === 'dottedHeavy' || style === 'dashHeavy';
-    const t = heavy ? thickness * 2 : thickness;
-    const top = baseline + size * 0.12;
-    const dashed =
-      style === 'dotted' || style === 'dottedHeavy'
-        ? [t, t * 2]
-        : style === 'dash' || style === 'dashHeavy'
-          ? [t * 4, t * 3]
-          : undefined;
-    if (dashed) {
+    // Word sets a plain rule where the face's post table says.
+    const plain =
+      wordFrom !== undefined ? wordPlainUnderline(style, tok.font.parsed, size) : undefined;
+    const t = plain?.depthPt ?? (isHeavyUnderline(style) ? thickness * 2 : thickness);
+    const top = baseline + (plain?.dropPt ?? size * 0.12);
+    const dashed = wordFrom !== undefined ? wordUnderlineDash(style) : underlineDash(style, t);
+    if (wordFrom !== undefined && isWavyUnderline(style)) {
+      const d = underlineWaveHalves(wordFrom, x, x + w, top, thickness, style)
+        .map(
+          ([sx, sy, ax, ay, bx, by, ex, ey]) =>
+            `M${fmt(sx)} ${fmt(sy)}C${fmt(ax)} ${fmt(ay)} ${fmt(bx)} ${fmt(by)} ${fmt(ex)} ${fmt(ey)}`,
+        )
+        .join('');
+      if (d) {
+        out.push(
+          `<path d="${d}" fill="none" stroke="#${hex}" stroke-width="${style === 'wavyHeavy' ? '0.96' : '0.24'}"/>`,
+        );
+      }
+    } else if (dashed) {
+      const period = dashed.reduce((sum, n) => sum + n, 0);
+      const phase = wordFrom !== undefined ? (x - wordFrom) % period : 0;
       out.push(
         `<line x1="${fmt(x)}" y1="${fmt(top + t / 2)}" x2="${fmt(x + w)}" y2="${fmt(top + t / 2)}" ` +
-          `stroke="#${hex}" stroke-width="${fmt(t)}" stroke-dasharray="${dashed.map(fmt).join(' ')}"/>`,
+          `stroke="#${hex}" stroke-width="${fmt(t)}" stroke-dasharray="${dashed.map(fmt).join(' ')}"` +
+          `${phase > 0 ? ` stroke-dashoffset="${fmt(phase)}"` : ''}/>`,
       );
     } else {
       out.push(
@@ -562,6 +626,19 @@ function escapeXml(s: string): string {
 function fmt(n: number): string {
   const r = Math.round(n * 100) / 100;
   return Object.is(r, -0) ? '0' : String(r);
+}
+
+/** A path segment moved `dx` right. */
+function movedSegment(seg: PathSeg, dx: number): PathSeg {
+  switch (seg.op) {
+    case 'move':
+    case 'line':
+      return { ...seg, x: seg.x + dx };
+    case 'cubic':
+      return { ...seg, x1: seg.x1 + dx, x2: seg.x2 + dx, x: seg.x + dx };
+    case 'close':
+      return seg;
+  }
 }
 
 /** A coordinate in a one-unit em, to a ten-thousandth of it. */

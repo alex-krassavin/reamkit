@@ -31,11 +31,17 @@ import type {
 import type { DrawingBox } from '@/excel/column-bands';
 
 import { langOfCharset } from '@/core/fonts/scripts';
+import {
+  DEFAULT_INSET_LR_PT,
+  DEFAULT_INSET_TB_PT,
+  quarterTurns,
+} from '@/core/drawingml/shape-render';
+import { chartLosses } from '@/core/drawingml/chart-losses';
 import { pt } from '@/core/ir';
-import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
+import { DEFAULT_RESOLVED_RUN, EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
 import {
-  cellPaintsVisibly,
+  cellPaintsSomething,
   noteKey,
   printableHeightPt,
   printableWidthPt,
@@ -303,6 +309,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       headingSink,
       ...(drawingExtentPt ? { drawingExtentPt } : {}),
       ...(screen ? {} : { drawingBoxesPt: drawingBoxes(ws, [...controlBlocks, ...noteBlocks]) }),
+      // A chart sheet's chart fills its one page, whatever grid lies under it.
+      ...(!screen && ws.grid.chartSheet !== true && printsOwnDrawings(ws)
+        ? { ownDrawings: true }
+        : {}),
     });
 
     // Each sheet's header/footer band and page geometry are its own — and a
@@ -368,32 +378,42 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // grid — out-of-flow floats, which take no room — and a drawing anchored
     // in a later column band goes in beside that band's table.
     const drawings: Array<BodyElement> = [];
+    // The drawing part's own objects, each with its anchor's place in it.
+    const ownDrawings: Array<{
+      readonly order: number | undefined;
+      readonly drawing: BodyElement;
+    }> = [];
 
-    // §20.5: the sheet's chart frames render as blocks after its grid,
-    // anchor-ordered (resolved chart data lives in sheet.chartData). Paper
-    // leaves out what the sheet keeps for the window (§20.5.2.3).
+    // §20.5: the sheet's chart frames render as blocks after its grid
+    // (resolved chart data lives in sheet.chartData). Paper leaves out what
+    // the sheet keeps for the window (§20.5.2.3).
     // §18.3.1.99 — a chart sheet's chart prints filling the page between its
     // margins, whatever size the window last gave it.
     const pageFilling = ws.grid.chartSheet === true && !screen;
     for (const ref of ws.charts ?? []) {
       if (ref.screenOnly && !screen) continue;
-      drawings.push({
-        kind: 'chart',
-        chart: pageFilling
-          ? {
-              ...anchorFloat(0, 0, 1),
-              chartRelId: ref.chartPartPath,
-              width: pt(printableWidthPt(ws.grid)),
-              height: pt(printableHeightPt(ws.grid)),
-              paragraphProperties: {},
-            }
-          : {
-              ...anchorFloat(ref.xPt, ref.yPt, scaleSink.value),
-              chartRelId: ref.chartPartPath,
-              width: pt(ref.widthPt * scaleSink.value),
-              height: pt(ref.heightPt * scaleSink.value),
-              paragraphProperties: {},
-            },
+      const chart = sheet.chartData?.get(ref.chartPartPath);
+      if (chart) options.losses?.push(...chartLosses(chart, `sheet "${ws.name}"`));
+      ownDrawings.push({
+        order: ref.order,
+        drawing: {
+          kind: 'chart',
+          chart: pageFilling
+            ? {
+                ...anchorFloat(0, 0, 1),
+                chartRelId: ref.chartPartPath,
+                width: pt(printableWidthPt(ws.grid)),
+                height: pt(printableHeightPt(ws.grid)),
+                paragraphProperties: {},
+              }
+            : {
+                ...anchorFloat(ref.xPt, ref.yPt, scaleSink.value),
+                chartRelId: ref.chartPartPath,
+                width: pt(ref.widthPt * scaleSink.value),
+                height: pt(ref.heightPt * scaleSink.value),
+                paragraphProperties: {},
+              },
+        },
       });
     }
 
@@ -401,14 +421,20 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // bytes live in sheet.resources). Like charts, placement collapses to inline.
     for (const img of ws.images ?? []) {
       if (img.screenOnly && !screen) continue;
-      drawings.push({
-        kind: 'image',
-        image: {
-          ...anchorFloat(img.xPt, img.yPt, scaleSink.value),
-          resource: img.resourceId,
-          width: pt(img.widthPt * scaleSink.value),
-          height: pt(img.heightPt * scaleSink.value),
-          paragraphProperties: {},
+      ownDrawings.push({
+        order: img.order,
+        drawing: {
+          kind: 'image',
+          image: {
+            ...anchorFloat(img.xPt, img.yPt, scaleSink.value),
+            resource: img.resourceId,
+            width: pt(img.widthPt * scaleSink.value),
+            height: pt(img.heightPt * scaleSink.value),
+            ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
+            ...(img.flipH ? { flipH: true } : {}),
+            ...(img.flipV ? { flipV: true } : {}),
+            paragraphProperties: {},
+          },
         },
       });
     }
@@ -418,8 +444,20 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // what the anchor's tracks were measured in.
     for (const [i, shape] of (ws.shapes ?? []).entries()) {
       if (!screen && ws.screenOnlyShapes?.has(i)) continue;
-      drawings.push({ kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) });
+      ownDrawings.push({
+        order: ws.shapeOrder?.[i],
+        drawing: { kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) },
+      });
     }
+
+    // §20.5.2.35 — a drawing's objects are painted in the order the drawing
+    // writes them, each over those before it, whatever their kind and whatever
+    // row they are anchored at (Excel's PDF of our probe x8f). Painted kind by
+    // kind, a picture laid over a shape came out under it.
+    const inOrder = ownDrawings.every((p) => p.order !== undefined)
+      ? [...ownDrawings].sort((a, b) => a.order! - b.order!)
+      : ownDrawings;
+    for (const p of inOrder) drawings.push(p.drawing);
 
     // A sheet whose drawings run wider than the page paginates ACROSS them, the
     // way a wide grid paginates across its columns ("down, then over"). With no
@@ -454,6 +492,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     for (const shape of noteBlocks) {
       drawings.push({ kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) });
     }
+    // …and the page has to paint them so: left to the page's passes, every
+    // picture went down before any shape, and a picture written over a shape
+    // still lay under it.
+    stackInOrder(drawings);
 
     // On paper the drawings go down the pages with the grid: each table takes
     // the ones over the columns it prints (TableOverlay), and every page shows
@@ -568,14 +610,12 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       detail: `${String(sheet.embeddedObjects)} embedded object(s) not rendered — an OLE embedding draws as an icon from a metafile preview`,
     });
   }
-  // …and a picture that IS a metafile is the same gap without the OLE wrapper:
-  // WithDrawing.xlsx anchors five and three of them are WMF/EMF, which both
-  // references draw and no page of ours does.
+  // …and a picture we know no way to draw leaves its frame empty.
   if (sheet.metafilePictures) {
     options.losses?.push({
       severity: 'dropped',
       feature: 'images',
-      detail: `${String(sheet.metafilePictures)} picture(s) not rendered — a WMF/EMF/PICT metafile is replayed, not embedded; the anchor keeps its space`,
+      detail: `${String(sheet.metafilePictures)} picture(s) not rendered — neither a raster image nor a metafile (EMF, WMF) that can be played; the anchor keeps its space`,
     });
   }
   // On a screen every sheet is a section, one alone included: the section is
@@ -604,6 +644,8 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     ...(sheet.info ? { info: sheet.info } : {}),
     // A sheet's drawings float over its cells and hide what they cover.
     floatsOverText: true,
+    // …and the text of its shapes stands on Excel's lines.
+    typesetBy: 'excel',
   };
 }
 
@@ -1013,8 +1055,10 @@ function sheetPrintsAnything(ws: Sheet, styles: XlsxStyles): boolean {
   // A cell that paints is on the page with nothing in it, and a sheet of them
   // is a sheet: 48779.xlsx is one workbook of three tabs whose whole content is
   // A1 filled red, and judged on values alone all three read as empty — the
-  // last one standing printed, and it was one of the blank two.
-  if (ws.grid.cells.some((c) => cellPaintsVisibly(c, styles))) return true;
+  // last one standing printed, and it was one of the blank two. A white fill
+  // paints as much as a red one: Excel for Mac prints our probe x9a7, blank
+  // cells filled white and nothing else, on two pages.
+  if (ws.grid.cells.some((c) => cellPaintsSomething(c, styles))) return true;
   if ((ws.charts?.length ?? 0) > 0) return true;
   if ((ws.images?.length ?? 0) > 0) return true;
   if ((ws.shapes?.length ?? 0) > 0) return true;
@@ -1067,18 +1111,19 @@ function withDrawingsByBand(
   };
   const byBand: Array<Array<BodyElement>> = lefts.map(() => []);
   for (const el of drawings) {
-    const x = floatLeftPt(el);
-    if (x === undefined) {
+    const span = floatSpanPt(el);
+    if (span === undefined) {
       byBand[0]!.push(el);
       continue;
     }
+    const x = span.left;
     // A drawing WIDER than its band runs on into the next ones, and each page
     // shows the slice that falls on it — the same picture, re-anchored to that
     // band's left edge and clipped by the paper. Emitted once, picture.xlsx's
     // coin ended at the first page's edge and the two pages after it, which
     // every reader fills with the rest of it, came out blank.
     const start = bandOf(x);
-    const right = x + (floatWidthPt(el) ?? 0);
+    const right = span.right;
     for (let band = start; band < lefts.length; band++) {
       if (band > start && right <= lefts[band]!) break;
       byBand[band]!.push(shiftFloatLeft(el, lefts[band]!));
@@ -1122,9 +1167,10 @@ function intoOverlays(
     if (el.kind !== 'table' || !el.table.overlay) return el;
     const o = el.table.overlay;
     const over = drawings.filter((d) => {
-      const x = floatLeftPt(d);
-      const w = floatWidthPt(d) ?? 0;
-      return x !== undefined && x < o.sheetLeftPt + o.widthPt && x + w > o.sheetLeftPt;
+      const span = floatSpanPt(d);
+      return (
+        span !== undefined && span.left < o.sheetLeftPt + o.widthPt && span.right > o.sheetLeftPt
+      );
     });
     for (const d of over) taken.add(d);
     if (over.length === 0) {
@@ -1137,6 +1183,19 @@ function intoOverlays(
     grid: framed,
     loose: drawings.filter((d) => !taken.has(d) && (!printArea || floatLeftPt(d) === undefined)),
   };
+}
+
+/**
+ * Whether a sheet prints charts, pictures or shapes of its own drawing part.
+ *
+ * @param ws The sheet.
+ */
+function printsOwnDrawings(ws: Sheet): boolean {
+  return (
+    (ws.charts ?? []).some((c) => !c.screenOnly) ||
+    (ws.images ?? []).some((p) => !p.screenOnly) ||
+    (ws.shapes ?? []).some((_, i) => !ws.screenOnlyShapes?.has(i))
+  );
 }
 
 /**
@@ -1154,12 +1213,61 @@ function drawingBoxes(ws: Sheet, shapes: ReadonlyArray<ShapeBlock>): Array<Drawi
     if (xPt !== undefined && yPt !== undefined) boxes.push({ xPt, yPt, widthPt: w, heightPt: h });
   };
   for (const c of ws.charts ?? []) if (!c.screenOnly) add(c.xPt, c.yPt, c.widthPt, c.heightPt);
-  for (const p of ws.images ?? []) if (!p.screenOnly) add(p.xPt, p.yPt, p.widthPt, p.heightPt);
+  for (const p of ws.images ?? []) {
+    if (p.screenOnly) continue;
+    const box = anchorBox(p.xPt, p.yPt, p.widthPt, p.heightPt, p.rotation60k);
+    add(box.xPt, box.yPt, box.widthPt, box.heightPt);
+  }
   for (const [i, shape] of [...(ws.shapes ?? []), ...shapes].entries()) {
     if (i < (ws.shapes ?? []).length && ws.screenOnlyShapes?.has(i)) continue;
-    add(shape.float?.posH?.offsetPt, shape.float?.posV?.offsetPt, shape.width, shape.height);
+    const box = shapeAnchorBox(shape);
+    add(box.xPt, box.yPt, box.widthPt, box.heightPt);
   }
   return boxes;
+}
+
+/**
+ * Where a drawing stands on the grid: its frame turned by the quarter its
+ * rotation rounds to, about the frame's centre — the box its anchor gives
+ * (§20.5.2.33), and the one Excel's print range reaches. Our probe x8i turns a
+ * 20pt by 600pt frame in column G a quarter, its anchor running from column A
+ * 600pt across, and Excel prints the two pages that box spans. Measured by
+ * their unturned frames, tdf106197_import_upright's turned box and
+ * tdf135828_Shape_Rect's arrow fell short of the columns they lie across, and
+ * a printed band cut them off there.
+ */
+function anchorBox(
+  xPt: number | undefined,
+  yPt: number | undefined,
+  widthPt: number,
+  heightPt: number,
+  rotation60k: number | undefined,
+): { xPt: number | undefined; yPt: number | undefined; widthPt: number; heightPt: number } {
+  if (rotation60k === undefined || quarterTurns(rotation60k) % 2 === 0) {
+    return { xPt, yPt, widthPt, heightPt };
+  }
+  const half = (widthPt - heightPt) / 2;
+  return {
+    xPt: xPt === undefined ? undefined : xPt + half,
+    yPt: yPt === undefined ? undefined : yPt - half,
+    widthPt: heightPt,
+    heightPt: widthPt,
+  };
+}
+
+function shapeAnchorBox(shape: ShapeBlock): {
+  xPt: number | undefined;
+  yPt: number | undefined;
+  widthPt: number;
+  heightPt: number;
+} {
+  return anchorBox(
+    shape.float?.posH?.offsetPt,
+    shape.float?.posV?.offsetPt,
+    shape.width,
+    shape.height,
+    shape.transform?.rotation60k,
+  );
 }
 
 /**
@@ -1221,6 +1329,47 @@ function floatWidthPt(el: BodyElement): number | undefined {
   if (el.kind === 'chart') return el.chart.width;
   if (el.kind === 'image') return el.image.width;
   if (el.kind === 'shape') return el.shape.width;
+  return undefined;
+}
+
+/**
+ * How far across a float shows: its anchor box (anchorBox) and, for a drawing
+ * turned off the quarter its anchor rounds to, the corners its turn swings out
+ * past that box. A turned float belongs to every band either reaches into —
+ * measured by its unturned frame, the bar our probe x8i turns a quarter across
+ * two pages was on the first page only, and Excel prints the rest of it on the
+ * second.
+ */
+function floatSpanPt(el: BodyElement): { left: number; right: number } | undefined {
+  const x = floatLeftPt(el);
+  if (x === undefined) return undefined;
+  const w = floatWidthPt(el) ?? 0;
+  const turn = floatTurn(el);
+  if (turn === undefined || turn % 21600000 === 0) return { left: x, right: x + w };
+  const h = floatHeightPt(el);
+  const anchored = anchorBox(x, 0, w, h, turn);
+  const left = anchored.xPt ?? x;
+  const theta = (turn / 60000) * (Math.PI / 180);
+  const swing = (w * Math.abs(Math.cos(theta)) + h * Math.abs(Math.sin(theta))) / 2;
+  const centre = x + w / 2;
+  return {
+    left: Math.min(left, centre - swing),
+    right: Math.max(left + anchored.widthPt, centre + swing),
+  };
+}
+
+/** A float's own height, for the block kinds a sheet anchors. */
+function floatHeightPt(el: BodyElement): number {
+  if (el.kind === 'chart') return el.chart.height;
+  if (el.kind === 'image') return el.image.height;
+  if (el.kind === 'shape') return el.shape.height;
+  return 0;
+}
+
+/** A float's own rotation, for the block kinds a sheet turns. */
+function floatTurn(el: BodyElement): number | undefined {
+  if (el.kind === 'image') return el.image.rotation60k;
+  if (el.kind === 'shape') return el.shape.transform?.rotation60k;
   return undefined;
 }
 
@@ -1335,6 +1484,25 @@ function bandDrawings(
     }
   }
   return bands.filter((b) => b.length > 0);
+}
+
+/**
+ * §20.5.2.35 — a sheet's drawings paint one over another in the order given,
+ * each as one thing, whatever kind it is: give each floating chart, picture and
+ * shape its place as the float's z-order, which the page paints by.
+ *
+ * @param drawings The sheet's drawings, in the order they paint; stamped in place.
+ */
+function stackInOrder(drawings: Array<BodyElement>): void {
+  drawings.forEach((el, zOrder) => {
+    if (el.kind === 'chart' && el.chart.float) {
+      drawings[zOrder] = { ...el, chart: { ...el.chart, float: { ...el.chart.float, zOrder } } };
+    } else if (el.kind === 'image' && el.image.float) {
+      drawings[zOrder] = { ...el, image: { ...el.image, float: { ...el.image.float, zOrder } } };
+    } else if (el.kind === 'shape' && el.shape.float) {
+      drawings[zOrder] = { ...el, shape: { ...el.shape, float: { ...el.shape.float, zOrder } } };
+    }
+  });
 }
 
 /**
@@ -1519,8 +1687,9 @@ function drawingReachPt(
   // What does not print reaches nothing on paper (§20.5.2.3).
   for (const [i, shape] of (ws.shapes ?? []).entries()) {
     if (!screen && ws.screenOnlyShapes?.has(i)) continue;
-    widthPt = Math.max(widthPt, (shape.float?.posH?.offsetPt ?? 0) + shape.width);
-    heightPt = Math.max(heightPt, (shape.float?.posV?.offsetPt ?? 0) + shape.height);
+    const box = shapeAnchorBox(shape);
+    widthPt = Math.max(widthPt, (box.xPt ?? 0) + box.widthPt);
+    heightPt = Math.max(heightPt, (box.yPt ?? 0) + box.heightPt);
   }
   // Charts and pictures are printed too, and only the SHAPES were measured —
   // so a sheet whose only drawing is a chart reported no extent at all, and
@@ -1533,8 +1702,9 @@ function drawingReachPt(
   }
   for (const p of ws.images ?? []) {
     if (p.screenOnly && !screen) continue;
-    widthPt = Math.max(widthPt, (p.xPt ?? 0) + p.widthPt);
-    heightPt = Math.max(heightPt, (p.yPt ?? 0) + p.heightPt);
+    const box = anchorBox(p.xPt, p.yPt, p.widthPt, p.heightPt, p.rotation60k);
+    widthPt = Math.max(widthPt, (box.xPt ?? 0) + box.widthPt);
+    heightPt = Math.max(heightPt, (box.yPt ?? 0) + box.heightPt);
   }
   // …and so is a note the sheet shows, where it is drawn — the shadow it
   // casts included. Past the last used column, a note no grid reached out to
@@ -1602,9 +1772,7 @@ function scaleShape(shape: ShapeBlock, scale: number): ShapeBlock {
   const posH = shape.float?.posH;
   const posV = shape.float?.posV;
   return {
-    ...shape,
-    width: pt(shape.width * scale),
-    height: pt(shape.height * scale),
+    ...scaleShapeBody(shape, scale),
     ...(shape.float
       ? {
           float: {
@@ -1615,6 +1783,120 @@ function scaleShape(shape: ShapeBlock, scale: number): ShapeBlock {
         }
       : {}),
   };
+}
+
+/**
+ * A drawing's own size and everything drawn inside it at the print scale: its
+ * text, the room round its text, its outline, its shadow and, in a group, each
+ * member. Excel shrinks a shape on a fitted sheet as one picture: our probe
+ * x8h fits a sheet at 31% and its text box's 20pt text prints at 6.2pt, its
+ * 7.2pt inset at 2.2pt and its 2pt outline at 0.62pt. Shrunk as a box alone,
+ * the text kept its size in a box a third as big and ran out of it.
+ */
+function scaleShapeBody(shape: ShapeBlock, scale: number): ShapeBlock {
+  const line = shape.line;
+  const shadow = shape.shadow;
+  const text = shape.text;
+  return {
+    ...shape,
+    width: pt(shape.width * scale),
+    height: pt(shape.height * scale),
+    ...(line && line.fill !== 'none'
+      ? { line: { ...line, width: pt((line.width ?? 0.75) * scale) } }
+      : {}),
+    ...(shadow
+      ? {
+          shadow: {
+            ...shadow,
+            dxPt: shadow.dxPt * scale,
+            dyPt: shadow.dyPt * scale,
+            blurPt: shadow.blurPt * scale,
+          },
+        }
+      : {}),
+    ...(text
+      ? {
+          text: {
+            ...text,
+            content: text.content.map((el) => scaleTextBlock(el, scale)),
+            // The room DrawingML gives text a body states none for
+            // (§20.1.2.1.1) shrinks with the rest.
+            insetLeft: pt((text.insetLeft ?? DEFAULT_INSET_LR_PT) * scale),
+            insetTop: pt((text.insetTop ?? DEFAULT_INSET_TB_PT) * scale),
+            insetRight: pt((text.insetRight ?? DEFAULT_INSET_LR_PT) * scale),
+            insetBottom: pt((text.insetBottom ?? DEFAULT_INSET_TB_PT) * scale),
+          },
+        }
+      : {}),
+    ...(shape.children
+      ? {
+          children: shape.children.map((child) => ({
+            ...child,
+            shape: scaleShapeBody(child.shape, scale),
+            xPt: pt(child.xPt * scale),
+            yPt: pt(child.yPt * scale),
+          })),
+        }
+      : {}),
+  };
+}
+
+/** A paragraph of a drawing's text at the print scale (scaleShapeBody). */
+function scaleTextBlock(el: BodyElement, scale: number): BodyElement {
+  if (el.kind !== 'paragraph') return el;
+  const p = el.paragraph.properties;
+  const by = (v: number | undefined): Pt | undefined =>
+    v === undefined ? undefined : pt(v * scale);
+  // A line spacing in points is a length; a multiple of the line is not.
+  const lineInPoints = p.spacingLineRule === 'exact' || p.spacingLineRule === 'atLeast';
+  return {
+    ...el,
+    paragraph: {
+      ...el.paragraph,
+      properties: {
+        ...p,
+        ...defined('spacingBefore', by(p.spacingBefore)),
+        ...defined('spacingAfter', by(p.spacingAfter)),
+        ...(lineInPoints ? defined('spacingLine', by(p.spacingLine)) : {}),
+        ...defined('indentLeft', by(p.indentLeft)),
+        ...defined('indentRight', by(p.indentRight)),
+        ...defined('indentFirstLine', by(p.indentFirstLine)),
+        ...(p.tabs
+          ? { tabs: p.tabs.map((tab) => ({ ...tab, positionPt: pt(tab.positionPt * scale) })) }
+          : {}),
+        ...(p.runProperties ? { runProperties: scaleTextRun(p.runProperties, scale) } : {}),
+      },
+      runs: el.paragraph.runs.map((run) => ({
+        ...run,
+        properties: scaleTextRun(run.properties, scale),
+      })),
+    },
+  };
+}
+
+/**
+ * A run's sizes at the print scale (scaleShapeBody). A run that states no size
+ * is set in the cascade's root size once the sheet is projected, so that is
+ * the size it shrinks from.
+ */
+function scaleTextRun(props: RunProperties, scale: number): RunProperties {
+  const by = (v: number | undefined): Pt | undefined =>
+    v === undefined ? undefined : pt(v * scale);
+  return {
+    ...props,
+    fontSizePt: pt((props.fontSizePt ?? DEFAULT_RESOLVED_RUN.fontSizePt) * scale),
+    ...defined('fontSizeCsPt', by(props.fontSizeCsPt)),
+    ...defined('letterSpacingPt', by(props.letterSpacingPt)),
+    ...defined('raisePt', by(props.raisePt)),
+  };
+}
+
+/** `{ [key]: value }`, or nothing when the value is not there. */
+function defined<TKey extends string, TValue>(
+  key: TKey,
+  value: TValue | undefined,
+): { [P in TKey]?: TValue } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in TKey]?: TValue });
 }
 
 function withOffset(value: number | undefined): { offsetPt?: Pt } {

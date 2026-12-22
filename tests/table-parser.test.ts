@@ -129,10 +129,12 @@ describe('parseTable + body ordering', () => {
     expect(cell.properties.colSpan).toBe(2);
   });
 
-  it('draws dotDash and dotDotDash as dash-dot rules, and a compound pattern as a double', () => {
+  it('draws dotDash and dotDotDash as dash-dot rules, a compound pattern line by line and a wave in strokes', () => {
     // Word for Mac draws `dotDash` as a dash and a dot alternating and
-    // `dotDotDash` as a dash and two dots; a compound pattern is two or three
-    // parallel lines, `w:sz` the width of one of them.
+    // `dotDotDash` as a dash and two dots; a compound pattern as its lines and
+    // gaps, `w:sz` one of them (a small gap's thin line and gap 0.75 pt), and
+    // a wave in strokes 3 pt deep whatever its `w:sz` (our probes tp, as a
+    // paragraph's rules: st-border.ts).
     const body = parse(`
       <w:tbl>
         <w:tblPr>
@@ -150,8 +152,13 @@ describe('parseTable + body ordering', () => {
     expect(body[0]!.table.properties.borders).toEqual({
       top: { style: 'dashDot', width: eighthPtToPt(4) },
       bottom: { style: 'dashDotDot', width: eighthPtToPt(12) },
-      left: { style: 'double', width: eighthPtToPt(12) },
-      right: { style: 'single', width: eighthPtToPt(6) },
+      left: {
+        style: 'double',
+        width: 2,
+        parts: [0.5, 0.75, 0.75],
+        spelled: { val: 'thinThickSmallGap', sz: 4 },
+      },
+      right: { style: 'single', width: 3, strokes: 'wave', spelled: { val: 'wave', sz: 6 } },
     });
   });
 

@@ -180,3 +180,77 @@ describe('a sheet drawing on paper (TableOverlay)', () => {
     ).toHaveLength(3);
   });
 });
+
+// A turned drawing stands on the grid where its anchor puts it: its frame
+// turned by the quarter its rotation rounds to (§20.5.2.33). Excel's PDF of
+// probe x8i — a 20pt by 600pt bar in column G turned a quarter, its anchor
+// running 600pt across from column A — prints the two pages that anchor spans,
+// the bar cut at the first one's margin and going on along the second.
+describe('a turned sheet drawing on paper', () => {
+  const EMU = 12700;
+  const bar = (from: string, to: string, rot: number): Uint8Array =>
+    buildXlsx({
+      rows: [[1]],
+      sheetShape: {
+        rawAnchorXml:
+          `<xdr:twoCellAnchor><xdr:from>${from}</xdr:from><xdr:to>${to}</xdr:to>` +
+          '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Bar"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
+          `<xdr:spPr><a:xfrm rot="${rot}"><a:off x="${290 * EMU}" y="${100 * EMU}"/><a:ext cx="${20 * EMU}" cy="${600 * EMU}"/></a:xfrm>` +
+          '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0070C0"/></a:solidFill></xdr:spPr>' +
+          '</xdr:sp><xdr:clientData/></xdr:twoCellAnchor>',
+      },
+    });
+  const cell = (col: number, colOffPt: number, row: number, rowOffPt: number): string =>
+    `<xdr:col>${col}</xdr:col><xdr:colOff>${colOffPt * EMU}</xdr:colOff>` +
+    `<xdr:row>${row}</xdr:row><xdr:rowOff>${rowOffPt * EMU}</xdr:rowOff>`;
+
+  it('prints the pages its anchor spans, and shows on each of them', () => {
+    // Turned a quarter, anchored from column A 600pt across rows 27 and 28.
+    const laid = pages(bar(cell(0, 0, 26, 0), cell(12, 24, 27, 5), 5400000));
+    expect(laid.map((page) => drawn(page).length)).toEqual([1, 1]);
+  });
+
+  it('keeps to the one page its frame stands on upright', () => {
+    // The same frame unturned, anchored down column G.
+    const laid = pages(bar(cell(6, 2, 6, 10), cell(6, 22, 46, 10), 0));
+    expect(laid.map((page) => drawn(page).length)).toEqual([1]);
+  });
+});
+
+// Fit to the page, a sheet shrinks as one picture, its drawings' insides with
+// it: Excel's PDF of probe x8h fits a sheet at 31% and prints its text box's
+// 20pt text at 6.2pt, its 7.2pt inset at 2.2pt and its 2pt outline at 0.62pt,
+// where we shrank the box and left the text its size, too big for it.
+describe('a sheet drawing on a fitted sheet', () => {
+  const fitted = buildXlsx({
+    rows: [Array.from({ length: 30 }, (_, i) => i + 1)],
+    fitToPage: true,
+    pageSetup: { fitToWidth: 1, fitToHeight: 0 },
+    sheetShape: { text: 'Fitted', anchor: { from: [1, 2], to: [8, 10] } },
+  });
+  const body = Ream.parse(fitted).flow.body;
+  const table = body.find((el) => el.kind === 'table');
+  if (table?.kind !== 'table') throw new Error('expected the grid');
+  const shape = table.table.overlay?.drawings.find((d) => d.kind === 'shape');
+  if (shape?.kind !== 'shape') throw new Error('expected the shape over the grid');
+  const cellRun = table.table.rows[0]!.cells[0]!.content.flatMap((el) =>
+    el.kind === 'paragraph' ? el.paragraph.runs : [],
+  )[0]!;
+  // The sheet's print scale, read off its 11pt cell text.
+  const scale = cellRun.properties.fontSizePt! / 11;
+
+  it('prints its text at the sheet’s scale', () => {
+    expect(scale).toBeLessThan(0.9);
+    const runs = shape.shape.text!.content.flatMap((el) =>
+      el.kind === 'paragraph' ? el.paragraph.runs : [],
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) expect(run.properties.fontSizePt).toBeCloseTo(11 * scale, 3);
+  });
+
+  it('prints its outline and the room round its text at the sheet’s scale', () => {
+    expect(shape.shape.line?.width).toBeCloseTo(1 * scale, 3);
+    const inset = shape.shape.text!.insetLeft;
+    expect(inset).toBeCloseTo(7.2 * scale, 2);
+  });
+});

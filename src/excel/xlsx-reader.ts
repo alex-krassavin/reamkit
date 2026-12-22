@@ -13,6 +13,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir/loss';
+import type { ResourceId } from '@/core/ir';
 import type {
   Sheet,
   SheetActiveXControl,
@@ -38,8 +39,11 @@ import type { VmlAnchor, VmlNote, VmlShapeBox } from '@/excel/vml-drawing';
 import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
+import type { ChartHost } from '@/core/drawingml/chart-parser';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
+import { isEmf, readEmf } from '@/core/metafile/emf';
+import { isWmf, readWmf } from '@/core/metafile/wmf';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import {
   EMPTY_XLSX_STYLES,
@@ -50,7 +54,12 @@ import {
   parseXlsxStyles,
 } from '@/excel';
 import { bytesInclude, packageHasPart } from '@/core/bytes';
-import { parseChart, pointsPerSeries, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
+import { langOfCharset } from '@/core/fonts/scripts';
+import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
+import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
+import { unreadChartLoss } from '@/core/drawingml/chart-losses';
+import { parseChartPart } from '@/core/drawingml/chart-part';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -80,6 +89,7 @@ import {
   parseDiagramFrames,
   parseDiagramShapes,
   parseSheetShapes,
+  sheetFormulaLosses,
 } from '@/excel/sheet-shape-parser';
 
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -135,7 +145,7 @@ interface TableLoc {
 export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): ReadResult<FlowDoc> {
   // The reader owns the sink so the report cannot be split across callers.
   const losses: Array<Loss> = [];
-  const doc = projectSheetDoc(readXlsxToSheetDoc(xlsx), { ...options, losses });
+  const doc = projectSheetDoc(readXlsxToSheetDoc(xlsx, losses), { ...options, losses });
   return { doc, losses };
 }
 
@@ -146,15 +156,16 @@ export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): R
  * controls — happens here; the SheetDoc → FlowDoc projection (sheet-to-flow) is
  * then a pure transform.
  *
- * @param xlsx The `.xlsx` (OPC ZIP) bytes.
+ * @param xlsx   The `.xlsx` (OPC ZIP) bytes.
+ * @param losses Collects what the workbook holds and the tree has no place for.
  * @returns The parsed spreadsheet IR tree.
  * @throws Error when `xl/workbook.xml` is missing or the workbook has no sheets.
  */
-export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
+export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames } = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, office2007, themeVersion } = parseWorkbook(workbookData);
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -204,6 +215,16 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
   const themeLineWidths = buildThemeLineWidths(pkg, workbookRels);
+  // §18.4.1 — the Normal font's character set says the book's language.
+  const bookLang = langOfCharset(styles.fonts[0]?.charset);
+  const chartHost: ChartHost = {
+    themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
+    ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
+    office2007,
+    ...(themeVersion !== undefined && themeVersion <= OFFICE_2010_THEME_VERSION
+      ? { autoRuleGrey: OLD_THEME_RULE_GREY }
+      : {}),
+  };
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);
   const themeEffectStyles = buildThemeEffectStyles(pkg, workbookRels);
   // §21.2.2.216 — the text a chart leaves unsaid, as Excel sets it (chart-text):
@@ -222,14 +243,13 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             ? 'Calibri'
             : 'Aptos Narrow',
       };
-
   const sheetsOut: Array<Sheet> = [];
   // Embedded files (`<oleObject progId="Package">` and friends) that no page can
   // show: counted here and reported once, rather than dropped in silence.
   let embeddedObjects = 0;
-  // §20.5.2.x pictures whose bytes are a format no page can embed — a WMF, an
-  // EMF, a PICT. They anchor and reserve their space, and then draw nothing;
-  // counted here and reported once, rather than dropped in silence.
+  // §20.5.2.x pictures whose bytes are neither a raster nor a metafile we can
+  // play: a PICT, a broken EMF. They anchor and reserve their space, and then draw
+  // nothing; counted here and reported once, rather than dropped in silence.
   let metafilePictures = 0;
   // §SV2 slicer-resolution state: tables indexed by id (a slicer's
   // tableSlicerCache may reference a table on another sheet) and the slicer parts
@@ -267,11 +287,13 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     const images: Array<SheetImageRef> = [];
     let shapes: Array<ShapeBlock> | undefined;
     const screenOnlyShapes = new Set<ShapeBlock>();
+    const shapeOrders = new Map<ShapeBlock, number>();
     if (worksheet.drawingRelId) {
       const wsRels = pkg.getPartRelationships(resolved.path);
       const drawingRel = wsRels.find((r) => r.id === worksheet.drawingRelId);
       const drawing = drawingRel ? pkg.resolveRelatedPart(resolved.path, drawingRel) : undefined;
       if (drawing) {
+        losses.push(...unreadOf(pkg, drawing, `sheet "${sheet.name}"`));
         const { charts: chartRefs, pictures } = parseSheetDrawing(
           drawing.data,
           drawing.path,
@@ -280,33 +302,21 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           colUnit,
         );
         for (const ref of chartRefs) {
-          if (!chartData.has(ref.chartPartPath)) {
-            const chartXml = pkg.getPart(ref.chartPartPath);
-            const parsed = chartXml
-              ? parseChart(chartXml, resolveColor, undefined, chartText)
-              : null;
-            if (!parsed) continue;
-            chartData.set(
-              ref.chartPartPath,
-              withChartColorStyle(parsed, pkg, ref.chartPartPath, resolveColor),
-            );
-          }
           charts.push({
             chartPartPath: ref.chartPartPath,
             widthPt: ref.widthPt,
             heightPt: ref.heightPt,
             xPt: ref.xPt,
             yPt: ref.yPt,
+            ...(ref.anchor ? { anchor: ref.anchor } : {}),
             ...(ref.screenOnly ? { screenOnly: true as const } : {}),
+            order: ref.order,
           });
         }
         for (const pic of pictures) {
           const bytes = pkg.getPart(pic.imagePartPath);
           if (!bytes) continue;
-          // The writer embeds a raster; a metafile is a program to be replayed,
-          // which is a different feature altogether. WithDrawing.xlsx anchors
-          // five pictures and three of them are metafiles.
-          if (detectImageFormat(bytes) === null) metafilePictures++;
+          if (detectImageFormat(bytes) === null && !isPlayable(bytes)) metafilePictures++;
           images.push({
             resourceId: resources.put(bytes),
             widthPt: pic.widthPt,
@@ -314,13 +324,17 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             xPt: pic.xPt,
             yPt: pic.yPt,
             ...(pic.screenOnly ? { screenOnly: true as const } : {}),
+            ...(pic.rotation60k !== undefined ? { rotation60k: pic.rotation60k } : {}),
+            ...(pic.flipH ? { flipH: true as const } : {}),
+            ...(pic.flipV ? { flipV: true as const } : {}),
+            order: pic.order,
           });
         }
-        // §20.5.2.30 xdr:sp shapes (W2). The shared DrawingML readers need the
+        // xdr:sp shapes and xdr:cxnSp connectors (W2). The shared DrawingML readers need the
         // preserveOrder PoNode tree, so shapes parse the drawing a second time —
         // gated on a shape open tag (`:sp>`/`:sp `) so chart/picture-only drawings
         // skip it (xdr:spPr / xdr:grpSp do not match).
-        if (bytesInclude(drawing.data, ':sp>') || bytesInclude(drawing.data, ':sp ')) {
+        if ([':sp>', ':sp ', ':cxnSp>', ':cxnSp '].some((t) => bytesInclude(drawing.data, t))) {
           const parsed = parseSheetShapes(
             drawing.data,
             worksheet,
@@ -330,6 +344,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             themeEffectStyles,
             screenOnlyShapes,
             colUnit,
+            shapeOrders,
+            themeFonts,
+            imagesOf(pkg, drawing.path, resources),
           );
           if (parsed.length > 0) shapes = parsed;
         }
@@ -350,17 +367,23 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           frames.forEach((frame, i) => {
             const rel = dsp[i];
             const part = rel ? pkg.resolveRelatedPart(drawing.path, rel) : undefined;
-            if (!part) return;
-            fromDiagrams.push(
-              ...parseDiagramShapes(
-                part.data,
-                frame,
-                resolveColor,
-                themeLineWidths,
-                themeFillStyles,
-                themeEffectStyles,
-              ),
+            if (!part) {
+              losses.push(noDiagramOverrideLoss(`sheet "${sheet.name}"`));
+              return;
+            }
+            losses.push(...sheetFormulaLosses(part.data, `sheet "${sheet.name}"`));
+            const drawn = parseDiagramShapes(
+              part.data,
+              frame,
+              resolveColor,
+              themeLineWidths,
+              themeFillStyles,
+              themeEffectStyles,
+              themeFonts,
+              imagesOf(pkg, part.path, resources),
             );
+            for (const shape of drawn) shapeOrders.set(shape, frame.order);
+            fromDiagrams.push(...drawn);
           });
           if (fromDiagrams.length > 0) shapes = [...(shapes ?? []), ...fromDiagrams];
         }
@@ -588,6 +611,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
       ...(charts.length > 0 ? { charts } : {}),
       ...(images.length > 0 ? { images } : {}),
       ...(shapes ? { shapes } : {}),
+      ...(shapes && shapes.every((shape) => shapeOrders.has(shape))
+        ? { shapeOrder: shapes.map((shape) => shapeOrders.get(shape)!) }
+        : {}),
       ...(shapes && screenOnlyShapes.size > 0
         ? {
             screenOnlyShapes: new Set(
@@ -631,14 +657,36 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     }
   }
 
-  // §21.2.2.59/.215 — a chart written without caches reads its numbers, its
-  // categories and its series names from the workbook itself. 123233_charts
-  // .xlsx does exactly that, and taken as cache-only its four charts drew as
-  // empty axes with a legend of "Series 1"… Resolved once here, where every
-  // sheet is finally in hand: a chart on sheet 1 routinely points at sheet 4.
-  for (const [path, chart] of chartData) {
-    const resolved = withWorkbookData(chart, sheetsOut, styles, sharedStrings, date1904);
-    if (resolved !== chart) chartData.set(path, resolved);
+  // The charts are read last, where every sheet is in hand: Excel plots the cells
+  // a chart names, not the copy its part keeps (probe x9aa), and a chart on
+  // sheet 1 routinely names sheet 4. 123233_charts.xlsx keeps no copy at all, and
+  // taken at its word its four charts drew as empty axes with a legend of
+  // "Series 1"…
+  const cells = chartCellSource(
+    sheetsOut,
+    definedNames,
+    workbookPrinter(sharedStrings, styles, date1904),
+    date1904,
+  );
+  const around = { resolveColor, textDefaults: chartText, host: { ...chartHost, cells } };
+  const unread = new Set<string>();
+  for (const path of new Set(
+    sheetsOut.flatMap((sheet) => (sheet.charts ?? []).map((c) => c.chartPartPath)),
+  )) {
+    const xml = pkg.getPart(path);
+    const parsed = xml ? parseChartPart(pkg, path, xml, around) : null;
+    if (parsed) chartData.set(path, parsed);
+    else unread.add(path);
+  }
+  for (const { name, charts } of sheetsOut) {
+    for (const { chartPartPath } of charts ?? []) {
+      if (unread.has(chartPartPath)) losses.push(unreadChartLoss(`sheet "${name}"`));
+    }
+  }
+  // A frame whose part is no chart we read stands for nothing.
+  for (const [i, { charts, ...sheet }] of unread.size > 0 ? sheetsOut.entries() : []) {
+    const read = (charts ?? []).filter((c) => !unread.has(c.chartPartPath));
+    sheetsOut[i] = { ...sheet, ...(read.length > 0 ? { charts: read } : {}) };
   }
 
   const coreData = pkg.getPart(CORE_PROPS_PART);
@@ -661,6 +709,19 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
+  };
+}
+
+// The pictures a drawing part names, by the relationships of that part.
+function imagesOf(
+  pkg: OpcPackage,
+  partPath: string,
+  resources: ResourceStore,
+): (relId: string) => ResourceId | undefined {
+  return (relId) => {
+    const rel = pkg.getPartRelationships(partPath).find((r) => r.id === relId);
+    const part = rel ? pkg.resolveRelatedPart(partPath, rel) : undefined;
+    return part ? resources.put(part.data) : undefined;
   };
 }
 
@@ -687,111 +748,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
  * @param richValueText `vm` index → text, from {@link parseRichValueText}.
  * @returns The worksheet, unchanged when nothing resolved (byte-identical path).
  */
-
-/**
- * A chart with its uncached references resolved against the workbook.
- *
- * Only what is missing is filled in: a series that cached its values keeps
- * them, and a reference naming a sheet this workbook does not have resolves to
- * nothing rather than to zeros.
- *
- * A reference reads no more cells than the series' share of the chart's points
- * ({@link pointsPerSeries}), and finds each in an index of its sheet. The range
- * is the file's to name and unbounded — `B2:B99999999999` — and every cell of
- * it was searched for through the whole sheet.
- *
- * @param chart         The parsed chart.
- * @param sheets        Every sheet in the workbook, by tab order.
- * @param styles        The style table (for a referenced cell's number format).
- * @param sharedStrings The shared-string table.
- * @param date1904      The workbook's date system.
- * @returns The chart, unchanged when nothing needed resolving.
- */
-function withWorkbookData(
-  chart: Chart,
-  sheets: ReadonlyArray<Sheet>,
-  styles: XlsxStyles,
-  sharedStrings: ReadonlyArray<string>,
-  date1904: boolean,
-): Chart {
-  const most = pointsPerSeries(chart.series.length);
-  const indexes = new Map<ParsedWorksheet, Map<string, WorksheetCell>>();
-  const cellAt = (
-    grid: ParsedWorksheet,
-    row: number,
-    column: number,
-  ): WorksheetCell | undefined => {
-    let index = indexes.get(grid);
-    if (!index) {
-      index = new Map();
-      // The first of two cells at one address, as a search would find it.
-      for (const cell of grid.cells) {
-        const key = `${String(cell.row)}:${String(cell.column)}`;
-        if (!index.has(key)) index.set(key, cell);
-      }
-      indexes.set(grid, index);
-    }
-    return index.get(`${String(row)}:${String(column)}`);
-  };
-  const cellsOf = (ref: string | undefined): Array<string> | undefined => {
-    if (ref === undefined) return undefined;
-    const area = resolveChartRef(ref, sheets);
-    if (!area) return undefined;
-    const out: Array<string> = [];
-    for (let row = area.startRow; row <= area.endRow && out.length < most; row++) {
-      for (let col = area.startColumn; col <= area.endColumn && out.length < most; col++) {
-        const cell = cellAt(area.grid, row, col);
-        out.push(cell ? resolveCellText(cell, sharedStrings, styles, date1904) : '');
-      }
-    }
-    return out;
-  };
-
-  let changed = false;
-  const series = chart.series.map((s) => {
-    if (s.values.length > 0 && s.name !== undefined) return s;
-    const values =
-      s.values.length > 0 ? s.values : cellsOf(s.valuesRef)?.map((t) => Number(t) || 0);
-    const name = s.name ?? cellsOf(s.nameRef)?.find((t) => t.length > 0);
-    if (!values && name === undefined) return s;
-    changed = true;
-    return {
-      ...s,
-      ...(values ? { values } : {}),
-      ...(name !== undefined ? { name } : {}),
-    };
-  });
-  const categories = chart.categories.length > 0 ? chart.categories : cellsOf(chart.categoriesRef);
-  if (categories && categories.length > 0 && chart.categories.length === 0) changed = true;
-  if (!changed) return chart;
-  return {
-    ...chart,
-    series,
-    ...(categories && categories.length > 0 ? { categories } : {}),
-  };
-}
-
-/** `Sheet!A1:B2` → the sheet's grid and the 0-based rectangle it names. */
-function resolveChartRef(
-  ref: string,
-  sheets: ReadonlyArray<Sheet>,
-):
-  | {
-      grid: ParsedWorksheet;
-      startRow: number;
-      endRow: number;
-      startColumn: number;
-      endColumn: number;
-    }
-  | undefined {
-  const bang = ref.lastIndexOf('!');
-  if (bang < 0) return undefined;
-  const name = ref.slice(0, bang).replace(/^'|'$/g, '').replace(/''/g, "'");
-  const sheet = sheets.find((s) => s.name === name);
-  if (!sheet) return undefined;
-  const area = parseAreaRef(ref.slice(bang + 1).replace(/\$/g, ''));
-  return area ? { grid: sheet.grid, ...area } : undefined;
-}
 
 function withRichValues(
   worksheet: ParsedWorksheet,
@@ -1096,6 +1052,17 @@ function buildThemeFonts(
   return undefined;
 }
 
+/**
+ * The line styles of the theme a workbook without one is shown in, Office
+ * 2023's, whose colours it takes too ({@link OFFICE_2023_THEME_PALETTE}): Excel
+ * for Mac draws a chart's automatic rules in one 1 pt wide and its series' lines
+ * 3 (probe x9h).
+ */
+const OFFICE_2023_LINE_WIDTHS: ReadonlyArray<number> = [1, 1.5, 2];
+
+/** The last `defaultThemeVersion` of the Office 2007 theme; Office 2013's is 153222. */
+const OFFICE_2010_THEME_VERSION = 124226;
+
 function buildThemeLineWidths(
   pkg: OpcPackage,
   workbookRels: ReadonlyArray<Relationship>,
@@ -1310,8 +1277,47 @@ export const xlsxReader: DocumentReader<SheetDoc> = {
   supports: new Set([FEATURES.text, FEATURES.tables]),
   sniff: (bytes) =>
     bytes[0] === 0x50 && bytes[1] === 0x4b && packageHasPart(bytes, 'xl/workbook.xml'),
-  read: (bytes) => ({ doc: readXlsxToSheetDoc(bytes), losses: [] }),
+  read: (bytes) => {
+    const losses: Array<Loss> = [];
+    return { doc: readXlsxToSheetDoc(bytes, losses), losses };
+  },
 };
+
+/** Whether a picture is a metafile (EMF, WMF) that says something when it is played. */
+function isPlayable(bytes: Uint8Array): boolean {
+  try {
+    if (isEmf(bytes)) return readEmf(bytes).prims.length > 0;
+    return isWmf(bytes) && readWmf(bytes).prims.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What of a sheet's drawing part is not drawn. A chart of a kind Office 2016
+ * brought (waterfall, sunburst, box and whisker) is a part of another format,
+ * offered beside a box of words that says so; the box is what we draw.
+ */
+function unreadOf(
+  pkg: OpcPackage,
+  drawing: { readonly path: string; readonly data: Uint8Array },
+  where: string,
+): ReadonlyArray<Loss> {
+  const newer = pkg
+    .getPartRelationships(drawing.path)
+    .filter((r) => r.type.endsWith('/relationships/chartEx'));
+  return [
+    ...newer.map(
+      (): Loss => ({
+        severity: 'dropped',
+        feature: FEATURES.charts,
+        detail: 'a chart of a kind Office 2016 brought is left out',
+        where,
+      }),
+    ),
+    ...sheetFormulaLosses(drawing.data, where),
+  ];
+}
 
 function infoFromCore(core: CoreProperties | undefined): DocumentInfo | undefined {
   if (!core) return undefined;

@@ -12,8 +12,16 @@
 // drawing + chart parts, re-serialized from the parsed Chart model (WT1).
 
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
-import type { Sheet, SheetChartRef, SheetDoc } from '@/core/ir/sheet';
+import type {
+  Sheet,
+  SheetCellAnchor,
+  SheetCellPoint,
+  SheetChartRef,
+  SheetDoc,
+} from '@/core/ir/sheet';
+import type { SheetBox } from '@/excel/drawing-group';
 import type { Loss } from '@/core/ir';
+import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
 import type {
   CfRule,
@@ -38,8 +46,12 @@ import type {
 } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
-import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { chartLosses } from '@/core/drawingml/chart-losses';
+import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { buildOpcPackage } from '@/core/opc';
+import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
+import { columnUnitTwips } from '@/excel/print-model';
+import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 
 const encoder = new TextEncoder();
 const EMU_PER_PT = 12700; // §20.1.2.1
@@ -91,11 +103,17 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
   const drawingParts: Array<OpcPart> = []; // drawingN.xml + chartN.xml (WT1)
   const worksheetRels: Array<OpcPartRelationships> = [];
   const drawingRels: Array<OpcPartRelationships> = [];
-  const sheetEntries: Array<{ name: string; sheetId: number; rid: string }> = [];
+  const sheetEntries: Array<Parameters<typeof workbookXml>[0][number]> = [];
   const workbookRels: Array<Relationship> = [];
   let tableCounter = 0;
   let drawingCounter = 0;
   let chartCounter = 0;
+  const cells = chartCellSource(
+    sheet.sheets,
+    sheet.definedNames,
+    workbookPrinter(sheet.sharedStrings, sheet.styles, sheet.date1904),
+    sheet.date1904,
+  );
 
   sheet.sheets.forEach((s, i) => {
     const idx = i + 1;
@@ -128,6 +146,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       nextDrawing: () => ++drawingCounter,
       nextChart: () => ++chartCounter,
       losses,
+      cells,
     });
 
     if (wsRels.length > 0) worksheetRels.push({ sourcePart: wsPath, relationships: wsRels });
@@ -138,7 +157,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       contentType: CT_WORKSHEET,
     });
     workbookRels.push(rel(rid, REL_WORKSHEET, `worksheets/sheet${idx}.xml`));
-    sheetEntries.push({ name: s.name, sheetId: idx, rid });
+    sheetEntries.push({ name: s.name, sheetId: idx, rid, hidden: s.hidden === true });
   });
 
   // Shared strings + styles come after the sheets in the relationship list.
@@ -200,6 +219,8 @@ interface ChartEmitCtx {
   readonly nextDrawing: () => number;
   readonly nextChart: () => number;
   readonly losses: Array<Loss>;
+  /** The workbook's cells, which its charts name. */
+  readonly cells: ChartCellSource;
 }
 
 // Emit a sheet's chart frames: one drawingN.xml (the spreadsheetDrawing) plus a
@@ -218,6 +239,10 @@ function emitSheetCharts(
   const drawingPath = `xl/drawings/drawing${did}.xml`;
   const anchors: Array<string> = [];
   const dRels: Array<Relationship> = [];
+  const colWidthPt = makeColWidthPt(s.grid, columnUnitTwips(doc.styles));
+  const rowHeightPt = makeRowHeightPt(s.grid);
+  const cellsOf = (box: SheetBox): SheetCellAnchor | undefined =>
+    cellsUnder(box, colWidthPt, rowHeightPt);
   refs.forEach((ref, ci) => {
     const chart = doc.chartData?.get(ref.chartPartPath);
     if (!chart) {
@@ -228,15 +253,23 @@ function emitSheetCharts(
       });
       return;
     }
+    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
+    for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, ctx.cells)]) {
+      ctx.losses.push({
+        severity,
+        feature: FEATURES.charts,
+        detail: `sheet "${s.name}": ${detail}`,
+      });
+    }
     const cid = ctx.nextChart();
     ctx.drawingParts.push({
       path: `xl/charts/chart${cid}.xml`,
-      data: encoder.encode(chartSpaceXml(chart)),
+      data: encoder.encode(chartSpaceXml(chart, ctx.cells)),
       contentType: CT_CHART,
     });
     const cRel = `rIdChart${ci + 1}`;
     dRels.push(rel(cRel, REL_CHART, `../charts/chart${cid}.xml`));
-    anchors.push(chartAnchorXml(ref, cRel, ci));
+    anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf));
   });
   if (anchors.length === 0) return undefined;
 
@@ -253,37 +286,69 @@ function emitSheetCharts(
   return dRid;
 }
 
-// A one-cell anchor placing one chart frame; the size comes from the parsed
-// SheetChartRef (the original two-cell anchor was already resolved to points).
-// Frames are stacked vertically so they do not overlap on re-open.
-function chartAnchorXml(ref: SheetChartRef, chartRelId: string, index: number): string {
-  const cx = Math.round(ref.widthPt * EMU_PER_PT);
-  const cy = Math.round(ref.heightPt * EMU_PER_PT);
+// One chart frame where it stands on the sheet: held by the cells it was
+// anchored to, or by those under it where only its place is known. Written in
+// points instead, the charts of our probe x9y stood a quarter too narrow in
+// Excel for Mac and off their cells: its default column is wider than the 64
+// pixels it is taken for here. One that says no place is anchored to the first
+// column, below those before it.
+function chartAnchorXml(
+  ref: SheetChartRef,
+  chartRelId: string,
+  index: number,
+  cellsOf: (box: SheetBox) => SheetCellAnchor | undefined,
+): string {
+  const { widthPt, heightPt, xPt, yPt } = ref;
+  const cx = Math.round(widthPt * EMU_PER_PT);
+  const cy = Math.round(heightPt * EMU_PER_PT);
+  const emu = (pt: number): number => Math.max(0, Math.round(pt * EMU_PER_PT));
+  const point = (tag: 'from' | 'to', at: SheetCellPoint): string =>
+    `<xdr:${tag}><xdr:col>${at.col}</xdr:col><xdr:colOff>${emu(at.colOffPt)}</xdr:colOff>` +
+    `<xdr:row>${at.row}</xdr:row><xdr:rowOff>${emu(at.rowOffPt)}</xdr:rowOff></xdr:${tag}>`;
+  const ext = `<xdr:ext cx="${cx}" cy="${cy}"/>`;
+  const placed = xPt !== undefined && yPt !== undefined;
+  const absolute = `<xdr:pos x="${emu(xPt ?? 0)}" y="${emu(yPt ?? 0)}"/>${ext}`;
+  const cells: SheetCellAnchor | undefined =
+    typeof ref.anchor === 'object'
+      ? ref.anchor
+      : !placed
+        ? { from: { col: 0, colOffPt: 0, row: index * 16, rowOffPt: 0 } }
+        : ref.anchor === 'absolute'
+          ? undefined
+          : cellsOf({ xPt, yPt, widthPt, heightPt });
+  const anchor = !cells
+    ? 'xdr:absoluteAnchor'
+    : cells.to
+      ? 'xdr:twoCellAnchor'
+      : 'xdr:oneCellAnchor';
   return (
-    '<xdr:oneCellAnchor>' +
-    `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff>` +
-    `<xdr:row>${index * 16}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
-    `<xdr:ext cx="${cx}" cy="${cy}"/>` +
+    `<${anchor}${cells?.to && cells.editAs ? ` editAs="${cells.editAs}"` : ''}>` +
+    (cells ? point('from', cells.from) + (cells.to ? point('to', cells.to) : ext) : absolute) +
     '<xdr:graphicFrame macro="">' +
     `<xdr:nvGraphicFramePr><xdr:cNvPr id="${index + 2}" name="Chart ${index + 1}"/>` +
     '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
     `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></xdr:xfrm>` +
     `<a:graphic><a:graphicData uri="${C_NS}"><c:chart xmlns:c="${C_NS}" xmlns:r="${R_NS}" r:id="${chartRelId}"/></a:graphicData></a:graphic>` +
     '</xdr:graphicFrame>' +
-    '<xdr:clientData/>' +
-    '</xdr:oneCellAnchor>'
+    `<xdr:clientData${ref.screenOnly ? ' fPrintsWithSheet="0"' : ''}/>` +
+    `</${anchor}>`
   );
 }
 
 // ── workbook.xml ───────────────────────────────────────────────────────────
 
 function workbookXml(
-  sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string }>,
+  sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string; hidden: boolean }>,
   definedNames: ReadonlyArray<DefinedName>,
   date1904: boolean,
 ): string {
   const sheetTags = sheets
-    .map((s) => `<sheet name="${escapeAttr(s.name)}" sheetId="${s.sheetId}" r:id="${s.rid}"/>`)
+    .map(
+      (s) =>
+        `<sheet name="${escapeAttr(s.name)}" sheetId="${s.sheetId}"${
+          s.hidden ? ' state="hidden"' : ''
+        } r:id="${s.rid}"/>`,
+    )
     .join('');
   const definedNamesXml =
     definedNames.length > 0
@@ -322,15 +387,15 @@ function worksheetXml(
     grid.columns.length > 0
       ? `<cols>${grid.columns
           .map(
-            (c) => `<col min="${c.min}" max="${c.max}" width="${c.widthChars}" customWidth="1"/>`,
+            (c) =>
+              `<col min="${c.min}" max="${c.max}" width="${c.widthChars}" customWidth="1"${
+                c.hidden ? ' hidden="1"' : ''
+              }/>`,
           )
           .join('')}</cols>`
       : '';
 
-  const heightByRow = new Map<number, { heightPt: number; customHeight: boolean }>();
-  for (const rh of grid.rowHeights) {
-    heightByRow.set(rh.row, { heightPt: rh.heightPt, customHeight: rh.customHeight });
-  }
+  const heightByRow = new Map(grid.rowHeights.map((rh) => [rh.row, rh]));
 
   // Group cells by row, ascending; cells within a row ascending by column.
   const cellsByRow = new Map<number, Array<WorksheetCell>>();
@@ -349,10 +414,13 @@ function worksheetXml(
     .map((r) => {
       const cells = (cellsByRow.get(r) ?? []).slice().sort((a, b) => a.column - b.column);
       const h = heightByRow.get(r);
-      const heightAttrs = h
-        ? ` ht="${h.heightPt}"${h.customHeight ? ' customHeight="1"' : ''}`
-        : '';
-      return `<row r="${r + 1}"${heightAttrs}>${cells.map(cellXml).join('')}</row>`;
+      // A hidden row that states no height is read as one of 0.
+      const heightAttrs =
+        h && (h.heightPt > 0 || !h.hidden)
+          ? ` ht="${h.heightPt}"${h.customHeight ? ' customHeight="1"' : ''}`
+          : '';
+      const hidden = h?.hidden ? ' hidden="1"' : '';
+      return `<row r="${r + 1}"${heightAttrs}${hidden}>${cells.map(cellXml).join('')}</row>`;
     })
     .join('');
 
@@ -377,6 +445,7 @@ function worksheetXml(
     (grid.fitToPage ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '') +
     dimension +
     sheetViewsXml(grid.pane, grid.showGridLines, grid.rightToLeft) +
+    sheetFormatXml(grid) +
     colsXml +
     `<sheetData>${rowsXml}</sheetData>` +
     mergesXml +
@@ -423,6 +492,22 @@ function sheetViewsXml(
     (frozenRows > 0 ? ` ySplit="${frozenRows}"` : '') +
     ` topLeftCell="${topLeftCell}" activePane="${activePane}" state="frozen"`;
   return `<sheetViews><sheetView${grid} workbookViewId="0"><pane${attrs}/></sheetView></sheetViews>`;
+}
+
+// §18.3.1.81 `<sheetFormatPr>` — the width and height of every column and row
+// that states none, which are the cells the drawings over them are held by. The
+// element has to say a height: Excel's 15pt for Calibri 11, where none was read.
+function sheetFormatXml(grid: ParsedWorksheet): string {
+  const { baseColWidthChars: base, defaultColWidthChars: width, defaultRowHeightPt: height } = grid;
+  if (base === undefined && width === undefined && height === undefined) return '';
+  return (
+    '<sheetFormatPr' +
+    (base !== undefined ? ` baseColWidth="${base}"` : '') +
+    (width !== undefined ? ` defaultColWidth="${width}"` : '') +
+    ` defaultRowHeight="${height ?? 15}"` +
+    (grid.defaultRowHeightCustom ? ' customHeight="1"' : '') +
+    '/>'
+  );
 }
 
 // §18.5.1.2 xl/tables/tableN.xml. Its columns keep their names — a structured

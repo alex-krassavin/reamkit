@@ -18,9 +18,16 @@
 //
 // The documents that rely on it are the ones a program writes, such as a
 // contract generator or an accounting export that states the size and the
-// language in `w:docDefaults` and no font at all (PT-1755), or a package with
-// no styles part at all (form_footnotes.docx). Word itself always writes a
-// font into the defaults or the styles.
+// language in `w:docDefaults` and no font at all (PT-1755). Word itself always
+// writes a font into the defaults or the styles.
+//
+// §17.7.5 — all of the above holds where the package writes a `w:rPrDefault`,
+// even an empty one. Where it writes none (or no styles part at all, as
+// form_footnotes.docx and the receipt our old converter wrote), Word sets the
+// text in its own template's run defaults instead: the theme's minor font,
+// Aptos where the package has no theme, at 12 pt; and where it writes no
+// `w:pPrDefault`, its paragraphs in the template's 8 pt after and lines of
+// 278/240 (our probe dn, 16.12; see `StyleSheet.wordTemplate`).
 //
 // The complex-script slot falls to it as well: an rtl run naming only
 // `w:ascii` and `w:hAnsi` Courier New sets its ten letters in Times New Roman.
@@ -48,11 +55,15 @@ import type {
   Run,
   RunProperties,
   ShapeBlock,
+  StyleSheet,
   Table,
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
 import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
+import { withWordListMarkers } from '@/core/style-cascade/word-list-markers';
+import { withWordRtlNumbers } from '@/core/style-cascade/word-rtl-numbers';
+import { withLibreOfficeScriptTypes } from '@/core/style-cascade/libreoffice-scripts';
 import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
 
@@ -61,6 +72,32 @@ export const WORD_DEFAULT_FONT = 'Times New Roman';
 
 /** The size Word sets a run in that no layer of the cascade states one for (§17.3.2.38). */
 export const WORD_DEFAULT_FONT_SIZE_PT: Pt = halfPtToPt(20);
+
+// §17.3.2.17 — Word draws the italic of a run marked right to left (w:rtl) in
+// the run's upright faces, leaning: every character of it, the Arabic, which
+// no italic cut of Arial, Times New Roman or Courier New has, and the Latin and
+// the digits, which they have, alike, at this shear (0.3398 in every slanted
+// span of our probe cs1, Word for Mac, 20.12; arw1 the same). A run marked
+// w:cs alone is set in its italic faces, as a run marked neither is.
+const WORD_RTL_ITALIC_SHEAR = 0.34;
+
+/** The languages under which Word sets a right-to-left run's italic in its faces' own italic. */
+const OWN_ITALIC: ReadonlySet<string> = new Set(['he', 'iw', 'yi', 'ji', 'syr', 'dv']);
+
+/**
+ * Whether Word leans the upright faces for a right-to-left run's italic: under
+ * any complex-script language (`w:lang w:bidi`) but Hebrew, Yiddish, Syriac and
+ * Divehi, whose runs it sets in Arial Italic and Times New Roman Italic
+ * themselves, every character, a list's number too. It leans them under none
+ * stated, ar-SA, fa-IR, ur-PK, ug-CN, ckb-IQ, lad-IL, en-US, fr-FR, th-TH and
+ * ja-JP (our probes lang1 and lang3, 22.12).
+ *
+ * @param lang The run's complex-script language, if stated.
+ * @returns Whether its italic leans.
+ */
+function wordLeansItalic(lang: string | undefined): boolean {
+  return lang === undefined || !OWN_ITALIC.has(lang.split(/[-_]/)[0]!.toLowerCase());
+}
 
 /** The slots given {@link WORD_DEFAULT_FONT}; the East Asian one follows the language. */
 const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
@@ -73,12 +110,25 @@ const FILLED_SLOTS = ['ascii', 'hAnsi', 'cs'] as const;
 export type WordFontSubstitute = (name: string) => string | undefined;
 
 /**
+ * Word's template defaults for the halves of `w:docDefaults` a package leaves
+ * out, as its style sheet carries them (`StyleSheet.wordTemplate`).
+ */
+export type WordTemplateDefaults = StyleSheet['wordTemplate'];
+
+/**
  * Word's default font made explicit: every run, paragraph mark and list marker
  * of a resolved Word body whose ASCII, high-ANSI or complex-script slot names no font is given
  * {@link WORD_DEFAULT_FONT} in that slot (§17.3.2.26), and every one whose size
  * no layer stated (`fontSizeDefault`) is set in {@link WORD_DEFAULT_FONT_SIZE_PT}
  * (§17.3.2.38). Recurses into tables and shape text. Returns a new tree where anything
  * changed and the same objects where nothing did; the input is not touched.
+ *
+ * An italic run marked right to left is set upright and leaning, as Word
+ * draws it under most languages (`italicShear`), and a run marked right to left is split where its
+ * European numbers stand, which Word draws in its ascii face (see
+ * `withWordRtlNumbers`). A list's bullet is bold and italic as its level
+ * states, and a right-to-left paragraph's number is set as a run marked right
+ * to left (see `withWordListMarkers`).
  *
  * Given `substitute`, a slot that names a font Word would not have a face for
  * either is set in the face Word substitutes for it (§17.8.3), in the same
@@ -96,17 +146,23 @@ export type WordFontSubstitute = (name: string) => string | undefined;
  * glyph at its code-page byte, ⟨. A run read so is marked `symbolsRead`, and is
  * read no more: the same body filled twice draws the same text.
  *
+ * Given `template` (a package that leaves a half of `w:docDefaults` out),
+ * those slots and sizes are its template's instead, and a paragraph that no
+ * layer states its space after or its line spacing for takes the template's.
+ *
  * @param body       The body, its properties already resolved by the reader.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The body with those slots named and those sizes stated.
  */
 export function withWordDefaultFont(
   body: ReadonlyArray<BodyElement>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyArray<BodyElement> {
-  return fillerFor(substitute, boxes).body(body);
+  return fillerFor(substitute, boxes, template).body(body);
 }
 
 /**
@@ -116,6 +172,7 @@ export function withWordDefaultFont(
  * @param bodies     The bodies, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The same ids, each body with its unnamed slots named; the map itself
  *          when no body changed.
  */
@@ -123,11 +180,12 @@ export function withWordDefaultFontOfEach<TKey extends string>(
   bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
   let changed = false;
   const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = withWordDefaultFont(body, substitute, boxes);
+    const next = withWordDefaultFont(body, substitute, boxes, template);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -140,13 +198,15 @@ export function withWordDefaultFontOfEach<TKey extends string>(
  *
  * @param properties The run, resolved.
  * @param substitute The face for a name no face is had for, under `'word'`.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The run with its unnamed slots named; the same object when none was.
  */
 export function withWordDefaultFontOfRun(
   properties: RunProperties,
   substitute?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): RunProperties {
-  return fillerFor(substitute).run(properties);
+  return fillerFor(substitute, undefined, template).run(properties);
 }
 
 /**
@@ -156,6 +216,7 @@ export function withWordDefaultFontOfRun(
  * @param comments   The comments, by id.
  * @param substitute The face for a name no face is had for, under `'word'`.
  * @param boxes      The face of boxes a name is drawn in, if any.
+ * @param template   Word's template defaults for the package, if it needs any.
  * @returns The same ids, each comment with its unnamed slots named; the map
  *          itself when no comment changed.
  */
@@ -163,11 +224,12 @@ export function withWordDefaultFontInComments(
   comments: ReadonlyMap<string, Comment>,
   substitute?: WordFontSubstitute,
   boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
 ): ReadonlyMap<string, Comment> {
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = withWordDefaultFont(comment.content, substitute, boxes);
+    const content = withWordDefaultFont(comment.content, substitute, boxes, template);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
@@ -179,30 +241,39 @@ export function withWordDefaultFontInComments(
  * a symbol font's own code (U+F020 to U+F0FF) stands in a slot set in a symbol
  * font Word has: the glyph its byte names there, as under `'word'` (see
  * `wordSymbolChar`), U+F0A7 of Symbol ♣. Text as written stays as it is (a
- * Symbol `a` is `a`), and no slot is filled.
+ * Symbol `a` is `a`), and no slot is filled. Under `'libreoffice'` each run
+ * is cut and set by LibreOffice's script type of its characters too (see
+ * `withLibreOfficeScriptTypes`).
  *
- * @param body The body, its properties already resolved by the reader.
+ * @param body        The body, its properties already resolved by the reader.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The body with those codes read; `body` itself when none was.
  */
-export function withSymbolCodesRead(body: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
-  return CODES.body(body);
+export function withSymbolCodesRead(
+  body: ReadonlyArray<BodyElement>,
+  libreOffice = false,
+): ReadonlyArray<BodyElement> {
+  return (libreOffice ? LIBREOFFICE_CODES : CODES).body(body);
 }
 
 /**
  * {@link withSymbolCodesRead} over each body of a set: a document's notes, its
  * header and footer bands, or its notes band's separators.
  *
- * @param bodies The bodies, by id.
+ * @param bodies      The bodies, by id.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The same ids, each body with its codes read; the map itself when no
  *          body changed.
  */
 export function withSymbolCodesReadOfEach<TKey extends string>(
   bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+  libreOffice = false,
 ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> {
+  const filler = libreOffice ? LIBREOFFICE_CODES : CODES;
   let changed = false;
   const out = new Map<TKey, ReadonlyArray<BodyElement>>();
   for (const [id, body] of bodies) {
-    const next = CODES.body(body);
+    const next = filler.body(body);
     if (next !== body) changed = true;
     out.set(id, next);
   }
@@ -212,17 +283,20 @@ export function withSymbolCodesReadOfEach<TKey extends string>(
 /**
  * {@link withSymbolCodesRead} over a document's review comments.
  *
- * @param comments The comments, by id.
+ * @param comments    The comments, by id.
+ * @param libreOffice Whether to set the runs by LibreOffice's script types.
  * @returns The same ids, each comment with its codes read; the map itself when
  *          no comment changed.
  */
 export function withSymbolCodesReadInComments(
   comments: ReadonlyMap<string, Comment>,
+  libreOffice = false,
 ): ReadonlyMap<string, Comment> {
+  const filler = libreOffice ? LIBREOFFICE_CODES : CODES;
   let changed = false;
   const out = new Map<string, Comment>();
   for (const [id, comment] of comments) {
-    const content = CODES.body(comment.content);
+    const content = filler.body(comment.content);
     if (content !== comment.content) changed = true;
     out.set(id, content === comment.content ? comment : { ...comment, content });
   }
@@ -245,17 +319,26 @@ interface Filler {
 // substitute lives as long as its substitute does.
 const PLAIN = makeFiller(undefined);
 const CODES = makeFiller(undefined, undefined, true);
+const LIBREOFFICE_CODES = makeFiller(undefined, undefined, true, undefined, true);
 const fillers = new WeakMap<
   WordFontSubstitute,
-  { readonly boxes: WordFontSubstitute | undefined; readonly filler: Filler }
+  {
+    readonly boxes: WordFontSubstitute | undefined;
+    readonly template: WordTemplateDefaults;
+    readonly filler: Filler;
+  }
 >();
 
-function fillerFor(substitute: WordFontSubstitute | undefined, boxes?: WordFontSubstitute): Filler {
-  if (!substitute) return PLAIN;
+function fillerFor(
+  substitute: WordFontSubstitute | undefined,
+  boxes?: WordFontSubstitute,
+  template?: WordTemplateDefaults,
+): Filler {
+  if (!substitute) return template ? makeFiller(undefined, undefined, false, template) : PLAIN;
   const hit = fillers.get(substitute);
-  if (hit && hit.boxes === boxes) return hit.filler;
-  const filler = makeFiller(substitute, boxes);
-  fillers.set(substitute, { boxes, filler });
+  if (hit && hit.boxes === boxes && hit.template === template) return hit.filler;
+  const filler = makeFiller(substitute, boxes, false, template);
+  fillers.set(substitute, { boxes, template, filler });
   return filler;
 }
 
@@ -263,6 +346,8 @@ function makeFiller(
   substitute: WordFontSubstitute | undefined,
   boxes?: WordFontSubstitute,
   codesOnly = false,
+  template?: WordTemplateDefaults,
+  libreOffice = false,
 ): Filler {
   const filledRuns = new WeakMap<RunProperties, RunProperties>();
   const filledParagraphs = new WeakMap<ParagraphProperties, ParagraphProperties>();
@@ -271,10 +356,24 @@ function makeFiller(
     let out: { -readonly [K in keyof FontFamilyMap]: FontFamilyMap[K] } | undefined;
     for (const slot of FILLED_SLOTS) {
       const name = family?.[slot];
-      const face = !named(name) ? WORD_DEFAULT_FONT : substitute?.(name);
+      // A slot no layer names is the template's where the package leaves its
+      // run defaults out, a face Word may lack like any other.
+      const own = template?.run?.fontFamily?.[slot];
+      const face = named(name)
+        ? substitute?.(name)
+        : named(own)
+          ? (substitute?.(own) ?? own)
+          : WORD_DEFAULT_FONT;
       if (face === undefined || face === name) continue;
       out ??= { ...family };
       out[slot] = face;
+    }
+    // …and the East Asian one the template's theme names for the document's
+    // East Asian language, where it names one.
+    const ownEastAsia = template?.run?.fontFamily?.eastAsia;
+    if (!named(family?.eastAsia) && named(ownEastAsia)) {
+      out ??= { ...family };
+      out.eastAsia = ownEastAsia;
     }
     // An eastAsia slot naming a font in another script than Latin that Word
     // lacks is set in the face Word substitutes, as the other slots are: Han
@@ -303,7 +402,12 @@ function makeFiller(
       // The size is Word's now, as if stated: the run is set in it, and a
       // second pass finds nothing left to fill.
       const { fontSizeDefault: _default, ...stated } = out;
-      out = { ...stated, fontSizePt: WORD_DEFAULT_FONT_SIZE_PT };
+      out = { ...stated, fontSizePt: template?.run?.fontSizePt ?? WORD_DEFAULT_FONT_SIZE_PT };
+    }
+    // Upright, leaning; its italic stated off twice over, so that the cascade,
+    // which sets such a run's italic by its w:iCs, finds it so again.
+    if (out.rtl === true && out.italic === true && wordLeansItalic(out.bidiLang)) {
+      out = { ...out, italic: false, italicCs: false, italicShear: WORD_RTL_ITALIC_SHEAR };
     }
     filledRuns.set(props, out);
     return out;
@@ -315,7 +419,24 @@ function makeFiller(
     // §17.3.1.29 — the mark is a run of the cascade too, and an empty paragraph
     // stands as tall as its face.
     const mark = props.runProperties ? fillRun(props.runProperties) : undefined;
-    const out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    let out = mark && mark !== props.runProperties ? { ...props, runProperties: mark } : props;
+    // The space after and the line spacing no layer states (the cascade's
+    // root marks them) are the template's where the package leaves its
+    // paragraph defaults out; the template states nothing before. Stated now,
+    // as a run's size is: a second pass finds nothing left to fill.
+    const own = codesOnly ? undefined : template?.paragraph;
+    const after = own?.spacingAfter !== undefined && props.spacingAfterDefault === true;
+    const line = own?.spacingLine !== undefined && props.spacingLineDefault === true;
+    if (after || line) {
+      const { spacingAfterDefault: _after, spacingLineDefault: _line, ...stated } = out;
+      out = {
+        ...stated,
+        ...(!after && props.spacingAfterDefault === true ? { spacingAfterDefault: true } : {}),
+        ...(!line && props.spacingLineDefault === true ? { spacingLineDefault: true } : {}),
+        ...(after ? { spacingAfter: own.spacingAfter } : {}),
+        ...(line ? { spacingLine: own.spacingLine } : {}),
+      };
+    }
     filledParagraphs.set(props, out);
     return out;
   };
@@ -367,10 +488,14 @@ function makeFiller(
   };
 
   // A run's text read in the symbol fonts its slots name now, Word's glyphs of
-  // them (see `wordSymbolChar`); `undefined` where none of it reads otherwise.
-  // A slot standing in for another font reads further than one the document
-  // names itself.
-  const symbols = (run: Run, properties: RunProperties): string | undefined => {
+  // them (see `wordSymbolChar`), and the text it was read from where each
+  // character read as one (see `Run.writtenAs`); `undefined` where none of it
+  // reads otherwise. A slot standing in for another font reads further than
+  // one the document names itself.
+  const symbols = (
+    run: Run,
+    properties: RunProperties,
+  ): { readonly text: string; readonly writtenAs?: string } | undefined => {
     const family = properties.fontFamily;
     if (!family || run.text === '' || run.symbolsRead === true || run.listMarker === true) {
       return undefined;
@@ -378,13 +503,17 @@ function makeFiller(
     const complex = properties.rtl === true || properties.complexScript === true;
     let out = '';
     let read = false;
+    let aligned = true;
     for (const ch of run.text) {
       const cp = ch.codePointAt(0) ?? 0;
       if (codesOnly && (cp < 0xf020 || cp > 0xf0ff)) {
         out += ch;
         continue;
       }
-      const slot = fontSlotOf(cp, complex);
+      const slot =
+        properties.europeanNumber === true
+          ? 'ascii'
+          : fontSlotOf(cp, complex && properties.eastAsianNumber !== true);
       const face = family[slot];
       const drawn =
         face === undefined
@@ -392,8 +521,10 @@ function makeFiller(
           : wordSymbolChar(cp, face, run.properties.fontFamily?.[slot] !== face);
       out += drawn ?? ch;
       if (drawn !== undefined) read = true;
+      if (drawn !== undefined && [...drawn].length !== 1) aligned = false;
     }
-    return read ? out : undefined;
+    if (!read) return undefined;
+    return aligned ? { text: out, writtenAs: run.text } : { text: out };
   };
 
   // §17.3.3.30 — a `w:sym` read as Unicode in a run that keeps its own faces
@@ -423,14 +554,22 @@ function makeFiller(
       : props;
 
   function visitParagraph(p: Paragraph): Paragraph {
-    const runs = mapShared(p.runs, (run) => {
+    const marked = codesOnly ? p.runs : withWordListMarkers(p.runs, p.properties.bidi === true);
+    const filled = mapShared(marked, (run) => {
       const properties = fillRun(unhinted(run, inSymbolFace(run)));
       const read = symbols(run, properties);
-      if (read !== undefined) return { ...run, properties, text: read, symbolsRead: true as const };
+      if (read !== undefined) return { ...run, properties, ...read, symbolsRead: true as const };
       const text = bullet(run, properties);
       if (properties === run.properties && text === run.text) return run;
       return { ...run, properties, text };
     });
+    // Under 'libreoffice', each run cut and set by LibreOffice's script type
+    // of its characters (see `withLibreOfficeScriptTypes`).
+    const runs = !codesOnly
+      ? withWordRtlNumbers(filled)
+      : libreOffice
+        ? withLibreOfficeScriptTypes(filled, p.properties.bidi === true)
+        : filled;
     const properties = fillParagraph(p.properties);
     if (runs === p.runs && properties === p.properties) return p;
     return { ...p, runs, properties };

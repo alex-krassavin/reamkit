@@ -5,12 +5,23 @@
 // the two pages cannot draw the same layout two ways.
 
 import type { BorderStyle } from '@/core/document-model';
-import type { Line } from '@/layout/page-doc';
+import type { BidiStretch, BorderItem, Line, SyntheticFace } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
 
 /** The slant of a faked italic — tan(12°), the angle a text italic leans at. */
 export const FAUX_ITALIC_SHEAR = 0.2126;
+
+/**
+ * How far a token's glyphs lean: its faked italic's own shear, else
+ * {@link FAUX_ITALIC_SHEAR}; nothing where its face is not faked italic.
+ *
+ * @param synthetic What the token's face fakes, if anything.
+ * @returns The shear, the `c` of the text matrix.
+ */
+export function italicShear(synthetic: SyntheticFace | undefined): number {
+  return synthetic?.italic === true ? (synthetic.shear ?? FAUX_ITALIC_SHEAR) : 0;
+}
 
 /**
  * How far a space may be squeezed below its natural width — the shrink the
@@ -36,16 +47,116 @@ export const BORDER_DASHES: ReadonlyMap<BorderStyle, ReadonlyArray<number>> = ne
 ]);
 
 /**
+ * §17.18.2 — the dashes of a PARAGRAPH's rule as Word for Mac draws them, in
+ * widths of the rule, from a dash: unlike a table's (BORDER_DASHES) they grow
+ * with the rule, as a page's do (pgb8 k0–k6: half a point dashed is 1.92 on
+ * and off, three points 11.52, each in its whole-dot depth). Our probe dash f0–f4 boxes a paragraph in each
+ * pattern at `w:sz` 2 to 48, and at every size a dashed rule is four widths on
+ * and four off (24 and 24 at 6 pt), a dotted one a width and a width, a
+ * dashSmallGap four and one; a dotDash a dash of seven and a dot of three with
+ * gaps of three, a dotDotDash a dash of six and two dots of two with gaps of
+ * two.
+ */
+const PARAGRAPH_RULE_DASHES: ReadonlyMap<BorderStyle, ReadonlyArray<number>> = new Map([
+  ['dashed', [4, 4]],
+  ['dotted', [1, 1]],
+  ['dashSmallGap', [4, 1]],
+  ['dashDot', [7, 3, 3, 3]],
+  ['dashDotDot', [6, 2, 2, 2, 2, 2]],
+]);
+
+/**
+ * A paragraph rule's pattern scaled to its width (PARAGRAPH_RULE_DASHES), and
+ * the white Word paints its gaps in: over a cell shaded yellow the gaps of a
+ * box's dashed and dotted rules are white (dash g0, g1). Spread into the rule's
+ * BorderItem; nothing for a solid rule.
+ *
+ * @param style The rule's pattern.
+ * @param widthPt How wide the rule is.
+ * @returns The item's `dashPt` and `gapColorHex`, or nothing.
+ */
+export function paragraphRuleDash(
+  style: BorderStyle | undefined,
+  widthPt: number,
+): { readonly dashPt?: ReadonlyArray<number>; readonly gapColorHex?: string } {
+  const units = style !== undefined ? PARAGRAPH_RULE_DASHES.get(style) : undefined;
+  if (!units || !(widthPt > 0)) return {};
+  return { dashPt: units.map((u) => u * widthPt), gapColorHex: 'FFFFFF' };
+}
+
+/**
+ * How far into its pattern (BorderItem.dashPt) a rule starts. Word counts a
+ * paragraph rule's dashes from the page's left edge across and from its top
+ * down: in dash f0–f4 a dash of every rule starts a whole number of periods
+ * from there, across and down alike. A rule across is stroked from its left
+ * end, one down from its top. A DrawingML rule (BorderItem.dashFromStart)
+ * starts its pattern there instead.
+ *
+ * @param b The rule.
+ * @returns The offset into the pattern at its start, in points.
+ */
+export function ruleDashPhase(b: BorderItem): number {
+  if (b.dashFromStart) return 0;
+  const period = (b.dashPt ?? []).reduce((sum, len) => sum + len, 0);
+  if (!(period > 0)) return 0;
+  const from = b.side === 'top' || b.side === 'bottom' ? b.x : b.y;
+  return ((from % period) + period) % period;
+}
+
+/**
  * UAX #9 rule L2 over a line's tokens: the token indices in visual order. Each
  * token carries a single embedding level (the tokenizer split runs at level
  * boundaries), so reordering tokens is equivalent to reordering their
  * characters.
  *
+ * Where Word keeps its paragraph's stretches apart (`Token.bidiStretch`), the
+ * paragraph's own level stands between two of them, so that nothing of one is
+ * reversed with the other above it: "ab" after "אב 12" marked `w:rtl` in a
+ * `w:bidi` paragraph stands left of the "12", not right of it.
+ *
  * @param line The laid-out line.
  * @returns Its token indices, left to right as they are drawn.
  */
 export function lineVisualOrder(line: Line): Array<number> {
-  return reorderVisual(line.tokens.map((t) => t.bidiLevel));
+  const levels: Array<number> = [];
+  // For each level, the token it stands for, or -1 between two stretches.
+  const tokenAt: Array<number> = [];
+  let stretch: BidiStretch | undefined;
+  line.tokens.forEach((tok, i) => {
+    const own = tok.bidiStretch;
+    if (own !== undefined) {
+      if (stretch !== undefined && own.index !== stretch.index) {
+        levels.push(own.apartLevel ?? own.paragraphLevel);
+        tokenAt.push(-1);
+      }
+      stretch = own;
+    }
+    levels.push(tok.bidiLevel);
+    tokenAt.push(i);
+  });
+  return reorderVisual(levels)
+    .map((k) => tokenAt[k]!)
+    .filter((i) => i >= 0);
+}
+
+/**
+ * Whether a line is drawn in an order of its own: a token of it runs right to
+ * left, or it holds two stretches Word keeps apart in a right-to-left
+ * paragraph, which it sets from the right (see {@link lineVisualOrder}).
+ *
+ * @param line The laid-out line.
+ * @returns Whether {@link lineVisualOrder} may differ from the logical order.
+ */
+export function lineReorders(line: Line): boolean {
+  let first: BidiStretch | undefined;
+  for (const tok of line.tokens) {
+    if (tok.bidiLevel % 2 === 1) return true;
+    const own = tok.bidiStretch;
+    if (own === undefined || own.paragraphLevel % 2 === 0) continue;
+    if (first === undefined) first = own;
+    else if (own.index !== first.index) return true;
+  }
+  return false;
 }
 
 /**
@@ -118,6 +229,7 @@ export function computeJustifyExtra(line: Line): number {
 export function settableInOneMatrix(line: Line): boolean {
   return (
     computeJustifyExtra(line) === 0 &&
+    !lineReorders(line) &&
     line.tokens.every(
       (t) =>
         t.kind === 'text' &&
@@ -125,6 +237,7 @@ export function settableInOneMatrix(line: Line): boolean {
         t.listMarkerSpace !== true &&
         t.gap !== true &&
         t.fill === undefined &&
+        t.formCheckBox === undefined &&
         t.bidiLevel % 2 === 0 &&
         t.risePt === undefined &&
         t.synthetic?.italic !== true &&

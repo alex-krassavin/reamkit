@@ -169,8 +169,12 @@ describe('a section that opens on an odd or even sheet (§17.6.22)', () => {
   });
 
   it('writes the type back out, so a round trip keeps it', () => {
-    const flow = readDocx(threeSections('oddPage')).doc;
-    expect(flow.sections[1]?.properties.sectionStart).toBe('oddPage');
+    for (const type of ['oddPage', 'nextColumn', 'continuous']) {
+      const flow = readDocx(threeSections(type)).doc;
+      expect(flow.sections[1]?.properties.sectionStart).toBe(type);
+      const again = readDocx(writeDocx(flow).bytes).doc;
+      expect(again.sections[1]?.properties.sectionStart).toBe(type);
+    }
   });
 });
 
@@ -502,14 +506,19 @@ describe('Headers and footers in rendered PDF', () => {
         </w:pgBorders>
       </w:sectPr>`;
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
-    // Four strokes, each 1pt (8 eighths), inset 24pt from the paper's edge.
-    expect((text.match(/\n1 w\n/gu) ?? []).length).toBeGreaterThan(0);
-    expect(text).toMatch(/\n24 (?:24|[\d.]+) m\n/u);
+    // Four strokes, each 1pt (8 eighths) cut to Word's whole dots, 0.96, hung
+    // in from 24pt off the paper's edge: the left one's middle at 24.48, the
+    // top one from the paper's edge 24pt in (our probes pgb g4).
+    expect((text.match(/\n0\.96 w\n/gu) ?? []).length).toBeGreaterThan(0);
+    expect(text).toMatch(/\n24\.48 [\d.]+ m\n/u);
+    expect(text).toMatch(/\n24 817\.42 m\n/u);
   });
 
   it('measures the border from the text margin when told to', () => {
     // §17.18.65 — `offsetFrom="text"` puts the rule OUTSIDE the margin, so a
-    // 24pt space on a 1417-twip (70.85pt) margin lands at 46.85pt.
+    // 24pt space on a 1417-twip (70.85pt) margin puts its line on the dot
+    // nearest 46.85pt, 46.80, and the rule out from it, 0.96 deep: its middle
+    // at 46.32 (our probes pgb g4: 4pt off a 1-inch margin, 65.04 to 67.92).
     const body = `
       <w:p><w:r><w:t>x</w:t></w:r></w:p>
       <w:sectPr>
@@ -520,7 +529,7 @@ describe('Headers and footers in rendered PDF', () => {
         </w:pgBorders>
       </w:sectPr>`;
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
-    expect(text).toMatch(/\n46\.85 [\d.]+ m\n/u);
+    expect(text).toMatch(/\n46\.32 [\d.]+ m\n/u);
   });
 
   it('balances a continuous multi-column band (§17.6.4)', () => {
@@ -537,8 +546,11 @@ describe('Headers and footers in rendered PDF', () => {
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
       '</w:sectPr></w:pPr><w:r><w:t>HEAD</w:t></w:r></w:p>' +
       items +
-      '<w:sectPr><w:type w:val="continuous"/><w:cols w:num="3" w:space="720"/>' +
-      '<w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>' +
+      '<w:cols w:num="3" w:space="720"/></w:sectPr></w:pPr></w:p>' +
+      '<w:p><w:r><w:t>TAIL</w:t></w:r></w:p>' +
+      '<w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(body), { fonts: FONTS }));
     // One page, and the six entries stand in three columns of two rather than

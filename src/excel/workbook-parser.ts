@@ -60,6 +60,16 @@ export interface ParsedWorkbook {
   readonly date1904: boolean;
   /** §18.2.5 workbook defined names (print areas/titles, named ranges). */
   readonly definedNames: ReadonlyArray<DefinedName>;
+  /**
+   * Whether Excel 2007 saved the workbook last (`fileVersion/@lastEdited` 4):
+   * the automatic axes and gridlines of its charts are grey, a later one's black.
+   */
+  readonly office2007: boolean;
+  /**
+   * §18.2.28 `workbookPr/@defaultThemeVersion`, the version of the default
+   * theme the workbook was made with: 124226 in Excel 2007's and 2010's.
+   */
+  readonly themeVersion?: number;
 }
 
 /**
@@ -72,13 +82,26 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
   const tree = parser.parse(xml) as Record<string, unknown>;
   const workbook = tree['workbook'];
   if (!workbook || typeof workbook !== 'object') {
-    return { sheets: [], date1904: false, definedNames: [] };
+    return { sheets: [], date1904: false, definedNames: [], office2007: false };
   }
   const wbObj = workbook as Record<string, unknown>;
   const date1904 = parseDate1904(wbObj);
   const definedNames = parseDefinedNames(wbObj);
+  const version = wbObj['fileVersion'];
+  const office2007 =
+    typeof version === 'object' &&
+    version !== null &&
+    strAttr(version as Record<string, unknown>, 'lastEdited') === '4';
+  const properties = wbObj['workbookPr'];
+  const stated =
+    typeof properties === 'object' && properties !== null
+      ? Number(strAttr(properties as Record<string, unknown>, 'defaultThemeVersion') ?? NaN)
+      : NaN;
+  const themeVersion = Number.isFinite(stated) ? { themeVersion: stated } : {};
   const sheets = wbObj['sheets'];
-  if (!sheets || typeof sheets !== 'object') return { sheets: [], date1904, definedNames };
+  if (!sheets || typeof sheets !== 'object') {
+    return { sheets: [], date1904, definedNames, office2007, ...themeVersion };
+  }
   const sheetRaw = (sheets as Record<string, unknown>)['sheet'];
   const items = Array.isArray(sheetRaw) ? sheetRaw : sheetRaw !== undefined ? [sheetRaw] : [];
   const out: Array<SheetReference> = [];
@@ -93,7 +116,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     const hidden = state === 'hidden' || state === 'veryHidden';
     out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
   }
-  return { sheets: out, date1904, definedNames };
+  return { sheets: out, date1904, definedNames, office2007, ...themeVersion };
 }
 
 function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {

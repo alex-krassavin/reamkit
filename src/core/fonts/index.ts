@@ -8,6 +8,8 @@ export {
   knowsFamily,
   resolveFamilyKey,
   resolveFamilyStyle,
+  scriptFaceWidthScale,
+  scriptWidthScale,
   clearFontCache,
 } from '@/core/fonts/remote-fonts';
 export { scriptForCodepoint, scriptsInFlow } from '@/core/fonts/scripts';

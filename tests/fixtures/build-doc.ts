@@ -38,12 +38,18 @@ export interface DocFormatRun {
   // The run is right-to-left (sprmCFBiDi) / complex script whole (sprmCFComplexScripts).
   readonly rtl?: boolean | number;
   readonly complexScript?: boolean | number;
+  // Bold, italic and the size of a run so marked: sprmCFBoldBi, sprmCFItalicBi
+  // (toggles as bold is) and sprmCHpsBi (half-points).
+  readonly boldBi?: boolean | number;
+  readonly italicBi?: boolean | number;
+  readonly sizeBiHalfPts?: number;
   // The run's language, a LCID: sprmCRgLid0, and sprmCRgLid0_80 (written before
   // it, as Word 2000 on writes both); the language of its East Asian text,
-  // sprmCRgLid1.
+  // sprmCRgLid1; the language of its complex-script text, sprmCLidBi.
   readonly lid?: number;
   readonly lid80?: number;
   readonly lidEastAsia?: number;
+  readonly lidBi?: number;
   readonly picOffset?: number; // a picture: sprmCFSpec + sprmCPicLocation → Data offset
   // A symbol character, the docx w:sym: sprmCSymbol, the font (an index into
   // `fonts`) and its code there; the text holds a `(` where it stands.
@@ -57,6 +63,9 @@ export interface DocFormatRun {
   readonly strike?: boolean | number; // sprmCFStrike, a toggle as bold is
   readonly caps?: boolean | number; // sprmCFCaps
   readonly smallCaps?: boolean | number; // sprmCFSmallCaps
+  readonly vanish?: boolean | number; // sprmCFVanish — hidden text
+  readonly webHidden?: boolean; // sprmCFWebHidden
+  readonly specVanish?: boolean; // sprmCFSpecVanish — a style separator's mark
   readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
   readonly hpsPos?: number; // sprmCHpsPos — the text raised, in signed half-points
   readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
@@ -67,12 +76,20 @@ export interface DocFormatRun {
 // mark that terminates it).
 export interface DocParaFormat {
   readonly length: number;
-  readonly jc?: number; // 0 left, 1 center, 2 right, 3 both, 4 distribute
+  // sprmPJc80: 0 left, 1 center, 2 right, 3 both, 4 distribute — the side of the
+  // page, left and right swapped in a right-to-left paragraph.
+  readonly jc?: number;
+  // sprmPJc: the same codes, left and right the start and the end of the line.
+  readonly jcLogical?: number;
+  readonly bidi?: boolean; // sprmPFBiDi — the paragraph runs right to left
   readonly indentLeftTwips?: number;
   readonly indentRightTwips?: number;
   readonly indentFirstTwips?: number; // signed (negative = hanging)
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  readonly spaceBeforeAuto?: boolean; // sprmPFDyaBeforeAuto
+  readonly spaceAfterAuto?: boolean; // sprmPFDyaAfterAuto
+  readonly contextualSpacing?: boolean; // sprmPFContextualSpacing
   // sprmPDyaLine — an LSPD: 240ths of a line with `multiple`, else twips (at
   // least, or exactly when negative).
   readonly lineSpacing?: { readonly dyaLine: number; readonly multiple?: boolean };
@@ -198,6 +215,7 @@ type DocParaBrc80Input =
       readonly brcType: number;
       readonly ico?: number;
       readonly space?: number;
+      readonly shadow?: boolean;
     };
 
 // One paragraph Brc: a COLORREF, width (⅛ pt), brcType and dptSpace (points).
@@ -206,6 +224,7 @@ interface DocParaBrcInput {
   readonly width: number;
   readonly brcType: number;
   readonly space?: number;
+  readonly shadow?: boolean;
 }
 
 // One Brc80 edge for the fixture: width in eighths of a point, brcType (1 single /
@@ -276,8 +295,12 @@ export function buildDoc(
       // sprmSNfcPgn (the MSONFC of its page numbers) and, with restartAt,
       // sprmSFPgnRestart + sprmSPgnStart97 (the number its first page is given).
       readonly pageNumbers?: { readonly nfc?: number; readonly restartAt?: number };
-      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in.
-      readonly noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number };
+      // sprmSNfcFtnRef / sprmSNfcEdnRef: the MSONFC its footnotes and endnotes print in;
+      // sprmSNFtn / sprmSNEdn the number they start at, sprmSRncFtn / sprmSRncEdn where
+      // their count starts again (0 never, 1 at the section, 2 on each page).
+      readonly noteNumbers?: DocNoteNumbers;
+      // Further sprms, as raw bytes, written after the rest of the section's SEP.
+      readonly sprms?: Uint8Array;
     }>;
     readonly data?: Uint8Array; // the Data stream (embedded pictures: see buildPicf)
     // The header/footer stories: one set for the first section, or one per section.
@@ -479,6 +502,7 @@ export function buildDoc(
         section.titlePage,
         section.pageNumbers,
         section.noteNumbers,
+        section.sprms,
       );
       const sepxBytes = new Uint8Array(2 + grpprl.length); // cb + grpprl
       new DataView(sepxBytes.buffer).setUint16(0, grpprl.length, true);
@@ -672,6 +696,16 @@ export interface DocSepMargins {
   readonly gutter?: number; // sprmSDzaGutter
 }
 
+// How a section's notes are numbered: their MSONFCs, their starts and their Rncs.
+interface DocNoteNumbers {
+  readonly footnoteNfc?: number;
+  readonly endnoteNfc?: number;
+  readonly footnoteStart?: number;
+  readonly endnoteStart?: number;
+  readonly footnoteRnc?: number;
+  readonly endnoteRnc?: number;
+}
+
 // A section's grpprl: sprmSBkc (its break kind, a 1-byte operand), the title
 // page and page numbering, then sprmSXaPage/sprmSYaPage (the page size in
 // twips), then the margins (2 bytes each).
@@ -681,7 +715,8 @@ function buildSepGrpprl(
   margins?: DocSepMargins,
   titlePage?: boolean,
   pageNumbers?: { readonly nfc?: number; readonly restartAt?: number },
-  noteNumbers?: { readonly footnoteNfc?: number; readonly endnoteNfc?: number },
+  noteNumbers?: DocNoteNumbers,
+  sprms?: Uint8Array,
 ): Uint8Array {
   const bytes: Array<number> = [];
   const word = (sprm: number, v: number): void => {
@@ -696,6 +731,10 @@ function buildSepGrpprl(
   }
   if (noteNumbers?.footnoteNfc !== undefined) word(0x5040, noteNumbers.footnoteNfc); // sprmSNfcFtnRef
   if (noteNumbers?.endnoteNfc !== undefined) word(0x5042, noteNumbers.endnoteNfc); // sprmSNfcEdnRef
+  if (noteNumbers?.footnoteRnc !== undefined) bytes.push(0x3c, 0x30, noteNumbers.footnoteRnc); // sprmSRncFtn
+  if (noteNumbers?.endnoteRnc !== undefined) bytes.push(0x3e, 0x30, noteNumbers.endnoteRnc); // sprmSRncEdn
+  if (noteNumbers?.footnoteStart !== undefined) word(0x503f, noteNumbers.footnoteStart); // sprmSNFtn
+  if (noteNumbers?.endnoteStart !== undefined) word(0x5041, noteNumbers.endnoteStart); // sprmSNEdn
   if (page) {
     word(0xb01f, page.width); // sprmSXaPage
     word(0xb020, page.height); // sprmSYaPage
@@ -707,6 +746,7 @@ function buildSepGrpprl(
   if (margins?.header !== undefined) word(0xb017, margins.header);
   if (margins?.footer !== undefined) word(0xb018, margins.footer);
   if (margins?.gutter !== undefined) word(0xb025, margins.gutter);
+  if (sprms) bytes.push(...sprms);
   return Uint8Array.from(bytes);
 }
 
@@ -1049,6 +1089,9 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.italic !== undefined) sprm(0x0836, toggle(run.italic)); // sprmCFItalic
   if (run.strike !== undefined) sprm(0x0837, toggle(run.strike)); // sprmCFStrike
   if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
+  if (run.vanish !== undefined) sprm(0x083c, toggle(run.vanish)); // sprmCFVanish
+  if (run.webHidden !== undefined) sprm(0x0811, toggle(run.webHidden)); // sprmCFWebHidden
+  if (run.specVanish !== undefined) sprm(0x0818, toggle(run.specVanish)); // sprmCFSpecVanish
   if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps
   if (run.iss !== undefined) sprm(0x2a48, run.iss & 0xff); // sprmCIss
   if (run.hpsPos !== undefined) sprm(0x4845, run.hpsPos & 0xff, (run.hpsPos >> 8) & 0xff); // sprmCHpsPos
@@ -1068,9 +1111,13 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   ftc(0x4a5e, run.fontBi); // sprmCFtcBi
   if (run.rtl !== undefined) sprm(0x085a, toggle(run.rtl)); // sprmCFBiDi
   if (run.complexScript !== undefined) sprm(0x0882, toggle(run.complexScript)); // sprmCFComplexScripts
+  if (run.boldBi !== undefined) sprm(0x085c, toggle(run.boldBi)); // sprmCFBoldBi
+  if (run.italicBi !== undefined) sprm(0x085d, toggle(run.italicBi)); // sprmCFItalicBi
+  if (run.sizeBiHalfPts) sprm(0x4a61, run.sizeBiHalfPts & 0xff, (run.sizeBiHalfPts >> 8) & 0xff); // sprmCHpsBi
   ftc(0x486d, run.lid80); // sprmCRgLid0_80
   ftc(0x4873, run.lid); // sprmCRgLid0
   ftc(0x4874, run.lidEastAsia); // sprmCRgLid1
+  ftc(0x485f, run.lidBi); // sprmCLidBi
   if (run.picOffset !== undefined) {
     sprm(0x0855, 0x01); // sprmCFSpec — special character (picture)
     const fc = run.picOffset >>> 0;
@@ -1117,12 +1164,15 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     const cb = run.tabs.cb255 ? 255 : operand.length;
     sprm(close ? 0xc615 : 0xc60d, cb, ...operand); // sprmPChgTabs / sprmPChgTabsPapx
   }
-  if (run.jc !== undefined) sprm(0x2403, run.jc & 0xff); // sprmPJc
+  if (run.jc !== undefined) sprm(0x2403, run.jc & 0xff); // sprmPJc80
   if (run.indentLeftTwips !== undefined) sprm(0x840f, ...i16(run.indentLeftTwips)); // sprmPDxaLeft
   if (run.indentRightTwips !== undefined) sprm(0x840e, ...i16(run.indentRightTwips)); // sprmPDxaRight
   if (run.indentFirstTwips !== undefined) sprm(0x8411, ...i16(run.indentFirstTwips)); // sprmPDxaLeft1
   if (run.spaceBeforeTwips !== undefined) sprm(0xa413, ...i16(run.spaceBeforeTwips)); // sprmPDyaBefore
   if (run.spaceAfterTwips !== undefined) sprm(0xa414, ...i16(run.spaceAfterTwips)); // sprmPDyaAfter
+  if (run.spaceBeforeAuto !== undefined) sprm(0x245b, run.spaceBeforeAuto ? 1 : 0);
+  if (run.spaceAfterAuto !== undefined) sprm(0x245c, run.spaceAfterAuto ? 1 : 0);
+  if (run.contextualSpacing !== undefined) sprm(0x246d, run.contextualSpacing ? 1 : 0);
   if (run.lineSpacing) {
     const { dyaLine, multiple } = run.lineSpacing;
     sprm(0x6412, ...i16(dyaLine), ...i16(multiple ? 1 : 0)); // sprmPDyaLine
@@ -1131,6 +1181,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.keepNext !== undefined) sprm(0x2406, run.keepNext ? 1 : 0); // sprmPFKeepFollow
   if (run.keepLines !== undefined) sprm(0x2405, run.keepLines ? 1 : 0); // sprmPFKeep
   if (run.pageBreakBefore !== undefined) sprm(0x2407, run.pageBreakBefore ? 1 : 0); // sprmPFPageBreakBefore
+  // After the rest, as Word writes them (probe dirdoc1).
+  if (run.bidi !== undefined) sprm(0x2441, run.bidi ? 1 : 0); // sprmPFBiDi
+  if (run.jcLogical !== undefined) sprm(0x2461, run.jcLogical & 0xff); // sprmPJc
   if (run.outlineLevel !== undefined) sprm(0x2640, run.outlineLevel & 0xff); // sprmPOutLvl
   const fr = run.frame;
   if (fr?.pc !== undefined) sprm(0x261b, fr.pc & 0xff); // sprmPPc
@@ -1148,14 +1201,20 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       const bytes =
         b80 === 'nil'
           ? [0xff, 0xff, 0xff, 0xff]
-          : [b80.width, b80.brcType, b80.ico ?? 0, (b80.space ?? 0) & 0x1f];
+          : [
+              b80.width,
+              b80.brcType,
+              b80.ico ?? 0,
+              ((b80.space ?? 0) & 0x1f) | (b80.shadow === true ? 0x20 : 0),
+            ];
       sprm(0x6424 + i, ...bytes);
     }
     const b = run.brc?.[side];
     if (b !== undefined) {
       // sprmPBrcTop (0xC64E) … sprmPBrcBetween (0xC652): cb 8, then the Brc.
       const cv = [b.cv & 0xff, (b.cv >>> 8) & 0xff, (b.cv >>> 16) & 0xff, (b.cv >>> 24) & 0xff];
-      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, (b.space ?? 0) & 0x1f, 0);
+      const flags = ((b.space ?? 0) & 0x1f) | (b.shadow === true ? 0x20 : 0);
+      sprm(0xc64e + i, 8, ...cv, b.width, b.brcType, flags, 0);
     }
   });
   if (run.shd) {

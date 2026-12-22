@@ -52,6 +52,23 @@ const BUILTIN_DATE_FORMATS: ReadonlyMap<number, string> = new Map([
 ]);
 
 /**
+ * The code a number-format id stands for: the workbook's own, or a built-in's
+ * (§18.8.30).
+ *
+ * @param numFmtId      The number-format id.
+ * @param customFormats Custom format codes by id.
+ * @returns The code, or `undefined` for General and an id that names none.
+ */
+export function numberFormatCode(
+  numFmtId: number,
+  customFormats: ReadonlyMap<number, string>,
+): string | undefined {
+  const code =
+    customFormats.get(numFmtId) ?? BUILTIN.get(numFmtId) ?? BUILTIN_DATE_FORMATS.get(numFmtId);
+  return code?.trim().toLowerCase() === 'general' ? undefined : code;
+}
+
+/**
  * Render a cell's raw stored value through its number format (§18.8.30 built-ins
  * and §18.8.31 custom codes). Handles `General`, text (`@`), the built-in date /
  * time formats, custom date codes, and the numeric placeholder grammar (`0` `#`
@@ -540,6 +557,62 @@ const MONTH_FULL = [
 const DAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/**
+ * The eras of Japan's calendar, each from the day it began, as Excel for Mac
+ * changes them (our probe eraja1: 29 July 1912 is Meiji 45 and the 30th Taisho
+ * 1, 24 December 1926 Taisho 15 and the 25th Showa 1, 7 January 1989 Showa 64
+ * and the 8th Heisei 1, 30 April 2019 Heisei 31 and 1 May Reiwa 1): the
+ * letter `g` writes, and the name `ggg` writes, whose first character `gg`
+ * writes. A serial's earliest date, 1900, is Meiji 33.
+ */
+const JAPANESE_ERAS: ReadonlyArray<{
+  readonly from: readonly [number, number, number];
+  readonly letter: string;
+  readonly name: string;
+}> = [
+  { from: [1868, 9, 8], letter: 'M', name: '明治' },
+  { from: [1912, 7, 30], letter: 'T', name: '大正' },
+  { from: [1926, 12, 25], letter: 'S', name: '昭和' },
+  { from: [1989, 1, 8], letter: 'H', name: '平成' },
+  { from: [2019, 5, 1], letter: 'R', name: '令和' },
+];
+
+/** The Japanese era a date falls in, and the date's year in it (1 the year it began). */
+function japaneseEra(
+  year: number,
+  month: number,
+  day: number,
+): { readonly letter: string; readonly name: string; readonly year: number } {
+  const key = year * 10000 + month * 100 + day;
+  let era = JAPANESE_ERAS[0]!;
+  for (const e of JAPANESE_ERAS) {
+    if (e.from[0] * 10000 + e.from[1] * 100 + e.from[2] <= key) era = e;
+  }
+  return { letter: era.letter, name: era.name, year: year - era.from[0] + 1 };
+}
+
+/**
+ * The calendar a date format's locale code (`[$-411]`, `[$¥-411]`,
+ * `[$-ja-JP]`, `[$-ja-JP-x-gannen]`) asks for its era codes in: Japanese
+ * where its language is Japanese, the LCID 0x0411 in the low word of a hex
+ * code, `ja` as a tag; the gannen form, which writes the first year of an era
+ * 元, where the tag carries `-x-gannen`. Any other locale, `[$]` and none
+ * write no era (see {@link formatExcelDate}).
+ */
+function eraCalendar(format: string): 'japanese' | 'gannen' | undefined {
+  for (const m of bracketCodes(format)) {
+    const locale = /^\$[^-]*-(.+)$/u.exec(m[1]!.trim())?.[1]?.toLowerCase();
+    if (locale === undefined) continue;
+    if (/^[0-9a-f]+$/u.test(locale)) {
+      if ((parseInt(locale, 16) & 0xffff) === 0x0411) return 'japanese';
+      continue;
+    }
+    if (locale.split('-')[0] !== 'ja') continue;
+    return locale.includes('-x-gannen') ? 'gannen' : 'japanese';
+  }
+  return undefined;
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
@@ -564,12 +637,23 @@ function hasElapsedToken(code: string): boolean {
   return /\[(?:h+|m+|s+)\]/i.test(code.replace(/"[^"]*"/g, ''));
 }
 
-function isDateFormat(code: string): boolean {
-  // Strip quoted literals and [] codes, then look for any date token. The
-  // "m" letter alone is ambiguous (month vs minute) so it can't be a sole
-  // signal, but its presence alongside d/y/h/s already implies dates.
+/**
+ * Whether a number format writes a date or a time of day.
+ *
+ * @param code The format code (§18.8.31).
+ * @returns Whether it does.
+ */
+export function isDateFormat(code: string): boolean {
+  // Strip quoted literals and [] codes, then look for any date token.
   const cleaned = replaceBracketCodes(code.replace(/"[^"]*"/g, ''), () => '');
-  return /[dyhs]|m+/i.test(cleaned) && /[dyhs]/i.test(cleaned);
+  if (/[dyhs]|m+/i.test(cleaned) && /[dyhs]/i.test(cleaned)) return true;
+  // The era codes `g` and `e` are a date's too (`[$-411]ggge`), where nothing
+  // a number's is beside them: not a placeholder, an exponent's `E+`, or the
+  // word General.
+  const letters = cleaned.replace(/\\./gu, '').replace(/general/giu, '');
+  // So is an `m` with no other letter by it, a month's (`mmmm`), which read as a
+  // number's printed as it stands.
+  return /[egm]/iu.test(letters) && !/[0#?]|e[+-]/iu.test(letters);
 }
 
 interface DateToken {
@@ -581,6 +665,8 @@ interface DateToken {
     | 'h'
     | 'm'
     | 's'
+    | 'era'
+    | 'era-year'
     | 'ampm'
     | 'elapsed-h'
     | 'elapsed-m'
@@ -636,6 +722,16 @@ function tokenizeDateFormat(format: string): Array<DateToken> {
       }
     }
     const lower = ch.toLowerCase();
+    if (lower === 'g' || lower === 'e') {
+      let run = ch;
+      i++;
+      while (i < format.length && format[i]!.toLowerCase() === lower) {
+        run += format[i]!;
+        i++;
+      }
+      tokens.push({ kind: lower === 'g' ? 'era' : 'era-year', text: run });
+      continue;
+    }
     if (lower === 'y' || lower === 'm' || lower === 'd' || lower === 'h' || lower === 's') {
       let run = ch;
       i++;
@@ -717,6 +813,9 @@ function formatExcelDate(rawValue: string, format: string, date1904: boolean): s
   const minute = date.getUTCMinutes();
   const second = date.getUTCSeconds();
 
+  const calendar = eraCalendar(format);
+  const era = calendar ? japaneseEra(year, month, day) : undefined;
+
   const has12hr = tokens.some((t) => t.kind === 'ampm');
   const hourValue = has12hr ? (hour24 % 12 === 0 ? 12 : hour24 % 12) : hour24;
   const ampmLabel = (template: string): string => {
@@ -727,10 +826,32 @@ function formatExcelDate(rawValue: string, format: string, date1904: boolean): s
   };
 
   let out = '';
-  for (const t of tokens) {
+  for (const [i, t] of tokens.entries()) {
     switch (t.kind) {
       case 'lit':
         out += t.text;
+        break;
+      // Excel for Mac (our probes eraja1 and eraoth1): in a Japanese locale `g`
+      // writes the era's letter, `gg` the first character of its name, `ggg`
+      // and more the name; `e` the year in it, `ee` and more that year in two
+      // digits. In any other locale, `[$]` or none, `g` writes nothing and `e`
+      // the year in four digits. The gannen locale writes the first year 元
+      // where `e` stands before 年 (令和元年), and 1 elsewhere (`e` alone).
+      case 'era':
+        if (era)
+          out += t.text.length === 1 ? era.letter : t.text.length === 2 ? era.name[0]! : era.name;
+        break;
+      case 'era-year':
+        if (!era) out += String(year).padStart(4, '0');
+        else if (t.text.length >= 2) out += pad2(era.year);
+        else if (
+          calendar === 'gannen' &&
+          era.year === 1 &&
+          tokens[i + 1]?.kind === 'lit' &&
+          tokens[i + 1]!.text.startsWith('年')
+        )
+          out += '元';
+        else out += String(era.year);
         break;
       case 'y':
         out += t.text.length <= 2 ? pad2(year % 100) : String(year).padStart(4, '0');

@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPpt } from './fixtures/build-ppt';
+import { buildPptx } from './fixtures/build-pptx';
+import { buildXls, labelSstRec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { convertDocxToPdfSync } from '@/core/converter';
 import { createConverter } from '@/core/converter/facade';
 import { Ream } from '@/core/converter/ream';
+import { ConversionLossError } from '@/core/ir';
 import { docxReader, readDocx } from '@/word/docx-reader';
 import { xlsxReader } from '@/excel/xlsx-reader';
 
@@ -90,11 +95,13 @@ describe('svg target, laid out as Ream lays it out', () => {
   // The facade's SVG path laid the document out with the flow's own options
   // alone: a caller's layoutProfile, hyphenation or any other layout option
   // never reached it, and under 'word' a Word document came out as under the
-  // default profile, its unsized text in 11 pt where Word sets 10.
+  // default profile, its unsized text in 11 pt where Word sets 10 (the
+  // package writes its run defaults, stating no size in them).
   const docx = buildDocxFromBody(
     '<w:p><w:r><w:t>A paragraph long enough to run onto a second line of the page, ' +
       'where the profile decides the size of the text and so where the line breaks.</w:t>' +
       '</w:r></w:p>',
+    { stylesXml: '<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>' },
   );
 
   it.each([undefined, 'word', 'libreoffice'] as const)(
@@ -128,5 +135,94 @@ describe('svg target, laid out as Ream lays it out', () => {
     };
     expect(await size('word')).toBe('10');
     expect(await size()).not.toBe('10');
+  });
+});
+
+describe('pdf target, laid out as Ream lays it out', () => {
+  // The facade had a way of its own to PDF. It took whatever was no workbook
+  // for a .docx: a deck came out as one blank page with nothing said, a .doc, a
+  // .ppt and a PDF threw. And whatever the reader had lost went untold, so
+  // `strict` let it pass.
+  const textBox =
+    '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+    '<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="914400"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+    '<p:txBody><a:bodyPr/><a:p><a:r><a:t>seven ways</a:t></a:r></a:p></p:txBody></p:sp>';
+  const words = '<w:p><w:r><w:t>seven ways</w:t></w:r></w:p>';
+  const sources: Record<string, () => Uint8Array | Promise<Uint8Array>> = {
+    docx: () => buildDocxFromBody(words),
+    doc: () => buildDoc([{ text: 'seven ways\r', compressed: true }]),
+    xlsx: () => buildXlsx([['seven ways']]),
+    xls: () =>
+      buildXls({
+        sst: ['seven ways'],
+        sheets: [{ name: 'Sheet1', records: [labelSstRec(0, 0, 0)] }],
+      }),
+    pptx: () => buildPptx([textBox]),
+    ppt: () => buildPpt([{ text: 'seven ways' }]),
+    pdf: () => Ream.parse(buildDocxFromBody(words)).convert('pdf', { fonts: FONTS }),
+  };
+
+  it.each(Object.keys(sources))('draws a .%s as Ream.convert draws it', async (format) => {
+    const bytes = await sources[format]!();
+    expect(createConverter().detect(bytes)?.id).toBe(format);
+    for (const to of ['pdf', 'svg'] as const) {
+      const viaFacade = await createConverter().convert(bytes, { to, fonts: FONTS });
+      const viaReam = await Ream.parse(bytes).convertWithReport(to, { fonts: FONTS });
+      expect(Buffer.from(viaFacade.bytes).equals(Buffer.from(viaReam.bytes)), to).toBe(true);
+      expect(viaFacade.losses, to).toEqual(viaReam.losses);
+    }
+    const { bytes: pdf } = await createConverter().convert(bytes, { fonts: FONTS });
+    const read = new TextDecoder().decode(await Ream.parse(pdf).convert('md'));
+    expect(read).toContain('seven ways');
+  });
+
+  it('tells what the reader lost, and strict stops at it', async () => {
+    const xls = await sources.xls!();
+    const lost = Ream.parse(xls).losses;
+    expect(lost).not.toEqual([]);
+    const { losses } = await createConverter().convert(xls, { fonts: FONTS });
+    expect(losses).toEqual(lost);
+    await expect(createConverter().convert(xls, { fonts: FONTS, strict: true })).rejects.toThrow(
+      ConversionLossError,
+    );
+  });
+
+  it('gives a sink the caller passes the losses it returns', async () => {
+    const sink: Array<unknown> = [];
+    const { losses } = await createConverter().convert(await sources.xls!(), {
+      fonts: FONTS,
+      losses: sink as never,
+    });
+    expect(losses).not.toEqual([]);
+    expect(sink).toEqual(losses);
+  });
+
+  it('reads the bytes with the readers it was given', async () => {
+    const ream = createConverter({ readers: [docxReader] });
+    const { bytes } = await ream.convert(DOCX, { fonts: FONTS });
+    expect(bytes.length).toBeGreaterThan(0);
+    await expect(ream.convert(buildXlsx([['a']]), { fonts: FONTS })).rejects.toThrow(
+      /Unrecognized input format/,
+    );
+  });
+
+  it('fetches the faces for an SVG as for a PDF when none are given', async () => {
+    const asked: Array<string> = [];
+    const { bytes } = await createConverter().convert(DOCX, {
+      to: 'svg',
+      fontFetch: (url: string) => {
+        asked.push(url);
+        const face = FONTS.regular;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          arrayBuffer: () =>
+            Promise.resolve(face.buffer.slice(face.byteOffset, face.byteOffset + face.byteLength)),
+        });
+      },
+    });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new TextDecoder().decode(bytes)).toContain('>facade</text>');
   });
 });

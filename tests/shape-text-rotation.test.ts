@@ -41,7 +41,7 @@ interface LineCommand {
   readonly originX: number;
   readonly baselineY: number;
   readonly rotationDeg?: number;
-  readonly line: { tokens: ReadonlyArray<{ text?: string }> };
+  readonly line: { tokens: ReadonlyArray<{ text?: string }>; availableWidthPt: number };
 }
 
 function wordLine(rot: string, bodyPr?: string): LineCommand {
@@ -84,18 +84,39 @@ describe('a shape’s text turns with the shape (§20.1.7.6)', () => {
     // for this, and every reader draws those labels lying flat.
     const level = wordLine(' rot="5400000"', '<wps:bodyPr upright="1"/>');
     expect(level.rotationDeg).toBeUndefined();
-    // Level and in the box's own upright frame, exactly where no turn puts it.
-    expect(level.originX).toBeCloseTo(wordLine('').originX, 5);
-    expect(level.baselineY).toBeCloseTo(wordLine('').baselineY, 5);
+    // Level, in the text rectangle turned a quarter about the box's centre:
+    // 72 wide and 144 tall, 36 pt further in and 36 pt higher, its insets gone
+    // round a side, 3.6 pt at the left where 7.2 pt was and 7.2 pt at the top
+    // where 3.6 pt was. Word for Mac sets a turned 288 × 216 pt box's upright
+    // words just so (our probe po xD).
+    expect(level.originX - wordLine('').originX).toBeCloseTo(36 - 7.2 + 3.6, 5);
+    expect(level.baselineY - wordLine('').baselineY).toBeCloseTo(-36 - 3.6 + 7.2, 5);
   });
 
-  it('leaves the words level when the box is mirrored', () => {
+  it('wraps upright words to the turned rectangle from 45° to 135° and 225° to 315°', () => {
+    // Word for Mac wraps a 288 × 216 pt box's upright words six to a line at
+    // 45°, 60°, 90° and 270° and eight to a line at 0°, 30° and 44° (po xA–xH);
+    // Excel turns them at the same quarters (xr2). The box here is 144 × 72 pt,
+    // inset 7.2 pt at the sides and 3.6 pt at the top and foot.
+    const width = (deg: number): number =>
+      wordLine(deg ? ` rot="${String(deg * 60000)}"` : '', '<wps:bodyPr upright="1"/>').line
+        .availableWidthPt;
+    for (const deg of [0, 30, 44, 135, 180, 224, 315, 330])
+      expect(width(deg)).toBeCloseTo(129.6, 5);
+    for (const deg of [45, 60, 90, 134, 225, 270, 314]) expect(width(deg)).toBeCloseTo(64.8, 5);
+  });
+
+  it('turns the words half a turn more when the box is flipped top to bottom', () => {
     // §20.1.7.6 — a flip mirrors the OUTLINE, and mirrored words are not what
-    // any reader draws: rot180-flipv.docx and rot270-flipv.docx turn a triangle
-    // and flip it back, and the reference sets its label flat across both.
+    // any reader draws. Word for Mac turns them half a turn for a flip top to
+    // bottom and not at all for one side to side (fn-pt sA–sI): turned a half
+    // and flipped so, as rot180-flipv.docx is, they read level; turned three
+    // quarters and flipped so, a quarter turn clockwise.
     expect(wordLine(' rot="10800000" flipV="1"').rotationDeg).toBeUndefined();
-    expect(wordLine(' rot="16200000" flipV="1"').rotationDeg).toBeUndefined();
+    expect(wordLine(' rot="16200000" flipV="1"').rotationDeg).toBeCloseTo(-90, 5);
+    expect(wordLine(' flipV="1"').rotationDeg).toBeCloseTo(-180, 5);
     expect(wordLine(' flipH="1"').rotationDeg).toBeUndefined();
+    expect(wordLine(' flipH="1" flipV="1"').rotationDeg).toBeCloseTo(-180, 5);
   });
 
   it('spins the line about the box’s own centre, not about its corner', () => {
