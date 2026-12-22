@@ -136,6 +136,35 @@ describe('the formats of an .xls chart', () => {
     expect(chart.gridLine).toEqual({ colorHex: 'FFCC00', widthPt: 1, dash: 'sysDash' });
   });
 
+  it('turns and thins its category labels as Tick and CatSerRange state', () => {
+    const tick = (flags: number, trot: number): Rec =>
+      rec(
+        0x101e,
+        Uint8Array.of(2, 0, 3, 1, ...new Array<number>(20).fill(0), ...u16(flags, 0x4d, trot)),
+      );
+    const range = (every: number): Rec => rec(0x1020, Uint8Array.of(...u16(1, every, 1, 0)));
+    const catLab = (automatic: boolean): Rec =>
+      rec(0x0856, Uint8Array.of(...u16(0x0856, 0, 100, 2, automatic ? 1 : 0, 0)));
+    const names = (...body: ReadonlyArray<Rec>) => {
+      const { catLabelAngleDeg, catLabelStep } = chartOf({ axes: axis(0, body) });
+      return [catLabelAngleDeg, catLabelStep];
+    };
+    expect(names(tick(0, 45))).toEqual([45, undefined]);
+    // 91 to 180 turn the other way.
+    expect(names(tick(0, 135))).toEqual([-45, undefined]);
+    // rot of 2 and 3: upright, read from the foot and from the head.
+    expect(names(tick(2 << 2, 0))).toEqual([90, undefined]);
+    expect(names(tick(3 << 2, 0))).toEqual([-90, undefined]);
+    // fAutoRot: the application's choice.
+    expect(names(tick(0x20, 45))).toEqual([undefined, undefined]);
+    // The step is the author's where CatLab says so, or no CatLab denies it.
+    expect(names(range(3), catLab(false))).toEqual([undefined, 3]);
+    expect(names(range(1), catLab(false))).toEqual([undefined, 1]);
+    expect(names(range(3), catLab(true))).toEqual([undefined, undefined]);
+    expect(names(range(3))).toEqual([undefined, 3]);
+    expect(names(range(1))).toEqual([undefined, undefined]);
+  });
+
   it('tells a deleted axis from one that only hides its line', () => {
     // x9l's c:delete writes the axis's LineFormat with fAxisOn clear; x9o's
     // a:noFill writes it set, and Excel prints that axis's labels.

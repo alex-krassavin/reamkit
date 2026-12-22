@@ -417,6 +417,8 @@ export function parseChart(
     : undefined;
   const catTickLabelPos =
     tickLblPos === 'low' || tickLblPos === 'high' || tickLblPos === 'none' ? tickLblPos : undefined;
+  const catLabelAngleDeg = isScatter ? undefined : labelAngleOf(catRoleAx);
+  const catLabelStep = isScatter ? undefined : labelStepOf(catRoleAx);
   // §21.2.2.198 — the chart-space frame sits beside <c:chart>, not inside it.
   const chartSpace = tree.find((c) => poIs(c, 'c:chartSpace'));
   const spaceSpPr = poChildren(chartSpace).find((c) => poIs(c, 'c:spPr'));
@@ -540,6 +542,8 @@ export function parseChart(
     ...(catAxisCrosses !== undefined ? { catAxisCrosses } : {}),
     ...(valAxisCrosses !== undefined ? { valAxisCrosses } : {}),
     ...(catTickLabelPos ? { catTickLabelPos } : {}),
+    ...(catLabelAngleDeg !== undefined ? { catLabelAngleDeg } : {}),
+    ...(catLabelStep !== undefined ? { catLabelStep } : {}),
     ...(valAxisTitle ? { valAxisTitle } : {}),
     ...(secondaryValAxisTitle ? { secondaryValAxisTitle } : {}),
     ...(scatterStyle ? { scatterStyle } : {}),
@@ -932,6 +936,32 @@ function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
   const ln = poChildren(spPr).find((c) => poIs(c, 'a:ln'));
   const lnFill = ln ? poChildren(ln).find((c) => poIs(c, 'a:solidFill')) : undefined;
   return lnFill ? colorFromSolidFill(lnFill, resolveColor) : undefined;
+}
+
+/**
+ * §21.2.2.216 — how far an axis' labels are turned, as their `a:bodyPr` says:
+ * `@rot` clockwise in 60000ths of a degree, or `@vert`. Office writes an angle
+ * it is to choose itself as −1000°, which is none.
+ *
+ * @param ax The axis.
+ * @returns Degrees counter-clockwise, or `undefined` where they are not said.
+ */
+function labelAngleOf(ax: PoNode | undefined): number | undefined {
+  const txPr = poChildren(ax).find((c) => poIs(c, 'c:txPr'));
+  const body = poChildren(txPr).find((c) => poIs(c, 'a:bodyPr'));
+  if (!body) return undefined;
+  const vert = poAttr(body, 'vert');
+  if (vert === 'vert270') return 90;
+  if (vert === 'vert' || vert === 'eaVert') return -90;
+  const rot = poAttr(body, 'rot');
+  const deg = rot === undefined ? NaN : -Number(rot) / 60_000;
+  return Math.abs(deg) <= 90 ? deg + 0 : undefined;
+}
+
+/** §21.2.2.208 `c:tickLblSkip` — every how manieth category an axis labels, where it says. */
+function labelStepOf(ax: PoNode | undefined): number | undefined {
+  const step = Number(poVal(poChildren(ax).find((c) => poIs(c, 'c:tickLblSkip'))) ?? NaN);
+  return Number.isInteger(step) && step >= 1 ? step : undefined;
 }
 
 /** The colour elements a chart's fill names a colour by (§20.1.2.3). */

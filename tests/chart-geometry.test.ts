@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart, ChartLineStyle, ChartMarkerSymbol } from '@/core/document-model';
 import type { ChartScene } from '@/core/drawingml/chart-geometry';
+import { lineHeight } from '@/core/drawingml/chart-axis-labels';
 import { FontRegistry } from '@/core/font';
 import { pt } from '@/core/ir';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -339,14 +340,11 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
       series: [{ name: 'S1', values: Array.from({ length: 716 }, (_, i) => Math.sin(i / 50)) }],
     };
     const shown = buildBarScene(many, W, H, measure)
-      .labels.filter((l) => /^\d+$/.test(l.text) && l.align === 'center')
+      .labels.filter((l) => /^\d+$/.test(l.text) && l.rotationDeg === 90)
       .sort((a, b) => a.x - b.x);
     expect(shown.length).toBeGreaterThan(3);
     for (let i = 1; i < shown.length; i++) {
-      const gap = shown[i]!.x - shown[i - 1]!.x;
-      expect(gap).toBeGreaterThanOrEqual(
-        (measure(shown[i]!.text, 9) + measure(shown[i - 1]!.text, 9)) / 2,
-      );
+      expect(shown[i]!.x - shown[i - 1]!.x).toBeGreaterThanOrEqual(lineHeight(9));
     }
   });
 });

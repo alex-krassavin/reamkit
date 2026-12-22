@@ -8134,7 +8134,14 @@ function labelPrim(l: ChartLabel, pieces: ReadonlyArray<ChartPiece>): ChartTextP
   // A rotated label reads along the rotated axis, so its own alignment shifts
   // it there and not across the page.
   if (l.rotationDeg) {
-    return { line, x: l.x, y: l.y + shift, rotationDeg: l.rotationDeg };
+    const rad = (l.rotationDeg * Math.PI) / 180;
+    const across = Math.abs(l.rotationDeg) === 90 ? 0 : Math.cos(rad);
+    return {
+      line,
+      x: l.x + shift * across,
+      y: l.y + shift * Math.sin(rad),
+      rotationDeg: l.rotationDeg,
+    };
   }
   return { line, x: l.x + shift, y: l.y };
 }

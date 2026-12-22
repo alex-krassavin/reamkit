@@ -15,6 +15,20 @@ import type {
   ShapeDash,
 } from '@/core/document-model';
 
+import type { FittedNames } from '@/core/drawingml/chart-axis-labels';
+import {
+  LABEL_MARGIN_PT,
+  PLOT_MARGIN_PT,
+  baselineOffset,
+  fitAxisNames,
+  lineDepth,
+  lineHeight,
+  placeName,
+  roomForNames,
+  sideGap,
+  sideMargin,
+  wrapAtSpaces,
+} from '@/core/drawingml/chart-axis-labels';
 import { applyNumberFormat, generalRenderings, generalToWidth } from '@/core/number-format';
 
 /**
@@ -710,7 +724,7 @@ function pushGridTicks(
         labels.push({
           text: fmt(v),
           x: gx,
-          y: atEnd ? y0 + plotH + face.sizePt * 0.4 : y0 - face.sizePt,
+          y: (atEnd ? y0 + plotH : y0) + baselineOffset(face.sizePt, atEnd),
           ...face,
           align: 'center',
         });
@@ -729,7 +743,7 @@ function pushGridTicks(
       if (labelled) {
         labels.push({
           text: fmt(v),
-          x: atEnd ? x0 + plotW + 3 : x0 - 3,
+          x: atEnd ? x0 + plotW + sideGap(face.sizePt) : x0 - sideGap(face.sizePt),
           y: gy - face.sizePt / 3,
           ...face,
           align: atEnd ? 'left' : 'right',
@@ -1058,7 +1072,6 @@ function buildFrame(
   let widestCat = 0;
   for (let c = 0; c < nCats; c++)
     widestCat = Math.max(widestCat, widthIn(measure, catText(c), catFace));
-  const catBand = catFace.sizePt * 1.6;
   // §21.2.2.115 — the outer levels of a category axis labelled on several,
   // each a row of its own under the categories' labels (a column chart's).
   const groupLevels = horizontal ? [] : (chart.categoryGroups ?? []);
@@ -1076,16 +1089,10 @@ function buildFrame(
   const valLabelled = chart.valAxisDeleted !== true && !(fromBelow && horizontal);
   const title = titleLines(chart, wPt, measure);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
-  const top =
-    4 +
-    titleHeight(title, chart) +
-    legend.topHeight +
-    (!horizontal && labelsAt === 'end' ? catBand : 0) +
-    (horizontal && valAtEnd && valLabelled ? catBand : 0);
   const tick2W =
     scale2 && !horizontal && !chart.secondaryValAxisDeleted
       ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
-        4 +
+        sideGap(val2Face.sizePt) +
         (chart.secondaryValAxisTitle ? faceOf(chart, 'secondaryValAxisTitle').sizePt * 1.5 : 0)
       : 0;
   // A bar chart's value labels stand centred under their ticks along the
@@ -1094,18 +1101,11 @@ function buildFrame(
   const tickHalf = (v: number | undefined): number =>
     horizontal && valLabelled && v !== undefined ? widthIn(measure, fmtVal(v), valFace) / 2 : 0;
   const lastTickHalf = tickHalf(tickVals[tickVals.length - 1]);
-  const catLabelW = Math.min(wPt * 0.4, widestCat + 6);
+  const catLabelW = Math.min(wPt * 0.4, widestCat + sideGap(catFace.sizePt));
   const tickLabelW = valLabelled
-    ? Math.max(0, ...tickVals.map((v) => widthIn(measure, fmtVal(v), valFace))) + 4
+    ? Math.max(0, ...tickVals.map((v) => widthIn(measure, fmtVal(v), valFace))) +
+      sideGap(valFace.sizePt)
     : 0;
-  const plotRight =
-    wPt -
-    4 -
-    legend.rightWidth -
-    tick2W -
-    (horizontal && labelsAt === 'end' ? catLabelW : lastTickHalf) -
-    (!horizontal && valAtEnd ? tickLabelW : 0);
-
   // The left of the plot holds the axis that stands upright, the foot of it
   // the one that lies along — the value axis in a column chart, the category
   // axis in a bar chart, each with its labels and its title. Sizing the left
@@ -1119,26 +1119,92 @@ function buildFrame(
   const leftTitleFace = faceOf(chart, horizontal ? 'catAxisTitle' : 'valAxisTitle');
   const footTitleFace = faceOf(chart, horizontal ? 'valAxisTitle' : 'catAxisTitle');
   const own = innerPlot(chart, wPt, hPt);
-  const boxX0 =
-    own?.x0 ??
-    4 +
-      legend.leftWidth +
-      (leftTitle ? leftTitleFace.sizePt * 1.5 : 0) +
-      (horizontal
-        ? labelsAt === 'start'
-          ? catLabelW
-          : tickHalf(tickVals[0])
-        : valAtEnd
-          ? 0
-          : tickLabelW);
-  const boxY0 =
-    own?.y0 ??
-    4 +
-      legend.bottomHeight +
-      (footTitle ? footTitleFace.sizePt * 1.5 : 0) +
-      ((horizontal ? !valAtEnd && valLabelled : labelsAt === 'start') ? catBand : 0) +
-      (!horizontal && labelsAt === 'start' ? groupLevels.length * catBand : 0);
-  const boxW = own?.plotW ?? Math.max(1, plotRight - boxX0);
+  // A side holds the legend or a title, and then labels, or labels alone, or
+  // nothing: a chart keeps the least room round its labels, more round a bare
+  // plot, and half a line where the last of the value labels stands at its end.
+  const upValues = !horizontal && valLabelled ? 5 + 0.61 * valFace.sizePt : 0;
+  const leftBand = legend.leftWidth + (leftTitle ? leftTitleFace.sizePt * 1.5 : 0);
+  const left =
+    sideMargin(
+      leftBand,
+      horizontal ? (labelsAt === 'start' ? catLabelW : 0) : valAtEnd ? 0 : tickLabelW,
+    ) + (horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0);
+  const right =
+    wPt -
+    sideMargin(
+      legend.rightWidth,
+      tick2W + (horizontal ? (labelsAt === 'end' ? catLabelW : 0) : valAtEnd ? tickLabelW : 0),
+    ) -
+    (horizontal && labelsAt === 'end' ? 0 : lastTickHalf);
+  const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
+  const topBand = titleHeight(title, chart) + legend.topHeight;
+  const footBand = legend.bottomHeight + (footTitle ? footTitleFace.sizePt * 1.5 : 0);
+  const upLeast = Math.max(PLOT_MARGIN_PT, upValues);
+
+  // §21.2.2.25 — the names along a column chart's foot, fitted to its columns;
+  // and its columns to them, where the first of them, turned, would run out of
+  // the chart: the plot begins further in.
+  const catsAbove = labelsAt === 'end';
+  const fitNames = (width: number): FittedNames =>
+    fitAxisNames({
+      texts: Array.from({ length: nCats }, (_, c) => catText(c)),
+      sizePt: catFace.sizePt,
+      width: (t) => widthIn(measure, t, catFace),
+      slot: width / nCats,
+      angleDeg: chart.catLabelAngleDeg,
+      step: chart.catLabelStep,
+      fromEnd: chart.catAxisReversed === true,
+      roomPt:
+        own && labelsAt === 'start'
+          ? Math.max(own.y0 - footBand, lineDepth(catFace.sizePt))
+          : hPt / 2,
+    });
+  const frontW = (width: number): number =>
+    opts.depth
+      ? width - Math.abs(boxDepth(opts.depth, width, hPt - topBand - footBand, nCats, false).dx)
+      : width;
+  let names: FittedNames | undefined;
+  let [nameX0, nameX1] = [left, right];
+  if (!horizontal && labelsAt !== 'none') {
+    names = fitNames(own?.plotW ?? frontW(Math.max(1, right - left)));
+    for (let pass = 0; pass < 3 && !own; pass++) {
+      const [from, to] = roomForNames(
+        names,
+        (t) => widthIn(measure, t, catFace),
+        catFace.sizePt,
+        catsAbove,
+        nCats,
+        [nameX0, nameX1],
+        [
+          sideMargin(leftBand, 0, LABEL_MARGIN_PT),
+          wPt - sideMargin(legend.rightWidth, 0, LABEL_MARGIN_PT),
+        ],
+      );
+      if (from <= nameX0 + 0.01 && to >= nameX1 - 0.01) break;
+      [nameX0, nameX1] = [Math.max(nameX0, from), Math.min(nameX1, to)];
+      names = fitNames(frontW(Math.max(1, nameX1 - nameX0)));
+    }
+  }
+  const nameDepth = names?.depthPt ?? 0;
+  const top = sideMargin(
+    topBand,
+    horizontal ? (valAtEnd ? valDepth : 0) : catsAbove ? nameDepth : 0,
+    upLeast,
+  );
+  const foot = sideMargin(
+    footBand,
+    horizontal
+      ? valAtEnd
+        ? 0
+        : valDepth
+      : labelsAt === 'start'
+        ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
+        : 0,
+    upLeast,
+  );
+  const boxX0 = own?.x0 ?? nameX0;
+  const boxY0 = own?.y0 ?? foot;
+  const boxW = own?.plotW ?? Math.max(1, nameX1 - boxX0);
   const boxH = own?.plotH ?? Math.max(1, hPt - top - boxY0);
   // §21.2.2.15 — a 3-D chart's plot is a box reaching back from its front
   // plane, and the front plane is what its axes measure: the box's depth is
@@ -1288,7 +1354,7 @@ function buildFrame(
     for (const v of tickVals2) {
       labels.push({
         text: fmtVal2(v),
-        x: x0 + plotW + 3,
+        x: x0 + plotW + sideGap(val2Face.sizePt),
         y: y0 + valueOffset2(v) - val2Face.sizePt / 3,
         ...val2Face,
         align: 'left',
@@ -1317,53 +1383,48 @@ function buildFrame(
   }
 
   const slot = (horizontal ? plotH : plotW) / nCats;
-  // Label every Nth category, where N is what it takes for them not to collide.
-  // Excel and Calc both thin a crowded axis; drawing all of them turned
-  // 47813.xlsx's 1700 points into a solid black bar under the plot. The step is
-  // measured, not guessed: the widest label plus a gap, over the slot.
-  // The labels measured are the labels drawn: a chart with no <c:cat> is
-  // labelled with its point indices, and measuring the categories it does not
-  // have stepped 47813.xlsx's 716 points by five, its numbers run together.
-  const need = horizontal ? catFace.sizePt * 1.4 : widestCat + 4;
-  const step = Math.max(1, Math.ceil(need / Math.max(slot, 0.01)));
   // Where the labels stand across the axis: beside the plot's start, on the
   // crossing, or beside its end.
   const across =
     labelsAt === 'start' ? 0 : labelsAt === 'end' ? (horizontal ? plotW : plotH) : zeroOffset;
-  // Every Nth from where the axis starts — its far end when it runs
-  // backwards, so the first category is labelled whichever way it reads.
-  const labelled: Array<number> = [];
-  if (labelsAt !== 'none') {
-    if (chart.catAxisReversed === true) for (let c = nCats - 1; c >= 0; c -= step) labelled.push(c);
-    else for (let c = 0; c < nCats; c += step) labelled.push(c);
-  }
-  for (const c of labelled) {
-    const cat = catText(c);
-    if (!cat) continue;
-    const center = (horizontal ? y0 : x0) + c * slot + slot / 2;
-    if (horizontal) {
+  if (horizontal && labelsAt !== 'none') {
+    // Names up the side of lying bars: every Nth where there is no room for all,
+    // from where the axis starts — its far end when it runs backwards, so the
+    // first category is labelled whichever way it reads.
+    const step =
+      chart.catLabelStep ?? Math.max(1, Math.ceil((catFace.sizePt * 1.4) / Math.max(slot, 0.01)));
+    for (let i = 0; i < nCats; i += step) {
+      const c = chart.catAxisReversed === true ? nCats - 1 - i : i;
+      const cat = catText(c);
+      if (!cat) continue;
+      const gap = sideGap(catFace.sizePt);
       labels.push({
         text: cat,
-        x: (labelsAt === 'end' ? x0 + across + 3 : x0 + across - 3) + upright.dx,
-        y: center - catFace.sizePt / 3 + upright.dy,
+        x: x0 + across + (labelsAt === 'end' ? gap : -gap) + upright.dx,
+        y: y0 + c * slot + slot / 2 - catFace.sizePt / 3 + upright.dy,
         ...catFace,
         align: labelsAt === 'end' ? 'left' : 'right',
       });
-    } else {
-      labels.push({
-        text: cat,
-        x: center,
-        y: labelsAt === 'end' ? y0 + across + catFace.sizePt * 0.4 : y0 + across - catFace.sizePt,
-        ...catFace,
-        align: 'center',
-      });
     }
+  }
+  for (const { index, lines } of names?.shown ?? []) {
+    lines.forEach((text, at) => {
+      const anchor = placeName(names!, catFace.sizePt, catsAbove, { at, of: lines.length });
+      labels.push({
+        text,
+        x: x0 + (index + 0.5) * slot + anchor.x,
+        y: y0 + across + anchor.y,
+        ...catFace,
+        align: anchor.align,
+        ...(names!.angleDeg !== 0 ? { rotationDeg: names!.angleDeg } : {}),
+      });
+    });
   }
   // Each outer level's groups, centred under the categories they span, a
   // rule between one group and the next running down through the rows.
   if (labelsAt !== 'none' && labelsAt !== 'end') {
     groupLevels.forEach((groups, level) => {
-      const rowY = y0 + across - catFace.sizePt - (level + 1) * catBand;
+      const rowY = y0 + across - nameDepth - (level + 0.8) * lineHeight(catFace.sizePt);
       groups.forEach((group, i) => {
         const end = Math.min(nCats, groups[i + 1]?.start ?? nCats);
         if (end <= group.start) return;
@@ -2223,7 +2284,6 @@ export function buildScatterScene(
 
   const title = titleLines(chart, wPt, measure);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
-  const top = 4 + titleHeight(title, chart) + legend.topHeight;
   const xFace = faceOf(chart, 'catAxis');
   const yFace = faceOf(chart, 'valAxis');
   // The axis titles, as a frame chart sets them: the upright axis's reading
@@ -2232,22 +2292,29 @@ export function buildScatterScene(
   const yTitleFace = faceOf(chart, 'valAxisTitle');
   const xTitleFace = faceOf(chart, 'catAxisTitle');
   // §21.2.2.40 — a deleted axis keeps no room for the labels it does not draw.
-  const tickLabelW =
+  const yLabelW =
     chart.valAxisDeleted === true
       ? 0
-      : Math.max(0, ...yTicks.map((v) => widthIn(measure, fmtY(v), yFace))) + 4;
+      : Math.max(0, ...yTicks.map((v) => widthIn(measure, fmtY(v), yFace))) + sideGap(yFace.sizePt);
+  const xLabelled = chart.catAxisDeleted !== true;
+  const lastX = xTicks[xTicks.length - 1];
+  const lastXHalf = xLabelled && lastX !== undefined ? widthIn(measure, fmtX(lastX), xFace) / 2 : 0;
   const own = innerPlot(chart, wPt, hPt);
+  const upLeast = Math.max(PLOT_MARGIN_PT, yLabelW > 0 ? 5 + 0.61 * yFace.sizePt : 0);
   const x0 =
     own?.x0 ??
-    4 + legend.leftWidth + (chart.valAxisTitle ? yTitleFace.sizePt * 1.5 : 0) + tickLabelW;
+    sideMargin(legend.leftWidth + (chart.valAxisTitle ? yTitleFace.sizePt * 1.5 : 0), yLabelW);
   const y0 =
     own?.y0 ??
-    4 +
-      legend.bottomHeight +
-      (chart.catAxisTitle ? xTitleFace.sizePt * 1.5 : 0) +
-      (chart.catAxisDeleted === true ? 0 : xFace.sizePt * 1.6);
-  const plotW = own?.plotW ?? Math.max(1, wPt - 4 - legend.rightWidth - x0);
-  const plotH = own?.plotH ?? Math.max(1, hPt - top - y0);
+    sideMargin(
+      legend.bottomHeight + (chart.catAxisTitle ? xTitleFace.sizePt * 1.5 : 0),
+      xLabelled ? lineDepth(xFace.sizePt) : 0,
+      upLeast,
+    );
+  const plotW = own?.plotW ?? Math.max(1, wPt - sideMargin(legend.rightWidth, 0) - lastXHalf - x0);
+  const plotH =
+    own?.plotH ??
+    Math.max(1, hPt - sideMargin(titleHeight(title, chart) + legend.topHeight, 0, upLeast) - y0);
   const xAt = (v: number): number => x0 + fractionOf(v, xScale) * plotW;
   const yAt = (v: number): number => y0 + fractionOf(v, yScale) * plotH;
 
@@ -3243,24 +3310,6 @@ function pieLabelBoxes(
       custom: custom !== undefined,
     });
   }
-  return out;
-}
-
-/** A line broken at its spaces into lines no wider than `room` where a break allows. */
-function wrapAtSpaces(line: string, room: number, width: (t: string) => number): Array<string> {
-  const words = line.split(' ');
-  const out: Array<string> = [];
-  let cur = '';
-  for (const word of words) {
-    const longer = cur ? `${cur} ${word}` : word;
-    if (cur && width(longer) > room) {
-      out.push(cur);
-      cur = word;
-    } else {
-      cur = longer;
-    }
-  }
-  out.push(cur);
   return out;
 }
 

@@ -158,6 +158,7 @@ const REC_PLOTAREA = 0x1035;
 const REC_DATAFORMAT = 0x1006;
 const REC_CRTLAYOUT12 = 0x089d;
 const REC_CATSERRANGE = 0x1020;
+const REC_CATLAB = 0x0856;
 const REC_VALUERANGE = 0x101f;
 const REC_IFMTRECORD = 0x104e;
 const REC_TICK = 0x101e;
@@ -770,6 +771,10 @@ interface BiffAxis {
   readonly ifmt?: number;
   /** §2.4.327 Tick's tlt: where its labels stand. */
   readonly labels?: 'none' | 'low' | 'high';
+  /** …and its rot and trot: how far they are turned, counter-clockwise. */
+  readonly labelAngleDeg?: number;
+  /** §2.4.39 CatSerRange's catLabel: every how manieth category is labelled. */
+  readonly labelStep?: number;
 }
 
 /** The number formats an axis' labels take. */
@@ -801,7 +806,10 @@ function axisOf(
   const range = dataOf(REC_CATSERRANGE);
   const values = valueAxisRange(dataOf(REC_VALUERANGE));
   const format = dataOf(REC_IFMTRECORD);
-  const labels = LABELS_AT[dataOf(REC_TICK)?.[2] ?? -1];
+  const tick = dataOf(REC_TICK);
+  const labels = LABELS_AT[tick?.[2] ?? -1];
+  const labelAngleDeg = labelAngleOf(tick);
+  const labelStep = labelStepOf(range, dataOf(REC_CATLAB));
   return {
     line: lineOf(own ?? { streams }, auto, host, LINE_AXIS),
     deleted: isDeletedAxisLine(own?.line),
@@ -818,7 +826,40 @@ function axisOf(
     ...(values ? { values } : {}),
     ...(format ? { ifmt: u16(format, 0) } : {}),
     ...(labels ? { labels } : {}),
+    ...(labelAngleDeg !== undefined ? { labelAngleDeg } : {}),
+    ...(labelStep !== undefined ? { labelStep } : {}),
   };
+}
+
+/**
+ * §2.4.327 — how far an axis' labels are turned: by `rot`, or where that is
+ * none by `trot`, which counts 91…180 clockwise from the lying; not where
+ * `fAutoRot` leaves it to the application.
+ */
+function labelAngleOf(tick: Uint8Array | undefined): number | undefined {
+  if (!tick || tick.length < 30) return undefined;
+  const flags = u16(tick, 24);
+  if ((flags & 0x20) !== 0) return undefined;
+  const rot = (flags >> 2) & 0x7;
+  if (rot === 2) return 90;
+  if (rot === 3) return -90;
+  const trot = u16(tick, 28);
+  if (rot !== 0 || trot > 180) return undefined;
+  return trot <= 90 ? trot : 90 - trot;
+}
+
+/**
+ * §2.4.39 — the step between an axis' labels, where §2.4.38 CatLab says it is
+ * its author's. A file without a CatLab says it of none, and 1 of every axis.
+ */
+function labelStepOf(
+  range: Uint8Array | undefined,
+  catLab: Uint8Array | undefined,
+): number | undefined {
+  if (!range || range.length < 8) return undefined;
+  const step = u16(range, 2);
+  const own = catLab && catLab.length >= 10 ? (u16(catLab, 8) & 0x0001) === 0 : step > 1;
+  return own && step >= 1 ? step : undefined;
 }
 
 const LABELS_AT: Readonly<Record<number, 'none' | 'low' | 'high'>> = {
@@ -879,6 +920,12 @@ function axesOf(
     ...(format ? { numberFormat: format } : {}),
     ...(type === 'scatter' && xFormat ? { xNumberFormat: xFormat } : {}),
     ...(cat?.labels ? { catTickLabelPos: cat.labels } : {}),
+    ...(cat && type !== 'scatter' && cat.labelAngleDeg !== undefined
+      ? { catLabelAngleDeg: cat.labelAngleDeg }
+      : {}),
+    ...(cat && type !== 'scatter' && cat.labelStep !== undefined
+      ? { catLabelStep: cat.labelStep }
+      : {}),
     ...(cat?.categories?.reversed ? { catAxisReversed: true } : {}),
     ...(cat?.categories?.crossedAtMax ? { valAxisCrosses: 'max' } : {}),
     ...(cat ? { catAxisLine: cat.line } : {}),

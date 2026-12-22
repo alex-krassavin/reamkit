@@ -1,0 +1,335 @@
+// Where a chart's axis labels stand, and how the names along a column chart's
+// foot are fitted to their columns: on one line, broken at their spaces, or
+// turned. Every distance is as Excel and Word for Mac print our probes x9s to
+// x9x and wc2b, within a third of a point of each other, as multiples of the
+// labels' own size: a label is a box of its text's width by one line, turned as
+// a whole about the middle of the end that is nearest the axis.
+
+/** The height of a label's line. */
+const LINE = 1.2207;
+/** …and how much of it is above the baseline. */
+const ASCENT = 0.9707;
+/** From an axis that lies to the nearest corner of the labels along it. */
+const GAP = 0.63;
+/** From an axis that stands to the labels beside it. */
+const SIDE_GAP = 0.93;
+/** From one label turned to 45° to the next, along the axis. */
+const PITCH_AT_45 = 1.6;
+
+/** The least between two labels that lie side by side, or they read as one: a space. */
+const BETWEEN = 0.25;
+
+/** What a chart keeps clear between its labels and its own edge, in points. */
+export const LABEL_MARGIN_PT = 6.5;
+/** …and between its plot and its edge, on a side without labels. */
+export const PLOT_MARGIN_PT = 11;
+
+/**
+ * The height of one line of labels.
+ *
+ * @param sizePt The labels' size.
+ * @returns The height, in points.
+ */
+export const lineHeight = (sizePt: number): number => LINE * sizePt;
+
+/**
+ * How far a lying axis' labels of one line reach from it.
+ *
+ * @param sizePt The labels' size.
+ * @returns The distance, in points.
+ */
+export const lineDepth = (sizePt: number): number => (GAP + LINE) * sizePt;
+
+/**
+ * Where the baseline of a lying label stands against its axis.
+ *
+ * @param sizePt The label's size.
+ * @param above  Whether it stands over the axis rather than under it.
+ * @returns The distance up from the axis; negative, below it.
+ */
+export const baselineOffset = (sizePt: number, above: boolean): number =>
+  (above ? GAP + LINE - ASCENT : -(GAP + ASCENT)) * sizePt;
+
+/**
+ * How far an upright axis' labels stand from it.
+ *
+ * @param sizePt The labels' size.
+ * @returns The distance, in points.
+ */
+export const sideGap = (sizePt: number): number => SIDE_GAP * sizePt;
+
+/** The names along an axis, and what they are to be fitted to. */
+export interface AxisNames {
+  /** One name per category, `''` for one without. */
+  readonly texts: ReadonlyArray<string>;
+  readonly sizePt: number;
+  readonly width: (text: string) => number;
+  /** The width of one category. */
+  readonly slot: number;
+  /** §21.2.2.216 `c:txPr/a:bodyPr@rot` — the angle their author gave them, counter-clockwise. */
+  readonly angleDeg?: number | undefined;
+  /** §21.2.2.208 `c:tickLblSkip` — the step their author gave them. */
+  readonly step?: number | undefined;
+  /** Whether the names count from the far end. */
+  readonly fromEnd: boolean;
+  /** The most room they may take across the axis. */
+  readonly roomPt: number;
+}
+
+/** The names of an axis as they are drawn. */
+export interface FittedNames {
+  /** Counter-clockwise, −90…90. */
+  readonly angleDeg: number;
+  /** The names that are drawn, by category, each on one line or on several. */
+  readonly shown: ReadonlyArray<{ readonly index: number; readonly lines: ReadonlyArray<string> }>;
+  /** How far from the axis they reach. */
+  readonly depthPt: number;
+}
+
+/**
+ * Fit an axis' names to its categories.
+ *
+ * What the author stated is kept. What is left to the application goes as in our
+ * probes: one line while the widest name fits its category (at 0.79 of it, not at
+ * 1.05); then turned, to 45° or to 90°, whichever leaves out fewer names, and 45°
+ * where they leave out as many — a hundred numbers stand upright, every fifth of
+ * them, and thirty names at 45°, every second. Between the two, names of several
+ * words are broken at their spaces where each word fits; that, the space kept
+ * between neighbours, and cutting a turned name that would leave the plot too
+ * little, are not measured.
+ *
+ * @param names The names and their categories.
+ * @returns What to draw.
+ */
+export function fitAxisNames(names: AxisNames): FittedNames {
+  const { sizePt, slot, width, roomPt } = names;
+  const line = LINE * sizePt;
+  const lines = names.texts.map((t) => t.split(/\r?\n/u));
+  let widest = 0;
+  for (const own of lines) for (const l of own) widest = Math.max(widest, width(l));
+
+  const every = (step: number): Array<number> => {
+    const n = names.texts.length;
+    const out: Array<number> = [];
+    for (let i = 0; i < n; i += step) out.push(names.fromEnd ? n - 1 - i : i);
+    return out.filter((i) => names.texts[i]!.trim() !== '');
+  };
+  const stepFor = (pitch: number): number =>
+    names.step ?? Math.max(1, Math.ceil(pitch / Math.max(slot, 0.01)));
+
+  const lying = (step: number, room: number): FittedNames | undefined => {
+    const shown = every(step).map((index) => ({
+      index,
+      lines: lines[index]!.flatMap((l) => (width(l) <= room ? [l] : wrapAtSpaces(l, room, width))),
+    }));
+    const most = shown.reduce((m, s) => Math.max(m, s.lines.length), 1);
+    const depthPt = GAP * sizePt + most * line;
+    const broken = shown.some((s) => s.lines.length > lines[s.index]!.length);
+    if (broken && depthPt > roomPt) return undefined;
+    return shown.every((s) => s.lines.every((l) => width(l) <= room))
+      ? { angleDeg: 0, shown, depthPt }
+      : undefined;
+  };
+  const turned = (angleDeg: number, step: number): FittedNames => {
+    const { cos, sin } = turn(angleDeg);
+    // What is left of the room when a name of no width stands in it.
+    const longest = (roomPt - GAP * sizePt - line * cos) / Math.max(Math.abs(sin), 0.01);
+    let reach = 0;
+    const shown = every(step).map((index) => {
+      const text = cutTo(lines[index]!.join(' '), Math.max(longest, 3 * sizePt), width);
+      reach = Math.max(reach, width(text));
+      return { index, lines: [text] };
+    });
+    return {
+      angleDeg,
+      shown,
+      depthPt: GAP * sizePt + line * cos + reach * Math.abs(sin),
+    };
+  };
+
+  const stated = names.angleDeg;
+  if (stated !== undefined && Math.abs(stated) >= 1) {
+    const sin = Math.abs(turn(stated).sin);
+    // Side by side a step apart, or, turned but a little, end to end.
+    const pitch = Math.min(
+      Math.max(line, (PITCH_AT_45 * Math.SQRT1_2 * sizePt) / sin),
+      widest * turn(stated).cos + line * sin,
+    );
+    return turned(stated, stepFor(pitch));
+  }
+  // One name alone has no neighbour to keep clear of.
+  const alone = names.texts.length <= (names.step ?? 1);
+  const straight = lying(
+    names.step ?? 1,
+    (names.step ?? 1) * slot - (alone ? 0 : BETWEEN * sizePt),
+  );
+  if (straight) return straight;
+  if (stated !== undefined) {
+    // Told to lie, they do, and as many as there is room for.
+    const step = stepFor(widest + BETWEEN * sizePt);
+    return lying(step, Math.max(widest, step * slot)) ?? { angleDeg: 0, shown: [], depthPt: 0 };
+  }
+  const at45 = stepFor(PITCH_AT_45 * sizePt);
+  const at90 = stepFor(line);
+  const crowded = names.step !== undefined && PITCH_AT_45 * sizePt > names.step * slot;
+  return at45 > at90 || crowded ? turned(90, at90) : turned(45, at45);
+}
+
+/** One line of a name where it is to be drawn: its anchor, on the baseline. */
+export interface PlacedName {
+  readonly x: number;
+  readonly y: number;
+  readonly align: 'left' | 'center' | 'right';
+}
+
+/**
+ * Place one line of a name against its axis.
+ *
+ * @param fitted The names' angle.
+ * @param sizePt Their size.
+ * @param above  Whether they stand over the axis rather than under it.
+ * @param line   Which line of the name it is, and of how many.
+ * @returns Its anchor, from the axis under the middle of its category.
+ */
+export function placeName(
+  { angleDeg }: Pick<FittedNames, 'angleDeg'>,
+  sizePt: number,
+  above: boolean,
+  line: { readonly at: number; readonly of: number } = { at: 0, of: 1 },
+): PlacedName {
+  if (angleDeg === 0) {
+    const down = above ? line.at - (line.of - 1) : line.at;
+    return { x: 0, y: baselineOffset(sizePt, above) - down * LINE * sizePt, align: 'center' };
+  }
+  const { cos, sin } = turn(angleDeg);
+  // The middle of the end nearest the axis, then across to the baseline.
+  const middle = (above ? 1 : -1) * (GAP + (LINE / 2) * cos) * sizePt;
+  const toBaseline = (ASCENT - LINE / 2) * sizePt;
+  return {
+    x: toBaseline * sin,
+    y: middle - toBaseline * cos,
+    align: angleDeg > 0 === above ? 'left' : 'right',
+  };
+}
+
+/**
+ * How far a name reaches to each side of the middle of its category.
+ *
+ * @param angleDeg Its angle.
+ * @param sizePt   Its size.
+ * @param widthPt  The width of its widest line.
+ * @param above    Whether it stands over the axis rather than under it.
+ * @returns The reach to the left and to the right.
+ */
+export function nameReach(
+  angleDeg: number,
+  sizePt: number,
+  widthPt: number,
+  above: boolean,
+): { left: number; right: number } {
+  if (angleDeg === 0) return { left: widthPt / 2, right: widthPt / 2 };
+  const { cos, sin } = turn(angleDeg);
+  const near = (LINE / 2) * sizePt * Math.abs(sin);
+  const far = widthPt * cos + near;
+  return angleDeg > 0 === above ? { left: near, right: far } : { left: far, right: near };
+}
+
+/**
+ * Where a plot is to begin and end for its names to stay inside the chart: a
+ * name turned to 45° ends under its category and begins far to the left of it,
+ * and Excel moves the plot in until the first of them is clear of the edge.
+ *
+ * @param names  The names as fitted.
+ * @param width  The measurer.
+ * @param sizePt Their size.
+ * @param above  Whether they stand over the axis rather than under it.
+ * @param count  How many categories there are.
+ * @param plot   Where the plot begins and ends.
+ * @param edges  How far to each side the names may reach.
+ * @returns Where the plot begins and ends, never leaving it less than a third
+ *          of the width between the edges.
+ */
+export function roomForNames(
+  names: FittedNames,
+  width: (text: string) => number,
+  sizePt: number,
+  above: boolean,
+  count: number,
+  plot: readonly [number, number],
+  edges: readonly [number, number],
+): readonly [number, number] {
+  let [from, to] = plot;
+  const across = edges[1] - edges[0];
+  for (const { index, lines } of names.shown) {
+    const at = (index + 0.5) / count;
+    const widest = lines.reduce((m, l) => Math.max(m, width(l)), 0);
+    const reach = nameReach(names.angleDeg, sizePt, widest, above);
+    from = Math.max(from, (edges[0] + reach.left - plot[1] * at) / (1 - at));
+    to = Math.min(to, (edges[1] - reach.right - plot[0] * (1 - at)) / at);
+  }
+  return [Math.min(from, edges[0] + across / 3), Math.max(to, edges[1] - across / 3)];
+}
+
+/**
+ * How far a plot stands from the chart's edge on one side.
+ *
+ * @param bandPt   What the legend and a title take there.
+ * @param labelsPt What the labels of an axis take there.
+ * @param leastPt  What a side of neither keeps.
+ * @returns The distance, in points.
+ */
+export const sideMargin = (
+  bandPt: number,
+  labelsPt: number,
+  leastPt: number = PLOT_MARGIN_PT,
+): number =>
+  bandPt > 0 ? 4 + bandPt + labelsPt : labelsPt > 0 ? LABEL_MARGIN_PT + labelsPt : leastPt;
+
+function turn(angleDeg: number): { cos: number; sin: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  return { cos: Math.abs(angleDeg) === 90 ? 0 : Math.cos(rad), sin: Math.sin(rad) };
+}
+
+/**
+ * Break a line at its spaces into lines no wider than `room`, where a break allows.
+ *
+ * @param line  The line.
+ * @param room  The width its lines may take.
+ * @param width The measurer.
+ * @returns The lines, in order.
+ */
+export function wrapAtSpaces(
+  line: string,
+  room: number,
+  width: (t: string) => number,
+): Array<string> {
+  const words = line.split(' ');
+  const out: Array<string> = [];
+  let cur = '';
+  for (const word of words) {
+    const longer = cur ? `${cur} ${word}` : word;
+    if (cur && width(longer) > room) {
+      out.push(cur);
+      cur = word;
+    } else {
+      cur = longer;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+/** `text`, or as much of it as fits `room` with an ellipsis after it. */
+function cutTo(text: string, room: number, width: (t: string) => number): string {
+  if (width(text) <= room) return text;
+  const chars = [...text];
+  let lo = 0;
+  let hi = chars.length;
+  const cut = (n: number): string => `${chars.slice(0, n).join('').trimEnd()}…`;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (width(cut(mid)) <= room) lo = mid;
+    else hi = mid - 1;
+  }
+  return cut(lo);
+}

@@ -2596,6 +2596,17 @@ export interface Chart {
    */
   readonly catTickLabelPos?: 'low' | 'high' | 'none';
   /**
+   * §21.2.2.216 `c:catAx/c:txPr/a:bodyPr@rot`, `@vert` — how far the category
+   * labels are turned, in degrees counter-clockwise, −90…90. Absent ⇒ as their
+   * widths and the room for them have it: along the axis, or at 45° or 90°.
+   */
+  readonly catLabelAngleDeg?: number;
+  /**
+   * §21.2.2.208 `c:catAx/c:tickLblSkip` — every how manieth category is
+   * labelled. Absent ⇒ as many as there is room for.
+   */
+  readonly catLabelStep?: number;
+  /**
    * §21.2.2.33 `c:valAx/c:crosses` — where along the category axis the value
    * axis lies: at the last category (`max`) or the first (absent, `autoZero`).
    * The first is at the far end when the categories run backwards

@@ -460,6 +460,10 @@ interface AxisXml {
   readonly labels?: 'low' | 'high' | 'none' | undefined;
   readonly line?: ChartLineStyle | undefined;
   readonly text?: ChartTextStyle | undefined;
+  /** How far its labels are turned, counter-clockwise; `undefined`, as they fit. */
+  readonly angleDeg?: number | undefined;
+  /** Every how manieth category is labelled; `undefined`, as they fit. */
+  readonly every?: number | undefined;
   readonly crossing?: 'min' | 'max' | number | undefined;
   readonly between?: 'between' | 'midCat';
 }
@@ -487,13 +491,15 @@ function axisXml(ax: AxisXml): string {
     `<c:tickLblPos val="${ax.labels ?? 'nextTo'}"/>` +
     // Office rules in black an axis, or a gridline, that says nothing of its line.
     shapeXml(undefined, ax.deleted ? undefined : { ...AXIS_RULE, ...ax.line }, false) +
-    textXml(ax.text) +
+    textXml(ax.text, ax.angleDeg) +
     `<c:crossAx val="${ax.crosses}"/>` +
     (typeof ax.crossing === 'number'
       ? `<c:crossesAt val="${ax.crossing}"/>`
       : `<c:crosses val="${ax.crossing ?? 'autoZero'}"/>`) +
     (ax.tag === 'c:catAx'
-      ? '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/>'
+      ? '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>' +
+        (ax.every !== undefined ? `<c:tickLblSkip val="${whole(ax.every, 1, 65_535)}"/>` : '') +
+        '<c:noMultiLvlLbl val="0"/>'
       : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
         (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '')) +
     `</${ax.tag}>`
@@ -533,7 +539,13 @@ function axesXml(chart: Chart, secondary: boolean): string {
           crossing: chart.valAxisCrosses,
           between,
         }
-      : { numberFormat: chart.catNumberFormat, linked: true, crossing: chart.catAxisCrosses }),
+      : {
+          numberFormat: chart.catNumberFormat,
+          linked: true,
+          angleDeg: chart.catLabelAngleDeg,
+          every: chart.catLabelStep,
+          crossing: chart.catAxisCrosses,
+        }),
   });
   const val = axisXml({
     tag: 'c:valAx',
@@ -682,9 +694,13 @@ function runXml(tag: 'a:defRPr' | 'a:rPr', style: ChartTextStyle | undefined): s
 }
 
 /** §21.2.2.216 `c:txPr` — how an element's text is set, where the chart says. */
-const textXml = (style: ChartTextStyle | undefined): string =>
-  style
-    ? `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${runXml('a:defRPr', style)}</a:pPr>` +
+const textXml = (style: ChartTextStyle | undefined, angleDeg?: number): string =>
+  style || angleDeg !== undefined
+    ? '<c:txPr>' +
+      (angleDeg === undefined
+        ? '<a:bodyPr/>'
+        : `<a:bodyPr rot="${whole(-angleDeg * 60_000, -5_400_000, 5_400_000)}" vert="horz"/>`) +
+      `<a:lstStyle/><a:p><a:pPr>${style ? runXml('a:defRPr', style) : '<a:defRPr/>'}</a:pPr>` +
       '<a:endParaRPr lang="en-US"/></a:p></c:txPr>'
     : '';
 
