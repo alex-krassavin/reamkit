@@ -17,6 +17,7 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { Relationship } from '@/core/opc';
+import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
 import type { SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
@@ -268,6 +269,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           styles.colors,
           resources,
           styles.themeLineWidths,
+          styles.themeFonts,
         ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
         resolveDiagram: makeSlideDiagramResolver(pkg, part.path),
@@ -571,8 +573,13 @@ function makeSlideChartResolver(
   colors: ColorResolver,
   resources: ResourceStore,
   themeLineWidths: ReadonlyArray<number> | undefined,
+  themeFonts: ThemeFonts | undefined,
 ): (relId: string) => string | undefined {
   const host = chartHostOf(pkg, themeLineWidths);
+  const textDefaults: ChartTextDefaults = {
+    ...(themeFonts ? { themeFonts } : {}),
+    ...(themeFonts?.minor.latin ? { family: themeFonts.minor.latin } : {}),
+  };
   const cache = new Map<string, string | undefined>();
   return (relId) => {
     if (cache.has(relId)) return cache.get(relId);
@@ -585,7 +592,7 @@ function makeSlideChartResolver(
           resolved.data,
           colors,
           makeSlideImageResolver(pkg, resolved.path, resources),
-          undefined,
+          textDefaults,
           host,
         )
       : null;
@@ -809,6 +816,7 @@ function slideStylesFor(
     slideSize,
     ...(themeFills ? { themeFills } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeFonts ? { themeFonts } : {}),
     ...(background ? { background } : {}),
   };
   // §19.3.1.38 `@showMasterSp` — the decoration a deck states once and every
@@ -863,6 +871,7 @@ function partShapes(
       deps.colors,
       deps.resources,
       deps.themeLineWidths,
+      deps.themeFonts,
     ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
     resolveDiagram: makeSlideDiagramResolver(pkg, path),
@@ -876,6 +885,8 @@ interface PartDeps {
   readonly colors: ColorResolver;
   readonly themeFills?: ThemeFillStyles;
   readonly themeLineWidths?: ReadonlyArray<number>;
+  /** The theme's typefaces, for the text of their charts. */
+  readonly themeFonts?: ThemeFonts;
   /** The background these shapes sit on, for a `useBgFill` one among them. */
   readonly background?: ShapeFill;
   /** The slide's size, which says where that background lies under a shape. */

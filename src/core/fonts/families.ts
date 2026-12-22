@@ -13,7 +13,7 @@
 // format spells it with (`w:asciiTheme`, `+mn-lt`). So the walk happens here,
 // once, and every format gets the same treatment.
 
-import type { BodyElement, RunProperties, ShapeBlock } from '@/core/document-model';
+import type { BodyElement, ChartTextStyle, RunProperties, ShapeBlock } from '@/core/document-model';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
 import type { FontSlot } from '@/core/fonts/scripts';
 import type { FlowDoc } from '@/core/ir/flow';
@@ -144,6 +144,18 @@ export function familyNamesInFlow(flow: FlowDoc): Set<string> {
   for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+  // A chart's text names families of its own, which its document's need not be.
+  for (const chart of flow.charts?.values() ?? []) {
+    for (const style of Object.values(chart.text ?? {}) as Array<ChartTextStyle | undefined>) {
+      for (const [slot, family] of [
+        ['ascii', style?.family],
+        ['eastAsia', style?.eastAsia],
+      ] as const) {
+        const name = family?.trim();
+        if (name && !names[slot].has(name.toLowerCase())) names[slot].set(name.toLowerCase(), name);
+      }
+    }
+  }
 
   // What a hint moves is drawn in the eastAsia face, or in MS Mincho where that
   // is a Latin face (see `wordHintFace`).

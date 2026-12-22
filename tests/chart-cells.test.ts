@@ -378,6 +378,10 @@ describe('what a cell of an .xls plots as', () => {
     ];
     const along = { r0: 0, r1: 0, c0: 0, c1: 2 };
     expect(chartOf(cells, { values: along }).series[0]?.values).toEqual([5, 7]);
+    // ShtProps' fPlotVisOnly, set and clear.
+    const flagged = (shtProps: number): Chart => chartOf(cells, { values: along, shtProps });
+    expect(flagged(0x02).series[0]?.values).toEqual([5, 7]);
+    expect(flagged(0x00).series[0]?.values).toEqual([5, 6, 7]);
   });
 });
 

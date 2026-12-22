@@ -579,6 +579,8 @@ export function chartRecords(opts: {
   categories?: ChartRange;
   name?: string;
   nameRef?: { row: number; col: number; ixti?: number };
+  /** MS-XLS §2.4.261 ShtProps' flags; absent, the chart has no such record. */
+  shtProps?: number;
 }): Array<Uint8Array> {
   const bof = new Uint8Array(16);
   const bv = new DataView(bof.buffer);
@@ -598,6 +600,7 @@ export function chartRecords(opts: {
     aiRec(1, opts.values),
   ];
   if (opts.categories) out.push(aiRec(2, opts.categories));
+  if (opts.shtProps !== undefined) out.push(rec(0x1044, Uint8Array.of(opts.shtProps, 0, 0, 0)));
   if (opts.nameRef) out.push(nameRefRec(opts.nameRef));
   if (opts.name) out.push(seriesTextRec(opts.name));
   out.push(rec(0x000a, new Uint8Array(0))); // chart EOF

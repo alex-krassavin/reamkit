@@ -33,8 +33,9 @@ import {
   formatterOf,
 } from '@/core/drawingml/chart-geometry';
 import { withCellCaches } from '@/core/drawingml/chart-caches';
-import { chartTextStyles, eastAsianStyles } from '@/core/drawingml/chart-text';
+import { chartTextStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
+import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
   poAttr,
   poChildren,
@@ -481,7 +482,7 @@ export function parseChart(
       ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
     },
   );
-  const text = textDefaults ? textStyles : eastAsianStyles(textStyles);
+  const text = textDefaults ? textStyles : undefined;
 
   const title = chartTitle(chart, series);
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
@@ -873,10 +874,12 @@ function blipFillOf(
 
 /**
  * The BACKGROUND fill of a frame (the chart space, the plot rectangle): its own
- * `a:solidFill` and nothing else. Unlike a series, a frame that states
- * `<a:noFill/>` is not filled in the colour of its own rule —
- * Chart_Plot_BorderLine_Style.docx rules its plot in orange and we painted the
- * whole plot orange.
+ * fill and nothing else. Unlike a series, a frame that states `<a:noFill/>` is
+ * not filled in the colour of its own rule — Chart_Plot_BorderLine_Style.docx
+ * rules its plot in orange and we painted the whole plot orange. A gradient
+ * (§20.1.8.33) and a pattern (§20.1.8.47) are drawn in the one colour nearest
+ * them: tdf128207.docx writes its chart in near-white on a dark gradient, and
+ * without the gradient on nothing.
  *
  * @param spPr         The frame's `c:spPr`, or `undefined`.
  * @param resolveColor Maps a DrawingML colour reference to 6-hex.
@@ -884,8 +887,28 @@ function blipFillOf(
  */
 function frameFillOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {
   if (!spPr) return undefined;
-  const solid = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
-  return solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  for (const fill of poChildren(spPr)) {
+    if (poIs(fill, 'a:solidFill')) return colorFromSolidFill(fill, resolveColor);
+    const part = (tag: string): PoNode | undefined => poChildren(fill).find((c) => poIs(c, tag));
+    if (poIs(fill, 'a:gradFill')) {
+      const stops = poChildren(part('a:gsLst')).flatMap((stop) => {
+        const colorHex = colorFromSolidFill(stop, resolveColor);
+        const at = Number(poAttr(stop, 'pos') ?? NaN) / 100_000;
+        return colorHex && at >= 0 && at <= 1 ? [{ at, colorHex }] : [];
+      });
+      return meanOfStops(stops);
+    }
+    if (poIs(fill, 'a:pattFill')) {
+      const colorOf = (tag: string): string | undefined => {
+        const node = part(tag);
+        return node && colorFromSolidFill(node, resolveColor);
+      };
+      const ink = colorOf('a:fgClr');
+      const ground = colorOf('a:bgClr') ?? 'FFFFFF';
+      return ink && blendHex(ink, ground, patternCoverage(poAttr(fill, 'prst')));
+    }
+  }
+  return undefined;
 }
 
 function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {

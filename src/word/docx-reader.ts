@@ -22,6 +22,7 @@ import type { Loss, ResourceId } from '@/core/ir';
 import type { CoreProperties } from '@/core/opc';
 import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } from '@/word';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
+import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { parseXml } from '@/pptx/pptx-reader';
 import { packageHasPart } from '@/core/bytes';
@@ -283,6 +284,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     resolveColor,
     chartOwningParts(pkg, sections, main.path),
     chartHost,
+    // The text a chart leaves unsaid is in the theme's minor font, as Excel's
+    // is; a document without a theme has Office 2023's (our probe wc2b).
+    {
+      ...(themeFonts ? { themeFonts } : {}),
+      family: themeFonts?.minor.latin ?? 'Aptos',
+    },
   );
   // The document's own embedded fonts (de-obfuscated). A run whose w:ascii
   // matches one renders with the real font instead of a substitute.
@@ -655,6 +662,7 @@ function loadCharts(
   resolveColor: ColorResolver,
   parts: ReadonlyArray<string>,
   host: ChartHost,
+  textDefaults: ChartTextDefaults,
 ): ReadonlyMap<string, Chart> {
   const out = new Map<string, Chart>();
   for (const part of parts) {
@@ -662,7 +670,7 @@ function loadCharts(
       if (!isOoxmlRel(rel.type, 'chart')) continue;
       const resolved = pkg.resolveRelatedPart(part, rel);
       if (!resolved || out.has(resolved.path)) continue;
-      const chart = parseChart(resolved.data, resolveColor, undefined, undefined, host);
+      const chart = parseChart(resolved.data, resolveColor, undefined, textDefaults, host);
       if (chart)
         out.set(resolved.path, withChartColorStyle(chart, pkg, resolved.path, resolveColor));
     }

@@ -6,7 +6,9 @@
 // application decides. Excel decides as its own PDF of probe workbooks shows
 // (2026-10-02): every text in the theme's minor font at 10pt, in the theme's
 // text colour, the chart title and the axis titles bold — not in the workbook's
-// Normal font, which a chart never looks at. A workbook without a theme part
+// Normal font, which a chart never looks at. Word prints our probes wc1 and wc2
+// alike, in Aptos where the document has no theme; PowerPoint, unmeasured, is
+// taken to do the same. A workbook without a theme part
 // has Calibri when its Normal font is Calibri and Aptos Narrow, the Office 2023
 // theme's minor font, when it is anything else.
 
@@ -32,8 +34,8 @@ export interface ChartTextDefaults {
   readonly eastAsianLang?: string;
 }
 
-/** Excel's size for chart text no run sizes. */
-export const EXCEL_CHART_TEXT_PT = 10;
+/** Excel's and Word's size for chart text no run sizes. */
+export const OFFICE_CHART_TEXT_PT = 10;
 
 /** The nodes each role's own text properties hang from. */
 export interface ChartTextNodes {
@@ -73,7 +75,7 @@ export function chartTextStyles(
   const base: ChartTextStyle = {
     ...(defaults.family ? { family: defaults.family } : {}),
     ...(lang !== undefined ? { eastAsianLang: lang } : {}),
-    sizePt: EXCEL_CHART_TEXT_PT,
+    sizePt: OFFICE_CHART_TEXT_PT,
     colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
   };
   const space = {
@@ -100,27 +102,6 @@ export function chartTextStyles(
     secondaryValAxisTitle: ofTitle(child(nodes.secondaryValAxis, 'c:title')),
     dataLabels: ofText(nodes.dataLabels),
   };
-}
-
-/**
- * What a chart's text says of its East Asian letters alone, for a host whose
- * chart text the renderer otherwise sets in its own sizes and greys.
- *
- * @param styles The chart's text, resolved.
- * @returns Each role's East Asian face and language, or `undefined` where the
- *          chart names neither anywhere.
- */
-export function eastAsianStyles(styles: ChartTextStyles): ChartTextStyles | undefined {
-  const named = Object.entries(styles).flatMap(([role, style]: [string, ChartTextStyle]) => {
-    const { eastAsia, eastAsianLang } = style;
-    if (eastAsia === undefined && eastAsianLang === undefined) return [];
-    const own: ChartTextStyle = {
-      ...(eastAsia !== undefined ? { eastAsia } : {}),
-      ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
-    };
-    return [[role, own] as const];
-  });
-  return named.length > 0 ? Object.fromEntries(named) : undefined;
 }
 
 /**
