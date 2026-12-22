@@ -156,7 +156,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames, office2007 } = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, office2007, themeVersion } = parseWorkbook(workbookData);
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -211,7 +211,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const chartHost: ChartHost = {
     themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
     ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
-    ...(office2007 ? { office2007Rule: '868686' } : {}),
+    office2007,
+    ...(themeVersion !== undefined && themeVersion <= OFFICE_2010_THEME_VERSION
+      ? { autoRuleGrey: '868686' }
+      : {}),
   };
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);
   const themeEffectStyles = buildThemeEffectStyles(pkg, workbookRels);
@@ -1124,6 +1127,9 @@ function buildThemeFonts(
  * 3 (probe x9h).
  */
 const OFFICE_2023_LINE_WIDTHS: ReadonlyArray<number> = [1, 1.5, 2];
+
+/** The last `defaultThemeVersion` of the Office 2007 theme; Office 2013's is 153222. */
+const OFFICE_2010_THEME_VERSION = 124226;
 
 function buildThemeLineWidths(
   pkg: OpcPackage,

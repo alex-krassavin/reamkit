@@ -62,9 +62,14 @@ export interface ParsedWorkbook {
   readonly definedNames: ReadonlyArray<DefinedName>;
   /**
    * Whether Excel 2007 saved the workbook last (`fileVersion/@lastEdited` 4):
-   * the automatic rules of its charts are a shade darker than a later one's.
+   * the automatic axes and gridlines of its charts are grey, a later one's black.
    */
   readonly office2007: boolean;
+  /**
+   * §18.2.28 `workbookPr/@defaultThemeVersion`, the version of the default
+   * theme the workbook was made with: 124226 in Excel 2007's and 2010's.
+   */
+  readonly themeVersion?: number;
 }
 
 /**
@@ -87,9 +92,15 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     typeof version === 'object' &&
     version !== null &&
     strAttr(version as Record<string, unknown>, 'lastEdited') === '4';
+  const properties = wbObj['workbookPr'];
+  const stated =
+    typeof properties === 'object' && properties !== null
+      ? Number(strAttr(properties as Record<string, unknown>, 'defaultThemeVersion') ?? NaN)
+      : NaN;
+  const themeVersion = Number.isFinite(stated) ? { themeVersion: stated } : {};
   const sheets = wbObj['sheets'];
   if (!sheets || typeof sheets !== 'object') {
-    return { sheets: [], date1904, definedNames, office2007 };
+    return { sheets: [], date1904, definedNames, office2007, ...themeVersion };
   }
   const sheetRaw = (sheets as Record<string, unknown>)['sheet'];
   const items = Array.isArray(sheetRaw) ? sheetRaw : sheetRaw !== undefined ? [sheetRaw] : [];
@@ -105,7 +116,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     const hidden = state === 'hidden' || state === 'veryHidden';
     out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
   }
-  return { sheets: out, date1904, definedNames, office2007 };
+  return { sheets: out, date1904, definedNames, office2007, ...themeVersion };
 }
 
 function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {

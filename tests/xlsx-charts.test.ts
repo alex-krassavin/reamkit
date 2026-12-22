@@ -123,16 +123,22 @@ describe('charts on xlsx sheets (§20.5 SpreadsheetDrawingML)', () => {
   });
 
   it.each([
-    ['4', '868686'],
-    ['7', '898989'],
-  ])('frames a chart that states no frame as Excel does, lastEdited %s', (lastEdited, frame) => {
-    // The themeless workbook takes Office 2023's first line style, 1 pt.
+    ['4', '123820', '868686'],
+    ['7', '124226', '868686'],
+    ['7', '153222', '898989'],
+    ['7', '166925', '898989'],
+    ['4', undefined, '898989'],
+  ])('frames a chart by lastEdited %s, theme version %s', (lastEdited, version, frame) => {
+    // As Excel for Mac prints our probes x9ta to x9tf. The themeless workbook
+    // takes Office 2023's first line style, 1 pt.
     const parts = unzipSync(buildXlsx({ rows: ROWS, sheetChart: { chartXml: BAR_CHART } }));
     const workbook = new TextDecoder().decode(parts['xl/workbook.xml']);
     parts['xl/workbook.xml'] = new TextEncoder().encode(
       workbook.replace(
         '  <sheets>',
-        `  <fileVersion appName="xl" lastEdited="${lastEdited}"/>\n  <sheets>`,
+        `  <fileVersion appName="xl" lastEdited="${lastEdited}"/>\n` +
+          (version ? `  <workbookPr defaultThemeVersion="${version}"/>\n` : '') +
+          '  <sheets>',
       ),
     );
     const chart = Ream.parse(zipSync(parts)).flow.charts?.get('xl/charts/chart1.xml');

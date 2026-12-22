@@ -951,17 +951,22 @@ describe('line chart', () => {
 
     // Probes x9h to x9k: the axes, their gridlines and the chart's own frame.
     it.each([
-      ['Office 2007 wrote it', '', true, '868686', '868686'],
+      ['Office 2007 wrote it', '', true, '898989', '898989'],
       ['the chart has a c14:style', C14, true, '898989', '898989'],
       ['the chart has a c14:style', C14, false, '898989', '898989'],
       ['neither', '', false, '000000', '898989'],
+      // Probes x9ta to x9td: the grey is the default theme version's.
+      ['Office 2007 wrote it over its own theme', '', true, '868686', '868686'],
+      ['the chart has a c14:style over it', C14, false, '868686', '868686'],
+      ['neither, over it', '', false, '000000', '868686'],
     ])('rules automatic axes and gridlines where %s', (_, style, office2007, axis, frame) => {
       const xml = new TextDecoder()
         .decode(book(ser(0, [3, 5, 4]), style))
         .replace('<c:axId val="2"/><c:crossAx val="1"/></c:valAx>', VAL_AX);
       const chart = parseChart(enc.encode(xml), defaultColorResolver, undefined, undefined, {
         themeLineWidths: [0.5, 1, 1.5],
-        ...(office2007 ? { office2007Rule: '868686' } : {}),
+        office2007,
+        ...(frame === '868686' ? { autoRuleGrey: frame } : {}),
       })!;
       const scene = buildChartScene(chart, 400, 300, measure)!;
       // The value axis states red alone and takes the theme's width.

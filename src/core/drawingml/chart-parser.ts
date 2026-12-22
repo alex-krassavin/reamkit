@@ -563,10 +563,12 @@ interface AutomaticRules {
 
 /**
  * The rule Office draws for an axis, its gridlines and the chart's frame where
- * the chart gives them none, as Excel for Mac prints our probes x9h to x9k and
+ * the chart gives them none, as Excel for Mac prints our probes x9h to x9t and
  * Word for Mac our wc1: the theme's first line style wide, and grey in a file
  * Office 2007 wrote and where the chart carries Office 2010's `c14:style`.
  * With neither, the axes and gridlines are black and only the frame is grey.
+ * The grey is 898989, and 868686 in a workbook made with Excel 2010's default
+ * theme or an older one, whoever saved it last.
  */
 function automaticRules(
   tree: ReadonlyArray<PoNode>,
@@ -574,9 +576,8 @@ function automaticRules(
   widthPt: number,
 ): AutomaticRules {
   const hasC14Style = styleNodes(tree).some((c) => poIs(c, 'c14:style'));
-  const colorHex = hasC14Style ? undefined : host.office2007Rule;
-  const grey = { colorHex: colorHex ?? AUTO_RULE_GREY, widthPt };
-  const axis = hasC14Style || colorHex ? grey : { colorHex: '000000', widthPt };
+  const grey = { colorHex: host.autoRuleGrey ?? AUTO_RULE_GREY, widthPt };
+  const axis = hasC14Style || host.office2007 ? grey : { colorHex: '000000', widthPt };
   return { axis, frame: grey };
 }
 
@@ -1566,11 +1567,10 @@ const ACCENT_SLOTS: ReadonlyArray<string> = [
 export interface ChartHost {
   /** The theme's `a:lnStyleLst` widths, in points. */
   readonly themeLineWidths?: ReadonlyArray<number>;
-  /**
-   * The grey its automatic rules take where the file says Office 2007 wrote it:
-   * Excel rules such a workbook's charts in 868686, Word a document's in 898989.
-   */
-  readonly office2007Rule?: string;
+  /** Whether Office 2007 wrote it: its charts' automatic rules are all grey. */
+  readonly office2007?: boolean;
+  /** The grey of its charts' automatic rules, where it is not 898989. */
+  readonly autoRuleGrey?: string;
   /** The language of the file's East Asian text, where the chart names none. */
   readonly eastAsianLang?: string;
 }
@@ -1596,7 +1596,7 @@ export function chartHostOf(
   const by2007 = app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
   return {
     ...(themeLineWidths ? { themeLineWidths } : {}),
-    ...(by2007 ? { office2007Rule: AUTO_RULE_GREY } : {}),
+    office2007: by2007,
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
   };
 }
