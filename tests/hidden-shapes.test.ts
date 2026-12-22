@@ -81,7 +81,7 @@ describe('a hidden drawing of a .docx', () => {
     expect(fills(body)).toEqual(['00FF00', 'FFFF00']);
   });
 
-  it('is shown where it stands in the line: Word prints it at its size', () => {
+  it('keeps its room in the line: Word prints a picture and a chart, and a group’s empty', () => {
     const inline = (uri: string, inside: string) =>
       `<w:r><w:drawing><wp:inline xmlns:wp="${WP}"><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="In line" hidden="1"/>` +
       `<a:graphic xmlns:a="${A}"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
@@ -109,7 +109,8 @@ describe('a hidden drawing of a .docx', () => {
       }),
     ).flow;
     expect(body.map((el) => el.kind)).toEqual(['image', 'chart', 'shape']);
-    expect(fills(body)).toEqual(['00FF00']);
+    expect(fills(body)).toEqual([undefined]);
+    expect(body[2]).toMatchObject({ shape: { width: 10, height: 10, fill: { kind: 'none' } } });
   });
 
   it('is left out where VML hides it, alone and in a group', () => {

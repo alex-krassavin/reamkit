@@ -483,11 +483,13 @@ export function parseDrawing(
   // alternate text: @descr preferred, then @title. Used for the Figure /Alt.
   const docPr = poChildren(anchor).find((c) => poIs(c, 'wp:docPr'));
   // …and whether the drawing is shown at all: tdf119201.docx hides a white box
-  // the width of its page, and drawn it covered the text it lies over. Only an
-  // anchored one can be hidden: Word for Mac prints a picture that stands in the
-  // line at its full size, `hidden` or not (our probe hid1, cases 2, 4 and 5),
-  // and so does LibreOffice.
-  if (poIs(anchor, 'wp:anchor') && saysHidden(docPr)) return null;
+  // the width of its page, and drawn it covered the text it lies over. One that
+  // stands in the line keeps its room there: Word for Mac prints a picture and a
+  // chart at their full size, `hidden` or not (our probes hid1, cases 2, 4 and 5,
+  // and hid2, 2 and 3), and leaves the room of a group empty (hid2, 5 and 6).
+  // A lone shape and a canvas are taken to follow the group, a diagram the chart.
+  const hidden = saysHidden(docPr);
+  if (hidden && poIs(anchor, 'wp:anchor')) return null;
   const descr = docPr ? poAttr(docPr, 'descr') : undefined;
   const title = docPr ? poAttr(docPr, 'title') : undefined;
   const altText = (descr ?? title)?.trim() || undefined;
@@ -501,23 +503,32 @@ export function parseDrawing(
   // dml-shape-relsize.docx asks for 40% of the margin width and we drew the
   // fallback extent, less than half of it.
   const relativeSize = parseRelativeSize(anchor);
+  const shapeOf = (data: ShapeData | null): DrawingContent | null =>
+    data && {
+      kind: 'shape',
+      data: {
+        ...(hidden ? emptyShape(data.width, data.height) : data),
+        ...(relativeSize ? { relativeSize } : {}),
+      },
+      ...alt,
+    };
   const graphicData = poFindDescendant(anchor, 'a:graphicData');
   const uri = graphicData ? poAttr(graphicData, 'uri') : undefined;
 
   if (graphicData && uri === WPS_URI) {
-    const data = parseWsp(
-      graphicData,
-      extentCx,
-      extentCy,
-      resolveColor,
-      parseBody,
-      resolveImage,
-      themeLineWidths,
-      themeStyles,
-      parseDrawingText,
+    return shapeOf(
+      parseWsp(
+        graphicData,
+        extentCx,
+        extentCy,
+        resolveColor,
+        parseBody,
+        resolveImage,
+        themeLineWidths,
+        themeStyles,
+        parseDrawingText,
+      ),
     );
-    if (!data) return null;
-    return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
   }
 
   const reading: MemberReading = {
@@ -531,18 +542,14 @@ export function parseDrawing(
   };
 
   if (graphicData && uri === WPG_URI) {
-    const data = parseWgp(graphicData, extentCx, extentCy, reading);
-    if (!data) return null;
-    return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
+    return shapeOf(parseWgp(graphicData, extentCx, extentCy, reading));
   }
 
   // §20.3 `lc:lockedCanvas` — a group by another name: the same members, in the
   // `a:` namespace. fdo43641.docx draws its rectangle and arrow inside one and
   // we rendered an empty page.
   if (graphicData && isDrawingMlUri(uri, 'lockedCanvas')) {
-    const data = parseLockedCanvas(graphicData, extentCx, extentCy, reading);
-    if (!data) return null;
-    return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
+    return shapeOf(parseLockedCanvas(graphicData, extentCx, extentCy, reading));
   }
 
   // A Word drawing canvas — a group whose members carry their own positions.
@@ -552,14 +559,10 @@ export function parseDrawing(
     const canvas = expandMcChildren(poChildren(graphicData)).find((c) => poIsLocal(c, 'wpc'));
     if (!canvas || extentCx === undefined || extentCy === undefined) return null;
     const children = groupChildren(canvas, reading);
-    const data: ShapeData = {
-      width: emuToPt(extentCx),
-      height: emuToPt(extentCy),
+    return shapeOf({
+      ...emptyShape(emuToPt(extentCx), emuToPt(extentCy)),
       ...(children.length > 0 ? { children } : {}),
-      geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
-      fill: { kind: 'none' },
-    };
-    return { kind: 'shape', data: { ...data, ...(relativeSize ? { relativeSize } : {}) }, ...alt };
+    });
   }
 
   if (graphicData && isDrawingMlUri(uri, 'chart')) {
@@ -639,6 +642,16 @@ export function parseDrawing(
     };
   }
   return null;
+}
+
+/** A shape that draws nothing: a canvas behind what stands on it, or the room of a hidden drawing. */
+function emptyShape(width: Pt, height: Pt): ShapeData {
+  return {
+    width,
+    height,
+    geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
+    fill: { kind: 'none' },
+  };
 }
 
 /**

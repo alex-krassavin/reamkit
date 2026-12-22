@@ -1415,6 +1415,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A hidden group in the line — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts as Excel sets them out)
+
+- **Change, measured in Word for Mac** from our probe hid2, which the entry on words
+  under a later drawing left open:
+  - **A hidden group that stands in the line** (§20.4.2.8 `wp:inline`, `docPr` hidden)
+    is not drawn and keeps its room, among words and alone in its paragraph: 75.36 pt
+    from the words over a 40 pt group to those under it, as for one that is shown. Ream
+    drew it.
+  - A hidden chart in the line is printed at its size, as was taken from the picture.
+- **Not measured:** a lone hidden shape and a canvas in the line are taken to follow the
+  group, a diagram the chart.
+- **Skills:** none speaks of these. `scope.md` says what a hidden drawing in the line
+  leaves.
+- **Checks:** a changed case in `tests/hidden-shapes.test.ts`, which fails without it.
+
 ### Radar charts, as Excel sets them out — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside the drawings they meet)
 
 - **Change, measured in Excel for Mac** from our probes rad1, rad2 and rad3: 133

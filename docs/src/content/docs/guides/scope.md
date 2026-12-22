@@ -840,7 +840,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Hidden objects: a shape, a picture, a chart or a group that its author hid
   (`hidden="1"`, VML's `visibility:hidden`, a legacy file's `fHidden`) is left out,
   a group with all it holds, in all six Office formats. A `.docx` drawing that stands
-  in the line is shown, hidden or not, as Word prints it.
+  in the line keeps its room: a picture or a chart is shown there, hidden or not, and
+  a group is left blank, as Word prints them.
 - Drawings are painted in their order, words included: a later shape, picture or
   chart covers the words of an earlier one.
 - Charts — bar/column, line, stock, pie/doughnut, area, scatter, radar, stacked. A value axis Excel
