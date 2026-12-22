@@ -1920,7 +1920,7 @@ describe('doc reader: text boxes and autoshapes', () => {
     expect(shape).toMatchObject({
       width: 72,
       height: 144,
-      transform: { rotation60k: 5400000, flipH: true },
+      transform: { rotation60k: 16200000, flipH: true },
       float: { posH: { offsetPt: 108 }, posV: { offsetPt: 36 } },
     });
   });

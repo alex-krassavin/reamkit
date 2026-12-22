@@ -1430,7 +1430,11 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       : {}),
     geometry: s.path
       ? { kind: 'custom', custom: customGeometryOf(s.path) }
-      : { kind: 'preset', preset: presetOfShapeType(s.shapeType) ?? 'rect', adjust: new Map() },
+      : {
+          kind: 'preset',
+          preset: presetOfShapeType(s.shapeType) ?? 'rect',
+          adjust: s.adjust ?? new Map(),
+        },
     fill,
     ...(s.line && !s.children ? { line: shapeLineOf(s.line) } : {}),
     ...(transform ? { transform } : {}),

@@ -20,8 +20,8 @@ const PROP_GEO_RIGHT = 0x0142;
 const PROP_GEO_BOTTOM = 0x0143;
 const PROP_VERTICES = 0x0145;
 const PROP_SEGMENT_INFO = 0x0146;
-// §2.3.6.5 `adjustValue` — a shape type's first adjust handle.
-const PROP_ADJUST_VALUE = 0x0147;
+/** §2.3.6.10 `adjustValue` — a shape type's first adjust handle; the next follow it. */
+export const PROP_ADJUST_VALUE = 0x0147;
 const PROP_FILL_OPACITY = 0x0182; // §2.3.7.3, 16.16 fixed
 // The outline's properties (§2.3.8).
 const PROP_LINE_WIDTH = 0x01cb; // EMUs
@@ -508,6 +508,37 @@ export function shapeTypeGeometry(
   };
 }
 
+// The elbow and curved connectors of three legs and more, by how many bends they state.
+const CONNECTOR_BENDS: ReadonlyMap<number, number> = new Map([
+  [34, 1],
+  [35, 2],
+  [36, 3],
+  [38, 1],
+  [39, 2],
+  [40, 3],
+]);
+
+/**
+ * Where a connector bends, as the guides of its DrawingML preset. A binary or
+ * VML shape states it in 21600ths of its box, DrawingML in 100000ths, and both
+ * go past the box's edges for a connector that runs round a shape.
+ *
+ * @param shapeType The MSOSPT.
+ * @param adjust    Reads an adjust value by its place, from 0.
+ * @returns `adj1` to `adj3`, those the shape states; none for any other type.
+ */
+export function connectorBends(
+  shapeType: number,
+  adjust: (index: number) => number | undefined,
+): ReadonlyMap<string, number> {
+  const bends = new Map<string, number>();
+  for (let i = 0; i < (CONNECTOR_BENDS.get(shapeType) ?? 0); i++) {
+    const value = adjust(i);
+    if (value !== undefined) bends.set(`adj${i + 1}`, ((value | 0) / 21600) * 100000);
+  }
+  return bends;
+}
+
 /**
  * Whether an OfficeArt `rotation` turns a shape through a quarter: 45° up to
  * 135°, or 225° up to 315°. Such a shape is anchored by the box it fills once
@@ -690,6 +721,22 @@ export function shapeLineOf(line: OfficeArtLine): ShapeLine {
  */
 export function isLineShapeType(shapeType: number): boolean {
   return shapeType === 19 || shapeType === 20 || (shapeType >= 32 && shapeType <= 40);
+}
+
+/**
+ * A binary or VML shape's turn as DrawingML counts it. The two agree but for a
+ * shape mirrored on ONE axis: its angle is counted the other way there, as if
+ * the shape were turned first and its mirror image taken after. Word writes one
+ * shape both ways into a file: `rot="5400000" flipH="1"` beside
+ * `rotation:-90;flip:x`, and 90 degrees in both where both flips are set.
+ *
+ * @param deg   The angle the shape states, in degrees.
+ * @param flipH The shape is mirrored left to right.
+ * @param flipV The shape is mirrored top to bottom.
+ * @returns The clockwise degrees to turn the mirrored shape by.
+ */
+export function turnAfterFlips(deg: number, flipH: boolean, flipV: boolean): number {
+  return flipH !== flipV && deg !== 0 ? -deg : deg;
 }
 
 /**

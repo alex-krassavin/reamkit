@@ -1415,6 +1415,41 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Turned, mirrored and bent shapes of .ppt, .doc and VML — 2026-12-22, reamkit 1.39.0 (v1 after 14329fa)
+
+- **Change, the turn:** a shape of a .ppt or a .doc that is mirrored on one axis turns the
+  other way than its number says, as one of VML does (the watermark entry below); mirrored on
+  both or on none it turns as stated. The orbits of 23884_defense_FINAL_OOimport_edit.ppt lay
+  across each other. One helper has the rule for the three, `turnAfterFlips` of `office-art.ts`.
+- **What shows the rule:** for VML, Word's prints (wash15, wmk15), and files that hold one shape
+  twice, in DrawingML and in VML: 90° with
+  `flipH` is `rotation:-90;flip:x` in rot90-fliph.docx, 270° with `flipV` is `rotation:90;flip:y`
+  in rot270-flipv.docx, and 90° with both flips stays 90 in fdo74605.docx. [MS-ODRAW] §2.3.18.5
+  says only that a positive value is clockwise. That a .ppt counts as VML does is borne out by
+  LibreOffice's pages of 23884 alone, and no corpus .doc has such a shape.
+- **Change, the bends:** an elbow or curved connector (types 34 to 36, 38 to 40) bends where the
+  shape says: `adjustValue`, `adjust2Value`, `adjust3Value` (§2.3.6.10 to §2.3.6.12), in VML
+  `adj` (§14.1.2.19), in 21600ths of its box. All bent in the middle: the square waves of 23884
+  slide 29 were not square. The adjust values of other types are still not read.
+- **Change, flat lines of VML:** a line, an arc or a connector keeps the box it states. Each side
+  was made a point at least, so a level line slanted by a point (tdf129888vml.docx,
+  groupshape-line.docx, form_footnotes.docx), and a connector a twentieth of a point wide in
+  dml-textshape.docx, which bends 360 widths out, would now go off the page. A level arrow
+  written as a `v:shape` of no height was not drawn at all (n751117.docx). A flat shape that is
+  no line keeps the point.
+- **Counted:** of 1133 Word files 8 change, all .docx and by the bends and the flat lines, and of
+  12 .ppt 4. Eight of the 12 look different; each of their changed pages was looked at, and each
+  is as LibreOffice has it.
+- **Checks:** `tests/turned-shapes.test.ts`: 8 of its 22 cases fail without the change. A case
+  of `tests/doc-reader.test.ts` and one of `tests/ppt-reader.test.ts` held the old turn of a
+  mirrored shape; they hold the new one. The shading of a mirrored and turned bar in the second
+  runs the same way on the slide as before.
+- **Not confirmed in Office:** the turn of a .ppt's and a .doc's shapes, the bends, and the flat
+  lines: nothing was printed for this change.
+- **Not done:** the words of a turned shape mirrored top to bottom are not turned over in a .ppt;
+  a picture inside a .doc's group and a floating picture of a .doc ignore their turn; a .ppt
+  group's own turn is not checked.
+
 ### A drawing lifted out of its line keeps the paragraph's side and page — 2026-12-22, reamkit 1.39.0 (v1 after the wash)
 
 - **Change:** a shape or a chart in a line that holds something else too stands above that line,
@@ -1526,8 +1561,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   `tests/ppt-reader.test.ts` held that a shape without a colour is not drawn, and a third that
   one with no property is not; they hold the format's colours now.
 - **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
-- **Found on the way, not done:** a turned shape mirrored on one axis turns the wrong way, in
-  .ppt, .doc and VML; a see-through fill fades its outline in PDF; heads of thick lines are
+- **Found on the way, not done:** a turned shape mirrored on one axis turned the wrong way, in
+  .ppt, .doc and VML (done, the entry above); a see-through fill fades its outline in PDF;
+  heads of thick lines are
   larger than LibreOffice's and an open arrow is drawn filled; braces are drawn with straight
   corners; flowchart and other presets we do not know are rectangles; a patterned line
   (`lineType`) is drawn solid; the two pie charts of 37625.ppt slide 16 are missing.

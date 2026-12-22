@@ -36,6 +36,7 @@ import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { isTextWarp, textWarp } from '@/core/drawingml/text-warp';
+import { connectorBends, isLineShapeType, turnAfterFlips } from '@/core/ole/office-art';
 import {
   poAttr,
   poAttrLocal,
@@ -783,18 +784,16 @@ function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | nu
   // A line states its ends rather than a box; everything else needs one.
   const from = tag === 'v:line' ? vmlPoint(poAttr(shape, 'from')) : undefined;
   const to = tag === 'v:line' ? vmlPoint(poAttr(shape, 'to')) : undefined;
-  const boxW = width ?? (from && to ? Math.abs(to.x - from.x) : undefined);
-  const boxH = height ?? (from && to ? Math.abs(to.y - from.y) : undefined);
+  const shapeTypes = vmlShapeTypes(node);
+  // …and a level arrow written as a `v:shape` states a height of nothing.
+  const none = (side: 'width' | 'height'): 0 | undefined =>
+    vmlStyleNumber(shape, side) === 0 && isVmlLine(shape, tag, shapeTypes) ? 0 : undefined;
+  const boxW = width ?? (from && to ? Math.abs(to.x - from.x) : none('width'));
+  const boxH = height ?? (from && to ? Math.abs(to.y - from.y) : none('height'));
   if (boxW === undefined || boxH === undefined) return null;
 
-  const data = vmlShapeData(
-    shape,
-    tag,
-    pt(Math.max(1, boxW)),
-    pt(Math.max(1, boxH)),
-    parseBody,
-    vmlShapeTypes(node),
-  );
+  const [w, h] = vmlBox(shape, tag, boxW, boxH, shapeTypes);
+  const data = vmlShapeData(shape, tag, w, h, parseBody, shapeTypes);
   if (!data) return null;
   const float = vmlFloat(style, poIntAttr(shape, 'z-index'), shape);
   // §14.1.2.13 — a LINE states its ends, and those ends are where it is: its
@@ -863,6 +862,41 @@ function vmlShapeTypes(node: PoNode): ReadonlyMap<string, PoNode> {
   return out;
 }
 
+// The `v:shapetype` a shape names, if the document declares it.
+function vmlTypeOf(
+  shape: PoNode,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): PoNode | undefined {
+  const typeRef = poAttr(shape, 'type')?.replace(/^#/u, '');
+  return typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
+}
+
+// Whether a shape is a line, an arc or a connector rather than an area.
+function isVmlLine(
+  shape: PoNode,
+  tag: string,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): boolean {
+  const type = vmlTypeOf(shape, shapeTypes);
+  return tag === 'v:line' || isLineShapeType(Number(type ? poAttrLocal(type, 'spt') : 0));
+}
+
+// The box a shape is drawn in, in points: at least one each way, but for a line,
+// an arc or a connector. A level line has no height, and given one it slants; a
+// connector a twentieth of a point wide in dml-textshape.docx bends 360 of its
+// widths out, 18pt, and given a whole point it went off the page.
+function vmlBox(
+  shape: PoNode,
+  tag: string,
+  width: number,
+  height: number,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): [Pt, Pt] {
+  return isVmlLine(shape, tag, shapeTypes) && (width > 0 || height > 0)
+    ? [pt(Math.max(0, width)), pt(Math.max(0, height))]
+    : [pt(Math.max(1, width)), pt(Math.max(1, height))];
+}
+
 function vmlShapeData(
   shape: PoNode,
   tag: string,
@@ -871,8 +905,7 @@ function vmlShapeData(
   parseBody?: ParseBody,
   shapeTypes?: ReadonlyMap<string, PoNode>,
 ): ShapeData | null {
-  const typeRef = poAttr(shape, 'type')?.replace(/^#/u, '');
-  const shapeType = typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
+  const shapeType = vmlTypeOf(shape, shapeTypes);
   const fill = vmlFill(shape, shapeType);
   const line = vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
@@ -888,14 +921,11 @@ function vmlShapeData(
   const flip = vmlStyleValue(shape, 'flip')?.toLowerCase() ?? '';
   const flipH = flip.includes('x');
   const flipV = flip.includes('y');
-  // Mirrored about one axis, it is turned the other way: VML turns the shape
-  // and then mirrors it, where `a:xfrm` mirrors it first. Word prints it so
+  // Mirrored about one axis, it is turned the other way. Word prints it so
   // (probes wash15 and wmk15), and so does LibreOffice.
   const spun =
     rotationDeg !== undefined && rotationDeg % 360 !== 0
-      ? flipH !== flipV
-        ? -rotationDeg
-        : rotationDeg
+      ? turnAfterFlips(rotationDeg, flipH, flipV)
       : undefined;
   const transform =
     spun !== undefined || flipH || flipV
@@ -928,6 +958,7 @@ function vmlShapeData(
   // landscape as 97 such shapes, and every one of them came out as the black
   // rectangle an unrecognised shape degrades to.
   const custom = vmlCustomGeometry(shape, shapeType);
+  const spt = (shapeType && poAttrLocal(shapeType, 'spt')) ?? '';
   return {
     width,
     height,
@@ -937,11 +968,8 @@ function vmlShapeData(
       // connector (`o:spt="32"`) is a LINE, and drawn as the rectangle every
       // other `v:shape` degrades to, fdo67737.docx's arrow came out as a long
       // thin box with the arrowhead on the wrong corner.
-      preset:
-        (shapeType && VML_SPT_PRESETS[poAttrLocal(shapeType, 'spt') ?? '']) ??
-        VML_PRESETS[tag] ??
-        'rect',
-      adjust: new Map(),
+      preset: VML_SPT_PRESETS[spt] ?? VML_PRESETS[tag] ?? 'rect',
+      adjust: connectorBends(Number(spt), vmlAdjust(shape)),
     },
     fill,
     ...(line ? { line } : {}),
@@ -973,6 +1001,15 @@ function vmlCustomGeometry(shape: PoNode, shapeType?: PoNode): ShapeGeometry | u
   const commands = vmlPathCommands(raw, ox, oy);
   if (commands === undefined || commands.length === 0) return undefined;
   return { kind: 'custom', custom: { pathWidth: sx, pathHeight: sy, commands } };
+}
+
+// §14.1.2.19 `@adj` — the adjust values, comma separated; one left out has its default.
+function vmlAdjust(shape: PoNode): (index: number) => number | undefined {
+  const values = (poAttr(shape, 'adj') ?? '').split(',').map((v) => v.trim());
+  return (index) => {
+    const value = values[index];
+    return value !== undefined && /^-?\d+$/u.test(value) ? Number(value) : undefined;
+  };
 }
 
 // "x,y" (or "x y") → the pair, or undefined.
@@ -1142,8 +1179,7 @@ function parseVmlGroup(
         : vmlShapeData(
             child,
             tag,
-            pt(Math.max(1, w * sx)),
-            pt(Math.max(1, h * sy)),
+            ...vmlBox(child, tag, w * sx, h * sy, shapeTypes),
             parseBody,
             shapeTypes,
           );

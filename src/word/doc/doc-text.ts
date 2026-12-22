@@ -33,6 +33,8 @@ import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/sy
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  PROP_ADJUST_VALUE,
+  connectorBends,
   isFilledByDefault,
   isKnownShapeType,
   isQuarterTurned,
@@ -40,6 +42,7 @@ import {
   readFreeformGeometry,
   readOfficeArtLine,
   shapeTypeGeometry,
+  turnAfterFlips,
 } from '@/core/ole/office-art';
 import { shadingFillHex } from '@/word/shading';
 import {
@@ -493,6 +496,8 @@ export interface DocShape {
   readonly shapeType: number;
   /** A freeform's own path (pVertices and pSegmentInfo), in its geometry box. */
   readonly path?: OfficeArtGeometry;
+  /** Where a connector bends, as its preset's guides, when the shape says. */
+  readonly adjust?: ReadonlyMap<string, number>;
   /** The fill colour as 6-hex; absent when the shape is not filled. */
   readonly fillHex?: string;
   /** How opaque that colour is, `0..1`; absent, it is opaque. */
@@ -3990,7 +3995,7 @@ function docShape(
   const flipH = (s.flags & FSP_FLIP_H) !== 0;
   const flipV = (s.flags & FSP_FLIP_V) !== 0;
   const rotation = props.get(OPT_ROTATION);
-  const rotationDeg = rotation !== undefined ? (rotation | 0) / 65536 : 0;
+  const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
   const placed = {
     widthTwips,
     heightTwips,
@@ -4069,6 +4074,7 @@ function docShape(
   // white unless it says otherwise, the angle downwards unless it is stated.
   const fromHex = artColor(props.get(OPT_FILL_COLOR), 'FFFFFF');
   const fillAlpha = readFillAlpha((id) => props.get(id));
+  const adjust = connectorBends(s.type, (i) => props.get(PROP_ADJUST_VALUE + i));
   const angle = props.get(OPT_FILL_ANGLE);
   const focus = props.get(OPT_FILL_FOCUS);
   const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
@@ -4085,6 +4091,7 @@ function docShape(
   return {
     ...placed,
     ...(path ? { path } : {}),
+    ...(adjust.size > 0 ? { adjust } : {}),
     ...(filled ? { fillHex: fromHex } : {}),
     ...(filled && fillAlpha !== undefined ? { fillAlpha } : {}),
     ...(gradient ? { gradient } : {}),

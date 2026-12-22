@@ -2271,11 +2271,11 @@ describe('ppt shape types, flips and turns', () => {
       gradientFill: { fillType: 7, backColorHex: '000000', angleDeg: 180 },
     });
     const fill = bar?.fill;
-    // Drawn in its own box (6×600, turned -90° and mirrored top to bottom),
+    // Drawn in its own box (6×600, mirrored top to bottom and then turned 90°),
     // the sweep that runs right to left on the page runs bottom to top.
     expect(fill?.kind === 'gradient' ? fill.gradient : undefined).toMatchObject({
       kind: 'linear',
-      angle: 90,
+      angle: 270,
     });
   });
 

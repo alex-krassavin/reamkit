@@ -37,6 +37,8 @@ import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  PROP_ADJUST_VALUE,
+  connectorBends,
   isFilledByDefault,
   isLineShapeType,
   optComplex,
@@ -46,6 +48,7 @@ import {
   readOfficeArtLine,
   shapeTypeGeometry,
   signedLong,
+  turnAfterFlips,
 } from '@/core/ole/office-art';
 
 // --- [MS-PPT] §2.13.24 record types (the ones the `.ppt` reader needs) --------
@@ -349,6 +352,8 @@ export interface PptAutoShape {
    */
   readonly tileSizePt?: { readonly widthPt: number; readonly heightPt: number };
   readonly geometry?: PptCustomGeometry;
+  /** Where a connector bends, as its preset's guides, when the shape says. */
+  readonly adjust?: ReadonlyMap<string, number>;
   /**
    * §2.2.40 FSP `fFlipH` / `fFlipV` — the shape mirrored in its box. A
    * connector is drawn from one corner of its box to the other, and which
@@ -1116,6 +1121,7 @@ function collectShapeContainers(
       let line: OfficeArtLine | undefined;
       let gradient: PptAutoShape['gradient'];
       let geometry: PptCustomGeometry | undefined;
+      let adjust: PptAutoShape['adjust'];
       let fillType: number | undefined;
       let fillBlip: number | undefined;
       let inlineFill: Uint8Array | undefined;
@@ -1165,6 +1171,7 @@ function collectShapeContainers(
           geometry =
             readFreeformGeometry(child.data, child.instance) ??
             shapeTypeGeometry(shapeType, { data: child.data, count: child.instance });
+          adjust = connectorBends(shapeType, (i) => props.get(PROP_ADJUST_VALUE + i));
           fillType = optProperty(child.data, child.instance, PROP_FILL_TYPE);
           fillBlip = optProperty(child.data, child.instance, PROP_FILL_BLIP);
           // §2.3.7.3 — the OTHER colour: the far end of a shade, and the
@@ -1242,6 +1249,9 @@ function collectShapeContainers(
             ? [gtext]
             : paragraphs
           : undefined;
+      const flipH = (fspFlags & FSP_FLAG_FLIP_H) !== 0;
+      const flipV = (fspFlags & FSP_FLAG_FLIP_V) !== 0;
+      const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
       // A decorative autoshape: an anchored shape with a preset type (or its own
       // freeform geometry — PPT-7), a literal fill or line colour, and no
       // text/picture — and not a group / patriarch / background shape.
@@ -1266,11 +1276,10 @@ function collectShapeContainers(
               ...(fillImage && tiled ? { imageTiled: true } : {}),
               ...(fillImage && tiled && tileSizePt ? { tileSizePt } : {}),
               ...(geometry ? { geometry } : {}),
-              ...((fspFlags & FSP_FLAG_FLIP_H) !== 0 ? { flipH: true } : {}),
-              ...((fspFlags & FSP_FLAG_FLIP_V) !== 0 ? { flipV: true } : {}),
-              ...(rotation !== undefined && (rotation | 0) !== 0
-                ? { rotationDeg: (rotation | 0) / 65536 }
-                : {}),
+              ...(adjust?.size ? { adjust } : {}),
+              ...(flipH ? { flipH } : {}),
+              ...(flipV ? { flipV } : {}),
+              ...(rotationDeg !== 0 ? { rotationDeg } : {}),
             }
           : undefined;
       // A furniture placeholder is kept even with nothing in it: its words are
@@ -1290,9 +1299,7 @@ function collectShapeContainers(
           ...(textInsetsPt ? { textInsetsPt } : {}),
           ...(noWrap ? { noWrap: true } : {}),
           ...(textAnchor !== undefined ? { textAnchor } : {}),
-          ...(rotation !== undefined && (rotation | 0) !== 0
-            ? { rotationDeg: (rotation | 0) / 65536 }
-            : {}),
+          ...(rotationDeg !== 0 ? { rotationDeg } : {}),
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),

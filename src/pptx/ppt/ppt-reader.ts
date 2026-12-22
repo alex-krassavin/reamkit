@@ -504,7 +504,11 @@ function positionedAutoShape(
     height: pt(rect.h),
     geometry: auto.geometry
       ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
-      : { kind: 'preset', preset: presetOfShapeType(auto.shapeType) ?? 'rect', adjust: new Map() },
+      : {
+          kind: 'preset',
+          preset: presetOfShapeType(auto.shapeType) ?? 'rect',
+          adjust: auto.adjust ?? new Map(),
+        },
     fill,
     ...(auto.line ? { line: shapeLineOf(auto.line) } : {}),
     ...(rotation60k !== 0 || auto.flipH || auto.flipV
