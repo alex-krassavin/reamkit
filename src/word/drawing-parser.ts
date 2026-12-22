@@ -1584,13 +1584,16 @@ function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
  * @param zIndex The shape's z-index, when it has one.
  * @returns The anchor, or `undefined` for an inline shape.
  */
-// §14.3.2 — the wrap a `w10:wrap` names, or none when the shape states none; and
-// the sides its text may stand on, both where `@side` names none.
+// §14.3.2 — the wrap a `w10:wrap` names, or none when the shape states none or
+// the element no `@type`: Word writes one that way for a shape in front of the
+// text, to say what it is placed from, and sets the text through it (our probe
+// sqv). And the sides its text may stand on, both where `@side` names none.
 function vmlWrap(shape: PoNode | undefined): Pick<FloatAnchor, 'wrap' | 'wrapSide'> {
   const w = shape ? poChildren(shape).find((c) => poIsLocal(c, 'wrap')) : undefined;
   if (!w) return { wrap: 'none' };
   const type = poAttr(w, 'type');
-  if (type === 'topAndBottom' || type === 'none') return { wrap: type };
+  if (type === undefined || type === 'none') return { wrap: 'none' };
+  if (type === 'topAndBottom') return { wrap: type };
   const side = poAttr(w, 'side');
   return {
     wrap: 'square',

@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A VML shape whose wrap names no type — 2026-12-22, reamkit 1.38.0 (v1 after 0729e8b)
+
+- **Change:** a `w10:wrap` with no `@type` wraps nothing. It was read as square.
+  Word writes one for a shape in front of the text, or behind it, to say what the
+  shape is placed from. Measured in Word for Mac (22.12, our probe sqv): the text
+  runs through it as through `type="none"`, and beside `type="square"`.
+- **Skills:** none.
+- **Checks:** `tests/floats.test.ts`, 1 case. 23 of the corpus' `.docx` have such
+  an element.
+  - The corpus' 1156 Word documents: n820504.docx changes in every profile,
+    n780563.docx too, TextFrameRotation.docx in two and n751077.docx in one. No
+    page count moves and no word does.
+
 ### Words under a later drawing, drawings on a line of their own, and hidden ones in the line — 2026-12-22, reamkit 1.38.0 (v1 after the diagrams' words)
 
 - **Change, measured in Word for Mac** from our probes grp1 and hid1 (Aptos 12 pt,
