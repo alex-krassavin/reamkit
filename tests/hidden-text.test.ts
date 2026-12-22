@@ -1,7 +1,7 @@
 // ECMA-376 §17.3.2.41 `w:vanish` — hidden text is left out of what is printed.
 // As Word for Mac prints our probes va, vb, vc and vd in compatibility modes 14
-// and 15 (22.12), and LibreOffice 26.8 the same files. What no probe has shown
-// in Word yet says so.
+// and 15 (22.12), and LibreOffice 26.8 the same files; and as Word prints vf
+// and hsb, of style separators and the breaks of sections.
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
@@ -157,6 +157,14 @@ describe('hidden text (§17.3.2.41 w:vanish)', () => {
     expect([startOf(14), startOf(15)]).toEqual([72, 36]);
   });
 
+  it('does not run on into a paragraph that begins a page', () => {
+    for (const mode of [14, 15] as const) {
+      expect(printed(p(r('one'), '', V) + p(r('two'), '<w:pageBreakBefore/>'), { mode })).toBe(
+        'one@0 | two@0',
+      );
+    }
+  });
+
   it('counts a hidden list item, and leaves its number out', () => {
     const list = p(r('one'), item()) + gone('HID', item()) + p(r('three'), item());
     expect(printed(list)).toBe('1. one@0 3. three@1');
@@ -208,6 +216,46 @@ describe('hidden text (§17.3.2.41 w:vanish)', () => {
     expect(text).toContain('ed@');
     expect(text).toContain('in@');
     expect(text).not.toContain('HID');
+  });
+});
+
+describe('a section’s break under a hidden mark (§17.6.17)', () => {
+  const sect = (type: string, cols = 1): string =>
+    SECT.replace('<w:sectPr>', `<w:sectPr><w:type w:val="${type}"/>`).replace(
+      '</w:sectPr>',
+      `<w:cols w:num="${String(cols)}" w:space="720"/></w:sectPr>`,
+    );
+  const after = p(r('two')) + sect('nextPage');
+
+  it('is none in Word: the text runs on, on the first section’s pages', () => {
+    for (const mode of [14, 15] as const) {
+      expect(printed(p(r('one'), sect('nextPage'), V) + after, { mode })).toBe('onetwo@0');
+      expect(printed(p(r('one')) + p(hid(), sect('nextPage'), V) + after, { mode })).toBe(
+        'one@0 two@1',
+      );
+      expect(
+        printed(p(r('one'), sect('nextPage'), V) + table(row(cell(p(r('a'))))) + after, { mode }),
+      ).toBe('one@0 a@1 two@2');
+    }
+    const { doc } = readDocx(docx(p(r('one'), sect('nextPage', 2), V) + after));
+    const flow = flowAsTypeset(doc, 'word');
+    expect(flow.sections.map((s) => [s.endIndex, s.properties.columns?.count])).toEqual([[1, 2]]);
+  });
+
+  it('holds where its paragraph is empty, or its mark shows, and under LibreOffice', () => {
+    for (const body of [
+      p(r('one')) + p('', sect('nextPage'), V) + after,
+      p(r('one')) + p(hid(), sect('nextPage')) + after,
+    ]) {
+      expect(printed(body)).toBe('one@0 | two@0');
+    }
+    expect(printed(p(r('one'), sect('nextPage'), V) + after, inLibreOffice)).toBe('one@0 | two@0');
+  });
+
+  it('keeps the line of hidden text it stands under in mode 15, not in mode 14', () => {
+    const body = p(r('one')) + p(hid(), sect('continuous')) + p(r('two')) + sect('continuous');
+    expect(printed(body)).toBe('one@0 two@2');
+    expect(printed(body, { mode: 14 })).toBe('one@0 two@1');
   });
 });
 
@@ -338,6 +386,36 @@ describe('a style separator (§17.3.2.36 w:specVanish)', () => {
     if (joined?.kind !== 'paragraph') throw new Error('no paragraph');
     expect(joined.paragraph.runInHeading).toEqual({ title: 'Head', level: 1 });
     expect(joined.paragraph.properties.outlineLevel).toBeUndefined();
+  });
+
+  it('sets the line as the heading in mode 15, but for the space after it', () => {
+    const joined = (mode: 14 | 15): string => {
+      const flow = flowAsTypeset(
+        readDocx(
+          docx(
+            p(
+              r('Head'),
+              '<w:spacing w:after="240"/><w:ind w:left="1440"/><w:jc w:val="center"/>',
+              `${V}<w:specVanish/>`,
+            ) +
+              p(
+                r(' and text'),
+                `${item()}<w:spacing w:before="480" w:after="120"/><w:ind w:left="720"/><w:jc w:val="right"/>`,
+              ),
+            { mode },
+          ),
+        ).doc,
+        'word',
+      );
+      const el = flow.body[0];
+      if (el?.kind !== 'paragraph') throw new Error('no paragraph');
+      const { alignment, indentLeft, spacingBefore, spacingAfter } = el.paragraph.properties;
+      const text = el.paragraph.runs.map((run) => run.text).join('');
+      return [text, alignment, indentLeft, spacingBefore ?? 0, spacingAfter].join(' ');
+    };
+    expect(joined(15)).toBe('Head and text center 72 0 6');
+    // Up to mode 14 each line is its own paragraph's: the second line's here.
+    expect(joined(14)).toBe('Head and text right 36 0 6');
   });
 
   it('stays a heading of its own where there are no pages', async () => {

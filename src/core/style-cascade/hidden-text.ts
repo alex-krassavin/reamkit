@@ -7,7 +7,8 @@
 // nothing hidden text goes whole, and a list still counts the item that is not
 // there. Word's rules are measured (Word for Mac's PDFs of our probes va, vb,
 // vc and vd in compatibility modes 14 and 15, 22.12); LibreOffice 26.8's are
-// read off the same probes.
+// read off the same probes. What the later probes vf, vg and hsb show (style
+// separators, a section's break under a hidden mark) is Word's in both modes.
 
 import type {
   BodyElement,
@@ -53,6 +54,8 @@ export interface ShownBody {
   readonly body: ReadonlyArray<BodyElement>;
   /** Where each of the ends asked about falls in {@link body}, in the same order. */
   readonly ends: ReadonlyArray<number>;
+  /** Which of those ends are none: a section's break that is hidden in Word with the mark it is on. */
+  readonly hiddenEnds?: ReadonlySet<number>;
   /** The notes, by id, whose reference is hidden: LibreOffice prints none of them. */
   readonly hiddenNotes?: HiddenNotes;
 }
@@ -106,8 +109,8 @@ const NOTHING_TO_PRINT: ReadonlySet<string> = new Set<keyof Run>([
  *
  * @param body  The body.
  * @param rules Whose rules to follow, and what for.
- * @param ends  Indices into the body to carry over: where its sections end,
- *              none of which a paragraph is joined or left out across.
+ * @param ends  Indices into the body to carry over: where its sections end. A
+ *              paragraph is joined across one only where the break is hidden.
  * @returns The body without its hidden text, and those indices in it.
  */
 export function withoutHiddenText(
@@ -183,7 +186,7 @@ export function documentWithoutHiddenText<TParts extends HiddenTextParts>(
   const shown = withoutHiddenText(body, rules, ends);
   const changes: { -readonly [K in keyof HiddenTextParts]: HiddenTextParts[K] } = {};
   if (sections && shown.body !== body) {
-    changes.sections = sections.map((s, i) => ({ ...s, endIndex: shown.ends[i]! }));
+    changes.sections = sectionsOf(sections, shown);
   }
   for (const key of [
     'headersFooters',
@@ -210,6 +213,24 @@ export function documentWithoutHiddenText<TParts extends HiddenTextParts>(
     body: shown.body,
     parts: Object.keys(changes).length > 0 ? { ...parts, ...changes } : parts,
   };
+}
+
+/**
+ * The sections of a body whose hidden text is gone. One whose break is hidden
+ * runs on to the end of the next, which is no section any more: the text of
+ * both is on the first one's pages, in its columns, whatever the type of the
+ * break (Word for Mac's PDFs of our probe hsb in modes 14 and 15, 22.12).
+ */
+function sectionsOf(sections: ReadonlyArray<Section>, shown: ShownBody): ReadonlyArray<Section> {
+  const out: Array<Section> = [];
+  let joined: Section | undefined;
+  for (const [i, section] of sections.entries()) {
+    const kept = { ...(joined ?? section), endIndex: shown.ends[i]! };
+    joined = undefined;
+    if (shown.hiddenEnds?.has(section.endIndex) === true && i < sections.length - 1) joined = kept;
+    else out.push(kept);
+  }
+  return out;
 }
 
 /** A document's notes but for those named; the map itself where it holds none of them. */
@@ -340,6 +361,7 @@ class HiddenTextFilter {
     let bookmarks: Array<string> = [];
     let references: Array<Run> = [];
     let breaks = false;
+    const hiddenEnds = new Set<number>();
     const close = (): void => {
       out.push(...between);
       between = [];
@@ -387,18 +409,27 @@ class HiddenTextFilter {
         }
         return;
       }
-      const shown = this.paragraph(el.paragraph);
+      const own = this.paragraph(el.paragraph);
+      // §17.6.17 — a mark that carries a section's break is the break, which
+      // Word hides with it unless the paragraph is an empty one.
+      const breakHidden =
+        el.paragraph.properties.sectionBreak === true &&
+        this.rules.libreOffice !== true &&
+        hasHiddenMark(el.paragraph, this.rules) &&
+        (own.prints || own.hid);
+      if (breakHidden) hiddenEnds.add(i + 1);
+      const shown = breakHidden ? { ...own, paragraph: withoutSectionBreak(el.paragraph) } : own;
+      const endsHere = endsAt.has(i + 1) && !breakHidden;
       const anchored = held;
       held = [];
-      const next = endsAt.has(i + 1) ? undefined : nextParagraph(content, i + 1);
+      const next = endsHere ? undefined : nextParagraph(content, i + 1);
       const last = !content.slice(i + 1).some((e) => e.kind === 'paragraph' || e.kind === 'table');
-      // §17.6.17 — a mark that carries a section's break is the break, and a
-      // frame's or a drop cap's paragraph stands apart from the text.
+      // A frame's or a drop cap's paragraph stands apart from the text.
       const markHidden =
         hasHiddenMark(el.paragraph, this.rules) &&
-        el.paragraph.properties.sectionBreak !== true &&
+        shown.paragraph.properties.sectionBreak !== true &&
         el.paragraph.properties.frame === undefined &&
-        !endsAt.has(i + 1);
+        !endsHere;
       const leftOut = shown.prints
         ? false
         : markHidden
@@ -414,19 +445,23 @@ class HiddenTextFilter {
       if (open.length > 0) between.push(...anchored);
       else out.push(...anchored);
       open.push(shown);
-      if (markHidden && shown.prints && next && this.joins(el.paragraph, next)) return;
+      if (markHidden && shown.prints && next && this.joins(shown.paragraph, next)) return;
       close();
     });
     close();
     out.push(...held);
     placeOf.set(content.length, out.length);
-    return { body: out, ends: ends.map((end) => placeOf.get(end) ?? out.length) };
+    return {
+      body: out,
+      ends: ends.map((end) => placeOf.get(end) ?? out.length),
+      ...(hiddenEnds.size > 0 ? { hiddenEnds } : {}),
+    };
   }
 
   /** Whether a paragraph whose mark is hidden runs on into the next. */
   private joins(first: Paragraph, next: Paragraph): boolean {
-    if (next.properties.frame !== undefined) return false;
-    if (this.rules.libreOffice === true) return next.properties.pageBreakBefore !== true;
+    if (next.properties.frame !== undefined || next.properties.pageBreakBefore === true)
+      return false;
     if (this.rules.flowed !== true) return true;
     // A heading keeps its line where there is no page to run it in on: joined,
     // it would be a heading no more, or its text would be one.
@@ -527,9 +562,10 @@ class HiddenTextFilter {
    *
    * In compatibility mode 15 it is the LAST of them, whose mark shows, in all
    * but the space before it and the number it opens with, which are the
-   * first's; that number shows only where the last is a list's too, or where
-   * the mark is a style separator's, which mode 15 has not been measured on.
-   * Up to mode 14 Word sets each line by the paragraph it begins in: the first
+   * first's; that number shows only where the last is a list's too. After a
+   * style separator (§17.3.2.36) it is the FIRST in all but the space after it:
+   * its indents, its alignment, its shading and its number or none (our probe
+   * vf15, 22.12). Up to mode 14 Word sets each line by the paragraph it begins in: the first
    * line begins at the first one's indent, under its number and on its stops.
    * (Its alignment, shading and rules, which are that paragraph's in Word too,
    * are the last one's here.)
@@ -554,8 +590,10 @@ class HiddenTextFilter {
       ? { ...b, indentFirstLine: pt((b.indentFirstLine ?? 0) + startOf(a)) }
       : libreOffice === true
         ? a
-        : { ...b, ...spaceBefore(a), ...(byLine === true ? firstLineOf(a, b) : {}) };
-    const breaksBefore = a.pageBreakBefore === true || b.pageBreakBefore === true;
+        : separator && byLine !== true
+          ? separatedLine(a, b)
+          : { ...b, ...spaceBefore(a), ...(byLine === true ? firstLineOf(a, b) : {}) };
+    const breaksBefore = a.pageBreakBefore === true;
     const level = flowed === true ? undefined : a.outlineLevel;
     const heading =
       level !== undefined && level < 9 && (b.outlineLevel ?? 9) === 9
@@ -591,10 +629,10 @@ class HiddenTextFilter {
     const markHidden = hasHiddenMark(paragraph, this.rules);
     const number = !shows && markHidden ? [] : marker;
     const { sectionBreak, ...properties } = withShownMark(paragraph.properties);
-    // LibreOffice leaves the line of a section break's paragraph that held
-    // hidden text, where one that held none, or a hidden mark, is no line.
-    const isBreak =
-      sectionBreak === true && !(this.rules.libreOffice === true && hid && !markHidden);
+    // LibreOffice, and Word in mode 15, leave the line of a section break's
+    // paragraph that held hidden text, where one that held none, or a hidden
+    // mark, is no line.
+    const isBreak = sectionBreak === true && !(this.rules.byLine !== true && hid && !markHidden);
     return {
       ...paragraph,
       properties: isBreak ? { ...properties, sectionBreak } : properties,
@@ -723,6 +761,29 @@ function spaceBefore(p: ParagraphProperties): Partial<ParagraphProperties> {
   return {
     ...(p.spacingBefore !== undefined ? { spacingBefore: p.spacingBefore } : {}),
     ...(p.spacingBeforeAuto !== undefined ? { spacingBeforeAuto: p.spacingBeforeAuto } : {}),
+  };
+}
+
+function withoutSectionBreak(paragraph: Paragraph): Paragraph {
+  const { sectionBreak: _break, ...properties } = paragraph.properties;
+  return { ...paragraph, properties };
+}
+
+/**
+ * The line a style separator makes of a heading and the text after it, in
+ * compatibility mode 15: the heading's, with the text's space after, and no
+ * heading as a whole.
+ */
+function separatedLine(
+  heading: ParagraphProperties,
+  text: ParagraphProperties,
+): ParagraphProperties {
+  const { spacingAfter: _after, spacingAfterAuto: _auto, outlineLevel: _level, ...line } = heading;
+  return {
+    ...line,
+    ...(text.spacingAfter !== undefined ? { spacingAfter: text.spacingAfter } : {}),
+    ...(text.spacingAfterAuto !== undefined ? { spacingAfterAuto: text.spacingAfterAuto } : {}),
+    ...(text.outlineLevel !== undefined ? { outlineLevel: text.outlineLevel } : {}),
   };
 }
 

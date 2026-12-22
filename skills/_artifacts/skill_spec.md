@@ -1828,11 +1828,11 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Change:**
   - **The section type `nextColumn`** (§17.6.22; a `.doc`'s `sprmSBkc` 1) is
     held, written back and laid out. It was read as `nextPage`, and written as
-    that. In mode 15, and where the section before has another number of
-    columns or only one, it still begins on a new page. Up to mode 14, after a
-    section of as many columns, it begins in the next column, and on a new
-    page after the last one or after a page break. A gutter is ruled if the
-    section on its right asks for it.
+    that. After a section of as many columns, two or more, on the same paper it
+    begins in the next column, in every mode, and on a new page after the last
+    one; where the number of columns or the paper differs, on a new page. The
+    page stays the section's before: its margins, header and footer, columns
+    and their rule, borders and numerals.
   - **Under `'libreoffice'`** such a section up to mode 14 is a page of its own
     in one column, on the page style before it (margins, header, numbers, no
     rule), and the columns before it are evened: our probe csx14. So
@@ -1846,14 +1846,14 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - **Fixed:** the columns of a section on a new page all begin at its own top
     margin. Past the first, they began at that of the section before, and so
     did the rule between them. 1.38.0 has the fault.
-- **Inferred, not measured in Word:** the whole of `nextColumn` under `'word'`
-  and `'ream'`. It follows the standard's words and the notes on Word in
-  LibreOffice's reader (`PropertyMap.cxx`, `CloseSectionGroup`): a page break
-  always in Word 2013 and later, and where the columns differ. No probe of it
-  has been through Word yet; csx14 and csx15 are ready. Whether a footnote on
-  the page sends it to a new page, as it does a continuous section, is not
-  known, nor whose the rule is. The Copts bit is by [MS-DOC] alone: the two
-  files here that state it show no effect.
+- **Measured in Word for Mac** (22.12, our probes csx, ncg, ncp, ncq and ncr,
+  modes 14 and 15): csx 25 of 25 cases in mode 15 and all of mode 14's, ncg 14
+  of 14 in both. The first rule here, a page break always in Word 2013 and
+  later, was LibreOffice's (`PropertyMap.cxx`, `CloseSectionGroup`) and wrong:
+  Word breaks the column in every mode. A page break that ends the section
+  before is dropped in mode 14, and there the section still takes the next
+  column. The Copts bit is by [MS-DOC] alone: the two files here that state it
+  show no effect.
 - **Skills:** none. No skill says where a section starts or how a `.doc` keeps
   its columns.
 - **Checks:**
@@ -1866,8 +1866,12 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - Corpus (1156 Word documents): n652364.docx alone
     changes in each profile. Under `'libreoffice'` its two pages are
     LibreOffice's; under `'word'` and `'ream'` its two sections share one
-    page, 2 to 1, which no Word has confirmed.
+    page, 2 to 1, as our probes of the same shape are in Word.
 - **Open:**
+  - Such a section's later pages have its own columns, as wide as it states
+    them, at the margins of the section before in Word (ncq 0–3 and 9, ncr
+    0–3); Ream keeps that section's columns. Its line numbers begin on its
+    second page there, at 0 (ncq 7).
   - Under `'libreoffice'` a footnote of a section evened before a `nextColumn`
     one stands under its column, not across the page (csx14 c15), and a table
     row is not split between the even columns (csx14 c19).
@@ -2132,15 +2136,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
     LibreOffice counts it and prints none.
   - **`w:webHidden`** alone is printed, and left out of HTML and Markdown.
     `w:specVanish` alone does nothing.
-- **Not measured in Word**, built from the rules above and LibreOffice: how a
-  style separator (`w:vanish` with `w:specVanish`) numbers and breaks, the mark
-  of a section's break, equations, rows that are hidden and empty, a lone
-  picture under a hidden mark, and a `.doc`'s rows, hidden by their own mark.
+  - **A section's break under a hidden mark** (measured 22.12, probes vf, vg
+    and hsb) breaks nothing: the two sections are one, with the first's page,
+    columns and type and the second's end. In an empty paragraph it stays.
+  - **A paragraph with `w:pageBreakBefore`** is not joined to a hidden mark
+    before it.
+  - **A style separator** (`w:vanish` with `w:specVanish`) sets both paragraphs
+    in one line, with the heading's properties and, in mode 15, the text's
+    space after.
+- **Not measured in Word:** a `.doc`'s rows, hidden by their own mark.
 - **Skills:** documents-to-markdown says that hidden text is left out, and how
   to keep it. No other says what becomes of it.
 - **Checks:**
-  - `tests/hidden-text.test.ts`, 29 cases.
-  - Word, 182 cases: 174 as its own. See "Open" for the eight.
+  - `tests/hidden-text.test.ts`.
+  - Word, 182 cases of va to vd: 174 as its own; vg15 13 of 13, vf14 and vf15
+    27 of 29 each, hsb14 13 and hsb15 14 of 16. See "Open" for the rest.
   - LibreOffice, 133 cases: 117 as its own, but for offsets there before.
   - The hidden words of the ten probe documents are in no PDF's text, but for
     the notes Word prints and the numbers and equations LibreOffice does.
@@ -2150,8 +2160,12 @@ the leaning italic (cs1). The builder that repeats a row by language is
     53379.doc loses the red notes to its author, bug59058.docx its form
     markers, and tdf131728.docx has its headings run in as LibreOffice has.
 - **Open:**
-  - Up to mode 14 a joined paragraph's first line has its own alignment, and
-    the first paragraph its own border and shading; Ream gives it the last's.
+  - Up to mode 14 a joined paragraph's first line has its own alignment (vf 0,
+    hsb14 15), and the first paragraph its own border and shading; Ream gives
+    it the last's.
+  - An equation joined to text is centred in Word (vf 16); a paragraph between
+    two hidden marks leaves one space of two (vf15 11); and columns are evened
+    before a continuous section whose break before it is hidden (hsb 2, 9).
   - A note whose last mark is hidden runs on into the next note in Word. Ream
     keeps them apart.
   - LibreOffice, where Ream does otherwise under its profile: a mark only its
