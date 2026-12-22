@@ -29,7 +29,7 @@ import { parseParagraphProperties } from '@/word/paragraph-properties';
 import { parseRunProperties } from '@/word/run-properties';
 import { shadingFillHex } from '@/word/shading';
 import { stBorderWidth } from '@/word/st-border';
-import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
+import { cellMarginTwips, heldTwips, readTableMeasure } from '@/word/table-width';
 import { asArray, asElement, getAttr, getVal } from '@/word/xml-helpers';
 
 const decoder = new TextDecoder('utf-8');
@@ -325,7 +325,7 @@ function parseTableStyleLayer(
   const ind = tblInd ? readTableMeasure(getAttr(tblInd, 'w'), indType) : undefined;
   const indentPt =
     ind?.kind === 'dxa' && (ind.spelled || indType === undefined || indType === 'dxa')
-      ? twipsToPt(ind.twips)
+      ? twipsToPt(heldTwips(ind.twips))
       : undefined;
   const shading = parseFlatShading(tcPr ? tcPr['w:shd'] : undefined);
   const runProperties = parseRunProperties(el['w:rPr'], themeFonts);

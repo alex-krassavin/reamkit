@@ -37,7 +37,7 @@ import {
 import { childrenThroughSdt, isDeletedRow } from '@/word/deleted-marks';
 import { shadingFillHex } from '@/word/shading';
 import { stBorderRule } from '@/word/st-border';
-import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
+import { cellMarginTwips, heldTwips, readTableMeasure } from '@/word/table-width';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -244,7 +244,7 @@ function parseTableProperties(tblPr: PoNode | undefined): TableProperties {
   const indType = poAttr(tblInd, 'type');
   const ind = readTableMeasure(poAttr(tblInd, 'w'), indType);
   if (ind?.kind === 'dxa' && (ind.spelled || indType === undefined || indType === 'dxa')) {
-    out.indentPt = twipsToPt(ind.twips);
+    out.indentPt = twipsToPt(heldTwips(ind.twips));
   }
 
   // §17.4.58 `w:tblpPr` — the table floats: it is placed at an anchor of its

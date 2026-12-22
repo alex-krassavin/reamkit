@@ -1213,7 +1213,7 @@ function parseVmlGroup(
   const width = sizePt?.w ?? vmlStyleLength(group, 'width');
   const height = sizePt?.h ?? vmlStyleLength(group, 'height');
   if (width === undefined || height === undefined) return null;
-  const size = vmlPair(poAttr(group, 'coordsize')) ?? { x: width, y: height };
+  const size = vmlPair(poAttr(group, 'coordsize'), 1000) ?? { x: width, y: height };
   const origin = vmlPair(poAttr(group, 'coordorigin')) ?? { x: 0, y: 0 };
   const sx = size.x > 0 ? width / size.x : 1;
   const sy = size.y > 0 ? height / size.y : 1;
@@ -1271,12 +1271,22 @@ function parseVmlGroup(
 
 const VML_SHAPE_TAGS = new Set(['v:rect', 'v:roundrect', 'v:oval', 'v:line', 'v:shape', 'v:group']);
 
-/** A bare `x,y` attribute pair (`coordsize`, `coordorigin`). */
-function vmlPair(raw: string | undefined): { x: number; y: number } | undefined {
+/**
+ * A bare `x,y` attribute pair (`coordsize`, `coordorigin`, a line's ends in a
+ * group). A number left out is the attribute's default, 0 or a size's 1000:
+ * Word for Mac reads `2000` as `2000,0`, `,2000` as `0,2000` and the size `1500`
+ * as `1500,1000` (our probe vgo 2, 3 and 8). groupshape-sdt.docx gives an inner
+ * group the origin `9201`, and with the pair unread its words stood 460 pt off.
+ *
+ * @param raw     The attribute.
+ * @param missing What a number left out stands for.
+ * @returns The pair, or `undefined` when the attribute is not there or no pair.
+ */
+function vmlPair(raw: string | undefined, missing = 0): { x: number; y: number } | undefined {
   if (!raw) return undefined;
-  const [a, b] = raw.split(',');
-  const x = Number(a);
-  const y = Number(b);
+  const [a = '', b = ''] = raw.split(',').map((part) => part.trim());
+  const x = a === '' ? missing : Number(a);
+  const y = b === '' ? missing : Number(b);
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
 }
 

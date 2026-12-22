@@ -794,6 +794,23 @@ describe('a legacy VML shape (§14.1.2)', () => {
     expect(text).toMatch(/100 0 l/u);
     expect(text).toContain('0 1 0 rg');
   });
+
+  it('reads a number left out of a pair as its default', () => {
+    // Word for Mac: 0 of an origin, 1000 of a size (probe vgo 2, 3 and 8).
+    // groupshape-sdt.docx gives an inner group the origin "9201".
+    const child = (pairs: string, at = 'left:300;top:200'): string =>
+      `<v:group style="width:200pt;height:100pt" ${pairs}>` +
+      `<v:rect style="position:absolute;${at};width:1000;height:500" fillcolor="#00FF00"/>` +
+      '</v:group>';
+    const whole = pictOf(child('coordorigin="100,0" coordsize="2000,1000"'));
+    expect(pictOf(child('coordorigin="100" coordsize="2000"'))).toBe(whole);
+    expect(pictOf(child('coordorigin="100, " coordsize="2000, "'))).toBe(whole);
+    expect(pictOf(child('coordorigin="100,0" coordsize="2000,2000"'))).not.toBe(whole);
+    const lower = 'left:200;top:300';
+    expect(pictOf(child('coordorigin=",100" coordsize="2000,1000"', lower))).toBe(
+      pictOf(child('coordorigin="0,100" coordsize="2000,1000"', lower)),
+    );
+  });
 });
 
 // §20.1.10.83 `a:bodyPr @vert` — text set along the box's long axis rather than

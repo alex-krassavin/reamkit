@@ -1438,6 +1438,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Not done:** the .doc reader has a rule of its own (`doc-text.ts`): the level over the style as a whole.
 - **Checks:** `tests/list-indents.test.ts`.
 
+### Measures a table or a VML group leaves out or overstates — 2026-12-23, reamkit 1.39.0 (v1 after d618a45)
+
+- **A VML pair of one number** (`coordorigin="9201"`): the number left out is the attribute's default, 0 of an
+  origin and 1000 of a size. Measured in Word for Mac (probe vgo 2, 3 and 8), and LibreOffice reads the origin
+  so. Unread, the pair fell to the group's defaults, and groupshape-sdt.docx's words stood 460 pt to the
+  right, off the paper. The `mso-position-*` of a shape inside a group changes nothing (vgo 5 to 7).
+- **A table's indent or cell margin of 32 768 twips and over** is none. INFERRED from LibreOffice's reader,
+  which says that Word does the same; no probe, since a measure Word rejects may stop it with a dialog.
+  large-twips.docx states 65 000, 45 inches, and its table went off the paper.
+- **Compared:** 1156 Word files, three profiles: these two files change, no other. Neither loses text now.
+- **Not done:** under 'libreoffice' groupshape-sdt.docx's words are cut by their box: that profile turns the
+  box's insets with its text, and 54 and 180 pt leave no room in 90. LibreOffice draws them half off the paper.
+- **Checks:** `tests/shape.test.ts` (a pair of one number), `tests/table-percent-width.test.ts`.
+
 ### A shape's own text area, on slides, on sheets and in a .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 012823d)
 
 - **Change:** the words of a preset shape are set in its text rectangle (§20.1.9.22, `presetTextRect`), not
@@ -1562,13 +1576,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - A sheet's drawing is painted strip by strip where its rows are laid out taller than the sheet states
     them; a strip hides in its own window only, and a word a cell or a window cuts is not counted here.
   - Marks with nothing to see (the zero-width space of an empty slide) are no words.
-- **Compared:** 484 .pptx, 12 .ppt, 642 .xlsx and 12 .xls; the pages are as they were. 13 report covered
+- **Compared:** 484 .pptx, 12 .ppt, 642 .xlsx and 12 .xls; the pages are as they were. 12 report covered
   text, keyframes.pptx most: 313 words on 28 slides, texts stacked for an animation. 10 report words off the
   page. LibreOffice hides the same words in most. Where it shows them Ream stands something wrong:
   multicol.pptx (a second column), tdf136830.pptx, 41246-2.ppt (a curved arrow drawn as its box),
   Vertiefungsvortrag_elektronik.pptx and 5864.pptx (text set elsewhere, the cause not looked for). Of 400 PDFs 2 report words off
   the page, freeculture.pdf (a printer's bar code) and bug946506.pdf. The Word files' losses are as they were.
-- **Not told:** the text of a cell that its row's height or a filled neighbour cuts, as Excel cuts it.
+- **Not told:** the text of a cell that its row's height or a filled neighbour cuts, as Excel cuts it: 76 of
+  636 corpus sheets have some (17 by a row's height, 63 at the side), and `strict` would refuse one sheet in
+  eight. Markdown, HTML and .xlsx have the text whole. The PDF's text layer keeps what is cut at the side
+  and leaves out the lines a row has no room for. scope.md says so.
 - **Checks:** `tests/covered-words.test.ts`, its last ten cases.
 
 ### Words cut off by a row, or off the paper, are a loss — 2026-12-23, reamkit 1.39.0 (v1 after f124948)

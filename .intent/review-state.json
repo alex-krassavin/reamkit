@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "da8b30a6451cfdac76df9b57d53110e87f8c925e1571e45e970fd8f132dfec3a",
+      "fingerprint": "92b807d6d639c1964f2ad1062360bd384e7dd641e3910d6112baaf6d4f0ed33f",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "4c7c887936e5b3e98e287d468f903274cb5daf038339b4faadd9f149777f733b",
+        "skills/_artifacts/skill_spec.md": "ec4c4c836c0dd461641f8a58f2f7e06d8bc693f5ac68c68ab384d98e5a5e3088",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "2af94696d0adc5e17c5d05e26cf94f453a4ecbd4",
+      "head": "14f954c16f6501c354c51b371b7b0d2fd8146b5b",
       "outcome": "updated",
-      "reason": "fix(word): a style's own indent over its list's. A list level's indents beat every style's, whichever style named the list, so a heading style that names a list and states an indent of its own stood a",
+      "reason": "fix(word): words off the paper for a measure misread, in two files. A VML pair of one number (coordorigin=\"9201\") was read as no pair at all, and the words of groupshape-sdt.docx stood 460 pt to the r",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 2af94696d0adc5e17c5d05e26cf94f453a4ecbd4"
+        "Changed: skills/_artifacts/skill_spec.md at 14f954c16f6501c354c51b371b7b0d2fd8146b5b"
       ]
     }
   }

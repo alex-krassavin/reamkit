@@ -65,6 +65,19 @@ export function readTableMeasure(
 }
 
 /**
+ * A table's indent or cell margin, or 0 for one of 32 768 twips and over.
+ * LibreOffice's reader takes such a measure for nothing and says that Word does;
+ * large-twips.docx states 65 000, 45 inches, and its words went off the paper.
+ * Read from LibreOffice, not measured in Word.
+ *
+ * @param twips The measure as it is written.
+ * @returns The measure to go by.
+ */
+export function heldTwips(twips: number): number {
+  return twips < 0x8000 ? twips : 0;
+}
+
+/**
  * One side of a cell margin (a `w:tblCellMar` or `w:tcMar` child) in twips.
  * The spec gives a margin no `pct` or `auto` measure ("shall be ignored"), and
  * Word reads the two layers apart. On the table's own default (`tblCellMar`)
@@ -86,6 +99,6 @@ export function cellMarginTwips(
 ): number | undefined {
   const m = readTableMeasure(w, type);
   if (m === undefined) return undefined;
-  if (m.kind === 'dxa') return Math.max(0, m.twips);
+  if (m.kind === 'dxa') return Math.max(0, heldTwips(m.twips));
   return tableDefault ? 0 : undefined;
 }

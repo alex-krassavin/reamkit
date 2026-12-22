@@ -213,6 +213,19 @@ describe('a table width written as a percent string (#145)', () => {
     expect(tableOf('<w:tblInd w:w="500" w:type="pct"/>').table.indentPt).toBeUndefined();
   });
 
+  it('takes an indent or a cell margin of 32 768 twips and over for none', () => {
+    // As LibreOffice does; large-twips.docx states 65 000 for both.
+    const both = (twips: number): { indent: unknown; margins: unknown } => {
+      const { table } = tableOf(
+        `<w:tblInd w:w="${twips}" w:type="dxa"/>` +
+          `<w:tblCellMar><w:left w:w="${twips}" w:type="dxa"/></w:tblCellMar>`,
+      );
+      return { indent: table.indentPt, margins: table.defaultCellMargins };
+    };
+    expect(both(32768)).toEqual({ indent: 0, margins: { left: 0 } });
+    expect(both(32767)).toEqual({ indent: twipsToPt(32767), margins: { left: twipsToPt(32767) } });
+  });
+
   it('reads cell margins by layer', () => {
     const { table, cell } = tableOf(
       '<w:tblCellMar><w:left w:w="10%" w:type="pct"/><w:right w:w="720" w:type="dxa"/></w:tblCellMar>',
@@ -234,6 +247,7 @@ describe("a table style's indent and cell margins", () => {
           '<w:bottom w:w="-100" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar>' +
           '</w:tblPr></w:style>' +
           '<w:style w:type="table" w:styleId="P"><w:tblPr><w:tblInd w:w="10%" w:type="dxa"/></w:tblPr></w:style>' +
+          '<w:style w:type="table" w:styleId="L"><w:tblPr><w:tblInd w:w="65000" w:type="dxa"/></w:tblPr></w:style>' +
           '</w:styles>',
       ),
     );
@@ -241,6 +255,7 @@ describe("a table style's indent and cell margins", () => {
     expect(layer?.indentPt).toBe(18);
     expect(layer?.cellMargins).toEqual({ top: 0, left: 0, bottom: 0, right: twipsToPt(90) });
     expect(sheet.styles.get('P')?.tableLayer?.indentPt).toBeUndefined();
+    expect(sheet.styles.get('L')?.tableLayer?.indentPt).toBe(0);
   });
 });
 

@@ -271,7 +271,10 @@ keeps them in its text layer, where a search finds them, and each such page is
 reported as a loss (`covered text`, `text off the page`, `text box`, `table row`)
 that counts the words and quotes the first line, also where Word or PowerPoint
 hides the same words: Ream cannot tell whether the author meant it. `strict`
-refuses such a document.
+refuses such a document. A spreadsheet's cells are the exception: text that a
+fixed row height or a filled neighbour cuts off, as Excel cuts it, is not
+reported. Markdown, HTML and `.xlsx` have it whole. A PDF keeps the words a
+neighbour cuts in its text layer, but not the lines a row has no room for.
 
 **Stream filters the reader does not implement (§7.4)** — a filter it cannot
 undo leaves that stream unread, and when the unread one is the cross-reference
