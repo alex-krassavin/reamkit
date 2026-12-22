@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cell, layPages, lines, row, rows, table } from './fixtures/table-pages';
+import { cell, layPages, lines, row, rows, table, titles } from './fixtures/table-pages';
 import type { LayoutProfile } from '@/layout/styled-layout';
 
 // §17.4.58 `w:tblpPr` — a floating table that does not fit where it stands. The
@@ -19,15 +19,20 @@ interface Case {
   /** The lines before the table, and after it. */
   readonly over?: number;
   readonly after?: number;
+  /** The titles kept with it, between the lines before and the table. */
+  readonly kept?: number;
   readonly place: string;
   readonly content: string;
   readonly mode?: number;
   readonly profile?: LayoutProfile;
   readonly widthPt?: number;
 }
-const laid = ({ over = 1, after = 2, place, content, widthPt = 150, ...how }: Case) =>
+const laid = ({ over = 1, after = 2, kept = 0, place, content, widthPt = 150, ...how }: Case) =>
   layPages(
-    lines('b', over) + table(content, { widths: [widthPt], tblPr: place }) + lines('a', after),
+    lines('b', over) +
+      titles(kept) +
+      table(content, { widths: [widthPt], tblPr: place }) +
+      lines('a', after),
     how,
   ).pages;
 const one = (count: number, trPr = ''): string => row(cell(lines('r', count)), trPr);
@@ -185,5 +190,141 @@ describe('what cannot be shown is a loss', () => {
         'it stays in the text layer, where a search finds it; the first line is "s1"',
     ]);
     expect(losses(table(rows('r', 40), { tblPr: page(140) }))).toEqual([]);
+  });
+});
+
+// Our probe tfk, 23.12: each case is one of its.
+describe('a title kept with a floating table', () => {
+  const tall = { content: one(4, exact(80)), place: text(0) };
+
+  it('goes on with it', () => {
+    expect(laid({ over: 9, kept: 1, place: page(60), content: rows('r', 14) })).toEqual([
+      'b1-9@56',
+      't1@56 r1-14@76 a1-2@76',
+    ]);
+    expect(laid({ over: 14, kept: 1, place: page(60), content: rows('r', 2) })).toEqual([
+      'b1-14@56',
+      't1@56 r1-2@76 a1-2@76',
+    ]);
+    for (const mode of [14, 15]) {
+      expect(laid({ ...tall, over: 13, kept: 1, mode })).toEqual([
+        'b1-13@56',
+        't1@56 r1-4@76 a1-2@76',
+      ]);
+      expect(laid({ ...tall, over: 11, kept: 3, mode })).toEqual([
+        'b1-11@56',
+        't1-3@56 r1-4@116 a1-2@116',
+      ]);
+    }
+  });
+
+  it('goes on, in mode 15, with one that would stand over the title alone (probe tfo A)', () => {
+    expect(laid({ over: 14, kept: 1, place: page(325), content: rows('r', 5) })).toEqual([
+      'b1-14@56',
+      't1@56 r1-3@316',
+      'r4-5@56 a1-2@56',
+    ]);
+  });
+
+  it('stands alone where the table goes on once more', () => {
+    expect(laid({ over: 3, kept: 1, place: page(365), content: rows('r', 1) })).toEqual([
+      'b1-3@56',
+      't1@56',
+      'a1-2@56 r1@381',
+    ]);
+  });
+
+  it('stays with one that stays, the paragraph after it on the next page or not', () => {
+    const row1 = { place: page(60), content: rows('r', 1) };
+    expect(laid({ ...row1, over: 14, kept: 1 })).toEqual([
+      'b1-2@56 r1@76 b3-14@96 t1@336 a1@356',
+      'a2@56',
+    ]);
+    expect(laid({ ...row1, over: 15, kept: 1, mode: 14 })).toEqual([
+      'b1-2@56 r1@76 b3-15@96 t1@356',
+      'a1-2@56',
+    ]);
+  });
+
+  it('stays without it in LibreOffice', () => {
+    const goes = { ...tall, over: 13, kept: 1, profile: 'libreoffice' as const };
+    expect(laid(goes)[0]).toContain('t1@');
+  });
+});
+
+// Our probe tfn, 23.12.
+describe('a floating table whose first row has no room under its anchor', () => {
+  it('stands with that row at its place, up to mode 14, and goes on with the rest', () => {
+    const legacy = { over: 16, mode: 14, place: page(60) };
+    expect(laid({ ...legacy, content: rows('r', 5) })).toEqual([
+      'b1-2@56 r1@76 b3-16@96',
+      'r2-5@56 a1-2@56',
+    ]);
+    expect(laid({ ...legacy, content: one(4) })).toEqual(['b1-5@56 r1-4@76 b6-16@156', 'a1-2@56']);
+    const tall = { over: 14, content: one(4, exact(80)), mode: 14 };
+    expect(laid({ ...tall, place: page(200) })).toEqual([
+      'b1-7@56 b8-12@196 r1-4@216 b13-14@296 a1-2@336',
+    ]);
+    expect(laid({ ...tall, place: page(340) })).toEqual(['b1-14@56 r1-4@336 a1-2@336']);
+  });
+
+  it('goes on to the next page where it is placed from the text', () => {
+    for (const content of [one(4, exact(80)), one(4, WHOLE), one(2, least(80))]) {
+      expect(laid({ over: 14, place: text(0), content, mode: 14 })).toEqual([
+        'b1-14@56',
+        `r1-${content.includes('r4') ? '4' : '2'}@56 a1-2@56`,
+      ]);
+    }
+    expect(laid({ over: 16, place: text(0), content: rows('r', 3), mode: 14 })).toEqual([
+      'b1-16@56',
+      'r1-3@56 a1-2@56',
+    ]);
+  });
+});
+
+describe('the line right over a floating table', () => {
+  it('is beside one placed from the page a twip before the number written (probe tfq)', () => {
+    // Runs of the lines after the anchor, split where the table begins and ends.
+    const runs = (vert: string, twips: number, mode: number, profile?: LayoutProfile): string => {
+      const place = at(vert, 0).replace('w:tblpY="0"', `w:tblpY="${String(twips)}"`);
+      const body = lines('b', 1) + table(rows('r', 2), { tblPr: place }) + lines('a', 8);
+      const { pages } = layPages(body, { mode, ...(profile ? { profile } : {}) });
+      return [...pages[0]!.matchAll(/a[\d-]+/g)].map((m) => m[0]).join(' ');
+    };
+    for (const mode of [12, 14, 15]) {
+      for (const [vert, y] of [
+        [PAGE, 1600],
+        ['w:vertAnchor="margin"', 800],
+      ] as const) {
+        expect(runs(vert, y, mode)).toBe('a1-3 a4-8');
+        expect(runs(vert, y + 1, mode)).toBe('a1 a2-3 a4-8');
+        expect(runs(vert, y + 2, mode)).toBe('a1 a2-4 a5-8');
+      }
+      // …and from the text the number is the distance.
+      expect(runs('w:vertAnchor="text"', 399, mode)).toBe('a1-3 a4-8');
+      expect(runs('w:vertAnchor="text"', 400, mode)).toBe('a1 a2-3 a4-8');
+      expect(runs('w:vertAnchor="text"', 401, mode)).toBe('a1 a2-4 a5-8');
+    }
+    expect(runs(PAGE, 1600, 15, 'libreoffice')).toBe('a1 a2-3 a4-8');
+  });
+
+  it('stays over it, its height a whole number of twips or not (probe tfp)', () => {
+    // 9.5 pt of a face makes no whole twips: rounded up, the table met the line.
+    const line = (n: number): string =>
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="233" w:lineRule="auto"/></w:pPr>' +
+      `<w:r><w:rPr><w:sz w:val="19"/></w:rPr><w:t>b${String(n)}</w:t></w:r></w:p>`;
+    for (const mode of [12, 14, 15]) {
+      for (const y of [0, 1]) {
+        for (const count of [1, 2, 3, 4]) {
+          const over = Array.from({ length: count }, (_, i) => line(i + 1)).join('');
+          const place = text(0).replace('w:tblpY="0"', `w:tblpY="${String(y)}"`);
+          const { pages } = layPages(over + table(rows('r', 2), { tblPr: place }) + lines('a', 1), {
+            mode,
+          });
+          const run = count === 1 ? 'b1' : `b1-${String(count)}`;
+          expect(pages[0]).toMatch(new RegExp(`^${run}@\\d+ (r1|a1)`));
+        }
+      }
+    }
   });
 });

@@ -17485,8 +17485,15 @@ function tableXOffset(
  *   the table hangs out of nothing.
  * - One that runs from the right (`w:bidiVisual`) hangs out at the right alone,
  *   and aligned right it stands at the left.
+ * - An offset is written a twip past the distance, 0 being none (as [MS-DOC]
+ *   stores one: XAS_plusOne, YAS_plusOne), but one down from the text, which is
+ *   the distance itself. The twip tells where a line ends just where the table
+ *   begins by the number written: it is beside a table placed from the page,
+ *   and over one placed from the text (our probes tfq and tfx, 23.12, in modes
+ *   12, 14 and 15).
  *
- * LibreOffice reads neither the alignment nor the indent. It hangs an offset
+ * LibreOffice takes the number written for the distance, and reads neither the
+ * alignment nor the indent. It hangs an offset
  * table out as Word does, in a cell too, and by half its rule where it has one;
  * one aligned to a side keeps to it by the distance text keeps from it there,
  * `inside` and `outside` standing it at the left.
@@ -17523,6 +17530,11 @@ function tableFloat(
     }
     return { ...float, past: { leftPt: halfLeft + (inMode15 ? 0 : padLeft), rightPt: 0 } };
   }
+  const apart = <T extends { offsetPt?: Pt }>(pos: T): T =>
+    pos.offsetPt ? { ...pos, offsetPt: pt(pos.offsetPt - 1 / 20) } : pos;
+  const at = float.posH && apart(float.posH);
+  const down = float.posV?.relativeFrom;
+  const fromPaper = down === 'page' || down === 'margin';
   const side: 'left' | 'center' | 'right' | undefined =
     alignment !== 'center' && alignment !== 'right'
       ? undefined
@@ -17530,16 +17542,21 @@ function tableFloat(
         ? 'left'
         : alignment;
   const posH: FloatAnchor['posH'] = side
-    ? { relativeFrom: float.posH?.relativeFrom ?? 'column', align: side }
-    : !inMode15 && indentPt !== undefined && float.posH?.offsetPt !== undefined
-      ? { ...float.posH, offsetPt: pt(float.posH.offsetPt + indentPt) }
-      : float.posH;
+    ? { relativeFrom: at?.relativeFrom ?? 'column', align: side }
+    : !inMode15 && indentPt !== undefined && at?.offsetPt !== undefined
+      ? { ...at, offsetPt: pt(at.offsetPt + indentPt) }
+      : at;
   const past = inMode15
     ? { leftPt: -halfLeft, rightPt: -halfRight }
     : stands === 'cell'
       ? { leftPt: 0, rightPt: 0 }
       : { leftPt: rightToLeft ? 0 : padLeft, rightPt: padRight };
-  return { ...float, ...(posH ? { posH } : {}), past };
+  return {
+    ...float,
+    ...(posH ? { posH } : {}),
+    ...(fromPaper ? { posV: apart(float.posV!) } : {}),
+    past,
+  };
 }
 
 /** A cell's text area as the only box an anchor in it can name, across. */
@@ -19963,11 +19980,14 @@ class PageAssembler {
   /**
    * How far up the room of a float reaches, its top at `topYUp`: by its
    * stand-off, from the nearest whole twip above where the document's
-   * drawings stand on one (see SectionRules.drawingsUpTo2010).
+   * drawings stand on one (see SectionRules.drawingsUpTo2010). A table does
+   * not: one right under a line never reaches into it (our probe tfp, 23.12).
    */
   reachOf = (f: PlacedFloat, topYUp: number): number => {
     const top = topYUp + standOff(f).topPt;
-    if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame) return top;
+    // Only a table stands past its box.
+    const isTable = f.past !== undefined;
+    if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame || isTable) return top;
     if (hugsText(f)) return topYUp + (f.room?.topPt ?? 0);
     const { pageHeight } = this.ctx;
     const onTwip = pageHeight - Math.round((pageHeight - top) * 20) / 20;
@@ -22182,6 +22202,10 @@ function keptTogetherHeight(
   end: number,
   // Whether paragraph spacing stacks as Word stacks it (see SpacingStack).
   collapse = false,
+  // Whether a floating table ends the chain, as in Word: a title is kept with
+  // the table, and stays with it on a page the paragraph after it leaves (our
+  // probe tfk14 F). What the table does itself is asked apart.
+  endsAtTable = false,
 ): number | undefined {
   const first = blocks[from];
   const own = asKeptParagraph(first);
@@ -22198,6 +22222,7 @@ function keptTogetherHeight(
   let current = own;
   for (let i = from + 1; keepsNext && current.keepNext && !current.pageBreakAfter; i++) {
     const next = i < end ? blocks[i] : undefined;
+    if (endsAtTable && next?.kind === 'table' && next.float) break;
     if (next !== undefined && standsAtAnchor(next)) continue;
     if (next?.kind === 'paragraph') {
       if (next.resolved.pageBreakBefore || next.pageBreakBefore) break;
@@ -22529,7 +22554,7 @@ function paginateSections(
       asm.cursorY -= before;
       stepClear(drawing.heightPt, before);
       const kept = drawing.keepNext
-        ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord)
+        ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord, sections.byWord)
         : undefined;
       if (
         kept !== undefined &&
@@ -22577,7 +22602,13 @@ function paginateSections(
       asm.exclusions.length = own;
       if (stands) return false;
       if (moved) return true;
-      const kept = keptTogetherHeight(blocks, owner, keepEnd(owner), typesetByWord);
+      const kept = keptTogetherHeight(
+        blocks,
+        owner,
+        keepEnd(owner),
+        typesetByWord,
+        sections.byWord,
+      );
       return top - (kept ?? h) < asm.bottomLimit() - 0.01;
     };
     /**
@@ -22610,33 +22641,6 @@ function paginateSections(
       // (tdf115719.docx, tdf115719b.docx).
       const many = count >= 4 && behind && widths >= asm.colWidth();
       return rises && (sections.byWord === true || blocked || many);
-    };
-    /**
-     * §17.3.1.14 — whether the paragraph in hand, its top at the cursor, heads
-     * or is a chain kept with a paragraph that leaves the column for its
-     * drawings: it goes with it in Word (our probe sqg15, 22.12), and stays in
-     * LibreOffice.
-     */
-    const keepsWithLeaving = (): boolean => {
-      if (sections.byWord !== true) return false;
-      const top = asm.cursorY;
-      let leaves = false;
-      for (let i = blockIdx; i < asm.ctx.endIndex - 1; i++) {
-        const here = blocks[i]!;
-        const next = blocks[i + 1]!;
-        if (here.kind !== 'paragraph' || !here.resolved.keepNext || here.pageBreakAfter) break;
-        asm.cursorY -= here.heightPt;
-        if (standsAtAnchor(next)) {
-          const foot = asm.cursorY;
-          asm.cursorY -= here.spacingAfterPt;
-          leaves = leavesWithParagraph(i + 1) || leavesForSides(i + 1, foot);
-          break;
-        }
-        if (next.kind !== 'paragraph') break;
-        asm.cursorY -= Math.max(here.spacingAfterPt, next.spacingBeforePt);
-      }
-      asm.cursorY = top;
-      return leaves;
     };
     // An anchored drawing: where it stands, and the layer it is drawn in.
     const placeAtAnchor = (drawing: DrawingBlock, float: FloatAnchor) => {
@@ -22707,7 +22711,8 @@ function paginateSections(
      *   same. Up to mode 14 the text before it goes round it (FramePins).
      * - One placed from the text stands where it says, and is broken at the
      *   foot of the text area in every mode. Up to mode 14 a first row that has
-     *   no room over it stands on the paper alone.
+     *   no room over it stands on the paper alone, but goes on to the next page
+     *   where it has none under its anchor (probe tfn).
      * - Mode 15 breaks a w:cantSplit row of it as any other.
      *
      * LibreOffice holds nothing on the paper, breaks at the paper's foot up to
@@ -22716,108 +22721,165 @@ function paginateSections(
      *
      * @param table The table.
      * @param float Its anchor.
-     * @returns Its first piece's place.
+     * @returns Its first piece's place, or undefined where it goes on to the
+     *          next column or page.
      */
-    const standFloating = (table: TableBlock, float: PlacedFloat): FloatingStand => {
+    const standsHere = (table: TableBlock, float: PlacedFloat): FloatingStand | undefined => {
       const legacy = (compatibilityMode ?? 0) < 15;
       const byLibreOffice = sections.byLibreOffice === true;
       const from = float.posV?.relativeFrom ?? 'paragraph';
       const inText = from === 'paragraph' || from === 'line';
       const first = table.rows[0];
       const loose = !asm.framePins || asm.framePins.last || asm.framePins.loose.has(table);
+      const pin = asm.framePins?.pinned.get(table);
+      if (pin?.page === asm.pages.length && asm.framePins?.starts.get(pin.page) === pin.start) {
+        const heightPt = pin.heightPt ?? table.heightPt;
+        const whole = heightPt >= table.heightPt - 1e-6;
+        const footYUp = pin.topYUp - heightPt;
+        return {
+          topYUp: pin.topYUp,
+          heightPt,
+          whole,
+          footYUp,
+          rows: table.rows,
+          pinned: true,
+          alone: false,
+        };
+      }
+      const mayMove = asm.mayLeaveColumn() || asm.pageHasContent();
+      const bodyFoot = asm.bottomLimit();
+      const roomPt = asm.cursorY - bodyFoot;
+      const splits = !legacy && !byLibreOffice && table.rows.some((r) => r.cantSplit);
+      const rows = splits
+        ? table.rows.map((r) => (r.cantSplit ? { ...r, cantSplit: false } : r))
+        : table.rows;
+      const frame = asm.floatFrame();
+      const placed = (h: number): number => floatTopYUpIn(frame, float, h);
+      const onPaper = (h: number): number => Math.min(frame.pageTopYUp, Math.max(placed(h), h));
+      let heightPt = inText ? table.heightPt : heightInRoom(rows, table.heightPt, roomPt, cut);
+      // A first row this room does not hold is measured whole in mode 15,
+      // where a page would hold it: six lines with room for three go on to
+      // the next page rather than stand 20pt over the line before.
+      const headPt = first?.heightPt ?? 0;
+      if (!legacy && !byLibreOffice && !inText && headPt > roomPt) {
+        if (headPt <= asm.ctx.pageContentHeight) heightPt = headPt;
+      }
+      if (heightPt <= 0 && !mayMove) heightPt = Math.min(headPt, roomPt);
+      // Up to mode 14 its first row stands here where not a line of it has room
+      // there, and the rest goes on (probes tfn D to H and U).
+      if (heightPt <= 0 && legacy && !byLibreOffice) heightPt = headPt;
+      let topYUp = inText || byLibreOffice ? placed(heightPt) : onPaper(heightPt);
+      let footYUp = bodyFoot;
+      if (legacy && !inText) footYUp = byLibreOffice ? 0 : topYUp - heightPt;
+      else if (!inText && !byLibreOffice) footYUp = Math.max(bodyFoot, topYUp - heightPt);
+      // Whether its first row, or a piece of it, has room at its place.
+      const begins = (): boolean => {
+        const under = topYUp - footYUp - (first ? pageBottomRoom(rows[0]!) : 0);
+        if (headPt <= under + 1e-6) return true;
+        const row = rows[0];
+        if (!row || under <= 0) return false;
+        // On a page of its own its least height does not keep it whole.
+        if (row.cantSplit || row.exactHeight) return false;
+        if (mayMove && rowMovesWhole(row, under, cut)) return false;
+        return brokenAt(row, under, asm.ctx.pageContentHeight, cut) !== undefined;
+      };
+      const whole = topYUp - table.heightPt >= footYUp - 1e-6;
+      const lastFoot = asm.lastFootYUp;
+      const over = lastFoot !== undefined && asm.reachOf(float, topYUp) > lastFoot + 0.01;
+      const inRoom = table.heightPt <= roomPt + 1e-6;
+      const overlaps =
+        over && (legacy || byLibreOffice || inRoom)
+          ? loose &&
+            asm.reachesLinesSet(
+              float,
+              asm.floatX(float, table.totalWidthPt),
+              topYUp,
+              table.totalWidthPt,
+              Math.min(heightPt, topYUp - footYUp),
+            )
+          : over;
+      let stands = whole || (heightPt > 0 && begins());
+      if (!stands) {
+        // Its first row stands all the same, where it is allowed to.
+        const low = Math.max(topYUp, headPt);
+        const alone =
+          byLibreOffice ||
+          (legacy && inText && heightInRoom(rows.slice(0, 1), headPt, roomPt, cut) > 0);
+        if (alone || !mayMove) {
+          topYUp = Math.min(low, frame.pageTopYUp);
+          footYUp = topYUp - headPt;
+          heightPt = headPt;
+          stands = true;
+        }
+      }
+      if ((stands && !overlaps) || !mayMove) {
+        const piece = Math.min(heightPt, topYUp - footYUp);
+        return {
+          topYUp,
+          heightPt: whole ? table.heightPt : piece,
+          whole: whole || (rows.length === 1 && headPt <= topYUp - footYUp + 1e-6),
+          footYUp,
+          rows,
+          pinned: false,
+          alone: !mayMove,
+        };
+      }
+      return undefined;
+    };
+    const standFloating = (table: TableBlock, float: PlacedFloat): FloatingStand => {
       for (;;) {
         asm.beginsWith(() => String(blockIdx));
-        const pin = asm.framePins?.pinned.get(table);
-        if (pin?.page === asm.pages.length && asm.framePins?.starts.get(pin.page) === pin.start) {
-          const heightPt = pin.heightPt ?? table.heightPt;
-          const whole = heightPt >= table.heightPt - 1e-6;
-          const footYUp = pin.topYUp - heightPt;
-          return {
-            topYUp: pin.topYUp,
-            heightPt,
-            whole,
-            footYUp,
-            rows: table.rows,
-            pinned: true,
-            alone: false,
-          };
-        }
-        const mayMove = asm.mayLeaveColumn() || asm.pageHasContent();
-        const bodyFoot = asm.bottomLimit();
-        const roomPt = asm.cursorY - bodyFoot;
-        const splits = !legacy && !byLibreOffice && table.rows.some((r) => r.cantSplit);
-        const rows = splits
-          ? table.rows.map((r) => (r.cantSplit ? { ...r, cantSplit: false } : r))
-          : table.rows;
-        const frame = asm.floatFrame();
-        const placed = (h: number): number => floatTopYUpIn(frame, float, h);
-        const onPaper = (h: number): number => Math.min(frame.pageTopYUp, Math.max(placed(h), h));
-        let heightPt = inText ? table.heightPt : heightInRoom(rows, table.heightPt, roomPt, cut);
-        // A first row this room does not hold is measured whole in mode 15,
-        // where a page would hold it: six lines with room for three go on to
-        // the next page rather than stand 20pt over the line before.
-        const headPt = first?.heightPt ?? 0;
-        if (!legacy && !byLibreOffice && !inText && headPt > roomPt) {
-          if (headPt <= asm.ctx.pageContentHeight) heightPt = headPt;
-        }
-        if (heightPt <= 0 && !mayMove) heightPt = Math.min(headPt, roomPt);
-        let topYUp = inText || byLibreOffice ? placed(heightPt) : onPaper(heightPt);
-        let footYUp = bodyFoot;
-        if (legacy && !inText) footYUp = byLibreOffice ? 0 : topYUp - heightPt;
-        else if (!inText && !byLibreOffice) footYUp = Math.max(bodyFoot, topYUp - heightPt);
-        // Whether its first row, or a piece of it, has room at its place.
-        const begins = (): boolean => {
-          const under = topYUp - footYUp - (first ? pageBottomRoom(rows[0]!) : 0);
-          if (headPt <= under + 1e-6) return true;
-          const row = rows[0];
-          if (!row || under <= 0) return false;
-          // On a page of its own its least height does not keep it whole.
-          if (row.cantSplit || row.exactHeight) return false;
-          if (mayMove && rowMovesWhole(row, under, cut)) return false;
-          return brokenAt(row, under, asm.ctx.pageContentHeight, cut) !== undefined;
-        };
-        const whole = topYUp - table.heightPt >= footYUp - 1e-6;
-        const lastFoot = asm.lastFootYUp;
-        const over = lastFoot !== undefined && asm.reachOf(float, topYUp) > lastFoot + 0.01;
-        const inRoom = table.heightPt <= roomPt + 1e-6;
-        const overlaps =
-          over && (legacy || byLibreOffice || inRoom)
-            ? loose &&
-              asm.reachesLinesSet(
-                float,
-                asm.floatX(float, table.totalWidthPt),
-                topYUp,
-                table.totalWidthPt,
-                Math.min(heightPt, topYUp - footYUp),
-              )
-            : over;
-        let stands = whole || (heightPt > 0 && begins());
-        if (!stands) {
-          // Its first row stands all the same, where it is allowed to.
-          const low = Math.max(topYUp, headPt);
-          const alone = byLibreOffice || (legacy && inText);
-          if (alone || !mayMove) {
-            topYUp = Math.min(low, frame.pageTopYUp);
-            footYUp = topYUp - headPt;
-            heightPt = headPt;
-            stands = true;
-          }
-        }
-        if ((stands && !overlaps) || !mayMove) {
-          const piece = Math.min(heightPt, topYUp - footYUp);
-          return {
-            topYUp,
-            heightPt: whole ? table.heightPt : piece,
-            whole: whole || (rows.length === 1 && headPt <= topYUp - footYUp + 1e-6),
-            footYUp,
-            rows,
-            pinned: false,
-            alone: !mayMove,
-          };
-        }
+        const stand = standsHere(table, float);
+        if (stand) return stand;
         if (asm.framePins?.pinned.has(table) === true) asm.framePins.strays.add(table);
         asm.advanceColumn();
       }
+    };
+    /**
+     * Whether a floating table anchored in the paragraph the anchored blocks
+     * from `from` on hang off goes on to the next column, and the paragraph
+     * with it, for a line before it that ends at `foot`.
+     */
+    const leavesForTable = (from: number, foot: number): boolean => {
+      const last = asm.lastFootYUp;
+      asm.lastFootYUp = foot;
+      let leaves = false;
+      for (let i = from; !leaves && i < asm.ctx.endIndex && standsAtAnchor(blocks[i]!); i++) {
+        const b = blocks[i]!;
+        if (b.kind === 'table' && b.float) leaves = standsHere(b, b.float) === undefined;
+      }
+      asm.lastFootYUp = last;
+      return leaves;
+    };
+    /**
+     * §17.3.1.14 — whether the paragraph in hand, its top at the cursor, heads
+     * or is a chain kept with a paragraph that leaves the column for its
+     * drawings or for a floating table: it goes with it in Word (our probes
+     * sqg15, 22.12, and tfk, 23.12), and stays in LibreOffice.
+     */
+    const keepsWithLeaving = (): boolean => {
+      if (sections.byWord !== true) return false;
+      const top = asm.cursorY;
+      let leaves = false;
+      for (let i = blockIdx; i < asm.ctx.endIndex - 1; i++) {
+        const here = blocks[i]!;
+        const next = blocks[i + 1]!;
+        if (here.kind !== 'paragraph' || !here.resolved.keepNext || here.pageBreakAfter) break;
+        asm.cursorY -= here.heightPt;
+        if (standsAtAnchor(next)) {
+          const foot = asm.cursorY;
+          asm.cursorY -= here.spacingAfterPt;
+          leaves =
+            leavesWithParagraph(i + 1) ||
+            leavesForSides(i + 1, foot) ||
+            leavesForTable(i + 1, foot);
+          break;
+        }
+        if (next.kind !== 'paragraph') break;
+        asm.cursorY -= Math.max(here.spacingAfterPt, next.spacingBeforePt);
+      }
+      asm.cursorY = top;
+      return leaves;
     };
     // …and the room its first piece keeps the text out of, which the text
     // before it goes round from the next pass on.
@@ -22936,7 +22998,13 @@ function paginateSections(
       // page would hold it all, and break it there. It moves the way a first
       // line that runs past the foot does, its space before spent here. Not
       // beside a float, whose exclusions shape lines the count cannot foresee.
-      const kept = keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord);
+      const kept = keptTogetherHeight(
+        blocks,
+        blockIdx,
+        keepEnd(blockIdx),
+        typesetByWord,
+        sections.byWord,
+      );
       if (
         kept !== undefined &&
         columnInUse &&

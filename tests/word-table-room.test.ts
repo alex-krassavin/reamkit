@@ -181,6 +181,16 @@ describe('where a floating table stands (§17.4.58)', () => {
     }
   });
 
+  it('stands a twip short of the offset written, and in LibreOffice at it (probe tfx)', () => {
+    for (const from of ['margin', 'page', 'text']) {
+      const left = (x: number, profile?: Profile): number =>
+        edges(float(`w:horzAnchor="${from}" w:tblpX="${String(x)}"`), 15, profile)[0];
+      expect(left(1)).toBeCloseTo(left(0), 6);
+      expect(left(201)).toBeCloseTo(left(0) + 10, 6);
+      expect(left(201, 'libreoffice')).toBeCloseTo(left(0, 'libreoffice') + 10.05, 6);
+    }
+  });
+
   it('is moved by an indent up to mode 14, where an offset places it (tce 17, 19)', () => {
     const offset = 'w:horzAnchor="margin" w:tblpX="1000"';
     expectEdges(edges(float(offset, { place: ind(720) }), 14), [152.6, 252.5]);

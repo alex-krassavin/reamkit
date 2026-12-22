@@ -25,6 +25,11 @@ export const line = (text: string, spacing = LINE): string =>
 /** `count` of them, numbered from 1. */
 export const lines = (letter: string, count: number, from = 1): string =>
   Array.from({ length: count }, (_, i) => line(letter + String(from + i))).join('');
+/** Titles of one line each, kept with the next (§17.3.1.15), `t1` on. */
+export const titles = (count: number): string =>
+  Array.from({ length: count }, (_, i) => line(`t${String(i + 1)}`, `<w:keepNext/>${LINE}`)).join(
+    '',
+  );
 export const cell = (content: string, tcPr = '', widthPt = 150): string =>
   `<w:tc><w:tcPr><w:tcW w:w="${String(widthPt * 20)}" w:type="dxa"/>${tcPr}</w:tcPr>${content}</w:tc>`;
 export const row = (cells: string, trPr = ''): string =>

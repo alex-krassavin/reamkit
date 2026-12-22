@@ -1603,6 +1603,37 @@ the leaning italic (cs1). The builder that repeats a row by language is
   large-twips.docx and groupshape-sdt.docx, which LibreOffice shows, wholly or in part. None reports a row.
 - **Checks:** `tests/floating-table-pages.test.ts`, its last three cases, and `tests/text-box-cut.test.ts`.
 
+### A title kept with a floating table — 2026-12-23, reamkit 1.39.0 (v1 after afa3e11)
+
+- **Change:** a title (`w:keepNext`) before a floating table goes on to the next page with it; it stayed at
+  the foot of the page before, alone. What stands beside a floating table is told to the twip.
+- **Measured in Word** (Word for Mac; probes tfk, tfn and tfo, 36 cases, each in compatibility modes 14
+  and 15; tfp and tfq, 75 cases, in 12, 14 and 15; tfx, 36 in 14 and 15; tfy):
+  - Where the table goes on to the next page, the titles kept with its anchor go with it, one, two or
+    three, in both modes. Where any of it stands, they stay: the table ends the chain, and what the
+    paragraph after it does moves no title (tfk F). The table is asked with the title's foot as the last
+    line before it: one that would stand over the title alone goes on too (tfo A).
+  - A title and its table may part again: no row of a table stated 365 pt down a paper of 400 has room on
+    any page, so the title stands alone on page 2 and the table on page 3 (tfk A, B).
+  - Up to mode 14 a table placed from the page has its first row at its place even where its anchor has
+    no line of room left, and goes on with the rest (tfn E to H); in mode 15 it goes on whole.
+  - **`w:tblpX`, and `w:tblpY` from the page or the margin, are a twip past the distance**, 0 being none
+    ([MS-DOC] stores them so: XAS_plusOne, YAS_plusOne); `w:tblpY` from the text is the distance. A line
+    that ends 1600 twips down the page is beside a table stated there, one that ends 400 down from the
+    anchor is over a table stated so. LibreOffice takes every number as it is, and so does 'libreoffice'.
+  - The line right over a table placed from the text stays over it, however its height falls between the
+    twips (tfp): a table does not stand on a whole twip as a drawing does up to mode 14. `w:tblpY="0"`
+    under a line of 9.5 pt put that line beside the table.
+- **LibreOffice** leaves the title where it is, and so does 'libreoffice'.
+- **Open:** a table as wide as the column, stated beside text before its anchor, up to mode 14: Word sets
+  the text round all of it, then measures it again from where the anchor went and breaks it, its room left
+  empty (tff14 L). Of two tables at one anchor and one place Word sets the second 5 pt lower (tfk M). In
+  both Ream shows every row.
+- **Compared:** the 42 corpus files with a floating table, and the 34 that would not open to be asked:
+  'word' and 'ream' move 18 by a twip and nothing more, 'libreoffice' none. No corpus file has a title
+  that this moves.
+- **Checks:** `tests/floating-table-pages.test.ts`, its last three groups, and `tests/word-table-room.test.ts`.
+
 ### Tables that do not fit their page — 2026-12-23, reamkit 1.39.0 (v1 after f124948)
 
 - **Change:** a floating table (`w:tblpPr`) that does not fit where it stands is broken over pages from
@@ -1623,7 +1654,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     page of its own it stands there all the same. One that fits, and any up to mode 14, has the text
     before it go round it (`FramePins`, as for drawings).
   - Placed from the text it stands where it says, held nowhere, and is broken at the foot of the text
-    area. Up to mode 14 a first row with no room over that foot stands on the paper alone.
+    area. Up to mode 14 a first row with no room over that foot stands on the paper alone, and goes on to
+    the next page where not a line of it has room under its anchor (tfn).
   - Mode 15 breaks a `w:cantSplit` row of a broken floating table as any other; mode 14 does not.
 - **Rows broken over pages, every table** (LibreOffice alike but where said):
   - A table in a cell breaks between its rows, and inside one that may break; each part is closed and
@@ -1637,8 +1669,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   paper's in 14. It loses rows that begin past that; 'libreoffice' shows them.
 - **Not followed, so that nothing is lost:** in a section of several columns Word does not break a floating
   table and loses what runs past the foot (tfl Y); Ream lays such a one out in the flow.
-- **Open:** the text of the paragraph kept with the anchor's (`w:keepNext`) stays when the table moves on;
-  a line that ends exactly at a table's top is set beside it by Word and above it by Ream.
+- **Open:** see the next entry.
 - **Compared:** 1156 Word files, 14 change ('ream' and 'libreoffice' 15), each looked at beside
   LibreOffice's page; all stand nearer to it. The page count changes in two, fdo77887.docx 3 to 2 and
   60329.docx 4 to 3, both LibreOffice's; drawing.docx, 20 pages in one row, has LibreOffice's pages.
