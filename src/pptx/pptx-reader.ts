@@ -20,7 +20,7 @@ import type { Relationship } from '@/core/opc';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
-import type { SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
+import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
 
 import type { ColorResolver, SchemeAliases } from '@/core/drawingml/colors';
 
@@ -273,7 +273,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           styles.themeFonts,
         ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
-        resolveDiagram: makeSlideDiagramResolver(pkg, part.path),
+        resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
         onLoss: (loss) => losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` }),
@@ -614,22 +614,34 @@ function makeSlideChartResolver(
 function makeSlideDiagramResolver(
   pkg: OpcPackage,
   slidePath: string,
-): (relId: string, frame: { readonly cx: number; readonly cy: number }) => PoNode | undefined {
-  const cache = new Map<string, PoNode | undefined>();
+  resources: ResourceStore,
+): (
+  relId: string,
+  frame: { readonly cx: number; readonly cy: number },
+) => ResolvedDiagram | undefined {
+  const cache = new Map<string, ResolvedDiagram | undefined>();
   return (relId, frame) => {
     if (cache.has(relId)) return cache.get(relId);
     const dataRel = pkg.getPartRelationships(slidePath).find((r) => r.id === relId);
     const data = dataRel ? pkg.resolveRelatedPart(slidePath, dataRel) : undefined;
     const draw = data ? drawingPart(pkg, slidePath, data) : undefined;
     let spTree = draw ? cachedDiagramTree(draw.data, parseXml) : undefined;
+    // A picture that fills a node is named by the part that says so: the drawing,
+    // or the data a layout is run from.
+    let named = draw?.path;
     if (!spTree && data) {
       // No cached drawing: run the layout the file DOES carry. A generator
       // writes data, layout, colours and style and leaves the picture to the
       // reader, which is the whole reason this engine exists.
       spTree = laidOutDiagram(pkg, slidePath, data, frame);
+      named = data.path;
     }
-    cache.set(relId, spTree);
-    return spTree;
+    const resolved =
+      spTree && named !== undefined
+        ? { spTree, resolveImage: makeSlideImageResolver(pkg, named, resources) }
+        : undefined;
+    cache.set(relId, resolved);
+    return resolved;
   };
 }
 
@@ -875,7 +887,7 @@ function partShapes(
       deps.themeFonts,
     ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
-    resolveDiagram: makeSlideDiagramResolver(pkg, path),
+    resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
     onLoss: deps.onLoss,
   };
   return parseSlideShapes(spTree, ctx, undefined, true);

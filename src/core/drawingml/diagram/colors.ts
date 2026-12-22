@@ -8,7 +8,7 @@
 // Without this every box is one accent and every diagram is monochrome.
 
 import type { PoNode } from '@/core/po-helpers';
-import { poAttr, poChildren, poIs, poTag } from '@/core/po-helpers';
+import { poAttr, poAttrs, poChildren, poIs, poTag } from '@/core/po-helpers';
 
 /** One `dgm:*ClrLst`: the colours and how a run of boxes walks them. */
 interface ColorRun {
@@ -118,11 +118,12 @@ function run(
  * round its callout both vanished.
  *
  * @param spPr The point's `dgm:spPr`, when it has one.
- * @returns The fill and the outline it overrides, each as DrawingML, when it
- *          overrides them.
+ * @returns The fill, the picture (§20.1.8.14) and the outline it overrides, each as
+ *          DrawingML, when it overrides them.
  */
 export function pointPaint(spPr: PoNode | undefined): {
   fill?: string;
+  picture?: string;
   line?: string;
 } {
   const kids = poChildren(spPr);
@@ -147,8 +148,10 @@ export function pointPaint(spPr: PoNode | undefined): {
     ln === undefined
       ? undefined
       : `<a:ln${w !== undefined ? ` w="${esc(w)}"` : ''}>${lnColor ?? ''}</a:ln>`;
+  const picture = kids.find((c) => poIs(c, 'a:blipFill'));
   return {
     ...(fill !== undefined ? { fill } : {}),
+    ...(picture ? { picture: elementXml(picture) } : {}),
     ...(line !== undefined ? { line } : {}),
   };
 }
@@ -174,6 +177,18 @@ function colorXml(color: PoNode): string {
     .join('');
   const open = val === undefined ? `<${tag}>` : `<${tag} val="${esc(val)}">`;
   return `${open}${mods}</${tag}>`;
+}
+
+// A picture fill as it was written, but for its extensions: the relationship its
+// blip names is the data part's, and that is where the reader looks it up.
+function elementXml(node: PoNode): string {
+  const tag = poTag(node);
+  if (tag === undefined || tag === 'a:extLst') return '';
+  const attrs = poAttrs(node)
+    .filter(([name]) => !name.startsWith('xmlns'))
+    .map(([name, value]) => ` ${name}="${esc(value)}"`)
+    .join('');
+  return `<${tag}${attrs}>${poChildren(node).map(elementXml).join('')}</${tag}>`;
 }
 
 function esc(s: string): string {

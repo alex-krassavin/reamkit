@@ -499,8 +499,8 @@ function makeDiagramResolver(
           frame,
           parseXml,
         );
-        // Nothing here names an image, so the drawing needs no resolver.
-        if (spTree) resolved = { spTree };
+        // A picture put into a node is named by the data the layout is run from.
+        if (spTree) resolved = { spTree, resolveImage: makeImageResolver(pkg, store, data.path) };
       }
     }
     cache.set(key, resolved);

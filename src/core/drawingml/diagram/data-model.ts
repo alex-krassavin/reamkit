@@ -44,6 +44,7 @@ interface ParentOf {
 export class DiagramData {
   private readonly byId = new Map<string, DiagramPoint>();
   private readonly kids = new Map<string, Array<ParentOf>>();
+  private readonly boxes = new Map<string, PoNode>();
   /** The document point every layout starts from. */
   readonly root: DiagramPoint | undefined;
   /** §21.4.2.4 `dgm:bg` — the fill painted behind the whole diagram. */
@@ -68,6 +69,12 @@ export class DiagramData {
         ...pick(kids, 'dgm:spPr', 'spPr'),
         ...pick(kids, 'dgm:prSet', 'prSet'),
       });
+      const prSet = kids.find((c) => poIs(c, 'dgm:prSet'));
+      const spPr = kids.find((c) => poIs(c, 'dgm:spPr'));
+      const [of, name] = [poAttr(prSet, 'presAssocID'), poAttr(prSet, 'presName')];
+      if (of !== undefined && name !== undefined && poChildren(spPr).length > 0) {
+        this.boxes.set(boxKey(of, name), spPr!);
+      }
     }
     const cxnLst = model ? poChildren(model).find((c) => poIs(c, 'dgm:cxnLst')) : undefined;
     for (const cxn of cxnLst ? poChildren(cxnLst) : []) {
@@ -96,6 +103,19 @@ export class DiagramData {
   /** The point with this id, if the model holds one. */
   point(id: string): DiagramPoint | undefined {
     return this.byId.get(id);
+  }
+
+  /**
+   * What the author set on one BOX of a point, not on the point: its fill, or the
+   * picture put into it. The model keeps a `pres` point for each box, which names
+   * the point it shows (`dgm:prSet@presAssocID`) and the layout node that makes it
+   * (`@presName`).
+   *
+   * @param id   The point's model id.
+   * @param name The layout node's name.
+   */
+  boxOf(id: string, name: string): PoNode | undefined {
+    return this.boxes.get(boxKey(id, name));
   }
 
   /**
@@ -157,6 +177,8 @@ export class DiagramData {
     return lines.join('\n');
   }
 }
+
+const boxKey = (id: string, name: string): string => `${id}\n${name}`;
 
 function pick<T extends string>(
   kids: ReadonlyArray<PoNode>,

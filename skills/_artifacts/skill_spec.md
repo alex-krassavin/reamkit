@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Pictures in SmartArt nodes — 2026-12-22, reamkit 1.38.0 (v1 after the drawings in a table's cells)
+
+- **Change:** a picture put into a node of a diagram, which the entry on a diagram's words
+  left open, is drawn:
+  - **On a slide**, from the cached drawing (`dsp:spTree`): its `r:embed` is a
+    relationship of the drawing's own part, which nobody asked. A document's was drawn.
+  - **In a diagram we lay out ourselves**, on a slide or in a document: the model keeps it
+    (§21.4.2), on the point of the one box it was put into (`type="pres"`, by its
+    `presAssocID` and `presName`) or on the node's own point; then it goes into the box
+    the layout has for one (§21.4.3.5 `dgm:shape@blipPhldr`). The relationship is the
+    data part's.
+  - **What else the author set on one box**, its fill and its outline, comes from the same
+    point and beats the node's: fdo79822.docx's four coloured marks were blue, and
+    smartart-missing-bullet.pptx's dark frame pale green.
+  - **A shape of a sheet**, and a node of a sheet's cached drawing, filled with a picture
+    was an empty shape. No workbook of the corpus has one.
+- **Counted:** 5 of 1735 corpus files change, one page each: the two above,
+  tdf93830.pptx, smartart-simple.pptx and smartart-picture-strip.pptx. Each page was
+  looked at beside LibreOffice's, which has the same pictures and colours. LibreOffice's
+  is the only reference asked.
+- **Found on the way, not done:** a formula in a slide's text (`a14:m`) is not drawn and
+  nothing says so (tdf129372.pptx, and tdf131553.pptx in a node); a second diagram laid out
+  on the same slide takes the first one's layout; a sheet's diagram without a cached
+  drawing is not laid out, though `scope.md` said it was.
+- **Skills:** none speaks of diagrams. `scope.md` does, and says so now.
+- **Checks:** `tests/diagram-pictures.test.ts`, 10 cases, of which 8 fail without the
+  change.
+
 ### Drawings in a table's cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden group in the line)
 
 - **Change:** content that vanished from a table cell, found while drawing a chart there:

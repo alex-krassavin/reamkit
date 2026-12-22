@@ -13,6 +13,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir/loss';
+import type { ResourceId } from '@/core/ir';
 import type {
   Sheet,
   SheetActiveXControl,
@@ -341,6 +342,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             colUnit,
             shapeOrders,
             themeFonts,
+            imagesOf(pkg, drawing.path, resources),
           );
           if (parsed.length > 0) shapes = parsed;
         }
@@ -370,6 +372,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
               themeFillStyles,
               themeEffectStyles,
               themeFonts,
+              imagesOf(pkg, part.path, resources),
             );
             for (const shape of drawn) shapeOrders.set(shape, frame.order);
             fromDiagrams.push(...drawn);
@@ -693,6 +696,19 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
+  };
+}
+
+// The pictures a drawing part names, by the relationships of that part.
+function imagesOf(
+  pkg: OpcPackage,
+  partPath: string,
+  resources: ResourceStore,
+): (relId: string) => ResourceId | undefined {
+  return (relId) => {
+    const rel = pkg.getPartRelationships(partPath).find((r) => r.id === relId);
+    const part = rel ? pkg.resolveRelatedPart(partPath, rel) : undefined;
+    return part ? resources.put(part.data) : undefined;
   };
 }
 

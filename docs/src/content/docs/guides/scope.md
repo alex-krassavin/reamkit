@@ -455,6 +455,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   `quickStyle`) are laid out by the same engine the deck reader uses, so a
   document that cached no drawing renders rather than degrading; where a
   pre-rendered drawing (`diagrams/drawing#.xml`) is present it is used directly.
+  A picture put into a node is drawn in it either way.
 - Inline and floating images (PNG / JPEG / JPEG2000 / GIF / **TIFF** / **BMP** —
   baseline TIFF 6.0 and Windows bitmaps are decoded to samples, since PDF has no
   filter that carries either; a BMP is read at every depth from one bit to
@@ -703,9 +704,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   repeats, nothing outside the print area prints, and the rows a drawing reaches
   print. A drawing marked `fPrintsWithSheet="0"` shows on a screen only.
 - **SmartArt** — the pre-rendered drawing (`diagrams/drawing#.xml`, the `dsp:`
-  namespace) where the file caches one, and otherwise the diagram laid out from
-  its own `data`/`layout`/`colors`/`quickStyle` parts; either way each label
-  lands in the rectangle the diagram sets aside for it.
+  namespace) the file caches, with each label in the rectangle the diagram sets
+  aside for it and the pictures its nodes are filled with. A sheet's diagram
+  without one is not laid out.
 - **Cell hyperlinks** (`<hyperlinks>`) — an external `r:id` resolves to a URL and the
   covered cell becomes a clickable link (PDF `/Link` annotation, HTML `<a>`).
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
@@ -789,7 +790,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   in, the constraint solver that sizes and spaces the boxes, and the colour and
   style parts that paint them. Each label stands in the rectangle the diagram
   sets aside for it, turned as that rectangle is, in the theme's face its style
-  names.
+  names, and a picture put into a node is drawn in it.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
   mapped through their child transform.

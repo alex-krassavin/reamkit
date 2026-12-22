@@ -15,6 +15,7 @@ import type {
   ShapeShadow,
   ShapeTextBody,
 } from '@/core/document-model';
+import type { ResourceId } from '@/core/ir';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
@@ -75,6 +76,9 @@ interface SheetShape {
  */
 type ShapeNs = 'xdr' | 'dsp';
 
+/** A relationship id of the drawing's own part → the picture it names. */
+type ImageResolver = (relId: string) => ResourceId | undefined;
+
 const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor'] as const;
 
 /**
@@ -89,6 +93,7 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage      The pictures shapes are filled with.
  */
 function buildShape(
   sp: PoNode,
@@ -99,6 +104,7 @@ function buildShape(
   themeFillStyles: ReadonlyArray<PoNode>,
   themeEffectStyles: ReadonlyArray<PoNode>,
   themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): ShapeBlock | undefined {
   // xdr:spPr wraps the same a: children (a:xfrm/a:prstGeom/a:solidFill/a:ln) the
   // shared readers expect; xdr:txBody holds a:bodyPr + a:p like a slide shape.
@@ -131,7 +137,7 @@ function buildShape(
   const heightPt = swapped ? box.widthPt : box.heightPt;
   const xPt = box.xPt + (box.widthPt - widthPt) / 2;
   const yPt = box.yPt + (box.heightPt - heightPt) / 2;
-  const spFill: ShapeFill = spPr ? parseFill(spPr, colors) : { kind: 'none' };
+  const spFill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
   const fill = spFill.kind === 'none' ? styleFill(sp, ns, colors, themeFillStyles) : spFill;
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
   // style keeps its outline — spPr then carries no `a:ln` at all, and read
@@ -218,6 +224,8 @@ function buildShape(
  * @param orders     Collects each shape's anchor's place among the drawing's
  *                   anchors (anchorOrder), the order Excel paints them in.
  * @param themeFonts The theme's two faces, which a shape's `<a:fontRef idx>` names.
+ * @param resolveImage The pictures the shapes are filled with, by the drawing
+ *                   part's own relationships.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -230,6 +238,7 @@ export function parseSheetShapes(
   colUnitTwips?: number,
   orders?: Map<ShapeBlock, number>,
   themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): Array<ShapeBlock> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
@@ -270,6 +279,7 @@ export function parseSheetShapes(
         themeFillStyles,
         themeEffectStyles,
         themeFonts,
+        resolveImage,
       );
       if (!shape) continue;
       shapes.push({ shape, order: place, screenOnly: !printing });
@@ -341,6 +351,8 @@ export function parseDiagramFrames(
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage      The pictures the shapes are filled with, by the drawing
+ *                          part's own relationships.
  * @returns The shapes, in the order the diagram stacks them.
  */
 export function parseDiagramShapes(
@@ -351,6 +363,7 @@ export function parseDiagramShapes(
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
   themeFonts?: ThemeFonts,
+  resolveImage?: ImageResolver,
 ): Array<ShapeBlock> {
   const tree = parseXml(diagramXml);
   const drawing = tree.find((n) => poIs(n, 'dsp:drawing'));
@@ -370,6 +383,7 @@ export function parseDiagramShapes(
       themeFillStyles,
       themeEffectStyles,
       themeFonts,
+      resolveImage,
     );
     if (!shape) continue;
     // A diagram gives the LABEL its own rectangle: `dsp:txXfrm` is where the

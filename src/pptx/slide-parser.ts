@@ -150,13 +150,13 @@ export interface SlideContext {
   readonly resolveHyperlink?: (relId: string) => string | undefined;
   /**
    * A SmartArt data relationship (`dgm:relIds @r:dm`) → the diagram's pre-rendered
-   * drawing override (its `dsp:spTree`), or `undefined` when the file ships no
-   * override (E-SMARTART SA0).
+   * drawing override (its `dsp:spTree`) and the pictures it names, or `undefined`
+   * when the file ships no override (E-SMARTART SA0).
    */
   readonly resolveDiagram?: (
     relId: string,
     frame: { readonly cx: number; readonly cy: number },
-  ) => PoNode | undefined;
+  ) => ResolvedDiagram | undefined;
   /**
    * Sink for graceful-degradation notices (E-SMARTART SA3): a SmartArt that
    * declares a diagram but ships no drawing override records a dropped-feature
@@ -565,21 +565,22 @@ function parseGraphicFrame(
     const dmRelId = relIds ? poAttr(relIds, 'dm') : undefined; // r:dm → data part
     // The frame the slide gives the diagram is what a layout computed from the
     // data has to fill: how many boxes fit across it is the frame's question.
-    const spTree =
+    const diagram =
       dmRelId !== undefined ? ctx.resolveDiagram?.(dmRelId, { cx: box.cx, cy: box.cy }) : undefined;
-    if (!spTree) {
+    if (!diagram) {
       // SmartArt is declared but ships no pre-rendered drawing override; record
       // a graceful loss instead of silently dropping the diagram (SA3).
       if (dmRelId !== undefined) ctx.onLoss?.(noDiagramOverrideLoss());
       return [];
     }
     const drawn = parseDiagramDrawing(
-      spTree,
-      diagramTransform(spTree, box),
+      diagram.spTree,
+      diagramTransform(diagram.spTree, box),
       floatAt,
       ctx.colors ?? defaultColorResolver,
       ctx.resolveHyperlink,
       ctx.themeFonts,
+      diagram.resolveImage,
     );
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
@@ -636,6 +637,13 @@ export function noDiagramOverrideLoss(where?: string): Loss {
       'SmartArt diagram has no pre-rendered drawing override; its layout is not reconstructed',
     ...(where ? { where } : {}),
   };
+}
+
+/** A diagram's drawing, and the pictures it names by the relationships of its own part. */
+export interface ResolvedDiagram {
+  /** Its `dsp:spTree`, read or laid out. */
+  readonly spTree: PoNode;
+  readonly resolveImage?: (relId: string) => ResourceId | undefined;
 }
 
 /** One SmartArt node: the box it occupies in the target space, and its shape. */
@@ -759,6 +767,8 @@ export function parseDiagramNodes(
  * @param colors      The colour resolver for the shapes' fills/strokes/text.
  * @param resolveLink A run hyperlink resolver, or `undefined`.
  * @param themeFonts  The deck's two faces, which `<a:fontRef idx>` names.
+ * @param resolveImage The pictures its nodes are filled with, by the drawing's own
+ *                    relationships.
  * @returns The diagram's visible shapes as positioned {@link ShapeBlock}s.
  */
 export function parseDiagramDrawing(
@@ -768,8 +778,9 @@ export function parseDiagramDrawing(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   themeFonts?: ThemeFonts,
+  resolveImage?: (relId: string) => ResourceId | undefined,
 ): Array<ShapeBlock> {
-  return parseDiagramNodes(spTree, transform, colors, resolveLink, undefined, themeFonts).map(
+  return parseDiagramNodes(spTree, transform, colors, resolveLink, resolveImage, themeFonts).map(
     ({ box, shape }) => ({
       ...shape,
       float: makeFloat(box),

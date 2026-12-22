@@ -51,6 +51,10 @@ export interface LaidNode {
   readonly rotation60k?: number;
   /** §21.4.3.5 `dgm:shape@zOrderOff` — places the box moves up the drawing order. */
   readonly zOrderOff?: number;
+  /** What the author set on this box alone (see {@link DiagramData.boxOf}). */
+  readonly boxPr?: PoNode;
+  /** §21.4.3.5 `dgm:shape@blipPhldr` — the box is where the point's picture goes. */
+  readonly takesPicture?: true;
   /** The text's side margins in points, where the layout measures them by the box. */
   readonly marginLeftPt?: number;
   readonly marginRightPt?: number;
@@ -112,6 +116,7 @@ interface LayoutNode {
   /** §21.4.3.5 `dgm:shape@rot` — degrees clockwise the box's geometry is turned. */
   readonly shapeRotation?: number;
   readonly zOrderOff?: number;
+  readonly takesPicture?: true;
   readonly constrs: ReadonlyArray<Constraint>;
   readonly children: ReadonlyArray<LayoutItem>;
 }
@@ -218,6 +223,7 @@ function layoutIn(
             },
             shapeType: node.shapeType,
             ...styleOf(node),
+            ...boxPaint(node, point, data),
             index,
             ...box,
           },
@@ -234,6 +240,7 @@ function layoutIn(
       point: spoken,
       shapeType: node.shapeType ?? 'rect',
       ...styleOf(node),
+      ...boxPaint(node, point, data),
       ...sideMargins(node, box),
       index,
       ...box,
@@ -306,7 +313,7 @@ function hierarchyLayout(
       shapeType: face?.shapeType ?? 'rect',
       // §21.4.5 — a hierarchy's colours part names one label per level.
       styleLbl: `node${Math.min(depth, 4)}`,
-      ...(face === undefined ? {} : textPlacing(face)),
+      ...(face === undefined ? {} : { ...textPlacing(face), ...boxPaint(face, t.point, data) }),
       index: depth,
       // The box is centred over everything below it.
       x: left + (t.units * w - w) / 2,
@@ -364,6 +371,20 @@ function firstTextBox(
     return undefined;
   };
   return walk(node.children);
+}
+
+// What a box shows whatever words it has: the picture put into it and what the
+// author set on it alone.
+function boxPaint(
+  box: { kind: 'node' } & LayoutNode,
+  point: DiagramPoint,
+  data: DiagramData,
+): { boxPr?: PoNode; takesPicture?: true } {
+  const boxPr = data.boxOf(point.id, box.name);
+  return {
+    ...(boxPr ? { boxPr } : {}),
+    ...(box.takesPicture ? { takesPicture: true as const } : {}),
+  };
 }
 
 // §21.4.3.2 — where the `tx` algorithm puts the words inside the box it got.
@@ -1093,7 +1114,7 @@ function splitCell(
       ...opt('fontSizePt', size(face, 'primFontSz')),
       ...(face !== undefined && bulleted(face) ? { bulleted: true } : {}),
       ...(face?.hideGeom === true ? { hideGeom: true as const } : {}),
-      ...(face === undefined ? {} : textPlacing(face)),
+      ...(face === undefined ? {} : { ...textPlacing(face), ...boxPaint(face, point, data) }),
       index,
       ...cell,
     },
@@ -1197,6 +1218,7 @@ function splitCell(
         ...(bulleted(box) ? { bulleted: true } : {}),
         ...(box.hideGeom === true ? { hideGeom: true } : {}),
         ...textPlacing(box),
+        ...boxPaint(box, point, data),
         index,
         x: across ? at : cell.x,
         y: across ? cell.y : at,
@@ -1462,6 +1484,7 @@ function parseNode(node: PoNode, ctx: LayoutContext): { kind: 'node' } & LayoutN
     ...(shape !== undefined && poAttr(shape, 'hideGeom') === '1' ? { hideGeom: true } : {}),
     ...(Number.isFinite(shapeRot) && shapeRot !== 0 ? { shapeRotation: shapeRot } : {}),
     ...(Number.isFinite(zOrderOff) && zOrderOff !== 0 ? { zOrderOff } : {}),
+    ...(poAttr(shape, 'blipPhldr') === '1' ? { takesPicture: true as const } : {}),
     ...(presOfAxis !== undefined && presOfAxis !== '' ? { presOfAxis } : {}),
     ...(presOfPath ? { presOfPath } : {}),
     constrs: parseConstraints(constrLst),
