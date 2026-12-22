@@ -777,6 +777,7 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
   const behind: Array<PageItem> = [];
   const ordered = new Map<string, Array<PageItem>>();
   const orderOf = new Map<string, number>();
+  const placed: Array<TextLineItem> = [];
   for (const c of commands) {
     if (c.behind === true) {
       behind.push(c);
@@ -835,11 +836,26 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
         shapes.push(c);
         break;
       case 'line':
-        lines.push(c);
+        if (c.z === undefined) lines.push(c);
+        else placed.push(c);
         break;
       default:
         assertNeverPageItem(c);
     }
+  }
+  // …and so do a drawing's words that something drawn after them covers: in
+  // the text pass they came out on top of it. The rest stay in the text pass,
+  // where nothing they could be under is left to paint.
+  const covers = placed.length > 0 ? coveringItems([...ordered.values()].flat()) : [];
+  for (const line of placed) {
+    const z = line.z ?? 0;
+    if (!isCovered(line, covers, (item) => (item.z ?? 0) > z)) {
+      lines.push(line);
+      continue;
+    }
+    const key = `i${orderOf.size}`;
+    ordered.set(key, [line]);
+    orderOf.set(key, z);
   }
   return {
     behind,
@@ -853,6 +869,65 @@ export function paintPlan(commands: ReadonlyArray<PageItem>): PagePaintPlan {
       .sort((a, b) => (orderOf.get(a[0]) ?? 0) - (orderOf.get(b[0]) ?? 0))
       .map(([, run]) => run),
   };
+}
+
+/** Something that hides what it is painted over, with the part of the page it paints. */
+interface CoveringItem {
+  readonly item: PageItem;
+  readonly box: ReturnType<typeof pageItemBounds>;
+}
+
+/** The items of a list that hide what they are painted over: filled shapes, pictures and shading. */
+function coveringItems(items: ReadonlyArray<PageItem>): Array<CoveringItem> {
+  return items
+    .filter(
+      (item) =>
+        item.type === 'image' ||
+        item.type === 'fill' ||
+        (item.type === 'shape' &&
+          (item.shape.fillColorHex !== undefined || item.shape.fillGradient !== undefined)),
+    )
+    .map((item) => ({ item, box: pageItemBounds(item) }));
+}
+
+/**
+ * Whether a line of text lies under one of the items that could cover it.
+ *
+ * @param line   The line.
+ * @param covers What may cover it (see {@link coveringItems}).
+ * @param after  Whether an item is painted after the line.
+ */
+function isCovered(
+  line: TextLineItem,
+  covers: ReadonlyArray<CoveringItem>,
+  after: (item: PageItem) => boolean,
+): boolean {
+  if (covers.length === 0) return false;
+  const text = pageItemBounds(line);
+  // A shape's bounds stand a point outside it (pageItemBounds), so a box that
+  // only touches the words is not over them.
+  return covers.some(
+    ({ item, box }) =>
+      box.x0 + 1 < text.x1 &&
+      text.x0 < box.x1 - 1 &&
+      box.y0 + 1 < text.y1 &&
+      text.y0 < box.y1 - 1 &&
+      after(item),
+  );
+}
+
+/**
+ * Whether a list painted in its own order buries some of its words: whether
+ * something drawn after a line of text covers it.
+ *
+ * @param items The items, in the order they paint.
+ */
+export function buriesWords(items: ReadonlyArray<PageItem>): boolean {
+  const at = new Map(items.map((item, i) => [item, i]));
+  const covers = coveringItems(items);
+  return items.some(
+    (item, i) => item.type === 'line' && isCovered(item, covers, (c) => (at.get(c) ?? 0) > i),
+  );
 }
 
 /**

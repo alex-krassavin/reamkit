@@ -1415,6 +1415,46 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Words under a later drawing, drawings on a line of their own, and hidden ones in the line — 2026-12-22, reamkit 1.38.0 (v1 after the diagrams' words)
+
+- **Change, measured in Word for Mac** from our probes grp1 and hid1 (Aptos 12 pt,
+  line 278/240, 8 pt after):
+  - **A hidden picture that stands in the line** (§20.4.2.8 `wp:inline`, `docPr`
+    hidden) is printed at its full size (hid1, cases 2, 4 and 5). It was left out
+    since the hidden objects' entry, below. An anchored one is not printed and takes
+    no room, as there. LibreOffice has both the same.
+  - **A group paints its members in order, words included** (grp1, case 4): the box
+    over a chart covers the chart's category. The words of every shape came last on a
+    page. A line that something later covers, by a filled shape, a picture or a
+    shading, is now painted in its place, in every format; the rest still come last,
+    where nothing is left to cover them.
+  - **A picture, a chart or a group on a line of its own** has under it the space
+    after and what the line spacing adds of the mark's line: 95.28 pt from the words
+    over a 60 pt picture to those under it, 155.28 for a 120 pt chart, in a text box
+    of a group (grp1, cases 6 and 7) as in the body (cases 1 to 4). In a text box a
+    picture's height was multiplied by the spacing and a chart had no space after; in
+    the body a chart and a group lacked the line's share, 2.32 pt.
+- **Agreement:** every line of grp1 is within 0.2 pt of Word's print relative to its
+  neighbours, but where Aptos' substitute breaks a line elsewhere.
+- **Tagged PDF:** the words of such a group belong to its figure, not to an artifact.
+- **Counted:** 95 of 1735 corpus files change (1133 Word documents, 496 decks, 106
+  workbooks), 59 pages in pixels, all looked at. No page count changes.
+  dml-picture-in-textframe.docx's box ends under its picture and fdo76591.docx's
+  footer stands inside the page's frame, as in LibreOffice; backgrounds.pptx,
+  ole.pptx, tdf125551.pptx and tdf123622.docx no longer show words that a later
+  shape covers.
+- **Not measured:** a hidden chart or group in the line is taken to follow the
+  picture; our probe hid2 asks, and has not been printed. PowerPoint and Excel are
+  taken to paint a group as Word does. A VML shape hidden in the line, and a `.doc`
+  picture's `fHidden` there, are left out as before.
+- **Found on the way, not done:** a chart alone in a table's cell is not drawn; a
+  chart or a group among the words of a line stands over its paragraph, not in the
+  line.
+- **Skills:** none speaks of these. `scope.md` says which hidden drawings print and
+  in what order a drawing's words are painted.
+- **Checks:** `tests/covered-words.test.ts`, and new cases in `hidden-shapes` and
+  `chart-in-group`; eight fail without the change.
+
 ### A diagram's words in their own rectangles and face — 2026-12-22, reamkit 1.38.0 (v1 after the drawings, notes, lists and line numbers)
 
 - **Change:** the words of a SmartArt node on a slide or in a document stand in the
@@ -1558,6 +1598,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   box's edge; and ConditionalFormattingSamples.xlsx, whose buttons' outlines are the
   2 pt of their style, as LibreOffice has them, for 0.75. No corpus sheet has a
   connector: the tests and one workbook of our own are all there is.
+- **Since** (22.12, our probe hid1): Word prints a hidden picture that stands in the
+  line, and so do we; see the entry on words under a later drawing.
 - **Not measured:** no Office program has been asked. A hidden drawing gives up the
   room it takes in the text (the corpus' take none); a member that says it is shown
   is hidden with its group; a sheet's lines have not been seen in Excel. An adjust of

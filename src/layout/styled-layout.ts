@@ -122,7 +122,7 @@ import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
-import { pageItemBounds } from '@/layout/page-doc';
+import { buriesWords, pageItemBounds } from '@/layout/page-doc';
 import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
@@ -1348,6 +1348,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly resolvedAlignment: 'left' | 'center' | 'right' | 'both' | 'distribute';
   readonly spacingBeforePt: number;
   readonly spacingAfterPt: number;
+  /** The part of {@link spacingAfterPt} that is the line a spacing of more lines adds (see pictureLineExtra), not space. */
+  readonly lineExtraPt?: number;
   // Text box (wps:txbx) laid out within the inset rect, anchored vertically.
   readonly textLines: ReadonlyArray<Line>;
   /**
@@ -4782,7 +4784,7 @@ function collapsesSpacing(options: StyledRenderOptions): boolean {
   return options.typesetBy === 'word';
 }
 
-/** A block's space after, less the line a picture's spacing adds under it: the part a paragraph below shares. */
+/** A block's space after, less the line a drawing's spacing adds under it: the part a paragraph below shares. */
 function sharedAfter(block: {
   readonly spacingAfterPt: number;
   readonly lineExtraPt?: number;
@@ -6979,15 +6981,26 @@ function standingForParagraph<T extends DrawingBlock>(
   };
 }
 
+/** A picture, a shape or a chart, whatever kind of element holds it. */
+type Drawing = ImageBlock | ShapeBlock | ChartBlock;
+
+/** The drawing an element holds. */
+function drawingOf(el: Exclude<BodyElement, { kind: 'paragraph' | 'table' }>): Drawing {
+  return el.kind === 'image' ? el.image : el.kind === 'shape' ? el.shape : el.chart;
+}
+
 /**
- * §17.3.1.33 — what a paragraph's line spacing adds under a picture that
+ * §17.3.1.33 — what a paragraph's line spacing adds under a drawing that
  * stands on a line of its own. Word sets that line as tall as the picture,
  * and a spacing of more than one line adds what the extra lines of the
  * paragraph mark's font would, not a share of the picture: in Word for Mac a
  * 100pt picture's next paragraph stands 100, 102.5 and 113 points down at
- * single, 1.15 and double spacing of an 11pt mark.
+ * single, 1.15 and double spacing of an 11pt mark. A group's, a shape's and a
+ * chart's line is the same: a 180pt group at 278/240 has the next paragraph
+ * 2.3pt further down than its own height and the space after it (grp1, cases
+ * 1 to 4), and a chart in a text box as much (case 6).
  *
- * @param pp      The paragraph the picture stands on, resolved.
+ * @param pp      The paragraph the drawing stands on, resolved.
  * @param options The render options its mark's font resolves against; absent
  *                for a picture out of the flow.
  * @returns The extra points, 0 where the spacing is not a multiple above one.
@@ -7349,11 +7362,39 @@ function layoutShapeBlock(
         : undefined,
     );
     const boxes = vertical || warp || frameTexts.has(text) ? [] : borderBoxes(paraBlocks);
+    // §17.3.1.33 — a picture, a shape or a chart on a line of its own is the
+    // paragraph it came from, and stands as one in the body does: its space
+    // before and after, and under it what the line spacing adds, a share of
+    // the mark's line and not of the drawing (pictureLineExtra). Word for Mac
+    // sets the words after a 60pt picture and after a 120pt chart, each in a
+    // box of a group at 278/240 with 8pt after, where that puts them (grp1,
+    // cases 6 and 7). One out of the flow takes neither.
+    const openBlock = (drawing: Drawing): void => {
+      const opened = drawing.float
+        ? 0
+        : spacing.open(drawing.paragraphProperties.spacingBefore ?? 0);
+      if (textLines.length > 0) leaveAfterLast(opened);
+    };
+    const closeBlock = (drawing: Drawing): void => {
+      const pp = drawing.paragraphProperties;
+      const after = drawing.float ? 0 : (pp.spacingAfter ?? 0);
+      if (!drawing.float) leaveAfterLast(pictureLineExtra(pp, options) + after);
+      trailingAfterPt = after;
+      spacing.close(after);
+    };
+    /** Leaves space under the last line set, and counts it in the text's height. */
+    const leaveAfterLast = (space: number): void => {
+      if (space <= 0) return;
+      const last = textLines.length - 1;
+      textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + space);
+      textHeightPt += space;
+    };
     for (const [elIdx, el] of text.content.entries()) {
       // Only a paragraph's space after can be the last thing in the box.
       trailingAfterPt = 0;
-      // What is not a paragraph keeps no space of its own for the next to share.
-      if (el.kind !== 'paragraph') spacing.close(0);
+      // A table keeps no space of its own for the next to share.
+      if (el.kind === 'table') spacing.close(0);
+      else if (el.kind !== 'paragraph') openBlock(drawingOf(el));
       // A picture standing alone in a text box is a paragraph the reader
       // collapsed to an image BLOCK. Skipped with the tables, it vanished:
       // WPGbodyPr.docx sets one inside its outer circle and we drew the
@@ -7376,6 +7417,8 @@ function layoutShapeBlock(
           ],
           contentWidthPt: el.image.width * scaled,
           maxFontSizePt: el.image.height * scaled,
+          ...ownHeight(el.image.height * scaled),
+          metricDescentPt: 0,
           availableWidthPt: innerWidth,
           firstLine: true,
           resolved: resolveParagraphProperties(el.image.paragraphProperties, options.styles),
@@ -7383,6 +7426,7 @@ function layoutShapeBlock(
         };
         textLines.push(line);
         textHeightPt += computeLineHeight(line, line.resolved);
+        closeBlock(drawingOf(el));
         continue;
       }
       // …and a chart in a text box is the same story: a line of its own, as
@@ -7410,6 +7454,7 @@ function layoutShapeBlock(
         textCharts.set(textLines.length, laid);
         textLines.push(line);
         textHeightPt += computeLineHeight(line, line.resolved);
+        closeBlock(drawingOf(el));
         continue;
       }
       // §20.3 — and a DRAWING in a text box: fdo76249.docx puts a locked
@@ -7430,6 +7475,7 @@ function layoutShapeBlock(
         textShapes.set(textLines.length, laid);
         textLines.push(line);
         textHeightPt += computeLineHeight(line, line.resolved);
+        closeBlock(drawingOf(el));
         continue;
       }
       // §17.3.1 — and a TABLE, which is what a title page usually is: one box
@@ -7636,6 +7682,8 @@ function layoutShapeBlock(
     yPt: child.yPt * scale,
   }));
 
+  const lineExtraPt = shape.float ? 0 : pictureLineExtra(pp, options);
+
   return {
     kind: 'shape',
     widthPt,
@@ -7669,7 +7717,8 @@ function layoutShapeBlock(
     flipV: t?.flipV ?? false,
     resolvedAlignment: pp.alignment ?? 'left',
     spacingBeforePt: pp.spacingBefore ?? 0,
-    spacingAfterPt: pp.spacingAfter ?? 0,
+    spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
+    ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     textLines,
     ...(warp && warpInk
       ? {
@@ -7977,6 +8026,7 @@ function layoutChartBlock(
       ? buildChartLayout(chart, widthPt, heightPt, pieces)
       : { shapes: [], texts: [] };
   const pp = block.paragraphProperties;
+  const lineExtraPt = block.float ? 0 : pictureLineExtra(pp, options);
   // Figure alt text: the drawing's docPr description, else the chart's own title.
   const altText = block.altText ?? chart?.title;
   // §20.1.8.14 — a chart papered with a picture rather than filled with a
@@ -8001,7 +8051,8 @@ function layoutChartBlock(
       : {}),
     resolvedAlignment: pp.alignment ?? 'left',
     spacingBeforePt: pp.spacingBefore ?? 0,
-    spacingAfterPt: pp.spacingAfter ?? 0,
+    spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
+    ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(altText ? { altText } : {}),
     ...(block.float ? { float: block.float } : {}),
   };
@@ -8945,16 +8996,19 @@ function emitShapeText(
       if (band) sink.push(band);
       paragraphTop = undefined;
     }
+    const gapBelow = sh.textLineGaps?.get(i) ?? 0;
     const nested = sh.textCharts?.get(i);
     if (nested) {
       sink.push(
         ...chartPageItems(nested, x + sh.insetLeftPt + blockOffset, textY, pageHeight, figId),
       );
+      textY -= gapBelow;
       return;
     }
     const drawing = sh.textShapes?.get(i);
     if (drawing) {
       emitShapeItems(drawing, x + sh.insetLeftPt + blockOffset, textY, sink, pageHeight, figId);
+      textY -= gapBelow;
       return;
     }
     const table = sh.textTables?.get(i);
@@ -8980,6 +9034,7 @@ function emitShapeText(
       // Row by row instead, the next row's shading lands on the rule under
       // the row above it.
       sink.push(...inPassOrder(drawn));
+      textY -= gapBelow;
       return;
     }
     // §17.3.1.12 — the paragraph's indent, which the page, the band and a table
@@ -9027,7 +9082,7 @@ function emitShapeText(
         : {}),
       ...(figId !== undefined ? { structId: figId } : {}),
     });
-    textY -= sh.textLineGaps?.get(i) ?? 0;
+    textY -= gapBelow;
   });
 }
 
@@ -9277,6 +9332,16 @@ function emitShapeItems(
 ): void {
   const items: Array<PageItem> = [];
   emitShapeParts(sh, x, bottomYUp, items, pageHeight, figId);
+  // §20.5.2.17 — a group's members are drawn one after the other, words and
+  // all: Word for Mac hides a chart's category under the box that stands over
+  // the chart (grp1, case 4), and it came out on the box from the text pass.
+  // Where a member covers another's words the group is one picture, its words
+  // in their place.
+  if ((sh.children?.length ?? 0) > 0 && buriesWords(items)) {
+    const pictureId = nextPictureId++;
+    sink.push(...items.map((item) => ({ ...item, pictureId })));
+    return;
+  }
   // §17.3.1 — a text box holding a table, or a shaded paragraph, draws cell
   // shading and rules of its OWN, and they lie on the box's fill. Left to the
   // page's passes they were painted with the page's tables — every fill and
@@ -9737,7 +9802,7 @@ function drawBlocksSequentially(
       }
       if (anchored === undefined) cursorY -= block.heightPt;
       cursorY -= block.spacingAfterPt;
-      if (anchored === undefined) spacing.close(block.spacingAfterPt);
+      if (anchored === undefined) spacing.close(sharedAfter(block));
       continue;
     }
     const before = spacing.open(block.spacingBeforePt);
@@ -21438,7 +21503,7 @@ function paginateSections(
         emitShapeAt(asm.colLeft() + offset, asm.cursorY, asm.current);
         asm.lastFootYUp = asm.cursorY;
         asm.cursorY -= block.spacingAfterPt;
-        asm.closeAfter(block.spacingAfterPt);
+        asm.closeAfter(sharedAfter(block));
       }
     } else if (block.kind === 'chart') {
       // Charts are atomic. Their primitives are in a local y-up frame; the

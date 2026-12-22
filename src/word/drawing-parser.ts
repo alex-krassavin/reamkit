@@ -483,8 +483,11 @@ export function parseDrawing(
   // alternate text: @descr preferred, then @title. Used for the Figure /Alt.
   const docPr = poChildren(anchor).find((c) => poIs(c, 'wp:docPr'));
   // …and whether the drawing is shown at all: tdf119201.docx hides a white box
-  // the width of its page, and drawn it covered the text it lies over.
-  if (saysHidden(docPr)) return null;
+  // the width of its page, and drawn it covered the text it lies over. Only an
+  // anchored one can be hidden: Word for Mac prints a picture that stands in the
+  // line at its full size, `hidden` or not (our probe hid1, cases 2, 4 and 5),
+  // and so does LibreOffice.
+  if (poIs(anchor, 'wp:anchor') && saysHidden(docPr)) return null;
   const descr = docPr ? poAttr(docPr, 'descr') : undefined;
   const title = docPr ? poAttr(docPr, 'title') : undefined;
   const altText = (descr ?? title)?.trim() || undefined;

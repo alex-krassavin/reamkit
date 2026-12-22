@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a24944fefcdf6bb444cfec632c5dae28813982a02b3411b245bf501330584769",
+      "fingerprint": "bad03a20979f83aaf62b58161c5d765dd7d070b8531244e6563c6a7adaa6ce28",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "b846a0f205831313b2c5d2cf2e9120e43544a447d2ec1313eff0371e32fa0ccd",
+        "skills/_artifacts/skill_spec.md": "e84feea7610d599f44b57b3c5026a8e29d330591388db3e597e8ce0dc00b2691",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "44d80cb06b64943dd7dc84304d83e4e453e21242",
+      "head": "4c9c355c7c578cd39df0ae89131eb4f98d547c71",
       "outcome": "updated",
-      "reason": "A diagram's words take their own rectangle and the theme's face; no skill speaks of diagrams, scope.md says it",
+      "reason": "Paint order of words, drawings on their own line and hidden inline drawings; no skill speaks of these, scope.md says them",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 44d80cb06b64943dd7dc84304d83e4e453e21242"
+        "Changed: skills/_artifacts/skill_spec.md at 4c9c355c7c578cd39df0ae89131eb4f98d547c71"
       ]
     }
   }

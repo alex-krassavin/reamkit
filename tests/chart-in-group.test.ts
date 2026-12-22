@@ -268,6 +268,59 @@ describe('a chart in a text box', () => {
   });
 });
 
+describe('a drawing on a line of its own', () => {
+  // §17.3.1.33 — 278/240 lines and 8pt after, as Word's template has them.
+  const spaced = '<w:pPr><w:spacing w:after="160" w:line="278" w:lineRule="auto"/></w:pPr>';
+  const said = (text: string) => `<w:p>${spaced}<w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const inline = (height: number, uri: string, inside: string) =>
+    `<w:p>${spaced}<w:r><w:drawing><wp:inline xmlns:wp="${WP}"><wp:extent cx="${200 * EMU}" cy="${height * EMU}"/>` +
+    `<wp:docPr id="2" name="Drawing"/><a:graphic xmlns:a="${A}"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic>` +
+    '</wp:inline></w:drawing></w:r></w:p>';
+  const PIC = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
+  const picture = `<pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip r:embed="rId9"/></pic:blipFill></pic:pic>`;
+  const chart = `<c:chart xmlns:c="${C}" r:id="rId8"/>`;
+  const box = (hex: string, content: string) =>
+    `<wps:wsp xmlns:wps="${OFFICE}/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` +
+    '<wps:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>';
+  const SHAPE = `${OFFICE}/wordprocessingShape`;
+  const empty = '<w:p/>';
+  const png = {
+    extension: 'png' as const,
+    contentType: 'image/png',
+    bytes: buildTinyPng(4, 4, [0, 0, 255, 255]),
+  };
+
+  /** From the words before the drawing to the words after it. */
+  const apart = (body: string): number => {
+    const doc = read(buildDocxFromBody(body, { charts: { rId8: CHART }, images: { rId9: png } }));
+    const at = (text: string) =>
+      layout(doc).pages[0]!.commands.find(
+        (i): i is TextLineItem =>
+          i.type === 'line' && i.line.tokens.some((t) => t.kind === 'text' && t.text === text),
+      )!.baselineY;
+    return at('After') - at('Before');
+  };
+  const alone = apart(said('Before') + said('After'));
+
+  // Word sets the next line the drawing's height further down, 8pt after it and
+  // what the extra 38/240 of the paragraph's own line is: 95.28 for a 60pt picture
+  // and 155.28 for a 120pt chart in a text box, as for a group in the body (grp1).
+  it.each([
+    ['a picture', PIC, picture],
+    ['a chart', C, chart],
+    ['a text box', SHAPE, box('00FF00', empty)],
+  ])('%s takes its height and one paragraph’s spacing, in the body and in a text box', (...of) => {
+    const [, uri, inside] = of;
+    const body = said('Before') + inline(100, uri, inside) + said('After');
+    const inBody = apart(body);
+    const extra = inBody - alone - 100 - 8;
+    expect(extra).toBeGreaterThan(1.5);
+    expect(extra).toBeLessThan(3);
+    expect(apart(inline(300, SHAPE, box('0000FF', body)))).toBeCloseTo(inBody, 3);
+  });
+});
+
 it('a canvas of shapes is brought to the size of its frame at every depth, once', () => {
   // §20.3 — 400 × 200pt of space from (50, 100), in a frame of 200 × 100pt.
   const shape = (box: string) =>

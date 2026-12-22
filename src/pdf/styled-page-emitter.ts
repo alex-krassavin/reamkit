@@ -2343,11 +2343,15 @@ function emitPageContent(
     }
     if (item.type === 'fill') {
       const [r, g, b] = hexToRgb01(item.fillColorHex);
+      // In a state of its own: a line may follow it here, and is set in the
+      // colour the last line left.
       out.push(
+        'q',
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
         `${formatNumber(item.x)} ${formatNumber(H - item.y - item.height)} ` +
           `${formatNumber(item.width)} ${formatNumber(item.height)} re`,
         'f',
+        'Q',
       );
       return;
     }
@@ -2554,14 +2558,10 @@ function emitPageContent(
 
   // A PICTURE paints in its OWN order: a metafile writes a label, lays a panel
   // over it and writes the label again as its own shadow, so the buried copy
-  // must stay buried. Its text is set the way an inline metafile's is — one run
-  // at a point, no tabs or links to carry.
-  for (const run of plan.pictures) {
-    if (run.length === 0) continue;
-    if (tagging) out.push('/Artifact BMC');
-    for (const item of run) emitInOrder(item);
-    if (tagging) out.push('EMC');
-  }
+  // must stay buried. Each item is marked as the passes mark theirs, as a part
+  // of its figure where it has one: a group whose members cover each other's
+  // words paints here too, and its words are not decoration.
+  for (const run of plan.pictures) emitTaggedRuns(out, run, tagging, emitInOrder);
 
   // §19.3.1 — and a page that states its own order paints in it, kind by kind
   // ignored. A slide's shape tree IS that order. Tagged, each item is marked as

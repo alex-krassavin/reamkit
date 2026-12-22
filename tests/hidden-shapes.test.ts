@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildTinyPng } from './fixtures/build-png';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXls, msoDrawingShapesRec, numberRec, txoRecs } from './fixtures/build-xls';
@@ -78,6 +79,37 @@ describe('a hidden drawing of a .docx', () => {
       group('grpSp', shape('FFFF00'));
     const body = read(drawing('', 'wordprocessingGroup', group('wgp', inside)));
     expect(fills(body)).toEqual(['00FF00', 'FFFF00']);
+  });
+
+  it('is shown where it stands in the line: Word prints it at its size', () => {
+    const inline = (uri: string, inside: string) =>
+      `<w:r><w:drawing><wp:inline xmlns:wp="${WP}"><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="In line" hidden="1"/>` +
+      `<a:graphic xmlns:a="${A}"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const picture = inline(
+      'http://schemas.openxmlformats.org/drawingml/2006/picture',
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rId9"/></pic:blipFill></pic:pic>',
+    );
+    const chart = inline(
+      'http://schemas.openxmlformats.org/drawingml/2006/chart',
+      '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId8"/>',
+    );
+    const grouped = inline(`${OFFICE}/wordprocessingGroup`, group('wgp', shape('00FF00')));
+    const { body } = Ream.parse(
+      buildDocxFromBody([picture, chart, grouped].map((d) => `<w:p>${d}</w:p>`).join(''), {
+        images: {
+          rId9: {
+            extension: 'png',
+            contentType: 'image/png',
+            bytes: buildTinyPng(2, 2, [0, 0, 255, 255]),
+          },
+        },
+        charts: {
+          rId8: '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>',
+        },
+      }),
+    ).flow;
+    expect(body.map((el) => el.kind)).toEqual(['image', 'chart', 'shape']);
+    expect(fills(body)).toEqual(['00FF00']);
   });
 
   it('is left out where VML hides it, alone and in a group', () => {

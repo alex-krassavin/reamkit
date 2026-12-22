@@ -836,7 +836,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   and connectors, elbow and curved, inside their box or round it.
 - Hidden objects: a shape, a picture, a chart or a group that its author hid
   (`hidden="1"`, VML's `visibility:hidden`, a legacy file's `fHidden`) is left out,
-  a group with all it holds, in all six Office formats.
+  a group with all it holds, in all six Office formats. A `.docx` drawing that stands
+  in the line is shown, hidden or not, as Word prints it.
+- Drawings are painted in their order, words included: a later shape, picture or
+  chart covers the words of an earlier one.
 - Charts — bar/column, line, stock, pie/doughnut, area, scatter, radar, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
