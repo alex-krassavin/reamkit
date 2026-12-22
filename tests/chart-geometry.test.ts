@@ -645,6 +645,25 @@ describe('buildBarScene', () => {
     expect(scene.labels.some((l) => l.text === 'A')).toBe(true);
   });
 
+  it('keys filled series by a square, and by a bar beside a line’s key', () => {
+    // As Excel for Mac prints probe x9r: 0.549 of the type size, ruled as the
+    // series but by no more than 0.4 of it. 57362.xlsx: bars and a line.
+    const base = barChart('col');
+    const ruled = (widthPt: number): Chart => ({
+      ...base,
+      series: base.series.map((s) => ({ ...s, line: { colorHex: '000000', widthPt } })),
+    });
+    const keyOf = (chart: Chart) =>
+      buildBarScene(chart, W, H, measure).rects.reduce((low, r) => (r.y < low.y ? r : low));
+    const size = keyOf(ruled(1)).w / 0.549;
+    expect(keyOf(ruled(1))).toMatchObject({ strokeHex: '000000', strokeWidthPt: 1 });
+    expect(keyOf(ruled(1)).h).toBeCloseTo(keyOf(ruled(1)).w, 6);
+    expect(keyOf(ruled(6)).strokeWidthPt).toBeCloseTo(size * 0.4, 6);
+    const [bars, line] = base.series;
+    const combo: Chart = { ...base, series: [bars!, { ...line!, type: 'line' }] };
+    expect(keyOf(combo).w).toBeCloseTo(size * 2.2, 6);
+  });
+
   it('lays out a horizontal bar chart within bounds too', () => {
     const scene = buildBarScene(barChart('bar'), W, H, measure);
     expect(scene.rects).toHaveLength(8);

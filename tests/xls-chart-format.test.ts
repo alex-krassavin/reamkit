@@ -1,0 +1,411 @@
+// The formats of a legacy .xls chart: what its LineFormat, AreaFormat and
+// MarkerFormat records state, what the ShapePropsStream beside them restates,
+// and what Excel for Mac paints where they leave it automatic — read off its
+// prints of our probes x9l to x9q (22.12.2026).
+
+import { describe, expect, it } from 'vitest';
+
+import { chartRecords, rec } from './fixtures/build-xls';
+import type { Chart } from '@/core/document-model';
+import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { parseBiffChart } from '@/excel/xls/biff-chart';
+
+type Rec = Uint8Array;
+
+const u16 = (...ns: ReadonlyArray<number>): Array<number> =>
+  ns.flatMap((n) => [n & 0xff, (n >> 8) & 0xff]);
+const bytes = (hex: string): Uint8Array =>
+  Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
+const block = (head: Rec, body: ReadonlyArray<Rec>): Array<Rec> => [
+  head,
+  rec(0x1033, new Uint8Array(0)),
+  ...body,
+  rec(0x1034, new Uint8Array(0)),
+];
+
+interface LineOpts {
+  readonly lns?: number;
+  readonly we?: number;
+  readonly grbit?: number;
+  readonly icv?: number;
+}
+const lineFormat = ({ lns = 0, we = -1, grbit = 0, icv = 8 }: LineOpts = {}): Rec =>
+  rec(0x1007, Uint8Array.of(0, 0, 0, 0, ...u16(lns, we, grbit, icv)));
+const AUTO_LINE = lineFormat({ grbit: 9, icv: 0x4d });
+const NO_LINE = lineFormat({ lns: 5, grbit: 8, icv: 0x4d });
+const areaFormat = (icv: number, fls = 1, grbit = 0): Rec =>
+  rec(0x100a, Uint8Array.of(...new Array<number>(8).fill(0), ...u16(fls, grbit, icv, 9)));
+const AUTO_AREA = areaFormat(0x4e, 1, 1);
+const markerFormat = (imk: number, grbit: number, fore: number, back: number, twips = 100): Rec =>
+  rec(
+    0x1009,
+    Uint8Array.of(...new Array<number>(8).fill(0), ...u16(imk, grbit, fore, back, twips, 0)),
+  );
+/** A ShapePropsStream of `context` with the checksum Excel wrote, and its XML. */
+const stream = (context: number, checksum: string, ln = ''): Rec => {
+  const xml = ln
+    ? new TextEncoder().encode(
+        `<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${ln}</a:spPr>`,
+      )
+    : new Uint8Array(0);
+  return rec(
+    0x08a4,
+    Uint8Array.of(
+      ...u16(0x08a4, 0, 0, 0, 0, 0, context, 0),
+      ...bytes(checksum),
+      ...u16(xml.length, 0),
+      ...xml,
+    ),
+  );
+};
+
+const axis = (wType: number, body: ReadonlyArray<Rec>): Array<Rec> =>
+  block(rec(0x101d, Uint8Array.of(...u16(wType), ...new Array<number>(16).fill(0))), body);
+const axisLine = (id: number, ...format: ReadonlyArray<Rec>): Array<Rec> => [
+  rec(0x1021, Uint8Array.of(...u16(id))),
+  ...format,
+];
+const frame = (...body: ReadonlyArray<Rec>): Array<Rec> =>
+  block(rec(0x1032, new Uint8Array(4)), body);
+const PLOT_AREA = rec(0x1035, new Uint8Array(0));
+
+interface Parts {
+  readonly kind?: 'bar' | 'line' | 'pie' | 'area' | 'scatter';
+  /** Each series' records after its values: its DataFormats. */
+  readonly series?: ReadonlyArray<ReadonlyArray<Rec>>;
+  readonly chart?: ReadonlyArray<Rec>;
+  readonly axes?: ReadonlyArray<Rec>;
+  readonly varied?: boolean;
+  /** Records after the first axis group's. */
+  readonly after?: ReadonlyArray<Rec>;
+}
+const TYPES = { bar: 0x1017, line: 0x1018, pie: 0x1019, area: 0x101a, scatter: 0x101b };
+/** A chart substream shaped as Excel writes one, each series over A1:A3. */
+const chartOf = (parts: Parts): Chart => {
+  const { kind = 'bar', series = [[]], chart = [], axes = [], varied, after = [] } = parts;
+  const values = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]!;
+  const chartFormat = Uint8Array.of(...new Array<number>(16).fill(0), varied ? 1 : 0, 0, 0, 0);
+  const records = [
+    ...block(rec(0x1002, new Uint8Array(16)), [
+      ...chart,
+      ...series.flatMap((formats) => block(rec(0x1003, new Uint8Array(12)), [values, ...formats])),
+      ...block(rec(0x1041, new Uint8Array(18)), [
+        ...axes,
+        ...block(rec(0x1014, chartFormat), [rec(TYPES[kind], new Uint8Array(6))]),
+      ]),
+      ...after,
+    ]),
+  ].map((r) => ({ type: r[0]! | (r[1]! << 8), data: r.subarray(4) }));
+  const cells = [7, 8, 9].map((v, row) => ({
+    row,
+    column: 0,
+    type: 'n' as const,
+    rawValue: String(v),
+  }));
+  return parseBiffChart(records, cells, [])!;
+};
+const dataFormat = (
+  body: ReadonlyArray<Rec>,
+  { xi = 0xffff, yi = 0, iss = yi }: { xi?: number; yi?: number; iss?: number } = {},
+): Array<Rec> => block(rec(0x1006, Uint8Array.of(...u16(xi, yi, iss, 0))), body);
+const formatted = (kind: Parts['kind'], ...body: ReadonlyArray<Rec>) =>
+  chartOf({ ...(kind ? { kind } : {}), series: [dataFormat(body)] }).series[0]!;
+
+describe('the formats of an .xls chart', () => {
+  it('rules an axis and its gridlines as their LineFormats say', () => {
+    const chart = chartOf({
+      axes: [
+        ...axis(0, axisLine(0, lineFormat({ we: 1, icv: 0x0a }))),
+        ...axis(1, [
+          ...axisLine(0, AUTO_LINE),
+          ...axisLine(1, lineFormat({ lns: 2, we: 0, icv: 0x33 })),
+        ]),
+      ],
+    });
+    expect(chart.catAxisLine).toEqual({ colorHex: 'FF0000', widthPt: 2 });
+    // An automatic rule is a black hairline (12843-1.xls's gridlines; x9m).
+    expect(chart.valAxisLine).toEqual({ colorHex: '000000', widthPt: 0.25 });
+    expect(chart.gridLine).toEqual({ colorHex: 'FFCC00', widthPt: 1, dash: 'sysDash' });
+  });
+
+  it('tells a deleted axis from one that only hides its line', () => {
+    // x9l's c:delete writes the axis's LineFormat with fAxisOn clear; x9o's
+    // a:noFill writes it set, and Excel prints that axis's labels.
+    const line = (grbit: number) =>
+      chartOf({ axes: axis(1, axisLine(0, lineFormat({ lns: 5, grbit, icv: 0x4d }))) });
+    expect(line(0x08)).toMatchObject({ valAxisLine: { none: true }, valAxisDeleted: true });
+    expect(line(0x0c).valAxisLine).toEqual({ none: true });
+    expect(line(0x0c).valAxisDeleted).toBeUndefined();
+  });
+
+  it('greys a line only where an empty ShapePropsStream says it is automatic', () => {
+    // Excel 2007 and later write an automatic rule as a black hairline and an
+    // empty stream, and print it 898989 as wide as the theme's first line.
+    const black = lineFormat({ icv: 8 });
+    const ruled = (...streams: ReadonlyArray<Rec>) =>
+      chartOf({ axes: axis(1, [...axisLine(1, black), ...streams]) }).gridLine;
+    expect(ruled(stream(1, 'be4a01a8'))).toEqual({ colorHex: '898989', widthPt: 0.75 });
+    // No stream, one for the axis's own line, or one whose checksum is of
+    // another LineFormat: the record stands.
+    const stated = { colorHex: '000000', widthPt: 0.25 };
+    expect(ruled()).toEqual(stated);
+    expect(ruled(stream(0, 'be4a01a8'))).toEqual(stated);
+    expect(ruled(stream(1, 'be4a01a9'))).toEqual(stated);
+  });
+
+  it('takes the exact line a ShapePropsStream restates', () => {
+    // x9l's minor gridlines: a:ln of 0.5 pt FFC000, whose LineFormat can only
+    // say a hairline of the palette's FFCC00.
+    const ln = '<a:ln w="6350"><a:solidFill><a:srgbClr val="FFC000"/></a:solidFill></a:ln>';
+    const line = rec(0x1007, bytes('ffcc00000000ffff00003300'));
+    const chart = chartOf({ axes: axis(1, [...axisLine(1, line), stream(1, 'c2f98311', ln)]) });
+    expect(chart.gridLine).toEqual({ colorHex: 'FFC000', widthPt: 0.5 });
+  });
+
+  it('rules and fills the chart and the plot as their Frames say, and neither without one', () => {
+    const chart = chartOf({
+      chart: frame(lineFormat({ lns: 1, we: 1, icv: 0x39 }), areaFormat(0x1a)),
+      axes: [PLOT_AREA, ...frame(lineFormat({ we: 0, icv: 0x0a }), areaFormat(0x2a, 0))],
+    });
+    expect(chart).toMatchObject({
+      frameFillHex: 'FFFFCC',
+      frameLineHex: '339966',
+      frameLineWidthPt: 2,
+      frameLineDash: 'lgDash',
+      plotLine: { colorHex: 'FF0000', widthPt: 1 },
+    });
+    expect(chart.plotFillHex).toBeUndefined();
+    const automatic = chartOf({ chart: frame(AUTO_LINE, AUTO_AREA) });
+    expect(automatic).toMatchObject({
+      frameFillHex: 'FFFFFF',
+      frameLineHex: '000000',
+      frameLineWidthPt: 0.25,
+    });
+    const bare = chartOf({});
+    expect(bare.frameFillHex).toBeUndefined();
+    expect(bare.frameLineHex).toBeUndefined();
+  });
+
+  it('strokes a line series in its LineFormat’s colour, width and dash', () => {
+    const { line, colorHex } = formatted('line', lineFormat({ lns: 3, we: 2, icv: 0x0a }));
+    expect(colorHex).toBe('FF0000');
+    expect(line).toEqual({ colorHex: 'FF0000', widthPt: 3, dash: 'lgDashDot' });
+    expect(formatted('line', NO_LINE).line).toEqual({ none: true });
+  });
+
+  it('colours what is automatic by the series’ place in the plot order', () => {
+    // x9m and x9n: lines from the palette's 32 on, wrapping past 62 to 8;
+    // fills from its 24 on, wrapping past 63 to 8, each outlined in black.
+    const line = (iss: number) =>
+      chartOf({ kind: 'line', series: [dataFormat([AUTO_LINE], { iss })] }).series[0];
+    const fill = (iss: number) =>
+      chartOf({ series: [dataFormat([AUTO_LINE, AUTO_AREA], { iss })] }).series[0];
+    expect([0, 1, 7, 31, 38].map((iss) => line(iss)?.colorHex)).toEqual([
+      '000080',
+      'FF00FF',
+      '0000FF',
+      '000000',
+      '00FFFF',
+    ]);
+    expect([0, 1, 7, 39, 40, 55].map((iss) => fill(iss)?.colorHex)).toEqual([
+      '9999FF',
+      '993366',
+      'CCCCFF',
+      '333333',
+      '000000',
+      '808080',
+    ]);
+    expect(line(0)?.line).toEqual({ colorHex: '000080', widthPt: 1 });
+    expect(fill(0)?.line).toEqual({ colorHex: '000000', widthPt: 1 });
+    // x9p: a series whose DataFormat holds no format at all is as automatic.
+    expect(formatted('bar').colorHex).toBe('9999FF');
+  });
+
+  it('marks a series’ points as its MarkerFormat says', () => {
+    const marker = (m: Rec) => formatted('line', AUTO_LINE, m).marker;
+    // x9p's two: a square with no interior, a circle with no border.
+    expect(marker(markerFormat(1, 0x10, 0x0a, 0x0b, 200))).toEqual({
+      symbol: 'square',
+      sizePt: 10,
+      noFill: true,
+      line: { colorHex: 'FF0000', widthPt: 1 },
+    });
+    expect(marker(markerFormat(8, 0x20, 0x0a, 0x0b, 140))).toEqual({
+      symbol: 'circle',
+      sizePt: 7,
+      fillHex: '00FF00',
+      line: { none: true },
+    });
+    expect(marker(markerFormat(0, 0, 0x0a, 0x0b))).toEqual({ symbol: 'none' });
+  });
+
+  it('marks an automatic series in its own symbol and colour, whatever its line’s', () => {
+    // x9p's red 3 pt line kept the automatic 000080 diamond in its legend.
+    const series = formatted(
+      'line',
+      lineFormat({ we: 2, icv: 0x0a }),
+      markerFormat(0, 1, 0x4d, 0x4d),
+    );
+    expect(series.marker).toMatchObject({ symbol: 'diamond', sizePt: 5, fillHex: '000080' });
+    const symbols = Array.from(
+      { length: 10 },
+      (_, iss) =>
+        chartOf({ kind: 'line', series: [dataFormat([], { iss })] }).series[0]!.marker!.symbol,
+    );
+    expect(symbols).toEqual([
+      'diamond',
+      'square',
+      'triangle',
+      'x',
+      'star',
+      'circle',
+      'plus',
+      'dot',
+      'dash',
+      'diamond',
+    ]);
+  });
+
+  it('colours the slices of a varied pie in turn, and one point as its own DataFormat says', () => {
+    const point = dataFormat([areaFormat(0x0a)], { xi: 1 });
+    const pie = (varied: boolean) =>
+      chartOf({
+        kind: 'pie',
+        varied,
+        series: [[...dataFormat([AUTO_LINE, AUTO_AREA]), ...point]],
+      }).series[0]!;
+    expect(pie(true).pointColors).toEqual([
+      { idx: 0, colorHex: '9999FF' },
+      { idx: 1, colorHex: 'FF0000' },
+      { idx: 2, colorHex: 'FFFFCC' },
+    ]);
+    // x9p's pie with fVaried clear printed every slice in the first colour.
+    expect(pie(false)).toMatchObject({
+      colorHex: '9999FF',
+      pointColors: [{ idx: 1, colorHex: 'FF0000' }],
+    });
+  });
+});
+
+describe('one point’s own formats in an .xls chart', () => {
+  it('reads the line, the marker and the explosion a point’s DataFormat states', () => {
+    // x9l's smooth line: its third point's stretch green, its marker a red disc.
+    const point = dataFormat(
+      [lineFormat({ we: 2, icv: 0x39 }), markerFormat(8, 0, 0x08, 0x0a, 200)],
+      { xi: 2 },
+    );
+    const plain = dataFormat([AUTO_LINE], { xi: 1 });
+    const line = chartOf({
+      kind: 'line',
+      series: [[...dataFormat([AUTO_LINE]), ...plain, ...point]],
+    }).series[0]!;
+    expect(line.pointLines).toEqual([{ idx: 2, line: { colorHex: '339966', widthPt: 3 } }]);
+    expect(line.pointMarkers).toEqual([
+      {
+        idx: 2,
+        marker: {
+          symbol: 'circle',
+          sizePt: 10,
+          fillHex: 'FF0000',
+          line: { colorHex: '000000', widthPt: 1 },
+        },
+      },
+    ]);
+    const pieFormat = (percent: number): Rec => rec(0x100b, Uint8Array.of(...u16(percent)));
+    const pie = chartOf({
+      kind: 'pie',
+      series: [
+        [
+          ...dataFormat([AUTO_LINE, AUTO_AREA, pieFormat(0)]),
+          ...dataFormat([AUTO_LINE, AUTO_AREA, pieFormat(20)], { xi: 2 }),
+        ],
+      ],
+    }).series[0]!;
+    expect(pie.pointExplosions).toEqual([{ idx: 2, percent: 20 }]);
+    expect(pie.pointLines).toBeUndefined();
+  });
+
+  it('names the series of a data table with their keys in a legend', () => {
+    // 12843-1.xls: a Dat holding the table's own Legend, and no chart legend.
+    const table = (grbit: number) =>
+      block(rec(0x1063, Uint8Array.of(...u16(grbit))), [rec(0x1015, new Uint8Array(20))]);
+    expect(chartOf({ axes: [] }).hasLegend).toBe(false);
+    expect(chartOf({ after: table(0x07) }).hasLegend).toBe(false);
+    expect(chartOf({ after: table(0x0f) }).hasLegend).toBe(true);
+  });
+});
+
+describe('the outlines a chart draws', () => {
+  const measure = (text: string, sizePt: number): number => text.length * sizePt * 0.5;
+  const series = (line: NonNullable<Chart['series'][number]['line']>): Chart['series'] => [
+    { name: 'S', values: [3, 5, 2], colorHex: '9999FF', line },
+  ];
+  const chart = (
+    type: Chart['type'],
+    line: NonNullable<Chart['series'][number]['line']>,
+  ): Chart => ({
+    type,
+    categories: ['a', 'b', 'c'],
+    series: series(line),
+    hasLegend: true,
+  });
+  const rule = { colorHex: '0070C0', widthPt: 1.5 };
+  const sceneOf = (drawn: Chart) => buildChartScene(drawn, 300, 200, measure)!;
+
+  it('rules round an area, a slice and their legend keys as the series says', () => {
+    const area = sceneOf(chart('area', rule));
+    expect(area.polygons?.[0]).toMatchObject({ strokeHex: '0070C0', widthPt: 1.5 });
+    const pie = sceneOf(chart('pie', rule));
+    expect(pie.wedges.map((w) => [w.strokeHex, w.strokeWidthPt])).toEqual([
+      ['0070C0', 1.5],
+      ['0070C0', 1.5],
+      ['0070C0', 1.5],
+    ]);
+    expect(sceneOf(chart('pie', { none: true })).wedges[0]).not.toHaveProperty('strokeHex');
+    for (const scene of [area, pie, sceneOf(chart('bar', rule))]) {
+      expect(scene.rects.at(-1)).toMatchObject({ strokeHex: '0070C0', strokeWidthPt: 1.5 });
+    }
+  });
+
+  it('strokes the stretch to a point, and rules its slice, as the point says', () => {
+    const points = [{ idx: 2, line: { colorHex: '00B050', widthPt: 3 } }];
+    const drawn = (type: Chart['type'], line: NonNullable<Chart['series'][number]['line']>) => {
+      const base = chart(type, line);
+      const series = base.series.map((s) => ({ ...s, pointLines: points }));
+      return sceneOf({ ...base, hasLegend: false, series });
+    };
+    const joined = drawn('line', rule).polylines.filter((l) => l.widthPt > 1);
+    expect(joined.map((l) => [l.strokeHex, l.widthPt, l.points.length])).toEqual([
+      ['9999FF', 1.5, 2],
+      ['00B050', 3, 2],
+    ]);
+    expect(joined[1]!.points[0]).toEqual(joined[0]!.points[1]);
+    // LIBRE_OFFICE-100610-0.pptx: a pie's series states no line, its slices white.
+    expect(drawn('pie', { none: true }).wedges.map((w) => w.strokeHex)).toEqual([
+      undefined,
+      undefined,
+      '00B050',
+    ]);
+  });
+
+  it('draws a hollow marker in its outline alone', () => {
+    const scene = sceneOf({
+      type: 'line',
+      categories: ['a'],
+      lineMarkers: true,
+      hasLegend: false,
+      series: [
+        { values: [3], marker: { symbol: 'circle', sizePt: 8, noFill: true, line: rule } },
+        { values: [5], marker: { symbol: 'square', sizePt: 8, noFill: true, line: rule } },
+      ],
+    });
+    const marks = [...(scene.polygons ?? []), ...(scene.marks ?? [])];
+    expect(scene.wedges).toEqual([]);
+    expect(marks).toHaveLength(2);
+    for (const mark of marks) {
+      expect(mark).toMatchObject({ strokeHex: '0070C0', widthPt: 1.5 });
+      expect(mark.fillHex).toBeUndefined();
+      expect(mark.points.at(-1)).toEqual(mark.points[0]);
+    }
+  });
+});

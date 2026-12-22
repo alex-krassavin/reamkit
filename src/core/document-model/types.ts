@@ -2242,6 +2242,13 @@ export interface ChartSeries {
   readonly colorHex?: string; // c:spPr solidFill
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
   /**
+   * `c:dPt/c:spPr/a:ln` and `c:dPt/c:marker` — one point's own rule and marker,
+   * over its series': the outline of its slice or its column, or, in a line, the
+   * stretch that leads to it.
+   */
+  readonly pointLines?: ReadonlyArray<{ readonly idx: number; readonly line: ChartLineStyle }>;
+  readonly pointMarkers?: ReadonlyArray<{ readonly idx: number; readonly marker: ChartMarker }>;
+  /**
    * §21.2.2.61 `c:explosion` — how far a pie's slices stand out from its
    * centre, as a percentage of its radius: the series' own, and each point's
    * (`c:dPt/c:explosion`) over it.
@@ -2319,6 +2326,8 @@ export interface ChartMarker {
   readonly sizePt?: number;
   /** `c:marker/c:spPr/a:solidFill` — RRGGBB; absent, the series' own colour. */
   readonly fillHex?: string;
+  /** `c:marker/c:spPr/a:noFill` — its outline alone is drawn, over what lies beneath. */
+  readonly noFill?: boolean;
   /** `c:marker/c:spPr/a:ln` — its outline, or an x's, a star's, a plus's strokes. */
   readonly line?: ChartLineStyle;
 }

@@ -213,7 +213,8 @@ describe('xls chart sheets', () => {
     expect(read(2)).toMatchObject({ dispBlanksAs: 'span', series: [{ blanks: [1, 4, 5] }] });
     const zero = read(1);
     expect(zero?.dispBlanksAs).toBeUndefined();
-    expect(zero?.series[0]).toEqual({ values: [3, 0, 2, 6, 0, 0] });
+    expect(zero?.series[0]?.values).toEqual([3, 0, 2, 6, 0, 0]);
+    expect(zero?.series[0]?.blanks).toBeUndefined();
   });
 
   it('keeps a sheet-scoped name on its own sheet past a chart sheet', () => {

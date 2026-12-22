@@ -49,8 +49,10 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
+import type { BiffChartHost } from '@/excel/xls/biff-chart';
 import { ResourceStore, pt } from '@/core/ir';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
+import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import {
@@ -231,6 +233,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
     const xti = xtis[ixti];
     return xti && selfBooks.has(xti.book) ? cellsByTab.get(xti.tab) : undefined;
   };
+  const chartHost: BiffChartHost = { color: cfColor, theme: parseBiffTheme(globals), sheetCells };
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
@@ -245,7 +248,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
       chartData,
       dxfs,
       cfColor,
-      sheetCells,
+      chartHost,
     );
     cellsByTab.set(tab, grid.cells);
     placed.push({
@@ -265,7 +268,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   // nothing else, and reads its series from the sheets its ranges name.
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_CHART || bs.offset + 4 > wb.length) continue;
-    const sheet = readChartSheet(wb, view, bs, sharedStrings, chartData, cfColor, sheetCells);
+    const sheet = readChartSheet(wb, view, bs, sharedStrings, chartData, chartHost);
     if (sheet) placed.push({ tab, sheet });
   }
   placed.sort((a, b) => a.tab - b.tab);
@@ -422,11 +425,10 @@ function readChartSheet(
   bs: { readonly name: string; readonly offset: number },
   sharedStrings: ReadonlyArray<string>,
   chartData: Map<string, Chart>,
-  cfColor: (icv: number) => string | undefined,
-  sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined,
+  chartHost: BiffChartHost,
 ): Sheet | undefined {
   const records = readSubstream(wb, view, bs.offset);
-  const chart = parseBiffChart(records, [], sharedStrings, cfColor, sheetCells);
+  const chart = parseBiffChart(records, [], sharedStrings, chartHost);
   if (!chart) return undefined;
   const chartPartPath = `xls-chart-${chartData.size}`;
   chartData.set(chartPartPath, chart);
@@ -476,7 +478,7 @@ function readSheet(
   chartData: Map<string, Chart>,
   dxfs: Array<Dxf>,
   cfColor: (icv: number) => string | undefined,
-  sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined,
+  chartHost: BiffChartHost,
 ): {
   grid: ParsedWorksheet;
   images: Array<SheetImageRef>;
@@ -660,7 +662,7 @@ function readSheet(
   const chartHosts = new Set<number>();
   for (const { records: sub, at: chartAt } of nested) {
     if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
-    const chart = parseBiffChart(sub, cells, sharedStrings, cfColor, sheetCells);
+    const chart = parseBiffChart(sub, cells, sharedStrings, chartHost);
     if (chart) {
       const path = `xls-chart-${chartData.size}`;
       chartData.set(path, chart);

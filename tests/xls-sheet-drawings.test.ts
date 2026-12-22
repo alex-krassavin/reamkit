@@ -129,8 +129,14 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
   const bar = rec(0x1017, new Uint8Array(6));
   const series = rec(0x1003, new Uint8Array(12));
   const eof = rec(0x000a, new Uint8Array(0));
-  const axis = (wType: number): Uint8Array =>
-    rec(0x101d, Uint8Array.of(wType, 0, ...new Array<number>(16).fill(0)));
+  const block = (head: Uint8Array, body: ReadonlyArray<Uint8Array>): Array<Uint8Array> => [
+    head,
+    rec(0x1033, new Uint8Array(0)),
+    ...body,
+    rec(0x1034, new Uint8Array(0)),
+  ];
+  const axis = (wType: number, body: ReadonlyArray<Uint8Array>): Array<Uint8Array> =>
+    block(rec(0x101d, Uint8Array.of(wType, 0, ...new Array<number>(16).fill(0))), body);
   const axisLine = (id: number): Uint8Array => rec(0x1021, u16(id));
 
   it('reads a literal series from the chart’s data cache', () => {
@@ -161,24 +167,31 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
 
   it('rules an axis only where an AxisLineFormat of id 1 follows its Axis', () => {
     // x8f writes each axis's line alone; x8n, with gridlines, adds id 1.
-    const bare = chartOf([...values, ...chartWith([axis(0), axisLine(0), axis(1), axisLine(0)])]);
+    const bare = chartOf([
+      ...values,
+      ...chartWith([...axis(0, [axisLine(0)]), ...axis(1, [axisLine(0)])]),
+    ]);
     expect(bare?.gridLine).toEqual({ none: true });
     const ruled = chartOf([
       ...values,
-      ...chartWith([axis(0), axisLine(0), axis(1), axisLine(0), axisLine(1)]),
+      ...chartWith([...axis(0, [axisLine(0)]), ...axis(1, [axisLine(0), axisLine(1)])]),
     ]);
-    expect(ruled?.gridLine).toBeUndefined();
+    // With no LineFormat after it, an automatic line: x9m's black hairline.
+    expect(ruled?.gridLine).toEqual({ colorHex: '000000', widthPt: 0.25 });
   });
 
   it('rules the categories only where the category axis has gridlines', () => {
     // x8n rules its three columns' boundaries; x8f, without, rules nothing.
-    const bare = chartOf([...values, ...chartWith([axis(0), axisLine(0), axis(1), axisLine(0)])]);
+    const bare = chartOf([
+      ...values,
+      ...chartWith([...axis(0, [axisLine(0)]), ...axis(1, [axisLine(0)])]),
+    ]);
     expect(bare?.catGridLine).toBeUndefined();
     const ruled = chartOf([
       ...values,
-      ...chartWith([axis(0), axisLine(0), axisLine(1), axis(1), axisLine(0)]),
+      ...chartWith([...axis(0, [axisLine(0), axisLine(1)]), ...axis(1, [axisLine(0)])]),
     ]);
-    expect(ruled?.catGridLine).toEqual({});
+    expect(ruled?.catGridLine).toEqual({ colorHex: '000000', widthPt: 0.25 });
     // CatSerRange's fBetween (MS-XLS 2.4.39): x8n's 1 crosses between the
     // categories; 0 crosses on them, where the rules then stand.
     const catSerRange = (between: boolean): Uint8Array =>
@@ -186,7 +199,7 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     const crossing = (between: boolean) =>
       chartOf([
         ...values,
-        ...chartWith([axis(0), catSerRange(between), axisLine(1), axis(1), axisLine(0)]),
+        ...chartWith([...axis(0, [catSerRange(between), axisLine(1)]), ...axis(1, [axisLine(0)])]),
       ])?.crossBetween;
     expect(crossing(true)).toBe('between');
     expect(crossing(false)).toBe('midCat');
@@ -255,12 +268,6 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     );
     return rec(0x1066, d);
   };
-  const block = (head: Uint8Array, body: ReadonlyArray<Uint8Array>): Array<Uint8Array> => [
-    head,
-    rec(0x1033, new Uint8Array(0)),
-    ...body,
-    rec(0x1034, new Uint8Array(0)),
-  ];
   const frame = rec(0x1032, Uint8Array.of(0, 0, 2, 0));
   const seriesFormat = rec(0x1006, Uint8Array.of(0xff, 0xff, 0, 0, 0, 0, 0, 0));
   const serFmt = rec(0x100b, u16(0));
@@ -282,13 +289,14 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     expect(chart?.plotFillHex).toBe('FFFFFF');
   });
 
-  it('fills from the palette without a GelFrame, and not at all where automatic or none', () => {
+  it('fills from the palette without a GelFrame, white where automatic, and not at all where none', () => {
     const chartFill = (area: Uint8Array) =>
       chartOf([...values, ...chartWith(block(frame, [area, gelFrame(0xddeeff)]))])?.frameFillHex;
     expect(
       chartOf([...values, ...chartWith(block(frame, [areaFormat(1, false, 27)]))])?.frameFillHex,
     ).toBe('CCFFFF');
-    expect(chartFill(areaFormat(1, true, 27))).toBeUndefined();
+    // x9m's automatic chart area prints white.
+    expect(chartFill(areaFormat(1, true, 27))).toBe('FFFFFF');
     expect(chartFill(areaFormat(0, false, 27))).toBeUndefined();
   });
 });

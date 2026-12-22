@@ -614,7 +614,7 @@ function buildLegendBlock(
     const colorHex = seriesColor(s, i, chart.seriesColorCycle);
     const type = s.type ?? chart.type;
     const name = legendSeriesName(s, i);
-    if (type !== 'line' && type !== 'scatter') return { name, colorHex };
+    if (type !== 'line' && type !== 'scatter') return { name, colorHex, outline: barOutline(s) };
     // The key stands for what the series LOOKS like: its line at its own width
     // and dash, its marker in the middle, or the marker alone where the line
     // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
@@ -1570,10 +1570,11 @@ function sliceLabel(
  * of it.
  *
  * @param series The series the bar belongs to.
+ * @param idx    The point it stands for, whose own rule comes first.
  * @returns The stroke fields, or an empty object when the series has no rule.
  */
-function barOutline(series: ChartSeries): Partial<ChartRect> {
-  const ln = series.line;
+function barOutline(series: ChartSeries, idx?: number): Partial<ChartRect> {
+  const ln = lineAt(series, idx);
   if (!ln || ln.none === true || !ln.colorHex) return {};
   return {
     strokeHex: ln.colorHex,
@@ -1669,7 +1670,7 @@ export function buildBarScene(
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
         const color = pointColor(series, c) ?? seriesColor(series, s, chart.seriesColorCycle);
-        const outline = barOutline(series);
+        const outline = barOutline(series, c);
         if (horizontal)
           put({ x: f.x0 + lo, y: along, w: span, h: barW, fillHex: color, ...outline });
         else put({ x: along, y: f.y0 + lo, w: barW, h: span, fillHex: color, ...outline });
@@ -1708,7 +1709,7 @@ export function buildBarScene(
         const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
         const color = pointColor(series, c) ?? seriesColor(series, s, chart.seriesColorCycle);
         const along = slotStart + b * pitch;
-        const outline = barOutline(series);
+        const outline = barOutline(series, c);
         if (horizontal) {
           const bx = f.x0 + f.zeroOffset + Math.min(0, len);
           put({ x: bx, y: along, w: Math.abs(len), h: barW, fillHex: color, ...outline });
@@ -1959,11 +1960,13 @@ function pushComboLines(
         f.y0 + at(series.values[c] ?? 0),
       ]);
       if (chart.lineMarkers && series.type === 'line') {
-        for (const [px, py] of pts) pushMarker(sink, chart, series, s, px, py, color);
+        pts.forEach(([px, py], k) => {
+          pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
+        });
       }
-      if (series.line?.none) continue;
+      if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
-        f.polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
+        f.polylines.push(...joinedPoints(chart, series, pts, run, color));
       }
       if (pts.length === 1 && runs.length === 1) {
         const [px, py] = pts[0]!;
@@ -1984,11 +1987,20 @@ function areaBand(
   f: CartesianFrame,
   xAt: (c: number) => number,
   fillHex: string,
+  line: ChartLineStyle | undefined,
 ): ChartPolygon {
   const pts: Array<readonly [number, number]> = [];
   for (let c = 0; c < f.nCats; c++) pts.push([xAt(c), f.y0 + f.valueOffset(top[c] ?? 0)]);
   for (let c = f.nCats - 1; c >= 0; c--) pts.push([xAt(c), f.y0 + f.valueOffset(base[c] ?? 0)]);
-  return { points: pts, fillHex, strokeHex: fillHex, widthPt: 1 };
+  // §21.2.2.198 — the outline the series states, all the way round; without one
+  // a rule of the fill's own colour closes the seam between two bands.
+  const ruled = line?.none ? undefined : line?.colorHex;
+  return {
+    points: ruled ? [...pts, pts[0]!] : pts,
+    fillHex,
+    strokeHex: ruled ?? fillHex,
+    widthPt: ruled ? (line?.widthPt ?? 0.75) : 1,
+  };
 }
 
 /**
@@ -2027,7 +2039,9 @@ export function buildAreaScene(
           : 1;
         return b + (series.values[c] ?? 0) / denom;
       });
-      polygons.push(areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle)));
+      polygons.push(
+        areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle), series.line),
+      );
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
     }
   } else {
@@ -2036,7 +2050,9 @@ export function buildAreaScene(
     for (let s = chart.series.length - 1; s >= 0; s--) {
       const series = chart.series[s]!;
       const top = Array.from({ length: nCats }, (_, c) => series.values[c] ?? 0);
-      polygons.push(areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle)));
+      polygons.push(
+        areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle), series.line),
+      );
     }
   }
   return {
@@ -2206,10 +2222,10 @@ export function buildScatterScene(
       const px = xAt(series.xValues?.[i] ?? i);
       const py = yAt(series.values[i] ?? 0);
       pts.push([px, py]);
-      if (marks) pushMarker(sink, chart, series, s, px, py, color);
+      if (marks) pushMarker(sink, chart, markedAt(series, i), s, px, py, color);
     }
     if (joinsPoints(chart, series) && pts.length >= 2) {
-      polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
+      polylines.push(...joinedPoints(chart, series, pts, [...pts.keys()], color));
     }
   }
   legend.emit({ rects, labels, polylines, ...sink });
@@ -2282,6 +2298,67 @@ const MARKER_LINE_PT = 0.75;
  * @param color  The series colour, for a marker with no fill or line of its own.
  * @param mostPt The most it may measure, in a legend's key.
  */
+/** A series' rule, or the one of its points' that has its own. */
+function lineAt(series: ChartSeries, idx?: number): ChartLineStyle | undefined {
+  return (idx === undefined ? undefined : atPoint(series.pointLines, idx)?.line) ?? series.line;
+}
+
+/** The series as the point at `idx` is marked: with that point's own marker, if it has one. */
+function markedAt(series: ChartSeries, idx: number): ChartSeries {
+  const own = atPoint(series.pointMarkers, idx)?.marker;
+  return own ? { ...series, marker: { ...series.marker, ...own } } : series;
+}
+
+/**
+ * The strokes that join a series' points: one through them all, broken where a
+ * point states a rule of its own, which the stretch leading to it takes — or
+ * none, where that point's `a:ln` draws nothing. So Excel prints x9l's line
+ * whose third point alone is green.
+ *
+ * @param points  Where the points stand.
+ * @param indexes Which point of the series each is.
+ */
+function joinedPoints(
+  chart: Chart,
+  series: ChartSeries,
+  points: ReadonlyArray<readonly [number, number]>,
+  indexes: ReadonlyArray<number>,
+  color: string,
+): Array<ChartPolyline> {
+  const whole = seriesStroke(chart, series);
+  if (!series.pointLines) return [{ points, strokeHex: color, ...whole }];
+  const out: Array<ChartPolyline> = [];
+  let own: ChartLineStyle | undefined;
+  let run: Array<readonly [number, number]> = [points[0]!];
+  const flush = (): void => {
+    if (run.length < 2 || (own ?? series.line)?.none) return;
+    out.push(
+      own
+        ? {
+            points: run,
+            strokeHex: own.colorHex ?? color,
+            ...seriesStroke(chart, { ...series, line: { ...series.line, ...own } }),
+          }
+        : { points: run, strokeHex: color, ...whole },
+    );
+  };
+  for (let i = 1; i < points.length; i++) {
+    const next = atPoint(series.pointLines, indexes[i]!)?.line;
+    if (next !== own) {
+      flush();
+      run = [points[i - 1]!];
+      own = next;
+    }
+    run.push(points[i]!);
+  }
+  flush();
+  return out;
+}
+
+function onCircle(cx: number, cy: number, r: number, rad: number): readonly [number, number] {
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+
 function pushMarker(
   sink: MarkerSink,
   chart: Chart,
@@ -2299,7 +2376,7 @@ function pushMarker(
     marker?.sizePt ?? (marker ? MARKER_PT : autoMarkerPt(seriesStroke(chart, series).widthPt));
   const size = Math.min(own, mostPt);
   const r = size / 2;
-  const fillHex = marker?.fillHex ?? color;
+  const fillHex = marker?.noFill ? undefined : (marker?.fillHex ?? color);
   const widthPt = marker?.line?.widthPt ?? chart.autoLinePt ?? MARKER_LINE_PT;
   const strokeHex = marker?.line?.none ? undefined : (marker?.line?.colorHex ?? color);
   const stroke = strokeHex ? { strokeHex, widthPt } : {};
@@ -2310,10 +2387,11 @@ function pushMarker(
     [x + left, y + half],
   ];
   const filled = (points: ChartPolygon['points']): void => {
-    sink.marks.push({ points, fillHex, ...stroke });
+    if (fillHex) sink.marks.push({ points, fillHex, ...stroke });
+    else if (strokeHex) sink.marks.push({ points: [...points, points[0]!], ...stroke });
   };
   const strokes = (...lines: ReadonlyArray<ChartPolygon['points']>): void => {
-    if (marker?.fillHex) sink.marks.push({ points: box(-r, r, r), fillHex });
+    if (marker?.fillHex) sink.marks.push({ points: box(-r, r, r), fillHex: marker.fillHex });
     if (strokeHex) for (const points of lines) sink.marks.push({ points, strokeHex, widthPt });
   };
   const rising: ChartPolygon['points'] = [
@@ -2334,6 +2412,10 @@ function pushMarker(
   ];
   switch (symbol) {
     case 'circle':
+      if (!fillHex) {
+        filled(Array.from({ length: 32 }, (_, i) => onCircle(x, y, r, (i * Math.PI) / 16)));
+        return;
+      }
       sink.wedges.push({
         cx: x,
         cy: y,
@@ -2428,7 +2510,7 @@ export function buildLineScene(
         const x = f.x0 + c * f.slot + f.slot / 2;
         const y = f.y0 + at(series.values[c] ?? 0);
         pts.push([x, y]);
-        if (chart.lineMarkers) pushMarker(sink, chart, series, s, x, y, color);
+        if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), s, x, y, color);
         if (chart.showValues)
           f.labels.push(
             centeredLabel(
@@ -2440,9 +2522,9 @@ export function buildLineScene(
           );
       }
       // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
-      if (series.line?.none) continue;
+      if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
-        f.polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
+        f.polylines.push(...joinedPoints(chart, series, pts, run, color));
       } else if (pts.length === 1 && runs.length === 1) {
         // A single data point: a small marker so it is visible.
         const [px, py] = pts[0]!;
@@ -2467,6 +2549,20 @@ const sliceColor = (series: ChartSeries, i: number, cycle?: ReadonlyArray<string
   const palette = cycle && cycle.length > 0 ? cycle : SERIES_COLORS;
   return pointColor(series, i) ?? palette[i % palette.length]!;
 };
+
+/**
+ * The rule round a slice: the one its series states (§21.2.2.198), none where it
+ * says none, and a white one where it says nothing.
+ */
+function sliceOutline(
+  series: ChartSeries,
+  idx?: number,
+): Pick<ChartWedge, 'strokeHex' | 'strokeWidthPt'> {
+  const line = lineAt(series, idx);
+  if (line?.none) return {};
+  if (!line?.colorHex) return { strokeHex: 'FFFFFF' };
+  return { strokeHex: line.colorHex, strokeWidthPt: line.widthPt ?? 0.75 };
+}
 
 /**
  * Lay out a pie/doughnut {@link Chart} into a {@link ChartScene}: the first
@@ -2503,6 +2599,7 @@ export function buildPieScene(
   const legendEntries: Array<LegendEntry> = values.map((_, i) => ({
     name: chart.categories[i] ?? String(i + 1),
     colorHex: sliceColor(series, i, chart.seriesColorCycle),
+    outline: barOutline(series, i),
   }));
   const legend = layoutLegend(
     legendEntries,
@@ -2705,11 +2802,13 @@ export function buildPieScene(
     for (let i = 0; i < values.length; i++) {
       if ((values[i] ?? 0) <= 0) continue;
       const a0 = starts[i]!;
+      const rule = sliceOutline(series, i);
       polygons.push({
         points: [d.centre(i), ...arcPoints(a0, a0 + sweeps[i]!, (t) => d.point(i, t, r))],
         fillHex: sliceColor(series, i, chart.seriesColorCycle),
-        strokeHex: 'FFFFFF',
-        widthPt: 0.75,
+        ...(rule.strokeHex
+          ? { strokeHex: rule.strokeHex, widthPt: rule.strokeWidthPt ?? 0.75 }
+          : {}),
       });
     }
   } else {
@@ -2723,12 +2822,20 @@ export function buildPieScene(
         startRad: starts[i]!,
         sweepRad: sweeps[i]!,
         fillHex: sliceColor(series, i, chart.seriesColorCycle),
-        strokeHex: 'FFFFFF',
+        ...sliceOutline(series, i),
       });
     }
     // Punch the hole: a white disc over the wedge centres (drawn after slices).
     if (holeR > 0) {
-      wedges.push({ cx, cy, r: holeR, startRad: 0, sweepRad: -2 * Math.PI, fillHex: 'FFFFFF' });
+      wedges.push({
+        cx,
+        cy,
+        r: holeR,
+        startRad: 0,
+        sweepRad: -2 * Math.PI,
+        fillHex: 'FFFFFF',
+        ...(series.line ? sliceOutline(series) : {}),
+      });
     }
   }
 
@@ -3038,6 +3145,8 @@ interface LegendEntry {
   readonly colorHex: string;
   /** A line series' key: its line's stroke, or no line at all; absent, a filled box. */
   readonly line?: Pick<ChartPolyline, 'widthPt' | 'strokeDash'> | 'none';
+  /** The rule round a filled box: the series' own. */
+  readonly outline?: Partial<ChartRect>;
   /** Stamps the series' marker at the key's centre, no larger than `mostPt`. */
   readonly mark?: (sink: MarkerSink, x: number, y: number, mostPt: number) => void;
 }
@@ -3058,6 +3167,14 @@ interface LegendLayout {
 /** The most of its name's type size a key's marker measures (probe x9j: 6 pt at 10). */
 const KEY_MARKER_SHARE = 0.6;
 
+// The key of a filled series, in shares of its name's type size, as Excel prints
+// probe x9r at 10 and 18 pt: a square ruled on its edge, the rule no wider than
+// the cap (6 pt draws as 4 at 10 pt and as 6 at 18).
+const KEY_SIDE = 0.549;
+const KEY_GAP = 0.24;
+const KEY_RISE = 0.028;
+const KEY_RULE_MOST = 0.4;
+
 // Generic legend over (name, colour) entries — series for bar/line, categories
 // (slices) for pie. Reserves a right column or a bottom row.
 function layoutLegend(
@@ -3074,15 +3191,25 @@ function layoutLegend(
   }
   const sw = face.sizePt; // key height reference
   const gap = 4;
-  // Neither reader draws the key as a square: Excel and Calc both draw a WIDE,
-  // flat swatch about twice the text height across — 57362.xlsx's key is 20 x
-  // 4.5pt against a 9pt label. A line key is the same width, drawn as the
-  // stroke it stands for.
-  const keyW = sw * 2.2;
-  const keyH = sw * 0.55;
+  // Beside a line's key every key is as wide as the line's: 57362.xlsx, bars and
+  // a line, has them 20 x 4.5pt against a 9pt label. Among filled ones alone a
+  // key is a square.
+  const wide = entries.some((e) => e.line);
+  const keyH = sw * KEY_SIDE;
+  const keyW = wide ? sw * 2.2 : keyH;
+  const nameX = keyW + (wide ? 3 : sw * KEY_GAP);
   const key = (ink: LegendInk, x: number, y: number, e: LegendEntry): void => {
     if (!e.line) {
-      ink.rects.push({ x, y: y + (sw - keyH) / 2, w: keyW, h: keyH, fillHex: e.colorHex });
+      const rule = e.outline?.strokeWidthPt;
+      ink.rects.push({
+        x,
+        y: wide ? y + (sw - keyH) / 2 : y + 1 + sw * KEY_RISE,
+        w: keyW,
+        h: keyH,
+        fillHex: e.colorHex,
+        ...e.outline,
+        ...(rule === undefined ? {} : { strokeWidthPt: Math.min(rule, sw * KEY_RULE_MOST) }),
+      });
       return;
     }
     const mid = y + sw / 2;
@@ -3095,7 +3222,7 @@ function layoutLegend(
     }
     e.mark?.(ink, x + keyW / 2, mid, sw * KEY_MARKER_SHARE);
   };
-  const entryW = (e: LegendEntry): number => keyW + 3 + widthIn(measure, e.name, face) + gap * 2;
+  const entryW = (e: LegendEntry): number => nameX + widthIn(measure, e.name, face) + gap * 2;
 
   if (pos === 'r' || pos === 'l') {
     const colW = entries.reduce((w, e) => Math.max(w, entryW(e)), 0);
@@ -3109,7 +3236,7 @@ function layoutLegend(
           key(ink, lx, ly, e);
           ink.labels.push({
             text: e.name,
-            x: lx + keyW + 3,
+            x: lx + nameX,
             y: ly + 1,
             ...face,
             align: 'left',
@@ -3130,7 +3257,7 @@ function layoutLegend(
         key(ink, lx, ly, e);
         ink.labels.push({
           text: e.name,
-          x: lx + keyW + 3,
+          x: lx + nameX,
           y: ly + 1,
           ...face,
           align: 'left',
@@ -3190,6 +3317,12 @@ function withReversedCategories(chart: Chart): Chart {
       values: Array.from({ length: n }, (_, i) => s.values[flip(i)] ?? 0),
       ...(s.pointColors
         ? { pointColors: s.pointColors.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointLines
+        ? { pointLines: s.pointLines.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointMarkers
+        ? { pointMarkers: s.pointMarkers.map((p) => ({ ...p, idx: flip(p.idx) })) }
         : {}),
       ...(s.pointLabels
         ? { pointLabels: s.pointLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }

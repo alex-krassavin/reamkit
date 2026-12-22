@@ -824,6 +824,21 @@ describe('line chart', () => {
     `<c:pt idx="2"><c:v>5</c:v></c:pt><c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
     `<c:axId val="1"/><c:axId val="2"/></c:barChart>`;
 
+  it('reads one point’s own line and marker (c:dPt)', () => {
+    const xml = `<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:ser>
+      <c:idx val="0"/><c:marker><c:symbol val="none"/></c:marker>
+      <c:dPt><c:idx val="2"/><c:marker><c:symbol val="circle"/><c:size val="10"/><c:spPr><a:noFill/>
+        </c:spPr></c:marker><c:spPr><a:ln w="38100"><a:solidFill><a:srgbClr val="00B050"/>
+        </a:solidFill></a:ln></c:spPr></c:dPt>
+      <c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt>
+        </c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`;
+    const series = parseChart(enc.encode(xml), defaultColorResolver)?.series[0];
+    expect(series?.pointLines).toEqual([{ idx: 2, line: { colorHex: '00B050', widthPt: 3 } }]);
+    expect(series?.pointMarkers).toEqual([
+      { idx: 2, marker: { symbol: 'circle', sizePt: 10, noFill: true } },
+    ]);
+  });
+
   it.each([
     ['a line chart', ''],
     ['a combo beside bars', bars],

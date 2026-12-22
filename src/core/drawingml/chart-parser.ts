@@ -601,8 +601,11 @@ function styleNodes(tree: ReadonlyArray<PoNode>): Array<PoNode> {
  */
 function seriesLineFactor(style: number): number {
   if (style > 8 && style <= 48) return style > 24 && style <= 32 ? 7 : 5;
-  return 3;
+  return AUTO_SERIES_LINE_FACTOR;
 }
+
+/** …in a chart of the default style. */
+export const AUTO_SERIES_LINE_FACTOR = 3;
 
 /** `{ [role]: node }` when there is a node — the shape `ChartTextNodes` takes. */
 function withNode<TRole extends string>(
@@ -646,7 +649,17 @@ function parseSeries(
     });
   const pointLabelPlacements = labelPlacements(ser);
   const line = lineStyleOf(ser, resolveColor);
-  const marker = seriesMarker(ser, resolveColor, index, line?.widthPt ?? autoSeriesLinePt);
+  const linePt = line?.widthPt ?? autoSeriesLinePt;
+  const marker = seriesMarker(ser, resolveColor, index, linePt);
+  const points = poChildren(ser)
+    .filter((c) => poIs(c, 'c:dPt'))
+    .map((dPt) => ({
+      idx: Number(poVal(poChildren(dPt).find((c) => poIs(c, 'c:idx'))) ?? 0),
+      line: lineStyleOf(dPt, resolveColor),
+      marker: seriesMarker(dPt, resolveColor, index, linePt),
+    }));
+  const pointLines = points.flatMap((p) => (p.line ? [{ idx: p.idx, line: p.line }] : []));
+  const pointMarkers = points.flatMap((p) => (p.marker ? [{ idx: p.idx, marker: p.marker }] : []));
   // Keep the references so the reader can resolve them when nothing is cached.
   const valuesRef = valNode ? refFormula(valNode) : undefined;
   const nameRef = refFormula(poChildren(ser).find((c) => poIs(c, 'c:tx')));
@@ -658,6 +671,8 @@ function parseSeries(
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
     ...(pointColors.length > 0 ? { pointColors } : {}),
+    ...(pointLines.length > 0 ? { pointLines } : {}),
+    ...(pointMarkers.length > 0 ? { pointMarkers } : {}),
     ...(pointLabels.length > 0 ? { pointLabels } : {}),
     ...(explosion ? { explosion } : {}),
     ...(pointExplosions.length > 0 ? { pointExplosions } : {}),
@@ -710,13 +725,15 @@ function seriesMarker(
   const spPr = poChildren(node).find((c) => poIs(c, 'c:spPr'));
   const solid = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:solidFill')) : undefined;
   const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const noFill = spPr !== undefined && poChildren(spPr).some((c) => poIs(c, 'a:noFill'));
   const line = lineStyleOf(node, resolveColor);
   const sized = sizePt !== undefined && sizePt > 0;
-  if (!named && !sized && !fillHex && !line) return undefined;
+  if (!named && !sized && !fillHex && !noFill && !line) return undefined;
   return {
     symbol: named ? (symbol as ChartMarkerSymbol) : AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!,
     ...(sized ? { sizePt } : named ? {} : { sizePt: autoMarkerPt(linePt) }),
     ...(fillHex ? { fillHex } : {}),
+    ...(noFill ? { noFill } : {}),
     ...(line ? { line } : {}),
   };
 }
@@ -1066,7 +1083,16 @@ function lineStyleOf(
   owner: PoNode | undefined,
   resolveColor: ColorResolver,
 ): ChartLineStyle | undefined {
-  const spPr = owner ? poChildren(owner).find((c) => poIs(c, 'c:spPr')) : undefined;
+  return lineOfShape(
+    owner ? poChildren(owner).find((c) => poIs(c, 'c:spPr')) : undefined,
+    resolveColor,
+  );
+}
+
+function lineOfShape(
+  spPr: PoNode | undefined,
+  resolveColor: ColorResolver,
+): ChartLineStyle | undefined {
   const ln = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:ln')) : undefined;
   if (!ln) return undefined;
   if (poChildren(ln).some((c) => poIs(c, 'a:noFill'))) return { none: true };
@@ -1085,6 +1111,39 @@ function lineStyleOf(
     ...(colorHex ? { colorHex } : {}),
     ...(widthPt !== undefined ? { widthPt } : {}),
     ...(dash ? { dash } : {}),
+  };
+}
+
+/** What a shape properties element (`spPr`) on its own states of a fill and a line. */
+export interface ShapeProperties {
+  readonly fillHex?: string;
+  /** `<a:noFill/>`: nothing is filled. */
+  readonly noFill?: boolean;
+  readonly line?: ChartLineStyle;
+}
+
+/**
+ * Read a shape properties element that stands as a document of its own, as
+ * Excel keeps a chart part's in the ShapePropsStream records of an `.xls`.
+ *
+ * @param xml          The XML, UTF-8.
+ * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @returns The solid fill and the line it states, each absent where it does not.
+ */
+export function parseShapeProperties(
+  xml: Uint8Array,
+  resolveColor: ColorResolver,
+): ShapeProperties {
+  const tree = parser.parse(decoder.decode(xml)) as Array<PoNode>;
+  const spPr = tree.find((c) => poTag(c)?.endsWith(':spPr') === true);
+  if (!spPr) return {};
+  const solid = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
+  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const line = lineOfShape(spPr, resolveColor);
+  return {
+    ...(fillHex ? { fillHex } : {}),
+    ...(poChildren(spPr).some((c) => poIs(c, 'a:noFill')) ? { noFill: true } : {}),
+    ...(line ? { line } : {}),
   };
 }
 
