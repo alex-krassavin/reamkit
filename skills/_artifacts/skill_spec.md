@@ -1256,6 +1256,37 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### The runs after a note's mark that ends a right-to-left stretch stand in it — 2026-12-22, reamkit 1.38.0 (v1 after the `.pptx` East Asian face)
+
+- **Change:** in a left-to-right paragraph where a note's mark ends a
+  right-to-left stretch and no run marked `w:rtl` follows, Word for Mac sets
+  the runs after the mark inside that stretch, to the mark's left: " ab"
+  after "نص " and a footnote's "12" is "ab 12 صن", and
+  " ab cd" so too, whether or not the mark's own run is marked `w:rtl`, in
+  Arabic and in Hebrew. They stand apart from the mark, the stretch's level
+  between them: "ab" straight after the "13" is "ab13 صن", where
+  one stretch would join them, "13ab". Where a run marked `w:rtl` follows
+  later, or digits stand where the mark does, the Latin stays outside, to
+  the right, as Ream had it everywhere (our probes nf3 row 1 and nf4 rows
+  1–4 and 8, against nf4 rows 5–7, 20.12). Under `'word'`
+  `wordMarkTail` (core/bidi) finds where those runs start; the levels read
+  them as the stretch's, `wordSegmentStretches` gives them a stretch of
+  their own, and its `BidiStretch.apartLevel` is the level `lineVisualOrder`
+  puts between the two. The other profiles are as they were.
+- **Skills:** none.
+- **Checks:**
+  - `tests/word-rtl-numbers.test.ts`, one case more, failing on 5b7d7b4 in
+    its three rows inside the stretch: a mark before " ab", before "ab", and
+    one not marked `w:rtl`; its rows outside, a run marked `w:rtl` after the
+    Latin and digits in the mark's place, hold in both.
+  - nf1 to nf4 under `'word'` against Word (`cmp-spans.py`, digits as one):
+    7 of the 72 lines off on 5b7d7b4, 1 now, nf1 row 4 (below).
+  - The corpus, 1156 Word documents under `'word'`: no page changes. Its two
+    right-to-left documents with notes (tdf129659, tdf118361) each have a
+    run marked `w:rtl` after the mark.
+- **Open:** a right-to-left paragraph is not measured, and is left as it
+  was.
+
 ### A `.pptx` run's East Asian face, each face inherited on its own — 2026-12-22, reamkit 1.38.0 (v1 after the `.ppt` East Asian face)
 
 - **Change:** a DrawingML run's `a:ea` (§21.1.2.3.3) is read as the face
@@ -2248,7 +2279,8 @@ the 500-line limit.
 - **Open:**
   - Where a mark ends a right-to-left stretch and a run not marked `w:rtl`
     follows it to the paragraph's end, Word sets that run inside the stretch
-    (nf3 row 1, nf4 rows 1–4 and 8), as before.
+    (nf3 row 1, nf4 rows 1–4 and 8), as before. Closed 2026-12-22 (the
+    runs after a note's mark, above).
   - Footnotes numbered again on each page (`w:numRestart w:val="eachPage"`,
     sprmSRncFtn 2) are read but count on through the document from 1. None
     of the corpus's 1114 readable `.docx` and 34 `.doc` (21 of the corpus,
@@ -2360,7 +2392,8 @@ the 500-line limit.
   - A right-to-left paragraph's number ending in a digit stands to the
     left of left-to-right text after it ("3.12.45" before "R|"), where Word
     sets it at the line's right: the stretches meet at level 2, and Ream's
-    levels join them. Next.
+    levels join them. Closed by the stretches set apart (113fa96): the 195
+    lines of lv1, lv2, lnb1 and lnb2 stand in Word's order (22.12).
   - A number of a level of Arabic letters, "%1.%2." of arabicAlpha 12
     ("3.س."), draws its "3" in the ascii face under he-IL, and in a
     left-to-right paragraph under a mark marked `w:rtl` "3.س.45" is bold and
@@ -2450,13 +2483,15 @@ the 500-line limit.
     `w:rtl` follows it to the paragraph's end, Word sets that run inside the
     stretch too ("ab" of "نص " + mark + " ab" to the left of the mark); where
     a right-to-left run follows it, outside. Not modelled (nf4 rows 1–4, 8).
+    Closed 2026-12-22 (the runs after a note's mark, above).
   - In a right-to-left paragraph a mark marked `w:rtl` alone between two
     runs not marked splits them in Word; Ream's levels join it to them, as
-    before (nf3 row 6).
+    before (nf3 row 6). Closed by the stretches set apart (113fa96).
   - A `w:fldSimple` `PAGE` result Word updates in the document's default
     font, not its run's; Ream keeps the run's (nf1 row 4).
   - `w:numStart` of `w:footnotePr` and `w:endnotePr` is not read: Word
-    numbers nf1's notes from 12 and 34, Ream from 1.
+    numbers nf1's notes from 12 and 34, Ream from 1. Closed: a section's is
+    read (`settings-parser.ts`), and nf1's notes are numbered as Word's.
   - Marks of the author's own (`w:customMarkFollows`) and marks in other
     numerals than decimal are not measured.
 

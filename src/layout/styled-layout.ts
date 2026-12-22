@@ -204,7 +204,13 @@ import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
-import { analyzeString, hasBidiCharacters, segmentLevels, wordSegmentStretches } from '@/core/bidi';
+import {
+  analyzeString,
+  hasBidiCharacters,
+  segmentLevels,
+  wordMarkTail,
+  wordSegmentStretches,
+} from '@/core/bidi';
 import {
   FORCED_BREAK,
   breakLines,
@@ -12320,8 +12326,17 @@ function tokenizeParagraph(
   if (wordModel) {
     const index = wordSegmentStretches(segments, baseDir);
     const paragraphLevel = baseDir === 'rtl' ? 1 : 0;
+    // The runs after a note's mark that ends a right-to-left stretch stand
+    // in it, apart from the mark (nf4).
+    const tail = wordMarkTail(segments, baseDir);
     const records: Array<BidiStretch> = [];
-    for (const i of index) records[i] ??= { index: i, paragraphLevel };
+    for (const [k, i] of index.entries()) {
+      records[i] ??= {
+        index: i,
+        paragraphLevel,
+        ...(k >= tail ? { apartLevel: paragraphLevel + 1 } : {}),
+      };
+    }
     if (records.length > 1) stretches = index.map((i) => records[i]!);
   }
 

@@ -126,7 +126,7 @@ export function lineVisualOrder(line: Line): Array<number> {
     const own = tok.bidiStretch;
     if (own !== undefined) {
       if (stretch !== undefined && own.index !== stretch.index) {
-        levels.push(own.paragraphLevel);
+        levels.push(own.apartLevel ?? own.paragraphLevel);
         tokenAt.push(-1);
       }
       stretch = own;

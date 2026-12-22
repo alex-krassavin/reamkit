@@ -372,6 +372,40 @@ function segmentRtl(
 }
 
 /**
+ * Under Word's model, where the last runs of a left-to-right paragraph stand
+ * inside the right-to-left stretch a note's mark ends. Word for Mac sets the
+ * " ab" after "نص " and a footnote's mark inside their stretch, to
+ * the mark's left ("ab 12 صن"), and " ab cd" and "ab" so too,
+ * whether or not the mark's own run is marked `w:rtl`, in Arabic and in
+ * Hebrew; where a run marked `w:rtl` follows later in the paragraph, or
+ * digits stand where the mark does, the Latin stays outside (our probes nf3
+ * and nf4, 20.12). A right-to-left paragraph was not measured. The runs stand
+ * apart from the mark, as two stretches do, at the stretch's level: "ab"
+ * straight after a footnote's "13" is "ab 13 صن", not "13ab صن".
+ *
+ * @param segments The paragraph's segments, in logical order.
+ * @param baseDir  The paragraph base direction.
+ * @returns The index of the first segment that joins the mark's stretch, or
+ *          the number of segments where none does.
+ */
+export function wordMarkTail(segments: ReadonlyArray<BidiSegment>, baseDir: 'ltr' | 'rtl'): number {
+  if (baseDir !== 'ltr') return segments.length;
+  let tail = segments.length;
+  let rtl: boolean | undefined;
+  segments.forEach((seg, i) => {
+    if (seg.object !== true && seg.text.length === 0) return;
+    const segRtl = segmentRtl(seg, rtl, baseDir, 'word');
+    if (seg.noteMark === true) {
+      if (rtl === true) tail = i + 1;
+    } else if (seg.rtl === true) {
+      tail = segments.length;
+    }
+    rtl = segRtl;
+  });
+  return tail;
+}
+
+/**
  * Under Word's model, which of its paragraph's stretches each segment stands
  * in, where Word keeps two stretches apart: a stretch ends where the stated
  * direction changes (a note's mark running as {@link wordNoteMarkRtl} says) and
@@ -396,15 +430,21 @@ export function wordSegmentStretches(
   baseDir: 'ltr' | 'rtl',
 ): Array<number> {
   const out: Array<number> = [];
+  const tail = wordMarkTail(segments, baseDir);
   let index = -1;
   let rtl: boolean | undefined;
   let marker: boolean | undefined;
-  for (const seg of segments) {
+  let inTail = false;
+  for (const [i, seg] of segments.entries()) {
     const empty = seg.object !== true && seg.text.length === 0;
     if (!empty) {
-      const segRtl = segmentRtl(seg, rtl, baseDir, 'word');
+      const segRtl = i >= tail || segmentRtl(seg, rtl, baseDir, 'word');
       const segMarker = seg.marker === true;
-      if (index < 0 || segRtl !== rtl || segMarker !== marker) index++;
+      // The runs after a note's mark that ends its stretch stand apart from
+      // it (see `wordMarkTail`): a stretch of their own.
+      const opensTail = i >= tail && !inTail;
+      if (index < 0 || segRtl !== rtl || segMarker !== marker || opensTail) index++;
+      if (opensTail) inTail = true;
       rtl = segRtl;
       marker = segMarker;
     }
@@ -452,14 +492,18 @@ function stretchLevels(
 ): Array<number> {
   const all: Array<number> = [];
   const stretches: Array<Stretch> = [];
-  for (const seg of segments) {
+  const tail = model === 'word' ? wordMarkTail(segments, baseDir) : segments.length;
+  for (const [i, seg] of segments.entries()) {
     const read =
       seg.object === true ? [OBJECT_REPLACEMENT] : [...seg.text].map((c) => c.codePointAt(0)!);
     const cps = model === 'word' ? read.map(wordReadsIsolate) : read;
     if (cps.length === 0) continue;
     const last = stretches[stretches.length - 1];
     const noteMark = model === 'word' && seg.noteMark === true;
-    const rtl = segmentRtl(seg, last?.rtl, baseDir, model);
+    // A run after a note's mark that ends a stretch may stand inside it (see
+    // `wordMarkTail`), in its language, as the mark does.
+    const joined = i >= tail;
+    const rtl = joined || segmentRtl(seg, last?.rtl, baseDir, model);
     const marker = seg.marker === true;
     // Under 'word' a change of language starts a right-to-left stretch anew;
     // a note's mark takes the language of what it stands in.
@@ -467,12 +511,13 @@ function stretchLevels(
       model === 'word' &&
       rtl &&
       !noteMark &&
+      !joined &&
       last !== undefined &&
       !last.markOnly &&
       !wordSameRtlStretch(last.lang, seg.lang);
     if (last?.rtl === rtl && last.marker === marker && !anew) {
       last.codePoints.push(...cps);
-      if (last.markOnly && !noteMark) {
+      if (last.markOnly && !noteMark && !joined) {
         last.markOnly = false;
         if (seg.lang !== undefined) last.lang = seg.lang;
       }

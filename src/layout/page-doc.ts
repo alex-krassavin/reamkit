@@ -249,6 +249,13 @@ export interface BidiStretch {
   readonly index: number;
   /** The paragraph's own embedding level: 0 left to right, 1 right to left. */
   readonly paragraphLevel: number;
+  /**
+   * The level that stands between it and the stretch before it, where that
+   * is not the paragraph's own: the runs after a note's mark that ends a
+   * right-to-left stretch stand inside that stretch, apart from the mark, at
+   * its level (see `wordMarkTail`). Absent ⇒ the paragraph's level.
+   */
+  readonly apartLevel?: number;
 }
 
 /** An inline image on a {@link Line}: its sized box plus the resource name binding to the page XObject. */

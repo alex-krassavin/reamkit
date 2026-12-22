@@ -21,6 +21,7 @@ import { reorderVisual, segmentLevels } from '@/core/bidi';
 import { Ream } from '@/core/converter/ream';
 import { flowAsTypeset, flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
+import { lineVisualOrder } from '@/layout/line-paint';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { readDoc } from '@/word/doc/doc-reader';
 
@@ -393,6 +394,55 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
     expect(visual([{ text: 'ab ' }, { text: '18', noteMark: true }, { text: ' cd' }], 'rtl')).toBe(
       'ab 18 cd',
     );
+  });
+
+  it('sets the runs after a mark that ends a right-to-left stretch inside it, apart from the mark', () => {
+    // nf4, Word's own lines left to right: " ab" after "نص " and a
+    // footnote's mark stands to the mark's left, whether or not its run is
+    // marked w:rtl; "ab" straight after it too, apart from it; where a run
+    // marked w:rtl follows later, or digits stand where the mark does, the
+    // Latin stays outside, to the right.
+    const rpr = (rtl: boolean, sup = false) =>
+      `<w:rPr>${FONTS}${sup ? '<w:vertAlign w:val="superscript"/>' : ''}` +
+      (rtl ? '<w:rtl/><w:lang w:val="en-US" w:bidi="ar-SA"/>' : '') +
+      '</w:rPr>';
+    const t = (text: string, rtl = true) =>
+      `<w:r>${rpr(rtl)}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const mark = (id: number, rtl = true) =>
+      `<w:r>${rpr(rtl, true)}<w:footnoteReference w:id="${String(id)}"/></w:r>`;
+    const note = (id: number) =>
+      `<w:footnote w:id="${String(id)}"><w:p><w:r>${rpr(false, true)}<w:footnoteRef/></w:r>` +
+      `${t(' n', false)}</w:p></w:footnote>`;
+    const flow = Ream.parse(
+      buildDocxFromBody(
+        [
+          t('نص ') + mark(1) + t(' ab', false),
+          t('نص ') + mark(2) + t('ab', false),
+          t('نص ') + mark(3, false) + t(' ab', false),
+          t('نص ') + mark(4) + t(' ab ', false) + t('نص'),
+          t('نص ') + t('56') + t(' ab', false),
+        ]
+          .map((p) => `<w:p>${p}</w:p>`)
+          .join(''),
+        { footnotesXml: [1, 2, 3, 4].map(note).join('') },
+      ),
+    ).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: REGS.get('arimo')!,
+      registriesByFamily: REGS,
+      ...flowRenderOptions(flow),
+      layoutProfile: 'word',
+    });
+    const lines = laid.pages
+      .flatMap((page) => page.commands.filter((c): c is TextLineItem => c.type === 'line'))
+      .map(({ line }) =>
+        lineVisualOrder(line)
+          .map((i) => line.tokens[i]!)
+          .flatMap((tok) => (tok.kind === 'text' && tok.text !== '' ? [tok.text] : []))
+          .join(''),
+      )
+      .filter((line) => line.includes('ab'));
+    expect(lines).toEqual(['ab 1 نص', 'ab2 نص', 'ab 3 نص', '4 نص ab نص', '56 نص ab']);
   });
 
   it('sets fullwidth digits apart for the run’s East Asian face', () => {
